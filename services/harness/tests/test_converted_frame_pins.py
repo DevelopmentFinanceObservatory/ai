@@ -35,9 +35,10 @@ from common.materialisation.stores.holder import set_store
 from common.materialisation.stores.memory import InMemoryMaterialisationStore
 from common.materialisation.trace import MaterialisationTrace
 from data_mcp.frames.parse import frame_from_parquet_bytes
+from dfo_analysis_engine.verbs.aggregate import run_aggregate
 from dfo_analysis_engine.vocabulary.unit_refs import PERCENT_UNIT
-from dfo_frame_grammar import canonical_frame_bytes
-from dfo_frame_grammar.grammar import UnitRequest
+from dfo_frame_grammar import Frame, canonical_frame_bytes
+from dfo_frame_grammar.grammar import UnitRequest, unit_cell_from_json, unit_cell_to_json
 from fastmcp import Client
 
 from .support.runner_frames import result_table
@@ -252,3 +253,43 @@ async def test_a_converted_pin_on_a_ref_unit_frame_refuses_unit_heterogeneous(
 
     assert refusal["code"] == "unit_heterogeneous"
     assert refusal["fix"]["units"] == ["CurrencyUSD"]
+
+
+def test_decoded_converted_units_select_the_exact_engine_rows() -> None:
+    """A v2 unit candidate uses the same full unit cell decoded from the artifact."""
+    selected = frame_from_parquet_bytes(_artifact(_UNIT_TEXT["EUR_CURRENT"]))
+    other = frame_from_parquet_bytes(_artifact(_UNIT_TEXT["USD_CONSTANT_2024"]))
+    mixed = Frame.build(
+        role_keys=["financingProvider", "financingRecipient"],
+        rows=[
+            {
+                key: unit_cell_to_json(value) if key == "unit" else value
+                for key, value in zip(frame.columns, row, strict=True)
+                if key
+                in {
+                    "stat_var",
+                    "financingProvider",
+                    "financingRecipient",
+                    "time_period",
+                    "value",
+                    "unit",
+                }
+            }
+            for frame in (selected, other)
+            for row in frame.rows
+        ],
+    )
+    result = run_aggregate(
+        mixed,
+        group_by=["financingRecipient", "time_period"],
+        aggregation="sum",
+        pinned_unit=unit_cell_from_json(EUR_CURRENT),
+    ).frame
+    actual = {
+        (
+            row[result.columns.index("financingRecipient")],
+            row[result.columns.index("time_period")],
+        ): row[result.columns.index("value")]
+        for row in result.rows
+    }
+    assert actual == pytest.approx(_VALUES)

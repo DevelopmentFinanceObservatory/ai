@@ -21,7 +21,7 @@ from analysis_mcp.runner import verbs
 from analysis_mcp.summary.checks import VerbSummary
 from analysis_mcp.summary.models import Bounded, PairedFacts
 from common.materialisation.frame_ref import FrameRef
-from common.materialisation.stores.holder import set_store
+from common.materialisation.stores.holder import get_store, set_store
 from common.materialisation.stores.memory import InMemoryMaterialisationStore
 from common.materialisation.trace import MaterialisationTrace
 from dfo_client_contract.analysis_summary import LIST_CAP
@@ -38,7 +38,6 @@ from ..support.paired_frames import (
     FEW,
     GDP,
     MANY,
-    ON,
     PLACE,
     PROVIDER,
     RECIPIENT,
@@ -47,7 +46,6 @@ from ..support.paired_frames import (
     WIDE,
     Rows,
     donor_bodies,
-    donors,
     flows,
     frame,
     paired_bodies,
@@ -105,17 +103,10 @@ def _text(result: ToolResult) -> str:
     return content.text
 
 
-async def test_a_paired_sum_sends_on_from_its_frame_ref_side_and_digests_each_member(
-    store: InMemoryMaterialisationStore, runner: ReplayedRunner
-) -> None:
-    aid, gdp = await _frames(store, FEW)
-
-    result = await verbs.sum_of(frame_ref=aid, right_frame_ref=gdp, on=ON)
-
-    (sent,) = runner.requests
-    assert (sent["tree"]["verb"], sent["tree"]["arguments"]["on"]) == ("sum_of", ON)
-    assert sent["tree"]["inputs"]["data"]["spec_id"] == aid["spec_id"]
-    text = _text(result)
+def test_a_paired_sum_digests_each_member() -> None:
+    _, body = paired_bodies("sum_of", FEW)
+    summary = VerbSummary.parse(body)
+    text = render_summary_digest(summary)
     # The left-out lines name every member the exclusions record, so nothing follows
     # them but the pairing.
     assert text.splitlines() == [
@@ -129,22 +120,13 @@ async def test_a_paired_sum_sends_on_from_its_frame_ref_side_and_digests_each_me
         "Only the right side has data for some periods of country/ETH (1 period).",
         "The two sides measure different things in every cell.",
     ]
-    assert result.structured_content is not None
-    content = result.structured_content
+    content = summary.verb_result().model_dump(mode="json")
     assert (content["dropped_key_count"], content["right_dropped_key_count"]) == (2, 2)
 
 
-async def test_a_paired_compare_sends_on_turned_to_run_from_its_right_side(
-    store: InMemoryMaterialisationStore, runner: ReplayedRunner
-) -> None:
-    aid, gdp = await _frames(store, FEW)
-
-    result = await verbs.compare(frame_ref=gdp, right_frame_ref=aid, on={PLACE: RECIPIENT})
-
-    (sent,) = runner.requests
-    assert (sent["tree"]["verb"], sent["tree"]["arguments"]["on"]) == ("compare", ON)
-    assert sent["tree"]["inputs"]["data"]["spec_id"] == aid["spec_id"]
-    text = _text(result)
+def test_a_paired_compare_digests_its_right_minus_left_values() -> None:
+    _, body = paired_bodies("compare", FEW)
+    text = render_summary_digest(VerbSummary.parse(body))
     assert text.splitlines()[:4] == [
         f"{_AID} minus {_GDP} (right minus left), recipient by recipient, 2021 to 2022: "
         "2 recipients paired.",
@@ -156,29 +138,18 @@ async def test_a_paired_compare_sends_on_turned_to_run_from_its_right_side(
 
 
 @pytest.mark.parametrize(
-    ("call", "label"),
+    ("verb", "label"),
     [
-        (verbs.compare, f"{UK} minus {US} (right minus left), recipient by recipient, "),
-        (verbs.sum_of, f"{US} plus {UK}, recipient by recipient, "),
+        ("compare", f"{UK} minus {US} (right minus left), recipient by recipient, "),
+        ("sum_of", f"{US} plus {UK}, recipient by recipient, "),
     ],
     ids=["compare", "sum_of"],
 )
-async def test_two_donors_of_one_frame_paired_by_recipient_are_named_in_the_label(
-    store: InMemoryMaterialisationStore,
-    call: Callable[..., Awaitable[ToolResult]],
-    label: str,
+def test_two_donors_of_one_frame_paired_by_recipient_are_named_in_the_label(
+    verb: str, label: str
 ) -> None:
-    aid = await _seed(store, donors())
-
-    text = _text(
-        await call(
-            frame_ref=aid,
-            left_entity={PROVIDER: US},
-            right_entity={PROVIDER: UK},
-            on=[RECIPIENT],
-        )
-    )
-
+    _, body = donor_bodies(verb)
+    text = render_summary_digest(VerbSummary.parse(body))
     assert text.startswith(label)
     assert "\n  country/ETH:\n" in text
 
@@ -532,39 +503,19 @@ def test_a_paired_label_names_both_donors_and_grows_by_digits_alone_past_five_st
     assert len(labels[250]) - len(labels[25]) == (0 if same else 2)
 
 
-@pytest.mark.parametrize(
-    ("verb", "call"),
-    [
-        ("sum_of", lambda aid, gdp: verbs.sum_of(frame_ref=aid, right_frame_ref=gdp, on=ON)),
-        (
-            "compare",
-            lambda aid, gdp: verbs.compare(
-                frame_ref=gdp, right_frame_ref=aid, on={PLACE: RECIPIENT}
-            ),
-        ),
-    ],
-    ids=["sum_of", "compare"],
-)
+@pytest.mark.parametrize("verb", ["sum_of", "compare"])
 @pytest.mark.parametrize(
     ("rows", "members", "cells"), [(MANY, 30, 60), (WIDE, 40, 480)], ids=["many", "wide"]
 )
-async def test_a_paired_digest_counts_its_cells_past_the_list_cap(
-    store: InMemoryMaterialisationStore,
-    verb: str,
-    call: Callable[..., Awaitable[ToolResult]],
-    rows: tuple[Rows, Rows],
-    members: int,
-    cells: int,
+def test_a_paired_digest_counts_its_cells_past_the_list_cap(
+    verb: str, rows: tuple[Rows, Rows], members: int, cells: int
 ) -> None:
-    aid, gdp = await _frames(store, rows)
-
-    text = _text(await call(aid, gdp))
-
+    _, body = paired_bodies(verb, rows)
+    text = render_summary_digest(VerbSummary.parse(body))
     nouns = ("sums", "plus") if verb == "sum_of" else ("differences", "minus")
     lines = text.splitlines()
     assert lines[0].endswith(f": {members} recipients paired.")
     assert f" {nouns[1]} " in lines[0]
-    # Too many cells to print, so they are counted by what they vary by.
     assert not any(re.match(r" +\d{4}: ", line) for line in lines)
     assert lines[1].startswith(f"{cells} {nouns[0]}, by recipient ({members}) and period (")
     assert len(text) <= CEILING
@@ -708,3 +659,49 @@ def test_a_paired_result_with_no_cells_to_show_does_not_parse(
         VerbSummary.parse(summary)
 
     assert [(e["type"], e["loc"]) for e in raised.value.errors()] == errors
+
+
+async def test_native_v2_compare_keeps_right_minus_left_values_and_sides() -> None:
+    arguments = {
+        "frame_ref": V2_AID.model_dump(),
+        "left_entity": {RECIPIENT: "country/GHA"},
+        "right_entity": {RECIPIENT: "country/KEN"},
+        "on": [PROVIDER],
+    }
+    async with recorded_analysis() as apis:
+        source = await get_store().get(V2_AID)
+        assert source is not None
+        result = await verbs.compare(**arguments)
+        assert result.is_error is False, result.content
+        assert result.structured_content is not None
+        ref = FrameRef(
+            spec_id=result.structured_content["spec_id"],
+            content_version=result.structured_content["content_version"],
+        )
+        built = await get_store().get(ref)
+        assert built is not None
+        source_rows = source[0].table.to_pylist()
+        left = {
+            (r[PROVIDER], r["time_period"]): r["value"]
+            for r in source_rows
+            if r[RECIPIENT] == "country/GHA"
+        }
+        right = {
+            (r[PROVIDER], r["time_period"]): r["value"]
+            for r in source_rows
+            if r[RECIPIENT] == "country/KEN"
+        }
+        expected = {key: right[key] - left[key] for key in right.keys() & left.keys()}
+        actual = {(r[PROVIDER], r["time_period"]): r["value"] for r in built[0].table.to_pylist()}
+        assert actual == pytest.approx(expected)
+        assert result.structured_content["rows"] == len(expected)
+    [posted] = [
+        json.loads(call.content)
+        for call in apis.calls
+        if call.method == "POST" and call.url.path == "/v2/datasets"
+    ]
+    steps = posted["derive"]["steps"]
+    assert steps[-1]["op"] == "compare"
+    nodes = {step["as"]: step for step in steps}
+    assert nodes[nodes[steps[-1]["input"]]["input"]]["where"]["in"] == ["country/KEN"]
+    assert nodes[nodes[steps[-1]["of"]]["input"]]["where"]["in"] == ["country/GHA"]

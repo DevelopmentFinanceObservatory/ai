@@ -13,16 +13,21 @@ from typing import Any
 
 import pytest
 from analysis_mcp import server
+from analysis_mcp.derive.compile import Derive, SourceFrame, VerbStep, compile_derive
+from analysis_mcp.derive.lines import RowFacts
 from analysis_mcp.frames.trace import AppliedPolicy, ExecutionRecord, Trace
 from analysis_mcp.opspec.identity import op_spec_hash_for
 from analysis_mcp.opspec.models import AggregateOpSpec
+from analysis_mcp.runner.verbs import op_spec_of
 from analysis_mcp.summary.checks import VerbSummary
 from common.materialisation.frame_ref import FrameRef
 from common.materialisation.stores.memory import InMemoryMaterialisationStore
 from common.reading.figures import unit_reading
+from dfo_analysis_engine.definition.lines import Lines
 from dfo_frame_grammar import Frame
 from dfo_frame_grammar.grammar import unit_cell_from_json
 from fastmcp import Client
+from testkit.v2_contract import check_body
 
 from ..support.engine_identity import EXECUTION_IDENTITY
 from ..support.runner_replay import ANALYSIS_PATH, ReplayedRunner, frame_digest, request_key
@@ -365,3 +370,51 @@ async def test_a_malformed_converted_pin_is_refused_before_any_engine_runs(
         )
 
     assert result.is_error is True
+
+
+def _native_unit_derive(verb: str, arguments: dict[str, Any]) -> Any:
+    """Compile an actual tool call over a mixed-unit v2 source with known role columns."""
+    source = FrameRef(spec_id="spec_" + "a" * 32, content_version="cv_" + "b" * 32)
+    result = FrameRef(spec_id="ops_" + "1" * 32, content_version="ocv_" + "2" * 32)
+    frame = SourceFrame(
+        dataset_id=source.spec_id,
+        version_id=source.content_version,
+        lines=Lines(keys=frozenset({"provider", "recipient"})),
+        rows=RowFacts(),
+    )
+    operation = op_spec_of(verb, {"frame_ref": source.model_dump(), **arguments})
+    return compile_derive(
+        [VerbStep(ref=result, op_spec=operation)],
+        frames={(source.spec_id, source.content_version): frame},
+        result=result,
+    )
+
+
+@pytest.mark.parametrize("unit", [EUR_CONSTANT, USD_CURRENT, EUR_PER_KM, USD_PER_PERSON])
+def test_a_native_mixed_unit_retry_writes_the_exact_candidate_to_the_reduction(
+    unit: dict[str, Any],
+) -> None:
+    outcome = _native_unit_derive(
+        "aggregate", {"aggregation": "mean", "group_by": ["financingRecipient"], "unit": unit}
+    )
+    assert isinstance(outcome, Derive), outcome
+    [reduction] = [step for step in outcome.steps if step["op"] == "aggregate"]
+    assert reduction["unit"] == unit
+    check_body("DatasetCreateRequest", outcome.body)
+
+
+def test_a_native_comparison_keeps_both_exact_candidates_on_their_sides() -> None:
+    outcome = _native_unit_derive(
+        "compare",
+        {
+            "left_entity": {"financingProvider": "country/FRA"},
+            "right_entity": {"financingProvider": "country/GBR"},
+            "on": ["financingRecipient"],
+            "left_unit": EUR_CONSTANT,
+            "right_unit": USD_CURRENT,
+        },
+    )
+    assert isinstance(outcome, Derive), outcome
+    step = outcome.steps[-1]
+    assert (step["input_unit"], step["of_unit"]) == (USD_CURRENT, EUR_CONSTANT)
+    check_body("DatasetCreateRequest", outcome.body)

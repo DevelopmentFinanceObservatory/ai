@@ -14,8 +14,6 @@ from typing import Any
 
 import pytest
 from analysis_mcp.digest.shared import LEAD_CHARS
-from analysis_mcp.frames.seed import seed_fixture_store
-from common.materialisation.stores.holder import get_store as get_frame_store
 from common.mcp.meta_keys import REFUSAL_META_KEY, RESULT_CAVEATS_META_KEY, STEPS_META_KEY
 from common.mcp.refusal import RetryMode
 from common.service.call_limit import CallDeadline, use_call_deadline
@@ -38,12 +36,14 @@ from harness.settings import Settings
 from mcp.types import TextContent
 from presentation_mcp.tools import ViewSupport
 from testkit.clock import until
+from testkit.derives import recording
 from testkit.v2_contract import problem_codes, route_codes
 
 from ...support.public_mcp.public_mcp_server import (  # noqa: F401  # the autouse fixture
     COMBINED,
     serve_recorded_release,
 )
+from ...support.version_frames import AID_FRAME, recorded_version_frames
 
 TOKEN = "test-token"
 SPEC = "spec_" + "1" * 32
@@ -1411,66 +1411,69 @@ async def test_a_plan_whose_tokens_do_not_fit_is_refused_whole_and_draws_none() 
     assert all(answer.is_error for answer in answers)
 
 
-async def test_a_plan_runs_through_mcp_on_the_recorded_runner(
+async def test_a_plan_runs_through_mcp_on_recorded_native_versions(
     running_lifespan: Callable[..., Any],
     mounted_mcp_transport: Callable[..., StreamableHttpTransport],
     pg_database_url: str,
 ) -> None:
-    """Two `aggregate` steps, the second over the first's output, run in process on
-    analysis-mcp against the recorded runner replies, and `run_steps` is listed with
-    the catalogue's description and schema."""
+    """A public aggregate hands its native result to growth under the same plan."""
     app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token=TOKEN))
-
-    async with running_lifespan(app):
-        handles = await seed_fixture_store(get_frame_store())
-        plan = {
-            "steps": [
-                {
-                    "id": "by_reporter",
-                    "op": "aggregate",
-                    "args": {
-                        "frame_ref": handles.plain_single_unit,
-                        "aggregation": "sum",
-                        "group_by": ["reporter"],
-                    },
+    plan = {
+        "steps": [
+            {
+                "id": "by_recipient",
+                "op": "aggregate",
+                "args": {
+                    "frame_ref": AID_FRAME,
+                    "aggregation": "sum",
+                    "group_by": ["financingRecipient", "time_period"],
                 },
-                {
-                    "id": "total",
-                    "op": "aggregate",
-                    "frame_ref": "by_reporter",
-                    "args": {"aggregation": "sum"},
+            },
+            {
+                "id": "growth",
+                "op": "growth",
+                "frame_ref": "by_recipient",
+                "args": {
+                    "entity_by": ["financingRecipient"],
+                    "window_start": {"anchor": "latest", "offset": -3},
+                    "window_end": {"anchor": "latest", "offset": 0},
                 },
-            ]
-        }
-        async with Client(mounted_mcp_transport(app, COMBINED, token=TOKEN)) as client:
-            listed = {tool.name: tool for tool in await client.list_tools()}
-            result = await client.call_tool("run_steps", plan, raise_on_error=False)
+            },
+        ]
+    }
+    async with (
+        running_lifespan(app),
+        recorded_version_frames(v2_graph_enabled=True) as derived,
+        Client(mounted_mcp_transport(app, COMBINED, token=TOKEN)) as client,
+    ):
+        listed = {tool.name: tool for tool in await client.list_tools()}
+        result = await client.call_tool("run_steps", plan, raise_on_error=False)
 
     run_steps_tool = listed["run_steps"]
     assert run_steps_tool.description is not None
     assert run_steps_tool.description.startswith("Run a short plan of operations")
     assert run_steps_tool.input_schema["required"] == ["steps"]
-    assert result.is_error is False
+    assert result.is_error is False, result.content
     assert result.structured_content is None
     steps = (result.meta or {})[STEPS_META_KEY]
-    assert [{k: v for k, v in step.items() if k != "handle"} for step in steps] == [
-        {
-            "id": "by_reporter",
-            "op": "aggregate",
-            "state": "ok",
-            "code": None,
-            "expansion": ["aggregate"],
-        },
-        {"id": "total", "op": "aggregate", "state": "ok", "code": None, "expansion": ["aggregate"]},
+    assert [(step["id"], step["state"], step["expansion"]) for step in steps] == [
+        ("by_recipient", "ok", ["aggregate"]),
+        ("growth", "ok", ["growth"]),
     ]
-    # Each step names the frame it made, which the next step read.
-    assert [sorted(step["handle"]) for step in steps] == [["content_version", "spec_id"]] * 2
+    outputs = [recording("call_aggregate"), recording("call_growth")]
+    assert [step["handle"] for step in steps] == [
+        {"spec_id": recorded.dataset_id, "content_version": recorded.version_id}
+        for recorded in outputs
+    ]
     text = result.content[0].text
-    assert text.startswith("- by_reporter (aggregate): Sum by reporter value, 2021 to 2023: ")
-    assert "\n\n[total]\n" in text
-    # The returned frame's block ends with its frame line; a one-row total admits no
-    # move, so no `Next:` line follows it.
-    assert text.splitlines()[-1].startswith("Frame: spec_id=ops_")
+    assert "- by_recipient (aggregate):" in text
+    assert "\n\n[growth]\n" in text
+    assert f"Frame: spec_id={outputs[1].dataset_id}" in text
+    assert [
+        request.url.path
+        for request in derived.calls
+        if request.method == "POST" and request.url.path.endswith("/versions")
+    ] == [f"/v2/datasets/{recorded.dataset_id}/versions" for recorded in outputs]
 
 
 def test_a_held_back_steps_line_states_its_whole_refusal_before_why_it_waits() -> None:

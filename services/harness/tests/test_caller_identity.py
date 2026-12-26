@@ -15,14 +15,17 @@ child to dfo-apis.
 from __future__ import annotations
 
 import asyncio
+import base64
+import json
+import time
 from collections.abc import Callable
-from contextlib import AsyncExitStack
 from typing import Any
 
 import harness.pipeline.surface.tool_surface as surface_module
 import httpx2
 import pytest
-from analysis_mcp.runner.derived import RunnerClient, runner_holder
+from analysis_mcp.derive.sources import DerivedApis, derived_apis_holder
+from common.apis.client import LiveApisClient
 from common.service.caller import (
     CALLER_HEADER,
     CALLER_PRINCIPAL_HEADER,
@@ -30,11 +33,8 @@ from common.service.caller import (
     TURN_HEADER,
     conversation_caller,
     current_caller,
+    current_visitor_token,
 )
-from data_mcp.definitions.holder import get_store, set_store
-from data_mcp.definitions.identity import canonicalize, spec_id_for
-from data_mcp.definitions.memory import InMemoryDefinitionStore
-from data_mcp.definitions.protocol import StoredDefinition
 from data_mcp.settings import Settings as DataMcpSettings
 from data_mcp.upstream import holder as client_holder
 from data_mcp.upstream.client import UpstreamClient
@@ -55,12 +55,14 @@ from harness.studio.clients import resolver
 from harness.studio.clients.executor import McpExecutor
 from presentation_mcp import server
 from presentation_mcp.assembler.client import PlatformAssembler
-from presentation_mcp.assembler.refusals import WRITE_TOKEN_HEADER
+from testkit.derives import APIS, recording
 from testkit.stub_transport import StubTransport
-from testkit.v2_contract import problem_response
+from testkit.v2_contract import component
 
 from .support.pipeline.version_results import version_facts, version_result
+from .support.public_mcp.public_mcp_server import RECORDED_RELEASE
 from .support.resolved_revision import resolved_revision
+from .support.version_frames import AID_FRAME, recorded_version_frames
 
 _SPEC_ID = "spec_" + "1" * 32
 _VERSION = "cv_" + "1" * 32
@@ -88,10 +90,6 @@ def _probes(seen: Seen) -> tuple[FastMCP, FastMCP]:
         return ToolResult(content="aggregated", structured_content={"ok": True})
 
     return data, analysis
-
-
-async def _no_token() -> dict[str, str]:
-    return {}
 
 
 def _served_by(
@@ -224,94 +222,104 @@ _TOKEN = "test-token"
 # row lists them.
 _IDENTITY = (CALLER_PRINCIPAL_HEADER, SURFACE_HEADER, CALLER_HEADER, TURN_HEADER)
 _CALLER_PRINCIPAL = "caller-principal-secret"
-_SEARCHED_IDENTITY: dict[str, Any] = {"dataset": "DAC1", "fixed": {"measure": "ODA"}}
-_SEARCHED_SPEC = spec_id_for(canonicalize(_SEARCHED_IDENTITY))
-_FRAME = {"spec_id": _SEARCHED_SPEC}
-_WRITE_TOKEN = "cmw_stub1"
-# The least release document presentation-mcp's lifespan admits.
-_RELEASE: dict[str, Any] = {
-    "schema_version": 1,
-    "catalog_version": "test",
-    "intent_schemas_tolerant": {
-        "line_chart": {
-            "$defs": {
-                "frame_ref": {
-                    "type": "object",
-                    "properties": {
-                        "spec_id": {"type": "string"},
-                        "content_version": {"type": "string"},
-                    },
-                }
-            },
-            "type": "object",
-            "properties": {
-                "type": {"const": "line_chart"},
-                "frame_ref": {"$ref": "#/$defs/frame_ref"},
-            },
-        }
-    },
-    "limits": {
-        "MAX_LINE_CHART_SERIES": 8,
-        "MAX_SERIES_PER_COMPONENT": 24,
-        "MAX_TABLE_ROWS": 2000,
-        "MAX_POINTS_PER_SERIES": 500,
-    },
-}
+_COMPONENT_ID = "comp_" + "1" * 26
+_COMPONENTS = "/v2/components"
+_COMPONENT = f"{_COMPONENTS}/{_COMPONENT_ID}"
+_DRAWING = f"/internal/presentation/components/{_COMPONENT_ID}/drawing"
+_DATASET = AID_FRAME["spec_id"]
+_VERSION_PATH = f"/v2/datasets/{_DATASET}/versions"
 
 
 class _Apis:
-    """dfo-apis behind all three child servers, recording each request under the turn
-    the test is in. It stores one component, `cmp_1`, and revises it only with
-    its write token."""
+    """The native retrieval and presentation doors under each turn."""
 
     def __init__(self) -> None:
         self.turn = ""
-        # Each request as its turn, upstream, method, path and headers.
         self.seen: list[tuple[str, str, str, str, httpx2.Headers]] = []
+        self.revision = 1
 
     def transport(self, upstream: str, *, apis: str) -> httpx2.MockTransport:
         def handle(request: httpx2.Request) -> httpx2.Response:
             path = request.url.path
-            if path == "/api/presentation/release":
-                return httpx2.Response(200, json=_RELEASE)
+            if path == "/internal/presentation/catalogue":
+                return httpx2.Response(200, json=json.loads(RECORDED_RELEASE.read_text()))
             self.seen.append((self.turn, upstream, request.method, path, request.headers))
-            if path == "/api/presentation/components":
-                return self._written(201, revision=1)
-            if path == "/api/presentation/components/cmp_1" and request.method == "PATCH":
-                if request.headers.get(WRITE_TOKEN_HEADER) != _WRITE_TOKEN:
-                    return httpx2.Response(403, json={"code": "forbidden", "retryable": False})
-                return self._written(200, revision=2)
-            if path.startswith("/v2/datasets/") and upstream == "analysis":
-                # dfo-apis has no `/v2` dataset under the id the verb names.
-                return problem_response("not_found")
-            unheld = path.startswith("/v2/datasets/")
-            return problem_response("dataset_unknown") if unheld else httpx2.Response(200, json={})
+            if path == _VERSION_PATH:
+                [held] = [
+                    exchange["reply"]["body"]
+                    for exchange in recording("sources").exchanges
+                    if exchange["path"] == f"{_VERSION_PATH}/{AID_FRAME['content_version']}"
+                ]
+                return httpx2.Response(200, json=held)
+            if path == _COMPONENTS:
+                assert request.method == "POST"
+                return self._written(201, location=_COMPONENT)
+            if path == _COMPONENT:
+                assert request.headers["Authorization"].startswith("Bearer ")
+                if request.method == "PATCH":
+                    assert request.headers["If-Match"] == '"0000000000000001"'
+                    self.revision += 1
+                return self._written(200)
+            assert (request.method, path) == ("GET", _DRAWING)
+            return self._drawing()
 
         return StubTransport(handle, apis=apis)
 
-    @staticmethod
-    def _written(status: int, *, revision: int) -> httpx2.Response:
-        envelope = resolved_revision("line_chart", component_id="cmp_1", revision=revision)
-        body = {
-            "component_id": "cmp_1",
-            "revision": revision,
-            "fact_summary": {},
-            "resolved_payload": envelope,
-            **({"write_token": _WRITE_TOKEN} if revision == 1 else {}),
-        }
-        return httpx2.Response(status, json=body)
+    def _written(self, status: int, *, location: str | None = None) -> httpx2.Response:
+        headers = {"ETag": f'"{self.revision:016x}"'}
+        if location is not None:
+            headers["Location"] = location
+        return httpx2.Response(
+            status,
+            headers=headers,
+            json=component(_COMPONENT_ID, kind="line", revision=self.revision),
+        )
+
+    def _drawing(self) -> httpx2.Response:
+        drawn = resolved_revision(
+            "line_chart",
+            component_id=_COMPONENT_ID,
+            revision=self.revision,
+            frame_ref=AID_FRAME,
+        )
+        intent = {"select": {}}
+        return httpx2.Response(
+            200,
+            json=component(
+                _COMPONENT_ID,
+                kind="line",
+                revision=self.revision,
+                schema="ComponentDrawing",
+                select={"intent": intent},
+                payload={
+                    "chart": {
+                        "catalog_version": drawn["catalog_version"],
+                        "stored_intent": intent,
+                        "resolved_payload": drawn,
+                        "fact_summary": {},
+                        "period_mode": None,
+                        "period_start": None,
+                        "period_end": None,
+                        "period_grain": None,
+                        "latest_periods": None,
+                    },
+                    "rows": [],
+                },
+            ),
+        )
 
 
+@pytest.mark.parametrize("with_lineage", [True, False], ids=["with-lineage", "without-lineage"])
 async def test_each_turn_reaches_dfo_apis_under_its_own_id_through_every_child(
-    monkeypatch: pytest.MonkeyPatch, running_lifespan: Callable[..., Any], pg_database_url: str
+    monkeypatch: pytest.MonkeyPatch,
+    running_lifespan: Callable[..., Any],
+    pg_database_url: str,
+    with_lineage: bool,
 ) -> None:
-    """Two turns of one conversation, each calling data-mcp, analysis-mcp and
-    presentation-mcp in process through the harness's executor and surface. Each
-    dfo-apis call data-mcp and analysis-mcp make names the turn that caused it.
-    presentation-mcp names no caller for Studio's first-party writes, so it names
-    no turn, and the card turn 1 creates is revised on turn 2. The same
-    calls made for shared work inside turn 2 name no caller and no turn, and
-    their dfo-apis calls reach it as the Studio surface's."""
+    """Two Studio turns call each child over native routes and share one canvas. A
+    shared read keeps the surface and principal without borrowing the turn's identity."""
+    monkeypatch.setenv("DFO_CALLER_PRINCIPAL", _CALLER_PRINCIPAL)
+    monkeypatch.setenv("LIVE_REFRESH_PRINCIPAL", "live-refresh")
     apis = _Apis()
     app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token=_TOKEN))
     monkeypatch.setattr(
@@ -323,116 +331,133 @@ async def test_each_turn_reaches_dfo_apis_under_its_own_id_through_every_child(
             transport=apis.transport("presentation", apis=settings.dfo_apis_url),
         ),
     )
-    store = InMemoryDefinitionStore()
-    await store.put_many(
-        [
-            StoredDefinition(
-                spec_id=_SEARCHED_SPEC,
-                schema_version=1,
-                canonical_bytes=canonicalize(_SEARCHED_IDENTITY),
-            )
-        ]
-    )
-    previous_store = get_store()
-    set_store(store)
-    client_holder.set_client(
-        UpstreamClient(
-            settings=DataMcpSettings(dfo_caller_principal=_CALLER_PRINCIPAL),
-            transport=apis.transport("data", apis=DataMcpSettings().dfo_apis_url),
+    owner_claims = (
+        base64.urlsafe_b64encode(
+            json.dumps({"tier": "user", "exp": int(time.time()) + 600}).encode()
         )
+        .decode()
+        .rstrip("=")
     )
+    visitor = current_visitor_token.set(f"header.{owner_claims}.signature")
     settings = Settings(mcp_api_token=_TOKEN)
     turns = ("tr_" + "1" * 16, "tr_" + "2" * 16)
     written: list[dict[str, Any]] = []
     try:
-        async with AsyncExitStack() as stack:
-            await stack.enter_async_context(running_lifespan(app))
-            runner_holder.set(
-                RunnerClient(
-                    base_url="http://runner.test",
-                    timeout_s=5.0,
-                    read_timeout_s=5.0,
-                    caller_principal=_CALLER_PRINCIPAL,
-                    auth=_no_token,
-                    transport=apis.transport("analysis", apis="http://runner.test"),
+        async with running_lifespan(app), recorded_version_frames(v2_graph_enabled=True) as derived:
+            client_holder.set_client(
+                UpstreamClient(
+                    settings=DataMcpSettings(dfo_caller_principal=_CALLER_PRINCIPAL),
+                    transport=apis.transport("data", apis=DataMcpSettings().dfo_apis_url),
+                )
+            )
+            derived_apis_holder.set(
+                DerivedApis(
+                    client=LiveApisClient(
+                        base_url=APIS,
+                        caller_principal=_CALLER_PRINCIPAL,
+                        transport=derived.transport,
+                        max_attempts=1,
+                    ),
+                    max_rows=10_000,
+                    timeout_s=30.0,
+                    storage=derived.storage,
                 )
             )
             executor = McpExecutor(settings=settings)
+            writer = executor if with_lineage else McpExecutor(settings=settings)
             surface = build_studio_surface(settings=settings)
+
+            async def reads() -> None:
+                fetched = await executor(tool="get_data", args={"spec_id": _DATASET})
+                assert fetched["outcome"] == "ok", fetched
+                summed = await surface.call_tool(
+                    op=_AGGREGATE,
+                    arguments={
+                        "frame_ref": AID_FRAME,
+                        "aggregation": "sum",
+                        "group_by": ["financingRecipient", "time_period"],
+                    },
+                )
+                assert not summed.is_error, summed.text
 
             current_conversation_id.set("user-1/conv-a")
             for turn, write in zip(
                 turns,
                 (
-                    {"intent": {"type": "line_chart", "frame_ref": _FRAME}},
-                    {
-                        "component_id": "cmp_1",
-                        "write_token": _WRITE_TOKEN,
-                        "intent": {"frame_ref": _FRAME},
-                    },
+                    {"intent": {"type": "line_chart", "frame_ref": AID_FRAME}},
+                    {"component_id": _COMPONENT_ID, "intent": {"title": "Changed"}},
                 ),
                 strict=True,
             ):
                 apis.turn = turn
                 current_turn_id.set(turn)
-                await executor(tool="get_data", args={"spec_id": _SEARCHED_SPEC})
-                await surface.call_tool(
-                    op=_AGGREGATE, arguments={"frame_ref": _FRAME, "aggregation": "sum"}
+                before = len(derived.calls)
+                await reads()
+                apis.seen.extend(
+                    (turn, "analysis", call.method, call.url.path, call.headers)
+                    for call in derived.calls[before:]
                 )
-                written.append(await executor(tool="write_component", args=write))
-
-            async def shared_calls() -> None:
-                await executor(tool="get_data", args={"spec_id": _SEARCHED_SPEC})
-                await surface.call_tool(
-                    op=_AGGREGATE, arguments={"frame_ref": _FRAME, "aggregation": "sum"}
-                )
+                written.append(await writer(tool="write_component", args=write))
 
             apis.turn = "shared"
-            await asyncio.create_task(shared_calls(), context=shared_work_context())
+            before = len(derived.calls)
+            await asyncio.create_task(reads(), context=shared_work_context())
+            apis.seen.extend(
+                (apis.turn, "analysis", call.method, call.url.path, call.headers)
+                for call in derived.calls[before:]
+            )
     finally:
         client_holder.set_client(None)
-        set_store(previous_store)
+        current_visitor_token.reset(visitor)
 
     caller = conversation_caller("user-1/conv-a")
-    by_turn = {
-        turn: {
-            upstream: [
-                (headers.get(CALLER_HEADER), headers.get(TURN_HEADER)) for *_, headers in rows
-            ]
-            for upstream in ("data", "analysis", "presentation")
-            if (rows := [row for row in apis.seen if row[0] == turn and row[1] == upstream])
-        }
-        for turn in turns
-    }
     for turn in turns:
-        assert set(by_turn[turn]) == {"data", "analysis", "presentation"}, turn
-        assert set(by_turn[turn]["data"]) == {(caller, turn)}
-        assert set(by_turn[turn]["analysis"]) == {(caller, turn)}
-        assert set(by_turn[turn]["presentation"]) == {(None, None)}
+        named = [
+            (upstream, headers)
+            for label, upstream, method, _, headers in apis.seen
+            if label == turn and (upstream != "analysis" or method == "POST")
+        ]
+        assert {upstream for upstream, _ in named} == {"data", "analysis", "presentation"}
+        assert {(headers.get(CALLER_HEADER), headers.get(TURN_HEADER)) for _, headers in named} == {
+            (caller, turn)
+        }
+
+    # The native definition is public. The exact version read names its caller.
+    source_reads = [
+        (path, tuple(headers.get(name) for name in _IDENTITY))
+        for _, upstream, method, path, headers in apis.seen
+        if upstream == "analysis" and method == "GET" and not path.endswith("/data")
+    ]
+    assert source_reads == [
+        (f"/v2/datasets/{_DATASET}", (None, None, None, None)),
+        (
+            f"{_VERSION_PATH}/{AID_FRAME['content_version']}",
+            (_CALLER_PRINCIPAL, None, caller, turns[0]),
+        ),
+    ]
     shared = {
         (upstream, method, *(headers.get(name) for name in _IDENTITY))
         for turn, upstream, method, _, headers in apis.seen
         if turn == "shared"
     }
-    # Every call names the principal and Studio: the mint and analysis doors
-    # only log the caller, so they take a vouched request that names none.
     assert shared == {
         ("data", "POST", _CALLER_PRINCIPAL, "studio", None, None),
-        ("analysis", "GET", _CALLER_PRINCIPAL, "studio", None, None),
         ("analysis", "POST", _CALLER_PRINCIPAL, "studio", None, None),
     }
-    # One canvas: turn 1 creates the card and turn 2 revises it with turn 1's
-    # write token, which dfo-apis accepts.
     writes = [
         (turn, method, path)
         for turn, upstream, method, path, _ in apis.seen
-        if upstream == "presentation" and path.startswith("/api/presentation/components")
+        if upstream == "presentation" and method in {"POST", "PATCH"}
     ]
-    assert writes == [
-        (turns[0], "POST", "/api/presentation/components"),
-        (turns[1], "PATCH", "/api/presentation/components/cmp_1"),
-    ]
-    # presentation-mcp answered both writes; the harness withholds each card for
-    # the source lineage this test links none of. A refused revise would come
-    # back as presentation-mcp's own refusal.
-    assert [outcome["refusal"]["code"] for outcome in written] == ["provenance_unavailable"] * 2
+    assert writes == [(turns[0], "POST", _COMPONENTS), (turns[1], "PATCH", _COMPONENT)]
+    if with_lineage:
+        assert [outcome["outcome"] for outcome in written] == ["ok", "ok"]
+        assert [
+            (outcome["component"]["component_id"], outcome["component"]["revision"])
+            for outcome in written
+        ] == [
+            (_COMPONENT_ID, 1),
+            (_COMPONENT_ID, 2),
+        ]
+    else:
+        assert [outcome["refusal"]["code"] for outcome in written] == ["provenance_unavailable"] * 2

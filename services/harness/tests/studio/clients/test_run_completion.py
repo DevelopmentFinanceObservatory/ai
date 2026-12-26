@@ -14,7 +14,6 @@ from collections.abc import Mapping
 from typing import Any
 
 import pytest
-from analysis_mcp.runner.derived import DerivedUnread
 from common.materialisation.frame_ref import FrameRef
 from harness.cards.frames.provenance import ProvenanceStore
 from harness.pipeline.execution.completion import PUBLISH_ATTEMPTS, FramePublished, PublishFault
@@ -30,7 +29,6 @@ from harness.pipeline.surface.context import current_conversation_id
 from harness.plan.model.decisions import PlanStatus
 from harness.plan.model.plan import Plan
 from harness.settings import Settings
-from harness.studio.clients import executor as mcp_client
 from harness.studio.clients.executor import McpExecutor
 from harness.studio.translate.recording import RecordingSurface
 from harness.turn.conversation.store.standing import ConversationStale
@@ -54,56 +52,14 @@ PUBLISH_PATH = "/api/datasets/frames/publish"
 _PUBLISHED = FramePublished(replay_key=REPLAY_KEY)
 
 
-def _runner_recipe(answer: dict[str, Any] | Exception | None) -> Any:
-    """`derived_recipe` answering `answer`, or raising it."""
-
-    async def read(ref: FrameRef) -> dict[str, Any] | None:
-        assert ref == DERIVED
-        if isinstance(answer, Exception):
-            raise answer
-        return answer
-
-    return read
-
-
-@pytest.mark.parametrize(
-    ("answer", "expected"),
-    [
-        ({"replay_key": REPLAY_KEY}, _PUBLISHED),
-        (None, ("recipe_unbuildable", False)),
-        (
-            DerivedUnread(code="snapshot_not_found", retryable=False, detail="no such frame"),
-            ("replay_unavailable", False),
-        ),
-        (
-            DerivedUnread(code="artifact_expired", retryable=False, detail="gone"),
-            ("replay_unavailable", False),
-        ),
-        (
-            DerivedUnread(code="upstream_error", retryable=True, detail="unreachable"),
-            ("upstream_error", True),
-        ),
-        (
-            DerivedUnread(code="service_unavailable", retryable=True, detail="busy"),
-            ("service_unavailable", True),
-        ),
-    ],
-)
-async def test_a_derived_frame_is_the_runners_and_its_replay_key_is_read_back(
-    monkeypatch: pytest.MonkeyPatch, answer: Any, expected: Any
-) -> None:
-    """A derived frame is one dfo-apis' analysis runner stored with its recipe:
-    its replay key is read back from dfo-apis."""
-    monkeypatch.setattr(mcp_client, "derived_recipe", _runner_recipe(answer))
+async def test_a_saved_frame_without_a_native_version_is_not_published_by_replay() -> None:
     executor = McpExecutor(settings=Settings())
 
-    published = await executor.publish_result(DERIVED)
+    refused = await executor.publish_result(DERIVED)
 
-    if isinstance(expected, FramePublished):
-        assert published == expected
-    else:
-        assert isinstance(published, PublishFault)
-        assert (published.code, published.retryable) == expected
+    assert isinstance(refused, PublishFault)
+    assert (refused.code, refused.retryable) == ("replay_unavailable", False)
+    assert DERIVED.spec_id in refused.reason
 
 
 async def _describes(*, tool: str, args: dict[str, Any], on_progress: Any = None) -> Any:

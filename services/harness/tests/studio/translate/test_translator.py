@@ -104,7 +104,6 @@ from harness.studio.routes.reads import _closed_turn
 from harness.studio.runner import _close_work
 from harness.studio.translate import closing as closing_module
 from harness.studio.translate import details
-from harness.studio.translate import translator as studio_translate_module
 from harness.studio.translate.details import (
     MODEL_SWITCH_LABEL,
     MODEL_SWITCH_NOTE,
@@ -5443,17 +5442,14 @@ def test_an_ask_naming_other_money_than_served_goes_by_its_step_on_the_card_and_
     assert [each.ask for each in record.asks] == [shown, other]
 
 
-async def test_a_chart_batch_reads_its_cards_sums_together_under_one_deadline(
-    pg_engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch
+async def test_a_chart_batch_lands_each_card_without_inventing_a_sum(
+    pg_engine: AsyncEngine,
 ) -> None:
-    """A drain lands three cards, each of which may rest on a sum whose
-    recipe is read before the batch goes out (`read_summed_frame`). The
-    reads run together, and the first two finish only once both have started.
-    The third never answers, and at the shared deadline its card goes out
-    read as resting on no sum, so it offers no change."""
+    """Each card lands even when its native calculation states no supported edit."""
     current_conversation_id.set("c1")
     store, conversation = await _stored_conversation(pg_engine)
-    drawn = [_written_component(f"cmp_{index}") for index in range(3)]
+    ids = [f"comp_{index:026d}" for index in range(1, 4)]
+    drawn = [_written_component(component_id) for component_id in ids]
 
     async def executor(*, tool: str, args: dict[str, object], on_progress=None) -> dict[str, Any]:
         del tool, args, on_progress
@@ -5461,28 +5457,6 @@ async def test_a_chart_batch_reads_its_cards_sums_together_under_one_deadline(
 
     recorder = RecordingExecutor(executor, store=store)
     translator = Translator(conversation=conversation, recorder=recorder)
-    started = 0
-    both = asyncio.Event()
-    summed = object()
-
-    async def read(lineage: Any) -> Any:
-        nonlocal started
-        started += 1
-        if started > 2:
-            await asyncio.Event().wait()
-        if started == 2:
-            both.set()
-        await both.wait()
-        return summed
-
-    totals: list[Any] = []
-
-    def changeable(component: Any, lineage: Any, *, total: Any, **kwargs: Any) -> None:
-        totals.append(total)
-
-    monkeypatch.setattr(studio_translate_module, "read_summed_frame", read)
-    monkeypatch.setattr(studio_translate_module, "SUMMED_READ_DEADLINE_S", 0.2, raising=False)
-    monkeypatch.setattr(translator, "_changeable_card", changeable)
     for _ in range(3):
         written = await recorder(tool="write_component", args={})
         recorder.land_component(written["component"])
@@ -5492,12 +5466,9 @@ async def test_a_chart_batch_reads_its_cards_sums_together_under_one_deadline(
         translated(translator, ToolsAnswered(answers=(answer,), state={})), timeout=3
     )
 
-    assert [f.component_id for f in frames if f.event == "component.created"] == [
-        "cmp_0",
-        "cmp_1",
-        "cmp_2",
-    ]
-    assert totals == [summed, summed, None]
+    created = [f for f in frames if f.event == "component.created"]
+    assert [f.component_id for f in created] == ids
+    assert all(f.unit_change is None and f.card_changes is None for f in created)
 
 
 def test_the_plan_card_span_carries_the_time_its_switches_took_to_read(

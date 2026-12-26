@@ -2,26 +2,25 @@
 
 from __future__ import annotations
 
-import copy
 import json
-from collections.abc import AsyncIterator, Mapping, Sequence
+from collections.abc import AsyncIterator, Mapping
 from contextlib import asynccontextmanager
-from pathlib import Path
 from typing import Any
 
 import httpx2
-from analysis_mcp.runner import verbs
 from common.apis.client import LiveApisClient
 from common.materialisation.frame_ref import FrameRef
 from common.materialisation.records.mint_record import MintRecord
+from common.materialisation.records.record_lookup import reset_record_lookup, set_record_lookup
 from common.materialisation.stores.holder import set_store
 from common.materialisation.stores.memory import InMemoryMaterialisationStore
 from common.materialisation.trace import MaterialisationTrace
 from common.service.caller import CALLER_PRINCIPAL_HEADER, SURFACE_HEADER, vouched_caller_headers
 from data_mcp.definitions.protocol import StoredDefinition
 from dfo_frame_grammar import Frame, frame_sha256, mint_content_version
-from fastmcp.tools import ToolResult
 from testkit import v2_contract
+from testkit.derives import recording
+from testkit.identity_v2 import edited
 from testkit.stub_transport import StubTransport
 
 SPEC = "spec_" + "a" * 32
@@ -75,15 +74,6 @@ VIEW = {
 }
 
 
-# A dataset version's manifest as dfo-apis served one: the `Manifest` every materialising
-# door answers, `GET /api/datasets/{spec_id}/{content_version}` included.
-_RECORDED_MANIFEST: dict[str, Any] = json.loads(
-    (
-        Path(__file__).parents[2] / "fixtures" / "studio" / "mint_manifest_recent_years.json"
-    ).read_text()
-)
-
-
 class WindowDefinitions:
     """A definition store holding, under every `spec_id`, an identity stating `window`
     (none when `None`), or holding nothing when `held` is false."""
@@ -105,41 +95,35 @@ class WindowDefinitions:
         )
 
 
+def base_definition(window: Mapping[str, Any] | None = None) -> dict[str, Any]:
+    """A recorded native dataset definition with the stated window, when one is supplied."""
+    held = dict(recording("sources").exchanges[0]["reply"]["body"]["definition"])
+    held.pop("window", None)
+    if window:
+        held["window"] = {
+            {"start_year": "from", "end_year": "to"}.get(key, key): value
+            for key, value in window.items()
+        }
+    return held
+
+
 def apis_definitions(
     window: Mapping[str, Any] | None, *, held: bool = True, asked: list[str] | None = None
 ) -> LiveApisClient:
-    """A dfo-apis client whose `GET /api/datasets/{spec_id}/{content_version}/definition`
-    answers the recorded manifest's definition under that id stating `window` (none when `None`),
-    or refuses `snapshot_not_found` when `held` is false. Its `/v2` dataset route
-    (`GET /v2/datasets/{id}`) refuses `dataset_unknown`: the ids are identity version 1
-    ids its id map holds no dataset for. Its version route under a dataset
-    (`.../versions/{cv}`) refuses `version_unknown`, the code that route lists. Each path asked is added to `asked`."""
+    """The native dataset and version routes when the test store misses a definition."""
 
     def answer(request: httpx2.Request) -> httpx2.Response:
         if asked is not None:
             asked.append(request.url.path)
-        if request.url.path.startswith("/v2/datasets/"):
-            code = "version_unknown" if "/versions/" in request.url.path else "dataset_unknown"
-            return v2_contract.problem_response(code, detail="no dataset")
-        _, _, _, spec_id, content_version, _ = request.url.path.split("/")
+        parts = request.url.path.removeprefix("/v2/datasets/").split("/")
+        assert request.url.path.startswith("/v2/datasets/")
+        if len(parts) == 3:
+            return httpx2.Response(200, json=v2_contract.version_facts(parts[0], parts[2]))
+        assert len(parts) == 1
         if not held:
-            problem = {"code": "snapshot_not_found", "retryable": False, "detail": spec_id}
-            return httpx2.Response(404, json=problem)
-        manifest = copy.deepcopy(_RECORDED_MANIFEST)
-        manifest["content_version"] = content_version
-        identity = manifest["definition"]["identity"]
-        identity.pop("requested_window")
-        if window is not None:
-            identity["requested_window"] = dict(window)
-        manifest["definition"]["spec_id"] = spec_id
+            return v2_contract.problem_response("dataset_unknown")
         return httpx2.Response(
-            200,
-            json={
-                "schema_version": 1,
-                "spec_id": spec_id,
-                "content_version": content_version,
-                "definition": manifest["definition"],
-            },
+            200, json=v2_contract.dataset(parts[0], definition=base_definition(window))
         )
 
     return LiveApisClient(
@@ -150,12 +134,11 @@ def apis_definitions(
 
 
 @asynccontextmanager
-async def one_reporter_ahead(runner: Any) -> AsyncIterator[Scene]:
-    """A scene over a store of its own whose dataset has France alone at 2023, on
-    the replayed runner `runner` (`conftest.runner`)."""
+async def one_reporter_ahead() -> AsyncIterator[Scene]:
+    """Native definitions and version facts over a store with France alone at 2023."""
     store = InMemoryMaterialisationStore()
     set_store(store)
-    made = Scene(store, runner)
+    made = Scene(store)
     made.dataset.serve(
         reporter_frame(
             {
@@ -165,10 +148,17 @@ async def one_reporter_ahead(runner: Any) -> AsyncIterator[Scene]:
             }
         )
     )
+    client = LiveApisClient(
+        base_url="http://apis.test",
+        transport=StubTransport(made.answer, apis="http://apis.test"),
+        max_attempts=1,
+    )
+    set_record_lookup(client)
     try:
         yield made
     finally:
         set_store(None)
+        await reset_record_lookup()
 
 
 class Dataset:
@@ -176,8 +166,9 @@ class Dataset:
     the current version's pair, with its mint record. `others` holds the frame of any other
     dataset, by spec id."""
 
-    def __init__(self, store: InMemoryMaterialisationStore) -> None:
+    def __init__(self, store: InMemoryMaterialisationStore, *, native: bool = False) -> None:
         self._store = store
+        self._native = native
         self.content_version = FIRST
         self.frame: Frame = reporter_frame(FIRST_VALUES)
         self.others: dict[str, Frame] = {}
@@ -193,13 +184,16 @@ class Dataset:
             },
             spec_id=ref.spec_id,
             content_version=ref.content_version,
+            v2_version=self._native,
+            dataset_content_version=ref.content_version if self._native else None,
         )
         frame = self.others.get(spec_id, self.frame)
         await self._store.put(ref, frame=frame, trace=trace, writer="test")
-        count = len(set(frame.table.column("stat_var").to_pylist()))
-        await self._store.put_mint_record(
-            MintRecord(frame=ref, dataset=ref, options=dict(OPTIONS), stat_var_count=count)
-        )
+        if not self._native:
+            count = len(set(frame.table.column("stat_var").to_pylist()))
+            await self._store.put_mint_record(
+                MintRecord(frame=ref, dataset=ref, options=dict(OPTIONS), stat_var_count=count)
+            )
         return ref
 
     def serve(self, frame: Frame) -> None:
@@ -208,116 +202,98 @@ class Dataset:
         self.frame = frame
 
 
-def _ref(result: ToolResult) -> FrameRef:
-    assert result.is_error is False, result.content
-    content = result.structured_content
-    assert content is not None
-    return FrameRef(spec_id=content["spec_id"], content_version=content["content_version"])
-
-
-# Keeps the last two years to the latest.
-_SINCE = {
-    "kind": "ordered_threshold",
-    "column": "time_period",
-    "op": "gte",
-    "rolling": {"anchor": "latest", "offset": -1, "rule": "half1"},
-}
-
-
-_KEPT = ["dcid:FRA", "dcid:GBR"]
-
-
 class Scene:
-    """One dataset, and the `ops_` frames dfo-apis' version 1 analysis runner computed of it
-    with their recipes."""
+    """A native dataset and calculated frames with version facts served from memory."""
 
-    def __init__(self, store: InMemoryMaterialisationStore, runner: Any) -> None:
+    def __init__(self, store: InMemoryMaterialisationStore) -> None:
         self.store = store
-        self.dataset = Dataset(store)
-        self.runner = runner
+        self.dataset = Dataset(store, native=True)
+        self.definitions: dict[str, dict[str, Any]] = {}
+        self.versions: dict[tuple[str, str], dict[str, Any]] = {}
+        self.asked: list[str] = []
+        self.failures: dict[str, str] = {}
+
+    def answer(self, request: httpx2.Request) -> httpx2.Response:
+        path = request.url.path
+        self.asked.append(path)
+        assert path.startswith("/v2/datasets/")
+        if code := self.failures.get(path):
+            return v2_contract.problem_response(code)
+        _, _, _, dataset, *version = path.split("/")
+        if version:
+            facts = self.versions.get((dataset, version[1]))
+            if facts is None:
+                return v2_contract.problem_response("version_unknown")
+            return httpx2.Response(
+                200, json=v2_contract.version_facts(dataset, version[1], **facts)
+            )
+        definition = self.definitions.get(dataset)
+        if definition is None:
+            return v2_contract.problem_response("dataset_unknown")
+        kind = "derived" if definition.get("steps") else "base"
+        return httpx2.Response(
+            200, json=v2_contract.dataset(dataset, kind=kind, definition=definition)
+        )
 
     async def root(self, *, spec_id: str = SPEC) -> FrameRef:
-        return await self.dataset.store(spec_id)
+        ref = await self.dataset.store(spec_id)
+        self.definitions.setdefault(spec_id, base_definition())
+        self.versions.setdefault((spec_id, ref.content_version), {})
+        return ref
+
+    async def calculation(
+        self,
+        roots: Mapping[str, FrameRef],
+        steps: list[dict[str, Any]],
+        *,
+        latest: str | None = None,
+    ) -> tuple[FrameRef, dict[str, Any]]:
+        dataset = f"spec_{len(self.definitions) + 32:032x}"
+        version = f"cv_{len(self.definitions) + 33:032x}"
+        definition = edited(
+            "groupby-level", inputs={name: ref.spec_id for name, ref in roots.items()}, steps=steps
+        )
+        facts: dict[str, Any] = {
+            "inputs": {name: ref.content_version for name, ref in roots.items()}
+        }
+        if latest:
+            facts["resolved_periods"] = {"period": latest, "rule": "half1", "left_out": []}
+        self.definitions[dataset] = definition
+        self.versions[(dataset, version)] = facts
+        ref = FrameRef(spec_id=dataset, content_version=version)
+        trace = MaterialisationTrace(
+            upstream_trace={},
+            **ref.model_dump(),
+            v2_version=True,
+            dataset_content_version=version,
+            derivation={"inputs": facts["inputs"]},
+        )
+        await self.store.put(ref, frame=self.dataset.frame, trace=trace, writer="test")
+        return ref, definition
+
+    async def growth(
+        self, start: int | dict[str, int], end: int | str
+    ) -> tuple[FrameRef, dict[str, Any]]:
+        root = await self.root()
+        return await self.calculation(
+            {"in0": root},
+            [
+                {
+                    "as": "out",
+                    "input": "in0",
+                    "op": "growth",
+                    "operation": "relative",
+                    "period": {"from": start, "to": end},
+                }
+            ],
+            latest="2022" if end == "latest" else None,
+        )
 
     async def fixed(self) -> tuple[FrameRef, dict[str, Any]]:
-        """A filter to two reporters, then their growth from 2019 to 2022."""
-        kept = _ref(
-            await verbs.filter_verb(
-                frame_ref=(await self.root()).model_dump(),
-                predicates=[{"kind": "category_match", "column": "reporter", "values": _KEPT}],
-            )
-        )
-        return await self.stored(
-            _ref(
-                await verbs.growth(
-                    frame_ref=kept.model_dump(),
-                    window_start="2019",
-                    window_end="2022",
-                    entity_by=("reporter",),
-                )
-            )
-        )
+        return await self.growth(2019, 2022)
 
     async def rolling(self) -> tuple[FrameRef, dict[str, Any]]:
-        """The growth of every reporter over the three years to the latest."""
-        root = await self.root()
-        populations = [{"spec_id": SPEC, "bindings": {}}]
-        anchor = await verbs.resolve_anchor(populations=populations, roots=[root.model_dump()])
-        assert anchor.structured_content is not None
-        assert anchor.structured_content["period"] == "2022"
-        return await self.stored(
-            _ref(
-                await verbs.growth(
-                    frame_ref=root.model_dump(),
-                    window_start="2019",
-                    window_end="2022",
-                    entity_by=("reporter",),
-                    rolling={
-                        "window_start": {"anchor": "latest", "offset": -3, "rule": "half1"},
-                        "window_end": {"anchor": "latest", "offset": 0, "rule": "half1"},
-                        "population": populations,
-                    },
-                    anchor_key=anchor.structured_content["anchor_key"],
-                )
-            )
-        )
-
-    async def since(self, root: FrameRef, *, spec_ids: Sequence[str]) -> FrameRef:
-        """The rows of `root` from the year before the latest that the datasets
-        `spec_ids` hold, as a rolling filter."""
-        populations = [{"spec_id": spec_id, "bindings": {}} for spec_id in spec_ids]
-        roots = [(await self.root(spec_id=spec_id)).model_dump() for spec_id in spec_ids]
-        anchor = (
-            await verbs.resolve_anchor(populations=populations, roots=roots)
-        ).structured_content
-        assert anchor is not None
-        return _ref(
-            await verbs.filter_verb(
-                frame_ref=root.model_dump(),
-                predicates=[{**_SINCE, "value": str(int(anchor["period"]) - 1)}],
-                rolling={"population": populations},
-                anchor_key=anchor["anchor_key"],
-            )
-        )
-
-    async def joined(
-        self, left: FrameRef, right: FrameRef, *, join_keys: Sequence[str] = ()
-    ) -> FrameRef:
-        """`left` joined with `right` on `join_keys`, auto-detected when empty."""
-        return _ref(
-            await verbs.join(
-                frame_ref=left.model_dump(),
-                right_frame_ref=right.model_dump(),
-                join_keys=tuple(join_keys),
-            )
-        )
-
-    async def stored(self, ref: FrameRef) -> tuple[FrameRef, dict[str, Any]]:
-        """`ref` and the recipe the runner stored with it."""
-        path = f"/api/datasets/frames/{ref.spec_id}/{ref.content_version}/recipe"
-        answer = await self.runner.handle(httpx2.Request("GET", f"http://apis.test{path}"))
-        assert answer.status_code == httpx2.codes.OK
-        return ref, answer.json()
+        return await self.growth({"latest": -3}, "latest")
 
 
 class Platform:

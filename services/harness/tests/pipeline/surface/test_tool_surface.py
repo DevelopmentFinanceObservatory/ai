@@ -71,7 +71,6 @@ async def test_the_real_surface_covers_retrieval_and_the_analysis_verbs() -> Non
         "quotient_of",
         "rank",
         "read_version_types",
-        "resolve_anchor",
         "resolve_definition",
         "search",
         "share_of",
@@ -121,7 +120,6 @@ async def test_the_real_surface_declares_a_version_on_every_tool_and_output_sche
         "calculate",
         "quotient_of",
         "rank",
-        "resolve_anchor",
         "share_of",
         "sum_of",
     }

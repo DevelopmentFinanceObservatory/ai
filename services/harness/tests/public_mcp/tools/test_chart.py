@@ -42,15 +42,16 @@ from common.materialisation.records import record_verdict
 from common.materialisation.records.mint_record import (
     DEFAULT_MINT_OPTIONS,
     MintRecord,
-    read_mint_record,
 )
 from common.materialisation.records.record_lookup import (
     FrameGone,
     FrameRevoked,
-    reset_record_lookup,
-    set_record_lookup,
 )
-from common.materialisation.records.record_verdict import lookups_for_call
+from common.materialisation.records.record_verdict import (
+    RecordVerdict,
+    lookups_for_call,
+    verdict_of,
+)
 from common.materialisation.store import FrameIntegrityError
 from common.materialisation.stores import holder
 from common.materialisation.stores.holder import set_store
@@ -179,7 +180,7 @@ from ...support.cards.rolling_cards import (
     STAT_VAR,
     Scene,
     WindowDefinitions,
-    apis_definitions,
+    base_definition,
     one_reporter_ahead,
 )
 from ...support.public_mcp.public_mcp_server import envelope_of
@@ -2767,8 +2768,8 @@ class _Rolling:
 
 
 @pytest.fixture
-async def rolling_scene(runner: Any) -> AsyncIterator[Scene]:
-    async with one_reporter_ahead(runner) as made:
+async def rolling_scene() -> AsyncIterator[Scene]:
+    async with one_reporter_ahead() as made:
         yield made
 
 
@@ -2779,16 +2780,14 @@ _EVERY_REPORTER = {**_FRANCE_ONLY, "show": list(REPORTERS)}
 
 
 async def test_a_chart_of_a_frame_with_no_latest_period_yet_answers_rolling_replay_pending(
-    rolling_scene: Scene, monkeypatch: pytest.MonkeyPatch
+    rolling_scene: Scene,
 ) -> None:
     """The recipe read that tells whether a frame rolls failed in a way a retry may mend,
     so no card is written and the caller is told to repeat the call."""
     ref, _ = await rolling_scene.rolling()
 
-    async def unread(frame: FrameRef) -> None:
-        raise DerivedUnread(code="upstream_error", retryable=True, detail=frame.spec_id)
-
-    monkeypatch.setattr(rolling_cards, "derived_recipe", unread)
+    path = f"/v2/datasets/{ref.spec_id}/versions/{ref.content_version}"
+    rolling_scene.failures[path] = "service_unavailable"
     executor = _Rolling()
 
     result = await run_chart(
@@ -2831,11 +2830,9 @@ async def test_a_lost_rolling_frame_is_rebuilt_once_and_charted_and_a_second_los
     assert lost_again.sent("write_component") == []
 
 
-async def test_a_chart_of_one_series_of_a_rolling_version_1_frame_is_told_to_compute_it_again(
+async def test_a_chart_of_one_series_of_a_native_rolling_frame_uses_the_stored_version(
     rolling_scene: Scene,
 ) -> None:
-    """The frame's latest year was counted over three reporters and nothing computes the
-    frame again, so a chart of one is refused before any write, with what to call."""
     ref, _ = await rolling_scene.rolling()
     executor = _Rolling()
 
@@ -2845,11 +2842,10 @@ async def test_a_chart_of_one_series_of_a_rolling_version_1_frame_is_told_to_com
         rolling=RollingCards(surface=MCP_SURFACE),
     )
 
-    assert result.refusal is not None
-    assert result.refusal["code"] == HarnessCode.ROLLING_REPLAY_REFUSED
-    assert result.refusal["retry_mode"] == RetryMode.CORRECT_AND_RETRY
-    assert "get_data" in result.refusal["message"]
-    assert executor.sent("write_component") == []
+    assert result.ok, result.text
+    [written] = executor.sent("write_component")
+    assert written["intent"]["frame_ref"] == ref.model_dump()
+    assert written["intent"]["select"]["reporter"] == [FRANCE]
 
 
 _CLOSED = {"kind": "range", "start_year": 2010, "end_year": 2020}
@@ -3226,12 +3222,10 @@ async def test_a_window_read_of_a_frame_whose_file_is_gone_refuses_as_the_chart_
     """The window read refuses a frame whose file aged out or whose dataset version is taken
     down as `record_refusal` words it, to fetch the data again with `get_data`."""
 
-    async def gone(ref: Any, *, logger: Any) -> Any:
-        del ref, logger
-        return named
+    async def gone(*args: Any, **kwargs: Any) -> RecordVerdict:
+        return verdict_of(named)
 
-    _patch_mint(monkeypatch, _no_mint_record)
-    monkeypatch.setattr(holder, "named_record", gone)
+    monkeypatch.setattr(rolling_cards, "frame_verdict", gone)
 
     with pytest.raises(WindowUnread) as unread:
         await RollingCards().window(DEU)
@@ -3380,12 +3374,11 @@ async def test_a_card_on_a_rolling_frame_reads_no_window(
 async def test_a_derived_frame_that_does_not_roll_and_rests_on_one_retrieval_has_its_roots_window(
     rolling_scene: Scene,
 ) -> None:
-    """The window of such a frame is that of the definition its one root's mint record
-    names."""
-    ref, recipe = await rolling_scene.fixed()
-    (root,) = recipe["roots"]
-    set_definition_store(_Definitions({"requested_window": _CLOSED}))
-    assert read_mint_record(root).scope.get("window") is None
+    """The window of a fixed native calculation follows its one input's definition."""
+    ref, _ = await rolling_scene.fixed()
+    root = await rolling_scene.root()
+    rolling_scene.definitions[root.spec_id] = base_definition(_CLOSED)
+    set_definition_store(WindowDefinitions(None, held=False))
     executor = _Rolling()
 
     try:
@@ -3438,37 +3431,29 @@ async def test_a_title_naming_the_latest_period_of_a_bar_is_refused_after_its_wr
     assert "cmw_" not in json.dumps(result.refusal)
 
 
-async def test_a_kept_frames_recipe_stays_with_it_while_other_frames_are_read(
+async def test_a_kept_native_frame_is_classified_once_while_other_frames_are_read(
     rolling_scene: Scene, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The recipe a window read needs is kept beside the frame's cached entry, so it is
-    there for as long as the frame is, however many other frames are read."""
     monkeypatch.setattr(rolling_cards, "MAX_FRAMES_KEPT", 3)
-    ref, recipe = await rolling_scene.fixed()
-
-    async def recipe_of(frame: FrameRef) -> Any:
-        del frame
-        return recipe
-
-    monkeypatch.setattr(rolling_cards, "_recipe_of", recipe_of)
+    ref, _ = await rolling_scene.fixed()
     cards = RollingCards()
     held = ref.model_dump()
-    await cards.frame(held)
-    for number in range(3):
-        other = {"spec_id": f"ops_{number:032x}", "content_version": f"ocv_{number:032x}"}
-        await cards.frame(other)
-        await cards.frame(held)
 
-    assert cards.fixed_recipe(held) == recipe
+    assert await cards.frame(held) is None
+    for _ in range(3):
+        other, _ = await rolling_scene.rolling()
+        assert await cards.frame(other.model_dump()) is not None
+        assert await cards.frame(held) is None
+
+    path = f"/v2/datasets/{ref.spec_id}/versions/{ref.content_version}"
+    assert rolling_scene.asked.count(path) == 1
 
 
-async def test_a_derived_frame_whose_recipe_is_not_held_refuses_to_repeat_and_is_not_drawn(
-    rolling_scene: Scene, monkeypatch: pytest.MonkeyPatch
+async def test_a_derived_frame_whose_definition_cannot_be_read_is_not_drawn(
+    rolling_scene: Scene,
 ) -> None:
-    """With no recipe to read its window from, a card stating a relative period on a derived
-    frame cannot be judged: `service_unavailable`, to repeat, not a card drawn unchecked."""
     ref, _ = await rolling_scene.fixed()
-    monkeypatch.setattr(RollingCards, "fixed_recipe", lambda self, ref: None)
+    rolling_scene.failures[f"/v2/datasets/{ref.spec_id}"] = "service_unavailable"
     executor = _Rolling()
 
     result = await run_chart(
@@ -3478,7 +3463,7 @@ async def test_a_derived_frame_whose_recipe_is_not_held_refuses_to_repeat_and_is
     )
 
     assert result.refusal is not None
-    assert result.refusal["code"] == "service_unavailable"
+    assert result.refusal["code"] == HarnessCode.ROLLING_REPLAY_PENDING
     assert executor.sent("write_component") == []
 
 
@@ -3539,48 +3524,32 @@ async def test_the_external_call_budget_ends_its_deadline_before_the_servers_cal
 
 
 @pytest.mark.parametrize(
-    ("unread", "code", "retry"),
+    ("code", "expected"),
     [
-        ("recipe_not_found", "recipe_not_found", RetryMode.CORRECT_AND_RETRY),
-        ("artifact_expired", "artifact_expired", RetryMode.CORRECT_AND_RETRY),
-        ("recipe_frozen", "recipe_frozen", RetryMode.CORRECT_AND_RETRY),
-        ("upstream_error", "service_unavailable", RetryMode.RETRY_AFTER_DELAY),
-        ("something_new", "internal_error", RetryMode.DO_NOT_RETRY),
+        ("version_expired", HarnessCode.ROLLING_REPLAY_REFUSED),
+        ("version_withdrawn", HarnessCode.ROLLING_REPLAY_REFUSED),
+        ("service_unavailable", HarnessCode.ROLLING_REPLAY_PENDING),
+        ("not_found", HarnessCode.ROLLING_REPLAY_REFUSED),
     ],
 )
-async def test_a_derived_frame_dfo_apis_did_not_serve_refuses_with_the_reason_it_did_not(
+async def test_a_derived_frame_with_unreadable_version_metadata_cannot_be_drawn(
     rolling_scene: Scene,
-    monkeypatch: pytest.MonkeyPatch,
-    caplog: pytest.LogCaptureFixture,
-    unread: str,
     code: str,
-    retry: Any,
+    expected: str,
 ) -> None:
-    """Only a recipe dfo-apis does not hold (`recipe_not_found`) leaves a frame with no
-    retrieval to read its window from. Another code that retrying does not mend refuses
-    with its own code, to correct by stating the window's years; a deployment fault
-    (`upstream_error`) refuses `service_unavailable`, to repeat; a code outside the contract
-    refuses `internal_error`, not to repeat, and is logged at ERROR."""
     ref, _ = await rolling_scene.fixed()
-
-    async def unserved(frame: FrameRef) -> None:
-        raise DerivedUnread(code=unread, retryable=False, detail=frame.spec_id)
-
-    monkeypatch.setattr(rolling_cards, "derived_recipe", unserved)
-
-    with caplog.at_level(logging.ERROR, logger=chart.logger.name):
-        result = await run_chart(
-            {**_FRANCE_ONLY, "frame_ref": ref.model_dump(), "window": _RELATIVE},
-            _Rolling(),
-            rolling=RollingCards(),
-        )
-
-    assert result.refusal is not None
-    assert result.refusal["code"] == code
-    assert result.refusal["retry_mode"] == retry
-    assert (code == "internal_error") is any(
-        r.levelno == logging.ERROR and unread in r.getMessage() for r in caplog.records
+    path = f"/v2/datasets/{ref.spec_id}/versions/{ref.content_version}"
+    rolling_scene.failures[path] = code
+    executor = _Rolling()
+    result = await run_chart(
+        {**_FRANCE_ONLY, "frame_ref": ref.model_dump(), "window": _RELATIVE},
+        executor,
+        rolling=RollingCards(),
     )
+
+    assert result.code == expected
+    assert executor.sent("write_component") == []
+    assert rolling_scene.asked[-1] == path
 
 
 @pytest.mark.parametrize("coverage", [["2022", "2022"], ["2022-12", "2022-12"]])
@@ -3603,32 +3572,25 @@ async def test_a_compare_over_the_cap_on_a_frame_of_one_period_is_cut_at_that_pe
     assert "window" not in _write_of(executor)["intent"]
 
 
-async def test_a_derived_frame_dfo_apis_holds_no_recipe_of_has_no_window_to_read(
-    rolling_scene: Scene, monkeypatch: pytest.MonkeyPatch
+async def test_a_frame_without_a_native_definition_requires_fixed_years(
+    rolling_scene: Scene,
 ) -> None:
-    """A recipe dfo-apis does not hold (`DerivedUnread` that is not retryable) leaves the
-    frame resting on no retrieval, so its window is unknown: a card stating a relative
-    period refuses `recipe_not_found` to correct by stating the years, and one stating years is drawn,
-    needing no window. A frame whose read may succeed on a repeat refuses pending
-    instead."""
     ref, _ = await rolling_scene.fixed()
+    del rolling_scene.definitions[ref.spec_id]
+    set_definition_store(WindowDefinitions(None, held=False))
+    try:
+        cards = RollingCards()
+        executor = _Rolling()
+        arguments = {**_FRANCE_ONLY, "frame_ref": ref.model_dump()}
+        refused = await run_chart({**arguments, "window": _RELATIVE}, executor, rolling=cards)
+        drawn = await run_chart(
+            {**arguments, "window": {"start": "2019", "end": "2022"}}, executor, rolling=cards
+        )
+    finally:
+        set_definition_store(None)
 
-    async def unheld(frame: FrameRef) -> None:
-        raise DerivedUnread(code="recipe_not_found", retryable=False, detail=frame.spec_id)
-
-    monkeypatch.setattr(rolling_cards, "derived_recipe", unheld)
-    cards = RollingCards()
-    executor = _Rolling()
-    arguments = {**_FRANCE_ONLY, "frame_ref": ref.model_dump()}
-
-    refused = await run_chart({**arguments, "window": _RELATIVE}, executor, rolling=cards)
-    drawn = await run_chart(
-        {**arguments, "window": {"start": "2019", "end": "2022"}}, executor, rolling=cards
-    )
-
+    assert refused.code == "frame_unavailable"
     assert refused.refusal is not None
-    assert refused.refusal["code"] == "recipe_not_found"
-    assert refused.refusal["retry_mode"] == RetryMode.CORRECT_AND_RETRY
     assert refused.refusal["fix"]["argument"] == "window"
     assert drawn.ok, drawn.text
     assert len(executor.sent("write_component")) == 1
@@ -3785,62 +3747,45 @@ _PARITY_WINDOWS = {
 _PARITY_DEFINITIONS = {"none": None, "open": _OPEN, "closed": _CLOSED}
 
 
-async def _parity_frame(
-    shape: str, scene: Scene, monkeypatch: pytest.MonkeyPatch
-) -> dict[str, Any]:
-    """The frame of one parity case, with the fault its shape stands for in place."""
-    if shape in {"bare_spec", "bare_spec_missing"}:
-        return {"spec_id": DEU["spec_id"]}
-    if shape == "extra_key":
-        return {**DEU, "label": "Aid"}
-    if shape not in {"rolling", "derived", "unheld", "unread"}:
-        return dict(DEU)
+async def _parity_frame(shape: str, scene: Scene) -> dict[str, Any]:
+    """The native reference each surface receives for one parity case."""
     if shape == "rolling":
         ref, _ = await scene.rolling()
-        return ref.model_dump()
-    ref, _ = await scene.fixed()
-    if shape == "unheld":
-
-        async def unheld(frame: FrameRef) -> None:
-            raise DerivedUnread(code="recipe_not_found", retryable=False, detail=frame.spec_id)
-
-        monkeypatch.setattr(rolling_cards, "derived_recipe", unheld)
-    if shape == "unread":
-
-        async def unread(frame: FrameRef) -> None:
-            raise DerivedUnread(code="artifact_expired", retryable=False, detail=frame.spec_id)
-
-        monkeypatch.setattr(rolling_cards, "derived_recipe", unread)
-    return ref.model_dump()
+    elif shape in {"derived", "unheld", "unread"}:
+        ref, _ = await scene.fixed()
+        version = f"/v2/datasets/{ref.spec_id}/versions/{ref.content_version}"
+        if shape == "unheld":
+            scene.failures[version] = "version_unknown"
+        elif shape == "unread":
+            scene.failures[version] = "version_withdrawn"
+    else:
+        ref = await scene.root(spec_id=DEU["spec_id"])
+    if shape.startswith("bare_spec"):
+        return {"spec_id": ref.spec_id}
+    return {**ref.model_dump(), **({"label": "Aid"} if shape == "extra_key" else {})}
 
 
-# The refusal each shape gives a card stating a relative period when no stored object
-# states its window, by whether dfo-apis holds the definition (`apis`).
-_PARITY_UNKNOWN = {
-    "unheld": "recipe_not_found",
-    "unread": "artifact_expired",
-    "both_missing": "frame_unavailable",
-    "integrity": "frame_integrity_failed",
-}
-# Shapes whose record states the window in its scope alone, with no definition stored.
-_PARITY_SCOPE_ONLY = frozenset({"persist_failed", "record_named"})
+_PARITY_NO_LOCAL_DEFINITION = frozenset(
+    {"both_missing", "integrity", "persist_failed", "stored_record", "bare_spec_missing"}
+)
 
 
 def _parity_expected(shape: str, period: str, definition: str, *, apis: bool) -> str | None:
-    """The code both surfaces refuse a parity case with, `None` for a write sent. dfo-apis'
-    manifest of the dataset version a record names (`apis`) answers where the definition
-    store misses, so it states the window of a frame whose definition the store lost. With
-    no record there is no version to ask for, and a derived frame whose recipe dfo-apis
-    does not serve has no root; neither is mended. A version dfo-apis does not hold refuses
-    with its code when the record's scope states no window."""
-    if period != "relative" or shape in {"rolling", "bare_spec_missing"}:
+    """The code both surfaces refuse, or None when the write is sent."""
+    if shape == "unread":
+        return HarnessCode.ROLLING_REPLAY_REFUSED
+    if period != "relative" or shape == "rolling":
         return None
-    stated = _PARITY_DEFINITIONS[definition]
-    if shape in _PARITY_UNKNOWN:
-        return _PARITY_UNKNOWN[shape]
-    if not apis and shape in _PARITY_SCOPE_ONLY and stated is None:
-        return "snapshot_not_found"
-    return HarnessCode.RELATIVE_PERIOD_ON_CLOSED_WINDOW if stated == _CLOSED else None
+    if shape in _PARITY_NO_LOCAL_DEFINITION and not apis:
+        if shape == "integrity":
+            return "frame_integrity_failed"
+        if shape == "both_missing" or (
+            shape in {"persist_failed", "stored_record"} and definition == "none"
+        ):
+            return "frame_unavailable"
+        if shape == "bare_spec_missing":
+            return None
+    return HarnessCode.RELATIVE_PERIOD_ON_CLOSED_WINDOW if definition == "closed" else None
 
 
 @pytest.mark.parametrize("apis", [True, False], ids=["apis-holds", "apis-lacks"])
@@ -3855,7 +3800,7 @@ def _parity_expected(shape: str, period: str, definition: str, *, apis: bool) ->
         "integrity",
         "integrity_definition",
         "record_missing",
-        "record_named",
+        "stored_record",
         "both_missing",
         "persist_failed",
         "bare_spec",
@@ -3873,18 +3818,9 @@ async def test_studio_and_mcp_admit_a_card_the_same_way(
     definition: str,
     apis: bool,
 ) -> None:
-    """The same frame, intent and stored objects go through Studio's `McpExecutor` and the
-    public chart's `_Run.write` with recording fakes for the platform. Both read the window
-    from the mint record, the definition store and, where the store misses, dfo-apis'
-    manifest of the version the record names (`RollingCards.window`), which a shape leaves
-    whole or with a fault (`persist_failed`: the definition was never stored, so the
-    record's `scope.window` and dfo-apis state it). `bare_spec` passes a `spec_` id with
-    no version, judged by its own stored definition, which `bare_spec_missing` lacks, and
-    `extra_key` a pair with another key, judged on its pair. Both send the same arguments
-    or refuse with the same code; their whole answers differ by wording. Deadlines and
-    holds are `/mcp`'s own contract and are not compared."""
+    """Studio and the public chart compare the same native version and window controls."""
     stated = _PARITY_DEFINITIONS[definition]
-    frame = await _parity_frame(shape, rolling_scene, monkeypatch)
+    frame = await _parity_frame(shape, rolling_scene)
     intent = {
         "type": "line_chart",
         "frame_ref": frame,
@@ -3895,42 +3831,34 @@ async def test_studio_and_mcp_admit_a_card_the_same_way(
     view = (await _Rolling().call("describe_frame", {"frame_ref": frame})).text
     view_body = json.loads(view)
 
-    if shape in {"record_missing", "record_named", "both_missing"}:
+    if shape in {"record_missing", "both_missing"}:
         _patch_mint(monkeypatch, _no_mint_record)
-        if shape == "record_named":
-            # The store holds none, and dfo-apis names the record, as it does for a frame
-            # whose record the store lost.
-
-            async def named(ref: Any, *, logger: Any) -> Any:
-                del ref, logger
-                return _record({"window": stated} if stated else {})
-
-            monkeypatch.setattr(holder, "named_record", named)
     elif shape in {"integrity", "integrity_definition"}:
 
-        async def corrupt(spec_id: str, content_version: str, *, logger: Any) -> Any:
-            del logger
+        async def corrupt(spec_id: str, content_version: str, **_: Any) -> Any:
             raise FrameIntegrityError(
                 FrameRef(spec_id=spec_id, content_version=content_version), reason="bad"
             )
 
         _patch_mint(monkeypatch, corrupt)
-    else:
+    elif shape in {"stored_record", "persist_failed"}:
 
-        async def record(spec_id: str, content_version: str, *, logger: Any) -> Any:
-            del spec_id, content_version, logger
-            return _record({"window": stated} if stated else {})
+        async def record(spec_id: str, content_version: str, **_: Any) -> Any:
+            pair = FrameRef(spec_id=spec_id, content_version=content_version)
+            return MintRecord(
+                frame=pair,
+                dataset=pair,
+                options={},
+                scope={"window": stated} if stated else {},
+            )
 
         _patch_mint(monkeypatch, record)
-    held = shape not in {
-        "both_missing",
-        "integrity",
-        "persist_failed",
-        "record_named",
-        "bare_spec_missing",
-    }
-    set_definition_store(WindowDefinitions(stated, held=held))
-    set_record_lookup(apis_definitions(stated, held=apis))
+    set_definition_store(WindowDefinitions(stated, held=shape not in _PARITY_NO_LOCAL_DEFINITION))
+    if shape in _PARITY_NO_LOCAL_DEFINITION:
+        if apis:
+            rolling_scene.definitions[frame["spec_id"]] = base_definition(stated)
+        else:
+            rolling_scene.definitions.pop(frame["spec_id"], None)
 
     try:
         # Studio.
@@ -3964,7 +3892,6 @@ async def test_studio_and_mcp_admit_a_card_the_same_way(
             mcp_answer = ("refused", refused.result.child.code)
     finally:
         set_definition_store(None)
-        await reset_record_lookup()
 
     if studio_answer.get("outcome") == "refusal":
         studio_result: tuple[str, Any] = ("refused", studio_answer["refusal"]["code"])
@@ -4732,20 +4659,15 @@ async def test_a_fault_placing_a_chart_refuses_it_and_raises_nothing(
 
 
 async def test_a_show_over_the_cap_on_a_pending_recipe_is_refused_with_no_offer(
-    rolling_scene: Scene, monkeypatch: pytest.MonkeyPatch
+    rolling_scene: Scene,
 ) -> None:
     """A trend whose `show` names ten reporters, more than it draws, is refused
     `show_over_cap` whether or not its frame rolls. Whether it rolls decides only the
     offer to leave `show` out, so the recipe is read once; here the read is withheld,
     so the refusal makes no offer, and the caller is not told to wait."""
     ref, _ = await rolling_scene.rolling()
-    reads: list[FrameRef] = []
-
-    async def unread(frame: FrameRef) -> None:
-        reads.append(frame)
-        raise DerivedUnread(code="upstream_error", retryable=True, detail=frame.spec_id)
-
-    monkeypatch.setattr(rolling_cards, "derived_recipe", unread)
+    path = f"/v2/datasets/{ref.spec_id}"
+    rolling_scene.failures[path] = "service_unavailable"
     reporters = [f"country/R{n:02d}" for n in range(12)]
     view = {
         "dimensions": [
@@ -4777,7 +4699,7 @@ async def test_a_show_over_the_cap_on_a_pending_recipe_is_refused_with_no_offer(
     assert result.code == "show_over_cap"
     # Whether leaving show out would cut is not known, so it is not offered.
     assert "leave show out" not in (result.refusal or {})["message"]
-    assert len(reads) == 1
+    assert rolling_scene.asked.count(path) == 1
 
 
 async def test_a_headline_showing_two_values_is_refused_as_naming_no_one() -> None:
@@ -4858,21 +4780,14 @@ async def test_a_listed_bar_on_a_rolling_frame_is_not_pinned(rolling_scene: Scen
     assert "window" not in write["intent"]
 
 
-async def test_a_select_refused_for_its_shape_reads_no_recipe(
-    rolling_scene: Scene, monkeypatch: pytest.MonkeyPatch
-) -> None:
+async def test_a_select_refused_for_its_shape_reads_no_recipe(rolling_scene: Scene) -> None:
     """A headline asked for its change on a frame of three reporters, each of its own
     recipient, binds its reporter, which names each series, and leaves the recipients
     unbound, a shape the platform refuses for a stat card. It is refused for that before
     its recipe, here still pending, is read."""
     ref, _ = await rolling_scene.rolling()
-    reads: list[Any] = []
-
-    async def unread(frame: FrameRef) -> None:
-        reads.append(frame)
-        raise DerivedUnread(code="upstream_error", retryable=True, detail=frame.spec_id)
-
-    monkeypatch.setattr(rolling_cards, "derived_recipe", unread)
+    path = f"/v2/datasets/{ref.spec_id}"
+    rolling_scene.failures[path] = "service_unavailable"
     view = {
         "dimensions": [
             {"name": "stat_var", "values": [STAT_VAR], "total_count": 1},
@@ -4907,21 +4822,19 @@ async def test_a_select_refused_for_its_shape_reads_no_recipe(
     )
 
     assert result.code == "select_invalid"
-    assert reads == []
+    assert path not in rolling_scene.asked
 
 
 async def test_a_headline_on_a_frame_whose_recipe_is_pending_is_told_to_wait(
-    rolling_scene: Scene, monkeypatch: pytest.MonkeyPatch
+    rolling_scene: Scene,
 ) -> None:
     """A headline asked for its change reads whether its frame rolls. The recipe read
     fails in a way a retry may mend, and that refusal reaches the caller as it is:
     `rolling_replay_pending`, with its wait."""
     ref, _ = await rolling_scene.rolling()
 
-    async def unread(frame: FrameRef) -> None:
-        raise DerivedUnread(code="upstream_error", retryable=True, detail=frame.spec_id)
-
-    monkeypatch.setattr(rolling_cards, "derived_recipe", unread)
+    path = f"/v2/datasets/{ref.spec_id}"
+    rolling_scene.failures[path] = "service_unavailable"
     executor = _Rolling()
 
     result = await run_chart(

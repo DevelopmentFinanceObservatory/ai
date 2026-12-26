@@ -28,7 +28,6 @@ import harness.pipeline.surface.tool_surface as surface_module
 import httpx2
 import mcp.types as mt
 import pytest
-from analysis_mcp.runner.derived import DerivedUnread
 from common.materialisation.frame_ref import FrameRef
 from common.materialisation.stores.holder import set_store as set_frame_store
 from common.materialisation.stores.memory import InMemoryMaterialisationStore
@@ -130,6 +129,7 @@ from testkit.stub_transport import StubTransport
 
 from ...support.cards.rolling_cards import (
     WindowDefinitions,
+    one_reporter_ahead,
 )
 from ...support.pipeline.version_results import RECORDED_VERSION, version_facts, version_result
 from ...support.resolved_revision import resolved_revision
@@ -1049,10 +1049,10 @@ class _CardLineages:
         return None
 
 
-_FRAME_F = {"spec_id": "ops_" + "6" * 32, "content_version": "ocv_" + "6" * 32}
+_FRAME_F = {"spec_id": "spec_" + "6" * 32, "content_version": "cv_" + "6" * 32}
 _KEY_F = (_FRAME_F["spec_id"], _FRAME_F["content_version"])
 # A frame no card was drawn from.
-_FRAME_G = {"spec_id": "ops_" + "b" * 32, "content_version": "ocv_" + "b" * 32}
+_FRAME_G = {"spec_id": "spec_" + "b" * 32, "content_version": "cv_" + "b" * 32}
 
 
 def _cited(ref: Mapping[str, str], source: str) -> dict[str, Any]:
@@ -1263,15 +1263,15 @@ async def test_a_card_drawn_after_a_restore_states_the_warnings_its_frames_step_
     """A card drawn on frame F, whose step raised `reporters_summed`, commits
     that warning with its lineage. A second card on F, drawn by an executor
     whose store lacks F, restores the stored lineage and states the warning
-    when the read of F's derived-manifest warnings fails."""
+    when the native frame trace cannot be recovered."""
     scripted_presentation_client([_written_on_f("cmp_1"), _written_on_f("cmp_2")])
     current_conversation_key.set(("principal", current_conversation_id.get()))
     conversation = current_conversation_id.get()
 
-    async def read_warnings(ref: FrameRef) -> list[dict[str, Any]]:
-        raise DerivedUnread(code="upstream_error", retryable=True, detail="no answer")
+    async def read_trace(*args: Any, **kwargs: Any) -> dict[str, Any]:
+        return {}
 
-    monkeypatch.setattr(summaries_, "derived_warnings", read_warnings)
+    monkeypatch.setattr(summaries_, "stored_derivation", read_trace)
     drawn = _drawn_on_f()
     lineage_f = drawn.get(conversation=conversation, **_FRAME_F)
     assert lineage_f is not None
@@ -1554,24 +1554,17 @@ async def test_the_executor_relays_a_platform_write_refusal_as_a_service_refusal
     assert "comparable_units_required" in refusal["advice"]
 
 
-async def test_describe_frame_refuses_a_frame_whose_recipe_read_may_mend_as_transient(
+async def test_describe_frame_refuses_a_frame_whose_version_may_be_read_on_retry(
     scripted_presentation_client: Callable[[list[Any]], _ScriptedMcpClient],
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Whether a derived frame rolls is unknown while its recipe read fails in a
-    way a retry may mend, so the description is refused as a transient failure of
-    the description, not of a card."""
-
-    async def unread(ref: Any) -> None:
-        raise DerivedUnread(code="upstream_error", retryable=True, detail="dfo-apis timed out")
-
-    monkeypatch.setattr("harness.cards.rolling.cards.derived_recipe", unread)
+    """An unavailable native version leaves rolling status unknown."""
     scripted_presentation_client([_tool_result({"columns": []}) for _ in range(5)])
-    # The executor retries a refusal of this mode; the sleeps are not waited.
     executor = McpExecutor(settings=Settings(), sleep=_Sleeps())
-    frame_ref = {"spec_id": "ops_" + "1" * 32, "content_version": "ocv_" + "1" * 32}
-
-    result = await executor(tool="describe_frame", args={"frame_ref": frame_ref})
+    async with one_reporter_ahead() as scene:
+        frame, _ = await scene.rolling()
+        path = f"/v2/datasets/{frame.spec_id}/versions/{frame.content_version}"
+        scene.failures[path] = "service_unavailable"
+        result = await executor(tool="describe_frame", args={"frame_ref": frame.model_dump()})
 
     assert result["outcome"] == "refusal"
     refusal = result["refusal"]
@@ -1580,43 +1573,26 @@ async def test_describe_frame_refuses_a_frame_whose_recipe_read_may_mend_as_tran
         "retry_after_delay",
     )
     assert "card" not in refusal["message"]
+    assert path in scene.asked
 
 
-async def test_describe_frame_refuses_a_rolling_frame_with_no_anchor_as_a_card_on_it(
+async def test_describe_frame_and_write_refuse_a_calculation_whose_input_is_missing(
     scripted_presentation_client: Callable[[list[Any]], _ScriptedMcpClient],
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A rolling recipe with a null anchor is refused for good to a card written
-    on it (`RollingCards.frame`), and its description meets the same refusal."""
-    spec = "spec_" + "a" * 32
-    root = {"spec_id": spec, "content_version": "cv_" + "1" * 32}
-    recipe = {
-        "tree": {
-            "op_spec": {
-                "verb": "filter",
-                "parameters": {"rolling": {"population": [{"spec_id": spec, "bindings": {}}]}},
-            },
-            "inputs": {"frame_ref": {"root": 0, "frame": root}},
-        },
-        "roots": [{"dataset": root, "frame": root, "options": {}}],
-        "anchor": None,
-    }
-
-    async def anchorless(ref: Any) -> dict[str, Any]:
-        del ref
-        return recipe
-
-    monkeypatch.setattr("harness.cards.rolling.cards.derived_recipe", anchorless)
     scripted_presentation_client([_tool_result({"columns": []})])
     executor = McpExecutor(settings=Settings())
-    frame_ref = {"spec_id": "ops_" + "1" * 32, "content_version": "ocv_" + "1" * 32}
-
-    result = await executor(tool="describe_frame", args={"frame_ref": frame_ref})
+    async with one_reporter_ahead() as scene:
+        frame, _ = await scene.rolling()
+        root = await scene.root()
+        del scene.definitions[root.spec_id]
+        frame_ref = frame.model_dump()
+        result = await executor(tool="describe_frame", args={"frame_ref": frame_ref})
+        written = await executor(tool="write_component", args={"intent": {"frame_ref": frame_ref}})
 
     assert result["outcome"] == "refusal"
     assert result["refusal"]["code"] == "rolling_replay_refused"
-    written = await executor(tool="write_component", args={"intent": {"frame_ref": frame_ref}})
     assert written["refusal"]["code"] == result["refusal"]["code"]
+    assert f"/v2/datasets/{root.spec_id}" in scene.asked
 
 
 class _ScriptedMcpClient:
@@ -1838,7 +1814,7 @@ _REPORTERS_SUMMED = {
 _COVERAGE_GAP = {"code": "coverage_gap", "severity": "warn", "message": "2023 is provisional"}
 
 
-_READ_FAILS = DerivedUnread(code="upstream_error", retryable=True, detail="no answer")
+_READ_FAILS = OSError("the frame store did not answer")
 
 
 def _warned(ref: Mapping[str, str], warnings: list[dict[str, Any]]) -> dict[str, Any]:
@@ -1876,21 +1852,16 @@ def _warned(ref: Mapping[str, str], warnings: list[dict[str, Any]]) -> dict[str,
         ),
     ],
 )
-async def test_a_card_over_a_derived_frame_states_the_warnings_its_manifest_serves(
-    monkeypatch: pytest.MonkeyPatch,
+async def test_a_card_over_a_derived_frame_states_native_version_warnings(
     caplog: pytest.LogCaptureFixture,
     retrieval_warnings: list[dict[str, Any]],
     recorded: list[dict[str, Any]],
-    served: list[dict[str, Any]] | DerivedUnread,
+    served: list[dict[str, Any]] | OSError,
     codes: list[str],
 ) -> None:
-    """A card over an analysis (`ops_`) frame states the warnings dfo-apis serves
-    in the frame's derived manifest, then those the step that produced the
-    frame raised, after its retrievals' own, each code and message once, reading the
-    manifest once. A failed read still renders the card, with its retrievals'
-    warnings and the step's, and logs the frame."""
+    """Merge version, step, and retrieval warnings even if the native trace is unreadable."""
     retrieval = {"spec_id": "spec_" + "1" * 32, "content_version": "cv_" + "1" * 32}
-    derived = {"spec_id": "ops_" + "2" * 32, "content_version": "ocv_" + "2" * 32}
+    derived = {"spec_id": "spec_" + "2" * 32, "content_version": "cv_" + "2" * 32}
     store = ProvenanceStore()
     conversation = current_conversation_id.get()
     store.put(
@@ -1904,26 +1875,40 @@ async def test_a_card_over_a_derived_frame_states_the_warnings_its_manifest_serv
     )
     reads: list[FrameRef] = []
 
-    async def read_manifest(ref: FrameRef) -> dict[str, Any]:
-        reads.append(ref)
-        if isinstance(served, DerivedUnread):
-            raise served
-        return {"recipe": None, "warnings": served}
+    class VersionStore(InMemoryMaterialisationStore):
+        async def get_trace(self, ref: FrameRef) -> MaterialisationTrace | None:
+            reads.append(ref)
+            if isinstance(served, OSError):
+                raise served
+            return await super().get_trace(ref)
 
-    monkeypatch.setattr("harness.cards.frames.legacy.derived.read_derived_manifest", read_manifest)
+    frame_store = VersionStore()
+    if not isinstance(served, OSError):
+        rows = Frame.build(
+            role_keys=[], rows=[{"stat_var": "dcid:S", "time_period": "2022", "value": 1.0}]
+        )
+        warnings = [{**warning, "detail": warning["message"]} for warning in served]
+        trace = MaterialisationTrace(
+            upstream_trace={}, **derived, v2_version=True, derivation={"warnings": warnings}
+        )
+        await frame_store.put(FrameRef(**derived), frame=rows, trace=trace, writer="test")
     executor = McpExecutor(settings=Settings(), provenance=store)
     envelope = resolved_revision("line_chart", component_id="cmp_1", revision=1, frame_ref=derived)
 
-    with caplog.at_level(logging.WARNING, logger=summaries.logger.name):
-        component = await _assembled_component(
-            executor, reply={"component_id": "cmp_1", "revision": 1}, envelope=envelope
-        )
+    set_frame_store(frame_store)
+    try:
+        with caplog.at_level(logging.WARNING, logger=summaries.logger.name):
+            component = await _assembled_component(
+                executor, reply={"component_id": "cmp_1", "revision": 1}, envelope=envelope
+            )
+    finally:
+        set_frame_store(None)
 
     assert component is not None
     assert [warning["code"] for warning in component["provenance"]["warnings"]] == codes
     assert reads == [FrameRef.model_validate(derived)]
     logged = [record for record in caplog.records if derived["spec_id"] in record.getMessage()]
-    assert bool(logged) is isinstance(served, DerivedUnread)
+    assert bool(logged) is isinstance(served, OSError)
 
 
 async def test_a_card_gives_each_reason_members_were_left_out_as_its_step_words_it() -> None:

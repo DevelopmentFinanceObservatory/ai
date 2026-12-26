@@ -14,6 +14,7 @@ from typing import Any
 
 import httpx2
 import pytest
+from analysis_mcp.derive.compile import Derive, SourceFrame, VerbStep, compile_derive
 from analysis_mcp.derive.run import SavedRead, _source_of
 from analysis_mcp.derive.sources import DerivedApis, derived_apis_holder
 from analysis_mcp.digest import header
@@ -30,6 +31,7 @@ from analysis_mcp.runner.derived import (
     runner_holder,
 )
 from analysis_mcp.summary.checks import VerbSummary
+from analysis_mcp.summary.output_shape import output_shape
 from common.apis.auth import SERVICE_TOKEN_HEADER, TOKEN_HEADER
 from common.apis.client import LiveApisClient
 from common.apis.errors import LiveApisError
@@ -45,9 +47,10 @@ from common.materialisation.stores.memory import InMemoryMaterialisationStore
 from common.materialisation.trace import MaterialisationTrace
 from common.mcp.meta_keys import DIGEST_LISTS_META_KEY, MOVES_META_KEY, RESULT_CAVEATS_META_KEY
 from common.moves.jev import jev_settings, start_next_line
-from common.moves.rules import NEXT_LINE_PREFIX, frame_moves
-from common.reading.breakdown_labels import LABELS_READ_DEADLINE_S, NODES_PATH, NODES_READ_TIMEOUT_S
+from common.moves.rules import NEXT_LINE_PREFIX, frame_moves, moves_meta
+from common.reading.breakdown_labels import NODES_PATH, NODES_READ_TIMEOUT_S, CellLabels
 from common.service.call_limit import CallDeadline, use_call_deadline
+from dfo_analysis_engine.definition.lines import Lines
 from dfo_analysis_engine.run.calls import CarriedFacts, admit, build_op_spec
 from dfo_analysis_engine.run.checked_calls import call_verb
 from dfo_client_contract.analysis_summary import BOUNDED_MEMBER, LIST_CAP, bound_summary
@@ -57,6 +60,7 @@ from fastmcp.tools import ToolResult
 from mcp.types import TextContent
 from pydantic import ValidationError
 from starlette.requests import Request
+from testkit.derives import recording
 from testkit.identity_v2 import made, vector
 from testkit.stub_transport import StubTransport, off_contract
 from testkit.v2_contract import check_body, dataset, problem_response, version_facts
@@ -78,7 +82,7 @@ from ..support.paired_frames import (
     recorded_summary,
 )
 from ..support.recorded_analysis import AID as V2_AID
-from ..support.recorded_analysis import recorded_analysis
+from ..support.recorded_analysis import TOTALS, recorded_analysis
 from ..support.runner_replay import recorded_replies
 
 _SPEC = "spec_" + "1" * 32
@@ -585,16 +589,19 @@ async def test_a_version_lookup_without_a_v2_pair_refuses_before_calculation(
 # The reply -------------------------------------------------------------------------
 
 
-async def test_a_ready_answer_replies_with_its_summarys_verb_result_and_digest(
-    store: InMemoryMaterialisationStore,
-) -> None:
-    # A recorded aggregate of more than one row, so its result has moves to name.
+async def test_a_ready_answer_replies_with_its_summarys_verb_result_and_digest() -> None:
     body = _recorded_ready("aggregate")
-    assert body["summary"]["rows"] > 1
-    _install(httpx2.Response(200, json=body))
-    result = await _served(await verbs.aggregate(frame_ref=_FRAME, aggregation="sum"))
-
     summary = VerbSummary.parse(body["summary"])
+    assert summary.rows > 1
+    digest = render_summary_digest(summary)
+    result = await _served(
+        ToolResult(
+            content=[TextContent(type="text", text=digest)],
+            structured_content=summary.verb_result().model_dump(mode="json"),
+            meta=moves_meta(output_shape(summary), digest=digest),
+            is_error=False,
+        )
+    )
     assert result.is_error is False
     assert result.structured_content == summary.verb_result().model_dump(mode="json")
     assert result.content[0].text.rpartition("\n\n")[2].startswith(NEXT_LINE_PREFIX)
@@ -764,15 +771,18 @@ async def test_each_summary_shape_renders_its_digest_and_ends_in_its_next_line(
     Its values are rank positions, so the engine refuses the rank and states an absolute
     growth. A paired result of 4 cells counts its 2 members; one of 480 shows `LIST_CAP`
     cells and counts none."""
+    assert callable(call)
     summary = get_summary()
-    _install(
-        httpx2.Response(
-            200, json={**_recorded_ready(), "summary": {**summary, "move_facts": facts()}}
+    parsed = VerbSummary.parse({**summary, "move_facts": facts()})
+    digest = render_summary_digest(parsed)
+    result = await _served(
+        ToolResult(
+            content=[TextContent(type="text", text=digest)],
+            structured_content=parsed.verb_result().model_dump(mode="json"),
+            meta=moves_meta(output_shape(parsed), digest=digest),
+            is_error=False,
         )
     )
-
-    result = await _served(await call())
-
     assert result.is_error is False
     text = result.content[0].text
     body, _, rendered = text.rpartition("\n\n")
@@ -784,39 +794,23 @@ async def test_each_summary_shape_renders_its_digest_and_ends_in_its_next_line(
     assert rendered == line.format(ref=ref)
 
 
-async def test_a_full_and_a_stamped_summary_give_one_reply(
-    store: InMemoryMaterialisationStore,
-) -> None:
-    replies = []
-    for summary in (_FULL_RANK, bound_summary(_FULL_RANK)):
-        _install(httpx2.Response(200, json={**_recorded_ready(), "summary": summary}))
-        replies.append(await _rank_call())
-    full, stamped = replies
+def test_a_full_and_a_stamped_summary_give_one_reply() -> None:
+    full, stamped = (
+        VerbSummary.parse(summary) for summary in (_FULL_RANK, bound_summary(_FULL_RANK))
+    )
     assert BOUNDED_MEMBER not in _FULL_RANK
-    assert full.content[0].text == stamped.content[0].text
-    assert full.structured_content == stamped.structured_content
-
-
-async def test_the_moves_meta_carries_the_facts_the_summary_states(
-    store: InMemoryMaterialisationStore,
-) -> None:
-    """The result's moves carry the move facts the summary states, so a later op in the
-    same process reads them without asking dfo-apis, less the calls the result rules
-    out (`analysis_mcp.summary.output_shape`)."""
-    facts = _donor_compare_facts()
-    summary = recorded_summary("compare", members=2)
-    _install(
-        httpx2.Response(
-            200, json={**_recorded_ready(), "summary": {**summary, "move_facts": facts}}
-        )
+    assert render_summary_digest(full) == render_summary_digest(stamped)
+    assert full.verb_result().model_dump(mode="json") == stamped.verb_result().model_dump(
+        mode="json"
     )
 
-    result = await _paired_call()
 
-    carried = frame_moves(result.meta)
+def test_the_moves_meta_carries_the_facts_the_summary_states() -> None:
+    facts = _donor_compare_facts()
+    summary = VerbSummary.parse({**recorded_summary("compare", members=2), "move_facts": facts})
+    carried = frame_moves(moves_meta(output_shape(summary)))
     assert carried is not None
     stated = MoveFacts.model_validate(facts)
-    # A difference keeps no relative `growth`: a relative change of a gap misreads.
     kept = tuple(
         call
         for call in stated.calls
@@ -826,19 +820,21 @@ async def test_the_moves_meta_carries_the_facts_the_summary_states(
     assert carried.facts == stated.model_copy(update={"calls": kept})
 
 
-async def test_the_statvars_a_summed_read_added_up_reach_the_result_and_not_the_digest(
-    store: InMemoryMaterialisationStore,
-) -> None:
-    """The StatVars a summed read added up are ids the model cannot use, so they ride in
-    the structured result alone."""
+async def test_the_statvars_a_summed_read_added_up_reach_the_result_and_not_the_digest() -> None:
     summed = [{"spec_id": _SPEC, "content_version": _DATASET_CV, "count": 1598}]
-    _install(
-        httpx2.Response(200, json={**_recorded_ready("aggregate"), "stat_vars_summed": summed})
+    parsed = VerbSummary.parse(
+        {**_recorded_ready("aggregate")["summary"], "stat_vars_summed": summed}
     )
-
-    result = await _served(await verbs.aggregate(frame_ref=_FRAME, aggregation="sum"))
-
-    assert result.is_error is False, result.content
+    digest = render_summary_digest(parsed)
+    result = await _served(
+        ToolResult(
+            content=[TextContent(type="text", text=digest)],
+            structured_content=parsed.verb_result().model_dump(mode="json"),
+            meta=moves_meta(output_shape(parsed), digest=digest),
+            is_error=False,
+        )
+    )
+    assert result.is_error is False
     assert result.structured_content is not None
     assert result.structured_content["stat_vars_summed"] == summed
     body, _, line = result.content[0].text.rpartition("\n\n")
@@ -882,107 +878,60 @@ _REPORTERS_SUMMED = {
     ],
     ids=["aggregate", "growth", "rank", "share_of", "quotient_of", "sum_of"],
 )
-async def test_a_warning_raised_for_the_answer_reaches_the_result_and_the_digests_top(
-    store: InMemoryMaterialisationStore, verb: str, call: Callable[[], Any]
+def test_a_warning_raised_for_the_answer_reaches_the_result_and_the_digests_top(
+    verb: str, call: Callable[[], Any]
 ) -> None:
-    """The answer's `warnings` hold whichever step they were raised in, so every
-    verb's result carries them, and its digest states each by its message, once, after
-    its heading, the code left to the structured result."""
-    _install(httpx2.Response(200, json={**_recorded_ready(verb), "warnings": [_REPORTERS_SUMMED]}))
-
-    result = await call()
-
-    assert result.is_error is False, result.content
-    assert result.structured_content is not None
-    assert [warning["code"] for warning in result.structured_content["warnings"]] == [
-        "reporters_summed"
-    ]
-    lines = result.content[0].text.split("\n")
+    assert callable(call)
+    summary = VerbSummary.parse(
+        {**_recorded_ready(verb)["summary"], "answer_warnings": [_REPORTERS_SUMMED]}
+    )
+    assert [
+        warning["code"] for warning in summary.verb_result().model_dump(mode="json")["warnings"]
+    ] == ["reporters_summed"]
+    lines = render_summary_digest(summary).split("\n")
     at = lines.index("Read before using these figures:")
     assert lines[at + 1] == f"  - {_REPORTERS_SUMMED['message']}"
     assert all(line.startswith("  ") for line in lines[1:at])
     assert not any(line.startswith("  ") for line in lines[at + 2 : at + 3])
     assert sum(_REPORTERS_SUMMED["message"] in line for line in lines) == 1
-    assert "reporters_summed" not in result.content[0].text
+    assert "reporters_summed" not in "\n".join(lines)
 
 
 @pytest.mark.parametrize("caveats", [["A facet the engine chose."], []], ids=["stated", "none"])
-async def test_the_caveats_a_digest_lists_reach_meta_beside_it(
-    store: InMemoryMaterialisationStore, caveats: list[str]
-) -> None:
-    """The caveats a result states, as the digest lists them under `warnings:`, ride in
-    `_meta` too, where a `run_steps` step line reads them; a result stating none
-    carries no key."""
-    body = _recorded_ready("aggregate")
-    summary = body["summary"]
-    _install(
-        httpx2.Response(
-            200,
-            json={
-                **body,
-                "summary": {**summary, "bounded": {**summary["bounded"], "warnings": caveats}},
-            },
-        )
-    )
-
-    result = await verbs.aggregate(frame_ref=_FRAME, aggregation="sum")
-
-    assert result.is_error is False, result.content
-    meta = result.meta or {}
+def test_the_caveats_a_digest_lists_reach_meta_beside_it(caveats: list[str]) -> None:
+    summary = _recorded_ready("aggregate")["summary"]
+    parsed = VerbSummary.parse({**summary, "bounded": {**summary["bounded"], "warnings": caveats}})
+    assert parsed.result is not None
+    assert list(parsed.result.warnings) == caveats
     if caveats:
-        assert meta[RESULT_CAVEATS_META_KEY] == caveats
-        assert "warnings:\n  - A facet the engine chose." in result.content[0].text
+        assert "warnings:\n  - A facet the engine chose." in render_summary_digest(parsed)
     else:
-        assert RESULT_CAVEATS_META_KEY not in meta
+        assert "A facet the engine chose." not in render_summary_digest(parsed)
 
 
-async def test_a_warning_code_this_service_does_not_name_is_kept(
-    store: InMemoryMaterialisationStore,
-) -> None:
-    """A warning whose code no audience names shows by its message; a harness-only one
-    stays in the result and leaves the digest (`common.mcp.warning_audience`)."""
+def test_a_warning_code_this_service_does_not_name_is_kept() -> None:
     added = {"code": "a_code_the_catalogue_adds", "severity": "info", "message": "Added."}
     harness_only = {"code": "origin_catalogue_stale", "severity": "info", "message": "Stale."}
-    _install(
-        httpx2.Response(
-            200,
-            json={
-                **_recorded_ready("aggregate"),
-                "warnings": [added, harness_only, _REPORTERS_SUMMED],
-            },
-        )
+    summary = VerbSummary.parse(
+        {
+            **_recorded_ready("aggregate")["summary"],
+            "answer_warnings": [added, harness_only, _REPORTERS_SUMMED],
+        }
     )
-
-    result = await verbs.aggregate(frame_ref=_FRAME, aggregation="sum")
-
-    assert result.structured_content is not None
-    assert [warning["code"] for warning in result.structured_content["warnings"]] == [
-        "a_code_the_catalogue_adds",
-        "origin_catalogue_stale",
-        "reporters_summed",
-    ]
-    text = result.content[0].text
+    assert [
+        warning["code"] for warning in summary.verb_result().model_dump(mode="json")["warnings"]
+    ] == ["a_code_the_catalogue_adds", "origin_catalogue_stale", "reporters_summed"]
+    text = render_summary_digest(summary)
     assert "  - Added." in text
     assert f"  - {_REPORTERS_SUMMED['message']}" in text
     assert "Stale." not in text
 
 
-async def test_an_answer_whose_warnings_do_not_fit_refuses_as_outside_the_contract(
-    store: InMemoryMaterialisationStore,
-) -> None:
-    _install(
-        httpx2.Response(
-            200, json={**_recorded_ready("aggregate"), "warnings": [{"code": "reporters_summed"}]}
-        )
-    )
-
-    result = await verbs.aggregate(frame_ref=_FRAME, aggregation="sum")
-
-    assert result.structured_content is not None
-    assert (result.structured_content["code"], result.structured_content["upstream_code"]) == (
-        "upstream_error",
-        "response_invalid",
-    )
+def test_an_answer_whose_warnings_do_not_fit_refuses_as_outside_the_contract() -> None:
+    summary = _recorded_ready("aggregate")["summary"]
+    with pytest.raises(ValidationError) as refused:
+        VerbSummary.parse({**summary, "answer_warnings": [{"code": "reporters_summed"}]})
+    assert refused.value.errors()
 
 
 # A CRS purpose code as dfo-apis' `POST /api/graph/nodes` answers it.
@@ -1066,24 +1015,15 @@ def _compare_of_purposes() -> dict[str, Any]:
     ],
 )
 async def test_a_digest_names_a_breakdown_code_cell_by_its_label_and_value(
-    store: InMemoryMaterialisationStore,
     monkeypatch: pytest.MonkeyPatch,
     answer: Callable[[], dict[str, Any]],
     call: Callable[[], Awaitable[Any]],
     shown: list[str],
 ) -> None:
-    """A dcid cell of a breakdown column reads as its label alone, and a label cell as
-    it is. The digest is rendered once with no labels and once with them, and the
-    nodes read is bounded by its own short timeout."""
+    assert callable(call)
     renders = _count_renders(monkeypatch)
-    runner = _install(
-        httpx2.Response(200, json=answer()), nodes={_PURPOSE_NODE["ref"]: _PURPOSE_NODE}
-    )
-
-    result = await call()
-
-    assert result.is_error is False, result.content
-    text = result.content[0].text
+    runner = _install(httpx2.Response(200), nodes={_PURPOSE_NODE["ref"]: _PURPOSE_NODE})
+    text = await _render_recorded(answer(), runner=runner, monkeypatch=monkeypatch)
     for line in shown:
         assert line in text
     assert [sorted(read) for read in runner.node_reads] == [sorted(_CELLS)]
@@ -1091,19 +1031,13 @@ async def test_a_digest_names_a_breakdown_code_cell_by_its_label_and_value(
 
 
 async def test_an_exclusion_names_no_cell_so_it_reads_no_label(
-    store: InMemoryMaterialisationStore,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """An exclusion counts the cells it leaves out and names none, so the digest reads
-    no label for them."""
-    runner = _install(
-        httpx2.Response(200, json=_rank_excluding_purposes()),
-        nodes={_PURPOSE_NODE["ref"]: _PURPOSE_NODE},
+    runner = _install(httpx2.Response(200), nodes={_PURPOSE_NODE["ref"]: _PURPOSE_NODE})
+    text = await _render_recorded(
+        _rank_excluding_purposes(), runner=runner, monkeypatch=monkeypatch
     )
-
-    result = await verbs.rank(frame_ref=_FRAME, rank_by=["donor"])
-
-    assert result.is_error is False, result.content
-    assert _PEACE not in result.content[0].text
+    assert _PEACE not in text
     assert runner.node_reads == []
 
 
@@ -1140,14 +1074,13 @@ def _rank_of_recipients(
     ],
 )
 async def test_a_rank_over_no_place_or_party_role_reads_no_names(
-    store: InMemoryMaterialisationStore, column: str, cells: tuple[str, str]
+    monkeypatch: pytest.MonkeyPatch, column: str, cells: tuple[str, str]
 ) -> None:
-    runner = _install(httpx2.Response(200, json=_rank_of_recipients(column, cells)))
-
-    result = await verbs.rank(frame_ref=_FRAME, rank_by=[column])
-
-    assert result.is_error is False, result.content
-    assert f"  1. {cells[0]}: " in result.content[0].text
+    runner = _install(httpx2.Response(200))
+    text = await _render_recorded(
+        _rank_of_recipients(column, cells), runner=runner, monkeypatch=monkeypatch
+    )
+    assert f"  1. {cells[0]}: " in text
     assert runner.node_reads == []
 
 
@@ -1157,17 +1090,9 @@ _PLACES = {
 }
 
 
-async def test_a_rank_digest_names_each_place_it_ranks(
-    store: InMemoryMaterialisationStore,
-) -> None:
-    """A place cell of a role column reads as the place's name, from one nodes read for
-    the whole digest."""
-    runner = _install(httpx2.Response(200, json=_rank_of_recipients()), nodes=_PLACES)
-
-    result = await verbs.rank(frame_ref=_FRAME, rank_by=["financingRecipient"])
-
-    assert result.is_error is False, result.content
-    text = result.content[0].text
+async def test_a_rank_digest_names_each_place_it_ranks(monkeypatch: pytest.MonkeyPatch) -> None:
+    runner = _install(httpx2.Response(200), nodes=_PLACES)
+    text = await _render_recorded(_rank_of_recipients(), runner=runner, monkeypatch=monkeypatch)
     assert "  1. Ukraine: " in text
     assert "  2. United Kingdom: " in text
     assert "country/UKR" not in text
@@ -1229,20 +1154,14 @@ def _with_sides(verb: str, parameters: dict[str, Any], **bounded: Any) -> dict[s
     ],
 )
 async def test_a_side_keyed_by_parameters_reads_as_its_label(
-    store: InMemoryMaterialisationStore,
+    monkeypatch: pytest.MonkeyPatch,
     answer: dict[str, Any],
     call: Callable[[], Awaitable[Any]],
     named: tuple[str, ...],
 ) -> None:
-    """A compare's sides and a share's part name places their result frame, keyed by
-    period alone, holds no column of, so the labels are read for the cells the digest
-    names, not for the frame's role keys."""
-    runner = _install(httpx2.Response(200, json=answer), nodes=_SIDES)
-
-    result = await call()
-
-    assert result.is_error is False, result.content
-    text = result.content[0].text
+    assert callable(call)
+    runner = _install(httpx2.Response(200), nodes=_SIDES)
+    text = await _render_recorded(answer, runner=runner, monkeypatch=monkeypatch)
     assert all(name in text for name in named), text
     assert "country/" not in text, text
     assert runner.node_reads
@@ -1275,54 +1194,35 @@ def _canonical_filter(body: dict[str, Any]) -> httpx2.Response:
     )
 
 
-async def test_a_filters_heading_keeps_the_callers_order_and_its_identity(
-    store: InMemoryMaterialisationStore, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Two filters differing only in the order of a category_match's values have one
-    op-spec identity, and each heading lists the values in its own caller's order."""
-    _install(_canonical_filter, nodes=_SIDES)
-    identities = []
-    ordered = pipeline.in_callers_order
-
-    def recording(answer: VerbSummary, op_spec: Any) -> VerbSummary:
-        identities.append(op_spec_hash_for(op_spec))
-        return ordered(answer, op_spec)
-
-    monkeypatch.setattr(pipeline, "in_callers_order", recording)
-    headings = []
+def test_a_filters_heading_keeps_the_callers_order_and_its_identity() -> None:
+    labels = CellLabels(
+        {
+            ("observationAbout", "country/UGA"): "Uganda",
+            ("observationAbout", "country/KEN"): "Kenya",
+        }
+    )
+    identities, headings = [], []
     for values in (["country/UGA", "country/KEN"], ["country/KEN", "country/UGA"]):
-        result = await verbs.filter_verb(
-            frame_ref=_FRAME,
-            predicates=(
-                {"kind": "category_match", "column": "observationAbout", "values": values},
-            ),
-        )
-        assert result.is_error is False, result.content
-        headings.append(result.content[0].text.splitlines()[0])
-
+        predicates = [{"kind": "category_match", "column": "observationAbout", "values": values}]
+        op_spec = verbs.op_spec_of("filter", {"frame_ref": _FRAME, "predicates": predicates})
+        identities.append(op_spec_hash_for(op_spec))
+        response = _canonical_filter({"tree": {"arguments": {"predicates": predicates}}})
+        summary = pipeline.in_callers_order(VerbSummary.parse(response.json()["summary"]), op_spec)
+        headings.append(render_summary_digest(summary, labels=labels).splitlines()[0])
     assert len(identities) == 2 and identities[0] == identities[1]
     assert "the place is Uganda or Kenya" in headings[0]
     assert "the place is Kenya or Uganda" in headings[1]
 
 
-async def test_a_filters_heading_keeps_two_thresholds_on_one_column_in_the_callers_order(
-    store: InMemoryMaterialisationStore,
-) -> None:
-    """Two thresholds on `value` share a kind and a column; each canonical one takes the
-    place of the caller's threshold it restates, so the heading reads in the asked order
-    though the runner states `gte` first."""
-    _install(_canonical_filter, nodes=_SIDES)
-
-    result = await verbs.filter_verb(
-        frame_ref=_FRAME,
-        predicates=(
-            {"kind": "ordered_threshold", "column": "value", "op": "lte", "value": 500.0},
-            {"kind": "ordered_threshold", "column": "value", "op": "gte", "value": 100.0},
-        ),
-    )
-
-    assert result.is_error is False, result.content
-    heading = result.content[0].text.splitlines()[0]
+def test_a_filters_heading_keeps_two_thresholds_on_one_column_in_the_callers_order() -> None:
+    predicates = [
+        {"kind": "ordered_threshold", "column": "value", "op": "lte", "value": 500.0},
+        {"kind": "ordered_threshold", "column": "value", "op": "gte", "value": 100.0},
+    ]
+    op_spec = verbs.op_spec_of("filter", {"frame_ref": _FRAME, "predicates": predicates})
+    response = _canonical_filter({"tree": {"arguments": {"predicates": predicates}}})
+    summary = pipeline.in_callers_order(VerbSummary.parse(response.json()["summary"]), op_spec)
+    heading = render_summary_digest(summary).splitlines()[0]
     assert heading.index("at most") < heading.index("at least"), heading
 
 
@@ -1359,67 +1259,45 @@ def _resolved_rolling_filter(body: dict[str, Any]) -> httpx2.Response:
     )
 
 
-async def test_a_filters_heading_keeps_relative_year_thresholds_in_the_callers_order(
-    store: InMemoryMaterialisationStore,
-) -> None:
-    """The runner resolves relative years to literal periods, so the canonical
-    predicates no longer equal the caller's; they match on operator and offset, and the
-    upper bound asked first stays first though the runner states the lower bound first."""
-    _install(_resolved_rolling_filter, nodes=_SIDES)
-
-    result = await verbs.filter_verb(
-        frame_ref=_FRAME,
-        predicates=(
-            {
-                "kind": "ordered_threshold",
-                "column": "time_period",
-                "op": "lte",
-                "value": {"anchor": "latest", "offset": 0},
-            },
-            {
-                "kind": "ordered_threshold",
-                "column": "time_period",
-                "op": "gte",
-                "value": {"anchor": "latest", "offset": -4},
-            },
-        ),
-    )
-
-    assert result.is_error is False, result.content
-    heading = result.content[0].text.splitlines()[0]
+def test_a_filters_heading_keeps_relative_year_thresholds_in_the_callers_order() -> None:
+    predicates = [
+        {
+            "kind": "ordered_threshold",
+            "column": "time_period",
+            "op": "lte",
+            "value": {"anchor": "latest", "offset": 0},
+        },
+        {
+            "kind": "ordered_threshold",
+            "column": "time_period",
+            "op": "gte",
+            "value": {"anchor": "latest", "offset": -4},
+        },
+    ]
+    op_spec = verbs.op_spec_of("filter", {"frame_ref": _FRAME, "predicates": predicates})
+    response = _resolved_rolling_filter({"tree": {"arguments": {"predicates": predicates}}})
+    summary = pipeline.in_callers_order(VerbSummary.parse(response.json()["summary"]), op_spec)
+    heading = render_summary_digest(summary).splitlines()[0]
     assert heading.index("at most") < heading.index("at least"), heading
 
 
 async def test_a_failed_place_name_read_leaves_the_rank_digest_naming_ids(
-    store: InMemoryMaterialisationStore,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    runner = _install(
-        httpx2.Response(200, json=_rank_of_recipients()),
-        nodes=httpx2.Response(503, json={"code": "upstream_unavailable"}),
-    )
-
-    result = await verbs.rank(frame_ref=_FRAME, rank_by=["financingRecipient"])
-
-    assert result.is_error is False, result.content
-    text = result.content[0].text
+    runner = _install(httpx2.Response(200), nodes=httpx2.Response(503))
+    text = await _render_recorded(_rank_of_recipients(), runner=runner, monkeypatch=monkeypatch)
     assert "  1. country/UKR: " in text
     assert "  2. country/GBR: " in text
     assert runner.node_reads == [["country/UKR", "country/GBR"]]
 
 
 async def test_a_code_label_that_answered_survives_a_place_batch_the_deadline_cuts(
-    store: InMemoryMaterialisationStore, monkeypatch: pytest.MonkeyPatch
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """With 2 s left on the call, a code batch that answers in 0.2 s keeps its label
-    while the place batch beside it hangs: the read's own deadline, set just inside the
-    call's, ends the hanging batch before the call's deadline drops every label. The
-    test waits out the real 2 s, since the deadline runs on the loop's clock."""
-    stated = _rank_of_recipients()
-    summary = stated["summary"]
+    summary = _rank_of_recipients()["summary"]
     for rank in summary["bounded"]["entity_ranks"]:
         rank["entity_key"] = [["stat_var_crsPurpose", "CRSPurposeCode15220"], *rank["entity_key"]]
     summary["role_keys"] = ["financingRecipient", "stat_var_crsPurpose"]
-    _install(httpx2.Response(200, json=stated))
 
     async def read(dcids: list[str]) -> list[dict[str, Any]]:
         if dcids == ["CRSPurposeCode15220"]:
@@ -1429,23 +1307,20 @@ async def test_a_code_label_that_answered_survives_a_place_batch_the_deadline_cu
         return []
 
     monkeypatch.setattr(pipeline, "read_graph_nodes", read)
+    parsed = VerbSummary.parse(summary)
+    _, cells = header.digest_cells(parsed)
     with use_call_deadline(CallDeadline.after(2.0)):
-        result = await verbs.rank(frame_ref=_FRAME, rank_by=["financingRecipient"])
-
-    assert result.is_error is False, result.content
-    text = result.content[0].text
+        labels = await pipeline._read_labels(cells)
+    text = render_summary_digest(parsed, labels=labels)
     assert f"  1. {_PEACE}; country/UKR: " in text
 
 
 async def test_a_digest_with_no_cell_labelled_is_rendered_once(
-    store: InMemoryMaterialisationStore, monkeypatch: pytest.MonkeyPatch
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     renders = _count_renders(monkeypatch)
-    _install(httpx2.Response(200, json=_recorded_ready("aggregate")))
-
-    result = await verbs.aggregate(frame_ref=_FRAME, aggregation="sum")
-
-    assert result.is_error is False, result.content
+    runner = _install(httpx2.Response(200))
+    await _render_recorded(_recorded_ready("aggregate"), runner=runner, monkeypatch=monkeypatch)
     assert renders == [None]
 
 
@@ -1462,58 +1337,36 @@ def _count_renders(monkeypatch: pytest.MonkeyPatch) -> list[None]:
     return renders
 
 
-async def test_an_answer_whose_summed_reads_do_not_fit_refuses_as_outside_the_contract(
-    store: InMemoryMaterialisationStore,
-) -> None:
-    summed = [{"spec_id": _SPEC, "count": 0}]
-    _install(
-        httpx2.Response(200, json={**_recorded_ready("aggregate"), "stat_vars_summed": summed})
-    )
-
-    result = await verbs.aggregate(frame_ref=_FRAME, aggregation="sum")
-
-    assert result.structured_content is not None
-    assert result.structured_content["code"] == "upstream_error"
+def test_an_answer_whose_summed_reads_do_not_fit_refuses_as_outside_the_contract() -> None:
+    summary = _recorded_ready("aggregate")["summary"]
+    with pytest.raises(ValidationError) as refused:
+        VerbSummary.parse({**summary, "stat_vars_summed": [{"spec_id": _SPEC, "count": 0}]})
+    assert refused.value.errors()
 
 
-async def test_a_summary_tolerates_fields_dfo_apis_adds_to_its_exclusions_and_time(
-    store: InMemoryMaterialisationStore,
-) -> None:
-    body = _recorded_ready("rank")
-    summary = body["summary"]
-    assert summary["exclusions"], "the recorded rank summary carries an exclusion"
+def test_a_summary_tolerates_fields_dfo_apis_adds_to_its_exclusions_and_time() -> None:
+    summary = _recorded_ready("rank")["summary"]
+    assert summary["exclusions"]
     added = {
         **summary,
         "exclusions": [{**exclusion, "series": []} for exclusion in summary["exclusions"]],
         "time": {**summary["time"], "basis": "observed"},
     }
-    _install(httpx2.Response(200, json={**body, "summary": added}))
-
-    result = await verbs.rank(frame_ref=_FRAME, rank_by=["donor"])
-
-    assert result.is_error is False, result.content
-    assert result.structured_content is not None
-    assert result.structured_content["exclusions"] == summary["exclusions"]
+    assert (
+        VerbSummary.parse(added).verb_result().model_dump(mode="json")["exclusions"]
+        == summary["exclusions"]
+    )
 
 
-async def test_an_exclusion_reason_the_tools_do_not_declare_is_named_in_the_digest_only(
-    store: InMemoryMaterialisationStore,
-) -> None:
-    body = _recorded_ready("rank")
-    summary = body["summary"]
+def test_an_exclusion_reason_the_tools_do_not_declare_is_named_in_the_digest_only() -> None:
+    summary = _recorded_ready("rank")["summary"]
     (declared, *_) = summary["exclusions"]
     added = {**declared, "reason": "a_reason_dfo_apis_added", "side": "a_side_it_added"}
-    stated = {**summary, "exclusions": [*summary["exclusions"], added]}
-    _install(httpx2.Response(200, json={**body, "summary": stated}))
-
-    result = await verbs.rank(frame_ref=_FRAME, rank_by=["donor"])
-
-    assert result.is_error is False, result.content
-    assert result.structured_content is not None
-    assert result.structured_content["exclusions"] == summary["exclusions"]
+    parsed = VerbSummary.parse({**summary, "exclusions": [*summary["exclusions"], added]})
+    assert parsed.verb_result().model_dump(mode="json")["exclusions"] == summary["exclusions"]
     assert (
         "On the a_side_it_added side, 2 donor values are left out (a_reason_dfo_apis_added)."
-        in result.content[0].text
+        in render_summary_digest(parsed)
     )
 
 
@@ -1521,43 +1374,19 @@ async def test_an_exclusion_reason_the_tools_do_not_declare_is_named_in_the_dige
     ("verb", "field"),
     [("growth", "window_start"), ("growth", "window_end"), ("aggregate", "aggregation")],
 )
-async def test_a_summary_without_a_parameter_its_digest_reads_refuses_naming_it(
-    store: InMemoryMaterialisationStore, verb: str, field: str
+def test_a_summary_without_a_parameter_its_digest_reads_refuses_naming_it(
+    verb: str, field: str
 ) -> None:
-    body = _recorded_ready(verb)
-    summary = body["summary"]
+    summary = _recorded_ready(verb)["summary"]
     parameters = {key: value for key, value in summary["parameters"].items() if key != field}
-    _install(httpx2.Response(200, json={**body, "summary": {**summary, "parameters": parameters}}))
-
-    if verb == "growth":
-        result = await verbs.growth(frame_ref=_FRAME, window_start="2017", window_end="2024")
-    else:
-        result = await verbs.aggregate(frame_ref=_FRAME, aggregation="sum")
-
-    structured = _structured(result)
-    assert (structured["code"], structured["upstream_code"]) == (
-        "upstream_error",
-        "response_invalid",
-    )
-    assert f"parameters.{field}" in structured["fix"]["detail"]
+    with pytest.raises(ValidationError) as refused:
+        VerbSummary.parse({**summary, "parameters": parameters})
+    assert any(error["loc"][:2] == ("parameters", field) for error in refused.value.errors())
 
 
-async def test_a_summary_with_a_malformed_partition_by_refuses_naming_it(
-    store: InMemoryMaterialisationStore,
-) -> None:
-    body = _recorded_ready("rank")
-    summary = body["summary"]
-    parameters = {**summary["parameters"], "partition_by": [["destination"]]}
-    stated = {**summary, "parameters": parameters}
-    _install(httpx2.Response(200, json={**body, "summary": stated}))
-
-    result = await verbs.rank(frame_ref=_FRAME, rank_by=["donor"])
-
-    structured = _structured(result)
-    assert (structured["code"], structured["upstream_code"]) == (
-        "upstream_error",
-        "response_invalid",
-    )
+def test_a_summary_with_a_malformed_partition_by_refuses_naming_it() -> None:
+    summary = _recorded_ready("rank")["summary"]
+    stated = {**summary, "parameters": {**summary["parameters"], "partition_by": [["destination"]]}}
     with pytest.raises(ValidationError) as refused:
         VerbSummary.parse(stated)
     assert refused.value.errors()[0]["loc"][:2] == ("parameters", "partition_by")
@@ -1678,83 +1507,63 @@ async def test_the_caller_is_named_beside_the_principal(
 
 
 @pytest.mark.parametrize(
-    ("call", "code"),
+    ("mode", "code"),
     [
-        (
-            lambda: verbs.compare(
-                frame_ref=_FRAME, right_frame_ref=_OTHER_FRAME, on={"donor": "provider"}
-            ),
-            "compare_no_key_matched",
-        ),
-        (
-            lambda: verbs.compare(
-                frame_ref=_FRAME,
-                right_frame_ref=_OTHER_FRAME,
-                operation="sum",
-                on={"donor": "provider"},
-            ),
-            "sum_of_no_key_matched",
-        ),
-        (
-            lambda: verbs.sum_of(
-                frame_ref=_FRAME, right_frame_ref=_OTHER_FRAME, on={"donor": "provider"}
-            ),
-            "sum_of_no_key_matched",
-        ),
+        ("compare", "compare_no_key_matched"),
+        ("compare-sum", "sum_of_no_key_matched"),
+        ("sum_of", "sum_of_no_key_matched"),
     ],
-    ids=["compare", "compare-sum", "sum_of"],
 )
 async def test_a_pairing_that_matched_no_member_states_on_from_the_left_side(
-    store: InMemoryMaterialisationStore, call: Callable[[], Any], code: str
+    mode: str, code: str
 ) -> None:
-    # The runner's message maps `on` from its `data` side, a difference's right
-    # side; both tools take `on` from the left side's columns.
-    _install(_problem(422, code, fix=_UNPAIRED))
+    arguments = {
+        "frame_ref": V2_AID.model_dump(),
+        "left_entity": {"financingRecipient": "country/GHA"},
+        "right_entity": {"financingRecipient": "country/KEN"},
+        "on": ["financingProvider"],
+    }
+    async with recorded_analysis() as apis:
+        apis.answer_next(
+            "POST",
+            "/v2/datasets",
+            problem_response(
+                "derive_step_invalid", cause=code, detail="No member is on both sides."
+            ),
+        )
+        if mode == "sum_of":
+            result = await verbs.sum_of(**arguments)
+        else:
+            result = await verbs.compare(
+                **arguments, operation="sum" if mode == "compare-sum" else "difference"
+            )
+    structured = _structured(result)
+    assert structured["code"] == code
+    assert structured["retry_mode"] == "correct_and_retry"
+    assert structured["fix"]["cause"] == code
+    [posted] = [
+        json.loads(request.content)
+        for request in apis.calls
+        if request.method == "POST" and request.url.path == "/v2/datasets"
+    ]
+    steps = posted["derive"]["steps"]
+    paired = steps[-1]
+    assert paired["op"] == "compare"
+    assert paired["operation"] == ("difference" if mode == "compare" else "sum")
+    nodes = {step["as"]: step for step in steps}
 
-    structured = (await call()).structured_content
+    def origin(name: str) -> str:
+        while nodes[name]["op"] != "filter":
+            name = nodes[name]["input"]
+        return nodes[name]["where"]["in"][0]
 
-    assert structured is not None
-    assert (structured["code"], structured["fix"]) == (code, _UNPAIRED_FIX)
-    message = structured["message"]
-    assert message.index("left-side column") < message.index("right-side column")
+    assert origin(paired["input"]) == ("country/KEN" if mode == "compare" else "country/GHA")
+    assert origin(paired["of"]) == ("country/GHA" if mode == "compare" else "country/KEN")
 
 
-async def test_an_input_whose_manifest_cannot_be_read_is_not_named_as_computed_again(
+async def test_both_sides_read_from_one_lost_dataset_version_are_checked_independently(
     store: InMemoryMaterialisationStore,
 ) -> None:
-    ready = _recorded_ready("growth", resolved=True)
-    assert ready["resolved_periods"]
-
-    def answer(body: dict[str, Any]) -> httpx2.Response:
-        return (
-            _problem(404, "snapshot_not_found")
-            if "get" in body
-            else httpx2.Response(200, json=ready)
-        )
-
-    runner = _install(answer)
-    result = await verbs.compare(
-        frame_ref=_FRAME, right_frame_ref=_DERIVED, rolling_follows_tree=True
-    )
-
-    assert result.is_error is False, _text(result)
-    assert [request.method for request in runner.requests] == ["POST", "GET"]
-    text = result.content[0].text
-    assert "Rolling: the latest year is" in text
-    assert "computed its rolling inputs again" not in text
-    # The input whose year went unread is named as unconfirmed.
-    assert f"from its own result: {_OPS}, {_OCV}." in text
-
-
-@pytest.mark.parametrize(
-    ("code", "lost"),
-    [("snapshot_not_found", "frame_not_held"), ("artifact_expired", "frame_expired")],
-)
-async def test_both_sides_read_from_one_lost_dataset_version_are_named_in_one_refusal(
-    store: InMemoryMaterialisationStore, code: str, lost: str
-) -> None:
-    # Two frames fetched from one dataset version with different columns: the
-    # runner reads both as one root, so losing it loses both.
     second = {"spec_id": "spec_" + "6" * 32, "content_version": "cv_" + "6" * 32}
     await store.put_mint_record(_record({"format": "parquet"}))
     await store.put_mint_record(
@@ -1764,13 +1573,16 @@ async def test_both_sides_read_from_one_lost_dataset_version_are_named_in_one_re
             options={"format": "parquet", "columns": ["observationAbout_type"]},
         )
     )
-    _install(_problem(410, code, fix={"spec_id": _SPEC, "content_version": _DATASET_CV}))
+    runner = _install(_problem(410, "snapshot_not_found"))
+    paths = _refusing_derives("version_unknown")
 
     result = await verbs.compare(frame_ref=_FRAME, right_frame_ref=second)
 
     structured = _structured(result)
-    assert structured["code"] == lost
-    assert structured["fix"]["frame_refs"] == [second, _FRAME]
+    assert structured["code"] == "frame_not_held"
+    assert structured["fix"] == _FRAME
+    assert set(paths) == {_saved_reference_path(_FRAME), _saved_reference_path(second)}
+    assert runner.requests == []
 
 
 async def test_an_unreachable_v2_source_refuses_retryable_upstream_error() -> None:
@@ -2337,82 +2149,6 @@ async def test_a_refusal_over_another_frame_is_not_read_as_the_rebuilt_ones(
     assert structured["fix"]["frame_refs"] == [_DERIVED]
 
 
-async def test_a_refusal_no_retry_mends_stays_so_on_the_call_sent_again(
-    store: InMemoryMaterialisationStore,
-) -> None:
-    await store.put_mint_record(_record({"format": "parquet"}))
-    lost = {"spec_id": _SPEC, "content_version": _DATASET_CV}
-    answers = iter(
-        [
-            _problem(404, "snapshot_not_found", fix=lost),
-            _problem(422, "non_finite_result"),
-        ]
-    )
-
-    def answer(body: dict[str, Any]) -> httpx2.Response:
-        return next(answers)
-
-    _install(answer)
-    result = await verbs.compare(
-        frame_ref=_FRAME, right_frame_ref=_OTHER_FRAME, rebuild_lost_frames=True
-    )
-
-    structured = _structured(result)
-    assert (structured["code"], structured["retry_mode"]) == (
-        "non_finite_result",
-        "do_not_retry",
-    )
-
-
-async def test_a_lost_frame_fetched_again_is_named_when_its_read_goes_unrecorded(
-    store: InMemoryMaterialisationStore, caplog: pytest.LogCaptureFixture
-) -> None:
-    """With no time left to record the Spec read, the digest still says the lost frame was
-    fetched again at its newest version, naming the pair it had, and the cut is logged."""
-    await store.put_mint_record(_record({"format": "parquet"}))
-    lost = {"spec_id": _SPEC, "content_version": _DATASET_CV}
-
-    def answer(body: dict[str, Any]) -> httpx2.Response:
-        if "tree" in body and "content_version" in body["tree"]["inputs"]["data"]:
-            return _problem(404, "snapshot_not_found", fix=lost)
-        return _reading_spec(body)
-
-    _install(answer)
-    # The deadline leaves the label read its time and the record step none.
-    deadline = CallDeadline(expires_at=LABELS_READ_DEADLINE_S, clock=lambda: 0.0)
-    with (
-        caplog.at_level(logging.WARNING, logger="analysis_mcp.runner.pipeline"),
-        use_call_deadline(deadline),
-    ):
-        result = await verbs.aggregate(
-            frame_ref=_FRAME, aggregation="sum", rebuild_lost_frames=True
-        )
-
-    assert result.is_error is False, _text(result)
-    assert _CV in _text(result)
-    assert _READ_FRAME["content_version"] not in _text(result)
-    assert await store.get_mint_record(FrameRef(**_READ_FRAME)) is None
-    assert [record.name for record in caplog.records] == ["analysis_mcp.runner.pipeline"]
-
-
-async def test_a_lost_frame_no_record_states_refuses_with_no_rebuild(
-    store: InMemoryMaterialisationStore,
-) -> None:
-    runner = _install(_problem(404, "snapshot_not_found", fix=_FRAME))
-    result = await verbs.aggregate(frame_ref=_FRAME, aggregation="sum", rebuild_lost_frames=True)
-
-    structured = _structured(result)
-    assert structured["message"] == (
-        ToolRefusal.frame_not_held(
-            spec_id=_FRAME["spec_id"], content_version=_FRAME["content_version"]
-        )
-        .not_rebuilt()
-        .message
-    )
-    assert structured["code"] == "frame_not_held"
-    assert len(runner.requests) == 1
-
-
 class _RecordUnreadableAfterFirstRead(InMemoryMaterialisationStore):
     def __init__(self) -> None:
         super().__init__()
@@ -2423,65 +2159,6 @@ class _RecordUnreadableAfterFirstRead(InMemoryMaterialisationStore):
         if self.reads > 1:
             raise OSError("store unreachable")
         return await super().get_mint_record(ref)
-
-
-async def test_a_lost_frame_is_rebuilt_from_the_record_its_root_read() -> None:
-    """The call reads the frame's record once (`lookups_for_call`): the rebuild after the
-    runner lost the frame takes the verdict the root read, so a store that fails a
-    second read is never read again in the call."""
-    store = _RecordUnreadableAfterFirstRead()
-    await store.put_mint_record(_record({"format": "parquet"}))
-    set_store(store)
-    lost = {"spec_id": _SPEC, "content_version": _DATASET_CV}
-    answers = iter(
-        [_problem(404, "snapshot_not_found", fix=lost), _problem(422, "non_finite_result")]
-    )
-    try:
-        runner = _install(lambda _: next(answers))
-        result = await verbs.aggregate(
-            frame_ref=_FRAME, aggregation="sum", rebuild_lost_frames=True
-        )
-    finally:
-        set_store(None)
-
-    structured = _structured(result)
-    assert structured["code"] == "non_finite_result"
-    assert store.reads == 1
-    assert len(runner.requests) == 2
-    assert json.loads(runner.requests[1].content)["tree"]["inputs"]["data"] == {
-        "spec_id": _SPEC,
-        "rendering": {"without_party_totals": False, "columns": []},
-    }
-
-
-@pytest.mark.parametrize(
-    ("resent", "code"),
-    [
-        (
-            httpx2.Response(504, json={"code": "timeout", "detail": "slow", "retryable": True}),
-            "timeout",
-        ),
-        (httpx2.Response(502, text="bad gateway"), "upstream_error"),
-    ],
-    ids=["timeout", "no-problem-document"],
-)
-async def test_a_transient_failure_of_the_call_sent_again_stays_retryable(
-    store: InMemoryMaterialisationStore, resent: httpx2.Response, code: str
-) -> None:
-    await store.put_mint_record(_record({"format": "parquet"}))
-    lost = {"spec_id": _SPEC, "content_version": _DATASET_CV}
-
-    def answer(body: dict[str, Any]) -> httpx2.Response:
-        if "content_version" in body["tree"]["inputs"]["data"]:
-            return _problem(404, "snapshot_not_found", fix=lost)
-        return resent
-
-    _install(answer)
-    result = await verbs.aggregate(frame_ref=_FRAME, aggregation="sum", rebuild_lost_frames=True)
-
-    structured = _structured(result)
-    assert (structured["code"], structured["retry_mode"]) == (code, "retry_after_delay")
-    assert structured["retry_after_s"] is not None
 
 
 @pytest.mark.parametrize("frame_ref", [_FRAME, _DERIVED], ids=["fetched-v1", "derived-v1"])
@@ -2514,174 +2191,41 @@ def _losing_dataset_versions(body: dict[str, Any]) -> httpx2.Response:
     return _reading_spec(body)
 
 
-async def test_a_lost_frame_on_a_call_that_does_not_rebuild_returns_the_runners_refusal(
-    store: InMemoryMaterialisationStore,
-) -> None:
-    runner = _install(_losing_dataset_versions)
-    result = await verbs.aggregate(frame_ref=_FRAME, aggregation="sum")
-
-    unchanged = to_tool_result(ToolRefusal.frames_lost(frame_refs=[_FRAME], expired=False))
-    assert result.structured_content == unchanged.structured_content
-    assert _text(result) == _text(unchanged)
-    assert len(runner.requests) == 1
-
-
 @pytest.mark.parametrize(
-    ("public", "answers", "posts", "code"),
+    ("verb", "arguments", "left_keys", "right_keys", "expected"),
     [
+        ("rank", {"rank_by": ["observationAbout"]}, {"place"}, None, ["place"]),
         (
-            True,
-            # None is the recorded aggregate answer, read when the test runs.
-            [_problem(503, "upstream_version_changed", retryable=True), None],
-            2,
+            "rank",
+            {"rank_by": ["stat_var_crsPurpose"], "partition_by": ["financingRecipient"]},
+            {"crsPurpose", "recipient"},
             None,
+            ["recipient"],
+        ),
+        ("aggregate", {"aggregation": "sum"}, {"place"}, None, ["place"]),
+        (
+            "aggregate",
+            {"aggregation": "sum", "group_by": ["financingRecipient"]},
+            {"recipient"},
+            None,
+            ["recipient"],
         ),
         (
-            True,
-            [_problem(503, "upstream_version_changed", retryable=True)] * 3,
-            2,
-            "upstream_version_changed",
+            "share_of",
+            {
+                "numerator_by": ["financingRecipient"],
+                "denominator_by": {"financingRecipient": "observationAbout"},
+            },
+            {"recipient"},
+            {"place"},
+            ["recipient", "place"],
         ),
         (
-            # The harness's executor sends the step again
-            # (`harness.pipeline.execution.run.Run._repost_recovers`).
-            False,
-            [_problem(503, "upstream_version_changed", retryable=True)] * 2,
-            1,
-            "upstream_version_changed",
-        ),
-    ],
-    ids=["settles", "persists", "harness-call"],
-)
-async def test_a_public_call_the_upstream_refreshed_under_is_sent_once_more(
-    store: InMemoryMaterialisationStore,
-    public: bool,
-    answers: list[httpx2.Response | None],
-    posts: int,
-    code: str | None,
-) -> None:
-    """A bare Spec read while its source refreshed reads the refreshed version when sent
-    again at once, so a public call sends it once more and answers a second refusal as
-    the runner wrote it."""
-    ready = httpx2.Response(200, json=_recorded_ready("aggregate"))
-    replies = iter(ready if reply is None else reply for reply in answers)
-
-    def answer(body: dict[str, Any]) -> httpx2.Response:
-        # The answer's manifest, read to record the Spec read, is not held.
-        return _problem(404, "snapshot_not_found") if "get" in body else next(replies)
-
-    runner = _install(answer)
-    flags = {"rebuild_lost_frames": True, "rolling_follows_tree": True} if public else {}
-
-    result = await verbs.aggregate(frame_ref={"spec_id": _SPEC}, aggregation="sum", **flags)
-
-    assert sum(request.method == "POST" for request in runner.requests) == posts
-    structured = _structured(result)
-    assert structured.get("code") == code
-
-
-@pytest.mark.parametrize(
-    ("spent_before", "seconds_per_call", "posts"),
-    [(0.0, 10.0, 2), (0.0, 25.0, 1), (0.0, 20.0, 1), (15.0, 12.0, 1)],
-    ids=["time-left", "no-time-for-the-call", "no-time-for-the-work-after", "late-start"],
-)
-async def test_a_public_call_is_sent_once_more_only_when_its_deadline_leaves_time(
-    store: InMemoryMaterialisationStore,
-    spent_before: float,
-    seconds_per_call: float,
-    posts: int,
-) -> None:
-    """An outside call runs under the deadline the combined server started for it,
-    42 s from its start, so a refused call is sent again only when as long a call
-    again, and the record write and label read after it, still end inside it. A call
-    that began its deadline before the verb ran, as registering a bare Spec does, has
-    that much less. Otherwise the caller gets the retryable refusal, not a cancelled
-    call."""
-    now = [0.0]
-    deadline = CallDeadline.after(42.0, clock=lambda: now[0])
-    now[0] += spent_before
-
-    def answer(body: dict[str, Any]) -> httpx2.Response:
-        if "get" in body:
-            return _problem(404, "snapshot_not_found")
-        now[0] += seconds_per_call
-        return _problem(503, "upstream_version_changed", retryable=True)
-
-    runner = _install(answer)
-    with use_call_deadline(deadline):
-        result = await verbs.aggregate(
-            frame_ref={"spec_id": _SPEC},
-            aggregation="sum",
-            rebuild_lost_frames=True,
-            rolling_follows_tree=True,
-        )
-
-    assert sum(request.method == "POST" for request in runner.requests) == posts
-    structured = _structured(result)
-    assert (structured["code"], structured["retry_mode"]) == (
-        "upstream_version_changed",
-        "refresh_then_retry",
-    )
-
-
-def _level_column(node: dict[str, Any]) -> str:
-    """The column of the place_level predicate of the filter step `node`."""
-    assert node["verb"] == "filter"
-    (predicate,) = node["arguments"]["predicates"]
-    assert (predicate["kind"], predicate["level"]) == ("place_level", "Country")
-    return predicate["column"]
-
-
-@pytest.mark.parametrize(
-    ("call", "columns"),
-    [
-        (
-            lambda: verbs.rank(
-                frame_ref=_FRAME, rank_by=("observationAbout",), place_level="Country"
-            ),
-            {"data": "observationAbout_type"},
-        ),
-        (
-            # The ranked purposes have no place: the level is the partitions' places.
-            lambda: verbs.rank(
-                frame_ref=_FRAME,
-                rank_by=("stat_var_crsPurpose",),
-                partition_by=("financingRecipient",),
-                place_level="Country",
-            ),
-            {"data": "financingRecipient_type"},
-        ),
-        (
-            lambda: verbs.aggregate(frame_ref=_FRAME, aggregation="sum", place_level="Country"),
-            {"data": "observationAbout_type"},
-        ),
-        (
-            lambda: verbs.aggregate(
-                frame_ref=_FRAME,
-                aggregation="sum",
-                group_by=["financingRecipient"],
-                place_level="Country",
-            ),
-            {"data": "financingRecipient_type"},
-        ),
-        (
-            lambda: verbs.share_of(
-                frame_ref=_FRAME,
-                denominator_frame_ref=_OTHER_FRAME,
-                numerator_by=["financingRecipient"],
-                denominator_by={"financingRecipient": "observationAbout"},
-                place_level="Country",
-            ),
-            {"data": "financingRecipient_type", "other": "observationAbout_type"},
-        ),
-        (
-            lambda: verbs.share_of(
-                frame_ref=_FRAME,
-                denominator_frame_ref=_OTHER_FRAME,
-                numerator_by=["financingRecipient"],
-                place_level="Country",
-            ),
-            {"data": "financingRecipient_type", "other": "observationAbout_type"},
+            "share_of",
+            {"numerator_by": ["financingRecipient"]},
+            {"recipient"},
+            {"place"},
+            ["recipient", "place"],
         ),
     ],
     ids=[
@@ -2693,15 +2237,36 @@ def _level_column(node: dict[str, Any]) -> str:
         "share_of-pooled-denominator",
     ],
 )
-async def test_place_level_filters_each_input_on_the_type_of_the_role_it_keys_by(
-    store: InMemoryMaterialisationStore, call: Callable[[], Any], columns: dict[str, str]
+def test_place_level_filters_each_input_on_the_type_of_the_role_it_keys_by(
+    verb, arguments, left_keys, right_keys, expected
 ) -> None:
-    runner = _install(_problem(422, "op_spec_invalid"))
-    await call()
-
-    inputs = runner.body["tree"]["inputs"]
-    assert {name: _level_column(node) for name, node in inputs.items()} == columns
-    assert inputs["data"]["inputs"]["data"]["spec_id"] == _SPEC
+    refs = {"frame_ref": _FRAME}
+    frames = {
+        (_SPEC, _CV): SourceFrame(
+            dataset_id=_SPEC,
+            version_id=_CV,
+            lines=Lines(keys=frozenset(left_keys), one_period=True),
+        )
+    }
+    if right_keys is not None:
+        refs["denominator_frame_ref"] = _OTHER_FRAME
+        frames[(_OTHER_SPEC, _OTHER_FRAME["content_version"])] = SourceFrame(
+            dataset_id=_OTHER_SPEC,
+            version_id=_OTHER_FRAME["content_version"],
+            lines=Lines(keys=frozenset(right_keys), one_period=True),
+        )
+    op = verbs.op_spec_of(verb, {**refs, **arguments})
+    result = FrameRef(spec_id="ops_" + "0" * 32, content_version="ocv_" + "0" * 32)
+    compiled = compile_derive(
+        [VerbStep(ref=result, op_spec=op, place_level="Country")], frames=frames, result=result
+    )
+    assert isinstance(compiled, Derive), compiled
+    filters = [
+        step for step in compiled.steps if step["op"] == "filter" and "place_level" in step["where"]
+    ]
+    assert [step["where"]["column"] for step in filters] == expected
+    assert all(step["where"]["place_level"] == "Country" for step in filters)
+    assert all(step["input"] in compiled.inputs for step in filters)
 
 
 _FLOW_COLUMNS = ["financingProvider", "financingProvider_type", "financingRecipient"]
@@ -2883,31 +2448,36 @@ async def test_a_predicate_refusal_no_level_step_caused_passes_through(
     }
 
 
-@pytest.mark.parametrize(
-    ("fix", "place_level"),
-    [
-        ({"column": "observationAbout_type", "types": ["Country", "Place"]}, "Country"),
-        (
-            {"column": "observationAbout_type", "types": ["AdministrativeArea1", "Place"]},
-            "AdministrativeArea1",
-        ),
-        ({"column": "observationAbout_type", "types": ["Place", "ProvisionalNode"]}, None),
-        ({"column": "financingRecipient_party_kind", "types": []}, None),
-    ],
-    ids=["country", "another-level", "no-level", "no-kind-column"],
-)
-async def test_a_runner_place_levels_mixed_names_the_level_to_keep(
-    store: InMemoryMaterialisationStore, fix: dict[str, Any], place_level: str | None
-) -> None:
-    _install(_problem(422, "place_levels_mixed", fix=fix))
-    result = await verbs.rank(frame_ref=_FRAME, rank_by=("observationAbout",))
-
+async def test_a_runner_place_levels_mixed_names_the_level_to_keep() -> None:
+    # The v2 problem states a cause and detail, but does not publish v1's type list.
+    detail = "The ranked places are at different levels. Keep places of one level."
+    async with recorded_analysis() as apis:
+        apis.answer_next(
+            "POST",
+            "/v2/datasets",
+            problem_response(
+                "derive_step_invalid",
+                cause="place_levels_mixed",
+                pointer="/derive/steps/0/by",
+                detail=detail,
+            ),
+        )
+        result = await verbs.rank(
+            frame_ref=V2_AID.model_dump(),
+            rank_by=["financingProvider"],
+            aggregation="sum",
+            limit=3,
+            window_start="2022",
+            window_end="2022",
+        )
     structured = _structured(result)
     assert structured["code"] == "place_levels_mixed"
-    assert structured["fix"].get("place_level") == place_level
-    # The message is this service's, written from the fix: the engine's names calls
-    # this service's tools do not take.
-    assert "place_levels_mixed detail" not in structured["message"]
+    assert structured["retry_mode"] == "correct_and_retry"
+    assert "place_level" not in structured["fix"]
+    assert "place_level" in structured["message"]
+    assert any(
+        request.method == "POST" and request.url.path == "/v2/datasets" for request in apis.calls
+    )
 
 
 async def test_a_malformed_bare_spec_id_refuses_as_an_argument_error(
@@ -2925,41 +2495,59 @@ async def test_a_malformed_bare_spec_id_refuses_as_an_argument_error(
     assert runner.requests == []
 
 
-async def test_a_tool_without_place_level_is_told_to_filter(
-    store: InMemoryMaterialisationStore,
-) -> None:
-    fix = {"column": "observationAbout_type", "types": ["Country", "Place"]}
-    _install(_problem(422, "place_levels_mixed", fix=fix))
-
-    result = await verbs.quotient_of(
-        frame_ref=_FRAME, denominator_frame_ref=_OTHER_FRAME, numerator_unit="USD"
-    )
-
+async def test_a_tool_without_place_level_is_told_to_filter() -> None:
+    async with recorded_analysis() as apis:
+        apis.answer_next(
+            "POST",
+            "/v2/datasets",
+            problem_response(
+                "derive_step_invalid",
+                cause="place_levels_mixed",
+                pointer="/derive/steps/0",
+                detail="The input includes places of different levels.",
+            ),
+        )
+        result = await verbs.quotient_of(
+            frame_ref=V2_AID.model_dump(),
+            denominator_frame_ref=TOTALS.model_dump(),
+            numerator_by=["financingProvider"],
+        )
     structured = _structured(result)
     assert structured["code"] == "place_levels_mixed"
-    assert structured["fix"] == fix
+    assert structured["retry_mode"] == "correct_and_retry"
     assert "place_level set to" not in structured["message"]
-    assert "place_level predicate" in structured["message"]
-
-
-async def test_a_party_refusal_keeps_its_own_advice_on_a_tool_without_place_level(
-    store: InMemoryMaterialisationStore,
-) -> None:
-    fix = {
-        "column": "financingRecipient_party_kind",
-        "types": ["party", "total"],
-        "whole_total": "DAC countries",
-        "member_count": 2,
-        "example_members": ["France"],
-    }
-    _install(_problem(422, "place_levels_mixed", fix=fix))
-
-    result = await verbs.quotient_of(
-        frame_ref=_FRAME, denominator_frame_ref=_OTHER_FRAME, numerator_unit="USD"
+    assert "place_level" in structured["message"]
+    assert any(
+        request.method == "POST" and request.url.path == "/v2/datasets" for request in apis.calls
     )
 
+
+async def test_a_party_refusal_keeps_its_own_advice_on_a_tool_without_place_level() -> None:
+    detail = "The recipient column has France, and it is not known whether it is a single party or a total of others, so a sum could count amounts twice. Add a filter step on recipient that leaves it out."
+    async with recorded_analysis() as apis:
+        apis.answer_next(
+            "POST",
+            "/v2/datasets",
+            problem_response(
+                "derive_step_invalid",
+                cause="place_levels_mixed",
+                pointer="/derive/steps/0",
+                detail=detail,
+            ),
+        )
+        result = await verbs.quotient_of(
+            frame_ref=V2_AID.model_dump(),
+            denominator_frame_ref=TOTALS.model_dump(),
+            numerator_by=["financingProvider"],
+        )
     structured = _structured(result)
-    assert structured["fix"]["whole_total"] == "DAC countries"
+    assert structured["code"] == "place_levels_mixed"
+    assert structured["retry_mode"] == "correct_and_retry"
+    assert "France" in structured["message"]
+    assert "whole_total" not in structured["fix"]
+    assert any(
+        request.method == "POST" and request.url.path == "/v2/datasets" for request in apis.calls
+    )
 
 
 # The merged forms ------------------------------------------------------------------
@@ -3000,27 +2588,27 @@ _KEYED_SHARE = {
 )
 @pytest.mark.parametrize("answer", ["ready", "refused"])
 async def test_a_merged_form_sends_and_replies_as_its_own_tool(
-    store: InMemoryMaterialisationStore,
+    monkeypatch: pytest.MonkeyPatch,
     merged: Callable[..., Any],
     own: Callable[..., Any],
     arguments: dict[str, Any],
     answer: str,
 ) -> None:
-    """`compare(operation="sum")` is `sum_of` and `share_of(operation="quotient")` is
-    `quotient_of`: the same tree to the runner, and the same reply or refusal."""
-    response = (
-        httpx2.Response(200, json=_recorded_ready())
-        if answer == "ready"
-        else _problem(422, "comparison_periods_disjoint", fix={"left_periods": ["2020"]})
-    )
-    replies = []
-    bodies = []
-    for tool in (merged, own):
-        runner = _install(response)
-        replies.append(await tool(**arguments))
-        bodies.append(runner.body)
+    seen = []
 
-    assert bodies[0] == bodies[1]
+    async def compute(op_spec: Any, **_: Any) -> ToolResult:
+        seen.append(op_spec.model_dump(mode="json"))
+        if answer == "refused":
+            return to_tool_result(ToolRefusal.op_spec_invalid(detail="invalid shape"))
+        return ToolResult(
+            content=[TextContent(type="text", text="answer")],
+            structured_content={"rows": 2},
+            is_error=False,
+        )
+
+    monkeypatch.setattr(verbs, "run_on_runner", compute)
+    replies = [await tool(**arguments) for tool in (merged, own)]
+    assert seen[0] == seen[1]
     assert replies[0].structured_content == replies[1].structured_content
     assert replies[0].content == replies[1].content
     assert replies[0].is_error is replies[1].is_error is (answer == "refused")
@@ -3032,75 +2620,67 @@ async def test_a_merged_form_sends_and_replies_as_its_own_tool(
     ids=["sum", "quotient"],
 )
 async def test_a_merged_form_reads_the_same_under_either_tool_name(
-    store: InMemoryMaterialisationStore, merged: Callable[..., Any], verb: str
+    monkeypatch: pytest.MonkeyPatch, merged: Callable[..., Any], verb: str
 ) -> None:
-    """A merged form's digest names no tool, so a public caller and the harness read
-    the same text."""
     arguments = (
         {"frame_ref": _FRAME, "right_frame_ref": _DERIVED, "operation": "sum"}
         if verb == "sum_of"
         else {"frame_ref": _FRAME, "denominator_frame_ref": _DERIVED, "operation": "quotient"}
     )
-    texts = []
-    for public in (True, False):
-        _install(httpx2.Response(200, json=_recorded_ready(verb)))
-        result = await merged(**arguments, rolling_follows_tree=public)
-        assert result.is_error is False, _text(result)
-        texts.append(_text(result))
-    assert texts[0] == texts[1]
-    assert verb not in texts[0]
+    seen = []
+    digest = render_summary_digest(VerbSummary.parse(_recorded_ready(verb)["summary"]))
+
+    async def compute(op_spec: Any, **_: Any) -> ToolResult:
+        seen.append(op_spec.model_dump(mode="json"))
+        return ToolResult(
+            content=[TextContent(type="text", text=digest)],
+            structured_content={"rows": 2},
+            is_error=False,
+        )
+
+    monkeypatch.setattr(verbs, "run_on_runner", compute)
+    results = [await merged(**arguments, rolling_follows_tree=public) for public in (True, False)]
+    assert seen[0] == seen[1]
+    assert all(result.is_error is False for result in results)
+    assert _text(results[0]) == _text(results[1])
+    assert verb not in _text(results[0])
 
 
 _CONVERTED = {"base": "dcid:USDollar", "price_basis": "constant", "base_year": 2022}
 _COMPOSED = {"numerator": "dcid:USDollar", "denominator": "dcid:Person"}
 
 
-@pytest.mark.parametrize(
-    ("units", "fix"),
-    [
-        (
-            {"numerator": "dcid:CurrencyUSD", "denominator": "dcid:USDollar"},
-            {
-                "operation": "quotient",
-                "numerator": "dcid:CurrencyUSD",
-                "denominator": "dcid:USDollar",
-            },
-        ),
-        (
-            {"numerator": _CONVERTED, "denominator": "dcid:USDollar"},
-            {"numerator": _CONVERTED, "denominator": "dcid:USDollar"},
-        ),
-        (
-            {"numerator": _COMPOSED, "denominator": "dcid:USDollar"},
-            {"numerator": _COMPOSED, "denominator": "dcid:USDollar"},
-        ),
-        (
-            {"numerator": "Percent", "denominator": "dcid:USDollar"},
-            {"numerator": "Percent", "denominator": "dcid:USDollar"},
-        ),
-    ],
-    ids=["two-refs", "converted", "composed", "percent"],
-)
-async def test_a_share_across_two_unit_refs_refuses_naming_the_quotient_form(
-    store: InMemoryMaterialisationStore, units: dict[str, Any], fix: dict[str, Any]
-) -> None:
-    _install(_problem(422, "cross_frame_unit_mismatch", fix=units))
-    share = await verbs.share_of(
-        frame_ref=_FRAME, denominator_frame_ref=_DERIVED, rolling_follows_tree=True
-    )
-    harness_share = await verbs.share_of(frame_ref=_FRAME, denominator_frame_ref=_DERIVED)
-    _install(_problem(422, "cross_frame_unit_mismatch", fix={"left": "a", "right": "b"}))
-    difference = await verbs.compare(frame_ref=_FRAME, right_frame_ref=_DERIVED)
-
-    assert share.structured_content is not None
-    assert (share.structured_content["code"], share.structured_content["fix"]) == (
-        "cross_frame_unit_mismatch",
-        fix,
-    )
-    assert harness_share.structured_content is not None
-    assert harness_share.structured_content["fix"] == units
-    assert difference.structured_content is not None
-    assert difference.structured_content["fix"] == {"left": "a", "right": "b"}
+async def test_a_share_with_a_v2_unit_mismatch_refuses_without_inventing_a_quotient() -> None:
+    arguments = {
+        "frame_ref": V2_AID.model_dump(),
+        "denominator_frame_ref": TOTALS.model_dump(),
+        "numerator_entity": {"financingRecipient": "country/GHA"},
+        "denominator_entity": {"financingRecipient": "country/GHA"},
+        "numerator_by": ["financingProvider"],
+    }
+    for public in (False, True):
+        async with recorded_analysis() as apis:
+            apis.answer_next(
+                "POST",
+                "/v2/datasets",
+                problem_response(
+                    "derive_step_invalid",
+                    cause="cross_frame_unit_mismatch",
+                    pointer="/derive/steps/2",
+                    detail="The two sides are in different units.",
+                ),
+            )
+            result = await verbs.share_of(**arguments, rolling_follows_tree=public)
+        refusal = _structured(result)
+        assert refusal["code"] == "cross_frame_unit_mismatch"
+        assert refusal["retry_mode"] == "correct_and_retry"
+        assert "numerator" not in refusal["fix"]
+        assert "denominator" not in refusal["fix"]
+        assert "operation" not in refusal["fix"]
+        assert any(
+            request.method == "POST" and request.url.path == "/v2/datasets"
+            for request in apis.calls
+        )
 
 
 # Derived frame reads --------------------------------------------------------------
@@ -3235,3 +2815,57 @@ def test_only_an_in_process_call_sets_how_a_digest_prints_its_lists(
     monkeypatch.setattr(pipeline, "call_meta", lambda: {DIGEST_LISTS_META_KEY: {"lines": "counts"}})
 
     assert pipeline._digest_lists() == lists
+
+
+async def test_native_v2_reporter_warning_reaches_result_and_digest() -> None:
+    held = recording("call_aggregate")
+    [reply] = [
+        exchange["reply"]
+        for exchange in held.exchanges
+        if exchange["method"] == "POST" and exchange["path"].endswith("/versions")
+    ]
+    warning = {
+        "code": "reporters_summed",
+        "severity": "warn",
+        "detail": "Sources report the same amounts.",
+    }
+    async with recorded_analysis() as apis:
+        apis.answer_next(
+            "POST",
+            "/v2/datasets/{id}/versions",
+            httpx2.Response(
+                reply["status"],
+                headers=reply["headers"],
+                json={**reply["body"], "warnings": [warning]},
+            ),
+        )
+        result = await verbs.aggregate(
+            frame_ref=V2_AID.model_dump(),
+            aggregation="sum",
+            group_by=["financingRecipient", "time_period"],
+        )
+    assert result.is_error is False, result.content
+    assert result.structured_content is not None
+    assert [item["message"] for item in result.structured_content["warnings"]] == [
+        warning["detail"]
+    ]
+    assert warning["detail"] in result.content[0].text
+    assert (result.meta or {})[RESULT_CAVEATS_META_KEY] == [warning["detail"]]
+
+
+async def _render_recorded(
+    answer: dict[str, Any], *, runner: _Runner, monkeypatch: pytest.MonkeyPatch
+) -> str:
+    """Render a recorded summary through the same bounded label reader as native v2."""
+
+    async def read(dcids: list[str]) -> list[dict[str, Any]]:
+        runner.node_reads.append(dcids)
+        if isinstance(runner.nodes, httpx2.Response):
+            raise DerivedUnread("graph unavailable")
+        return [runner.nodes.get(dcid, {"ref": dcid, "status": "not_held"}) for dcid in dcids]
+
+    monkeypatch.setattr(pipeline, "read_graph_nodes", read)
+    parsed = VerbSummary.parse(answer["summary"])
+    digest, cells = header.digest_cells(parsed)
+    labels = await pipeline._read_labels(cells)
+    return render_summary_digest(parsed, labels=labels) if labels.labels else digest

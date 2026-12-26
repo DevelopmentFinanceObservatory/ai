@@ -12,15 +12,13 @@ from typing import Any
 
 import httpx2
 import pytest
-from analysis_mcp.frames.seed import seed_fixture_store
 from analysis_mcp.server import mcp as analysis_mcp
 from common.apis.client import LiveApisClient
 from common.apis.move_facts import MoveFacts
 from common.apis.parsers import DEFAULT_RETRY_AFTER_S
 from common.materialisation.frame_ref import FrameRef
 from common.materialisation.records.record_lookup import set_record_lookup
-from common.materialisation.records.record_verdict import RecordVerdict, Verdict, verdict_of
-from common.materialisation.stores.holder import get_store as get_frame_store
+from common.materialisation.records.record_verdict import RecordVerdict, Verdict
 from common.materialisation.stores.memory import InMemoryMaterialisationStore
 from common.materialisation.trace import MaterialisationTrace
 from common.mcp.echoed_text import MAX_LABEL_CHARS
@@ -39,13 +37,13 @@ from harness.public_mcp.ops.executor import ChildExecutor, OpResult, op_result, 
 from harness.public_mcp.ops.refusals import narrowed, public_envelope, public_message, stamped
 from harness.public_mcp.ops.stated import PickRefusal, _phrase, resolve
 from harness.public_mcp.server.middleware import public_tool
-from harness.public_mcp.tools.steps import macros
 from harness.public_mcp.tools.steps import run as steps_run
 from harness.public_mcp.tools.steps.macros import macro_handlers, stated_facts
 from harness.public_mcp.tools.steps.run import FrameNotHeld, StatedFacts, VersionFrame, run_steps
 from harness.server import create_app
 from harness.settings import Settings
 from mcp.types import TextContent
+from presentation_mcp import server as presentation_server
 from presentation_mcp.assembler.client import PlatformAssembler
 from presentation_mcp.assembler.contract import AdmittedRelease, ChartLimits
 from presentation_mcp.assembler.holder import set_assembler
@@ -64,17 +62,15 @@ from ...support.public_mcp.public_mcp_macros import (
     RECIPIENT,
     RENDERING,
     RecordingExecutor,
-    apis_path,
     facts_source,
     ops_frame,
     oracle_runs,
     rendering_record,
-    snapshot_body,
-    snapshot_entry,
     stated_move_facts,
 )
 from ...support.public_mcp.public_mcp_server import (  # noqa: F401  # the autouse fixture
     COMBINED,
+    recorded_release_platform,
     serve_recorded_release,
 )
 from ...support.version_frames import AID_FRAME, TOTALS_FRAME, recorded_version_frames
@@ -1636,46 +1632,42 @@ async def test_total_by_over_an_uncertified_saved_frame_refuses_before_calculati
     assert requested == [reference]
 
 
-async def test_total_by_runs_through_mcp_on_the_recorded_runner(
+async def test_total_by_runs_through_mcp_on_a_recorded_native_version(
     monkeypatch: pytest.MonkeyPatch,
-    snapshot: Any,
     running_lifespan: Callable[..., Any],
     mounted_mcp_transport: Callable[..., StreamableHttpTransport],
     pg_database_url: str,
 ) -> None:
-    """`total_by` over a seeded frame whose file's snapshot entry states additive values
-    runs its `aggregate` sum in process on analysis-mcp against the recorded runner
-    replies. The frame's mint record is read by `stated_facts` alone, so the tree sent
-    to the runner is the one recorded. The line of the frame the plan returns reads that
-    frame's derived manifest, as a macro over it in a later call does."""
-    fake = snapshot(
-        snapshot_body([snapshot_entry(DIGEST, stated_move_facts(roles=(("reporter", 5),)))])
-    )
+    """The public macro describes its native input and returns the version of its calculation."""
 
-    async def verdict(spec_id: str, content_version: str, **_: Any) -> RecordVerdict:
-        return verdict_of(
-            rendering_record({"spec_id": spec_id, "content_version": content_version}, DIGEST)
-        )
+    described: list[dict[str, Any]] = []
 
-    monkeypatch.setattr(macros, "frame_verdict", verdict)
+    class Platform(recorded_release_platform()):
+        async def get_frame_view(self, **arguments: Any) -> dict[str, Any]:
+            described.append(arguments["frame_ref"])
+            return _VERSION_VIEW
+
+    monkeypatch.setattr(presentation_server, "PlatformAssembler", Platform)
     app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token=TOKEN))
 
-    async with running_lifespan(app):
-        handles = await seed_fixture_store(get_frame_store())
-        plan = {
-            "steps": [
-                {
-                    "id": "tot",
-                    "op": "total_by",
-                    "args": {
-                        "frame_ref": handles.plain_single_unit,
-                        "by": ["reporter"],
-                    },
-                }
-            ]
-        }
-        async with Client(mounted_mcp_transport(app, COMBINED, token=TOKEN)) as client:
-            result = await client.call_tool("run_steps", plan, raise_on_error=False)
+    async with (
+        running_lifespan(app),
+        recorded_version_frames(v2_graph_enabled=True) as derived,
+        Client(mounted_mcp_transport(app, COMBINED, token=TOKEN)) as client,
+    ):
+        result = await client.call_tool(
+            "run_steps",
+            {
+                "steps": [
+                    {
+                        "id": "tot",
+                        "op": "total_by",
+                        "args": {"frame_ref": AID_FRAME, "by": ["recipient"]},
+                    }
+                ]
+            },
+            raise_on_error=False,
+        )
 
     assert result.is_error is False, result.content[0].text
     [step] = (result.meta or {})[STEPS_META_KEY]
@@ -1686,12 +1678,14 @@ async def test_total_by_runs_through_mcp_on_the_recorded_runner(
         "code": None,
         "expansion": ["aggregate"],
     }
-    assert step["handle"]["spec_id"].startswith("ops_")
-    # The one returned step prints as its block, with no count line before it.
-    assert result.content[0].text.startswith("[tot]\nSum by reporter value and period: ")
-    [read, derived] = fake.paths
-    assert read == apis_path(ETH)
-    assert derived.startswith("/api/datasets/derived/ops_")
+    assert described == [AID_FRAME]
+    recorded = recording("call_aggregate")
+    assert step["handle"]["spec_id"] == recorded.dataset_id
+    assert step["handle"]["content_version"] == recorded.version_id
+    assert result.content[0].text.startswith("[tot]\n")
+    assert any(
+        request.method == "POST" and request.url.path == "/v2/datasets" for request in derived.calls
+    )
 
 
 def test_an_unresolved_side_word_is_echoed_capped() -> None:

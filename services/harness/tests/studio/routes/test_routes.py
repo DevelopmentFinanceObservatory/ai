@@ -6218,14 +6218,10 @@ async def test_a_patch_naming_a_create_only_field_is_refused_before_any_write() 
     assert [c["tool"] for c in executor.calls].count("write_component") == 1
 
 
-class _TokenIssuingPlatform:
-    """A presentation-mcp client stand-in that behaves like the platform on
-    write tokens: a create returns a fresh `cmw_` token in the payload its `_meta`
-    carries (`COMPONENT_REPLY_META_KEY`), as the real tool does, and a revise is
-    refused unless it presents that component's token."""
+class _NativeWritingPlatform:
+    """A native component's create and revision as Presentation returns them."""
 
     def __init__(self) -> None:
-        self.tokens: dict[str, str] = {}
         self.revisions: dict[str, int] = {}
         self.calls: list[tuple[str, dict[str, Any]]] = []
         self.results: list[SimpleNamespace] = []
@@ -6245,15 +6241,13 @@ class _TokenIssuingPlatform:
         self.results.append(result)
         return result
 
-    def _written(self, component_id: str, *, token: str | None) -> SimpleNamespace:
+    def _written(self, component_id: str) -> SimpleNamespace:
         revision = self.revisions[component_id]
         body: dict[str, Any] = {
             "component_id": component_id,
             "revision": revision,
             "fact_summary": {},
         }
-        if token is not None:
-            body["write_token"] = token
         envelope = resolved_revision(
             "stat_card",
             component_id=component_id,
@@ -6297,34 +6291,20 @@ class _TokenIssuingPlatform:
             )
         assert tool == "write_component", tool
         component_id = arguments.get("component_id")
+        assert "write_token" not in arguments
         if component_id is None:
-            component_id = f"cmp_01test{len(self.tokens) + 1:04d}"
-            self.tokens[component_id] = f"cmw_{component_id}_secret"
+            component_id = f"comp_{len(self.revisions) + 1:026d}"
             self.revisions[component_id] = 1
-            return self._written(component_id, token=self.tokens[component_id])
-        if arguments.get("write_token") != self.tokens.get(component_id):
-            return self._result(
-                {
-                    "code": "write_refused",
-                    "retry_mode": "do_not_retry",
-                    "message": "wrong token",
-                    "fix": {},
-                },
-                is_error=True,
-            )
-        self.revisions[component_id] += 1
-        return self._written(component_id, token=None)
+        else:
+            self.revisions[component_id] += 1
+        return self._written(component_id)
 
 
-async def test_a_write_token_reaches_the_revise_and_nothing_the_client_sees(
+async def test_a_native_component_revise_needs_no_write_token(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A studio create then an Edit Card revise, through the real
-    `McpExecutor` over a platform that issues `cmw_` tokens: the revise
-    presents the create's token, and no SSE frame, digest,
-    turn record, executor record or state repr carries it. The ledger
-    holds it apart from the component digest entries."""
-    platform = _TokenIssuingPlatform()
+    """A native card is created and revised without a write token in any recorded output."""
+    platform = _NativeWritingPlatform()
     serve_children(monkeypatch, lambda: platform)
     records: list[Any] = []
     drain = RecordingExecutor.drain
@@ -6362,10 +6342,10 @@ async def test_a_write_token_reaches_the_revise_and_nothing_the_client_sees(
     # The plan's steps run through `tool_surface`, so the platform sees only
     # the hand-back's frame description, the chart's create and the revise.
     app = build_app(
-        *_plan("q with forks", *_charts_the_plan()),
+        *_plan("q with forks", *_native_charts_the_plan()),
         executor=McpExecutor(settings=Settings(), provenance=provenance),
         edit_model=edit_model,
-        tool_surface=ScriptedSurface(),
+        tool_surface=_NativePlanSurface(),
     )
     async with app_client(app) as client:
         created = await stream_frames(client, "/api/studio/turn", studio_turn_body("q with forks"))
@@ -6373,19 +6353,20 @@ async def test_a_write_token_reaches_the_revise_and_nothing_the_client_sees(
         resumed = await stream_frames(
             client, "/api/studio/interrupt", interrupt_body(plan["interrupt_id"], "approve")
         )
-        edited = await stream_frames(client, "/api/studio/turn", edit_body("rename it"))
+        component_id = frame_of(resumed, "component.created")["component_id"]
+        edit = edit_body("rename it")
+        edit["component_ref"]["component_id"] = component_id
+        edited = await stream_frames(client, "/api/studio/turn", edit)
 
-    component_id = frame_of(resumed, "component.created")["component_id"]
-    token = platform.tokens[component_id]
     assert frame_of(edited, "component.revised")["revision"] == 2
     revise = platform.calls[-1]
     assert revise[0] == "write_component"
     assert revise[1]["component_id"] == component_id
-    assert revise[1]["write_token"] == token
+    assert "write_token" not in revise[1]
     assert CARD_FRAME_KEY not in revise[1]
 
     conversation = app.state.studio.store.current(PRINCIPAL, CONVERSATION)
-    assert conversation.write_tokens == {component_id: token}
+    assert conversation.write_tokens == {}
     client_visible = [
         *created,
         *resumed,
@@ -6410,8 +6391,7 @@ async def test_a_write_token_reaches_the_revise_and_nothing_the_client_sees(
     assert "cmw_" not in json.dumps(
         [(record.args, record.result) for record in records], default=str
     )
-    # `McpExecutor` took the token off every result before any reader downstream of
-    # `McpExecutor` saw it.
+    # Native presentation replies carry no write token.
     assert "cmw_" not in json.dumps(
         [
             (r.structured_content, r.meta, [block.text for block in r.content])
@@ -6422,7 +6402,7 @@ async def test_a_write_token_reaches_the_revise_and_nothing_the_client_sees(
     reloaded = await StudioStore(
         shared_engine(),
     ).load(PRINCIPAL, CONVERSATION)
-    assert reloaded.write_tokens == {component_id: token}
+    assert reloaded.write_tokens == {}
     assert "cmw_" not in json.dumps(reloaded.components)
 
 
@@ -6457,7 +6437,7 @@ async def test_an_edit_on_another_instance_states_the_sources_and_count_of_the_f
     instance whose provenance store is empty. The edit reads the lineage the
     card's write stored with it, so the edited card states the same sources
     and indicator count as the first draw."""
-    platform = _TokenIssuingPlatform()
+    platform = _NativeWritingPlatform()
     serve_children(monkeypatch, lambda: platform)
     conversation = f"{PRINCIPAL}/{CONVERSATION}"
     drawn = ProvenanceStore()
@@ -6469,7 +6449,7 @@ async def test_an_edit_on_another_instance_states_the_sources_and_count_of_the_f
         drawn.put(conversation=conversation, manifest=_lineage_manifest(source, ref), **ref)
     # The plan's chart names the plan's terminal frame, and the platform
     # draws it from REF_A.
-    for frame in (REF_A, {"spec_id": "ops_" + "9" * 32, "content_version": "ocv_" + "9" * 32}):
+    for frame in (REF_A, _NATIVE_PLAN_REF):
         assert drawn.alias(
             conversation=conversation,
             **frame,
@@ -6478,10 +6458,10 @@ async def test_an_edit_on_another_instance_states_the_sources_and_count_of_the_f
         )
     first_store = StudioStore(shared_engine())
     first = build_app(
-        *_plan("q with forks", *_charts_the_plan()),
+        *_plan("q with forks", *_native_charts_the_plan()),
         executor=McpExecutor(settings=Settings(), provenance=drawn, card_lineages=first_store),
         store=first_store,
-        tool_surface=ScriptedSurface(),
+        tool_surface=_NativePlanSurface(),
     )
     async with app_client(first) as client:
         created = await stream_frames(client, "/api/studio/turn", studio_turn_body("q with forks"))
@@ -6499,10 +6479,11 @@ async def test_an_edit_on_another_instance_states_the_sources_and_count_of_the_f
         store=second_store,
         edit_model=ScriptedEditModel(edit),
     )
-    async with app_client(second) as client:
-        edited = await stream_frames(client, "/api/studio/turn", edit_body("change it"))
-
     drawn_card = frame_of(resumed, "component.created")
+    request = edit_body("change it")
+    request["component_ref"]["component_id"] = drawn_card["component_id"]
+    async with app_client(second) as client:
+        edited = await stream_frames(client, "/api/studio/turn", request)
     edited_card = frame_of(edited, event)
     assert [source["id"] for source in drawn_card["provenance"]["sources"]] == ["src:a", "src:b"]
     assert drawn_card["fact_summary"]["attribution"]["indicator_count"] == 1
@@ -6512,8 +6493,8 @@ async def test_an_edit_on_another_instance_states_the_sources_and_count_of_the_f
         assert edited_card["provenance"]["sources"] == drawn_card["provenance"]["sources"]
 
 
-class _FrameNamingPlatform(_TokenIssuingPlatform):
-    """`_TokenIssuingPlatform` whose created card resolves to the frame its
+class _FrameNamingPlatform(_NativeWritingPlatform):
+    """`_NativeWritingPlatform` whose created card resolves to the frame its
     write named, so a card drawn from a plan's frame reads that frame's
     lineage."""
 
@@ -6574,8 +6555,31 @@ def _lineage_manifest(source: str, ref: Mapping[str, str]) -> dict[str, Any]:
     return version_result(facts)
 
 
-# The plan frame `ScriptedSurface`'s plan hands back.
-_PLAN_REF = {"spec_id": "ops_" + "9" * 32, "content_version": "ocv_" + "9" * 32}
+_NATIVE_PLAN_REF = {"spec_id": "spec_" + "9" * 32, "content_version": "cv_" + "9" * 32}
+
+
+class _NativePlanSurface(ScriptedSurface):
+    async def call_tool(
+        self,
+        *,
+        op: str,
+        arguments: Mapping[str, Any],
+        on_progress: ProgressCallback | None = None,
+    ) -> ToolCallResult:
+        result = await super().call_tool(op=op, arguments=arguments, on_progress=on_progress)
+        if op != "aggregate":
+            return result
+        data = {**(result.structured_content or {}), **_NATIVE_PLAN_REF}
+        return result.model_copy(update={"structured_content": data})
+
+
+def _native_charts_the_plan() -> tuple[types.Part, ...]:
+    return (
+        make_charts_call(
+            chart(frame_id_for(_NATIVE_PLAN_REF), type_="stat_card", title="Aid to Kenya")
+        ),
+        plain_text_part("Charted."),
+    )
 
 
 def _plan_lineage(provenance: ProvenanceStore) -> None:
@@ -6590,13 +6594,13 @@ def _plan_lineage(provenance: ProvenanceStore) -> None:
         provenance.put(conversation=conversation, manifest=_lineage_manifest(source, ref), **ref)
     assert provenance.alias(
         conversation=conversation,
-        **_PLAN_REF,
+        **_NATIVE_PLAN_REF,
         sources=[(ref["spec_id"], ref["content_version"]) for ref, _ in retrievals],
         stat_var_count=1,
     )
 
 
-class _LineageWritingSurface(ScriptedSurface):
+class _LineageWritingSurface(_NativePlanSurface):
     """`ScriptedSurface` whose plan run writes its frame's lineage into
     `provenance` (`_plan_lineage`) as `RecordingSurface` does while the
     plan's steps run."""
@@ -6645,7 +6649,7 @@ _FETCH_PLAN_ASK = (
 _CHARTS_BOTH = (
     make_charts_call(
         chart(FRAME_A, type_="stat_card", title="Fetched"),
-        chart(PLAN_FRAME, type_="stat_card", title="Planned"),
+        chart(frame_id_for(_NATIVE_PLAN_REF), type_="stat_card", title="Planned"),
     ),
     plain_text_part("Charted."),
 )
@@ -6703,7 +6707,10 @@ async def test_frames_a_turn_named_before_a_pause_draw_on_another_instance(
         expected = _drawn_cards(
             await stream_frames(client, "/api/studio/interrupt", _answer(elicitation))
         )
-    assert expected == {SPEC_A: (["src:a"], 1), _PLAN_REF["spec_id"]: (["src:b", "src:c"], 1)}
+    assert expected == {
+        SPEC_A: (["src:a"], 1),
+        _NATIVE_PLAN_REF["spec_id"]: (["src:b", "src:c"], 1),
+    }
     async with shared_engine().begin() as conn:
         await conn.execute(text("DELETE FROM conversations"))
 
@@ -6720,9 +6727,9 @@ async def test_frames_a_turn_named_before_a_pause_draw_on_another_instance(
                 text("SELECT spec_id, content_version FROM turn_frame_lineage ORDER BY spec_id")
             )
         ).all()
-    assert {FRAME_A, PLAN_FRAME} <= set(state["orchestrator:frames"])
+    assert {FRAME_A, frame_id_for(_NATIVE_PLAN_REF)} <= set(state["orchestrator:frames"])
     assert sorted(rows) == sorted(
-        [(ref["spec_id"], ref["content_version"]) for ref in (_PLAN_REF, REF_A)]
+        [(ref["spec_id"], ref["content_version"]) for ref in (_NATIVE_PLAN_REF, REF_A)]
     )
 
     if restore == "fails":

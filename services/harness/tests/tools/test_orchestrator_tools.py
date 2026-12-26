@@ -254,7 +254,6 @@ _ROW_FORM_CHECKED = frozenset(
         "test_a_named_series_is_placed_by_the_rows_of_the_frame_the_card_draws",
         "test_make_charts_reads_a_frames_kinds_once_a_turn",
         "test_make_charts_orders_by_value_without_reading_the_frame",
-        "test_make_charts_reads_a_derived_frame_once_a_call",
     }
 )
 

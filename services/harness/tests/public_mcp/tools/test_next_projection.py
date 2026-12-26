@@ -37,25 +37,19 @@ from harness.public_mcp.server.middleware import public_tool
 from harness.public_mcp.tools.steps import next_projection
 from harness.public_mcp.tools.steps.macros import macro_handlers, stated_facts
 from harness.public_mcp.tools.steps.next_projection import fetched_offer, offered_moves, step_line
-from harness.public_mcp.tools.steps.run import run_steps
+from harness.public_mcp.tools.steps.run import FrameNotHeld, StatedFacts, VersionFrame, run_steps
 from harness.public_mcp.tools.steps.validate import validate_plan
 from harness.settings import Settings
 from mcp.types import TextContent
 
 from ...support.public_mcp.move_facts_cases import AXES, move_facts_cases
 from ...support.public_mcp.public_mcp_macros import (
-    DIGEST,
-    ETH,
-    RENDERING,
     RecordingExecutor,
-    apis_path,
     facts_source,
     oracle_runs,
-    rendering_record,
-    snapshot_body,
-    snapshot_entry,
 )
 from ...support.public_mcp.public_mcp_server import serve_recorded_release  # noqa: F401  # the autouse fixture
+from ...support.version_frames import AID_FRAME, recorded_version_frames
 
 TOKEN = "test-token"
 PAIR = {"spec_id": "ops_" + "1" * 32, "content_version": "ocv_" + "1" * 32}
@@ -584,7 +578,7 @@ async def test_every_offered_macro_sends_the_stated_call(catalogue: Catalogue) -
     assert drawn == {(axis, value) for axis, values in AXES.items() for value in values}
 
 
-# The facts get_data's mint response carried: a rank and a growth over donors, both run.
+# A returned frame carries evidence for a ready rank and growth call.
 _CARRIED = _facts(
     {PROVIDER: 30, RECIPIENT: 1},
     [
@@ -592,66 +586,38 @@ _CARRIED = _facts(
         {"verb": "growth", "arguments": {**_GROWTH, "entity_by": [PROVIDER]}, "code": None},
     ],
 )
-# The facts the frame's own file states: the rank refuses, the growth runs.
-_FILE = _facts(
-    {PROVIDER: 30, RECIPIENT: 1},
-    [
-        {"verb": "rank", "arguments": _RANK, "code": "rank_ties"},
-        {"verb": "growth", "arguments": {**_GROWTH, "entity_by": [PROVIDER]}, "code": None},
-    ],
-)
 _RAW = [{"op": "growth"}, "aggregate", "compare", "rank", "share_of", "filter", "chart"]
 
 
-@pytest.mark.parametrize(
-    ("record", "file_facts", "offered"),
-    [
-        pytest.param(
-            True,
-            _FILE,
-            ["change_over", "total_by", "compare", "rank", "share_of", "filter", "chart"],
-            id="file-facts-differ-from-the-mint-response",
-        ),
-        pytest.param(False, _FILE, _RAW, id="no-mint-record"),
-        pytest.param(True, None, _RAW, id="no-facts-for-the-file"),
-    ],
-)
-async def test_get_datas_line_offers_only_macros_that_send_the_moves_call_through_stated_facts(
-    # The catalogue's server sets the process's frame store, so it comes before `records`.
-    catalogue: Catalogue,
-    apis: Any,  # the fixture imported above
-    records: Any,  # the fixture imported above
-    record: bool,
-    file_facts: MoveFacts | None,
-    offered: list[Any],
+@pytest.mark.parametrize("known", [True, False], ids=["native-version", "unknown-frame"])
+async def test_get_datas_line_does_not_offer_macros_from_ephemeral_move_facts(
+    catalogue: Catalogue, records: Any, known: bool
 ) -> None:
-    """`get_data`'s line reads the frame's facts as the macros do (`stated_facts`): each
-    macro step it offers, run through the real handler, sends the move's own call. A
-    frame whose facts cannot be read is offered every move under its own verb."""
-    if record:
-        await records.put_mint_record(rendering_record(RENDERING, DIGEST))
-    apis({apis_path(ETH): snapshot_body([snapshot_entry(DIGEST, file_facts)])})
-    frame = FrameFacts(frame_ref=FrameRef.model_validate(RENDERING), rows=240, move_facts=_CARRIED)
-    carried = frame_moves(json.loads(json.dumps(moves_meta(frame))))
-    assert carried is not None
+    """The ready calls a retrieval carried do not certify new macro calls against a
+    native version. Preserve the offered verbs when there are no stated move facts."""
+    pair = (
+        AID_FRAME if known else {"spec_id": "spec_" + "7" * 32, "content_version": "cv_" + "7" * 32}
+    )
+    requested: list[Mapping[str, str]] = []
 
-    offer = await fetched_offer(_source(catalogue), facts_of=stated_facts)(carried)
-    moves = await offer.projected
+    async def read(frame: Mapping[str, str]) -> StatedFacts | None:
+        requested.append(frame)
+        facts = await stated_facts(frame)
+        assert facts == (VersionFrame() if known else FrameNotHeld())
+        return facts
+
+    async with recorded_version_frames():
+        frame = FrameFacts(frame_ref=FrameRef.model_validate(pair), rows=240, move_facts=_CARRIED)
+        carried = frame_moves(moves_meta(frame))
+        assert carried is not None
+        offer = await fetched_offer(_source(catalogue), facts_of=read)(carried)
+        moves = await offer.projected
 
     labels = [
         m.label if m.arguments is None or m.label != "growth" else {"op": "growth"} for m in moves
     ]
-    assert labels == offered
-    stated = {move.op: dict(move.arguments) for move in carried.moves if move.arguments}
-    for move in moves:
-        if move.label not in MACROS or move.arguments is None:
-            continue
-        executor = RecordingExecutor()
-        handler = macro_handlers(facts_of=stated_facts)[move.label]
-        result = await handler(json.loads(json.dumps(dict(move.arguments))), executor)
-        assert result.ok, result.refusal
-        verb = _MACRO_VERB[move.label]
-        assert executor.calls == [(verb, stated[verb])]
+    assert labels == _RAW
+    assert requested == [pair]
 
 
 async def test_get_datas_line_asks_jev_before_the_facts_read_ends_and_waits_a_bounded_time(
@@ -717,9 +683,9 @@ class _Framed:
         raise AssertionError(tool)
 
 
-def _filter_handler(facts: MoveFacts) -> Any:
+def _filter_handler(facts: MoveFacts, *, pair: dict[str, str] | None = None) -> Any:
     async def handle(arguments: Mapping[str, Any], executor: OpExecutor) -> OpResult:
-        frame = _frame_of(arguments["note"])
+        frame = pair or _frame_of(arguments["note"])
         return OpResult(
             op="filter",
             content=[TextContent(type="text", text=f"{arguments['note']} digest")],
@@ -793,43 +759,47 @@ async def test_each_returned_frame_ends_with_its_own_line_ordered_for_the_goal(
     assert MOVES_META_KEY not in (result.meta or {})
 
 
-async def test_a_returned_frames_line_reads_the_facts_a_later_call_reads(
+async def test_a_returned_frames_line_checks_the_native_version_after_the_plan(
     catalogue: Catalogue,
-    apis: Any,  # the fixture imported above
 ) -> None:
-    """Inside the plan, `top_n` over step `a`'s frame reads the facts `a`'s result
-    carried, in which the rank runs, and asks dfo-apis for nothing. The line ending `a`'s
-    returned digest reads `stated_facts` once the plan has ended: the frame's derived
-    manifest, which a macro over the frame in a later call reads, and in which the rank
-    refuses. So the line offers no `top_n` step, and names `rank`."""
+    """A macro can use an earlier step's move facts. Once the plan ends, the line
+    reads the saved frame independently and names the operation without that offer."""
     noted = _NoteSchema.of(catalogue)
-    frame = _frame_of("a")
-    requested = apis(
-        {apis_path(frame, derived=True): {**frame, "move_facts": _FILE.model_dump(mode="json")}}
-    )
+    asked: list[tuple[Mapping[str, str], StatedFacts | None]] = []
 
     async def source() -> Catalogue:
         return noted
 
+    async def read(frame: Mapping[str, str]) -> StatedFacts | None:
+        facts = await stated_facts(frame)
+        asked.append((frame, facts))
+        return facts
+
     executor = RecordingExecutor()
     plan = {
         "steps": [
-            {"id": "a", "op": "filter", "args": {"frame_ref": PAIR, "note": "a"}},
+            {"id": "a", "op": "filter", "args": {"frame_ref": AID_FRAME, "note": "a"}},
             {"id": "b", "op": "top_n", "args": {"frame_ref": "a", "by": PROVIDER}},
         ],
         "return": ["a"],
     }
-    result = await run_steps(
-        plan,
-        catalogue=noted,
-        handlers={"filter": _filter_handler(_CARRIED), **macro_handlers(facts_of=stated_facts)},
-        executor=executor,
-        line=step_line(source, facts_of=stated_facts),
-    )
+    async with recorded_version_frames():
+        result = await run_steps(
+            plan,
+            catalogue=noted,
+            handlers={
+                "filter": _filter_handler(_CARRIED, pair=AID_FRAME),
+                **macro_handlers(facts_of=read),
+            },
+            executor=executor,
+            line=step_line(source, facts_of=read),
+        )
+        later = await stated_facts(AID_FRAME)
 
     assert result.is_error is False, result.content
-    assert executor.calls == [("rank", {"frame_ref": frame, **_RANK, "limit": 10})]
-    assert requested == [apis_path(frame, derived=True)]
+    assert executor.calls == [("rank", {"frame_ref": AID_FRAME, **_RANK, "limit": 10})]
+    assert later == VersionFrame()
+    assert asked == [(AID_FRAME, _CARRIED), (AID_FRAME, later)]
     [block] = result.content
     assert isinstance(block, TextContent)
     line = block.text.splitlines()[-1]
@@ -842,7 +812,7 @@ async def test_a_returned_frames_line_reads_the_facts_a_later_call_reads(
             else [part.partition("(")[0]]
         )
     ]
-    assert labels == ["change_over", "total_by", "compare", "rank", "share_of", "filter", "chart"]
+    assert labels == ["growth", "aggregate", "compare", "rank", "share_of", "filter", "chart"]
 
 
 async def test_a_plans_lines_read_each_frames_facts_once_two_at_a_time(

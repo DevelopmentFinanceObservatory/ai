@@ -24,6 +24,7 @@ from collections.abc import (
     Awaitable,
     Callable,
     Iterator,
+    Mapping,
     MutableMapping,
     Sequence,
 )
@@ -41,7 +42,6 @@ import pytest
 from analysis_mcp import server as analysis_server
 from analysis_mcp.errors import codes as errors_codes
 from analysis_mcp.errors import refusal as errors_refusal
-from analysis_mcp.frames.seed import seed_fixture_store
 from analysis_mcp.runner.derived import RunnerClient, runner_holder
 from analysis_mcp.runner.verbs import FOLLOWS_TREE
 from common.apis.auth import TOKEN_HEADER
@@ -51,7 +51,6 @@ from common.materialisation.frame_codec import (
     frame_to_parquet_bytes,
 )
 from common.materialisation.frame_ref import FrameRef
-from common.materialisation.records.mint_record import MintRecord
 from common.materialisation.records.record_lookup import record_lookup_swapped, set_record_lookup
 from common.materialisation.stores.holder import get_store as get_frame_store
 from common.materialisation.trace import MaterialisationTrace
@@ -71,7 +70,7 @@ from common.moves.jev import jev_settings
 from common.moves.rules import FrameMoves
 from common.service import auth as mcp_auth
 from common.service.call_limit import EXTERNAL_CALL_LIMIT_S
-from common.service.caller import supplied_caller
+from common.service.caller import set_supplied_turn, supplied_caller
 from common.service.logging import JSON_FIELDS
 from common.telemetry import tracing as telemetry
 from data_mcp import server as data_server
@@ -138,7 +137,7 @@ from opentelemetry.util._once import Once
 from presentation_mcp import server
 from presentation_mcp.assembler import holder
 from presentation_mcp.assembler.client import PlatformAssembler
-from presentation_mcp.assembler.contract import ChartLimits, Refusal
+from presentation_mcp.assembler.contract import Caller, ChartLimits, Refusal, WriteReply
 from presentation_mcp.assembler.refusals import WRITE_TOKEN_HEADER
 from presentation_mcp.settings import Settings as PresentationSettings
 from presentation_mcp.views import theme
@@ -149,6 +148,7 @@ from starlette.applications import Starlette
 from starlette.types import ASGIApp, Receive, Scope, Send
 from testkit.apis_clients import only_v2_apis_requests
 from testkit.clock import until
+from testkit.derives import recording
 from testkit.env import clean_env
 from testkit.harness.chart_limits import admit
 from testkit.harness.data_mcp_definitions import (
@@ -178,7 +178,6 @@ from ..support.public_mcp.public_mcp_server import (
     TOKEN,
     StubPlatform,
     envelope_of,
-    minted_with_a_scalar_rank_by,
     recorded_release_platform,
 )
 from ..support.public_mcp.public_mcp_skills import (
@@ -195,6 +194,7 @@ from ..support.public_mcp.public_mcp_skills import (
     skills_upstream,
 )
 from ..support.resolved_revision import resolved_revision
+from ..support.version_frames import AID_FRAME, recorded_version_frames
 
 # The child servers themselves, reached in memory: what each answers before the
 # combined server shapes it.
@@ -418,19 +418,18 @@ async def test_mcp_with_no_release_admitted_serves_everything_but_chart(
     monkeypatch.setattr(holder.holder, "_release", None)
     app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token=TOKEN))
 
-    async with running_lifespan(app):
-        handles = await seed_fixture_store(get_frame_store())
+    async with running_lifespan(app), recorded_version_frames(v2_graph_enabled=True):
         arguments = {
-            "frame_ref": handles.plain_single_unit,
+            "frame_ref": AID_FRAME,
             "aggregation": "sum",
-            "group_by": ["reporter"],
+            "group_by": ["financingRecipient", "time_period"],
         }
         async with Client(mounted_mcp_transport(app, COMBINED, token=TOKEN)) as client:
             listed = {tool.name for tool in await client.list_tools()}
             ran = await client.call_tool("run_steps", _one_step("aggregate", arguments))
             charted = await client.call_tool(
                 "run_steps",
-                _one_step("chart", {"frame_ref": handles.plain_single_unit}),
+                _one_step("chart", {"frame_ref": AID_FRAME}),
                 raise_on_error=False,
             )
             described = await client.call_tool(
@@ -713,22 +712,11 @@ def _drawing_platform() -> type[Any]:
 async def _serving_every_tool(
     monkeypatch: pytest.MonkeyPatch, running_lifespan: Callable[..., Any], pg_database_url: str
 ) -> AsyncIterator[tuple[Any, dict[str, tuple[str, dict[str, Any]]]]]:
-    """The harness app, under a running lifespan, on which each call it yields succeeds:
-    dfo-apis answers search, one stored version with its file link, and a snapshot,
-    the analysis fixture frames are held, and the platform draws charts and holds
-    components."""
-    manifest, _ = minted_with_a_scalar_rank_by()
-    spec_id = manifest["definition"]["spec_id"]
-    ref = FrameRef.model_construct(spec_id=spec_id, content_version=manifest["content_version"])
-    snapshot = f"/api/datasets/{spec_id}/{manifest['content_version']}"
-    digest = "sha256:" + "d" * 64
-
-    snapshot_entry = {"artifact_digest": digest, "move_facts": manifest["move_facts"]}
+    """Run the combined surface over native dataset, calculation, and chart fixtures."""
     # Each path's status and response arguments, built into a fresh response per request.
     answers: dict[str, tuple[int, dict[str, Any]]] = {
         "/v2/search/resolve": (200, {"json": _NO_MATCH}),
         _STORED_VERSIONS: (200, {"json": _STORED_FACTS}),
-        snapshot: (200, {"json": {"artifacts": [snapshot_entry]}}),
     }
 
     def handler(request: httpx2.Request) -> httpx2.Response:
@@ -756,21 +744,7 @@ async def _serving_every_tool(
     monkeypatch.setattr(server, "PlatformAssembler", _drawing_platform())
     app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token=TOKEN))
 
-    async with running_lifespan(app):
-        identity = manifest["definition"]["identity"]
-        definitions = InMemoryDefinitionStore()
-        await definitions.put_many(
-            [
-                StoredDefinition(
-                    spec_id=spec_id, schema_version=1, canonical_bytes=canonicalize(identity)
-                )
-            ]
-        )
-        set_store(definitions)
-        await get_frame_store().put_mint_record(
-            MintRecord(frame=ref, dataset=ref, options={}, artifact_digest=digest)
-        )
-        handles = await seed_fixture_store(get_frame_store())
+    async with running_lifespan(app), recorded_version_frames(v2_graph_enabled=True):
         client_holder.set_client(
             UpstreamClient(
                 settings=DataMcpSettings(),
@@ -778,9 +752,9 @@ async def _serving_every_tool(
             )
         )
         aggregate = {
-            "frame_ref": handles.plain_single_unit,
+            "frame_ref": AID_FRAME,
             "aggregation": "sum",
-            "group_by": ["reporter"],
+            "group_by": ["financingRecipient", "time_period"],
         }
         chart = {"frame_ref": _DRAWN_FRAME, "recipe": "trend"}
         calls = {
@@ -1679,67 +1653,7 @@ def _rebuilt_pair(lost: dict[str, str]) -> dict[str, str]:
     return {**lost, "content_version": lost["content_version"][:-32] + "9" * 32}
 
 
-def _losing_platform(
-    requests: list[httpx2.Request], lost: dict[str, str], *, status: int, retryable: bool
-) -> Callable[..., PlatformAssembler]:
-    """A factory for `presentation_mcp.assembler.client.PlatformAssembler` over a platform that
-    serves `STUB_RELEASE`, refuses `lost` as `frame_unavailable` with `status` and
-    `retryable`, and holds `_rebuilt_pair` of it. That is the Spec's newest version,
-    read or drawn when the spec_id comes alone, or the pair the analysis runner's
-    replay computes. `requests` records every call but the release."""
-    refused = httpx2.Response(
-        status,
-        json={
-            "code": "frame_unavailable",
-            "retryable": retryable,
-            "detail": "gone",
-            "cause": {"code": "expired" if retryable else "unknown"},
-        },
-    )
-    rebuilt = _rebuilt_pair(lost)
-    envelope = resolved_revision("line_chart", component_id="cmp_1", revision=1)
-    envelope = {**envelope, "provenance": {**envelope["provenance"], "inputs": [rebuilt]}}
-
-    def handler(request: httpx2.Request) -> httpx2.Response:
-        if request.url.path == "/api/presentation/release":
-            return httpx2.Response(200, json=STUB_RELEASE)
-        requests.append(request)
-        if request.method == "GET":
-            if request.url.path.endswith(lost["content_version"]):
-                return refused
-            return httpx2.Response(200, json={**rebuilt, "dimensions": {}})
-        if request.url.path == "/api/datasets/analysis":
-            member = {
-                "spec": {"spec_id": rebuilt["spec_id"]},
-                "content_version": rebuilt["content_version"],
-            }
-            return httpx2.Response(200, json={"ref": {"members": [member]}})
-        if json.loads(request.content)["intent"]["frame_ref"] == lost:
-            return refused
-        body = {
-            "component_id": "cmp_1",
-            "revision": 1,
-            "fact_summary": {},
-            "resolved_payload": envelope,
-            "write_token": "cmw_stub1",
-        }
-        return httpx2.Response(201, json=body)
-
-    def factory(*, settings: Any, auth: Any = None) -> PlatformAssembler:
-        return PlatformAssembler(
-            settings=settings,
-            auth=auth,
-            transport=StubTransport(handler, apis=settings.dfo_apis_url),
-        )
-
-    return factory
-
-
 class _CardUnits:
-    """dfo-apis's components door as `presentation_api.doors.components` answers a create:
-    a new write token mints a component and spends one card unit; a token it holds,
-    sent with the same request, replays the first reply and spends none."""
-
     def __init__(self) -> None:
         self.tokens: list[str] = []
         self.minted: dict[str, tuple[Any, dict[str, Any]]] = {}
@@ -1748,32 +1662,10 @@ class _CardUnits:
     def spent(self) -> int:
         return len(self.minted)
 
-    def answer(self, request: httpx2.Request) -> httpx2.Response:
-        if request.url.path == "/api/presentation/release":
-            return httpx2.Response(200, json=STUB_RELEASE)
-        body = json.loads(request.content)
-        token = body["write_token"]
-        self.tokens.append(token)
-        if token in self.minted:
-            sent, reply = self.minted[token]
-            if sent != body["intent"]:
-                return httpx2.Response(400, json={"code": "request_invalid", "detail": "reused"})
-            return httpx2.Response(200, json=reply)
-        component_id = f"cmp_{len(self.minted) + 1}"
-        reply = {
-            "component_id": component_id,
-            "revision": 1,
-            "fact_summary": {},
-            "resolved_payload": resolved_revision(
-                "line_chart", component_id=component_id, revision=1
-            ),
-            "write_token": token,
-        }
-        self.minted[token] = (body["intent"], reply)
-        return httpx2.Response(201, json=reply)
 
-
-def _card_unit_platform(units: _CardUnits) -> Callable[..., PlatformAssembler]:
+def _card_unit_platform(
+    units: _NativeComponents | _RefusedCredential,
+) -> Callable[..., PlatformAssembler]:
     """A factory for `PlatformAssembler` over `units`, describing `_DRAWN_FRAME` as
     `_drawing_platform` does."""
     view = {
@@ -1825,52 +1717,16 @@ async def _store_native_drawn_frame() -> None:
     await get_frame_store().put(FrameRef(**_DRAWN_FRAME), frame=frame, trace=trace, writer="")
 
 
-@pytest.mark.parametrize(
-    ("tool", "arguments"),
-    [("chart", _DRAWN_CHART), ("run_steps", _one_step("chart", _DRAWN_CHART))],
-    ids=["chart", "run_steps chart step"],
-)
-async def test_two_identical_public_charts_are_one_component_and_one_card_unit(
-    tool: str, arguments: dict[str, Any], monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """A public create keys its write token on the body it posts
-    (`presentation_mcp.server.PUBLIC_SHAPES` forces `content_keyed`), so the same call
-    sent twice posts one token, dfo-apis replays the first create, and both answers name
-    one `cmp_` id at revision 1 for one card unit. Neither names the token."""
-    units = _CardUnits()
-    monkeypatch.setattr(server, "PlatformAssembler", _card_unit_platform(units))
-
-    async with Client(build_combined_mcp(settings=Settings(mcp_api_token=TOKEN))) as client:
-        frame = FrameRef(**_DRAWN_FRAME)
-        await get_frame_store().put_mint_record(MintRecord(frame=frame, dataset=frame, options={}))
-        results = [await client.call_tool(tool, arguments, raise_on_error=False) for _ in range(2)]
-
-    texts = [
-        "\n".join(b.text for b in result.content if isinstance(b, mt.TextContent))
-        for result in results
-    ]
-    assert [result.is_error for result in results] == [False, False], texts
-    assert len(units.tokens) == 2
-    assert len(set(units.tokens)) == 1
-    assert units.spent == 1
-    assert [re.findall(r"\bcmp_\w+", text)[:1] for text in texts] == [["cmp_1"], ["cmp_1"]]
-    assert all("revision 1" in text or tool == "run_steps" for text in texts), texts
-    for result, text in zip(results, texts, strict=True):
-        assert units.tokens[0] not in text
-        assert "cmw_" not in text
-        assert "cmw_" not in json.dumps([result.meta, result.structured_content])
-
-
 class _NativeComponents(_CardUnits):
     """dfo-apis's `/v2/components` door: a create whose caller, `Idempotency-Key` and body
     it holds replays the component it stored for them, and the drawing of each component,
     the one read that serves its chart (`drawings`, by path)."""
 
-    def __init__(self) -> None:
+    def __init__(self, source: Mapping[str, str] = _DRAWN_FRAME) -> None:
         super().__init__()
+        self.source = source
         self.drawings: dict[str, dict[str, Any]] = {}
 
-    @override
     def answer(self, request: httpx2.Request) -> httpx2.Response:
         if request.method == "GET" and request.url.path in self.drawings:
             return httpx2.Response(200, json=self.drawings[request.url.path])
@@ -1880,8 +1736,8 @@ class _NativeComponents(_CardUnits):
         body = json.loads(request.content)
         check_body("ComponentCreateRequest", body)
         assert body["source"] == {
-            "dataset": _DRAWN_FRAME["spec_id"],
-            "version": _DRAWN_FRAME["content_version"],
+            "dataset": self.source["spec_id"],
+            "version": self.source["content_version"],
         }
         token = check_header("IdempotencyKey", request)
         self.tokens.append(token)
@@ -1966,7 +1822,6 @@ class _RefusedCredential(_CardUnits):
         self.code = code
         self.requests: list[httpx2.Request] = []
 
-    @override
     def answer(self, request: httpx2.Request) -> httpx2.Response:
         if request.url.path == "/internal/presentation/catalogue":
             return httpx2.Response(200, json=json.loads(RECORDED_RELEASE.read_text()))
@@ -2006,28 +1861,41 @@ async def test_a_public_chart_asks_for_no_correction_of_a_refused_credential(
     assert refusal["upstream_code"] == code
 
 
-async def test_only_a_public_write_is_keyed_on_its_content(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The same create sent twice through the public path (`ChildExecutor`, which applies
-    `PublicShape.forced`) spends one card unit; sent twice to presentation-mcp directly,
-    as Studio sends it, it draws a random token each time and spends two."""
-    units = _CardUnits()
+async def test_a_public_write_replays_and_a_new_studio_turn_can_draw_a_copy(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    units = _NativeComponents()
+    monkeypatch.setenv("V2_COMPONENTS_ENABLED", "true")
+    monkeypatch.setenv("LIVE_REFRESH_PRINCIPAL", "principal-secret")
     monkeypatch.setattr(server, "PlatformAssembler", _card_unit_platform(units))
     intent = {**LINE_CHART_INTENT, "frame_ref": _DRAWN_FRAME}
 
-    async with Client(build_combined_mcp(settings=Settings(mcp_api_token=TOKEN))):
-        frame = FrameRef(**_DRAWN_FRAME)
-        await get_frame_store().put_mint_record(MintRecord(frame=frame, dataset=frame, options={}))
-        for _ in range(2):
-            written = await ChildExecutor(servers=CHILDREN).call(
-                "write_component", {"intent": intent}
-            )
-            assert written.ok, written.text
-        public = units.spent
-        for _ in range(2):
-            await server.mcp.call_tool("write_component", {"intent": intent})
+    with only_v2_apis_requests() as paths:
+        async with Client(build_combined_mcp(settings=Settings(mcp_api_token=TOKEN))):
+            await _store_native_drawn_frame()
+            for _ in range(2):
+                written = await ChildExecutor(servers=CHILDREN).call(
+                    "write_component", {"intent": intent}
+                )
+                assert written.ok, written.text
+            assert units.spent == 1
+            assembler = holder.get_assembler()
+            try:
+                for turn in ("1", "1", "2"):
+                    set_supplied_turn("tr_" + turn * 16)
+                    reply = await assembler.create_component(
+                        intent=intent, caller=Caller.FIRST_PARTY
+                    )
+                    assert isinstance(reply, WriteReply)
+            finally:
+                set_supplied_turn(None)
 
-    assert public == 1
+    public, repeat, studio, studio_repeat, next_turn = units.tokens
+    assert public == repeat
+    assert studio == studio_repeat
+    assert len({public, studio, next_turn}) == 3
     assert units.spent == 3
+    assert paths.count("/v2/components") == 5
 
 
 def _lost_frame_arguments(name: str, lost: dict[str, str]) -> dict[str, Any]:
@@ -2326,89 +2194,98 @@ async def test_a_spec_this_service_cannot_read_is_left_for_dfo_apis_to_answer(
             client, "aggregate", {"frame_ref": {"spec_id": _BARE_UNSTORED}, "aggregation": "sum"}
         )
 
-    # dfo-apis serves no `/v2` dataset under the id, so it goes to the runner as a Spec.
-    assert [request.url.path for request in requests] == [
-        f"/v2/datasets/{_BARE_UNSTORED}",
-        "/api/datasets/analysis",
-    ]
-    assert _BARE_UNSTORED in _names(requests[-1])
+    assert [request.url.path for request in requests] == [f"/v2/datasets/{_BARE_UNSTORED}"]
     assert search.imported == []
     assert envelope_of(result)["code"] == "frame_not_held"
 
 
 @pytest.mark.parametrize("name", ["describe_frame", "write_component"])
-@pytest.mark.parametrize("retryable", [False, True], ids=["lost", "expired"])
-@pytest.mark.parametrize(
-    ("lost", "calls"),
-    [
-        # The refused call, then the newest version's read or create. A public create is
-        # content-keyed, so it reads the newest version's pair before it creates.
-        pytest.param(_LOST_SPEC, 2, id="spec_"),
-        # The refused call, the replay, then the replayed pair's read or create.
-        pytest.param(_LOST_OPS, 3, id="ops_"),
-    ],
-)
-async def test_a_public_presentation_call_builds_a_lost_frame_again(
+@pytest.mark.parametrize("code", ["version_expired", "version_unknown", "service_unavailable"])
+@pytest.mark.parametrize("saved", [False, True], ids=["native", "certified-saved"])
+async def test_public_presentation_only_rebuilds_an_expired_native_version(
     name: str,
-    retryable: bool,
-    lost: dict[str, str],
-    calls: int,
+    code: str,
+    saved: bool,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A public call forces `rebuild_lost_frames`, which the tool's public shape leaves
-    out, so a frame the platform no longer holds is built again, a `spec_` frame at its
-    newest version and an `ops_` frame by replaying its recipe, and the reply names
-    both versions. Studio's call keeps `frame_unavailable`
-    (presentation-mcp's `test_the_mount_refuses_a_lost_pair_frame_unavailable`)."""
-    requests: list[httpx2.Request] = []
-    monkeypatch.setattr(
-        server,
-        "PlatformAssembler",
-        _losing_platform(requests, lost, status=404, retryable=retryable),
-    )
+    monkeypatch.setenv("LIVE_REFRESH_PRINCIPAL", "principal-secret")
+    dataset = _LOST_SPEC["spec_id"]
+    version = _LOST_SPEC["content_version"]
+    rebuilt = _rebuilt_pair(_LOST_SPEC)
+    units = _NativeComponents(source=rebuilt)
+    source = _LOST_OPS if saved else _LOST_SPEC
+    drawing = "/internal/presentation/datasets"
+    original_path = f"{drawing}/{dataset}/versions/{version}/drawing"
+    rebuilt_path = f"{drawing}/{dataset}/versions/{rebuilt['content_version']}/drawing"
+    build = f"/v2/datasets/{dataset}/versions"
+    reference = f"{drawing}/{source['spec_id']}/versions/{source['content_version']}/reference"
+    requests: list[str] = []
 
-    async with Client(build_combined_mcp(settings=Settings(mcp_api_token=TOKEN))) as client:
-        if lost is _LOST_SPEC:
-            frame = FrameRef(**lost)
-            await get_frame_store().put_mint_record(
-                MintRecord(frame=frame, dataset=frame, options={})
+    def answer(request: httpx2.Request) -> httpx2.Response:
+        path = request.url.path
+        if path == "/internal/presentation/catalogue":
+            return units.answer(request)
+        requests.append(path)
+        if saved and path == reference:
+            assert request.headers["x-dfo-principal"] == "principal-secret"
+            return (
+                httpx2.Response(200, json={"dataset": dataset, "version": version})
+                if code == "version_expired"
+                else problem_response(code)
             )
-        result = await _call_public(client, name, _lost_frame_arguments(name, lost))
-        served = await server.mcp.get_tool(name)
+        if path == build:
+            assert not saved and code == "version_expired"
+            assert json.loads(request.content) == {"rebuild": version}
+            return httpx2.Response(200, json=version_facts(dataset, rebuilt["content_version"]))
+        if path == rebuilt_path:
+            facts = version_facts(dataset, rebuilt["content_version"])
+            return httpx2.Response(200, json={**facts, "presentation": {"dimensions": []}})
+        if path == original_path or (
+            path == "/v2/components" and json.loads(request.content)["source"]["version"] == version
+        ):
+            return problem_response(code)
+        return units.answer(request)
 
-    assert served is not None
-    assert "rebuild_lost_frames" not in public_tool(served).parameters["properties"]
-    assert result.ok
-    text = "\n".join(block.text for block in result.content if isinstance(block, mt.TextContent))
-    assert lost["content_version"] in text
-    assert _rebuilt_pair(lost)["content_version"] in text
-    keyed_read = name == "write_component" and lost is _LOST_SPEC
-    assert len(requests) == calls + keyed_read
-
-
-@pytest.mark.parametrize("name", ["describe_frame", "write_component"])
-@pytest.mark.parametrize("lost", [_LOST_SPEC, _LOST_OPS], ids=["spec_", "ops_"])
-async def test_a_public_presentation_call_passes_back_a_503_frame_unavailable(
-    name: str, lost: dict[str, str], monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """A 503 `frame_unavailable` is a failed read, so the public call refuses it as
-    retryable and builds nothing."""
-    requests: list[httpx2.Request] = []
     monkeypatch.setattr(
         server,
         "PlatformAssembler",
-        _losing_platform(requests, lost, status=503, retryable=True),
+        lambda *, settings, auth=None: PlatformAssembler(
+            settings=settings,
+            auth=auth,
+            transport=StubTransport(answer, apis=settings.dfo_apis_url),
+        ),
     )
+    with only_v2_apis_requests():
+        async with Client(build_combined_mcp(settings=Settings(mcp_api_token=TOKEN))) as client:
+            result = await _call_public(client, name, _lost_frame_arguments(name, source))
+            served_tool = await server.mcp.get_tool(name)
 
-    async with Client(build_combined_mcp(settings=Settings(mcp_api_token=TOKEN))) as client:
-        result = await _call_public(client, name, _lost_frame_arguments(name, lost))
-
-    envelope = envelope_of(result)
-    assert (envelope["code"], envelope["retry_mode"]) == ("frame_unavailable", "retry_after_delay")
-    first = requests[0]
-    assert all(
-        (request.method, request.url.path) == (first.method, first.url.path) for request in requests
-    )
+    assert served_tool is not None
+    assert "rebuild_lost_frames" not in public_tool(served_tool).parameters["properties"]
+    initial = original_path if name == "describe_frame" else "/v2/components"
+    if not saved and code == "version_expired":
+        assert result.ok, result.text
+        assert requests[:2] == [initial, build]
+        assert requests[2] == (rebuilt_path if name == "describe_frame" else "/v2/components")
+        text = "\n".join(
+            block.text for block in result.content if isinstance(block, mt.TextContent)
+        )
+        assert {version, rebuilt["content_version"]} <= set(re.findall(r"cv_[0-9a-f]{32}", text))
+    else:
+        envelope = envelope_of(result)
+        assert not result.ok
+        expected = (
+            [reference, initial]
+            if saved and code == "version_expired"
+            else [reference]
+            if saved
+            else [initial]
+        )
+        assert requests
+        assert set(requests) == set(expected)
+        assert envelope["retry_mode"] == (
+            "retry_after_delay" if code == "service_unavailable" else "correct_and_retry"
+        )
 
 
 async def test_the_public_get_data_lists_the_type_columns_in_place_of_place_types() -> None:
@@ -3641,14 +3518,20 @@ async def test_each_call_through_the_combined_server_is_logged(
         ),
     )
 
-    async with running_lifespan(app):
-        handles = await seed_fixture_store(get_frame_store())
+    async with running_lifespan(app), recorded_version_frames(v2_graph_enabled=True):
         with caplog.at_level(logging.INFO, logger="harness.combined_mcp"):
             async with Client(transport, mode=mode) as client:
-                for frame_ref in (handles.plain_single_unit, UNHELD_FRAME):
+                for frame_ref in (AID_FRAME, UNHELD_FRAME):
                     await client.call_tool(
                         "run_steps",
-                        _one_step("aggregate", {"frame_ref": frame_ref, "aggregation": "sum"}),
+                        _one_step(
+                            "aggregate",
+                            {
+                                "frame_ref": frame_ref,
+                                "aggregation": "sum",
+                                "group_by": ["financingRecipient", "time_period"],
+                            },
+                        ),
                         raise_on_error=False,
                     )
 
@@ -4140,14 +4023,13 @@ class _Alternating(httpx2.AsyncBaseTransport):
 
 async def test_a_2025_client_is_served_by_any_instance_without_a_session(
     running_lifespan: Callable[..., Any],
-    runner: Any,
     pg_database_url: str,
 ) -> None:
     """Two app instances share the process's frame store, as Cloud Run
     instances share one bucket. A 2025-11-25 client initializes against
     one and chains a call to the other, and neither issues a session. The
-    chained public call over a derived input lets its rolling years follow the
-    call's tree."""
+    second call opens the native derived version from the first instance and
+    resolves its own relative years."""
     first = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token=TOKEN))
     second = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token=TOKEN))
     alternating = _Alternating({"first": first, "second": second})
@@ -4170,32 +4052,47 @@ async def test_a_2025_client_is_served_by_any_instance_without_a_session(
         httpx_client_factory=cast(McpHttpClientFactory, factory),
     )
 
-    async with running_lifespan(first), running_lifespan(second):
-        handles = await seed_fixture_store(get_frame_store())
-        async with Client(transport, mode="legacy") as client:
-            assert client.protocol_version == "2025-11-25"
-            aggregated = await client.call_tool(
-                "run_steps",
-                _one_step(
-                    "aggregate",
-                    {
-                        "frame_ref": handles.plain_single_unit,
-                        "aggregation": "sum",
-                        "group_by": ["reporter"],
-                    },
-                ),
-            )
-            alternating.target = "second"
-            # The combined server returns only the digest, which names the frame.
-            named = re.search(r"spec_id=(\w+), content_version=(\w+)", aggregated.content[0].text)
-            assert named is not None
-            frame_ref = {"spec_id": named[1], "content_version": named[2]}
-            chained = await client.call_tool(
-                "run_steps", _one_step("aggregate", {"frame_ref": frame_ref, "aggregation": "sum"})
-            )
+    async with (
+        running_lifespan(first),
+        running_lifespan(second),
+        recorded_version_frames(v2_graph_enabled=True) as derived,
+        Client(transport, mode="legacy") as client,
+    ):
+        assert client.protocol_version == "2025-11-25"
+        aggregated = await client.call_tool(
+            "run_steps",
+            _one_step(
+                "aggregate",
+                {
+                    "frame_ref": AID_FRAME,
+                    "aggregation": "sum",
+                    "group_by": ["financingRecipient", "time_period"],
+                },
+            ),
+        )
+        alternating.target = "second"
+        # The combined server returns only the digest, which names the frame.
+        named = re.search(r"spec_id=(\w+), content_version=(\w+)", aggregated.content[0].text)
+        assert named is not None
+        frame_ref = {"spec_id": named[1], "content_version": named[2]}
+        chained = await client.call_tool(
+            "run_steps",
+            _one_step(
+                "growth",
+                {
+                    "frame_ref": frame_ref,
+                    "entity_by": ["financingRecipient"],
+                    "window_start": {"anchor": "latest", "offset": -3},
+                    "window_end": {"anchor": "latest", "offset": 0},
+                },
+            ),
+        )
 
     assert chained.is_error is False
-    assert runner.requests[-1]["rolling"] == "tree"
+    growth = recording("call_growth")
+    assert growth.version_id in chained.content[0].text
+    posts = [json.loads(call.content) for call in derived.calls if call.method == "POST"]
+    assert {"derive": growth.derive} in posts
     assert {name for name, _ in alternating.served} == {"first", "second"}
     assert not any("mcp-session-id" in headers for _, headers in alternating.served)
     assert not any("mcp-session-id" in headers for headers in response_headers)
