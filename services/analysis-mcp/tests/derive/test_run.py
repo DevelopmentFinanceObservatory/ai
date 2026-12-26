@@ -55,7 +55,7 @@ from dfo_analysis_engine.definition.values import Values
 from dfo_frame_grammar import Frame
 from fastmcp.tools import ToolResult
 from testkit.derives import APIS, RecordedDerives, recording
-from testkit.derives.record import CALLS
+from testkit.derives.record import CALLS, FORM_CALLS
 from testkit.stub_transport import StubTransport, off_contract
 from testkit.v2_contract import (
     as_input,
@@ -112,6 +112,8 @@ _SHARE = {
     "denominator_entity": {_RECIPIENT: _GHANA},
     "numerator_by": [_PROVIDER],
 }
+# With no frame of the total, the share is of the total of its own rows.
+_SHARE_OF_OWN = {**_SHARE, "denominator_frame_ref": None}
 _COMPARE = {
     "frame_ref": _AID_FRAME,
     "left_entity": {_RECIPIENT: _GHANA},
@@ -320,6 +322,7 @@ _CALLS = [
     pytest.param(verbs.rank, _IN_2022, _first_three_in_2022, id="rank"),
     pytest.param(verbs.rank, _LAST_THREE, _last_three_years, id="rolling-rank"),
     pytest.param(verbs.share_of, _SHARE, _shares_of_ghana, id="share"),
+    pytest.param(verbs.share_of, _SHARE_OF_OWN, _shares_of_ghana, id="share-of-own-total"),
     pytest.param(verbs.compare, _COMPARE, _kenya_less_ghana, id="compare"),
     pytest.param(verbs.aggregate, _AGGREGATE, _totals, id="aggregate"),
     pytest.param(verbs.growth, _GROWTH, _change_since_2019, id="growth"),
@@ -354,7 +357,7 @@ def _built() -> list[dict[str, Any]]:
     """The facts of every version the recordings hold as the answer of a build."""
     return [
         exchange["reply"]["body"]
-        for name in CALLS
+        for name in (*CALLS, *FORM_CALLS)
         for exchange in recording(name).exchanges
         if exchange["path"].endswith("/versions")
     ]
@@ -394,7 +397,8 @@ async def test_relative_years_state_the_years_used(
     assert (result.meta or {})[LATEST_YEAR_META_KEY] == {"period": "2022", "rule": "half1"}
     trace = await store.get_trace(FrameRef(**_pair(_answered(result))))
     assert isinstance(trace, MaterialisationTrace)
-    built = {"inputs": facts["inputs"], "resolved_periods": resolved | {"left_out": left_out}}
+    built = {name: facts[name] for name in ("inputs", "data_built_at")}
+    built["resolved_periods"] = resolved | {"left_out": left_out}
     assert trace.derivation == built
 
 
@@ -756,20 +760,9 @@ async def test_a_share_read_afresh_is_calculated_from_as_the_process_that_built_
     held = derived_apis_holder.get()
     built = held.held(*share.values())
     assert built is not None
-    at = f"/v2/datasets/{share['spec_id']}/versions"
-    facts = _facts("call_share", at)
-    amounts = {"part_value": 1.0, "whole_value": 2.0}
-    facts |= {
-        "preview": [row | amounts for row in facts["preview"]],
-        "dimensions": [{"name": _PROVIDER, "axis": "origin"}],
-    }
-    [definition] = [
-        exchange["reply"]["body"]["definition"]
-        for exchange in recording("call_share").exchanges
-        if exchange["path"] == "/v2/datasets"
-    ]
-    stated = as_input("provider", kind="ratio", depth=2)
-    body = dataset(share["spec_id"], kind="derived", definition=definition, as_input=stated)
+    facts = _facts("call_share", f"/v2/datasets/{share['spec_id']}/versions")
+    assert {"part_value", "whole_value"} <= facts["preview"][0].keys()
+    body = _facts("call_share", "/v2/datasets")
     held._sources.clear()
     apis.answer_next("GET", _DATASET, httpx2.Response(200, json=body))
     apis.answer_next("GET", _VERSION, _facts_reply(facts))
@@ -1222,19 +1215,6 @@ async def test_a_place_level_is_a_filter_that_a_refusal_names_by_its_argument(
     assert refusal["fix"]["parameter"] == "place_level"
 
 
-async def test_a_form_v2_lacks_is_refused_by_the_argument_that_states_it(
-    apis: RecordedDerives, store: InMemoryMaterialisationStore
-) -> None:
-    refusal = _refused(await verbs.share_of(**{**_SHARE, "denominator_frame_ref": None}))
-
-    assert refusal["upstream_code"] == "request_invalid"
-    assert refusal["retry_mode"] == "correct_and_retry"
-    # The call leaves `denominator_by` out, and a frame of the total mends it.
-    assert refusal["fix"]["parameter"] == "denominator_frame_ref"
-    assert "Change denominator_frame_ref" in refusal["message"]
-    assert "/v2" not in refusal["message"]
-
-
 async def test_rows_that_repeat_a_member_are_refused_by_the_columns_argument(
     apis: RecordedDerives, store: InMemoryMaterialisationStore
 ) -> None:
@@ -1259,6 +1239,7 @@ async def test_rows_that_repeat_a_member_are_refused_by_the_columns_argument(
         (verbs.growth, _GROWTH, "/derive/steps/0/period/to", "window_end"),
         (verbs.share_of, _SHARE, "/derive/steps/1/where", "numerator_entity"),
         (verbs.share_of, _SHARE, "/derive/steps/2/of", "denominator_frame_ref"),
+        (verbs.share_of, _SHARE_OF_OWN, "/derive/steps/1/match", "denominator_frame_ref"),
         (verbs.compare, _COMPARE, "/derive/steps/4/by", "on"),
     ],
 )
