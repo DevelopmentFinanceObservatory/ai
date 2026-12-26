@@ -129,7 +129,7 @@ from harness.turn.conversation.state import (
 )
 from harness.turn.conversation.store import serialize
 from harness.turn.conversation.store.store import StudioStore
-from harness.turn.events import NodeDone, Paused, TurnFailed
+from harness.turn.events import NodeDone, Paused, TurnFailed, pause_state
 from harness.turn.segment import wire_id
 from harness.turn.slots.frames import PlanStepRef
 from harness.turn.slots.keys import ORCHESTRATOR_SPECS_KEY
@@ -1321,7 +1321,7 @@ def test_a_plan_proposed_card_shows_each_ask_with_its_steps_or_why_it_is_decline
 
     kept = {DECLINE_REASONS_STATE_KEY: {"2": "timed_out"}}
 
-    (frame,) = _translator()._interrupt_frames(_card(payload, state=kept))
+    (frame,) = _translator()._interrupt_frames(_card(payload, state=pause_state(kept)))
 
     assert frame.asks is not None
     answered, declined, in_part, dropped = frame.asks

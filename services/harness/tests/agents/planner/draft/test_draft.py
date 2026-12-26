@@ -19,7 +19,7 @@ import hashlib
 import json
 import re
 import warnings
-from collections.abc import Awaitable, Callable, Collection, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Collection, Iterator, Mapping, Sequence
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, cast, get_args
@@ -45,6 +45,7 @@ from harness.agents.planner.draft.lower import (
     lower,
     lowered,
     lowered_for,
+    unexplained_declines,
 )
 from harness.agents.planner.draft.lower_ops import Lowering, Site, requirement_inputs
 from harness.agents.planner.draft.model import (
@@ -289,9 +290,10 @@ class _WindowCopies(entry.RecordedSurface):
     payload stated its own, so admission posts a window edit the recording lacks. The
     edit is answered as dfo-apis answers it, with the recording's copy of the same base
     over another window, under an id of its own and with the window asked, and likewise
-    the route 6 definition and route 4 description of that copy. A copy over the latest
-    year covers the year its base does, so it is described as `searches`, the recorded
-    searches, describe the base.
+    the route 6 definition and route 4 description of that copy. Where the recording holds
+    no copy of the base, the copy is made from the base as `searches`, the recorded
+    searches, define and describe it. A copy over the latest year covers the year its base
+    does, so it is described as they describe the base.
     """
 
     def __init__(
@@ -304,6 +306,16 @@ class _WindowCopies(entry.RecordedSurface):
             for part in (search.get("answer") or {}).get("parts") or ()
             if part.get("dataset")
         }
+        # The recorded search answer describing each dataset, by its id.
+        self._answered: dict[str, Any] = {
+            part["dataset"]["id"]: search["answer"]
+            for search in searches
+            for part in (search.get("answer") or {}).get("parts") or ()
+            if part.get("dataset")
+        }
+        self._defined: dict[str, Any] = {
+            key: answer for search in searches for key, answer in (search.get("apis") or {}).items()
+        }
         self._recorded = results
         self._copies: dict[str, dict[str, Any]] = {}
         # The recorded copy each stored copy was made from, by the copy's id.
@@ -311,10 +323,12 @@ class _WindowCopies(entry.RecordedSurface):
 
     def define(self, copy_id: str, priced: str, defined: Mapping[str, Any], held: str) -> None:
         """Answer route 6 for `priced`, the stored copy `copy_id` in other prices, with
-        `defined`, the recorded definition of `held`, over the copy's window."""
+        `defined`, the recorded definition of `held`, over the copy's window and with the
+        roles it opens."""
         body = json.loads(json.dumps(defined["body"]).replace(held, priced))
         copied = self._copies[entry.apis_key("GET", f"/v2/datasets/{copy_id}", None)]["body"]
-        body["definition"]["window"] = copied["definition"]["window"]
+        for kept in {"window", "open_roles"} & copied["definition"].keys():
+            body["definition"][kept] = copied["definition"][kept]
         key = entry.apis_key("GET", f"/v2/datasets/{priced}", None)
         self._copies[key] = {"status": 200, "body": body}
 
@@ -333,9 +347,9 @@ class _WindowCopies(entry.RecordedSurface):
         return await super().apis_exchange(request)
 
     def _copy(self, method: str, path: str, body: Any) -> dict[str, dict[str, Any]]:
-        """The exchanges of a copy over the window `body` sets, with the roles it opens, made from a recorded
-        copy of the same base over another window. Empty where the recording holds no
-        such copy or `body` is not a window edit."""
+        """The exchanges of a copy over the window `body` sets, with the roles it opens, made
+        from a recorded copy of the same base over another window, else from the base
+        itself. Empty where the recording holds neither or `body` is not a window edit."""
         if method != "POST" or path != "/v2/datasets" or not isinstance(body, dict):
             return {}
         base, edits = body.get("base"), body.get("set") or {}
@@ -344,12 +358,7 @@ class _WindowCopies(entry.RecordedSurface):
             return {}
         if not set(edits) <= {"window", "open_roles"}:
             return {}
-        for key, answer in self._recorded.items():
-            if not key.startswith(f"{entry.APIS_EXCHANGE} POST /v2/datasets {{"):
-                continue
-            sent = json.loads(key.split(" ", 3)[3])["body"]
-            if sent.get("base") != base or set(sent.get("set") or {}) != {"window"}:
-                continue
+        for answer in self._recorded_as(base):
             recorded_id = answer["body"]["id"]
             copy_id = "spec_" + hashlib.sha256(rfc8785.dumps(body)).hexdigest()[:32]
             self.made_from[copy_id] = recorded_id
@@ -362,6 +371,11 @@ class _WindowCopies(entry.RecordedSurface):
             described = self._recorded.get(
                 entry.apis_key("POST", "/v2/search/resolve", {"base": recorded_id})
             )
+            if recorded_id == base and base in self._found:
+                described = {
+                    "status": 200,
+                    "body": {**self._answered[base], "parts": [self._found[base]]},
+                }
             if (
                 described is not None
                 and window == {"kind": "latest"}
@@ -382,6 +396,19 @@ class _WindowCopies(entry.RecordedSurface):
                 )
             return copies
         return {}
+
+    def _recorded_as(self, base: str) -> Iterator[dict[str, Any]]:
+        """Route 5's recorded answers to a window edit of `base`, then `base` itself as
+        route 5 answers for it."""
+        for key, answer in self._recorded.items():
+            if not key.startswith(f"{entry.APIS_EXCHANGE} POST /v2/datasets {{"):
+                continue
+            sent = json.loads(key.split(" ", 3)[3])["body"]
+            if sent.get("base") == base and set(sent.get("set") or {}) == {"window"}:
+                yield answer
+        path = f"/v2/datasets/{base}"
+        if (defined := self._defined.get(entry.apis_key("GET", path, None))) is not None:
+            yield {"status": 201, "location": path, "body": defined["body"]}
 
 
 class _CopyPrices(entry.TranslationCalls):
@@ -880,7 +907,12 @@ async def test_an_answer_read_for_one_country_lists_every_country_it_has(
         steps.append({"id": "total", "op": "aggregate", "of": "read"})
     steps[-1]["ask"] = [0]
     asked = AskedOutput(text="figures by year", by=[by], over=_totalled_across(aid[0]))
-    planned = _lowered_plan(task_id, steps, asked)
+    planned = _lowered_plan(
+        task_id,
+        steps,
+        asked,
+        surface=lambda recording: _WindowCopies(recording["tools"], recording["searches"]),
+    )
 
     if not kept:
         with pytest.raises(AssertionError, match="ask_role_dropped"):
@@ -1249,7 +1281,9 @@ async def _proposed(
     *_, draft = lower_settling(Draft.model_validate(program), readings)
     body = arguments(lower(draft, readings))
     payload = validate.Payload("draft", body, None, "none", asks=[ask])
-    run = await validate.accepted_run(task, recording, payload)
+    run = await validate.accepted_run(
+        task, recording, payload, surface=_WindowCopies(recording["tools"], recording["searches"])
+    )
     return run.calls[-1]["response"], body, draft.steps
 
 
@@ -5616,6 +5650,15 @@ _NOT_KEPT = UnsupportedOperation.BREAKDOWN_NOT_KEPT
             "unsupported_ask",
             "withheld",
         ),
+        (
+            "in words",
+            {
+                "declines": {1: UnsupportedOperation.UNSUPPORTED_ASK},
+                "decline_reasons": {1: "unstated"},
+            },
+            "unsupported_ask",
+            "unstated",
+        ),
         ("no_operation_covers", {"declines": {1: _NOT_KEPT}}, "breakdown_not_kept", None),
         (
             "unsupported_ask",
@@ -5639,6 +5682,7 @@ _NOT_KEPT = UnsupportedOperation.BREAKDOWN_NOT_KEPT
         "a-code-another-ask-earned",
         "held-by-the-plan",
         "held-with-its-reason",
+        "held-with-none",
         "held-over-a-code-nothing-earned",
         "gap-over-held",
     ],
@@ -5659,6 +5703,10 @@ def test_a_decline_takes_its_reason_from_what_the_entry_was_told(
     draft = Draft(
         steps=(Step(id="oda", op="read", spec="spec_11111111111111111111111111111111", ask=(0,)),),
         declined=({"ask": 1, "why": why},),
+    )
+    held = 1 in readings.declines
+    assert unexplained_declines(draft, readings) == (
+        (1,) if reason == "unstated" and not held else ()
     )
 
     found = lowered(draft, readings)

@@ -188,6 +188,17 @@ def _declined_as(decline: Declined, readings: Readings) -> tuple[UnsupportedOper
     return UnsupportedOperation.UNSUPPORTED_ASK, UNSTATED_REASON
 
 
+def unexplained_declines(draft: Draft, readings: Readings) -> tuple[int, ...]:
+    """The asks `draft` declines for a reason no code states, less those the plan being
+    changed declines already."""
+    return tuple(
+        decline.ask
+        for decline in draft.declined
+        if decline.ask not in readings.declines
+        and _declined_as(decline, readings)[1] == UNSTATED_REASON
+    )
+
+
 def lowered_for(draft: Draft, readings: Readings, asks: Collection[int]) -> Lowered:
     """The part of `draft` that answers `asks`, lowered as the whole draft lowers it: the
     requirements their outputs reach and the decisions those cite, and no decline. The whole

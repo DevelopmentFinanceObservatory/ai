@@ -47,6 +47,7 @@ from harness.agents.planner.carried import MAX_PROBLEMS
 from harness.agents.planner.draft.lower import lower
 from harness.agents.planner.draft.model import Ask, Draft, DraftError, Op, Readings, note_step
 from harness.agents.planner.draft.model import Step as DraftStep
+from harness.agents.planner.draft.program import load_program
 from harness.agents.planner.draft.project import project
 from harness.agents.planner.prompt.brief import MAX_SKILLS, SKILL_DESCRIPTION_CHARS, render_brief
 from harness.agents.planner.prompt.declaration import (
@@ -286,9 +287,9 @@ async def test_a_decline_over_a_dataset_with_no_identity_is_logged_with_that_rea
     caplog.set_level(logging.WARNING, logger="harness.agents.planner")
     declined = {"steps": [], "declined": [{"ask": 0, "why": "no reading can be used"}]}
 
-    await run_minimal([[("plan", MALAWI_PROGRAM)], [("plan", declined)]])
+    await run_minimal([[("plan", MALAWI_PROGRAM)], [("plan", declined)], [("plan", declined)]])
 
-    [logged] = [r.getMessage() for r in caplog.records if "declined asks" in r.getMessage()]
+    [logged, _] = [r.getMessage() for r in caplog.records if "declined asks" in r.getMessage()]
     assert "[0]" in logged and "requirement_unmeetable" in logged
     assert "carries no identity document" not in caplog.text
     [cause] = [r.getMessage() for r in caplog.records if "compile refused" in r.getMessage()]
@@ -1268,10 +1269,16 @@ def _noting_runs(
     return runs
 
 
+# A program refused as it is lowered: its one step reads a step it does not hold.
+_FAULTY = {"steps": [{"id": "total", "op": "aggregate", "of": "nowhere", "ask": [0]}]}
+
+
+@pytest.mark.parametrize("then", ["repeated", "refused", "no-call"])
 async def test_a_plan_keeps_a_reason_no_code_states_beside_it(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, then: str
 ) -> None:
-    """A release that lacks the reasons rejects a stored plan holding a code it does not
+    """The answer asks once about the decline. The plan stands where the draft is sent again,
+    and where the model sends no other that compiles. A release that lacks the reasons rejects a stored plan holding a code it does not
     know, so the plan holds one of the codes every release reads."""
     task_id = "comparison-uganda-health-education-aid"
     program = await base_program(task_id)
@@ -1279,13 +1286,52 @@ async def test_a_plan_keeps_a_reason_no_code_states_beside_it(
     program["declined"] = [{"ask": 1, "why": "in words"}]
     runs = _noting_runs(monkeypatch)
 
-    await run_minimal([[("plan", program)]], task_id=task_id)
+    later = {"repeated": [program], "refused": [_FAULTY, _FAULTY], "no-call": []}[then]
+    _, model = await run_minimal(
+        [[("plan", draft)] for draft in (program, *later)], task_id=task_id
+    )
 
     ((state, run),) = runs
+    ((asked,),) = [answered["problems"] for answered in _answers(model.requests[1])]
+    assert (asked["code"], asked["asks"]) == (agent.DECLINE_UNEXPLAINED, [1])
+    assert run.problems[agent.DECLINE_UNEXPLAINED] == 1
     assert run.ending == "compiled"
+    assert run.closing is None
+    assert load_program(state, run.plan) is not None
     stored = json.loads(state[PLAN_STATE_KEY])
     assert [d["code"] for d in stored["declined"]] == ["unsupported_ask"]
     assert state[DECLINE_REASONS_STATE_KEY] == {"1": "unstated"}
+
+
+async def test_a_decline_no_code_explains_stands_on_the_last_draft(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    task_id = "comparison-uganda-health-education-aid"
+    program = await base_program(task_id)
+    program["steps"] = [step for step in program["steps"] if 1 not in step.get("ask", ())]
+    program["declined"] = [{"ask": 1, "why": "in words"}]
+    runs = _noting_runs(monkeypatch)
+
+    await run_minimal([[("plan", d)] for d in (_FAULTY, _FAULTY, program)], task_id=task_id)
+
+    ((_, run),) = runs
+    assert run.ending == "compiled"
+    assert agent.DECLINE_UNEXPLAINED not in run.problems
+
+
+async def test_every_ask_declined_for_no_reason_a_code_states_is_asked_about_once(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    declined = {"steps": [], "declined": [{"ask": 0, "why": "in words"}]}
+    runs = _noting_runs(monkeypatch)
+
+    _, model = await run_minimal([[("plan", declined)]] * 3)
+
+    ((_, run),) = runs
+    assert len(model.requests) == 2
+    assert run.problems == {agent.DECLINE_UNEXPLAINED: 1}
+    assert run.closing is not None
+    assert run.closing["code"] == ProblemCode.NOTHING_TO_PLAN
 
 
 @pytest.mark.parametrize(
@@ -1394,6 +1440,9 @@ async def test_a_share_over_different_years_is_declined_for_that_reason(
     ((state, run),) = runs
     (first,) = _answers(model.requests[1])
     assert code in {problem["code"] for problem in first["problems"]}
+    asked = first["problems"][-1]
+    assert (asked["code"], asked["asks"]) == (agent.DECLINE_UNEXPLAINED, [1])
+    assert len(model.requests) == 2
     assert READ_GAPS_SLOT.read(state) == {0: YEARS_APART_REASON}
     if answered:
         assert run.ending == "compiled"
