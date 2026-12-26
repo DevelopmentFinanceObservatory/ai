@@ -80,6 +80,7 @@ from harness.cards.plan_card.sentence_tables import (
     YEARS_APART,
     StopCode,
     decline_reason,
+    declined_because,
     refusal_sentence,
 )
 from harness.cards.records.text import SearchReading
@@ -1366,6 +1367,40 @@ async def test_a_share_over_different_years_is_declined_for_that_reason(
     else:
         assert run.closing is not None
         assert YEARS_APART in refusal_sentence(run.closing)
+
+
+@pytest.mark.parametrize("restated", [False, True], ids=["another-way", "share-restated"])
+async def test_a_run_out_of_drafts_gives_the_reason_the_share_asked_for_is_refused(
+    monkeypatch: pytest.MonkeyPatch, restated: bool
+) -> None:
+    """Two more drafts, refused for faults of their own, leave the first refusal standing where
+    neither states the share again. A share restated is judged on its own years."""
+    task_id = "quotient-gdp-per-person-guatemala"
+    program = await base_program(task_id)
+    spec = next(step["spec"] for step in program["steps"] if step["op"] == "read")
+    part = {"id": "part", "op": "read", "spec": spec, "from": "2020", "to": "2022"}
+    whole = {"id": "whole", "op": "read", "spec": spec, "to": "2024"}
+    totals = [
+        {"id": f"{of}_total", "op": "aggregate", "of": of, "over": "years"}
+        for of in ("part", "whole")
+    ]
+    share = {"id": "share", "op": "share_of", "how": "share", "ask": [0]}
+    apart = {"steps": [part, whole, *totals, share | {"of": "part_total", "per": "whole_total"}]}
+    apart["declined"] = [{"ask": 1, "why": "in words"}]
+    faulty = {"id": "kept", "op": "filter", "of": "whole", "keep": ["2021"], "ask": [0]}
+    other = share | {"of": "whole", "per": "kept"} if restated else None
+    again = {**apart, "steps": [whole, faulty, *([other] if other else [])]}
+    ends = _ends(monkeypatch)
+
+    run, _ = await run_minimal(
+        [[("plan", draft)] for draft in (apart, again, again)], task_id=task_id
+    )
+
+    assert run.stop_reason == "plan_not_compiled"
+    not_ready = ends[-1].not_ready
+    assert not_ready["detail"]["last_refusal"] == "unnamed_member"
+    assert declined_because(not_ready["detail"]) == (None if restated else YEARS_APART)
+    assert (YEARS_APART in refusal_sentence(not_ready)) is not restated
 
 
 def _top_sector(dcid: str, *, divided: bool) -> CodeNode:

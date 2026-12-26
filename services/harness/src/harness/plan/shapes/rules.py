@@ -1080,21 +1080,18 @@ def _rejects_growth(
         if shape.value is ValueKind.ORDINAL
         else []
     )
-    if change is GrowthChange.RELATIVE and shape.value in (ValueKind.RATIO, ValueKind.ORDINAL):
-        narrowing = (
-            f" and add a filter narrowing {unnarrowed!r} before this growth" if unnarrowed else ""
-        )
-        return (
-            f"a relative growth misreads a {shape.value.value} input; state change='absolute'"
-            f"{narrowing}"
-        )
     if unnarrowed:
+        # A place depends on which entities reported that year, so a change in place across a
+        # population mixes movement with reporting.
+        absolute = " and state change='absolute'" if change is GrowthChange.RELATIVE else ""
         return (
-            "an absolute growth over a rank position has to be about one entity, because "
-            "each year's rank position depends on which entities reported that year, so a "
-            "change in position across a population mixes movement with reporting; add a "
-            f"filter narrowing {unnarrowed!r} before this growth"
+            "a change in rank is for one entity alone; leave this step out and answer with the "
+            "yearly ranking, which holds every place each year, so the moves are read from it; "
+            "for one entity's move, add a filter narrowing "
+            f"{unnarrowed!r} before this growth{absolute}"
         )
+    if change is GrowthChange.RELATIVE and shape.value in (ValueKind.RATIO, ValueKind.ORDINAL):
+        return f"a relative growth misreads a {shape.value.value} input; state change='absolute'"
     return None
 
 
