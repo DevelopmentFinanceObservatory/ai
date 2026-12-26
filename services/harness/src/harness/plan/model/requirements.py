@@ -36,10 +36,12 @@ from harness.plan.shapes.roles import (
     windowed,
 )
 from harness.plan.shapes.rules import (
+    YEARS_APART_RULE,
     EndDrift,
     FrameShape,
     PeriodDrift,
     RoleDimension,
+    ShapeRefusal,
     ShapeVerb,
     TimeLabel,
     role_named,
@@ -1051,6 +1053,26 @@ class UnsupportedOperation(TitlelessEnum):
 # The most declines one plan may carry: one per code for the question as a
 # whole and one per code for each ask.
 MAX_DECLINES = len(UnsupportedOperation) * (MAX_PLAN_ASKS + 1)
+
+
+class YearsApartError(ValueError):
+    """A share or quotient sets sides over different years against each other.
+
+    `requirement_id` is the share or quotient, whose sides
+    `harness.plan.shapes.rules._rejects_years_apart` refuses. Typed so an ask declined after
+    it keeps the reason (`harness.plan.state.plan_slots.YEARS_APART_REASON`).
+    """
+
+    def __init__(self, requirement_id: str, reason: str) -> None:
+        super().__init__(f"{requirement_id!r}: {reason}")
+        self.requirement_id = requirement_id
+
+
+def _ratio_refused(requirement_id: str, reason: str) -> ValueError:
+    """The error for a share or quotient whose sides a shape rule refuses for `reason`."""
+    if isinstance(reason, ShapeRefusal) and reason.rule == YEARS_APART_RULE:
+        return YearsApartError(requirement_id, reason)
+    return ValueError(f"{requirement_id!r}: {reason}")
 
 
 class UnsupportedPlanError(ValueError):
@@ -2890,7 +2912,7 @@ def share_of_shape(
         entity=requirement.numerator.entity,
     )
     if reason is not None:
-        raise ValueError(f"{requirement.id!r}: {reason}")
+        raise _ratio_refused(requirement.id, reason)
     return shared(
         numerator_shape,
         denominator_shape,
@@ -2940,7 +2962,7 @@ def quotient_of_shape(
         other=denominator_shape,
     )
     if reason is not None:
-        raise ValueError(f"{requirement.id!r}: {reason}")
+        raise _ratio_refused(requirement.id, reason)
     return quotiented(
         numerator_shape,
         denominator_shape,

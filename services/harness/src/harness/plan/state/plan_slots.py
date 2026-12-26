@@ -145,7 +145,7 @@ def _by_ask_stored(texts: Mapping[int, str]) -> dict[str, str]:
 
 
 # The session-state slot holding why Search gave no series for a read of the entry's
-# last draft, as `DECLINE_REASONS_SLOT` words it, by the number of each ask that rests on the read. Cleared and kept with `UNSUPPORTED_STATE_KEY`.
+# last draft, or why a share or ratio of it was refused (`YEARS_APART_REASON`), as `DECLINE_REASONS_SLOT` words it, by the number of each ask that rests on the read. Cleared and kept with `UNSUPPORTED_STATE_KEY`.
 READ_GAPS_STATE_KEY = "planner:read_gaps"
 READ_GAPS_SLOT: Final[Slot[dict[int, str], Mapping[int, str]]] = Slot(
     READ_GAPS_STATE_KEY, load=_by_ask, dump=_by_ask_stored
@@ -164,6 +164,10 @@ UNSPLIT_SECTOR_REASON = "unsplit_sector"
 UNITS_APART_REASON = "units_apart"
 # What it holds where they cannot be had in one unit in current prices either.
 NO_SHARED_UNIT_REASON = "no_shared_unit"
+# What it holds where the ask is a share or ratio, and a draft was refused because its two
+# amounts cover different years (`harness.plan.model.requirements.YearsApartError`,
+# `harness.agents.planner.draft.paired_years.shares_apart`).
+YEARS_APART_REASON = "years_apart"
 # What it opens with where dfo-apis says why it cannot serve the unit the user chose; its
 # reason follows.
 UNIT_REFUSED_REASON = "unit_refused: "
@@ -171,7 +175,7 @@ UNIT_REFUSED_REASON = "unit_refused: "
 # The session-state slot holding why the recorded plan declines an ask, by the ask's
 # number, where `UnsupportedOperation` has no code for it: a
 # `common.mcp.search_gap.Gap`, `ONE_SECTOR_REASON`, `UNSPLIT_SECTOR_REASON`,
-# `UNITS_APART_REASON`, `NO_SHARED_UNIT_REASON`, a reason opening with
+# `UNITS_APART_REASON`, `NO_SHARED_UNIT_REASON`, `YEARS_APART_REASON`, a reason opening with
 # `UNIT_REFUSED_REASON`, or `UNSTATED_REASON`. The plan states
 # `unsupported_ask` for such a decline. The reason sits beside the plan because a release rejects a stored plan
 # that holds a code or a field it does not know (`harness.plan.model.plan.stored_plan`),

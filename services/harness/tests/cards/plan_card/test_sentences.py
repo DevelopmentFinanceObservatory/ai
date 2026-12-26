@@ -34,6 +34,7 @@ from harness.cards.plan_card.sentence_tables import (
     STOP_SENTENCES,
     UNITS_APART,
     UNSPLIT_SECTOR,
+    YEARS_APART,
     FailureClass,
     PlanWords,
     StopCode,
@@ -137,6 +138,7 @@ _VERB = re.compile(
         UNSPLIT_SECTOR,
         UNITS_APART,
         NO_SHARED_UNIT,
+        YEARS_APART,
     ],
 )
 def test_a_decline_reason_reads_as_a_whole_sentence_after_because(cause: str) -> None:

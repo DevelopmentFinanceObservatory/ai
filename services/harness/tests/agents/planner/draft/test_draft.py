@@ -3980,6 +3980,44 @@ def test_a_filter_keeping_an_unnamed_member_otherwise_is_told_what_to_do(
     assert said in found.say
 
 
+@pytest.mark.parametrize(
+    ("purpose", "between", "dropped"),
+    [
+        ({"set": ["CRSPurposeCode110", "CRSPurposeCode120"]}, [], True),
+        ("CRSPurposeCode120", [], False),
+        (None, [], False),
+        ({"set": ["CRSPurposeCode110", "CRSPurposeCode120"]}, [_BY_SECTOR], False),
+    ],
+    ids=["several-sectors", "one-sector", "every-sector", "already-by-sector"],
+)
+def test_a_filter_on_sectors_is_left_out_only_where_its_read_adds_them_up(
+    purpose: Any, between: list[dict[str, Any]], dropped: bool
+) -> None:
+    """A read of the sectors its definition names is their total with no filter. One of a
+    single sector, or of every sector, totals more than the filter keeps."""
+    source = SelectedSource(
+        spec_id=_ODA["spec"],
+        sentence="aid",
+        has_data=True,
+        identity=identity_v2.made(
+            shape={"measure": "amount", "slots": {"crsPurpose": purpose} if purpose else {}}
+        ),
+    )
+    readings = _oda_readings()
+    reading = dataclasses.replace(readings.readings[_ODA["spec"]], sector=True, source=source)
+    readings = dataclasses.replace(readings, readings={_ODA["spec"]: reading})
+    kept = {**_KEPT, "of": between[-1]["id"] if between else "oda", "keep": ["Health", "Education"]}
+
+    with pytest.raises(DraftError) as raised:
+        lower(Draft.model_validate({"steps": [_ODA, *between, kept]}), readings)
+
+    (found,) = [p for p in raised.value.problems if p.code == "unnamed_member"]
+    assert found.fix == ()
+    assert ("leave kept out" in found.say) is dropped
+    assert "total by sector" in found.say
+    assert len(found.say) <= SAY_CHARS
+
+
 def test_a_read_of_a_measure_naming_no_party_is_a_problem() -> None:
     """A read of a measure names who it is about, or the sides it reads member by
     member; sector is no party."""

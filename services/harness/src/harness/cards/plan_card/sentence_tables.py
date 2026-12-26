@@ -26,6 +26,7 @@ from harness.plan.state.plan_slots import (
     UNITS_APART_REASON,
     UNSPLIT_SECTOR_REASON,
     UNSTATED_REASON,
+    YEARS_APART_REASON,
 )
 
 
@@ -69,6 +70,9 @@ UNITS_APART = (
 )
 # Why, where current prices do not serve them either (`NO_SHARED_UNIT_REASON`).
 NO_SHARED_UNIT = "the figures it needs cannot be had in the same prices, current prices included"
+# Why a share or ratio has no answer where its amounts cover different years
+# (`YEARS_APART_REASON`).
+YEARS_APART = "both amounts of a share or ratio must cover the same years"
 # A draft that calculates over a comparison or a join. Another draft can calculate from the
 # figures behind either, so this states what the plan lacks and no limit of the system.
 _OVER_COMBINED = "the plan drafted for this has no step that works it out"
@@ -263,6 +267,7 @@ _WORDED_REASONS: Mapping[str, str] = {
     UNSPLIT_SECTOR_REASON: UNSPLIT_SECTOR,
     UNITS_APART_REASON: UNITS_APART,
     NO_SHARED_UNIT_REASON: NO_SHARED_UNIT,
+    YEARS_APART_REASON: YEARS_APART,
 }
 
 

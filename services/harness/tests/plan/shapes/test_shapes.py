@@ -23,10 +23,12 @@ from harness.plan.shapes.roles import (
 )
 from harness.plan.shapes.rules import (
     FIXED,
+    YEARS_APART_RULE,
     EndDrift,
     FrameShape,
     PeriodDrift,
     RoleDimension,
+    ShapeRefusal,
     ShapeVerb,
     StartDrift,
     TimeLabel,
@@ -2608,6 +2610,26 @@ def test_a_two_sided_verb_holds_no_year_either_side_removed(
         else:
             assert reason is None
             assert summed_sides(left, right).period == Period(start=held[0], end=held[1])
+
+
+@pytest.mark.parametrize(
+    ("time", "first", "years"),
+    [(TimeLabel.OBSERVATION, 2022, (2018, 2018)), (TimeLabel.SPAN, 2020, (2018, 2022))],
+    ids=["no-year-shared", "spans-of-different-years"],
+)
+def test_only_a_join_of_different_years_is_told_to_leave_the_results_apart(
+    time: TimeLabel, first: int, years: tuple[int, int]
+) -> None:
+    """A join over the years both sides hold loses the rows of the others, as the 2018 places
+    of a ranking joined with that of 2022. A comparison needs the same years."""
+    left = _shape(roles=(_role(),), time=time, period=Period(start=first, end=2022))
+    right = _shape(roles=(_role(),), time=time, period=Period(start=years[0], end=years[1]))
+
+    for verb in (ShapeVerb.JOIN, ShapeVerb.COMPARE):
+        reason = rejects(verb, left, other=right)
+        assert isinstance(reason, ShapeRefusal)
+        assert reason.rule == YEARS_APART_RULE
+        assert ("leave the two unjoined" in reason) is (verb is ShapeVerb.JOIN)
 
 
 @pytest.mark.parametrize(

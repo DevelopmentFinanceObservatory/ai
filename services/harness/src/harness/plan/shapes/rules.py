@@ -1370,6 +1370,59 @@ def _picked_year_leaves(shape: FrameShape, years: YearFilter) -> Literal["first"
     return None
 
 
+# The rule of a refusal of two sides over different years (`_rejects_years_apart`).
+YEARS_APART_RULE: Final = "years_apart"
+
+# What to do about two results over different years a join would match on their years: the
+# rows of the years one side lacks drop out of any join of them.
+_LEFT_UNJOINED = (
+    "leave the two unjoined, each a result of its own, and for an amount's change between two "
+    "years use change_over on a read that holds both"
+)
+
+
+@named_rule
+def _rejects_years_apart(verb: str, shape: FrameShape, other: FrameShape) -> str | None:
+    """Return why `verb`'s two bounded sides cover different years, or `None` when it can match them.
+
+    Two sides that share no year, or share only years a filter removed from
+    either (`paired_years`), match no period today, so analysis-mcp writes no
+    row, and a step reading the result has no years to be checked against.
+    Two spans match only over the same years.
+    """
+    if shape.period is None or other.period is None:
+        return None
+    if paired_years(shape, other)[0] is None:
+        removed = (
+            ", less the years a filter removed"
+            if shape.drift.excluded or other.drift.excluded
+            else ""
+        )
+        remedy = _LEFT_UNJOINED if verb == "join" else "read both sides over years they both hold"
+        return (
+            f"{verb} matches the two sides on their periods, and one side holds "
+            f"{_years_text(shape.period)} while the other holds {_years_text(other.period)}"
+            f"{removed}, so they share no year today; {remedy}"
+        )
+    spans = _labels_a_span(shape) and _labels_a_span(other)
+    if not spans or shape.drift.decided_by_data or other.drift.decided_by_data:
+        return None
+    if shape.period == other.period or (
+        shape.span_of is not None and shape.span_of == other.span_of
+    ):
+        return None
+    remedy = (
+        _LEFT_UNJOINED
+        if verb == "join"
+        else _paired_spans_remedy(verb, "collapse both sides over the same years")
+    )
+    return (
+        f"{verb} matches the two sides on their periods, and the two sides carry spans "
+        f"over different years ({shape.period.start}-{shape.period.end} against "
+        f"{other.period.start}-{other.period.end}), so no period matches; {remedy}"
+    )
+
+
 @named_rule
 def _rejects_paired_periods(verb: str, shape: FrameShape, other: FrameShape | None) -> str | None:
     """Return why `verb`'s two sides share no period label, or `None` when they may.
@@ -1380,28 +1433,13 @@ def _rejects_paired_periods(verb: str, shape: FrameShape, other: FrameShape | No
     analysis-mcp refuses (`share_of_grain_mismatch`,
     `comparison_periods_disjoint`) or, for a join, matches no row. A span whose years are unknown here (`period` is
     `None`) is known to match no span. A `PICKED` side is read by
-    `_rejects_paired_picked`. Two bounded sides that share no year, or
-    share only years a filter removed from either (`paired_years`), match
-    no period today, so analysis-mcp writes no row, and a step reading the
-    result has no years to be checked against.
+    `_rejects_paired_picked`, and two bounded sides over different years by
+    `_rejects_years_apart`.
     """
     if other is None:
         return None
-    if (
-        shape.period is not None
-        and other.period is not None
-        and paired_years(shape, other)[0] is None
-    ):
-        removed = (
-            ", less the years a filter removed"
-            if shape.drift.excluded or other.drift.excluded
-            else ""
-        )
-        return (
-            f"{verb} matches the two sides on their periods, and one side holds "
-            f"{_years_text(shape.period)} while the other holds {_years_text(other.period)}"
-            f"{removed}, so they share no year today; read both sides over years they both hold"
-        )
+    if (reason := _rejects_years_apart(verb, shape, other)) is not None:
+        return reason
     if TimeLabel.PICKED in (shape.time, other.time):
         return _rejects_paired_picked(verb, shape, other)
     if _labels_a_span(shape) is not _labels_a_span(other):
@@ -1437,6 +1475,8 @@ def _paired_spans_remedy(verb: str, remedy: str) -> str:
 def _rejects_paired_spans(verb: str, shape: FrameShape, other: FrameShape) -> str | None:
     """Return why two sides labelled with intervals carry different spans, today or once newer data arrives, or `None` when equal.
 
+    Two spans over different years today are read by `_rejects_years_apart` first.
+
     Two spans named for the same step carry its one label in every future
     (`FrameShape.span_of`). Otherwise both labels have to be known and
     equal today, and stay equal: both years of each are fixed or follow the
@@ -1457,13 +1497,6 @@ def _rejects_paired_spans(verb: str, shape: FrameShape, other: FrameShape) -> st
             "whose years only the data decides, such as a total of each entity's max or min, "
             "so no other span is known to match it; "
             f"{_paired_spans_remedy(verb, 'collapse both sides over the same stated years')}"
-        )
-    if shape.period != other.period:
-        return (
-            f"{verb} matches the two sides on their periods, and the two sides carry spans "
-            f"over different years ({shape.period.start}-{shape.period.end} against "
-            f"{other.period.start}-{other.period.end}), so no period matches; "
-            f"{_paired_spans_remedy(verb, 'collapse both sides over the same years')}"
         )
     if not _spans_move_together(shape, other):
         return (

@@ -31,6 +31,9 @@ from harness.agents.planner.draft.model import (
     year_of,
 )
 from harness.pipeline.results import ProblemCode
+from harness.plan.search.breakdowns import BREAKDOWN_CODE_SYSTEMS
+from harness.plan.search.families import bound_codes
+from harness.plan.terms.records import BreakdownDimension
 
 
 @dataclass
@@ -747,9 +750,20 @@ def _members_unnamed(state: Lowering, step: Step, names: Sequence[str]) -> None:
             "that read it, every sector kept"
         )
     else:
-        remedy = "name them in a read's who, or read a reading that names them"
-        if by_sector:
-            remedy += "; a sector is no party a filter keeps either: total by sector instead"
+        remedy = "name them in a read's who"
+        if source.op is Op.READ and _adds_named_sectors(state, source):
+            remedy += (
+                "; a sector is no party: for one figure of the sectors together, leave "
+                f"{step.id} out, as the reading adds up the sectors it names; for a figure for "
+                "each, total by sector"
+            )
+        elif by_sector:
+            remedy += (
+                "; a sector is no party: for a figure for each, total by sector; for one figure "
+                "of some, read a measure that names them"
+            )
+        else:
+            remedy += ", or read a reading that names them"
     state.problems.append(
         Problem(
             step.id,
@@ -809,6 +823,17 @@ def _breaks_down_by_sector(state: Lowering, read: Step) -> bool:
         return True
     reading = state.readings.readings.get(str(read.spec)) if read.spec is not None else None
     return reading is not None and reading.sector
+
+
+def _adds_named_sectors(state: Lowering, read: Step) -> bool:
+    """Whether the figures of `read` are the sum of several sectors its reading's definition
+    names: no filter is needed for their total. A reading of one sector, or of every one,
+    adds up more than the sectors a filter over it names."""
+    if SECTOR in read.across or not _breaks_down_by_sector(state, read):
+        return False
+    source = state.readings.readings[str(read.spec)].source
+    code_system = BREAKDOWN_CODE_SYSTEMS[BreakdownDimension.SECTOR]
+    return source is not None and len(bound_codes(source, code_system)) > 1
 
 
 def _kept_level(state: Lowering, step_id: str, level: str) -> dict[str, Any]:
