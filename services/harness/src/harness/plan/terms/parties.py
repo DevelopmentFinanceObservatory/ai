@@ -164,6 +164,14 @@ def flow_word(word: BreakdownWord) -> PartyRole:
     return COUNTRY_OF_FLOW if word == COUNTRY else word
 
 
+def on_side(role: str | None, word: BreakdownWord) -> bool:
+    """Whether a party named in `role` is on the side `word` names. `country` is also the
+    side of a place named in no role, or as one."""
+    if role in (None, COUNTRY):
+        return word == COUNTRY
+    return same_party(flow_word(word), role)
+
+
 def without_repeated_country(by: Iterable[BreakdownWord]) -> tuple[BreakdownWord, ...]:
     """`by` without `country` where a receiving word stands beside it, since both name one party.
 

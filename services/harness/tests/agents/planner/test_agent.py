@@ -16887,7 +16887,17 @@ _EAC_SUMMED: dict[str, Any] = {
             "summed",
             [],
             ProblemCode.ASK_ROLE_DROPPED,
-            {"dropped": [{"ask": 0, "by": ["creditor"], "together": ["debtor", "creditor"]}]},
+            {
+                "dropped": [
+                    {
+                        "ask": 0,
+                        "by": ["creditor"],
+                        "together": ["debtor", "creditor"],
+                        "requirement_id": "summed",
+                        "lost": ["creditor"],
+                    }
+                ]
+            },
             id="creditors-summed-away",
         ),
     ],

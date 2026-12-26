@@ -60,13 +60,14 @@ from harness.plan.search.envelope import readable_source
 from harness.plan.search.scope_choices import PROVIDER_AXIS, part_scope
 from harness.plan.state.plan_slots import (
     ALIGNMENTS_SLOT,
+    ASK_BREAKDOWNS_SLOT,
     ASKS_ACROSS_YEARS_SLOT,
     ASKS_SLOT,
     PLAN_STATE_KEY,
     windowed_origins,
 )
 from harness.plan.state.slot import Slot, tuple_of_list
-from harness.plan.terms.parties import PARTY_ROLES
+from harness.plan.terms.parties import PARTY_ROLES, BreakdownWord
 from harness.plan.terms.workflow import SelectedSource
 from harness.turn.slots.keys import ORCHESTRATOR_BRIEF_SLOT
 
@@ -302,10 +303,12 @@ def wire_form(draft: Draft) -> dict[str, Any]:
 
 @dataclass(frozen=True)
 class Ask:
-    """One ask the brief lists, and whether it puts several years to one figure."""
+    """One ask the brief lists, whether it puts several years to one figure, and the parties
+    its answer lists one by one (`harness.plan.model.asks.AskBreakdown.by`)."""
 
     text: str
     across_years: bool = False
+    by: tuple[BreakdownWord, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -521,8 +524,9 @@ class Readings:
         given."""
         session = dict(state)
         marked = set(ASKS_ACROSS_YEARS_SLOT.read(session))
+        listed = {each.ask: each.by for each in ASK_BREAKDOWNS_SLOT.read(session)}
         asks = tuple(
-            Ask(text=text, across_years=number in marked)
+            Ask(text=text, across_years=number in marked, by=listed.get(number, ()))
             for number, text in enumerate(ASKS_SLOT.read(session))
         )
         held = held if held is not None else HeldReadings.from_state(session)

@@ -53,6 +53,9 @@ class Lowering:
     # The requirement that answers a step's asks in its place: the total the server
     # adds after a step left spanning the years an ask puts to one figure.
     outputs: dict[str, str] = field(default_factory=dict)
+    # Why each share is keyed on no party, in the draft's words, by step id and then by the
+    # role of the parties it leaves together.
+    unkeyed: dict[str, dict[str, str]] = field(default_factory=dict)
     # Each decision slot lowering wrote, with the step a card switch of it edits.
     sites: dict[str, Site] = field(default_factory=dict)
     # The fields of `Step.picked` lowering used, as (step id, field).

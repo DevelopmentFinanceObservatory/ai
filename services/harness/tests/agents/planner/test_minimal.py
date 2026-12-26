@@ -55,6 +55,7 @@ from harness.agents.planner.prompt.declaration import (
 from harness.agents.planner.prompt.instruction import INSTRUCTION
 from harness.agents.planner.prompt.refusals import (
     KEPT_KINDS,
+    SAY_CHARS,
     UNMAPPED,
     UNMAPPED_REPAIR,
     WORDS,
@@ -273,6 +274,21 @@ def test_a_result_scope_refusal_offers_a_total_or_a_figure_per_member(
         {"code": "result_scope_unstated", "detail": detail}, {}, ("oda",)
     )
     assert problem["fix"] == [{"id": "oda_total", "op": "aggregate", "of": "oda"}, each]
+
+
+def test_a_dropped_side_no_step_is_known_to_lose_is_said_with_its_ask() -> None:
+    code = ProblemCode.ASK_ROLE_DROPPED.value
+
+    [problem] = admission_problems(
+        {"code": code, "detail": {"dropped": [{"ask": 1, "by": ["recipient"]}]}},
+        {"answered": [{"ask": 1, "outputs": ["change"]}]},
+        ("total", "share", "change"),
+    )
+
+    assert (problem["step"], problem["code"]) == ("change", code)
+    said = problem["say"].removeprefix(WORDS[code])
+    assert "Ask 1" in said and "recipient" in said
+    assert len(problem["say"]) < SAY_CHARS
 
 
 def _ends(monkeypatch: pytest.MonkeyPatch) -> list[Any]:
