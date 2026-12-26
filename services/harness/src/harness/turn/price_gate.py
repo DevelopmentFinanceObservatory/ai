@@ -84,7 +84,12 @@ from harness.plan.model.plan import (
     share_ids,
     with_share_copies,
 )
-from harness.plan.model.requirements import DatasetRequirement, MoneyShare, dataset_roots
+from harness.plan.model.requirements import (
+    DatasetRequirement,
+    MoneyShare,
+    dataset_roots,
+    divides_change,
+)
 from harness.plan.model.text import authored_text, authored_words
 from harness.plan.search.alternatives import answered_part, settled_alternatives
 from harness.plan.search.answer import block_source
@@ -602,8 +607,8 @@ class _KeyUnit:
     is the decision the conversation holds, which later words of the user's replace
     (`_by_the_newest_words`).
     `unit` is the unit solved (`_solved`), `beside` the requirement the user chose it
-    on, if any. `share` marks the reads only shares are worked out from (`_for_shares`), which
-    take current prices and decide none."""
+    on, if any. `share` marks the reads only shares in current prices are worked out from
+    (`_for_shares`), which decide none."""
 
     reads: list[_PlanRead]
     keys: tuple[str, ...]
@@ -1155,8 +1160,8 @@ def _for_shares(
 ) -> tuple[list[_PlanRead], dict[str, _KeyUnit]]:
     """`reads` less those of the requirements `shares`, which only shares are worked out from,
     and each part these read under a key of its own. Neither a decision on the part nor a unit
-    its requirement states holds there: a share is in current prices whatever its amounts are
-    asked in."""
+    its requirement states holds there: such a share is in current prices whatever its amounts
+    are asked in."""
     amounts: list[_PlanRead] = []
     by_key: dict[str, list[_PlanRead]] = {}
     for read in reads:
@@ -2576,8 +2581,8 @@ def _of_money(read: _PlanRead) -> bool:
 
 
 def _money_ratios(translation: Translation, reads: Sequence[_PlanRead]) -> frozenset[str]:
-    """The ratios of `translation` that divide money by money, which follow the rule of a
-    share. One of money per person, or per any other count, does not, and neither does one of the
+    """The ratios of `translation` that divide money by money, whose two amounts are read in one
+    unit. One of money per person, or per any other count, does not, and neither does one of the
     same parts on both sides, as aid in one year over the same aid in another: that is a change
     over time."""
     parts = {read.id: read.part.key for read in reads if _of_money(read)}
@@ -2592,19 +2597,25 @@ def _money_ratios(translation: Translation, reads: Sequence[_PlanRead]) -> froze
 
 def _split_for_shares(plan: Plan, reads: Sequence[_PlanRead], ratios: Collection[str]) -> Plan:
     """`plan` with each amount of money among `reads` that a share, or one of `ratios`, and
-    something else both read copied for the share (`with_share_copies`)."""
+    something else both read copied for the share (`with_share_copies`). A share or a ratio of a
+    change over time (`divides_change`) reads the amounts of that change."""
+    by_id = {requirement.id: requirement for requirement in plan.evidence_requirements}
     return with_share_copies(
         plan,
         [read.id for read in reads if _of_money(read)],
-        [MoneyShare(requirement_id=ratio, in_current=True) for ratio in sorted(ratios)],
+        [
+            MoneyShare(requirement_id=ratio, in_current=True)
+            for ratio in sorted(ratios)
+            if not divides_change(by_id, ratio)
+        ],
     )
 
 
 def _money_shares(
     split: Plan, money: Collection[str], keyed: Mapping[str, _KeyUnit]
 ) -> list[MoneyShare]:
-    """Each share and ratio of money in `split`, whose amounts are among `money`, with whether
-    `keyed` settled all of these in current prices for it."""
+    """Each share and ratio of money in `split` (`share_ids`), whose amounts are among `money`,
+    with whether `keyed` settled all of these in current prices for it."""
     by_id = {requirement.id: requirement for requirement in split.evidence_requirements}
     in_current = {read.id for entry in keyed.values() if entry.share for read in entry.reads}
     return [
@@ -2688,7 +2699,9 @@ async def price_plan_reads(
     conversation, or the
     plan gives its amounts. An amount the plan also shows, or calculates from otherwise, is
     copied for the share (`harness.plan.model.plan.Plan.share_copies`) where the two are read
-    in different units.
+    in different units. A share or a ratio of a change over time (`divides_change`) reads the
+    amounts of that change instead, in the change's prices, so it is what dividing the changes
+    shown gives.
 
     Reads are grouped by part key, a part is read in one unit, and each part undecided
     before the plan records the unit it was read in (`_record`), so a later read of it shows

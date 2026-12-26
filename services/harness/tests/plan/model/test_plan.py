@@ -7286,6 +7286,37 @@ def test_a_share_copies_the_part_shown_beside_it_and_its_whole_follows_the_copy(
         )
 
 
+def test_a_stored_share_of_a_change_keeps_the_copies_it_was_priced_with(
+    decision: DecisionFactory,
+) -> None:
+    """A plan an earlier release stored, whose share of a change was priced from copies in
+    current prices, loads with them. Priced again, it reads the amounts of the change."""
+    part, whole, share = _g7_africa_share(whole=_G7_WHOLE)
+    grown = [
+        growth_of(f"{read}_change", read, 2020, 2024, change=GrowthChange.ABSOLUTE)
+        for read in (part.id, whole.id)
+    ]
+    plan = _plan(
+        decision(),
+        question="The change in G7 aid to Africa, and its share of the change in its total aid",
+        answer_mode=AnswerMode.COMPUTED,
+        evidence_requirements=[
+            part,
+            whole,
+            *grown,
+            share_of(share.id, *(each.id for each in grown)),
+            aggregate_of("by_year", part.id, GroupBy.PERIOD, decision_ids=()),
+        ],
+    )
+    settled = MoneyShare(requirement_id=share.id, in_current=True)
+
+    stored = with_share_copies(plan, [part.id], [settled])
+
+    assert [copy.origin_id for copy in stored.share_copies] == [part.id]
+    assert Plan.model_validate(stored.model_dump(mode="json")) == stored
+    assert with_share_copies(authored(stored), [part.id]) == authored(plan)
+
+
 def test_a_part_naming_the_set_it_read_across_keeps_its_whole_s_sum(
     decision: DecisionFactory,
 ) -> None:

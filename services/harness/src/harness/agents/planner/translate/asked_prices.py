@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Collection
+from collections.abc import Collection, Mapping
 
 from harness.cards.units.offer import offered_unit_refusal, unit_offer, unit_phrase
 from harness.pipeline.evidence.named_prices import named_prices
@@ -10,7 +10,7 @@ from harness.pipeline.evidence.spoken import PricesSaid
 from harness.pipeline.evidence.units import UnitReading
 from harness.pipeline.prices import shares_of_money
 from harness.plan.model.phrasing import CONSTANT_PRICES, CURRENT_PRICES
-from harness.plan.model.plan import Plan
+from harness.plan.model.plan import Plan, share_ids
 from harness.plan.model.requirements import QuotientRequirement, upstream
 from harness.plan.state.slot import SessionState
 from harness.turn.price_gate import plan_money, prices_asked
@@ -35,13 +35,15 @@ def _offers(offer: UnitOffer, currency: str, said: PricesSaid) -> bool:
     return any(offered_unit_refusal(offer, unit) is None for unit in units)
 
 
-def _opening(shares: Collection[str], ratios: Collection[str]) -> str:
-    """How a sentence on `shares`, those of them in `ratios` ratios, starts."""
+def _opening(shares: Collection[str], ratios: Collection[str], *, of_change: bool) -> str:
+    """How a sentence on `shares`, those of them in `ratios` ratios, starts. `of_change` says
+    they divide changes over time."""
+    of = " based on changes over time" if of_change else ""
     if len(shares) == 1:
-        return "The ratio is" if ratios else "The share is"
+        return f"The ratio{of} is" if ratios else f"The share{of} is"
     if len(ratios) == len(shares):
-        return "The ratios are"
-    return "The shares and ratios are" if ratios else "The shares are"
+        return f"The ratios{of} are"
+    return f"The shares and ratios{of} are" if ratios else f"The shares{of} are"
 
 
 def _shares_shown(plan: Plan, stopped: Collection[str]) -> dict[str, frozenset[UnitReading]]:
@@ -61,12 +63,35 @@ def _shares_shown(plan: Plan, stopped: Collection[str]) -> dict[str, frozenset[U
 
 
 def share_prices(state: SessionState, plan: Plan, stopped: Collection[str] = ()) -> tuple[str, ...]:
-    """A sentence on the prices the shares and ratios of money in `plan` are calculated in, less
-    those of the answering steps `stopped`: current ones, with why where the user asked for
+    """What the reader is told of the prices the shares and ratios of money in `plan` are
+    calculated in, less those of the answering steps `stopped`: a sentence on those in the prices
+    of a share (`harness.plan.model.plan.share_ids`), and one on those of changes over time, in
+    the prices of the changes.
+
+    The first says current prices, with why where the user asked for
     constant prices or an amount beside them is in constant ones, else the prices their amounts
     have, with why where pricing found that not all of these have current ones
     (`harness.plan.model.requirements.MoneyShare`)."""
-    shares = _shares_shown(plan, stopped)
+    shown = _shares_shown(plan, stopped)
+    of_levels = share_ids(plan)
+    levels = {share: units for share, units in shown.items() if share in of_levels}
+    changes = {share: units for share, units in shown.items() if share not in of_levels}
+    return (
+        *_prices_said(state, plan, stopped, levels, of_change=False),
+        *_prices_said(state, plan, stopped, changes, of_change=True),
+    )
+
+
+def _prices_said(
+    state: SessionState,
+    plan: Plan,
+    stopped: Collection[str],
+    shares: Mapping[str, frozenset[UnitReading]],
+    *,
+    of_change: bool,
+) -> tuple[str, ...]:
+    """`share_prices` for `shares`, shares and ratios with the units of their amounts. Those
+    `of_change` take the prices of the changes they divide, which need no reason."""
     units = {unit for each in shares.values() for unit in each}
     constant = {
         unit_phrase(
@@ -79,10 +104,10 @@ def share_prices(state: SessionState, plan: Plan, stopped: Collection[str] = ())
         return ()
     ratios = {each for each in shares if isinstance(plan.requirement(each), QuotientRequirement)}
     why = None
-    if constant:
+    if constant and not of_change:
         if any(not each.in_current and each.requirement_id in shares for each in plan.money_shares):
             why = f"not all of the amounts are published in {CURRENT_PRICES}"
-    else:
+    elif not of_change:
         # The user's words, whichever amount they are bound to: a share follows them for none.
         named = named_prices()
         if (named is not None and named.names("constant")) or any(
@@ -94,7 +119,7 @@ def share_prices(state: SessionState, plan: Plan, stopped: Collection[str] = ())
                 if ratios
                 else "each donor's constant prices use their own price index"
             )
-    said = f"{_opening(shares, ratios)} calculated in "
+    said = f"{_opening(shares, ratios, of_change=of_change)} calculated in "
     said += " and ".join(sorted(constant)) or CURRENT_PRICES
     return (f"{said}, because {why}." if why else f"{said}.",)
 
