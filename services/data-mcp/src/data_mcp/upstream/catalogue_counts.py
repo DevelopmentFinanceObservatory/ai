@@ -1,6 +1,6 @@
 """DFO's counts of what it holds, read from the Search API's catalogue route.
 
-`GET /api/search/catalogue` serves the published search catalogue's counts:
+`GET /v2/search/catalogue` and `GET /api/search/catalogue` serve the published search catalogue's counts:
 indicators, datasets, publishers, countries, and the donors, recipients and
 years of aid data. It answers 503 while no catalogue is published. This
 module is data-mcp's one reader of that route. The `sources` tool opens its
@@ -21,6 +21,7 @@ from pydantic import BaseModel, ConfigDict
 from data_mcp.upstream.holder import get_client
 
 CATALOGUE_ROUTE = "/api/search/catalogue"
+_V2_CATALOGUE_ROUTE = "/v2/search/catalogue"
 
 # What a model reads in place of the counts when the catalogue could not be read.
 COUNTS_UNAVAILABLE = (
@@ -45,7 +46,7 @@ class _AidCounts(BaseModel):
 
 
 class CatalogueCounts(BaseModel):
-    """The global counts of `GET /api/search/catalogue`."""
+    """Global counts from the published catalogue."""
 
     model_config = ConfigDict(extra="ignore")
 
@@ -76,9 +77,9 @@ async def read_catalogue_counts(
         UpstreamError: The route refused, or never answered.
         ValueError: The body did not match the route's shape.
     """
-    response = await get_client().request(
-        "GET", CATALOGUE_ROUTE, route=CATALOGUE_ROUTE, retry=False, deadline=deadline
-    )
+    client = get_client()
+    route = _V2_CATALOGUE_ROUTE if client.v2_graph_enabled else CATALOGUE_ROUTE
+    response = await client.request("GET", route, route=route, retry=False, deadline=deadline)
     body = _CatalogueBody.model_validate(response.json())
     return body.catalogue_version, body.counts
 

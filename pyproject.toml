@@ -246,6 +246,7 @@ ignore_imports = [
     "harness.** -> analysis_mcp.opspec.types",
     "harness.** -> analysis_mcp.opspec.units",
     "harness.** -> analysis_mcp.runner.derived",
+    "harness.cards.frames.legacy.derived -> analysis_mcp.runner.legacy.derived",
     "harness.** -> analysis_mcp.runner.verbs",
     "harness.** -> analysis_mcp.server",
     "harness.** -> analysis_mcp.summary.result",

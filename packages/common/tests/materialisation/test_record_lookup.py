@@ -47,7 +47,7 @@ from common.materialisation.stores.holder import RecordUndecodable, frame_mint_r
 from common.materialisation.stores.memory import InMemoryMaterialisationStore
 from common.service.call_limit import CallDeadline, use_call_deadline
 from common.service.lifecycle import LIFECYCLE
-from testkit.stub_transport import StubTransport
+from testkit.stub_transport import StubTransport, off_contract
 from testkit.v2_contract import problem_response
 
 _SPEC = "spec_" + "a" * 32
@@ -213,6 +213,39 @@ async def test_a_version_s_own_pair_resolves_to_the_default_read(
         frame=_DATASET, dataset=_DATASET, options=dict(DEFAULT_MINT_OPTIONS)
     )
     assert answer.default_rows
+
+
+@pytest.mark.parametrize(
+    ("code", "expected"),
+    [
+        ("version_withdrawn", RecordVerdict(verdict=Verdict.SEND_AS_GIVEN, version=_FRAME)),
+        ("version_expired", RecordVerdict(verdict=Verdict.SEND_AS_GIVEN, version=_FRAME)),
+        ("forbidden", _APIS_UNREAD),
+    ],
+)
+async def test_a_v2_version_problem_never_reaches_a_legacy_reader(
+    store: InMemoryMaterialisationStore, code: str, expected: RecordVerdict
+) -> None:
+    version_path = f"/v2/datasets/{_FRAME.spec_id}/versions/{_FRAME.content_version}"
+    paths: list[str] = []
+
+    def reply(request: httpx2.Request) -> httpx2.Response:
+        paths.append(request.url.path)
+        assert request.url.path == version_path
+        if code == "forbidden":
+            return off_contract(
+                httpx2.Response(403), reason="The gateway refused the service credentials."
+            )
+        return problem_response(code)
+
+    set_record_lookup(
+        LiveApisClient(
+            base_url="https://apis.test", transport=httpx2.MockTransport(reply), max_attempts=1
+        )
+    )
+
+    assert await _verdict() == expected
+    assert paths == [version_path]
 
 
 @pytest.mark.parametrize(

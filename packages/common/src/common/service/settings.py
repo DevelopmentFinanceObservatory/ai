@@ -135,6 +135,19 @@ class FrameServiceSettings(BaseServiceSettings):
     """
 
     max_frame_rows: int = 250_000
+    v2_graph_enabled: bool = False
+    live_refresh_principal: SecretStr | None = None
+
+    _blank_live_refresh_principal_is_unset = field_validator(
+        "live_refresh_principal", mode="before"
+    )(blank_is_unset)
+
+    @model_validator(mode="after")
+    def _typed_graph_has_its_principal(self) -> Self:
+        require_live_refresh_principal(
+            self.live_refresh_principal, flags={"V2_GRAPH_ENABLED": self.v2_graph_enabled}
+        )
+        return self
 
     @model_validator(mode="after")
     def _budget_admits_a_full_frame(self) -> Self:

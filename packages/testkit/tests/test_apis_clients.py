@@ -31,6 +31,7 @@ from data_mcp.settings import Settings as DataMcpSettings
 from data_mcp.upstream.client import UpstreamClient
 from presentation_mcp.assembler.client import PlatformAssembler
 from presentation_mcp.settings import Settings as PresentationSettings
+from testkit.apis_clients import only_v2_apis_requests
 from testkit.refusals import taken_refusals
 from testkit.stub_transport import AUDIT_ENV, REPORT_ENV, off_contract
 
@@ -315,6 +316,26 @@ async def test_a_refusal_the_caller_swallows_is_still_told() -> None:
     (refusal,) = taken_refusals()
     assert refusal.startswith("POST /v2/search/resolve 200: ")
     assert taken_refusals() == []
+
+
+@pytest.mark.parametrize("legacy_path", ["/api/skills", "/api/v1/skills"])
+async def test_the_v2_request_guard_refuses_public_v1_before_sending(legacy_path: str) -> None:
+    sent: list[str] = []
+    internal_path = "/internal/graph/nodes"
+
+    def reply(request: httpx2.Request) -> httpx2.Response:
+        sent.append(request.url.path)
+        return httpx2.Response(200, json={"mode": "batch", "items": []})
+
+    async with _live(httpx2.MockTransport(reply)) as client:
+        with only_v2_apis_requests() as paths:
+            answer = await client.request("GET", internal_path, route=internal_path)
+            assert answer.status_code == 200
+            with pytest.raises(AssertionError, match="public v1 route"):
+                await client.request("GET", legacy_path, route=legacy_path)
+
+    assert sent == paths == [internal_path]
+    assert taken_refusals() == [f"v2 flow sent GET to public v1 route {legacy_path}"]
 
 
 def _modules(root: Path, trees: tuple[str, ...]) -> Iterator[tuple[str, ast.Module]]:

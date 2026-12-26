@@ -102,6 +102,8 @@ class RecordVerdict:
     # The `/v2` dataset version a `SEND_AS_GIVEN` pair stands for (`FrameNotNamed.version`):
     # no version 1 route reads it.
     version: FrameRef | None = None
+    # A trace identifies a version 1 rendering even if its mint record was lost.
+    legacy: bool = False
 
     @property
     def stated(self) -> FrameRendering | None:
@@ -143,8 +145,10 @@ def verdict_of(outcome: RecordOutcome) -> RecordVerdict:
         return RecordVerdict(verdict=Verdict.READ, record=outcome)
     if isinstance(outcome, RecordUndecodable):
         return RecordVerdict(verdict=Verdict.UNDECODABLE, reason=outcome.reason)
-    if isinstance(outcome, FrameNotNamed) and outcome.version is not None:
-        return RecordVerdict(verdict=Verdict.SEND_AS_GIVEN, version=outcome.version)
+    if isinstance(outcome, FrameNotNamed):
+        return RecordVerdict(
+            verdict=Verdict.SEND_AS_GIVEN, version=outcome.version, legacy=outcome.legacy
+        )
     return _VERDICTS[type(outcome)]
 
 

@@ -15,6 +15,11 @@ import pytest
 from analysis_mcp import server
 from analysis_mcp.frames.seed import SeededFixtures, seed_fixture_store
 from analysis_mcp.runner import verbs
+from analysis_mcp.runner.legacy import resolve_anchor as tools_resolve_anchor
+from analysis_mcp.runner.legacy.resolve_anchor import (
+    RESOLVE_ANCHOR_OUTPUT_SCHEMA,
+    RESOLVE_ANCHOR_VERSION,
+)
 from analysis_mcp.runner.verbs import FOLLOWS_TREE
 from analysis_mcp.server import _build_store, _lifespan, _with_internal_error_backstop, mcp
 from analysis_mcp.settings import Settings
@@ -27,13 +32,11 @@ from analysis_mcp.tools import growth as tools_growth
 from analysis_mcp.tools import join as tools_join
 from analysis_mcp.tools import quotient_of as tools_quotient_of
 from analysis_mcp.tools import rank as tools_rank
-from analysis_mcp.tools import resolve_anchor as tools_resolve_anchor
 from analysis_mcp.tools import share_of as tools_share_of
 from analysis_mcp.tools import sum_of as tools_sum_of
 from analysis_mcp.tools.aggregate import aggregate
 from analysis_mcp.tools.calculate import CALCULATE_VERSION
 from analysis_mcp.tools.compare import compare
-from analysis_mcp.tools.resolve_anchor import RESOLVE_ANCHOR_OUTPUT_SCHEMA, RESOLVE_ANCHOR_VERSION
 from common.materialisation.records import record_lookup
 from common.materialisation.records.record_lookup import aclose_record_lookup, install_record_lookup
 from common.materialisation.stores.holder import get_store, set_store

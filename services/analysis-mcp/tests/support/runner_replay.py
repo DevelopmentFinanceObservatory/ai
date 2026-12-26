@@ -40,7 +40,7 @@ import pytest
 import rfc8785
 from analysis_mcp.runner import derived
 from analysis_mcp.runner.derived import RunnerClient, runner_holder
-from common.apis.derived_replay import ANALYSIS_PATH
+from common.apis.legacy.derived_replay import ANALYSIS_PATH
 from common.materialisation.frame_codec import frame_to_parquet_bytes
 from common.materialisation.frame_name import KIND_COLUMNS
 from common.materialisation.frame_ref import FrameRef
@@ -210,7 +210,7 @@ class ReplayedRunner:
     digest's breakdown cells, answers every dcid as not held, so each cell keeps
     its value, and is kept in `node_reads`. A `/v2` dataset read (route 6) answers
     404 `dataset_unknown` for every id, as dfo-apis answers for the version 1
-    datasets these tests seed (`analysis_mcp.runner.tree.v2_frames`). An
+    datasets these tests seed (`analysis_mcp.runner.legacy.tree.v2_frames`). An
     unrecorded request answers 409 with the problem code
     `unrecorded`, which the tools refuse at once and no caller retries."""
 

@@ -21,6 +21,7 @@ from harness.pipeline.surface.tool_surface import FixtureSurface
 from harness.settings import Settings
 from harness.wiring import build_planner, build_stated_scope_reader
 from testkit.stub_transport import StubTransport
+from testkit.v2_contract import problem_response
 
 
 def test_threads_the_given_surface_into_the_planner_adapter(monkeypatch: Any) -> None:
@@ -95,7 +96,7 @@ async def test_the_stated_scope_reader_reads_the_first_party_route(
 
 @pytest.mark.parametrize(
     ("first_party", "path"),
-    [(False, "/api/search/stated-scope"), (True, "/api/search/stated-scope-read")],
+    [(False, "/api/search/stated-scope"), (True, "/internal/search/stated-scope")],
     ids=["v1", "first-party"],
 )
 async def test_the_reader_posts_the_route_it_is_built_for(first_party: bool, path: str) -> None:
@@ -107,7 +108,14 @@ async def test_the_reader_posts_the_route_it_is_built_for(first_party: bool, pat
             200,
             json={
                 "readings": [
-                    {"entries": [], "total": True, "sums_providers": False, "mentions": []}
+                    {
+                        "entries": [],
+                        "total": True,
+                        "sums_providers": False,
+                        "mentions": [],
+                        "named_years": [],
+                        "projection": False,
+                    }
                 ]
             },
         )
@@ -127,20 +135,12 @@ async def test_the_reader_posts_the_route_it_is_built_for(first_party: bool, pat
 
 
 async def test_a_first_party_403_and_a_404_reach_the_planner_as_apis_errors() -> None:
-    """A 403 `forbidden` raises; a 404 the capabilities document does not explain
-    (the route is served, so the mount is what is off) raises the route's own error."""
-    answers = {
-        "/api/search/stated-scope-read": httpx2.Response(
-            403,
-            json={"code": "forbidden", "retryable": False, "detail": "no"},
-            headers={"content-type": "application/problem+json"},
-        ),
-    }
+    """The internal reader propagates both refusals without probing public Search."""
+    answers = {"/internal/search/stated-scope": problem_response("forbidden")}
 
     def handler(request: httpx2.Request) -> httpx2.Response:
-        if request.url.path == "/api/search/capabilities":
-            return httpx2.Response(200, json={"doors": [{"name": "stated_scope", "live": True}]})
-        return answers.get(request.url.path, httpx2.Response(404, text="Not Found"))
+        assert request.url.path == "/internal/search/stated-scope"
+        return answers.get(request.url.path, problem_response("not_found"))
 
     client = LiveApisClient(
         base_url="http://apis.test",
@@ -152,7 +152,7 @@ async def test_a_first_party_403_and_a_404_reach_the_planner_as_apis_errors() ->
         reader = ApisStatedScopeReader(client, first_party=True)
         with pytest.raises(LiveApisError) as forbidden:
             await reader(["x"])
-        del answers["/api/search/stated-scope-read"]
+        del answers["/internal/search/stated-scope"]
         with pytest.raises(LiveApisError) as missing:
             await reader(["x"])
 

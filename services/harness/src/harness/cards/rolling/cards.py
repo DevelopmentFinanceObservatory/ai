@@ -121,7 +121,7 @@ from dfo_analysis_engine.spec.rolling import canonical_populations, flat_populat
 from dfo_frame_grammar.grammar import parse_time_period
 from pydantic import ValidationError
 
-from harness.cards.frames.derived import derived_recipe
+from harness.cards.frames.legacy.derived import derived_recipe
 from harness.pipeline.contracts import HarnessCode, harness_refusal
 from harness.pipeline.surface.context import shared_work_context
 
@@ -608,7 +608,7 @@ _FrameKey = tuple[str, str]
 
 async def _recipe_of(frame: FrameRef) -> dict[str, Any]:
     """The recipe dfo-apis' analysis runner stored with the derived frame `frame`
-    (`harness.cards.frames.derived.derived_recipe`).
+    (`harness.cards.frames.legacy.derived.derived_recipe`).
 
     Raises:
         DerivedUnread: dfo-apis does not serve the frame, or stored it without a

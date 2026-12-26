@@ -59,8 +59,8 @@ from harness.cards.charts.cuts import Cut, CutTitle, Ranking
 from harness.cards.charts.facts import ChartIntent, ChartRefusal, Reads, latest_window
 from harness.cards.charts.reply_figures import card_result, drawn_series
 from harness.cards.charts.rows import VERSION_TYPES_TOOL, KindAsk
-from harness.cards.frames import derived as derived_frames
-from harness.cards.frames.derived import DerivedFile
+from harness.cards.frames.legacy import derived as derived_frames
+from harness.cards.frames.legacy.derived import DerivedFile
 from harness.cards.frames.provenance import CardLineage, ProvenanceInput
 from harness.cards.records.plan import RecordedIdentity
 from harness.cards.records.text import SearchReading, loose_match_notes, render_readings
@@ -7659,6 +7659,7 @@ class _CatalogueClient:
     catalogue route with `body`, or raising `error`."""
 
     def __init__(self, body: object = None, error: Exception | None = None) -> None:
+        self.v2_graph_enabled = False
         self.body = body
         self.error = error
         self.requests: list[tuple[str, str]] = []

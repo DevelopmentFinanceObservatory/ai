@@ -706,7 +706,13 @@ async def test_read_stated_scopes_reads_named_years_and_projection() -> None:
 async def test_read_stated_scopes_first_party_posts_the_read_route_with_the_principal() -> None:
     """The same body and the same parsed readings as the v1 route, on the first-party
     path and with the datasets principal."""
-    answer = ok({"readings": [NET_BILATERAL, TOTAL_ODA]})
+    answer = ok(
+        {
+            "readings": [
+                dict(row, named_years=[], projection=False) for row in (NET_BILATERAL, TOTAL_ODA)
+            ]
+        }
+    )
     v1, first_party = Calls(answer), Calls(answer)
 
     async with make_client(v1) as client:
@@ -717,7 +723,7 @@ async def test_read_stated_scopes_first_party_posts_the_read_route_with_the_prin
         )
 
     (request,) = first_party.requests
-    assert (request.method, request.url.path) == ("POST", "/api/search/stated-scope-read")
+    assert (request.method, request.url.path) == ("POST", "/internal/search/stated-scope")
     assert request.headers[PRINCIPAL_HEADER] == DATASETS_PRINCIPAL
     assert body_of(request) == body_of(v1.requests[0])
     assert readings == expected
@@ -735,7 +741,7 @@ async def test_read_stated_scopes_first_party_needs_the_datasets_principal() -> 
 
 @pytest.mark.parametrize(
     ("answer", "code"),
-    [(problem(403, "forbidden"), "forbidden"), (problem(404, "not_found"), "not_found")],
+    [(problem_response("forbidden"), "forbidden"), (problem_response("not_found"), "not_found")],
     ids=["not-the-publish-principal", "v2-search-mount-off"],
 )
 async def test_read_stated_scopes_first_party_refusals_raise_the_apis_error(
@@ -896,7 +902,7 @@ async def test_no_principal_value_reaches_an_error_message_or_repr() -> None:
             lambda c: c.refresh_frame(spec_id=SPEC, content_version=CV),
         ),
         (
-            problem(403, "publish_not_permitted"),
+            problem_response("forbidden"),
             lambda c: c.read_stated_scopes(texts=["aid"], first_party=True),
         ),
         (httpx2.ConnectError("refused"), _refresh),

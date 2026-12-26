@@ -193,7 +193,8 @@ _DOORS_TTL_S = 60.0
 class ApisStatedScopeReader:
     """`StatedScopeReader` over dfo-apis' route, through `LiveApisClient`.
 
-    A 404 from the route reads as the route not served only when Search's capabilities
+    A first-party 404 propagates to the planner. A public 404 means the route is absent
+    only when Search's capabilities
     document is read and lists no live `stated_scope` door, as an apis deployed before
     the route does. That answer is kept for `_DOORS_TTL_S` by `clock`. A 404 the document
     does not explain, such as a wrong or retired `DFO_APIS_URL` answers, and a document
@@ -222,7 +223,7 @@ class ApisStatedScopeReader:
                 texts=texts, first_party=self._first_party
             )
         except LiveApisError as exc:
-            if exc.status != _NOT_SERVED_STATUS or await self._route_served():
+            if self._first_party or exc.status != _NOT_SERVED_STATUS or await self._route_served():
                 raise
             if not self._not_served_logged:
                 self._not_served_logged = True
@@ -276,7 +277,7 @@ def apis_stated_scope_reader(
     """The reader of dfo-apis at `base_url` (`DFO_APIS_URL`), with the Cloud Run ID
     token `common.apis.auth.apis_auth_provider` mints.
 
-    With `first_party`, it reads through apis' `stated-scope-read` route and sends
+    With `first_party`, it reads through apis' `/internal/search/stated-scope` route and sends
     `first_party_principal` (the datasets principal); a call with that principal
     unset raises `LiveApisNotConfigured`."""
     return ApisStatedScopeReader(

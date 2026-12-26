@@ -57,7 +57,6 @@ import logging
 import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
-from http import HTTPStatus
 from typing import Any
 
 from analysis_mcp.runner.derived import DerivedUnread, read_graph_nodes
@@ -66,11 +65,8 @@ from common.materialisation.records.record_verdict import RecordVerdict, Verdict
 from common.mcp.refusal import RetryMode
 from common.reading.breakdown_labels import label_cells
 from common.reading.role_nouns import role_nouns
-from common.service.call_limit import current_call_deadline
-from data_mcp.upstream import holder as client_holder
-from data_mcp.upstream.errors import UpstreamError
+from data_mcp.settings import settings as data_settings
 from mcp.types import ContentBlock, TextContent
-from pydantic import ValidationError
 
 from harness.cards.charts.rows import FrameRows, FrameUnread, read_frame
 from harness.public_mcp.catalogue import TopN
@@ -95,6 +91,7 @@ from harness.public_mcp.ops.stated import (
     resolve,
 )
 from harness.public_mcp.tools.chart.words import FrameView
+from harness.public_mcp.tools.steps.legacy.frame_facts import read_derived_facts, read_spec_facts
 from harness.public_mcp.tools.steps.run import (
     FactsOf,
     FrameNotHeld,
@@ -106,137 +103,33 @@ from harness.public_mcp.tools.steps.version_calls import side_column, version_ca
 
 logger = logging.getLogger(__name__)
 
-# dfo-apis' snapshot of one dataset version, which states the move facts of each file
-# it lists and, when they agree, of the version.
-SNAPSHOT_ROUTE = "/api/datasets/{id}/{content_version}"
-# dfo-apis' manifest of one derived frame, which states the move facts the analysis
-# answer that computed it stated, `null` when none did.
-DERIVED_ROUTE = "/api/datasets/derived/{ops_id}/{ocv}"
 
-
-async def stated_facts(
-    frame: Mapping[str, str],
-) -> StatedFacts | None:
-    """The move facts over the frame `frame` names, from one source per kind of frame:
-
-    - a frame an earlier step of the plan produced: the facts that step's result
-      carried (`harness.public_mcp.tools.steps.run.step_facts`), `None` when it carried none, with no
-      call to dfo-apis' version 1 routes;
-    - an `ops_` frame: the `move_facts` of its derived manifest (`DERIVED_ROUTE`), which
-      the newest stored analysis answer naming the pair stated;
-    - a `spec_` frame: the `move_facts` of the snapshot `artifacts[]` entry
-      (`SNAPSHOT_ROUTE`) whose `artifact_digest` is the one its mint record names
-      (`common.materialisation.records.record_verdict.frame_verdict`), read at the dataset version the
-      record names. A frame `get_data` fetched is held under a pair dfo-apis never
-      stored, so its record names the version and the file. A pair neither the store
-      nor dfo-apis names (`Verdict.SEND_AS_GIVEN`) states no facts, and is read as given,
-      as every verb sends it (`analysis_mcp.runner.tree.root_node`).
-
-    `VersionFrame` for a frame of a `/v2` dataset version, held in the store or served by
-    dfo-apis (`RecordVerdict.version`), one an earlier step produced included.
-
-    `FrameNotHeld` when dfo-apis answers 404 for the pair a verb would send it: an `ops_`
-    frame's derived manifest, or a pair nothing names read as given. A verb over that
-    pair refuses `frame_not_held` the same way. The verdict of a `spec_` frame's record
-    read when it refuses (`harness.public_mcp.ops.answers.REFUSING_VERDICTS`): a record
-    naming an option no read carries, a read that failed, or a file or version dfo-apis
-    no longer serves, which reads no snapshot. `None` for any other frame, for a `spec_`
-    frame whose record does not decode or names no file, for a dataset version the
-    record names that dfo-apis answers 404 for, which a verb on `/mcp` rebuilds, for a
-    file the snapshot does not list or lists with no facts, and for a manifest that
-    cannot be read or states facts outside the contract. The version's own `move_facts` are never read: they are
-    another file's facts whenever the files disagree."""
+async def stated_facts(frame: Mapping[str, str]) -> StatedFacts | None:
+    """Read the frame's facts from its earlier step, v2 version, or legacy record."""
     spec_id, content_version = frame["spec_id"], frame["content_version"]
-    if (held := step_facts(frame)) is not None:
-        if held.facts is None and spec_id.startswith("spec_"):
-            read = await frame_verdict(spec_id, content_version, logger=logger)
-            return VersionFrame() if read.version is not None else None
+    held = step_facts(frame)
+    if held is not None and held.facts is not None:
         return held.facts
-    if spec_id.startswith("ops_"):
-        payload = await _manifest(
-            f"/api/datasets/derived/{spec_id}/{content_version}", route=DERIVED_ROUTE
-        )
-        if isinstance(payload, FrameNotHeld):
-            return payload
-        return _facts(_member(payload, "move_facts"), pair=(spec_id, content_version))
-    if not spec_id.startswith("spec_"):
-        return None
-    return await _spec_facts(spec_id, content_version)
+    if spec_id.startswith("spec_") and content_version.startswith("cv_"):
+        return await _read_spec_frame_facts(spec_id, content_version, earlier_step=held is not None)
+    if spec_id.startswith("ops_") and content_version.startswith("ocv_"):
+        return None if held is not None else await read_derived_facts(spec_id, content_version)
+    return FrameNotHeld()
 
 
-async def _spec_facts(spec_id: str, content_version: str) -> StatedFacts | None:
-    """`stated_facts` of a `spec_` frame, read through its mint record."""
+async def _read_spec_frame_facts(
+    spec_id: str, content_version: str, *, earlier_step: bool
+) -> StatedFacts | None:
     read = await frame_verdict(spec_id, content_version, logger=logger)
+    if read.version is not None:
+        return VersionFrame()
+    if earlier_step:
+        return None
     if read.verdict in REFUSING_VERDICTS:
         return read
-    if read.verdict is Verdict.SEND_AS_GIVEN:
-        if read.version is not None:
-            return VersionFrame()
-        # Neither the store nor dfo-apis names the pair, so every verb sends it to
-        # dfo-apis as given (`analysis_mcp.runner.tree.root_node`), which reads it or
-        # refuses it as not held. The read here asks dfo-apis the same question.
-        payload = await _manifest(
-            f"/api/datasets/{spec_id}/{content_version}", route=SNAPSHOT_ROUTE
-        )
-        return payload if isinstance(payload, FrameNotHeld) else None
-    # Only a record that reads (`Verdict.READ`) states a frame's rows.
-    stated = read.stated
-    if stated is None or (digest := stated.record.artifact_digest) is None:
-        return None
-    held = stated.record.dataset
-    payload = await _manifest(
-        f"/api/datasets/{held.spec_id}/{held.content_version}", route=SNAPSHOT_ROUTE
-    )
-    # A verb sent this pair on `/mcp` rebuilds a lost version through its record
-    # (`analysis_mcp.server`'s `rebuild_lost_frames`), so a version dfo-apis no longer
-    # holds leaves the facts unread, and the frame is no less held.
-    if payload is None or isinstance(payload, FrameNotHeld):
-        return None
-    return _facts(_file_facts(payload, digest), pair=(held.spec_id, held.content_version))
-
-
-async def _manifest(path: str, *, route: str) -> Mapping[str, Any] | FrameNotHeld | None:
-    """The JSON object dfo-apis answers `path` with, `FrameNotHeld` when it answers 404,
-    `None` with one warning when it cannot be read."""
-    try:
-        response = await client_holder.get_client().request(
-            "GET", path, route=route, deadline=current_call_deadline()
-        )
-        payload = response.json()
-    except UpstreamError as exc:
-        if exc.status == HTTPStatus.NOT_FOUND:
-            return FrameNotHeld()
-        logger.warning("move facts at %s unread: %s", path, exc)
-        return None
-    except ValueError as exc:
-        logger.warning("move facts at %s unread: %s", path, exc)
-        return None
-    return payload if isinstance(payload, dict) else None
-
-
-def _member(payload: Mapping[str, Any] | None, key: str) -> Any:
-    return None if payload is None else payload.get(key)
-
-
-def _file_facts(payload: Mapping[str, Any] | None, digest: str) -> Any:
-    """The `move_facts` the snapshot's `artifacts[]` entry of the file `digest` names
-    states, `None` when no entry names it or it states none."""
-    for entry in _member(payload, "artifacts") or ():
-        if isinstance(entry, dict) and entry.get("artifact_digest") == digest:
-            return entry.get("move_facts")
-    return None
-
-
-def _facts(stated: Any, *, pair: tuple[str, str]) -> MoveFacts | None:
-    """`stated` as `MoveFacts`, `None` for none or, with one warning, for facts outside
-    the contract."""
-    if stated is None:
-        return None
-    try:
-        return MoveFacts.model_validate(stated)
-    except ValidationError:
-        logger.warning("move facts of %s/%s outside the contract", *pair)
-        return None
+    if read.record is None and not read.legacy and data_settings().v2_graph_enabled:
+        return FrameNotHeld()
+    return await read_spec_facts(spec_id, content_version, read)
 
 
 def macro_handlers(*, facts_of: FactsOf) -> dict[str, OpHandler]:

@@ -13,11 +13,11 @@ from typing import Any, cast
 import httpx2
 import pytest
 from analysis_mcp.frames.seed import seed_fixture_store
-from analysis_mcp.runner.tree import root_node
+from analysis_mcp.runner.legacy.tree import root_node
 from analysis_mcp.server import mcp as analysis_mcp
 from common.apis.client import LiveApisClient
-from common.apis.derived_replay import DEFAULT_RETRY_AFTER_S
 from common.apis.move_facts import MoveFacts
+from common.apis.parsers import DEFAULT_RETRY_AFTER_S
 from common.materialisation.frame_name import frame_ref_for
 from common.materialisation.frame_ref import FrameRef
 from common.materialisation.records.mint_record import MintRecord
@@ -51,6 +51,7 @@ from harness.public_mcp.tools.steps.run import FrameNotHeld, StatedFacts, Versio
 from harness.server import create_app
 from harness.settings import Settings
 from mcp.types import TextContent
+from testkit.apis_clients import only_v2_apis_requests
 from testkit.derives import recording
 from testkit.stub_transport import StubTransport
 from testkit.v2_contract import problem_response
@@ -1292,7 +1293,7 @@ async def test_a_spec_frame_nothing_names_is_not_held_only_where_dfo_apis_lacks_
     apis: Any, held: bool
 ) -> None:
     """With no mint record and no record dfo-apis names, every verb sends the pair as
-    given (`analysis_mcp.runner.tree.root_node`), and dfo-apis reads it or refuses it as
+    given (`analysis_mcp.runner.legacy.tree.root_node`), and dfo-apis reads it or refuses it as
     not held. The facts read asks dfo-apis the same question at the same pair: a pair it
     holds has no facts to offer, so a macro names the verb to call directly, and a pair
     it lacks is not held."""
@@ -1617,19 +1618,22 @@ async def test_a_macro_over_a_v2_frame_answers_the_derived_dataset(
             {"name": RECIPIENT, "values": ["country/GHA", "country/KEN"], "total_count": 2},
         ][frame == TOTALS_FRAME :],
     }
-    async with recorded_version_frames():
-        handler = macro_handlers(facts_of=stated_facts)[op]
-        result = await handler({"frame_ref": frame, **args}, _OverRecordedVersions(view))
+    with only_v2_apis_requests() as paths:
+        async with recorded_version_frames(v2_graph_enabled=True):
+            handler = macro_handlers(facts_of=stated_facts)[op]
+            result = await handler({"frame_ref": frame, **args}, _OverRecordedVersions(view))
 
-        held = recording(name)
-        assert result.ok, result.text
-        assert result.frame_ref is not None
-        assert (result.frame_ref["spec_id"], result.frame_ref["content_version"]) == (
-            held.dataset_id,
-            held.version_id,
-        )
-        assert said in result.text
-        assert await stated_facts(result.frame_ref) == VersionFrame()
+            held = recording(name)
+            assert result.ok, result.text
+            assert result.frame_ref is not None
+            assert (result.frame_ref["spec_id"], result.frame_ref["content_version"]) == (
+                held.dataset_id,
+                held.version_id,
+            )
+            assert said in result.text
+            assert await stated_facts(result.frame_ref) == VersionFrame()
+    assert "/v2/datasets" in paths
+    assert "/internal/graph/nodes" in paths
 
 
 async def test_a_spec_frame_without_its_mint_record_goes_to_apis_under_a_pair_it_never_stored(
@@ -1637,7 +1641,7 @@ async def test_a_spec_frame_without_its_mint_record_goes_to_apis_under_a_pair_it
 ) -> None:
     """A public `get_data` frame is held under a pair of its own: the enrichment columns
     it names give its `content_version`. Every verb sends it to apis as the dataset pair
-    its mint record names (`holder.frame_mint_record`, `analysis_mcp.runner.tree.root_node`), so without
+    its mint record names (`holder.frame_mint_record`, `analysis_mcp.runner.legacy.tree.root_node`), so without
     the record no verb can send apis a pair it holds, and `stated_facts` has no facts
     for a macro to offer."""
     rendering = frame_ref_for(
@@ -1811,7 +1815,7 @@ def test_an_unresolved_side_word_is_echoed_capped() -> None:
 class _ShareRunsTheRoot(RecordingExecutor):
     """`_share_executor(None)`, whose `share_of` child writes a mint record of the part's
     frame mid-call, then reads the frame's root as analysis-mcp's in-process verb does
-    (`analysis_mcp.runner.tree.root_node`), keeping the pair the root names."""
+    (`analysis_mcp.runner.legacy.tree.root_node`), keeping the pair the root names."""
 
     def __init__(self, store: InMemoryMaterialisationStore, written: MintRecord) -> None:
         super().__init__(_share_executor(None).answers)

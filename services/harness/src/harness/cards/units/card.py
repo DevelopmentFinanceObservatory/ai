@@ -76,7 +76,7 @@ from dfo_frame_grammar.grammar import TIME_PERIOD_COLUMN
 
 from harness.cards.charts import limits as model_facing_limits
 from harness.cards.charts.binding import chart_draws, window_period_bound
-from harness.cards.frames.derived import derived_recipe
+from harness.cards.frames.legacy.derived import derived_recipe
 from harness.cards.frames.provenance import CardLineage, ProvenanceInput
 from harness.pipeline.surface.retrieved import Retrieved, parse_retrieved
 from harness.pipeline.window_copy import EDIT_ARG
@@ -160,7 +160,7 @@ def summed_frame(  # noqa: PLR0911 -- one `None` per way a recipe is not one sum
     recipe: Mapping[str, Any], frame: tuple[str, str]
 ) -> SummedFrame | None:
     """The sum `recipe`, the recipe dfo-apis' analysis runner stored for the
-    derived frame `frame` (`harness.cards.frames.derived.derived_recipe`), records:
+    derived frame `frame` (`harness.cards.frames.legacy.derived.derived_recipe`), records:
     `None` unless its tree is one `aggregate` node with `aggregation` `sum`
     whose one input is the root node of its one root (`{"frame", "root"}` in
     `common.apis.recipe`), its `group_by` keeps the period, it names no parameter

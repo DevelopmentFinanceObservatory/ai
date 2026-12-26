@@ -10,8 +10,8 @@ from dataclasses import dataclass, replace
 from typing import Any
 
 import httpx2
-from common.apis.derived_replay import DEFAULT_RETRY_AFTER_S, ReplayBusy, ReplayPending
 from common.apis.models import Current, FramePair, Moved
+from common.apis.parsers import DEFAULT_RETRY_AFTER_S
 from common.materialisation.frame_name import WITHOUT_PARTY_TOTALS, frame_ref_for
 from common.materialisation.frame_ref import FrameRef
 from common.materialisation.records.mint_record import MintRecord
@@ -180,7 +180,7 @@ def frame_lost(exc: PlatformError, spec_id: str) -> bool:
     back as the retryable refusals they are. With `rebuild_lost_frames`, the frame is then
     built again as the analysis verbs' rebuild builds it, a `spec_` frame in the rendering
     it holds (`_lost_spec_frame`) and an `ops_` frame computed again from its recipe
-    (`common.apis.derived_replay`)."""
+    (`common.apis.legacy.derived_replay`)."""
     return (
         exc.code == "frame_unavailable"
         and exc.status == httpx2.codes.NOT_FOUND
@@ -364,12 +364,11 @@ class Sent:
     read: RecordVerdict
 
 
-def replay_waits(spec_id: str, asked: str, waiting: ReplayPending | ReplayBusy) -> Refusal:
+def rebuild_waits(spec_id: str, asked: str, *, wait: float, busy: str | None = None) -> Refusal:
     """The retryable refusal for a lost frame that cannot be built again yet."""
-    wait = waiting.retry_after_s
     why = (
-        f"the analysis service is busy: {waiting.detail}"
-        if isinstance(waiting, ReplayBusy)
+        f"the analysis service is busy: {busy}"
+        if busy is not None
         else "the data it reads is still being prepared upstream"
     )
     return Refusal(
@@ -492,8 +491,10 @@ def frame_ref_or_refusal(frame_ref: Mapping[str, Any]) -> tuple[str, str | None]
         )
     if content_version is None:
         return (spec_id, None) if resolves_alone(spec_id) else frame_ref_incomplete(spec_id)
-    if not isinstance(content_version, str) or not _CONTENT_VERSION_PATTERN.fullmatch(
-        content_version
+    if (
+        not isinstance(content_version, str)
+        or not _CONTENT_VERSION_PATTERN.fullmatch(content_version)
+        or not content_version.startswith("ocv_" if spec_id.startswith("ops_") else "cv_")
     ):
         return Refusal(
             error="request_invalid",

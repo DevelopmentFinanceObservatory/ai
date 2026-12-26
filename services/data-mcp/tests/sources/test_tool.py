@@ -15,7 +15,7 @@ from data_mcp.sources import named
 from data_mcp.sources import tool as sources_tool
 from data_mcp.sources.named import RESULT_CAP_CHARS
 from data_mcp.upstream import holder as client_holder
-from data_mcp.upstream.catalogue_counts import COUNTS_UNAVAILABLE
+from data_mcp.upstream.catalogue_counts import COUNTS_UNAVAILABLE, read_catalogue_counts
 from data_mcp.upstream.client import UpstreamClient
 from fastmcp import Client
 from fastmcp.client.client import CallToolResult
@@ -620,3 +620,32 @@ async def test_a_sources_call_ends_at_the_combined_servers_call_deadline() -> No
 
     assert result.is_error is True
     assert requests == ["/api/search/catalogue"]
+
+
+async def test_v2_counts_only_read_the_published_search_catalogue() -> None:
+
+    paths: list[str] = []
+
+    def serve(request: httpx2.Request) -> httpx2.Response:
+        paths.append(request.url.path)
+        body = _search_catalogue()
+        counts = body["counts"]
+        empty = {"indicators": 0, "datasets": 0, "publishers": 0}
+        counts["by_origin"] = {
+            "dfo": {key: counts[key] for key in empty},
+            "data_commons": empty,
+            "un": empty,
+        }
+        return httpx2.Response(200, json=body)
+
+    async with _client(
+        serve, settings=Settings(v2_graph_enabled=True, live_refresh_principal="live-refresh")
+    ) as upstream:
+        client_holder.set_client(upstream)
+        try:
+            version, counts = await read_catalogue_counts()
+        finally:
+            client_holder.set_client(None)
+    assert paths == ["/v2/search/catalogue"]
+    assert version == _search_catalogue()["catalogue_version"]
+    assert counts.countries == 230

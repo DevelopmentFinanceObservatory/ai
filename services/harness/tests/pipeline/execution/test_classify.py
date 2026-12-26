@@ -10,7 +10,7 @@ from typing import Any, cast, get_args
 
 import pytest
 from analysis_mcp.errors.codes import ToolErrorCode as AnalysisCode
-from analysis_mcp.runner.client import RUNNER_CODES
+from analysis_mcp.runner.legacy.client import RUNNER_CODES
 from common.mcp.refusal import RefusalEnvelope, RetryMode, _tolerant_code, refusal_code
 from common.mcp.refusal_result import refusal_result
 from data_mcp.refusals.codes import CeilingKind

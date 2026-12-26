@@ -8,7 +8,7 @@ from contextlib import asynccontextmanager
 
 import httpx2
 from analysis_mcp.derive.sources import DerivedApis, derived_apis_holder
-from analysis_mcp.runner.derived import RunnerClient, runner_holder
+from analysis_mcp.runner.derived import TYPED_NODES_PATH, RunnerClient, runner_holder
 from common.apis.client import LiveApisClient
 from common.materialisation.frame_codec import frame_from_verified_parquet_bytes
 from common.materialisation.frame_ref import FrameRef
@@ -35,6 +35,8 @@ def _runner(request: httpx2.Request) -> httpx2.Response:
     """What the version 1 runner's client reads for a `/v2` call: datasets, and labels."""
     if request.url.path == NODES_PATH:
         return httpx2.Response(200, json={"nodes": []})
+    if request.url.path == TYPED_NODES_PATH:
+        return httpx2.Response(200, json={"mode": "batch", "items": []})
     for exchange in recording("sources").exchanges:
         if exchange["path"] == request.url.path and exchange["path"].count("/") == 3:
             return httpx2.Response(exchange["reply"]["status"], json=exchange["reply"]["body"])
@@ -42,7 +44,9 @@ def _runner(request: httpx2.Request) -> httpx2.Response:
 
 
 @asynccontextmanager
-async def recorded_version_frames() -> AsyncIterator[RecordedDerives]:
+async def recorded_version_frames(
+    *, v2_graph_enabled: bool = False
+) -> AsyncIterator[RecordedDerives]:
     """dfo-apis for the verbs, over a frame store that holds `AID_FRAME` and `TOTALS_FRAME`."""
     recorded = RecordedDerives()
     store = InMemoryMaterialisationStore()
@@ -67,6 +71,8 @@ async def recorded_version_frames() -> AsyncIterator[RecordedDerives]:
             read_timeout_s=5.0,
             caller_principal=None,
             auth=_no_token,
+            live_refresh_principal="live-refresh" if v2_graph_enabled else None,
+            v2_graph_enabled=v2_graph_enabled,
             transport=StubTransport(_runner, apis=APIS),
         )
     )

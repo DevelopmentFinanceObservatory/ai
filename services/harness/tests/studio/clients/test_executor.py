@@ -1910,7 +1910,7 @@ async def test_a_card_over_a_derived_frame_states_the_warnings_its_manifest_serv
             raise served
         return {"recipe": None, "warnings": served}
 
-    monkeypatch.setattr("harness.cards.frames.derived.read_derived_manifest", read_manifest)
+    monkeypatch.setattr("harness.cards.frames.legacy.derived.read_derived_manifest", read_manifest)
     executor = McpExecutor(settings=Settings(), provenance=store)
     envelope = resolved_revision("line_chart", component_id="cmp_1", revision=1, frame_ref=derived)
 
@@ -2002,7 +2002,7 @@ async def test_a_card_over_a_retrieval_frame_reads_no_derived_manifest(
     async def read_manifest(ref: FrameRef) -> dict[str, Any]:
         raise AssertionError(f"read the derived manifest of {ref}")
 
-    monkeypatch.setattr("harness.cards.frames.derived.read_derived_manifest", read_manifest)
+    monkeypatch.setattr("harness.cards.frames.legacy.derived.read_derived_manifest", read_manifest)
     executor = McpExecutor(settings=Settings(), provenance=store)
     envelope = resolved_revision(
         "line_chart", component_id="cmp_1", revision=1, frame_ref=retrieval

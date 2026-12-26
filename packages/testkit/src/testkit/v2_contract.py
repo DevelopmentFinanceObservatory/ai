@@ -36,7 +36,17 @@ _CONTRACT_PATH = (
 
 @cache
 def contract() -> dict[str, Any]:
-    return json.loads(_CONTRACT_PATH.read_text())
+    document = json.loads(_CONTRACT_PATH.read_text())
+    # Search publishes these reads independently of the analysis engine pin.
+    reads = json.loads(_CONTRACT_PATH.with_name("search-reads.strict.json").read_text())
+    for held, added in (
+        (document["paths"], reads["paths"]),
+        (document["components"]["schemas"], reads["schemas"]),
+    ):
+        if held.keys() & added.keys():
+            raise ValueError("The pinned contract already contains the separate Search reads")
+        held.update(added)
+    return document
 
 
 def problem_codes(*, in_answer: bool = False) -> dict[str, tuple[int, str]]:
@@ -143,7 +153,7 @@ def check_reply(method: str, path: str, reply: httpx2.Response) -> None:
     header (`_READ_HEADERS`) the status requires (`Location` where the status is followed),
     the ones it declares and, on a problem, a `code` the route lists or every route raises with `status`
     equal to the HTTP status. A status that declares a body is served with one. A HEAD is
-    held to its GET's status and headers, with no body.
+    held to the same status and headers as GET, with no body.
 
     Raises:
         AssertionError: `reply` breaks the operation, naming each place. It is recorded

@@ -21,25 +21,26 @@ from analysis_mcp.digest.header import render_summary_digest
 from analysis_mcp.digest.shared import DigestLists
 from analysis_mcp.errors.refusal import ToolRefusal, to_tool_result
 from analysis_mcp.opspec.identity import op_spec_hash_for
+from analysis_mcp.runner import frames as runner_frames
 from analysis_mcp.runner import pipeline, verbs
-from analysis_mcp.runner import tree as runner_tree
-from analysis_mcp.runner.client import refusal_for, run_tree
 from analysis_mcp.runner.derived import (
     DerivedUnread,
     RunnerClient,
-    read_derived_manifest,
     read_graph_nodes,
     runner_holder,
 )
+from analysis_mcp.runner.legacy import tree as runner_tree
+from analysis_mcp.runner.legacy.client import refusal_for, run_tree
+from analysis_mcp.runner.legacy.derived import read_derived_manifest
 from analysis_mcp.summary.checks import VerbSummary
 from common.apis.auth import SERVICE_TOKEN_HEADER, TOKEN_HEADER
 from common.apis.client import LiveApisClient
-from common.apis.derived_replay import DEFAULT_RETRY_AFTER_S
 from common.apis.move_facts import MoveFacts
+from common.apis.parsers import DEFAULT_RETRY_AFTER_S
 from common.materialisation import rendering
 from common.materialisation.frame_name import frame_ref_for
 from common.materialisation.frame_ref import FrameRef
-from common.materialisation.records.anchor_record import AnchorRecord
+from common.materialisation.records.legacy.anchor_record import AnchorRecord
 from common.materialisation.records.mint_record import DEFAULT_MINT_OPTIONS, MintRecord
 from common.materialisation.records.record_lookup import set_record_lookup
 from common.materialisation.rendering import record_bare_read
@@ -119,7 +120,7 @@ class _Runner:
     from `nodes` by dcid with `not_held` for the rest, or with `nodes` when it is a
     response, and kept in `node_reads` alone. A `/v2` dataset read is kept in
     `v2_reads` and answers 404 `dataset_unknown`, as a dfo-apis that serves no `/v2`
-    dataset under the id (`analysis_mcp.runner.tree.v2_frames`), 200 when
+    dataset under the id (`analysis_mcp.runner.legacy.tree.v2_frames`), 200 when
     `v2_datasets` names the id, or `v2_answer` when it is set."""
 
     def __init__(
@@ -758,14 +759,14 @@ async def test_a_get_data_frame_is_sent_as_the_dataset_version_its_mint_record_n
     if record is not None:
         await store.put_mint_record(record)
     runner = _install(_problem(422, "op_spec_invalid"))
-    with caplog.at_level(logging.INFO, logger="analysis_mcp.runner.tree"):
+    with caplog.at_level(logging.INFO, logger="analysis_mcp.runner.legacy.tree"):
         await verbs.aggregate(frame_ref=_FRAME, aggregation="sum")
 
     assert runner.body["tree"]["inputs"] == {"data": root}
     logged = [
         entry.args
         for entry in caplog.records
-        if entry.name == "analysis_mcp.runner.tree" and entry.levelno == logging.INFO
+        if entry.name == "analysis_mcp.runner.legacy.tree" and entry.levelno == logging.INFO
     ]
     assert logged == (
         [] if record is not None else [(_FRAME["spec_id"], _FRAME["content_version"])]
@@ -931,6 +932,25 @@ async def test_a_frame_the_store_lacks_that_dfo_apis_serves_as_a_v2_version_is_d
     assert _structured(result)["upstream_code"] == "rate_limited"
     of_dataset = _V2_DATASETS + _SPEC
     assert sorted(derived) == [of_dataset, f"{of_dataset}/versions/{_CV}"]
+    assert paths == []
+    assert runner.requests == []
+
+
+@pytest.mark.usefixtures("_lookup_cleared")
+async def test_a_v2_version_lookup_failure_never_runs_legacy_analysis(
+    store: InMemoryMaterialisationStore,
+) -> None:
+    paths = _naming_apis(
+        _apis_problem(404, "snapshot_not_found"),
+        version=off_contract(
+            httpx2.Response(403), reason="The gateway refused the service credentials."
+        ),
+    )
+    runner = _install(_problem(422, "op_spec_invalid"))
+
+    result = await verbs.aggregate(frame_ref=_FRAME, aggregation="sum")
+
+    assert _structured(result)["code"] == "service_unavailable"
     assert paths == []
     assert runner.requests == []
 
@@ -1185,7 +1205,7 @@ async def test_a_frame_dfo_apis_names_no_frame_by_is_sent_as_given(
     store: InMemoryMaterialisationStore, name: httpx2.Response | Exception
 ) -> None:
     """dfo-apis refuses a pair it holds no version under, which reads as the frame not
-    held (`analysis_mcp.runner.client`), and serves a dataset version's own pair, so a pair it names
+    held (`analysis_mcp.runner.legacy.client`), and serves a dataset version's own pair, so a pair it names
     nothing by reads as it did with no lookup. So does a pair whose lookup a
     misconfigured dfo-apis refused, or whose lookup raised, which no retry mends."""
     _naming_apis(name)
@@ -2904,6 +2924,17 @@ async def test_a_bare_spec_id_naming_a_v2_dataset_is_derived_with_no_runner_call
         assert _posts(runner)[-1]["tree"]["inputs"] == {"data": {"spec_id": _SPEC}}
 
 
+async def test_an_unknown_bare_id_refuses_in_v2_mode() -> None:
+    runner = _install(_reading_spec)
+    runner_holder.get().v2_graph_enabled = True
+
+    result = await verbs.aggregate(frame_ref={"spec_id": _SPEC}, aggregation="sum")
+
+    assert _structured(result)["upstream_code"] == "dataset_unknown"
+    assert runner.v2_reads == [_V2_DATASETS + _SPEC]
+    assert runner.requests == []
+
+
 @pytest.mark.parametrize(
     ("answer", "code", "retry_mode", "upstream_code"),
     [
@@ -3038,7 +3069,7 @@ async def test_bare_spec_ids_are_placed_at_once_and_the_first_refusal_is_given(
 async def test_a_bare_spec_id_is_one_path_segment_of_the_route_6_read() -> None:
     runner = _install(_reading_spec)
 
-    assert await runner_tree._v2_dataset("spec_a/../b") is None
+    assert await runner_frames._v2_dataset("spec_a/../b") is None
 
     assert runner.v2_reads == [_V2_DATASETS + "spec_a%2F..%2Fb"]
 
@@ -3173,7 +3204,7 @@ async def test_a_root_record_from_a_later_deployment_is_kept_and_a_broken_one_is
         return httpx2.Response(200, json=_recorded_ready())
 
     _install(answer)
-    with caplog.at_level("WARNING", logger="analysis_mcp.runner.tree"):
+    with caplog.at_level("WARNING", logger="analysis_mcp.runner.legacy.tree"):
         result = await verbs.compare(
             frame_ref={"spec_id": _SPEC}, right_frame_ref={"spec_id": _OTHER_SPEC}
         )
@@ -3621,7 +3652,7 @@ async def test_a_derived_input_whose_replay_cannot_run_yet_refuses_with_its_dela
         return replay if body["latest"] else _problem(404, "snapshot_not_found", fix=lost_root)
 
     _install(answer)
-    with caplog.at_level(logging.WARNING, logger="analysis_mcp.runner.client"):
+    with caplog.at_level(logging.WARNING, logger="analysis_mcp.runner.legacy.client"):
         result = await verbs.aggregate(
             frame_ref=_DERIVED, aggregation="sum", rebuild_lost_frames=True
         )

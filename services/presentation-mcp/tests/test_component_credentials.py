@@ -26,7 +26,7 @@ from common.service.caller import (
     set_supplied_end_caller,
     set_supplied_turn,
 )
-from presentation_mcp.assembler.client import _COMPONENTS_ROUTE, PlatformAssembler
+from presentation_mcp.assembler.client import PlatformAssembler
 from presentation_mcp.assembler.contract import (
     AdmittedRelease,
     Caller,
@@ -36,6 +36,7 @@ from presentation_mcp.assembler.contract import (
 )
 from presentation_mcp.assembler.errors import PlatformError
 from presentation_mcp.assembler.holder import set_assembler
+from presentation_mcp.assembler.legacy.client import _COMPONENTS_ROUTE
 from presentation_mcp.assembler.native import _CLEARABLE_MEMBERS, _PATCH_MEMBERS
 from presentation_mcp.assembler.refusals import FETCH_AGAIN_FIX
 from presentation_mcp.assembler.tool_schema import ARGUMENT_OF_PARAMETER
@@ -47,6 +48,7 @@ from presentation_mcp.tools import (
     accepted_arguments,
 )
 from pydantic import SecretStr
+from testkit.apis_clients import only_v2_apis_requests
 from testkit.stub_transport import StubTransport, off_contract
 from testkit.v2_contract import (
     check_body,
@@ -451,6 +453,7 @@ def _redirect(request: httpx2.Request, location: str) -> httpx2.Response:
 @pytest.mark.parametrize(
     ("code", "retry"),
     [
+        ("not_found", RetryMode.DO_NOT_RETRY),
         ("version_withdrawn", RetryMode.DO_NOT_RETRY),
         ("version_replaced", RetryMode.CORRECT_AND_RETRY),
         ("capacity_exhausted", RetryMode.RETRY_AFTER_DELAY),
@@ -459,24 +462,24 @@ def _redirect(request: httpx2.Request, location: str) -> httpx2.Response:
 async def test_a_version_drawing_refusal_reaches_the_caller_as_itself(
     code: str, retry: RetryMode
 ) -> None:
-    """A version taken down (410) and a build queue that is full (503) refuse the frame
-    view as themselves, with dfo-apis's action, and never fall back to the older route."""
-    sent: list[str] = []
+    """The selected v2 drawing route supplies the caller's refusal and retry action."""
 
     def reply(request: httpx2.Request) -> httpx2.Response:
-        sent.append(request.url.path)
         if request.url.path == f"/v2/datasets/{_DATASET}":
             return httpx2.Response(200, json=_stored_dataset())
         return problem_response(code, retry_after=1)
 
-    async with _client(reply) as client:
-        client._max_attempts = 1
-        refused = await client.get_frame_view(frame_ref={"spec_id": _DATASET})
+    with only_v2_apis_requests() as sent:
+        async with _client(reply) as client:
+            client._max_attempts = 1
+            refused = await client.get_frame_view(frame_ref={"spec_id": _DATASET})
 
     assert isinstance(refused, Refusal)
     assert (refused.error, refused.retry) == (code, retry)
-    assert sent[-1].startswith("/internal/presentation/datasets/")
-    assert not any(path.startswith("/api/") for path in sent)
+    assert sent == [
+        f"/v2/datasets/{_DATASET}",
+        f"/internal/presentation/datasets/{_DATASET}/versions/{_VERSION}/drawing",
+    ]
 
 
 @pytest.mark.parametrize("origin", ["", "https://elsewhere.example"], ids=["same", "other"])
@@ -590,6 +593,24 @@ async def test_unmapped_analysis_source_keeps_the_legacy_route() -> None:
         )
     assert isinstance(read, WriteReply)
     assert read.component_id == "cmp_old"
+
+
+@pytest.mark.parametrize(
+    "intent",
+    [
+        {**_INTENT, "type": "unknown_chart"},
+        {**_INTENT, "frame_ref": {"spec_id": _DATASET, "content_version": "ocv_" + "1" * 32}},
+    ],
+    ids=["unsupported-intent", "incompatible-frame"],
+)
+async def test_an_incompatible_create_refuses_before_sending(intent: dict[str, Any]) -> None:
+    def reply(request: httpx2.Request) -> httpx2.Response:
+        pytest.fail(f"incompatible intent sent to {request.url.path}")
+
+    async with _client(reply) as client:
+        refused = await client.create_component(intent=intent, caller=Caller.FIRST_PARTY)
+    assert isinstance(refused, Refusal)
+    assert refused.error == "request_invalid"
 
 
 async def test_component_text_is_fenced_and_has_structured_caller_origin() -> None:
@@ -1085,15 +1106,35 @@ def _missing(code: str) -> httpx2.Response:
 
 
 @pytest.mark.parametrize("code", ["not_found", "dataset_unknown", "version_unknown"])
-async def test_a_frame_with_no_stored_version_is_read_on_the_earlier_route(code: str) -> None:
-    earlier = {"dimensions": []}
+async def test_a_v2_drawing_miss_refuses_on_the_selected_route(code: str) -> None:
+    drawing = f"/internal/presentation/datasets/{_DATASET}/versions/{_VERSION}/drawing"
 
     def reply(request: httpx2.Request) -> httpx2.Response:
-        if request.url.path.startswith("/internal/"):
-            return _missing(code)
+        assert request.url.path == drawing
+        return _missing(code)
+
+    with only_v2_apis_requests() as paths:
+        async with _client(reply) as client:
+            refused = await client.get_frame_view(frame_ref=_FRAME)
+
+    assert isinstance(refused, Refusal)
+    assert refused.error == code
+    assert paths == [drawing]
+
+
+async def test_a_known_old_frame_reads_the_legacy_route_directly(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    earlier = {"dimensions": []}
+
+    async def recorded(*_args: Any, **_kwargs: Any) -> RecordVerdict:
+        return RecordVerdict(verdict=Verdict.SEND_AS_GIVEN, legacy=True)
+
+    def reply(request: httpx2.Request) -> httpx2.Response:
         assert request.url.path == f"/api/presentation/frames/{_DATASET}/{_VERSION}"
         return httpx2.Response(200, json=earlier)
 
+    monkeypatch.setattr("presentation_mcp.assembler.client.frame_verdict", recorded)
     async with _client(reply) as client:
         assert await client.get_frame_view(frame_ref=_FRAME) == earlier
 

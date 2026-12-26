@@ -32,7 +32,7 @@ import httpx2
 import pytest
 import rfc8785
 from analysis_mcp.errors.refusal import ToolRefusal, to_tool_result
-from analysis_mcp.runner.client import refusal_for
+from analysis_mcp.runner.legacy.client import refusal_for
 from analysis_mcp.server import mcp as analysis_mcp
 from common.mcp.meta_keys import LATEST_YEAR_META_KEY
 from data_mcp.server import mcp as data_mcp

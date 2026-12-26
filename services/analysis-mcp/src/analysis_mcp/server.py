@@ -11,8 +11,8 @@ the explicit name because the Python function backing it cannot be called
 
 Refusal policy: every anticipated failure gets its own typed refusal, built
 and returned via `to_tool_result`: an op-spec that does not validate, a frame
-the runner cannot be sent (`analysis_mcp.runner.tree`), and each runner refusal
-(`analysis_mcp.runner.client`). Underneath all nine sits the
+the runner cannot be sent (`analysis_mcp.runner.legacy.tree`), and each runner refusal
+(`analysis_mcp.runner.legacy.client`). Underneath all nine sits the
 backstop: `_with_internal_error_backstop` wraps each verb at its
 registration site, so an exception the verb's own typed handling missed
 becomes an `internal_error` refusal instead of a raw traceback crossing the
@@ -58,6 +58,10 @@ from analysis_mcp.derive.sources import derived_apis_holder
 from analysis_mcp.errors.refusal import ToolRefusal, to_tool_result
 from analysis_mcp.frames.seed import seed_fixture_store
 from analysis_mcp.runner.derived import runner_holder
+from analysis_mcp.runner.legacy.resolve_anchor import (
+    RESOLVE_ANCHOR_OUTPUT_SCHEMA,
+    RESOLVE_ANCHOR_VERSION,
+)
 from analysis_mcp.runner.verbs import (
     FOLLOWS_TREE,
     REBUILD_LOST_FRAMES,
@@ -76,7 +80,6 @@ from analysis_mcp.runner.verbs import (
 from analysis_mcp.settings import Settings, settings
 from analysis_mcp.summary.result import IMPLEMENTATION_VERSIONS, VERB_OUTPUT_SCHEMA
 from analysis_mcp.tools.calculate import CALCULATE_VERSION
-from analysis_mcp.tools.resolve_anchor import RESOLVE_ANCHOR_OUTPUT_SCHEMA, RESOLVE_ANCHOR_VERSION
 
 logger = logging.getLogger(__name__)
 

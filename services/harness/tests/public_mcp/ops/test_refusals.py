@@ -41,7 +41,7 @@ import pytest
 from analysis_mcp.errors.codes import ToolErrorCode as AnalysisCode
 from analysis_mcp.errors.refusal import ToolRefusal as AnalysisRefusal
 from analysis_mcp.errors.refusal import to_tool_result as analysis_result
-from analysis_mcp.runner.client import RUNNER_CODES, refusal_for
+from analysis_mcp.runner.legacy.client import RUNNER_CODES, refusal_for
 from common.mcp.meta_keys import REFUSAL_META_KEY, STEPS_META_KEY
 from common.mcp.refusal import RefusalEnvelope, RetryMode
 from common.mcp.refusal_result import refusal_result

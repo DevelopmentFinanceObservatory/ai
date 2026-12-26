@@ -33,6 +33,28 @@ def dataset_ref_id(value: object) -> str | None:
     return text(value.get("id")) if isinstance(value, Mapping) else None
 
 
+# The wait a retryable answer names when dfo-apis sent none.
+DEFAULT_RETRY_AFTER_S = 5.0
+
+
+def problem_json(response: httpx2.Response) -> Mapping[str, Any] | None:
+    """`response`'s JSON object body, `None` when it has none."""
+    try:
+        body = response.json()
+    except ValueError:
+        return None
+    return body if isinstance(body, Mapping) else None
+
+
+def retry_after_s(response: httpx2.Response) -> float:
+    """The wait `response`'s `Retry-After` header names, `DEFAULT_RETRY_AFTER_S`
+    without a readable one."""
+    try:
+        return max(float(response.headers.get("retry-after", "")), 0.0)
+    except ValueError:
+        return DEFAULT_RETRY_AFTER_S
+
+
 # The statuses below 500 of a call that can pass later: a request timeout and rate limited.
 TRANSIENT_STATUSES = frozenset({408, 429})
 

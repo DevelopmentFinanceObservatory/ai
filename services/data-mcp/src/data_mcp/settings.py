@@ -9,7 +9,6 @@ from common.service.settings import (
     FrameServiceSettings,
     SettingsAccessor,
     blank_is_unset,
-    require_live_refresh_principal,
     site_origin,
 )
 from pydantic import Field, SecretStr, field_validator, model_validator
@@ -124,7 +123,6 @@ class Settings(FrameServiceSettings):
     """
 
     dfo_apis_url: str = "http://localhost:8083"
-    v2_graph_enabled: bool = False
     local_skills_enabled: bool = False
     dfo_site_origin: str | None = None
     upstream_connect_timeout_s: float = Field(default=5.0, gt=0, allow_inf_nan=False)
@@ -157,20 +155,17 @@ class Settings(FrameServiceSettings):
     )
 
     dfo_caller_principal: SecretStr | None = None
-    live_refresh_principal: SecretStr | None = None
 
-    _blank_principal_is_unset = field_validator(
-        "dfo_caller_principal", "live_refresh_principal", mode="before"
-    )(blank_is_unset)
+    _blank_principal_is_unset = field_validator("dfo_caller_principal", mode="before")(
+        blank_is_unset
+    )
 
     _site_origin_is_an_origin = field_validator("dfo_site_origin", mode="before")(site_origin)
 
-    @model_validator(mode="after")
-    def _typed_graph_has_its_principal(self) -> Self:
-        require_live_refresh_principal(
-            self.live_refresh_principal, flags={"V2_GRAPH_ENABLED": self.v2_graph_enabled}
-        )
-        return self
+    @property
+    def use_bundled_skills(self) -> bool:
+        """Use the packaged guides on the v2 service or when explicitly enabled."""
+        return self.v2_graph_enabled or self.local_skills_enabled
 
     @model_validator(mode="after")
     def _site_origin_is_set_on_cloud_run(self) -> Self:

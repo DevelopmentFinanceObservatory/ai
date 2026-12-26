@@ -20,7 +20,7 @@ import httpx2
 import pytest
 from common.apis.auth import SERVICE_TOKEN_HEADER, TOKEN_HEADER, ApisAuthError
 from common.apis.client import LiveApisClient
-from common.apis.derived_replay import DEFAULT_RETRY_AFTER_S
+from common.apis.parsers import DEFAULT_RETRY_AFTER_S
 from common.materialisation.frame_name import KIND_COLUMNS, frame_ref_for
 from common.materialisation.frame_ref import FrameRef
 from common.materialisation.records.mint_record import MintRecord

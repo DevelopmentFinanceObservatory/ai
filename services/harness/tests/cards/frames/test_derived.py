@@ -1,4 +1,4 @@
-"""`harness.cards.frames.derived`: how the harness reads a frame dfo-apis' runner stored."""
+"""`harness.cards.frames.legacy.derived`: how the harness reads a frame dfo-apis' runner stored."""
 
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ import pytest
 import rfc8785
 from dfo_frame_grammar import ComposedUnit, StatVarPart, unit_cell_to_json
 from harness.cards.charts import rows as frame_rows
-from harness.cards.frames.derived import DerivedFile, holds_rank_positions
+from harness.cards.frames.legacy.derived import DerivedFile, holds_rank_positions
 
 _ROOT = {"root": 0}
 

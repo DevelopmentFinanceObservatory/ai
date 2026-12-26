@@ -3,7 +3,7 @@ process's row budget, and the facts a chart's placement takes from them.
 
 `frame_work` and `read_frame` run a pass over one frame's rows: a stored frame
 from the frame store, a derived (`ops_`) frame from the file dfo-apis'
-analysis runner stored (`harness.cards.frames.derived`). Each read runs inside a
+analysis runner stored (`harness.cards.frames.legacy.derived`). Each read runs inside a
 `frame.read` span stating the frame's kind, the rows read and how the read
 ended (`_read_span`). Inside `frame_reads_once` a derived file is asked of
 dfo-apis once and a frame that fails for good is not read again.
@@ -78,7 +78,7 @@ from harness.cards.charts.binding import (
     unsplit_facets,
     window_periods,
 )
-from harness.cards.frames.derived import DerivedFile, derived_file
+from harness.cards.frames.legacy.derived import DerivedFile, derived_file
 
 logger = logging.getLogger(__name__)
 
@@ -215,7 +215,7 @@ async def read_frame[T](ref: Mapping[str, Any], work: Callable[[FrameRows], T]) 
     """What `work` makes of the rows of the frame `ref` names, or why they
     cannot be read. The store holds a frame `get_data` fetched. A derived
     (`ops_`) frame is read from dfo-apis' analysis runner, which stored it
-    (`harness.cards.frames.derived`), once inside `frame_reads_once`
+    (`harness.cards.frames.legacy.derived`), once inside `frame_reads_once`
     (`_derived_files`). dfo-apis is the authority for a derived frame, so the
     store is not read for one: a bucket copy that dfo-apis revoked or never
     published charts no rows, and a card on such a pair shows its select as

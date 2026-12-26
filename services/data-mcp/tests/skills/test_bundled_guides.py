@@ -21,10 +21,14 @@ def test_bundle_matches_public_provenance() -> None:
         assert hashlib.sha256(bundle.joinpath(path).read_bytes()).hexdigest() == digest
 
 
+@pytest.mark.parametrize("enabled", ["local_skills_enabled", "v2_graph_enabled"])
 async def test_local_guides_list_and_read_without_a_skills_upstream(
     monkeypatch: pytest.MonkeyPatch,
+    enabled: str,
 ) -> None:
-    settings.set(Settings(local_skills_enabled=True))
+    monkeypatch.setenv(enabled.upper(), "true")
+    monkeypatch.setenv("LIVE_REFRESH_PRINCIPAL", "live-refresh")
+    settings.set(Settings())
 
     def no_upstream() -> None:
         pytest.fail("bundled guides must not call apis")

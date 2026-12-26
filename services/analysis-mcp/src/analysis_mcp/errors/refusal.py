@@ -3,7 +3,7 @@
 with one classmethod factory per code, and `to_tool_result` to render one.
 
 The verbs and `resolve_anchor` compute in dfo-apis' analysis runner
-(`analysis_mcp.runner.client`), which refuses with the engine's own codes, retry modes and
+(`analysis_mcp.runner.legacy.client`), which refuses with the engine's own codes, retry modes and
 fixes, so a runner refusal maps onto this module's fields: `code`, `message`,
 `fix`, `runner_retry_mode`, and the `retry_after_s` that `service_unavailable`
 and a retryable `upstream_error` set. A runner code this module defines no
@@ -121,7 +121,7 @@ store does not raise it: a pair its lifecycle rule has deleted comes back as
 `frame_not_held`, as a never-registered pair does.
 `frame_ref_incomplete` fires when a frame argument names a derived (`ops_`) or
 malformed `spec_id` with no `content_version`. The call is retryable with the
-full pair. A bare `spec_` id is fetched (`analysis_mcp.runner.tree.spec_root`).
+full pair. A bare `spec_` id is fetched (`analysis_mcp.runner.legacy.tree.spec_root`).
 A frame the runner lost is fetched or computed again before either refusal
 reaches a caller (`analysis_mcp.runner.pipeline.run_on_runner`). When that
 fails, the refusal keeps its code and retry mode, and `not_rebuilt` adds the
@@ -181,7 +181,7 @@ groups by, a whole total that may hold a member is left out as a
 ranks a role holding only totals, and leaves the residuals of a ranked role
 holding parties out as `party_residual` exclusions.
 
-`service_unavailable` fires when the analysis runner is busy (`analysis_mcp.runner.client`),
+`service_unavailable` fires when the analysis runner is busy (`analysis_mcp.runner.legacy.client`),
 when a root dataset of the call is still building (`analysis_pending`), or when
 the frame store fails a read (`frame_store_unavailable`). It is the one
 `retry_after_delay` code. The same call succeeds once the wait it names has
@@ -211,11 +211,11 @@ frame that has one.
 
 `derived_dataset_unavailable` fires when no derived dataset can be computed of a call that
 reads a frame of a dfo-apis `/v2` dataset version: a call that reads a version 1 frame
-beside it (`analysis_mcp.runner.tree.v2_frames`), and an anchor over one, since a derive finds
-the latest year of its own data (`analysis_mcp.runner.tree.root_node`).
+beside it (`analysis_mcp.runner.legacy.tree.v2_frames`), and an anchor over one, since a derive finds
+the latest year of its own data (`analysis_mcp.runner.legacy.tree.root_node`).
 
 `upstream_error` is a runner refusal under a code this service defines for its
-own failures (`analysis_mcp.runner.client._LOCAL_CODES`), or an answer outside the runner's
+own failures (`analysis_mcp.runner.legacy.client._LOCAL_CODES`), or an answer outside the runner's
 contract. `upstream_code` names the
 runner's code. It is `retry_after_delay` when the refusal was retryable and
 carries a delay, and `do_not_retry` otherwise.
@@ -301,7 +301,7 @@ _GET_DATA_TAIL = "call get_data for each spec_id and retry with the frame_refs i
 @dataclass(frozen=True, kw_only=True)
 class ToolRefusal:
     """A tool's structured refusal, built by one of its typed factories, or passed
-    through from dfo-apis' analysis runner (`analysis_mcp.runner.client.refusal_for`). A runner
+    through from dfo-apis' analysis runner (`analysis_mcp.runner.legacy.client.refusal_for`). A runner
     refusal keeps the runner's `code`, which may be one this module does not define,
     and the `runner_retry_mode` its problem document states. A factory that refuses
     with a dfo-apis code (`frame_revoked`) states its mode there too."""

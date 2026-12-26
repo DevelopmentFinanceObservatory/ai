@@ -29,7 +29,7 @@ server for its whole block, which keeps their lifespans and stores up.
 `LiveSurface` answers as `entry.TranslationCalls` does (`list_tools`, `call_tool`,
 `resolve_entities`, `describe_nodes`, `misses`), so production's translation runs on
 it, and as the executor's `ToolSurface`. `read_frame` reads a run's result frame: a
-derived (`ops_`) frame from dfo-apis' analysis runner (`harness.cards.frames.derived`), any
+derived (`ops_`) frame from dfo-apis' analysis runner (`harness.cards.frames.legacy.derived`), any
 other from the process's materialisation store, where `get_data` put it.
 
 Nothing here writes to dev beyond what a served plan's run writes: searches, mints
@@ -60,7 +60,7 @@ from data_mcp.upstream.nodes import NodeOutcome
 from dfo_frame_grammar import Frame
 from fastmcp import Client
 from harness.agents.host.surface import child_executor, studio_deadlines
-from harness.cards.frames.derived import derived_file
+from harness.cards.frames.legacy.derived import derived_file
 from harness.pipeline.surface.parent import ParentSurface
 from harness.pipeline.surface.tool_surface import ToolCallResult, ToolSchema
 from harness.pipeline.translation.discovery.definitions import graph_describe, graph_resolve

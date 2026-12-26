@@ -9,7 +9,7 @@ that held different rows under one pair would send one request for both, so
 analysis-mcp's own tests do (`runner_replay.frame_digest`).
 
 `result_table` reads a verb's result back from dfo-apis, which stored it, as
-the harness itself does (`harness.cards.frames.derived`).
+the harness itself does (`harness.cards.frames.legacy.derived`).
 """
 
 from __future__ import annotations
@@ -24,7 +24,7 @@ from common.materialisation.records.mint_record import DEFAULT_MINT_OPTIONS, Min
 from common.materialisation.store import MaterialisationStore
 from common.materialisation.trace import StoredFrameTrace
 from dfo_frame_grammar import Frame, canonical_frame_bytes
-from harness.cards.frames.derived import derived_file
+from harness.cards.frames.legacy.derived import derived_file
 
 
 def dataset_version(ref: FrameRef, frame: Frame) -> FrameRef:
@@ -46,7 +46,7 @@ async def hold_root(
     """Hold `frame` under `ref` as `get_data` holds a fetched frame, with the mint
     record naming its dataset version (`dataset_version`) and the mint `options` it
     was fetched with: its columns, party-total cut and groupby, which a verb sends
-    as the root's rendering (`analysis_mcp.runner.tree.root_node`). The frame is held
+    as the root's rendering (`analysis_mcp.runner.legacy.tree.root_node`). The frame is held
     under that version too, which is where a recording of the runner's answers reads
     it (`runner_replay`)."""
     dataset = dataset_version(ref, frame)

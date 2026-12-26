@@ -2,15 +2,8 @@
 
 from __future__ import annotations
 
-from typing import Self
-
-from common.service.settings import (
-    FrameServiceSettings,
-    SettingsAccessor,
-    blank_is_unset,
-    require_live_refresh_principal,
-)
-from pydantic import SecretStr, field_validator, model_validator
+from common.service.settings import FrameServiceSettings, SettingsAccessor, blank_is_unset
+from pydantic import SecretStr, field_validator
 
 
 class Settings(FrameServiceSettings):
@@ -41,7 +34,7 @@ class Settings(FrameServiceSettings):
 
     `dfo_apis_url` is the base URL of dfo-apis, whose analysis runner
     (`POST /api/datasets/analysis`) computes every verb and `resolve_anchor`
-    (`analysis_mcp.runner.client`). `analysis_runner_timeout_s` bounds one
+    (`analysis_mcp.runner.legacy.client`). `analysis_runner_timeout_s` bounds one
     runner call; it sits above the runner's own 120 s run limit, so the
     runner's `timeout` refusal arrives first. `derived_read_timeout_s` bounds
     one read of a frame the runner stored (`read_derived_manifest`,
@@ -66,22 +59,13 @@ class Settings(FrameServiceSettings):
     frame_store_bucket: str | None = None
     frame_store_verify_content_version: bool = False
     dfo_apis_url: str = "http://localhost:8083"
-    v2_graph_enabled: bool = False
     analysis_runner_timeout_s: float = 130.0
     derived_read_timeout_s: float = 15.0
     dfo_caller_principal: SecretStr | None = None
-    live_refresh_principal: SecretStr | None = None
 
-    _blank_principal_is_unset = field_validator(
-        "dfo_caller_principal", "live_refresh_principal", mode="before"
-    )(blank_is_unset)
-
-    @model_validator(mode="after")
-    def _typed_graph_has_its_principal(self) -> Self:
-        require_live_refresh_principal(
-            self.live_refresh_principal, flags={"V2_GRAPH_ENABLED": self.v2_graph_enabled}
-        )
-        return self
+    _blank_principal_is_unset = field_validator("dfo_caller_principal", mode="before")(
+        blank_is_unset
+    )
 
 
 # This process's `Settings`, read from the environment on the first call.

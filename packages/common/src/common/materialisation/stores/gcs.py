@@ -148,7 +148,7 @@ its next mint. A stored record that does not decode, or whose `frame` is not the
 reference it was read under, raises `FrameIntegrityError`. The bucket's lifecycle
 rule deletes it on the schedule it deletes any object.
 
-An anchor record (`common.materialisation.records.anchor_record`) is one object per
+An anchor record (`common.materialisation.records.legacy.anchor_record`) is one object per
 `anchor_key`, `anchors/v5/{anchor_key}.json`, holding `encode_anchor_record`'s
 bytes. It is uploaded with `if_generation_match=0`, and a 412 means a record is
 already held, which stands. A stored record that does not decode, or whose
@@ -190,7 +190,7 @@ from common.materialisation.frame_codec import (
 )
 from common.materialisation.frame_name import frame_ref_for_options
 from common.materialisation.frame_ref import FrameRef
-from common.materialisation.records.anchor_record import (
+from common.materialisation.records.legacy.anchor_record import (
     AnchorRecord,
     AnchorRecordIntegrityError,
     decode_anchor_record,
