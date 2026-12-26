@@ -1280,11 +1280,11 @@ def _role_expansion(
 def _result_scope_unstated(plan: Plan) -> dict[str, object] | None:
     """Return the `RESULT_SCOPE_UNSTATED` refusal naming every result `plan` gives per member of a party nobody named, or `None`.
 
-    The rule is `unstated_result_scopes`'. For each such result
+    The rule is `unstated_result_scopes`'. For each such result and ask it answers
     the refusal names the result, the ask it answers, the party, and the two
     ways to settle it: sum the party away before the calculation, or state
     per-member results in a decision the dataset requirement cites.
-    `detail.gaps` holds one entry per result, in the order the rule finds them.
+    `detail.gaps` holds one entry for each, in the order the rule finds them.
     """
     gaps = unstated_result_scopes(plan)
     if not gaps:

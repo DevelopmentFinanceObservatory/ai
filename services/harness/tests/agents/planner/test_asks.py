@@ -74,15 +74,6 @@ _ASKED = _RATIO | {"ask": [0]}
     ("asks", "steps", "step", "code", "said", "remedy", "added"),
     [
         (
-            1,
-            [_ODA | {"ask": [0]}, _TOTAL | {"ask": [0]}],
-            "oda",
-            "result_scope_unstated",
-            "beside total, which totals them",
-            "Take ask 0 off oda.",
-            [],
-        ),
-        (
             2,
             [_ODA | {"ask": [0]}, _TOTAL | {"ask": [1]}],
             "oda",
@@ -119,7 +110,7 @@ _ASKED = _RATIO | {"ask": [0]}
             [],
         ),
     ],
-    ids=["beside-its-total", "beside-another-asks", "total-held", "no-total", "over-a-comparison"],
+    ids=["beside-another-asks", "total-held", "no-total", "over-a-comparison"],
 )
 async def test_a_refusal_names_the_step_the_ask_and_what_to_change(
     monkeypatch: pytest.MonkeyPatch,
@@ -140,6 +131,19 @@ async def test_a_refusal_names_the_step_the_ask_and_what_to_change(
     assert said in found["say"] and found["say"].endswith(remedy)
     assert [fix["id"] for fix in found.get("fix", ())] == added
     assert "cause" not in found
+
+
+async def test_asks_a_marked_read_only_feeds_are_sound_beside_one_that_fails(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    asks = [AskedOutput(text=text, over=["donor"]) for text in ("total", "drop", "gap's drop")]
+    steps = [_ODA | {"ask": [0, 1, 2]}, _TOTAL | {"ask": [0]}, _change("drop", "total", 1)]
+    steps += [_PEAK, _GAP, _change("gap_drop", "gap", 2)]
+
+    _, run, _ = await _entry(monkeypatch, asks, *[steps] * 3)
+
+    assert [each.sound for each in run.ask_outcomes] == [True, True, False]
+    assert run.sound_part is not None and run.sound_part[1] == (0, 1)
 
 
 async def test_an_entry_records_what_each_of_its_asks_came_to(

@@ -237,9 +237,8 @@ def left_out(state: Lowering, step: Step) -> list[dict[str, Any]]:
     """The members aggregate `step` leaves out, as its requirement states them: each with
     the side it is on (`_left_out_side`) and the node the user picked for it
     (`Readings.nodes`). A member on a side the rows `step` reads do not hold member by
-    member is a `side_not_by_member` problem, and one on the side `step` totals by
-    `bad_value`: the engine leaves a member out only of a side it sums, and keeps no rows
-    but those named."""
+    member is a `side_not_by_member` problem. On the side `step` totals by, the total lists
+    every other member."""
     if not step.without:
         return []
     assert step.of is not None
@@ -247,23 +246,14 @@ def left_out(state: Lowering, step: Step) -> list[dict[str, Any]]:
     stated: list[dict[str, Any]] = []
     for one in step.without:
         side = _left_out_side(held, one)
-        if side not in held:
-            code = "side_not_by_member"
-            say = (
-                f"{step.of} does not hold each {side} apart, so no total of it can leave out "
-                f"{one.name}: {_where_apart(state, step, side)}; a sector takes role sector"
-            )
-        elif step.by is not None and _one_side(side, step.by):
-            code = "bad_value"
-            say = (
-                f"{step.id} totals by {step.by}, so {one.name} is one row of it and no other "
-                f"row holds its amount: drop without to list every {step.by}, or drop by for "
-                f"one total of {step.of} without {one.name}"
-            )
-        else:
+        if side in held:
             stated.append(member_stated(state, one.name, side))
             continue
-        state.problems.append(Problem(step.id, "without", code, say))
+        say = (
+            f"{step.of} does not hold each {side} apart, so no total of it can leave out "
+            f"{one.name}: {_where_apart(state, step, side)}; a sector takes role sector"
+        )
+        state.problems.append(Problem(step.id, "without", "side_not_by_member", say))
     return stated
 
 
@@ -314,15 +304,34 @@ def _sides_by_member(state: Lowering, step_id: str) -> set[str]:
         return {side for side in held if ranked is None or _one_side(side, ranked)}
     if step.op is not Op.READ:
         return {step.by} if step.op is Op.AGGREGATE and step.by is not None else set()
-    reading = state.readings.readings.get(step.spec) if step.spec is not None else None
-    parties = step.who if reading is None else reading.parties
-    named = [party.role or COUNTRY for party in parties]
-    sides = set(step.across if reading is None else reading.across)
-    sides |= {party.role or COUNTRY for party in parties if party.members}
-    sides |= {side for side in named if named.count(side) > 1}
+    named = [party.role or COUNTRY for party in _parties_read(state, step)]
+    sides = sides_populated(state, step) | {side for side in named if named.count(side) > 1}
     if step.spec is None or _breaks_down_by_sector(state, step):
         sides.add(SECTOR)
     return sides
+
+
+def _parties_read(state: Lowering, read: Step) -> Sequence[Party]:
+    """The parties `read` names, its reading's where it reads one."""
+    reading = state.readings.readings.get(read.spec) if read.spec is not None else None
+    return read.who if reading is None else reading.parties
+
+
+def sides_populated(state: Lowering, read: Step) -> set[str]:
+    """The sides `read` holds member by member with no member named: those it holds open, and
+    those it names a group's members on."""
+    reading = state.readings.readings.get(read.spec) if read.spec is not None else None
+    grouped = {p.role or COUNTRY for p in _parties_read(state, read) if p.members}
+    return grouped | set(read.across if reading is None else reading.across)
+
+
+def totals_across(state: Lowering, step: Step, read: Step, side: str) -> bool:
+    """Whether draft step `step` rests on `read` through an aggregate that puts the members
+    of `side` together, itself or one beneath it."""
+    beneath = [state.steps[ref] for ref in inputs(step) if read in state.reads_of(ref)]
+    if step.op is Op.AGGREGATE and beneath and not (step.by and _one_side(side, step.by)):
+        return True
+    return any(totals_across(state, each, read, side) for each in beneath)
 
 
 class Held(StrEnum):

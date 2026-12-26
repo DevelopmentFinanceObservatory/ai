@@ -1611,6 +1611,76 @@ def test_a_total_over_years_repeats_no_problem_of_its_sum() -> None:
 _US_RESOLVED = {"dcid": "country/USA", "name": "United States", "entity_type": "country"}
 
 
+async def test_a_total_by_a_side_lists_every_member_but_those_it_leaves_out() -> None:
+    """The donors that cut the most besides the United States, each one's share of all aid,
+    and the total of those listed."""
+    draft, readings, proposal, plan = await _compiled_draft(
+        "rank-donor-each-year-kenya",
+        "spec_d8a6cf4",
+        [
+            {"id": "others", "op": "aggregate", "of": "oda", "by": "donor"}
+            | {"without": [{"name": "United States", "role": "donor"}]},
+            {"id": "cut", "op": "change_over", "of": "others", "from": "2018", "to": "2022"},
+            {"id": "most", "op": "top_n", "of": "cut", "by": "donor", "n": 10, "how": "lowest"}
+            | {"ask": [0]},
+            {"id": "all", "op": "aggregate", "of": "oda"},
+            {"id": "part", "op": "share_of", "of": "others", "per": "all", "how": "share"}
+            | {"ask": [1]},
+            {"id": "rest", "op": "aggregate", "of": "others", "ask": [2]},
+        ],
+        AskedOutput(text="other donors that cut the most", by=["donor"]),
+        AskedOutput(text="each one's share", by=["donor"]),
+        AskedOutput(text="aid of those listed", over=["donor"]),
+        resolved={"United States": _US_RESOLVED},
+    )
+    assert plan.workflow is not None
+    args = {step.id: step.args for step in plan.workflow.steps}
+
+    assert args["others"]["group_by"] == ["origin", "time_period"]
+    assert args["others"]["leave_out"] == [{"column": "origin", "values": ["country/USA"]}]
+    assert not any("leave_out" in args[step] for step in args.keys() - {"others"})
+    assert args["part"]["numerator_by"] == ["origin"]
+    assert lower(project(proposal, readings), readings) == lower(draft, readings)
+    rows = {row["id"]: row for row in step_rows(plan)}
+    assert all("without United States" in rows[id_]["label"] for id_ in ("others", "cut", "most"))
+
+
+@pytest.mark.parametrize("asked", [(0, 1, 2, 3), (0,), (1,), (2,)], ids=str)
+def test_a_read_is_no_output_of_an_ask_its_total_answers(asked: tuple[int, ...]) -> None:
+    """A read marked with every ask is on no card where a total of it answers the ask, in the
+    whole draft and in the part for one ask alone."""
+    asks = tuple(Ask(text=str(n), by=("donor",) if n == 3 else ()) for n in range(4))
+    readings = dataclasses.replace(_with((_EACH_AFRICAN,), ("donor",)), asks=asks)
+    change = {"op": "change_over", "from": "2015", "to": "2024", "change": "absolute"}
+    usa = {"name": "United States", "role": "donor"}
+    draft = Draft.model_validate(
+        {
+            "steps": [
+                _ODA | {"ask": [0, 1, 2, 3]},
+                {"id": "all", "op": "aggregate", "of": "oda", "ask": [0]},
+                {"id": "all_drop", "of": "all", "ask": [0], **change},
+                {"id": "rest", "op": "aggregate", "of": "oda", "ask": [1], "without": [usa]},
+                {"id": "rest_drop", "of": "rest", "ask": [1], **change},
+                {"id": "each", "op": "aggregate", "of": "oda", "by": "donor"},
+                {"id": "each_drop", "of": "each", **change},
+                {"id": "us_drop", "op": "filter", "of": "each_drop", "keep": ["United States"]},
+                {"id": "us_part", "op": "share_of", "of": "us_drop", "per": "all_drop"}
+                | {"how": "ratio", "ask": [2]},
+                {"id": "others", "op": "aggregate", "of": "oda", "by": "donor", "without": [usa]},
+                {"id": "others_drop", "of": "others", **change},
+                {"id": "most", "op": "top_n", "of": "others_drop", "by": "donor", "n": 10}
+                | {"how": "lowest", "ask": [3]},
+            ]
+        }
+    )
+
+    found = lowered_for(draft, readings, asked).proposal
+
+    outputs = {each["ask"]: each["outputs"] for each in found.answered}
+    whole = {0: ["all", "all_drop"], 1: ["rest", "rest_drop"], 2: ["us_part"], 3: ["most"]}
+    assert outputs == {ask: whole[ask] for ask in asked}
+
+
 async def test_the_total_by_an_open_side_keeps_that_side_alone() -> None:
     """Each donor's total, its change and the largest cuts, over a read that leaves the
     donor open: every step from the total on holds a row per donor."""
@@ -1678,16 +1748,16 @@ def _with(parties: tuple[Party, ...], across: tuple[str, ...]) -> Readings:
     return dataclasses.replace(readings, readings={spec: changed})
 
 
-_AFRICA = Party(name="Africa", role="recipient", members=True)
+_EACH_AFRICAN = Party(name="Africa", role="recipient", members=True)
 
 
 @pytest.mark.parametrize(
     ("parties", "across", "by", "stated"),
     [
-        ((_AFRICA,), ("donor",), "donor", "donor"),
-        ((_AFRICA,), ("donor",), "recipient", None),
-        ((_AFRICA, Party(name="G7", role="donor", members=True)), (), "donor", "donor"),
-        ((_AFRICA, Party(name="France", role="donor")), (), "recipient", None),
+        ((_EACH_AFRICAN,), ("donor",), "donor", "donor"),
+        ((_EACH_AFRICAN,), ("donor",), "recipient", None),
+        ((_EACH_AFRICAN, Party(name="G7", role="donor", members=True)), (), "donor", "donor"),
+        ((_EACH_AFRICAN, Party(name="France", role="donor")), (), "recipient", None),
     ],
     ids=["open", "the-only-named", "two-named", "beside-one-party"],
 )
@@ -1730,7 +1800,7 @@ def test_with_and_without_a_donor_is_one_plan_over_a_read_naming_no_donor() -> N
         {"id": "share", "op": "share_of", "of": "each", "per": "all", "how": "share"}
         | {"ask": [4]},
     ]
-    readings = dataclasses.replace(_with((_AFRICA,), ("donor",)), asks=tuple(asks))
+    readings = dataclasses.replace(_with((_EACH_AFRICAN,), ("donor",)), asks=tuple(asks))
     proposal = lower(Draft.model_validate({"steps": [_ODA, *steps]}), readings)
 
     plan = _admitted(proposal, "q", asks=[ask.text for ask in asks])
@@ -1754,10 +1824,9 @@ def test_a_name_kept_of_an_open_side_states_the_node_the_user_picked() -> None:
     [
         ((), {"without": [_FRANCE]}, "side_not_by_member"),
         (("donor",), {"without": [{"name": "Kenya", "role": "recipient"}]}, "side_not_by_member"),
-        (("donor",), {"without": [_FRANCE], "by": "donor"}, "bad_value"),
         (("donor",), {"without": [_FRANCE], "how": "mean"}, "bad_value"),
     ],
-    ids=["one-total", "another-side", "grouped-side", "mean"],
+    ids=["one-total", "another-side", "mean"],
 )
 def test_a_total_that_cannot_leave_a_member_out_is_a_problem(
     across: tuple[str, ...], stated: dict[str, Any], code: str

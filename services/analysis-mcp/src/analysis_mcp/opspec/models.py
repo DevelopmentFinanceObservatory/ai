@@ -221,8 +221,8 @@ class AggregateOpSpec(_OpSpecBase):
     The reduction reads only the rows present either way, so an empty cell
     adds nothing to a sum and is left out of a mean, a min and a max.
 
-    `leave_out` names members a sum adds up without, on columns it adds across.
-    It is left out of a dump while empty.
+    `leave_out` names members a sum adds up without. On a column `group_by` keeps apart,
+    every other member keeps its own group. It is left out of a dump while empty.
     """
 
     verb: Literal[Verb.AGGREGATE] = Verb.AGGREGATE
@@ -235,15 +235,10 @@ class AggregateOpSpec(_OpSpecBase):
     )
 
     @model_validator(mode="after")
-    def _leaves_out_of_a_pooled_sum(self) -> Self:
-        """Refuse `leave_out` under another reduction, or on a column `group_by` keeps."""
+    def _leaves_out_of_a_sum(self) -> Self:
+        """Refuse `leave_out` under another reduction."""
         if self.leave_out and self.aggregation != "sum":
             raise ValueError("leave_out takes aggregation sum only")
-        if grouped := [one.column for one in self.leave_out if one.column in self.group_by]:
-            raise ValueError(
-                f"leave_out names {grouped}, which group_by keeps apart; name a column the "
-                "sum adds across"
-            )
         return self
 
 

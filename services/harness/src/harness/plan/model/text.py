@@ -225,30 +225,22 @@ def aggregate_shape(
         left_out_of=[one.role for one in requirement.without],
         step_id=requirement.id,
     )
-    if (fault := _cannot_leave_out(requirement, input_shape, shape)) is not None:
+    if (fault := _cannot_leave_out(requirement, input_shape)) is not None:
         raise RequirementRefusedError(
             f"{requirement.id!r}: {fault}", requirement_ids=[requirement.id]
         )
     return shape
 
 
-def _cannot_leave_out(
-    requirement: AggregateRequirement, input_shape: FrameShape, summed: FrameShape
-) -> str | None:
+def _cannot_leave_out(requirement: AggregateRequirement, input_shape: FrameShape) -> str | None:
     """Why the sum `requirement` cannot leave a member of `without` out, or `None`: its input
-    `input_shape` holds that side as one total or one party, or its result `summed` keeps
-    the side's members apart."""
+    `input_shape` holds that side as one total or one party."""
     for left_out in requirement.without:
         role = role_named(input_shape.roles, left_out.role)
         if role is None or role.single:
             return (
                 f"cannot leave out {left_out.name!r}: {requirement.input_id!r} does not hold "
                 f"each {left_out.role} apart; read that side member by member"
-            )
-        if role_named(summed.roles, left_out.role) is not None:
-            return (
-                f"cannot leave out {left_out.name!r}: the sum keeps each {left_out.role} "
-                "apart, and leaves members out only of a side it adds across"
             )
     return None
 

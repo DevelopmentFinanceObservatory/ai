@@ -7,7 +7,7 @@ from collections.abc import Collection, Iterator, Mapping, Sequence
 from common.reading.lists import listed_first
 
 from harness.pipeline.compilation.issues import CompileIssue, CompileIssueCode
-from harness.pipeline.compilation.readings import Parties, Upstream, canonical_key
+from harness.pipeline.compilation.readings import SINGLE_INPUT, Parties, Upstream, canonical_key
 from harness.pipeline.compilation.shapes import ResolvedShape, operation_inputs
 from harness.pipeline.evidence.entities import left_out_node, named_members
 from harness.pipeline.surface.capabilities import ToolCapability
@@ -28,8 +28,10 @@ from harness.plan.terms.operations import (
     FilterOperation,
     GrowthOperation,
     Operation,
+    QuotientOfOperation,
     RankOperation,
     RetrieveOperation,
+    ShareOfOperation,
     Side,
     Translation,
 )
@@ -407,6 +409,23 @@ class BuildBase:
             )
         return None
 
+    def _gone_beneath(self, op_id: str, column: str) -> frozenset[str]:
+        """The refs the sums on the way to `op_id` leave out of `column`: no row the result
+        still holds there is of one. A `share_of` or `quotient_of` holds its numerator's."""
+        gone: set[str] = set()
+        operation = self.operations.get(op_id)
+        while operation is not None:
+            if isinstance(operation, AggregateOperation) and operation.without:
+                for node in (self._left_out_nodes(operation) or {}).get(column, ()):
+                    gone |= node.parties
+            if isinstance(operation, ShareOfOperation | QuotientOfOperation):
+                operation = self.operations.get(operation.numerator.input)
+            elif isinstance(operation, SINGLE_INPUT):
+                operation = self.operations.get(operation.input)
+            else:
+                break
+        return frozenset(gone)
+
     def _member_nodes(
         self,
         operation: AggregateOperation | FilterOperation,
@@ -418,8 +437,8 @@ class BuildBase:
         """The graph nodes of `members`, which `operation` names, by the column of its input
         they sit on, or `None` where one has no column there or no node. With `report`, each
         of those is an issue saying what the operation `cannot` do: `MEMBERS_NOT_READ` for a
-        side the sources do not hold member by member, `UNKNOWN_ENTITY` for a name the graph
-        ties to no one member."""
+        side the sources do not hold member by member or a member a sum beneath left out
+        already, `UNKNOWN_ENTITY` for a name the graph ties to no one member."""
         resolved = self.shapes.get(operation.input)
         sources = [
             source
@@ -459,6 +478,13 @@ class BuildBase:
                         CompileIssueCode.UNKNOWN_ENTITY,
                         f"cannot {cannot} {one.name!r}: it names no one {one.role} the graph "
                         f"holds{close}",
+                    )
+                )
+            elif node.ref in self._gone_beneath(operation.input, role.column):
+                faults.append(
+                    (
+                        CompileIssueCode.MEMBERS_NOT_READ,
+                        f"cannot {cannot} {one.name!r}: {operation.input!r} leaves it out already",
                     )
                 )
             else:

@@ -521,7 +521,8 @@ class AggregateRequirement(TaggedModel):
         max_length=MAX_ENTITY_ROLE_CHARS,
         exclude_if=lambda by: by is None,
     )
-    # The members a sum leaves out of a side it adds across. Left out of every dump while empty,
+    # The members a sum leaves out of a side its input holds member by member, one it adds
+    # across or the one `by` keeps, whose others stay apart. Left out of every dump while empty,
     # so a requirement saved without it keeps its serialised form.
     without: Annotated[tuple[LeftOut, ...], HASHED_WHEN_SET] = Field(
         default=(), max_length=MAX_ENTITIES, exclude_if=lambda names: not names

@@ -1640,11 +1640,16 @@ def _summed_card(shown: dict[str, list[str]], *, cut: bool = False) -> card_unit
 @pytest.mark.parametrize(
     ("donors", "left_out", "offered"),
     [
+        (
+            ["country/FRA"],
+            {"group_by": [*_SUM["group_by"], "financingProvider"], "leave_out": [_LEFT_OUT]},
+            {"destination": (True, 10)},
+        ),
         (["country/FRA"], {}, {"destination": (True, 10), "origin": (False, 1)}),
         (["country/FRA"], {"leave_out": [_LEFT_OUT]}, {"destination": (True, 10)}),
         (["country/FRA", "country/DEU"], {}, {"destination": (True, 10)}),
     ],
-    ids=["one-donor", "a-donor-left-out", "summed-donors"],
+    ids=["a-list-without-a-donor", "one-donor", "a-donor-left-out", "summed-donors"],
 )
 def test_a_sum_offers_the_places_it_keeps_apart_and_not_the_ones_it_adds_up(
     donors: list[str], left_out: dict[str, Any], offered: dict[str, tuple[bool, int]]

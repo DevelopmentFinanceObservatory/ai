@@ -10047,6 +10047,63 @@ def test_a_filter_keeps_members_of_an_open_side(
     assert set(_codes(result)) - {Code.SHARE_AXIS_REQUIRED} == ({refused} if refused else set())
 
 
+@pytest.mark.parametrize("node", [_US_NODE, _G7], ids=["by-name", "in-a-group"])
+@pytest.mark.parametrize("again", ["keep", "leave-out"])
+def test_a_member_a_list_left_out_is_named_in_no_step_after_it(
+    build: Any,
+    decision: DecisionFactory,
+    requirement: RequirementFactory,
+    source: SourceFactory,
+    node: LeftOutNode,
+    again: str,
+) -> None:
+    gone, usa = LeftOut(name=node.name, role="donor"), LeftOut(name="United States", role="donor")
+    others = {"reduction": Reduction.SUM, "by": "donor", "without": (gone,)}
+    others |= {"group_by": (GroupBy.ENTITY, GroupBy.PERIOD)}
+    rest = {"reduction": Reduction.SUM, "group_by": (GroupBy.PERIOD,), "without": (usa,)}
+    keep = {"predicates": (MemberIn(members=(usa,)),)}
+    step = {"decision_ids": ["measure"], "input_id": "others", "id": "last"}
+    ran = {"id": "last", "requirement_id": "last", "input": "others"}
+
+    result = build(
+        _draft(
+            [decision()],
+            [
+                requirement(
+                    id="aid",
+                    measure="official development assistance",
+                    entities=[Entity(name="Kenya", role="recipient")],
+                    across=("donor",),
+                ),
+                AggregateRequirement(
+                    id="others", decision_ids=["measure"], input_id="aid", **others
+                ),
+                FilterRequirement(**step, **keep)
+                if again == "keep"
+                else AggregateRequirement(**step, **rest),
+            ],
+        ),
+        _translation(
+            RetrieveOperation(id="fetch", requirement_id="aid", spec_id=SPEC_KENYA),
+            _aggregate(id="others", requirement_id="others", input="fetch", **others),
+            FilterOperation(**ran, **keep) if again == "keep" else _aggregate(**ran, **rest),
+            terminal=["last"],
+        ),
+        discovered={
+            "aid": source(
+                spec_id=SPEC_KENYA,
+                sentence="official development assistance",
+                entities=(_KENYA,),
+                identity={"entities": {"destination": [_KENYA.ref]}},
+                open_entity_axes=(OpenEntityAxis(column="origin", member_count=30),),
+                left_out_nodes=tuple(dict.fromkeys((node, _US_NODE))),
+            )
+        },
+    )
+
+    assert _codes(result) == [Code.MEMBERS_NOT_READ]
+
+
 @pytest.mark.parametrize(
     ("part", "kept", "gone", "left", "held", "summable"),
     [

@@ -462,10 +462,10 @@ def sides_kept[R: SideRole](
     """The dimensions of `roles` an aggregate grouping by entity keeps apart; it sums the rest.
 
     With `by`, the one side the aggregate states it totals by, open or named, that side
-    alone. Without, every named side, and the open ones `kept_open` names by role, as the
-    aggregate summing a whole's open side keeps each party its part leaves open
-    (`harness.plan.checks.references.WholeSum`), less each side `left_out_of` names, whose
-    members the sum leaves some of out.
+    alone, whoever the sum leaves out of it. Without, every named side, and the open ones
+    `kept_open` names by role, as the aggregate summing a whole's open side keeps each party
+    its part leaves open (`harness.plan.checks.references.WholeSum`), less each side
+    `left_out_of` names, whose members the sum leaves some of out.
     """
     if by is not None:
         return roles_named(roles, by)

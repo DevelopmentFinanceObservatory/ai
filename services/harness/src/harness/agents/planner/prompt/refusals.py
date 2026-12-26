@@ -747,14 +747,20 @@ def _scope_problems(
     per member of a side nobody named, the two programs that settle it, a total of
     the read, or one figure per member, by sector through an aggregate and by party
     through a whole ranking. Where the program totals the read already, a read
-    answering an ask beside that total leaves the ask to it, and a step computed from
-    the read computes from the total."""
+    answering an ask leaves the ask to that total, and a step computed from
+    the read computes from the total. A result with a gap for several asks is one problem."""
     code = ProblemCode.RESULT_SCOPE_UNSTATED.value
     lowered = _lowered(arguments)
     problems = []
-    for gap in detail.get("gaps") or ():
-        if not isinstance(gap, Mapping):
-            continue
+    gaps = [gap for gap in detail.get("gaps") or () if isinstance(gap, Mapping)]
+    asks: dict[tuple[object, object], list[int]] = {}
+    for gap in gaps:
+        held = asks.setdefault((gap.get("requirement_id"), gap.get("role")), [])
+        held += [gap["ask"]] if gap.get("ask") is not None else []
+    for (requirement_id, role), answered in asks.items():
+        gap = next(
+            g for g in gaps if (g.get("requirement_id"), g.get("role")) == (requirement_id, role)
+        )
         output = draft_step(str(gap.get("requirement_id") or ""), ids)
         read = draft_step(str(gap.get("dataset_requirement_id") or ""), ids)
         side = str(gap.get("role") or "")
@@ -765,21 +771,12 @@ def _scope_problems(
         )
         total = _total_of(read, lowered, ids, yearly=output != read)
         if total is not None and output == read:
-            answered = [
-                a["ask"]
-                for a in arguments.get("answered") or ()
-                if gap["requirement_id"] in a["outputs"]
-            ]
             why = (
                 f"{read} answers {_asks(answered)} with one figure per {side}, beside "
                 f"{total}, which totals them."
             )
-            remedy = f"Take {_asks(answered)} off {read}"
-            if left := [ask for ask in answered if not _answered_from(ask, total, arguments)]:
-                remedy += f", and put {_asks(left)} on {total}"
-            problems.append(
-                problem(output, "", code, why, remedy=f"{remedy}.", cause=why, asks=answered)
-            )
+            remedy = f"Take {_asks(answered)} off {read}, and put {_asks(answered)} on {total}."
+            problems.append(problem(output, "", code, why, remedy=remedy, cause=why, asks=answered))
             continue
         why = f"{output} gives one figure per {side}, since {read} reads every {side} and "
         if total is None:
@@ -797,24 +794,6 @@ def _scope_problems(
             fix = [each]
         problems.append(problem(output, "", code, why, fix, remedy=remedy, cause=why))
     return problems
-
-
-def _answered_from(ask: int, total: str, arguments: Mapping[str, Any]) -> bool:
-    """Whether an output of `ask` is requirement `total` or rests on it."""
-    lowered = _lowered(arguments)
-
-    def rests(requirement_id: str) -> bool:
-        return requirement_id == total or any(
-            rests(ref) for ref in requirement_inputs(lowered.get(requirement_id, {}))
-        )
-
-    outputs = [
-        output
-        for answer in arguments.get("answered") or ()
-        if answer["ask"] == ask
-        for output in answer["outputs"]
-    ]
-    return any(rests(output) for output in outputs)
 
 
 def _holds_several(read: Mapping[str, Any]) -> bool:

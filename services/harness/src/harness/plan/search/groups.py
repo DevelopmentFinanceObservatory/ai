@@ -554,10 +554,16 @@ def members_reading(
     (`ResolvedGroup.sum_differs`), a second sentence says that figure can
     differ, after every answer's sentence but `EACH`'s, so the residuals' list
     ends with the first. `without` names who a sum of the members leaves out on request,
-    which the first sentence then says and no published figure compares with.
+    which the first sentence then says and no published figure compares with, or which of
+    them an `EACH` answer lists no figure for.
     """
     if group.reads_total:
         return None
+    if without and answer is MembersAnswer.EACH:
+        return (
+            f"The figures for {group.label} are its members' figures without "
+            f"{joined(without, oxford=False)}, each on its own."
+        )
     if without:
         built = "adds up" if answer is MembersAnswer.SUMMED else "is computed from"
         return (

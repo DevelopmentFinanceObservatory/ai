@@ -166,10 +166,10 @@ per-person figure or difference; growth or a drop; a sum across donors,
 sectors or places, or of measures from different sources, which goes to
 plan straight after search, the planner asking how to combine them.
 
-A total over a group of countries goes to plan as one aggregate: name the
-group once in the brief, as the user did, with its party in the ask's
-`over`, and leave choosing its members to the planner. Do not list the
-members yourself.
+A total over a group of countries, or without one, goes to plan as one
+aggregate: name the group once in the brief, as the user did, and leave its
+members to the planner. Do not list them yourself. For a total over it, put
+its party in the ask's `over`.
 
 Draw straight from a fetch only when a published series is the answer: one
 measure for a few named places, over time or at one period. "Show" does not

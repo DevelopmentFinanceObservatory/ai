@@ -13,6 +13,7 @@ from harness.pipeline.evidence.entities import left_out_node, named_members
 from harness.plan.model.requirements import Entity
 from harness.plan.shapes.rules import join_key_pairs, role_named, roles_named
 from harness.plan.terms.operations import (
+    AggregateOperation,
     FilterOperation,
     JoinOperation,
     QuotientOfOperation,
@@ -270,8 +271,8 @@ class KeyChecks(BuildBase):
         column, then walks the chain back to its retrieval, through each
         single-input operation and from a `share_of` or `quotient_of` to its
         numerator, whose key column the result carries. It narrows
-        that set by the entity a dividing verb's numerator names and by the
-        tightest `EntityIn` predicate any
+        that set by who a sum on the way leaves out, by the entity a dividing
+        verb's numerator names and by the tightest `EntityIn` predicate any
         `FilterOperation` along the way names for it -- by the predicate's
         own `role` phrase, or, unqualified, by resolving each of its names
         against `role`'s source the way
@@ -305,6 +306,10 @@ class KeyChecks(BuildBase):
                 break
             if isinstance(operation, FilterOperation):
                 retained = _narrowed_by_filter(operation, role, source, retained)
+            if isinstance(operation, AggregateOperation) and operation.without:
+                nodes = (self._left_out_nodes(operation) or {}).get(role.column, ())
+                gone = {ref for node in nodes for ref in node.parties}
+                retained -= {e.label.casefold() for e in source.entities if e.ref in gone}
             if isinstance(operation, ShareOfOperation | QuotientOfOperation):
                 # A dividing verb's result carries its numerator's key column.
                 retained = _narrowed_by_side(operation.numerator, role, source, retained)

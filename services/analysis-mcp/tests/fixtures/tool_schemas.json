@@ -56,7 +56,7 @@
         },
         "leave_out": {
           "default": [],
-          "description": "Members a sum adds up without: aid from every donor but the United States is [{\"column\": \"origin\", \"values\": [\"country/USA\"]}]. Takes aggregation sum only, on a column the frame holds member by member and group_by does not name. A donor takes its agencies with it, a sector its sub-sectors, and a group its current members, in every year. Use this, not a difference of two totals.",
+          "description": "Members a sum adds up without: aid from every donor but the United States is [{\"column\": \"origin\", \"values\": [\"country/USA\"]}]. Takes aggregation sum only, on a column the frame holds member by member; where group_by names it too, every other member keeps its own row. A donor takes its agencies with it, a sector its sub-sectors, and a group its current members, in every year. Use this, not a difference of two totals.",
           "items": {
             "additionalProperties": false,
             "description": "Members of one column a sum leaves out.",

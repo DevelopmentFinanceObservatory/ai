@@ -872,7 +872,7 @@ def _group_reading_sentences(
                 )
                 without = (
                     ()
-                    if column is None or answer is MembersAnswer.EACH
+                    if column is None
                     else _names_left_out(
                         {column, group.role},
                         source,
@@ -885,6 +885,12 @@ def _group_reading_sentences(
                                 steps_by_id=steps_by_id,
                                 retrieval_step_ids=retrieval_step_ids,
                                 memo=memo,
+                            )
+                            # A list of the members lacks only those a sum that keeps
+                            # them apart leaves out.
+                            and (
+                                answer is not MembersAnswer.EACH
+                                or column in (role_keys_by_step.get(step_id) or ())
                             )
                         ],
                     )

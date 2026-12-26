@@ -2254,9 +2254,10 @@ def unstated_result_scopes(plan: Plan) -> list[ResultScopeGap]:
     role, by `unknown_names`), or, like `denominator_scope='pooled'`
     (`check_population_claims_are_cited`), the dataset requirement that
     opened the role cites a decision whose `fixes` states its `across`, every
-    word of it. An ask the result answers states the scope too when it
-    breaks down by that party (`AskBreakdown.by`), in a word the role's
-    dimension keeps (`_keeps_word`): it asks for one figure per member. A
+    word of it. An ask the result answers states the scope too, for itself
+    alone, when it breaks down by that party (`AskBreakdown.by`), in a word
+    the role's dimension keeps (`_keeps_word`): it asks for one figure per
+    member. Another ask the same result answers has its own gap. A
     result that sums the role away first, through an aggregate, keeps no
     open role and passes.
 
@@ -2272,10 +2273,10 @@ def unstated_result_scopes(plan: Plan) -> list[ResultScopeGap]:
     decisions = {decision.slot: decision for decision in plan.decisions}
     shapes = _split_shapes(split)
     by = {breakdown.ask: breakdown.by for breakdown in plan.ask_breakdowns}
-    listed: dict[str, set[BreakdownWord]] = {}
+    asks: dict[str, list[int]] = {}
     for answer in plan.answered:
         for output in answer.outputs:
-            listed.setdefault(output, set()).update(by.get(answer.ask, ()))
+            asks.setdefault(output, []).append(answer.ask)
     gaps: list[ResultScopeGap] = []
     for output_id, ask in answering_results(plan).items():
         if (
@@ -2295,14 +2296,18 @@ def unstated_result_scopes(plan: Plan) -> list[ResultScopeGap]:
             dataset = requirements_by_id[role.requirement_id]
             assert isinstance(dataset, DatasetRequirement)
             assert role.role is not None, "an open dimension is one `across` word"
-            if any(_keeps_word(role, word) for word in listed.get(output_id, ())):
-                continue
+            unlisted = [
+                each
+                for each in asks.get(output_id, [ask])
+                if each is None or not any(_keeps_word(role, word) for word in by.get(each, ()))
+            ]
             if any(
                 (fixes := decisions[slot].fixes) is not None and same(fixes.across, dataset.across)
                 for slot in dataset.decision_ids
             ):
                 continue
-            gaps.append(ResultScopeGap(output_id, ask, role.role, origin_of(split, dataset.id)))
+            origin = origin_of(split, dataset.id)
+            gaps += [ResultScopeGap(output_id, each, role.role, origin) for each in unlisted]
     return gaps
 
 

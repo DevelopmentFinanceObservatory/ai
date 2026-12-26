@@ -452,10 +452,10 @@ def _summed_roles(
     kept: dict[str, bool] = {}
     limits = dict(most)
     for role, several in roles.items():
+        if role_column(role) in total.left_out_columns:
+            continue
         if role_column(role) in total.group_by:
             kept[role] = several
-        elif role_column(role) in total.left_out_columns:
-            continue
         elif len(shown.get(role) or ()) == 1:
             kept[role] = False
             limits[role] = 1

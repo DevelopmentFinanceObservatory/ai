@@ -565,7 +565,7 @@ class EntityIn(TaggedModel):
 
 
 class LeftOut(StrictModel):
-    """One party, group or sector a sum leaves out of the side it adds across, or one party
+    """One party, group or sector a sum leaves out of a side its input holds, or one party
     a filter keeps of a side read member by member (`MemberIn`).
 
     `name` is the question's own name for it and `role` the side it is on: a party role,

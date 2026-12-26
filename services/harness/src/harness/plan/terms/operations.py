@@ -111,7 +111,7 @@ class AggregateOperation(TaggedModel):
     without: Annotated[tuple[LeftOut, ...], HASHED_WHEN_SET] = Field(
         default=(),
         exclude_if=lambda names: not names,
-        description="The members a sum leaves out of a side it adds across.",
+        description="The members a sum leaves out of a side its input holds.",
     )
 
 

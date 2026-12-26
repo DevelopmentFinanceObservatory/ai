@@ -32,8 +32,10 @@ from harness.agents.planner.draft.lower_ops import (
     scope_not_taken,
     shown_apart,
     sides_held,
+    sides_populated,
     stated_side,
     totalled_side,
+    totals_across,
 )
 from harness.agents.planner.draft.lower_reads import (
     change_asks,
@@ -208,6 +210,7 @@ def _lowering(draft: Draft, readings: Readings) -> Lowering:
     check(draft)
     uncovered = _declines_cover(draft, readings)
     state = _opened(without_removed(draft), readings)
+    state = _opened(_reads_feeding(state), readings)
     totals = _totals_beside(state)
     if totals:
         state = _opened(_with_totals(state, totals), readings)
@@ -231,6 +234,40 @@ def _opened(draft: Draft, readings: Readings) -> Lowering:
         for ref in dict.fromkeys(inputs(step)):
             consumers.setdefault(ref, []).append(step)
     return Lowering(draft=draft, readings=readings, steps=steps, consumers=consumers)
+
+
+def _reads_feeding(state: Lowering) -> Draft:
+    """The draft of `state` with each read off the asks it only feeds (`_only_feeds`)."""
+    steps = [
+        step.model_copy(
+            update={"ask": tuple(ask for ask in step.ask if not _only_feeds(state, step, ask))}
+        )
+        if step.op is Op.READ and step.ask
+        else step
+        for step in state.draft.steps
+    ]
+    return state.draft.model_copy(update={"steps": tuple(steps)})
+
+
+def _only_feeds(state: Lowering, read: Step, ask: int) -> bool:
+    """Whether `read`, which states that it answers `ask`, is only what the ask's answer is
+    computed from: it holds a side member by member that nobody named and the ask does not
+    list (`Ask.by`), and another step answering the ask rests on it through a total across
+    that side. Each ask is judged by its own steps, so a part of the draft settles it as the
+    whole does."""
+    asks = state.readings.asks
+    listed = asks[ask].by if ask < len(asks) else ()
+    sides = [
+        side
+        for side in sides_populated(state, read)
+        if not any(on_side(side, word) for word in listed)
+    ]
+    return any(
+        totals_across(state, step, read, side)
+        for step in state.draft.steps
+        if step.op is not Op.READ and ask in step.ask
+        for side in sides
+    )
 
 
 def _totals_beside(state: Lowering) -> dict[str, Step]:
@@ -967,8 +1004,8 @@ def _named_parties(state: Lowering, requirement_id: str) -> dict[str, frozenset[
     """The parties the rows of lowered requirement `requirement_id` hold one by one, by
     the role a read names them in, a group with whether it is read by member: a read's
     own, less those a filter leaves out, kept through an aggregate summing by `entity`.
-    An aggregate sums away each side it leaves a member out of, and one without `entity`
-    sums them all into one figure, an average or peak is no
+    An aggregate sums away each side it leaves a member out of but the one it totals by, whose
+    others it keeps, and one without `entity` sums them all into one figure, an average or peak is no
     part or whole of a share, and any other step holds none here."""
     requirement = next((r for r in state.requirements if r["id"] == requirement_id), None)
     if requirement is None:
@@ -984,12 +1021,15 @@ def _named_parties(state: Lowering, requirement_id: str) -> dict[str, frozenset[
             "entity" in requirement["group_by"] and requirement["reduction"] == "sum"
         ):
             held = _named_parties(state, requirement["input_id"])
-            gone = [one["role"] for one in requirement.get("without") or ()]
+            gone = requirement.get("without") or ()
+            if (by := requirement.get("by")) is not None:
+                names = {one["name"] for one in gone if one["role"] == by}
+                kept = frozenset(p for p in held.get(by, ()) if p.name not in names)
+                return {by: kept} if kept else {}
             return {
                 role: parties
                 for role, parties in held.items()
-                if not any(on_side(role, side) for side in gone)
-                and requirement.get("by") in (None, role)
+                if not any(on_side(role, one["role"]) for one in gone)
             }
         case "filter":
             held = _named_parties(state, requirement["input_id"])
