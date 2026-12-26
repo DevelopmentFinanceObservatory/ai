@@ -1849,7 +1849,7 @@ def test_a_name_kept_of_an_open_side_states_the_node_the_user_picked() -> None:
     key = EntityKey(name="Congo", role="donor")
     steps = [{"id": "kept", "op": "filter", "of": "oda", "keep": ["Congo"], "ask": [0]}]
 
-    [predicate] = _by_id(steps, _oda_readings(nodes={key: "country/COD"}))["kept"]["predicates"]
+    [predicate] = _by_id(steps, _oda_readings(nodes={key: ("country/COD",)}))["kept"]["predicates"]
 
     assert predicate["members"] == [{"name": "Congo", "role": "donor", "dcid": "country/COD"}]
 

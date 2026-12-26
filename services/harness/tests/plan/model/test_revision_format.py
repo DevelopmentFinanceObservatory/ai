@@ -53,6 +53,7 @@ from harness.plan.terms.records import (
     PlaceType,
     Severity,
 )
+from harness.plan.terms.workflow import LeftOutNode
 from pydantic import BaseModel
 
 _FIXTURES = Path(__file__).parents[2] / "fixtures"
@@ -161,6 +162,7 @@ def test_the_recorded_plans_hold_every_field_added_since_the_base_format() -> No
     walk(SumOfRequirement(id="sum", left=part, right=whole))
     # Nor any sum leaving a member out: exercise one.
     walk(LeftOut(name="France", role="donor"))
+    walk(LeftOutNode(name="France", role="donor"))
     # Nor any scope decision: exercise one.
     walk(DecisionScope(choice_id="spec_choice:sector", axis="sector", options=()))
     # Nor any plan card's scope words: exercise them.
