@@ -190,7 +190,9 @@ COMPILE_REASONS: Mapping[CompileIssueCode, str] = {
 
 DECLINE_REASONS: Mapping[UnsupportedOperation, str] = {
     UnsupportedOperation.CALCULATION_OVER_COMBINED: _OVER_COMBINED,
-    UnsupportedOperation.NO_OPERATION_COVERS: _NO_CALCULATION,
+    # The code the planner may decline a first draft's ask by with no answer of the system's
+    # behind it (`harness.plan.state.plan_slots.OPTIONAL_DECLINES_SLOT`), so it claims no cause.
+    UnsupportedOperation.NO_OPERATION_COVERS: "the planner found no way to answer this",
     UnsupportedOperation.UNSUPPORTED_ASK: _CANNOT_ANSWER,
     UnsupportedOperation.BREAKDOWN_NOT_KEPT: _NO_BREAKDOWN,
 }
@@ -639,11 +641,13 @@ def _unsupported_reason(operation: object, basis: Mapping[Any, object] | None) -
     """Why an `operation_unsupported` refusal's calculation cannot be made.
 
     One whose input cannot be counted on its calculation's options (`basis`)
-    names the axis those options are on; any other reads the declined
-    operation it names.
+    names the axis those options are on; any other reads the operation
+    it names, which the system itself found it cannot carry out.
     """
     if basis is not None:
         return _UNALIGNED[_option_axis(basis)]
+    if operation == UnsupportedOperation.NO_OPERATION_COVERS:
+        return _NO_CALCULATION
     if isinstance(operation, str):
         with suppress(ValueError):
             return DECLINE_REASONS[UnsupportedOperation(operation)]
