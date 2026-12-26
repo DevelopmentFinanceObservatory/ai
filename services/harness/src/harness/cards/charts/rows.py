@@ -52,7 +52,7 @@ from common.mcp.refusal import RetryMode
 from common.service.call_limit import CallDeadline, current_call_deadline
 from common.service.row_budget import RowBudgetExhausted, RowClaim, row_budget
 from common.telemetry.tracing import work_span
-from data_mcp.get_data.version_path import read_typed_version
+from data_mcp.get_data.saved_rows import read_saved_rows
 from data_mcp.settings import settings as data_settings
 from data_mcp.upstream.holder import get_client as data_client
 from dfo_analysis_engine.vocabulary.place_type import TYPED_ROLES, kind_column, type_column
@@ -307,12 +307,10 @@ async def _read_certified(
 
 
 async def _fetch_certified(canonical: FrameRef) -> FrameRef | FrameUnread:
-    fetched = await read_typed_version(
-        dataset_id=canonical.spec_id,
-        content_version=canonical.content_version,
+    fetched = await read_saved_rows(
+        canonical,
         deadline=current_call_deadline()
         or CallDeadline.after(data_settings().artifact_fetch_budget_s),
-        exact=True,
     )
     if fetched.is_error:
         refusal = (fetched.meta or {}).get(REFUSAL_META_KEY) or fetched.structured_content or {}

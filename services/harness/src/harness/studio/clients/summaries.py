@@ -14,6 +14,7 @@ from common.apis.derive import derivation_of
 from common.apis.errors import ApisCallError
 from common.apis.frame_reference import certified_saved_frame, read_saved_frame
 from common.apis.held_back import held_back_of
+from common.apis.versions import VersionUnread, read_version
 from common.materialisation.frame_ref import FrameRef
 from common.materialisation.stores.holder import stored_derivation
 from common.mcp.meta_keys import REFUSAL_META_KEY
@@ -26,7 +27,6 @@ from common.reading.held_note import (
 )
 from common.reading.periods import period_year
 from common.service.call_limit import CallDeadline, current_call_deadline
-from data_mcp.get_data import version_path
 from data_mcp.upstream.holder import get_client as data_client
 
 from harness.cards.frames.provenance import Lineage, lineage_retrieval_date
@@ -555,16 +555,16 @@ async def calculated_frame(frame_ref: Mapping[str, Any]) -> CalculatedFrame:
                 canonical.spec_id, canonical.content_version, logger=logger
             )
             if not derivation:
-                facts = await version_path.read_version(
+                facts = await read_version(
                     client,
                     canonical.spec_id,
                     canonical.content_version,
                     deadline=current_call_deadline() or CallDeadline.after(client.read_timeout_s),
-                    exact=True,
+                    allow_redirect=False,
                 )
                 derivation = derivation_of(facts) or {}
             return _calculation_facts(derivation)
-        except (ApisCallError, version_path.Refused) as exc:
+        except (ApisCallError, VersionUnread) as exc:
             logger.warning(
                 "the version facts for saved frame %s/%s were not read: %s",
                 spec_id,

@@ -37,6 +37,7 @@ from data_mcp.get_data.admission import (
     BACKGROUND_OUTCOME_KEY,
     background_outcome,
 )
+from data_mcp.get_data.saved_rows import read_saved_rows
 from data_mcp.server import mcp
 from data_mcp.upstream import holder as client_holder
 from data_mcp.upstream.client import UpstreamClient
@@ -1000,8 +1001,8 @@ async def test_read_version_types_checks_the_pinned_versions_type_columns(
     apis = _flow_apis(csv_bytes, pinned=True)
     client_holder.set_client(_client(apis))
 
-    result = await version_path.read_typed_version(
-        dataset_id=_DATASET, content_version=_CV, deadline=CallDeadline.after(60.0), exact=True
+    result = await read_saved_rows(
+        FrameRef(spec_id=_DATASET, content_version=_CV), deadline=CallDeadline.after(60.0)
     )
 
     assert result.structured_content is not None
@@ -1034,8 +1035,8 @@ async def test_exact_typed_read_refuses_a_moved_or_mismatched_version(redirect: 
     apis = _apis({("GET", asked): [response]})
     client_holder.set_client(_client(apis))
 
-    result = await version_path.read_typed_version(
-        dataset_id=_DATASET, content_version=_CV, deadline=CallDeadline.after(60.0), exact=True
+    result = await read_saved_rows(
+        FrameRef(spec_id=_DATASET, content_version=_CV), deadline=CallDeadline.after(60.0)
     )
 
     assert result.is_error

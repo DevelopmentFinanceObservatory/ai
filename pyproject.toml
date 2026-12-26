@@ -260,6 +260,7 @@ ignore_imports = [
     "harness.** -> data_mcp.frames.stat_var_list",
     "harness.** -> data_mcp.get_data.admission",
     "harness.** -> data_mcp.get_data.models",
+    "harness.cards.charts.rows -> data_mcp.get_data.saved_rows",
     "harness.** -> data_mcp.refusals.codes",
     "harness.** -> data_mcp.refusals.refusal",
     "harness.** -> data_mcp.search.scope",

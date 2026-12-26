@@ -80,7 +80,9 @@ from common.service.row_budget import RowBudget
 from data_mcp.definitions.holder import set_store as set_definition_store
 from data_mcp.definitions.identity import IdentityMismatch
 from data_mcp.definitions.protocol import DefinitionStoreUnavailable, StoredDefinition
+from data_mcp.settings import Settings as DataSettings
 from data_mcp.upstream import holder as client_holder
+from data_mcp.upstream.client import UpstreamClient
 from data_mcp.upstream.deadline import current_call_budget
 from dfo_analysis_engine.verbs.aggregate import run_aggregate
 from dfo_frame_grammar import Frame
@@ -172,6 +174,7 @@ from presentation_mcp.tools import ViewSupport, _refusal_result, _write_result
 from testkit.derives import recording
 from testkit.harness.chart_limits import LIMITS, admit
 from testkit.stub_transport import StubTransport
+from testkit.v2_contract import problem_response
 
 from ...support import drawn_cards
 from ...support.cards.chart_binding import (
@@ -5196,11 +5199,8 @@ async def test_chart_placement_reuses_the_certified_version_for_rows(
     async def no_legacy_file(*_: Any) -> None:
         pytest.fail("native chart placement must not read the v1 artifact")
 
-    async def version_rows(
-        *, dataset_id: str, content_version: str, exact: bool, **_: Any
-    ) -> ToolResult:
-        assert exact
-        fetches.append((dataset_id, content_version))
+    async def version_rows(ref: FrameRef, **_: Any) -> ToolResult:
+        fetches.append((ref.spec_id, ref.content_version))
         if state == "withdrawn":
             return ToolResult(is_error=True, structured_content={"code": "version_withdrawn"})
         assert state == "fetch"
@@ -5212,15 +5212,19 @@ async def test_chart_placement_reuses_the_certified_version_for_rows(
         assert request.url.path == (
             f"/internal/presentation/datasets/{original.spec_id}/versions/{original.content_version}/reference"
         )
+        if state == "unverified":
+            return problem_response("version_unknown")
         return httpx2.Response(
             200, json={"dataset": canonical.spec_id, "version": canonical.content_version}
         )
 
     monkeypatch.setattr(frame_rows, "derived_file", no_legacy_file)
-    monkeypatch.setattr(frame_rows, "read_typed_version", version_rows)
-    async with LiveApisClient(
-        base_url="http://apis.test", transport=StubTransport(reply, apis="http://apis.test")
+    monkeypatch.setattr(frame_rows, "read_saved_rows", version_rows)
+    settings = DataSettings(dfo_apis_url="http://apis.test", live_refresh_principal="refresh")
+    async with UpstreamClient(
+        settings=settings, transport=StubTransport(reply, apis=settings.dfo_apis_url)
     ) as client:
+        monkeypatch.setattr(frame_rows, "data_client", lambda: client)
         with lookups_for_call():
             if state != "unverified":
                 await read_saved_frame(client, original)
@@ -5234,13 +5238,13 @@ async def test_chart_placement_reuses_the_certified_version_for_rows(
                     await reader.rows(query)
                 assert refused.value.code == "frame_not_held"
                 assert refused.value.upstream_code == (
-                    "version_withdrawn" if state == "withdrawn" else None
+                    "version_withdrawn" if state == "withdrawn" else "version_unknown"
                 )
             else:
                 assert await reader.rows(query) is not None
 
     assert certified_saved_frame(original.spec_id, original.content_version) is None
-    assert len(requests) == (0 if state == "unverified" else 1)
+    assert len(requests) == 1
     assert fetches == (
         [(canonical.spec_id, canonical.content_version)] if state in {"fetch", "withdrawn"} else []
     )
@@ -5265,15 +5269,9 @@ async def test_a_cold_saved_frame_needs_measurements_to_cut_a_chart(
     )
     fetched: list[str] = []
 
-    async def version_rows(
-        *, dataset_id: str, content_version: str, exact: bool, **_: Any
-    ) -> ToolResult:
-        assert (dataset_id, content_version, exact) == (
-            canonical.spec_id,
-            canonical.content_version,
-            True,
-        )
-        fetched.append(content_version)
+    async def version_rows(ref: FrameRef, **_: Any) -> ToolResult:
+        assert ref == canonical
+        fetched.append(ref.content_version)
         await store.put(canonical, frame=frame, trace=trace, writer="")
         return ToolResult(structured_content={"frame_ref": canonical.model_dump()})
 
@@ -5302,7 +5300,7 @@ async def test_a_cold_saved_frame_needs_measurements_to_cut_a_chart(
             },
         )
 
-    monkeypatch.setattr(frame_rows, "read_typed_version", version_rows)
+    monkeypatch.setattr(frame_rows, "read_saved_rows", version_rows)
     lookup = LiveApisClient(
         base_url="http://apis.test", transport=StubTransport(reply, apis="http://apis.test")
     )

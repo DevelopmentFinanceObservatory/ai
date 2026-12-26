@@ -1491,6 +1491,47 @@ def _timing_reply(
     )
 
 
+@pytest.mark.parametrize("sources", ["single", "repeated", "multiple"])
+async def test_a_bare_calculation_obeys_its_fixed_inputs_window(
+    monkeypatch: pytest.MonkeyPatch, sources: str
+) -> None:
+    fixed = {"dataset": _AID, "version": _CV}
+    definition, facts = _derived(_GROW, latest="2022")
+    definition["inputs"] = {"in0": fixed}
+    if sources == "repeated":
+        definition["inputs"]["same"] = {"version": _CV, "dataset": _AID}
+    elif sources == "multiple":
+        definition["inputs"]["other"] = {"dataset": _RANKED, "version": _CV}
+    set_definition_store(WindowDefinitions(None, held=False))
+    try:
+        exact = FrameRef(spec_id=_AID, content_version=_CV)
+        async with (
+            _served({_GROWTH: (definition, facts)}) as public,
+            _timing_client(
+                monkeypatch,
+                exact,
+                lambda: _timing_reply(dataset=_AID, window={"kind": "range", "to": 2022}),
+            ) as private,
+        ):
+            card = _card({"spec_id": _GROWTH}, window=_WINDOW)
+            if sources == "multiple":
+                assert await _admit(RollingCards(), card) == card
+            else:
+                with pytest.raises(CardWithheld) as refused:
+                    await _admit(RollingCards(), card)
+                assert refused.value.refusal["code"] == HarnessCode.RELATIVE_PERIOD_ON_CLOSED_WINDOW
+            assert public.asked == [f"/v2/datasets/{_GROWTH}"]
+            assert private == (
+                []
+                if sources == "multiple"
+                else [
+                    f"/internal/presentation/datasets/{_AID}/versions/{_CV}/reference?expand=timing"
+                ]
+            )
+    finally:
+        set_definition_store(None)
+
+
 @pytest.mark.parametrize(
     "answer",
     [

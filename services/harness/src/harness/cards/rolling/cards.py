@@ -776,12 +776,38 @@ async def _stored_dataset_window(dataset_id: str) -> _Stated | str | None:
             logger.warning("dfo-apis holds no dataset %s: %s", dataset_id, exc.code)
             return None
         return _unread_code(exc, f"the dataset {dataset_id}")
-    if definition.get("steps"):
-        inputs = {str(source) for source in definition["inputs"].values()}
-        if len(inputs) > 1:
-            return _Stated(window=None)
-        return await _stored_dataset_window(inputs.pop())
-    return _Stated(window=stated_window(definition))
+    if not definition.get("steps"):
+        return _Stated(window=stated_window(definition))
+    return await _derived_dataset_window(definition.get("inputs"))
+
+
+async def _derived_dataset_window(sources: object) -> _Stated | str | None:
+    """Follow a sole input, certifying a fixed version when the v2 graph is enabled."""
+    if not isinstance(sources, Mapping) or not sources:
+        return _INTEGRITY_FAILED
+    inputs = {_window_source(source) for source in sources.values()}
+    if None in inputs:
+        return _INTEGRITY_FAILED
+    if len(inputs) > 1:
+        return _Stated(window=None)
+    (source,) = inputs
+    assert source is not None
+    dataset, version = source
+    if version is not None and data_client().v2_graph_enabled:
+        exact = FrameRef(spec_id=dataset, content_version=version)
+        return _Stated(window=(await _timing(exact, wait_s=WINDOW_WAIT_S)).window)
+    return await _stored_dataset_window(dataset)
+
+
+def _window_source(source: object) -> tuple[str, str | None] | None:
+    """The bare dataset or exact pair stored in a derived definition's input."""
+    if isinstance(source, str) and (_BARE_SPEC_ID.fullmatch(source) or OPS_ID.fullmatch(source)):
+        return source, None
+    if isinstance(source, Mapping) and source.keys() == {"dataset", "version"}:
+        frame = _drawn_frame({"spec_id": source["dataset"], "content_version": source["version"]})
+        if isinstance(frame, FrameRef):
+            return frame.spec_id, frame.content_version
+    return None
 
 
 async def _held_as_derived(frame: FrameRef) -> bool | None:

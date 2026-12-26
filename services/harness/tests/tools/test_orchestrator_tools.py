@@ -8763,8 +8763,8 @@ async def test_a_chart_over_its_limit_ends_cut_or_refused(
         returned.append(await read(ref, work))
         return returned[-1]
 
-    async def reading_rows(ref: Any, work: Any) -> Any:
-        returned.append(await read_rows(ref, work))
+    async def reading_rows(ref: Any, work: Any, **options: Any) -> Any:
+        returned.append(await read_rows(ref, work, **options))
         return returned[-1]
 
     monkeypatch.setattr(charts_, "frame_work", reading)
