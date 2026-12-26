@@ -52,6 +52,7 @@ from common.materialisation.records.record_lookup import (
     FrameGone,
     FrameNotNamed,
     FrameRevoked,
+    record_lookup_swapped,
     reset_record_lookup,
     set_record_lookup,
 )
@@ -168,6 +169,7 @@ from presentation_mcp.charts.chart_image import chart_svg
 from presentation_mcp.projection.projection import KIND_WORDS
 from presentation_mcp.server import app_meta
 from presentation_mcp.tools import ViewSupport, _refusal_result, _write_result
+from testkit.derives import recording
 from testkit.harness.chart_limits import LIMITS, admit
 from testkit.stub_transport import StubTransport
 
@@ -5242,6 +5244,89 @@ async def test_chart_placement_reuses_the_certified_version_for_rows(
     assert fetches == (
         [(canonical.spec_id, canonical.content_version)] if state in {"fetch", "withdrawn"} else []
     )
+
+
+@pytest.mark.parametrize("value_type", ["positions", "position_changes", None, "figures"])
+async def test_a_cold_saved_frame_needs_measurements_to_cut_a_chart(
+    value_type: str | None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    original = FrameRef(spec_id="ops_" + "a" * 32, content_version="ocv_" + "b" * 32)
+    canonical = FrameRef(spec_id="spec_" + "c" * 32, content_version="cv_" + "d" * 32)
+    store = InMemoryMaterialisationStore()
+    set_store(store)
+    members = ["country/DEU", "country/GBR", "country/USA"]
+    frame = _donor_frame(_growing(members, ["2020", "2021"]))
+    trace = MaterialisationTrace(
+        upstream_trace={},
+        v2_version=True,
+        derivation={"inputs": {"data": "cv_" + "e" * 32}},
+        dataset_content_version=canonical.content_version,
+        **canonical.model_dump(),
+    )
+    fetched: list[str] = []
+
+    async def version_rows(
+        *, dataset_id: str, content_version: str, exact: bool, **_: Any
+    ) -> ToolResult:
+        assert (dataset_id, content_version, exact) == (
+            canonical.spec_id,
+            canonical.content_version,
+            True,
+        )
+        fetched.append(content_version)
+        await store.put(canonical, frame=frame, trace=trace, writer="")
+        return ToolResult(structured_content={"frame_ref": canonical.model_dump()})
+
+    metadata = f"/v2/datasets/{canonical.spec_id}"
+    reference = f"/internal/presentation/datasets/{original.spec_id}/versions/{original.content_version}/reference"
+    requests: list[str] = []
+    stored = recording("call_rank").exchanges[0]["reply"]["body"]
+    as_input = {key: value for key, value in stored["as_input"].items() if key != "values"}
+    if value_type is not None:
+        as_input["values"] = value_type
+
+    def reply(request: httpx2.Request) -> httpx2.Response:
+        requests.append(request.url.path)
+        if request.url.path == reference:
+            return httpx2.Response(
+                200, json={"dataset": canonical.spec_id, "version": canonical.content_version}
+            )
+        assert request.url.path == metadata
+        return httpx2.Response(
+            200,
+            json={
+                **stored,
+                "id": canonical.spec_id,
+                "as_input": as_input,
+                "links": {"versions": f"{metadata}/versions"},
+            },
+        )
+
+    monkeypatch.setattr(frame_rows, "read_typed_version", version_rows)
+    lookup = LiveApisClient(
+        base_url="http://apis.test", transport=StubTransport(reply, apis="http://apis.test")
+    )
+    async with record_lookup_swapped(lookup) as client:
+        with lookups_for_call():
+            await read_saved_frame(client, original)
+            view = _view(members, coverage=["2020", "2021"]).structured_content or {}
+            query = PlacementQuery(
+                type="line_chart",
+                select={"stat_var": ODA},
+                view=view,
+                compare="financingProvider",
+                limits=replace(LIMITS, line_chart_series=1),
+            )
+            placed = await frame_rows.placement_facts(original.model_dump(), query, native=True)
+
+    assert isinstance(placed, frame_rows.PlacementFacts)
+    if value_type == "figures":
+        assert isinstance(placed.cut, frame_rows.Narrowed)
+        assert placed.cut.select["financingProvider"] == [members[-1]]
+    else:
+        assert isinstance(placed.cut, frame_rows.Unranked)
+    assert fetched == [canonical.content_version]
+    assert requests == [reference, metadata]
 
 
 async def test_a_derived_frame_over_a_typed_retrieval_is_cut_with_no_kinds_read(

@@ -39,8 +39,10 @@ import pyarrow as pa
 from analysis_mcp.frames.resolution import read_derived_marker
 from analysis_mcp.opspec.identity import OP_SPEC_HASH_PREFIX
 from analysis_mcp.runner.derived import DerivedUnread
+from common.apis.errors import LiveApisError
 from common.apis.frame_reference import certified_saved_frame
 from common.materialisation.frame_ref import FrameRef
+from common.materialisation.records.record_lookup import record_lookup_client
 from common.materialisation.store import PERMANENT_STORE_ERRORS, FrameExpired
 from common.materialisation.stores.holder import StoreUnread, stored_dataset
 from common.materialisation.stores.holder import get_store as get_frame_store
@@ -99,10 +101,10 @@ FRAME_READ_SPAN = "frame.read"
 
 @dataclass(frozen=True, kw_only=True)
 class FrameRows:
-    """A frame's rows, read column by column, and whether its values are rank positions."""
+    """A frame and the meaning of its values for ranking. `None` means unknown."""
 
     frame: FrameColumns
-    rank_positions: bool
+    rank_positions: bool | None
 
 
 # Why a frame's rows were not read: its pair failed for good earlier inside
@@ -131,7 +133,7 @@ class _Readable:
     its values are rank positions."""
 
     num_rows: int
-    load: Callable[[], Awaitable[tuple[FrameColumns, bool]]]
+    load: Callable[[], Awaitable[tuple[FrameColumns, bool | None]]]
 
 
 # The frame pairs one `frame_reads_once` block cannot read: a stored frame that
@@ -258,7 +260,8 @@ async def _read_certified(
     canonical: FrameRef, *, required_columns: Sequence[str]
 ) -> tuple[RowClaim, FrameRows] | FrameUnread:
     """Read the certified local frame or register its exact v2 artifact under the row limit."""
-    held = await _read_span(canonical.model_dump(), _open_stored, kind="stored")
+    open_certified = functools.partial(_open_stored, certified=True)
+    held = await _read_span(canonical.model_dump(), open_certified, kind="stored")
     if isinstance(held, FrameUnread):
         if held.reason != "not_held":
             return held
@@ -271,7 +274,7 @@ async def _read_certified(
     served = await _fetch_certified(canonical)
     if isinstance(served, FrameUnread):
         return served
-    read = await _read_span(served.model_dump(), _open_stored, kind="stored")
+    read = await _read_span(served.model_dump(), open_certified, kind="stored")
     if not isinstance(read, FrameUnread) and not set(required_columns) <= set(
         read[1].frame.columns
     ):
@@ -364,7 +367,9 @@ async def _claimed_read(
     return claim, FrameRows(frame=frame, rank_positions=rank_positions)
 
 
-async def _open_stored(ref: Mapping[str, Any]) -> _Readable | FrameUnread:
+async def _open_stored(
+    ref: Mapping[str, Any], *, certified: bool = False
+) -> _Readable | FrameUnread:
     """The stored frame `ref` names as the store opens it, before any byte of
     it is read, or why the store holds none or it cannot be opened."""
     pair = _pair(ref)
@@ -385,11 +390,12 @@ async def _open_stored(ref: Mapping[str, Any]) -> _Readable | FrameUnread:
             unread.add(pair)
         return FrameUnread(reason="uncounted")
 
-    async def load() -> tuple[FrameColumns, bool]:
+    async def load() -> tuple[FrameColumns, bool | None]:
         frame, trace = await held.read(max_rows=num_rows)
         marker = read_derived_marker(trace)
         columns = await _decoded(functools.partial(FrameColumns, frame))
-        return columns, marker is not None and marker.ordinal
+        rank_positions = marker.ordinal if marker is not None else (None if certified else False)
+        return columns, rank_positions
 
     return _Readable(num_rows=num_rows, load=load)
 
@@ -520,9 +526,10 @@ def series_unit_ref(held: FrameRows, *, select: dict[str, Any]) -> HeldUnit:
 class Unranked:
     """Why a select's largest members were not picked: a cut of a typed role
     whose cells hold no kind or type for a member they rank, which the frame's
-    kind read may settle (`kinds_needed`), or anything else (`not_ranked`)."""
+    kind read may settle (`kinds_needed`), values of unknown meaning (`values_unknown`),
+    or anything else (`not_ranked`)."""
 
-    reason: Literal["kinds_needed", "not_ranked"]
+    reason: Literal["kinds_needed", "not_ranked", "values_unknown"]
 
 
 @dataclass(frozen=True)
@@ -593,8 +600,8 @@ def plan_cut(
     a table on a frame keeping a selection in each period counts its rows
     over, they are also the largest whose kept points (`kept_points`) fit the
     table's rows."""
-    if held.rank_positions:
-        return Unranked("not_ranked")
+    if held.rank_positions is not False:
+        return Unranked("values_unknown" if held.rank_positions is None else "not_ranked")
     cells: Mapping[str, str] | None = None
     if dimension in TYPED_ROLES:
         cells = {**(kinds or {}), **member_cells(held.frame, dimension)}
@@ -827,9 +834,43 @@ def _select_key(select: Mapping[str, Any]) -> str:
 async def placement_facts(
     ref: Mapping[str, Any], query: PlacementQuery, *, native: bool = False
 ) -> PlacementFacts | FrameUnread:
-    """The `PlacementFacts` of `query` from one read of the frame `ref` names
-    (`read_frame`), or why its rows could not be read."""
-    return await read_frame(ref, functools.partial(_placement, query=query), native=native)
+    """Place the frame's rows and verify their meaning when a cut would rank them."""
+    placed = await read_frame(ref, functools.partial(_placement, query=query), native=native)
+    if isinstance(placed, FrameUnread) or placed.cut != Unranked("values_unknown"):
+        return placed
+    canonical = certified_saved_frame(*_pair(ref))
+    if canonical is None:
+        return placed
+    positions = await _dataset_rank_positions(canonical)
+    if positions is None:
+        return placed
+    if positions:
+        return replace(placed, cut=Unranked("not_ranked"))
+
+    def place_figures(held: FrameRows) -> PlacementFacts:
+        if held.rank_positions is None:
+            held = replace(held, rank_positions=False)
+        return _placement(held, query=query)
+
+    return await read_frame(ref, place_figures, native=native)
+
+
+async def _dataset_rank_positions(canonical: FrameRef) -> bool | None:
+    """Read the immutable definition's value semantics, without following an alias."""
+    client = record_lookup_client()
+    if client is None or client.is_closed:
+        return None
+    try:
+        dataset = await client.read_dataset(dataset_id=canonical.spec_id, follow_redirects=False)
+    except LiveApisError:
+        return None
+    stated = dataset.get("as_input")
+    values = stated.get("values") if isinstance(stated, Mapping) else None
+    if values in ("positions", "position_changes"):
+        return True
+    if values in ("figures", "shares", "rates", "relative_changes"):
+        return False
+    return None
 
 
 def _counted(
