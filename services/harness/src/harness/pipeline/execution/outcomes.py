@@ -1005,6 +1005,7 @@ _DATA_STOP_REMEDY: dict[str, Remedy] = {
     "statistics_unavailable": Remedy.USER,
     # No check reports these as a failure.
     "source_substituted": Remedy.USER,
+    "sum_overlap_undecided": Remedy.USER,
     "unit_matches": Remedy.USER,
 }
 
