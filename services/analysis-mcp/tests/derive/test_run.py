@@ -1562,3 +1562,40 @@ async def test_a_busy_dfo_apis_is_refused_with_its_wait(
 
     assert refusal["retry_mode"] == "retry_after_delay"
     assert refusal["retry_after_s"] > 0
+
+
+async def test_saved_source_build_posts_its_certified_pair_and_keeps_that_version(
+    apis: RecordedDerives,
+) -> None:
+    held = recording("sum")
+    bound = {"dataset": held.derive["inputs"]["aid"], "version": held.read["aid"]}
+    source = await run._source_of(
+        derived_apis_holder.get(),
+        run.SavedRead(ref=FrameRef(spec_id=bound["dataset"], content_version=bound["version"])),
+        deadline=CallDeadline.after(30),
+    )
+    assert source.frame.fixed
+    posted = held.exchanges[0]["reply"]
+    body = posted["body"]
+    body = {**body, "definition": {**body["definition"], "inputs": {"aid": bound}}}
+    apis.answer_next(
+        "POST",
+        "/v2/datasets",
+        httpx2.Response(posted["status"], headers=posted["headers"], json=body),
+    )
+    derive = Derive(
+        inputs={"aid": bound["dataset"]},
+        steps=held.derive["steps"],
+        lines=source.frame.lines,
+        rows=source.frame.rows,
+        depth=1,
+        sources={"aid": source.frame},
+        versions={"aid": {bound["version"]}},
+        within={},
+    )
+    built = await run._built(
+        derive, [source], apis=derived_apis_holder.get(), deadline=CallDeadline.after(30)
+    )
+    request = next(call for call in apis.calls if call.method == "POST")
+    assert json.loads(request.content)["derive"]["inputs"] == {"aid": bound}
+    assert built.inputs[0].built == bound["version"]

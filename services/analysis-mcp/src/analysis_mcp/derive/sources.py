@@ -208,7 +208,7 @@ async def _source(
             definition=await _written_out(
                 apis, dataset["definition"], facts, deadline=deadline, exact=exact
             )
-            if depth >= MAX_DEPTH
+            if depth >= MAX_DEPTH and not exact
             else None,
         ),
         columns=columns_by_word(columns),

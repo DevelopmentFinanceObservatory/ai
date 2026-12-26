@@ -180,6 +180,8 @@ async def _compiled(
         closed = next(
             source for source in by_pair.values() if source.frame.dataset_id == compiled.dataset_id
         )
+        if closed.frame.fixed:
+            return compiled, by_pair
         try:
             edited = await opened(apis, closed, compiled.columns, deadline=deadline)
         except NotOpenedError as refused:
@@ -212,7 +214,15 @@ async def _built(
     }
     version = await build_derived(
         apis.client,
-        {"inputs": derive.inputs, "steps": derive.steps},
+        {
+            "inputs": {
+                name: {"dataset": dataset, "version": derive.sources[name].version_id}
+                if derive.sources[name].fixed
+                else dataset
+                for name, dataset in derive.inputs.items()
+            },
+            "steps": derive.steps,
+        },
         read={name: read[0] for name, read in versions.items()},
         deadline=deadline,
     )
@@ -237,9 +247,10 @@ async def _sources(
 
 async def _source_of(apis: DerivedApis, read: Read, *, deadline: CallDeadline) -> Source:
     if isinstance(read, SavedRead):
-        return await read_source(
+        source = await read_source(
             apis, read.ref.spec_id, read.ref.content_version, deadline=deadline, exact=True
         )
+        return replace(source, frame=replace(source.frame, fixed=True, definition=None))
     if isinstance(read, FrameRef):
         return await read_source(apis, read.spec_id, read.content_version, deadline=deadline)
     return await read_latest(apis, read, deadline=deadline)

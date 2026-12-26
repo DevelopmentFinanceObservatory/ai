@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 from collections.abc import AsyncGenerator
 from typing import Any
 
@@ -345,11 +346,11 @@ async def test_the_caller_is_named_to_dfo_apis(
     assert {call.headers.get("x-dfo-caller-principal") for call in apis.calls} == {"vouched"}
 
 
-async def test_an_input_fixed_to_a_version_is_refused_before_any_request(
+async def test_a_malformed_fixed_input_is_refused_before_any_request(
     apis: RecordedDerives, client: LiveApisClient
 ) -> None:
     held = recording("sum")
-    fixed = {"dataset": held.derive["inputs"]["aid"], "version": held.read["aid"]}
+    fixed = {"dataset": held.derive["inputs"]["aid"]}
     derive = {**held.derive, "inputs": {"aid": fixed}}
 
     with pytest.raises(ValueError, match="aid"):
@@ -408,3 +409,82 @@ def test_a_calculations_frame_keeps_the_date_of_the_data_under_it() -> None:
 
     assert derivation_of({**made, "built_at": "2026-12-25T00:00:00Z", "warnings": []}) == made
     assert derivation_of({"data_built_at": made["data_built_at"]}) is None
+
+
+async def test_a_certified_input_is_sent_and_built_at_its_exact_version(
+    apis: RecordedDerives, client: LiveApisClient
+) -> None:
+    held = recording("sum")
+    fixed = {"dataset": held.derive["inputs"]["aid"], "version": _OLD}
+    derive = {**held.derive, "inputs": {"aid": fixed}}
+    reply = held.exchanges[0]["reply"]
+    body = reply["body"]
+    body = {**body, "definition": {**body["definition"], "inputs": {"aid": fixed}}}
+    apis.answer_next(
+        "POST",
+        "/v2/datasets",
+        httpx2.Response(reply["status"], headers=reply["headers"], json=body),
+    )
+
+    built_reply = held.exchanges[1]["reply"]
+    built_facts = {**built_reply["body"], "inputs": {"aid": _OLD}}
+    apis.answer_next(
+        "POST",
+        _VERSIONS,
+        httpx2.Response(built_reply["status"], headers=built_reply["headers"], json=built_facts),
+    )
+
+    version = await build_derived(
+        client, derive, read={"aid": fixed["version"]}, deadline=CallDeadline.after(30)
+    )
+
+    posted = next(request for request in apis.calls if request.method == "POST")
+    assert json.loads(posted.content)["derive"]["inputs"] == {"aid": fixed}
+    assert version.inputs[0].built == fixed["version"]
+
+
+@pytest.mark.parametrize("mismatch", ["definition", "built-version"])
+async def test_a_fixed_input_that_was_not_preserved_refuses(
+    apis: RecordedDerives, client: LiveApisClient, mismatch: str
+) -> None:
+    held = recording("sum")
+    fixed = {"dataset": held.derive["inputs"]["aid"], "version": held.read["aid"]}
+    derive = {**held.derive, "inputs": {"aid": fixed}}
+    reply = held.exchanges[0]["reply"]
+    original = reply["body"]
+    stated = fixed if mismatch == "built-version" else fixed["dataset"]
+    body = {**original, "definition": {**original["definition"], "inputs": {"aid": stated}}}
+    apis.answer_next(
+        "POST",
+        "/v2/datasets",
+        httpx2.Response(reply["status"], headers=reply["headers"], json=body),
+    )
+    if mismatch == "built-version":
+        result = held.exchanges[1]["reply"]
+        facts = {**result["body"], "inputs": {"aid": "cv_" + "f" * 32}}
+        apis.answer_next(
+            "POST",
+            _VERSIONS,
+            httpx2.Response(result["status"], headers=result["headers"], json=facts),
+        )
+    with pytest.raises(AnswerUnusable):
+        await build_derived(
+            client, derive, read={"aid": fixed["version"]}, deadline=CallDeadline.after(30)
+        )
+
+
+async def test_a_latest_input_must_not_be_silently_fixed(
+    apis: RecordedDerives, client: LiveApisClient
+) -> None:
+    held = recording("sum")
+    fixed = {"dataset": held.derive["inputs"]["aid"], "version": held.read["aid"]}
+    reply = held.exchanges[0]["reply"]
+    original = reply["body"]
+    body = {**original, "definition": {**original["definition"], "inputs": {"aid": fixed}}}
+    apis.answer_next(
+        "POST",
+        "/v2/datasets",
+        httpx2.Response(reply["status"], headers=reply["headers"], json=body),
+    )
+    with pytest.raises(AnswerUnusable):
+        await _build(client, held)

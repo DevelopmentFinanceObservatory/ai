@@ -8,10 +8,9 @@ data-mcp's frame store, fetches the file itself (`versions.fetch_file`), and one
 requests the version itself posts with `post_derived` and reads the facts with
 `derived_version`.
 
-The inputs of a derive body are dataset ids and name no version. dfo-apis then builds from
-the latest version of each and builds again when one moves, where an input fixed to a version
-stays as it is for good. The build can so read a later version than the caller did, and
-`DerivedVersion.moved` names each input where it has. The definition dfo-apis answers sorts
+A saved input names an exact dataset and version. An input that names just a dataset
+can move between the read and the build. `DerivedVersion.moved` names each such input.
+The definition dfo-apis answers sorts
 the steps' keys and fills in their defaults, so it is not held to the body posted.
 """
 
@@ -238,7 +237,7 @@ async def build_derived(
     request, for the id dfo-apis has for the version read (`_mapped`).
 
     Raises:
-        ValueError: An input is no bare dataset id, or `read` names an input `derive` lacks.
+        ValueError: An input is malformed, or `read` conflicts with the inputs.
         ApisCallError: dfo-apis refused a call. Its `problem` keeps the code, cause and
             pointer.
         BuildFailed: The build job ended in a problem, which it keeps the same way.
@@ -246,9 +245,14 @@ async def build_derived(
         BuildTimedOut: `deadline` passed before dfo-apis answered.
         VersionUnread: Any other failure of `common.apis.versions`.
     """
-    names = _bare_inputs(derive)
+    names = _derive_inputs(derive)
     if unknown := sorted(read.keys() - names):
         raise ValueError(f"read names inputs the calculation lacks: {', '.join(unknown)}")
+    if any(
+        isinstance(bound, Mapping) and name in read and read[name] != bound["version"]
+        for name, bound in derive["inputs"].items()
+    ):
+        raise ValueError("a fixed input differs from the version read")
     try:
         async with asyncio.timeout(max(deadline.remaining(), 0.0)):
             posted = await post_derived(sender, derive, deadline=deadline)
@@ -267,10 +271,16 @@ async def build_derived(
             raise BuildTimedOut(_NOT_IN_TIME) from exc
         raise
     version = derived_version(facts, inputs=posted.inputs, read=read)
+    for item in version.inputs:
+        bound = derive["inputs"][item.name]
+        if isinstance(bound, Mapping) and item.built != bound["version"]:
+            raise AnswerUnusable("the calculation did not build the fixed input version")
     if not version.moved:
         return version
     inputs = [
-        await _mapped(sender, each, derive["inputs"][each.name], deadline=deadline)
+        await _mapped(sender, each, bound, deadline=deadline)
+        if isinstance(bound := derive["inputs"][each.name], str)
+        else each
         for each in version.inputs
     ]
     return replace(version, inputs=tuple(inputs))
@@ -292,12 +302,23 @@ async def _mapped(
     return replace(source, read=str(facts["id"]))
 
 
-def _bare_inputs(derive: Mapping[str, Any]) -> frozenset[str]:
+def _derive_inputs(derive: Mapping[str, Any]) -> frozenset[str]:
     inputs = derive.get("inputs")
     if not isinstance(inputs, Mapping) or not inputs:
         raise ValueError("a calculation needs at least one input")
-    if fixed := sorted(name for name, bound in inputs.items() if not isinstance(bound, str)):
-        raise ValueError(f"inputs are bare dataset ids, not {', '.join(fixed)}")
+    for name, bound in inputs.items():
+        if isinstance(bound, str) and bound:
+            continue
+        if (
+            isinstance(bound, Mapping)
+            and set(bound) == {"dataset", "version"}
+            and isinstance(bound["dataset"], str)
+            and bool(bound["dataset"])
+            and isinstance(bound["version"], str)
+            and bool(bound["version"])
+        ):
+            continue
+        raise ValueError(f"invalid input {name}")
     return frozenset(inputs)
 
 
@@ -308,11 +329,11 @@ async def post_derived(
     that requests the version itself.
 
     Raises:
-        ValueError: An input is no bare dataset id.
+        ValueError: An input is malformed.
         ApisCallError: dfo-apis refused the calculation.
         AnswerUnusable: The answer is no derived dataset over those inputs.
     """
-    _bare_inputs(derive)
+    _derive_inputs(derive)
     response = await sender.request(
         "POST",
         DATASETS_ROUTE,
@@ -327,8 +348,19 @@ async def post_derived(
         raise AnswerUnusable("the answer to the calculation is no derived dataset")
     stored = definition.get("inputs")
     stated = stored if isinstance(stored, dict) else {}
-    datasets = {name: text(bound) for name, bound in stated.items()}
-    if datasets.keys() != derive["inputs"].keys() or None in datasets.values():
+    datasets = {
+        name: text(bound.get("dataset")) if isinstance(bound, dict) else text(bound)
+        for name, bound in stated.items()
+    }
+    if (
+        datasets.keys() != derive["inputs"].keys()
+        or None in datasets.values()
+        or any(
+            (isinstance(bound, Mapping) and stated.get(name) != bound)
+            or (isinstance(bound, str) and not isinstance(stated.get(name), str))
+            for name, bound in derive["inputs"].items()
+        )
+    ):
         raise AnswerUnusable("the stored calculation has other inputs than the one posted")
     steps = definition.get("steps")
     return PostedDerive(
