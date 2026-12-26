@@ -1634,7 +1634,7 @@ class PlatformAssembler:
             fix=fix,
             pointer=exc.pointer,
             parameter=exc.parameter,
-            retry_after_s=exc.retry_after_s if retry is RetryMode.RETRY_AFTER_DELAY else None,
+            retry_after_s=exc.retry_after_s,
             limit_name=exc.limit_name,
             ceiling=Ceiling(kind=exc.ceiling_kind, cap=exc.cap, count=exc.count)
             if exc.ceiling_kind
