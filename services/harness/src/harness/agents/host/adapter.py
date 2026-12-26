@@ -97,6 +97,7 @@ the planner's ask included.
 from __future__ import annotations
 
 import logging
+import uuid
 from collections.abc import Collection, Mapping, Sequence
 from functools import cached_property
 from typing import Any, cast
@@ -144,7 +145,7 @@ from harness.agents.models.gemini_wire import StreamResumedError
 from harness.agents.models.settings import AgentSettings
 from harness.agents.models.surface import resolved_model_name
 from harness.agents.planner.call import PLAN_READ_SLOT, Step
-from harness.agents.planner.draft.model import note_step, session_steps
+from harness.agents.planner.draft.model import note_name_referral, note_step, session_steps
 from harness.agents.planner.draft.program import store_program
 from harness.agents.planner.entry_ends import (
     PlannerAdapterError,
@@ -157,6 +158,7 @@ from harness.agents.planner.offer import (
     OFFER_SLOT,
     STALE_NOTE,
     CompiledPart,
+    NameQuestion,
     Offer,
     compiled_part,
     held_offer,
@@ -609,8 +611,9 @@ class PlannerAdapter:
     async def _offering(self, state: SessionState, run: MinimalRun, end: RunEnd) -> RunEnd:
         """`end`, how the first draft `run` ended, or, where it planned nothing and one of
         its drafts holds a part that compiles, a question pending in `state`: whether to go
-        on with that part (`harness.agents.planner.offer`). The turn puts no further offer once
-        the user has answered one. A fault here leaves the entry on its own refusal."""
+        on with that part (`harness.agents.planner.offer`), or first which node a name in it
+        means. The turn puts no further offer once the user has answered one. A fault here
+        leaves the entry on its own refusal."""
         budget = current_turn_budget.get()
         answered = (OFFER_SLOT.read(state) or {}).get("answered")
         if run.sound_part is None or answered or (budget is not None and budget.closed is not None):
@@ -621,6 +624,10 @@ class PlannerAdapter:
             end = end._replace(asks=refused_again(end.asks, [o for o in outcomes if not o.sound]))
             if part is None:
                 return end
+            if isinstance(part, NameQuestion):
+                note_name_referral(turn, part.translation)
+                hold_ask(state, f"name_{uuid.uuid4().hex}", part.args)
+                return RunEnd()
             draft, asks = part
             offer = Offer(
                 draft=draft,

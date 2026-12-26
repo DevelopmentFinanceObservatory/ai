@@ -54,6 +54,7 @@ from harness.cards.records.text import SearchReading
 from harness.pipeline.contracts import reading_facts, resolver_digest
 from harness.pipeline.prices import USER_PRICES_SLOT_PREFIXES
 from harness.pipeline.stated_scope import StatedOption, stated_scope_record, stated_uncompiled
+from harness.pipeline.translation.referral import ReferralKind
 from harness.plan.model.plan import Plan
 from harness.plan.model.requirements import DatasetRequirement, UnsupportedOperation
 from harness.plan.search.envelope import readable_source
@@ -417,6 +418,16 @@ def note_step(state: dict[str, Any], step: SessionStep) -> None:
     if step.name is not None:
         held["name"] = step.name
     SESSION_STEPS_SLOT.write(state, [*SESSION_STEPS_SLOT.read(state), held])
+
+
+def note_name_referral(state: dict[str, Any], translation: Mapping[str, Any]) -> None:
+    """Note the response whose `translation` refers a name that fits several nodes to the
+    user, where it does. A pick answers a referral the session's steps hold
+    (`harness.agents.planner.call.answers_since_referral`), so the user's pick of a node is
+    read against this one."""
+    if translation.get("kind") == ReferralKind.ENTITY_NAME_AMBIGUOUS:
+        named = {key: translation.get(key) for key in ("kind", "requirement_id")}
+        note_step(state, SessionStep(kind="response", body={"translation": named}))
 
 
 @dataclass(frozen=True)

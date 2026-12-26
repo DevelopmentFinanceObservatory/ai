@@ -585,8 +585,32 @@ _PRESENTATION_MESSAGES: dict[str, str | Row] = {
 # to leave out (analysis-mcp's `ToolRefusal.place_level_side_unnamed`).
 _PLACE_LEVEL_VERBS = ("rank", "aggregate", "share_of")
 
+# What an op with no `leave_out` of its own answers each refusal of one with. dfo-apis
+# computes a derived frame again from its recipe, so a sum with members left out that made
+# the frame can refuse under any op that reads it.
+_LEFT_OUT_OF_FRAME: dict[str, tuple[str, tuple[str, ...]]] = {
+    "left_out_member_absent": (
+        "A frame passed to {name} comes from a sum that left a member out, and the data that "
+        "sum reads has no row for that member alone, so a total there may still include it. Make "
+        "that sum again from a frame with a row for each member, or keep the member in "
+        "it.",
+        ("member", "column"),
+    ),
+    "left_out_group_without_members": (
+        "A frame passed to {name} comes from a sum that left a group out, and the members of "
+        "that group are not known. Make that sum again, naming each member to leave out.",
+        ("member", "column", "group"),
+    ),
+    "left_out_member_held": (
+        "A frame passed to {name} comes from a sum that left a member out, and another row "
+        "that sum reads may include the member's figures. Make that sum again leaving out what "
+        "holds the member too, or from a finer breakdown.",
+        ("member", "column", "held_by", "held_by_count"),
+    ),
+}
+
 # The rows of a code that differ for some verbs, since analysis-mcp writes keys into
-# that verb's refusal alone.
+# that verb's refusal alone, or the code's own row names an argument the verb does not take.
 _VERB_ROWS: dict[tuple[str, str], Row] = {
     **{
         (verb, "role_ambiguous"): Row(
@@ -605,6 +629,12 @@ _VERB_ROWS: dict[tuple[str, str], Row] = {
         data=("left", "right", "operation", "numerator", "denominator"),
         arguments=("operation",),
     ),
+    **{
+        (verb, code): Row(template=said, data=data)
+        for verb in VERBS
+        if verb != "aggregate"
+        for code, (said, data) in _LEFT_OUT_OF_FRAME.items()
+    },
 }
 
 
@@ -658,26 +688,7 @@ _OP_MESSAGES: dict[str, tuple[str, tuple[str, ...]]] = {
         "The two frames passed to {name} are in different units. Filter both to one unit{instead}.",
         ("left", "right", "numerator", "denominator"),
     ),
-    # dfo-apis computes a derived frame again from its recipe, so a sum with members left
-    # out that made the frame can refuse under any op that reads it.
-    "left_out_member_absent": (
-        "The frame passed to {name} comes from a sum that left a member out, and the data that "
-        "sum reads has no row for that member alone, so a total there may still include it. Make "
-        "that sum again from a frame with a row for each member, or keep the member in "
-        "it.{same}",
-        ("member", "column"),
-    ),
-    "left_out_group_without_members": (
-        "The frame passed to {name} comes from a sum that left a group out, and the members of "
-        "that group are not known. Make that sum again, naming each member to leave out.{same}",
-        ("member", "column", "group"),
-    ),
-    "left_out_member_held": (
-        "The frame passed to {name} comes from a sum that left a member out, and another row "
-        "that sum reads may include the member's figures. Make that sum again leaving out what "
-        "holds the member too, or from a finer breakdown.{same}",
-        ("member", "column", "held_by", "held_by_count"),
-    ),
+    **{code: (said + "{same}", data) for code, (said, data) in _LEFT_OUT_OF_FRAME.items()},
 }
 
 

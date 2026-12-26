@@ -130,6 +130,7 @@ from harness.agents.planner.draft.model import (
     Op,
     Readings,
     asks_served,
+    note_name_referral,
     note_step,
     picked_candidates,
     raw_steps,
@@ -996,6 +997,7 @@ class _Run:
             note_step(self.state, Step(kind="response", name=PROPOSE_PLAN, body=answer))
         outcome = answer.get("outcome")
         translation = mapping(answer.get("translation")) or {}
+        note_name_referral(self.state, translation)
         if "summary" not in answer:
             self.sent[-1].why = user_why(answer)
         if "summary" not in answer and outcome == Outcome.OK.value:
