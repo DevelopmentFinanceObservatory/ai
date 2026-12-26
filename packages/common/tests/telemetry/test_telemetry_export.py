@@ -682,9 +682,9 @@ def test_a_request_span_exports_no_whole_credential_uri_from_the_error_it_raised
     fake_langfuse: FakeLangfuse,
 ) -> None:
     """fastmcp raises `NotFoundError("Unknown resource: '<uri>'")` for a read
-    it cannot route, and the SDK records that text in the span's status
-    description and exception event. A `dfo://artifact` URI is a bearer
-    credential, so the export keeps its scheme and host alone."""
+    it cannot route, and the SDK records that text in the span's exception
+    event. A `dfo://artifact` URI is a bearer credential, so the export keeps
+    its scheme and host alone. The span's status names the class alone."""
     init_telemetry(service_name="harness")
     _join_auth_check_thread()
 
@@ -694,7 +694,7 @@ def test_a_request_span_exports_no_whole_credential_uri_from_the_error_it_raised
     span = _request_span(fake_langfuse, "combined mcp resources/read")
     (event,) = span.events
     assert event.name == "exception"
-    assert "Unknown resource: 'dfo://artifact'" in span.status.message
+    assert span.status.message == "LookupError"
     attributes = {attribute.key: attribute.value.string_value for attribute in event.attributes}
     assert attributes["exception.message"] == "Unknown resource: 'dfo://artifact'"
     assert b"SECRETTOKEN" not in b"".join(
@@ -800,6 +800,7 @@ def _sdk_default_exporter() -> OTLPSpanExporter:
         {},
         {"LANGFUSE_TIMEOUT": "7", "LANGFUSE_OTEL_TRACES_EXPORT_PATH": "custom/v1/traces"},
         {"LANGFUSE_OTEL_MAX_BATCH_SIZE_BYTES": "1000000"},
+        {"LANGFUSE_BASE_URL": "https://langfuse.example/"},
     ],
 )
 def test_the_langfuse_exporter_matches_the_one_the_sdk_builds_by_default(

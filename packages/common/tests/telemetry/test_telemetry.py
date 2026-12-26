@@ -4,6 +4,7 @@ import logging
 import os
 import threading
 import time
+from contextlib import contextmanager
 from typing import Any
 from unittest.mock import MagicMock, call
 
@@ -1102,12 +1103,19 @@ def test_use_request_span_keeps_a_valid_current_span_and_opens_none(otel_exporte
     assert [span.name for span in otel_exporter.get_finished_spans()] == ["request"]
 
 
+@contextmanager
 def _fastmcp_request_span():
-    """A current `request` span in place of fastmcp's SERVER span, with exception
-    recording off so the test sees only what `use_request_span` records."""
-    return otel_trace.get_tracer(__name__).start_as_current_span(
+    """A current `request` span in place of fastmcp's SERVER span. As fastmcp does,
+    it sets an `ERROR` with the exception's text on a block that raises, after
+    `use_request_span` has set its own."""
+    with otel_trace.get_tracer(__name__).start_as_current_span(
         "request", record_exception=False, set_status_on_exception=False
-    )
+    ) as span:
+        try:
+            yield span
+        except Exception as exc:
+            span.set_status(otel_trace.Status(otel_trace.StatusCode.ERROR, str(exc)))
+            raise
 
 
 def test_request_span_set_attributes_updates_the_observation_metadata_even_when_the_span_write_fails():
