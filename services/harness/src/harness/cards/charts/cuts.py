@@ -1,6 +1,6 @@
 """What a chart cut to some of its members states of the cut, kept as data and worded
-once: the ranking that chose the members, the title that ends in the cut, and the record
-a card keeps of both beside the order its user chose."""
+once: the ranking that chose the members, a plan's own ranking of them, the title that ends
+in the cut, and the record a card keeps of both beside the order its user chose."""
 
 from __future__ import annotations
 
@@ -9,17 +9,18 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any, Literal, get_args
 
-type Direction = Literal["ascending", "descending"]
+from harness.cards.frames.ranking import Direction
 
 # The longest title a card takes.
 TITLE_CHARS = 120
 
 
 class Ranking(StrEnum):
-    """Which members a cut lists. Of values of zero or more it lists the largest, or the
-    smallest when the request asks for ascending order. Where a value is negative it
-    lists the highest or the lowest as the request asks, and with no order asked for the
-    largest whatever their sign, `LARGEST` when none of those is negative."""
+    """Which members a cut lists, by the direction it ranks in: the one its request states,
+    or the one the plan behind its frame ranks in. Of values of zero or more it lists the
+    largest, or the smallest in ascending order. Where a value is negative it lists the
+    highest or the lowest, and with no direction the largest whatever their sign, `LARGEST`
+    when none of those is negative."""
 
     LARGEST = "largest"
     SMALLEST = "smallest"
@@ -47,20 +48,42 @@ _RANKING_WORDS: Mapping[Ranking, str] = {
 }
 
 
+# How a cut is stated whose members a plan ranks by a value its card does not draw.
+ANOTHER_MEASURE = "ranked by another measure"
+
+
+@dataclass(frozen=True, kw_only=True)
+class RankedMembers:
+    """How the plan behind a frame ranks the members of one of its columns. `column` is the
+    word a derived definition names that column by
+    (`dfo_analysis_engine.definition.lines.column_word`), and `direction` the order by value
+    it ranks in. `members` are those members, first place first, and None where the values
+    the chart draws give the order themselves."""
+
+    column: str
+    direction: Direction
+    members: tuple[str, ...] | None = None
+
+
 @dataclass(frozen=True, kw_only=True)
 class Cut:
     """A cut as a title states it: the `drawn` members that rank first by `ranking` of
-    the `holding` that hold a value at `period`."""
+    the `holding` that hold a value at `period`. `by_own_value` is False for members a
+    plan places by another value than the one they hold there."""
 
     drawn: int
     ranking: Ranking
     holding: int
     period: str
+    by_own_value: bool = True
 
     @property
     def words(self) -> str:
         """The words a cut card's title ends with."""
-        return f" ({self.drawn} {self.ranking.words} of {self.holding} in {self.period})"
+        among = f"of {self.holding} in {self.period}"
+        if self.by_own_value:
+            return f" ({self.drawn} {self.ranking.words} {among})"
+        return f" ({self.drawn} {among}, {ANOTHER_MEASURE})"
 
 
 def fitted_title(subject: str, ending: str) -> str:
@@ -111,14 +134,19 @@ def subject_of(title: str, known: Iterable[CutTitle]) -> str:
     return min(subjects, key=len, default=title)
 
 
+# The order a card's user chose: a direction, or `unordered` for no order.
+type ChosenOrder = Literal["ascending", "descending", "unordered"]
+
+
 @dataclass(frozen=True, kw_only=True)
 class CardRecord:
     """What a card keeps of how it was drawn that its stored intent does not say: the
-    `title` stating its cut, None for a card not cut, and the direction of the order its
-    user chose (`chosen_order`), None where DFO ordered it or nothing does."""
+    `title` stating its cut, None for a card whose title states none, and the order its
+    user chose (`chosen_order`), None where the user chose none and DFO or the plan behind
+    its frame orders it."""
 
     title: CutTitle | None = None
-    chosen_order: Direction | None = None
+    chosen_order: ChosenOrder | None = None
 
     def as_json(self) -> dict[str, Any]:
         stored: dict[str, Any] = {}
@@ -132,6 +160,8 @@ class CardRecord:
                 "holding": cut.holding,
                 "period": cut.period,
             }
+            if not cut.by_own_value:
+                stored["title"]["by_own_value"] = False
         if self.chosen_order is not None:
             stored["chosen_order"] = self.chosen_order
         return stored
@@ -151,12 +181,13 @@ class CardRecord:
                     ranking=Ranking(kept["ranking"]),
                     holding=kept["holding"],
                     period=kept["period"],
+                    by_own_value=kept.get("by_own_value", True),
                 ),
             )
         chosen = stored.get("chosen_order")
         return cls(
             title=title,
-            chosen_order=chosen if chosen in get_args(Direction.__value__) else None,
+            chosen_order=chosen if chosen in get_args(ChosenOrder.__value__) else None,
         )
 
 

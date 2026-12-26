@@ -18,6 +18,7 @@ from common.reading.role_nouns import role_nouns
 from common.telemetry.mcp_middleware import WRITE_TOKEN_KEY
 from presentation_mcp.assembler.refusals import COMPONENT_ID_PATTERN
 
+from harness.cards.charts.cuts import ANOTHER_MEASURE
 from harness.cards.charts.facts import ChangeDropped, ChartIntent, ChartRefusal, ChartRequest
 from harness.cards.charts.read_protocol import PLACEMENT_FAULT
 from harness.cards.charts.revise import DERIVED_SUFFIXES
@@ -254,7 +255,8 @@ def note(
     window_named: bool,
 ) -> str:
     """How a chart's values were chosen, when that is not every value it was asked for:
-    a cut names how many of how many it drew, by the role noun of the dimension it cut
+    a cut names which members it kept (`harness.cards.charts.cuts.Ranking`), how many of
+    how many it drew, by the role noun of the dimension it cut
     (`common.reading.role_nouns.role_nouns`), and the period it ranked them at, and a
     headline whose change was dropped for a value that is not positive says so; any
     other dropped change is DFO's own default left out, as the caller asked for none. A
@@ -266,9 +268,11 @@ def note(
     if decided.cut is not None:
         cut = decided.cut
         plural = role_nouns(compare)[1]
+        among = f"of the {cut.holding} {plural} with a value in {cut.period}"
         lead = (
-            f"It shows the {len(cut.members)} {cut.ranking.words} of the {cut.holding} {plural} with a "
-            f"value in {cut.period}."
+            f"It shows the {len(cut.members)} {cut.ranking.words} {among}."
+            if cut.by_own_value
+            else f"It shows {len(cut.members)} {among}, {ANOTHER_MEASURE}."
         )
     elif decided.change_dropped == "not_positive":
         lead = (
@@ -337,6 +341,7 @@ _REFUSAL_WORDS: dict[str, Callable[[ChartRefusal, str, FrameView], ChartRefusalE
     "moving_over_cap": moving_words,
     "no_covering_select": uncovered_words,
     "rows_unread": unread_words,
+    "ranking_unread": transient_words,
     "one_span": one_span_words,
 }
 

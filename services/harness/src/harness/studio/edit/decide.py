@@ -17,9 +17,17 @@ from common.service.lifecycle import LIFECYCLE
 from mcp import MCPError
 
 from harness.cards.charts import limits as model_facing_limits
-from harness.cards.charts.binding import frame_span, period_inside
-from harness.cards.charts.cuts import NO_RECORD, CardRecord, cut_title
+from harness.cards.charts.binding import TopMembers, frame_span, period_inside
+from harness.cards.charts.cuts import (
+    NO_RECORD,
+    CardRecord,
+    CutTitle,
+    RankedMembers,
+    Ranking,
+    cut_title,
+)
 from harness.cards.charts.facts import (
+    UNORDERED,
     ChangeDropped,
     ChartFacts,
     ChartIntent,
@@ -27,6 +35,7 @@ from harness.cards.charts.facts import (
     ChartRequest,
     Order,
     Placement,
+    cut_range,
     series_unit,
     stated_change,
 )
@@ -43,6 +52,7 @@ from harness.cards.charts.revise import (
     revised_change,
     revised_request,
     same_select,
+    stored_compare,
     stored_order,
 )
 from harness.cards.charts.rows import (
@@ -50,6 +60,8 @@ from harness.cards.charts.rows import (
     KindsUnread,
     PlacementFacts,
     PlacementQuery,
+    frame_ranking,
+    frame_reads_once,
     kinds_known,
     member_kinds,
     placement_facts,
@@ -229,12 +241,15 @@ def drafted_edit(
     record: CardRecord = NO_RECORD,
 ) -> Edit:
     """The `harness.cards.charts.revise.Edit` a draft names of the `stored` intent. A patch
-    names each field it holds, null clearing it and an order the card's type cannot
-    take (`_drafted_order`) left unnamed; a `type` in a patch is no edit of the type,
+    names each field it holds, null clearing it, an `order` null asking for no order
+    (`harness.cards.charts.facts.UNORDERED`), and an order the card's type cannot take
+    (`_drafted_order`) left unnamed; a `type` in a patch is no edit of the type,
     and is refused as create-only. A patch naming other members and no order names
-    the order `harness.cards.charts.revise.members_order` gives. An order restated or kept
-    is one the user chose where the card's `record` says so. A
-    recreate is a full intent: it names every field, a field it leaves out cleared,
+    the order `harness.cards.charts.revise.members_order` gives. An order a recreate
+    restates in the stored direction, at the stored period or none, is no new choice: it is
+    one the user chose where the card's `record` says so. A recreate is a full intent: it
+    names every field, a field it leaves out cleared, a stored order it leaves out asking
+    for no order,
     a restated order `Order` cannot state left unnamed, and a type only when it differs
     from the stored one. Studio names members through `select`, never `compare` or
     `show`."""
@@ -243,7 +258,7 @@ def drafted_edit(
         order = patch.get("order")
         drafted = _drafted_order(order, type_=type_) if order is not None else None
         named: Named[Order] = (
-            None if order is not None and drafted is None else _patched(patch, "order", drafted)
+            UNORDERED if "order" in patch and order is None and type_ in _ORDERED_TYPES else drafted
         )
         select = patch.get("select")
         if (
@@ -266,13 +281,22 @@ def drafted_edit(
         _drafted_order(recreate["order"], type_=type_) if recreate.get("order") else None
     )
     restated = recreate.get("order") and recreate["order"] == stored.get("order")
-    if drafted_order is not None and restated:
-        # An order restated from the stored card is no new choice.
-        drafted_order = stored_order(stored, chosen=record.chosen_order)
-    if drafted_order is None and restated and type_ in _ORDERED_TYPES:
+    held = stored_order(stored, chosen=record.chosen_order)
+    if (
+        drafted_order is not None
+        and held is not None
+        and drafted_order.direction == held.direction
+        and drafted_order.period in (None, held.period)
+    ):
+        drafted_order = replace(drafted_order, chosen=held.chosen)
+    unnamed = not recreate.get("order") and type_ in _ORDERED_TYPES
+    if unnamed and ("order" in recreate or stored.get("order") or held == UNORDERED):
+        # No order where the card has one, or beside a choice of none, is that choice.
+        recreated: Named[Order] = UNORDERED
+    elif drafted_order is None and restated and type_ in _ORDERED_TYPES:
         # A recreate restating a stored order `Order` cannot state, such as one by
         # label, names none, so the order stays as stored.
-        recreated: Named[Order] = None
+        recreated = None
     else:
         recreated = drafted_order or CLEARED
     return Edit(
@@ -422,7 +446,9 @@ class _EditReader:
     or `write_deadline_s` (`Settings.mcp_call_timeout_s`, one call's deadline) when
     the turn states no bound, and shielded, so a version read sent goes on to its
     end and a repeat of the edit finds it; either refuses for now when it fails or
-    runs out (`KindsUnread`); and whether the frame rolls, which `view` says."""
+    runs out (`KindsUnread`); how the plan behind the frame ranks its members
+    (`frame_ranking`), within `_read_bound`; and whether the frame rolls, which `view`
+    says."""
 
     component_id: str
     frame_ref: Mapping[str, Any]
@@ -462,6 +488,17 @@ class _EditReader:
 
     async def rolls(self) -> bool:
         return bool(self.view.get("rolling"))
+
+    async def ranking(self) -> RankedMembers | FrameUnread | None:
+        unread = FrameUnread(reason="failed", passes=True)
+        bound = _read_bound(self.write_deadline_s)
+        if bound <= 0:
+            return unread
+        try:
+            async with asyncio.timeout(bound):
+                return await frame_ranking(self.pair)
+        except TimeoutError:
+            return unread
 
     async def reads_kinds(self) -> bool:
         return await self._shielded(reads_kinds(self.pair, self.view), "whether kinds read")
@@ -520,8 +557,8 @@ def _kinds_unread() -> dict[str, Any]:
     refused."""
     return harness_refusal(
         code=HarnessCode.TRANSIENT_UNAVAILABLE,
-        message="The edit could not read this frame's members just now to draw the "
-        "largest of them. Edit the card again, or name the members to draw.",
+        message="The edit could not read this frame's members just now to rank them. "
+        "Edit the card again, or name the members to draw.",
         retry_mode=RetryMode.RETRY_AFTER_DELAY,
     )
 
@@ -544,12 +581,67 @@ class EditDecided:
 
 
 def edited_record(record: CardRecord, edit: Edit) -> CardRecord:
-    """`record`, the card's own, with the direction of the order `edit` names: one the
-    user chose, or none for an order cleared or given by DFO."""
+    """`record`, the card's own, with the order `edit` names: one the user chose, no
+    order included, or none for an order cleared or given by DFO."""
     if edit.order is None:
         return record
-    chosen = edit.order.direction if isinstance(edit.order, Order) and edit.order.chosen else None
-    return replace(record, chosen_order=chosen)
+    chosen = isinstance(edit.order, Order) and edit.order.chosen
+    order = (edit.order.direction or "unordered") if chosen else None
+    return replace(record, chosen_order=order)
+
+
+def _unrecorded_title(
+    stored: Mapping[str, Any], cut: TopMembers, *, clause: str, view: Mapping[str, Any]
+) -> CutTitle | None:
+    """What the title of the `stored` card ends in if it states a cut its record does not
+    hold: its `clause`, then the members it lists, the largest at the period it is held at,
+    of the count that holds a value there. The new `cut` knows that count at its own period
+    alone, so None for a card held at another, and for one that lists no members."""
+    members = (stored.get("select") or {}).get(stored_compare(stored, view))
+    at = (stored.get("order") or {}).get("period") or (stored.get("window") or {}).get("start")
+    if not isinstance(members, list) or at != cut.period:
+        return None
+    drawn = replace(cut.cut, drawn=len(members), ranking=Ranking.LARGEST, by_own_value=True)
+    return CutTitle(subject="", clause=clause, cut=drawn)
+
+
+def _recut_title(
+    title: str,
+    card: ChartIntent,
+    cut: TopMembers,
+    *,
+    stored: Mapping[str, Any],
+    held: CutTitle | None,
+    view: Mapping[str, Any],
+) -> CutTitle | None:
+    """`title`, the stored card's or the one its edit drafts, stating the `cut` and the
+    periods of `card` in place of those the stored card states: its record's (`held`), or
+    for a card that keeps none, those its own members state (`_unrecorded_title`). A card
+    that keeps none and lists no members was never cut, so its title gains the cut. None
+    where such a card lists members and its title does not end in their cut: it may state
+    one that cannot be told from the user's words."""
+    select = dict(stored.get("select") or {})
+    before = ChartRequest(
+        type=stored["type"], select=select, window=window_of(stored.get("window"))
+    )
+    rolls = bool(view.get("rolling"))
+    period = cut_range(before, view=view, select=select, rolls=rolls)
+    shown = "" if period is None else f", {period}"
+    if held is None:
+        held = _unrecorded_title(stored, cut, clause=shown, view=view)
+        if held is None or held.parts(title) is None:
+            if any(isinstance(value, list) for value in select.values()):
+                return None
+            if not shown or not title.endswith(shown):
+                return cut_title(title, cut.cut, held=None)
+            # The periods an uncut card states are its title's clause.
+            held = CutTitle(subject="", clause=shown, cut=cut.cut)
+            title += cut.cut.words
+    recut = cut_title(title, cut.cut, held=held)
+    if not recut.clause.endswith(shown):
+        return recut
+    now = "" if card.period is None else f", {card.period}"
+    return replace(recut, clause=recut.clause.removesuffix(shown) + now)
 
 
 def _written_edit(
@@ -561,12 +653,13 @@ def _written_edit(
     edit: Edit,
     request: ChartRequest,
     frame_ref: Mapping[str, Any],
-    span: str | None,
+    view: Mapping[str, Any],
     record: CardRecord,
     periods_moved: bool = False,
 ) -> tuple[dict[str, Any], dict[str, Any], CardRecord]:
     """The revise patch, the written intent and the record of `card`, the card `decide`
-    gave for `drafted`, an edit of the `stored` intent, on `frame_ref`.
+    gave for `drafted`, an edit of the `stored` intent, on `frame_ref`, which `view`
+    describes.
 
     The patch is `harness.cards.charts.revise.revise_patch` of the decided intent
     (`_decided_intent`): it keeps a change `decide` could not check over unread rows
@@ -578,15 +671,18 @@ def _written_edit(
     intent is the stored one with the patch merged in, on `frame_ref`, so a revise in
     place, a rebuild for want of a write token, a rebuild on another frame and a
     recreate all write the same card. The title of an edit that cuts the card states
-    that cut in place of the one the card's `record` keeps (`cut_title`). An edit that
-    draws other members with no cut takes the words of the kept one off the title."""
+    that cut, and the periods the card shows, in place of those it stated
+    (`_recut_title`). An edit that draws other members with no cut takes the words of the
+    cut the card's `record` keeps off the title."""
     carried = dict(drafted) if recreate else {**stored, **drafted}
     after = edited_record(record, edit)
     if card.cut is not None:
-        after = replace(after, title=None)
-        if carried.get("title"):
-            title = cut_title(carried["title"], card.cut.cut, held=record.title)
-            after, carried["title"] = replace(after, title=title), title.text
+        recut = None
+        if title := carried.get("title"):
+            recut = _recut_title(title, card, card.cut, stored=stored, held=record.title, view=view)
+        after = replace(after, title=recut)
+        if recut is not None:
+            carried["title"] = recut.text
     elif record.title is not None and not same_select(stored.get("select") or {}, card.select):
         after = replace(after, title=None)
         if parts := record.title.parts(carried.get("title") or ""):
@@ -599,7 +695,7 @@ def _written_edit(
         asked_change=card.asked_change,
         change_dropped=card.change_dropped,
         periods_moved=periods_moved,
-        span=span,
+        span=frame_span(view),
     )
     if recreate:
         others = (set(intent) | set(stored)) - {"select", "frame_ref", *DECIDED_KEYS, "title"}
@@ -631,7 +727,8 @@ def _refusal_sentence(refused: ChartRefusal, *, type_: str) -> str | None:  # no
     draws, a chart over a limit, a window past the periods a series draws, a select
     the frame holds no row of, one of a shape the card cannot draw, and every series
     asked for where no select covers them. An edit whose rows went unread is written as
-    drafted (`decided_edit`), so `rows_unread` reads no sentence.
+    drafted (`decided_edit`), so `rows_unread` reads no sentence, and one whose ranking
+    went unread (`ranking_unread`) reads its code's, to ask for again.
     `headline_unshown` and `compare_unbindable` come only of a `compare` or `show`,
     which Studio never sends; they read sentences too, for a draft that reaches them.
     None for a rule with no sentence of its own, which reads its code's
@@ -648,13 +745,13 @@ def _refusal_sentence(refused: ChartRefusal, *, type_: str) -> str | None:  # no
             )
         case "moving_over_cap":
             return (
-                f"This {kind} follows the latest data, which may change its largest "
-                f"members, {fewer}."
+                f"This {kind} follows the latest data, which may change which "
+                f"members rank first, {fewer}."
             )
         case "uncut_over_cap":
             return (
                 f"This {kind} shows at most {_members(cap)}, and its data gives no ranking "
-                f"to choose the largest by, {fewer}."
+                f"to choose them by, {fewer}."
             )
         case "compare_unbindable":
             return f"This {kind} shows at most {_members(cap)}, {fewer}."
@@ -849,9 +946,11 @@ async def _decided_on(
         recorder=recorder,
         write_deadline_s=write_deadline_s,
     )
-    facts = ChartFacts(rolls=bool(view.get("rolling")), reads_kinds=kinds_known(pair, view))
+    facts = ChartFacts(
+        rolls=bool(view.get("rolling")), reads_kinds=kinds_known(pair, view), follows_plan=True
+    )
     try:
-        with lookups_for_call():
+        with frame_reads_once(), lookups_for_call():
             card, _ = await decide_with_reads(
                 request,
                 view,
@@ -902,7 +1001,7 @@ async def _decided_on(
         frame_ref=frame_ref,
         record=record,
         periods_moved=periods_moved,
-        span=frame_span(view),
+        view=view,
     )
     sentences = []
     if card.cut is not None:
@@ -1063,7 +1162,7 @@ async def redrawn(
     }
     if request.window is not None:
         written["window"] = dict(request.window)
-    if request.order is not None:
+    if request.order is not None and request.order.direction is not None:
         order = {"by": "value", "direction": request.order.direction}
         written["order"] = order | (
             {"period": request.order.period} if request.order.period is not None else {}

@@ -659,15 +659,26 @@
                         "title": "Period"
                       },
                       "select_json": {
-                        "description": "a JSON object binding the frame's view to the series to draw. Each key is a dimension the view lists, and its value one value the view lists for it, or on one dimension a list of them: {\"observationAbout\": [\"country/GHA\", \"country/TGO\"]}, {\"financingRecipient\": \"country/MWI\"}. Bind every dimension the view lists with more than one value to one value, except the one dimension the chart compares, which you leave unbound (one series per value) or list. {} is accepted only when the view lists a single dimension with more than one value. A refusal names the dimensions still to bind: send the select again with each bound to a value the view lists. A line_chart draws at most 8 series, and a bar_chart or a table at most 24, a table fewer when its rows over the periods it covers would pass 2,000. When the compared dimension holds more than that, leave it unbound: the chart is cut for display to the largest at one period, and its title says how many and when. A cut chart shows; it does not answer which are largest, which needs a ranking calculated. Do not list a subset you chose to stand in for the largest. A chart with latest_periods, or over a frame whose view says rolling, is not cut: list its members from a ranking you asked for, at most as many as the chart draws.",
+                        "description": "a JSON object binding the frame's view to the series to draw. Each key is a dimension the view lists, and its value one value the view lists for it, or on one dimension a list of them: {\"observationAbout\": [\"country/GHA\", \"country/TGO\"]}, {\"financingRecipient\": \"country/MWI\"}. Bind every dimension the view lists with more than one value to one value, except the one dimension the chart compares, which you leave unbound (one series per value) or list. {} is accepted only when the view lists a single dimension with more than one value. A refusal names the dimensions still to bind: send the select again with each bound to a value the view lists. A line_chart draws at most 8 series, and a bar_chart or a table at most 24, a table fewer when its rows over the periods it covers would pass 2,000. When the compared dimension holds more than that, leave it unbound: the chart is cut for display to the largest at one period, or on a frame computed from one ranking to the first of that ranking, and its title says how many and when. A cut chart shows; it does not answer which are largest, which needs a ranking calculated. Do not list a subset you chose to stand in for the largest. A chart with latest_periods, or over a frame whose view says rolling, is not cut: list its members from a ranking you asked for, at most as many as the chart draws.",
                         "title": "Select Json",
                         "type": "string"
                       },
-                      "order_by_value": {
-                        "default": false,
-                        "description": "True to draw largest first.",
-                        "title": "Order By Value",
-                        "type": "boolean"
+                      "order": {
+                        "anyOf": [
+                          {
+                            "enum": [
+                              "largest_first",
+                              "smallest_first"
+                            ],
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ],
+                        "default": null,
+                        "description": "Only an order the user asked for.",
+                        "title": "Order"
                       },
                       "state_values_for": {
                         "description": "Series the user asked to be told a value of.",
@@ -1794,15 +1805,26 @@
                         "title": "Period"
                       },
                       "select_json": {
-                        "description": "a JSON object binding the frame's view to the series to draw. Each key is a dimension the view lists, and its value one value the view lists for it, or on one dimension a list of them: {\"observationAbout\": [\"country/GHA\", \"country/TGO\"]}, {\"financingRecipient\": \"country/MWI\"}. Bind every dimension the view lists with more than one value to one value, except the one dimension the chart compares, which you leave unbound (one series per value) or list. {} is accepted only when the view lists a single dimension with more than one value. A refusal names the dimensions still to bind: send the select again with each bound to a value the view lists. A line_chart draws at most 8 series, and a bar_chart or a table at most 24, a table fewer when its rows over the periods it covers would pass 2,000. When the compared dimension holds more than that, leave it unbound: the chart is cut for display to the largest at one period, and its title says how many and when. A cut chart shows; it does not answer which are largest, which needs a ranking calculated. Do not list a subset you chose to stand in for the largest. A chart with latest_periods, or over a frame whose view says rolling, is not cut: list its members from a ranking you asked for, at most as many as the chart draws.",
+                        "description": "a JSON object binding the frame's view to the series to draw. Each key is a dimension the view lists, and its value one value the view lists for it, or on one dimension a list of them: {\"observationAbout\": [\"country/GHA\", \"country/TGO\"]}, {\"financingRecipient\": \"country/MWI\"}. Bind every dimension the view lists with more than one value to one value, except the one dimension the chart compares, which you leave unbound (one series per value) or list. {} is accepted only when the view lists a single dimension with more than one value. A refusal names the dimensions still to bind: send the select again with each bound to a value the view lists. A line_chart draws at most 8 series, and a bar_chart or a table at most 24, a table fewer when its rows over the periods it covers would pass 2,000. When the compared dimension holds more than that, leave it unbound: the chart is cut for display to the largest at one period, or on a frame computed from one ranking to the first of that ranking, and its title says how many and when. A cut chart shows; it does not answer which are largest, which needs a ranking calculated. Do not list a subset you chose to stand in for the largest. A chart with latest_periods, or over a frame whose view says rolling, is not cut: list its members from a ranking you asked for, at most as many as the chart draws.",
                         "title": "Select Json",
                         "type": "string"
                       },
-                      "order_by_value": {
-                        "default": false,
-                        "description": "True to draw largest first.",
-                        "title": "Order By Value",
-                        "type": "boolean"
+                      "order": {
+                        "anyOf": [
+                          {
+                            "enum": [
+                              "largest_first",
+                              "smallest_first"
+                            ],
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ],
+                        "default": null,
+                        "description": "Only an order the user asked for.",
+                        "title": "Order"
                       },
                       "state_values_for": {
                         "description": "Series the user asked to be told a value of.",

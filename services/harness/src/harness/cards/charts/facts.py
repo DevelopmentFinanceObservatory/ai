@@ -18,8 +18,9 @@ from harness.cards.charts.binding import (
     frame_span,
     held_period,
 )
-from harness.cards.charts.cuts import Direction
-from harness.cards.charts.rows import PlacementFacts, PlacementQuery, drawn_at_one
+from harness.cards.charts.cuts import RankedMembers
+from harness.cards.charts.rows import FrameUnread, PlacementFacts, PlacementQuery, drawn_at_one
+from harness.cards.frames.ranking import Direction
 
 logger = logging.getLogger(__name__)
 
@@ -28,14 +29,18 @@ type ChartType = Literal["line_chart", "bar_chart", "stat_card", "table"]
 
 @dataclass(frozen=True)
 class Order:
-    """An order of a chart's members by value: its `direction`, and the `period` it
-    ranks at, None for the platform's own choice. `chosen` is False for an order DFO
-    gives a chart whose request names none, which does not decide the members a cut
-    lists (`harness.cards.charts.cuts.Ranking`)."""
+    """An order of a chart's members by value: its `direction`, None for no order
+    (`UNORDERED`), and the `period` it ranks at, None for the platform's own choice.
+    `chosen` is False for an order DFO gives a chart whose request names none, which does
+    not decide the members a cut lists (`ChartRequest.stated_direction`)."""
 
-    direction: Direction
+    direction: Direction | None
     period: str | None = None
     chosen: bool = field(default=True, compare=False)
+
+
+# The order of a chart whose caller asked for its members to be drawn in none.
+UNORDERED = Order(None)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -92,6 +97,19 @@ class ChartRequest:
             object.__setattr__(self, "select", select)
 
     @property
+    def stated_direction(self) -> Direction | None:
+        """The direction the caller chose for the chart's `order`. A chart that states none
+        follows the one ranking of the plan behind its frame (`Placement.ranking`), and an
+        order DFO gave it is drawn only where the plan holds no such ranking."""
+        return self.order.direction if self.order is not None and self.order.chosen else None
+
+    @property
+    def unordered(self) -> bool:
+        """Whether the caller asked for the members to be drawn in no order. A cut chart
+        still keeps the members its plan's ranking puts first."""
+        return self.order is not None and self.order.chosen and self.order.direction is None
+
+    @property
     def relative(self) -> bool:
         """Whether the chart counts its periods from the latest data: a
         `window` with an end counted from the latest."""
@@ -127,10 +145,13 @@ class ChartFacts:
     not on a frame dfo-apis' analysis runner computed, nor on a dataset frame whose
     own retrieval cannot be minted again. None when that is known only from a read
     `decide` asks for (`ReadsKinds`), as a surface states it whose answer reads the
-    frame's mint record."""
+    frame's mint record. `follows_plan` says a chart that states no direction
+    (`ChartRequest.stated_direction`) keeps and orders its members by the one ranking of
+    the plan behind the frame, which `decide` asks for (`ReadsRanking`)."""
 
     rolls: bool | None = None
     reads_kinds: bool | None = True
+    follows_plan: bool = False
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -140,13 +161,17 @@ class Placement:
     members' kinds were asked for, so a cut that still lacks them gives none;
     and whether the frame rolls, as a `ReadsRolls` read answered it, and whether its
     members' kinds can be read, as a `ReadsKinds` read answered it, each None
-    before."""
+    before. `ranking` is how the plan behind the frame ranks its members, as a
+    `ReadsRanking` read answered it: None for no ranking to follow or before that read, and
+    why where it could not be read (`FrameUnread`). `ranking_read` says the read ran."""
 
     facts: PlacementFacts | None = None
     read: bool = False
     kinds_tried: bool = False
     rolls: bool | None = None
     reads_kinds: bool | None = None
+    ranking: RankedMembers | FrameUnread | None = None
+    ranking_read: bool = False
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -166,6 +191,13 @@ class ReadsRolls:
     depends on it; None for a read whose refusal stands."""
 
     fallback: ChartRefusal | None = None
+
+
+@dataclass(frozen=True, kw_only=True)
+class ReadsRanking:
+    """The read of how the plan behind the frame ranks its members
+    (`harness.cards.charts.rows.frame_ranking`), which `decide` needs before it reads a
+    row, asked only of a chart that follows it (`ChartFacts.follows_plan`)."""
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -209,7 +241,7 @@ class ChartIntent:
 
 # Why a card draws the members it draws: every member of its dimension, the
 # select leaving it unbound or listing each (`ChartRequest.lists_every`); the
-# members its select lists as asked; or the largest, cut to what it draws.
+# members its select lists as asked; or those that rank first, cut to what it draws.
 type Members = Literal["every", "listed", "cut"]
 
 
@@ -234,7 +266,7 @@ class ChartRefusal:
     """A request no card is written for: the refusal's body, and the rule
     that refuses it (`RefusalRule`), which a caller words it by. For a list over
     what the chart draws, `cuts_without_show` says whether the same request with
-    its list left out may be cut to the largest members (`_cuts_without_list`);
+    its list left out may be cut to the members that rank first (`_cuts_without_list`);
     a cut that needs the members' kinds may still give none."""
 
     refusal: dict[str, Any]
@@ -251,7 +283,8 @@ class ChartRefusal:
 # one counted over them on several dimensions, or on a facet (`over_limit`); a
 # window of more periods than one series draws (`points_over_limit`); an empty
 # select no select names every series of, or whose rows could not be read to
-# find one;
+# find one; a chart whose order follows a plan's ranking that could not be read for now
+# (`ranking_unread`);
 # a decision that asked for more reads than its caller runs; and a fault
 # raised while placing the chart, which its caller refuses by
 # (`placement_fault`), or one a later attempt may not meet, such as memory
@@ -273,6 +306,7 @@ type RefusalRule = Literal[
     "matches_no_row",
     "no_covering_select",
     "rows_unread",
+    "ranking_unread",
     "reads_exhausted",
     "one_span",
 ]
@@ -298,13 +332,15 @@ class _KindsUnknown(Exception):  # noqa: N818 -- named for the state, as `_Rolls
 
 @dataclass(frozen=True, kw_only=True)
 class Known:
-    """What `decide` knows of the frame: whether its members' kinds can be read and
+    """What `decide` knows of the frame: whether its charts follow its plan's ranking
+    (`ChartFacts.follows_plan`), and whether its members' kinds can be read and
     whether it rolls, each as `ChartFacts` states it or else as a `ReadsKinds` or
     `ReadsRolls` read answered it (`Placement`). Reading either before it is known
     raises `_KindsUnknown` or `_RollsUnread`, so no rule acts on an unread value."""
 
     known_reads_kinds: bool | None
     known_rolls: bool | None
+    follows_plan: bool = False
 
     @property
     def reads_kinds(self) -> bool:
@@ -404,6 +440,20 @@ def stated_period(
     return text, dict(request.window)
 
 
+def cut_range(
+    request: ChartRequest, *, view: Mapping[str, Any], select: Mapping[str, Any], rolls: bool
+) -> str | None:
+    """The periods the title of a cut chart states beside its cut: those a line chart or a
+    table draws, its window's or else its frame's. None for a bar chart, and on a frame of
+    one period, whose cut states the period drawn."""
+    if drawn_at_one(request.type, select):
+        return None
+    if request.window is not None:
+        return _stated_text(request, view)
+    text, several = _covered_range(view, rolls=rolls) or (None, False)
+    return text if several else None
+
+
 def card_period(
     request: ChartRequest,
     *,
@@ -427,15 +477,13 @@ def card_period(
     the cut's period, which its suffix states, and a cut line chart or table
     states its frame's periods beside it."""
     at_one = drawn_at_one(request.type, select)
-    if cut is not None and at_one:
-        return None, {"start": cut.period, "end": cut.period}
+    if cut is not None:
+        pin = {"start": cut.period, "end": cut.period} if at_one else None
+        return cut_range(request, view=view, select=select, rolls=facts.rolls), pin
     covered = _covered_range(view, rolls=facts.rolls)
     if covered is None:
         return None, None
     text, several = covered
-    if cut is not None:
-        # The suffix states a frame of one period, the period the cut ranked at.
-        return text if several else None, None
     if not (at_one and several):
         return text, None
     pinned = drawn is not None and request.type == "bar_chart"

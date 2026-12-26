@@ -109,7 +109,7 @@ MINIMAL_PARAM_DESCRIPTIONS: dict[str, dict[str, str]] = {
         "charts.frame": "Id of a frame returned this turn.",
         "charts.latest_periods": "Show the N latest periods, e.g. 5.",
         "charts.period": "The one period to draw, e.g. 2019.",
-        "charts.order_by_value": "True to draw largest first.",
+        "charts.order": "Only an order the user asked for.",
         "charts.state_values_for": "Series the user asked to be told a value of.",
         "charts.state_span": "True to return first and last values.",
         "charts.state_period": "One earlier period to return values at.",

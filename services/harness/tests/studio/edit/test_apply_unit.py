@@ -3267,7 +3267,7 @@ async def test_a_card_cut_to_its_largest_members_offers_no_years_or_places(
     false), so whether it was cut cannot be read: it offers no years or
     places through either edit, and keeps its unit offer."""
     monkeypatch.setattr(
-        "harness.studio.translate.translator.cut_cards",
+        "harness.studio.translate.translator.card_records",
         lambda state: {"cmp_01unit0001": _CUT_RECORD},
     )
     if unencoded:

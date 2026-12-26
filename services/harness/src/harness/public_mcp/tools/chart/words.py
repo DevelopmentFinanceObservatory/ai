@@ -147,15 +147,19 @@ def unbound_sentences(dimensions: Iterable[Dimension]) -> str:
     )
 
 
+# The members a chart past its cap draws when the call names none.
+_FIRST = "the first by the frame's ranking, or the largest where it has none"
+
+
 def _shown_over_cap(
     *, recipe: str, compare: str, count: int, cap: int, cuts: bool
 ) -> ChartRefusalError:
     """The refusal of a `show` naming `count` values of `compare`, more than `recipe`
-    draws, offering to leave `show` out to cut to the largest only where `decide` found
+    draws, offering to leave `show` out to cut only where `decide` found
     the chart would then be cut (`cuts`,
     `harness.cards.charts.facts.ChartRefusal.cuts_without_show`)."""
     plural = role_nouns(compare)[1]
-    leave = ", or leave show out to draw the largest" if cuts else ""
+    leave = f", or leave show out to draw {_FIRST}" if cuts else ""
     message = f"A {recipe} draws at most {cap} {plural}, and show names {count}. "
     message += f"Name fewer{leave}."
     return ChartRefusalError("show_over_cap", message, {"argument": "show", "cap": cap})
@@ -245,8 +249,8 @@ def moving_words(decided: ChartRefusal, recipe: str, view: FrameView) -> ChartRe
     cap = int((decided.refusal.get("fix") or {}).get("cap") or 0)
     return ChartRefusalError(
         "show_over_cap",
-        f"This chart's period moves with the latest data, so a list of its largest values "
-        f"chosen today would not follow it. Pass show with at most {cap} values.",
+        f"This chart's period moves with the latest data, so a list of members "
+        f"ranked today would not follow it. Pass show with at most {cap} values.",
         {"argument": "show", "cap": cap},
     )
 

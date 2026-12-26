@@ -55,13 +55,14 @@ from harness.cards.charts import limits as model_facing_limits
 from harness.cards.charts import read_protocol
 from harness.cards.charts import rows as frame_rows
 from harness.cards.charts.binding import empty_select_refusal
-from harness.cards.charts.cuts import Cut, CutTitle, Ranking
+from harness.cards.charts.cuts import CardRecord, Cut, CutTitle, Ranking
 from harness.cards.charts.facts import ChartIntent, ChartRefusal, Reads, latest_window
 from harness.cards.charts.reply_figures import card_result, drawn_series
 from harness.cards.charts.rows import VERSION_TYPES_TOOL, KindAsk
 from harness.cards.frames.legacy import derived as derived_frames
 from harness.cards.frames.legacy.derived import DerivedFile
 from harness.cards.frames.provenance import CardLineage, ProvenanceInput
+from harness.cards.frames.ranking import PlanRanking
 from harness.cards.records.plan import RecordedIdentity
 from harness.cards.records.text import SearchReading, loose_match_notes, render_readings
 from harness.cards.rolling.cards import CardWithheld, RollingCards
@@ -4212,7 +4213,7 @@ async def test_the_state_names_the_cards_make_charts_cut(
     executor, ctx = await _draw_ten(monkeypatch, cap)
 
     drawn = executor.written["component_id"]
-    assert charts_.cut_cards(ctx.state).keys() == ({drawn} if cap == 2 else set())
+    assert charts_.card_records(ctx.state).keys() == ({drawn} if cap == 2 else set())
 
 
 async def test_a_cut_cards_figures_cover_every_bar_it_draws(
@@ -4265,20 +4266,34 @@ async def test_make_charts_pins_a_cut_bar_chart_to_the_period_it_ranked_at(
     assert intent["title"] == "Aid to Kenya (2 largest of 10 in 2023)"
 
 
-@pytest.mark.parametrize("ordered", [False, True])
-async def test_make_charts_keeps_the_largest_fall_whether_or_not_it_orders_the_bars(
-    monkeypatch: pytest.MonkeyPatch, ordered: bool
+@pytest.mark.parametrize(
+    ("order", "members", "direction", "words"),
+    [
+        (None, ["FALL", "P9"], "descending", "largest, positive or negative,"),
+        ("largest_first", ["P9", "P8"], "descending", "highest"),
+        ("smallest_first", ["FALL", "P1"], "ascending", "lowest"),
+    ],
+)
+async def test_make_charts_keeps_the_largest_fall_unless_the_user_asks_for_an_order(
+    monkeypatch: pytest.MonkeyPatch,
+    order: str | None,
+    members: list[str],
+    direction: str,
+    words: str,
 ) -> None:
-    """`order_by_value` orders the bars drawn and does not choose them, so of nine rises
-    and one deep fall the fall is drawn, and the title says how they were chosen."""
+    """Of nine rises and one deep fall the fall is drawn, unless the user asks for the
+    largest first. The title says how the bars were chosen, and the card records the order
+    its user asked for."""
     values = {f"P{n}": {"2023": float(n)} for n in range(1, 10)} | {"FALL": {"2023": -50.0}}
 
-    executor, _ = await _draw_ten(monkeypatch, values=values, order_by_value=ordered)
+    executor, ctx = await _draw_ten(monkeypatch, values=values, order=order)
 
     (intent,) = _intents(executor)
-    assert intent["select"]["financingProvider"] == ["FALL", "P9"]
-    assert intent["order"] == {"by": "value", "direction": "descending"}
-    assert intent["title"] == "Aid to Kenya (2 largest, positive or negative, of 10 in 2023)"
+    assert intent["select"]["financingProvider"] == members
+    assert intent["order"] == {"by": "value", "direction": direction}
+    assert intent["title"] == f"Aid to Kenya (2 {words} of 10 in 2023)"
+    (record,) = charts_.card_records(ctx.state).values()
+    assert record.chosen_order == (order and direction)
 
 
 # `TEN_PROVIDERS` described as the frame apis serves them, over the years they hold.
@@ -5798,23 +5813,29 @@ _LISTED = {
 
 
 @pytest.mark.parametrize(
-    ("type_", "select", "order"),
+    ("type_", "select", "named", "order"),
     [
-        ("table", _LISTED, {"by": "value", "direction": "descending"}),
-        ("line_chart", _LISTED, {"by": "value", "direction": "descending"}),
-        ("bar_chart", _LISTED, {"by": "value", "direction": "descending"}),
+        ("table", _LISTED, "largest_first", {"by": "value", "direction": "descending"}),
+        ("line_chart", _LISTED, "smallest_first", {"by": "value", "direction": "ascending"}),
+        ("bar_chart", _LISTED, "largest_first", {"by": "value", "direction": "descending"}),
         # A stat card draws one value, and its intent takes no order.
-        ("stat_card", {"financingRecipient": "country/KEN", "financingProvider": "donor/00"}, None),
+        (
+            "stat_card",
+            {"financingRecipient": "country/KEN", "financingProvider": "donor/00"},
+            "largest_first",
+            None,
+        ),
     ],
 )
 async def test_make_charts_orders_by_value_without_reading_the_frame(
     monkeypatch: pytest.MonkeyPatch,
     type_: str,
     select: dict[str, Any],
+    named: str,
     order: dict[str, str] | None,
 ) -> None:
-    """`order_by_value` writes the select as the model listed it with an
-    `order` largest first and no period, which the platform ranks at, and
+    """A chart naming an `order` is written with the select as the model listed it and an
+    `order` in that direction with no period, which the platform ranks at, and
     reads no frame to rank it."""
     store = CountedFrames(providers=5, carried=True)
 
@@ -5823,7 +5844,7 @@ async def test_make_charts_orders_by_value_without_reading_the_frame(
         store,
         providers=5,
         type=type_,
-        order_by_value=True,
+        order=named,
         select_json=json.dumps(select),
     )
 
@@ -6280,6 +6301,123 @@ async def test_a_cut_of_a_derived_frame_ranks_by_its_own_kind_cells(
     assert plan.select.get("financingProvider") == [
         f"donor/{number:02d}" for number in range(19, 11, -1)
     ]
+
+
+_RANKED_REF = {"spec_id": "spec_" + "e" * 32, "content_version": "cv_" + "e" * 32}
+
+
+@pytest.mark.parametrize(
+    ("providers", "titles"),
+    [
+        pytest.param(
+            53,
+            (
+                "Change (24 lowest of 53 in 2024)",
+                "Change (24 of 53 in 2024, ranked by another measure)",
+                "Change (24 highest of 53 in 2024)",
+            ),
+            id="over-the-cap",
+        ),
+        pytest.param(10, ("Change, 2024",) * 3, id="under-the-cap"),
+    ],
+)
+async def test_charts_of_a_ranked_frame_keep_and_order_its_members_by_the_ranking(
+    monkeypatch: pytest.MonkeyPatch, providers: int, titles: tuple[str, str, str]
+) -> None:
+    """A plan ranks providers by the change of their aid, lowest first, and joins the
+    percent change beside it. Provider 00 fell the most and has the highest percent
+    change. A chart of either value keeps the members the ranking puts first and draws them
+    lowest first; the one of the other value says another measure ranked them. A chart asked
+    for largest first keeps the highest, and only its card records an order its user chose.
+    A title copied from a cut card loses its cut."""
+    members = [f"donor/{number:02d}" for number in range(providers)]
+    change = {member: float(number - 15) for number, member in enumerate(members)}
+    percent = {member: float(20 - number) for number, member in enumerate(members)}
+    served = _runner_file(
+        [
+            {
+                "stat_var": "dcid:aid",
+                "financingProvider": member,
+                "financingProvider_party_kind": "party",
+                "time_period": "2024",
+                "value": values[member],
+                "unit": unit,
+            }
+            for unit, values in (("USDollar", change), ("Percent", percent))
+            for member in members
+        ]
+    )
+    plan = PlanRanking(
+        column="provider",
+        direction="ascending",
+        ranked_column="provider",
+        ranked_frame=FrameRef(**_RANKED_REF),
+    )
+
+    async def derived(_: FrameRef) -> DerivedFile:
+        return served
+
+    async def ranking(ref: FrameRef) -> PlanRanking:
+        assert ref == FrameRef(**_DERIVED_REF)
+        return plan
+
+    store = RowFrames(
+        {member: {"2024": value} for member, value in change.items()}, wide=_RANKED_REF
+    )
+    monkeypatch.setattr(frame_rows, "derived_file", derived)
+    monkeypatch.setattr(frame_rows, "plan_ranking", ranking)
+    monkeypatch.setattr(frame_rows, "get_frame_store", lambda: store)
+    view = {
+        "dimensions": [
+            {"name": "stat_var", "values": ["dcid:aid"], "plural": False, "total_count": 1},
+            {
+                "name": "financingProvider",
+                "values": members,
+                "plural": True,
+                "total_count": providers,
+            },
+            {"name": "unit", "values": ["USDollar", "Percent"], "plural": True, "total_count": 2},
+        ],
+        "period_grain": "year",
+        "coverage": ["2024", "2024"],
+    }
+    executor = FakeExecutor()
+    tools, ctx = _tools(executor=executor)
+    register_frames(ctx.state, [(_DERIVED_REF, view, None)])
+    chart = {"frame": frame_id_for(_DERIVED_REF), "type": "bar_chart", "title": "Change"}
+    cut = providers > 24
+    asked = [
+        {"select_json": json.dumps({"unit": "USDollar"})},
+        {
+            "select_json": json.dumps({"unit": "Percent"}),
+            "title": titles[0] if cut else "Change",
+        },
+        {"select_json": json.dumps({"unit": "USDollar"}), "order": "largest_first"},
+    ]
+
+    result = await tools["make_charts"]([chart | one for one in asked], ctx)
+
+    lowest, other, largest = intents = _intents(executor)
+    assert [intent["title"] for intent in intents] == list(titles), result
+    directions = [intent["order"]["direction"] for intent in intents]
+    assert directions == ["ascending", "ascending", "descending"]
+    records = [
+        CardRecord.from_json(card.get("record"))
+        for card in ctx.state["orchestrator:drawn_cards"]["drawn"].values()
+    ]
+    assert [record.chosen_order for record in records] == [None, None, "descending"]
+    stated = [record.title for record in records if record.title is not None]
+    assert [title.text for title in stated] == (list(titles) if cut else [])
+    assert {title.subject for title in stated} == ({"Change"} if cut else set())
+    if not cut:
+        return
+    assert lowest["select"]["financingProvider"] == members[:24]
+    assert other["select"]["financingProvider"] == members[:24]
+    assert largest["select"]["financingProvider"] == members[:28:-1]
+    notes = [one["note"] for one in result["charts"]]
+    assert "24 lowest" in notes[0]
+    assert "ranks another value than this card shows, lowest first" in notes[1]
+    assert "24 highest" in notes[2]
 
 
 @pytest.mark.parametrize(

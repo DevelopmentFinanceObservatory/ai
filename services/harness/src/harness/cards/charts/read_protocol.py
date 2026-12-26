@@ -9,6 +9,7 @@ from typing import Any, Protocol
 
 from presentation_mcp.assembler.contract import ChartLimits
 
+from harness.cards.charts.cuts import RankedMembers
 from harness.cards.charts.facts import (
     ChartFacts,
     ChartIntent,
@@ -17,10 +18,11 @@ from harness.cards.charts.facts import (
     Placement,
     Reads,
     ReadsKinds,
+    ReadsRanking,
     ReadsRolls,
 )
 from harness.cards.charts.intent import decide
-from harness.cards.charts.rows import PlacementFacts, PlacementQuery
+from harness.cards.charts.rows import FrameUnread, PlacementFacts, PlacementQuery
 from harness.pipeline.contracts import HarnessCode, harness_refusal
 
 logger = logging.getLogger(__name__)
@@ -43,7 +45,8 @@ class RowReader(Protocol):
     """How a surface reads a chart's frame for `decide_with_reads`: its rows under a
     `PlacementQuery` and its members' kind cells, each None when the read fails or
     runs out; whether it rolls, which raises the surface's own refusal when that
-    cannot be known; and whether its members' kinds can be read
+    cannot be known; how the plan behind it ranks its members, or why that was not read
+    where a later read may pass; and whether its members' kinds can be read
     (`ChartFacts.reads_kinds`), which raises the surface's refusal of a read that
     failed for now."""
 
@@ -52,6 +55,8 @@ class RowReader(Protocol):
     async def kinds(self) -> Mapping[str, Mapping[str, str]] | None: ...
 
     async def rolls(self) -> bool: ...
+
+    async def ranking(self) -> RankedMembers | FrameUnread | None: ...
 
     async def reads_kinds(self) -> bool: ...
 
@@ -78,11 +83,12 @@ async def decide_with_reads(
 
     Whether the frame rolls is read once (`ReadsRolls`), kept on `placement`, and
     counts against no other bound; so is whether its members' kinds can be read
-    (`ReadsKinds`), whose refusal goes up to the caller. A rolls read the reader
+    (`ReadsKinds`), whose refusal goes up to the caller, and how the plan behind it ranks
+    its members (`ReadsRanking`). A rolls read the reader
     refuses (`RowReader.refusals`) gives the ask's fallback when it has one, and
     otherwise its refusal goes up to the caller; any other exception is logged as a
     fault and raised. A decision that asks for more than `MOST_READS` row reads, or for
-    the rolls read or the `ReadsKinds` read a second time, is a fault in `decide`: it
+    the rolls, `ReadsKinds` or `ReadsRanking` read a second time, is a fault in `decide`: it
     is logged at ERROR, naming `frame_ref`, and refused `chart_not_drawn`
     (`reads_exhausted`)."""
     reads = 0
@@ -98,6 +104,14 @@ async def decide_with_reads(
                 return _reads_exhausted(), placement
             kinds_known = True
             placement = replace(placement, reads_kinds=await reader.reads_kinds())
+            continue
+        if isinstance(decided, ReadsRanking):
+            if placement.ranking_read:
+                logger.error(
+                    "decide asked again for the ranking of %s for a %s", frame_ref, request.type
+                )
+                return _reads_exhausted(), placement
+            placement = replace(placement, ranking=await reader.ranking(), ranking_read=True)
             continue
         if isinstance(decided, ReadsRolls):
             if rolls_read:

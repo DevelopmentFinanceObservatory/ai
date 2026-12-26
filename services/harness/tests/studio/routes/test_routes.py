@@ -75,6 +75,7 @@ from google.genai import types
 from harness.agents.host.surface import child_executor
 from harness.agents.planner.reads.reading_pins import _pin_sources
 from harness.agents.planner.submit.chain import measure_choices
+from harness.cards.charts import rows as frame_rows
 from harness.cards.charts.facts import ChangeDropped, ChartRefusal, RefusalRule
 from harness.cards.charts.rows import VERSION_TYPES_TOOL, KindsUnread
 from harness.cards.frames.provenance import (
@@ -84,6 +85,7 @@ from harness.cards.frames.provenance import (
     ProvenanceInput,
     ProvenanceStore,
 )
+from harness.cards.frames.ranking import PlanRanking
 from harness.cards.plan_card.display import decision_option_id
 from harness.cards.plan_card.sentence_tables import FAILURE_CLASS, StopCode, refusal_sentence
 from harness.cards.records.text import SearchReading
@@ -7641,12 +7643,14 @@ def test_an_edit_refused_as_a_create_is_tells_the_user_what_to_change(
 
 
 # Rules `decide` refuses by that read no sentence of an edit's own: a fault the platform
-# answers, a read the turn had no time for, and rows unread (written as drafted).
+# answers, a read the turn had no time for, a ranking unread, and rows unread (written as
+# drafted).
 _RULES_WITHOUT_A_SENTENCE = {
     "placement_fault",
     "placement_transient",
     "turn_time_spent",
     "rows_unread",
+    "ranking_unread",
     "reads_exhausted",
 }
 
@@ -7701,12 +7705,19 @@ async def test_an_edit_patch_listing_more_members_than_the_chart_draws_is_refuse
 
 
 @pytest.mark.parametrize(
-    ("ordered", "stored_order", "falls", "ranking", "members"),
+    ("plan", "ordered", "stored_order", "falls", "ranking", "members"),
     [
-        pytest.param(None, None, 0, "largest", _DONORS[4:], id="largest"),
-        pytest.param("ascending", None, 0, "smallest", _DONORS[:8], id="smallest"),
-        pytest.param("descending", None, 2, "highest", _DONORS[4:], id="rises-asked"),
+        pytest.param(None, None, None, 0, "largest", _DONORS[4:], id="largest"),
+        pytest.param(None, "ascending", None, 0, "smallest", _DONORS[:8], id="smallest"),
+        pytest.param(None, "descending", None, 2, "highest", _DONORS[4:], id="rises-asked"),
         pytest.param(
+            "ascending", None, "descending", 2, "lowest", _DONORS[:8], id="plan-ranks-falls-first"
+        ),
+        pytest.param(
+            "ascending", "descending", None, 2, "highest", _DONORS[4:], id="asked-over-the-plan"
+        ),
+        pytest.param(
+            None,
             None,
             "descending",
             2,
@@ -7718,6 +7729,8 @@ async def test_an_edit_patch_listing_more_members_than_the_chart_draws_is_refuse
 )
 async def test_an_edit_cut_to_some_members_says_so_and_offers_no_years_or_places(
     held_rows: Any,
+    monkeypatch: pytest.MonkeyPatch,
+    plan: Any,
     ordered: str | None,
     stored_order: str | None,
     falls: int,
@@ -7725,9 +7738,14 @@ async def test_an_edit_cut_to_some_members_says_so_and_offers_no_years_or_places
     members: list[str],
 ) -> None:
     """A patch leaving the donors unbound on a line chart of 12 is cut to 8 of them, by
-    the order the patch names, as a create is. The title and the reply state the cut, the
+    the order the patch names, else that of the frame's plan, as a create is. The title and the reply state the cut, the
     reply after the model's own sentence, and the revised card offers no other years or
     places."""
+
+    async def ranking(_: Any) -> PlanRanking | None:
+        return plan and PlanRanking(column="provider", direction=plan, ranked_column="provider")
+
+    monkeypatch.setattr(frame_rows, "plan_ranking", ranking)
     patch: dict[str, Any] = {"select": {"stat_var": "dcid:Aid"}}
     if ordered is not None:
         patch["order"] = {"by": "value", "direction": ordered}

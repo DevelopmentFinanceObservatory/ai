@@ -1673,7 +1673,7 @@ def land_component(
     was drawn as (`canvas_cards`), and for a card whose unit can change, its
     `unit_card` (`harness.cards.units.card.UnitCard.as_json`), and for a card drawn
     on a plan step's frame, its `plan` (`PLAN_LINK_KEY`), and for a card cut to some of
-    its members, its `record` (`CARD_RECORD_KEY`). `auto_add=False` means
+    its members or drawn in an order its user asked for, its `record` (`CARD_RECORD_KEY`). `auto_add=False` means
     there is no block to append: the component still streams to the
     client, but nothing here composes for it, and the return is `"held"`.
     Otherwise a new block is appended and the return is `"created"`.

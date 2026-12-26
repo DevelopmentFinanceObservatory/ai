@@ -8,7 +8,8 @@ dimensions through `describe_frame`, binds the
 dimension drawn as series (`bind`), and passes it and the call's `show` to Studio's
 compiler (`harness.cards.charts.intent.decide`, `_drawn`), which binds them into the select
 (`harness.cards.charts.intent.bound_select`: a compare the chart draws whole is listed whole) and
-decides the rest from the frame's rows: the cut to the largest values, the window, the
+decides the rest from the frame's rows: the cut to the members the plan behind the frame
+ranks first, else to the largest values, the window, the
 order and a headline's change. Its reads run through the driver Studio shares
 (`harness.cards.charts.read_protocol.decide_with_reads`, at most two). With no compare the chart
 draws
@@ -39,7 +40,9 @@ a chart over a limit is cut or refused `chart_over_limit`. A chart whose rows co
 be read, and one whose window counts back from the latest on a frame that rolls, is
 written as asked, and the platform's refusal of it reaches the caller. With no `show`, a
 compare holding more values is cut to the largest at the period most of them hold
-(`harness.cards.charts.binding.top_members`), inside a stated window, and its answer says so;
+(`harness.cards.charts.binding.top_members`), inside a stated window, or to the members the
+one ranking of the plan behind its frame puts first, in that ranking's order
+(`harness.cards.charts.rows.frame_ranking`), and its answer says so;
 with no column of one value to bind beside it, the chart refuses `show_over_cap`, since
 its select would ask for every series. A chart whose period moves with the data is not
 cut: one whose window counts back from the latest, or on a frame that rolls (its
@@ -174,18 +177,18 @@ from pydantic import PrivateAttr
 
 from harness.cards.charts import limits as model_facing_limits
 from harness.cards.charts.binding import frame_span
-from harness.cards.charts.cuts import cut_title
+from harness.cards.charts.cuts import RankedMembers, cut_title
 from harness.cards.charts.facts import (
     ChartFacts,
     ChartIntent,
     ChartRefusal,
     ChartRequest,
-    Order,
     Placement,
 )
 from harness.cards.charts.intent import window_of
 from harness.cards.charts.read_protocol import decide_with_reads
 from harness.cards.charts.revise import (
+    BAR_ORDER,
     change_refused,
     new_headline_change,
     pointer_root,
@@ -197,6 +200,7 @@ from harness.cards.charts.rows import (
     KindsUnread,
     PlacementFacts,
     PlacementQuery,
+    frame_ranking,
     frame_reads_once,
     kinds_known,
     member_kinds,
@@ -845,7 +849,7 @@ async def _drawn(
     """The intent a create of `recipe` draws of the frame `view` describes (`Drawn`).
 
     `window` and `show` are the call's. The select bound from the compare and `show`,
-    the cut to the largest values, the window, the order and a headline's change are
+    the cut, the window, the order and a headline's change are
     decided as Studio decides them (`harness.cards.charts.intent.decide`), from the frame's
     rows (`_decided`)."""
     bound = bind(view, recipe=recipe, compare=compare)
@@ -856,11 +860,7 @@ async def _drawn(
         compare=bound,
         show=None if listed is None else tuple(listed),
         window=None if window is None else dict(window),
-        order=(
-            Order("descending", chosen=False)
-            if recipe == "ranked_bar" and bound is not None
-            else None
-        ),
+        order=(BAR_ORDER if recipe == "ranked_bar" and bound is not None else None),
     )
     return await _drawn_of(request, view, recipe=recipe, title=title, run=run)
 
@@ -883,6 +883,7 @@ async def _drawn_of(
         rolls=True if view.rolling else (False if run.rolling is None else None),
         # Else asked for only when a rule needs it (`_McpReader.reads_kinds`).
         reads_kinds=kinds_known(view.frame, view.raw),
+        follows_plan=True,
     )
     decided = await placed_or_fault(_decided(request, view, facts, run), view=view)
     if isinstance(decided, ChartRefusal):
@@ -1082,6 +1083,17 @@ class _McpReader:
     @property
     def frame(self) -> Mapping[str, str]:
         return self.view.frame
+
+    async def ranking(self) -> RankedMembers | FrameUnread | None:
+        """How the plan behind the frame ranks its members
+        (`harness.cards.charts.rows.frame_ranking`), read no later than the call's deadline
+        less `WRITE_RESERVE_S` (`in_time`).
+
+        Raises:
+            ChartRefusalError: `service_unavailable`, to repeat, for a read still
+                running then.
+        """
+        return await in_time(frame_ranking(self.view.frame))
 
     async def reads_kinds(self) -> bool:
         """Whether a cut of the frame's typed roles can read its members' kinds
