@@ -16,7 +16,6 @@ from typing import Any
 import httpx2
 import pytest
 from analysis_mcp.derive.compile import Derive, DeriveRefusal, VerbStep, compile_derive
-from analysis_mcp.derive.lines import column_word
 from analysis_mcp.derive.sources import DerivedApis, read_source
 from analysis_mcp.runner.verbs import op_spec_of
 from common.apis.client import LiveApisClient
@@ -26,6 +25,7 @@ from common.materialisation.stores.holder import set_store as set_frame_store
 from common.materialisation.stores.memory import InMemoryMaterialisationStore
 from common.service.call_limit import CallDeadline
 from data_mcp.get_data import version_path
+from dfo_analysis_engine.definition.lines import column_word
 from dfo_frame_grammar import Frame, frame_sha256
 from testkit.frames import stated_rows
 from testkit.identity_v2 import edited

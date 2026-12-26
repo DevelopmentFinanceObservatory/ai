@@ -19,6 +19,8 @@ from common.reading.breakdown_labels import NO_LABELS, Cell, CellLabels
 from common.reading.figures import UnitReading
 from common.reading.share_amounts import AMOUNT_COLUMNS, Amounts, ShareAmounts, amounts_of
 from common.reading.version_notes import moved_note, series_lines, unstated_side_note
+from dfo_analysis_engine.definition.lines import FLOW_PARTIES, column_word
+from dfo_analysis_engine.definition.values import Values
 from dfo_analysis_engine.run.artifact import Interval, Observation, Time
 from dfo_client_contract.analysis_summary import LIST_CAP
 from dfo_frame_grammar import mint_content_version, unit_cells, unit_codes
@@ -30,7 +32,6 @@ from dfo_frame_grammar.grammar import (
     UnitCell,
 )
 
-from analysis_mcp.derive.lines import PARTIES, column_word
 from analysis_mcp.derive.positions import Member
 from analysis_mcp.derive.refusals import SIDES, CallWords
 from analysis_mcp.digest.shared import (
@@ -91,7 +92,7 @@ class DerivedAnswer:
     """The answer of a call. `rows` are the ones the digest can list, in the order it lists
     them, `units` each distinct unit of the result, and `caveats` what a reader of the figures must
     know beside them. `carried` are the role columns of the result that tell no row apart, by
-    its definition (`Lines.columns` and `Lines.single`)."""
+    its definition (`Lines.held_to_one`)."""
 
     result: VerbResult
     op_spec: OpSpecVariant
@@ -329,7 +330,7 @@ def answer_of(
         warnings=warnings,
     )
     # A difference of positions is a number of places, and no place itself.
-    positions = lines.values == "positions"
+    positions = lines.values is Values.POSITIONS
     keys = (STAT_VAR_COLUMN, *rows.keys) if stat_vars > 1 else rows.keys
     return DerivedAnswer(
         result=result,
@@ -344,9 +345,7 @@ def answer_of(
         places=moves_places(words),
         moves=moves or {},
         amounts=amounts,
-        carried=tuple(
-            column for column in rows.keys if column_word(column) in lines.columns | lines.single
-        ),
+        carried=tuple(column for column in rows.keys if column_word(column) in lines.held_to_one),
         read={
             source.frame.dataset_id: source.frame.version_id for source in words.sources.values()
         },
@@ -359,9 +358,9 @@ def _unstated(version: DerivedVersion, words: CallWords) -> list[str]:
     of and the calculation keeps no column for."""
     if not reads_parties_alone(version.facts):
         return []
-    inputs = [source.frame.lines.unbound for source in words.sources.values()]
+    inputs = [source.frame.rows.unbound for source in words.sources.values()]
     notes = []
-    for word in sorted(PARTIES - words.derive.lines.unbound):
+    for word in sorted(FLOW_PARTIES - words.derive.rows.unbound):
         if not any(word in unbound for unbound in inputs):
             continue
         one_side = not all(word in unbound for unbound in inputs)

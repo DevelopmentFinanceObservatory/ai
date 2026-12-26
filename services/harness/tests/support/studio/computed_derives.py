@@ -27,7 +27,6 @@ import pyarrow as pa
 import pytest
 from analysis_mcp.derive import run as derive_run
 from analysis_mcp.derive.compile import Derive, DeriveRefusal, Pair, SourceFrame, VerbStep
-from analysis_mcp.derive.lines import column_word
 from analysis_mcp.derive.sources import DerivedApis, derived_apis_holder
 from analysis_mcp.opspec.types import Verb
 from common.apis import versions
@@ -40,6 +39,7 @@ from common.materialisation.frame_name import KIND_COLUMNS
 from common.materialisation.frame_ref import FrameRef
 from data_mcp.frames import parse
 from data_mcp.get_data import version_path
+from dfo_analysis_engine.definition.lines import column_word
 from dfo_analysis_engine.refusal import AnalysisRefused
 from dfo_analysis_engine.run.calls import lift_relative_years
 from dfo_analysis_engine.run.evaluate import Evaluation, Policy, RootFrame, evaluate
@@ -291,7 +291,7 @@ class ComputedDerives:
         read = op_spec.frame_ref
         source = frames[read.spec_id, read.content_version]
         held, frame = self._frame(source.dataset_id, source.version_id), evaluation.frame
-        one_member = source.lines.columns | source.lines.single
+        one_member = source.lines.held_to_one
         table = frame.table
         for column in held.columns:
             if column not in frame.columns and column_word(column) in one_member:
@@ -422,7 +422,7 @@ def _dataset(status: int, spec_id: str, derive: Derive) -> httpx2.Response:
         single=lines.columns,
         kind=lines.kind,
         spans=lines.spans,
-        one_member=lines.single,
+        one_member=lines.one_member,
         one_period=lines.one_period,
         values=lines.values,
         depth=derive.depth,

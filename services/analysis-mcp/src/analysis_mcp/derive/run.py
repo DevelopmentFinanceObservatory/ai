@@ -182,7 +182,7 @@ async def _compiled(
                 refused.reason,
             )
             return replace(compiled, not_opened=refused.reason), by_pair
-        if edited is None or edited.frame.lines.unbound.intersection(compiled.columns):
+        if edited is None or edited.frame.rows.unbound.intersection(compiled.columns):
             return compiled, by_pair
         by_pair = {
             pair: replace(edited, frame=replace(edited.frame, version_id=source.frame.version_id))
@@ -303,6 +303,7 @@ def _keep_source(
                 dataset_id=version.dataset_id,
                 version_id=version.version_id,
                 lines=derive.lines,
+                rows=derive.rows,
                 depth=derive.depth,
                 definition=definition_at(derive.depth, inputs=inputs, steps=derive.steps),
             ),

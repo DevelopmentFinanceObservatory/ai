@@ -22,7 +22,7 @@ from analysis_mcp.derive.compile import (
     VerbStep,
     compile_derive,
 )
-from analysis_mcp.derive.lines import Lines, NotAnInputError, step_lines
+from analysis_mcp.derive.lines import NotAnInputError
 from analysis_mcp.derive.sources import (
     DerivedApis,
     Source,
@@ -50,6 +50,8 @@ from common.mcp.meta_keys import (
 from common.moves.rules import frame_moves
 from common.reading.breakdown_labels import NODES_PATH
 from common.service.call_limit import CallDeadline
+from dfo_analysis_engine.definition.lines import Lines, step_lines
+from dfo_analysis_engine.definition.values import Values
 from dfo_frame_grammar import Frame
 from fastmcp.tools import ToolResult
 from testkit.derives import APIS, RecordedDerives, recording
@@ -611,31 +613,6 @@ async def test_a_stored_calculation_answers_a_pin_of_the_unit_its_version_states
         assert _refused(result)["fix"]["reason"] == "unit_pin"
     else:
         assert _answered(result)["spec_id"] == recording("call_growth").dataset_id
-
-
-@pytest.mark.parametrize(
-    ("unit", "summed"), [({"ref": "Percent"}, True), (_DOLLARS_A_PERSON, False)]
-)
-async def test_the_unit_tells_a_rate_where_the_definition_does_not(
-    apis: RecordedDerives, store: InMemoryMaterialisationStore, unit: dict[str, Any], summed: bool
-) -> None:
-    base = _facts("sources", f"/v2/datasets/{_AID}")
-    stated = {name: held for name, held in base["as_input"].items() if name != "values"}
-    apis.answer_next("GET", _DATASET, httpx2.Response(200, json=base | {"as_input": stated}))
-    path = f"/v2/datasets/{_AID}/versions/{_READ[_AID]}"
-    [facts] = [
-        exchange["reply"]["body"]
-        for exchange in recording("sources").exchanges
-        if (exchange["method"], exchange["path"]) == ("GET", path)
-    ]
-    apis.answer_next("GET", _VERSION, _facts_reply(facts | {"unit": unit}))
-
-    result = await verbs.aggregate(**_AGGREGATE)
-
-    if summed:
-        assert _answered(result)["spec_id"] == recording("call_aggregate").dataset_id
-    else:
-        assert _refused(result)["fix"]["reason"] == "rate_sum"
 
 
 _CLOSED = {"spec_id": "spec_" + "9" * 32, "content_version": _READ[_AID]}
@@ -1347,7 +1324,7 @@ async def test_a_calculation_over_rank_positions_is_refused_as_version_1_does(
 ) -> None:
     """Whether the compiler finds it or dfo-apis does, code and edit are the same."""
     # A process holds the lines of each dataset it built, which say the values are positions.
-    lines = Lines(keys=frozenset({"recipient"}), values="positions")
+    lines = Lines(keys=frozenset({"recipient"}), values=Values.POSITIONS)
     derived_apis_holder.get().keep(
         Source(
             frame=SourceFrame(
@@ -1364,7 +1341,7 @@ async def test_a_calculation_over_rank_positions_is_refused_as_version_1_does(
             frame=SourceFrame(
                 dataset_id=_TOTALS,
                 version_id=_TOTALS_FRAME["content_version"],
-                lines=replace(lines, values="figures"),
+                lines=replace(lines, values=Values.AMOUNTS),
             ),
             columns={"recipient": _RECIPIENT},
         )
@@ -1392,16 +1369,14 @@ async def test_a_sum_of_rates_is_refused_in_the_same_words_by_the_compiler_and_d
         *_POST, _step_refused("composed_unit_sum_unsupported", pointer="/derive/steps/0")
     )
     told = []
-    for values in ("rates", "figures"):
+    for values in (Values.RATES, Values.AMOUNTS):
         frame = SourceFrame(**pair, lines=replace(lines, values=values))
         derived_apis_holder.get().keep(Source(frame=frame, columns={"recipient": _RECIPIENT}))
         told.append(_refused(await verbs.aggregate(**call)))
 
     compiled, posted = told
-    assert (compiled["fix"]["reason"], posted["code"]) == (
-        "rate_sum",
-        "composed_unit_sum_unsupported",
-    )
+    assert compiled["code"] == posted["code"] == "composed_unit_sum_unsupported"
+    assert compiled["fix"]["reason"] == "rate_sum"
     assert compiled["fix"]["detail"] in posted["message"]
 
 

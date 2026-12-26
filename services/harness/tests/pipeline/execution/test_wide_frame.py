@@ -23,12 +23,13 @@ from typing import Any
 
 import pytest
 from analysis_mcp import server
-from analysis_mcp.derive.lines import column_word, dataset_lines, step_lines
 from common.materialisation.frame_ref import FrameRef
 from common.materialisation.stores.memory import InMemoryMaterialisationStore
 from common.materialisation.trace import MaterialisationTrace
 from common.mcp.meta_keys import CARRIED_COLUMNS_META_KEY
 from data_mcp.frames.parse import observed_shape
+from dfo_analysis_engine.definition.as_input import read_as_input
+from dfo_analysis_engine.definition.lines import column_word, step_lines
 from dfo_frame_grammar import Frame
 from fastmcp import Client
 from harness.agents.host.surface import child_executor
@@ -1385,7 +1386,7 @@ _KENYA_AID = {"open_roles": ["provider"], "roles": {"recipient": ["country/KEN"]
 _UK_KENYA = {"roles": {"provider": ["country/GBR"], "recipient": ["country/KEN"]}}
 _RANKED = {"op": "rank", "input": "in0", "period": 2022}
 _CHANGED = {"op": "growth", "input": "in0", "operation": "relative"}
-_ADDED = {"op": "aggregate", "input": "in0"}
+_ADDED = {"op": "aggregate", "input": "in0", "operation": "sum"}
 _DIVIDED = {"op": "share", "input": "in0", "of": "in1", "operation": "share"}
 _SUBTRACTED = {"op": "compare", "input": "in0", "of": "in1", "operation": "difference"}
 
@@ -1428,10 +1429,9 @@ def test_each_calculations_columns_are_the_plans_beside_those_its_definition_car
 ) -> None:
     """The role columns dfo-apis' `/v2` served for each kind of calculation, held to the keys
     of the plan it was computed for: `expected` are the roles the plan's step names."""
-    dataset = {"id": "spec_a", "as_input": base_as_input(definition)}
-    base = dataset_lines(dataset, columns=(PROVIDER, RECIPIENT), unit=None)
+    base = read_as_input(base_as_input(definition))
     lines = step_lines(step, {"in0": base, "in1": base})
-    carried = [name for name in columns if column_word(name) in lines.columns | lines.single]
+    carried = [name for name in columns if column_word(name) in lines.held_to_one]
     result = ok(_scripted_result(*columns)).model_copy(
         update={"meta": {CARRIED_COLUMNS_META_KEY: carried}}
     )

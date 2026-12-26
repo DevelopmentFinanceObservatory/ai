@@ -28,10 +28,11 @@ import httpx2
 import pytest
 import rfc8785
 from analysis_mcp.derive.compile import Derive, SourceFrame, VerbStep, compile_derive
-from analysis_mcp.derive.lines import dataset_lines
+from analysis_mcp.derive.lines import dataset_rows
 from analysis_mcp.runner.verbs import op_spec_of
 from common.materialisation.frame_ref import FrameRef
 from common.mcp.meta_keys import SEARCH_ANSWER_META_KEY
+from dfo_analysis_engine.definition.as_input import read_as_input
 from evals.planner_entry import entry, recordings, validate
 from harness.agents.planner import run as minimal_agent
 from harness.agents.planner.carried import lower_settling
@@ -1617,14 +1618,12 @@ def _derive_sent(
             assert source.identity is not None
             definitions.append(source.identity)
             stated = base_as_input(source.identity | {"open_roles": opened})
+            lines = read_as_input(stated)
             frames[ref.spec_id, ref.content_version] = SourceFrame(
                 dataset_id=source.spec_id,
                 version_id=ref.content_version,
-                lines=dataset_lines(
-                    {"id": source.spec_id, "as_input": stated},
-                    columns=step.expected_role_keys,
-                    unit=source.unit_ref,
-                ),
+                lines=lines,
+                rows=dataset_rows(lines, columns=step.expected_role_keys, unit=source.unit_ref),
             )
             continue
         read = {slot: refs[bound.from_step].model_dump() for slot, bound in step.bindings.items()}

@@ -33,9 +33,9 @@ from common.mcp.refusal import (
 )
 from common.reading.v2_refusals import calculation_words, cause_words, quoted, search_again
 from common.service.row_budget import ROW_BUDGET_RETRY_AFTER_S, RowBudgetExhausted
+from dfo_analysis_engine.definition.lines import column_word
 
 from analysis_mcp.derive.compile import Derive, DeriveRefusal, Reason
-from analysis_mcp.derive.lines import column_word
 from analysis_mcp.derive.sources import Source, columns_of
 from analysis_mcp.errors.codes import ToolErrorCode
 from analysis_mcp.errors.refusal import ToolRefusal
@@ -416,10 +416,11 @@ def refusal_of_compile(
     what `stated_by` reads of the dataset the refusal names."""
     columns = {**refused.called, **columns_of(sources.values())}
     told = cause_words(refused.cause, names=_NAMES)
-    if refused.reason is Reason.POSITIONS:
+    if refused.cause is not None and refused.reason in _MISUSED_VALUES:
+        # Under the code of dfo-apis' own refusal, which says to a reader what to do next.
         return ToolRefusal(
-            code=ToolErrorCode.DERIVED_INPUT_ORDINAL,
-            message=f"{told.reason} {_amounts_edit(op_spec.verb)}",
+            code=ToolErrorCode(refused.cause),
+            message=f"{told.reason} {told.edit or _amounts_edit(op_spec.verb)}",
             fix={"detail": told.reason, "reason": str(refused.reason)},
         )
     if refused.reason in _TOO_LONG:
@@ -465,6 +466,8 @@ def refusal_of_compile(
     return replace(refusal, fix={**refusal.fix, **fix})
 
 
+# The uses of values that dfo-apis refuses by what the values are.
+_MISUSED_VALUES = frozenset({Reason.POSITIONS, Reason.RATE_DIVIDED, Reason.RATE_SUM})
 # The bounds of one derived dataset that a calculation as a whole can pass.
 _TOO_LONG = frozenset(
     {Reason.TOO_DEEP, Reason.TOO_MANY_INPUTS, Reason.TOO_MANY_NODES, Reason.TOO_MANY_STEPS}

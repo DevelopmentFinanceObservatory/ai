@@ -12,7 +12,7 @@ import pyarrow.parquet as pq
 import pytest
 from analysis_mcp.derive.answer import answer_of
 from analysis_mcp.derive.compile import Derive, SourceFrame, VerbStep, compile_derive
-from analysis_mcp.derive.lines import Lines
+from analysis_mcp.derive.lines import RowFacts
 from analysis_mcp.derive.refusals import CallWords
 from analysis_mcp.derive.sources import Source
 from analysis_mcp.digest.shared import DigestLists, listing
@@ -21,6 +21,7 @@ from common.apis.client import LiveApisClient
 from common.apis.derive import DerivedRows, DerivedVersion, share_amounts
 from common.materialisation.frame_ref import FrameRef
 from common.service.call_limit import CallDeadline
+from dfo_analysis_engine.definition.lines import Lines
 from dfo_frame_grammar import Frame
 from testkit.derives import APIS
 from testkit.stub_transport import StubTransport
@@ -42,7 +43,7 @@ def _version(**facts: Any) -> DerivedVersion:
     )
 
 
-def _filtering(*, lines: Lines, columns: Mapping[str, str]) -> CallWords:
+def _filtering(*, lines: Lines, columns: Mapping[str, str], unit: str | None = None) -> CallWords:
     """The words of a call that keeps the figures above 1 of a frame with `lines`."""
     ref = FrameRef(**_FRAME)
     op_spec = FilterOpSpec(
@@ -50,7 +51,12 @@ def _filtering(*, lines: Lines, columns: Mapping[str, str]) -> CallWords:
         predicates=[{"kind": "ordered_threshold", "column": "value", "op": "gt", "value": 1}],
     )
     source = Source(
-        frame=SourceFrame(dataset_id=ref.spec_id, version_id=ref.content_version, lines=lines),
+        frame=SourceFrame(
+            dataset_id=ref.spec_id,
+            version_id=ref.content_version,
+            lines=lines,
+            rows=RowFacts(unit=unit),
+        ),
         columns=columns,
     )
     result = FrameRef(spec_id="spec_" + "0" * 32, content_version="cv_" + "0" * 32)
@@ -163,7 +169,7 @@ async def test_a_digest_of_counts_states_a_share_with_the_amounts_it_was_divided
             deadline=CallDeadline.after(5.0),
             storage=httpx2.MockTransport(lambda _: httpx2.Response(200, content=file.getvalue())),
         )
-    words = _filtering(lines=Lines(keys=frozenset(), unit="Percent"), columns={})
+    words = _filtering(lines=Lines(keys=frozenset()), columns={}, unit="Percent")
     with listing(DigestLists(lines="counts")):
         text = answer_of(version, rows, words=words, amounts=amounts).digest()
 

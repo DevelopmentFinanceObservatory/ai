@@ -33,6 +33,8 @@ from common.apis.versions import (
 )
 from common.service.call_limit import CallDeadline
 from common.service.holder import Holder
+from dfo_analysis_engine.definition.as_input import read_as_input
+from dfo_analysis_engine.definition.lines import FLOW_PARTIES, column_word
 from dfo_frame_grammar.grammar import (
     ComposedUnit,
     StatVarPart,
@@ -42,7 +44,7 @@ from dfo_frame_grammar.grammar import (
 )
 
 from analysis_mcp.derive.compile import MAX_DEPTH, Definition, SourceFrame
-from analysis_mcp.derive.lines import PARTIES, column_word, dataset_lines, input_facts
+from analysis_mcp.derive.lines import dataset_rows, input_facts
 from analysis_mcp.settings import Settings
 
 # The most sources a process keeps, the ones read last.
@@ -183,12 +185,14 @@ async def _source(
     deadline: CallDeadline,
 ) -> Source:
     """The version of `facts`, kept for the process."""
-    depth, columns = input_facts(dataset)["depth"], _role_columns(facts)
+    stated, columns = input_facts(dataset), _role_columns(facts)
+    depth, lines = stated["depth"], read_as_input(stated)
     source = Source(
         frame=SourceFrame(
             dataset_id=dataset["id"],
             version_id=version_id,
-            lines=dataset_lines(dataset, columns=columns, unit=_unit(facts.get("unit"))),
+            lines=lines,
+            rows=dataset_rows(lines, columns=columns, unit=_unit(facts.get("unit"))),
             depth=depth,
             definition=await _written_out(apis, dataset["definition"], facts, deadline=deadline)
             if depth >= MAX_DEPTH
@@ -222,7 +226,7 @@ async def opened(
         ApisCallError: dfo-apis answered neither the edit nor a refusal of it.
         AnswerUnusable: The answer is no dataset.
     """
-    if source.frame.depth or not PARTIES.issuperset(words):
+    if source.frame.depth or not FLOW_PARTIES.issuperset(words):
         return None
     roles = [*source.open_roles, *sorted(words)]
     edit = DatasetEdit(base=source.frame.dataset_id, set=EditSet(open_roles=roles))
@@ -239,10 +243,11 @@ async def opened(
     dataset_id, definition = dataset.get("id"), dataset.get("definition")
     if not isinstance(dataset_id, str) or not isinstance(definition, dict):
         raise AnswerUnusable("the edited dataset states no id or no definition")
-    lines = dataset_lines(dataset, columns=source.columns.values(), unit=source.frame.lines.unit)
+    lines = read_as_input(input_facts(dataset))
+    rows = dataset_rows(lines, columns=source.columns.values(), unit=source.frame.rows.unit)
     return replace(
         source,
-        frame=replace(source.frame, dataset_id=dataset_id, lines=lines),
+        frame=replace(source.frame, dataset_id=dataset_id, lines=lines, rows=rows),
         open_roles=tuple(definition.get("open_roles") or ()),
         edited=True,
     )

@@ -33,11 +33,12 @@ from typing import Any
 
 import pytest
 from analysis_mcp.derive.compile import Derive, SourceFrame, VerbStep, compile_derive
-from analysis_mcp.derive.lines import dataset_lines
+from analysis_mcp.derive.lines import RowFacts
 from analysis_mcp.opspec.types import Predicate as RunnerPredicate
 from analysis_mcp.runner.verbs import op_spec_of
 from common.materialisation.frame_ref import FrameRef
 from data_mcp.definitions.writes import windowed_identity
+from dfo_analysis_engine.definition.as_input import read_as_input
 from dfo_analysis_engine.vocabulary.unit_refs import PERCENT_UNIT
 from dfo_frame_grammar.frame import Frame
 from dfo_frame_grammar.grammar import TIME_PERIOD_COLUMN, UnitRequest
@@ -4345,7 +4346,8 @@ def test_two_forms_of_one_unit_are_calculated_in_one_posted_definition(
         (ref.spec_id, ref.content_version): SourceFrame(
             dataset_id=ref.spec_id,
             version_id="cv_0",
-            lines=dataset_lines({"id": ref.spec_id, "as_input": stated}, columns=[], unit=unit),
+            lines=read_as_input(stated),
+            rows=RowFacts(unit=unit),
         )
         for ref, unit in zip(refs.values(), units, strict=True)
     }
@@ -4362,7 +4364,7 @@ def test_two_forms_of_one_unit_are_calculated_in_one_posted_definition(
     assert {name: posted[name] for name in step} == step
     assert [derived.inputs[posted[side]] for side in ("input", "of")] == [SPEC_KENYA, SPEC_OTHER]
     if verb == "sum_of":
-        assert derived.lines.unit == (
+        assert derived.rows.unit == (
             "USDollar" if ref_first else UnitRequest(**_CURRENT_BY_REQUEST)
         )
 
