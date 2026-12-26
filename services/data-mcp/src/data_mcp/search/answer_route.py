@@ -46,8 +46,8 @@ from fastmcp.tools import ToolResult
 
 from data_mcp.refusals.refusal import ToolRefusal, to_tool_result
 from data_mcp.refusals.v2_problem import refusal_for_v2_error
-from data_mcp.search.digest import CANDIDATE_CAP, NEAREST_REAL_CAP, render
-from data_mcp.search.digest_v2 import collect_v2, offered_by, part_refused
+from data_mcp.search.digest import ASK_WHICH, CANDIDATE_CAP, NEAREST_REAL_CAP, render
+from data_mcp.search.digest_v2 import collect_v2, offered_by, open_name, part_refused
 from data_mcp.search.scope import MAX_CARRIED_ENTRIES, MAX_USER_MESSAGE_CHARS
 from data_mcp.skills.client import SkillReadRefused, fetch_skill_list
 from data_mcp.upstream.errors import UpstreamError
@@ -460,6 +460,8 @@ def _structured_part(part: Mapping[str, Any]) -> dict[str, Any]:
         "status": part.get("status"),
         "specs": specs,
     }
+    if said := open_name(part):
+        entry["choice"] = f"{said} {ASK_WHICH}"
     refused = part_refused(part)
     if (departures := part.get("departures")) and not refused:
         entry["departures"] = [

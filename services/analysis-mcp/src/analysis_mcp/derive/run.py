@@ -18,12 +18,11 @@ import asyncio
 import logging
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import replace
+from typing import Any
 
 from common.apis.derive import (
-    REPORTERS_SUMMED,
     DerivedRows,
     DerivedVersion,
-    DerivedWarning,
     build_derived,
     derivation_of,
     derived_rows,
@@ -67,8 +66,6 @@ from analysis_mcp.derive.sources import (
     opened,
     read_latest,
     read_source,
-    reporters_of,
-    sums_reporters,
     together,
 )
 from analysis_mcp.errors.refusal import ToolRefusal
@@ -85,6 +82,10 @@ POSITIONS_TIMEOUT_S = 5.0
 # The time kept for writing the answer.
 ANSWER_RESERVE_S = 0.5
 
+# What a frame of a call was read from: its dataset version, or, for a bare dataset id, which
+# is read at its latest version, the dataset's definition.
+type Read = FrameRef | Mapping[str, Any]
+
 # The pair the call's own result is compiled under. No frame has it.
 _RESULT = FrameRef(spec_id="spec_" + "0" * 32, content_version="cv_" + "0" * 32)
 
@@ -92,14 +93,13 @@ _RESULT = FrameRef(spec_id="spec_" + "0" * 32, content_version="cv_" + "0" * 32)
 async def run_derived(
     op_spec: OpSpecVariant,
     *,
-    versions: Mapping[Pair, FrameRef | None],
+    versions: Mapping[Pair, Read],
     place_level: PlaceLevel | None,
     apis: DerivedApis,
     deadline: CallDeadline,
 ) -> DerivedAnswer | ToolRefusal:
     """The answer of `op_spec` over the `/v2` frames `versions` names: by the pair the
-    op-spec holds, the dataset version each was read from, or `None` for a bare dataset id,
-    which is read at its latest version."""
+    op-spec holds, what each was read from (`Read`)."""
     arguments = frame_arguments(op_spec)
     words: CallWords | None = None
     try:
@@ -125,7 +125,7 @@ def _pair(ref: FrameRef) -> Pair:
 async def build_tree(
     steps: Sequence[VerbStep],
     *,
-    versions: Mapping[Pair, FrameRef | None],
+    versions: Mapping[Pair, Read],
     apis: DerivedApis,
     deadline: CallDeadline,
 ) -> DerivedVersion | ToolRefusal:
@@ -215,42 +215,47 @@ async def _built(
 
 
 async def _sources(
-    versions: Mapping[Pair, FrameRef | None], *, apis: DerivedApis, deadline: CallDeadline
+    versions: Mapping[Pair, Read], *, apis: DerivedApis, deadline: CallDeadline
 ) -> dict[Pair, Source]:
-    read = await together(
-        read_latest(apis, spec_id, deadline=deadline)
-        if version is None
-        else read_source(apis, version.spec_id, version.content_version, deadline=deadline)
-        for (spec_id, _), version in versions.items()
+    sources = await together(
+        read_source(apis, read.spec_id, read.content_version, deadline=deadline)
+        if isinstance(read, FrameRef)
+        else read_latest(apis, spec_id, read, deadline=deadline)
+        for (spec_id, _), read in versions.items()
     )
-    return dict(zip(versions, read, strict=True))
+    return dict(zip(versions, sources, strict=True))
 
 
 async def _computed(
     words: CallWords, *, apis: DerivedApis, deadline: CallDeadline
 ) -> DerivedAnswer:
     version = await _built(words.derive, words.sources.values(), apis=apis, deadline=deadline)
-    version = _with_reporters(version, words)
     async with derived_rows(
         apis.client, version, max_rows=apis.max_rows, deadline=deadline, storage=apis.storage
     ) as rows:
         _keep_source(version, rows, words=words, apis=apis)
-        await _store(version, rows, timeout_s=_time_for(STORE_WRITE_TIMEOUT_S, deadline))
-        moves: dict[Member, tuple[int, int]] = {}
-        if moves_places(words) and (ranking := _ranking_read(version, words)) is not None:
-            moves = await positions_of(
+        stored = asyncio.create_task(
+            _store(version, rows, timeout_s=_time_for(STORE_WRITE_TIMEOUT_S, deadline))
+        )
+        try:
+            moves: dict[Member, tuple[int, int]] = {}
+            if moves_places(words) and (ranking := _ranking_read(version, words)) is not None:
+                moves = await positions_of(
+                    rows,
+                    ranking=ranking,
+                    max_rows=apis.max_rows,
+                    timeout_s=_time_for(POSITIONS_TIMEOUT_S, deadline),
+                )
+            version = await with_covering_figure(
+                version,
                 rows,
-                ranking=ranking,
+                words=words,
                 max_rows=apis.max_rows,
                 timeout_s=_time_for(POSITIONS_TIMEOUT_S, deadline),
             )
-        version = await with_covering_figure(
-            version,
-            rows,
-            words=words,
-            max_rows=apis.max_rows,
-            timeout_s=_time_for(POSITIONS_TIMEOUT_S, deadline),
-        )
+            await stored
+        finally:
+            stored.cancel()
         return answer_of(version, rows, words=words, moves=moves)
 
 
@@ -275,25 +280,6 @@ def _time_for(limit_s: float, deadline: CallDeadline) -> float:
     return max(min(limit_s, deadline.remaining() - ANSWER_RESERVE_S), 0.0)
 
 
-def _with_reporters(version: DerivedVersion, words: CallWords) -> DerivedVersion:
-    """`version` with the warning of a total over several reporting organisations, where it
-    needs one and does not state it."""
-    sources = words.sources.values()
-    stated = any(warning.code == REPORTERS_SUMMED for warning in version.warnings)
-    if stated or not sums_reporters(words.derive.steps, sources):
-        return version
-    warned = reporters_of(sources)
-    added = (
-        DerivedWarning(code=warning["code"], severity=warning["severity"], detail=warning["detail"])
-        for warning in warned
-    )
-    return replace(
-        version,
-        warnings=(*version.warnings, *added),
-        facts={**version.facts, "warnings": [*(version.facts.get("warnings") or ()), *warned]},
-    )
-
-
 def _keep_source(
     version: DerivedVersion, rows: DerivedRows, *, words: CallWords, apis: DerivedApis
 ) -> None:
@@ -314,9 +300,7 @@ def _keep_source(
                 definition=definition_at(derive.depth, inputs=inputs, steps=derive.steps),
             ),
             columns=columns_of(words.sources.values()) | columns_by_word(rows.keys),
-            reporters=reporters_of(words.sources.values()),
             named=named_of(words.sources.values()),
-            summed=sums_reporters(derive.steps, words.sources.values()),
         )
     )
 

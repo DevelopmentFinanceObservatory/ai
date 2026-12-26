@@ -7,6 +7,7 @@ from urllib.parse import quote
 import httpx2
 
 from common.apis.errors import RESPONSE_INVALID, LiveApisError
+from common.apis.identity_view import is_version_2
 from common.apis.models import (
     FramePair,
     RenderingName,
@@ -108,6 +109,18 @@ def json_object(response: httpx2.Response, what: str) -> dict[str, Any]:
     if not isinstance(parsed, dict):
         raise invalid(response, what)
     return parsed
+
+
+def dataset_definition(response: httpx2.Response) -> dict[str, Any]:
+    """The identity version 2 definition a 200 of `GET /v2/datasets/{id}` (route 6) states.
+
+    Raises:
+        LiveApisError: The body is outside the contract (`response_invalid`).
+    """
+    definition = json_object(response, "dataset").get("definition")
+    if not isinstance(definition, dict) or not is_version_2(definition):
+        raise invalid(response, "dataset")
+    return definition
 
 
 def frame_pair(value: object) -> FramePair | None:

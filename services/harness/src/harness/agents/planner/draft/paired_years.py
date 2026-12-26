@@ -42,6 +42,8 @@ from harness.agents.planner.draft.model import (
 )
 
 _TWO_SIDED = (Op.SHARE_OF, Op.COMPARE, Op.JOIN)
+# The code of a read's problem where a step pairs it with latest years it does not share.
+LAST_NOT_SHARED = "last_not_shared"
 # No plan matches two spans of different years.
 _OTHER_MEANING = "If it compares different years, decline the ask"
 
@@ -138,9 +140,7 @@ def with_paired_years(draft: Draft, readings: Readings) -> tuple[Draft, list[Pro
                 f"{pair} pairs this read{stated} with the latest {last} years of {other}. "
                 f"If the question means the same years for both, {change}{added}. {_OTHER_MEANING}"
             )
-            problems.append(
-                Problem(read, "last", "last_not_shared", say, fix=tuple(map(_wire, fix)))
-            )
+            problems.append(Problem(read, "last", LAST_NOT_SHARED, say, fix=tuple(map(_wire, fix))))
     return paired, problems
 
 
@@ -194,6 +194,33 @@ def with_own_newest_years(draft: Draft, readings: Readings) -> tuple[Draft, dict
                 update |= {"id": copy, "ask": (), "picked": picked}
             steps.append(step.model_copy(update=update))
     return draft.model_copy(update={"steps": tuple(steps)}), copies
+
+
+def shares_apart(draft: Draft, readings: Readings) -> list[str]:
+    """The share steps of `draft` a `last_not_shared` problem is about whose reads cover
+    different years as they stand: one side its latest years, the other not. A read whose
+    years are unknown shows no difference."""
+    steps = {step.id: step for step in draft.steps}
+    apart: list[str] = []
+    for step in draft.steps:
+        if step.op is not Op.SHARE_OF:
+            continue
+        counted: set[bool] = set()
+        years: set[tuple[int | None, int | None]] = set()
+        for read in map(steps.__getitem__, _reads(steps, step)):
+            reading = readings.readings.get(str(read.spec))
+            start, end = _window(reading) or (None, None)
+            last = counted_last(read, reading) if reading is not None else None
+            end = year_of(read.to or "", latest=end) or end
+            start = year_of(read.from_ or "", latest=end) or start
+            if last is not None and end is not None:
+                start = end - last + 1
+            counted.add(last is not None)
+            years.add((start, end))
+        known = all(None not in span for span in years)
+        if known and len(counted) > 1 and len(years) > 1:
+            apart.append(step.id)
+    return apart
 
 
 def _counts_back(state: Lowering, read: str) -> bool:
@@ -357,7 +384,7 @@ def _fixed_problem(
         f"same years for both, {change}, and the result will not move with new data. "
         f"{_OTHER_MEANING}"
     )
-    return Problem(read, "last", "last_not_shared", say, fix=tuple(map(_wire, fix)))
+    return Problem(read, "last", LAST_NOT_SHARED, say, fix=tuple(map(_wire, fix)))
 
 
 def _reads(steps: Mapping[str, Step], step: Step) -> list[str]:

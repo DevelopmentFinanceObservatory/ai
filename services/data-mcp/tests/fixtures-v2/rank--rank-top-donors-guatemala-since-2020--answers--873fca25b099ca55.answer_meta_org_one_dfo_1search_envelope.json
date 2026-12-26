@@ -155,7 +155,7 @@
           "kind": "unit",
           "label": "Current US dollars",
           "node": "CurrencyUSD",
-          "origin": "asked"
+          "origin": "assumed"
         },
         {
           "kind": "source",
@@ -239,7 +239,7 @@
           "about": "unit:",
           "kind": "unit",
           "node": "CurrencyUSD",
-          "origin": "asked",
+          "origin": "assumed",
           "segment": "byline",
           "text": "Current US dollars"
         },

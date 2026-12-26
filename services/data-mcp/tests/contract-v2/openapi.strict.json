@@ -139,7 +139,7 @@
    "severity": "info"
   },
   "not_kept": {
-   "severity": "warn",
+   "severity": "info",
    "optional-params": [
     "version",
     "expires_at"
@@ -165,7 +165,7 @@
    ],
    "x-members": "The members of the group the answer left out. On a derived dataset, the group totals that the read of an input or one of its steps left out, the unallocated amounts a step left out, or the first 20 members a step left out of its input, wholly or in some years, for the reason kind states. Absent where the step reads several columns and each member it left out of some rows is in others, which combinations then names, and where the step has one line, so that it left out rows alone.",
    "x-combinations": "The first 20 combinations of members left out of a step that reads several columns, each one member of every column it reads, where kind is neither total nor residual.",
-   "x-kind": "total where a derived step, or the read of an input whose definition says nothing of the party, left out group totals, because they can include the amounts of other parties listed with them, residual where it left out amounts that name no single member, unmatched where a share, compare or join left out members one of its sides has and the other lacks in every period, period_unmatched where it left out members both of its sides have values for, in no common period, or zero_denominator where a quotient left out members its of is zero for in every period both sides have. some_periods_unmatched where a share, compare or join kept the members and left out the periods the other side has no value for, and some_zero_denominators where a quotient kept them and left out the periods its of is zero for. first_year_missing or last_year_missing where a growth left out members with no value in the first or the last period it reads, and no_rate where it can state no change for them, as from or to zero, between a negative and a positive value, or past the largest number. no_figure_in_period where a rank left out members with no value in its period. unit_missing where a step left out rows that state no unit, beside others that do. level_unknown where a filter on place_level left out places the graph gives no type, so that their level is not known. A published group that the code lists have as a total or as unallocated amounts is not among them.",
+   "x-kind": "total where a derived step, or the read of an input whose definition says nothing of the party, left out group totals, because they can include the amounts of other parties listed with them, residual where it left out amounts that name no single member, unmatched where a share, compare or join left out members one of its sides has and the other lacks in every period, period_unmatched where it left out members both of its sides have values for, in no common period, or zero_denominator where a quotient left out members its of is zero for in every period both sides have. some_periods_unmatched where a share, compare or join kept the members and left out the periods the other side has no value for, and some_zero_denominators where a quotient kept them and left out the periods its of is zero for. first_year_missing or last_year_missing where a growth left out members with no value in the first or the last period it reads, and no_rate where it can state no change for them, as from zero, to zero except in aid from a positive value, where a year without aid counts as zero and the change is -1, between a negative and a positive value, or past the largest number. no_figure_in_period where a rank left out members with no value in its period, or a filter that keeps the latest period alone left out named places or parties with no value in it. unit_missing where a step left out rows that state no unit, beside others that do. level_unknown where a filter on place_level left out places the graph gives no type, so that their level is not known. A published group that the code lists have as a total or as unallocated amounts is not among them.",
    "x-rows": "The number of rows left out, where kind is total, residual, some_periods_unmatched, some_zero_denominators or unit_missing. Where the read of an input left them out, it counts the rows of the whole input, of which one figure can read fewer. Any other kind leaves out every row of its members.",
    "x-input": "The input or step name the members come from, where kind is neither total nor residual. Where kind is total, the input that was read without them, with no step. Where kind is unmatched, some_periods_unmatched or unit_missing it can be the step's of, and otherwise it is the step's input.",
    "x-count": "How many members were left out, wholly or in some years, where kind is neither total nor residual. A step that reads several columns counts each combination of their members once.",
@@ -196,13 +196,20 @@
     "check",
     "cause"
    ],
-   "x-check": "What the value may misstate: series, where it adds up, averages or takes away the same amounts twice; years, where it adds the years of an amount at one date; share, where it is a share of a total without all of its part.",
+   "x-check": "What the value may misstate: series, where it adds up, averages or takes away the same amounts twice; years, where it adds the years of an amount at one date; share, where it is a share of a total without all of its part. Absent where a check could not be made, and where the warning says that two series at constant prices may have different base years.",
    "x-cause": "The cause that a new build of the same steps is refused with. Present only where the value surely counts amounts twice, in a version stored before such a step was refused, and no new calculation reads such a version.",
    "x-periods": "Of one series added over years, the first two of the years added. Of one amount that two sums added to each other both have, every period of it.",
    "x-inputs": "The names of the inputs whose rows have the series. Absent where the warning comes from an input, whose own definition has other names.",
    "x-members": "The two series a value adds up, averages or takes away although both include the same amounts, or may. The first includes the other where one of them does. One node where a value adds the years of one series. The part and then the whole where a share may not be of a whole that has its part, which are one node twice where the two sides have the same series. Each is a node of the graph under its own name, which can differ from what detail calls the amount, so a client uses members for ids and shows amounts or detail. A version built before amounts was stated names a share of one series once. Absent, with every other param, where the check could not be made.",
    "x-amounts": "The amounts that detail names, in its words and with its quotation marks, each with its place or party where detail gives one. They are in the order of members, but can be more or fewer: one series of two donors is one member and two amounts, and a series inside another can be a member that detail does not name. A side of a share without a name of its own is called by its place, such as the denominator. Absent where detail names no amount, and in a version built before amounts was stated.",
    "x-period": "The period of an amount both members include, as the rows state it. Absent where none is known."
+  },
+  "currency_not_yet_shared": {
+   "severity": "degraded",
+   "params": [
+    "places"
+   ],
+   "x-places": "The figure combines or compares several places in one currency for years before a place used it. The publisher converted those years at one fixed rate, so they do not compare the places correctly. Each of these places has in until its last year before the currency."
   },
   "measures_mixed": {
    "severity": "warn",
@@ -266,15 +273,23 @@
     "years_present",
     "members",
     "combinations",
-    "count"
+    "count",
+    "counted_as_zero",
+    "zero_year",
+    "latest_period",
+    "newer_period"
    ],
-   "x-step": "On a derived dataset, the as of the step that makes one value of several years and lacks a value in some of them. A warning on an answer carries no param.",
+   "x-step": "On a derived dataset, the as of the step that makes one value of several years and lacks a value in some of them, or of a growth that counts its first or last year as zero. A warning on an answer carries no param.",
    "x-input": "The input or step name the step reads.",
    "x-years": "How many years the step asks for. With period all, every year from the first to the last that any member has a value in. No years are stated for a step over values of several years each, such as a mean of every country's peak.",
-   "x-years_present": "How many of those years any member has a value in. A year counts where any period in it has a value.",
+   "x-years_present": "How many of those years any member has a value in. A year counts where any period in it has a value. Where a mean, a lowest value or a total counts a year without one as zero, that year is among them.",
    "x-members": "The first 20 members with a value in only some of the years_present. A year that no member has a value in counts against none of them. Each is counted over the years it has. Members that a sum, max or min adds together or picks from are not checked one by one, so a provider that stops reporting is not named in a total by recipient. Absent where the step reads several columns, which combinations then names, and where every member has a value in each of the years_present.",
    "x-combinations": "The first 20 combinations of members with a value in only some of the years_present, where the step reads several columns.",
-   "x-count": "How many members, or combinations of members, have a value in only some of the years_present."
+   "x-count": "How many members, or combinations of members, have a value in only some of the years_present.",
+   "x-counted_as_zero": "True on a warning of its own for a mean, a lowest value, or a total over years of aid: members, or combinations, are then those with no recorded aid in some of the years asked for, and each of those years counts as zero for them. A year does not count in which the donor reported nothing to the dataset, no donor has an amount under the codes asked for, or the source has only part of its figures, nor one before the first or after the last year in which the tables of the same publisher have aid to the recipient, and neither does a year that the input does not ask for.",
+   "x-zero_year": "On a warning of its own for a growth over aid, the first or the last year it reads, which counts as zero, by the conditions of counted_as_zero, for the members or combinations named, those with a first year of zero that it can state no relative change for among them. years and years_present are then both 2.",
+   "x-latest_period": "On a dataset or a derived dataset of the latest year, the latest period that the places or parties it names are read at, where some of them have a figure for a newer one, which can be a minority of them. members, or combinations, are then those that lack newer_period, and count is how many they are.",
+   "x-newer_period": "The newer period, which only some of them have a figure for."
   },
   "combinations_missing": {
    "severity": "warn",
@@ -442,6 +457,9 @@
   "unit_conversion_unavailable": {
    "severity": "degraded"
   },
+  "unit_not_as_stated": {
+   "severity": "degraded"
+  },
   "variable_text_entity_like": {
    "severity": "warn"
   },
@@ -472,18 +490,27 @@
     "codes",
     "code_count"
    ],
-   "x-reasons": "Why the rows have less than the definition asks for. countries_with_data where it names no place and the rows are of the countries with data alone, so a ranking or a total covers those and not all countries. years_without_data, places_without_data or series_without_data where the source has none for some of the years, places or series asked for. codes_without_data where a calculation adds up the codes of a definition and the source has no figure of some of them for some parties, and does not say whether that means zero. Absent on a version built before the reasons were stated, and on an answer. A calculation passes each reason on in a warning of its own, unless a filter names its places before any step reads the others. No filter clears one that its input passed on.",
-   "x-places": "With places_without_data, the first five of the places the definition names that the source has no data for. With codes_without_data, the first five of the places or parties that lack a code in one or more years.",
+   "x-reasons": "Why the rows have less than the definition asks for. countries_with_data where it names no place and the rows are of the countries with data alone, so a ranking or a total covers those and not all countries. years_without_data, places_without_data or series_without_data where the source has none for some of the years, places or series asked for. codes_without_data where a calculation adds up the codes of a definition and the source has no figure of some of them for some parties, and does not say whether that means zero. figures_known_wrong where figures of some places were left out because they are known to differ from their publisher's own. Absent on a version built before the reasons were stated, and on an answer. A calculation passes each reason on in a warning of its own, unless a filter names its places before any step reads the others. No filter clears one that its input passed on.",
+   "x-places": "With places_without_data, the first five of the places the definition names that the source has no data for. With figures_known_wrong, the first five of the places whose figures were left out in one or more years, each with those years in years. A calculation states only the years it reads of an input that is a dataset. With codes_without_data, the first five of the places or parties that lack a code in one or more years.",
    "x-combinations": "With codes_without_data, in place of places where the rows have several members of more than one role, the first five combinations of members that lack a code in one or more years.",
-   "x-count": "With places_without_data, how many such places there are. With codes_without_data, how many places or combinations lack a code.",
+   "x-count": "With places_without_data or figures_known_wrong, how many such places there are. With codes_without_data, how many places or combinations lack a code.",
    "x-codes": "With codes_without_data, the first five of the codes that some parties have no figure of, those that lack the most first.",
    "x-code_count": "With codes_without_data, how many such codes there are."
+  },
+  "figures_differ_from_source": {
+   "severity": "warn",
+   "params": [
+    "places",
+    "count"
+   ],
+   "x-places": "The first 20 places with figures that are served and known to differ from their publisher's own by more than 3%, each with those years in years. A calculation states only the years it reads of an input that is a dataset. A version built before the years were stated names them in detail alone.",
+   "x-count": "How many such places there are."
   },
   "empty_result": {
    "severity": "warn"
   },
   "enrichment_unavailable": {
-   "severity": "warn"
+   "severity": "info"
   },
   "facet_default_selected": {
    "severity": "warn"
@@ -504,6 +531,24 @@
    "severity": "info"
   },
   "stat_vars_summed": {
+   "severity": "info"
+  }
+ },
+ "x-caveat-kinds": {
+  "description": "The kinds of a description's caveats that are no warning code, each with its severity. A kind that is a warning code has the severity of that code under x-warning-codes. info marks a caveat that says nothing against the figures themselves.",
+  "estimated": {
+   "severity": "warn"
+  },
+  "provisional": {
+   "severity": "warn"
+  },
+  "break_in_series": {
+   "severity": "warn"
+  },
+  "coverage_gap": {
+   "severity": "warn"
+  },
+  "change_left_out": {
    "severity": "info"
   }
  },
@@ -743,7 +788,8 @@
   },
   "excluded_by_registry": {
    "status": 422,
-   "action": "stop"
+   "action": "stop",
+   "description": "The service does not serve the only data there is: the source registry does not admit it, or every figure asked for is known to differ from its publisher's own."
   },
   "recipe_not_declared": {
    "status": 422,
@@ -5548,7 +5594,7 @@
         {
          "kind": "period",
          "text": "1960 to 2024",
-         "origin": "asked",
+         "origin": "assumed",
          "about": "when:",
          "segment": "heading"
         },
@@ -5591,7 +5637,7 @@
         {
          "kind": "period",
          "label": "1960 to 2024",
-         "origin": "asked",
+         "origin": "assumed",
          "about": "when:"
         },
         {
@@ -5615,7 +5661,11 @@
         "series": 1,
         "rows": 65,
         "rows_exact": true,
-        "gaps_known": false
+        "gaps_known": false,
+        "years_with_data": {
+         "from": 1960,
+         "to": 2024
+        }
        },
        "members": {
         "count": 5,
@@ -5759,7 +5809,7 @@
         {
          "kind": "period",
          "text": "1960 to 2024",
-         "origin": "asked",
+         "origin": "assumed",
          "about": "when:",
          "segment": "heading"
         },
@@ -5777,7 +5827,7 @@
          "kind": "unit",
          "text": "Current US dollars",
          "node": "USDollar",
-         "origin": "asked",
+         "origin": "assumed",
          "about": "unit:",
          "segment": "byline"
         },
@@ -5815,14 +5865,14 @@
         {
          "kind": "period",
          "label": "1960 to 2024",
-         "origin": "asked",
+         "origin": "assumed",
          "about": "when:"
         },
         {
          "kind": "unit",
          "node": "USDollar",
          "label": "Current US dollars",
-         "origin": "asked",
+         "origin": "assumed",
          "about": "unit:"
         },
         {
@@ -5846,7 +5896,11 @@
         "series": 1,
         "rows": 65,
         "rows_exact": true,
-        "gaps_known": false
+        "gaps_known": false,
+        "years_with_data": {
+         "from": 1960,
+         "to": 2024
+        }
        },
        "members": {
         "count": 1,
@@ -7405,6 +7459,30 @@
     },
     "additionalProperties": false
    },
+   "PlaceWithYears": {
+    "type": "object",
+    "description": "A place that a warning names. years are the calendar years of its figures that the warning is about, on a warning of figures known to differ from their publisher's own.",
+    "required": [
+     "id",
+     "label"
+    ],
+    "properties": {
+     "id": {
+      "$ref": "#/components/schemas/NodeId"
+     },
+     "label": {
+      "type": "string"
+     },
+     "years": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+       "type": "integer"
+      }
+     }
+    },
+    "additionalProperties": false
+   },
    "Coverage": {
     "type": "object",
     "description": "from and to are calendar years. For a series of months or quarters they are the years of its first and last period, and preview.period, on a part that has a preview, states the latest period.",
@@ -7491,6 +7569,32 @@
      },
      "gaps_known": {
       "type": "boolean"
+     },
+     "years_with_data": {
+      "type": "object",
+      "required": [
+       "from",
+       "to"
+      ],
+      "description": "The calendar years the part's series hold data in, whatever window the part reads, so a part of one year states the other years it could read. Years left out as partly reported or projected (held_back) are not among them, nor are years a unit conversion leaves out. Absent on a version, and on a part whose years are not known.",
+      "properties": {
+       "from": {
+        "type": "integer",
+        "description": "The first year with data."
+       },
+       "to": {
+        "type": "integer",
+        "description": "The last year with data."
+       },
+       "gap_years": {
+        "type": "array",
+        "items": {
+         "type": "integer"
+        },
+        "description": "The years between from and to with no data, in order, empty when there are none. A year in which a monthly or quarterly series has any period with data is no gap. Absent only when gaps_known is false, where some years between from and to may have no data."
+       }
+      },
+      "additionalProperties": false
      }
     },
     "additionalProperties": false
@@ -7508,7 +7612,8 @@
       "type": "string"
      },
      "reason": {
-      "type": "string"
+      "type": "string",
+      "description": "Why the part offers this reading, as a code. name_ambiguous: a name in the question, of a place or a sector, has several meanings, and this is one of them, so the choice is the user's. structural: it differs from the first reading only in a stat type, price basis or denominator the question leaves open. nominated: another reading of the question's words. twin: an equal series of the first reading, which has no data. direction: the same reading with the place on the other side of the flow, where the question gives no direction. breakdown: the same measure split another way, or an exchange rate into another currency the question names or can mean. Absent on the reading DFO ranks first, except with name_ambiguous, which every candidate of its part has. A client that does not know the code reads the sentence."
      },
      "assumptions": {
       "type": "array",
@@ -7837,7 +7942,8 @@
              "years_without_data",
              "places_without_data",
              "series_without_data",
-             "codes_without_data"
+             "codes_without_data",
+             "figures_known_wrong"
             ]
            }
           },
@@ -7846,7 +7952,7 @@
            "minItems": 1,
            "maxItems": 5,
            "items": {
-            "$ref": "#/components/schemas/LabelledNode"
+            "$ref": "#/components/schemas/PlaceWithYears"
            }
           },
           "combinations": {
@@ -7874,6 +7980,48 @@
            }
           },
           "code_count": {
+           "type": "integer",
+           "minimum": 1
+          }
+         }
+        }
+       }
+      }
+     },
+     {
+      "if": {
+       "properties": {
+        "code": {
+         "enum": [
+          "figures_differ_from_source"
+         ]
+        }
+       },
+       "required": [
+        "code"
+       ]
+      },
+      "then": {
+       "required": [
+        "params"
+       ],
+       "properties": {
+        "params": {
+         "type": "object",
+         "required": [
+          "places",
+          "count"
+         ],
+         "properties": {
+          "places": {
+           "type": "array",
+           "minItems": 1,
+           "maxItems": 20,
+           "items": {
+            "$ref": "#/components/schemas/PlaceWithYears"
+           }
+          },
+          "count": {
            "type": "integer",
            "minimum": 1
           }
@@ -7943,17 +8091,34 @@
        ]
       },
       "then": {
-       "description": "A derived dataset states how many of the years a step asks for have a value, and which members have a value in only some of those.",
+       "description": "A derived dataset states how many of the years a step asks for have a value, and which members have a value in only some of those. A dataset or a derived dataset whose latest period is older than another that some of the named members lack states both periods and those members instead.",
        "properties": {
         "params": {
          "type": "object",
-         "required": [
-          "step",
-          "input",
-          "years",
-          "years_present"
+         "anyOf": [
+          {
+           "required": [
+            "step",
+            "input",
+            "years",
+            "years_present"
+           ]
+          },
+          {
+           "required": [
+            "latest_period",
+            "newer_period",
+            "count"
+           ]
+          }
          ],
          "properties": {
+          "latest_period": {
+           "type": "string"
+          },
+          "newer_period": {
+           "type": "string"
+          },
           "step": {
            "type": "string"
           },
@@ -7962,7 +8127,7 @@
           },
           "years": {
            "type": "integer",
-           "minimum": 2
+           "minimum": 1
           },
           "years_present": {
            "type": "integer",
@@ -7991,6 +8156,13 @@
           "count": {
            "type": "integer",
            "minimum": 1
+          },
+          "counted_as_zero": {
+           "type": "boolean",
+           "const": true
+          },
+          "zero_year": {
+           "type": "integer"
           }
          }
         }
@@ -8074,6 +8246,59 @@
           "count": {
            "type": "integer",
            "minimum": 1
+          }
+         }
+        }
+       }
+      }
+     },
+     {
+      "if": {
+       "properties": {
+        "code": {
+         "enum": [
+          "currency_not_yet_shared"
+         ]
+        }
+       },
+       "required": [
+        "code"
+       ]
+      },
+      "then": {
+       "description": "A derived dataset names every place whose amounts are of years before it used their currency.",
+       "required": [
+        "params"
+       ],
+       "properties": {
+        "params": {
+         "type": "object",
+         "required": [
+          "places"
+         ],
+         "properties": {
+          "places": {
+           "type": "array",
+           "minItems": 1,
+           "items": {
+            "type": "object",
+            "required": [
+             "id",
+             "label",
+             "until"
+            ],
+            "properties": {
+             "id": {
+              "$ref": "#/components/schemas/NodeId"
+             },
+             "label": {
+              "type": "string"
+             },
+             "until": {
+              "type": "integer"
+             }
+            }
+           }
           }
          }
         }
@@ -12151,6 +12376,70 @@
       ],
       "description": "Of a derived version whose rows divide amounts in native units of money, the prices of those units. Absent where they are several or not known."
      },
+     "written_amounts": {
+      "type": "object",
+      "description": "Of a derived version, the currency and prices of the amounts under each computed variable, by the variable's id. A variable computed from amounts of several kinds, or of a kind not known, has none.",
+      "propertyNames": {
+       "pattern": "^(ops|spec)_[0-9a-f]{32}$"
+      },
+      "additionalProperties": {
+       "type": "object",
+       "required": [
+        "currency",
+        "prices"
+       ],
+       "additionalProperties": false,
+       "properties": {
+        "currency": {
+         "enum": [
+          "USD",
+          "international",
+          "local",
+          "not_known"
+         ]
+        },
+        "prices": {
+         "enum": [
+          "current",
+          "constant",
+          "not_known"
+         ]
+        },
+        "collection": {
+         "type": "string"
+        },
+        "base_year": {
+         "type": "integer"
+        }
+       }
+      }
+     },
+     "sums_cover_years": {
+      "type": "boolean",
+      "const": true,
+      "description": "Of a derived version, that the period of a sum over years reaches over the years without a row that are next to those with one and count as zero for every line it adds, as years_reported states them. A version without this member has the period of the years with a row alone."
+     },
+     "years_reported": {
+      "type": "object",
+      "description": "Of a derived version, the years in which donors reported aid, which a mean, a lowest value, or a total over years of aid, or a growth in its first or last year, counts as zero where a line has no row, as the first and last year of each run. They are by the version that has the amounts, then by the ids of the donors, an empty name for every donor. Where a line has some of the codes of that version, an entry by the ids of those codes has the years in which any donor has an amount under them, and a year counts only where both have it. An entry by \"to \" and the id of a recipient has the first and last year of aid to it in any table of the same publisher, and no year outside them counts. It is empty for a recipient the tables do not list, and absent from a version that did not read it. Empty where no step counts such a year. A version without this member read the years with a row alone.",
+      "propertyNames": {
+       "pattern": "^cv_[0-9a-f]{32}$"
+      },
+      "additionalProperties": {
+       "type": "object",
+       "additionalProperties": {
+        "type": "array",
+        "items": {
+         "type": "array",
+         "minItems": 2,
+         "maxItems": 2,
+         "items": {
+          "type": "integer"
+         }
+        }
+       }
+      }
+     },
      "written_by": {
       "type": "object",
       "description": "Of a derived version, the name of the step that wrote the rows under each computed variable, by the variable's id. A component names its variables by it.",
@@ -12417,7 +12706,7 @@
      },
      "resolved_periods": {
       "type": "object",
-      "description": "What relative periods resolved to. A derived dataset resolves them once for its whole tree by the rule half1, the newest period that at least half of the series of every input that a step with a relative period reads, directly or through the steps under it, hold, and every relative period of the tree counts from it. Two inputs that a step matches by columns are counted as pairs, each with the periods that both sides hold, so the period is one that at least half of the pairs have on both sides. A rebuild resolves them the same way. A version whose tree has no relative period but a growth start the build chose states from alone.",
+      "description": "What relative periods resolved to. A derived dataset resolves them once for its whole tree by the rule half1, the newest period that at least half of the series of every input that a step with a relative period reads, directly or through the steps under it, hold, and every relative period of the tree counts from it. Two inputs that a step matches by columns are counted as pairs, each with the periods that both sides hold, so the period is one that at least half of the pairs have on both sides, also where one of the two inputs alone is read through a relative period and the other keeps its years. Where a definition or a filter lists 2 to 16 places or parties, the reader names them, and the rule is named1, the newest such period that every one of them has, where it is no more than 5 years older than the one half1 gives. Where half1 gives no period, or one more than 5 years older than the newest any of the named has, it is the newest that all of them with a value in those 5 years have, and the others are left out. A year without a row that counts as zero, in which another series of the input has a row, is one they have, and the rows of that year then state the zero. A longer list, or a role left open, is a group, for which half1 stands. Where no period meets the pairs or the names, the period is the one the rule gives without them, and left_out has the series that lack it. A rebuild resolves them the same way. A version whose tree has no relative period but a growth start the build chose states from alone.",
       "dependentRequired": {
        "period": [
         "rule",
@@ -12430,6 +12719,11 @@
        "left_out": [
         "period",
         "rule"
+       ],
+       "newer": [
+        "period",
+        "rule",
+        "left_out"
        ]
       },
       "anyOf": [
@@ -12451,7 +12745,7 @@
        },
        "rule": {
         "type": "string",
-        "description": "The rule that chose the period, half1 for a derived dataset."
+        "description": "The rule that chose the period, for a derived dataset half1 or, where every named place or party with a recent value has the period and half1 alone would give another or none, named1."
        },
        "left_out": {
         "type": "array",
@@ -12472,6 +12766,32 @@
          },
          "additionalProperties": false
         }
+       },
+       "newer": {
+        "type": "object",
+        "description": "The later period that half1 alone gives, or the newest any of the named has where half1 gives none or one more than 5 years older, where the period is an older one because some of the named places or parties have no value in it. A warning date_coverage_partial names them.",
+        "required": [
+         "period",
+         "without"
+        ],
+        "properties": {
+         "period": {
+          "type": "string"
+         },
+         "without": {
+          "type": "array",
+          "minItems": 1,
+          "description": "The ids of each named place or party without a value in that later period, or of each combination of them.",
+          "items": {
+           "type": "array",
+           "minItems": 1,
+           "items": {
+            "type": "string"
+           }
+          }
+         }
+        },
+        "additionalProperties": false
        },
        "from": {
         "type": "object",
@@ -14355,9 +14675,17 @@
         "items": {
          "$ref": "#/components/schemas/FrameRow"
         }
+       },
+       "ordinal": {
+        "const": true,
+        "description": "The values are ranks, 1 being first. A line chart has rank 1 at the top. A bar chart with no order of its own has rank 1 first. Absent where the values are not ranks, where only some of them are, and where the steps that made them cannot be read."
        }
       },
       "additionalProperties": false
+     },
+     "description": {
+      "$ref": "#/components/schemas/Description",
+      "description": "What the component shows and how its figures were made, down to the sources. Stated by the JSON read of one component and on the drawn items of a page read with expand=items, for a component whose select has an intent. Absent in a listing or a write response, on a note, a page, a source card or a citation, where none can be made, and on the last items of a page whose response would otherwise be too large. A component whose version stores no description can also be without one, where making it takes too long."
      },
      "cite_as": {
       "type": "string",
@@ -14410,6 +14738,915 @@
      }
     },
     "additionalProperties": false
+   },
+   "Description": {
+    "type": "object",
+    "required": [
+     "describes",
+     "title",
+     "about",
+     "sources",
+     "freshness",
+     "steps",
+     "cite",
+     "caveats",
+     "gaps",
+     "built_from"
+    ],
+    "description": "What a component that shows data holds and how its figures were made, in sentences ready to show. A member that is null or absent and named in gaps is unknown. One that is not named there is one the data states none of. A live component's description has the form of any other, and drawn_on and history of the component state what it draws.",
+    "properties": {
+     "describes": {
+      "type": "object",
+      "required": [
+       "kind",
+       "component_id",
+       "revision"
+      ],
+      "description": "The component and the revision that are described.",
+      "properties": {
+       "kind": {
+        "const": "card_revision"
+       },
+       "component_id": {
+        "$ref": "#/components/schemas/ComponentId"
+       },
+       "revision": {
+        "type": "integer",
+        "minimum": 1
+       }
+      },
+      "additionalProperties": false
+     },
+     "title": {
+      "type": "string",
+      "description": "The title of the data the component draws."
+     },
+     "lead": {
+      "type": [
+       "string",
+       "null"
+      ],
+      "description": "One sentence with the latest figure drawn, its series and its period."
+     },
+     "about": {
+      "type": "object",
+      "required": [
+       "drawn",
+       "unit"
+      ],
+      "description": "What the component shows. measure and fixed are present only where the component draws a dataset, and a calculation has neither.",
+      "properties": {
+       "measure": {
+        "description": "What the values count.",
+        "oneOf": [
+         {
+          "type": "null"
+         },
+         {
+          "type": "object",
+          "required": [
+           "label",
+           "definition"
+          ],
+          "properties": {
+           "ref": {
+            "type": "string"
+           },
+           "label": {
+            "type": "string"
+           },
+           "definition": {
+            "type": [
+             "string",
+             "null"
+            ]
+           },
+           "at_mint": {
+            "$ref": "#/components/schemas/DescriptionAtMint"
+           }
+          },
+          "additionalProperties": false
+         }
+        ]
+       },
+       "fixed": {
+        "type": "array",
+        "maxItems": 32,
+        "description": "The properties that have one value in the whole dataset, other than those the measure names.",
+        "items": {
+         "type": "object",
+         "required": [
+          "property",
+          "value"
+         ],
+         "properties": {
+          "property": {
+           "$ref": "#/components/schemas/DescriptionRef"
+          },
+          "value": {
+           "type": "object",
+           "required": [
+            "label"
+           ],
+           "properties": {
+            "ref": {
+             "type": "string"
+            },
+            "label": {
+             "type": "string"
+            },
+            "definition": {
+             "type": "string"
+            },
+            "at_mint": {
+             "$ref": "#/components/schemas/DescriptionAtMint"
+            }
+           },
+           "additionalProperties": false
+          }
+         },
+         "additionalProperties": false
+        }
+       },
+       "drawn": {
+        "type": "object",
+        "required": [
+         "dimensions",
+         "series"
+        ],
+        "description": "How much of the version the component draws.",
+        "properties": {
+         "series": {
+          "type": [
+           "integer",
+           "null"
+          ],
+          "minimum": 0
+         },
+         "period": {
+          "$ref": "#/components/schemas/DescriptionSpan"
+         },
+         "dimensions": {
+          "type": "array",
+          "description": "Each property that varies in the version, with how many of its values the component draws. values lists them where they are few.",
+          "items": {
+           "type": "object",
+           "required": [
+            "property",
+            "count"
+           ],
+           "properties": {
+            "property": {
+             "$ref": "#/components/schemas/DescriptionRef"
+            },
+            "count": {
+             "type": [
+              "integer",
+              "null"
+             ],
+             "minimum": 0
+            },
+            "of": {
+             "type": [
+              "integer",
+              "null"
+             ],
+             "minimum": 0,
+             "description": "How many values the version holds."
+            },
+            "values": {
+             "type": "array",
+             "items": {
+              "type": "object",
+              "required": [
+               "ref",
+               "label"
+              ],
+              "properties": {
+               "ref": {
+                "type": "string"
+               },
+               "label": {
+                "type": "string"
+               },
+               "at_mint": {
+                "$ref": "#/components/schemas/DescriptionAtMint"
+               },
+               "definition": {
+                "type": "string"
+               },
+               "source_codes": {
+                "$ref": "#/components/schemas/DescriptionSourceCodes"
+               }
+              },
+              "additionalProperties": false
+             }
+            }
+           },
+           "additionalProperties": false
+          }
+         }
+        },
+        "additionalProperties": false
+       },
+       "unit": {
+        "$ref": "#/components/schemas/DescriptionUnit"
+       },
+       "source_codes": {
+        "$ref": "#/components/schemas/DescriptionSourceCodes"
+       }
+      },
+      "additionalProperties": false
+     },
+     "sources": {
+      "type": "array",
+      "maxItems": 64,
+      "description": "The sources of the data, and the dataset that a share divides its parts by.",
+      "items": {
+       "type": "object",
+       "required": [
+        "ref",
+        "label"
+       ],
+       "properties": {
+        "ref": {
+         "type": [
+          "string",
+          "null"
+         ],
+         "description": "The source's id in the graph, or the id of a dataset (spec_)."
+        },
+        "label": {
+         "type": "string"
+        },
+        "at_mint": {
+         "$ref": "#/components/schemas/DescriptionAtMint"
+        },
+        "publisher": {
+         "type": [
+          "string",
+          "null"
+         ]
+        },
+        "licence": {
+         "type": [
+          "string",
+          "null"
+         ]
+        },
+        "series": {
+         "type": [
+          "integer",
+          "null"
+         ],
+         "minimum": 0
+        },
+        "content_version": {
+         "$ref": "#/components/schemas/VersionId",
+         "description": "Present only where the source is a dataset."
+        },
+        "documentation": {
+         "type": "string",
+         "description": "The link to the source's node in the graph."
+        },
+        "description": {
+         "type": "string",
+         "description": "The link to the version of the dataset."
+        }
+       },
+       "additionalProperties": false
+      }
+     },
+     "freshness": {
+      "type": "object",
+      "required": [
+       "latest_period",
+       "series_reaching_it",
+       "estimated_values",
+       "provisional_values"
+      ],
+      "description": "How recent and how complete the figures drawn are.",
+      "properties": {
+       "latest_period": {
+        "type": [
+         "string",
+         "null"
+        ]
+       },
+       "series_reaching_it": {
+        "type": [
+         "integer",
+         "null"
+        ],
+        "minimum": 0
+       },
+       "estimated_values": {
+        "type": [
+         "integer",
+         "null"
+        ],
+        "minimum": 0
+       },
+       "provisional_values": {
+        "type": [
+         "integer",
+         "null"
+        ],
+        "minimum": 0
+       },
+       "partial_periods": {
+        "type": [
+         "array",
+         "null"
+        ],
+        "description": "The periods for which a source held only part of the data when it was read.",
+        "items": {
+         "type": "object",
+         "required": [
+          "source",
+          "period"
+         ],
+         "properties": {
+          "source": {
+           "$ref": "#/components/schemas/DescriptionRef"
+          },
+          "period": {
+           "type": "string"
+          }
+         },
+         "additionalProperties": false
+        }
+       },
+       "inputs": {
+        "type": "array",
+        "maxItems": 64,
+        "items": {
+         "$ref": "#/components/schemas/DescriptionInput"
+        }
+       }
+      },
+      "additionalProperties": false
+     },
+     "steps": {
+      "type": [
+       "array",
+       "null"
+      ],
+      "description": "What was done to the data, in order, from the datasets read to the figures drawn. The steps of a calculation under this one come first.",
+      "items": {
+       "$ref": "#/components/schemas/DescriptionStep"
+      }
+     },
+     "cite": {
+      "type": "object",
+      "required": [
+       "title",
+       "text"
+      ],
+      "description": "How to cite the figures.",
+      "properties": {
+       "title": {
+        "type": "string"
+       },
+       "text": {
+        "type": "string",
+        "description": "The citation in one line."
+       },
+       "id": {
+        "$ref": "#/components/schemas/SpecId"
+       },
+       "content_version": {
+        "$ref": "#/components/schemas/VersionId"
+       },
+       "retrieved": {
+        "type": "string",
+        "format": "date"
+       },
+       "data": {
+        "type": "string",
+        "description": "The link to the version drawn."
+       },
+       "component_id": {
+        "$ref": "#/components/schemas/ComponentId"
+       },
+       "revision": {
+        "type": "integer",
+        "minimum": 1
+       },
+       "inputs": {
+        "type": "array",
+        "maxItems": 64,
+        "minItems": 1,
+        "description": "The datasets a calculation was made from. Present, with one or more, on every component that draws a calculation, and absent on every other. A client tells by it whether DFO computed the figures.",
+        "items": {
+         "$ref": "#/components/schemas/DescriptionInput"
+        }
+       }
+      },
+      "additionalProperties": false
+     },
+     "caveats": {
+      "type": "array",
+      "maxItems": 50,
+      "description": "What to keep in mind. A caveat that repeats one of the component's warnings has the code of that warning as its kind and its detail as its text, and appears once. A warning that the figures are not in the unit stated for them, unit_not_as_stated or, on an older version, unit_conversion_unavailable, is always among the caveats.",
+      "items": {
+       "type": "object",
+       "required": [
+        "kind",
+        "text",
+        "severity"
+       ],
+       "properties": {
+        "kind": {
+         "type": "string",
+         "enum": [
+          "estimated",
+          "provisional",
+          "break_in_series",
+          "coverage_gap",
+          "reporters_summed",
+          "reporters_combined",
+          "change_left_out",
+          "places_or_donors_overlap",
+          "official_donors_read",
+          "deflator_projected",
+          "currency_unmapped_omitted",
+          "deflator_missing_omitted",
+          "withheld_by_registry",
+          "un_system_unavailable",
+          "unit_conversion_unavailable",
+          "unit_not_as_stated"
+         ],
+         "description": "What the caveat is about. A client shows the text of a kind it does not know."
+        },
+        "text": {
+         "type": "string"
+        },
+        "severity": {
+         "type": "string",
+         "enum": [
+          "info",
+          "warn",
+          "degraded"
+         ],
+         "description": "Whether the caveat concerns the figures themselves. info does not, and every other value does. It is declared for each kind under x-caveat-kinds or x-warning-codes, and a caveat that repeats a warning has the severity of that warning. A severity the client does not know reads as warn."
+        },
+        "series": {
+         "type": "array",
+         "items": {
+          "$ref": "#/components/schemas/DescriptionRef"
+         }
+        },
+        "entities": {
+         "type": "array",
+         "items": {
+          "$ref": "#/components/schemas/DescriptionRef"
+         }
+        },
+        "periods": {
+         "type": "array",
+         "items": {
+          "type": "string"
+         }
+        },
+        "step": {
+         "type": "string",
+         "description": "The id of the step the caveat is about."
+        },
+        "reason": {
+         "type": "string"
+        },
+        "count": {
+         "type": "integer",
+         "minimum": 0
+        }
+       },
+       "additionalProperties": false
+      }
+     },
+     "gaps": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+       "type": "string"
+      },
+      "description": "The members that are unknown, as dotted paths into this description. An item of a list is named by its place from 0, and a step by its id. A version made before its description was stored has steps without counts, and each count it lacks is named here."
+     },
+     "built_from": {
+      "type": "object",
+      "required": [
+       "facts_schema",
+       "vocabulary"
+      ],
+      "properties": {
+       "facts_schema": {
+        "type": "integer",
+        "minimum": 1
+       },
+       "vocabulary": {
+        "type": "string",
+        "description": "An id that changes when the names or definitions used change."
+       }
+      },
+      "additionalProperties": false
+     }
+    },
+    "additionalProperties": false
+   },
+   "DescriptionAtMint": {
+    "const": true,
+    "description": "Present where the name is the one stored when the data was prepared."
+   },
+   "DescriptionSourceCodes": {
+    "type": "array",
+    "description": "The codes under which the sources publish the figures drawn. exact is true where the code covers all of them.",
+    "items": {
+     "type": "object",
+     "required": [
+      "provenance",
+      "code"
+     ],
+     "properties": {
+      "provenance": {
+       "type": "string"
+      },
+      "code": {
+       "type": "string"
+      },
+      "exact": {
+       "const": true
+      }
+     },
+     "additionalProperties": false
+    }
+   },
+   "DescriptionRef": {
+    "type": "object",
+    "required": [
+     "ref"
+    ],
+    "description": "A named thing. label is absent only within a step, where the name is unknown.",
+    "properties": {
+     "ref": {
+      "type": "string"
+     },
+     "label": {
+      "type": "string"
+     },
+     "at_mint": {
+      "$ref": "#/components/schemas/DescriptionAtMint"
+     }
+    },
+    "additionalProperties": false
+   },
+   "DescriptionSpan": {
+    "type": "object",
+    "required": [
+     "start",
+     "end"
+    ],
+    "properties": {
+     "start": {
+      "type": "string"
+     },
+     "end": {
+      "type": "string"
+     },
+     "grain": {
+      "type": "string"
+     }
+    },
+    "additionalProperties": false
+   },
+   "DescriptionUnit": {
+    "type": [
+     "object",
+     "null"
+    ],
+    "description": "The unit of the figures, the same one the rows name. A ratio states its numerator and its denominator and no label of its own. Null where the data declares none, though the rows can name one, and where the rows are in several units.",
+    "properties": {
+     "ref": {
+      "type": "string"
+     },
+     "label": {
+      "type": "string"
+     },
+     "at_mint": {
+      "$ref": "#/components/schemas/DescriptionAtMint"
+     },
+     "currency": {
+      "type": "string",
+      "description": "The ISO 4217 code of the money."
+     },
+     "prices": {
+      "type": "string",
+      "enum": [
+       "current",
+       "constant"
+      ]
+     },
+     "base_year": {
+      "type": "integer",
+      "description": "The year whose prices constant prices are in."
+     },
+     "deflation_basis": {
+      "type": "string"
+     },
+     "numerator": {
+      "$ref": "#/components/schemas/DescriptionUnitSide"
+     },
+     "denominator": {
+      "$ref": "#/components/schemas/DescriptionUnitSide"
+     }
+    }
+   },
+   "DescriptionUnitSide": {
+    "type": "object",
+    "description": "One side of a ratio, a unit or the variable it counts.",
+    "properties": {
+     "ref": {
+      "type": "string"
+     },
+     "label": {
+      "type": "string"
+     },
+     "at_mint": {
+      "$ref": "#/components/schemas/DescriptionAtMint"
+     },
+     "currency": {
+      "type": "string",
+      "description": "The ISO 4217 code of the money."
+     },
+     "prices": {
+      "type": "string",
+      "enum": [
+       "current",
+       "constant"
+      ]
+     },
+     "base_year": {
+      "type": "integer",
+      "description": "The year whose prices constant prices are in."
+     },
+     "deflation_basis": {
+      "type": "string"
+     },
+     "stat_var": {
+      "type": "string"
+     }
+    },
+    "additionalProperties": false
+   },
+   "DescriptionInput": {
+    "type": "object",
+    "required": [
+     "id",
+     "content_version"
+    ],
+    "description": "A dataset that was read, at the version that was read.",
+    "properties": {
+     "id": {
+      "oneOf": [
+       {
+        "$ref": "#/components/schemas/SpecId"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "content_version": {
+      "$ref": "#/components/schemas/VersionId"
+     },
+     "label": {
+      "type": "string",
+      "description": "The name of the dataset. For what a calculation reads, it is the name that the calculation's build gave it, which can differ from the dataset's title today."
+     }
+    },
+    "additionalProperties": false
+   },
+   "DescriptionStep": {
+    "type": "object",
+    "required": [
+     "id",
+     "op",
+     "text"
+    ],
+    "description": "One step. text is its sentence, and the other members are the facts the sentence states. A client that does not know an op, or a member, shows the text.",
+    "properties": {
+     "id": {
+      "type": "string"
+     },
+     "op": {
+      "type": "string"
+     },
+     "text": {
+      "type": "string"
+     },
+     "input": {
+      "$ref": "#/components/schemas/DescriptionStepInput"
+     },
+     "inputs": {
+      "type": "object",
+      "description": "What a step with more than one input reads, by role, such as numerator and denominator.",
+      "additionalProperties": {
+       "$ref": "#/components/schemas/DescriptionStepInput"
+      }
+     },
+     "stat_var": {
+      "type": "string",
+      "description": "The variable the step writes."
+     },
+     "policy": {
+      "type": "string"
+     },
+     "params": {
+      "type": "object"
+     },
+     "options": {
+      "type": "object"
+     },
+     "kept": {
+      "type": "object",
+      "description": "How much the step kept, by what is counted, such as entities and periods.",
+      "additionalProperties": {
+       "type": "integer",
+       "minimum": 0
+      }
+     },
+     "left_out": {
+      "type": "array",
+      "description": "What the step left out, with how much and why.",
+      "items": {
+       "type": "object",
+       "required": [
+        "reason",
+        "count",
+        "of"
+       ],
+       "properties": {
+        "reason": {
+         "type": "string"
+        },
+        "count": {
+         "type": "integer",
+         "minimum": 0
+        },
+        "of": {
+         "type": "string",
+         "enum": [
+          "entities",
+          "periods",
+          "entity_periods",
+          "pooled_entities"
+         ]
+        },
+        "role": {
+         "type": "string"
+        },
+        "unranked_members": {
+         "type": "integer",
+         "minimum": 0
+        },
+        "undeclared_totals": {
+         "type": "integer",
+         "minimum": 0
+        }
+       },
+       "additionalProperties": false
+      }
+     },
+     "period_coverage": {
+      "type": "array",
+      "description": "How many entities the figure of each period covers.",
+      "items": {
+       "type": "object",
+       "required": [
+        "period",
+        "entities"
+       ],
+       "properties": {
+        "period": {
+         "type": "string"
+        },
+        "entities": {
+         "type": "integer",
+         "minimum": 0
+        }
+       },
+       "additionalProperties": false
+      }
+     },
+     "entity_coverage": {
+      "type": "array",
+      "description": "How many of the periods each ranked entity has.",
+      "items": {
+       "type": "object",
+       "required": [
+        "entity",
+        "periods",
+        "of"
+       ],
+       "properties": {
+        "entity": {
+         "$ref": "#/components/schemas/DescriptionRef"
+        },
+        "periods": {
+         "type": "integer",
+         "minimum": 0
+        },
+        "of": {
+         "type": "integer",
+         "minimum": 0
+        }
+       },
+       "additionalProperties": false
+      }
+     },
+     "choice": {
+      "type": "object",
+      "required": [
+       "chosen",
+       "others",
+       "ranking"
+      ],
+      "description": "The source that was read where several state the same figures, and those left aside.",
+      "properties": {
+       "chosen": {
+        "$ref": "#/components/schemas/DescriptionRef"
+       },
+       "others": {
+        "type": "array",
+        "items": {
+         "$ref": "#/components/schemas/DescriptionRef"
+        }
+       },
+       "ranking": {
+        "type": "array",
+        "items": {
+         "type": "string"
+        }
+       }
+      },
+      "additionalProperties": false
+     },
+     "summed": {
+      "type": "object",
+      "required": [
+       "count",
+       "variables"
+      ],
+      "description": "How many variables were added. variables is empty where they have no names to show.",
+      "properties": {
+       "count": {
+        "type": "integer",
+        "minimum": 0
+       },
+       "variables": {
+        "type": "array",
+        "items": {
+         "$ref": "#/components/schemas/DescriptionRef"
+        }
+       }
+      },
+      "additionalProperties": false
+     },
+     "sides": {
+      "type": "object",
+      "description": "The entities that each side of a comparison holds, by role and then by property.",
+      "additionalProperties": {
+       "type": "object",
+       "additionalProperties": {
+        "type": "string"
+       }
+      }
+     },
+     "reporters_summed": {
+      "const": true
+     },
+     "reporters_combined": {
+      "type": "integer",
+      "minimum": 2
+     },
+     "converted_from": {
+      "$ref": "#/components/schemas/DescriptionUnit"
+     },
+     "unit": {
+      "$ref": "#/components/schemas/DescriptionUnit"
+     }
+    },
+    "additionalProperties": false
+   },
+   "DescriptionStepInput": {
+    "description": "The dataset a step reads, or the id of the earlier step whose result it reads.",
+    "oneOf": [
+     {
+      "type": "string"
+     },
+     {
+      "$ref": "#/components/schemas/DescriptionInput"
+     }
+    ]
    },
    "ComponentCreateRequest": {
     "type": "object",
@@ -15170,6 +16407,10 @@
         "type": "object",
         "description": "Resolved drawing under the saved card catalogue."
        },
+       "ordinal": {
+        "const": true,
+        "description": "The values are ranks, 1 being first, as payload.ordinal of a Component states it. component keeps its saved order."
+       },
        "description": {
         "type": "object",
         "description": "Public description of the saved card."
@@ -15330,6 +16571,10 @@
        "chart": {
         "$ref": "#/components/schemas/ChartDrawing"
        },
+       "ordinal": {
+        "const": true,
+        "description": "The values are ranks, 1 being first, as Component states it."
+       },
        "rows": {
         "type": "array",
         "items": {
@@ -15411,6 +16656,10 @@
        },
        "schema_version": {
         "type": "integer"
+       },
+       "ordinal": {
+        "const": true,
+        "description": "The values are ranks, 1 being first, as payload.ordinal of a Component states it. A line has rank 1 at the top."
        }
       },
       "additionalProperties": false
@@ -16010,8 +17259,16 @@
         "items": {
          "$ref": "#/components/schemas/FrameRow"
         }
+       },
+       "ordinal": {
+        "const": true,
+        "description": "The values are ranks, 1 being first. A line chart has rank 1 at the top. A bar chart with no order of its own has rank 1 first. Absent where the values are not ranks, where only some of them are, and where the steps that made them cannot be read."
        }
       }
+     },
+     "description": {
+      "$ref": "#/components/schemas/Description",
+      "description": "What the component shows and how its figures were made, down to the sources. Stated by the JSON read of one component and on the drawn items of a page read with expand=items, for a component whose select has an intent. Absent in a listing or a write response, on a note, a page, a source card or a citation, where none can be made, and on the last items of a page whose response would otherwise be too large. A component whose version stores no description can also be without one, where making it takes too long."
      },
      "cite_as": {
       "type": "string",
@@ -16435,7 +17692,7 @@
      },
      "resolved_periods": {
       "type": "object",
-      "description": "What relative periods resolved to. A derived dataset resolves them once for its whole tree by the rule half1, the newest period that at least half of the series of every input that a step with a relative period reads, directly or through the steps under it, hold, and every relative period of the tree counts from it. Two inputs that a step matches by columns are counted as pairs, each with the periods that both sides hold, so the period is one that at least half of the pairs have on both sides. A rebuild resolves them the same way. A version whose tree has no relative period but a growth start the build chose states from alone.",
+      "description": "What relative periods resolved to. A derived dataset resolves them once for its whole tree by the rule half1, the newest period that at least half of the series of every input that a step with a relative period reads, directly or through the steps under it, hold, and every relative period of the tree counts from it. Two inputs that a step matches by columns are counted as pairs, each with the periods that both sides hold, so the period is one that at least half of the pairs have on both sides, also where one of the two inputs alone is read through a relative period and the other keeps its years. Where a definition or a filter lists 2 to 16 places or parties, the reader names them, and the rule is named1, the newest such period that every one of them has, where it is no more than 5 years older than the one half1 gives. Where half1 gives no period, or one more than 5 years older than the newest any of the named has, it is the newest that all of them with a value in those 5 years have, and the others are left out. A year without a row that counts as zero, in which another series of the input has a row, is one they have, and the rows of that year then state the zero. A longer list, or a role left open, is a group, for which half1 stands. Where no period meets the pairs or the names, the period is the one the rule gives without them, and left_out has the series that lack it. A rebuild resolves them the same way. A version whose tree has no relative period but a growth start the build chose states from alone.",
       "dependentRequired": {
        "period": [
         "rule",
@@ -16448,6 +17705,11 @@
        "left_out": [
         "period",
         "rule"
+       ],
+       "newer": [
+        "period",
+        "rule",
+        "left_out"
        ]
       },
       "anyOf": [
@@ -16469,7 +17731,7 @@
        },
        "rule": {
         "type": "string",
-        "description": "The rule that chose the period, half1 for a derived dataset."
+        "description": "The rule that chose the period, for a derived dataset half1 or, where every named place or party with a recent value has the period and half1 alone would give another or none, named1."
        },
        "left_out": {
         "type": "array",
@@ -16490,6 +17752,32 @@
          },
          "additionalProperties": false
         }
+       },
+       "newer": {
+        "type": "object",
+        "description": "The later period that half1 alone gives, or the newest any of the named has where half1 gives none or one more than 5 years older, where the period is an older one because some of the named places or parties have no value in it. A warning date_coverage_partial names them.",
+        "required": [
+         "period",
+         "without"
+        ],
+        "properties": {
+         "period": {
+          "type": "string"
+         },
+         "without": {
+          "type": "array",
+          "minItems": 1,
+          "description": "The ids of each named place or party without a value in that later period, or of each combination of them.",
+          "items": {
+           "type": "array",
+           "minItems": 1,
+           "items": {
+            "type": "string"
+           }
+          }
+         }
+        },
+        "additionalProperties": false
        },
        "from": {
         "type": "object",

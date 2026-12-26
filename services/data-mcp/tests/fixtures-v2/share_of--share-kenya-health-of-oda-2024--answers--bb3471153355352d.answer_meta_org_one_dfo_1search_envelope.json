@@ -316,7 +316,12 @@
         "rows": 252,
         "rows_exact": true,
         "series": 252,
-        "to": 2024
+        "to": 2024,
+        "years_with_data": {
+          "from": 2000,
+          "gap_years": [],
+          "to": 2024
+        }
       },
       "dataset": {
         "href": "/v2/datasets/spec_3da47d8bcd03524659a9a9301af2877e",
@@ -383,7 +388,7 @@
           "kind": "unit",
           "label": "Current US dollars",
           "node": "CurrencyUSD",
-          "origin": "asked"
+          "origin": "assumed"
         },
         {
           "kind": "source",
@@ -536,7 +541,7 @@
           "about": "unit:",
           "kind": "unit",
           "node": "CurrencyUSD",
-          "origin": "asked",
+          "origin": "assumed",
           "segment": "byline",
           "text": "Current US dollars"
         },

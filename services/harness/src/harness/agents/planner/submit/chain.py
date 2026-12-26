@@ -203,6 +203,7 @@ from harness.plan.model.requirements import (
     QuotientRequirement,
     UnsupportedOperation,
     UnsupportedPlanError,
+    YearsApartError,
     aligned_entry,
     answer_mode_of,
     check_acyclic,
@@ -257,6 +258,7 @@ from harness.plan.state.plan_slots import (
     PLAN_ROUNDS_SLOT,
     SPEC_SEARCHED_SLOT,
     WINDOWED_PINS_SLOT,
+    YEARS_APART_REASON,
     AlignedPin,
     CompileKey,
     FullHistory,
@@ -1169,7 +1171,8 @@ def _invalid_data(exc: ValueError, proposer: Proposer) -> dict[str, object]:
     unstated what its whole totals across (`ShareWholeUnstatedError`)
     answers `_share_whole_unstated`, and decisions no
     requirement cites (`DecisionsUncitedError`) answer `_decisions_uncited`. A rolling period a rule refused
-    (`RollingPlanError`) answers `_rolling_refused`, which names the rule.
+    (`RollingPlanError`) answers `_rolling_refused`, which names the rule, and a share or
+    quotient over different years (`YearsApartError`) answers `_years_apart`.
 
     `exc.errors()` carries a `loc` tuple and, for a `model_validator` failure,
     the raised exception itself in `ctx["error"]`. Neither is JSON on its own,
@@ -1221,6 +1224,8 @@ def _rule_refused(raised: object, proposer: Proposer) -> dict[str, object] | Non
             refused = _share_whole_unstated(raised)
         case RollingPlanError():
             refused = _rolling_refused(raised)
+        case YearsApartError():
+            refused = _years_apart(raised)
         case _:
             refused = None
     return refused
@@ -1236,6 +1241,20 @@ def _decisions_uncited(exc: DecisionsUncitedError) -> dict[str, object]:
         f"Invalid plan data: {exc}. Cite each on the requirements it fixes, or drop it.",
         outcome=Outcome.INVALID_INPUT,
         detail={"uncited": list(exc.slots)},
+    )
+
+
+def _years_apart(exc: YearsApartError) -> dict[str, object]:
+    """Return the `INVALID_PLAN` problem for a share or quotient over different years.
+
+    `detail.issue` is the reason a decline of its asks keeps (`YEARS_APART_REASON`), and
+    `detail.requirement_id` the share or quotient.
+    """
+    return problem(
+        ProblemCode.INVALID_PLAN,
+        f"Invalid plan data: {exc}",
+        outcome=Outcome.INVALID_INPUT,
+        detail={"issue": YEARS_APART_REASON, "requirement_id": exc.requirement_id},
     )
 
 

@@ -20,7 +20,7 @@ from typing import Any
 import httpx2
 from common.apis.auth import apis_auth_provider
 from common.apis.client import LiveApisClient
-from common.apis.derive import DATASETS_ROUTE, reporters_summed
+from common.apis.derive import DATASETS_ROUTE
 from common.apis.edit import DatasetEdit, EditSet
 from common.apis.errors import ApisCallError
 from common.apis.versions import (
@@ -45,17 +45,14 @@ _MAX_SOURCES = 512
 @dataclass(frozen=True, slots=True, kw_only=True)
 class Source:
     """A version a call reads. `columns` names the frame column of each word its lines use,
-    and of each one the data behind a derived version has, and `open_roles` the roles its definition opens, as the definition names them. `reporters`
-    holds the warning of a total over it (`common.apis.derive.reporters_summed`), and `summed`
-    says that its own values are such totals. `named` is, for each side of the flow that a base
-    dataset behind it states, bound or open, that dataset's id. `edited` says that the dataset is an edit of the
+    and of each one the data behind a derived version has, and `open_roles` the roles its
+    definition opens, as the definition names them. `named` is, for each side of the flow that a
+    base dataset behind it states, bound or open, that dataset's id. `edited` says that the dataset is an edit of the
     one the call names (`opened`), and its frame's version is that one's."""
 
     frame: SourceFrame
     columns: Mapping[str, str]
     open_roles: tuple[str, ...] = ()
-    reporters: tuple[Mapping[str, str], ...] = ()
-    summed: bool = False
     named: Mapping[str, str] = field(default_factory=dict)
     edited: bool = False
 
@@ -106,8 +103,11 @@ def _default_apis() -> DerivedApis:
 derived_apis_holder: Holder[DerivedApis] = Holder(default_factory=_default_apis)
 
 
-async def read_latest(apis: DerivedApis, dataset_id: str, *, deadline: CallDeadline) -> Source:
-    """The latest version of `dataset_id`, built first when dfo-apis holds none.
+async def read_latest(
+    apis: DerivedApis, dataset_id: str, definition: Mapping[str, Any], *, deadline: CallDeadline
+) -> Source:
+    """The latest version of `dataset_id`, whose `definition` the caller read, built first
+    when dfo-apis holds none.
 
     Raises:
         VersionUnread: The version could not be read.
@@ -117,24 +117,38 @@ async def read_latest(apis: DerivedApis, dataset_id: str, *, deadline: CallDeadl
         apis.client, dataset_id, wait=wait_s(deadline), deadline=deadline
     )
     facts = await version_answered(apis.client, response, deadline=deadline)
-    return await read_source(apis, dataset_id, str(facts["id"]), deadline=deadline, facts=facts)
+    version_id = str(facts["id"])
+    if (held := apis.held(dataset_id, version_id)) is not None:
+        return held
+    return await _source(apis, dataset_id, version_id, definition, facts=facts, deadline=deadline)
 
 
 async def read_source(
+    apis: DerivedApis, dataset_id: str, version_id: str, *, deadline: CallDeadline
+) -> Source:
+    """The version `version_id` of `dataset_id`, its definition and its facts read at once.
+    Raises as `read_latest` does."""
+    if (held := apis.held(dataset_id, version_id)) is not None:
+        return held
+    definition, facts = await together(
+        [
+            apis.client.read_dataset_definition(dataset_id=dataset_id),
+            read_version(apis.client, dataset_id, version_id, deadline=deadline),
+        ]
+    )
+    return await _source(apis, dataset_id, version_id, definition, facts=facts, deadline=deadline)
+
+
+async def _source(
     apis: DerivedApis,
     dataset_id: str,
     version_id: str,
+    definition: Mapping[str, Any],
     *,
+    facts: Mapping[str, Any],
     deadline: CallDeadline,
-    facts: Mapping[str, Any] | None = None,
 ) -> Source:
-    """The version `version_id` of `dataset_id`, whose `facts` are read unless given. Raises
-    as `read_latest` does."""
-    if (held := apis.held(dataset_id, version_id)) is not None:
-        return held
-    definition = await apis.client.read_dataset_definition(dataset_id=dataset_id)
-    if facts is None:
-        facts = await read_version(apis.client, dataset_id, version_id, deadline=deadline)
+    """The version of `facts`, kept for the process."""
     if "steps" in definition:
         source = await _derived(
             apis, dataset_id, version_id, definition, facts=facts, deadline=deadline
@@ -161,7 +175,6 @@ def _base(
         columns=columns_by_word(columns),
         named=dict.fromkeys(PARTIES & lines.names, dataset_id),
         open_roles=tuple(definition.get("open_roles") or ()),
-        reporters=tuple(reporters_summed(definition)),
     )
 
 
@@ -281,9 +294,7 @@ async def _derived(
             ),
         ),
         columns=columns_of(read),
-        reporters=reporters_of(read),
         named=named_of(read),
-        summed=sums_reporters(definition["steps"], read),
     )
 
 
@@ -306,21 +317,6 @@ def named_of(sources: Iterable[Source]) -> dict[str, str]:
     for source in sources:
         named = {**source.named, **named}
     return named
-
-
-def reporters_of(sources: Iterable[Source]) -> tuple[Mapping[str, str], ...]:
-    """The first warning of a total over `sources`, which all say the same."""
-    return next((source.reporters for source in sources if source.reporters), ())
-
-
-def sums_reporters(steps: Iterable[Mapping[str, Any]], sources: Iterable[Source]) -> bool:
-    """Whether `steps` over `sources` add up the accounts of several reporting organisations, or
-    read values that do. A rank adds up the years of a line, which are one account's."""
-    read = list(sources)
-    adds = any(
-        step["op"] in ("aggregate", "compare") and step["operation"] == "sum" for step in steps
-    )
-    return any(source.summed for source in read) or (adds and bool(reporters_of(read)))
 
 
 async def together[T](reads: Iterable[Coroutine[Any, Any, T]]) -> list[T]:

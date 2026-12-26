@@ -141,12 +141,17 @@ class DepartureReading(StrictModel):
     text: str
 
 
+# Search's reason for a candidate that is one meaning of a name in the question.
+NAME_AMBIGUOUS = "name_ambiguous"
+
+
 class CandidateReading(StrictModel):
-    """One spec a `candidates` part offers. `warnings` are those about it alone: that its
-    figures are withheld."""
+    """One spec a `candidates` part offers. `reason` is Search's code for why it offers it, and
+    `warnings` are those about it alone: that its figures are withheld."""
 
     spec_id: str
     label: str
+    reason: str | None = Field(default=None, exclude_if=lambda reason: reason is None)
     warnings: tuple[WarningReading, ...] = Field(
         default=(), exclude_if=lambda warnings: not warnings
     )
@@ -228,8 +233,8 @@ class SearchReading(StrictModel):
     """One search part as the turn read it.
 
     `text` is the part's variable text and `sentence` the resolved sentence
-    of a `definite` part. `separate` preserves the part's comparison intent
-    when search keeps it independent of other parts. `departures` are the ways search says the answer
+    of a `definite` part, or what a `candidates` part leaves open. `separate`
+    preserves the part's comparison intent when search keeps it independent of other parts. `departures` are the ways search says the answer
     differs from what was asked. `skills` are the ids of the skills the search
     result named. `coverage_kind` (`exact`, `breadth`, `bare`),
     `requested_window_kind` (`range`, `all`, `latest`), `roles` and
@@ -384,6 +389,14 @@ class SearchReading(StrictModel):
         link = self.sibling_of
         return link.spec_id if link is not None and link.axis == "what" else None
 
+    @property
+    def users_choice(self) -> bool:
+        """Whether the part's candidates are the meanings of a name the user wrote, so which
+        one is meant is theirs to say."""
+        return self.status == "candidates" and any(
+            candidate.reason == NAME_AMBIGUOUS for candidate in self.candidates
+        )
+
     def warnings_of(self, spec_id: str) -> tuple[WarningReading, ...]:
         """The reading's warnings, and those of its candidate `spec_id`."""
         return (
@@ -428,6 +441,7 @@ class SearchReading(StrictModel):
                 CandidateReading(
                     spec_id=str(c["spec_id"]),
                     label=str(c.get("label") or ""),
+                    reason=str_or_none(c.get("reason")),
                     warnings=_warnings(c),
                 )
                 for c in part.get("candidates") or ()

@@ -154,6 +154,7 @@ from testkit.harness.data_mcp_definitions import (
     problem,
     recorded_import,
 )
+from testkit.identity_v2 import made
 from testkit.stub_transport import StubTransport
 from testkit.v2_contract import (
     check_body,
@@ -2085,7 +2086,7 @@ def _dataset_or_empty(request: httpx2.Request) -> httpx2.Response:
     route."""
     dataset_id = request.url.path.removeprefix("/v2/datasets/")
     found = dataset_id != request.url.path
-    return httpx2.Response(200, json=v2_dataset(dataset_id) if found else {})
+    return httpx2.Response(200, json=v2_dataset(dataset_id, definition=made()) if found else {})
 
 
 def _names(request: httpx2.Request) -> str:

@@ -77,6 +77,12 @@ ORCHESTRATOR_SEARCHES_KEY = "orchestrator:searches"
 ORCHESTRATOR_SEARCHES_SLOT: Final[Slot[tuple[Any, ...], Sequence[Any]]] = Slot(
     ORCHESTRATOR_SEARCHES_KEY, load=tuple_of
 )
+# The spec_ids of every menu that was the user's choice (`SearchReading.users_choice`) when
+# `ask_user` last put a question to them this turn, which `fetch` then reads.
+ORCHESTRATOR_ASKED_MENUS_KEY = "orchestrator:asked_menus"
+ORCHESTRATOR_ASKED_MENUS_SLOT: Final[Slot[tuple[str, ...], Sequence[str]]] = Slot(
+    ORCHESTRATOR_ASKED_MENUS_KEY, load=tuple_of
+)
 # Each chart this turn asked `make_charts` for on a fetched frame, and each card of an
 # earlier call it read back, once each: `{"component_id", "reads"}`, the card read back,
 # else None, and the spec_id its frame was fetched by, none for a plan's frame.

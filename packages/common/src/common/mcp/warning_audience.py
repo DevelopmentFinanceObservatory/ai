@@ -20,7 +20,7 @@ part's other warnings belong to steps the refusal never reached. An unknown
 code shows there too.
 
 `services/harness/tests/public_mcp/test_warning_audience.py` checks that every
-warning code of the spec-kit registry dfo-ai pins has a row.
+warning code of the spec-kit registry dfo-ai pins, and of the `/v2` contract, has a row.
 """
 
 from __future__ import annotations
@@ -67,8 +67,8 @@ could not check whether they were."""
 WARNING_AUDIENCE: Mapping[str, Rule] = MappingProxyType(
     {
         # The v2 answer's own warnings: a match on a weak retrieval score, and a
-        # series that sums, splices, leaves out, lacks, mixes or converts its members,
-        # each of which changes what the number means.
+        # series that sums, splices, leaves out, lacks, mixes or converts its members
+        # or counts an amount twice, each of which changes what the number means.
         **_rows(
             _MODEL,
             "loose_match",
@@ -78,8 +78,17 @@ WARNING_AUDIENCE: Mapping[str, Rule] = MappingProxyType(
             "combinations_missing",
             "measures_mixed",
             "places_or_donors_overlap",
+            "amounts_overlap",
             "group_total_differs",
             "unit_per_series",
+        ),
+        # Figures that are not what they seem: in another unit than the one stated, in a
+        # currency a place did not use yet, or known to differ from their publisher's own.
+        **_rows(
+            _MODEL,
+            "unit_not_as_stated",
+            "currency_not_yet_shared",
+            "figures_differ_from_source",
         ),
         # Which currencies an exchange rate's question means, and which way the source
         # publishes the rate, so what each value is an amount of.

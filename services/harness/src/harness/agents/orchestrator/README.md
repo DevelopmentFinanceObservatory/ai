@@ -36,6 +36,12 @@ user's message (`run.Opening`), so the instruction stays the same on every
 call and its prefix is one Gemini's implicit cache can match.
 Within a turn it sees its own calls and every hand-back.
 
+Where a search answers with the meanings of one name (`SearchReading.users_choice`),
+which one is meant is the user's to say. `fetch` refuses each of them
+(`choice_is_the_users`) until an `ask_user` call made since has its answer. With no
+question left, the turn ends on what the name can mean. A dataset an earlier turn read
+passes.
+
 ## How a run goes
 
 `run_orchestrator()` (`run.py`) drives one run on the model

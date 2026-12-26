@@ -1,10 +1,11 @@
 """Every warning code dfo-apis or dfo-ai can state has a row in
 `common.mcp.warning_audience.WARNING_AUDIENCE`.
 
-The source is the spec-kit registry dfo-ai pins: each entry classified
+The sources are the spec-kit registry dfo-ai pins (each entry classified
 `warning`, and each entry with an `observations_omission_reason` mapping, of
-every lifecycle. dfo-apis proves that registry equals what it serves, so a
-spec-kit bump fails here until each new code is classified.
+every lifecycle) and the warning codes of the `/v2` contract. dfo-apis proves
+that both equal what it serves, so a move of the pin fails here until each new
+code is classified.
 """
 
 from __future__ import annotations
@@ -21,17 +22,21 @@ from common.mcp.warning_audience import (
 )
 from dfo_spec_kit.registry import REGISTRY
 from harness.pipeline.contracts import NO_DATA_WARNING, UNSUPPORTED_WARNING
+from testkit.v2_contract import contract
 
 _REGISTERED = sorted(
-    entry.code
-    for entry in REGISTRY
-    if entry.classification == "warning"
-    or any(mapping.channel == "observations_omission_reason" for mapping in entry.mappings)
+    {
+        entry.code
+        for entry in REGISTRY
+        if entry.classification == "warning"
+        or any(mapping.channel == "observations_omission_reason" for mapping in entry.mappings)
+    }
+    | (contract()["x-warning-codes"].keys() - {"description"})
 )
 
 
-def test_the_registry_source_holds_search_and_datasets_warnings() -> None:
-    assert {"retrieval_score_weak", "coverage_below_scope"} <= set(_REGISTERED)
+def test_the_sources_hold_search_datasets_and_v2_warnings() -> None:
+    assert {"retrieval_score_weak", "coverage_below_scope", "amounts_overlap"} <= set(_REGISTERED)
 
 
 @pytest.mark.parametrize("code", sorted(WITHHELD_CODES))

@@ -67,6 +67,7 @@ from harness.wire.seed import (
 from harness.wire.units import CardChanges, PlacesOptions, UnitOffer
 from pydantic import ValidationError
 from testkit import identity_v2
+from testkit.v2_contract import check_body
 
 FIXTURES = Path(__file__).parents[1] / "wire_fixtures" / "studio"
 
@@ -97,6 +98,8 @@ EVENT_FIXTURES = {
     "event-24-activity-step-coming-cards.json": ActivityStep,
     "event-25-activity-step-expected-cards.json": ActivityStep,
     "event-26-session-title.json": SessionTitle,
+    "event-27-component-description.json": ComponentCreated,
+    "event-28-component-revised-description.json": ComponentRevised,
 }
 
 REQUEST_FIXTURES = {
@@ -157,7 +160,10 @@ def test_response_fixture_round_trips_exactly(name: str) -> None:
 
 @pytest.mark.parametrize("name", sorted(EVENT_FIXTURES))
 def test_event_fixture_round_trips_exactly(name: str) -> None:
+    """A card's description, which the frame passes on unread, is one dfo-apis can give."""
     raw = _load(name)
+    if "description" in raw:
+        check_body("Description", raw["description"])
 
     frame = STUDIO_FRAME_ADAPTER.validate_python(raw)
 

@@ -120,7 +120,13 @@ what it is, never as the measure asked for.
 values with their periods, even when drawn. The harness adds what it covers and lacks.
 - group_readings: the group's published total, said in those words.
 group_read_as_members: its members; say whether you list or add them up.
-- candidates: fetch the one the question makes plainly right, or ask.
+- candidates: fetch the one the question makes plainly right, or ask. With the
+reason `name_ambiguous` a name the user wrote has several meanings. When the
+user's own words, in this message or an earlier one, name one of them, search
+again with that name and do not ask. Otherwise ask which they mean, the
+candidates as options, before you fetch or plan. Go on with the spec_id they
+choose. After a skip, choose and say which. With no question left, tell them
+what the name can mean.
 - `counted_as` is settled, even beside `alternatives`. Put a word for how a
 flow is counted into `variable` only when the user said it, and let search
 elect the rest. The harness adds a "Counted as" line with buttons for other

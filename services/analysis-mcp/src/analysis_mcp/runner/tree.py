@@ -101,7 +101,8 @@ from http import HTTPStatus
 from typing import Any
 
 from common.apis.derived_replay import DEFAULT_RETRY_AFTER_S, problem_json, retry_after_s
-from common.apis.parsers import segment, text
+from common.apis.errors import ApisCallError
+from common.apis.parsers import dataset_definition, segment, text
 from common.apis.v2_problem import read_v2_problem
 from common.materialisation.frame_ref import FrameRef
 from common.materialisation.records.anchor_record import AnchorRecordIntegrityError
@@ -118,6 +119,9 @@ from dfo_analysis_engine.vocabulary.place_type import (
 )
 from pydantic import ValidationError
 
+from analysis_mcp.derive.refusals import refusal_of_failure
+from analysis_mcp.derive.run import Read
+from analysis_mcp.derive.sources import together
 from analysis_mcp.errors.refusal import ToolRefusal
 from analysis_mcp.opspec.identity import OpSpecVariant
 from analysis_mcp.opspec.models import AggregateOpSpec, FilterOpSpec, RankOpSpec
@@ -224,9 +228,9 @@ _NOT_A_V2_DATASET = frozenset(
 @dataclass(frozen=True, kw_only=True)
 class V2Frames:
     """The frames of a call that reads `/v2` datasets alone, by the pair its op-spec holds:
-    the dataset version each was read from, `None` for a bare dataset id."""
+    what each was read from (`analysis_mcp.derive.run.Read`)."""
 
-    versions: Mapping[Pair, FrameRef | None]
+    versions: Mapping[Pair, Read]
 
 
 async def v2_frames(
@@ -239,29 +243,24 @@ async def v2_frames(
     same calculation give, `None` for a call over version 1 frames alone, which
     the runner computes, or a refusal: one frame of each kind, which no service computes
     over, or a bare id of `newest` that could not be placed."""
-    versions: dict[Pair, FrameRef | None] = {}
+    refs = {
+        (ref.spec_id, ref.content_version): ref
+        for _, ref in op_spec
+        if isinstance(ref, FrameRef) and ref not in results
+    }
+    placed = await together(_placed(ref, newest=newest) for ref in refs.values())
+    versions: dict[Pair, Read] = {}
     older: list[FrameRef] = []
     unread: ToolRefusal | None = None
-    for _, ref in op_spec:
-        if not isinstance(ref, FrameRef) or ref in results:
-            continue
-        pair = (ref.spec_id, ref.content_version)
-        if ref.spec_id in newest and ref == newest_ref(ref.spec_id):
-            placed = await _is_v2_dataset(ref.spec_id)
-            if isinstance(placed, ToolRefusal):
-                return placed
-            version = None
-        elif ref.spec_id.startswith("spec_") and ref.content_version.startswith("cv_"):
-            read = await frame_verdict(*pair, logger=logger)
-            unread = unread or _refused(ref, read, rebuilding=False)
-            version = read.version
-            placed = version is not None
-        else:
-            version, placed = None, False
-        if placed:
-            versions[pair] = version
-        else:
+    for (pair, ref), (read, refusal) in zip(refs.items(), placed, strict=True):
+        bare = _bare(ref, newest)
+        if bare and refusal is not None:
+            return refusal
+        unread = unread or refusal
+        if read is None:
             older.append(ref)
+        else:
+            versions[pair] = read
     if versions and older:
         # A frame whose record could not be read is not known to be of the earlier kind.
         return unread or ToolRefusal.frames_of_two_kinds(
@@ -270,11 +269,30 @@ async def v2_frames(
     return V2Frames(versions=versions) if versions else None
 
 
-async def _is_v2_dataset(spec_id: str) -> bool | ToolRefusal:
-    """Whether a bare `spec_id` argument names a dfo-apis `/v2` dataset
-    (`_V2_DATASET_PATH`). It does not only when route 6 says so (`_NOT_A_V2_DATASET`, or
-    a 308 to the dataset an identity version 1 id maps to), and then goes to the runner as
-    a Spec root.
+def _bare(ref: FrameRef, newest: Collection[str]) -> bool:
+    """Whether `ref` stands for a bare dataset id of `newest` (`newest_ref`)."""
+    return ref.spec_id in newest and ref == newest_ref(ref.spec_id)
+
+
+async def _placed(
+    ref: FrameRef, *, newest: Collection[str]
+) -> tuple[Read | None, ToolRefusal | None]:
+    """What `ref` was read from where it is a `/v2` frame, else `None`, with the refusal of a
+    read that could not tell."""
+    if _bare(ref, newest):
+        definition = await _v2_definition(ref.spec_id)
+        return (None, definition) if isinstance(definition, ToolRefusal) else (definition, None)
+    if ref.spec_id.startswith("spec_") and ref.content_version.startswith("cv_"):
+        read = await frame_verdict(ref.spec_id, ref.content_version, logger=logger)
+        return read.version, _refused(ref, read, rebuilding=False)
+    return None, None
+
+
+async def _v2_definition(spec_id: str) -> Mapping[str, Any] | ToolRefusal | None:
+    """The definition of the dfo-apis `/v2` dataset a bare `spec_id` argument names
+    (`_V2_DATASET_PATH`). It names none, `None`, only when route 6 says so
+    (`_NOT_A_V2_DATASET`, or a 308 to the dataset an identity version 1 id maps to), and then
+    goes to the runner as a Spec root.
 
     Any other answer refuses: a read that got no answer, a 429 or 5xx retryably, an
     answer with no problem code, such as the 404 of a dfo-apis that mounts no `/v2`
@@ -286,9 +304,12 @@ async def _is_v2_dataset(spec_id: str) -> bool | ToolRefusal:
         return answer
     status = answer.status_code
     if status == HTTPStatus.OK:
-        return True
+        try:
+            return dataset_definition(answer)
+        except ApisCallError as unusable:
+            return refusal_of_failure(unusable)
     if status == HTTPStatus.PERMANENT_REDIRECT:
-        return False
+        return None
     problem = read_v2_problem(
         answer.content, status=status, retry_after=answer.headers.get("Retry-After")
     )
@@ -300,7 +321,7 @@ async def _is_v2_dataset(spec_id: str) -> bool | ToolRefusal:
         stated = problem_json(answer) or {}
         code, detail = text(stated.get("code")), text(stated.get("detail"))
     if (status, code) in _NOT_A_V2_DATASET:
-        return False
+        return None
     transient = (
         problem.retryable
         if problem is not None

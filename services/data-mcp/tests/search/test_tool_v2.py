@@ -494,6 +494,26 @@ def test_a_refused_part_structures_no_departures_and_only_its_refusal_warnings()
     assert [w["code"] for w in part["warnings"]] == ["role_text_not_recognised"]
 
 
+@pytest.mark.parametrize(
+    ("reason", "asks"), [("name_ambiguous", True), ("nominated", False), (None, False)]
+)
+def test_a_menu_of_the_meanings_of_a_name_says_a_person_chooses(
+    reason: str | None, asks: bool
+) -> None:
+    said = '"democracy" can mean three sectors.'
+    candidates = [
+        {"dataset": {"id": spec_id}, "sentence": spec_id, "reason": reason}
+        for spec_id in ("spec_a", "spec_b")
+    ]
+    part = {"index": 0, "status": "candidates", "sentence": said, "candidates": candidates}
+    answer = {"status": "candidates", "parts": [part]}
+
+    (entry,) = answer_route.structured_answer(answer)["parts"]
+
+    assert (said in entry.get("choice", "")) is asks
+    assert (said in render(collect_v2(answer))) is asks
+
+
 def test_a_candidate_whose_figures_are_withheld_structures_its_own_warning() -> None:
     warning = {
         "code": "observations_withdrawn",

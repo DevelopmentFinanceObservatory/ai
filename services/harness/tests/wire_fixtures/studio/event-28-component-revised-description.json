@@ -1,0 +1,260 @@
+{
+  "event": "component.revised",
+  "seq": 6,
+  "component_id": "comp_01MAQ5CWZR2SG1GSRMHAKWJFRN",
+  "revision": 2,
+  "changed": [
+    "title"
+  ],
+  "warnings": [
+    {
+      "code": "official_donors_read",
+      "detail": "In the figures of \"net disbursements (bilateral flows), official development assistance\": The 46 private donors that report to this table, such as foundations, are left out because their flows are private development finance.",
+      "inputs": [
+        "data"
+      ],
+      "severity": "info"
+    }
+  ],
+  "description": {
+    "describes": {
+      "kind": "card_revision",
+      "component_id": "comp_01MAQ5CWZR2SG1GSRMHAKWJFRN",
+      "revision": 2
+    },
+    "title": "Net disbursements to Kenya for official development assistance (United Kingdom) as a share of net disbursements to Kenya for official development assistance, 2018 to 2022",
+    "lead": null,
+    "about": {
+      "drawn": {
+        "dimensions": [],
+        "series": 1,
+        "period": {
+          "start": "2018",
+          "end": "2022",
+          "grain": "year"
+        }
+      },
+      "unit": {
+        "ref": "Percent",
+        "label": "Percent"
+      }
+    },
+    "sources": [
+      {
+        "ref": "provenance/OECDDAC2A",
+        "label": "OECD DAC2A",
+        "publisher": "OECD",
+        "licence": "OECD Terms and Conditions",
+        "series": 1,
+        "documentation": "/v2/graph/node/detail?id=provenance%2FOECDDAC2A"
+      },
+      {
+        "ref": "spec_af1bf0f39a1618acf66df456bf851d51",
+        "label": "Net disbursements to Kenya for official development assistance",
+        "content_version": "cv_42590b0ff52950e64a65ada6e0beed8b",
+        "description": "/v2/datasets/spec_af1bf0f39a1618acf66df456bf851d51/versions/cv_42590b0ff52950e64a65ada6e0beed8b"
+      }
+    ],
+    "freshness": {
+      "latest_period": "2022",
+      "series_reaching_it": 1,
+      "estimated_values": null,
+      "provisional_values": null,
+      "partial_periods": null
+    },
+    "steps": [
+      {
+        "id": "s1",
+        "op": "retrieve",
+        "input": {
+          "id": "spec_af1bf0f39a1618acf66df456bf851d51",
+          "content_version": "cv_42590b0ff52950e64a65ada6e0beed8b",
+          "label": "Net disbursements to Kenya for official development assistance"
+        },
+        "options": {},
+        "text": "Retrieved net disbursements to Kenya for official development assistance."
+      },
+      {
+        "id": "s2",
+        "op": "filter",
+        "input": "s1",
+        "policy": "filter_row_value_predicates",
+        "params": {
+          "predicates": [
+            {
+              "column": "financingProvider",
+              "values": [
+                "country/GBR"
+              ]
+            }
+          ]
+        },
+        "kept": {
+          "entity_periods": 5
+        },
+        "left_out": [],
+        "unit": {
+          "ref": "CurrencyUSD",
+          "label": "US dollars"
+        },
+        "text": "Kept the values of net disbursements to Kenya for official development assistance for United Kingdom."
+      },
+      {
+        "id": "s3",
+        "op": "aggregate",
+        "input": "s1",
+        "policy": "aggregate_skip_absent_grain_cells",
+        "params": {
+          "aggregation": "sum",
+          "group_by": [
+            "time_period"
+          ]
+        },
+        "kept": {
+          "groups": 5,
+          "periods": 5
+        },
+        "left_out": [],
+        "period_coverage": [
+          {
+            "period": "2018",
+            "entities": 62
+          },
+          {
+            "period": "2019",
+            "entities": 62
+          },
+          {
+            "period": "2020",
+            "entities": 66
+          },
+          {
+            "period": "2021",
+            "entities": 69
+          },
+          {
+            "period": "2022",
+            "entities": 72
+          }
+        ],
+        "unit": {
+          "ref": "CurrencyUSD",
+          "label": "US dollars"
+        },
+        "text": "Aggregated net disbursements to Kenya for official development assistance, skipping absent values: each year's total covers 62 to 72 providers."
+      },
+      {
+        "id": "s4",
+        "op": "share",
+        "stat_var": "ops_33331833a44fb666d7e5fa5b6ee6a05b",
+        "inputs": {
+          "denominator": "s3",
+          "numerator": "s2"
+        },
+        "policy": "share_of_intersect_periods",
+        "params": {},
+        "kept": {
+          "periods": 5
+        },
+        "left_out": [],
+        "period_coverage": [
+          {
+            "period": "2018",
+            "entities": 1
+          },
+          {
+            "period": "2019",
+            "entities": 1
+          },
+          {
+            "period": "2020",
+            "entities": 1
+          },
+          {
+            "period": "2021",
+            "entities": 1
+          },
+          {
+            "period": "2022",
+            "entities": 1
+          }
+        ],
+        "unit": {
+          "ref": "Percent",
+          "label": "Percent"
+        },
+        "text": "Took net disbursements to Kenya for official development assistance (United Kingdom) as a share of net disbursements to Kenya for official development assistance for each year both report."
+      },
+      {
+        "id": "s5",
+        "op": "select",
+        "input": {
+          "id": "spec_86f03298461ff9ee4af8faaaf6a43e09",
+          "content_version": "cv_00bc0a1a03d16875f368a3b84fb8fe7c",
+          "label": "Net disbursements to Kenya for official development assistance (United Kingdom) as a share of net disbursements to Kenya for official development assistance"
+        },
+        "policy": "card_selection",
+        "params": {
+          "coordinates": {
+            "stat_var": [
+              "ops_33331833a44fb666d7e5fa5b6ee6a05b"
+            ]
+          },
+          "window": {
+            "end": "2022",
+            "start": "2018"
+          }
+        },
+        "kept": {
+          "series": 1
+        },
+        "text": "Drew 1 series of net disbursements to Kenya for official development assistance (United Kingdom) as a share of net disbursements to Kenya for official development assistance, 2018 to 2022."
+      }
+    ],
+    "caveats": [],
+    "cite": {
+      "component_id": "comp_01MAQ5CWZR2SG1GSRMHAKWJFRN",
+      "revision": 1,
+      "title": "Net disbursements to Kenya for official development assistance (United Kingdom) as a share of net disbursements to Kenya for official development assistance",
+      "text": "OECD DAC2A (2026), processed by the Development Finance Observatory",
+      "id": "spec_86f03298461ff9ee4af8faaaf6a43e09",
+      "content_version": "cv_00bc0a1a03d16875f368a3b84fb8fe7c",
+      "retrieved": "2026-12-25",
+      "data": "/v2/datasets/spec_86f03298461ff9ee4af8faaaf6a43e09/versions/cv_00bc0a1a03d16875f368a3b84fb8fe7c",
+      "inputs": [
+        {
+          "id": "spec_af1bf0f39a1618acf66df456bf851d51",
+          "content_version": "cv_42590b0ff52950e64a65ada6e0beed8b",
+          "label": "Net disbursements to Kenya for official development assistance"
+        }
+      ]
+    },
+    "gaps": [
+      "steps.source_pipeline",
+      "lead",
+      "freshness.estimated_values",
+      "freshness.provisional_values",
+      "freshness.partial_periods"
+    ],
+    "built_from": {
+      "facts_schema": 1,
+      "vocabulary": "voc_55f178cf550995ea6857f0ac249a6dfb"
+    }
+  },
+  "fact_summary": {
+    "component_id": "comp_01MAQ5CWZR2SG1GSRMHAKWJFRN",
+    "revision": 2,
+    "series": [
+      {
+        "id": "series_1",
+        "label": "The United Kingdom's share of aid to Kenya",
+        "point_count": 5
+      }
+    ],
+    "attribution": {
+      "label": "OECD DAC2A",
+      "source_count": 1,
+      "indicator_count": 1
+    }
+  }
+}

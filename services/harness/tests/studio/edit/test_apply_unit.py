@@ -163,7 +163,7 @@ from ...support.studio.studio_app import (
     view_with,
 )
 from ...support.tools.orchestrator_tools import FRANCE_KENYA_NET, fetch_edit
-from ...support.years_with_data import contract_with_years_with_data, with_years_held
+from ...support.years_with_data import with_years_held
 
 
 async def test_a_card_drawn_on_a_converted_spec_offers_its_units(pg_engine: AsyncEngine) -> None:
@@ -2637,17 +2637,16 @@ async def test_a_line_of_one_year_moves_to_a_span_as_a_line(pg_engine: AsyncEngi
     changer = Changer()
     changer.title = "Aid to Kenya, 2023"
     span = {"kind": "window", "start_year": 2015, "end_year": 2022}
-    with contract_with_years_with_data():
-        async with app_client(app) as client:
-            first = await stream_frames(
-                client, "/api/studio/turn", studio_turn_body("France's aid to Kenya")
-            )
-            app.state.studio.recorder._executor = changer
-            frames = await stream_frames(
-                client, "/api/studio/turn", change_body("cmp_01unit0001", SPEC, span)
-            )
-            widened = frame_of(frames, "component.created")
-            repriced = await stream_frames(client, "/api/studio/turn", _unit_step(widened))
+    async with app_client(app) as client:
+        first = await stream_frames(
+            client, "/api/studio/turn", studio_turn_body("France's aid to Kenya")
+        )
+        app.state.studio.recorder._executor = changer
+        frames = await stream_frames(
+            client, "/api/studio/turn", change_body("cmp_01unit0001", SPEC, span)
+        )
+        widened = frame_of(frames, "component.created")
+        repriced = await stream_frames(client, "/api/studio/turn", _unit_step(widened))
 
     assert frame_of(first, "component.created")["card_changes"]["window"] == {
         "start_year": 2023,

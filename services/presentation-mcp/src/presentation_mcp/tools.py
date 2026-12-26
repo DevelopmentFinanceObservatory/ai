@@ -357,6 +357,7 @@ async def _component_reply(
         return _native_component_result(
             payload, structured=structured, include_projection=include_projection
         )
+    _drop_unread_description(payload)
     write_token = payload.pop(WRITE_TOKEN_KEY, None) if isinstance(reply, WriteReply) else None
     envelope = payload.pop("resolved_payload", None)
     # A write reply's period members leave the component payload for their own `_meta`
@@ -416,6 +417,24 @@ async def _component_reply(
             view=_notice(app, "This revision of the component could not be drawn."),
             meta=meta,
             structured=structured,
+        )
+
+
+def _drop_unread_description(payload: dict[str, Any]) -> None:
+    """Take a `description` that is no object off `payload`, so the card goes out without
+    one. The log names the component and the type, and none of the value. A null is a
+    component without a description, so it is taken off and not logged."""
+    description = payload.get("description")
+    if isinstance(description, dict):
+        return
+    payload.pop("description", None)
+    if description is not None:
+        logger.warning(
+            "component %s, revision %s: the platform's description is no object but %s; "
+            "the card goes out without it",
+            payload.get("component_id"),
+            payload.get("revision"),
+            type(description).__name__,
         )
 
 

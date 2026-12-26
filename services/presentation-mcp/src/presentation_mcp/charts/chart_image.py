@@ -25,6 +25,13 @@ line or no bar. A point with no value on either side draws as a dot of radius
 entity-axis bar chart lays out horizontally under the view's rule, with its
 categories down the side and no value ticks.
 
+Ranks (`ChartModel.ordinal`) run down from rank 1 at the top, or from an authored
+lower bound, with whole-number ticks and no zero (`_rank_ticks`). A bar of a rank
+rises from one place past the last rank, so rank 1 is the longest bar and the last
+rank still has one. Laid out across, each bar has its rank at its end, since the
+chart has no value ticks and a longer bar is a smaller number. The view draws ranks
+as a table.
+
 There is no image for a log value axis, which the view draws as a table, or
 for a member that is not a line or bar chart.
 
@@ -265,15 +272,13 @@ def _vertical_chart(parts: list[str], chart: ChartModel, top: float, inner: floa
     None where the ticks leave the float range or span nothing, two of
     their labels read the same, or the labels are wider than `_MAX_GUTTER`
     of `inner`."""
-    ticks = _value_ticks(
-        _values(chart),
-        lower=chart.axis_min,
-        upper=chart.axis_max,
-        percent=chart.percent,
-    )
+    ticks = _axis_ticks(chart)
     if not _drawable(ticks):
         return None
-    labels = [_tick_text(tick, percent=chart.percent) for tick in ticks]
+    labels = [
+        f"{tick:.0f}" if chart.ordinal else _tick_text(tick, percent=chart.percent)
+        for tick in ticks
+    ]
     if len(set(labels)) < len(labels):
         return None
     gutter = max(_width(label, _TICK) for label in labels)
@@ -283,7 +288,7 @@ def _vertical_chart(parts: list[str], chart: ChartModel, top: float, inner: floa
     right = _PAD + inner - _PLOT_MARGIN
     plot_top = top + _PLOT_MARGIN
     plot_bottom = top + _PLOT_HEIGHT - _TICK_MARGIN - _line(_TICK)
-    scale = _scale(ticks, plot_bottom, plot_top)
+    scale, base = _axis_scale(chart, ticks, plot_bottom, plot_top)
 
     for tick, label in zip(ticks, labels, strict=True):
         at = scale(tick)
@@ -304,7 +309,7 @@ def _vertical_chart(parts: list[str], chart: ChartModel, top: float, inner: floa
     else:
         band = (right - left) / max(count, 1)
         centres = [left + (i + 0.5) * band for i in range(count)]
-        parts.extend(_vertical_bars(chart, centres, band, scale, _baseline(ticks, scale)))
+        parts.extend(_vertical_bars(chart, centres, band, scale, base))
 
     names = [str(row[chart.x_key]) for row in chart.rows]
     label_top = plot_bottom + _TICK_MARGIN
@@ -378,27 +383,25 @@ def _vertical_bars(
 def _horizontal_bars(parts: list[str], chart: ChartModel, top: float, inner: float) -> float | None:
     """An entity-axis bar chart laid out across: category labels down the
     left, truncated to fit, bars from the baseline, and no value ticks,
-    since the view's horizontal chart hides its value axis. Returns its
-    bottom, or None where the value span leaves the float range or is empty."""
-    ticks = _value_ticks(
-        _values(chart),
-        lower=chart.axis_min,
-        upper=chart.axis_max,
-        percent=chart.percent,
-    )
+    since the view's horizontal chart hides its value axis. A rank is written
+    at the end of its bar. Returns the chart's bottom, or None where the value
+    span leaves the float range or is empty."""
+    ticks = _axis_ticks(chart)
     if not _drawable(ticks):
         return None
     names = [str(row[chart.x_key]) for row in chart.rows]
     gutter = min(max((_width(name, _TICK) for name in names), default=0), inner * _MAX_GUTTER)
     left = _PAD + gutter + _TICK_MARGIN
     right = _PAD + inner - _PLOT_MARGIN
+    (one,) = chart.series
+    ranks = [f"{row[one.key]:g}" if chart.ordinal and one.key in row else "" for row in chart.rows]
+    if chart.ordinal:
+        right -= max((_width(rank, _TICK) for rank in ranks), default=0) + _BAR_GAP
     plot_top = top + _PLOT_MARGIN
     band = (_PLOT_HEIGHT - _PLOT_MARGIN) / max(len(names), 1)
-    scale = _scale(ticks, left, right)
-    base = _baseline(ticks, scale)
-    (one,) = chart.series
+    scale, base = _axis_scale(chart, ticks, left, right)
     offset = band * _BAR_CATEGORY_GAP
-    for i, (row, name) in enumerate(zip(chart.rows, names, strict=True)):
+    for i, (row, name, rank) in enumerate(zip(chart.rows, names, ranks, strict=True)):
         band_top = plot_top + i * band
         label = _truncate(name, _TICK, gutter)
         label_top = band_top + (band - _line(_TICK)) / 2
@@ -411,6 +414,8 @@ def _horizontal_bars(parts: list[str], chart: ChartModel, top: float, inner: flo
                     min(at, base), band_top + offset, abs(at - base), band - 2 * offset, one.colour
                 )
             )
+            if rank:
+                parts.append(_text(rank, at + _BAR_GAP, label_top, _TICK, _FOREGROUND))
     return top + _PLOT_HEIGHT
 
 
@@ -475,6 +480,37 @@ def _scale(ticks: Sequence[float], start: float, end: float) -> _Scale:
         return start + (value / 2 - low) / (high - low) * (end - start)
 
     return at
+
+
+def _axis_ticks(chart: ChartModel) -> list[float]:
+    """The ticks of `chart`'s value axis, in ascending order."""
+    values, lower, upper = _values(chart), chart.axis_min, chart.axis_max
+    if chart.ordinal:
+        return _rank_ticks(values, lower, upper)
+    return _value_ticks(values, lower=lower, upper=upper, percent=chart.percent)
+
+
+def _rank_ticks(values: Sequence[float], lower: float | None, upper: float | None) -> list[float]:
+    """Up to five whole ranks, evenly spread from rank 1 to the last rank, or
+    between the authored bounds, of which a lower one below 1 is rank 1."""
+    first = max(1, math.ceil(lower or 1))
+    last = max(first + 1, math.ceil(max(values, default=1))) if upper is None else math.floor(upper)
+    steps = _TICK_COUNT - 1
+    ticks = (round(first + (last - first) * i / steps) for i in range(_TICK_COUNT))
+    return [float(tick) for tick in dict.fromkeys(ticks)]
+
+
+def _axis_scale(
+    chart: ChartModel, ticks: Sequence[float], start: float, end: float
+) -> tuple[_Scale, float]:
+    """The map from `chart`'s values onto `start`..`end`, the foot and the head of its
+    value axis, and where its bars start. Ranks have the first tick at the head, and a
+    bar chart of them has one place more than its ticks at the foot, where its bars start."""
+    if chart.ordinal:
+        foot = ticks[-1] + (chart.kind == "bar_chart")
+        return _scale((ticks[0], foot), end, start), start
+    scale = _scale(ticks, start, end)
+    return scale, _baseline(ticks, scale)
 
 
 def _drawable(ticks: Sequence[float]) -> bool:

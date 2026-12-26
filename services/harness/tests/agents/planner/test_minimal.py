@@ -77,6 +77,7 @@ from harness.cards.plan_card.sentence_tables import (
     ONE_SECTOR,
     UNITS_APART,
     UNSPLIT_SECTOR,
+    YEARS_APART,
     StopCode,
     decline_reason,
     refusal_sentence,
@@ -99,6 +100,7 @@ from harness.plan.state.plan_slots import (
     READ_GAPS_SLOT,
     UNITS_APART_REASON,
     UNSPLIT_SECTOR_REASON,
+    YEARS_APART_REASON,
     current_earlier_blocks,
 )
 from harness.plan.terms.records import RollingIssue
@@ -1322,6 +1324,50 @@ async def test_a_calculation_over_amounts_no_one_unit_serves_is_declined_for_tha
     assert UNITS_APART in refusal_sentence(run.closing)
 
 
+@pytest.mark.parametrize("answered", [False, True], ids=["declined-whole", "amount-shown"])
+@pytest.mark.parametrize(
+    ("part", "code"),
+    [({"from": "2020", "to": "2022"}, "invalid_plan"), ({"last": 2}, "last_not_shared")],
+    ids=["fixed-years", "latest-years"],
+)
+async def test_a_share_over_different_years_is_declined_for_that_reason(
+    monkeypatch: pytest.MonkeyPatch, part: dict[str, Any], code: str, answered: bool
+) -> None:
+    """The latest years of one amount over every year of another: the program is refused, and
+    the decline of that ask alone keeps the reason, also where one of its amounts is shown."""
+    task_id = "quotient-gdp-per-person-guatemala"
+    program = await base_program(task_id)
+    spec = next(step["spec"] for step in program["steps"] if step["op"] == "read")
+    read = {"op": "read", "spec": spec}
+    whole = read | {"id": "whole", "to": "2024"}
+    reads = [read | {"id": "part"} | part, whole]
+    totals = [
+        {"id": f"{of}_total", "op": "aggregate", "of": of, "over": "years"}
+        for of in ("part", "whole")
+    ]
+    share = {"id": "share", "op": "share_of", "how": "share", "of": "part_total"}
+    refused = {"steps": [*reads, *totals, share | {"per": "whole_total", "ask": [0]}]}
+    refused["declined"] = [{"ask": 1, "why": "in words"}]
+    last = {
+        "steps": [whole | {"ask": [0]}] if answered else [],
+        "declined": [{"ask": ask, "why": "in words"} for ask in (0, 1)],
+    }
+    runs = _noting_runs(monkeypatch)
+
+    _, model = await run_minimal([[("plan", refused)], [("plan", last)]], task_id=task_id)
+
+    ((state, run),) = runs
+    (first,) = _answers(model.requests[1])
+    assert code in {problem["code"] for problem in first["problems"]}
+    assert READ_GAPS_SLOT.read(state) == {0: YEARS_APART_REASON}
+    if answered:
+        assert run.ending == "compiled"
+        assert state[DECLINE_REASONS_STATE_KEY] == {"0": YEARS_APART_REASON, "1": "unstated"}
+    else:
+        assert run.closing is not None
+        assert YEARS_APART in refusal_sentence(run.closing)
+
+
 def _top_sector(dcid: str, *, divided: bool) -> CodeNode:
     """`dcid` as the graph's node door answers a purpose code with no parent, `divided` where
     it has children."""
@@ -1417,6 +1463,31 @@ async def test_a_search_that_times_out_once_shows_the_planner_no_problem() -> No
 
     (answered,) = _answers(model.requests[1])
     assert [problem["code"] for problem in answered["problems"]] == ["no_data_found"]
+
+
+async def test_the_years_of_several_reads_are_searched_at_once() -> None:
+    """The problems of the reads Search gives none for stand in the order of the plan."""
+    places = ["Malawi", "Kenya", "Ghana", "Togo"]
+    reads = [
+        {"id": place.lower(), "op": "read", "measure": "aid", "who": [{"name": place}], "ask": [0]}
+        for place in places
+    ]
+    empty = {"parts": [{"index": 0, "status": "no_data", "refusal": {"code": "no_observations"}}]}
+    all_asked = asyncio.Barrier(len(places))
+
+    class Surface(_search_answering(empty)):
+        async def call_tool(self, *, op: str, arguments: Any, on_progress: Any = None) -> Any:
+            if op == "search":
+                async with asyncio.timeout(2.0):
+                    await all_asked.wait()
+            return await super().call_tool(op=op, arguments=arguments, on_progress=on_progress)
+
+    _, model = await run_minimal([[("plan", {"steps": reads})]], tools=Surface)
+
+    (answered,) = _answers(model.requests[1])
+    assert [(problem["step"], problem["code"]) for problem in answered["problems"]] == [
+        (read["id"], "no_data_found") for read in reads
+    ]
 
 
 @pytest.mark.parametrize(

@@ -31,6 +31,9 @@ from harness.agents.planner.draft.model import (
     year_of,
 )
 from harness.pipeline.results import ProblemCode
+from harness.plan.search.breakdowns import BREAKDOWN_CODE_SYSTEMS
+from harness.plan.search.families import bound_codes
+from harness.plan.terms.records import BreakdownDimension
 
 
 @dataclass
@@ -75,6 +78,8 @@ class Lowering:
     used: set[tuple[str, str]] = field(default_factory=set)
     # The share steps lowered as a share of one total, which hold no picked scope.
     one_total: set[str] = field(default_factory=set)
+    # The share steps lowered as one figure a member, over the years the ranking after them reads.
+    ranked: set[str] = field(default_factory=set)
 
     @classmethod
     def of(cls, draft: Draft, readings: Readings) -> Lowering:
@@ -296,6 +301,9 @@ def lower_top_n(state: Lowering, step: Step) -> None:
     # they stay the years they resolve to.
     start = end = None
     bounds: tuple[str | None, str | None] = (None, None)
+    if step.of in state.ranked:
+        add(state, step, {name: held for name, held in body.items() if name != "reduction"})
+        return
     if step.last is not None:
         bounds = (before_latest(step.last - 1), "latest")
         start = state.year(bounds[0], step, "last", latest=latest)
@@ -314,7 +322,7 @@ def lower_top_n(state: Lowering, step: Step) -> None:
         body["reduction"] = "mean"
     if start is not None and end is not None:
         body["window_start"], body["window_end"] = start, end
-        if _rests_on_open_reads(state, step.of) and (rolling := _rolling(*bounds)) is not None:
+        if rests_on_open_reads(state, step.of) and (rolling := _rolling(*bounds)) is not None:
             body["rolling"] = rolling
     add(state, step, body)
     if step.last is not None and latest is not None:
@@ -340,7 +348,7 @@ def _rank_axis(state: Lowering, step_id: str, by: str) -> str:
     return sides.pop()
 
 
-def _rests_on_open_reads(state: Lowering, step_id: str) -> bool:
+def rests_on_open_reads(state: Lowering, step_id: str) -> bool:
     """Whether every read under `step_id` runs to the newest data, with no filter to a fixed
     last year after it."""
     if step_id in state.capped:
@@ -348,7 +356,7 @@ def _rests_on_open_reads(state: Lowering, step_id: str) -> bool:
     step = state.steps[step_id]
     if step.op is Op.READ:
         return step_id in state.open_reads
-    return all(_rests_on_open_reads(state, ref) for ref in inputs(step))
+    return all(rests_on_open_reads(state, ref) for ref in inputs(step))
 
 
 def _rolling(start: str | None, end: str | None) -> dict[str, Any] | None:
@@ -392,7 +400,7 @@ def lower_change_over(state: Lowering, step: Step) -> None:
     # Over reads running to the newest data, an end left out, the span's own end, is
     # the newest year and follows it, as a ranking's does.
     if (
-        _rests_on_open_reads(state, step.of)
+        rests_on_open_reads(state, step.of)
         and (rolling := _rolling(from_, step.to or "latest")) is not None
     ):
         body["rolling"] = rolling
@@ -742,9 +750,20 @@ def _members_unnamed(state: Lowering, step: Step, names: Sequence[str]) -> None:
             "that read it, every sector kept"
         )
     else:
-        remedy = "name them in a read's who, or read a reading that names them"
-        if by_sector:
-            remedy += "; a sector is no party a filter keeps either: total by sector instead"
+        remedy = "name them in a read's who"
+        if source.op is Op.READ and _adds_named_sectors(state, source):
+            remedy += (
+                "; a sector is no party: for one figure of the sectors together, leave "
+                f"{step.id} out, as the reading adds up the sectors it names; for a figure for "
+                "each, total by sector"
+            )
+        elif by_sector:
+            remedy += (
+                "; a sector is no party: for a figure for each, total by sector; for one figure "
+                "of some, read a measure that names them"
+            )
+        else:
+            remedy += ", or read a reading that names them"
     state.problems.append(
         Problem(
             step.id,
@@ -804,6 +823,17 @@ def _breaks_down_by_sector(state: Lowering, read: Step) -> bool:
         return True
     reading = state.readings.readings.get(str(read.spec)) if read.spec is not None else None
     return reading is not None and reading.sector
+
+
+def _adds_named_sectors(state: Lowering, read: Step) -> bool:
+    """Whether the figures of `read` are the sum of several sectors its reading's definition
+    names: no filter is needed for their total. A reading of one sector, or of every one,
+    adds up more than the sectors a filter over it names."""
+    if SECTOR in read.across or not _breaks_down_by_sector(state, read):
+        return False
+    source = state.readings.readings[str(read.spec)].source
+    code_system = BREAKDOWN_CODE_SYSTEMS[BreakdownDimension.SECTOR]
+    return source is not None and len(bound_codes(source, code_system)) > 1
 
 
 def _kept_level(state: Lowering, step_id: str, level: str) -> dict[str, Any]:

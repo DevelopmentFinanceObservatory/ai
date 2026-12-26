@@ -334,6 +334,65 @@ def test_a_range_whose_ends_read_the_same_has_no_image_unless_it_draws_no_ticks(
     assert chart_svg(across) is not None
 
 
+def _ranks(envelope: dict[str, Any], *values: Sequence[float]) -> dict[str, Any]:
+    """`envelope` stating that its values are ranks, with one series for each of `values`,
+    its ranks from 2020 on."""
+    component = envelope["component"]
+    (one,) = component["series"][:1]
+    component["series"] = [
+        {
+            **one,
+            "id": f"s{i}",
+            "label": f"Country {i}",
+            "unit": None,
+            "points": [{"period": str(2020 + n), "value": rank} for n, rank in enumerate(ranks)],
+        }
+        for i, ranks in enumerate(values)
+    ]
+    return {**envelope, "ordinal": True}
+
+
+@pytest.mark.parametrize(
+    ("bounds", "labels"),
+    [
+        (None, ["1", "3", "6", "8", "10"]),
+        ({"min": 0, "max": 4}, ["1", "2", "3", "4"]),
+    ],
+    ids=["data", "authored"],
+)
+def test_a_line_of_ranks_runs_down_from_rank_1(
+    bounds: dict[str, Any] | None, labels: list[str]
+) -> None:
+    svg = _svg(_ranks(_ranged(resolved_revision("line_chart"), bounds), [1, 4], [10, 2]))
+
+    ticks = _value_ticks_drawn(svg)
+    assert [label for label, _ in ticks] == labels
+    heights = [y for _, y in ticks]
+    assert heights == sorted(set(heights))
+    first = _lines(svg)[0].get("d", "")
+    assert float(first.split()[1]) == heights[0]
+
+
+def test_a_bar_of_rank_1_is_the_tallest_and_the_last_rank_has_one() -> None:
+    svg = _svg(_ranks(_ranged(_period_bar_chart(), None), [1], [3], [2]))
+
+    ticks = _value_ticks_drawn(svg)
+    first, last, second = _bars(svg)
+    assert [label for label, _ in ticks] == ["1", "2", "3"]
+    assert first["height"] > second["height"] > last["height"] > 0
+    assert [first["y"], second["y"], last["y"]] == [y for _, y in ticks]
+
+
+def test_ranks_laid_across_are_longest_at_rank_1_and_state_their_ranks() -> None:
+    ranks = range(1, 11)
+    svg = _svg(_ranks(_ranged(_entity_bar_chart(1), None), *([rank] for rank in ranks)))
+
+    widths = [bar["width"] for bar in _bars(svg)]
+    assert widths == sorted(set(widths), reverse=True)
+    assert widths[-1] > 0
+    assert [text for text in _texts(svg) if text.isdigit()] == [str(rank) for rank in ranks]
+
+
 def test_a_line_breaks_at_a_point_with_only_a_status() -> None:
     (line,) = _lines(_svg(resolved_revision("line_chart")))
 

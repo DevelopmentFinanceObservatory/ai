@@ -159,14 +159,14 @@
           "about": "when:",
           "kind": "period",
           "label": "2003 to 2024",
-          "origin": "asked"
+          "origin": "assumed"
         },
         {
           "about": "unit:",
           "kind": "unit",
           "label": "Current US dollars",
           "node": "CurrencyUSD",
-          "origin": "asked"
+          "origin": "assumed"
         },
         {
           "about": "source:",
@@ -285,7 +285,7 @@
         {
           "about": "when:",
           "kind": "period",
-          "origin": "asked",
+          "origin": "assumed",
           "segment": "heading",
           "text": "2003 to 2024"
         },
@@ -303,7 +303,7 @@
           "about": "unit:",
           "kind": "unit",
           "node": "CurrencyUSD",
-          "origin": "asked",
+          "origin": "assumed",
           "segment": "byline",
           "text": "Current US dollars"
         },

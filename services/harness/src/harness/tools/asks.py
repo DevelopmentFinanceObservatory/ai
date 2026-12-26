@@ -43,6 +43,7 @@ from harness.turn.slots.asks import (
 )
 from harness.turn.slots.budgets import pending_action
 from harness.turn.slots.keys import (
+    ORCHESTRATOR_ASKED_MENUS_SLOT,
     ORCHESTRATOR_PENDING_SLOT,
     ORCHESTRATOR_SEARCHES_SLOT,
     ORCHESTRATOR_SPECS_SLOT,
@@ -472,6 +473,14 @@ def build_ask_user(ctx: ToolContext) -> FunctionType:
         spent = spend(call, "ask_user")
         if spent:
             return spent
-        return pend(call, PendingAsk(questions=list(questions)))
+        pended = pend(call, PendingAsk(questions=list(questions)))
+        if HANDED_OFF in pended:
+            readings = map(
+                SearchReading.model_validate, ORCHESTRATOR_SEARCHES_SLOT.read(call.state)
+            )
+            ORCHESTRATOR_ASKED_MENUS_SLOT.write(
+                call.state, [c.spec_id for r in readings if r.users_choice for c in r.candidates]
+            )
+        return pended
 
     return ask_user

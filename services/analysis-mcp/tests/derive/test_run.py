@@ -655,6 +655,51 @@ async def test_a_bare_dataset_id_is_read_at_its_latest_version(
     assert _text(result).startswith(
         f"{_AID} was read at its newest version, {_AID_FRAME['content_version']}."
     )
+    # The read that found the id to be a dataset gave its definition.
+    assert "GET /v2/datasets/{id}" not in apis.routes()
+
+
+async def test_the_definition_and_the_facts_of_every_input_are_read_at_once(
+    apis: RecordedDerives, store: InMemoryMaterialisationStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    all_asked = asyncio.Barrier(4)
+
+    async def answer(request: httpx2.Request) -> httpx2.Response:
+        if request.method == "GET" and not request.url.path.endswith("/data"):
+            async with asyncio.timeout(2.0):
+                await all_asked.wait()
+        return apis.transport.handle_request(request)
+
+    client = LiveApisClient(
+        base_url=APIS, transport=StubTransport(answer, apis=APIS), max_attempts=1
+    )
+    monkeypatch.setattr(derived_apis_holder.get(), "client", client)
+
+    assert _answered(await verbs.share_of(**_SHARE))["rows"] == len(_shares_of_ghana())
+
+
+async def test_a_result_is_stored_beside_the_rest_of_its_answer(
+    apis: RecordedDerives, store: InMemoryMaterialisationStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The write waits for the rest of the answer to start, and the answer for the write."""
+    monkeypatch.setattr(run, "STORE_WRITE_TIMEOUT_S", 2.0)
+    covering, put, started = run.with_covering_figure, store.put, asyncio.Event()
+
+    async def figure(*args: Any, **by: Any) -> Any:
+        started.set()
+        return await covering(*args, **by)
+
+    async def late(*args: Any, **by: Any) -> None:
+        await started.wait()
+        await asyncio.sleep(0.01)
+        await put(*args, **by)
+
+    monkeypatch.setattr(run, "with_covering_figure", figure)
+    monkeypatch.setattr(store, "put", late)
+
+    answer = _answered(await verbs.filter_verb(**_FILTER))
+
+    assert await store.get(FrameRef(**_pair(answer))) is not None
 
 
 async def test_an_input_that_moved_is_stated(
@@ -782,35 +827,23 @@ async def test_a_caution_is_said_everywhere_in_the_words_dfo_apis_wrote(
     assert (answer["dropped_key_count"], answer["right_dropped_key_count"]) == (0, 0)
 
 
-@pytest.mark.parametrize(
-    ("verb", "arguments", "warned"),
-    [(verbs.aggregate, _AGGREGATE, True), (verbs.filter_verb, _FILTER, False)],
-    ids=["a-total", "rows-as-reported"],
-)
-async def test_a_total_over_several_reporters_says_that_it_can_count_money_twice(
-    apis: RecordedDerives,
-    verb: Verb,
-    arguments: dict[str, Any],
-    warned: bool,
+async def test_a_total_over_several_reporters_warns_only_as_its_version_states(
+    apis: RecordedDerives, store: InMemoryMaterialisationStore
 ) -> None:
-    # The total is in no store yet, so its frame is stored with this answer's trace.
-    store = InMemoryMaterialisationStore()
-    set_store(store)
-    await _put(store, _AID_FRAME)
     dataset = _facts("sources", f"/v2/datasets/{_AID}")
     source = {"provenance": "dataset/InternationalAidTransparencyInitiative"}
     definition = dataset["definition"] | {"facets": source}
     reply = httpx2.Response(200, json=dataset | {"definition": definition})
     apis.answer_next("GET", "/v2/datasets/{id}", reply)
+    warning = {"code": "reporters_summed", "severity": "warn", "detail": "Counted twice."}
+    facts = _facts("call_aggregate", f"/v2/datasets/{_TOTALS}/versions")
+    apis.answer_next("POST", _VERSIONS, _facts_reply(facts | {"warnings": [warning]}))
 
-    answer = _answered(await verb(**arguments))
+    stated = _answered(await verbs.aggregate(**_AGGREGATE))
+    unstated = _answered(await verbs.aggregate(**_AGGREGATE))
 
-    codes = [warning["code"] for warning in answer["warnings"]]
-    assert ("reporters_summed" in codes) is warned
-    trace = await store.get_trace(FrameRef(**_pair(answer)))
-    assert isinstance(trace, MaterialisationTrace)
-    stated = [warning["code"] for warning in (trace.derivation or {}).get("warnings", ())]
-    assert ("reporters_summed" in stated) is warned
+    assert [each["message"] for each in stated["warnings"]] == ["Counted twice."]
+    assert unstated["warnings"] == []
 
 
 async def test_a_caution_is_printed_whole_as_dfo_apis_wrote_it(

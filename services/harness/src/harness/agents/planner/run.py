@@ -130,6 +130,7 @@ from harness.agents.planner.draft.model import (
     year_of,
 )
 from harness.agents.planner.draft.model import Step as DraftStep
+from harness.agents.planner.draft.paired_years import LAST_NOT_SHARED, shares_apart
 from harness.agents.planner.draft.program import store_program
 from harness.agents.planner.entry_ends import closing_refusal, failed_tool_answer, referral_of
 from harness.agents.planner.prompt.brief import Brief, render_brief
@@ -152,6 +153,7 @@ from harness.agents.planner.pydantic_run import (
     run_planner,
 )
 from harness.agents.planner.reads.reading_pins import HeldReadings, pin_sources
+from harness.agents.planner.reads.source_reads import run_together
 from harness.agents.planner.submit.chain import Proposal, refused_in_force
 from harness.agents.planner.tools import PROPOSE_PLAN
 from harness.agents.planner.translate.tool import Translate
@@ -190,6 +192,7 @@ from harness.plan.state.plan_slots import (
     READ_GAPS_SLOT,
     UNSPLIT_SECTOR_REASON,
     UNSTATED_REASON,
+    YEARS_APART_REASON,
     clear_plan,
     windowed_origins,
 )
@@ -1045,6 +1048,10 @@ class _Run:
             return {"outcome": Outcome.OK.value}
         steps = self.draft.steps if self.draft is not None else ()
         if outcome != Outcome.OK.value:
+            detail = mapping(answer.get("detail")) or {}
+            if detail.get("issue") == YEARS_APART_REASON:
+                share = draft_step(str(detail["requirement_id"]), self.draft_ids)
+                self._note_gap(share, YEARS_APART_REASON)
             return self._answer(admission_problems(answer, arguments, self.draft_ids, steps))
         translation = mapping(answer.get("translation")) or {}
         self.record.translation = translation
@@ -1242,6 +1249,9 @@ class _Run:
                 ),
             )
         if not isinstance(found, Lowered):
+            if any(said["code"] == LAST_NOT_SHARED for said in found):
+                for share in shares_apart(draft, readings):
+                    self._note_gap(share, YEARS_APART_REASON)
             return found
         logger.info(
             "plan draft %d reads years: %s",
@@ -1271,8 +1281,9 @@ class _Run:
         )
 
     def _note_gap(self, step_id: str, gap: str) -> None:
-        """Record why Search gave no series the read `step_id` of the last program can use,
-        by each ask that rests on it, for the decline a later program makes of the ask."""
+        """Record why Search gave no series the read `step_id` of the last program can use, or
+        why the share or ratio `step_id` was refused, by each ask that rests on it, for the
+        decline a later program makes of the ask."""
         if self.draft is None:
             return
         asks = asks_resting_on(self.draft, step_id)
@@ -1286,28 +1297,36 @@ class _Run:
         the `common.mcp.search_gap.Gap`)."""
         steps: list[DraftStep] = []
         problems: list[dict[str, Any]] = []
-        # An ask this draft answers again has no gap but the ones its own reads meet.
+        # An ask this draft answers again has no gap but the ones its own reads meet, and one
+        # it answers in part, by the two amounts of a refused share, keeps why it declines the
+        # share.
         tried = {ask for step in draft.steps for ask in step.ask}
-        gaps = READ_GAPS_SLOT.read(self.state)
-        READ_GAPS_SLOT.write(self.state, {a: gap for a, gap in gaps.items() if a not in tried})
-        for step in draft.steps:
+        declined = {decline.ask for decline in draft.declined}
+        gaps = {
+            ask: gap
+            for ask, gap in READ_GAPS_SLOT.read(self.state).items()
+            if ask not in tried or (gap == YEARS_APART_REASON and ask in declined)
+        }
+        READ_GAPS_SLOT.write(self.state, gaps)
+        parts: dict[int, Mapping[str, Any]] = {}
+        refused: dict[int, list[dict[str, Any]]] = {}
+        for index, step in enumerate(draft.steps):
             if not takes_searched_years(step):
-                steps.append(step)
                 continue
             try:
-                part = search_part(step)
+                parts[index] = search_part(step)
             except ValidationError as exc:
-                problems += requirement_problems(exc, step.id)
-                steps.append(step)
-                continue
-            window = await self._searched_window(part)
+                refused[index] = requirement_problems(exc, step.id)
+        windows = await run_together(self._searched_window(part) for part in parts.values())
+        found = dict(zip(parts, windows, strict=True))
+        for index, step in enumerate(draft.steps):
+            problems += refused.get(index, ())
+            window = found.get(index)
             if isinstance(window, Gap):
                 code = "no_data_found" if window is Gap.NO_DATA else window.value
                 problems.append(problem(step.id, "measure", code, no_series_words(window)))
                 self._note_gap(step.id, window.value)
-                steps.append(step)
-                continue
-            steps.append(with_window(step, window))
+            steps.append(with_window(step, window) if isinstance(window, tuple) else step)
         return draft.model_copy(update={"steps": tuple(steps)}), problems
 
     async def _searched_window(self, part: Mapping[str, Any]) -> tuple[int, int] | Gap:

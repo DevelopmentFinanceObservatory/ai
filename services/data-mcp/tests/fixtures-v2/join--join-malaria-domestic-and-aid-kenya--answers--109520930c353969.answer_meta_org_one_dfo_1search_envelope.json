@@ -46,7 +46,7 @@
           "kind": "unit",
           "label": "US dollars",
           "node": "undata/UNIT_MEASURE-CR_USD_K",
-          "origin": "asked"
+          "origin": "assumed"
         },
         {
           "kind": "source",
@@ -110,7 +110,7 @@
           "about": "unit:",
           "kind": "unit",
           "node": "undata/UNIT_MEASURE-CR_USD_K",
-          "origin": "asked",
+          "origin": "assumed",
           "segment": "byline",
           "text": "US dollars"
         },

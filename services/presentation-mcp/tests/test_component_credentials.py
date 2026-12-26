@@ -9,6 +9,7 @@ import re
 import time
 from collections.abc import Callable, Generator
 from contextlib import contextmanager
+from pathlib import Path
 from typing import Any
 
 import httpx2
@@ -16,6 +17,7 @@ import pytest
 from common.apis.client import LiveApisClient
 from common.materialisation.records.record_verdict import RecordVerdict, Verdict
 from common.mcp.echoed_text import MAX_DETAIL_CHARS, MAX_LABEL_CHARS
+from common.mcp.meta_keys import COMPONENT_REPLY_META_KEY
 from common.mcp.refusal import RetryMode
 from common.service.call_limit import CallDeadline, use_call_deadline
 from common.service.caller import (
@@ -57,6 +59,8 @@ from testkit.v2_contract import (
     route_codes,
     version_facts,
 )
+
+from .support.stub_assembler import resolved_revision
 
 _COMPONENT = "comp_" + "7" * 26
 _DATASET = "spec_" + "1" * 32
@@ -1395,6 +1399,90 @@ async def test_a_patch_answered_204_is_a_stored_change_read_back(
     assert edited.changed == (
         {"field": "title", "prior": _INTENT["title"], "new": "Debt", "disclosed": True},
     )
+
+
+_DESCRIBED = json.loads(
+    (Path(__file__).parent / "fixtures" / "described_calculation.json").read_text()
+)["description"]
+
+
+@pytest.mark.parametrize("call", ["create", "revise", "describe"])
+@pytest.mark.parametrize(
+    ("given", "carried"),
+    [
+        pytest.param({"description": _DESCRIBED}, {"description": _DESCRIBED}, id="given"),
+        pytest.param({}, {}, id="none"),
+        pytest.param({"description": None}, {}, id="null"),
+        pytest.param({"description": "Aid to Kenya."}, {}, id="not-an-object"),
+    ],
+)
+async def test_a_cards_description_rides_beside_the_card_and_in_no_text(
+    call: str,
+    given: dict[str, object],
+    carried: dict[str, object],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """The drawing's `description` reaches the reply's `_meta` payload as the platform gave
+    it, its nulls included, from the read of the revision the call returns. No text a model
+    reads states any of it. One that is no object is left out, and one warning names the
+    component without the value."""
+
+    def reply(request: httpx2.Request) -> httpx2.Response:
+        if request.url.path == _DRAWING_PATH:
+            revision = int(request.url.params["revision"])
+            # The revision before a revise is described too, by a text of its own.
+            stated = given
+            if call == "revise" and revision == 1 and carried:
+                stated = {"description": {**_DESCRIBED, "title": "Before the revise"}}
+            drawing = _drawing(revision=revision)
+            drawing["payload"]["chart"]["resolved_payload"] = {
+                **resolved_revision("line_chart"),
+                "component_id": _COMPONENT,
+                "revision": revision,
+            }
+            served = httpx2.Response(200, json={**drawing, **stated})
+            if isinstance(stated.get("description", {}), dict):
+                return served
+            return off_contract(served, reason="a description that is no object")
+        if request.method == "POST":
+            return _created()
+        revision = 2 if request.method == "PATCH" else 1
+        return httpx2.Response(200, json=_chart(revision=revision), headers={"ETag": _ETAG})
+
+    async with _client(reply) as client:
+        with _visitor(_jwt("user", 120)):
+            if call == "create":
+                answer = await client.create_component(intent=_INTENT, caller=Caller.FIRST_PARTY)
+            elif call == "revise":
+                answer = await client.revise_component(
+                    component_id=_COMPONENT,
+                    patch={"scale": "log"},
+                    write_token="",
+                    caller=Caller.FIRST_PARTY,
+                )
+            else:
+                answer = await client.get_component(component_id=_COMPONENT, revision=1)
+    result = await _component_reply(
+        answer,
+        tool="describe_component" if call == "describe" else "write_component",
+        views=ViewSupport.UNKNOWN,
+        include_projection="auto",
+        revise=call == "revise",
+    )
+
+    assert not result.is_error
+    assert result.content
+    meta = result.meta or {}
+    payload = meta[COMPONENT_REPLY_META_KEY]
+    assert {key: payload[key] for key in ("description",) if key in payload} == carried
+    others = {key: value for key, value in meta.items() if key != COMPONENT_REPLY_META_KEY}
+    read = json.dumps([[block.model_dump() for block in result.content], others])
+    assert _DESCRIBED["title"] not in read
+    assert '"description"' not in read
+    logged = [r.getMessage() for r in caplog.records if r.levelno >= logging.WARNING]
+    broken = isinstance(given.get("description"), str)
+    assert [_COMPONENT in line for line in logged] == [True] * broken
+    assert not any("Aid to Kenya" in line for line in logged)
 
 
 async def test_a_204_that_leaves_a_chart_with_no_intent_reads_no_drawing() -> None:

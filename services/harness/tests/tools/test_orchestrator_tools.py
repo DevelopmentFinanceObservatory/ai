@@ -11,7 +11,7 @@ import json
 import logging
 import re
 import threading
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
 from types import SimpleNamespace
@@ -89,7 +89,10 @@ from harness.pipeline.stated_scope import (
     TextReading,
     read_stated_scope,
 )
-from harness.pipeline.surface.context import current_conversation_id, current_user_message
+from harness.pipeline.surface.context import (
+    current_conversation_id,
+    current_user_message,
+)
 from harness.pipeline.surface.tool_surface import ToolCallResult, ToolSurfaceUnavailableError
 from harness.pipeline.translation.discovery.deadline import NoTimeLeftError
 from harness.plan.model.asks import AskBreakdown
@@ -241,7 +244,7 @@ from ..support.tools.orchestrator_tools import (
     fetch_edit as _edit,
 )
 from ..support.turn.version_1_scope import scope_search, v1_scoped_values
-from ..support.years_with_data import contract_with_years_with_data, with_years_held
+from ..support.years_with_data import with_years_held
 
 # The `make_charts` tests whose charts run the passes over a frame's rows, each
 # pass checked against its row form (`row_binding.checked_pass`).
@@ -1375,6 +1378,64 @@ async def test_fetch_adds_its_summary_or_refusal_to_the_reading_of_its_spec_id()
     assert life.fetch is not None and life.fetch.summary == "64 observations"
     assert refused.fetch is not None and refused.fetch.refusal_code == "over_ceiling"
     assert aid.fetch is None
+
+
+_MENU_OTHER = "spec_" + "7" * 32
+
+
+async def _menu(reason: str = "name_ambiguous") -> tuple[dict[str, Any], OrchestratorCall]:
+    """The tools after a search that offered two datasets, each for `reason`."""
+    other = {"dataset": _dataset(_MENU_OTHER), "sentence": "Life expectancy in Niger"}
+    part = {
+        "status": "candidates",
+        "question": "life expectancy",
+        "sentence": '"Niger" can mean two places.',
+        "candidates": [{**each, "reason": reason} for each in (_LIFE_CANDIDATE, other)],
+    }
+    tools, ctx = _tools(_resolver(_digest_of(part)))
+    await tools["search"](ctx, [{"variable": "life expectancy"}])
+    return tools, ctx
+
+
+_WHICH = [{"question": "Which?", "options": [{"label": "Nigeria", "spec_id": SPEC_LIFE}]}]
+
+
+@pytest.mark.parametrize(
+    ("reason", "before", "refused"),
+    [
+        pytest.param("name_ambiguous", "nothing", True, id="unasked"),
+        pytest.param("name_ambiguous", "asking", True, id="asked-and-not-answered"),
+        pytest.param("name_ambiguous", "answered", False, id="answered"),
+        pytest.param("name_ambiguous", "searched-again", True, id="a-menu-after-the-answer"),
+        pytest.param("name_ambiguous", "read-earlier", False, id="read-in-an-earlier-turn"),
+        pytest.param("name_ambiguous", "no-question-left", True, id="no-question-left"),
+        pytest.param("nominated", "nothing", False, id="another-reason"),
+    ],
+)
+async def test_a_fetch_of_one_meaning_of_a_name_waits_for_the_user(
+    reason: str, before: str, refused: bool
+) -> None:
+    tools, ctx = await _menu(reason)
+    if before == "searched-again":
+        menu = ctx.state.pop(ORCHESTRATOR_SEARCHES_KEY)
+        assert HANDED_OFF in tools["ask_user"](_WHICH, ctx)
+        ctx.state[ORCHESTRATOR_SEARCHES_KEY] = menu
+    elif before in ("asking", "answered"):
+        assert HANDED_OFF in tools["ask_user"](_WHICH, ctx)
+    elif before == "no-question-left":
+        ctx.state[ORCHESTRATOR_CALLS_KEY] = {"ask_user": 2}
+    elif before == "read-earlier":
+        read = SearchReading(text="life", status="definite", spec_id=SPEC_LIFE)
+        ctx.state[ORCHESTRATOR_PRIOR_LEDGER_KEY] = {"readings": [read.model_dump(mode="json")]}
+    if before != "asking":
+        ctx.state.pop(ORCHESTRATOR_PENDING_KEY, None)
+
+    found = await tools["fetch"](SPEC_LIFE, ctx)
+
+    assert (found.get("code") == HarnessCode.CHOICE_IS_THE_USERS.value) is refused
+    if refused:
+        assert [c["spec_id"] for c in found["candidates"]] == [SPEC_LIFE, _MENU_OTHER]
+        assert ctx.state.get(ORCHESTRATOR_CALLS_KEY, {}).get("fetch") is None
 
 
 async def test_fetch_of_a_nearest_series_adds_a_settled_reading_for_it():
@@ -10998,13 +11059,6 @@ class _RecordedEdits(_UnitSearch):
         return StubDataset(part=part, definition=definition, made_by=(dict(body),))
 
 
-@pytest.fixture
-def held_years_contract() -> Iterator[None]:
-    """The contract stating `years_with_data`, which the parts under test state."""
-    with contract_with_years_with_data():
-        yield
-
-
 _GHANA_YEARS = {"window": {"kind": "range", "start_year": 2015, "end_year": 2022}}
 _TO_KENYA = {"entities": {"recipient": ["country/KEN"]}}
 _BY_METHOD = {"facets": {"measurementMethod": {"ref": "dcAggregate/Sum"}}}
@@ -11047,7 +11101,6 @@ async def test_a_card_drawn_on_an_edited_fetch_offers_the_changes_of_the_data_it
     years: tuple[int, int],
     place: str,
     held: tuple[int, int] | None,
-    held_years_contract: None,
 ) -> None:
     """ODA to Ghana was found over 2022 alone in an earlier turn. A fetch under an edit
     reads route 5's copy, of the series in constant prices over several years. The card

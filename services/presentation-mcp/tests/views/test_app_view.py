@@ -670,12 +670,16 @@ def test_period_bar_chart_bars_each_period() -> None:
         ("bar_chart", ["category", "value"]),
     ],
 )
-def test_a_log_scale_chart_draws_as_a_table_of_its_rows_and_says_why(
-    member: str, columns: list[str]
+@pytest.mark.parametrize("why", ["logarithmic", "ranks"])
+def test_a_chart_the_view_cannot_draw_is_a_table_of_its_rows_and_says_why(
+    member: str, columns: list[str], why: str
 ) -> None:
     envelope = resolved_revision(member)
-    axis = "y_axis" if member == "line_chart" else "value_axis"
-    envelope["component"][axis]["scale"] = "log"
+    if why == "ranks":
+        envelope["ordinal"] = True
+    else:
+        axis = "y_axis" if member == "line_chart" else "value_axis"
+        envelope["component"][axis]["scale"] = "log"
 
     view = _shell(envelope)
 
@@ -685,24 +689,22 @@ def test_a_log_scale_chart_draws_as_a_table_of_its_rows_and_says_why(
     assert [column["key"] for column in table["columns"]] == columns
     assert [column.get("format") for column in table["columns"]] == [None, "number"]
     assert table["rows"] == "{{ data.rows }}"
-    assert any("logarithmic" in text for text in _texts(view))
+    assert any(why in text for text in _texts(view))
     assert _legend(view) == []
     assert app_data(envelope) == app_data(resolved_revision(member))
 
 
 @pytest.mark.parametrize("member", MEMBERS)
 @pytest.mark.parametrize("scale", ["linear", "log"])
-def test_an_envelope_plots_as_a_chart_where_its_model_is_not_on_a_log_axis(
-    member: str, scale: str
+@pytest.mark.parametrize("ranks", [False, True], ids=["amounts", "ranks"])
+def test_an_envelope_plots_as_a_chart_where_it_is_one_on_a_linear_axis(
+    member: str, scale: str, ranks: bool
 ) -> None:
-    envelope = resolved_revision(member)
+    envelope = {**resolved_revision(member), **({"ordinal": True} if ranks else {})}
     axis = {"line_chart": "y_axis", "bar_chart": "value_axis"}.get(member)
     if axis is not None:
         envelope["component"][axis]["scale"] = scale
 
-    chart = chart_model(envelope)
-
-    assert plots_as_chart(envelope) is (chart is not None and not chart.log)
     assert plots_as_chart(envelope) is (axis is not None and scale == "linear")
 
 

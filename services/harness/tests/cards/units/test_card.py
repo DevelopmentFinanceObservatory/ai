@@ -64,7 +64,7 @@ from testkit.stub_transport import StubTransport, checked_body
 from testkit.v2_contract import check_body, dataset
 
 from ...support.pipeline.version_results import version_facts, version_result
-from ...support.years_with_data import contract_with_years_with_data, with_years_held
+from ...support.years_with_data import with_years_held
 
 _SPEC = "spec_" + "b" * 32
 _CV = "cv_" + "2" * 32
@@ -1297,8 +1297,7 @@ def test_a_card_of_one_year_offers_the_years_its_series_hold(
     part["names"] = [_KENYA, _FRANCE]
     if held is not None:
         part = with_years_held(part, *held)
-    with contract_with_years_with_data():
-        check_body("Coverage", part["coverage"])
+    check_body("Coverage", part["coverage"])
     block = spec_block_view(part)
     card = card_unit.encoded(
         card_unit.UnitCard(spec_id=_BASE, args={}),
@@ -1425,8 +1424,7 @@ def test_the_missing_years_are_those_neither_span_holds(
                 "source": "dc/base/Aid",
             }
         ]
-    with contract_with_years_with_data():
-        check_body("Coverage", part["coverage"])
+    check_body("Coverage", part["coverage"])
 
     assert changes.years_held(spec_block_view(part)) == years
 

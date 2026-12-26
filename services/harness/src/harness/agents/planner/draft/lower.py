@@ -26,6 +26,7 @@ from harness.agents.planner.draft.lower_ops import (
     open_upstream,
     quotient_keys,
     requirement_inputs,
+    rests_on_open_reads,
     same_years,
     scope_not_taken,
     shown_apart,
@@ -42,6 +43,7 @@ from harness.agents.planner.draft.lower_reads import (
 )
 from harness.agents.planner.draft.model import (
     DECLINE_CODES,
+    LATEST,
     NO_PARTY,
     PICK_OPS,
     PICKED_FIXES,
@@ -58,6 +60,7 @@ from harness.agents.planner.draft.model import (
     check,
     inputs,
     share_over,
+    year_of,
 )
 from harness.agents.planner.draft.paired_years import (
     with_own_newest_years,
@@ -833,49 +836,38 @@ def _member_reader(state: Lowering, step: Step) -> tuple[Step, str] | None:
     return None
 
 
+def _sector_sides(state: Lowering, step: Step, part: Step, of: str) -> tuple[str, str]:
+    """Add the sides of `step`, each sector's share of the total of every sector: those of `part`,
+    lowered as `of`, which is a total by sector or the read to total by sector."""
+    if part.op is Op.READ:
+        source, reduction, kept = of, "sum", ["period"]
+        added = [(of := free_id(state, f"{step.id}_sectors"), ["period", "breakdown"])]
+    else:
+        # The by-sector total's input summed over its sectors, in the periods the part keeps.
+        lowered = next(r for r in state.requirements if r["id"] == part.id)
+        source, reduction, added = lowered["input_id"], lowered["reduction"], []
+        kept = [column for column in lowered["group_by"] if column != "breakdown"]
+    whole_id = free_id(state, f"{step.id}_whole")
+    for id_, group_by in (*added, (whole_id, kept)):
+        body = {"kind": "aggregate", "input_id": source, "reduction": reduction}
+        add(state, step, body | {"group_by": group_by}, id_=id_)
+    return of, whole_id
+
+
 def _lower_share_of_total(state: Lowering, step: Step) -> None:
     """Each member's share of the whole of side `over`: a pooled share over a read
     holding that side open, else a share of the total Search reads for the part's whole."""
     assert step.of is not None and step.over is not None
     part = state.steps[step.of]
     of = input_id(state, step.of)
-    if step.over == SECTOR and by_sector(part):
-        assert part.of is not None
-        # Each sector's share of the total of every sector: the by-sector total's
-        # input summed over its sectors, in the periods the part keeps.
-        lowered = next(r for r in state.requirements if r["id"] == part.id)
-        whole_id = free_id(state, f"{step.id}_whole")
-        add(
-            state,
-            step,
-            {
-                "kind": "aggregate",
-                "input_id": lowered["input_id"],
-                "reduction": lowered["reduction"],
-                "group_by": [c for c in lowered["group_by"] if c != "breakdown"],
-            },
-            id_=whole_id,
-        )
-        add_pooled_share(state, step, of, whole_id, axis=SECTOR)
-        return
-    if step.over == SECTOR and part.op is Op.READ:
-        # Each sector's share of the read's total: its sectors totalled, then their sum.
-        sectors_id = free_id(state, f"{step.id}_sectors")
-        whole_id = free_id(state, f"{step.id}_whole")
-        for requirement_id, group_by in (
-            (sectors_id, ["period", "breakdown"]),
-            (whole_id, ["period"]),
-        ):
-            add(
-                state,
-                step,
-                {"kind": "aggregate", "input_id": of, "reduction": "sum", "group_by": group_by},
-                id_=requirement_id,
-            )
-        add_pooled_share(state, step, sectors_id, whole_id, axis=SECTOR)
+    if step.over == SECTOR and (by_sector(part) or part.op is Op.READ):
+        sides = _sector_sides(state, step, part, of)
+        sides = _over_ranked_years(state, step, *sides, axis=SECTOR) or sides
+        add_pooled_share(state, step, *sides, axis=SECTOR)
         return
     if open_upstream(state, part, step.over):
-        add_pooled_share(state, step, of, of, axis=step.over)
+        sides = _over_ranked_years(state, step, of, of, axis=step.over) or (of, of)
+        add_pooled_share(state, step, *sides, axis=step.over)
         return
     several = _keep_apart(state, step, of)
     # The read the whole is counted from, and the total of it that `of` may name.
@@ -963,14 +955,9 @@ def _lower_share_of(state: Lowering, step: Step) -> None:
     ):
         # Each sector's share of a total of the same reads: keyed on sector, every
         # sector over the one total.
-        add_pooled_share(
-            state,
-            step,
-            input_id(state, step.of),
-            input_id(state, step.per),
-            axis=SECTOR,
-            over=share_over(step),
-        )
+        sides = input_id(state, step.of), input_id(state, step.per)
+        sides = _over_ranked_years(state, step, *sides, axis=SECTOR) or sides
+        add_pooled_share(state, step, *sides, axis=SECTOR, over=share_over(step))
         return
     numerator, denominator = same_years(
         state, step, input_id(state, step.of), input_id(state, step.per)
@@ -1004,9 +991,14 @@ def _lower_share_of(state: Lowering, step: Step) -> None:
             # A result resting on the read, such as its ranking, over that read: each
             # member's share of the read's total in each period.
             denominator = _period_total(state, step, denominator)
+        sides = _over_ranked_years(state, step, numerator, denominator, axis=key["axis"])
         # Each member's share of one total: the card states that total as a choice.
         add_pooled_share(
-            state, step, numerator, denominator, axis=key["axis"], over=share_over(step)
+            state,
+            step,
+            *(sides or (numerator, denominator)),
+            axis=key["axis"],
+            over=share_over(step),
         )
         one_span_when_collapsed(state, step)
         return
@@ -1123,6 +1115,74 @@ def _member_sides(state: Lowering, requirement_id: str) -> tuple[str, ...]:
         case "quotient_of" | "share_of" if requirement.get("axis") is not None:
             return (requirement["axis"],)
     return ()
+
+
+def _over_ranked_years(
+    state: Lowering, step: Step, part: str, whole: str, *, axis: str
+) -> tuple[str, str] | None:
+    """The sides of share `step`, of the members of `part` in one total `whole`, where one ranking
+    alone reads it and puts several years to one figure: each member's total over those years, and
+    the total of `whole` over them. `None` for any other share, whose yearly figures stay."""
+    span, latest = state.periods.get(part), state.latest.get(part)
+    top, *others = state.consumers.get(step.id, ()) or (step,)
+    if (
+        top.op is not Op.TOP_N
+        or others
+        or step.ask
+        or top.per_period
+        or top.by not in (None, axis)
+        or span is None
+        or latest is None
+        or state.periods.get(whole) != span
+        or (step.picked is not None and step.picked.scope == "per_axis")
+    ):
+        return None
+    if top.last is not None:
+        years = (max(span[0], latest - top.last + 1), latest)
+    elif state.counted.get(part) is not None and (top.from_ or top.to):
+        return None
+    elif top.from_ is None and top.to is None:
+        years = span if state.marked(top.ask) else (latest, latest)
+    elif any(LATEST.match(year or "") for year in (top.from_, top.to)):
+        # A year counted back to on its own is the ranking's to hold.
+        return None
+    else:
+        start = year_of(top.from_ or top.to or "", latest=latest)
+        end = year_of(top.to or "latest", latest=latest)
+        if start is None or end is None:
+            return None
+        years = (start, end)
+    if years[0] >= years[1]:
+        return None
+
+    def kept(side: str) -> str:
+        if (top.from_, top.to, top.last) == (None, None, None):
+            return side
+        if top.last is not None and rests_on_open_reads(state, step.id):
+            return keep_latest_years(state, step, side, top.last, latest=latest)
+        held = free_id(state, f"{side}_years")
+        predicates = [{"kind": "period_threshold", "op": "gte", "year": years[0]}]
+        if top.to is not None or top.last is not None:
+            predicates.append({"kind": "period_threshold", "op": "lte", "year": years[1]})
+        body = {"kind": "filter", "input_id": side, "predicates": predicates}
+        add(state, step, body, id_=held)
+        return held
+
+    held = kept(part)
+    total = _years_total(state, step, held if whole == part else kept(whole))
+    each = free_id(state, f"{step.id}_each")
+    # An aggregate sums an open side away, so a ranking of every member totals each one.
+    body = {
+        "kind": "rank",
+        "input_id": held,
+        "direction": "highest_first",
+        "among": "population",
+        "axis": axis,
+        "reduction": "sum",
+    }
+    add(state, step, body, id_=each)
+    state.ranked.add(step.id)
+    return each, total
 
 
 def _period_total(state: Lowering, step: Step, requirement_id: str) -> str:

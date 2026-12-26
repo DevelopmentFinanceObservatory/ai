@@ -6084,6 +6084,82 @@ async def test_a_card_rebuilt_after_it_left_the_canvas_is_not_put_back_on_it() -
     assert frame_of(frames, "done")["composition"]["blocks"] == []
 
 
+def _described_frame(name: str) -> dict[str, Any]:
+    """The saved `description` of the wire fixture `name`."""
+    fixtures = Path(__file__).parents[2] / "wire_fixtures" / "studio"
+    return json.loads((fixtures / name).read_text())["description"]
+
+
+@pytest.mark.parametrize(
+    "revised",
+    [{"description": _described_frame("event-28-component-revised-description.json")}, {}],
+    ids=["described", "not-described"],
+)
+async def test_a_cards_description_rides_its_frames_alone(revised: dict[str, Any]) -> None:
+    """Each frame states the description of its own revision, the revise's frame none where
+    that revision has none. The conversation keeps no copy, the state read states none, and
+    no model is sent a word of it."""
+    drawn = _described_frame("event-27-component-description.json")
+    facts = COMPONENT["fact_summary"]
+    executor = ScriptedExecutor(
+        [
+            *card_results({**COMPONENT, "description": drawn}, write_token=WRITE_TOKEN),
+            described_view(),
+            VIEW,
+            {
+                "outcome": "ok",
+                "frame_refs": [],
+                "component": {
+                    **COMPONENT,
+                    "revision": 2,
+                    "fact_summary": {**facts, "revision": 2},
+                    **revised,
+                },
+            },
+        ],
+        strict=True,
+    )
+    edit_model = ScriptedEditModel(
+        {"text": "Renamed the card.", "patch": {"title": "Aid"}, "recreate": None}
+    )
+    app = build_app(
+        *card_parts(),
+        plain_text_part("The card shows aid to Kenya."),
+        resolver=canned_search(),
+        executor=executor,
+        edit_model=edit_model,
+    )
+    async with app_client(app) as client:
+        created = await stream_frames(client, "/api/studio/turn", studio_turn_body())
+        frames = await stream_frames(client, "/api/studio/turn", edit_body("rename it"))
+        await stream_frames(client, "/api/studio/turn", studio_turn_body("what does it show?"))
+        read = await client.get(
+            "/api/studio/state",
+            params={"conversation_id": CONVERSATION, "since": 1},
+            headers=AUTH,
+        )
+
+    assert frame_of(created, "component.created")["description"] == drawn
+    stated = frame_of(frames, "component.revised")
+    assert {key: stated[key] for key in ("description",) if key in stated} == revised
+
+    conversation = app.state.studio.store.current(PRINCIPAL, CONVERSATION)
+    assert "description" not in conversation.components[COMPONENT["component_id"]]
+    cards = [card for turn in read.json()["closed_since"] for card in turn["cards"]]
+    assert cards
+    # The requests hold what `make_charts` returned of the card, and the canvas after it.
+    sent = "".join(
+        part.model_dump_json(exclude_none=True)
+        for request in app.state.model.requests
+        for part in (request.generate_config, *request.content_list)
+    )
+    assert "reply_figures" in sent
+    assert COMPONENT["component_id"] in sent
+    for held in (json.dumps(cards), sent, json.dumps(edit_model.calls, default=str)):
+        assert "built_from" not in held
+        assert all(step["text"] not in held for step in drawn["steps"])
+
+
 async def test_a_rebuilt_card_is_reported_as_a_new_card() -> None:
     """The model drafted its text for an in-place revise; the user reads
     that the card became a new one with a fresh history."""
