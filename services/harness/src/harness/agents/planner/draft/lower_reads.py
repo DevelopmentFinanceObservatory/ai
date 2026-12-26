@@ -387,10 +387,10 @@ def _plain(words: str) -> str:
 def _reads_in(state: Lowering, step: Step, unit: Unit) -> bool:
     """Whether the plan is sure to read `step`, a read of a reading, in `unit`: pricing's own
     rule over the readings the draft reads (`Readings.plan_units`) settles it so. A unit in
-    constant prices with no base year is any in its currency, and so is any on a read only
-    shares are worked out from, which is in current prices whatever it states. Reads a step
-    combines with it
-    are in one unit where their words agree too, since constant prices differ where their words
+    constant prices with no base year is any in its currency. So is any on a read that only
+    shares are worked out from, less those of a change over time, since such a read is in
+    current prices whatever it states. Reads a step combines with it are in one unit where
+    their words agree too, since constant prices differ where their words
     do, as donor prices do from recipient prices. A read of a measure with no reading may bring
     constant prices in, where it states another unit or covers several years."""
     drafted = [each for each in state.draft.steps if each.op is Op.READ]
@@ -421,8 +421,8 @@ def _reads_in(state: Lowering, step: Step, unit: Unit) -> bool:
 
 
 def _shares_money(state: Lowering, step: Step, money: Container[str]) -> bool:
-    """Whether `step` is a share, or a ratio of two of the amounts `money`, in current prices as
-    a share is (`harness.turn.price_gate.price_plan_reads`)."""
+    """Whether `step` is a share, or a ratio of two of the amounts `money`, which follows the
+    rule of a share (`harness.turn.price_gate.price_plan_reads`)."""
     if step.op not in _SHARES or step.how != "ratio":
         return step.op in _SHARES
     if step.of is None or step.per is None:
@@ -454,10 +454,23 @@ def rests_on_yearly_share(state: Lowering, step: Step) -> bool:
     )
 
 
+def _over_change(state: Lowering, step: Step) -> bool:
+    """Whether the result of `step` is computed from a change over time, whose prices a share
+    then takes (`harness.plan.model.requirements.divides_change`)."""
+    return any(
+        state.steps[ref].op is Op.CHANGE_OVER or _over_change(state, state.steps[ref])
+        for ref in inputs(step)
+    )
+
+
 def _only_for_shares(state: Lowering, step: Step, money: Container[str]) -> bool:
-    """Whether nothing but shares of the amounts `money` (`_shares_money`) reads `step`, and no
-    ask is answered with it."""
-    shares = {each.id for each in state.draft.steps if _shares_money(state, each, money)}
+    """Whether nothing but shares of the amounts `money` (`_shares_money`) reads `step`, none of
+    them of a change (`_over_change`), and no ask is answered with it."""
+    shares = {
+        each.id
+        for each in state.draft.steps
+        if _shares_money(state, each, money) and not _over_change(state, each)
+    }
     pending = [step]
     seen: set[str] = set()
     while pending:
@@ -497,13 +510,13 @@ def _drafted(state: Lowering, steps: Iterable[Step]) -> list[DraftedRead]:
 
 
 def _combined(state: Lowering) -> list[frozenset[str]]:
-    """The reads each comparison of the draft holds to one unit, as the plan's operations do
-    (`harness.pipeline.compilation.unit_pairs`). The amounts of a share are in current prices,
-    apart from the plan's other money."""
+    """The reads each comparison, and each share of a change over time, of the draft holds to one
+    unit, as the plan's operations do (`harness.pipeline.compilation.unit_pairs`). The amounts of
+    any other share are in current prices, apart from the plan's other money."""
     return [
-        frozenset(read.id for side in (step.of, step.with_) for read in state.reads_of(side))
+        frozenset(read.id for side in inputs(step) for read in state.reads_of(side))
         for step in state.draft.steps
-        if step.op is Op.COMPARE and step.of is not None and step.with_ is not None
+        if step.op is Op.COMPARE or (step.op in _SHARES and _over_change(state, step))
     ]
 
 

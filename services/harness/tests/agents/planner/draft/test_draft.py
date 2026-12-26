@@ -2883,10 +2883,16 @@ def test_a_read_that_differs_in_several_fields_hears_of_each_at_once(
 
 
 @pytest.mark.parametrize("how", ["share", "ratio"])
-@pytest.mark.parametrize("shown", [False, True], ids=["for-the-share", "shown-beside-it"])
+@pytest.mark.parametrize(
+    ("shown", "changed"),
+    [(False, False), (True, False), (False, True)],
+    ids=["for-the-share", "shown-beside-it", "for-a-share-of-a-change"],
+)
 def test_a_constant_unit_stated_on_a_read_only_a_share_uses_asks_for_no_other_series(
-    shown: bool, how: str
+    shown: bool, changed: bool, how: str
 ) -> None:
+    """A share of a change reads its amounts in the prices of the change, so a read under it
+    follows the plan's prices."""
     readings = _named_oda_readings()
     oda = readings.readings[_ODA["spec"]]
     whole = dataclasses.replace(oda, spec_id=f"spec_{'1' * 32}")
@@ -2899,11 +2905,16 @@ def test_a_constant_unit_stated_on_a_read_only_a_share_uses_asks_for_no_other_se
     steps = [
         {**_ODA, "unit": _CONSTANT.model_dump(), **({"ask": [1]} if shown else {})},
         {**_ODA, "id": "whole", "spec": whole.spec_id},
+        *(
+            {"id": f"{read}_change", "op": "change_over", "of": read, "change": "absolute"}
+            for read in (_ODA["id"], "whole")
+            if changed
+        ),
         {
             "id": "share",
             "op": "share_of",
-            "of": _ODA["id"],
-            "per": "whole",
+            "of": f"{_ODA['id']}_change" if changed else _ODA["id"],
+            "per": "whole_change" if changed else "whole",
             "how": how,
             "ask": [0],
         },
@@ -2912,7 +2923,7 @@ def test_a_constant_unit_stated_on_a_read_only_a_share_uses_asks_for_no_other_se
     found, settled, _ = lower_settling(Draft.model_validate({"steps": steps}), readings)
 
     codes = [p["code"] for p in (found if isinstance(found, list) else settled)]
-    assert ("unit_not_in_reading" in codes) is shown, codes
+    assert ("unit_not_in_reading" in codes) is (shown or changed), codes
 
 
 @pytest.mark.parametrize(

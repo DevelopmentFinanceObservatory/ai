@@ -58,8 +58,12 @@ from harness.plan.model.requirements import (
     BaseYearUnstatedError,
     DatasetRequirement,
     EvidenceRequirement,
+    QuotientRequirement,
+    ShareOfRequirement,
     Unit,
     dataset_roots,
+    divides_change,
+    inputs_of,
 )
 from harness.plan.search.alternatives import answered_part
 from harness.plan.search.answer import dataset_id, source_of_answer
@@ -856,21 +860,32 @@ def source_unit(source: SelectedSource) -> UnitReading:
 
 def shares_of_money(plan: Plan) -> dict[str, frozenset[UnitReading]]:
     """The units of the amounts each share of money in `plan`, a compiled plan, is worked out
-    from, by the share's requirement id: a ratio of two amounts of money among them
-    (`harness.plan.model.plan.share_ids`)."""
+    from, by the share's requirement id: a ratio of two amounts of money among them, one pricing
+    recorded (`harness.plan.model.plan.share_ids`) or one of a change over time
+    (`divides_change`)."""
     by_id = {requirement.id: requirement for requirement in plan.evidence_requirements}
-    divided = share_ids(plan)
-    shares: dict[str, frozenset[UnitReading]] = {}
-    for requirement in plan.evidence_requirements:
-        if requirement.id not in divided:
-            continue
+    recorded = share_ids(plan)
+
+    def money(side: str) -> frozenset[UnitReading]:
         units = {
             source_unit(source)
-            for each in dataset_roots(by_id, requirement.id)
+            for each in dataset_roots(by_id, side)
             if (source := stored_source(plan, each)) is not None
         }
-        if money := frozenset(unit for unit in units if unit.currency is not None):
-            shares[requirement.id] = money
+        return frozenset(unit for unit in units if unit.currency is not None)
+
+    shares: dict[str, frozenset[UnitReading]] = {}
+    for requirement in plan.evidence_requirements:
+        if not isinstance(requirement, ShareOfRequirement | QuotientRequirement):
+            continue
+        top, bottom = (money(side) for side in inputs_of(requirement))
+        divided = (
+            isinstance(requirement, ShareOfRequirement)
+            or requirement.id in recorded
+            or (top and bottom and divides_change(by_id, requirement.id))
+        )
+        if divided and (units := top | bottom):
+            shares[requirement.id] = units
     return shares
 
 

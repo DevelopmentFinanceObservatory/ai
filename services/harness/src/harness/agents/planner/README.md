@@ -60,11 +60,14 @@ current prices or is in constant ones the user chose (`harness.turn.price_gate._
 share of money, or a ratio of two amounts of money such as aid over national income, is
 calculated in current prices, for one year, for each of several, and pooled over years,
 whatever prices the user, the conversation, or the plan gives its amounts: the constant prices
-of each donor use that donor's own price index, so a share of them differs. A share pooled
+of each donor use that donor's own price index, so a share of them differs. A share or a ratio
+with a change over time on either side is calculated in the prices of that change, so it is
+what dividing the changes shown gives (`harness.plan.model.requirements.divides_change`), and
+its amounts follow the order above as any other does. A share pooled
 over years divides the total of its part over those years by the total of its whole, and a
 program that adds yearly shares up is refused with that way on
-(`harness.agents.planner.draft.lower_reads.rests_on_yearly_share`). It decides no
-prices for later reads. An amount of money per person, or per any other count, keeps its
+(`harness.agents.planner.draft.lower_reads.rests_on_yearly_share`). A share in current prices
+decides no prices for later reads. An amount of money per person, or per any other count, keeps its
 prices, and so does one amount divided by itself, a change over time. An amount the plan
 also shows keeps its own prices, and the share reads a copy of it
 (`harness.plan.model.plan.Plan.share_copies`). The plan card and the answer say so

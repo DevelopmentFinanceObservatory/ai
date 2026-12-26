@@ -100,7 +100,7 @@ from harness.plan.state.plan_slots import (
     windowed_origins,
 )
 from harness.plan.terms.operations import RetrieveOperation, Translation
-from harness.plan.terms.records import GroupBy, Period, Reduction
+from harness.plan.terms.records import GroupBy, GrowthChange, Period, Reduction
 from harness.plan.terms.workflow import LeftOutNode
 from harness.tools.call import OrchestratorCall
 from harness.turn import price_gate
@@ -1356,6 +1356,81 @@ async def test_a_share_is_in_current_prices_and_the_amount_beside_it_keeps_its_o
     rows = {str(row["id"]): str(row["description"]) for row in card_rows(recorded)}
     assert [step for step, text in rows.items() if "current prices" in text] == ["share"]
     assert not set(copies.values()) & rows.keys()
+
+
+def _grown(name: str) -> GrowthRequirement:
+    return GrowthRequirement(
+        id=f"{name}_change",
+        input_id=f"{name}_oda",
+        window_start=_TREND_YEARS.start,
+        window_end=_TREND_YEARS.end,
+        change=GrowthChange.ABSOLUTE,
+    )
+
+
+@pytest.mark.parametrize("words", ["by-default", "in-current-prices"])
+@pytest.mark.parametrize(
+    ("divided", "under"),
+    [("share", "uk_change"), ("ratio", "uk_change"), ("share", "uk_total"), ("ratio", "uk_total")],
+)
+async def test_a_share_of_a_change_reads_the_amounts_of_the_change(
+    divided: str, under: str, words: str
+) -> None:
+    """The change of US aid as a share, or a ratio, of the change of UK aid, or of UK aid over
+    the years, beside both."""
+    conversation = await _conversation(_US, _UK)
+    total = AggregateRequirement(
+        id="uk_total", input_id="uk_oda", reduction=Reduction.SUM, group_by=()
+    )
+    if divided == "share":
+        share = _share("us_change", under)
+    else:
+        share = _ratio(top="us_change", under=under).model_copy(update={"over": ()})
+    ASKS_SLOT.write(conversation.state, ["The changes", "The US share of the fall"])
+    ASKS_ACROSS_YEARS_SLOT.write(conversation.state, [0, 1] if under == "uk_total" else [])
+    answered = [
+        AskAnswer(ask=0, outputs=("us_change", under)),
+        AskAnswer(ask=1, outputs=(divided,)),
+    ]
+
+    with user_message(None if words == "by-default" else "How US aid fell, in current prices"):
+        await conversation.propose(
+            [
+                _dataset(),
+                _uk(),
+                _grown("us"),
+                _grown("uk") if under == "uk_change" else total,
+                share,
+            ],
+            answered=[each.model_dump(mode="json") for each in answered],
+        )
+        (sentence,) = share_prices(conversation.state, conversation.plan)
+
+    unit = _CONSTANT_2024 if words == "by-default" else _SERVED_CURRENT
+    assert _read_units(conversation, "us_oda", "uk_oda") == [unit] * 2
+    assert conversation.plan.share_copies == ()
+    assert conversation.plan.money_shares == ()
+    reads = [r.id for r in conversation.plan.evidence_requirements if r.kind == "dataset"]
+    assert reads == ["us_oda", "uk_oda"]
+    assert ("constant 2024" in sentence) is (words == "by-default")
+    assert "changes over time" in sentence and "because" not in sentence
+
+
+async def test_a_share_of_a_level_beside_one_of_a_change_reads_copies() -> None:
+    conversation = await _conversation(_US, _UK)
+    of_change = _share("us_change", "uk_change").model_copy(update={"id": "change_share"})
+
+    await conversation.propose([_dataset(), _uk(), _grown("us"), _grown("uk"), of_change, _share()])
+
+    copies = {copy.origin_id: copy.copy_id for copy in conversation.plan.share_copies}
+    assert copies.keys() == {"us_oda", "uk_oda"}
+    assert _read_units(conversation, "us_oda", "uk_oda") == [_CONSTANT_2024] * 2
+    assert _read_units(conversation, *copies.values()) == [_SERVED_CURRENT] * 2
+    assert [each.requirement_id for each in conversation.plan.money_shares] == ["share"]
+    level, change = share_prices(conversation.state, conversation.plan)
+    assert "current prices" in level and "price index" in level
+    assert "constant 2024" in change
+    assert Plan.model_validate(conversation.plan.model_dump(mode="json")) == conversation.plan
 
 
 async def test_a_share_alone_is_in_current_prices_though_its_amounts_were_asked_in_constant() -> (

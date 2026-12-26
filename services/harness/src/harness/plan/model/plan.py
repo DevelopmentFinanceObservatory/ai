@@ -121,6 +121,7 @@ from harness.plan.model.requirements import (
     check_wholes_name_their_parts,
     comparison_shape,
     copy_origins,
+    divides_change,
     growth_shape,
     inputs_of,
     is_dataset,
@@ -1460,9 +1461,9 @@ class Plan(StrictModel):
         max_length=MAX_SHARE_COPIES,
         exclude_if=lambda copies: not copies,
     )
-    # The shares of money and the ratios of two amounts of money, each with whether it is
-    # worked out in current prices. Left out of every dump while empty, as on a plan of an
-    # earlier release, whose shares are in the prices it was approved in.
+    # The shares of money and the ratios of two amounts of money, less those of a change over
+    # time, each with whether it is worked out in current prices. Left out of every dump while
+    # empty, as on a plan of an earlier release, whose shares are in the prices it was approved in.
     money_shares: Annotated[tuple[MoneyShare, ...], HASHED_WHEN_SET] = Field(
         default=(),
         max_length=MAX_PLAN_REQUIREMENTS,
@@ -2132,12 +2133,15 @@ def without_share_copies(plan: Plan) -> Plan:
 
 
 def share_ids(plan: Plan) -> frozenset[str]:
-    """The shares of `plan`, and those of its ratios that pricing found to divide money by
-    money (`Plan.money_shares`), which follow the rule of a share."""
+    """The shares and ratios of `plan` that follow the rule of a share, current prices: its
+    shares less those of a change over time (`divides_change`), which are in the prices of that
+    change, and each one pricing recorded (`Plan.money_shares`). A plan of an earlier release
+    can record one of a change, which keeps the prices it was approved in."""
+    by_id = {requirement.id: requirement for requirement in plan.evidence_requirements}
     return frozenset(
         requirement.id
         for requirement in plan.evidence_requirements
-        if isinstance(requirement, ShareOfRequirement)
+        if isinstance(requirement, ShareOfRequirement) and not divides_change(by_id, requirement.id)
     ) | {share.requirement_id for share in plan.money_shares}
 
 

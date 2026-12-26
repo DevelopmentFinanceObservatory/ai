@@ -1231,7 +1231,8 @@ class MoneyShare(StrictModel):
     """A share of money, or a ratio of two amounts of money, as pricing settled it: worked out
     `in_current` prices, or in others because not all of its amounts have current ones.
 
-    Only pricing writes it (`Plan.money_shares`).
+    Only pricing writes it (`Plan.money_shares`), and for none that divides a change over time
+    (`divides_change`), which is in the prices of that change.
     """
 
     requirement_id: Identifier
@@ -2412,6 +2413,16 @@ def _under_shares(
             amounts.add(step_id)
             pending.extend(inputs_of(requirements_by_id[step_id]))
     return under, amounts & under
+
+
+def divides_change(requirements_by_id: Mapping[str, EvidenceRequirement], divided: str) -> bool:
+    """Whether a side of `divided`, a share or a ratio, is a change over time or is worked out
+    from one. A growth is the only such step another can read, since a comparison ends its
+    plan's chain (`TERMINAL_REQUIREMENTS`)."""
+    return any(
+        isinstance(requirements_by_id[step_id], GrowthRequirement)
+        for step_id in upstream(divided, requirements_by_id)
+    )
 
 
 def share_amounts(
