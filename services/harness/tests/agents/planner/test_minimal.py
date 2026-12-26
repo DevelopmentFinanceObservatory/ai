@@ -854,8 +854,10 @@ def _search_answering(found: str) -> Any:
             self.searched.append(arguments)
             if found == "outage":
                 raise ToolSurfaceUnavailableError("no answer", retryable=True)
-            if found == "refused":
-                return ToolCallResult(is_error=True, text="refused")
+            if found in ("refused", "unreached"):
+                mode = "retry_after_delay" if found == "unreached" else "correct_and_retry"
+                refusal = {"retry_mode": mode}
+                return ToolCallResult(is_error=True, text="no", structured_content=refusal)
             return ToolCallResult(is_error=False, meta={SEARCH_ENVELOPE_META_KEY: envelope})
 
     return Surface
@@ -869,10 +871,20 @@ def _search_answering(found: str) -> Any:
         ("found", {"from": "latest-4"}, {"start": 2020, "end": 2024}),
         ("no_data", {}, "no_data_found"),
         ("candidates", {}, "window_unknown"),
-        ("refused", {}, "discovery_unavailable"),
+        ("refused", {}, "search_refused"),
+        ("unreached", {}, "discovery_unavailable"),
         ("outage", {}, "discovery_unavailable"),
     ],
-    ids=["found", "to-latest", "from-latest-n", "no-data", "unsettled", "refused", "outage"],
+    ids=[
+        "found",
+        "to-latest",
+        "from-latest-n",
+        "no-data",
+        "unsettled",
+        "refused",
+        "unreached",
+        "outage",
+    ],
 )
 async def test_an_unpinned_read_stating_no_years_takes_them_from_search(
     monkeypatch: pytest.MonkeyPatch,
@@ -912,6 +924,8 @@ async def test_an_unpinned_read_stating_no_years_takes_them_from_search(
         assert outcome.code == expected
         no_data = referral_reason(ReferralKind.NO_DATA)
         assert (outcome.why == no_data) is (found == "no_data")
+        late = referral_reason(ReferralKind.DISCOVERY_UNAVAILABLE)
+        assert (outcome.why == late) is (expected == "discovery_unavailable")
 
 
 @pytest.mark.parametrize(

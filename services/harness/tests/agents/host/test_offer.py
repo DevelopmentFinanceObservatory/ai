@@ -8,9 +8,12 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 import pytest
+from common.mcp.meta_keys import SEARCH_ENVELOPE_META_KEY
 from data_mcp.upstream import resolution
 from evals.planner_entry import entry, recordings
 from harness.agents.planner import run as minimal_agent
+from harness.agents.planner.call import Step as SessionStep
+from harness.agents.planner.draft.model import Draft, note_step
 from harness.agents.planner.offer import (
     GO_ON,
     OFFER_SLOT,
@@ -18,10 +21,16 @@ from harness.agents.planner.offer import (
     STOP,
     left_out_words,
 )
+from harness.agents.planner.prompt.choices import choice_question, unasked, with_picks
+from harness.agents.planner.run import note_answer
+from harness.cards.plan_card.sentence_tables import referral_reason
 from harness.graph.nodes.plan_done import plan_done_node
 from harness.graph.nodes.planning import plan_start
+from harness.pipeline.surface.tool_surface import ToolCallResult
+from harness.pipeline.translation.referral import ReferralKind
 from harness.plan.model.plan import Plan
-from harness.plan.model.requirements import AggregateRequirement
+from harness.plan.model.requirements import AggregateRequirement, DatasetRequirement
+from harness.plan.model.text import MAX_ASK_CHARS
 from harness.plan.state.plan_slots import ASKS_SLOT
 from harness.studio.translate.questions import planner_question
 from harness.turn.budget import TurnBudget, current_turn_budget
@@ -101,7 +110,10 @@ async def test_a_yes_puts_the_sound_part_on_the_card_with_no_model_call() -> Non
     assert question.question == (
         f'"{_GAP}" cannot be planned: {_WHY}. Go on with "{_TOTAL}" and "{_CHANGE}" only?'
     )
-    assert [option.id for option in question.options or ()] == [GO_ON, STOP]
+    assert [(option.id, option.label) for option in question.options or ()] == [
+        (GO_ON, "Go on with the other 2 parts"),
+        (STOP, "Do not go on without it"),
+    ]
     assert not turn.state.get("plan")
 
     done = await turn.resume({}, _pick(GO_ON))
@@ -127,6 +139,28 @@ async def test_a_yes_puts_the_sound_part_on_the_card_with_no_model_call() -> Non
     assert isinstance(amended, Next) and amended.label == "ok"
     assert amended.output["version"] == 2
     assert amended.output["refusal_note"] == done.output["refusal_note"]
+
+    # A step for the ask that fails in every draft leaves the plan and what it left out.
+    failing = [[("plan", _steps(gap=2, change=1))]] * minimal_agent.MAX_PLAN_CALLS
+    await turn.script(failing)
+    held = turn.state["plan"]
+    await turn.run({"plan": json.loads(held), "answer": {"amendment": "Add the gap."}})
+    assert turn.state["plan"] == held
+    assert [left["ask"] for left in ORCHESTRATOR_LEFT_ASKS_SLOT.read(turn.state)] == [_GAP]
+    assert ASKS_SLOT.read(turn.state) == (_TOTAL, _CHANGE)
+
+    # The change brings the ask back, in a step marked with its number in the brief.
+    assert f"\n2. {_GAP}" in turn.brief()
+    again = _sound()
+    again["steps"].append({"id": "peak", "op": "aggregate", "of": "oda", "how": "max", "ask": [2]})
+    await turn.script([[("plan", again)]])
+    changed = {"plan": json.loads(turn.state["plan"]), "answer": {"amendment": "Add the gap."}}
+    restored = await turn.run(changed)
+    assert isinstance(restored, Next) and restored.label == "ok"
+    assert Plan.model_validate_json(turn.state["plan"]).asks == (_TOTAL, _CHANGE, _GAP)
+    assert "refusal_note" not in restored.output
+    handed = await done_node.run(turn.ctx, {})
+    assert isinstance(handed, Next) and "asks_left_out" not in handed.output["body"]
 
 
 async def test_a_part_that_answers_every_ask_is_the_plan_with_no_question() -> None:
@@ -393,14 +427,167 @@ async def test_a_name_the_user_does_not_pick_a_node_for_is_asked_once() -> None:
     assert not any(said["could_be_planned"] for said in done.output["asks_planned"])
 
 
+@pytest.mark.parametrize("planned", [True, False], ids=["planned", "refused"])
+async def test_a_left_out_ask_put_in_other_words_is_answered_by_the_steps_marked_with_both(
+    planned: bool,
+) -> None:
+    turn = await _turn(asks=[_TOTAL, _CHANGE] if planned else _ASKS)
+    number = len(ASKS_SLOT.read(turn.state))
+    marks = {"ask": "The total's change", "reason": _WHY, "could_be_planned": False}
+    left = [{**marks, "breakdown": None, "across_years": False}]
+    ORCHESTRATOR_LEFT_ASKS_SLOT.write(turn.state, left)
+    program = _sound() if planned else _steps()
+    program["steps"][-1]["ask"].append(number)
+    await turn.script([[("plan", program)]] * (1 if planned else minimal_agent.MAX_PLAN_CALLS))
+
+    done = await turn.run()
+
+    if planned:
+        assert isinstance(done, Next) and "refusal_note" not in done.output
+        assert not ORCHESTRATOR_LEFT_ASKS_SLOT.read(turn.state)
+        return
+    assert isinstance(done, Pause)
+    done = await turn.resume({}, _pick(GO_ON))
+    assert isinstance(done, Next) and done.label == "ok"
+    assert [each["ask"] for each in ORCHESTRATOR_LEFT_ASKS_SLOT.read(turn.state)] == [_GAP]
+
+
+@pytest.fixture
+def _two_sources(monkeypatch: pytest.MonkeyPatch) -> str:
+    """Search offers two datasets for any read by measure: the recorded one, whose id this
+    gives, and another."""
+    [spec] = [
+        part["spec"]
+        for search in recordings.load_recording(_TASK)["searches"]
+        for part in search["envelope"]["parts"]
+        if part["spec"]["spec_id"] == _steps()["steps"][0]["spec"]
+    ][:1]
+    other = {**spec, "spec_id": f"spec_{'0' * 32}"}
+    part = {"part_id": 0, "status": "candidates", "candidates": {"specs": [other, spec]}}
+    answered = entry.TranslationCalls.call_tool
+
+    async def answering(self: Any, *, op: str, arguments: Mapping[str, object], **rest: Any) -> Any:
+        if op != "search":
+            return await answered(self, op=op, arguments=arguments, **rest)
+        envelope = {"status": "ok", "parts": [part]}
+        return ToolCallResult(is_error=False, meta={SEARCH_ENVELOPE_META_KEY: envelope})
+
+    monkeypatch.setattr(entry.TranslationCalls, "call_tool", answering)
+    return str(spec["spec_id"])
+
+
+@pytest.mark.parametrize("unplanned", [True, False], ids=["beside-a-failed-ask", "every-ask"])
+async def test_a_choice_of_datasets_is_put_to_the_user_and_the_pick_reaches_the_plan(
+    _two_sources: str, unplanned: bool
+) -> None:
+    """The planner reads by measure in every draft, before the pick and after it."""
+    program = _steps() if unplanned else _sound()
+    program["steps"][0] = {
+        "id": "oda",
+        "op": "read",
+        "measure": "official development assistance",
+        "who": [{"name": "Kenya", "role": "recipient"}],
+        "across": ["donor"],
+        "from": "2018",
+        "to": "2022",
+    }
+    drafts = [[("plan", program)]] * minimal_agent.MAX_PLAN_CALLS
+    turn = await _turn(asks=_ASKS if unplanned else [_TOTAL, _CHANGE])
+    await turn.script(drafts)
+
+    paused = await turn.run()
+
+    assert isinstance(paused, Pause)
+    asked = planner_question(paused.payload)
+    assert referral_reason(ReferralKind.SOURCE_AMBIGUOUS) in asked.question
+    assert [option.id for option in asked.options or ()] == [f"spec_{'0' * 32}", _two_sources]
+
+    await turn.script(drafts)
+    done = await turn.resume({}, _pick(_two_sources))
+    if unplanned:
+        assert isinstance(done, Pause)
+        assert planner_question(done.payload).question.startswith(f'"{_GAP}" cannot be planned')
+        done = await turn.resume({}, _pick(GO_ON))
+
+    assert isinstance(done, Next) and done.label == "ok"
+    plan = Plan.model_validate_json(turn.state["plan"])
+    pins = {
+        r.source_spec_id for r in plan.evidence_requirements if isinstance(r, DatasetRequirement)
+    }
+    assert pins == {_two_sources}
+
+
+_FOUND = [{"spec_id": "spec_a", "sentence": "Aid", "searched_as": "aid"}]
+
+
+@pytest.mark.parametrize(
+    ("referral", "picked", "read"),
+    [
+        ({"kind": "pinned_source_not_found", "candidates": _FOUND}, "spec_a", {"spec": "spec_a"}),
+        (
+            {"kind": "requirement_unmeetable", "source_mismatch": True, "candidates": _FOUND},
+            "spec_a",
+            {"spec": "spec_a"},
+        ),
+        (
+            {
+                "kind": "source_name_ambiguous",
+                "ambiguous_sources": [
+                    {"text": "WB", "candidates": [{"ref": "dc/s/a", "label": "World Bank IDS"}]}
+                ],
+            },
+            "dc/s/a",
+            {"measure": "aid", "source": "World Bank IDS", "who": [{"name": "Congo"}]},
+        ),
+        (
+            {
+                "kind": "entity_name_ambiguous",
+                "ambiguous_entities": [
+                    {
+                        "entity": {"name": "Congo", "role": None},
+                        "candidates": [{"ref": "c", "label": "Congo [DRC]", "pick": "r|c"}],
+                    }
+                ],
+            },
+            "r|c",
+            {"measure": "aid", "source": "WB", "who": [{"name": "Congo [DRC]"}]},
+        ),
+        ({"kind": "no_data", "candidates": [{"sentence": "Aid"}]}, None, None),
+        ({"kind": "unsupported_ask"}, None, None),
+    ],
+    ids=["pin-gone", "source-mismatch", "source-name", "party-name", "no-data", "unsupported"],
+)
+def test_each_referral_that_lists_options_is_a_choice_and_its_pick_is_stated_on_the_step(
+    referral: dict[str, Any], picked: str | None, read: dict[str, Any] | None
+) -> None:
+    referral = {"requirement_id": "aid", **referral}
+    step = {"id": "aid", "op": "read", "measure": "aid", "source": "WB", "who": [{"name": "Congo"}]}
+    draft = Draft.model_validate({"steps": [step]})
+    state: dict[str, Any] = {}
+
+    choice = unasked(state, referral)
+
+    assert (choice is None) is (picked is None)
+    if choice is None:
+        return
+    args = choice_question(choice)
+    note_step(state, SessionStep(kind="call", call_id="q", args=args))
+    note_answer(state, "", reply=_pick(str(picked))["answers"]["q1"])
+    assert unasked(state, referral) is None
+    stated = {"steps": [{"id": "aid", "op": "read", **(read or {})}]}
+    assert with_picks(draft, state, referral) == Draft.model_validate(stated)
+
+
 def test_asks_left_out_for_one_reason_share_a_sentence_and_a_sound_one_is_not_said_to_fail() -> (
     None
 ):
-    failed = [{"ask": ask, "reason": "why", "could_be_planned": False} for ask in "ABC"]
+    alike = "A" * (MAX_ASK_CHARS - 1)
+    asks = (f"{alike}1", f"{alike}2", "C")
+    failed = [{"ask": ask, "reason": "why", "could_be_planned": False} for ask in asks]
     apart = [{"ask": "D", "reason": "apart", "could_be_planned": True}]
 
     said = left_out_words([*failed[:1], *apart, *failed[1:]])
 
     first, second = said.split(". ")
-    assert first == '"A", "B", and "C" cannot be planned: why'
+    assert first == f'"{asks[0]}", "{asks[1]}", and "C" cannot be planned: why'
     assert second.startswith('"D" is not in this plan') and "cannot" not in second

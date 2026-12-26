@@ -4,7 +4,8 @@ Sections, each opened by a one-line header:
 
 - the question, as the orchestrator's brief states it;
 - the asks, numbered as `plan` names them, each with the sides it lists (`by`) or
-  totals (`over`) and whether it is one figure across years;
+  totals (`over`) and whether it is one figure across years, and after them the asks the user
+  agreed to go on without, numbered on (`harness.agents.planner.draft.left_asks`);
 - the readings: one line each, by spec id, with what it holds, its open sides in
   the words a `by` or `over` takes (`sector` too where the reading can be broken
   down by sector), its years and its warning codes; a part with no spec of its own
@@ -36,17 +37,13 @@ from typing import Any
 
 from common.mcp.echoed_text import quoted_value
 
+from harness.agents.planner.draft.left_asks import EntryAsks
 from harness.agents.planner.draft.model import Draft, Reading, Readings, wire_form
 from harness.agents.planner.reads.reading_pins import HeldReadings
 from harness.cards.records.chips import named_spec_ids
 from harness.cards.records.search import newest_per_spec_id
 from harness.cards.records.text import SearchReading
 from harness.plan.model.text import MAX_QUESTION_CHARS, cut_user_text
-from harness.plan.state.plan_slots import (
-    ASK_BREAKDOWNS_SLOT,
-    ASKS_ACROSS_YEARS_SLOT,
-    ASKS_SLOT,
-)
 from harness.turn.slots.keys import ORCHESTRATOR_BRIEF_SLOT
 
 # The longest a skill's description runs in the brief, as the search digest cuts it.
@@ -56,6 +53,8 @@ MAX_SKILLS = 6
 # The most readings the brief lists, unless this turn's alone hold more; the oldest
 # earlier ones past it are counted.
 MAX_READINGS = 20
+# What opens the asks left out.
+_LEFT_OUT = "Left out of the plan. Add a number to a step's ask only where the step answers it:"
 
 
 @dataclass(frozen=True)
@@ -98,8 +97,11 @@ def render_brief(
     lowered = Readings.from_state(state, held=held)
     question = cut_user_text(str(ORCHESTRATOR_BRIEF_SLOT.read(state) or ""), MAX_QUESTION_CHARS)
     sections = [f"Question: {question}"]
-    if asks := _asks(state):
+    entry_asks = EntryAsks.of(state)
+    if asks := _asks(entry_asks):
         sections.append(asks)
+    if left := _left_out(entry_asks):
+        sections.append(left)
     sections.append(_readings(readings, lowered.readings, len(cut)))
     skills, offered, held_back = _skills(readings, skill_descriptions)
     if skills:
@@ -153,14 +155,13 @@ def listed_readings(
     )
 
 
-def _asks(state: dict[str, Any]) -> str:
-    asks = ASKS_SLOT.read(state)
-    if not asks:
+def _asks(entry: EntryAsks) -> str:
+    if not entry.asks:
         return ""
-    breakdowns = {breakdown.ask: breakdown for breakdown in ASK_BREAKDOWNS_SLOT.read(state)}
-    across = set(ASKS_ACROSS_YEARS_SLOT.read(state))
+    breakdowns = {breakdown.ask: breakdown for breakdown in entry.breakdowns}
+    across = set(entry.across_years)
     lines = ["Asks:"]
-    for number, text in enumerate(asks):
+    for number, text in enumerate(entry.asks):
         marks: list[str] = []
         if (breakdown := breakdowns.get(number)) is not None:
             if breakdown.by:
@@ -171,6 +172,11 @@ def _asks(state: dict[str, Any]) -> str:
             marks.append("across years")
         lines.append(f"{number}. {text}" + "".join(f" [{mark}]" for mark in marks))
     return "\n".join(lines)
+
+
+def _left_out(entry: EntryAsks) -> str:
+    listed = [f"{number}. {each['ask']}" for number, each in entry.listed().items()]
+    return "\n".join([_LEFT_OUT, *listed]) if listed else ""
 
 
 def _readings(readings: Sequence[SearchReading], lowered: Mapping[str, Reading], cut: int) -> str:

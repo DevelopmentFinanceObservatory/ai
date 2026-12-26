@@ -5,8 +5,9 @@ An ask is sound in a draft when the part of the draft that answers it is lowered
 admitted by itself (`harness.agents.planner.draft.lower.lowered_for`). Admission runs on a
 copy of the entry's state narrowed to that ask, so the judging writes nothing the entry
 reads, and it translates nothing. A draft admitted whole and then refused in translation
-also fails the asks that the refused step serves; a refusal there that names no step fails none,
-and each ask is judged alone.
+also fails the asks that the refused step serves, save on a choice it refers to the user
+(`harness.agents.planner.prompt.choices`), which their pick settles; a refusal there that names no step
+fails none, and each ask is judged alone.
 """
 
 from __future__ import annotations
@@ -56,12 +57,16 @@ NOT_DRAFTED_WHY = refusal_clause({"code": ProblemCode.INVALID_PLAN.value})
 class SentDraft:
     """One program the planner sent and what refused it: the `draft` as lowering took it,
     `None` where it was no program; the `problems` it was answered with, each with its
-    `CAUSE` and `USER_WHY` where it has them; and whether they came after admission took the
-    whole draft (`admitted`)."""
+    `CAUSE` and `USER_WHY` where it has them; whether they came after admission took the
+    whole draft (`admitted`); and whether they refer a choice to the user (`referred`,
+    `harness.agents.planner.prompt.choices.choices`)."""
 
     draft: Draft | None = None
     problems: list[dict[str, Any]] = field(default_factory=list)
     admitted: bool = False
+    referred: bool = False
+    # The numbers its left-out asks took among the plan's (`EntryAsks.taken`).
+    numbers: Mapping[int, int] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -104,7 +109,11 @@ def user_why(answer: Mapping[str, Any]) -> str:
     for the user (`harness.cards.plan_card.sentence_tables`)."""
     translation = mapping(answer.get("translation"))
     if translation and translation.get("outcome") != Outcome.OK.value:
-        return referral_reason(translation.get("kind"), translation.get("constraint"))
+        return referral_reason(
+            translation.get("kind"),
+            translation.get("constraint"),
+            source_mismatch=translation.get("source_mismatch") is True,
+        )
     return refusal_clause(mapping(answer.get("submission")) or answer)
 
 
@@ -237,7 +246,7 @@ async def _refusal(
     ask: int, sent: SentDraft, draft: Draft, state: Mapping[str, Any], admit: Admit
 ) -> Mapping[str, Any] | None:
     serves = asks_served(draft)
-    if sent.admitted:
+    if sent.admitted and not sent.referred:
         for found in sent.problems:
             if ask in serves.get(found["step"], ()):
                 return found

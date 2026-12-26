@@ -144,6 +144,8 @@ _SERVER_SIDE = (
 )
 # A service that did not answer just now:
 _TRY_AGAIN = "A service did not answer just now. Send the same program again once."
+# A read data-mcp refused to search for:
+_SEARCH_REFUSED = "Search refused a read. Read a listed reading, or decline the ask."
 # A step the system has no operation for:
 _DECLINE = (
     "The system cannot compute this; no change to the step makes it work. Put the ask "
@@ -186,9 +188,7 @@ _ADMISSION_WORDS: Mapping[ProblemCode, str] = {
     ProblemCode.COMPILE_FAILED: _SERVER_SIDE,
     ProblemCode.BUDGET_EXHAUSTED: _TRY_AGAIN,
     ProblemCode.QUESTION_FIXED: _SERVER_SIDE,
-    ProblemCode.SEARCH_REFUSED: (
-        "Search refused a read. Read a listed reading, or decline the ask."
-    ),
+    ProblemCode.SEARCH_REFUSED: _SEARCH_REFUSED,
     ProblemCode.SURFACE_UNAVAILABLE: _TRY_AGAIN,
     ProblemCode.RUN_WOULD_STOP: (
         "The newest year a read's latest counts from cannot be read. State the years as numbers."
@@ -334,6 +334,7 @@ _REFERRAL_WORDS: Mapping[ReferralKind, str] = {
         "measure in plainer words."
     ),
     ReferralKind.DISCOVERY_UNAVAILABLE: _TRY_AGAIN,
+    ReferralKind.SEARCH_REFUSED: _SEARCH_REFUSED,
     ReferralKind.SURFACE_UNAVAILABLE: _TRY_AGAIN,
     ReferralKind.INTERNAL_FAILURE: _SERVER_SIDE,
 }

@@ -145,7 +145,8 @@ from harness.agents.models.gemini_wire import StreamResumedError
 from harness.agents.models.settings import AgentSettings
 from harness.agents.models.surface import resolved_model_name
 from harness.agents.planner.call import PLAN_READ_SLOT, Step
-from harness.agents.planner.draft.model import note_name_referral, note_step, session_steps
+from harness.agents.planner.draft.left_asks import EntryAsks
+from harness.agents.planner.draft.model import Draft, note_name_referral, note_step, session_steps
 from harness.agents.planner.draft.program import store_program
 from harness.agents.planner.entry_ends import (
     PlannerAdapterError,
@@ -158,8 +159,9 @@ from harness.agents.planner.offer import (
     OFFER_SLOT,
     STALE_NOTE,
     CompiledPart,
-    NameQuestion,
     Offer,
+    Offered,
+    Referred,
     compiled_part,
     held_offer,
     hold,
@@ -169,6 +171,7 @@ from harness.agents.planner.offer import (
     stamp,
     standing_draft,
 )
+from harness.agents.planner.prompt.choices import choice_question, hold_sources
 from harness.agents.planner.reads.source_reads import with_source_reads
 from harness.agents.planner.run import (
     DraftCall,
@@ -220,10 +223,16 @@ from harness.turn.slots.keys import ORCHESTRATOR_LEFT_ASKS_SLOT
 logger = logging.getLogger(__name__)
 
 
-def _planned(state: dict[str, Any], part: CompiledPart) -> RunEnd:
-    """The end of an entry on the plan of `part`, which `state` takes on."""
+def _planned(
+    state: dict[str, Any], part: CompiledPart, draft: Draft, asks: Sequence[int]
+) -> RunEnd:
+    """The end of an entry on the plan of `part`, the share of `draft` that answers `asks`,
+    which `state` takes on. An ask left out before that a step of it answers is left out no
+    longer."""
+    entry = EntryAsks.of(state)
     clear_plan(state)
     state.update(part.state)
+    entry.leave(state, entry.answered(draft, asks))
     return RunEnd(plan=part.plan, summary=part.summary)
 
 
@@ -618,9 +627,10 @@ class PlannerAdapter:
         """`end`, how the first draft `run` ended, or, where it planned nothing and one of
         its drafts holds a part that compiles: that part's plan, where it answers every ask,
         else a question pending in `state`, whether to go on with it
-        (`harness.agents.planner.offer`), or first which node a name in it means. The turn puts
-        no further question once the user has answered an offer, and an entry with no time left
-        tries no part. A fault here leaves the entry on its own refusal."""
+        (`harness.agents.planner.offer`), or first a choice in it only they settle
+        (`harness.agents.planner.prompt.choices`). The turn puts no further question once the user
+        has answered an offer, and an entry with no time left tries no part. A fault here leaves
+        the entry on its own refusal."""
         budget = current_turn_budget.get()
         spent = budget is not None and (budget.closed or budget.spent_bound()) is not None
         if run.sound_part is None or spent:
@@ -629,23 +639,20 @@ class PlannerAdapter:
         try:
             found, outcomes = await offered(turn, run.sound_part, run.ask_outcomes, self._compile)
             end = end._replace(asks=refused_again(end.asks, [o for o in outcomes if not o.sound]))
-            if found is not None and not isinstance(found, NameQuestion):
-                part, asks = found
-                if len(asks) == len(outcomes):
-                    return _planned(turn, part)
+            if isinstance(found, Offered) and len(found.asks) == len(outcomes):
+                return _planned(turn, found.part, found.draft, found.asks)
             if found is None or (OFFER_SLOT.read(state) or {}).get("answered"):
                 return end
-            if isinstance(found, NameQuestion):
+            if isinstance(found, Referred):
                 note_name_referral(turn, found.translation)
-                hold_ask(state, f"name_{uuid.uuid4().hex}", found.args)
+                hold_sources(turn, found.choice, found.blocks)
+                hold_ask(state, f"choice_{uuid.uuid4().hex}", choice_question(found.choice))
                 return RunEnd()
-            _, asks = found
-            draft, _ = run.sound_part
             offer = Offer(
-                draft=draft,
-                asks=asks,
-                left=left_out(turn, outcomes, asks),
-                stamp=stamp(turn, draft, asks),
+                draft=found.draft,
+                asks=found.asks,
+                left=left_out(turn, outcomes, found.asks),
+                stamp=stamp(turn, found.draft, found.asks),
                 refused=end.refused or end.not_ready or not_ready(None),
                 said=tuple(end.asks),
             )
@@ -678,8 +685,9 @@ class PlannerAdapter:
         OFFER_SLOT.write(state, {**held, "answered": True})
         tried = await compiled_part(turn, draft, held["asks"], self._compile)
         if isinstance(tried, CompiledPart):
-            planned = _planned(turn, tried)
-            ORCHESTRATOR_LEFT_ASKS_SLOT.write(state, held["left"])
+            planned = _planned(turn, tried, draft, held["asks"])
+            earlier = ORCHESTRATOR_LEFT_ASKS_SLOT.read(state)
+            ORCHESTRATOR_LEFT_ASKS_SLOT.write(state, [*earlier, *held["left"]])
             return planned
         logger.warning("the part the user agreed to did not compile: %.500s", tried.answer)
         referral = referral_of(cast(dict[str, Any] | None, tried.answer.get("translation")))

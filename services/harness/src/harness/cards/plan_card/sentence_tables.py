@@ -77,6 +77,7 @@ REFERRAL_REASONS: Mapping[ReferralKind, str] = {
     ReferralKind.PINNED_SOURCE_NOT_FOUND: "the dataset the plan named could not be found again",
     ReferralKind.ASK_NOT_UNDERSTOOD: "part of the request could not be matched to data",
     ReferralKind.DISCOVERY_UNAVAILABLE: "the data service did not answer in time",
+    ReferralKind.SEARCH_REFUSED: "the data service could not carry out the search",
     ReferralKind.REQUIREMENT_NEEDS_REPAIR: (
         "the plan asked for its data in a form the calculation cannot use"
     ),
