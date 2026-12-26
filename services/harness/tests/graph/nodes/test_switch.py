@@ -2237,7 +2237,11 @@ async def test_a_switch_after_an_entry_revises_the_plan(pg_engine: AsyncEngine) 
     search = _SectorSwitchedSearch(block, "sector:120", "CRSPurposeCode120")
     handover = call_part(
         "plan",
-        {"brief": task.brief, "asks": [ask_.model_dump(mode="json") for ask_ in task.asks]},
+        {
+            "brief": task.brief,
+            "asks": [ask_.model_dump(mode="json") for ask_ in task.asks],
+            "left_out": [],
+        },
     )
     driver = _driver(pg_engine, adapter, search=search, state=state, handover=handover)
     with numbered_call_ids():

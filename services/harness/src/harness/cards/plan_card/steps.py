@@ -54,11 +54,12 @@ from harness.plan.model.requirements import (
     inputs_of,
     left_out_beneath,
     members_named,
+    whole_side,
 )
 from harness.plan.model.text import authored_text
 from harness.plan.search.families import stat_var_count
 from harness.plan.shapes.rules import FrameShape, RoleDimension, TimeLabel
-from harness.plan.terms.parties import COUNTRY, across_party, flow_side, singular
+from harness.plan.terms.parties import COUNTRY, across_party, flow_side, role_party, singular
 from harness.plan.terms.records import (
     Breakdown,
     EntityIn,
@@ -502,7 +503,11 @@ def _kept_apart(role: RoleDimension, plan: Plan) -> bool:
     assert isinstance(dataset, DatasetRequirement)
     named = [entity for entity in covered(dataset, plan).entities if entity.role == role.role]
     if not named:
-        # A filter keeps members of a side no entity names (`MemberIn`).
+        # A whole reads the side it opens as one total. Any other side no entity names holds
+        # the members a filter keeps (`MemberIn`).
+        opened = whole_side(dataset.whole_of.axis) if dataset.whole_of is not None else None
+        if opened is not None and role.role is not None and role_party(role.role) == opened:
+            return False
         return not role.single
     return len(named) > 1 or any(entity.members for entity in named)
 
