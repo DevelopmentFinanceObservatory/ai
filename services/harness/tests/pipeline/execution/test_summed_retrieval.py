@@ -218,6 +218,35 @@ _REPORTERS_SUMMED = {
             ["reporters_summed", "a_code_this_harness_does_not_name"],
             id="raised",
         ),
+        pytest.param(
+            [
+                {
+                    "code": "one_year_members",
+                    "severity": "warn",
+                    "message": "m",
+                    "changes": [
+                        {
+                            "frame": {
+                                "spec_id": "ops_" + "1" * 32,
+                                "content_version": "ocv_" + "1" * 32,
+                            },
+                            "window_start": "2024",
+                            "window_end": "2025",
+                            "roles": [
+                                {
+                                    "role": "recipient",
+                                    "nouns": ["recipient", "recipients"],
+                                    "missing": [{"year": "2025", "others": 1}],
+                                }
+                            ],
+                            "unpublished": False,
+                        }
+                    ],
+                }
+            ],
+            ["one_year_members"],
+            id="holds-changes",
+        ),
         pytest.param(None, [], id="none-raised"),
     ],
 )

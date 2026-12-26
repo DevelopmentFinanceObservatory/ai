@@ -27,6 +27,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
+from common.reading.one_year import OneYearChange
 from dfo_analysis_engine.artifact import Exclusion, Time
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -51,13 +52,16 @@ class AnalysisWarning(BaseModel):
     raises it whichever step of the tree it holds for, an input root and an inner
     step included. `reporters_summed` says a value adds the rows of two or more
     reporting organisations whose accounts may overlap. A code this service does
-    not name is kept as dfo-apis states it, since the catalogue grows."""
+    not name is kept as dfo-apis states it, since the catalogue grows.
+    `one_year_members` is this service's own (`analysis_mcp.digest.one_year`), and
+    `changes` holds the facts its message words, left out where there are none."""
 
     model_config = ConfigDict(extra="ignore", frozen=True)
 
     code: str
     severity: str
     message: str
+    changes: tuple[OneYearChange, ...] = Field(default=(), exclude_if=lambda held: not held)
 
 
 class VerbResult(BaseModel):
@@ -100,8 +104,8 @@ class VerbResult(BaseModel):
       more than one StatVar, with how many it summed. Empty when the call
       summed none.
     - `warnings`: each warning dfo-apis raised for the whole answer
-      (`AnalysisWarning`), whichever step it holds for. Empty when it
-      raised none.
+      (`AnalysisWarning`), whichever step it holds for, after this service's
+      own `one_year_members`. Empty when there is none.
     """
 
     model_config = ConfigDict(extra="forbid")

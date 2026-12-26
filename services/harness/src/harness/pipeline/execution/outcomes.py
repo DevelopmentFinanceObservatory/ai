@@ -15,6 +15,7 @@ from enum import StrEnum
 from typing import Annotated, Any, Literal, NamedTuple, overload
 
 from common.materialisation.frame_ref import FrameRef
+from common.reading.one_year import OneYearChange
 from pydantic import Field, JsonValue, TypeAdapter
 
 from harness.pipeline.evidence.check import errors
@@ -117,11 +118,14 @@ class AnalysisWarning(StrictModel):
     its `code`, `severity` and `message`, kept as the call
     stated them, a code this harness does not name included.
     `reporters_summed` says a value adds the rows of two or more reporting
-    organisations whose accounts may overlap."""
+    organisations whose accounts may overlap. `one_year_members` says a change rests on
+    members with a figure in one of its two years alone, and `changes` are the facts of each
+    (`common.reading.one_year`), which the answer's notes word again under the plan's names."""
 
     code: str
     severity: str
     message: str
+    changes: tuple[OneYearChange, ...] = Field(default=(), exclude_if=lambda held: not held)
 
 
 def unique_warnings(warnings: Iterable[AnalysisWarning]) -> tuple[AnalysisWarning, ...]:
