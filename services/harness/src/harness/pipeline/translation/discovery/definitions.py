@@ -552,6 +552,7 @@ async def _readings(
             else AmbiguousEntityReading(
                 text=one.name,
                 entity=EntityKey(name=one.name, role=one.role),
+                member=True,
                 candidates=tuple(
                     EntityCandidate(ref=candidate.dcid, label=label)
                     for candidate, label in zip(candidates, labels, strict=True)

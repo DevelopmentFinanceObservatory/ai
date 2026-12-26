@@ -11,9 +11,10 @@ import pytest
 from common.mcp.meta_keys import SEARCH_ENVELOPE_META_KEY
 from data_mcp.upstream import resolution
 from evals.planner_entry import entry, recordings
+from harness.agents.host.answers import said
 from harness.agents.planner import run as minimal_agent
 from harness.agents.planner.call import Step as SessionStep
-from harness.agents.planner.draft.model import Draft, note_step
+from harness.agents.planner.draft.model import Draft, note_name_referral, note_step
 from harness.agents.planner.offer import (
     GO_ON,
     OFFER_SLOT,
@@ -23,6 +24,7 @@ from harness.agents.planner.offer import (
 )
 from harness.agents.planner.prompt.choices import choice_question, unasked, with_picks
 from harness.agents.planner.run import note_answer
+from harness.agents.planner.tools import AcceptedAsk
 from harness.cards.plan_card.sentence_tables import referral_reason
 from harness.cards.plan_card.steps import step_rows
 from harness.graph.nodes.plan_done import plan_done_node
@@ -451,6 +453,8 @@ async def test_a_name_left_out_is_asked_before_the_offer_and_the_pick_stays_in_t
     second = await turn.resume({}, _pick(str(picks[picked])))
 
     assert isinstance(second, Pause)
+    # The model drafts the name it was asked about, whose nodes the server writes.
+    assert f'name it "{_NAMED}" in the program' in turn.brief()
     offered = planner_question(second.payload)
     assert [option.id for option in offered.options or ()] == [GO_ON, STOP]
     assert offered.question.endswith(f'Go on with "{_WITHOUT}" and "{_CHANGE}" only?')
@@ -515,6 +519,23 @@ async def test_a_pick_of_a_name_left_out_settles_it_for_the_next_draft(kept: boo
     named, sent = _left_out_refs(Plan.model_validate_json(turn.state["plan"]))
     assert named == [(_NAMED, ref) for ref in refs]
     assert sent == [{"column": "origin", "values": refs}]
+
+
+def test_a_reads_party_picked_is_named_anew() -> None:
+    """A read states the party picked for it itself, so its answer says no name to keep."""
+    pick = f"oda|donor|{_NAMED}|country/FRA"
+    reading = {"entity": {"name": _NAMED, "role": "donor"}, "candidates": []}
+    state: dict[str, Any] = {}
+    note_name_referral(
+        state,
+        {
+            "kind": "entity_name_ambiguous",
+            "requirement_id": "oda",
+            "ambiguous_entities": [reading],
+        },
+    )
+    asked = AcceptedAsk("a", {"candidates": [{"spec_id": pick, "label": "France"}]})
+    assert said(state, asked, {"kind": "option", "spec_id": pick}) == "France"
 
 
 @pytest.mark.usefixtures("_several_northlands")

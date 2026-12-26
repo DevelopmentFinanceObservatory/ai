@@ -4447,8 +4447,16 @@ async def test_make_charts_writes_the_whole_a_card_of_shares_divides_by_into_its
             "Aid to Kenya, without France, 2023 to 2025",
         ),
         ("A" * 110, f"{'A' * 90}, without France, 2023 to 2025"),
+        (
+            f"{'Disbursements ' * 8}to Kenya",
+            f"{('Disbursements ' * 6).strip()}, without France, 2023 to 2025",
+        ),
+        (
+            "Change in aid to education by donor (excluding the World Bank (IBRD) and every one of its bodies)",
+            "Change in aid to education by donor, without France, 2023 to 2025",
+        ),
     ],
-    ids=["unsaid", "copied", "long"],
+    ids=["unsaid", "copied", "long", "cut-at-a-word", "cut-in-a-bracket"],
 )
 async def test_a_card_of_a_total_without_a_member_says_so_in_its_title(
     monkeypatch: pytest.MonkeyPatch, title: str, drawn: str

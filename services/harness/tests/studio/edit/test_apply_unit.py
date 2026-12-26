@@ -1055,12 +1055,17 @@ def test_a_changed_cards_title_is_built_from_its_parts(
             f"{('Aid ' * 20).strip()}, without Chad and 4 others, 2010 to 2024",
         ),
         (
+            f"{'Aid ' * 14}to Kenya (excluding the World Bank Group), without Chad and 4 others, 2023",
+            WindowChange(kind="window", start_year=2010, end_year=2024),
+            f"{'Aid ' * 14}to Kenya, without Chad and 4 others, 2010 to 2024",
+        ),
+        (
             "Aid to Kenya compared with Uganda, without Chad and 4 others",
             PlacesChange(kind="places", role="destination", entities=["country/UGA"]),
             "Gross disbursements, France to Uganda, without Chad and 4 others, 2015 to 2023",
         ),
     ],
-    ids=["subject-kept", "built-again"],
+    ids=["subject-kept", "cut-in-a-bracket", "built-again"],
 )
 def test_a_changed_cards_title_keeps_who_its_sum_leaves_out(
     title: str, change: Any, retitled: str

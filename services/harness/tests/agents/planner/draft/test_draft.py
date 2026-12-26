@@ -72,7 +72,7 @@ from harness.agents.planner.submit.pins import (
     left_out_unasked,
 )
 from harness.cards.plan_card.populations import left_out_clauses
-from harness.cards.plan_card.steps import left_out_clause, sentence, step_rows
+from harness.cards.plan_card.steps import left_out_clause, sentence, step_rows, without_words
 from harness.cards.plan_card.titles import card_summary
 from harness.cards.records.chips import named_spec_ids
 from harness.cards.records.search import SETTLED_STATUSES, newest_per_spec_id
@@ -1362,6 +1362,29 @@ async def test_a_total_leaving_a_donor_out_is_planned_with_its_changes_over_it(
     assert "multilaterals" not in rows["rest"]["description"]
     assert ("Today's members" in rows["rest"]["description"]) is group
     assert f"without {name}" in card_summary(plan)
+
+
+@pytest.mark.parametrize(
+    ("roles", "counted"),
+    [
+        (("donor", "donor"), "without 2 providers"),
+        (("creditor",), "without 1 creditor"),
+        (("country", "country"), "without 2 places"),
+        (("sector", "sector"), "without 2 sectors"),
+        (("donor", "recipient"), "without 2 members"),
+    ],
+)
+def test_who_a_sum_leaves_out_is_counted_by_the_noun_of_its_side(
+    roles: tuple[str, ...], counted: str
+) -> None:
+    rest = AggregateRequirement(
+        id="rest",
+        input_id="aid",
+        reduction=Reduction.SUM,
+        group_by=[GroupBy.PERIOD],
+        without=tuple(LeftOut(name=f"n{at}", role=role) for at, role in enumerate(roles)),
+    )
+    assert without_words(rest, stated=0).strip() == counted
 
 
 _FRANCE = {"name": "France", "role": "donor"}

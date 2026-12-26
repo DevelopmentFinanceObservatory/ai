@@ -424,10 +424,17 @@ def note_name_referral(state: dict[str, Any], translation: Mapping[str, Any]) ->
     """Note the response whose `translation` refers a name that fits several nodes to the
     user, where it does. A pick answers a referral the session's steps hold
     (`harness.agents.planner.call.answers_since_referral`), so the user's pick of a node is
-    read against this one."""
+    read against this one. `members` are the names in it that a step leaves out or keeps,
+    which a draft states alike once their nodes are picked."""
     if translation.get("kind") == ReferralKind.ENTITY_NAME_AMBIGUOUS:
         named = {key: translation.get(key) for key in ("kind", "requirement_id")}
-        note_step(state, SessionStep(kind="response", body={"translation": named}))
+        members = [
+            reading["entity"]
+            for reading in translation.get("ambiguous_entities") or ()
+            if reading.get("member")
+        ]
+        body = {"translation": named, "members": members}
+        note_step(state, SessionStep(kind="response", body=body))
 
 
 @dataclass(frozen=True)

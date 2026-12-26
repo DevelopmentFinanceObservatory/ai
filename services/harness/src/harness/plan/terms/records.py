@@ -900,11 +900,15 @@ class AmbiguousEntityReading(StrictModel):
     Each reading is one decision. Discovery sends rows by text alone, so rows
     written alike share one identity and one Search group: "aid from Congo to
     Congo" is one group, read as two readings, one per end.
+
+    `member` marks a name a sum leaves out or a filter keeps, whose picked nodes the server
+    writes on it. It is left out of a dump while unset.
     """
 
     text: str
     candidates: tuple[EntityCandidate, ...]
     entity: EntityKey
+    member: bool = Field(default=False, exclude_if=lambda member: not member)
 
     def with_all(self) -> AmbiguousEntityReading:
         """This reading with one more candidate, all of its others at once, where it has

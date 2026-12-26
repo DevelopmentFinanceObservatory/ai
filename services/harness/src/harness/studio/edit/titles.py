@@ -9,6 +9,7 @@ from typing import Any
 
 from common.reading.lists import joined
 
+from harness.cards.charts.cuts import shortened_subject
 from harness.cards.units.card import UnitCard, drawn_places
 from harness.cards.units.changes import card_unit_change, place_labels
 from harness.cards.units.moves import ChangeMove, unit_pattern
@@ -61,14 +62,6 @@ def _title_subject(title: str, unit: str | None = None) -> str | None:
     return None if _names_a_year(subject, unit) else subject
 
 
-def _cut_words(text: str, room: int) -> str:
-    """`text` cut at a word boundary to at most `room` characters."""
-    if len(text) <= room:
-        return text
-    cut = text[: max(room, 0) + 1].rsplit(" ", 1)[0].rstrip(" ,")
-    return cut if len(cut) <= room else text[: max(room, 0)]
-
-
 def changed_title(title: Any, move: ChangeMove) -> str:
     """The title of the card `move` redraws (`_changed_title`), with who the card's sum
     leaves out (`UnitCard.left_out`) stated before its period, whole."""
@@ -104,7 +97,7 @@ def _changed_title(text: str, move: ChangeMove, *, room: int) -> str:
         period = period_words(move.change.start_year, move.change.end_year)
         subject = _title_subject(text, unit_said(move)) if text and not summed else None
         if subject:
-            return f"{_cut_words(subject, room - len(period) - 2)}, {period}"
+            return f"{shortened_subject(subject, room - len(period) - 2)}, {period}"
         return _composed_title(move.block, card, period, most=room)
     renamed = None if summed else _renamed_places(text, move, room=room)
     if renamed is not None:
@@ -207,7 +200,7 @@ def _composed_title(
     tail = f", {period}" if period else ""
     room = most - len(tail)
     places = _places_words(card, block, room=room - len(subject) - 2)
-    head = f"{subject}, {places}" if places else _cut_words(subject, room) or subject[:room]
+    head = f"{subject}, {places}" if places else shortened_subject(subject, room) or subject[:room]
     return head + tail
 
 

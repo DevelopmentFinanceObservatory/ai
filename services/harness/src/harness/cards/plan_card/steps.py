@@ -9,6 +9,7 @@ from collections.abc import Collection, Iterator, Mapping, Sequence
 
 from common.mcp.echoed_text import quoted_value
 from common.reading.lists import joined
+from common.reading.role_nouns import MEMBER_NOUNS, role_nouns
 
 from harness.cards.plan_card.sentence_tables import DECLINE_REASONS
 from harness.pipeline.compilation.shapes import breakdown_level
@@ -56,7 +57,7 @@ from harness.plan.model.requirements import (
 from harness.plan.model.text import authored_text
 from harness.plan.search.families import stat_var_count
 from harness.plan.shapes.rules import FrameShape, RoleDimension, TimeLabel
-from harness.plan.terms.parties import across_party, flow_side, singular
+from harness.plan.terms.parties import COUNTRY, across_party, flow_side, singular
 from harness.plan.terms.records import (
     Breakdown,
     EntityIn,
@@ -606,14 +607,29 @@ def _predicates_phrase(predicates: Sequence[Predicate]) -> str:
 def without_words(requirement: EvidenceRequirement, *, stated: int | None = None) -> str:
     """Who `requirement`'s own sum leaves out, as the words after what it sums: " without
     France and Germany"; empty for a step leaving nobody out. With `stated`, it names that
-    many of them and counts the rest: " without France, Germany and 4 others"."""
+    many of them and counts the rest: " without France, Germany and 4 others", or by the
+    noun of their side where it names none: " without 2 providers"."""
     if not isinstance(requirement, AggregateRequirement) or not requirement.without:
         return ""
     names = list(dict.fromkeys(one.name for one in requirement.without))
     if stated is not None and (rest := len(names) - stated) > 0:
-        noun = "other" if stated else "member"
-        names = [*names[:stated], f"{rest} {noun}{'s' if rest > 1 else ''}"]
+        nouns = {_side_nouns(one.role) for one in requirement.without}
+        one, several = nouns.pop() if len(nouns) == 1 else MEMBER_NOUNS
+        if stated:
+            one, several = "other", "others"
+        names = [*names[:stated], f"{rest} {several if rest > 1 else one}"]
     return f" without {joined(names, oxford=False)}"
+
+
+# The role column that names the members of a side whose own word `role_nouns` does not know.
+_SIDE_COLUMNS = {"donor": "origin", COUNTRY: "observationAbout"}
+
+
+def _side_nouns(role: str) -> tuple[str, str]:
+    """The singular and plural nouns for the members of the side `role` a sum leaves out:
+    a flow's or a place's as `role_nouns` words them, else the word itself, as "sector"."""
+    nouns = role_nouns(_SIDE_COLUMNS.get(role, role))
+    return (role, pluralize(role)) if nouns == MEMBER_NOUNS else nouns
 
 
 def left_out_clause(
