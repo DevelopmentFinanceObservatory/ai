@@ -360,15 +360,20 @@ def named_members(
 
 
 def left_out_node(left_out: LeftOut, source: SelectedSource) -> LeftOutNode | None:
-    """The graph node of the member a sum over `source` leaves out: the one resolved for
-    its name and side (`SelectedSource.left_out_nodes`), else the one party `source` binds
-    under that name; `None` where it holds neither. A group the source reads by its members
-    has no such party, since the source holds no ref of the group's alone."""
-    for node in source.left_out_nodes:
-        if (node.name, node.role) == (left_out.name, left_out.role) and (
-            left_out.dcid is None or left_out.dcid == node.ref
-        ):
-            return node
+    """The graph node of a member a sum over `source` leaves out or a filter keeps: the one
+    resolved for its name and side (`SelectedSource.left_out_nodes`), else the one party
+    `source` binds under that name; `None` where it holds neither. It is `None` too where the
+    source holds several nodes for the name and `left_out` states no `dcid`, since only the
+    user settles which it means. A group the source reads by its members has no such party,
+    since the source holds no ref of the group's alone."""
+    held = [
+        node
+        for node in source.left_out_nodes
+        if (node.name, node.role) == (left_out.name, left_out.role)
+        and (left_out.dcid is None or left_out.dcid == node.ref)
+    ]
+    if held:
+        return held[0] if len(held) == 1 else None
     role = next((role for role in PARTY_ROLES if role == left_out.role), None)
     entity = Entity(name=left_out.name, role=role, dcid=left_out.dcid)
     sector = left_out.role == BreakdownDimension.SECTOR

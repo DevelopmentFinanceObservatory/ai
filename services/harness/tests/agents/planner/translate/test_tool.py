@@ -88,6 +88,7 @@ from harness.plan.model.requirements import (
     Coverage,
     DatasetRequirement,
     Entity,
+    FilterRequirement,
     FirstYear,
     GrowthRequirement,
     RankRequirement,
@@ -127,6 +128,7 @@ from harness.plan.terms.records import (
     EntityKey,
     GroupBy,
     LeftOut,
+    MemberIn,
     Period,
     RankAmong,
     RankDirection,
@@ -323,7 +325,9 @@ async def test_propose_operations_compiles_and_moves_the_plan_to_pending_approva
     assert stored.workflow.steps[1].bindings["frame_ref"].from_step == "debt"
 
 
+@pytest.mark.parametrize("kept_too", [False, True], ids=["left-out", "left-out-and-kept"])
 async def test_a_left_out_name_that_fits_several_nodes_is_referred_with_what_it_could_be(
+    kept_too: bool,
     real_schemas: list[ToolSchema],
     draft: DraftFactory,
     source: SourceFactory,
@@ -342,7 +346,11 @@ async def test_a_left_out_name_that_fits_several_nodes_is_referred_with_what_it_
     without = (LeftOut(name="World Bank", role="donor"),)
     read = read.model_copy(update={"across": ("donor",)})
     total = total.model_copy(update={"without": without})
-    context = context_holding(plan.model_copy(update={"evidence_requirements": (read, total)}))
+    steps = (read, total)
+    if kept_too:
+        kept = (MemberIn(members=without),)
+        steps += (FilterRequirement(id="kept", input_id=read.id, predicates=kept),)
+    context = context_holding(plan.model_copy(update={"evidence_requirements": steps}))
     _discovered(
         context,
         source(open_entity_axes=(OpenEntityAxis(column="origin", member_count=30),)),
@@ -365,10 +373,14 @@ async def test_a_left_out_name_that_fits_several_nodes_is_referred_with_what_it_
             "name": "World Bank",
             "could_be": [
                 {
-                    "spec_id": f"{total.id}|donor|World Bank|org/{code}",
-                    "label": f"World Bank {code}",
+                    "spec_id": f"{total.id}|donor|World Bank|{refs}",
+                    "label": label,
                 }
-                for code in ("IBRD", "IDA")
+                for refs, label in (
+                    ("org/IBRD", "World Bank IBRD"),
+                    ("org/IDA", "World Bank IDA"),
+                    ("org/IBRD|org/IDA", "Both: World Bank IBRD and World Bank IDA"),
+                )
             ],
         }
     ]

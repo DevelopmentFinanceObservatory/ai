@@ -5,12 +5,14 @@ from __future__ import annotations
 import functools
 import logging
 from collections.abc import AsyncGenerator, Mapping
+from dataclasses import replace
 from typing import Any
 
 from common.telemetry.mcp_middleware import WRITE_TOKEN_KEY
 
 from harness.cards.charts.cuts import CardRecord
 from harness.cards.charts.facts import stored_stated_change
+from harness.cards.charts.revise import same_select
 from harness.cards.frames.provenance import CARD_FRAME_KEY
 from harness.cards.units.card import CARD_UNIT_KEY, UnitCard
 from harness.pipeline.contracts import HarnessCode, harness_refusal
@@ -28,6 +30,7 @@ from harness.studio.edit.decide import (
     retyped,
     revised_card,
     stated_draft,
+    titled_draft,
     view_of,
 )
 from harness.studio.edit.events import CanvasChange, EditClosed, EditEvent, EditFailed
@@ -201,6 +204,13 @@ async def _edit_flow(  # noqa: PLR0911 -- one ending per refusal of the edit
                 for key in patch
                 if key in (*DECIDED_KEYS, "title")
             }
+    if decided is None:
+        # The cut the card's record holds is of the members it draws now.
+        members = {"select": stored.get("select"), **patch} if patch else recreate or {}
+        same = same_select(stored.get("select") or {}, members.get("select") or {})
+        stating = kept_record if same else replace(kept_record, title=None)
+        patch = titled_draft(patch, stating) if patch else patch
+        recreate = titled_draft(recreate, stating) if recreate else recreate
     if decided is None and patch:
         # Written as drafted, so the patch states its change itself: one it names from
         # the stored frame's view, and for an edit drawing nothing, such as a title

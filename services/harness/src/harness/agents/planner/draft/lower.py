@@ -11,9 +11,11 @@ from harness.agents.planner.draft.lower_ops import (
     Site,
     add,
     add_pooled_share,
+    bodies_totalled,
     by_sector,
     default_decision,
     derived_breakdown,
+    feeds,
     free_id,
     input_id,
     leaves_sector_out,
@@ -40,7 +42,6 @@ from harness.agents.planner.draft.lower_ops import (
 from harness.agents.planner.draft.lower_reads import (
     change_asks,
     collapses_years,
-    feeds,
     keeps_years,
     lower_read,
     read_before_change,
@@ -620,7 +621,10 @@ def _sum_marked_years(state: Lowering, step: Step) -> None:
 def _lower_compare(state: Lowering, step: Step) -> None:
     assert step.of is not None and step.with_ is not None
     left_id, right_id = same_years(
-        state, step, input_id(state, step.of), input_id(state, step.with_)
+        state,
+        step,
+        bodies_totalled(state, input_id(state, step.of)),
+        bodies_totalled(state, input_id(state, step.with_)),
     )
     left_sides, right_sides = _member_sides(state, left_id), _member_sides(state, right_id)
     # Two sides holding the same places member by member cannot be paired member by
@@ -836,7 +840,10 @@ def _lower_share_of(state: Lowering, step: Step) -> None:
         )
         return
     numerator, denominator = same_years(
-        state, step, input_id(state, step.of), input_id(state, step.per)
+        state,
+        step,
+        bodies_totalled(state, input_id(state, step.of)),
+        bodies_totalled(state, input_id(state, step.per)),
     )
     top, bottom = _member_sides(state, numerator), _member_sides(state, denominator)
     # A share of a read in itself, or of a result resting on that read, is each member's

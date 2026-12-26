@@ -793,7 +793,7 @@ def _filter_step(requirement: Mapping[str, Any], by_id: Mapping[str, dict[str, A
                 keep += list(predicate["names"])
                 role = predicate.get("role")
             case "member_in":
-                keep += [one["name"] for one in predicate["members"]]
+                keep += dict.fromkeys(one["name"] for one in predicate["members"])
                 role = predicate["members"][0]["role"]
             case other:
                 raise InexpressibleError(f"{requirement['id']}: a {other} filter")

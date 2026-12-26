@@ -18,7 +18,15 @@ from mcp import MCPError
 
 from harness.cards.charts import limits as model_facing_limits
 from harness.cards.charts.binding import TopMembers, frame_span, period_inside
-from harness.cards.charts.cuts import NO_RECORD, CardRecord, CutTitle, Ranking, cut_title
+from harness.cards.charts.cuts import (
+    NO_RECORD,
+    CardRecord,
+    CutTitle,
+    Ranking,
+    cut_title,
+    fitted_title,
+    naming_left_out,
+)
 from harness.cards.charts.facts import (
     UNORDERED,
     ChangeDropped,
@@ -633,6 +641,19 @@ def _recut_title(
     return replace(recut, clause=recut.clause.removesuffix(shown) + now)
 
 
+def titled_draft(draft: Mapping[str, Any], record: CardRecord) -> dict[str, Any]:
+    """`draft`, an intent or a patch, its title, where it has one, stating what the card
+    `record` is kept for must say: the cut `record` holds, unless the title carries its
+    words, and who the values leave out (`harness.cards.charts.cuts.naming_left_out`)."""
+    title = draft.get("title")
+    if not isinstance(title, str) or not title:
+        return dict(draft)
+    cut = record.title.cut if record.title is not None else None
+    if cut is not None and cut.words.strip() not in title:
+        title = fitted_title(title, cut.words)
+    return {**draft, "title": naming_left_out(title, record.left_out, cut=cut)}
+
+
 def _written_edit(
     card: ChartIntent,
     *,
@@ -658,7 +679,8 @@ def _written_edit(
     platform or the rebuild refuses). The title of an edit that cuts the card states that
     cut, in place of the one the card states where it states one (`_recut_title`), and an
     edit that draws other members with no cut takes the words of the cut its `record`
-    keeps off the title. A recreate is a full intent, so the patch also sets or clears
+    keeps off the title. Every title says who the card's values leave out
+    (`CardRecord.left_out`). A recreate is a full intent, so the patch also sets or clears
     every other key that differs from the stored one. The written intent is the stored one with the patch merged in, on
     `frame_ref`, so a revise in place, a rebuild for want of a write token, a rebuild on
     another frame and a recreate all write the same card."""
@@ -669,11 +691,13 @@ def _written_edit(
         after = replace(after, title=None)
         if title:
             recut = _recut_title(title, card, card.cut, stored=stored, held=record.title, view=view)
+            recut = recut.naming(record.left_out)
             after, carried["title"] = replace(after, title=recut), recut.text
     elif record.title is not None and not same_select(stored.get("select") or {}, card.select):
         after = replace(after, title=None)
         if (parts := record.title.parts(title)) is not None:
             carried["title"] = "".join(parts)
+    carried = titled_draft(carried, after)
     intent = _decided_intent(card, type_=request.type, frame_ref=frame_ref, carried=carried)
     patch = revise_patch(
         intent,

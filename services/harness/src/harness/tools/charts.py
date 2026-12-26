@@ -32,7 +32,9 @@ from harness.cards.charts.cuts import (
     CardRecord,
     Cut,
     CutTitle,
+    before_left_out,
     fitted_title,
+    left_out_clause,
     subject_of,
 )
 from harness.cards.charts.facts import (
@@ -120,9 +122,9 @@ _CANVAS_SERIES_SLOT: Final[Slot[Mapping[str, Any]]] = Slot(_CANVAS_SERIES_KEY, l
 # {"turn", "drawn"}, `drawn` mapping `_card_identity` to the card's
 # {"component_id", "revision"}, the revision it was drawn as; a card cut to
 # some of its members at one period also holds "cut": True, one cut or drawn in an
-# order the call stated its "record" (`CardRecord.as_json`), one whose values leave
-# members out who they leave out, as its title says it, under "left_out", and a card the harness
-# could not read back holds "unreadable": True and is not on the canvas.
+# order the call stated, and one whose values leave members out, its "record"
+# (`CardRecord.as_json`), and a card the harness could not read back holds
+# "unreadable": True and is not on the canvas.
 # `remove_cards` drops the cards it takes off.
 _DRAWN_CARDS_KEY = "orchestrator:drawn_cards"
 _DRAWN_CARDS_SLOT: Final[Slot[Mapping[str, Any]]] = Slot(_DRAWN_CARDS_KEY, load=view_of_dict)
@@ -157,17 +159,16 @@ def cut_cards(state: Mapping[str, Any]) -> frozenset[str]:
 def left_out_cards(state: Mapping[str, Any]) -> dict[str, str]:
     """Who the values of each card `make_charts` drew leave out, as its title says it, by
     component id (`_DRAWN_CARDS_KEY`); no entry for a card leaving nobody out."""
-    held = _DRAWN_CARDS_SLOT.read(state)
     return {
-        str(card["component_id"]): str(card["left_out"])
-        for card in (held.get("drawn") or {}).values()
-        if isinstance(card, Mapping) and card.get("left_out") and card.get("component_id")
+        component_id: record.left_out
+        for component_id, record in card_records(state).items()
+        if record.left_out is not None
     }
 
 
 def card_records(state: Mapping[str, Any] | SessionState) -> dict[str, CardRecord]:
-    """The `CardRecord` of each card `make_charts` drew cut, or in an order its call
-    stated, by component id (`_DRAWN_CARDS_KEY`)."""
+    """The `CardRecord` of each card `make_charts` drew cut, in an order its call
+    stated, or on values that leave members out, by component id (`_DRAWN_CARDS_KEY`)."""
     held = _DRAWN_CARDS_SLOT.read(state)
     return {
         str(card["component_id"]): CardRecord.from_json(card["record"])
@@ -367,16 +368,17 @@ def _card_title(
     """A card's title, the whole it leaves out, and the title as data on a cut card.
 
     The title is the model's `subject`, then who the values leave out
-    (`harness.cards.plan_card.populations.left_out_clauses`), then on a card of shares the whole
+    (`harness.cards.plan_card.populations.left_out_clauses`, set by
+    `harness.cards.charts.cuts.left_out_clause`), then on a card of shares the whole
     they divide by (`harness.cards.plan_card.populations.share_wholes`), then the period the
     card shows, then on a cut card which members the cut keeps of how many
     and the period it ranked at, in `TITLE_CHARS`. A whole that fits
     only beside a shortened subject is left out of the title and returned,
     for the card's note (`_whole_note`); the subject is then shortened so
     the rest fits."""
-    stated = "" if left_out is None else _left_out_clause(left_out)
     dated = "" if period is None else f", {period}"
     words = "" if cut is None else cut.words
+    stated = left_out_clause(subject, left_out, ending=dated + words)
     if whole is not None:
         divided = stated + _whole_clause(whole)
         if len(subject + divided + dated + words) <= TITLE_CHARS:
@@ -386,11 +388,6 @@ def _card_title(
         return fitted_title(subject, clause), whole, None
     title = CutTitle(subject=subject, clause=clause, cut=cut)
     return title.text, whole, title
-
-
-def _left_out_clause(left_out: str) -> str:
-    """The clause `_card_title` states who a card's values leave out in."""
-    return f", {left_out}"
 
 
 def _whole_clause(whole: str) -> str:
@@ -1079,7 +1076,7 @@ def build_charts(ctx: ToolContext) -> tuple[FunctionType, FunctionType]:
             )
             # The order the call stated, on a card drawn in one.
             stated = request.stated_direction if intent.get("order") else None
-            record = CardRecord(title=titled, chosen_order=stated)
+            record = CardRecord(title=titled, chosen_order=stated, left_out=left_out)
             if titled is not None:
                 known_titles.append(titled)
             _remember_drawn(
@@ -1089,7 +1086,6 @@ def build_charts(ctx: ToolContext) -> tuple[FunctionType, FunctionType]:
                     "revision": component["revision"],
                     **({"cut": True} if cut is not None else {}),
                     **({"record": record.as_json()} if record != NO_RECORD else {}),
-                    **({"left_out": left_out} if left_out is not None else {}),
                 },
             )
             return entry, False
@@ -1121,7 +1117,7 @@ def build_charts(ctx: ToolContext) -> tuple[FunctionType, FunctionType]:
                 if (whole := frame.get("whole")) is not None:
                     subject = subject.partition(_whole_clause(whole))[0]
                 if (left_out := frame.get("left_out")) is not None:
-                    subject = subject.partition(_left_out_clause(left_out))[0]
+                    subject = before_left_out(subject, left_out)
                 if (refusal := _title_refusal(subject, frame["view"])) is not None:
                     drawn.append(_not_drawn(chart, refusal["message"], refusal=refusal))
                     continue

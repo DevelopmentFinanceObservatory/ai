@@ -19,9 +19,9 @@ import hashlib
 import json
 import re
 import warnings
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from pathlib import Path
-from typing import Any, cast
+from typing import Any, cast, get_args
 
 import pytest
 import rfc8785
@@ -65,6 +65,7 @@ from harness.agents.planner.draft.program import edited, load_program, store_pro
 from harness.agents.planner.draft.project import project
 from harness.agents.planner.prompt.refusals import SAY_CHARS, admission_problems
 from harness.agents.planner.run import proposal_arguments
+from harness.agents.planner.submit import pins
 from harness.agents.planner.submit.chain import Proposal, _ask_role_dropped, refused_in_force
 from harness.agents.planner.submit.pins import (
     COMBINE_OPTION,
@@ -72,7 +73,13 @@ from harness.agents.planner.submit.pins import (
     left_out_unasked,
 )
 from harness.cards.plan_card.populations import left_out_clauses
-from harness.cards.plan_card.steps import left_out_clause, sentence, step_rows, without_words
+from harness.cards.plan_card.steps import (
+    _TITLE_SIDES,
+    left_out_clause,
+    sentence,
+    step_rows,
+    without_words,
+)
 from harness.cards.plan_card.titles import card_summary
 from harness.cards.records.chips import named_spec_ids
 from harness.cards.records.search import SETTLED_STATUSES, newest_per_spec_id
@@ -88,6 +95,8 @@ from harness.plan.model.requirements import (
     AggregateRequirement,
     DatasetRequirement,
     EvidenceRequirement,
+    FilterRequirement,
+    GrowthRequirement,
     ShareOfRequirement,
 )
 from harness.plan.state.held_plan import load_plan
@@ -106,6 +115,7 @@ from harness.plan.terms.records import (
     EntityKey,
     GroupBy,
     LeftOut,
+    MemberIn,
     Period,
     Reduction,
     entity_pick,
@@ -248,15 +258,18 @@ async def _compiled_draft(
     steps: list[dict[str, Any]],
     *asks: AskedOutput,
     resolved: dict[str, dict[str, str] | None] | None = None,
+    nodes: Mapping[EntityKey, tuple[str, ...]] | None = None,
 ) -> tuple[Draft, Readings, Proposal, Plan]:
     """The draft `_lowered_and_compiled` describes, the readings and proposal it lowers
     with, and its compiled plan. `resolved` adds names to the recording's resolve door,
-    each with the graph entity it answers or `None`."""
+    each with the graph entity it answers or `None`. `nodes` are the graph nodes the user
+    picked for a name."""
     entry.quiet_logs()
     [task] = [task for task in TASKS if task.id == task_id]
     recording = recordings.load_recording(task_id)
     asked = task.model_copy(update={"asks": list(asks)})
     readings = Readings.from_state((await validate.served_state(asked, recording)).state)
+    readings = dataclasses.replace(readings, nodes=nodes or {})
     [pin] = [spec_id for spec_id in readings.readings if spec_id.startswith(spec)]
     draft = Draft.model_validate({"steps": [{"id": "oda", "op": "read", "spec": pin}, *steps]})
     proposal = lower(draft, readings)
@@ -1403,7 +1416,6 @@ async def test_each_side_of_a_share_says_who_it_alone_leaves_out() -> None:
         AskedOutput(text="share", over=["donor"]),
         resolved={name: {"dcid": "country/USA", "name": name, "entity_type": "country"}},
     )
-    clause = left_out_clauses(plan)["share"]
     summary = card_summary(plan)
     share = plan.requirement("share")
     assert isinstance(share, ShareOfRequirement)
@@ -1411,8 +1423,34 @@ async def test_each_side_of_a_share_says_who_it_alone_leaves_out() -> None:
         update={"numerator": share.denominator, "denominator": share.numerator}
     )
 
-    assert clause.endswith(f" without {name}")
-    assert not clause.startswith("without")
+    assert left_out_clauses(plan)["share"] == f"the part without {name}"
+    assert not str(left_out_clause(share, plan)).startswith(("without", "the part"))
+    # Both sides leave some out, under names too long for a title.
+    several = {"rest": (name, "Germany"), "all": ("United Kingdom", "France", "Japan")}
+    both = plan.model_copy(
+        update={
+            "evidence_requirements": tuple(
+                step.model_copy(
+                    update={
+                        "without": tuple(
+                            LeftOut(name=one, role="donor") for one in several[step.id]
+                        )
+                    }
+                )
+                if step.id in several
+                else step
+                for step in plan.evidence_requirements
+            )
+        }
+    )
+    assert left_out_clauses(both)["share"] == "some members left out"
+    # A step that reads no single input reads two, and a title has words for its sides.
+    kinds = get_args(get_args(EvidenceRequirement)[0])
+    assert _TITLE_SIDES.keys() == {
+        kind
+        for kind in kinds
+        if kind is not DatasetRequirement and "input_id" not in kind.model_fields
+    }
     assert summary is not None
     assert f"without {name}, as a share of" in summary
     assert summary.count(name) == 1
@@ -1485,10 +1523,18 @@ def test_only_the_users_own_pick_settles_an_ambiguous_name_left_out(
     picked = tuple(answers[-1].split("|")) if answers else ()
     total = plan.requirement("rest")
 
-    def stating(*dcids: str) -> Plan:
-        without = tuple(LeftOut(name="Congo", role="donor", dcid=one) for one in dcids or (None,))
+    def stating(*dcids: str, kept: tuple[str, ...] | None = None) -> Plan:
+        """The plan leaving out the nodes `dcids`, beside a filter keeping `kept`, else them."""
+        without, members = (
+            tuple(LeftOut(name="Congo", role="donor", dcid=one) for one in stated or (None,))
+            for stated in (dcids, dcids if kept is None else kept)
+        )
         rest = total.model_copy(update={"without": without})
-        return plan.model_copy(update={"evidence_requirements": (plan.requirement("aid"), rest)})
+        alone = FilterRequirement(
+            id="alone", input_id="aid", predicates=(MemberIn(members=members),)
+        )
+        steps = (plan.requirement("aid"), rest, alone)
+        return plan.model_copy(update={"evidence_requirements": steps})
 
     assert left_out_unasked(plan, referral, view) is (not answers)
     assert list(left_out_nodes(state).values()) == ([picked] if picked else [])
@@ -1502,7 +1548,10 @@ def test_only_the_users_own_pick_settles_an_ambiguous_name_left_out(
     later = {PLAN_STATE_KEY: stating("country/COD").model_dump_json()}
     after = CallSession(cast(Any, _SessionCall((), later)))
     assert list(left_out_nodes(later).values()) == [("country/COD",)]
-    assert _left_out_dcid_unpicked(stating("country/COD"), after, stating("country/COD")) is None
+    held = stating("country/COD")
+    assert _left_out_dcid_unpicked(held, after, held) is None
+    # One name means the same bodies in the sum and in the filter.
+    assert _left_out_dcid_unpicked(stating("country/COD", kept=()), after, held) is not None
 
 
 @pytest.mark.parametrize("stated", ["health", {"name": "health"}], ids=["a-name", "no-role"])
@@ -1540,8 +1589,10 @@ def test_a_left_out_name_states_the_node_the_user_picked_for_it() -> None:
         names[1] | {"dcid": "x"},
         names[1] | {"dcid": "y"},
     ]
-    # A filter keeps one node a name, so several picked to leave out settle none for it.
-    assert lowered["alone"]["predicates"] == [{"kind": "member_in", "members": [names[1]]}]
+    # A filter keeps the bodies the sum leaves out.
+    assert lowered["alone"]["predicates"] == [
+        {"kind": "member_in", "members": lowered["rest"]["without"][1:]}
+    ]
 
 
 def _sector_readings() -> Readings:
@@ -1776,6 +1827,85 @@ async def test_a_filter_keeps_a_member_of_an_open_side(of: str) -> None:
     assert "United States" in rows["usa"]["label"]
 
 
+@pytest.mark.parametrize("totalled", [False, True], ids=["by-the-server", "by-the-draft"])
+async def test_the_part_of_a_change_down_to_a_name_adds_up_every_body_it_fits(
+    monkeypatch: pytest.MonkeyPatch, totalled: bool
+) -> None:
+    """Aid with and without the World Bank, and how much of the change is down to it, where
+    the user picked two bodies for the name: the share takes the change in their total."""
+    key = EntityKey(name="World Bank", role="donor")
+    bodies = ("country/USA", "country/FRA")
+    monkeypatch.setattr(pins, "left_out_picks", lambda *_: {key: bodies})
+    change = {"op": "change_over", "from": "2018", "to": "2022", "change": "absolute"}
+    bank = [{"id": "bank_total", "op": "aggregate", "of": "bank"}] if totalled else []
+    draft, readings, proposal, plan = await _compiled_draft(
+        "rank-donor-each-year-kenya",
+        "spec_d8a6cf4",
+        [
+            {"id": "all", "op": "aggregate", "of": "oda", "ask": [0]},
+            {"id": "rest", "op": "aggregate", "of": "oda", "ask": [1]}
+            | {"without": [{"name": "World Bank", "role": "donor"}]},
+            {"id": "bank", "op": "filter", "of": "oda", "keep": ["World Bank"]},
+            *bank,
+            {"id": "all_change", "of": "all", **change},
+            {"id": "bank_change", "of": "bank_total" if totalled else "bank", **change},
+            {"id": "part", "op": "share_of", "of": "bank_change", "per": "all_change"}
+            | {"how": "share", "over": "none", "ask": [2]},
+        ],
+        AskedOutput(text="with"),
+        AskedOutput(text="without", over=["donor"]),
+        AskedOutput(text="down to the World Bank", over=["donor"]),
+        resolved={"World Bank": _US_RESOLVED},
+        nodes={key: bodies},
+    )
+    assert plan.workflow is not None
+    args = {step.id: step.args for step in plan.workflow.steps}
+
+    [kept] = args["bank"]["predicates"]
+    [gone] = args["rest"]["leave_out"]
+    assert kept["values"] == gone["values"] == list(bodies)
+    change_read = plan.requirement("bank_change")
+    assert isinstance(change_read, GrowthRequirement)
+    assert change_read.input_id == "bank_total"
+    assert args["bank_total"] == {"aggregation": "sum", "group_by": ["time_period"]}
+    assert lower(project(proposal, readings), readings) == lower(draft, readings)
+    # The card names the share by the user's word, and says who the word stands for.
+    labelled = [
+        LeftOutNode(name="World Bank", role="donor", ref=ref, label=label)
+        for ref, label in zip(bodies, ("IBRD", "IDA"), strict=True)
+    ]
+    sources = [
+        source.model_copy(update={"left_out_nodes": tuple(labelled)})
+        for source in plan.workflow.sources
+    ]
+    workflow = plan.workflow.model_copy(update={"sources": sources})
+    rows = {row["id"]: row for row in step_rows(plan.model_copy(update={"workflow": workflow}))}
+    assert "World Bank" in rows["part"]["label"]
+    assert rows["bank"]["description"].endswith("World Bank here is IBRD and IDA.")
+
+
+@pytest.mark.parametrize(
+    ("change", "totals"), [("absolute", ["kept_total"]), ("relative", [])], ids=["amounts", "rates"]
+)
+def test_only_amounts_kept_under_one_name_are_added_up(change: str, totals: list[str]) -> None:
+    span = {"op": "change_over", "from": "2015", "to": "2020"}
+    lowered = _by_id(
+        [
+            {"id": "all", "op": "aggregate", "of": "oda"},
+            {"id": "all_change", "of": "all", "change": "absolute", **span},
+            {"id": "each", "op": "aggregate", "of": "oda", "by": "donor"},
+            {"id": "each_change", "of": "each", "change": change, **span},
+            {"id": "kept", "op": "filter", "of": "each_change", "keep": ["Congo"]},
+            {"id": "part", "op": "share_of", "of": "kept", "per": "all_change"}
+            | {"how": "share", "over": "none", "ask": [0]},
+        ],
+        _oda_readings(nodes={EntityKey(name="Congo", role="donor"): _BOTH_CONGOS}),
+    )
+
+    assert [each for each in lowered if each.endswith("_total")] == totals
+    assert lowered["part"]["numerator"]["input_id"] == (totals or ["kept"])[0]
+
+
 def _with(parties: tuple[Party, ...], across: tuple[str, ...]) -> Readings:
     readings = _oda_readings()
     [(spec, reading)] = readings.readings.items()
@@ -1849,7 +1979,7 @@ def test_a_name_kept_of_an_open_side_states_the_node_the_user_picked() -> None:
     key = EntityKey(name="Congo", role="donor")
     steps = [{"id": "kept", "op": "filter", "of": "oda", "keep": ["Congo"], "ask": [0]}]
 
-    [predicate] = _by_id(steps, _oda_readings(nodes={key: "country/COD"}))["kept"]["predicates"]
+    [predicate] = _by_id(steps, _oda_readings(nodes={key: ("country/COD",)}))["kept"]["predicates"]
 
     assert predicate["members"] == [{"name": "Congo", "role": "donor", "dcid": "country/COD"}]
 

@@ -572,8 +572,8 @@ class LeftOut(StrictModel):
     `name` is the question's own name for it and `role` the side it is on: a party role,
     `country` for the places a measure is about, or a breakdown's dimension such as
     `sector`. A group stands for its current members, in every year. `dcid` is the graph
-    node the user picked where the name fits several. A sum leaving out several of the nodes
-    one name fits holds one of these for each.
+    node the user picked where the name fits several. A step naming several of the nodes one
+    name fits holds one of these for each.
     """
 
     name: str = Field(min_length=1, max_length=MAX_ENTITY_NAME_CHARS)
@@ -586,7 +586,8 @@ class LeftOut(StrictModel):
 class MemberIn(TaggedModel):
     """Keep the rows of `members`, parties of one side the input reads member by member and
     no requirement names. Each names its side and resolves as a left-out one does, to the
-    graph node the rows hold."""
+    graph node the rows hold. A name the user picked several nodes for is a member once for
+    each of them."""
 
     kind: Literal["member_in"] = Field(
         default="member_in", description="Tags this predicate as one on members of an open side."
@@ -599,7 +600,7 @@ class MemberIn(TaggedModel):
     def _members_of_one_side(self) -> MemberIn:
         if len({one.role for one in self.members}) > 1:
             raise ValueError("a `member_in` predicate keeps members of one side")
-        if len(set(self.names)) < len(self.members):
+        if len({(one.name, one.dcid) for one in self.members}) < len(self.members):
             raise ValueError("a `member_in` predicate names each member once")
         return self
 
@@ -610,8 +611,8 @@ class MemberIn(TaggedModel):
 
     @property
     def names(self) -> tuple[str, ...]:
-        """The question's name for each member."""
-        return tuple(one.name for one in self.members)
+        """The question's name for each member, once where it stands for several nodes."""
+        return tuple(dict.fromkeys(one.name for one in self.members))
 
 
 class PlaceType(TitlelessEnum):
@@ -912,8 +913,8 @@ class AmbiguousEntityReading(StrictModel):
 
     def with_all(self) -> AmbiguousEntityReading:
         """This reading with one more candidate, all of its others at once, where it has
-        several. Only a name a sum leaves out takes it, since a read's party and a member a
-        filter keeps are one node a name."""
+        several. A name a sum leaves out or a filter keeps takes it. A read's party does not,
+        since it is one node a name."""
         if len(self.candidates) < 2:
             return self
         number = len(self.candidates)

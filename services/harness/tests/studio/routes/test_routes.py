@@ -77,7 +77,7 @@ from harness.agents.planner.offer import GO_ON
 from harness.agents.planner.reads.reading_pins import _pin_sources
 from harness.agents.planner.submit.chain import measure_choices
 from harness.cards.charts import rows as frame_rows
-from harness.cards.charts.cuts import CardRecord
+from harness.cards.charts.cuts import CardRecord, Cut, CutTitle, Ranking
 from harness.cards.charts.facts import ChangeDropped, ChartRefusal, RefusalRule
 from harness.cards.charts.rows import KindsUnread
 from harness.cards.frames.provenance import (
@@ -5890,7 +5890,28 @@ class ScriptedEditModel:
         return self.result
 
 
-async def test_component_ref_edit_patch_streams_component_revised() -> None:
+_TWO_OF_TEN = Cut(drawn=2, ranking=Ranking.LARGEST, holding=10, period="2023")
+
+
+@pytest.mark.parametrize(
+    ("record", "title"),
+    [
+        (CardRecord(), "Aid to Kenya, 2018-2024"),
+        (CardRecord(left_out="without France"), "Aid to Kenya, without France, 2018-2024"),
+        (
+            CardRecord(title=CutTitle(subject="Aid", cut=_TWO_OF_TEN), left_out="without France"),
+            "Aid to Kenya, without France, 2018-2024 (2 largest of 10 in 2023)",
+        ),
+    ],
+    ids=["whole", "a-donor-left-out", "cut"],
+)
+async def test_component_ref_edit_patch_streams_component_revised(
+    monkeypatch: pytest.MonkeyPatch, record: CardRecord, title: str
+) -> None:
+    monkeypatch.setattr(
+        "harness.studio.translate.translator.card_records",
+        lambda state: {"cmp_01test0001": record},
+    )
     revised_component = {
         **COMPONENT,
         "revision": 2,
@@ -5933,7 +5954,7 @@ async def test_component_ref_edit_patch_streams_component_revised() -> None:
     assert revised["changed"] == ["title"]
     manifest = frame_of(frames, "done")["composition"]
     assert manifest["blocks"][0]["revision"] == 2
-    assert manifest["blocks"][0]["title"] == "Aid to Kenya, 2018-2024"
+    assert manifest["blocks"][0]["title"] == title
     assert edit_model.calls[0]["stored_intent"] == STORED_INTENT
     # the edit turn's exact call sequence and the write's exact arguments
     assert [c["tool"] for c in executor.calls[3:]] == [
@@ -5942,7 +5963,7 @@ async def test_component_ref_edit_patch_streams_component_revised() -> None:
         "write_component",
     ]
     assert executor.calls[-1]["args"] == {
-        "intent": {"title": "Aid to Kenya, 2018-2024"},
+        "intent": {"title": title},
         "component_id": "cmp_01test0001",
         "write_token": WRITE_TOKEN,
         CARD_FRAME_KEY: STORED_INTENT["frame_ref"],
