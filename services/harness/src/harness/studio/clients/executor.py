@@ -113,6 +113,7 @@ from harness.cards.rolling.cards import (
     CardWithheld,
     DrawnPeriods,
     RollingCards,
+    SavedFrameWithheld,
     axis_window,
     drawn_period_window,
     resolved_basis,
@@ -836,6 +837,8 @@ class McpExecutor:
         try:
             rolling = isinstance(frame_ref, Mapping) and await self._rolling_cards.frame(frame_ref)
         except CardWithheld as withheld:
+            if isinstance(withheld, SavedFrameWithheld):
+                return {"outcome": "refusal", "refusal": withheld.refusal}
             if withheld.refusal["code"] != HarnessCode.ROLLING_REPLAY_PENDING:
                 refusal = harness_refusal(
                     code=HarnessCode.ROLLING_REPLAY_REFUSED, message=DESCRIBE_REFUSED_MESSAGE

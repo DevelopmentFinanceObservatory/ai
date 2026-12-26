@@ -146,7 +146,9 @@ class NameOutsideContract:
 
 @dataclass(frozen=True, kw_only=True)
 class VersionUnverified:
-    """The version route permanently failed to identify this pair."""
+    """The version route did not identify this pair."""
+
+    exact_reference_needed: bool = False
 
 
 type NamedRecord = (
@@ -375,6 +377,9 @@ def _version_refused(
     ref: FrameRef, exc: LiveApisError, *, logger: logging.Logger, v2_enabled: bool
 ) -> FrameRef | NameUnread | VersionUnverified | None:
     """What a refused or failed version read says of `ref` (`served_version`)."""
+    if v2_enabled and (exc.status == 308 or (exc.status, exc.code) == (404, "version_unknown")):
+        # The exact reference can prove a historical name. Neither reply permits a v1 read.
+        return VersionUnverified(exact_reference_needed=True)
     if (
         v2_enabled
         and exc.status == 410

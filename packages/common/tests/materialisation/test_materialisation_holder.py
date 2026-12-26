@@ -152,7 +152,7 @@ _RECORD = MintRecord(
         ),
         pytest.param(
             problem_response("version_unknown"),
-            RecordUndecodable(reason="version_unverified"),
+            RecordUndecodable(reason="version_unverified", exact_reference_needed=True),
             [_V2_VERSION],
             id="no-v2-version",
         ),
@@ -179,7 +179,7 @@ _RECORD = MintRecord(
         ),
         pytest.param(
             httpx2.Response(308, headers={"Location": "/v2/datasets/x"}),
-            RecordUndecodable(reason="version_unverified"),
+            RecordUndecodable(reason="version_unverified", exact_reference_needed=True),
             [_V2_VERSION],
             id="unchecked-redirect",
         ),
@@ -350,7 +350,10 @@ async def test_a_current_trace_says_whether_its_frame_is_a_v2_version_without_df
         await reset_record_lookup()
         set_store(None)
 
-    assert (read, asked) == (expected, paths)
+    if v2_enabled and lookup is _naming_own_pair:
+        assert (read, asked) == (FrameNotNamed(legacy=True), [])
+    else:
+        assert (read, asked) == (expected, paths)
 
 
 async def test_a_v1_trace_naming_another_frame_cannot_select_legacy(

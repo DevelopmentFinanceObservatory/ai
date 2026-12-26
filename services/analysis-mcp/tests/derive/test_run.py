@@ -27,6 +27,7 @@ from analysis_mcp.derive.sources import (
     DerivedApis,
     Source,
     derived_apis_holder,
+    opened,
     read_latest,
     read_source,
     together,
@@ -664,6 +665,19 @@ async def test_a_role_the_dataset_leaves_unstated_is_opened_for_the_step_that_na
     # The edited dataset is an input of the calculation, and has no build of its own.
     built = [call.url.path for call in apis.calls if call.url.path.endswith("/versions")]
     assert built == [f"/v2/datasets/{answer['spec_id']}/versions"]
+
+
+async def test_a_certified_source_does_not_open_a_role_on_a_new_dataset(
+    apis: RecordedDerives,
+) -> None:
+    await _leaving_recipient_out(apis)
+    derived = derived_apis_holder.get()
+    deadline = CallDeadline.after(5.0)
+    source = await read_source(derived, *_CLOSED.values(), deadline=deadline, exact=True)
+
+    assert await opened(derived, source, ["recipient"], deadline=deadline) is None
+    assert [call.method for call in apis.calls] == ["GET", "GET"]
+    assert derived.held(*_CLOSED.values()) is None
 
 
 async def test_a_role_no_edit_opens_is_refused_by_name(apis: RecordedDerives) -> None:

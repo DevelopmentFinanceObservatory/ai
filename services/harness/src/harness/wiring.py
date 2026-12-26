@@ -69,6 +69,7 @@ def build_stated_scope_reader(settings: Settings) -> ApisStatedScopeReader:
         base_url=settings.dfo_apis_url,
         first_party_principal=principal,
         first_party=True,
+        v2_enabled=settings.v2_graph_enabled,
     )
 
 

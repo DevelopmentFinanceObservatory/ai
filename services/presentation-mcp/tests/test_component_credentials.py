@@ -465,7 +465,8 @@ async def test_a_bare_spec_with_no_v2_head_stays_on_the_selected_surface(
 
     def reply(request: httpx2.Request) -> httpx2.Response:
         paths.append(request.url.path)
-        if request.url.path == asked:
+        if enabled:
+            assert request.url.path == asked
             return httpx2.Response(200, json=dataset(_DATASET))
         assert request.url.path == legacy
         if create:
@@ -538,15 +539,19 @@ async def test_an_unverified_version_response_never_reaches_a_chart_door(
             return problem_response(code)
         return httpx2.Response(200, json=version_facts(_DATASET, _KEPT))
 
-    def unexpected(request: httpx2.Request) -> httpx2.Response:
-        pytest.fail(f"The chart reader was called at {request.url.path}")
+    frame = {"spec_id": _DATASET, "content_version": _VERSION}
+
+    def exact_reference_only(request: httpx2.Request) -> httpx2.Response:
+        assert code == "version_unknown"
+        assert request.url.path == _reference(frame)
+        return problem_response("version_unknown")
 
     lookup = LiveApisClient(
         base_url="http://apis.test",
         transport=StubTransport(reply, apis="http://apis.test"),
     )
     with only_v2_apis_requests() as paths:
-        async with _client(unexpected) as client, record_lookup_swapped(lookup):
+        async with _client(exact_reference_only) as client, record_lookup_swapped(lookup):
             ref = {"spec_id": _DATASET, "content_version": _VERSION}
             refused = (
                 await client.create_component(
@@ -557,8 +562,10 @@ async def test_an_unverified_version_response_never_reaches_a_chart_door(
             )
 
     assert isinstance(refused, Refusal)
-    assert (refused.error, refused.retry) == ("frame_unavailable", RetryMode.DO_NOT_RETRY)
-    assert paths == [asked]
+    expected = "version_unknown" if code == "version_unknown" else "frame_unavailable"
+    retry = RetryMode.CORRECT_AND_RETRY if code == "version_unknown" else RetryMode.DO_NOT_RETRY
+    assert (refused.error, refused.retry) == (expected, retry)
+    assert paths == [asked, *([_reference(frame)] if code == "version_unknown" else [])]
 
 
 async def test_an_unknown_bare_spec_refuses_without_trying_v1() -> None:
@@ -572,10 +579,12 @@ async def test_an_unknown_bare_spec_refuses_without_trying_v1() -> None:
 
 
 @pytest.mark.parametrize("has_version", [True, False])
-async def test_a_bare_spec_redirect_reads_the_canonical_dataset_only_in_v2(
+@pytest.mark.parametrize("asked", [_DATASET, "ops_" + "6" * 32])
+async def test_a_bare_alias_redirect_reads_the_canonical_dataset_only_in_v2(
+    asked: str,
     has_version: bool,
 ) -> None:
-    discovery = f"/v2/datasets/{_DATASET}"
+    discovery = f"/v2/datasets/{asked}"
     canonical = "spec_" + "f" * 32
     target = f"/v2/datasets/{canonical}"
     drawing = f"/internal/presentation/datasets/{canonical}/versions/{_VERSION}/drawing"
@@ -598,7 +607,7 @@ async def test_a_bare_spec_redirect_reads_the_canonical_dataset_only_in_v2(
 
     with only_v2_apis_requests() as paths:
         async with _client(reply) as client:
-            view = await client.get_frame_view(frame_ref={"spec_id": _DATASET})
+            view = await client.get_frame_view(frame_ref={"spec_id": asked})
 
     if has_version:
         assert view == {"dimensions": []}
@@ -736,22 +745,30 @@ async def test_a_drawing_fault_naming_a_query_parameter_names_that_argument(
     assert envelope["fix"]["problems"] == [f"{named}: «Not readable.»"]
 
 
-async def test_unmapped_analysis_source_keeps_the_legacy_route() -> None:
+@pytest.mark.parametrize("enabled", [False, True])
+async def test_unmapped_analysis_source_respects_the_rollout(enabled: bool) -> None:
     derived = {"spec_id": "ops_" + "8" * 32, "content_version": "ocv_" + "9" * 32}
 
     def reply(request: httpx2.Request) -> httpx2.Response:
+        if enabled:
+            assert request.url.path == _reference(derived)
+            return problem_response("version_unknown")
         assert request.url.path == "/api/presentation/components"
         assert json.loads(request.content)["intent"]["frame_ref"] == derived
         return httpx2.Response(
             201, json={"component_id": "cmp_old", "revision": 1, "fact_summary": {}}
         )
 
-    async with _client(reply) as client:
+    async with _client(reply, enabled=enabled) as client:
         read = await client.create_component(
             intent={**_INTENT, "frame_ref": derived}, caller=Caller.FIRST_PARTY
         )
-    assert isinstance(read, WriteReply)
-    assert read.component_id == "cmp_old"
+    if enabled:
+        assert isinstance(read, Refusal)
+        assert read.error == "version_unknown"
+    else:
+        assert isinstance(read, WriteReply)
+        assert read.component_id == "cmp_old"
 
 
 @pytest.mark.parametrize(
@@ -833,6 +850,11 @@ async def test_legacy_workload_proof_and_visitor_ownership_coexist() -> None:
     )
     async with (
         PlatformAssembler(settings=config, auth=auth, transport=transport) as assembler,
+        PlatformAssembler(
+            settings=config.model_copy(update={"v2_components_enabled": False}),
+            auth=auth,
+            transport=transport,
+        ) as rollback,
         LiveApisClient(
             base_url="http://apis",
             auth=auth,
@@ -845,7 +867,7 @@ async def test_legacy_workload_proof_and_visitor_ownership_coexist() -> None:
         marker = current_visitor_token.set(visitor)
         try:
             await assembler.create_component(intent=_INTENT, caller=Caller.FIRST_PARTY)
-            await assembler.create_component(
+            await rollback.create_component(
                 intent={
                     **_INTENT,
                     "frame_ref": {
@@ -873,6 +895,7 @@ async def _public_creates(
     *,
     times: int = 1,
     release: str = "2026.8.0",
+    enabled: bool = True,
     answer: Callable[[httpx2.Request], httpx2.Response | None] = lambda _request: None,
 ) -> tuple[list[httpx2.Request], list[WriteReply | Refusal]]:
     """The requests and replies of `times` content-keyed creates of `intent`, the form
@@ -893,7 +916,7 @@ async def _public_creates(
     limits = ChartLimits(
         line_chart_series=8, series_per_component=24, table_rows=2000, points_per_series=500
     )
-    async with _client(reply, drawings=[]) as client:
+    async with _client(reply, drawings=[], enabled=enabled) as client:
         set_assembler(client, AdmittedRelease(catalog_version=release, limits=limits))
         set_supplied_caller("ip:" + "a" * 32)
         try:
@@ -931,9 +954,9 @@ async def test_identical_public_creates_post_one_native_request_under_one_caller
         assert reply.write_token is None
 
 
-async def test_a_public_create_the_native_route_cannot_hold_keeps_its_content_key() -> None:
+async def test_a_public_create_with_v2_off_keeps_its_content_key() -> None:
     derived = {"spec_id": "ops_" + "8" * 32, "content_version": "ocv_" + "9" * 32}
-    requests, _ = await _public_creates({**_INTENT, "frame_ref": derived}, times=2)
+    requests, _ = await _public_creates({**_INTENT, "frame_ref": derived}, times=2, enabled=False)
 
     assert [request.url.path for request in requests] == [_COMPONENTS_ROUTE] * 2
     first, second = (json.loads(request.content)["write_token"] for request in requests)
@@ -1281,7 +1304,114 @@ async def test_a_v2_drawing_miss_refuses_on_the_selected_route(code: str) -> Non
     assert paths == [drawing]
 
 
-async def test_a_known_old_frame_reads_the_legacy_route_directly(
+_OLD_OPS_FRAME = {"spec_id": "ops_" + "3" * 32, "content_version": "ocv_" + "4" * 32}
+
+
+def _reference(frame: dict[str, str]) -> str:
+    return (
+        f"/internal/presentation/datasets/{frame['spec_id']}"
+        f"/versions/{frame['content_version']}/reference"
+    )
+
+
+@pytest.mark.parametrize("frame", [_FRAME, _OLD_OPS_FRAME], ids=["spec-cv", "ops-ocv"])
+@pytest.mark.parametrize(
+    "outcome",
+    ["ok", "version_unknown", "version_expired", "version_withdrawn", "identity_quarantined"],
+)
+async def test_saved_frame_reads_require_an_exact_reference(
+    frame: dict[str, str],
+    outcome: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    canonical = "spec_" + "5" * 32
+    drawing = f"/internal/presentation/datasets/{canonical}/versions/{_KEPT}/drawing"
+    presentation = {"dimensions": []}
+
+    asked = (
+        f"/v2/datasets/{frame['spec_id']}/versions/{frame['content_version']}"
+        if frame == _FRAME
+        else None
+    )
+
+    def reply(request: httpx2.Request) -> httpx2.Response:
+        if request.url.path == _reference(frame):
+            assert request.headers["x-dfo-principal"] == _LIVE_PRINCIPAL
+            assert request.headers["x-dfo-service-token"] == _WORKLOAD
+            if outcome != "ok":
+                return problem_response(outcome)
+            return httpx2.Response(200, json={"dataset": canonical, "version": _KEPT})
+        assert request.url.path == drawing
+        return httpx2.Response(
+            200, json={**version_facts(canonical, _KEPT), "presentation": presentation}
+        )
+
+    def no_native_version(request: httpx2.Request) -> httpx2.Response:
+        assert request.url.path == asked
+        return problem_response("version_unknown")
+
+    store = InMemoryMaterialisationStore()
+    monkeypatch.setattr("common.materialisation.stores.holder.get_store", lambda: store)
+    monkeypatch.setattr("presentation_mcp.assembler.client.frame_verdict", frame_verdict)
+    lookup = LiveApisClient(
+        base_url="http://apis.test",
+        transport=StubTransport(no_native_version, apis="http://apis.test"),
+    )
+    with only_v2_apis_requests() as paths:
+        async with _client(reply) as client, record_lookup_swapped(lookup):
+            answer = await client.get_frame_view(frame_ref=frame, rebuild_lost_frames=True)
+
+    if outcome == "ok":
+        assert answer == presentation
+    else:
+        assert isinstance(answer, Refusal)
+        assert answer.error == outcome
+    assert paths == [
+        *([asked] if asked else []),
+        _reference(frame),
+        *([drawing] if outcome == "ok" else []),
+    ]
+
+
+async def test_saved_frame_chart_and_native_facts_use_only_the_pinned_version() -> None:
+    canonical = "spec_" + "5" * 32
+    facts_path = f"/v2/datasets/{canonical}/versions/{_KEPT}"
+
+    def reply(request: httpx2.Request) -> httpx2.Response:
+        if request.url.path == _reference(_OLD_OPS_FRAME):
+            return httpx2.Response(200, json={"dataset": canonical, "version": _KEPT})
+        if request.url.path == facts_path:
+            return httpx2.Response(200, json=version_facts(canonical, _KEPT))
+        assert request.url.path == "/v2/components"
+        assert json.loads(request.content)["source"] == {"dataset": canonical, "version": _KEPT}
+        return problem_response("version_expired")
+
+    with only_v2_apis_requests() as paths:
+        async with _client(reply) as client:
+            answer = await client.create_component(
+                intent={**_INTENT, "frame_ref": _OLD_OPS_FRAME},
+                caller=Caller.FIRST_PARTY,
+                rebuild_lost_frames=True,
+            )
+            facts = await client.get_frame_view(
+                frame_ref={
+                    "dataset": _OLD_OPS_FRAME["spec_id"],
+                    "version": _OLD_OPS_FRAME["content_version"],
+                }
+            )
+
+    assert isinstance(answer, Refusal)
+    assert answer.error == "version_expired"
+    assert facts == version_facts(canonical, _KEPT)
+    assert paths == [
+        _reference(_OLD_OPS_FRAME),
+        "/v2/components",
+        _reference(_OLD_OPS_FRAME),
+        facts_path,
+    ]
+
+
+async def test_a_known_old_frame_uses_the_legacy_route_with_the_switch_off(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     earlier = {"dimensions": []}
@@ -1294,7 +1424,7 @@ async def test_a_known_old_frame_reads_the_legacy_route_directly(
         return httpx2.Response(200, json=earlier)
 
     monkeypatch.setattr("presentation_mcp.assembler.client.frame_verdict", recorded)
-    async with _client(reply) as client:
+    async with _client(reply, enabled=False) as client:
         assert await client.get_frame_view(frame_ref=_FRAME) == earlier
 
 

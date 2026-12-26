@@ -162,6 +162,11 @@ class Settings(FrameServiceSettings):
 
     _site_origin_is_an_origin = field_validator("dfo_site_origin", mode="before")(site_origin)
 
+    @property
+    def use_bundled_skills(self) -> bool:
+        """Use the packaged guides on the v2 service or when explicitly enabled."""
+        return self.v2_graph_enabled or self.local_skills_enabled
+
     @model_validator(mode="after")
     def _site_origin_is_set_on_cloud_run(self) -> Self:
         if self.dfo_site_origin is None and os.environ.get("K_SERVICE"):

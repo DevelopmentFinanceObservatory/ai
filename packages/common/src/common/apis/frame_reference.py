@@ -1,0 +1,176 @@
+"""Resolve a saved frame to the exact canonical version certified by dfo-apis."""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Mapping
+from dataclasses import dataclass
+from typing import Any, Protocol
+
+import httpx2
+
+from common.apis.components import DATASET_ID, VERSION_ID
+from common.apis.errors import RESPONSE_INVALID, LiveApisError
+from common.apis.identity_view import definition_window
+from common.apis.parsers import error_from, invalid, json_object, text
+from common.materialisation.frame_ref import FrameRef
+
+DATASET_ROUTE = "/v2/datasets/{dataset_id}"
+REFERENCE_ROUTE = "/internal/presentation/datasets/{dataset_id}/versions/{version_id}/reference"
+OPS_ID = re.compile(r"ops_[0-9a-f]{32}")
+_OLD_VERSION = re.compile(r"ocv_[0-9a-f]{32}")
+_PERIOD = re.compile(r"[0-9]+")
+
+
+class _Sender(Protocol):
+    async def request(
+        self,
+        method: str,
+        path: str,
+        *,
+        route: str,
+        headers: Mapping[str, str] | None = None,
+        retry: bool = True,
+    ) -> httpx2.Response: ...
+
+
+async def read_saved_frame(
+    sender: _Sender, frame: FrameRef, *, headers: Mapping[str, str] | None = None
+) -> FrameRef:
+    """Read the certified canonical pair for the exact saved pair, without redirects."""
+    answer = await _reference(sender, frame, headers=headers)
+    body = json_object(answer, "saved frame reference")
+    if body.keys() != {"dataset", "version"}:
+        raise invalid(answer, "saved frame reference")
+    return _canonical_pair(answer, body)
+
+
+@dataclass(frozen=True, kw_only=True)
+class FrameTiming:
+    """The version certified by dfo-apis and the timing facts of its inputs."""
+
+    canonical: FrameRef
+    periods: frozenset[str]
+    window: Mapping[str, Any] | None
+
+
+async def read_frame_timing(sender: _Sender, frame: FrameRef) -> FrameTiming:
+    """Read the certified frame's periods and definition window with one refresh grant."""
+    answer = await _reference(sender, frame, expand_timing=True)
+    body = json_object(answer, "saved frame timing")
+    timing = body.get("timing")
+    if body.keys() != {"dataset", "version", "timing"} or not isinstance(timing, Mapping):
+        raise invalid(answer, "saved frame timing")
+    periods, window = timing.get("periods"), timing.get("window")
+    if (
+        timing.keys() != {"periods", "window"}
+        or not isinstance(periods, list)
+        or any(not isinstance(period, str) or not _PERIOD.fullmatch(period) for period in periods)
+        or (window is not None and not _is_window(window))
+    ):
+        raise invalid(answer, "saved frame timing")
+    try:
+        ordered = [str(year) for year in sorted({int(period) for period in periods})]
+    except ValueError:
+        raise invalid(answer, "saved frame timing periods") from None
+    if periods != ordered:
+        raise invalid(answer, "saved frame timing periods")
+    return FrameTiming(
+        canonical=_canonical_pair(answer, body),
+        periods=frozenset(periods),
+        window=definition_window(window),
+    )
+
+
+def _is_window(window: object) -> bool:
+    if not isinstance(window, Mapping) or window.keys() - {"kind", "from", "to", "include"}:
+        return False
+    start, end = window.get("from"), window.get("to")
+    include = window.get("include", [])
+    if not isinstance(include, list) or any(
+        flag not in ("partial", "projected") for flag in include
+    ):
+        return False
+    match window.get("kind"):
+        case "range":
+            return (start is not None or end is not None) and all(
+                year is None or type(year) is int for year in (start, end)
+            )
+        case "all" | "latest":
+            return start is None and end is None
+        case _:
+            return False
+
+
+async def _reference(
+    sender: _Sender,
+    frame: FrameRef,
+    *,
+    headers: Mapping[str, str] | None = None,
+    expand_timing: bool = False,
+) -> httpx2.Response:
+    dataset, version = frame.spec_id, frame.content_version
+    if not (
+        (DATASET_ID.fullmatch(dataset) and VERSION_ID.fullmatch(version))
+        or (OPS_ID.fullmatch(dataset) and _OLD_VERSION.fullmatch(version))
+    ):
+        raise LiveApisError(
+            status=None, code=RESPONSE_INVALID, retryable=False, detail="Invalid saved frame pair"
+        )
+    path = REFERENCE_ROUTE.format(dataset_id=dataset, version_id=version)
+    if expand_timing:
+        path += "?expand=timing"
+    try:
+        answer = await sender.request(
+            "GET", path, route=REFERENCE_ROUTE, headers=headers, retry=False
+        )
+    except LiveApisError as exc:
+        if exc.status is not None and 300 <= exc.status < 400:
+            raise LiveApisError(
+                status=exc.status,
+                code=RESPONSE_INVALID,
+                retryable=False,
+                detail="Saved frame references cannot redirect",
+            ) from None
+        raise
+    if answer.is_redirect:
+        raise invalid(answer, "saved frame reference")
+    if answer.status_code != httpx2.codes.OK:
+        if answer.is_success:
+            raise invalid(answer, "saved frame reference")
+        raise error_from(answer)
+    return answer
+
+
+def _canonical_pair(answer: httpx2.Response, body: Mapping[str, Any]) -> FrameRef:
+    canonical, pinned = text(body.get("dataset")), text(body.get("version"))
+    if (
+        canonical is None
+        or pinned is None
+        or not DATASET_ID.fullmatch(canonical)
+        or not VERSION_ID.fullmatch(pinned)
+    ):
+        raise invalid(answer, "saved frame reference")
+    return FrameRef(spec_id=canonical, content_version=pinned)
+
+
+def redirected_dataset(origin: httpx2.URL, location: str | None, asked: str) -> str | None:
+    """The canonical Spec of one same-origin route 6 redirect."""
+    if not location:
+        return None
+    try:
+        target = origin.join(location)
+    except (httpx2.InvalidURL, ValueError):
+        return None
+    canonical = target.path.rsplit("/", 1)[-1]
+    if (
+        (target.scheme, target.host, target.port) != (origin.scheme, origin.host, origin.port)
+        or target.userinfo
+        or target.query
+        or target.fragment
+        or canonical == asked
+        or not DATASET_ID.fullmatch(canonical)
+        or target.path != DATASET_ROUTE.format(dataset_id=canonical)
+    ):
+        return None
+    return canonical

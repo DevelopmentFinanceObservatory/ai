@@ -4282,7 +4282,7 @@ async def test_a_read_before_the_write_that_runs_past_the_reserve_refuses_to_rep
     rolling = None
     if read == "verdict":
 
-        async def slow_verdict(*pair: Any, logger: Any) -> Any:
+        async def slow_verdict(*pair: Any, logger: Any, v2_enabled: bool) -> Any:
             await asyncio.sleep(5.0)
 
         monkeypatch.setattr(chart, "frame_verdict", slow_verdict)

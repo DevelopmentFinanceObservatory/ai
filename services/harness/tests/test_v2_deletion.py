@@ -14,7 +14,9 @@ from analysis_mcp import server as analysis_server
 from common.materialisation.frame_ref import FrameRef
 from common.materialisation.stores.holder import get_store
 from common.materialisation.trace import MaterialisationTrace
-from common.mcp.meta_keys import STEPS_META_KEY
+from common.mcp.meta_keys import REFUSAL_META_KEY, STEPS_META_KEY
+from data_mcp.settings import Settings as DataSettings
+from data_mcp.upstream.client import UpstreamClient
 from dfo_frame_grammar import Frame
 from fastmcp import Client
 from harness.public_mcp.combined import build_combined_mcp
@@ -26,7 +28,7 @@ from presentation_mcp.settings import Settings as PresentationSettings
 from testkit.apis_clients import only_v2_apis_requests
 from testkit.derives import recording
 from testkit.stub_transport import StubTransport
-from testkit.v2_contract import check_body, check_header, component, version_facts
+from testkit.v2_contract import check_body, check_header, component, problem_response, version_facts
 
 from .support.public_mcp.public_mcp_server import RECORDED_RELEASE
 from .support.resolved_revision import resolved_revision
@@ -40,6 +42,9 @@ _CHART_TITLE = "Aid from Germany"
 _COMPONENT = "comp_" + "9" * 26
 _SOURCE_DRAWING = (
     f"/internal/presentation/datasets/{_CHART_DATASET}/versions/{_CHART_VERSION}/drawing"
+)
+_SOURCE_TIMING = (
+    f"/internal/presentation/datasets/{_CHART_DATASET}/versions/{_CHART_VERSION}/reference"
 )
 _COMPONENT_DRAWING = f"/internal/presentation/components/{_COMPONENT}/drawing"
 
@@ -113,12 +118,26 @@ async def test_native_mcp_boots_and_calculates(monkeypatch: pytest.MonkeyPatch) 
     monkeypatch.setenv("DFO_CALLER_PRINCIPAL", "deletion-check-caller")
 
     authored: list[dict[str, Any]] = []
+    withdrawn = False
 
     def reply(request: httpx2.Request) -> httpx2.Response:
         match (request.method, request.url.path):
             case ("GET", path) if path == _CATALOGUE:
                 assert request.headers["x-dfo-principal"] == "deletion-check-refresh"
                 return httpx2.Response(200, json=json.loads(RECORDED_RELEASE.read_bytes()))
+            case ("GET", path) if path == _SOURCE_TIMING:
+                assert request.headers["x-dfo-principal"] == "deletion-check-refresh"
+                assert dict(request.url.params) == {"expand": "timing"}
+                if withdrawn:
+                    return problem_response("version_withdrawn")
+                return httpx2.Response(
+                    200,
+                    json={
+                        "dataset": _CHART_DATASET,
+                        "version": _CHART_VERSION,
+                        "timing": {"periods": [], "window": None},
+                    },
+                )
             case ("GET", path) if path == _SOURCE_DRAWING:
                 assert request.headers["x-dfo-principal"] == "deletion-check-refresh"
                 view = {
@@ -188,8 +207,14 @@ async def test_native_mcp_boots_and_calculates(monkeypatch: pytest.MonkeyPatch) 
             }
         ]
     }
+    data_settings = DataSettings()
+    data = UpstreamClient(
+        settings=data_settings, transport=StubTransport(reply, apis=data_settings.dfo_apis_url)
+    )
+    monkeypatch.setattr("harness.cards.rolling.cards.data_client", lambda: data)
     with only_v2_apis_requests() as paths:
         async with (
+            data,
             Client(build_combined_mcp(settings=Settings(mcp_api_token="test-token"))) as client,
             recorded_version_frames(v2_graph_enabled=True) as derived,
         ):
@@ -200,11 +225,11 @@ async def test_native_mcp_boots_and_calculates(monkeypatch: pytest.MonkeyPatch) 
             }
             result = await client.call_tool("run_steps", plan, raise_on_error=False)
             await _store_chart_frame()
-            chart = await client.call_tool(
-                "chart",
-                {"frame_ref": _CHART_FRAME, "recipe": "trend", "title": _CHART_TITLE},
-                raise_on_error=False,
-            )
+            args = {"frame_ref": _CHART_FRAME, "recipe": "trend", "title": _CHART_TITLE}
+            chart = await client.call_tool("chart", args, raise_on_error=False)
+            before_withdrawal = len(paths)
+            withdrawn = True
+            refused = await client.call_tool("chart", args, raise_on_error=False)
 
     assert {"get_data", "describe", "chart", "run_steps"} <= tools
     assert {"describe_frame", "write_component"} <= presentation
@@ -225,14 +250,20 @@ async def test_native_mcp_boots_and_calculates(monkeypatch: pytest.MonkeyPatch) 
     )
     assert [
         path
-        for path in paths
-        if path in {_CATALOGUE, _SOURCE_DRAWING, _COMPONENT_DRAWING, "/v2/components"}
+        for path in paths[:before_withdrawal]
+        if path
+        in {_CATALOGUE, _SOURCE_DRAWING, _SOURCE_TIMING, _COMPONENT_DRAWING, "/v2/components"}
     ] == [
         _CATALOGUE,
         _SOURCE_DRAWING,
+        _SOURCE_TIMING,  # Check whether the proposed chart rolls.
+        _SOURCE_TIMING,  # Recheck once at write admission.
         "/v2/components",
         _COMPONENT_DRAWING,
     ]
+    assert refused.is_error, refused.content
+    assert (refused.meta or {})[REFUSAL_META_KEY]["code"] == "version_withdrawn"
+    assert paths[before_withdrawal:] == [_SOURCE_DRAWING, _SOURCE_TIMING]
     assert [
         (request.method, request.url.path) for request in derived.calls if request.method == "POST"
     ] == [

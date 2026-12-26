@@ -76,7 +76,7 @@ from fastmcp.tools import ToolResult
 from pydantic import BaseModel, ValidationError
 
 from analysis_mcp.derive.compile import VerbStep
-from analysis_mcp.derive.run import Read, run_derived
+from analysis_mcp.derive.run import Read, SavedRead, run_derived
 from analysis_mcp.derive.sources import DerivedApis, derived_apis_holder, together
 from analysis_mcp.digest.header import digest_cells, render_summary_digest
 from analysis_mcp.digest.shared import DigestLists, listing, stating_caveats
@@ -557,11 +557,18 @@ async def _run_on_versions(
         meta = {**meta, CARRIED_COLUMNS_META_KEY: list(answer.carried)}
     if (latest := answer.version.resolved_periods) is not None and latest.period is not None:
         meta = {**meta, LATEST_YEAR_META_KEY: {"period": latest.period, "rule": latest.rule}}
-    sentences = [
-        f"{spec_id} was read at its newest version, {read}."
-        for (spec_id, _), source in frames.versions.items()
-        if not isinstance(source, FrameRef) and (read := answer.read_version(spec_id)) is not None
-    ]
+    sentences = []
+    for (spec_id, _), source in frames.versions.items():
+        if isinstance(source, FrameRef | SavedRead):
+            continue
+        canonical = source["id"]
+        if (read := answer.read_version(canonical)) is not None:
+            if canonical == spec_id:
+                sentences.append(f"{spec_id} was read at its newest version, {read}.")
+            else:
+                sentences.append(
+                    f"{spec_id} was read at its newest version as {canonical}, {read}."
+                )
     # The sentences are one line, with a blank one after it.
     ahead = 2 if sentences else 0
     meta = {

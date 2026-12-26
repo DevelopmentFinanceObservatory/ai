@@ -1175,6 +1175,84 @@
     }
    }
   },
+  "/internal/search/catalogue": {
+   "get": {
+    "operationId": "getSearchCatalogue",
+    "tags": [
+     "internal"
+    ],
+    "summary": "Read coverage counts and example questions",
+    "description": "Counts and examples come from one published search catalogue. Counts by origin can overlap. A deployment without a published catalogue answers 503. Supply a country id to read its counts and example questions. This first-party operation requires a principal proof with the refresh grant; missing proof answers 401 and insufficient proof 403.",
+    "parameters": [
+     {
+      "name": "place",
+      "in": "query",
+      "description": "A country id. A country absent from the catalogue answers request_invalid.",
+      "schema": {
+       "type": "string",
+       "pattern": "^country/\\S+$"
+      }
+     }
+    ],
+    "x-internal": true,
+    "x-cache-class": "no-store",
+    "x-caller": "first-party principal proof with the refresh grant",
+    "x-problem-codes": [
+     "unauthenticated",
+     "forbidden",
+     "request_invalid",
+     "internal_error",
+     "service_unavailable"
+    ],
+    "responses": {
+     "200": {
+      "description": "The published catalogue.",
+      "headers": {
+       "Cache-Control": {
+        "$ref": "#/components/headers/CacheNoStore"
+       },
+       "x-dfo-commit": {
+        "$ref": "#/components/headers/DfoCommit"
+       },
+       "x-dfo-trace-id": {
+        "$ref": "#/components/headers/DfoTraceId"
+       },
+       "Server-Timing": {
+        "$ref": "#/components/headers/ServerTiming"
+       }
+      },
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/SearchCatalogue"
+        }
+       }
+      }
+     },
+     "400": {
+      "$ref": "#/components/responses/Problem"
+     },
+     "401": {
+      "$ref": "#/components/responses/ProblemUnauthenticated"
+     },
+     "403": {
+      "$ref": "#/components/responses/Problem"
+     },
+     "429": {
+      "$ref": "#/components/responses/ProblemRetry"
+     },
+     "500": {
+      "$ref": "#/components/responses/ProblemRetry"
+     },
+     "503": {
+      "$ref": "#/components/responses/ProblemRetry"
+     },
+     "default": {
+      "$ref": "#/components/responses/Problem"
+     }
+    }
+   }
+  },
   "/v2/search/resolve": {
    "post": {
     "operationId": "resolveQuestion",
@@ -3648,7 +3726,7 @@
      "components"
     ],
     "summary": "Revise",
-    "description": "application/merge-patch+json with If-Match. The answer is the component as this patch stored it, without its drawing, which GET serves. A citation is not revised, and a patch of one answers 400 request_invalid. A patch that replaces source or select draws the new selection before it stores anything, and can answer 422 or 503 with nothing stored. A patch that changes neither reads no label from the graph. version_expired and version_withdrawn apply when the result is published and when the patch changes source or select. A patch that leaves the component unpublished and source, select and items alone is stored whatever the state of the version. An expired or withdrawn drawing already saved on a page does not refuse a change of its items. An unpublish that also changes items keeps the versions of the items it adds, so it can answer 503 with nothing stored. When the drawn version has itself expired or been withdrawn, a published result needs a patch that replaces source. The same request sent again within 24 hours, with the same caller, component, If-Match and body, is not stored twice. It answers as the first did while the state that one stored still stands, 412 edit_conflict with the current validator once another write has changed the component, and 410 component_withdrawn once it is withdrawn. A 503 means this request stored nothing, except where the outcome of the commit is unknown. The request deadline can cut the commit, or a connection can be lost before it is confirmed. Such a request answers an error, the change may be stored, and the same request is safe to send again. One error can follow a stored change. A takedown of the drawn version that arrives while the patch finishes withdraws the component and answers 410 version_withdrawn or version_replaced, and later reads answer 410 component_withdrawn.",
+    "description": "application/merge-patch+json with If-Match. The answer is the component as this patch stored it, without its drawing, which GET serves. A citation is not revised, and a patch of one answers 400 request_invalid. A patch that replaces source or select draws the new selection before it stores anything, and can answer 422 or 503 with nothing stored. A patch that changes neither reads no label from the graph. version_expired and version_withdrawn apply when the result is published and when the patch changes source or select. A patch that leaves the component unpublished and source, select and items alone is stored whatever the state of the version. An expired or withdrawn drawing already saved on a page does not refuse a change of its items. An unpublish that also changes items keeps the versions of the drawings that stay saved on the page, so it can answer 503 with nothing stored. A guest's page keeps none while it is unpublished. When the drawn version has itself expired or been withdrawn, a published result needs a patch that replaces source. The same request sent again within 24 hours, with the same caller, component, If-Match and body, is not stored twice. It answers as the first did while the state that one stored still stands, 412 edit_conflict with the current validator once another write has changed the component, and 410 component_withdrawn once it is withdrawn. A 503 means this request stored nothing, except where the outcome of the commit is unknown. The request deadline can cut the commit, or a connection can be lost before it is confirmed. Such a request answers an error, the change may be stored, and the same request is safe to send again. One error can follow a stored change. A takedown of the drawn version that arrives while the patch finishes withdraws the component and answers 410 version_withdrawn or version_replaced, and later reads answer 410 component_withdrawn.",
     "x-route": 19,
     "x-cache-class": "no-store",
     "x-caller": "owner; a curator, whose token has the listed scope, on another owner's public component, for a patch of listed alone",
@@ -4441,6 +4519,298 @@
     }
    }
   },
+  "/internal/search/restore": {
+   "post": {
+    "operationId": "restoreSearch",
+    "tags": [
+     "internal"
+    ],
+    "summary": "Reopen a search with its saved edits",
+    "description": "Requires the refresh grant and counts one answer against the end caller. Reads the question and applies the saved edits under the same deadline. A changed part or an invalid edit refuses the request.",
+    "x-internal": true,
+    "x-cache-class": "no-store",
+    "x-caller": "first-party principal proof with the refresh grant",
+    "x-sse-events": {
+     "description": "Five events, accepted, interpretation, part, result and error, and a comment every 15 s to keep the connection alive. After accepted has been sent, a failure that would have made the buffered response a non-2xx status is the error event, which has the problem and its retry_after, and the stream ends. Nothing else ends a stream with error. A refusal of the question or of a part stays inside the answer, as in the buffered body. A declined answer, or a no_data or unsupported part, ends the stream with result, and a two-part question with one definite part and one refused part streams both parts and a result whose status is mixed. The result event equals the buffered body of the same request. A buffered response answers a failure with the status and the Retry-After header.",
+     "accepted": {
+      "$ref": "#/components/schemas/SseAccepted"
+     },
+     "interpretation": {
+      "$ref": "#/components/schemas/SseInterpretation"
+     },
+     "part": {
+      "$ref": "#/components/schemas/Part"
+     },
+     "result": {
+      "$ref": "#/components/schemas/Answer"
+     },
+     "error": {
+      "$ref": "#/components/schemas/Problem"
+     }
+    },
+    "parameters": [
+     {
+      "$ref": "#/components/parameters/AcceptAnswer"
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+         "query",
+         "edits"
+        ],
+        "properties": {
+         "query": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2000
+         },
+         "edits": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 32,
+          "items": {
+           "type": "object",
+           "additionalProperties": false,
+           "required": [
+            "part",
+            "variableText",
+            "entry"
+           ],
+           "properties": {
+            "part": {
+             "type": "integer",
+             "minimum": 0,
+             "maximum": 31
+            },
+            "variableText": {
+             "type": [
+              "string",
+              "null"
+             ]
+            },
+            "entry": {
+             "type": "object",
+             "description": "A parsed part or an edited identity as the link stored it. Search validates the complete entry before reading the question.",
+             "required": [
+              "entry_kind"
+             ],
+             "additionalProperties": true,
+             "properties": {
+              "entry_kind": {
+               "enum": [
+                "parsed",
+                "identity"
+               ]
+              }
+             }
+            }
+           }
+          }
+         }
+        }
+       }
+      }
+     }
+    },
+    "x-problem-codes": [
+     "request_invalid",
+     "payload_too_large",
+     "unauthenticated",
+     "invalid_api_key",
+     "forbidden",
+     "dataset_unknown",
+     "dataset_not_carried_over",
+     "identity_quarantined",
+     "rate_limited",
+     "allowance_exhausted",
+     "capacity_exhausted",
+     "model_unavailable",
+     "upstream_unavailable",
+     "internal_error",
+     "service_unavailable",
+     "invalid_role_ref",
+     "role_incompatible",
+     "role_signature_incompatible",
+     "facet_not_available",
+     "unsupported_media_type"
+    ],
+    "responses": {
+     "200": {
+      "description": "The answer, buffered or streamed. A declined question is a 200 with a refusal.",
+      "headers": {
+       "Cache-Control": {
+        "$ref": "#/components/headers/CacheNoStore"
+       },
+       "x-dfo-commit": {
+        "$ref": "#/components/headers/DfoCommit"
+       },
+       "x-dfo-trace-id": {
+        "$ref": "#/components/headers/DfoTraceId"
+       },
+       "Server-Timing": {
+        "$ref": "#/components/headers/ServerTiming"
+       },
+       "X-RateLimit-Limit": {
+        "$ref": "#/components/headers/RateLimitLimit"
+       },
+       "X-RateLimit-Remaining": {
+        "$ref": "#/components/headers/RateLimitRemaining"
+       },
+       "X-RateLimit-Reset": {
+        "$ref": "#/components/headers/RateLimitReset"
+       }
+      },
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Answer"
+        }
+       },
+       "text/event-stream": {
+        "schema": {
+         "type": "string"
+        }
+       }
+      }
+     },
+     "400": {
+      "$ref": "#/components/responses/Problem"
+     },
+     "401": {
+      "$ref": "#/components/responses/ProblemUnauthenticated"
+     },
+     "403": {
+      "$ref": "#/components/responses/Problem"
+     },
+     "404": {
+      "$ref": "#/components/responses/Problem"
+     },
+     "409": {
+      "$ref": "#/components/responses/Problem"
+     },
+     "415": {
+      "$ref": "#/components/responses/ProblemUnsupportedMediaTypePost"
+     },
+     "413": {
+      "$ref": "#/components/responses/Problem"
+     },
+     "429": {
+      "$ref": "#/components/responses/ProblemRetry"
+     },
+     "503": {
+      "$ref": "#/components/responses/ProblemRetry"
+     },
+     "410": {
+      "$ref": "#/components/responses/Problem"
+     },
+     "422": {
+      "$ref": "#/components/responses/Problem"
+     },
+     "500": {
+      "$ref": "#/components/responses/ProblemRetry"
+     },
+     "default": {
+      "$ref": "#/components/responses/Problem"
+     }
+    }
+   }
+  },
+  "/internal/search/stated-scope": {
+   "post": {
+    "operationId": "readStatedScope",
+    "tags": [
+     "internal"
+    ],
+    "summary": "Read stated scope and years from the planner's texts",
+    "description": "Requires the publish grant. Missing proof answers 401 and insufficient grants answer 403 before body validation. Each text is bounded by the service's question character limit. Entries refer to the normalised text.",
+    "x-internal": true,
+    "x-cache-class": "no-store",
+    "x-caller": "first-party principal proof with the publish grant",
+    "x-problem-codes": [
+     "request_invalid",
+     "unauthenticated",
+     "forbidden",
+     "internal_error",
+     "service_unavailable"
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+         "texts"
+        ],
+        "properties": {
+         "texts": {
+          "type": "array",
+          "maxItems": 64,
+          "items": {
+           "type": "string"
+          }
+         }
+        }
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "One reading per text in request order.",
+      "headers": {
+       "Cache-Control": {
+        "$ref": "#/components/headers/CacheNoStore"
+       },
+       "x-dfo-commit": {
+        "$ref": "#/components/headers/DfoCommit"
+       },
+       "x-dfo-trace-id": {
+        "$ref": "#/components/headers/DfoTraceId"
+       },
+       "Server-Timing": {
+        "$ref": "#/components/headers/ServerTiming"
+       }
+      },
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StatedScopeReadings"
+        }
+       }
+      }
+     },
+     "400": {
+      "$ref": "#/components/responses/Problem"
+     },
+     "401": {
+      "$ref": "#/components/responses/ProblemUnauthenticated"
+     },
+     "403": {
+      "$ref": "#/components/responses/Problem"
+     },
+     "429": {
+      "$ref": "#/components/responses/ProblemRetry"
+     },
+     "500": {
+      "$ref": "#/components/responses/ProblemRetry"
+     },
+     "503": {
+      "$ref": "#/components/responses/ProblemRetry"
+     },
+     "default": {
+      "$ref": "#/components/responses/Problem"
+     }
+    }
+   }
+  },
   "/internal/presentation/catalogue": {
    "get": {
     "operationId": "getPresentationCatalogue",
@@ -4769,6 +5139,253 @@
     }
    }
   },
+  "/internal/presentation/shares/{id}": {
+   "get": {
+    "operationId": "getStoredShare",
+    "tags": [
+     "internal"
+    ],
+    "summary": "Read a saved share by its original address",
+    "description": "Returns the current visible revision for the website. Checks withdrawals before each read. A missing or hidden share answers 404. No owner credentials or storage URLs are returned.",
+    "x-internal": true,
+    "x-cache-class": "no-store",
+    "x-caller": "first-party principal proof with the refresh grant",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "pattern": "^[A-Za-z0-9]{8}$"
+      }
+     }
+    ],
+    "x-problem-codes": [
+     "request_invalid",
+     "unauthenticated",
+     "invalid_api_key",
+     "forbidden",
+     "not_found",
+     "version_withdrawn",
+     "rate_limited",
+     "allowance_exhausted",
+     "capacity_exhausted",
+     "internal_error",
+     "service_unavailable"
+    ],
+    "responses": {
+     "200": {
+      "description": "The saved share after checking withdrawals.",
+      "headers": {
+       "Cache-Control": {
+        "$ref": "#/components/headers/CacheNoStore"
+       },
+       "x-dfo-commit": {
+        "$ref": "#/components/headers/DfoCommit"
+       },
+       "x-dfo-trace-id": {
+        "$ref": "#/components/headers/DfoTraceId"
+       },
+       "Server-Timing": {
+        "$ref": "#/components/headers/ServerTiming"
+       },
+       "X-RateLimit-Limit": {
+        "$ref": "#/components/headers/RateLimitLimit"
+       },
+       "X-RateLimit-Remaining": {
+        "$ref": "#/components/headers/RateLimitRemaining"
+       },
+       "X-RateLimit-Reset": {
+        "$ref": "#/components/headers/RateLimitReset"
+       }
+      },
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StoredShare"
+        }
+       }
+      }
+     },
+     "400": {
+      "$ref": "#/components/responses/Problem"
+     },
+     "401": {
+      "$ref": "#/components/responses/ProblemUnauthenticated"
+     },
+     "403": {
+      "$ref": "#/components/responses/Problem"
+     },
+     "404": {
+      "$ref": "#/components/responses/Problem"
+     },
+     "410": {
+      "$ref": "#/components/responses/Problem"
+     },
+     "422": {
+      "$ref": "#/components/responses/Problem"
+     },
+     "429": {
+      "$ref": "#/components/responses/ProblemRetry"
+     },
+     "500": {
+      "$ref": "#/components/responses/ProblemRetry"
+     },
+     "503": {
+      "$ref": "#/components/responses/ProblemRetry"
+     },
+     "default": {
+      "$ref": "#/components/responses/Problem"
+     }
+    }
+   }
+  },
+  "/internal/presentation/datasets/{id}/versions/{cv}/reference": {
+   "get": {
+    "operationId": "getSavedFrameReference",
+    "tags": [
+     "internal"
+    ],
+    "summary": "Resolve the exact stored frame of a saved calculation",
+    "description": "Requires the refresh grant. Returns a canonical pair only when stored evidence identifies one available version with the same rows. Missing or ambiguous evidence answers version_unknown. A quarantined identity answers identity_quarantined. A withdrawal anywhere in the input chain answers version_withdrawn, and an expired target answers version_expired. This read never builds a version or follows a dataset head.",
+    "x-internal": true,
+    "x-cache-class": "no-store",
+    "x-caller": "first-party principal proof with the refresh grant",
+    "parameters": [
+     {
+      "$ref": "#/components/parameters/DatasetPathId"
+     },
+     {
+      "$ref": "#/components/parameters/VersionIdPath"
+     },
+     {
+      "name": "expand",
+      "in": "query",
+      "description": "Include the relative years and source window recorded for this version.",
+      "schema": {
+       "type": "string",
+       "enum": [
+        "timing"
+       ]
+      }
+     }
+    ],
+    "x-problem-codes": [
+     "capacity_exhausted",
+     "request_invalid",
+     "unauthenticated",
+     "forbidden",
+     "not_found",
+     "version_unknown",
+     "version_expired",
+     "version_withdrawn",
+     "identity_quarantined",
+     "internal_error",
+     "service_unavailable"
+    ],
+    "responses": {
+     "200": {
+      "description": "The dataset and version of the saved frame.",
+      "headers": {
+       "Cache-Control": {
+        "$ref": "#/components/headers/CacheNoStore"
+       },
+       "x-dfo-commit": {
+        "$ref": "#/components/headers/DfoCommit"
+       },
+       "x-dfo-trace-id": {
+        "$ref": "#/components/headers/DfoTraceId"
+       },
+       "Server-Timing": {
+        "$ref": "#/components/headers/ServerTiming"
+       }
+      },
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "required": [
+          "dataset",
+          "version"
+         ],
+         "additionalProperties": false,
+         "properties": {
+          "dataset": {
+           "type": "string",
+           "pattern": "^spec_[0-9a-f]{32}$"
+          },
+          "version": {
+           "type": "string",
+           "pattern": "^cv_[0-9a-f]{32}$"
+          },
+          "timing": {
+           "type": "object",
+           "additionalProperties": false,
+           "required": [
+            "periods",
+            "window"
+           ],
+           "properties": {
+            "periods": {
+             "type": "array",
+             "description": "Distinct years resolved by relative steps in this version and its inputs, in ascending order.",
+             "items": {
+              "type": "string",
+              "pattern": "^[0-9]+$"
+             }
+            },
+            "window": {
+             "description": "The original window when the calculation follows a single source, otherwise null.",
+             "anyOf": [
+              {
+               "$ref": "#/components/schemas/DefinitionBase/properties/window"
+              },
+              {
+               "type": "null"
+              }
+             ]
+            }
+           }
+          }
+         }
+        }
+       }
+      }
+     },
+     "400": {
+      "$ref": "#/components/responses/Problem"
+     },
+     "401": {
+      "$ref": "#/components/responses/ProblemUnauthenticated"
+     },
+     "403": {
+      "$ref": "#/components/responses/Problem"
+     },
+     "404": {
+      "$ref": "#/components/responses/Problem"
+     },
+     "409": {
+      "$ref": "#/components/responses/Problem"
+     },
+     "410": {
+      "$ref": "#/components/responses/Problem"
+     },
+     "500": {
+      "$ref": "#/components/responses/ProblemRetry"
+     },
+     "429": {
+      "$ref": "#/components/responses/ProblemRetry"
+     },
+     "503": {
+      "$ref": "#/components/responses/ProblemRetry"
+     },
+     "default": {
+      "$ref": "#/components/responses/Problem"
+     }
+    }
+   }
+  },
   "/internal/presentation/datasets/{id}/versions/{cv}/drawing": {
    "get": {
     "operationId": "getVersionDrawing",
@@ -4870,6 +5487,789 @@
       "$ref": "#/components/responses/Problem"
      },
      "410": {
+      "$ref": "#/components/responses/Problem"
+     },
+     "500": {
+      "$ref": "#/components/responses/ProblemRetry"
+     },
+     "429": {
+      "$ref": "#/components/responses/ProblemRetry"
+     },
+     "503": {
+      "$ref": "#/components/responses/ProblemRetry"
+     },
+     "default": {
+      "$ref": "#/components/responses/Problem"
+     }
+    }
+   }
+  },
+  "/internal/graph/schema": {
+   "get": {
+    "operationId": "getGraphSchema",
+    "tags": [
+     "internal"
+    ],
+    "summary": "Get Schema",
+    "description": "The website Graph Explorer reads the served generation with a first-party principal holding the refresh grant.",
+    "x-internal": true,
+    "x-cache-class": "no-store",
+    "x-caller": "first-party principal proof with the refresh grant",
+    "x-reads-headers": [
+     "If-None-Match"
+    ],
+    "parameters": [
+     {
+      "$ref": "#/components/parameters/IfNoneMatch"
+     }
+    ],
+    "x-problem-codes": [
+     "request_invalid",
+     "unauthenticated",
+     "forbidden",
+     "not_found",
+     "internal_error",
+     "service_unavailable"
+    ],
+    "responses": {
+     "200": {
+      "description": "The Graph Explorer result.",
+      "headers": {
+       "ETag": {
+        "$ref": "#/components/headers/ETag"
+       },
+       "Cache-Control": {
+        "$ref": "#/components/headers/CacheNoStore"
+       },
+       "x-dfo-commit": {
+        "$ref": "#/components/headers/DfoCommit"
+       },
+       "x-dfo-trace-id": {
+        "$ref": "#/components/headers/DfoTraceId"
+       },
+       "Server-Timing": {
+        "$ref": "#/components/headers/ServerTiming"
+       }
+      },
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/SchemaDocument"
+        }
+       }
+      }
+     },
+     "304": {
+      "$ref": "#/components/responses/NotModified"
+     },
+     "400": {
+      "$ref": "#/components/responses/Problem"
+     },
+     "401": {
+      "$ref": "#/components/responses/ProblemUnauthenticated"
+     },
+     "403": {
+      "$ref": "#/components/responses/Problem"
+     },
+     "404": {
+      "$ref": "#/components/responses/Problem"
+     },
+     "500": {
+      "$ref": "#/components/responses/ProblemRetry"
+     },
+     "429": {
+      "$ref": "#/components/responses/ProblemRetry"
+     },
+     "503": {
+      "$ref": "#/components/responses/ProblemRetry"
+     },
+     "default": {
+      "$ref": "#/components/responses/Problem"
+     }
+    }
+   }
+  },
+  "/internal/graph/schema/terms": {
+   "get": {
+    "operationId": "getGraphSchemaTerms",
+    "tags": [
+     "internal"
+    ],
+    "summary": "Get Schema Terms",
+    "description": "The website Graph Explorer reads the served generation with a first-party principal holding the refresh grant.",
+    "x-internal": true,
+    "x-cache-class": "no-store",
+    "x-caller": "first-party principal proof with the refresh grant",
+    "x-reads-headers": [
+     "If-None-Match"
+    ],
+    "parameters": [
+     {
+      "$ref": "#/components/parameters/IfNoneMatch"
+     }
+    ],
+    "x-problem-codes": [
+     "request_invalid",
+     "unauthenticated",
+     "forbidden",
+     "not_found",
+     "internal_error",
+     "service_unavailable"
+    ],
+    "responses": {
+     "200": {
+      "description": "The Graph Explorer result.",
+      "headers": {
+       "ETag": {
+        "$ref": "#/components/headers/ETag"
+       },
+       "Cache-Control": {
+        "$ref": "#/components/headers/CacheNoStore"
+       },
+       "x-dfo-commit": {
+        "$ref": "#/components/headers/DfoCommit"
+       },
+       "x-dfo-trace-id": {
+        "$ref": "#/components/headers/DfoTraceId"
+       },
+       "Server-Timing": {
+        "$ref": "#/components/headers/ServerTiming"
+       }
+      },
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/SchemaTerms"
+        }
+       }
+      }
+     },
+     "304": {
+      "$ref": "#/components/responses/NotModified"
+     },
+     "400": {
+      "$ref": "#/components/responses/Problem"
+     },
+     "401": {
+      "$ref": "#/components/responses/ProblemUnauthenticated"
+     },
+     "403": {
+      "$ref": "#/components/responses/Problem"
+     },
+     "404": {
+      "$ref": "#/components/responses/Problem"
+     },
+     "500": {
+      "$ref": "#/components/responses/ProblemRetry"
+     },
+     "429": {
+      "$ref": "#/components/responses/ProblemRetry"
+     },
+     "503": {
+      "$ref": "#/components/responses/ProblemRetry"
+     },
+     "default": {
+      "$ref": "#/components/responses/Problem"
+     }
+    }
+   }
+  },
+  "/internal/graph/schema/terms/un_system": {
+   "get": {
+    "operationId": "getGraphSchemaTermsUnSystem",
+    "tags": [
+     "internal"
+    ],
+    "summary": "Get Un Schema Terms",
+    "description": "The website Graph Explorer reads the served generation with a first-party principal holding the refresh grant.",
+    "x-internal": true,
+    "x-cache-class": "no-store",
+    "x-caller": "first-party principal proof with the refresh grant",
+    "x-reads-headers": [
+     "If-None-Match"
+    ],
+    "parameters": [
+     {
+      "$ref": "#/components/parameters/IfNoneMatch"
+     }
+    ],
+    "x-problem-codes": [
+     "request_invalid",
+     "unauthenticated",
+     "forbidden",
+     "not_found",
+     "internal_error",
+     "service_unavailable"
+    ],
+    "responses": {
+     "200": {
+      "description": "The Graph Explorer result.",
+      "headers": {
+       "ETag": {
+        "$ref": "#/components/headers/ETag"
+       },
+       "Cache-Control": {
+        "$ref": "#/components/headers/CacheNoStore"
+       },
+       "x-dfo-commit": {
+        "$ref": "#/components/headers/DfoCommit"
+       },
+       "x-dfo-trace-id": {
+        "$ref": "#/components/headers/DfoTraceId"
+       },
+       "Server-Timing": {
+        "$ref": "#/components/headers/ServerTiming"
+       }
+      },
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/SchemaTerms"
+        }
+       }
+      }
+     },
+     "304": {
+      "$ref": "#/components/responses/NotModified"
+     },
+     "400": {
+      "$ref": "#/components/responses/Problem"
+     },
+     "401": {
+      "$ref": "#/components/responses/ProblemUnauthenticated"
+     },
+     "403": {
+      "$ref": "#/components/responses/Problem"
+     },
+     "404": {
+      "$ref": "#/components/responses/Problem"
+     },
+     "500": {
+      "$ref": "#/components/responses/ProblemRetry"
+     },
+     "429": {
+      "$ref": "#/components/responses/ProblemRetry"
+     },
+     "503": {
+      "$ref": "#/components/responses/ProblemRetry"
+     },
+     "default": {
+      "$ref": "#/components/responses/Problem"
+     }
+    }
+   }
+  },
+  "/internal/graph/schema/usage": {
+   "get": {
+    "operationId": "getGraphSchemaUsage",
+    "tags": [
+     "internal"
+    ],
+    "summary": "Get Schema Usage",
+    "description": "The website Graph Explorer reads the served generation with a first-party principal holding the refresh grant.",
+    "x-internal": true,
+    "x-cache-class": "no-store",
+    "x-caller": "first-party principal proof with the refresh grant",
+    "x-reads-headers": [
+     "If-None-Match"
+    ],
+    "parameters": [
+     {
+      "$ref": "#/components/parameters/IfNoneMatch"
+     }
+    ],
+    "x-problem-codes": [
+     "request_invalid",
+     "unauthenticated",
+     "forbidden",
+     "not_found",
+     "internal_error",
+     "service_unavailable"
+    ],
+    "responses": {
+     "200": {
+      "description": "The Graph Explorer result.",
+      "headers": {
+       "ETag": {
+        "$ref": "#/components/headers/ETag"
+       },
+       "Cache-Control": {
+        "$ref": "#/components/headers/CacheNoStore"
+       },
+       "x-dfo-commit": {
+        "$ref": "#/components/headers/DfoCommit"
+       },
+       "x-dfo-trace-id": {
+        "$ref": "#/components/headers/DfoTraceId"
+       },
+       "Server-Timing": {
+        "$ref": "#/components/headers/ServerTiming"
+       }
+      },
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/DatasetUsage"
+        }
+       }
+      }
+     },
+     "304": {
+      "$ref": "#/components/responses/NotModified"
+     },
+     "400": {
+      "$ref": "#/components/responses/Problem"
+     },
+     "401": {
+      "$ref": "#/components/responses/ProblemUnauthenticated"
+     },
+     "403": {
+      "$ref": "#/components/responses/Problem"
+     },
+     "404": {
+      "$ref": "#/components/responses/Problem"
+     },
+     "500": {
+      "$ref": "#/components/responses/ProblemRetry"
+     },
+     "429": {
+      "$ref": "#/components/responses/ProblemRetry"
+     },
+     "503": {
+      "$ref": "#/components/responses/ProblemRetry"
+     },
+     "default": {
+      "$ref": "#/components/responses/Problem"
+     }
+    }
+   }
+  },
+  "/internal/graph/schema/usage/base": {
+   "get": {
+    "operationId": "getGraphSchemaUsageBase",
+    "tags": [
+     "internal"
+    ],
+    "summary": "Get Schema Usage Base",
+    "description": "The website Graph Explorer reads the served generation with a first-party principal holding the refresh grant.",
+    "x-internal": true,
+    "x-cache-class": "no-store",
+    "x-caller": "first-party principal proof with the refresh grant",
+    "x-reads-headers": [
+     "If-None-Match"
+    ],
+    "parameters": [
+     {
+      "$ref": "#/components/parameters/IfNoneMatch"
+     }
+    ],
+    "x-problem-codes": [
+     "request_invalid",
+     "unauthenticated",
+     "forbidden",
+     "not_found",
+     "internal_error",
+     "service_unavailable"
+    ],
+    "responses": {
+     "200": {
+      "description": "The Graph Explorer result.",
+      "headers": {
+       "ETag": {
+        "$ref": "#/components/headers/ETag"
+       },
+       "Cache-Control": {
+        "$ref": "#/components/headers/CacheNoStore"
+       },
+       "x-dfo-commit": {
+        "$ref": "#/components/headers/DfoCommit"
+       },
+       "x-dfo-trace-id": {
+        "$ref": "#/components/headers/DfoTraceId"
+       },
+       "Server-Timing": {
+        "$ref": "#/components/headers/ServerTiming"
+       }
+      },
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/DatasetUsage"
+        }
+       }
+      }
+     },
+     "304": {
+      "$ref": "#/components/responses/NotModified"
+     },
+     "400": {
+      "$ref": "#/components/responses/Problem"
+     },
+     "401": {
+      "$ref": "#/components/responses/ProblemUnauthenticated"
+     },
+     "403": {
+      "$ref": "#/components/responses/Problem"
+     },
+     "404": {
+      "$ref": "#/components/responses/Problem"
+     },
+     "500": {
+      "$ref": "#/components/responses/ProblemRetry"
+     },
+     "429": {
+      "$ref": "#/components/responses/ProblemRetry"
+     },
+     "503": {
+      "$ref": "#/components/responses/ProblemRetry"
+     },
+     "default": {
+      "$ref": "#/components/responses/Problem"
+     }
+    }
+   }
+  },
+  "/internal/graph/schema/usage/un_system": {
+   "get": {
+    "operationId": "getGraphSchemaUsageUnSystem",
+    "tags": [
+     "internal"
+    ],
+    "summary": "Get Schema Usage Un System",
+    "description": "The website Graph Explorer reads the served generation with a first-party principal holding the refresh grant.",
+    "x-internal": true,
+    "x-cache-class": "no-store",
+    "x-caller": "first-party principal proof with the refresh grant",
+    "x-reads-headers": [
+     "If-None-Match"
+    ],
+    "parameters": [
+     {
+      "$ref": "#/components/parameters/IfNoneMatch"
+     }
+    ],
+    "x-problem-codes": [
+     "request_invalid",
+     "unauthenticated",
+     "forbidden",
+     "not_found",
+     "internal_error",
+     "service_unavailable"
+    ],
+    "responses": {
+     "200": {
+      "description": "The Graph Explorer result.",
+      "headers": {
+       "ETag": {
+        "$ref": "#/components/headers/ETag"
+       },
+       "Cache-Control": {
+        "$ref": "#/components/headers/CacheNoStore"
+       },
+       "x-dfo-commit": {
+        "$ref": "#/components/headers/DfoCommit"
+       },
+       "x-dfo-trace-id": {
+        "$ref": "#/components/headers/DfoTraceId"
+       },
+       "Server-Timing": {
+        "$ref": "#/components/headers/ServerTiming"
+       }
+      },
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/DatasetUsage"
+        }
+       }
+      }
+     },
+     "304": {
+      "$ref": "#/components/responses/NotModified"
+     },
+     "400": {
+      "$ref": "#/components/responses/Problem"
+     },
+     "401": {
+      "$ref": "#/components/responses/ProblemUnauthenticated"
+     },
+     "403": {
+      "$ref": "#/components/responses/Problem"
+     },
+     "404": {
+      "$ref": "#/components/responses/Problem"
+     },
+     "500": {
+      "$ref": "#/components/responses/ProblemRetry"
+     },
+     "429": {
+      "$ref": "#/components/responses/ProblemRetry"
+     },
+     "503": {
+      "$ref": "#/components/responses/ProblemRetry"
+     },
+     "default": {
+      "$ref": "#/components/responses/Problem"
+     }
+    }
+   }
+  },
+  "/internal/graph/schema/node": {
+   "get": {
+    "operationId": "getGraphSchemaNode",
+    "tags": [
+     "internal"
+    ],
+    "summary": "Get Schema Node",
+    "description": "The website Graph Explorer reads the served generation with a first-party principal holding the refresh grant.",
+    "x-internal": true,
+    "x-cache-class": "no-store",
+    "x-caller": "first-party principal proof with the refresh grant",
+    "x-reads-headers": [
+     "If-None-Match"
+    ],
+    "parameters": [
+     {
+      "$ref": "#/components/parameters/IfNoneMatch"
+     },
+     {
+      "name": "id",
+      "in": "query",
+      "required": true,
+      "schema": {
+       "$ref": "#/components/schemas/NodeId"
+      }
+     }
+    ],
+    "x-problem-codes": [
+     "request_invalid",
+     "unauthenticated",
+     "forbidden",
+     "not_found",
+     "internal_error",
+     "service_unavailable"
+    ],
+    "responses": {
+     "200": {
+      "description": "The Graph Explorer result.",
+      "headers": {
+       "ETag": {
+        "$ref": "#/components/headers/ETag"
+       },
+       "Cache-Control": {
+        "$ref": "#/components/headers/CacheNoStore"
+       },
+       "x-dfo-commit": {
+        "$ref": "#/components/headers/DfoCommit"
+       },
+       "x-dfo-trace-id": {
+        "$ref": "#/components/headers/DfoTraceId"
+       },
+       "Server-Timing": {
+        "$ref": "#/components/headers/ServerTiming"
+       }
+      },
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/SchemaNodeView"
+        }
+       }
+      }
+     },
+     "304": {
+      "$ref": "#/components/responses/NotModified"
+     },
+     "400": {
+      "$ref": "#/components/responses/Problem"
+     },
+     "401": {
+      "$ref": "#/components/responses/ProblemUnauthenticated"
+     },
+     "403": {
+      "$ref": "#/components/responses/Problem"
+     },
+     "404": {
+      "$ref": "#/components/responses/Problem"
+     },
+     "500": {
+      "$ref": "#/components/responses/ProblemRetry"
+     },
+     "429": {
+      "$ref": "#/components/responses/ProblemRetry"
+     },
+     "503": {
+      "$ref": "#/components/responses/ProblemRetry"
+     },
+     "default": {
+      "$ref": "#/components/responses/Problem"
+     }
+    }
+   }
+  },
+  "/internal/graph/schema/check": {
+   "post": {
+    "operationId": "postGraphSchemaCheck",
+    "tags": [
+     "internal"
+    ],
+    "summary": "Post Schema Check",
+    "description": "The website Graph Explorer reads the served generation with a first-party principal holding the refresh grant.",
+    "x-internal": true,
+    "x-cache-class": "no-store",
+    "x-caller": "first-party principal proof with the refresh grant",
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/SchemaCheckRequest"
+       }
+      }
+     }
+    },
+    "x-problem-codes": [
+     "request_invalid",
+     "unauthenticated",
+     "forbidden",
+     "not_found",
+     "internal_error",
+     "service_unavailable"
+    ],
+    "responses": {
+     "200": {
+      "description": "The Graph Explorer result.",
+      "headers": {
+       "Cache-Control": {
+        "$ref": "#/components/headers/CacheNoStore"
+       },
+       "x-dfo-commit": {
+        "$ref": "#/components/headers/DfoCommit"
+       },
+       "x-dfo-trace-id": {
+        "$ref": "#/components/headers/DfoTraceId"
+       },
+       "Server-Timing": {
+        "$ref": "#/components/headers/ServerTiming"
+       }
+      },
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/SchemaCheckResponse"
+        }
+       }
+      }
+     },
+     "400": {
+      "$ref": "#/components/responses/Problem"
+     },
+     "401": {
+      "$ref": "#/components/responses/ProblemUnauthenticated"
+     },
+     "403": {
+      "$ref": "#/components/responses/Problem"
+     },
+     "404": {
+      "$ref": "#/components/responses/Problem"
+     },
+     "500": {
+      "$ref": "#/components/responses/ProblemRetry"
+     },
+     "429": {
+      "$ref": "#/components/responses/ProblemRetry"
+     },
+     "503": {
+      "$ref": "#/components/responses/ProblemRetry"
+     },
+     "default": {
+      "$ref": "#/components/responses/Problem"
+     }
+    }
+   }
+  },
+  "/internal/graph/schema/search": {
+   "get": {
+    "operationId": "getGraphSchemaSearch",
+    "tags": [
+     "internal"
+    ],
+    "summary": "Get Schema Search",
+    "description": "The website Graph Explorer reads the served generation with a first-party principal holding the refresh grant.",
+    "x-internal": true,
+    "x-cache-class": "no-store",
+    "x-caller": "first-party principal proof with the refresh grant",
+    "parameters": [
+     {
+      "name": "q",
+      "in": "query",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "minLength": 1,
+       "maxLength": 256
+      }
+     },
+     {
+      "name": "base",
+      "in": "query",
+      "schema": {
+       "type": "boolean",
+       "default": false
+      }
+     },
+     {
+      "name": "un",
+      "in": "query",
+      "schema": {
+       "type": "boolean",
+       "default": false
+      }
+     }
+    ],
+    "x-problem-codes": [
+     "request_invalid",
+     "unauthenticated",
+     "forbidden",
+     "not_found",
+     "internal_error",
+     "service_unavailable"
+    ],
+    "responses": {
+     "200": {
+      "description": "The Graph Explorer result.",
+      "headers": {
+       "Cache-Control": {
+        "$ref": "#/components/headers/CacheNoStore"
+       },
+       "x-dfo-commit": {
+        "$ref": "#/components/headers/DfoCommit"
+       },
+       "x-dfo-trace-id": {
+        "$ref": "#/components/headers/DfoTraceId"
+       },
+       "Server-Timing": {
+        "$ref": "#/components/headers/ServerTiming"
+       }
+      },
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/SchemaSearch"
+        }
+       }
+      }
+     },
+     "400": {
+      "$ref": "#/components/responses/Problem"
+     },
+     "401": {
+      "$ref": "#/components/responses/ProblemUnauthenticated"
+     },
+     "403": {
+      "$ref": "#/components/responses/Problem"
+     },
+     "404": {
       "$ref": "#/components/responses/Problem"
      },
      "500": {
@@ -6250,6 +7650,1241 @@
    }
   },
   "schemas": {
+   "CappedListing": {
+    "properties": {
+     "ref": {
+      "type": "string"
+     },
+     "property": {
+      "type": "string"
+     }
+    },
+    "type": "object",
+    "required": [
+     "ref",
+     "property"
+    ],
+    "additionalProperties": false
+   },
+   "ConstraintValue": {
+    "anyOf": [
+     {
+      "type": "string",
+      "maxLength": 512
+     },
+     {
+      "type": "integer",
+      "maximum": 9007199254740992.0,
+      "minimum": -9007199254740992.0
+     },
+     {
+      "type": "number",
+      "minimum": -9007199254740992,
+      "maximum": 9007199254740992
+     },
+     {
+      "type": "boolean"
+     },
+     {
+      "type": "null"
+     }
+    ]
+   },
+   "DatasetUsage": {
+    "properties": {
+     "provenances": {
+      "items": {
+       "$ref": "#/components/schemas/ProvenanceUsage"
+      },
+      "type": "array"
+     },
+     "terms": {
+      "anyOf": [
+       {
+        "items": {
+         "$ref": "#/components/schemas/UsageTerm"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
+    "type": "object",
+    "required": [
+     "provenances"
+    ],
+    "additionalProperties": false
+   },
+   "DeclaredBy": {
+    "type": "string",
+    "enum": [
+     "dfo",
+     "base",
+     "un_system"
+    ]
+   },
+   "ProvenanceUsage": {
+    "properties": {
+     "ref": {
+      "type": "string"
+     },
+     "label": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "description": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "stat_var_count": {
+      "type": "integer"
+     },
+     "patterns": {
+      "items": {
+       "$ref": "#/components/schemas/SchemaPattern"
+      },
+      "type": "array"
+     },
+     "constraint_values": {
+      "items": {
+       "$ref": "#/components/schemas/SchemaConstraintValues"
+      },
+      "type": "array"
+     },
+     "facets": {
+      "$ref": "#/components/schemas/SchemaFacets"
+     }
+    },
+    "type": "object",
+    "required": [
+     "ref",
+     "label",
+     "description",
+     "stat_var_count",
+     "patterns",
+     "constraint_values",
+     "facets"
+    ],
+    "additionalProperties": false
+   },
+   "SchemaCheckRequest": {
+    "properties": {
+     "rows": {
+      "items": {
+       "$ref": "#/components/schemas/SchemaCheckRow"
+      },
+      "type": "array",
+      "maxItems": 2000,
+      "minItems": 1
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "rows"
+    ]
+   },
+   "SchemaCheckResponse": {
+    "properties": {
+     "generation": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "rows_checked": {
+      "type": "integer"
+     },
+     "findings": {
+      "items": {
+       "$ref": "#/components/schemas/SchemaFinding"
+      },
+      "type": "array"
+     }
+    },
+    "type": "object",
+    "required": [
+     "generation",
+     "rows_checked",
+     "findings"
+    ],
+    "additionalProperties": false
+   },
+   "SchemaCheckRow": {
+    "properties": {
+     "dcid": {
+      "$ref": "#/components/schemas/_OptionalText"
+     },
+     "population_type": {
+      "$ref": "#/components/schemas/_OptionalText"
+     },
+     "measured_property": {
+      "$ref": "#/components/schemas/_OptionalText"
+     },
+     "stat_type": {
+      "$ref": "#/components/schemas/_OptionalText"
+     },
+     "measurement_qualifier": {
+      "$ref": "#/components/schemas/_OptionalText"
+     },
+     "measurement_denominator": {
+      "$ref": "#/components/schemas/_OptionalText"
+     },
+     "constraint_properties": {
+      "additionalProperties": {
+       "$ref": "#/components/schemas/ConstraintValue"
+      },
+      "propertyNames": {
+       "$ref": "#/components/schemas/_Text"
+      },
+      "type": "object",
+      "maxProperties": 16
+     },
+     "observation_properties": {
+      "items": {
+       "$ref": "#/components/schemas/_Text"
+      },
+      "type": "array",
+      "maxItems": 4
+     }
+    },
+    "additionalProperties": false,
+    "type": "object"
+   },
+   "SchemaConstraintValues": {
+    "properties": {
+     "property": {
+      "type": "string"
+     },
+     "values": {
+      "items": {
+       "$ref": "#/components/schemas/SchemaValueCount"
+      },
+      "type": "array"
+     }
+    },
+    "type": "object",
+    "required": [
+     "property",
+     "values"
+    ],
+    "additionalProperties": false
+   },
+   "SchemaDocument": {
+    "properties": {
+     "generation": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "nodes": {
+      "items": {
+       "$ref": "#/components/schemas/SchemaNode"
+      },
+      "type": "array"
+     }
+    },
+    "type": "object",
+    "required": [
+     "generation",
+     "nodes"
+    ],
+    "additionalProperties": false
+   },
+   "SchemaFacets": {
+    "properties": {
+     "units": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     },
+     "scaling_factors": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     },
+     "measurement_methods": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     },
+     "observation_periods": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     },
+     "currencies": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     }
+    },
+    "type": "object",
+    "required": [
+     "units",
+     "scaling_factors",
+     "measurement_methods",
+     "observation_periods",
+     "currencies"
+    ],
+    "additionalProperties": false
+   },
+   "SchemaFinding": {
+    "properties": {
+     "row": {
+      "type": "integer"
+     },
+     "field": {
+      "type": "string",
+      "enum": [
+       "dcid",
+       "population_type",
+       "measured_property",
+       "stat_type",
+       "measurement_qualifier",
+       "measurement_denominator",
+       "constraint_properties",
+       "observation_properties"
+      ]
+     },
+     "property": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "subject": {
+      "type": "string",
+      "enum": [
+       "property",
+       "value"
+      ]
+     },
+     "value": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ConstraintValue"
+       },
+       {
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
+       }
+      ]
+     },
+     "served": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ConstraintValue"
+       },
+       {
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
+       }
+      ]
+     },
+     "code": {
+      "type": "string",
+      "enum": [
+       "node_not_held",
+       "not_a_node",
+       "node_provisional",
+       "node_untyped",
+       "origin_not_served",
+       "value_missing",
+       "not_a_property",
+       "not_a_class",
+       "value_outside_range",
+       "range_not_judged",
+       "property_outside_domain",
+       "definition_differs"
+      ]
+     },
+     "severity": {
+      "type": "string",
+      "enum": [
+       "error",
+       "warning"
+      ]
+     }
+    },
+    "type": "object",
+    "required": [
+     "row",
+     "field",
+     "property",
+     "subject",
+     "value",
+     "served",
+     "code",
+     "severity"
+    ],
+    "additionalProperties": false
+   },
+   "SchemaInstances": {
+    "properties": {
+     "refs": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     },
+     "complete": {
+      "type": "boolean"
+     }
+    },
+    "type": "object",
+    "required": [
+     "refs",
+     "complete"
+    ],
+    "additionalProperties": false
+   },
+   "SchemaLiteral": {
+    "properties": {
+     "value": {
+      "type": "string"
+     }
+    },
+    "type": "object",
+    "required": [
+     "value"
+    ],
+    "additionalProperties": false
+   },
+   "SchemaNode": {
+    "properties": {
+     "ref": {
+      "type": "string"
+     },
+     "label": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "description": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "types": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     },
+     "alternate_name": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     },
+     "sub_class_of": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     },
+     "sub_property_of": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     },
+     "specialization_of": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     },
+     "domain_includes": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     },
+     "range_includes": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     },
+     "classification_code": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     },
+     "other_properties": {
+      "additionalProperties": {
+       "items": {
+        "anyOf": [
+         {
+          "$ref": "#/components/schemas/SchemaNodeReference"
+         },
+         {
+          "$ref": "#/components/schemas/SchemaLiteral"
+         }
+        ]
+       },
+       "type": "array"
+      },
+      "type": "object"
+     },
+     "provenances": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     },
+     "declared_by": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/DeclaredBy"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "instances": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/SchemaInstances"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
+    "type": "object",
+    "required": [
+     "ref",
+     "label",
+     "description",
+     "types",
+     "alternate_name",
+     "sub_class_of",
+     "sub_property_of",
+     "specialization_of",
+     "domain_includes",
+     "range_includes",
+     "classification_code",
+     "other_properties",
+     "provenances",
+     "declared_by",
+     "instances"
+    ],
+    "additionalProperties": false
+   },
+   "SchemaNodeReference": {
+    "properties": {
+     "ref": {
+      "type": "string"
+     }
+    },
+    "type": "object",
+    "required": [
+     "ref"
+    ],
+    "additionalProperties": false
+   },
+   "SchemaNodeView": {
+    "properties": {
+     "generation": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "centre": {
+      "$ref": "#/components/schemas/SchemaNode"
+     },
+     "nodes": {
+      "items": {
+       "$ref": "#/components/schemas/SchemaNode"
+      },
+      "type": "array"
+     },
+     "capped": {
+      "items": {
+       "$ref": "#/components/schemas/CappedListing"
+      },
+      "type": "array"
+     }
+    },
+    "type": "object",
+    "required": [
+     "generation",
+     "centre",
+     "nodes",
+     "capped"
+    ],
+    "additionalProperties": false
+   },
+   "SchemaPattern": {
+    "properties": {
+     "population_type": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "measured_property": {
+      "type": "string"
+     },
+     "stat_type": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "measurement_qualifier": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "measurement_denominator": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "measurement_denominator_unresolved": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "constraint_properties": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     },
+     "observation_properties": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     },
+     "stat_var_count": {
+      "type": "integer"
+     },
+     "examples": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     }
+    },
+    "type": "object",
+    "required": [
+     "population_type",
+     "measured_property",
+     "stat_type",
+     "measurement_qualifier",
+     "measurement_denominator",
+     "constraint_properties",
+     "observation_properties",
+     "stat_var_count",
+     "examples"
+    ],
+    "additionalProperties": false
+   },
+   "SchemaSearch": {
+    "properties": {
+     "query": {
+      "type": "string"
+     },
+     "hits": {
+      "items": {
+       "$ref": "#/components/schemas/SchemaSearchHit"
+      },
+      "type": "array"
+     },
+     "unavailable": {
+      "items": {
+       "$ref": "#/components/schemas/SearchSource"
+      },
+      "type": "array"
+     }
+    },
+    "type": "object",
+    "required": [
+     "query",
+     "hits",
+     "unavailable"
+    ],
+    "additionalProperties": false
+   },
+   "SchemaSearchHit": {
+    "properties": {
+     "ref": {
+      "type": "string"
+     },
+     "label": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "types": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     },
+     "declared_by": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/DeclaredBy"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "via": {
+      "$ref": "#/components/schemas/SearchVia"
+     },
+     "score": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
+    "type": "object",
+    "required": [
+     "ref",
+     "label",
+     "types",
+     "declared_by",
+     "via",
+     "score"
+    ],
+    "additionalProperties": false
+   },
+   "SchemaTerm": {
+    "properties": {
+     "ref": {
+      "type": "string"
+     },
+     "label": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "types": {
+      "items": {
+       "type": "string",
+       "enum": [
+        "Class",
+        "Property"
+       ]
+      },
+      "type": "array"
+     },
+     "provenances": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     },
+     "declared_by": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/DeclaredBy"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
+    "type": "object",
+    "required": [
+     "ref",
+     "label",
+     "types",
+     "provenances",
+     "declared_by"
+    ],
+    "additionalProperties": false
+   },
+   "SchemaTerms": {
+    "properties": {
+     "generation": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "terms": {
+      "items": {
+       "$ref": "#/components/schemas/SchemaTerm"
+      },
+      "type": "array"
+     }
+    },
+    "type": "object",
+    "required": [
+     "generation",
+     "terms"
+    ],
+    "additionalProperties": false
+   },
+   "SchemaValueCount": {
+    "properties": {
+     "value": {
+      "type": "string"
+     },
+     "stat_var_count": {
+      "type": "integer"
+     }
+    },
+    "type": "object",
+    "required": [
+     "value",
+     "stat_var_count"
+    ],
+    "additionalProperties": false
+   },
+   "SearchSource": {
+    "type": "string",
+    "enum": [
+     "dcid",
+     "names",
+     "dfo",
+     "base",
+     "un_system",
+     "labels"
+    ]
+   },
+   "SearchVia": {
+    "type": "string",
+    "enum": [
+     "dcid",
+     "name",
+     "indicator"
+    ]
+   },
+   "UsageTerm": {
+    "properties": {
+     "ref": {
+      "type": "string"
+     },
+     "label": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "types": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     }
+    },
+    "type": "object",
+    "required": [
+     "ref",
+     "label",
+     "types"
+    ],
+    "additionalProperties": false
+   },
+   "_OptionalText": {
+    "anyOf": [
+     {
+      "$ref": "#/components/schemas/_Text"
+     },
+     {
+      "type": "null"
+     }
+    ]
+   },
+   "_Text": {
+    "type": "string",
+    "maxLength": 512
+   },
+   "StatedScopeReadings": {
+    "type": "object",
+    "required": [
+     "readings"
+    ],
+    "properties": {
+     "readings": {
+      "type": "array",
+      "maxItems": 64,
+      "items": {
+       "type": "object",
+       "required": [
+        "entries",
+        "total",
+        "mentions",
+        "sums_providers",
+        "named_years",
+        "projection"
+       ],
+       "properties": {
+        "total": {
+         "type": "boolean"
+        },
+        "mentions": {
+         "type": "array",
+         "items": {
+          "type": "string"
+         }
+        },
+        "sums_providers": {
+         "type": "boolean"
+        },
+        "named_years": {
+         "type": "array",
+         "items": {
+          "type": "integer"
+         }
+        },
+        "projection": {
+         "type": "boolean"
+        },
+        "entries": {
+         "type": "array",
+         "items": {
+          "type": "object",
+          "required": [
+           "axis",
+           "option_id",
+           "origin"
+          ],
+          "properties": {
+           "axis": {
+            "type": "string"
+           },
+           "option_id": {
+            "type": "string"
+           },
+           "origin": {
+            "type": "object",
+            "required": [
+             "kind",
+             "text",
+             "start",
+             "end"
+            ],
+            "properties": {
+             "kind": {
+              "const": "text"
+             },
+             "text": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256
+             },
+             "start": {
+              "type": "integer",
+              "minimum": 0
+             },
+             "end": {
+              "type": "integer",
+              "minimum": 0
+             }
+            },
+            "additionalProperties": false
+           }
+          },
+          "additionalProperties": false
+         }
+        }
+       },
+       "additionalProperties": false
+      }
+     }
+    },
+    "additionalProperties": false
+   },
+   "CatalogueOrigin": {
+    "type": "object",
+    "required": [
+     "indicators",
+     "datasets",
+     "publishers"
+    ],
+    "properties": {
+     "indicators": {
+      "type": "integer",
+      "minimum": 0
+     },
+     "datasets": {
+      "type": "integer",
+      "minimum": 0
+     },
+     "publishers": {
+      "type": "integer",
+      "minimum": 0
+     }
+    },
+    "additionalProperties": false
+   },
+   "CatalogueAid": {
+    "type": "object",
+    "required": [
+     "donors",
+     "recipients",
+     "years"
+    ],
+    "properties": {
+     "donors": {
+      "type": "integer",
+      "minimum": 0
+     },
+     "recipients": {
+      "type": "integer",
+      "minimum": 0
+     },
+     "years": {
+      "type": [
+       "object",
+       "null"
+      ],
+      "required": [
+       "first",
+       "last"
+      ],
+      "properties": {
+       "first": {
+        "type": "integer"
+       },
+       "last": {
+        "type": "integer"
+       }
+      }
+     }
+    },
+    "additionalProperties": false
+   },
+   "GlobalCounts": {
+    "type": "object",
+    "required": [
+     "indicators",
+     "datasets",
+     "publishers",
+     "countries",
+     "aid",
+     "by_origin"
+    ],
+    "properties": {
+     "indicators": {
+      "type": "integer",
+      "minimum": 0
+     },
+     "datasets": {
+      "type": "integer",
+      "minimum": 0
+     },
+     "publishers": {
+      "type": "integer",
+      "minimum": 0
+     },
+     "countries": {
+      "type": "integer",
+      "minimum": 0
+     },
+     "aid": {
+      "$ref": "#/components/schemas/CatalogueAid"
+     },
+     "by_origin": {
+      "type": "object",
+      "required": [
+       "dfo",
+       "data_commons",
+       "un"
+      ],
+      "properties": {
+       "dfo": {
+        "$ref": "#/components/schemas/CatalogueOrigin"
+       },
+       "data_commons": {
+        "$ref": "#/components/schemas/CatalogueOrigin"
+       },
+       "un": {
+        "$ref": "#/components/schemas/CatalogueOrigin"
+       }
+      },
+      "additionalProperties": false
+     }
+    },
+    "additionalProperties": false
+   },
+   "CountryCounts": {
+    "type": "object",
+    "required": [
+     "publishers",
+     "variables",
+     "aid"
+    ],
+    "properties": {
+     "publishers": {
+      "type": "integer",
+      "minimum": 0
+     },
+     "variables": {
+      "type": "integer",
+      "minimum": 0
+     },
+     "aid": {
+      "$ref": "#/components/schemas/CatalogueAid"
+     }
+    },
+    "additionalProperties": false
+   },
+   "SearchCatalogue": {
+    "type": "object",
+    "required": [
+     "catalogue_version",
+     "counts",
+     "examples"
+    ],
+    "properties": {
+     "catalogue_version": {
+      "type": "string"
+     },
+     "counts": {
+      "oneOf": [
+       {
+        "$ref": "#/components/schemas/GlobalCounts"
+       },
+       {
+        "$ref": "#/components/schemas/CountryCounts"
+       }
+      ]
+     },
+     "examples": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "required": [
+        "text",
+        "template",
+        "stat_var",
+        "place"
+       ],
+       "properties": {
+        "text": {
+         "type": "string"
+        },
+        "template": {
+         "type": "string"
+        },
+        "stat_var": {
+         "type": "string"
+        },
+        "place": {
+         "type": "string"
+        }
+       },
+       "additionalProperties": false
+      }
+     }
+    },
+    "additionalProperties": false
+   },
    "SpecId": {
     "type": "string",
     "pattern": "^spec_[0-9a-f]{32}$"
@@ -14608,6 +17243,130 @@
      ]
     }
    },
+   "StoredShare": {
+    "type": "object",
+    "required": [
+     "id",
+     "kind",
+     "mode",
+     "title",
+     "revision",
+     "created_at",
+     "slots",
+     "payload"
+    ],
+    "properties": {
+     "id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9]{8}$"
+     },
+     "kind": {
+      "enum": [
+       "card",
+       "canvas",
+       "search",
+       "conversation"
+      ]
+     },
+     "mode": {
+      "enum": [
+       "live",
+       "snapshot"
+      ]
+     },
+     "title": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "revision": {
+      "type": "integer",
+      "minimum": 1
+     },
+     "created_at": {
+      "type": "string",
+      "format": "date-time"
+     },
+     "withdrawn_parts": {
+      "description": "Original zero-based positions removed from both lists of saved search parts after withdrawal.",
+      "type": "array",
+      "items": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "uniqueItems": true
+     },
+     "payload": {
+      "description": "The public content of this kind of share."
+     },
+     "slots": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "required": [
+        "slot",
+        "card",
+        "served_since"
+       ],
+       "properties": {
+        "slot": {
+         "type": "integer",
+         "minimum": 1
+        },
+        "served_since": {
+         "type": [
+          "string",
+          "null"
+         ],
+         "format": "date-time",
+         "description": "When this snapshot slot last began showing this frame, or null without a recorded start."
+        },
+        "card": {
+         "type": [
+          "object",
+          "null"
+         ],
+         "required": [
+          "component_id",
+          "revision",
+          "frame"
+         ],
+         "properties": {
+          "component_id": {
+           "type": "string"
+          },
+          "revision": {
+           "type": "integer",
+           "minimum": 1
+          },
+          "frame": {
+           "type": [
+            "object",
+            "null"
+           ],
+           "required": [
+            "spec_id",
+            "content_version"
+           ],
+           "properties": {
+            "spec_id": {
+             "type": "string"
+            },
+            "content_version": {
+             "type": "string"
+            }
+           }
+          }
+         }
+        }
+       },
+       "additionalProperties": false
+      }
+     }
+    },
+    "additionalProperties": false
+   },
    "ComponentBase": {
     "type": "object",
     "required": [
@@ -14895,7 +17654,7 @@
       "items": {
        "$ref": "#/components/schemas/Warning"
       },
-      "description": "The warnings of the version the component draws, as the version states them, then not_kept on a component that shows data and was made by a guest or without a token, whose params give the version and its expires_at, the day its detail names, where it has one. A live component has those of the version it draws now. Codes about how DFO prepared the version, and not about its figures, are on the version alone: origin_catalogue_stale, processing_level_undeclared and revision_unavailable. Absent where there is none."
+      "description": "The warnings of the version the component draws, as the version states them, then not_kept on a component made by a guest or without a token that shows data nothing keeps, whose params give the version and its expires_at, the day its detail names, where it has one. A published component keeps the version it draws, whoever made it. One made by a guest or without a token does not while it is unpublished, or where a daily limit on new kept versions was spent when it was last stored. A spent limit never lets go of a version the component already keeps and still draws. A revision that leaves it published tries again, and so does each change of version of a live one. A live component has those of the version it draws now. Codes about how DFO prepared the version, and not about its figures, are on the version alone: origin_catalogue_stale, processing_level_undeclared and revision_unavailable. Absent where there is none."
      },
      "payload": {
       "type": "object",
@@ -17529,7 +20288,7 @@
       "items": {
        "$ref": "#/components/schemas/Warning"
       },
-      "description": "The warnings of the version the component draws, as the version states them, then not_kept on a component that shows data and was made by a guest or without a token, whose params give the version and its expires_at, the day its detail names, where it has one. A live component has those of the version it draws now. Codes about how DFO prepared the version, and not about its figures, are on the version alone: origin_catalogue_stale, processing_level_undeclared and revision_unavailable. Absent where there is none."
+      "description": "The warnings of the version the component draws, as the version states them, then not_kept on a component made by a guest or without a token that shows data nothing keeps, whose params give the version and its expires_at, the day its detail names, where it has one. A published component keeps the version it draws, whoever made it. One made by a guest or without a token does not while it is unpublished, or where a daily limit on new kept versions was spent when it was last stored. A spent limit never lets go of a version the component already keeps and still draws. A revision that leaves it published tries again, and so does each change of version of a live one. A live component has those of the version it draws now. Codes about how DFO prepared the version, and not about its figures, are on the version alone: origin_catalogue_stale, processing_level_undeclared and revision_unavailable. Absent where there is none."
      },
      "payload": {
       "type": "object",

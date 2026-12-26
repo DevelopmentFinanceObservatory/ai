@@ -104,6 +104,16 @@ class RecordVerdict:
     version: FrameRef | None = None
     # A trace identifies a version 1 rendering even if its mint record was lost.
     legacy: bool = False
+    exact_reference_needed: bool = False
+
+    @property
+    def needs_saved_reference(self) -> bool:
+        """Whether the exact internal route can certify this pair."""
+        return self.exact_reference_needed or (
+            self.version is None
+            and (self.record is not None or self.legacy)
+            and self.verdict in {Verdict.READ, Verdict.UNKNOWN_RENDERING, Verdict.SEND_AS_GIVEN}
+        )
 
     @property
     def stated(self) -> FrameRendering | None:
@@ -144,7 +154,11 @@ def verdict_of(outcome: RecordOutcome) -> RecordVerdict:
             )
         return RecordVerdict(verdict=Verdict.READ, record=outcome)
     if isinstance(outcome, RecordUndecodable):
-        return RecordVerdict(verdict=Verdict.UNDECODABLE, reason=outcome.reason)
+        return RecordVerdict(
+            verdict=Verdict.UNDECODABLE,
+            reason=outcome.reason,
+            exact_reference_needed=outcome.exact_reference_needed,
+        )
     if isinstance(outcome, FrameNotNamed):
         return RecordVerdict(
             verdict=Verdict.SEND_AS_GIVEN, version=outcome.version, legacy=outcome.legacy

@@ -107,10 +107,9 @@ class Settings(BaseServiceSettings):
 
     `dfo_apis_url` (`DFO_APIS_URL`) is the origin of dfo-apis, which the planner's
     stated-scope reader (`harness.wiring.build_stated_scope_reader`) calls. The reader
-    posts to `POST /api/search/stated-scope-read` with `datasets_first_party_principal`
-    (`DATASETS_FIRST_PARTY_PRINCIPAL`, the variable presentation-mcp's setting of the
-    same name reads); apis serves that route only with its v2 search mount on and admits
-    only the publish principal.
+    uses the publish grant (`DATASETS_FIRST_PARTY_PRINCIPAL`) on
+    `POST /internal/search/stated-scope` with `V2_GRAPH_ENABLED`, and on the public
+    `/api/search/stated-scope-read` route with the switch off.
     `database_url` and the `session_store_*` fields together select the
     harness's Postgres database (`harness.db.engine.build_database`), which
     holds the studio's conversations: no database when none of them is set
@@ -283,6 +282,7 @@ class Settings(BaseServiceSettings):
     dfo_apis_url: str = "http://localhost:8083"
     # The publish principal the stated-scope reader sends (`DATASETS_FIRST_PARTY_PRINCIPAL`).
     datasets_first_party_principal: str | None = None
+    v2_graph_enabled: bool = False
     # The combined server's limits for outside callers; see the class docstring.
     combined_mcp_requests_per_s: float = Field(default=20.0, gt=0, allow_inf_nan=False)
     combined_mcp_burst: int = Field(default=60, ge=1)

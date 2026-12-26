@@ -73,6 +73,7 @@ from common.apis.errors import (
     LiveApisUnreadableAnswerError,
     absent_route_group,
 )
+from common.apis.frame_reference import read_saved_frame, redirected_dataset
 from common.apis.identity_view import is_version_2
 from common.apis.models import (
     PlaceListing,
@@ -93,6 +94,7 @@ from common.apis.parsers import (
     text,
 )
 from common.http import default_sleep, retry_pause_s
+from common.materialisation.frame_ref import FrameRef
 from common.service.call_limit import CallDeadline, current_call_deadline, use_call_deadline
 from common.service.caller import vouched_caller_headers
 
@@ -112,6 +114,7 @@ _EMPTIED_AXES = frozenset({"currency", "base_year"})
 _ANSWER_PATH = "/v2/search/resolve"
 _STATED_SCOPE_PATH = "/api/search/stated-scope"
 _STATED_SCOPE_FIRST_PARTY_PATH = "/api/search/stated-scope-read"
+_STATED_SCOPE_INTERNAL_PATH = "/internal/search/stated-scope"
 _SEARCH_CAPABILITIES_PATH = "/api/search/capabilities"
 
 # Codes apis registers that a caller branches on.
@@ -243,6 +246,10 @@ class LiveApisClient:
 
     # Refresh and render routes, called with the live-refresh principal.
 
+    async def read_saved_frame(self, frame: FrameRef) -> FrameRef:
+        """Resolve a saved frame through the refresh-granted exact-reference route."""
+        return await read_saved_frame(self, frame, headers=self._live_headers())
+
     async def refresh_frame(self, *, spec_id: str, content_version: str) -> RefreshResult:
         """Refresh a frame through the version 1 Datasets service."""
         return await self._legacy.refresh_frame(spec_id=spec_id, content_version=content_version)
@@ -257,7 +264,9 @@ class LiveApisClient:
             spec_id=spec_id, content_version=content_version
         )
 
-    async def read_dataset(self, *, dataset_id: str) -> dict[str, Any]:
+    async def read_dataset(
+        self, *, dataset_id: str, follow_redirects: bool = True
+    ) -> dict[str, Any]:
         """The dataset `dataset_id`, read from its `/v2` route (`GET /v2/datasets/{id}`,
         route 6), with its `definition`: a base definition or a derived one, each stating
         `"identity_version": 2`. An identity version 1 id the id map holds answers 308
@@ -270,7 +279,22 @@ class LiveApisClient:
                 or answered a body outside the contract (`response_invalid`).
         """
         path = _DATASET_PATH.format(dataset_id=segment(dataset_id))
-        return stored_dataset(await self._send("GET", path, follow_redirects=True))
+        response = await self._send("GET", path, redirects=follow_redirects)
+        if response.status_code == httpx2.codes.PERMANENT_REDIRECT:
+            canonical = redirected_dataset(
+                self._client.base_url, response.headers.get("location"), dataset_id
+            )
+            if canonical is None:
+                raise invalid(response, "dataset redirect")
+            dataset_id = canonical
+            path = _DATASET_PATH.format(dataset_id=canonical)
+            response = await self._send("GET", path)
+        if response.status_code != httpx2.codes.OK:
+            raise invalid(response, "dataset")
+        dataset = stored_dataset(response)
+        if dataset["id"] != dataset_id:
+            raise invalid(response, "dataset")
+        return dataset
 
     async def read_rolling_definition(self, *, dataset_id: str) -> dict[str, Any] | None:
         """Read a rolling definition, recognising a registered base with no public definition.
@@ -534,7 +558,7 @@ class LiveApisClient:
         return frozenset(door["name"] for door in doors if door.get("live") is True)
 
     async def read_stated_scopes(
-        self, *, texts: Sequence[str], first_party: bool = False
+        self, *, texts: Sequence[str], first_party: bool = False, v2_enabled: bool = False
     ) -> tuple[StatedScopeReading, ...]:
         """The scope each of `texts` states, in order, as Search's reader reads it.
 
@@ -542,10 +566,9 @@ class LiveApisClient:
         `max_query_chars` (apis' capabilities document), and refuses more with
         `request_invalid`, which the caller keeps its texts under.
 
-        With `first_party`, the call goes to `POST /api/search/stated-scope-read`
-        with the datasets principal, which apis admits only from the publish
-        principal (any other caller gets 403 `forbidden`) and serves only when it
-        runs its v2 search mount (otherwise 404). The body and answer are the same.
+        A first-party call uses the publish principal. It goes to
+        `/internal/search/stated-scope` with v2 enabled and to the original
+        `/api/search/stated-scope-read` route with the switch off.
 
         Raises:
             LiveApisNotConfigured: `first_party` and the datasets principal is unset.
@@ -556,7 +579,7 @@ class LiveApisClient:
         if first_party:
             response = await self._send(
                 "POST",
-                _STATED_SCOPE_FIRST_PARTY_PATH,
+                _STATED_SCOPE_INTERNAL_PATH if v2_enabled else _STATED_SCOPE_FIRST_PARTY_PATH,
                 headers=self._datasets_headers(),
                 json={"texts": list(texts)},
             )
