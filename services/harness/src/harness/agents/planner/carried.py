@@ -7,7 +7,12 @@ from typing import Any, Literal, cast
 
 from pydantic import ConfigDict, ValidationError, create_model
 
-from harness.agents.planner.draft.lower import Lowered, lowered, shares_of_one_total
+from harness.agents.planner.draft.lower import (
+    Lowered,
+    lists_for_totals,
+    lowered,
+    shares_of_one_total,
+)
 from harness.agents.planner.draft.lower_reads import unpinned_read
 from harness.agents.planner.draft.model import (
     PICK_OPS,
@@ -169,8 +174,13 @@ def lower_settling(
     each problem the server settles alone applied first, or the problems left; each
     settled problem's step, field and code; and the draft lowered, with those fixes.
     On an amendment (`kind`), a pick the user's change leaves nothing to apply to
-    (`picked_not_used`) is dropped as settled; on any other entry it is a problem."""
+    (`picked_not_used`) is dropped as settled; on any other entry it is a problem.
+    A sum listed by a side its asks total across is totalled first (`lists_for_totals`), here
+    alone, so a stored program lowers to the plan it was admitted as."""
     settled_all: list[dict[str, str]] = []
+    if listed := lists_for_totals(draft, readings):
+        draft = _with_fixes(draft, listed)
+        settled_all += _settled_entries(listed)
     for _ in range(2):
         try:
             return lowered(draft, readings), settled_all, draft
@@ -178,12 +188,20 @@ def lower_settling(
             settled = [p for p in exc.problems if _settled_alone(p, kind=kind)]
             if not settled or len(settled) < len(exc.problems):
                 return [from_draft(p) for p in exc.problems], settled_all, draft
-            fixes = {p.step: DraftStep.model_validate(p.fix[0]) for p in settled}
-            draft = draft.model_copy(
-                update={"steps": tuple(fixes.get(s.id, s) for s in draft.steps)}
-            )
-            settled_all += [{"step": p.step, "field": p.field, "code": p.code} for p in settled]
+            draft = _with_fixes(draft, settled)
+            settled_all += _settled_entries(settled)
     return lowered(draft, readings), settled_all, draft
+
+
+def _with_fixes(draft: Draft, settled: Sequence[Problem]) -> Draft:
+    """`draft` with each step a `settled` problem names replaced by its one fix."""
+    fixes = {p.step: DraftStep.model_validate(p.fix[0]) for p in settled}
+    return draft.model_copy(update={"steps": tuple(fixes.get(s.id, s) for s in draft.steps)})
+
+
+def _settled_entries(settled: Sequence[Problem]) -> list[dict[str, str]]:
+    """Each `settled` problem as the run records what the server set."""
+    return [{"step": p.step, "field": p.field, "code": p.code} for p in settled]
 
 
 def _settled_alone(problem: Problem, *, kind: EntryKind) -> bool:

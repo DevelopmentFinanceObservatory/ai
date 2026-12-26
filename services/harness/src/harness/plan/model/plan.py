@@ -2239,7 +2239,52 @@ def answering_results(plan: Plan) -> dict[str, int | None]:
     return outputs
 
 
-def unstated_result_scopes(plan: Plan) -> list[ResultScopeGap]:
+def _asks_listing_a_total(
+    plan: Plan, shapes: Mapping[str, FrameShape], previous: Plan | None
+) -> dict[int, tuple[PartyRole, ...]]:
+    """The parties each answered ask of `plan` totals across (`AskBreakdown.over`) that every
+    output of it keeps open, less those it also lists: no output holds the total. An ask
+    `previous`, the plan an amendment changes, answered the same way is left out."""
+    outputs = {answer.ask: answer.outputs for answer in plan.answered}
+    found: dict[int, tuple[PartyRole, ...]] = {}
+    for breakdown in plan.ask_breakdowns:
+        answers = outputs.get(breakdown.ask, ())
+        words = tuple(
+            word
+            for word in breakdown.over
+            if not any(same_party(flow_word(listed), word) for listed in breakdown.by)
+            and answers
+            and all(
+                any(role.open and _keeps_word(role, word) for role in shapes[output].roles)
+                for output in answers
+            )
+        )
+        if words and not (previous is not None and _answered_alike(plan, previous, breakdown)):
+            found[breakdown.ask] = words
+    return found
+
+
+def _answered_alike(plan: Plan, previous: Plan, breakdown: AskBreakdown) -> bool:
+    """Whether `previous` holds the ask of `breakdown` with the same parties and answers it
+    from the same requirements as `plan`."""
+
+    def answer(held: Plan) -> tuple[object, ...]:
+        written = {each.id: each for each in authored(held).evidence_requirements}
+        outputs = next((a.outputs for a in held.answered if a.ask == breakdown.ask), ())
+        steps = {
+            step for output in outputs if output in written for step in upstream(output, written)
+        }
+        return (
+            held.asks[breakdown.ask : breakdown.ask + 1],
+            [each for each in held.ask_breakdowns if each.ask == breakdown.ask],
+            set(outputs),
+            {step: written[step] for step in steps},
+        )
+
+    return answer(plan) == answer(previous)
+
+
+def unstated_result_scopes(plan: Plan, *, previous: Plan | None = None) -> list[ResultScopeGap]:
     """Each answering result of `plan` that keeps an open role no step or decision states.
 
     A dataset requirement's `across` reads every member of a party nobody
@@ -2261,6 +2306,13 @@ def unstated_result_scopes(plan: Plan) -> list[ResultScopeGap]:
     result that sums the role away first, through an aggregate, keeps no
     open role and passes.
 
+    An aggregate totalling by the role states no scope for an ask that totals
+    across that party (`AskBreakdown.over`) and has no output holding the
+    total (`_asks_listing_a_total`): the ask states the opposite. A rank, a
+    share or a filter works on the members themselves, so it states the scope
+    whatever the ask totals across. An ask `previous`, the plan an amendment
+    changes, answered the same way has no such gap.
+
     The results checked are those `answering_results` names, except a
     dataset requirement of an `AnswerMode.SERIES` plan that no ask names:
     that is the series retrieved as asked, one per member, for a chart to
@@ -2273,6 +2325,7 @@ def unstated_result_scopes(plan: Plan) -> list[ResultScopeGap]:
     decisions = {decision.slot: decision for decision in plan.decisions}
     shapes = _split_shapes(split)
     by = {breakdown.ask: breakdown.by for breakdown in plan.ask_breakdowns}
+    totalled = _asks_listing_a_total(plan, shapes, previous)
     asks: dict[str, list[int]] = {}
     for answer in plan.answered:
         for output in answer.outputs:
@@ -2285,13 +2338,17 @@ def unstated_result_scopes(plan: Plan) -> list[ResultScopeGap]:
             and is_dataset(requirements_by_id[output_id])
         ):
             continue
-        operated = {
-            key
-            for step_id in upstream(output_id, requirements_by_id)
-            for key in operand_roles(requirements_by_id[step_id], shapes)
-        }
+        listed_at: dict[tuple[str | None, str], str] = {}
+        operated: set[tuple[str | None, str]] = set()
+        for step_id in upstream(output_id, requirements_by_id):
+            keys = operand_roles(requirements_by_id[step_id], shapes)
+            if isinstance(requirements_by_id[step_id], AggregateRequirement):
+                listed_at |= dict.fromkeys(keys, step_id)
+            else:
+                operated |= keys
         for role in shapes[output_id].roles:
-            if not role.open or (role.role, role.requirement_id) in operated:
+            key = (role.role, role.requirement_id)
+            if not role.open or key in operated:
                 continue
             dataset = requirements_by_id[role.requirement_id]
             assert isinstance(dataset, DatasetRequirement)
@@ -2301,13 +2358,21 @@ def unstated_result_scopes(plan: Plan) -> list[ResultScopeGap]:
                 for each in asks.get(output_id, [ask])
                 if each is None or not any(_keeps_word(role, word) for word in by.get(each, ()))
             ]
+            if key in listed_at:
+                unlisted = [
+                    each
+                    for each in unlisted
+                    if each is not None
+                    and any(_keeps_word(role, word) for word in totalled.get(each, ()))
+                ]
             if any(
                 (fixes := decisions[slot].fixes) is not None and same(fixes.across, dataset.across)
                 for slot in dataset.decision_ids
             ):
                 continue
             origin = origin_of(split, dataset.id)
-            gaps += [ResultScopeGap(output_id, each, role.role, origin) for each in unlisted]
+            at = origin_of(split, listed_at[key]) if key in listed_at else None
+            gaps += [ResultScopeGap(output_id, each, role.role, origin, at) for each in unlisted]
     return gaps
 
 

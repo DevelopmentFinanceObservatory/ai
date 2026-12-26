@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Collection, Mapping
 from dataclasses import dataclass, field, replace
 from typing import Any
@@ -138,6 +139,11 @@ def lowered(draft: Draft, readings: Readings) -> Lowered:
         removed_asks=tuple(sorted(set(draft.removed_asks))),
     )
     return Lowered(proposal=proposal, sites=dict(state.sites), unkeyed=state.unkeyed)
+
+
+def unexplained_declines(draft: Draft) -> tuple[int, ...]:
+    """The asks `draft` declines in words of its own, which no code of `DECLINE_CODES` states."""
+    return tuple(decline.ask for decline in draft.declined if decline.why not in DECLINE_CODES)
 
 
 def lowered_for(draft: Draft, readings: Readings, asks: Collection[int]) -> Lowered:
@@ -375,6 +381,49 @@ def shares_of_one_total(draft: Draft, readings: Readings) -> frozenset[str]:
         return frozenset(_lowering(draft, readings).one_total)
     except DraftError:
         return frozenset()
+
+
+def lists_for_totals(draft: Draft, readings: Readings) -> list[Problem]:
+    """Each sum of `draft` by an open side that answers only asks totalling across that side
+    and listing none, as a `field_not_taken` problem whose fix is the sum without its `by`.
+
+    The sum has one reading where no other step reads it and none answers its asks beside
+    it, so its fix changes no other answer. Empty where the draft is malformed, whose problems
+    lowering reports."""
+    try:
+        state = _lowering(draft, readings)
+    except DraftError:
+        return []
+    answering = Counter(ask for step in draft.steps for ask in step.ask)
+    found = []
+    for step in draft.steps:
+        if (
+            step.op is not Op.AGGREGATE
+            or step.of is None
+            or step.how not in (None, "sum")
+            or step.by in (None, SECTOR)
+            or not step.ask
+            or state.consumers.get(step.id)
+            or any(ask >= len(readings.asks) or answering[ask] > 1 for ask in step.ask)
+        ):
+            continue
+        side = totalled_side(state, step.id)
+        asks = [readings.asks[ask] for ask in step.ask]
+        if side is None or any(
+            ask.by or not any(on_side(side, word) for word in ask.over) for ask in asks
+        ):
+            continue
+        fixed = step.model_copy(update={"by": None})
+        found.append(
+            Problem(
+                step.id,
+                "by",
+                "field_not_taken",
+                f"the ask totals across every {side}, so {step.id} takes no by",
+                fix=(fixed.model_dump(mode="json", by_alias=True, exclude_defaults=True),),
+            )
+        )
+    return found
 
 
 # The picks of `Picked`, by field, in words for a problem naming one.

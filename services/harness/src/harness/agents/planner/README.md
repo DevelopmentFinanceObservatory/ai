@@ -43,7 +43,9 @@ answer under `summary`. The rest of this document calls that admission
 `propose_plan`. A compiled program ends the run with no further model call. Any
 other answer goes back to the model as every problem found at that stage, each
 `{step, field, code, say, fix}` in the draft's words (`harness.agents.planner.prompt.refusals`),
-and the model sends the whole program again. After `MAX_PLAN_CALLS` drafts that do
+and the model sends the whole program again. An ask declined for a reason no code states is
+asked about once a run, while a `plan` call is left; a draft that compiled with one is
+the run's plan where no later draft compiles. After `MAX_PLAN_CALLS` drafts that do
 not compile, or `MAX_GENERATIONS` model calls, the run ends refused.
 
 An entry is a first draft, an amendment of the plan on the card, a repair after a
@@ -259,6 +261,8 @@ bodies in a sum that leaves it out and in a filter that keeps it, and
 several nodes for one name yields a row for each, so a share, a comparison, or a change
 that feeds one, reads their total per period, which the server adds
 (`harness.agents.planner.draft.lower_ops.bodies_totalled`).
+A name that is no one body of its side, such as a sector or a town, is refused
+before approval as `unknown_entity`.
 
 A row asked for its members cannot pin a group's own node, so Search offers
 such a candidate, the UN's "Central Africa" beside the African Union's, by the

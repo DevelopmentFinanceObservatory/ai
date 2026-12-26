@@ -1337,7 +1337,7 @@ def unrecordable(
         or _decline_unearned(plan, previous, view)
         or _breakdown_decline_unearned(statement, view)
         or _decline_missing(plan, view, proposer)
-        or _result_scope_unstated(plan)
+        or _result_scope_unstated(plan, previous)
         or _rank_roles_expand(stated, sources)
         or _period_reduction_unstated(stated, view)
         or _held_back_years_read(stated, sources)
@@ -1398,16 +1398,19 @@ def _role_expansion(
     return None
 
 
-def _result_scope_unstated(plan: Plan) -> dict[str, object] | None:
+def _result_scope_unstated(plan: Plan, previous: Plan | None) -> dict[str, object] | None:
     """Return the `RESULT_SCOPE_UNSTATED` refusal naming every result `plan` gives per member of a party nobody named, or `None`.
 
     The rule is `unstated_result_scopes`'. For each such result and ask it answers
     the refusal names the result, the ask it answers, the party, and the two
     ways to settle it: sum the party away before the calculation, or state
-    per-member results in a decision the dataset requirement cites.
+    per-member results in a decision the dataset requirement cites. A result an
+    aggregate lists by a party its ask totals across has the first way alone, and its
+    entry names that aggregate as `listed_at`. An ask `previous` answered the same way
+    has no such entry.
     `detail.gaps` holds one entry for each, in the order the rule finds them.
     """
-    gaps = unstated_result_scopes(plan)
+    gaps = unstated_result_scopes(plan, previous=previous)
     if not gaps:
         return None
     sentences = []
@@ -1417,6 +1420,13 @@ def _result_scope_unstated(plan: Plan) -> dict[str, object] | None:
             if gap.ask is not None
             else "is the plan's answer"
         )
+        if gap.listed_at is not None:
+            sentences.append(
+                f"{gap.output_id!r} {answers} with one figure per {gap.role}, because "
+                f"{gap.listed_at!r} totals by {gap.role}, and the ask totals across every "
+                f"{gap.role}. Answer it from an aggregate that states no `by` for {gap.role!r}."
+            )
+            continue
         # Every calculation that keeps an open party past the shape checks reads
         # the years apart, so no result here takes one figure over them.
         pool = pooling_remedy(one_figure=False)
@@ -1441,6 +1451,7 @@ def _result_scope_unstated(plan: Plan) -> dict[str, object] | None:
                     "role": gap.role,
                     "dataset_requirement_id": gap.dataset_id,
                 }
+                | ({"listed_at": gap.listed_at} if gap.listed_at is not None else {})
                 for gap in gaps
             ]
         },
