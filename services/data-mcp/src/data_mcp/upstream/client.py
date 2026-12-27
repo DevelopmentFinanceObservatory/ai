@@ -21,7 +21,8 @@ from typing import Any, Self
 import httpx2
 from common.apis.auth import ApisAuthError, AuthProvider, service_token_headers
 from common.apis.client import live_refresh_headers
-from common.apis.errors import LiveApisNotConfigured
+from common.apis.errors import LiveApisError, LiveApisNotConfigured
+from common.apis.guard import native_request_guard
 from common.apis.parsers import transient_status
 from common.apis.v2_problem import read_v2_problem
 from common.http import default_sleep, parse_problem_json, retry_pause_s, stated_wait_s
@@ -114,31 +115,16 @@ def _log_body_unanswered(
     )
 
 
-DATASETS_PREFIX = "/api/datasets"
-# apis mounts Graph once that surface lands.
-GRAPH_PREFIX = "/api/graph"
 GRAPH_V2_PREFIX = "/v2/graph"
 # apis' first-party routes, which take the live-refresh principal (`UpstreamClient.request`).
 INTERNAL_PREFIX = "/internal/"
 INTERNAL_GRAPH_PREFIX = f"{INTERNAL_PREFIX}graph"
-SKILLS_PREFIX = "/api/skills"
 
-# apis mounts these behind env flags, so an unmounted one answers
-# `not_found` on every path beneath it. Each maps to the path its probe reads,
-# one the surface serves whenever it is mounted: Datasets and Graph serve
-# `capabilities`, the Skills API serves `healthz`. dfo-apis mounts its typed node
-# reads with the public node route, which answers 400 to a call naming no node, and
-# 404 only while the group is unmounted. Search mounts unconditionally and needs no
-# probe.
-GATED_PREFIXES: Mapping[str, str] = {
-    DATASETS_PREFIX: f"{DATASETS_PREFIX}/capabilities",
-    GRAPH_PREFIX: f"{GRAPH_PREFIX}/capabilities",
+# A 404 on these control paths identifies an unmounted Graph surface.
+_GRAPH_SURFACE_PROBES = {
     GRAPH_V2_PREFIX: "/v2",
     INTERNAL_GRAPH_PREFIX: f"{GRAPH_V2_PREFIX}/node",
 }
-
-# Only the fallback HTTP client needs this probe while bundled guides are off.
-_LEGACY_SKILLS_PROBE = f"{SKILLS_PREFIX}/healthz"
 
 
 # Codes that reproduce identically on retry, whatever `retryable` the body
@@ -272,11 +258,18 @@ class UpstreamClient:
             if settings.live_refresh_principal is None
             else settings.live_refresh_principal.get_secret_value()
         )
-        self.v2_graph_enabled = settings.v2_graph_enabled
-        self._surface_probes = {
-            **GATED_PREFIXES,
-            **({} if settings.use_bundled_skills else {SKILLS_PREFIX: _LEGACY_SKILLS_PROBE}),
-        }
+        self.api_readers = settings.api_readers
+        self._surface_probes = dict(_GRAPH_SURFACE_PROBES)
+        if not self.api_readers.native:
+            from data_mcp.legacy.transport import (  # noqa: PLC0415 -- load probes only in rollback
+                LEGACY_SKILLS_PROBE,
+                LEGACY_SURFACE_PROBES,
+                SKILLS_PREFIX,
+            )
+
+            self._surface_probes.update(LEGACY_SURFACE_PROBES)
+            if not settings.use_bundled_skills:
+                self._surface_probes[SKILLS_PREFIX] = LEGACY_SKILLS_PROBE
         self._client = httpx2.AsyncClient(
             base_url=settings.dfo_apis_url,
             timeout=httpx2.Timeout(
@@ -284,12 +277,17 @@ class UpstreamClient:
             ),
             transport=transport,
             headers={"Accept": DEFAULT_ACCEPT_HEADER},
+            event_hooks={"request": [self._guard_request]},
         )
         # Prefix -> whether apis has that surface unmounted. Absent means
         # unprobed. See `_probe_surface`.
         self._surface_missing: dict[str, bool] = {}
         self._probe_lock = asyncio.Lock()
         self._probe_epoch = 0
+
+    async def _guard_request(self, request: httpx2.Request) -> None:
+        if self.api_readers.native:
+            await native_request_guard(request)
 
     async def __aenter__(self) -> Self:
         return self
@@ -359,8 +357,8 @@ class UpstreamClient:
 
         Args:
             method: HTTP method, e.g. "GET" or "POST".
-            path: The interpolated request path, e.g. `/api/datasets/abc123`.
-            route: The path *template*, e.g. `/api/datasets/{id}`. Kept
+            path: The interpolated request path, e.g. `/v2/datasets/spec_abc123`.
+            route: The path *template*, e.g. `/v2/datasets/{id}`. Kept
                 separate from `path` because it lands on the span as
                 `url.template`, which bounds span cardinality.
             json: JSON request body.
@@ -549,6 +547,8 @@ class UpstreamClient:
                 timeout=self._attempt_timeout(timeout),
                 extensions={"trace": attempt_trace},
             )
+        except LiveApisError as exc:
+            return UpstreamError(status=exc.status, code=exc.code, detail=exc.detail)
         except httpx2.TransportError as exc:
             if (
                 on_sent is not None
@@ -639,7 +639,7 @@ class UpstreamClient:
         """Separate an unmounted surface from a genuine "no such id" refusal.
 
         Both answer `not_found`, `retryable: false`, so a probe of the path
-        `GATED_PREFIXES` names for the prefix is what tells them apart. It
+        the configured probes name for the prefix is what tells them apart. It
         runs on the error path only, never at startup.
 
         `headers` carries the call's own auth headers, so the probe
@@ -704,7 +704,7 @@ class UpstreamClient:
                     headers=headers,
                     timeout=self._attempt_timeout(timeout_s),
                 )
-            except httpx2.TransportError:
+            except (httpx2.TransportError, LiveApisError):
                 logger.debug("%s surface probe failed; leaving the refusal as it arrived", prefix)
                 return
             finally:

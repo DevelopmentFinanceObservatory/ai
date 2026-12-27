@@ -147,7 +147,7 @@ class Settings(BaseServiceSettings):
     would not hold (`client.PlatformAssembler._refreshed`). Unset or blank, such a frame
     refuses `rendering_not_recorded`. It is also the principal proof of every
     `/internal/presentation/*` read (`client.PlatformAssembler.request`): the catalogue
-    `release()` reads with `v2_presentation_enabled`, and with `v2_components_enabled` a
+    `release()` reads with `api_readers.native`, and with `api_readers.native` a
     component's drawing and a version's frame view. With either flag on, an unset or blank
     value fails Settings construction, and so startup.
 
@@ -182,8 +182,6 @@ class Settings(BaseServiceSettings):
     """
 
     dfo_apis_url: str = "http://localhost:8083"
-    v2_presentation_enabled: bool = False
-    v2_components_enabled: bool = False
     upstream_connect_timeout_s: float = 5.0
     upstream_read_timeout_s: float = 50.0
     upstream_retry_budget_s: float = 120.0
@@ -223,8 +221,8 @@ class Settings(BaseServiceSettings):
         require_live_refresh_principal(
             self.live_refresh_principal,
             flags={
-                "V2_PRESENTATION_ENABLED": self.v2_presentation_enabled,
-                "V2_COMPONENTS_ENABLED": self.v2_components_enabled,
+                "V2_PRESENTATION_ENABLED": self.api_readers.native,
+                "V2_COMPONENTS_ENABLED": self.api_readers.native,
             },
         )
         return self

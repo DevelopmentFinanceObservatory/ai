@@ -1,26 +1,12 @@
 """One async client for the apis routes live Studio shares use.
 
-Four consumers share it: the harness refresh endpoint,
-presentation-mcp's rebuild of a lost summed or cut frame, the planner's read of
-the provider scope the user's words state (`read_stated_scopes`), and the harness's
-reads of a dataset version's definition its own store misses
-(`read_version_definition`) and of a `/v2` dataset or its stored definition
-(`read_dataset`, `read_dataset_definition`), the planner's and plan card's scope switches, which
-post an answer's ready edit (`post_dataset_edit`) and describe the dataset it stores
-(`describe_dataset`), and the planner's declared wholes (`post_dataset_whole`). A service
-with no client of its own sends the version and derive routes through `request`
-(`common.apis.versions`, `common.apis.derive`). Each call is one apis route and returns a small typed result or
-raises `LiveApisError`.
+Native dataset, component and search readers share the client. A service with no
+client of its own sends version and derive calls through `request`. Rollback adapters
+under `common.apis.legacy` use the same transport.
 
-Two credentials, sent in apis' principal header (`PRINCIPAL_HEADER`):
-
-- `datasets_principal` (`DATASETS_FIRST_PARTY_PRINCIPAL`, the publish door's own) on
-  `read_stated_scopes` when it is called `first_party`.
-- `live_refresh_principal` (`LIVE_REFRESH_PRINCIPAL`) on `refresh_frame`.
-
-`read_version_definition`, `read_dataset`, `read_dataset_definition`,
-`post_dataset_edit`, `post_dataset_whole`, `describe_dataset`, `read_rendering_name`,
-`read_stated_scopes` (unless `first_party`) and `read_search_doors` need neither.
+The datasets principal (`DATASETS_FIRST_PARTY_PRINCIPAL`) grants the first-party stated
+scope read. The live refresh principal (`LIVE_REFRESH_PRINCIPAL`) grants exact
+references and legacy refreshes. Both are sent in `PRINCIPAL_HEADER`.
 A call whose principal is unset or blank raises `LiveApisNotConfigured` before any
 request is made. Neither value appears in an exception message, an attribute or a
 `repr`.
@@ -31,9 +17,8 @@ front of dfo-apis checks. A hook that raises `ApisAuthError` fails the call
 with `LiveApisTransportError` before any request is made, as an unreachable
 dfo-apis does.
 
-Every wire path and body is built in this module, in the `_*_PATH` constants and
-the method that uses each. A refusal is an RFC 9457 problem body; `LiveApisError`
-carries its `code` and `constraint_id`.
+A refusal is an RFC 9457 problem body. `LiveApisError` carries its `code` and
+`constraint_id`.
 
 A 404 from a `/v2` route whose group dfo-apis does not mount raises
 `ApisRouteGroupAbsent`, code `route_group_absent`, naming the setting that mounts it
@@ -58,7 +43,7 @@ import asyncio
 import logging
 from collections.abc import AsyncGenerator, Awaitable, Callable, Mapping, Sequence
 from contextlib import aclosing
-from typing import TYPE_CHECKING, Any, Self
+from typing import Any, Self
 
 import httpx2
 
@@ -74,11 +59,10 @@ from common.apis.errors import (
     absent_route_group,
 )
 from common.apis.frame_reference import OPS_ID, read_saved_frame, redirected_dataset
+from common.apis.guard import forbid_legacy_api
 from common.apis.identity_view import is_version_2
 from common.apis.models import (
     PlaceListing,
-    RefreshResult,
-    RenderingName,
     StatedScopeReading,
 )
 from common.apis.parsers import (
@@ -97,6 +81,7 @@ from common.http import default_sleep, retry_pause_s
 from common.materialisation.frame_ref import FrameRef
 from common.service.call_limit import CallDeadline, current_call_deadline, use_call_deadline
 from common.service.caller import vouched_caller_headers
+from common.service.settings import readers
 
 logger = logging.getLogger(__name__)
 
@@ -112,10 +97,7 @@ _OPTIONS_PAGE_SIZE = 500
 # The route 7 axes that list nothing while the withdrawal check cannot be made.
 _EMPTIED_AXES = frozenset({"currency", "base_year"})
 _ANSWER_PATH = "/v2/search/resolve"
-_STATED_SCOPE_PATH = "/api/search/stated-scope"
-_STATED_SCOPE_FIRST_PARTY_PATH = "/api/search/stated-scope-read"
 _STATED_SCOPE_INTERNAL_PATH = "/internal/search/stated-scope"
-_SEARCH_CAPABILITIES_PATH = "/api/search/capabilities"
 
 # Codes apis registers that a caller branches on.
 SPEC_NOT_FOUND = "spec_not_found"
@@ -124,8 +106,8 @@ SNAPSHOT_REVOKED = "snapshot_revoked"
 ARTIFACT_EXPIRED = "artifact_expired"
 
 
-if TYPE_CHECKING:
-    from common.apis.legacy.datasets import LegacyDatasetsClient
+async def _guard_native_request(request: httpx2.Request) -> None:
+    forbid_legacy_api(request.url, native=readers().native)
 
 
 class LiveApisClient:
@@ -176,13 +158,8 @@ class LiveApisClient:
             base_url=base_url,
             timeout=httpx2.Timeout(connect_timeout_s, read=read_timeout_s),
             transport=transport,
+            event_hooks={"request": [_guard_native_request]},
         )
-
-    @property
-    def _legacy(self) -> LegacyDatasetsClient:
-        from common.apis.legacy.datasets import LegacyDatasetsClient  # noqa: PLC0415 -- load the legacy reader only on its own path
-
-        return LegacyDatasetsClient(self._send, live_headers=self._live_headers)
 
     async def __aenter__(self) -> Self:
         return self
@@ -246,23 +223,26 @@ class LiveApisClient:
 
     # Refresh and render routes, called with the live-refresh principal.
 
+    async def check_refresh_grant(self) -> None:
+        """Check the refresh grant with a single known place before admitting work."""
+        route = "/internal/graph/nodes"
+        response = await self.request(
+            "GET", route, route=route, params={"id": "country/KEN"}, headers=self._live_headers()
+        )
+        match response.json():
+            case {
+                "mode": "batch",
+                "items": [{"id": "country/KEN", "kind": "place", "detail": {"ref": "country/KEN"}}],
+            }:
+                return
+            case _:
+                raise RuntimeError("The protected Graph reader did not return the Kenya control")
+
     async def read_saved_frame(self, frame: FrameRef) -> FrameRef:
         """Resolve a saved frame through the refresh-granted exact-reference route."""
         return await read_saved_frame(self, frame, headers=self._live_headers())
 
-    async def refresh_frame(self, *, spec_id: str, content_version: str) -> RefreshResult:
-        """Refresh a frame through the version 1 Datasets service."""
-        return await self._legacy.refresh_frame(spec_id=spec_id, content_version=content_version)
-
     # No credential.
-
-    async def read_version_definition(
-        self, *, spec_id: str, content_version: str
-    ) -> dict[str, Any]:
-        """Read the definition a version 1 frame was minted under."""
-        return await self._legacy.read_version_definition(
-            spec_id=spec_id, content_version=content_version
-        )
 
     async def read_dataset(
         self, *, dataset_id: str, follow_redirects: bool = True
@@ -545,63 +525,15 @@ class LiveApisClient:
             raise invalid(response, "answer")
         return answer
 
-    async def read_rendering_name(
-        self, *, spec_id: str, frame_version: str
-    ) -> RenderingName | None:
-        """Read the stored rendering of a version 1 frame."""
-        return await self._legacy.read_rendering_name(spec_id=spec_id, frame_version=frame_version)
-
-    async def read_search_doors(self) -> frozenset[str]:
-        """The names of the doors Search's capabilities document lists as live
-        (`GET /api/search/capabilities`, `doors[]` of `{name, live}`).
-
-        Raises:
-            LiveApisError: apis refused the call, or answered a document whose `doors`
-                is no list of named doors (`response_invalid`).
-        """
-        response = await self._send("GET", _SEARCH_CAPABILITIES_PATH)
-        doors = json_object(response, "search capabilities document").get("doors")
-        if not isinstance(doors, list) or not all(
-            isinstance(door, dict) and isinstance(door.get("name"), str) for door in doors
-        ):
-            raise invalid(response, "search capabilities document")
-        return frozenset(door["name"] for door in doors if door.get("live") is True)
-
-    async def read_stated_scopes(
-        self, *, texts: Sequence[str], first_party: bool = False, v2_enabled: bool = False
-    ) -> tuple[StatedScopeReading, ...]:
-        """The scope each of `texts` states, in order, as Search's reader reads it.
-
-        One call for every text. apis takes at most 64 texts, each at most its
-        `max_query_chars` (apis' capabilities document), and refuses more with
-        `request_invalid`, which the caller keeps its texts under.
-
-        A first-party call uses the publish principal. It goes to
-        `/internal/search/stated-scope` with v2 enabled and to the original
-        `/api/search/stated-scope-read` route with the switch off.
-
-        Raises:
-            LiveApisNotConfigured: `first_party` and the datasets principal is unset.
-            LiveApisError: apis refused the call, or answered a reading count other
-                than one per text or a reading outside the contract
-                (`response_invalid`).
-        """
-        if first_party:
-            response = await self._send(
-                "POST",
-                _STATED_SCOPE_INTERNAL_PATH if v2_enabled else _STATED_SCOPE_FIRST_PARTY_PATH,
-                headers=self._datasets_headers(),
-                json={"texts": list(texts)},
-            )
-        else:
-            response = await self._send("POST", _STATED_SCOPE_PATH, json={"texts": list(texts)})
-        readings = json_object(response, "stated scope answer").get("readings")
-        if not isinstance(readings, list) or len(readings) != len(texts):
-            raise invalid(response, "stated scope answer")
-        read = [stated_scope_reading(reading) for reading in readings]
-        if any(reading is None for reading in read):
-            raise invalid(response, "stated scope answer")
-        return tuple(reading for reading in read if reading is not None)
+    async def read_stated_scopes(self, *, texts: Sequence[str]) -> tuple[StatedScopeReading, ...]:
+        """Read the scope each text states using Search's publish-granted internal route."""
+        response = await self._send(
+            "POST",
+            _STATED_SCOPE_INTERNAL_PATH,
+            headers=self._datasets_headers(),
+            json={"texts": list(texts)},
+        )
+        return parse_stated_scopes(response, count=len(texts))
 
     # Wire.
 
@@ -737,6 +669,17 @@ class LiveApisClient:
         absent = ApisRouteGroupAbsent(method=method, path=path, setting=setting)
         logger.error("%s", absent.detail)
         return absent
+
+
+def parse_stated_scopes(response: httpx2.Response, *, count: int) -> tuple[StatedScopeReading, ...]:
+    """Read the ordered scope answers, one for each submitted text."""
+    readings = json_object(response, "stated scope answer").get("readings")
+    if not isinstance(readings, list) or len(readings) != count:
+        raise invalid(response, "stated scope answer")
+    read = [stated_scope_reading(reading) for reading in readings]
+    if any(reading is None for reading in read):
+        raise invalid(response, "stated scope answer")
+    return tuple(reading for reading in read if reading is not None)
 
 
 def live_refresh_headers(principal: str | None) -> dict[str, str]:

@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 import httpx2
+from common.service.settings import Readers
 from data_mcp.settings import Settings
 from data_mcp.upstream.client import UpstreamClient
 from data_mcp.upstream.graph_v2 import MEMBERS, TYPED_NODES, Page
@@ -36,7 +37,7 @@ async def replay() -> dict[str, Any]:
     async with UpstreamClient(
         settings=Settings(
             dfo_apis_url="https://offline.invalid",
-            v2_graph_enabled=True,
+            api_readers=Readers(native=True),
             # The typed node batch is a first-party read; the capture holds no secret.
             live_refresh_principal="offline-replay",
         ),

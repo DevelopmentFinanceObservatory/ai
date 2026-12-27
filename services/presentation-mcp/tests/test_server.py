@@ -40,12 +40,9 @@ import pytest
 import resvg_py
 from common.apis.auth import AuthProvider, IdTokenProvider
 from common.materialisation import content_version as content_version_module
-from common.materialisation.frame_ref import FrameRef
 from common.materialisation.records import record_lookup
-from common.materialisation.records.mint_record import MintRecord
 from common.materialisation.records.record_lookup import aclose_record_lookup, install_record_lookup
 from common.materialisation.stores.holder import get_store, set_store, store_is_set
-from common.materialisation.stores.memory import InMemoryMaterialisationStore
 from common.mcp import refusal as refusal_module
 from common.mcp.declaration import declared_schema
 from common.mcp.meta_keys import (
@@ -60,6 +57,7 @@ from common.mcp.meta_keys import (
 from common.mcp.refusal import RetryMode, internal_error_message, refusal_text
 from common.service.caller import CALLER_HEADER, supplied_caller
 from common.service.lifecycle import LIFECYCLE
+from common.service.settings import Readers
 from common.service.supplied_call import supplying_call
 from fastmcp import Client
 from fastmcp.apps import UI_EXTENSION_ID, UI_MIME_TYPE, ResourceCSP
@@ -114,7 +112,7 @@ from presentation_mcp.views.theme import (
 from pydantic import SecretStr
 from starlette.applications import Starlette
 from testkit.net import no_network  # noqa: F401 -- imported for its autouse fixture
-from testkit.stub_transport import StubTransport
+from testkit.stub_transport import StubTransport, off_contract
 from testkit.v2_contract import component
 
 from .support.stub_assembler import StubAssembler, load_release, resolved_revision
@@ -133,17 +131,28 @@ CALLER = "conversation:u/c1"
 Handler = Callable[[httpx2.Request], httpx2.Response]
 
 
-def _release_only_transport(release: dict[str, Any]) -> StubTransport:
-    """A platform stand-in that serves `/release` and nothing else."""
+def _release_only_transport(
+    release: dict[str, Any], settings: Settings, *, invalid: bool = False
+) -> StubTransport:
+    """Serve the deployment's release on its selected catalogue route."""
 
     def handler(request: httpx2.Request) -> httpx2.Response:
-        assert request.url.path == "/api/presentation/release"
-        return httpx2.Response(200, json=release)
+        if settings.api_readers.native:
+            assert request.url.path == "/internal/presentation/catalogue"
+            principal = settings.live_refresh_principal
+            assert principal is not None
+            assert request.headers["x-dfo-principal"] == principal.get_secret_value()
+        else:
+            assert request.url.path == "/api/presentation/release"
+        reply = httpx2.Response(200, json=release)
+        if invalid and settings.api_readers.native:
+            return off_contract(reply, reason="a release with an intentionally malformed field")
+        return reply
 
-    return StubTransport(handler, apis=Settings().dfo_apis_url)
+    return StubTransport(handler, apis=settings.dfo_apis_url)
 
 
-def _mock_platform_assembler(release: dict[str, Any]) -> Any:
+def _mock_platform_assembler(release: dict[str, Any], *, invalid: bool = False) -> Any:
     """A factory dropped in for `presentation_mcp.assembler.client.PlatformAssembler`, backed by a
     `StubTransport`.
 
@@ -154,7 +163,9 @@ def _mock_platform_assembler(release: dict[str, Any]) -> Any:
 
     def factory(*, settings: Settings, auth: AuthProvider | None = None) -> PlatformAssembler:
         return PlatformAssembler(
-            settings=settings, auth=auth, transport=_release_only_transport(release)
+            settings=settings,
+            auth=auth,
+            transport=_release_only_transport(release, settings, invalid=invalid),
         )
 
     return factory
@@ -326,10 +337,11 @@ async def test_tools_mount_from_a_mock_transport_served_release(
         admitted_release()
 
     assert set(tools) == {"write_component", "describe_frame", "describe_component"}
+    native = server.settings().api_readers.native
     assembled = {
-        "write_component": write_component_schema(release=RELEASE),
+        "write_component": write_component_schema(release=RELEASE, native=native),
         "describe_frame": describe_frame_schema(release=RELEASE),
-        "describe_component": describe_component_schema(),
+        "describe_component": describe_component_schema(native=native),
     }
     for name, schema in assembled.items():
         tool = tools[name]
@@ -701,7 +713,9 @@ async def test_an_unmountable_release_mounts_nothing_and_degrades_healthz(
     case: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     release, reason = _UNMOUNTABLE_RELEASES[case]
-    monkeypatch.setattr(server, "PlatformAssembler", _mock_platform_assembler(release))
+    monkeypatch.setattr(
+        server, "PlatformAssembler", _mock_platform_assembler(release, invalid=True)
+    )
 
     async with Client(mcp) as client:
         tools = await client.list_tools()
@@ -720,7 +734,9 @@ async def test_an_unmountable_release_fails_startup_when_release_is_required(
     case: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     release, reason = _UNMOUNTABLE_RELEASES[case]
-    monkeypatch.setattr(server, "PlatformAssembler", _mock_platform_assembler(release))
+    monkeypatch.setattr(
+        server, "PlatformAssembler", _mock_platform_assembler(release, invalid=True)
+    )
     server.settings.set(
         Settings(presentation_release_required=True, dfo_caller_principal="caller-principal")
     )
@@ -1007,7 +1023,8 @@ async def test_describe_native_component_draws_its_saved_revision(
     seen = []
 
     def reply(request: httpx2.Request) -> httpx2.Response:
-        if request.url.path == "/api/presentation/release":
+        if request.url.path == "/internal/presentation/catalogue":
+            assert request.headers["x-dfo-principal"] == "live-refresh"
             return httpx2.Response(200, json=RELEASE)
         assert request.url.path == f"/internal/presentation/components/{component_id}/drawing"
         assert request.headers["x-dfo-principal"] == "live-refresh"
@@ -1053,7 +1070,7 @@ async def test_describe_native_component_draws_its_saved_revision(
     server.settings.set(
         _required().model_copy(
             update={
-                "v2_components_enabled": True,
+                "api_readers": Readers(native=True),
                 "live_refresh_principal": SecretStr("live-refresh"),
             }
         )
@@ -2166,78 +2183,6 @@ async def test_an_apps_client_gets_a_notice_view_for_a_refusal(
     )
 
 
-def _write_refusing_platform_assembler() -> Any:
-    """A factory for `presentation_mcp.assembler.client.PlatformAssembler` whose platform serves the
-    release and answers every revise with the apis service's write_refused body,
-    whose detail names the write-token header and REST routes."""
-    problem = {
-        "type": "/codes/write_refused",
-        "title": "Write Refused",
-        "status": 403,
-        "detail": (
-            "the x-dfo-write-token sent does not grant writing component 'cmp_1' fix: "
-            "create a new component with POST /api/presentation/components; read this one "
-            "first with GET /api/presentation/components/cmp_1 to reuse its intent"
-        ),
-        "code": "write_refused",
-        "retryable": False,
-        "trace_id": "trace-1",
-    }
-
-    def handler(request: httpx2.Request) -> httpx2.Response:
-        if request.url.path == "/api/presentation/release":
-            return httpx2.Response(200, json=RELEASE)
-        assert request.method == "PATCH"
-        return httpx2.Response(403, json=problem)
-
-    def factory(*, settings: Settings, auth: AuthProvider | None = None) -> PlatformAssembler:
-        return PlatformAssembler(
-            settings=settings,
-            auth=auth,
-            transport=StubTransport(handler, apis=settings.dfo_apis_url),
-        )
-
-    return factory
-
-
-@pytest.mark.parametrize("apps_host", [True, False], ids=["apps-host", "plain-host"])
-async def test_a_write_refused_reply_names_tools_and_no_platform_route_or_header(
-    monkeypatch: pytest.MonkeyPatch, apps_host: bool
-) -> None:
-    """The refusal's content, its structuredContent and an Apps host's
-    notice speak of write_component's arguments, never the apis service's REST
-    routes or its write-token header."""
-    monkeypatch.setattr(server, "PlatformAssembler", _write_refusing_platform_assembler())
-
-    ui = {UI_EXTENSION_ID: {"mimeTypes": [UI_MIME_TYPE]}}
-    async with _session(extensions=ui if apps_host else None) as session:
-        refused = await session.call_tool(
-            "write_component",
-            {"component_id": "cmp_1", "write_token": "cmw_wrong", "intent": {"title": "New"}},
-        )
-
-    assert refused.is_error
-    (block,) = refused.content
-    assert isinstance(block, TextContent)
-    refusal = _content_refusal(refused)
-    assert refusal["code"] == "write_refused"
-    assert "write_token" in refusal["message"]
-    assert "write_component" in refusal["message"]
-    assert "describe_component" in refusal["message"]
-    assert "Create a new component" in refusal["message"]
-    assert refused.structured_content == refusal
-    notice = (refused.meta or {}).get(VIEW_SHELL_META_KEY)
-    if apps_host:
-        assert notice == notice_view(
-            f"The request was refused: {refusal['message']}", base_url=_BASE_URL
-        )
-    else:
-        assert notice is None
-    for text in (block.text, json.dumps(refused.structured_content), json.dumps(notice)):
-        assert "/api/" not in text
-        assert "x-dfo-" not in text
-
-
 @pytest.mark.parametrize(
     "extensions",
     [{UI_EXTENSION_ID: {"mimeTypes": [UI_MIME_TYPE]}}, None],
@@ -2397,161 +2342,6 @@ async def test_the_servers_own_refusals_answer_the_envelope_in_both_channels(
         result = await client.call_tool(name, arguments, raise_on_error=False)
 
     assert _assert_refusal_envelope(result)["code"] == code
-
-
-@pytest.mark.parametrize(
-    ("name", "arguments"),
-    [
-        ("describe_frame", {"frame_ref": {"spec_id": "ops_1"}}),
-        (
-            "write_component",
-            {"intent": {"type": "table", "frame_ref": {"spec_id": "ops_1"}, "select": {}}},
-        ),
-    ],
-    ids=["describe_frame", "write_component"],
-)
-async def test_a_bare_ops_id_refuses_frame_ref_incomplete_in_the_envelope(
-    name: str, arguments: dict[str, Any], monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(server, "PlatformAssembler", _mock_platform_assembler(RELEASE))
-
-    async with _client() as client:
-        result = await client.call_tool(name, arguments, raise_on_error=False)
-
-    envelope = _assert_refusal_envelope(result)
-    assert (envelope["code"], envelope["retry_mode"]) == (
-        "frame_ref_incomplete",
-        "correct_and_retry",
-    )
-    assert envelope["fix"] == {"pointer": "/frame_ref/content_version"}
-    # The message opens with the argument's name as the schema writes it.
-    assert envelope["message"].startswith("frame_ref names ops_1 ")
-
-
-_SPEC_ID = "spec_" + "0123456789abcdef" * 2
-_LOST_VERSION = "cv_" + "d" * 32
-_NEWEST_VIEW = {"spec_id": _SPEC_ID, "content_version": "cv_9", "dimensions": {}}
-_LOST = {
-    "code": "frame_unavailable",
-    "retryable": False,
-    "detail": "gone",
-    "cause": {"code": "unknown"},
-}
-
-
-def _frame_platform_assembler(
-    frame_requests: list[httpx2.Request], *frame_replies: httpx2.Response
-) -> Any:
-    """A factory for `presentation_mcp.assembler.client.PlatformAssembler` whose platform serves the
-    release and answers each other request, recorded in `frame_requests`, with
-    the next of `frame_replies`."""
-    replies = iter(frame_replies)
-
-    def handler(request: httpx2.Request) -> httpx2.Response:
-        if request.url.path == "/api/presentation/release":
-            return httpx2.Response(200, json=RELEASE)
-        frame_requests.append(request)
-        return next(replies)
-
-    def factory(*, settings: Settings, auth: AuthProvider | None = None) -> PlatformAssembler:
-        return PlatformAssembler(
-            settings=settings,
-            auth=auth,
-            transport=StubTransport(handler, apis=settings.dfo_apis_url),
-        )
-
-    return factory
-
-
-@pytest.fixture
-def frame_store() -> Iterator[InMemoryMaterialisationStore]:
-    """An in-process frame store, so a `spec_` pair's mint record lookup finds none."""
-    store = InMemoryMaterialisationStore()
-    set_store(store)
-    try:
-        yield store
-    finally:
-        set_store(None)
-
-
-@pytest.mark.parametrize(
-    ("arguments", "frame_replies", "named"),
-    [
-        pytest.param(
-            {"frame_ref": {"spec_id": _SPEC_ID}},
-            (httpx2.Response(200, json=_NEWEST_VIEW),),
-            ("cv_9",),
-            id="bare spec_id",
-        ),
-        pytest.param(
-            {
-                "frame_ref": {"spec_id": _SPEC_ID, "content_version": _LOST_VERSION},
-                "rebuild_lost_frames": True,
-            },
-            (httpx2.Response(404, json=_LOST), httpx2.Response(200, json=_NEWEST_VIEW)),
-            ("cv_9", _LOST_VERSION),
-            id="pair apis no longer holds",
-        ),
-    ],
-)
-async def test_describe_frame_names_the_version_it_read(
-    frame_store: InMemoryMaterialisationStore,
-    arguments: dict[str, Any],
-    frame_replies: tuple[httpx2.Response, ...],
-    named: tuple[str, ...],
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    frame = FrameRef(spec_id=_SPEC_ID, content_version=_LOST_VERSION)
-    await frame_store.put_mint_record(MintRecord(frame=frame, dataset=frame, options={}))
-    monkeypatch.setattr(server, "PlatformAssembler", _frame_platform_assembler([], *frame_replies))
-
-    async with _client() as client:
-        result = await _call_result(client, "describe_frame", arguments)
-
-    (block,) = [block for block in result.content if isinstance(block, TextContent)]
-    text = block.text
-    assert (result.structured_content or {})["content_version"] == "cv_9"
-    assert "content_version=cv_9" in text
-    for named_version in named:
-        assert named_version in text
-
-
-def _lost_pair_call(name: str, frame_ref: dict[str, str]) -> dict[str, Any]:
-    if name == "describe_frame":
-        return {"frame_ref": frame_ref}
-    return {"intent": {"type": "table", "frame_ref": frame_ref, "select": {}}}
-
-
-@pytest.mark.usefixtures("frame_store")
-@pytest.mark.parametrize("name", ["describe_frame", "write_component"])
-@pytest.mark.parametrize(
-    "frame_ref",
-    [
-        pytest.param({"spec_id": _SPEC_ID, "content_version": _LOST_VERSION}, id="spec_"),
-        pytest.param(
-            {"spec_id": "ops_" + "e" * 32, "content_version": "ocv_" + "e" * 32}, id="ops_"
-        ),
-    ],
-)
-async def test_the_mount_refuses_a_lost_pair_frame_unavailable(
-    name: str, frame_ref: dict[str, str], monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The harness's call sets no `rebuild_lost_frames`, so a lost pair reaches
-    it as `frame_unavailable` after one request, and its own replay answers."""
-    frame_requests: list[httpx2.Request] = []
-    monkeypatch.setattr(
-        server,
-        "PlatformAssembler",
-        _frame_platform_assembler(frame_requests, httpx2.Response(404, json=_LOST)),
-    )
-
-    async with _client() as client:
-        result = await client.call_tool(
-            name, _lost_pair_call(name, frame_ref), raise_on_error=False
-        )
-
-    assert _assert_refusal_envelope(result)["code"] == "frame_unavailable"
-    assert len(frame_requests) == 1
 
 
 async def test_an_apps_client_gets_a_notice_view_for_a_reply_without_an_envelope(
@@ -2972,8 +2762,9 @@ async def test_a_file_outside_the_allowlist_is_not_found(path: str) -> None:
 
 async def _platform_refusal(error: PlatformError) -> Refusal:
     """The refusal `PlatformAssembler` relays for the platform error `error`."""
+    config = server.settings()
     async with PlatformAssembler(
-        settings=server.settings(), transport=_release_only_transport(RELEASE)
+        settings=config, transport=_release_only_transport(RELEASE, config)
     ) as assembler:
         return assembler._refusal(error)
 

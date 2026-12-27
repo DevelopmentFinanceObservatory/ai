@@ -45,7 +45,6 @@ from common.materialisation.frame_name import KIND_COLUMNS
 from common.materialisation.frame_ref import FrameRef
 from common.materialisation.rendering import root_rendering
 from common.materialisation.stores.holder import get_store
-from common.reading.breakdown_labels import NODES_PATH
 from dfo_analysis_engine.vocabulary.place_type import (
     IDENTITY_KEY_AXES,
     PARTY_ROLES,
@@ -207,7 +206,7 @@ class ReplayedRunner:
     replay key, so a fake of dfo-apis can hold what the runner stored for this
     test alone.
 
-    A graph nodes read (`common.reading.breakdown_labels.NODES_PATH`), which labels a
+    A graph nodes read (`POST /api/graph/nodes`), which labels a
     digest's breakdown cells, answers every dcid as not held, so each cell keeps
     its value, and is kept in `node_reads`. A `/v2` dataset read (route 6) answers
     404 `dataset_unknown` for every id, as dfo-apis answers for the version 1
@@ -225,7 +224,7 @@ class ReplayedRunner:
 
     async def handle(self, request: httpx2.Request) -> httpx2.Response:
         path = request.url.path
-        if path == NODES_PATH:
+        if path == "/api/graph/nodes":
             dcids = json.loads(request.content)["dcids"]
             self.node_reads.append(dcids)
             held = [{"ref": dcid, "status": "not_held"} for dcid in dcids]

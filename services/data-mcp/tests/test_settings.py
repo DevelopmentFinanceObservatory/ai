@@ -12,16 +12,28 @@ _ENV_VARS = (
     "DFO_SITE_ORIGIN",
     "K_SERVICE",
     "V2_GRAPH_ENABLED",
+    "V2_PRESENTATION_ENABLED",
+    "V2_COMPONENTS_ENABLED",
     "LIVE_REFRESH_PRINCIPAL",
+    "GET_DATA_DEADLINE_S",
 )
 
 _clean_env = clean_env(_ENV_VARS)
 
 
+@pytest.fixture(autouse=True)
+def _configured_refresh(monkeypatch: pytest.MonkeyPatch, _clean_env: None) -> None:
+    """Supply the grant for settings checks unrelated to refresh authentication."""
+    monkeypatch.setenv("LIVE_REFRESH_PRINCIPAL", "fixture-refresh")
+
+
 def test_the_typed_graph_needs_the_live_principal(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("V2_GRAPH_ENABLED", "true")
+    for switch in ("V2_GRAPH_ENABLED", "V2_PRESENTATION_ENABLED", "V2_COMPONENTS_ENABLED"):
+        monkeypatch.setenv(switch, "true")
     monkeypatch.setenv("LIVE_REFRESH_PRINCIPAL", " ")
-    with pytest.raises(ValidationError, match="V2_GRAPH_ENABLED"):
+    with pytest.raises(
+        ValidationError, match=r"LIVE_REFRESH_PRINCIPAL must be set.*V2_GRAPH_ENABLED"
+    ):
         Settings()
 
     monkeypatch.setenv("LIVE_REFRESH_PRINCIPAL", "live-refresh")
@@ -84,7 +96,7 @@ def test_get_data_deadline_must_leave_the_direct_budget_time_to_mint(
     """The direct budget's pre-mint work must finish with 50s left, so a deadline of
     50s or less would refuse every call before it minted."""
     monkeypatch.setenv("GET_DATA_DEADLINE_S", "50")
-    with pytest.raises(ValidationError):
+    with pytest.raises(ValidationError, match="get_data_deadline_s"):
         Settings()
 
     monkeypatch.setenv("GET_DATA_DEADLINE_S", "168")

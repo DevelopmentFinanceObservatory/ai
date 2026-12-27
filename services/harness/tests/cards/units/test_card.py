@@ -21,11 +21,11 @@ from common.apis.models import PlaceListing
 from common.service.call_limit import CallDeadline, current_call_deadline, use_call_deadline
 from common.service.caller import in_shared_work
 from common.service.lifecycle import LIFECYCLE
+from common.service.settings import Readers
 from data_mcp.settings import Settings as DataSettings
 from data_mcp.upstream.client import UpstreamClient
 from data_mcp.upstream.holder import set_client as set_data_client
 from harness.cards.charts import binding as chart_binding
-from harness.cards.frames.legacy import derived as derived_frames
 from harness.cards.frames.provenance import (
     CardLineage,
     ProvenanceInput,
@@ -36,14 +36,9 @@ from harness.cards.units import card as card_unit
 from harness.cards.units import changes, moves, place_options
 from harness.cards.units.card import unit_card
 from harness.cards.units.moves import retitled
-from harness.db import version_1
 from harness.pipeline.surface.retrieved import Retrieved
 from harness.plan.search.answer import spec_block_view
 from harness.studio.routes.reads import _read_card_change
-from harness.studio.translate.recording import RecordingExecutor
-from harness.studio.translate.translator import Translator
-from harness.turn.conversation.state import ConversationState
-from harness.wire.frames import component_created
 from harness.wire.units import (
     CardChanges,
     PlaceOption,
@@ -62,7 +57,6 @@ from pydantic import ValidationError
 from testkit import identity_v2, v2_contract
 from testkit.harness.chart_limits import LIMITS, admit
 from testkit.harness.data_mcp_definitions import described_part
-from testkit.harness.turn_driver import unconnected_store
 from testkit.stub_transport import StubTransport, checked_body
 from testkit.v2_contract import check_body, dataset
 
@@ -1684,7 +1678,6 @@ def _sum_node(parameters: Mapping[str, Any], inputs: Mapping[str, Any]) -> dict[
 # The tree node of the one root a sum reads, as the runner stores it
 # (`common.apis.recipe`).
 _ROOT_NODE = {"frame": {"spec_id": _SPEC, "content_version": _CV}, "root": 0}
-_INPUT = {"frame_ref": _ROOT_NODE}
 
 
 def _root(spec_id: str = _SPEC) -> dict[str, Any]:
@@ -1741,7 +1734,7 @@ async def test_a_native_card_uses_the_archived_sum_only_for_its_certified_pair(
             },
         )
 
-    settings = DataSettings(v2_graph_enabled=True, live_refresh_principal="refresh")
+    settings = DataSettings(api_readers=Readers(native=True), live_refresh_principal="refresh")
     async with UpstreamClient(
         settings=settings, transport=StubTransport(reply, apis=settings.dfo_apis_url)
     ) as upstream:
@@ -1759,129 +1752,6 @@ async def test_a_native_card_uses_the_archived_sum_only_for_its_certified_pair(
     else:
         assert total is None
     assert asked == [f"{path}/reference", *([f"{path}/recipe"] if fault != "other-drawing" else [])]
-
-
-@pytest.mark.parametrize(
-    ("recipe", "summed"),
-    [
-        (_sum_recipe(), True),
-        (
-            _sum_recipe(
-                tree=_sum_node(
-                    _SUM
-                    | {
-                        "leave_out": [
-                            _LEFT_OUT
-                            | {
-                                "covered": {
-                                    "country/USA": {"refs": ["country/USA"], "group": False}
-                                }
-                            }
-                        ]
-                    },
-                    {"frame_ref": _ROOT_NODE},
-                )
-            ),
-            True,
-        ),
-        (_sum_recipe(roots=[_root(), _root("spec_" + "f" * 32)]), False),
-        (_sum_recipe(anchor={"period": "2023", "rule": "half", "left_out": []}), False),
-        (
-            _sum_recipe(
-                tree=_sum_node(
-                    {"aggregation": "sum", "group_by": ["financingRecipient"]},
-                    {"frame_ref": _ROOT_NODE},
-                )
-            ),
-            False,
-        ),
-        (
-            _sum_recipe(tree=_sum_node(_SUM | {"aggregation": "mean"}, {"frame_ref": _ROOT_NODE})),
-            False,
-        ),
-        (
-            _sum_recipe(
-                tree=_sum_node(_SUM, {"frame_ref": _sum_node(_SUM, {"frame_ref": _ROOT_NODE})})
-            ),
-            False,
-        ),
-        (
-            _sum_recipe(tree=_sum_node(_SUM | {"anchor_key": "k"}, {"frame_ref": _ROOT_NODE})),
-            False,
-        ),
-        (_sum_recipe(roots=[_root() | {"scope": {"columns": ["party_kind"]}}]), False),
-        (_sum_recipe(tree=_sum_node(_SUM | {"unit": "dcid:CurrencyUSD"}, _INPUT)), True),
-        (
-            _sum_recipe(
-                tree=_sum_node(_SUM | {"unit": {"base": "CurrencyUSD", "year": 2020}}, _INPUT)
-            ),
-            False,
-        ),
-        (
-            _sum_recipe(
-                tree=_sum_node(
-                    _SUM,
-                    {
-                        "frame_ref": _ROOT_NODE
-                        | {"frame": {"spec_id": _OPS[0], "content_version": _OPS[1]}}
-                    },
-                )
-            ),
-            False,
-        ),
-    ],
-    ids=[
-        "one-sum-by-year",
-        "leaves-one-out",
-        "two-roots",
-        "anchor",
-        "no-period",
-        "another-function",
-        "two-nodes",
-        "unknown-parameter",
-        "unknown-root-scope",
-        "unit-ref-pin",
-        "converted-unit-pin",
-        "input-names-another-frame",
-    ],
-)
-async def test_only_one_sum_by_year_of_one_retrieval_can_change(
-    monkeypatch: pytest.MonkeyPatch, recipe: dict[str, Any], summed: bool
-) -> None:
-    """A card on a derived frame reads its recipe once, and changes only when
-    the recipe is one `aggregate` sum by year over the card's one retrieval:
-    the card then reads the retrieval as a plain card does, keeping the sum,
-    and stores it where a release that reads no sum finds no arguments."""
-    read: list[object] = []
-
-    async def recipe_of(ref: object) -> dict[str, Any]:
-        read.append(ref)
-        return recipe
-
-    monkeypatch.setattr(card_unit, "derived_recipe", recipe_of)
-    lineage = _lineage(_OPS)
-
-    total = await card_unit.read_summed_frame(lineage)
-    card = unit_card(_component(_OPS[0]), lineage, total=total)
-
-    assert len(read) == 1
-    assert (card is not None) is summed
-    if card is not None:
-        recorded = recipe["tree"]["op_spec"]["parameters"]
-        sent = recorded | ({"leave_out": [_LEFT_OUT]} if "leave_out" in recorded else {})
-        assert (card.spec_id, card.args, card.total) == (
-            _SPEC,
-            {},
-            card_unit.SummedFrame(
-                frame=_OPS,
-                root=(_SPEC, _CV),
-                served=(_SPEC, _CV),
-                parameters=sent,
-            ),
-        )
-        stored = card.as_json()
-        assert "args" not in stored
-        assert card_unit.UnitCard.from_json(stored) == card
 
 
 def _f91b184f_from_json(stored: Any) -> tuple[str, dict[str, Any]] | None:
@@ -1980,135 +1850,6 @@ def test_a_card_drawing_a_copy_stored_with_its_arguments_at_the_top_level_reads_
     assert card_unit.UnitCard.from_json(stored) == card_unit.UnitCard(
         spec_id=_SPEC, args=_ARGS, dataset_id=_COPY, places=places
     )
-
-
-_RECORDED_SUM = json.loads(
-    (Path(__file__).parents[2] / "fixtures" / "cards" / "recorded_summed_manifest.json").read_text()
-)
-
-
-async def test_the_recorded_sum_of_health_aid_to_kenya_reads_as_one_sum_by_year(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """The recorded manifest of the sum by year and recipient of health aid
-    to Kenya. Its tree names each node's frame, the root node's
-    among them, and its root is stored under a pair of its own beside the
-    pair the data API serves (`dataset`). The card's lineage holds the
-    retrieval under the frame key the harness recorded for it
-    (`cv_28dd…`), a third pair. The card reads it as one sum of that
-    retrieval, matched by the served pair, and keeps the served pair to
-    describe it by."""
-    manifest = _RECORDED_SUM
-    tree, (root,) = manifest["recipe"]["tree"], manifest["recipe"]["roots"]
-    assert tree["inputs"]["frame_ref"] == {"root": 0, "frame": root["frame"]}
-    assert root["frame"] != root["dataset"]
-    ops = (manifest["spec_id"], manifest["content_version"])
-    stored = (root["frame"]["spec_id"], root["frame"]["content_version"])
-    served = (root["dataset"]["spec_id"], root["dataset"]["content_version"])
-
-    async def manifest_of(ref: Any) -> dict[str, Any]:
-        assert (ref.spec_id, ref.content_version) == ops
-        return manifest
-
-    monkeypatch.setattr(derived_frames, "read_derived_manifest", manifest_of)
-    retrieval = version_result(version_facts(dataset=served[0], version=served[1]))
-    keyed = (served[0], "cv_28dd5e9a76102736b2088a5eb928979a")
-    assert keyed not in {stored, served}
-    lineage = CardLineage(
-        component_id="cmp_1", frame=ops, lineage=(ProvenanceInput(*keyed, retrieval),)
-    )
-
-    total = await card_unit.read_summed_frame(lineage)
-
-    assert total == card_unit.SummedFrame(
-        frame=ops, root=stored, served=served, parameters=tree["op_spec"]["parameters"]
-    )
-
-
-_PLAN_SUM_CARD = json.loads(
-    (Path(__file__).parents[2] / "fixtures" / "cards" / "recorded_plan_sum_card.json").read_text()
-)
-
-
-@pytest.mark.xfail(
-    strict=True,
-    reason="summed frame recipe: the recorded derived manifest's root names the version 1 "
-    "pair its retrieval was served under, which a converted lineage serves under the /v2 "
-    "dataset; sums on /v2 are a route 5 derive, not yet built",
-)
-async def test_a_plan_runs_recorded_sum_offers_its_years_and_its_one_recipient(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """A plan run drew the sum by year of health aid to Kenya. The runner
-    recorded the retrieval it summed under a frame pair of its own, which
-    differs from the lineage's frame key and from the store's, and all three
-    name the pair the data API serves. The card is read as the plan path reads it
-    (`read_summed_frame`, then `harness.studio.translate.translator.Translator._changeable_card`)
-    and offers
-    its years and its one recipient."""
-    recorded = _PLAN_SUM_CARD
-    manifest = recorded["derived_manifest"]
-    (root,) = manifest["recipe"]["roots"]
-    (stored,) = lineage_from_json(recorded["lineage"])
-    # The lineage as a load converts it: its dataset imported to a `/v2` dataset.
-    imported = "spec_" + "9" * 32
-    member = ProvenanceInput(
-        imported,
-        stored.content_version,
-        version_1.version_result(
-            stored.manifest, dataset_id=imported, aliases={str(stored.spec_id): imported}
-        ),
-    )
-    assert (member.spec_id, member.content_version) != tuple(root["frame"].values())
-    assert member.served_ref == root["dataset"]
-    ops = (manifest["spec_id"], manifest["content_version"])
-
-    async def manifest_of(ref: Any) -> dict[str, Any]:
-        assert (ref.spec_id, ref.content_version) == ops
-        return manifest
-
-    monkeypatch.setattr(derived_frames, "read_derived_manifest", manifest_of)
-    component = recorded["component"]
-    lineage = CardLineage(component_id=component["component_id"], frame=ops, lineage=(member,))
-    # The recorded resolve block's dataset, its recipient and the years it holds, as
-    # the block of a route 4 part describing it.
-    recorded_block = recorded["search_block"]
-    held = recorded_block["resolved"]["years_with_data"]
-    block = _part_block(
-        recorded_block["spec_id"],
-        _KENYA,
-        years=(held["start_year"], held["end_year"]),
-    )
-    conversation = ConversationState(conversation_id="c1")
-    conversation.turn.specs = {block["spec_id"]: block}
-    translator = Translator(
-        conversation=conversation,
-        recorder=RecordingExecutor(_no_call, store=unconnected_store()),
-        places=True,
-    )
-    created = component_created(component, step_id="s1")
-
-    card = translator._changeable_card(
-        component,
-        lineage,
-        created=created,
-        intent=recorded["stored_intent"],
-        total=await card_unit.read_summed_frame(lineage),
-    )
-
-    assert card is not None and created.card_changes is not None
-    window = created.card_changes.window
-    drawn = component["fact_summary"]["window"]
-    assert window is not None
-    assert (str(window.start_year), str(window.end_year)) == (drawn["start"], drawn["end"])
-    (places,) = created.card_changes.places or ()
-    assert [place.id for place in places.chosen] == recorded_block["definition"]["identity"][
-        "entities"
-    ]["destination"]
-
-
-async def _no_call(*, tool: str, args: dict[str, Any], **_: Any) -> dict[str, Any]:
-    raise AssertionError(f"no tool call expected, got {tool}")
 
 
 async def test_a_card_on_its_retrievals_own_frame_reads_no_recipe(

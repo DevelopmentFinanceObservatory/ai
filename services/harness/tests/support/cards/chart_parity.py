@@ -336,7 +336,7 @@ class Surfaces:
 
 
 # The flags the deployed assistant sets, which read frames and store cards through `/v2`.
-_DEPLOYED_FLAGS = ("V2_PRESENTATION_ENABLED", "V2_COMPONENTS_ENABLED")
+_DEPLOYED_FLAGS = ("V2_GRAPH_ENABLED", "V2_PRESENTATION_ENABLED", "V2_COMPONENTS_ENABLED")
 # The secrets those flags' requests carry, each read from the environment by a recording,
 # which refuses without one, and given a stand-in by a replay, which sends nothing.
 PRINCIPALS = ("LIVE_REFRESH_PRINCIPAL", "DFO_CALLER_PRINCIPAL")

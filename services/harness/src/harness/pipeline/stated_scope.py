@@ -1,6 +1,6 @@
 """The provider scope the user's words state, read by Search, for `propose_plan`'s admission.
 
-Search's reader (`POST /api/search/stated-scope`, `common.apis.client.LiveApisClient.read_stated_scopes`)
+Search's stated-scope reader (`common.apis.client.LiveApisClient.read_stated_scopes`)
 reads a text's scope words with no model and no graph: the provider option it states, at
 most one, whether it asks for a total, and every provider option it names.
 `read_stated_scope` reads the turn's words (`harness.pipeline.surface.context.current_user_message`)
@@ -57,6 +57,7 @@ from common.apis.auth import apis_auth_provider
 from common.apis.client import LiveApisClient
 from common.apis.errors import LiveApisError
 from common.apis.models import StatedScopeReading
+from common.service.settings import readers
 
 from harness.pipeline.results import Outcome, ProblemCode, problem
 from harness.pipeline.surface.context import current_user_message
@@ -207,12 +208,10 @@ class ApisStatedScopeReader:
         client: LiveApisClient,
         *,
         first_party: bool = False,
-        v2_enabled: bool = False,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self._client = client
         self._first_party = first_party
-        self._v2_enabled = v2_enabled
         self._clock = clock
         self._served: bool | None = None
         self._served_expires = float("-inf")
@@ -220,16 +219,18 @@ class ApisStatedScopeReader:
 
     async def __call__(self, texts: Sequence[str]) -> Sequence[TextReading]:
         """Search's readings of `texts`, in order."""
+        native = readers().native
         try:
-            readings = await self._client.read_stated_scopes(
-                texts=texts, first_party=self._first_party, v2_enabled=self._v2_enabled
-            )
+            if native:
+                readings = await self._client.read_stated_scopes(texts=texts)
+            else:
+                from common.apis.legacy.search import read_legacy_stated_scopes  # noqa: PLC0415 -- load the rollback reader on its own path
+
+                readings = await read_legacy_stated_scopes(
+                    self._client, texts=texts, first_party=self._first_party
+                )
         except LiveApisError as exc:
-            if (
-                (self._v2_enabled and self._first_party)
-                or exc.status != _NOT_SERVED_STATUS
-                or await self._route_served()
-            ):
+            if native or exc.status != _NOT_SERVED_STATUS or await self._route_served():
                 raise
             if not self._not_served_logged:
                 self._not_served_logged = True
@@ -249,8 +250,10 @@ class ApisStatedScopeReader:
         retryable refusal; any other reads as served, so the route's 404 stands."""
         if self._clock() < self._served_expires and self._served is not None:
             return self._served
+        from common.apis.legacy.search import read_legacy_search_doors  # noqa: PLC0415 -- capability discovery belongs to rollback
+
         try:
-            doors = await self._client.read_search_doors()
+            doors = await read_legacy_search_doors(self._client)
         except LiveApisError as exc:
             logger.error(
                 "stated scope route answered 404 and the search capabilities document "
@@ -282,13 +285,12 @@ def apis_stated_scope_reader(
     base_url: str,
     first_party_principal: str | None = None,
     first_party: bool = False,
-    v2_enabled: bool = False,
 ) -> ApisStatedScopeReader:
     """The reader of dfo-apis at `base_url` (`DFO_APIS_URL`), with the Cloud Run ID
     token `common.apis.auth.apis_auth_provider` mints.
 
-    First-party calls need the publish grant and use the internal route when
-    `v2_enabled`. A missing principal raises `LiveApisNotConfigured`."""
+    Native and first-party rollback calls need the publish grant. A missing
+    principal raises `LiveApisNotConfigured`."""
     return ApisStatedScopeReader(
         LiveApisClient(
             base_url=base_url,
@@ -298,7 +300,6 @@ def apis_stated_scope_reader(
             max_attempts=_READ_ATTEMPTS,
         ),
         first_party=first_party,
-        v2_enabled=v2_enabled,
     )
 
 

@@ -719,7 +719,9 @@ def start_harness(
         "DATABASE_URL": database_url,
         "PRESENTATION_PUBLIC_URL": f"{base}/mcp/presentation",
         "MCP_API_TOKEN": token,
+        "V2_GRAPH_ENABLED": "true" if v2_presentation else "false",
         "V2_PRESENTATION_ENABLED": "true" if v2_presentation else "false",
+        "V2_COMPONENTS_ENABLED": "true" if v2_presentation else "false",
     }
     # The harness refuses to start on a model it has no surface for, and the
     # .env names today's models. Public /mcp calls no model, so the commit's own

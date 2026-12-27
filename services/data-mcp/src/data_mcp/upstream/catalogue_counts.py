@@ -20,7 +20,6 @@ from pydantic import BaseModel, ConfigDict
 
 from data_mcp.upstream.holder import get_client
 
-CATALOGUE_ROUTE = "/api/search/catalogue"
 _V2_CATALOGUE_ROUTE = "/internal/search/catalogue"
 
 # What a model reads in place of the counts when the catalogue could not be read.
@@ -78,8 +77,14 @@ async def read_catalogue_counts(
         ValueError: The body did not match the route's shape.
     """
     client = get_client()
-    route = _V2_CATALOGUE_ROUTE if client.v2_graph_enabled else CATALOGUE_ROUTE
-    response = await client.request("GET", route, route=route, retry=False, deadline=deadline)
+    if client.api_readers.native:
+        response = await client.request(
+            "GET", _V2_CATALOGUE_ROUTE, route=_V2_CATALOGUE_ROUTE, retry=False, deadline=deadline
+        )
+    else:
+        from data_mcp.legacy.sources import read_counts  # noqa: PLC0415 -- load the rollback reader on its own path
+
+        response = await read_counts(client, deadline=deadline)
     body = _CatalogueBody.model_validate(response.json())
     return body.catalogue_version, body.counts
 
@@ -96,7 +101,6 @@ def counts_sentence(counts: CatalogueCounts) -> str:
 
 
 __all__ = [
-    "CATALOGUE_ROUTE",
     "COUNTS_UNAVAILABLE",
     "CatalogueCounts",
     "counts_sentence",

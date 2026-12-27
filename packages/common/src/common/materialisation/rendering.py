@@ -8,7 +8,7 @@ the frame's rendering: a `groupby` sums them and `without_party_totals` cuts the
 `runner.tree.record_spec_reads` for the Spec roots a runner recipe read, and
 presentation-mcp's `assembler.refusals._record_moved_pair` for a record a frame refresh
 moved. dfo-apis names the frame of every file a mint lists, so a pair with no stored
-record reads through its name (`record_lookup.named_record`). A pair neither names is
+record reads through its name (`records.legacy.named_record`). A pair neither names is
 one whose rendering nobody can state.
 
 `FrameRendering` states how a root of the frame is read from a record that stands. What

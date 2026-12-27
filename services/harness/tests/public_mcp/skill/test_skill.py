@@ -5,9 +5,9 @@ from __future__ import annotations
 
 import hashlib
 import json
-import logging
 import re
 from collections.abc import Callable, Mapping
+from importlib.resources import files
 from typing import Any
 
 import httpx2
@@ -42,7 +42,7 @@ from harness.public_mcp.skill.generate import (
     fill,
     worked_plans,
 )
-from harness.public_mcp.skill.serve import SOURCE_SKILL_SHADOWED, DfoSkill
+from harness.public_mcp.skill.serve import DfoSkill
 from harness.public_mcp.tools.chart.reply import show_instruction
 from harness.public_mcp.tools.steps.macros import macro_handlers
 from harness.public_mcp.tools.steps.run import VersionFrame
@@ -60,13 +60,7 @@ from ...support.public_mcp.public_mcp_server import (  # noqa: F401  # fixtures
     serve_recorded_release,
 )
 from ...support.public_mcp.public_mcp_skills import (
-    SKILL_CATALOGUE,
-    SKILL_MD,
-    SKILL_REFERENCE,
-    SKILL_REFERENCE_MD,
     extension_request,
-    skill_entry,
-    skills_api,
     skills_upstream,
 )
 
@@ -279,15 +273,20 @@ async def test_skill_md_is_its_pinned_prose_and_its_front_matter_parses(
     assert data_mcp_skill_entry(bundle.as_skill())["frontmatter"] == FRONTMATTER
 
 
-@pytest.mark.parametrize("native", [False, True])
-async def test_the_chart_tool_and_the_skill_say_how_long_a_repeat_returns_one_chart(
-    native: bool, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """dfo-apis replays a `/v2` create for 24 hours, so a promise past that is made only
-    with `V2_COMPONENTS_ENABLED` off."""
-    if native:
-        monkeypatch.setenv("V2_COMPONENTS_ENABLED", "true")
-        monkeypatch.setenv("LIVE_REFRESH_PRINCIPAL", "principal-secret")
+@pytest.fixture
+def native_readers(monkeypatch: pytest.MonkeyPatch) -> None:
+    for switch in ("V2_GRAPH_ENABLED", "V2_PRESENTATION_ENABLED", "V2_COMPONENTS_ENABLED"):
+        monkeypatch.setenv(switch, "true")
+    monkeypatch.setenv("LIVE_REFRESH_PRINCIPAL", "principal-secret")
+
+
+@pytest.mark.usefixtures("native_readers")
+async def test_the_chart_tool_and_the_skill_say_how_long_a_repeat_returns_one_chart() -> None:
+    """The chart and skill state the native create's 24-hour replay window."""
+    await _assert_chart_repeat_window(native=True)
+
+
+async def _assert_chart_repeat_window(*, native: bool) -> None:
     read = await read_catalogue(CHILDREN, shape=public_tool)
     (operations,) = [f for f in build_skill(read).files if f.path == OPERATIONS_FILE]
     async with Client(build_combined_mcp(settings=Settings(mcp_api_token=TOKEN))) as client:
@@ -323,86 +322,45 @@ def test_a_template_and_its_parts_must_agree(
         fill("{{a}}", values)
 
 
-async def test_mcp_advertises_and_serves_the_skill_beside_the_skills_api_ones(
+@pytest.mark.usefixtures("native_readers")
+async def test_mcp_lists_the_dfo_skill_and_describes_a_bundled_guide(
     running_lifespan: Callable[..., Any],
     mounted_mcp_transport: Callable[..., StreamableHttpTransport],
     pg_database_url: str,
 ) -> None:
     app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token=TOKEN))
+    requests: list[str] = []
 
-    with skills_upstream(skills_api):
-        async with running_lifespan(app):
-            transport = mounted_mcp_transport(app, COMBINED, token=TOKEN)
-            async with Client(transport, mode="2026-07-28") as client:
-                listed = await extension_request(client, "skills/list")
-                resources = [str(r.uri) for r in await client.list_resources()]
-                loaded = await client.call_tool("describe", {"ref": "skill:dfo"})
-                other = await client.call_tool(
-                    "get_methodology", {"skill_id": "oda-concepts"}, raise_on_error=False
-                )
+    def no_upstream(request: httpx2.Request) -> httpx2.Response:
+        requests.append(request.url.path)
+        raise AssertionError(f"bundled Skills accessed {request.url.path}")
 
-    # The Skills API's listings name its advertised skill, `oda-guide`, alone; its
-    # `oda-concepts` still reads by id.
-    assert [entry["uri"] for entry in listed["skills"]] == [
-        _DFO_SKILL_MD,
-        "skill://oda-guide/SKILL.md",
-    ]
+    with skills_upstream(no_upstream):
+        async with (
+            running_lifespan(app),
+            Client(mounted_mcp_transport(app, COMBINED, token=TOKEN), mode="2026-07-28") as client,
+        ):
+            listed = await extension_request(client, "skills/list")
+            resources = [str(resource.uri) for resource in await client.list_resources()]
+            loaded = await client.call_tool("describe", {"ref": "skill:dfo"})
+            guide = await client.call_tool("get_methodology", {"skill_id": "oda-concepts"})
+
+    assert requests == []
+    assert [entry["uri"] for entry in listed["skills"]] == [_DFO_SKILL_MD]
     assert [uri for uri in resources if uri.startswith("skill://")] == [
-        "skill://oda-guide/SKILL.md",
-        "skill://oda-guide/_manifest",
         _DFO_SKILL_MD,
         "skill://dfo/_manifest",
     ]
     assert not loaded.is_error
-    # `get_methodology` reads past the front matter, and its file list names the call
-    # under the name `/mcp` lists.
-    body = SKILL_MD[len(frontmatter_block(SKILL_MD) or "") :].lstrip("\n")
-    assert other.content[0].text == (
-        f"{body}\n"
-        'Files in this skill; read one with get_methodology(skill_id="oda-concepts", path=…):\n'
-        f"- {SKILL_REFERENCE} ({len(SKILL_REFERENCE_MD.encode())} B)"
-    )
-
-
-async def test_a_skills_api_skill_named_dfo_is_listed_once_as_the_parents(
-    running_lifespan: Callable[..., Any],
-    mounted_mcp_transport: Callable[..., StreamableHttpTransport],
-    pg_database_url: str,
-    caplog: pytest.LogCaptureFixture,
-    logging_configured: None,
-) -> None:
-    def upstream(request: httpx2.Request) -> httpx2.Response:
-        if request.url.path == "/api/skills":
-            dfo = skill_entry("dfo", attached=False, advertised=True)
-            dfo["frontmatter_text"] = dfo["frontmatter_text"].replace("oda-concepts", "dfo")
-            catalogue = [*SKILL_CATALOGUE, dfo]
-            return httpx2.Response(
-                200,
-                json={"skills": catalogue, "warnings": []},
-                headers={"cache-control": "public, max-age=60"},
-            )
-        return skills_api(request)
-
-    app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token=TOKEN))
-
-    with (
-        caplog.at_level(logging.WARNING, logger="harness.public_mcp.skill.serve"),
-        skills_upstream(upstream),
-    ):
-        async with running_lifespan(app):
-            transport = mounted_mcp_transport(app, COMBINED, token=TOKEN)
-            async with Client(transport, mode="2026-07-28") as client:
-                listed = await extension_request(client, "skills/list")
-                resources = [str(r.uri) for r in await client.list_resources()]
-
-    uris = [entry["uri"] for entry in listed["skills"]]
-    assert uris.count(_DFO_SKILL_MD) == 1
-    assert uris[0] == _DFO_SKILL_MD
-    assert [uri for uri in resources if uri.startswith("skill://dfo/")] == [
-        _DFO_SKILL_MD,
-        "skill://dfo/_manifest",
-    ]
-    assert SOURCE_SKILL_SHADOWED in [r.getMessage() for r in caplog.records]
+    assert not guide.is_error
+    bundle = files("data_mcp.skills").joinpath("guides")
+    main = bundle.joinpath("oda-concepts/SKILL.md").read_text(encoding="utf-8")
+    body = main[len(frontmatter_block(main) or "") :].lstrip("\n")
+    assert guide.content[0].text.startswith(body)
+    assert 'get_methodology(skill_id="oda-concepts", path=…)' in guide.content[0].text
+    reference = "references/core-oda.md"
+    size = len(bundle.joinpath("oda-concepts", reference).read_bytes())
+    assert f"- {reference} ({size / 1024:.1f} KB)" in guide.content[0].text
 
 
 async def test_every_read_of_the_skill_serves_the_same_text(
@@ -412,24 +370,23 @@ async def test_every_read_of_the_skill_serves_the_same_text(
 ) -> None:
     app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token=TOKEN))
 
-    with skills_upstream(skills_api):
-        async with (
-            running_lifespan(app),
-            Client(mounted_mcp_transport(app, COMBINED, token=TOKEN), mode="2026-07-28") as client,
-        ):
-            [resource] = await client.read_resource(_DFO_SKILL_MD)
-            [operations] = await client.read_resource(f"skill://dfo/{OPERATIONS_FILE}")
-            loaded = await client.call_tool("describe", {"ref": "skill:dfo"})
-            file = await client.call_tool("describe", {"ref": "skill:dfo/SKILL.md"})
-            got = await extension_request(client, "skills/get", uri=_DFO_SKILL_MD)
-            missing = await client.call_tool(
-                "describe", {"ref": "skill:dfo/references/none.md"}, raise_on_error=False
-            )
-            # `get_methodology` reads the methodology guides alone, and names the call
-            # that reads this one.
-            refused = await client.call_tool(
-                "get_methodology", {"skill_id": "dfo"}, raise_on_error=False
-            )
+    async with (
+        running_lifespan(app),
+        Client(mounted_mcp_transport(app, COMBINED, token=TOKEN), mode="2026-07-28") as client,
+    ):
+        [resource] = await client.read_resource(_DFO_SKILL_MD)
+        [operations] = await client.read_resource(f"skill://dfo/{OPERATIONS_FILE}")
+        loaded = await client.call_tool("describe", {"ref": "skill:dfo"})
+        file = await client.call_tool("describe", {"ref": "skill:dfo/SKILL.md"})
+        got = await extension_request(client, "skills/get", uri=_DFO_SKILL_MD)
+        missing = await client.call_tool(
+            "describe", {"ref": "skill:dfo/references/none.md"}, raise_on_error=False
+        )
+        # `get_methodology` reads the methodology guides alone, and names the call
+        # that reads this one.
+        refused = await client.call_tool(
+            "get_methodology", {"skill_id": "dfo"}, raise_on_error=False
+        )
 
     assert isinstance(resource, mt.TextResourceContents)
     assert isinstance(operations, mt.TextResourceContents)

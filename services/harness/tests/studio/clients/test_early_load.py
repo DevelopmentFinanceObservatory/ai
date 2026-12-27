@@ -8,7 +8,7 @@ import asyncio
 import logging
 import random
 import re
-from collections.abc import Awaitable, Callable, Iterator
+from collections.abc import AsyncIterator, Awaitable, Callable
 from typing import Any, override
 
 import harness.pipeline.surface.tool_surface as surface_module
@@ -33,6 +33,7 @@ from harness.studio.clients.executor import McpExecutor
 from testkit.clock import FakeClock, until
 
 from ...support.pipeline.version_results import version_facts, version_result
+from .test_executor import _timing_for_writes
 
 _SPEC = "spec_" + "1" * 32
 _OTHER = "spec_" + "2" * 32
@@ -156,14 +157,17 @@ class _Turn:
 
 
 @pytest.fixture(autouse=True)
-def _segment() -> Iterator[None]:
+async def _segment(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[None]:
     tokens = [
         (current_conversation_id, current_conversation_id.set("principal/conversation")),
         (current_early_loads, current_early_loads.set(None)),
     ]
-    yield
-    for variable, token in tokens:
-        variable.reset(token)  # ty: ignore[invalid-argument-type] -- each token is its variable's
+    try:
+        async with _timing_for_writes(monkeypatch):
+            yield
+    finally:
+        for variable, token in tokens:
+            variable.reset(token)  # ty: ignore[invalid-argument-type] -- each token is its variable's
 
 
 async def _today(monkeypatch: pytest.MonkeyPatch) -> tuple[dict[str, Any], Any]:

@@ -114,7 +114,7 @@ async def _placed(
 ) -> tuple[Read | None, ToolRefusal | None]:
     """What `ref` was read from where it is a `/v2` frame, else `None`, with the refusal of a
     read that could not tell."""
-    v2_enabled = runner_holder.get().v2_graph_enabled
+    v2_enabled = runner_holder.get().api_readers.native
     if _bare(ref, newest):
         dataset = await _v2_dataset(ref.spec_id, v2_enabled=v2_enabled)
         return (None, dataset) if isinstance(dataset, ToolRefusal) else (dataset, None)

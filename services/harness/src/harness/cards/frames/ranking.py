@@ -118,7 +118,7 @@ async def _dataset_of(frame: FrameRef) -> FrameRef | None:
     if not OPS_ID.fullmatch(frame.spec_id):
         return frame
     client = data_client()
-    if not client.v2_graph_enabled:
+    if not client.api_readers.native:
         return None
     held = certified_saved_frame(frame.spec_id, frame.content_version)
     return held or await read_saved_frame(client, frame)

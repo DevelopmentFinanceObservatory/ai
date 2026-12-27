@@ -4,10 +4,11 @@ place a process reads a settings class that module-level tools reach."""
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
+from dataclasses import dataclass
 from typing import Any, Self
 from urllib.parse import urlsplit
 
-from pydantic import Field, SecretStr, field_validator, model_validator
+from pydantic import Field, InstanceOf, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -77,6 +78,71 @@ def require_live_refresh_principal(
         )
 
 
+_ACCESSORS: list[SettingsAccessor[Any]] = []
+
+
+class SettingsAccessor[S]:
+    """This process's one `S`, read from the environment on the first call and kept.
+    `set(value)` holds `value` in its place, for a test; `set(None)` drops it, so the
+    next call reads the environment again.
+
+    An object that keeps what it read and is built and dropped on its own schedule, such
+    as a lazily built client in a `common.service.holder.Holder`, reads `S()` when it is
+    built, so the object and its settings share one lifecycle
+    (`data_mcp.upstream.holder`, `analysis_mcp.runner.derived`)."""
+
+    def __init__(self, read: Callable[[], S]) -> None:
+        self._read = read
+        self._value: S | None = None
+        _ACCESSORS.append(self)
+
+    def __call__(self) -> S:
+        if self._value is None:
+            self._value = self._read()
+        return self._value
+
+    def set(self, value: S | None) -> None:
+        self._value = value
+
+
+def reset_settings() -> None:
+    """Drop what every accessor holds. The workspace conftest calls it around each test."""
+    for accessor in _ACCESSORS:
+        accessor.set(None)
+
+
+@dataclass(frozen=True, slots=True)
+class Readers:
+    """One API generation for Graph, dataset frames, and presentation."""
+
+    native: bool
+
+
+class _ReaderSettings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore", hide_input_in_errors=True)
+    v2_graph_enabled: bool = False
+    v2_presentation_enabled: bool = False
+    v2_components_enabled: bool = False
+
+    @model_validator(mode="after")
+    def _consistent_readers(self) -> Self:
+        if not (
+            self.v2_graph_enabled == self.v2_presentation_enabled == self.v2_components_enabled
+        ):
+            raise ValueError(
+                "V2_GRAPH_ENABLED, V2_PRESENTATION_ENABLED and V2_COMPONENTS_ENABLED "
+                "must all be on or all be off so a chart reads one generation of frames."
+            )
+        return self
+
+
+def _readers() -> Readers:
+    return Readers(native=_ReaderSettings().v2_graph_enabled)
+
+
+readers = SettingsAccessor(_readers)
+
+
 class BaseServiceSettings(BaseSettings):
     """Env-driven config shared by every dfo-ai service.
 
@@ -108,6 +174,7 @@ class BaseServiceSettings(BaseSettings):
         env_file=".env", extra="ignore", case_sensitive=False, hide_input_in_errors=True
     )
 
+    api_readers: InstanceOf[Readers] = Field(default_factory=readers, exclude=True)
     port: int = 8080
     model_name: str = "gemini-3.8-flash"
     langfuse_public_key: str | None = None
@@ -135,7 +202,6 @@ class FrameServiceSettings(BaseServiceSettings):
     """
 
     max_frame_rows: int = 250_000
-    v2_graph_enabled: bool = False
     live_refresh_principal: SecretStr | None = None
 
     _blank_live_refresh_principal_is_unset = field_validator(
@@ -145,7 +211,7 @@ class FrameServiceSettings(BaseServiceSettings):
     @model_validator(mode="after")
     def _typed_graph_has_its_principal(self) -> Self:
         require_live_refresh_principal(
-            self.live_refresh_principal, flags={"V2_GRAPH_ENABLED": self.v2_graph_enabled}
+            self.live_refresh_principal, flags={"V2_GRAPH_ENABLED": self.api_readers.native}
         )
         return self
 
@@ -158,36 +224,3 @@ class FrameServiceSettings(BaseServiceSettings):
                 "could never run; lower MAX_FRAME_ROWS or raise FRAME_ROWS_IN_FLIGHT_MAX"
             )
         return self
-
-
-_ACCESSORS: list[SettingsAccessor[Any]] = []
-
-
-class SettingsAccessor[S: BaseSettings]:
-    """This process's one `S`, read from the environment on the first call and kept.
-    `set(value)` holds `value` in its place, for a test; `set(None)` drops it, so the
-    next call reads the environment again.
-
-    An object that keeps what it read and is built and dropped on its own schedule, such
-    as a lazily built client in a `common.service.holder.Holder`, reads `S()` when it is
-    built, so the object and its settings share one lifecycle
-    (`data_mcp.upstream.holder`, `analysis_mcp.runner.derived`)."""
-
-    def __init__(self, read: Callable[[], S]) -> None:
-        self._read = read
-        self._value: S | None = None
-        _ACCESSORS.append(self)
-
-    def __call__(self) -> S:
-        if self._value is None:
-            self._value = self._read()
-        return self._value
-
-    def set(self, value: S | None) -> None:
-        self._value = value
-
-
-def reset_settings() -> None:
-    """Drop what every accessor holds. The workspace conftest calls it around each test."""
-    for accessor in _ACCESSORS:
-        accessor.set(None)

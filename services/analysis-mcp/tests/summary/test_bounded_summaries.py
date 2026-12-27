@@ -27,7 +27,6 @@ from typing import Any
 import pytest
 from analysis_mcp.digest.header import digest_cells, render_summary_digest
 from analysis_mcp.digest.rank import render_rank_digest
-from analysis_mcp.runner.legacy.client import _unread_summary
 from analysis_mcp.summary.checks import VerbSummary, result_facts
 from analysis_mcp.summary.models import AggregateFacts, Bounded, EntityRank, RankFacts, ShareOfFacts
 from dfo_client_contract.analysis_summary import (
@@ -321,24 +320,6 @@ def test_rank_blocks_must_fit_the_calls_partitions() -> None:
     ]
     block["omitted_partition_count"] = unnamed
     _refused(widened)
-
-
-def test_a_partition_cut_breach_surfaces_its_code() -> None:
-    """The refusal carries spec-kit's code in its context, and the reason the runner
-    client states names it."""
-    widened = _stamped("rank_partitioned_many")
-    (block,) = widened["bounded"]["rank_blocks"]
-    named = block["omitted_partitions"]
-    unnamed = block["omitted_partition_count"] - len(named)
-    block["partitions"] = [*block["partitions"], *named]
-    block["omitted_partitions"] = []
-    block["omitted_partition_count"] = unnamed
-    with pytest.raises(ValidationError) as caught:
-        VerbSummary.parse(widened)
-
-    (error,) = caught.value.errors()
-    assert error["ctx"]["code"] == "partition_cut_invalid"
-    assert "partition_cut_invalid" in _unread_summary(caught.value)
 
 
 # Of each list a reduction cuts, a field no cut reads.

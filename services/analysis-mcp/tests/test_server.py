@@ -6,20 +6,15 @@ import copy
 import json
 import logging
 import os
+from importlib.util import find_spec
 from pathlib import Path
 from typing import Any
 
 import httpx2
-import jsonschema
 import pytest
 from analysis_mcp import server
 from analysis_mcp.frames.seed import SeededFixtures, seed_fixture_store
 from analysis_mcp.runner import verbs
-from analysis_mcp.runner.legacy import resolve_anchor as tools_resolve_anchor
-from analysis_mcp.runner.legacy.resolve_anchor import (
-    RESOLVE_ANCHOR_OUTPUT_SCHEMA,
-    RESOLVE_ANCHOR_VERSION,
-)
 from analysis_mcp.runner.verbs import FOLLOWS_TREE
 from analysis_mcp.server import _build_store, _lifespan, _with_internal_error_backstop, mcp
 from analysis_mcp.settings import Settings
@@ -69,64 +64,16 @@ async def test_every_verb_declares_its_implementation_version_and_output_schema(
     """
     tools = {tool.name: tool for tool in await mcp.list_tools(run_middleware=False)}
     # Each tool that is no verb states its own result and version.
-    anchor_tool = tools.pop("resolve_anchor")
+    if find_spec("analysis_mcp.runner.legacy") is not None:
+        tools.pop("resolve_anchor")
     calculation_tool = tools.pop("calculate")
 
-    assert anchor_tool.version == RESOLVE_ANCHOR_VERSION
-    assert anchor_tool.output_schema == RESOLVE_ANCHOR_OUTPUT_SCHEMA
     assert calculation_tool.version == CALCULATE_VERSION
     assert calculation_tool.output_schema == VERB_OUTPUT_SCHEMA
     assert set(tools) == set(IMPLEMENTATION_VERSIONS)
     for tool in tools.values():
         assert tool.version == IMPLEMENTATION_VERSIONS[tool.name]
         assert tool.output_schema == VERB_OUTPUT_SCHEMA
-
-
-async def test_a_real_successful_calls_structured_content_validates_against_its_schema(
-    handles: SeededFixtures,
-) -> None:
-    """The check the MCP client runs on every successful call
-    (`mcp.client.session`'s own `structuredContent`/`outputSchema`
-    validation), reproduced directly against a real call's payload.
-    """
-    async with Client(server.mcp) as client:
-        result = await client.call_tool(
-            "aggregate", {"frame_ref": handles.plain_single_unit, "aggregation": "sum"}
-        )
-
-    assert result.is_error is False
-    jsonschema.validate(result.structured_content, VERB_OUTPUT_SCHEMA)
-    assert result.structured_content["role_keys"] == []
-
-
-@pytest.mark.parametrize(
-    ("tool_name", "args", "field", "expected"),
-    [
-        (
-            "aggregate",
-            {"aggregation": "sum", "group_by": ["reporter"]},
-            "role_keys",
-            ["reporter"],
-        ),
-        ("rank", {"rank_by": ["reporter"], "aggregation": "sum"}, "role_keys", ["reporter"]),
-        ("join", None, "stat_var_count", 2),
-    ],
-    ids=["aggregate-by-entity", "rank-axis", "join-stat-var-count"],
-)
-async def test_a_verb_result_states_its_role_keys_and_stat_var_count(
-    handles: SeededFixtures,
-    tool_name: str,
-    args: dict[str, object] | None,
-    field: str,
-    expected: object,
-) -> None:
-    call_args = (
-        _join_args(handles) if args is None else {"frame_ref": handles.plain_single_unit, **args}
-    )
-    async with Client(server.mcp) as client:
-        result = await client.call_tool(tool_name, call_args)
-
-    assert result.structured_content[field] == expected
 
 
 @pytest.mark.parametrize(
@@ -146,22 +93,6 @@ async def test_calculate_refuses_calls_that_form_no_calculation(
 
     assert result.is_error is True
     assert result.structured_content["code"] == "op_spec_invalid"
-
-
-async def test_a_refusal_still_returns_its_own_payload(handles: SeededFixtures) -> None:
-    """A refusal never goes through `VerbResult`/`VERB_OUTPUT_SCHEMA` --
-    the MCP client validates `structuredContent` against `outputSchema` on
-    success only, so a refusal's own payload shape is unconstrained by it.
-    """
-    async with Client(server.mcp) as client:
-        result = await client.call_tool(
-            "rank",
-            {"frame_ref": handles.plain_single_unit, "rank_by": ["reporter"]},
-            raise_on_error=False,
-        )
-
-    assert result.is_error is True
-    assert result.structured_content["code"] == "role_ambiguous"
 
 
 async def test_entity_parameter_schema_declares_an_optional_object() -> None:
@@ -364,7 +295,6 @@ _IN_PROCESS_TWINS = {
     "sum_of": tools_sum_of.sum_of,
     "quotient_of": tools_quotient_of.quotient_of,
     "calculate": tools_calculate.calculate,
-    "resolve_anchor": tools_resolve_anchor.resolve_anchor,
 }
 # The tools that run no verb of their own, so take none of the verbs' flags.
 _NO_VERBS = {"calculate", "resolve_anchor"}
@@ -396,14 +326,22 @@ async def test_registered_tool_definitions_match_the_snapshot() -> None:
         if written != _TOOL_SCHEMAS.read_text():
             _TOOL_SCHEMAS.write_text(written)
             pytest.fail(f"rewrote {_TOOL_SCHEMAS.name}; review its diff and run again")
-    assert registered == json.loads(_TOOL_SCHEMAS.read_text())
+    expected = json.loads(_TOOL_SCHEMAS.read_text())
+    if find_spec("analysis_mcp.runner.legacy") is None:
+        expected.pop("resolve_anchor")
+    assert registered == expected
 
 
 async def test_every_registered_tool_keeps_its_in_process_twins_schema_and_description() -> None:
     """The registered tools compute on the runner under the arguments and
     docstring of the in-process functions, so a caller sees the same tools."""
     twins = FastMCP(name="in-process")
-    for name, fn in _IN_PROCESS_TWINS.items():
+    in_process = dict(_IN_PROCESS_TWINS)
+    if find_spec("analysis_mcp.runner.legacy") is not None:
+        from analysis_mcp.runner.legacy.resolve_anchor import resolve_anchor  # noqa: PLC0415 -- rollback tool
+
+        in_process["resolve_anchor"] = resolve_anchor
+    for name, fn in in_process.items():
         twins.add_tool(declared_tool(Tool.from_function(fn, name=name)))
     async with Client(twins) as twin_client, Client(mcp) as client:
         expected = {tool.name: tool for tool in await twin_client.list_tools()}
@@ -426,7 +364,7 @@ async def test_every_registered_tool_keeps_its_in_process_twins_schema_and_descr
     # `place_level` and `rebuild_lost_frames` are the registered tools' own: one
     # builds a runner filter step, the other rebuilds a frame the runner lost.
     assert leveled == {"aggregate", "rank", "share_of"}
-    assert rebuilding == set(_IN_PROCESS_TWINS) - _NO_VERBS
+    assert rebuilding == set(in_process) - _NO_VERBS
 
 
 @pytest.mark.parametrize(("verb_fn", "verb_name"), [(aggregate, "aggregate"), (compare, "compare")])

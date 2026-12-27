@@ -258,7 +258,7 @@ async def _sum_recipe_pair(
     if requested is None or not requested[0].startswith(OP_SPEC_HASH_PREFIX):
         return None
     client = data_client()
-    if not client.v2_graph_enabled:
+    if not client.api_readers.native:
         return None
     try:
         ref = FrameRef(spec_id=requested[0], content_version=requested[1])

@@ -17,8 +17,8 @@ import logging
 import random
 import ssl
 import time
-from collections.abc import Awaitable, Callable, Iterator, Mapping
-from contextlib import contextmanager
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterator, Mapping
+from contextlib import asynccontextmanager, contextmanager
 from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
@@ -28,7 +28,6 @@ import harness.pipeline.surface.tool_surface as surface_module
 import httpx2
 import mcp.types as mt
 import pytest
-from analysis_mcp.runner.derived import DerivedUnread
 from common.materialisation.frame_ref import FrameRef
 from common.materialisation.stores.holder import set_store as set_frame_store
 from common.materialisation.stores.memory import InMemoryMaterialisationStore
@@ -49,6 +48,7 @@ from common.service.caller import (
     current_mcp_client,
     current_turn,
 )
+from common.service.settings import Readers
 from common.service.supplied_call import HARNESS_MCP_CLIENT, supplied_progress
 from common.telemetry import tracing as telemetry
 from common.telemetry.mcp_middleware import (
@@ -57,7 +57,6 @@ from common.telemetry.mcp_middleware import (
     from_harness,
 )
 from data_mcp.definitions.holder import set_store as set_definition_store
-from data_mcp.definitions.protocol import DefinitionStoreUnavailable
 from data_mcp.get_data import admission as mint_admission
 from data_mcp.search import answer_route
 from data_mcp.search import tool as search_tool
@@ -97,9 +96,7 @@ from harness.server import create_app
 from harness.settings import Settings
 from harness.studio.clients import executor as mcp_client
 from harness.studio.clients import resolver as resolver_
-from harness.studio.clients import resolver as resolver__
 from harness.studio.clients import summaries
-from harness.studio.clients import summaries as summaries_
 from harness.studio.clients.executor import McpExecutor
 from harness.studio.clients.resolver import McpResolver, _McpTimeoutError, _raise_call_tool_error
 from harness.studio.clients.summaries import (
@@ -468,9 +465,9 @@ def _serve(monkeypatch: pytest.MonkeyPatch, server: FastMCP) -> None:
 
 
 @pytest.fixture
-def scripted_presentation_client(
+async def scripted_presentation_client(
     monkeypatch: pytest.MonkeyPatch,
-) -> Callable[[list[Any]], _ScriptedMcpClient]:
+) -> AsyncIterator[Callable[[list[Any]], _ScriptedMcpClient]]:
     """Makes every child answer as a `_ScriptedMcpClient` that answers `script`,
     one result per call, and returns it."""
 
@@ -479,7 +476,50 @@ def scripted_presentation_client(
         _answer_with(monkeypatch, client)
         return client
 
-    return _install
+    async with _timing_for_writes(monkeypatch):
+        yield _install
+
+
+@asynccontextmanager
+async def _timing_for_writes(
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    window: dict[str, Any] | None = None,
+    saved: Mapping[tuple[str, str], FrameRef] | None = None,
+) -> AsyncIterator[list[str]]:
+    """Certify fixed native frame pairs for a card test with a scripted child."""
+    asked: list[str] = []
+
+    def answer(request: httpx2.Request) -> httpx2.Response:
+        assert request.method == "GET"
+        assert dict(request.url.params) == {"expand": "timing"}
+        assert request.headers["x-dfo-principal"] == "refresh"
+        root, dataset, versions, version, resource = request.url.path.rsplit("/", 4)
+        assert (root, versions, resource) == (
+            "/internal/presentation/datasets",
+            "versions",
+            "reference",
+        )
+        asked_ref = FrameRef(spec_id=dataset, content_version=version)
+        canonical = (saved or {}).get((dataset, version), asked_ref)
+        assert canonical.spec_id.startswith("spec_")
+        assert canonical.content_version.startswith("cv_")
+        asked.append(request.url.path)
+        return httpx2.Response(
+            200,
+            json={
+                "dataset": canonical.spec_id,
+                "version": canonical.content_version,
+                "timing": {"periods": [], "window": window},
+            },
+        )
+
+    data = DataMcpSettings(api_readers=Readers(native=True), live_refresh_principal="refresh")
+    async with UpstreamClient(
+        settings=data, transport=StubTransport(answer, apis=data.dfo_apis_url)
+    ) as client:
+        monkeypatch.setattr("harness.cards.rolling.cards.data_client", lambda: client)
+        yield asked
 
 
 def _tool_result(body: dict[str, Any], *, meta: dict[str, Any] | None = None) -> SimpleNamespace:
@@ -892,52 +932,16 @@ async def test_a_revise_changing_only_the_select_is_held_to_the_window_it_resolv
     assert result["refusal"]["fix"] == {"period": "2023"}
 
 
-class _UnreachableDefinitions:
-    """A definition store whose backend cannot be reached."""
-
-    async def get(self, spec_id: str, *, schema_version: int) -> None:
-        raise DefinitionStoreUnavailable(spec_id)
-
-
-@pytest.mark.parametrize(
-    ("store", "code", "message"),
-    [
-        pytest.param("held", HarnessCode.RELATIVE_PERIOD_ON_CLOSED_WINDOW, None, id="held"),
-        pytest.param(
-            "missing",
-            "frame_unavailable",
-            resolver__.WINDOW_UNKNOWN_MESSAGE,
-            id="nothing-held",
-        ),
-        pytest.param(
-            "unreachable",
-            "service_unavailable",
-            resolver__.WINDOW_PENDING_MESSAGE,
-            id="store-unreachable",
-        ),
-    ],
-)
-async def test_a_card_after_a_restart_meets_the_closed_window(
+async def test_a_card_after_restart_uses_the_certified_window(
     scripted_presentation_client: Callable[[list[Any]], _ScriptedMcpClient],
-    store: str,
-    code: str,
-    message: str | None,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """An executor that never saw the frame fetched, as after a restart or on another
-    instance, reads the frame's window from the stored definition. A relative period on a
-    definition ending at 2020 is refused before any write. With no stored object stating
-    the window the card is refused in Studio's words for a window not known, and with a
-    store that cannot be read in its words for one to ask about again shortly."""
     frame_ref = {"spec_id": "spec_" + "1" * 32, "content_version": "cv_" + "1" * 32}
-    closed = {"kind": "range", "start_year": 2010, "end_year": 2020}
     client = scripted_presentation_client([])
-    set_definition_store(
-        _UnreachableDefinitions()
-        if store == "unreachable"
-        else WindowDefinitions(closed, held=store == "held")
-    )
-    try:
-        result = await McpExecutor(settings=Settings())(
+    async with _timing_for_writes(monkeypatch, window={"kind": "range", "to": 2020}) as asked:
+        result = await McpExecutor(
+            settings=Settings(api_readers=Readers(native=True), live_refresh_principal="refresh")
+        )(
             tool="write_component",
             args={
                 "intent": {
@@ -947,17 +951,17 @@ async def test_a_card_after_a_restart_meets_the_closed_window(
                         "start": {"anchor": "latest", "offset": -4},
                         "end": {"anchor": "latest", "offset": 0},
                     },
-                }
+                },
             },
         )
-    finally:
-        set_definition_store(None)
 
-    assert client.calls == []
     assert result["outcome"] == "refusal"
-    assert result["refusal"]["code"] == code
-    if message is not None:
-        assert result["refusal"]["message"] == message
+    assert result["refusal"]["code"] == HarnessCode.RELATIVE_PERIOD_ON_CLOSED_WINDOW
+    assert client.calls == []
+    assert asked == [
+        f"/internal/presentation/datasets/{frame_ref['spec_id']}/versions/"
+        f"{frame_ref['content_version']}/reference"
+    ]
 
 
 async def test_the_executor_refuses_a_write_whose_result_carries_no_resolved_revision(
@@ -1049,10 +1053,10 @@ class _CardLineages:
         return None
 
 
-_FRAME_F = {"spec_id": "ops_" + "6" * 32, "content_version": "ocv_" + "6" * 32}
+_FRAME_F = {"spec_id": "spec_" + "6" * 32, "content_version": "cv_" + "6" * 32}
 _KEY_F = (_FRAME_F["spec_id"], _FRAME_F["content_version"])
 # A frame no card was drawn from.
-_FRAME_G = {"spec_id": "ops_" + "b" * 32, "content_version": "ocv_" + "b" * 32}
+_FRAME_G = {"spec_id": "spec_" + "b" * 32, "content_version": "cv_" + "b" * 32}
 
 
 def _cited(ref: Mapping[str, str], source: str) -> dict[str, Any]:
@@ -1258,20 +1262,15 @@ async def test_a_card_whose_resolved_frame_the_store_lacks_reads_it_once_after_t
 
 async def test_a_card_drawn_after_a_restore_states_the_warnings_its_frames_step_raised(
     scripted_presentation_client: Callable[[list[Any]], _ScriptedMcpClient],
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A card drawn on frame F, whose step raised `reporters_summed`, commits
     that warning with its lineage. A second card on F, drawn by an executor
     whose store lacks F, restores the stored lineage and states the warning
-    when the read of F's derived-manifest warnings fails."""
+    even without a saved derivation in the materialisation store."""
     scripted_presentation_client([_written_on_f("cmp_1"), _written_on_f("cmp_2")])
     current_conversation_key.set(("principal", current_conversation_id.get()))
     conversation = current_conversation_id.get()
 
-    async def read_warnings(ref: FrameRef) -> list[dict[str, Any]]:
-        raise DerivedUnread(code="upstream_error", retryable=True, detail="no answer")
-
-    monkeypatch.setattr(summaries_, "derived_warnings", read_warnings)
     drawn = _drawn_on_f()
     lineage_f = drawn.get(conversation=conversation, **_FRAME_F)
     assert lineage_f is not None
@@ -1554,71 +1553,6 @@ async def test_the_executor_relays_a_platform_write_refusal_as_a_service_refusal
     assert "comparable_units_required" in refusal["advice"]
 
 
-async def test_describe_frame_refuses_a_frame_whose_recipe_read_may_mend_as_transient(
-    scripted_presentation_client: Callable[[list[Any]], _ScriptedMcpClient],
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """Whether a derived frame rolls is unknown while its recipe read fails in a
-    way a retry may mend, so the description is refused as a transient failure of
-    the description, not of a card."""
-
-    async def unread(ref: Any) -> None:
-        raise DerivedUnread(code="upstream_error", retryable=True, detail="dfo-apis timed out")
-
-    monkeypatch.setattr("harness.cards.rolling.cards.derived_recipe", unread)
-    scripted_presentation_client([_tool_result({"columns": []}) for _ in range(5)])
-    # The executor retries a refusal of this mode; the sleeps are not waited.
-    executor = McpExecutor(settings=Settings(), sleep=_Sleeps())
-    frame_ref = {"spec_id": "ops_" + "1" * 32, "content_version": "ocv_" + "1" * 32}
-
-    result = await executor(tool="describe_frame", args={"frame_ref": frame_ref})
-
-    assert result["outcome"] == "refusal"
-    refusal = result["refusal"]
-    assert (refusal["code"], refusal["retry_mode"]) == (
-        "transient_unavailable",
-        "retry_after_delay",
-    )
-    assert "card" not in refusal["message"]
-
-
-async def test_describe_frame_refuses_a_rolling_frame_with_no_anchor_as_a_card_on_it(
-    scripted_presentation_client: Callable[[list[Any]], _ScriptedMcpClient],
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """A rolling recipe with a null anchor is refused for good to a card written
-    on it (`RollingCards.frame`), and its description meets the same refusal."""
-    spec = "spec_" + "a" * 32
-    root = {"spec_id": spec, "content_version": "cv_" + "1" * 32}
-    recipe = {
-        "tree": {
-            "op_spec": {
-                "verb": "filter",
-                "parameters": {"rolling": {"population": [{"spec_id": spec, "bindings": {}}]}},
-            },
-            "inputs": {"frame_ref": {"root": 0, "frame": root}},
-        },
-        "roots": [{"dataset": root, "frame": root, "options": {}}],
-        "anchor": None,
-    }
-
-    async def anchorless(ref: Any) -> dict[str, Any]:
-        del ref
-        return recipe
-
-    monkeypatch.setattr("harness.cards.rolling.cards.derived_recipe", anchorless)
-    scripted_presentation_client([_tool_result({"columns": []})])
-    executor = McpExecutor(settings=Settings())
-    frame_ref = {"spec_id": "ops_" + "1" * 32, "content_version": "ocv_" + "1" * 32}
-
-    result = await executor(tool="describe_frame", args={"frame_ref": frame_ref})
-
-    assert result["outcome"] == "refusal"
-    assert result["refusal"]["code"] == "rolling_replay_refused"
-    written = await executor(tool="write_component", args={"intent": {"frame_ref": frame_ref}})
-    assert written["refusal"]["code"] == result["refusal"]["code"]
-
-
 @pytest.mark.parametrize("code", ["version_withdrawn", "version_expired", "identity_quarantined"])
 async def test_studio_preserves_exact_saved_frame_refusal_and_sends_no_write(
     scripted_presentation_client: Callable[[list[Any]], _ScriptedMcpClient],
@@ -1636,13 +1570,19 @@ async def test_studio_preserves_exact_saved_frame_refusal_and_sends_no_write(
         asked.append(request.url.path)
         return v2_contract.problem_response(code)
 
-    data_settings = DataMcpSettings(v2_graph_enabled=True, live_refresh_principal="refresh")
+    data_settings = DataMcpSettings(
+        api_readers=Readers(native=True), live_refresh_principal="refresh"
+    )
     presentation = scripted_presentation_client([_tool_result({"columns": []})])
     async with UpstreamClient(
         settings=data_settings, transport=StubTransport(reply, apis=data_settings.dfo_apis_url)
     ) as data:
         monkeypatch.setattr("harness.cards.rolling.cards.data_client", lambda: data)
-        executor = McpExecutor(settings=Settings())
+        executor = McpExecutor(
+            settings=Settings(
+                api_readers=data_settings.api_readers, live_refresh_principal="refresh"
+            )
+        )
         described = await executor(tool="describe_frame", args={"frame_ref": frame})
         written = await executor(tool="write_component", args={"intent": {"frame_ref": frame}})
 
@@ -1875,107 +1815,10 @@ _LEAVES_OUT_ITALY = {"code": "leave_out_notes", "severity": "info", "message": "
 _COVERAGE_GAP = {"code": "coverage_gap", "severity": "warn", "message": "2023 is provisional"}
 
 
-_READ_FAILS = DerivedUnread(code="upstream_error", retryable=True, detail="no answer")
-
-
 def _warned(ref: Mapping[str, str], warnings: list[dict[str, Any]]) -> dict[str, Any]:
     """`get_data`'s result for the version `ref` names, raising `warnings`."""
     facts = version_facts(dataset=ref["spec_id"], version=ref["content_version"], warnings=warnings)
     return version_result(facts)
-
-
-@pytest.mark.parametrize(
-    ("retrieval_warnings", "recorded", "served", "codes"),
-    [
-        pytest.param([], [], [_REPORTERS_SUMMED], ["reporters_summed"], id="frame-warns"),
-        pytest.param([_COVERAGE_GAP], [], [], ["coverage_gap"], id="frame-warns-none"),
-        pytest.param(
-            [_REPORTERS_SUMMED, _COVERAGE_GAP],
-            [],
-            [_REPORTERS_SUMMED],
-            ["reporters_summed", "coverage_gap"],
-            id="both-raise-the-code",
-        ),
-        pytest.param([_COVERAGE_GAP], [], _READ_FAILS, ["coverage_gap"], id="read-fails"),
-        pytest.param(
-            [_COVERAGE_GAP],
-            [_REPORTERS_SUMMED],
-            _READ_FAILS,
-            ["coverage_gap", "reporters_summed"],
-            id="read-fails-step-raised",
-        ),
-        pytest.param(
-            [],
-            [_REPORTERS_SUMMED],
-            [_REPORTERS_SUMMED],
-            ["reporters_summed"],
-            id="step-and-manifest-raise-the-code",
-        ),
-        pytest.param(
-            [_COVERAGE_GAP],
-            [_REPORTERS_SUMMED, _ONE_YEAR_MEMBERS],
-            [],
-            ["one_year_members", "coverage_gap", "reporters_summed"],
-            id="one-year-members-first",
-        ),
-        pytest.param(
-            [],
-            [_LEAVES_OUT_FRANCE, _LEAVES_OUT_ITALY],
-            [_LEAVES_OUT_FRANCE],
-            ["leave_out_notes", "leave_out_notes"],
-            id="notes-on-two-sums",
-        ),
-    ],
-)
-async def test_a_card_over_a_derived_frame_states_the_warnings_its_manifest_serves(
-    monkeypatch: pytest.MonkeyPatch,
-    caplog: pytest.LogCaptureFixture,
-    retrieval_warnings: list[dict[str, Any]],
-    recorded: list[dict[str, Any]],
-    served: list[dict[str, Any]] | DerivedUnread,
-    codes: list[str],
-) -> None:
-    """A card over an analysis (`ops_`) frame states the warnings dfo-apis serves
-    in the frame's derived manifest, then those the step that produced the
-    frame raised, after its retrievals' own, each code and message once, reading the
-    manifest once. That a change rests on one-year members comes before them all. A failed
-    read still renders the card, with its retrievals'
-    warnings and the step's, and logs the frame."""
-    retrieval = {"spec_id": "spec_" + "1" * 32, "content_version": "cv_" + "1" * 32}
-    derived = {"spec_id": "ops_" + "2" * 32, "content_version": "ocv_" + "2" * 32}
-    store = ProvenanceStore()
-    conversation = current_conversation_id.get()
-    store.put(
-        conversation=conversation, manifest=_warned(retrieval, retrieval_warnings), **retrieval
-    )
-    assert store.alias(
-        conversation=conversation,
-        sources=[(retrieval["spec_id"], retrieval["content_version"])],
-        warnings=recorded,
-        **derived,
-    )
-    reads: list[FrameRef] = []
-
-    async def read_manifest(ref: FrameRef) -> dict[str, Any]:
-        reads.append(ref)
-        if isinstance(served, DerivedUnread):
-            raise served
-        return {"recipe": None, "warnings": served}
-
-    monkeypatch.setattr("harness.cards.frames.legacy.derived.read_derived_manifest", read_manifest)
-    executor = McpExecutor(settings=Settings(), provenance=store)
-    envelope = resolved_revision("line_chart", component_id="cmp_1", revision=1, frame_ref=derived)
-
-    with caplog.at_level(logging.WARNING, logger=summaries.logger.name):
-        component = await _assembled_component(
-            executor, reply={"component_id": "cmp_1", "revision": 1}, envelope=envelope
-        )
-
-    assert component is not None
-    assert [warning["code"] for warning in component["provenance"]["warnings"]] == codes
-    assert reads == [FrameRef.model_validate(derived)]
-    logged = [record for record in caplog.records if derived["spec_id"] in record.getMessage()]
-    assert bool(logged) is isinstance(served, DerivedUnread)
 
 
 async def test_a_card_gives_each_reason_members_were_left_out_as_its_step_words_it() -> None:
@@ -2040,7 +1883,7 @@ async def test_a_card_gives_each_reason_members_were_left_out_as_its_step_words_
     ]
 
 
-async def test_a_card_over_a_retrieval_frame_reads_no_derived_manifest(
+async def test_a_card_over_a_retrieval_frame_reads_no_derived_version(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     retrieval = {"spec_id": "spec_" + "1" * 32, "content_version": "cv_" + "1" * 32}
@@ -2051,10 +1894,10 @@ async def test_a_card_over_a_retrieval_frame_reads_no_derived_manifest(
         **retrieval,
     )
 
-    async def read_manifest(ref: FrameRef) -> dict[str, Any]:
-        raise AssertionError(f"read the derived manifest of {ref}")
+    def read_apis() -> None:
+        pytest.fail("a retrieval does not read remote derivation facts")
 
-    monkeypatch.setattr("harness.cards.frames.legacy.derived.read_derived_manifest", read_manifest)
+    monkeypatch.setattr(summaries, "data_client", read_apis)
     executor = McpExecutor(settings=Settings(), provenance=store)
     envelope = resolved_revision(
         "line_chart", component_id="cmp_1", revision=1, frame_ref=retrieval
@@ -2075,7 +1918,7 @@ async def test_a_card_drawn_from_a_derived_frame_names_the_retrieval_behind_it(
     the turn it drew the retrieval's spec, the one the datasets door serves,
     and not the derived frame's own."""
     retrieval = {"spec_id": "spec_" + "1" * 32, "content_version": "cv_" + "1" * 32}
-    derived = {"spec_id": "ops_" + "2" * 32, "content_version": "ocv_" + "2" * 32}
+    derived = {"spec_id": "spec_" + "2" * 32, "content_version": "cv_" + "2" * 32}
     store = ProvenanceStore()
     conversation = current_conversation_id.get()
     store.put(
@@ -2110,7 +1953,7 @@ async def test_a_card_over_a_derived_frame_counts_that_frames_stat_vars() -> Non
     card over the retrieval's own frame counts the 461 its version result states."""
     store, root_envelope, facts = _assembled_summary(drawn=1, resolved=461, series_cut=0)
     root = root_envelope["provenance"]["inputs"][0]
-    derived = {"spec_id": "ops_" + "2" * 32, "content_version": "ocv_" + "2" * 32}
+    derived = {"spec_id": "spec_" + "2" * 32, "content_version": "cv_" + "2" * 32}
     linked = store.alias(
         conversation=current_conversation_id.get(),
         sources=[(root["spec_id"], root["content_version"])],
@@ -3145,7 +2988,7 @@ async def test_one_turn_sends_each_child_what_its_readers_read(
     recorder = _ChildSees()
     heard: list[ProgressReport] = []
 
-    async with running_lifespan(app):
+    async with running_lifespan(app), _timing_for_writes(monkeypatch):
         current_conversation_id.set(_PARITY_CONVERSATION)
         current_turn_id.set(_PARITY_TURN)
         servers = (data_mcp, presentation_mcp_server.mcp)

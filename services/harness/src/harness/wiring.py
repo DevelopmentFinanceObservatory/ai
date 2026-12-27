@@ -10,6 +10,9 @@ from __future__ import annotations
 import logging
 from typing import Any
 
+from common.apis.auth import apis_auth_provider
+from common.apis.client import LiveApisClient
+
 from harness.agents.host.adapter import PlannerAdapter
 from harness.agents.models.settings import AgentSettings
 from harness.agents.planner.entry_ends import PlannerAdapterError
@@ -52,6 +55,51 @@ def build_planner(
     )
 
 
+_VERSION = "/internal/presentation/datasets/{id}/versions/{cv}"
+_REQUIRED_READS = {
+    "/internal/graph/nodes": "getTypedNodes",
+    "/internal/graph/names": "resolveTypedNames",
+    "/internal/graph/codes": "resolveTypedCodes",
+    "/internal/search/catalogue": "getSearchCatalogue",
+    "/internal/search/stated-scope": "readStatedScope",
+    "/internal/presentation/catalogue": "getPresentationCatalogue",
+    "/internal/presentation/components/{id}/drawing": "getComponentDrawing",
+    f"{_VERSION}/drawing": "getVersionDrawing",
+    f"{_VERSION}/reference": "getSavedFrameReference",
+    f"{_VERSION}/recipe": "getSavedRecipe",
+}
+
+
+async def probe_readers(client: LiveApisClient) -> None:
+    """Check the operations this deployment mounts, then exercise both service grants."""
+    path = "/v2/openapi.json"
+    document = (await client.request("GET", path, route=path)).json()
+    paths = document.get("paths") if isinstance(document, dict) else None
+    if not isinstance(paths, dict):
+        raise RuntimeError("The API returned no mounted routes at /v2/openapi.json")
+    for route, operation in _REQUIRED_READS.items():
+        method = "post" if operation == "readStatedScope" else "get"
+        item = paths.get(route)
+        offered = item.get(method) if isinstance(item, dict) else None
+        if not isinstance(offered, dict) or offered.get("operationId") != operation:
+            raise RuntimeError(f"The assistant needs {operation} at {method.upper()} {route}")
+    await client.read_stated_scopes(texts=["total ODA"])
+    await client.check_refresh_grant()
+
+
+async def check_api_readers(settings: Settings) -> None:
+    if settings.api_readers.native:
+        async with LiveApisClient(
+            base_url=settings.dfo_apis_url,
+            auth=apis_auth_provider(base_url=settings.dfo_apis_url),
+            datasets_principal=settings.datasets_first_party_principal,
+            live_refresh_principal=settings.live_refresh_principal,
+            read_timeout_s=5.0,
+            max_attempts=2,
+        ) as client:
+            await probe_readers(client)
+
+
 def build_stated_scope_reader(settings: Settings) -> ApisStatedScopeReader:
     """The reader of dfo-apis' first-party stated-scope route at `settings.dfo_apis_url`
     (`DFO_APIS_URL`). Build it once for the process and close it at shutdown
@@ -69,7 +117,6 @@ def build_stated_scope_reader(settings: Settings) -> ApisStatedScopeReader:
         base_url=settings.dfo_apis_url,
         first_party_principal=principal,
         first_party=True,
-        v2_enabled=settings.v2_graph_enabled,
     )
 
 
@@ -116,4 +163,10 @@ def _handed_back(exc: PlannerAdapterError) -> dict[str, Any]:
     return {"refused": {"text": str(exc), "code": exc.refusal.get("code")}}
 
 
-__all__ = ["build_planner", "build_stated_scope_reader", "handing_back_planner_failures"]
+__all__ = [
+    "build_planner",
+    "build_stated_scope_reader",
+    "check_api_readers",
+    "handing_back_planner_failures",
+    "probe_readers",
+]

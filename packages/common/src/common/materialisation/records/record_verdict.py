@@ -54,6 +54,7 @@ from common.materialisation.stores.holder import (
     frame_mint_record,
 )
 from common.service.lifecycle import LIFECYCLE
+from common.service.settings import readers
 
 # The verdict of each frame pair read in the call running now, `None` outside one
 # (`lookups_for_call`). Work several requests join starts with none
@@ -199,6 +200,7 @@ async def frame_verdict(
     """The verdict of reading the record of the frame `{spec_id, content_version}`
     (`holder.frame_mint_record`), or the one read earlier in the call
     (`lookups_for_call`). A failed read is logged on `logger`, the first reader's own."""
+    v2_enabled = readers().native or v2_enabled
     held = call_verdicts.get()
     if held is None:
         return verdict_of(

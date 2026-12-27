@@ -241,7 +241,7 @@ if find_spec("analysis_mcp.runner.legacy") is not None:
             )
         )
     )
-elif not settings().v2_graph_enabled:
+elif not settings().api_readers.native:
     raise RuntimeError("The legacy analysis runner is required with V2_GRAPH_ENABLED off.")
 
 # `calculate` answers as the last verb it runs does.

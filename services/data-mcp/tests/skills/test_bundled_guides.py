@@ -5,8 +5,10 @@ import json
 from importlib.resources import files
 
 import pytest
+from common.service.holder import Holder
 from data_mcp.settings import Settings, settings
 from data_mcp.skills import client
+from data_mcp.upstream import holder
 
 
 def test_bundle_matches_public_provenance() -> None:
@@ -27,14 +29,18 @@ async def test_local_guides_list_and_read_without_a_skills_upstream(
     monkeypatch: pytest.MonkeyPatch,
     enabled: str,
 ) -> None:
-    monkeypatch.setenv(enabled.upper(), "true")
+    if enabled == "v2_graph_enabled":
+        for switch in ("V2_GRAPH_ENABLED", "V2_PRESENTATION_ENABLED", "V2_COMPONENTS_ENABLED"):
+            monkeypatch.setenv(switch, "true")
+    else:
+        monkeypatch.setenv(enabled.upper(), "true")
     monkeypatch.setenv("LIVE_REFRESH_PRINCIPAL", "live-refresh")
     settings.set(Settings())
 
     def no_upstream() -> None:
         pytest.fail("bundled guides must not call apis")
 
-    monkeypatch.setattr(client, "get_client", no_upstream)
+    monkeypatch.setattr(holder, "_holder", Holder(default_factory=no_upstream))
     catalogue = await client.fetch_skill_list()
     skill = await client.fetch_skill("oda-concepts")
     file = await client.fetch_skill_file("oda-concepts", "references/core-oda.md")

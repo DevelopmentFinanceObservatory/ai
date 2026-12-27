@@ -22,7 +22,7 @@ async def derived_file(ref: FrameRef) -> DerivedFile:
 
 async def derived_recipe(ref: FrameRef) -> dict[str, Any] | None:
     client = data_client()
-    if client.v2_graph_enabled:
+    if client.api_readers.native:
         try:
             return await read_saved_recipe(client, ref)
         except ApisCallError as exc:

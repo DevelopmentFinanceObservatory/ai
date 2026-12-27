@@ -13,16 +13,14 @@ import asyncio
 import contextlib
 import ssl
 from collections.abc import Callable, Sequence
-from typing import Any, cast, override
+from typing import Any, override
 
 import harness.pipeline.surface.parent as parent_surface_module
 import harness.pipeline.surface.tool_surface as surface_module
 import mcp.types as mt
 import pytest
 from analysis_mcp import server as analysis_server
-from analysis_mcp.frames.seed import seed_fixture_store
-from common.materialisation.stores.holder import get_store as get_frame_store
-from common.mcp.meta_keys import DIGEST_LISTS_META_KEY, REFUSAL_META_KEY
+from common.mcp.meta_keys import DIGEST_LISTS_META_KEY
 from common.service.caller import (
     conversation_caller,
     current_caller,
@@ -65,6 +63,8 @@ from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanE
 from opentelemetry.trace import SpanKind
 from testkit.clock import until
 
+from ...support.version_frames import AID_FRAME, recorded_version_frames
+
 _TOKEN = "test-token"
 _TURN = "tr_" + "3" * 16
 _CONVERSATION = "user-1/conv-parity"
@@ -100,44 +100,28 @@ class _Sent(Middleware):
         return await call_next(context)
 
 
-def _script(frames: Any) -> list[tuple[str, dict[str, Any]]]:
-    """One turn's calls: two verbs a plan runs, a rolling verb with the vouched
-    arguments `/mcp` refuses, and arguments a schema refuses."""
-    growth = {
-        "frame_ref": frames.time_series_with_gap,
-        "window_start": "2015",
-        "window_end": "2020",
-    }
-    return [
-        (
-            "aggregate",
-            {"frame_ref": frames.plain_single_unit, "aggregation": "sum", "group_by": ["reporter"]},
-        ),
-        ("growth", growth),
-        (
-            "growth",
-            {
-                **growth,
-                "rolling": {
-                    "window_end": {"anchor": "latest", "offset": 0, "rule": "half1"},
-                    "population": [{"spec_id": frames.time_series_with_gap["spec_id"]}],
-                },
-                "anchor_key": _ROLLING_ANCHOR,
-            },
-        ),
-        ("rank", {"frame_ref": frames.plain_single_unit}),
-        ("get_data", {}),
-    ]
-
-
 async def test_one_turn_sends_each_child_its_call_for_its_caller_and_turn(
     running_lifespan: Callable[..., Any], pg_database_url: str
 ) -> None:
     app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token=_TOKEN))
     sent = _Sent()
 
-    async with running_lifespan(app):
-        frames = await seed_fixture_store(get_frame_store())
+    async with (
+        running_lifespan(app),
+        recorded_version_frames(v2_graph_enabled=True, live_refresh_principal="refresh"),
+    ):
+        calls = [
+            (
+                "aggregate",
+                {
+                    "frame_ref": AID_FRAME,
+                    "aggregation": "sum",
+                    "group_by": ["financingRecipient", "time_period"],
+                },
+            ),
+            ("rank", {"frame_ref": AID_FRAME}),
+            ("get_data", {}),
+        ]
         current_conversation_id.set(_CONVERSATION)
         current_turn_id.set(_TURN)
         surface = build_studio_surface(settings=Settings(mcp_api_token=_TOKEN))
@@ -146,8 +130,7 @@ async def test_one_turn_sends_each_child_its_call_for_its_caller_and_turn(
             server.middleware.insert(0, sent)
         try:
             answered = [
-                await surface.call_tool(op=op, arguments=arguments)
-                for op, arguments in _script(frames)
+                await surface.call_tool(op=op, arguments=arguments) for op, arguments in calls
             ]
             with pytest.raises(ToolSurfaceUnavailableError) as unknown:
                 await surface.call_tool(op="forecast", arguments={})
@@ -156,22 +139,16 @@ async def test_one_turn_sends_each_child_its_call_for_its_caller_and_turn(
                 server.middleware.remove(sent)
 
     caller = conversation_caller(_CONVERSATION)
-    assert [call[0] for call in sent.calls] == ["aggregate", "growth", "growth", "rank", "get_data"]
+    assert [call[0] for call in sent.calls] == ["aggregate", "rank", "get_data"]
     assert {call[2:] for call in sent.calls} == {(caller, _TURN, HARNESS_MCP_CLIENT)}
-    # Each call asks for its digest's lists as counts, so the sum prints no group lines.
+    # Counts mode still prints the figures of a versioned calculation.
     assert sent.lists == [digest_lists_meta()[DIGEST_LISTS_META_KEY]] * len(sent.calls)
-    # The script reaches a computed frame; the rolling call passes the child's schema
-    # and refuses on its anchor, which no record holds; and the schema's own refusal
-    # is fastmcp's error result, which carries no envelope. A verb no child lists is
-    # refused for good before any child is called.
-    aggregated, _, rolling, _, unsent = answered
-    assert not aggregated.is_error
-    assert not any(line.startswith("  ") for line in aggregated.text.splitlines())
-    assert rolling.is_error
-    assert (rolling.meta or {})[REFUSAL_META_KEY] == {
-        **cast("dict[str, object]", (rolling.meta or {})[REFUSAL_META_KEY]),
-        "code": "rolling_anchor_unresolved",
-    }
+    aggregated, invalid_rank, unsent = answered
+    assert not aggregated.is_error, aggregated
+    figures = [line for line in aggregated.text.splitlines() if line.startswith("  - ")]
+    assert [line.partition(":")[0] for line in figures] == ["  - Ghana", "  - Kenya"]
+    assert all("latest US$" in line for line in figures)
+    assert invalid_rank.is_error
     assert unsent.is_error and unsent.structured_content is None
     assert not unknown.value.retryable
 

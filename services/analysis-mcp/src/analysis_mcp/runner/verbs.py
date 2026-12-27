@@ -138,7 +138,7 @@ def frame_ref_incomplete(arguments: Arguments) -> ToolRefusal | None:
         spec_id = _bare(arguments.get(name))
         if spec_id is None or spec_id.startswith("spec_"):
             continue
-        if OPS_ID.fullmatch(spec_id) and runner_holder.get().v2_graph_enabled:
+        if OPS_ID.fullmatch(spec_id) and runner_holder.get().api_readers.native:
             continue
         return ToolRefusal.frame_ref_incomplete(argument=name, spec_id=spec_id)
     return None

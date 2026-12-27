@@ -24,7 +24,6 @@ from common.materialisation.records.record_lookup import (
     NamedRecord,
     NameUnread,
     VersionUnverified,
-    named_record,
     served_version,
 )
 from common.materialisation.store import (
@@ -40,6 +39,7 @@ from common.materialisation.trace import (
     StoredFrameTrace,
 )
 from common.service.holder import Holder
+from common.service.settings import readers
 
 logger = logging.getLogger(__name__)
 
@@ -103,7 +103,7 @@ async def frame_mint_record(
     rollout off, a miss can reach the original renderings route:
 
     - the `MintRecord` the store keeps, or the one dfo-apis names
-      (`record_lookup.named_record`);
+      (`records.legacy.named_record`);
     - `FrameNotNamed` with its `version` for a pair with no record that stands for a
       `/v2` version (`version_of`);
     - `FrameNotNamed` for an `ops_` pair, a value that is no storable pair, and a pair
@@ -118,6 +118,7 @@ async def frame_mint_record(
     `record_verdict.verdict_of` says what each reader does with each outcome. Only a
     `spec_` pair reads the store, so any other pair builds no default store.
     """
+    v2_enabled = readers().native or v2_enabled
     stored = await stored_mint_record(spec_id, content_version, logger=logger)
     if stored is not None:
         return stored
@@ -132,6 +133,8 @@ async def frame_mint_record(
     if isinstance(version, FrameRef):
         return FrameNotNamed(version=version)
     if not v2_enabled:
+        from common.materialisation.records.legacy.named_record import named_record  # noqa: PLC0415 -- load the rollback reader on its own path
+
         named = await named_record(ref, logger=logger)
         if isinstance(version, FrameNotNamed) and isinstance(named, FrameNotNamed):
             named = version

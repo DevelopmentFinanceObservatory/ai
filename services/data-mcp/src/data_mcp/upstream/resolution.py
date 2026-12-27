@@ -1,15 +1,10 @@
 """Entity resolution client: human-typed names to graph dcids, via apis' Graph door.
 
-`get_data`'s scope block carries entities as spoken text ("France", "Sub-Saharan Africa")
-keyed by role. With the v2 graph on, `resolve_entities` reads them from the typed name
-lookup, `GET /internal/graph/names?name=&expand_members=true`, and reads each item by its
-status (`found`, `ambiguous`, `not_held`, any other as `not_held`). With it off, it posts
-them to `POST /api/graph/resolve` with the group and region members inline
-(`expand: ["members"]`), validates the answer through the generated
-`data_mcp.upstream.graph_wire` models, and reads each of the four wire statuses
-(`resolved`, `ambiguous`, `not_found`, `not_held`). Either way a local validation failure
-is an outcome too. Organisations, aggregates, places below a country and membership groups resolve
-alongside countries, continents and subregions.
+Entity names use the typed Graph name lookup. Sector names use the protected
+code lookup scoped to their code system. Both read each item by its status
+(`found`, `ambiguous`, or `not_held`). Rollback uses the v1 resolver, including
+inline group and region members where requested. Invalid local names have their
+own outcome and are not sent.
 
 The calling tool owns the translation into refusals (`data_mcp.refusals.refusal`), which keeps
 that module the sole owner of the refusal grammar; this module returns plain data, never
@@ -25,25 +20,25 @@ import logging
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
 
-from data_mcp.upstream.client import GRAPH_PREFIX, UpstreamClient
+from data_mcp.upstream.client import UpstreamClient
 from data_mcp.upstream.graph_v2 import (
     MEMBERS,
+    TYPED_CODES,
     TYPED_NAMES,
     AmbiguousName,
     FoundName,
     LabelledNode,
+    LookupItem,
     TypedNameLookup,
     UnheldName,
     pages,
 )
-from data_mcp.upstream.graph_wire import EntityRef, NodeRef, ResolveResponse, ResolveResult
+from data_mcp.upstream.graph_wire import EntityRef, NodeRef
 from data_mcp.upstream.holder import get_client
 
 logger = logging.getLogger(__name__)
 
-_RESOLVE_ROUTE = f"{GRAPH_PREFIX}/resolve"
-
-# The door's own published limits on `POST /api/graph/resolve`'s `texts` list.
+# The shared limits of the native and rollback resolution routes.
 _MAX_TEXTS_PER_REQUEST = 25
 _MAX_NAME_CHARS = 200
 
@@ -141,34 +136,6 @@ class InvalidName:
 
 
 ResolutionOutcome = ResolvedEntity | ResolvedRegion | Ambiguous | NotFound | NotHeld | InvalidName
-
-
-def _outcome_from_result(result: ResolveResult) -> ResolutionOutcome:
-    """Translate one wire result into a `ResolutionOutcome`.
-
-    A group or a region resolves with its members inline, since the request expands them,
-    and maps to `ResolvedRegion`. A region the membership policy does not hold carries no
-    members and maps to `ResolvedEntity`, like any other entity.
-
-    Raises:
-        ValueError: the result lacks a field its status sets, or its inline members do not
-            add up to its `member_count`.
-    """
-    match result.status:
-        case "resolved":
-            return _resolved(_entity(result.entity), result.members, result.member_count)
-        case "ambiguous":
-            return Ambiguous(
-                candidates=[
-                    AmbiguousCandidate(dcid=c.ref, name=c.label, entity_type=c.kind or "entity")
-                    for c in _present(result.candidates, "candidates")
-                ]
-            )
-        case "not_found":
-            near_matches = _present(result.near_matches, "near_matches")
-            return NotFound(near_matches=[NearMatch(name=m.label) for m in near_matches])
-        case "not_held":
-            return NotHeld(name=_entity(result.entity).label)
 
 
 def _resolved(
@@ -274,18 +241,42 @@ async def _v2_outcome(
             return ResolvedRegion(dcid=node.id, name=node.label, entity_type=kind, members=members)
 
 
+def _check_code_match(result: LookupItem) -> None:
+    if isinstance(result, FoundName):
+        node = result.node
+        resolution = result.resolution
+        if node.entity_kind != "code" or (
+            resolution is not None
+            and (
+                resolution.input != result.name
+                or resolution.status != "found"
+                or resolution.entity is None
+                or resolution.entity.ref != node.id
+                or resolution.entity.kind != "code"
+                or resolution.members is not None
+            )
+        ):
+            raise ValueError("the Graph code lookup did not identify one code")
+    if isinstance(result, AmbiguousName) and any(
+        node.entity_kind != "code" for node in result.choices
+    ):
+        raise ValueError("the Graph code lookup offered a non-code choice")
+
+
 async def _resolve_v2(
-    client: UpstreamClient, chunk: tuple[str, ...]
+    client: UpstreamClient, chunk: tuple[str, ...], *, code_system: str | None = None
 ) -> dict[str, ResolutionOutcome]:
+    route = TYPED_NAMES if code_system is None else TYPED_CODES
+    scope = {"expand_members": True} if code_system is None else {"code_system": code_system}
     response = await client.request(
-        "GET",
-        TYPED_NAMES,
-        route=TYPED_NAMES,
-        params={"name": list(chunk), "expand_members": True},
+        "GET", route, route=route, params={"name": list(chunk), **scope}
     )
     results = TypedNameLookup.model_validate(response.json()).items
     if tuple(result.name for result in results) != chunk:
         raise ValueError("the Graph lookup answered different inputs")
+    if code_system is not None:
+        for result in results:
+            _check_code_match(result)
     outcomes = await asyncio.gather(
         *(_v2_outcome(client, result) for result in results), return_exceptions=True
     )
@@ -300,24 +291,11 @@ async def _resolve_v2(
 async def _resolve_batch(
     client: UpstreamClient, chunk: tuple[str, ...]
 ) -> dict[str, ResolutionOutcome]:
-    if client.v2_graph_enabled:
+    if client.api_readers.native:
         return await _resolve_v2(client, chunk)
-    return await _post_batch(client, chunk, options={"expand": ["members"]})
+    from data_mcp.legacy.graph import read_resolution  # noqa: PLC0415 -- load the rollback reader on its own path
 
-
-async def _post_batch(
-    client: UpstreamClient, chunk: tuple[str, ...], *, options: Mapping[str, object]
-) -> dict[str, ResolutionOutcome]:
-    """The outcome of each text of `chunk` from `POST /api/graph/resolve`, with the request's
-    `options` beside its `texts`."""
-    response = await client.request(
-        "POST",
-        _RESOLVE_ROUTE,
-        route=_RESOLVE_ROUTE,
-        json={"texts": list(chunk), **options},
-    )
-    results = ResolveResponse.model_validate(response.json()).results
-    return {name: _outcome_from_result(result) for name, result in zip(chunk, results, strict=True)}
+    return await read_resolution(client, chunk, options={"expand": ["members"]})
 
 
 async def resolve_entities(
@@ -348,16 +326,23 @@ async def resolve_entities(
     return await _resolve(scope, _resolve_batch)
 
 
-async def resolve_codes(names: Sequence[str], *, code_system: str) -> dict[str, ResolutionOutcome]:
-    """Resolve each of `names` to a code of `code_system` (a graph id such as
-    `CRSPurposeCodeEnum`), such as "health" to `CRSPurposeCode120`. The typed name lookup
-    reads no codes, so they are posted to `POST /api/graph/resolve` with the v2 graph on too.
+async def _resolve_code_batch(
+    client: UpstreamClient, chunk: tuple[str, ...], *, code_system: str
+) -> dict[str, ResolutionOutcome]:
+    if client.api_readers.native:
+        return await _resolve_v2(client, chunk, code_system=code_system)
+    from data_mcp.legacy.graph import read_resolution  # noqa: PLC0415 -- load the rollback reader on its own path
 
-    Raises:
-        UpstreamError: as `resolve_entities` raises it.
-    """
-    options = {"kinds": ["code"], "code_system": code_system}
-    outcomes = await _resolve({"codes": names}, functools.partial(_post_batch, options=options))
+    return await read_resolution(
+        client, chunk, options={"kinds": ["code"], "code_system": code_system}
+    )
+
+
+async def resolve_codes(names: Sequence[str], *, code_system: str) -> dict[str, ResolutionOutcome]:
+    """Resolve each name within its own code system, such as `CRSPurposeCodeEnum`."""
+    outcomes = await _resolve(
+        {"codes": names}, functools.partial(_resolve_code_batch, code_system=code_system)
+    )
     return outcomes["codes"]
 
 

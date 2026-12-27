@@ -3,13 +3,16 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
-from typing import Any, Protocol
+from typing import TYPE_CHECKING, Any, Protocol
 
 import httpx2
 
 from common.apis.errors import SNAPSHOT_NOT_FOUND, LiveApisError
 from common.apis.models import Current, Moved, Pending, RefreshResult, RenderingName
 from common.apis.parsers import invalid, json_object, rendering_name, required_frame, segment, text
+
+if TYPE_CHECKING:
+    from common.apis.client import LiveApisClient
 
 _VERSION_DEFINITION_PATH = "/api/datasets/{spec_id}/{content_version}/definition"
 _RENDERING_NAME_PATH = "/api/datasets/{spec_id}/renderings/{frame_version}"
@@ -116,3 +119,8 @@ class LegacyDatasetsClient:
         if name is None:
             raise invalid(response, "rendering name")
         return name
+
+
+def legacy_datasets(client: LiveApisClient) -> LegacyDatasetsClient:
+    """Bind rollback operations to the client's transport and live refresh grant."""
+    return LegacyDatasetsClient(client._send, live_headers=client._live_headers)

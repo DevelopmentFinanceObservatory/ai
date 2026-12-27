@@ -14,11 +14,10 @@ from typing import Any
 
 import pytest
 from analysis_mcp.digest.shared import LEAD_CHARS
-from analysis_mcp.frames.seed import seed_fixture_store
-from common.materialisation.stores.holder import get_store as get_frame_store
 from common.mcp.meta_keys import REFUSAL_META_KEY, RESULT_CAVEATS_META_KEY, STEPS_META_KEY
 from common.mcp.refusal import RetryMode
 from common.service.call_limit import CallDeadline, use_call_deadline
+from common.service.settings import Readers, readers
 from fastmcp import Client
 from fastmcp.client.transports import StreamableHttpTransport
 from fastmcp.tools.base import ToolResult
@@ -44,6 +43,7 @@ from ...support.public_mcp.public_mcp_server import (  # noqa: F401  # the autou
     COMBINED,
     serve_recorded_release,
 )
+from ...support.version_frames import AID_FRAME, recorded_version_frames
 
 TOKEN = "test-token"
 SPEC = "spec_" + "1" * 32
@@ -996,8 +996,8 @@ _MADE = "Line chart made (component_id=`cmp_{n}`). {state}"
 @pytest.mark.parametrize(
     ("views", "show"),
     [
-        (ViewSupport.DECLARED, chart_reply.SHOW_INSTRUCTION),
-        (ViewSupport.UNDECLARED, chart_reply.SHOW_INSTRUCTION),
+        (ViewSupport.DECLARED, chart_reply.NATIVE_SHOW_INSTRUCTION),
+        (ViewSupport.UNDECLARED, chart_reply.NATIVE_SHOW_INSTRUCTION),
         (ViewSupport.UNKNOWN, chart_reply.SHOW_INSTRUCTION_UNKNOWN),
     ],
     ids=["views", "png", "unknown"],
@@ -1030,6 +1030,7 @@ def test_a_plan_closes_once_with_how_to_show_its_charts(
     """Chart step lines state a fact, not shown yet or no view; the plan's answer closes
     with how to show a chart on this client where a step's is not shown yet, once
     however many steps call for it, and names no write token."""
+    readers.set(Readers(native=True))
     monkeypatch.setattr(run_module, "current_view_support", lambda: views)
     plan, results = _closing_plan(catalogue, firsts, failed=failed)
 
@@ -1440,34 +1441,31 @@ async def test_a_plan_whose_tokens_do_not_fit_is_refused_whole_and_draws_none() 
     assert all(answer.is_error for answer in answers)
 
 
-async def test_a_plan_runs_through_mcp_on_the_recorded_runner(
+async def test_a_plan_runs_through_mcp_on_a_recorded_version(
+    monkeypatch: pytest.MonkeyPatch,
     running_lifespan: Callable[..., Any],
     mounted_mcp_transport: Callable[..., StreamableHttpTransport],
     pg_database_url: str,
 ) -> None:
-    """Two `aggregate` steps, the second over the first's output, run in process on
-    analysis-mcp against the recorded runner replies, and `run_steps` is listed with
-    the catalogue's description and schema."""
+    """The MCP catalogue and step handles describe the version that was actually read."""
+    monkeypatch.setenv("LIVE_REFRESH_PRINCIPAL", "refresh")
+    readers.set(Readers(native=True))
     app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token=TOKEN))
 
-    async with running_lifespan(app):
-        handles = await seed_fixture_store(get_frame_store())
+    async with (
+        running_lifespan(app),
+        recorded_version_frames(v2_graph_enabled=True, live_refresh_principal="refresh"),
+    ):
         plan = {
             "steps": [
                 {
-                    "id": "by_reporter",
+                    "id": "by_recipient",
                     "op": "aggregate",
                     "args": {
-                        "frame_ref": handles.plain_single_unit,
+                        "frame_ref": AID_FRAME,
                         "aggregation": "sum",
-                        "group_by": ["reporter"],
+                        "group_by": ["financingRecipient", "time_period"],
                     },
-                },
-                {
-                    "id": "total",
-                    "op": "aggregate",
-                    "frame_ref": "by_reporter",
-                    "args": {"aggregation": "sum"},
                 },
             ]
         }
@@ -1482,24 +1480,19 @@ async def test_a_plan_runs_through_mcp_on_the_recorded_runner(
     assert result.is_error is False
     assert result.structured_content is None
     steps = (result.meta or {})[STEPS_META_KEY]
-    assert [{k: v for k, v in step.items() if k != "handle"} for step in steps] == [
-        {
-            "id": "by_reporter",
-            "op": "aggregate",
-            "state": "ok",
-            "code": None,
-            "expansion": ["aggregate"],
-        },
-        {"id": "total", "op": "aggregate", "state": "ok", "code": None, "expansion": ["aggregate"]},
-    ]
-    # Each step names the frame it made, which the next step read.
-    assert [sorted(step["handle"]) for step in steps] == [["content_version", "spec_id"]] * 2
+    [step] = steps
+    assert {k: v for k, v in step.items() if k != "handle"} == {
+        "id": "by_recipient",
+        "op": "aggregate",
+        "state": "ok",
+        "code": None,
+        "expansion": ["aggregate"],
+    }
     text = result.content[0].text
-    assert text.startswith("- by_reporter (aggregate): Sum by reporter value, 2021 to 2023: ")
-    assert "\n\n[total]\n" in text
-    # The returned frame's block ends with its frame line; a one-row total admits no
-    # move, so no `Next:` line follows it.
-    assert text.splitlines()[-1].startswith("Frame: spec_id=ops_")
+    handle = step["handle"]
+    assert sorted(handle) == ["content_version", "spec_id"]
+    assert f"spec_id={handle['spec_id']}, content_version={handle['content_version']}" in text
+    assert "2022" in text
 
 
 def test_a_held_back_steps_line_states_its_whole_refusal_before_why_it_waits() -> None:

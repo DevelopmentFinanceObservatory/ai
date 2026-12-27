@@ -13,9 +13,8 @@ from __future__ import annotations
 import asyncio
 import random
 from collections import deque
-from collections.abc import Awaitable, Callable, Collection, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from datetime import UTC, datetime
-from functools import partial
 from pathlib import Path
 from typing import Any, override
 
@@ -131,7 +130,6 @@ from .conftest import (
     ScriptedSurface,
     ok,
     refusal,
-    runner_refused,
     with_raw_schema_pins,
 )
 
@@ -976,49 +974,6 @@ async def test_a_definition_no_longer_held_sends_the_requirement_back_to_discove
     assert len(surface.calls) == 1
 
 
-async def test_a_runner_upstream_version_change_on_an_analysis_step_is_posted_once_more(
-    approved_plan: PlanFactory, manifest: ManifestFactory, real_schemas: list[ToolSchema]
-) -> None:
-    """The runner answers `upstream_version_changed` when a root read at its newest
-    version met an upstream refresh mid-load. No `EvidenceBinding` names the aggregate
-    step, so there is nothing to rediscover; the same tree posted again reads the
-    refreshed version, so the step is called once more, at once."""
-    refused = await runner_refused(
-        status=503, code="upstream_version_changed", title="Upstream Version Changed"
-    )
-    surface = _surface(real_schemas, manifest(), aggregate=[refused, ok(RESULT_FRAME)])
-    sleeps = _Sleeps()
-
-    outcome = await _run(approved_plan(), surface=surface, sleep=sleeps)
-
-    assert isinstance(outcome, Accepted), outcome
-    first, second = [arguments for tool, arguments in surface.calls if tool == "aggregate"]
-    assert first == second
-    assert sleeps.delays == [0.0]
-
-
-async def test_an_unmigrated_recipe_stops_at_its_first_refusal_and_says_why(
-    approved_plan: PlanFactory, manifest: ManifestFactory, real_schemas: list[ToolSchema]
-) -> None:
-    """dfo-apis answers `recipe_not_migrated` as `retry_after_delay` with an hour's
-    Retry-After, which only an operator's step outlasts, so no wait comes first."""
-    refused = await runner_refused(
-        status=503, code="recipe_not_migrated", title="Recipe Not Migrated", retry_after=3600
-    )
-    assert (refused.structured_content or {})["retry_after_s"] == 3600
-    surface = _surface(real_schemas, manifest(), aggregate=[refused])
-    sleeps = _Sleeps()
-
-    outcome = await _run(approved_plan(), surface=surface, sleep=sleeps)
-
-    assert isinstance(outcome, Refused), outcome
-    assert [tool for tool, _ in surface.calls] == ["get_data", "aggregate"]
-    assert sleeps.delays == []
-    assert _user_sentence(failed_step(outcome)) == failure_sentence(
-        "recipe_not_migrated", "retry_after_delay"
-    )
-
-
 def _refused_by(tool: str, body: Mapping[str, Any]) -> ToolCallResult:
     """What `tool` answers when dfo-apis refuses its call with the `/v2` problem `body`."""
     problem = v2_problem({"type": "about:blank", **body})
@@ -1134,7 +1089,7 @@ def test_a_build_too_large_for_a_guest_reads_as_one_to_narrow_or_sign_in_for(too
     )
 
 
-async def _definition_not_held() -> ToolCallResult:
+def _definition_not_held() -> ToolCallResult:
     return refusal(
         "definition_not_held",
         "correct_and_retry",
@@ -1143,31 +1098,21 @@ async def _definition_not_held() -> ToolCallResult:
     )
 
 
-@pytest.mark.parametrize(
-    ("answer", "calls"),
-    [
-        pytest.param(
-            partial(
-                runner_refused,
-                status=503,
-                code="upstream_version_changed",
-                title="Upstream Version Changed",
-            ),
-            2,
-            id="upstream-version-changed-twice",
-        ),
-        # A code a second call cannot get past stops at the first refusal.
-        pytest.param(_definition_not_held, 1, id="definition-not-held"),
-    ],
-)
 async def test_a_rediscovery_on_a_step_bound_to_no_evidence_stops_with_the_refusals_message(
+    approved_plan: PlanFactory, manifest: ManifestFactory, real_schemas: list[ToolSchema]
+) -> None:
+    await _assert_rediscovery_stops(
+        approved_plan, manifest, real_schemas, _definition_not_held(), 1
+    )
+
+
+async def _assert_rediscovery_stops(
     approved_plan: PlanFactory,
     manifest: ManifestFactory,
     real_schemas: list[ToolSchema],
-    answer: Callable[[], Awaitable[ToolCallResult]],
+    result: ToolCallResult,
     calls: int,
 ) -> None:
-    result = await answer()
     surface = _surface(real_schemas, manifest(), aggregate=[result])
 
     outcome = await _run(approved_plan(), surface=surface, sleep=_Sleeps())

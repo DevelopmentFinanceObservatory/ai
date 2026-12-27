@@ -40,7 +40,6 @@ from pydantic import BaseModel, ConfigDict, Field
 from data_mcp.refusals.refusal import ToolRefusal, to_tool_result
 from data_mcp.sources.catalogue import CUT_CATALOGUE_NOTE, entry_lines, render_documentation
 from data_mcp.sources.named import (
-    CATALOGUE_ROUTE,
     RESULT_CAP_CHARS,
     CatalogueEntry,
     bounded,
@@ -192,7 +191,7 @@ async def _source_catalogue(*, deadline: CallDeadline | None = None) -> _Catalog
     `deadline` bounds the read, retries included."""
     client = get_client()
     try:
-        if client.v2_graph_enabled:
+        if client.api_readers.native:
             sources = []
             async for group in pages(
                 client, NODE, params={"kind": "source", "page_size": 500}, deadline=deadline
@@ -204,9 +203,9 @@ async def _source_catalogue(*, deadline: CallDeadline | None = None) -> _Catalog
                         raise ValueError("a catalogue entry names another publisher")
                     sources.append(card)
             return _Catalogue(sources=sources)
-        response = await client.request(
-            "GET", CATALOGUE_ROUTE, route=CATALOGUE_ROUTE, deadline=deadline
-        )
+        from data_mcp.legacy.sources import read_source_catalogue  # noqa: PLC0415 -- load the rollback reader on its own path
+
+        response = await read_source_catalogue(client, deadline=deadline)
         return _Catalogue.model_validate(response.json())
     except UpstreamError as exc:
         return refusal_from_upstream(exc, None)

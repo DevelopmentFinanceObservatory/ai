@@ -24,7 +24,6 @@ from common.materialisation.records.mint_record import DEFAULT_MINT_OPTIONS, Min
 from common.materialisation.store import MaterialisationStore
 from common.materialisation.trace import StoredFrameTrace
 from dfo_frame_grammar import Frame, canonical_frame_bytes
-from harness.cards.frames.legacy.derived import derived_file
 
 
 def dataset_version(ref: FrameRef, frame: Frame) -> FrameRef:
@@ -57,6 +56,8 @@ async def hold_root(
 
 async def result_table(ref: Mapping[str, Any] | FrameRef) -> pa.Table:
     """The rows of the derived frame `ref` as dfo-apis serves them."""
+    from harness.cards.frames.legacy.derived import derived_file  # noqa: PLC0415 -- rollback-only test read
+
     frame = (
         ref
         if isinstance(ref, FrameRef)

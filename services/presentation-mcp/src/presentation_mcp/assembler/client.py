@@ -28,6 +28,7 @@ from common.apis.client import LiveApisClient
 from common.apis.components import COMPONENT_ID
 from common.apis.errors import LiveApisError
 from common.apis.frame_reference import OPS_ID, read_saved_frame
+from common.apis.guard import native_request_guard
 from common.apis.parsers import transient_status
 from common.apis.v2_problem import read_v2_problem
 from common.http import default_sleep, parse_problem_json, retry_pause_s, stated_wait_s
@@ -207,8 +208,7 @@ class PlatformAssembler:
                 tests.
         """
         self._v2 = V2PresentationClient(self)
-        self._v2_presentation_enabled = settings.v2_presentation_enabled
-        self._v2_components_enabled = settings.v2_components_enabled
+        self._readers = settings.api_readers
         self._retry_budget_s = settings.upstream_retry_budget_s
         self._max_attempts = settings.upstream_max_attempts
         self._backoff_base_s = settings.upstream_backoff_base_s
@@ -240,6 +240,7 @@ class PlatformAssembler:
             ),
             transport=transport,
             headers={"Accept": DEFAULT_ACCEPT_HEADER},
+            event_hooks={"request": [native_request_guard]} if self._readers.native else None,
         )
         self._live_apis = LiveApisClient(
             base_url=settings.dfo_apis_url,
@@ -302,7 +303,7 @@ class PlatformAssembler:
         `spec_` id alone names a version that changes; anything else refuses
         `frame_ref_incomplete` before any call.
 
-        With `v2_components_enabled`, a create `native.chart_create` can translate
+        With `api_readers.native`, a create `native.chart_create` can translate
         goes to `/v2/components`, which takes no write token and keys the create on its
         `Idempotency-Key` (`_idempotency_key`). The same call made again answers the
         component the first one stored, for a Studio create within one turn.
@@ -316,7 +317,7 @@ class PlatformAssembler:
         reply. A content-keyed rebuild names the replacement by its whole pair,
         so its token is derived from the version it draws.
         """
-        if self._v2_components_enabled and "kind" in intent:
+        if self._readers.native and "kind" in intent:
             if content_keyed:
                 return frame_pair_required(None)
             return await self._v2.create_component(native_create(intent), caller=caller)
@@ -330,7 +331,7 @@ class PlatformAssembler:
         checked = _checked_create_frame_ref(
             intent.get("frame_ref"),
             content_keyed=content_keyed,
-            v2_enabled=self._v2_components_enabled,
+            v2_enabled=self._readers.native,
         )
         if isinstance(checked, Refusal):
             return checked
@@ -338,7 +339,7 @@ class PlatformAssembler:
         if isinstance(presentable, Refusal):
             return presentable
         body, sent = presentable
-        if not self._v2_components_enabled:
+        if not self._readers.native:
             return await self._legacy.create_component(
                 body,
                 intent=intent,
@@ -379,7 +380,7 @@ class PlatformAssembler:
         # `caller` picks the headers that name who the card counts against
         # (`_card_write_headers`). A repeated identical patch is the platform's
         # structural no-op, so a revise is safe to retry.
-        if self._v2_components_enabled:
+        if self._readers.native:
             if not COMPONENT_ID.fullmatch(component_id):
                 if (refusal := component_id_refusal(component_id)) is not None:
                     return refusal
@@ -426,13 +427,13 @@ class PlatformAssembler:
         query: str | None = None,
         rebuild_lost_frames: bool = False,
     ) -> Mapping[str, Any] | Refusal:
-        if self._v2_components_enabled and "dataset" in frame_ref:
+        if self._readers.native and "dataset" in frame_ref:
             return await self._v2.read_dataset_facts(frame_ref, dimension=dimension, query=query)
-        checked = frame_ref_or_refusal(frame_ref, allow_ops_alone=self._v2_components_enabled)
+        checked = frame_ref_or_refusal(frame_ref, allow_ops_alone=self._readers.native)
         if isinstance(checked, Refusal):
             return checked
         spec_id, content_version = checked
-        if not self._v2_components_enabled:
+        if not self._readers.native:
             return await self._legacy.read_frame_view(
                 spec_id,
                 content_version,
@@ -467,11 +468,11 @@ class PlatformAssembler:
         component_id: str,
         revision: int | None = None,
     ) -> Mapping[str, Any] | Refusal:
-        if (not self._v2_components_enabled or not COMPONENT_ID.fullmatch(component_id)) and (
+        if (not self._readers.native or not COMPONENT_ID.fullmatch(component_id)) and (
             refusal := component_id_refusal(component_id)
         ) is not None:
             return refusal
-        if self._v2_components_enabled:
+        if self._readers.native:
             try:
                 return await self._v2.draw_component(component_id, revision=revision)
             except PlatformError as exc:
@@ -489,7 +490,7 @@ class PlatformAssembler:
         document's `retry_modes` table for `_refusal` to compose a retry mode
         from.
         """
-        client = self._v2 if self._v2_presentation_enabled else self._legacy
+        client = self._v2 if self._readers.native else self._legacy
         document = await client.release()
         retry_modes = document.get("retry_modes")
         if isinstance(retry_modes, Mapping):
@@ -673,7 +674,7 @@ class PlatformAssembler:
 
     async def _platform_pair(self, spec_id: str, content_version: str) -> Sent | Refusal:
         """Select the stored native pair, the exact saved reference, or the legacy read."""
-        v2 = self._v2_components_enabled
+        v2 = self._readers.native
         if v2 and OPS_ID.fullmatch(spec_id):
             read = RecordVerdict(verdict=Verdict.SEND_AS_GIVEN, legacy=True)
         else:
