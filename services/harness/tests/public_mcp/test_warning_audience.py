@@ -40,6 +40,11 @@ def test_the_sources_hold_search_datasets_and_v2_warnings() -> None:
     assert {"retrieval_score_weak", "coverage_below_scope", "amounts_overlap"} <= set(_REGISTERED)
 
 
+def test_a_stale_saved_edit_is_visible_even_when_the_part_refuses() -> None:
+    assert shows_to_model("saved_edit_stale")
+    assert shows_to_model("saved_edit_stale", refused=True)
+
+
 @pytest.mark.parametrize("code", sorted(WITHHELD_CODES))
 def test_why_a_dataset_has_no_figures_shows_on_every_part(code: str) -> None:
     assert code in WARNING_AUDIENCE

@@ -1126,6 +1126,7 @@ _CLASS_CODES: Mapping[FailureClass, frozenset[str]] = {
             "scope_entities_wider",
             "stat_var_unresolved",
             "member_not_resolvable",
+            "derived_membership_requires_version",
             "members_not_held",
             "open_axis_unresolved",
             "statistics_unavailable",
