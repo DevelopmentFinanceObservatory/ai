@@ -133,7 +133,7 @@ jobs:
     runs-on: ubuntu-latest
     # The test step carries its own cap. This one ends a hang in any other
     # step.
-    timeout-minutes: 20
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
@@ -197,6 +197,12 @@ jobs:
           PYTEST_SHARD: ${{ matrix.shard }}/4
         run: uv run pytest -n auto -m "not browser" --durations=25 --durations-min=1.0
 
+      - name: Test without v1 -- shard ${{ matrix.shard }} of 4
+        timeout-minutes: 10
+        env:
+          PYTEST_SHARD: ${{ matrix.shard }}/4
+        run: uv run --no-sync python .github/scripts/check_v1_deletion.py --suite shared
+
   # presentation-mcp's browser tests drive the view page in headless Chromium.
   # They run in a job of their own so one Chromium install serves them all,
   # and need no Postgres.
@@ -208,7 +214,7 @@ jobs:
     # Each slow step carries its own cap, so a slow apt mirror during the
     # Chromium install cannot use up the time the tests need. This cap ends
     # a hang in any other step.
-    timeout-minutes: 40
+    timeout-minutes: 50
     env:
       UV_FROZEN: "1"
     steps:
@@ -237,6 +243,10 @@ jobs:
       - name: Test -- browser
         timeout-minutes: 10
         run: uv run pytest -m browser --durations=25 --durations-min=1.0
+
+      - name: Browser tests without v1
+        timeout-minutes: 10
+        run: uv run --no-sync python .github/scripts/check_v1_deletion.py --suite browser
 
   docker:
     # Catches a broken Dockerfile.ai before merge.

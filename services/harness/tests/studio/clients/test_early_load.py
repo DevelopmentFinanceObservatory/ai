@@ -370,10 +370,14 @@ async def test_the_records_name_the_dataset_the_load_and_the_trace(
     turn = _Turn(monkeypatch, child)
     args = {"get_data": _ARGS, "describe_frame": _FRAME}[tool]
     turn.loads.start(_OTHER, lambda: turn.executor.early(tool=tool, args=args))
-    await until(lambda: bool(caplog.messages), timeout=1.0)
+
+    def load_messages() -> list[str]:
+        return [r.getMessage() for r in caplog.records if r.name == early_load_.__name__]
+
+    await until(lambda: bool(load_messages()), timeout=1.0)
     await turn.executor(tool=tool, args=args)
 
-    load, claim = caplog.messages
+    load, claim = load_messages()
     assert re.fullmatch(
         rf"early load: spec_id={_OTHER} outcome=ok ended_by=none elapsed_s=\S+ "
         rf"trace_id={'t' * 32}",

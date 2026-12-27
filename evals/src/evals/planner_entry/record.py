@@ -39,6 +39,7 @@ from collections.abc import AsyncGenerator, Mapping, Sequence
 from typing import Any, cast
 
 import httpx2
+from common.apis.guard import native_request_guard
 from common.mcp.meta_keys import (
     SEARCH_ANSWER_META_KEY,
     SEARCH_CONTEXT_META_KEY,
@@ -70,6 +71,7 @@ from evals.planner_entry.entry import (
     search_digest,
     surface_key,
 )
+from evals.planner_entry.live_surface import require_native_readers
 from evals.planner_entry.recordings import (
     RECORDING_SCHEMA,
     RecordingMismatchError,
@@ -287,8 +289,11 @@ async def _proposal_calls(
 async def at_apis(wall_s: float, *, base_url: str | None = None) -> AsyncGenerator[LiveApisCall]:
     """A `LiveApisCall` to dfo-apis at `base_url`, by default `DFO_APIS_URL`, each
     exchange bounded by `wall_s`."""
+    require_native_readers()
     async with httpx2.AsyncClient(
-        base_url=base_url or DataSettings().dfo_apis_url, timeout=wall_s
+        base_url=base_url or DataSettings().dfo_apis_url,
+        timeout=wall_s,
+        event_hooks={"request": [native_request_guard]},
     ) as apis:
 
         async def exchange(method: str, path: str, body: Any) -> dict[str, Any]:
@@ -486,6 +491,7 @@ async def main_async(args: argparse.Namespace) -> int:
             file=sys.stderr,
         )
 
+    require_native_readers()
     async with Client(mcp) as client:
         await asyncio.gather(*(one(client, task) for task in tasks))
     for path in stray_recordings({task.id for task in load_tasks()}):

@@ -471,6 +471,15 @@ class FaultWatch:
         return result
 
 
+def require_native_readers() -> None:
+    """Check the selected generation and its refresh grant before any live call."""
+    if not data_settings().api_readers.native:
+        raise RuntimeError(
+            "Live planner evaluation requires native readers. Set V2_GRAPH_ENABLED, "
+            "V2_COMPONENTS_ENABLED and V2_PRESENTATION_ENABLED to true."
+        )
+
+
 @asynccontextmanager
 async def open_live_surface(
     *, interval_s: float = WATCH_INTERVAL_S, trust_listener: bool = False
@@ -486,8 +495,9 @@ async def open_live_surface(
     """
     url = apis_url()
     check_dev_target(url, trust_listener=trust_listener)
-    await probe_apis(url)
     os.environ["DFO_APIS_URL"] = url
+    require_native_readers()
+    await probe_apis(url)
 
     deadlines = studio_deadlines(settings=Settings())
     tools = ParentSurface(

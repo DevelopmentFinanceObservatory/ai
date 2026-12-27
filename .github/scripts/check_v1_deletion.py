@@ -90,7 +90,7 @@ def _remove(root: Path) -> None:
     print(f"Removed {len(paths)} legacy packages and rollback tests", flush=True)
 
 
-def _verify(target: Path) -> None:
+def _verify(target: Path, suite: str | None) -> None:
     inherited = {
         "VIRTUAL_ENV",
         "UV_PROJECT_ENVIRONMENT",
@@ -111,6 +111,14 @@ def _verify(target: Path) -> None:
         subprocess.run(["uv", *args], cwd=target, env=env, check=True)
 
     run("sync", "--frozen", "--all-packages")
+    if suite is not None:
+        if suite == "browser":
+            run("run", "--no-sync", "pytest", "-m", "browser")
+        else:
+            if shard := os.environ.get("PYTEST_SHARD"):
+                env["PYTEST_SHARD"] = shard
+            run("run", "--no-sync", "pytest", "-m", "not browser", "-n", "auto", "--durations=10")
+        return
     sources = sorted(
         [target / "evals/src", *target.glob("services/*/src"), *target.glob("packages/*/src")]
     )
@@ -126,7 +134,13 @@ def _verify(target: Path) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--write", action="store_true", help="Apply the recipe in a clean worktree")
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument(
+        "--suite",
+        choices=["browser", "shared"],
+        help="Run the retained browser or non-browser suite. The shared suite honours PYTEST_SHARD.",
+    )
+    modes.add_argument("--write", action="store_true", help="Apply the recipe in a clean worktree")
     args = parser.parse_args()
     if args.write:
         if subprocess.check_output(["git", "status", "--porcelain"], cwd=ROOT):
@@ -143,7 +157,7 @@ def main() -> None:
         target = Path(temporary).resolve()
         _copy_checkout(target)
         _remove(target)
-        _verify(target)
+        _verify(target, args.suite)
 
 
 if __name__ == "__main__":

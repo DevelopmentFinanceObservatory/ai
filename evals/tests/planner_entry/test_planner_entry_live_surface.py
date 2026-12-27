@@ -16,13 +16,16 @@ from typing import Any
 import httpx2
 import pytest
 from analysis_mcp.runner.derived import DerivedUnread
+from common.apis.errors import LiveApisError
 from common.materialisation.frame_ref import FrameRef
 from common.service.call_limit import CallDeadline
+from common.service.settings import Readers, readers
 from data_mcp.get_data.digest import DEGRADED_FRAME_NOTE
 from data_mcp.settings import Settings as DataSettings
 from data_mcp.upstream.client import UpstreamClient
 from dfo_frame_grammar import Frame
 from evals.planner_entry import live_surface as live
+from evals.planner_entry import record
 from fastmcp.tools import ToolResult
 from harness.pipeline.surface.tool_surface import ToolCallResult
 from pydantic import SecretStr
@@ -292,6 +295,41 @@ def test_the_watchdog_stops_only_when_every_read_of_a_check_fails(
             watchdog.raise_if_down()
 
 
+@pytest.mark.parametrize("recording", [False, True])
+async def test_live_planner_refuses_rollback_before_opening_a_session(
+    monkeypatch: pytest.MonkeyPatch, recording: bool
+) -> None:
+    readers.set(Readers(native=False))
+    monkeypatch.setenv("DFO_APIS_URL", "http://localhost:8083")
+
+    async def unexpected(*args: Any, **kwargs: Any) -> None:
+        pytest.fail("A rollback process must not probe the API")
+
+    monkeypatch.setattr(live, "probe_apis", unexpected)
+    with pytest.raises(RuntimeError, match="native"):
+        if recording:
+            async with record.at_apis(1):
+                pytest.fail("The recorder accepted rollback readers")
+        else:
+            await _listed()
+
+
+async def test_the_recording_transport_refuses_legacy_targets(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    readers.set(Readers(native=True))
+    monkeypatch.setenv("LIVE_REFRESH_PRINCIPAL", "fixture")
+
+    async def unexpected(*args: Any, **kwargs: Any) -> None:
+        pytest.fail("A v1 request reached the transport")
+
+    monkeypatch.setattr(httpx2.AsyncHTTPTransport, "handle_async_request", unexpected)
+    async with record.at_apis(1, base_url="http://localhost:8083") as exchange:
+        with pytest.raises(LiveApisError) as caught:
+            await exchange("GET", "/api/graph/nodes", None)
+        assert caught.value.code == "legacy_route_disabled"
+
+
 def test_a_dropped_session_leaves_the_stores_intact(monkeypatch: pytest.MonkeyPatch) -> None:
     """Each in-process server ends its lifespan, closing its stores, when its last
     session closes. `ParentSurface` opens no session of its own, so the surface keeps
@@ -304,6 +342,8 @@ def test_a_dropped_session_leaves_the_stores_intact(monkeypatch: pytest.MonkeyPa
         return None
 
     monkeypatch.setenv("DFO_APIS_URL", "http://localhost:8083")
+    readers.set(Readers(native=True))
+    monkeypatch.setenv("LIVE_REFRESH_PRINCIPAL", "fixture")
     monkeypatch.setattr(live, "probe_apis", reachable)
 
     async def run() -> tuple[bool, bool]:
@@ -343,7 +383,13 @@ def test_the_surface_lists_its_tools_without_the_presentation_url(tmp_path: Path
     A fresh interpreter, since this one has long since read presentation-mcp's settings;
     it takes a few seconds of imports."""
     env = {key: value for key, value in os.environ.items() if key != "PRESENTATION_PUBLIC_URL"}
-    env |= {"DFO_APIS_URL": "http://localhost:8083"}
+    env |= {
+        "DFO_APIS_URL": "http://localhost:8083",
+        "LIVE_REFRESH_PRINCIPAL": "fixture",
+        "V2_GRAPH_ENABLED": "true",
+        "V2_COMPONENTS_ENABLED": "true",
+        "V2_PRESENTATION_ENABLED": "true",
+    }
     done = subprocess.run(
         [sys.executable, "-c", _LIST_TOOLS],
         cwd=tmp_path,
@@ -358,6 +404,8 @@ def test_the_surface_lists_its_tools_without_the_presentation_url(tmp_path: Path
 
     with pytest.MonkeyPatch.context() as patch:
         patch.setenv("DFO_APIS_URL", "http://localhost:8083")
+        readers.set(Readers(native=True))
+        patch.setenv("LIVE_REFRESH_PRINCIPAL", "fixture")
         patch.setattr(live, "probe_apis", _reachable)
         listed = asyncio.run(_listed())
 

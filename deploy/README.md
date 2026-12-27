@@ -214,6 +214,8 @@ Run `uv run --no-sync python .github/scripts/check_v1_deletion.py` from a synced
 
 To prepare a draft in a clean, separate worktree, use the same command with `--write`. Review the changes to the reader selection points and the removals listed in `v1-folders.txt` and `v1-tests.txt`. Run the check again without `--write` to test the resulting tree. This process leaves stored plans, mint records, and migration jobs intact.
 
+CI also runs every retained test against the same deletion. Use `--suite shared` with the test database to run the non-browser suite or `--suite browser` with Chromium installed.
+
 ## Rolling back the v2 environment
 
 A deploy to `v2` replaces the Cloud Run service's image, so the previous
