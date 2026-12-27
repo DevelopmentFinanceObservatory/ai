@@ -94,6 +94,8 @@ WARNING_AUDIENCE: Mapping[str, Rule] = MappingProxyType(
         **_rows(
             _MODEL,
             "unit_not_as_stated",
+            # A version stored before `unit_not_as_stated` existed says it with this code.
+            "unit_conversion_unavailable",
             "currency_not_yet_shared",
             "figures_differ_from_source",
         ),
@@ -199,7 +201,6 @@ WARNING_AUDIENCE: Mapping[str, Rule] = MappingProxyType(
             "artifact_pair_stale",
             "catalogue_index_drift",
             "origin_catalogue_stale",
-            "unit_conversion_unavailable",
             "facet_default_selected",
             "enrichment_unavailable",
             "processing_level_undeclared",
