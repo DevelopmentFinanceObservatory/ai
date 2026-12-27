@@ -240,8 +240,19 @@ def edit_readers(root: Path, python: str) -> None:
         marker,
         'os.environ.setdefault("LIVE_REFRESH_PRINCIPAL", "deletion-check-refresh")\n' + marker,
     )
+    project = root / "pyproject.toml"
+    config = project.read_text()
+    for edge in (
+        "harness.cards.frames.legacy.derived -> analysis_mcp.runner.legacy.derived",
+        "harness.** -> data_mcp.frames.parse",
+    ):
+        line = f'    "{edge}",\n'
+        if config.count(line) != 1:
+            raise ValueError(f"Expected one import exception for {edge}")
+        config = config.replace(line, "")
     for name, text in changes.items():
         ast.parse(text, filename=name)
+    project.write_text(config)
     for name, text in changes.items():
         (root / name).write_text(text)
     for options in (["check", "--fix", "--select", "F401,I"], ["format"]):

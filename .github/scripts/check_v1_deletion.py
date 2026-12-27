@@ -124,6 +124,7 @@ def _verify(target: Path, suite: str | None) -> None:
     )
     run("run", "--no-sync", "ty", "check", *(str(path) for path in sources))
     run("run", "--no-sync", "python", ".github/scripts/import_sources.py")
+    run("run", "--no-sync", "lint-imports")
     report = target / "deletion-results.xml"
     run("run", "--no-sync", "pytest", "-q", "--junitxml", str(report), *SHARED)
     cases = ElementTree.parse(report).getroot().findall(".//testcase")
