@@ -67,9 +67,8 @@ def _rows(rule: Rule, *codes: str) -> dict[str, Rule]:
     return dict.fromkeys(codes, rule)
 
 
+# Datasets can lack figures after withdrawal or a failed withdrawal check.
 WITHHELD_CODES = frozenset({"observations_withdrawn", "withdrawal_check_failed"})
-"""The codes that say dfo-apis left out a dataset's figures: they were withdrawn, or it
-could not check whether they were."""
 
 
 WARNING_AUDIENCE: Mapping[str, Rule] = MappingProxyType(
@@ -152,6 +151,7 @@ WARNING_AUDIENCE: Mapping[str, Rule] = MappingProxyType(
         # is the only statement of why.
         **_rows(
             _REFUSAL,
+            "saved_edit_stale",
             "default_not_declared",
             "role_text_not_recognised",
             "time_text_not_parsed",
