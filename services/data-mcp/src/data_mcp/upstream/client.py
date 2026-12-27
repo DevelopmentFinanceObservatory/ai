@@ -260,16 +260,6 @@ class UpstreamClient:
         )
         self.api_readers = settings.api_readers
         self._surface_probes = dict(_GRAPH_SURFACE_PROBES)
-        if not self.api_readers.native:
-            from data_mcp.legacy.transport import (  # noqa: PLC0415 -- load probes only in rollback
-                LEGACY_SKILLS_PROBE,
-                LEGACY_SURFACE_PROBES,
-                SKILLS_PREFIX,
-            )
-
-            self._surface_probes.update(LEGACY_SURFACE_PROBES)
-            if not settings.use_bundled_skills:
-                self._surface_probes[SKILLS_PREFIX] = LEGACY_SKILLS_PROBE
         self._client = httpx2.AsyncClient(
             base_url=settings.dfo_apis_url,
             timeout=httpx2.Timeout(
@@ -286,8 +276,7 @@ class UpstreamClient:
         self._probe_epoch = 0
 
     async def _guard_request(self, request: httpx2.Request) -> None:
-        if self.api_readers.native:
-            await native_request_guard(request)
+        await native_request_guard(request)
 
     async def __aenter__(self) -> Self:
         return self

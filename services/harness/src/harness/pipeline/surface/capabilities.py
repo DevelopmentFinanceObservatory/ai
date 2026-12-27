@@ -329,16 +329,6 @@ CAPABILITIES: tuple[ToolCapability, ...] = (
         output_schema_hash=_VERB_RESULT_HASH,
         call_timeout_s=_VERB_CALL_TIMEOUT_S,
     ),
-    # Finds the latest period of stored frames of the earlier kind, for the replay of a
-    # stored card (`harness.cards.rolling`). No workflow step calls it. It takes every root frame at once, in `roots`,
-    # and answers with an `anchor_key`, a period and the series that period left out.
-    ToolCapability(
-        tool=_analysis("resolve_anchor"),
-        phase=Phase.WORKFLOW,
-        implementation_version="1",
-        input_schema_hash="b224fd1e21eb002766ab8824e3137838d407b14417dc4183bdb3ed2508bb2339",
-        output_schema_hash="ffdf1f6391fc47ddc06800966ce926284776edee051f9744de1fdbc42578ab18",
-    ),
     # Computes a step with the steps under it whose years follow the newest data
     # (`harness.pipeline.execution.run.Run._calculation`). No workflow step names it.
     ToolCapability(

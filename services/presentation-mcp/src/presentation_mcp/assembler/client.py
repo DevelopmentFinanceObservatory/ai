@@ -20,7 +20,7 @@ import asyncio
 import logging
 import time
 from collections.abc import Mapping, Sequence
-from typing import TYPE_CHECKING, Any, Self
+from typing import Any, Self
 
 import httpx2
 from common.apis.auth import TOKEN_HEADER, ApisAuthError, AuthProvider, service_token_headers
@@ -72,13 +72,9 @@ from presentation_mcp.assembler.refusals import (
     frame_ref_or_refusal,
     resolves_alone,
     verdict_refusal,
-    write_token_refusal,
 )
 from presentation_mcp.assembler.v2_client import V2PresentationClient, _validator
 from presentation_mcp.settings import Settings
-
-if TYPE_CHECKING:
-    from presentation_mcp.assembler.legacy.client import LegacyPresentationClient
 
 logger = logging.getLogger(__name__)
 # A fixed scope name, independent of this module's path, so spans keep one
@@ -262,12 +258,6 @@ class PlatformAssembler:
         # has logged as differing from the admitted release's.
         self._unadmitted: set[str] = set()
 
-    @property
-    def _legacy(self) -> LegacyPresentationClient:
-        from presentation_mcp.assembler.legacy.client import LegacyPresentationClient  # noqa: PLC0415 -- load the legacy reader only on its own path
-
-        return LegacyPresentationClient(self)
-
     async def __aenter__(self) -> Self:
         return self
 
@@ -339,15 +329,6 @@ class PlatformAssembler:
         if isinstance(presentable, Refusal):
             return presentable
         body, sent = presentable
-        if not self._readers.native:
-            return await self._legacy.create_component(
-                body,
-                intent=intent,
-                sent=sent,
-                caller=caller,
-                rebuild=rebuild,
-                content_keyed=content_keyed,
-            )
         if checked is not None and checked[1] is None:
             latest = await self._v2.resolve_bare_frame(checked[0])
             if isinstance(latest, Refusal):
@@ -380,24 +361,14 @@ class PlatformAssembler:
         # `caller` picks the headers that name who the card counts against
         # (`_card_write_headers`). A repeated identical patch is the platform's
         # structural no-op, so a revise is safe to retry.
-        if self._readers.native:
-            if not COMPONENT_ID.fullmatch(component_id):
-                if (refusal := component_id_refusal(component_id)) is not None:
-                    return refusal
-                try:
-                    component_id, _ = await self._v2.component_alias(component_id, revision=None)
-                except PlatformError as exc:
-                    return self._refusal(exc)
-            return await self._v2.revise_component(component_id, patch)
-        refusal = component_id_refusal(component_id) or write_token_refusal(write_token)
-        if refusal is not None:
-            return refusal
-        try:
-            return await self._legacy.revise_component(
-                component_id=component_id, patch=patch, write_token=write_token, caller=caller
-            )
-        except PlatformError as exc:
-            return self._refusal(exc)
+        if not COMPONENT_ID.fullmatch(component_id):
+            if (refusal := component_id_refusal(component_id)) is not None:
+                return refusal
+            try:
+                component_id, _ = await self._v2.component_alias(component_id, revision=None)
+            except PlatformError as exc:
+                return self._refusal(exc)
+        return await self._v2.revise_component(component_id, patch)
 
     def _card_write_headers(self, caller: Caller) -> dict[str, str]:
         """The headers that tell dfo-apis whose card allowance a create or revise spends.
@@ -433,15 +404,6 @@ class PlatformAssembler:
         if isinstance(checked, Refusal):
             return checked
         spec_id, content_version = checked
-        if not self._readers.native:
-            return await self._legacy.read_frame_view(
-                spec_id,
-                content_version,
-                dimension=dimension,
-                query=query,
-                rebuild_lost_frames=rebuild_lost_frames,
-                sent=None,
-            )
         if content_version is None:
             pair = await self._v2.resolve_bare_frame(spec_id)
             if isinstance(pair, Refusal):
@@ -472,13 +434,8 @@ class PlatformAssembler:
             refusal := component_id_refusal(component_id)
         ) is not None:
             return refusal
-        if self._readers.native:
-            try:
-                return await self._v2.draw_component(component_id, revision=revision)
-            except PlatformError as exc:
-                return self._refusal(exc)
         try:
-            return await self._legacy.get_component(component_id=component_id, revision=revision)
+            return await self._v2.draw_component(component_id, revision=revision)
         except PlatformError as exc:
             return self._refusal(exc)
 
@@ -490,7 +447,7 @@ class PlatformAssembler:
         document's `retry_modes` table for `_refusal` to compose a retry mode
         from.
         """
-        client = self._v2 if self._readers.native else self._legacy
+        client = self._v2
         document = await client.release()
         retry_modes = document.get("retry_modes")
         if isinstance(retry_modes, Mapping):

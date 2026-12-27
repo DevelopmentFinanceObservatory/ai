@@ -69,7 +69,7 @@ from collections import OrderedDict, defaultdict
 from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from http import HTTPStatus
-from typing import TYPE_CHECKING, Any, Final, Literal
+from typing import Any, Final, Literal
 
 from common.apis.errors import ApisCallError, LiveApisError, LiveApisTransportError
 from common.apis.frame_reference import OPS_ID, FrameTiming, read_frame_timing
@@ -82,7 +82,6 @@ from common.service.call_limit import current_call_deadline
 from common.service.caller import STUDIO_SURFACE
 from common.service.flight import FlightClosedError, SingleFlight
 from common.service.lifecycle import LIFECYCLE
-from common.service.settings import readers
 from data_mcp.definitions.holder import get_store as definition_store
 from data_mcp.definitions.identity import IdentityMismatch
 from data_mcp.definitions.protocol import SCHEMA_VERSION, DefinitionStoreUnavailable
@@ -93,9 +92,6 @@ from pydantic import ValidationError
 
 from harness.pipeline.contracts import HarnessCode, harness_refusal
 from harness.pipeline.surface.context import shared_work_context
-
-if TYPE_CHECKING:
-    from .legacy.cards import LegacyRollingReader
 
 __all__ = [
     "CALLER_WAIT_RETRY_S",
@@ -785,11 +781,6 @@ class RollingCards:
         (`common.service.caller.MCP_SURFACE`). `clock` times how long a window is kept."""
         self._surface = surface
         self._clock = clock
-        self._legacy: LegacyRollingReader | None = None
-        if not (readers().native if native is None else native):
-            from .legacy.cards import LegacyRollingReader  # noqa: PLC0415 -- load only for rollback
-
-            self._legacy = LegacyRollingReader()
         # The window each dataset frame was fetched with, as `kept_window` read it, with
         # when it stops serving calls, and the reads in flight.
         self._windows: OrderedDict[_FrameKey, tuple[float, Mapping[str, Any] | None]] = (
@@ -818,8 +809,6 @@ class RollingCards:
             # No store holds a frame under a pair of another form, and a dataset named with
             # no version is one the platform picks as it draws.
             return None
-        if self._legacy is not None:
-            return await self._legacy.frame(frame)
         timing = await _timing(frame, wait_s=WINDOW_READ_LIMIT_S)
         return _rolling_frame(frame, timing)
 
@@ -877,10 +866,10 @@ class RollingCards:
             WindowUnread: No stored object states the window, or it could not be read in
                 time.
         """
-        drawn = _drawn_frame(ref, allow_bare_alias=self._legacy is None)
+        drawn = _drawn_frame(ref, allow_bare_alias=True)
         if drawn is None:
             return None
-        if isinstance(drawn, FrameRef) and self._legacy is None:
+        if isinstance(drawn, FrameRef):
             try:
                 return (await _timing(drawn, wait_s=WINDOW_WAIT_S)).window
             except SavedFrameWithheld:
@@ -907,11 +896,8 @@ class RollingCards:
     async def _read_window(self, drawn: FrameRef | str) -> Mapping[str, Any] | None:
         """Read a bare dataset or a retained pair in this instance's API mode."""
         if isinstance(drawn, str):
-            return await _bare_window(
-                drawn, read_exact=_exact_window if self._legacy is None else None
-            )
-        assert self._legacy is not None  # native exact reads are certified without caching
-        return await self._legacy.read_window(drawn)
+            return await _bare_window(drawn, read_exact=_exact_window)
+        return await _exact_window(drawn)
 
     async def _admission_frame(
         self, card: Mapping[str, Any]
@@ -921,7 +907,7 @@ class RollingCards:
         if not isinstance(ref, Mapping):
             return None, None
         drawn = _drawn_frame(ref)
-        if isinstance(drawn, FrameRef) and self._legacy is None:
+        if isinstance(drawn, FrameRef):
             wait_s = WINDOW_WAIT_S if holds_relative_period(card) else WINDOW_READ_LIMIT_S
             timing = await _timing(drawn, wait_s=wait_s)
             return _rolling_frame(drawn, timing), timing

@@ -57,7 +57,6 @@ from common.apis.auth import apis_auth_provider
 from common.apis.client import LiveApisClient
 from common.apis.errors import LiveApisError
 from common.apis.models import StatedScopeReading
-from common.service.settings import readers
 
 from harness.pipeline.results import Outcome, ProblemCode, problem
 from harness.pipeline.surface.context import current_user_message
@@ -219,54 +218,8 @@ class ApisStatedScopeReader:
 
     async def __call__(self, texts: Sequence[str]) -> Sequence[TextReading]:
         """Search's readings of `texts`, in order."""
-        native = readers().native
-        try:
-            if native:
-                readings = await self._client.read_stated_scopes(texts=texts)
-            else:
-                from common.apis.legacy.search import read_legacy_stated_scopes  # noqa: PLC0415 -- load the rollback reader on its own path
-
-                readings = await read_legacy_stated_scopes(
-                    self._client, texts=texts, first_party=self._first_party
-                )
-        except LiveApisError as exc:
-            if native or exc.status != _NOT_SERVED_STATUS or await self._route_served():
-                raise
-            if not self._not_served_logged:
-                self._not_served_logged = True
-                logger.warning(
-                    "stated scope not served: apis answered the route %s and lists no %s "
-                    "door; plans are admitted with no stated scope until it serves one",
-                    exc.status,
-                    _STATED_SCOPE_DOOR,
-                )
-            raise StatedScopeNotServedError from exc
-        self._not_served_logged = False
+        readings = await self._client.read_stated_scopes(texts=texts)
         return [TextReading.of(reading) for reading in readings]
-
-    async def _route_served(self) -> bool:
-        """Whether Search's capabilities document lists a live `stated_scope` door. A
-        failure to read the document that can pass is raised, so the read ends on a
-        retryable refusal; any other reads as served, so the route's 404 stands."""
-        if self._clock() < self._served_expires and self._served is not None:
-            return self._served
-        from common.apis.legacy.search import read_legacy_search_doors  # noqa: PLC0415 -- capability discovery belongs to rollback
-
-        try:
-            doors = await read_legacy_search_doors(self._client)
-        except LiveApisError as exc:
-            logger.error(
-                "stated scope route answered 404 and the search capabilities document "
-                "could not be read: status=%s code=%s",
-                exc.status,
-                exc.code,
-            )
-            if exc.retryable:
-                raise
-            return True
-        self._served = _STATED_SCOPE_DOOR in doors
-        self._served_expires = self._clock() + _DOORS_TTL_S
-        return self._served
 
     async def aclose(self) -> None:
         """Release the client's connection pool."""

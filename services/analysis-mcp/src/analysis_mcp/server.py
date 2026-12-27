@@ -30,7 +30,6 @@ import functools
 import logging
 from collections.abc import AsyncGenerator, Awaitable, Callable, Mapping
 from contextlib import AsyncExitStack, asynccontextmanager
-from importlib.util import find_spec
 from typing import Any
 
 import mcp.types as mt
@@ -222,27 +221,6 @@ _register(sum_of, "sum_of")
 _register(quotient_of, "quotient_of")
 
 # The anchor tool is shipped with the legacy runner and retains its schema there.
-if find_spec("analysis_mcp.runner.legacy") is not None:
-    from analysis_mcp.runner.legacy.resolve_anchor import (
-        RESOLVE_ANCHOR_OUTPUT_SCHEMA,
-        RESOLVE_ANCHOR_VERSION,
-        resolve_anchor_tool,
-    )
-
-    mcp.add_tool(
-        declared_tool(
-            Tool.from_function(
-                _with_internal_error_backstop(resolve_anchor_tool, "resolve_anchor"),
-                name="resolve_anchor",
-                version=RESOLVE_ANCHOR_VERSION,
-                title="Find the latest period",
-                annotations=READ_ONLY_CATALOGUE,
-                output_schema=RESOLVE_ANCHOR_OUTPUT_SCHEMA,
-            )
-        )
-    )
-elif not settings().api_readers.native:
-    raise RuntimeError("The legacy analysis runner is required with V2_GRAPH_ENABLED off.")
 
 # `calculate` answers as the last verb it runs does.
 

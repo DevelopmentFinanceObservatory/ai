@@ -291,11 +291,7 @@ async def _resolve_v2(
 async def _resolve_batch(
     client: UpstreamClient, chunk: tuple[str, ...]
 ) -> dict[str, ResolutionOutcome]:
-    if client.api_readers.native:
-        return await _resolve_v2(client, chunk)
-    from data_mcp.legacy.graph import read_resolution  # noqa: PLC0415 -- load the rollback reader on its own path
-
-    return await read_resolution(client, chunk, options={"expand": ["members"]})
+    return await _resolve_v2(client, chunk)
 
 
 async def resolve_entities(
@@ -329,13 +325,7 @@ async def resolve_entities(
 async def _resolve_code_batch(
     client: UpstreamClient, chunk: tuple[str, ...], *, code_system: str
 ) -> dict[str, ResolutionOutcome]:
-    if client.api_readers.native:
-        return await _resolve_v2(client, chunk, code_system=code_system)
-    from data_mcp.legacy.graph import read_resolution  # noqa: PLC0415 -- load the rollback reader on its own path
-
-    return await read_resolution(
-        client, chunk, options={"kinds": ["code"], "code_system": code_system}
-    )
+    return await _resolve_v2(client, chunk, code_system=code_system)
 
 
 async def resolve_codes(names: Sequence[str], *, code_system: str) -> dict[str, ResolutionOutcome]:

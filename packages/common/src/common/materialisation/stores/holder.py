@@ -132,13 +132,6 @@ async def frame_mint_record(
         return version
     if isinstance(version, FrameRef):
         return FrameNotNamed(version=version)
-    if not v2_enabled:
-        from common.materialisation.records.legacy.named_record import named_record  # noqa: PLC0415 -- load the rollback reader on its own path
-
-        named = await named_record(ref, logger=logger)
-        if isinstance(version, FrameNotNamed) and isinstance(named, FrameNotNamed):
-            named = version
-        return named
     return version if isinstance(version, FrameNotNamed) else FrameNotNamed()
 
 

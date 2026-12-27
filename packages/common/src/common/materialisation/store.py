@@ -47,8 +47,6 @@ from common.materialisation.trace import StoredFrameTrace
 if TYPE_CHECKING:
     from dfo_frame_grammar import Frame
 
-    from common.materialisation.records.legacy.anchor_record import AnchorRecord
-
 
 class FrameIntegrityError(Exception):
     """A `get` reached a stored object that fails an integrity check: its recorded
@@ -189,17 +187,6 @@ class MaterialisationStore(Protocol):
         """The mint record held under `ref`, or `None` when none was written. Raises
         `FrameIntegrityError` for a stored record that does not decode or that names
         another pair."""
-        ...
-
-    async def put_anchor_record(self, record: AnchorRecord) -> None:
-        """Keep `record` under `record.anchor_key`. First writer wins: a record
-        already held under that key stays as written. It reads and writes no frame."""
-        ...
-
-    async def get_anchor_record(self, anchor_key: str) -> AnchorRecord | None:
-        """The anchor record held under `anchor_key`, or `None` when none was
-        written. Raises `AnchorRecordIntegrityError` for a stored record that does
-        not decode or that hashes to another key."""
         ...
 
     async def aclose(self) -> None:

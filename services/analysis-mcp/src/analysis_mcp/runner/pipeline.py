@@ -145,20 +145,13 @@ async def run_on_runner(
         frames = await analysis_frames(op_spec, newest=newest)
         if isinstance(frames, ToolRefusal):
             return to_tool_result(frames)
-        if isinstance(frames, V2Frames):
-            return await _run_on_versions(op_spec, frames, place_level=place_level, refine=refine)
-
-        from analysis_mcp.runner.legacy.pipeline import run_on_tree  # noqa: PLC0415 -- rollback only
-
-        return await run_on_tree(
-            op_spec,
-            anchor_key=anchor_key,
-            place_level=place_level,
-            newest=newest,
-            follows_tree=follows_tree,
-            rebuild_lost_frames=rebuild_lost_frames,
-            refine=refine,
-        )
+        if isinstance(frames, LegacyFrames):
+            return to_tool_result(
+                ToolRefusal.frame_not_held(
+                    spec_id=frames.first.spec_id, content_version=frames.first.content_version
+                )
+            )
+        return await _run_on_versions(op_spec, frames, place_level=place_level, refine=refine)
 
 
 def _derive_deadline(apis: DerivedApis) -> CallDeadline:

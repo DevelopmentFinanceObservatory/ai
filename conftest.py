@@ -40,6 +40,7 @@ pytest_plugins = ["testkit.postgres", "testkit.refusals_plugin"]
 # any suite that starts presentation-mcp (the harness runs it in process) or calls its
 # tools reads them (`presentation_mcp.settings.settings`). Set at import time, before
 # any test reads them.
+os.environ.setdefault("LIVE_REFRESH_PRINCIPAL", "deletion-check-refresh")
 os.environ.setdefault("PRESENTATION_PUBLIC_URL", "http://localhost:8080/mcp/presentation")
 
 # presentation-mcp's `PRESENTATION_RELEASE_REQUIRED` defaults to true, which
