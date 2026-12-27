@@ -267,7 +267,6 @@ def _naming_own_pair(request: httpx2.Request) -> httpx2.Response:
     )
 
 
-@pytest.mark.parametrize("v2_enabled", [False, True], ids=["rollback", "native"])
 @pytest.mark.parametrize(
     ("trace", "recorded", "lookup", "expected", "paths"),
     [
@@ -313,7 +312,6 @@ async def test_a_current_trace_says_whether_its_frame_is_a_v2_version_without_df
     lookup: Callable[[httpx2.Request], httpx2.Response],
     expected: object,
     paths: list[str],
-    v2_enabled: bool,
 ) -> None:
     """A stored mint record names a v1 pair and decides, whether or not the frame is
     held, with dfo-apis unreachable and asked nothing. Without one, a current-format
@@ -344,13 +342,13 @@ async def test_a_current_trace_says_whether_its_frame_is_a_v2_version_without_df
     )
     try:
         read = await frame_mint_record(
-            _SPEC, _FRAME_CV, logger=logging.getLogger(__name__), v2_enabled=v2_enabled
+            _SPEC, _FRAME_CV, logger=logging.getLogger(__name__), v2_enabled=True
         )
     finally:
         await reset_record_lookup()
         set_store(None)
 
-    if v2_enabled and lookup is _naming_own_pair:
+    if lookup is _naming_own_pair:
         assert (read, asked) == (FrameNotNamed(legacy=True), [])
     else:
         assert (read, asked) == (expected, paths)

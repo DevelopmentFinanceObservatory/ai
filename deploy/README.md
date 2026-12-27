@@ -202,6 +202,20 @@ Before the first real deploy, infra needs to set up, per environment:
   Environment and a `staging` entry in `deploy-dev.yml`'s `deploy` job
   `environment` list are the only changes needed on this side.
 
+## Switching the API readers
+
+Set `V2_GRAPH_ENABLED`, `V2_PRESENTATION_ENABLED`, and `V2_COMPONENTS_ENABLED` together. All three default to off. A mixed configuration fails at startup. With all three on, the harness checks the mounted API operations and makes two authenticated reads. It reads a stated scope with `DATASETS_FIRST_PARTY_PRINCIPAL` and the Kenya node with `LIVE_REFRESH_PRINCIPAL`. Both credentials must match the API deployment.
+
+While both generations are available, roll back the website first, then the assistant, then the API. Check a search, a saved version, and a chart before moving to the next service. After deletion, restore the API first and verify the v1 routes before restoring the assistant and then the website. Switching the clients back first would send calls to missing routes.
+
+### Rehearsing removal
+
+Run `uv run --no-sync python .github/scripts/check_v1_deletion.py` from a synced workspace. It applies the removal to a temporary copy, checks types, imports the service modules, and runs shared tests. The native MCP journey and its negative controls must all pass.
+
+To prepare a draft in a clean, separate worktree, use the same command with `--write`. Review the changes to the reader selection points and the removals listed in `v1-folders.txt` and `v1-tests.txt`. Run the check again without `--write` to test the resulting tree. This process leaves stored plans, mint records, and migration jobs intact.
+
+CI also runs every retained test against the same deletion. Use `--suite shared` with the test database to run the non-browser suite or `--suite browser` with Chromium installed.
+
 ## Rolling back the v2 environment
 
 A deploy to `v2` replaces the Cloud Run service's image, so the previous

@@ -198,7 +198,6 @@ async def test_lifespan_shutdown_ends_rolling_card_work_before_the_refresh_close
         await close_client(client)
 
     monkeypatch.setattr(combined_module, "RollingCards", capturing)
-    monkeypatch.setattr(LiveApisClient, "aclose", recorded_close)
     app = create_app(settings=Settings(database_url=pg_database_url))
     built["studio"] = app.state.studio.recorder._executor._rolling_cards
     started = asyncio.Event()
@@ -211,6 +210,8 @@ async def test_lifespan_shutdown_ends_rolling_card_work_before_the_refresh_close
             order.append("read ended")
 
     async with run_lifespan(app):
+        # The startup probes use a separate short-lived client.
+        monkeypatch.setattr(LiveApisClient, "aclose", recorded_close)
         reading = asyncio.create_task(
             built[surface].kept_window({"spec_id": "spec_a", "content_version": "ocv_a"}, hung)
         )

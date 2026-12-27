@@ -48,10 +48,10 @@ from typing import Any, override
 from common.apis.components import COMPONENT_ID
 from common.mcp.echoed_text import truncate_value
 from common.mcp.refusal import RetryMode
+from common.service.settings import readers
 from fastmcp.tools.base import Tool, ToolResult
 from mcp.types import TextContent, ToolAnnotations
 from presentation_mcp.assembler.refusals import COMPONENT_ID_PATTERN
-from presentation_mcp.settings import settings as presentation_settings
 from pydantic import PrivateAttr
 
 from harness.public_mcp.catalogue import (
@@ -149,7 +149,7 @@ async def _documentation_or(
 
 
 def _native_component(ref: str) -> bool:
-    return bool(presentation_settings().v2_components_enabled and COMPONENT_ID.fullmatch(ref))
+    return bool(readers().native and COMPONENT_ID.fullmatch(ref))
 
 
 def _refused_form(ref: str | list[str] | Mapping[str, Any]) -> OpResult | None:

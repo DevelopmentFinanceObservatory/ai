@@ -28,6 +28,7 @@ from common.service.caller import (
     set_supplied_end_caller,
     set_supplied_turn,
 )
+from common.service.settings import Readers
 from presentation_mcp.assembler.client import PlatformAssembler
 from presentation_mcp.assembler.contract import (
     AdmittedRelease,
@@ -38,7 +39,6 @@ from presentation_mcp.assembler.contract import (
 )
 from presentation_mcp.assembler.errors import PlatformError
 from presentation_mcp.assembler.holder import set_assembler
-from presentation_mcp.assembler.legacy.client import _COMPONENTS_ROUTE
 from presentation_mcp.assembler.native import _CLEARABLE_MEMBERS, _PATCH_MEMBERS
 from presentation_mcp.assembler.refusals import FETCH_AGAIN_FIX
 from presentation_mcp.assembler.tool_schema import ARGUMENT_OF_PARAMETER
@@ -156,7 +156,7 @@ def _client(
 
     return PlatformAssembler(
         settings=Settings(
-            v2_components_enabled=enabled,
+            api_readers=Readers(native=enabled),
             dfo_caller_principal=SecretStr("relay"),
             datasets_first_party_principal="legacy-publisher",
             live_refresh_principal=SecretStr(_LIVE_PRINCIPAL),
@@ -453,46 +453,6 @@ def _redirect(request: httpx2.Request, location: str) -> httpx2.Response:
     return redirect
 
 
-@pytest.mark.parametrize("create", [False, True], ids=["read", "create"])
-@pytest.mark.parametrize("enabled", [False, True], ids=["rollback", "native"])
-async def test_a_bare_spec_with_no_v2_head_stays_on_the_selected_surface(
-    create: bool,
-    enabled: bool,
-) -> None:
-    asked = f"/v2/datasets/{_DATASET}"
-    legacy = _COMPONENTS_ROUTE if create else f"/api/presentation/frames/{_DATASET}"
-    paths: list[str] = []
-
-    def reply(request: httpx2.Request) -> httpx2.Response:
-        paths.append(request.url.path)
-        if enabled:
-            assert request.url.path == asked
-            return httpx2.Response(200, json=dataset(_DATASET))
-        assert request.url.path == legacy
-        if create:
-            return httpx2.Response(201, json={"component_id": "cmp_old", "revision": 1})
-        return httpx2.Response(200, json={"dimensions": []})
-
-    async with _client(reply, enabled=enabled) as client:
-        bare = {"spec_id": _DATASET}
-        written = (
-            await client.create_component(
-                intent={**_INTENT, "frame_ref": bare}, caller=Caller.FIRST_PARTY
-            )
-            if create
-            else await client.get_frame_view(frame_ref=bare)
-        )
-    if enabled:
-        assert isinstance(written, Refusal)
-        assert written.error == "not_found"
-    elif create:
-        assert isinstance(written, WriteReply)
-        assert written.component_id == "cmp_old"
-    else:
-        assert written == {"dimensions": []}
-    assert paths == ([asked] if enabled else [legacy])
-
-
 @pytest.mark.parametrize(
     ("body", "error"),
     [
@@ -748,7 +708,7 @@ async def test_a_first_party_read_with_no_live_principal_refuses_before_any_call
     client = _client(reply)
     # Settings refuse this configuration at startup.
     client._live_refresh_principal = None
-    client._v2_presentation_enabled = True
+    client._readers = Readers(native=True)
     async with client:
         try:
             answered = await read(client)
@@ -786,32 +746,6 @@ async def test_a_drawing_fault_naming_a_query_parameter_names_that_argument(
     envelope = _refusal_result(refused, tool="describe_frame").structured_content
     assert envelope is not None
     assert envelope["fix"]["problems"] == [f"{named}: «Not readable.»"]
-
-
-@pytest.mark.parametrize("enabled", [False, True])
-async def test_unmapped_analysis_source_respects_the_rollout(enabled: bool) -> None:
-    derived = {"spec_id": "ops_" + "8" * 32, "content_version": "ocv_" + "9" * 32}
-
-    def reply(request: httpx2.Request) -> httpx2.Response:
-        if enabled:
-            assert request.url.path == _reference(derived)
-            return problem_response("version_unknown")
-        assert request.url.path == "/api/presentation/components"
-        assert json.loads(request.content)["intent"]["frame_ref"] == derived
-        return httpx2.Response(
-            201, json={"component_id": "cmp_old", "revision": 1, "fact_summary": {}}
-        )
-
-    async with _client(reply, enabled=enabled) as client:
-        read = await client.create_component(
-            intent={**_INTENT, "frame_ref": derived}, caller=Caller.FIRST_PARTY
-        )
-    if enabled:
-        assert isinstance(read, Refusal)
-        assert read.error == "version_unknown"
-    else:
-        assert isinstance(read, WriteReply)
-        assert read.component_id == "cmp_old"
 
 
 @pytest.mark.parametrize(
@@ -906,88 +840,6 @@ async def test_component_text_is_fenced_and_has_structured_caller_origin() -> No
     assert result.content[0].text.endswith("«Keep  the note .»")
 
 
-async def test_legacy_workload_proof_and_visitor_ownership_coexist() -> None:
-    """A component drawing carries the live-refresh principal, the
-    workload's service-token proof and the visitor's token on one call."""
-    invoker = "gcp.header.signature"
-    visitor = _jwt("user", 120)
-    observed = []
-
-    async def auth() -> dict[str, str]:
-        return {"X-Serverless-Authorization": f"Bearer {invoker}"}
-
-    def reply(request: httpx2.Request) -> httpx2.Response:
-        observed.append(request.url.path)
-        assert request.headers["x-serverless-authorization"] == f"Bearer {invoker}"
-        if request.url.path == _DRAWING_PATH:
-            assert request.headers["authorization"] == f"Bearer {visitor}"
-            assert request.headers["x-dfo-service-token"] == invoker
-            assert request.headers["x-dfo-principal"] == "legacy-refresh"
-            return httpx2.Response(200, json=_drawing())
-        if request.url.path.startswith("/v2/"):
-            assert request.headers["authorization"] == f"Bearer {visitor}"
-            assert "x-dfo-service-token" not in request.headers
-            assert "x-dfo-principal" not in request.headers
-            return _created(status=200)
-        assert request.headers["x-dfo-service-token"] == invoker
-        assert "authorization" not in request.headers
-        if request.url.path == _COMPONENTS_ROUTE:
-            assert request.headers["x-dfo-principal"] == "legacy-publisher"
-            return httpx2.Response(
-                201, json={"component_id": "cmp_old", "revision": 1, "fact_summary": {}}
-            )
-        assert request.headers["x-dfo-principal"] == "legacy-refresh"
-        return httpx2.Response(200, json={"status": "current", "frame": _FRAME})
-
-    transport = StubTransport(reply, apis=Settings().dfo_apis_url)
-    config = Settings(
-        v2_components_enabled=True,
-        dfo_caller_principal=SecretStr("relay"),
-        datasets_first_party_principal="legacy-publisher",
-        live_refresh_principal=SecretStr("legacy-refresh"),
-    )
-    async with (
-        PlatformAssembler(settings=config, auth=auth, transport=transport) as assembler,
-        PlatformAssembler(
-            settings=config.model_copy(update={"v2_components_enabled": False}),
-            auth=auth,
-            transport=transport,
-        ) as rollback,
-        LiveApisClient(
-            base_url="http://apis",
-            auth=auth,
-            transport=transport,
-            live_refresh_principal="legacy-refresh",
-            caller_principal="relay",
-        ) as live,
-    ):
-        set_supplied_caller("conversation:" + "4" * 32)
-        marker = current_visitor_token.set(visitor)
-        try:
-            await assembler.create_component(intent=_INTENT, caller=Caller.FIRST_PARTY)
-            await rollback.create_component(
-                intent={
-                    **_INTENT,
-                    "frame_ref": {
-                        "spec_id": "ops_" + "8" * 32,
-                        "content_version": "ocv_" + "9" * 32,
-                    },
-                },
-                caller=Caller.FIRST_PARTY,
-            )
-            await live.refresh_frame(spec_id=_DATASET, content_version=_VERSION)
-        finally:
-            current_visitor_token.reset(marker)
-            set_supplied_caller(None)
-
-    assert observed == [
-        "/v2/components",
-        _DRAWING_PATH,
-        _COMPONENTS_ROUTE,
-        "/api/datasets/frames/refresh",
-    ]
-
-
 async def _public_creates(
     intent: dict[str, Any],
     *,
@@ -1050,15 +902,6 @@ async def test_identical_public_creates_post_one_native_request_under_one_caller
         assert isinstance(reply, WriteReply)
         assert (reply.component_id, reply.revision) == (_COMPONENT, 1)
         assert reply.write_token is None
-
-
-async def test_a_public_create_with_v2_off_keeps_its_content_key() -> None:
-    derived = {"spec_id": "ops_" + "8" * 32, "content_version": "ocv_" + "9" * 32}
-    requests, _ = await _public_creates({**_INTENT, "frame_ref": derived}, times=2, enabled=False)
-
-    assert [request.url.path for request in requests] == [_COMPONENTS_ROUTE] * 2
-    first, second = (json.loads(request.content)["write_token"] for request in requests)
-    assert first == second
 
 
 @pytest.mark.parametrize(
@@ -1507,23 +1350,6 @@ async def test_saved_frame_chart_and_native_facts_use_only_the_pinned_version() 
         _reference(_OLD_OPS_FRAME),
         facts_path,
     ]
-
-
-async def test_a_known_old_frame_uses_the_legacy_route_with_the_switch_off(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    earlier = {"dimensions": []}
-
-    async def recorded(*_args: Any, **_kwargs: Any) -> RecordVerdict:
-        return RecordVerdict(verdict=Verdict.SEND_AS_GIVEN, legacy=True)
-
-    def reply(request: httpx2.Request) -> httpx2.Response:
-        assert request.url.path == f"/api/presentation/frames/{_DATASET}/{_VERSION}"
-        return httpx2.Response(200, json=earlier)
-
-    monkeypatch.setattr("presentation_mcp.assembler.client.frame_verdict", recorded)
-    async with _client(reply, enabled=False) as client:
-        assert await client.get_frame_view(frame_ref=_FRAME) == earlier
 
 
 async def test_a_chart_on_a_version_nobody_stores_asks_for_another_fetch() -> None:
@@ -2165,3 +1991,86 @@ def test_the_patch_members_are_the_contracts() -> None:
         or "null" in member.get("type", ())
         or {"type": "null"} in [*member.get("oneOf", ()), *member.get("anyOf", ())]
     } == _CLEARABLE_MEMBERS
+
+
+@pytest.mark.parametrize("create", [False, True], ids=["read", "create"])
+async def test_a_bare_spec_with_no_v2_head_refuses_without_trying_rollback(
+    create: bool,
+) -> None:
+    asked = f"/v2/datasets/{_DATASET}"
+    paths: list[str] = []
+
+    def reply(request: httpx2.Request) -> httpx2.Response:
+        paths.append(request.url.path)
+        assert request.url.path == asked
+        return httpx2.Response(200, json=dataset(_DATASET))
+
+    async with _client(reply, enabled=True) as client:
+        bare = {"spec_id": _DATASET}
+        written = (
+            await client.create_component(
+                intent={**_INTENT, "frame_ref": bare}, caller=Caller.FIRST_PARTY
+            )
+            if create
+            else await client.get_frame_view(frame_ref=bare)
+        )
+    assert isinstance(written, Refusal)
+    assert written.error == "not_found"
+    assert paths == [asked]
+
+
+async def test_unmapped_analysis_source_refuses_without_trying_rollback() -> None:
+    derived = {"spec_id": "ops_" + "8" * 32, "content_version": "ocv_" + "9" * 32}
+
+    def reply(request: httpx2.Request) -> httpx2.Response:
+        assert request.url.path == _reference(derived)
+        return problem_response("version_unknown")
+
+    async with _client(reply, enabled=True) as client:
+        read = await client.create_component(
+            intent={**_INTENT, "frame_ref": derived}, caller=Caller.FIRST_PARTY
+        )
+    assert isinstance(read, Refusal)
+    assert read.error == "version_unknown"
+
+
+async def test_native_workload_proof_and_visitor_ownership_coexist() -> None:
+    """A component drawing carries the live-refresh principal, the
+    workload's service-token proof and the visitor's token on one call."""
+    invoker = "gcp.header.signature"
+    visitor = _jwt("user", 120)
+    observed = []
+
+    async def auth() -> dict[str, str]:
+        return {"X-Serverless-Authorization": f"Bearer {invoker}"}
+
+    def reply(request: httpx2.Request) -> httpx2.Response:
+        observed.append(request.url.path)
+        assert request.headers["x-serverless-authorization"] == f"Bearer {invoker}"
+        if request.url.path == _DRAWING_PATH:
+            assert request.headers["authorization"] == f"Bearer {visitor}"
+            assert request.headers["x-dfo-service-token"] == invoker
+            assert request.headers["x-dfo-principal"] == "legacy-refresh"
+            return httpx2.Response(200, json=_drawing())
+        if request.url.path.startswith("/v2/"):
+            assert request.headers["authorization"] == f"Bearer {visitor}"
+            assert "x-dfo-service-token" not in request.headers
+            assert "x-dfo-principal" not in request.headers
+            return _created(status=200)
+        raise AssertionError(f"unexpected component request: {request.url.path}")
+
+    transport = StubTransport(reply, apis=Settings().dfo_apis_url)
+    config = Settings(
+        api_readers=Readers(native=True),
+        dfo_caller_principal=SecretStr("relay"),
+        datasets_first_party_principal="legacy-publisher",
+        live_refresh_principal=SecretStr("legacy-refresh"),
+    )
+    async with PlatformAssembler(settings=config, auth=auth, transport=transport) as assembler:
+        with _visitor(visitor):
+            await assembler.create_component(intent=_INTENT, caller=Caller.FIRST_PARTY)
+
+    assert observed == [
+        "/v2/components",
+        _DRAWING_PATH,
+    ]

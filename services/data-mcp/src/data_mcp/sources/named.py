@@ -32,9 +32,6 @@ def _utc_today() -> date:
 today: Callable[[], date] = _utc_today
 _LEADING_DATE = re.compile(r"(?P<year>\d{4})-(?P<month>\d{2})(?:-(?P<day>\d{2}))?")
 
-CATALOGUE_ROUTE = "/api/graph/sources"
-_DOCUMENTATION_ROUTE = "/api/graph/documentation/{dcid}"
-
 # One result, catalogue or documentation, stays under this many characters,
 # the same bound `get_skill` puts on a skill body. A catalogue over it drops
 # its description sentences first; anything still over is cut at a line break.
@@ -296,7 +293,7 @@ async def read_documentation(
     """One dataset's documentation, or the refusal for a read that failed."""
     client = get_client()
     try:
-        if client.v2_graph_enabled:
+        if client.api_readers.native:
             response = await client.request(
                 "GET", DETAIL, route=DETAIL, params={"id": ref}, deadline=deadline
             )
@@ -310,12 +307,9 @@ async def read_documentation(
                     detail="The ref is not a dataset with documentation.",
                 )
             )
-        response = await client.request(
-            "GET",
-            f"/api/graph/documentation/{ref}",
-            route=_DOCUMENTATION_ROUTE,
-            deadline=deadline,
-        )
+        from data_mcp.legacy.sources import read_source_documentation  # noqa: PLC0415 -- load the rollback reader on its own path
+
+        response = await read_source_documentation(client, ref, deadline=deadline)
         return _Documentation.model_validate(response.json())
     except UpstreamError as exc:
         if exc.action is not None and exc.code == "not_found":

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import inspect
-import json
 from collections.abc import Iterator
 from contextlib import contextmanager
 from typing import Any
@@ -12,6 +11,7 @@ import httpx2
 import pytest
 from common.apis.auth import AuthProvider
 from common.mcp.meta_keys import MINT_ADMISSION_META_KEY
+from common.service.settings import Readers
 from data_mcp.definitions.holder import set_store
 from data_mcp.definitions.identity import canonicalize, spec_id_for
 from data_mcp.definitions.protocol import StoredDefinition
@@ -21,7 +21,8 @@ from data_mcp.upstream import holder as client_holder
 from fastmcp import Client
 from fastmcp.client.client import CallToolResult
 
-from .upstream_client import Handler, _client
+from .node_fixtures import typed_nodes_handler
+from .upstream_client import Handler, _client, _settings
 
 
 class _StubStore:
@@ -110,15 +111,8 @@ def _manifest_response(
 
 # The graph's node route, which a handler answers every dcid not held on
 # (`answering_nodes`).
-NODES_PATH = "/api/graph/nodes"
-
-
-def not_held_nodes(request: httpx2.Request) -> httpx2.Response:
-    """The node route's answer to `request`: every dcid it asks for, not held."""
-    dcids = json.loads(request.content)["dcids"]
-    return httpx2.Response(
-        200, json={"nodes": [{"ref": dcid, "status": "not_held"} for dcid in dcids]}
-    )
+NODES_PATH = "/internal/graph/nodes"
+not_held_nodes = typed_nodes_handler(lambda dcid: {"ref": dcid, "status": "not_held"})
 
 
 def answering_nodes(handler: Handler) -> Handler:
@@ -147,7 +141,13 @@ async def _call_get_data(
     """One `get_data` call against `handler`, whose node route `answering_nodes` answers
     unless `routes_nodes` says `handler` routes it."""
     routed = handler if routes_nodes else answering_nodes(handler)
-    async with _client(routed, auth=auth) as upstream:
+    async with _client(
+        routed,
+        auth=auth,
+        settings=_settings(
+            api_readers=Readers(native=True), live_refresh_principal="offline-refresh"
+        ),
+    ) as upstream:
         client_holder.set_client(upstream)
         async with Client(mcp) as client:
             # server.py's lifespan already built its own store on entering

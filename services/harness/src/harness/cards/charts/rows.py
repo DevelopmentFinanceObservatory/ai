@@ -51,6 +51,7 @@ from common.mcp.meta_keys import REFUSAL_META_KEY
 from common.mcp.refusal import RetryMode
 from common.service.call_limit import CallDeadline, current_call_deadline
 from common.service.row_budget import RowBudgetExhausted, RowClaim, row_budget
+from common.service.settings import readers
 from common.telemetry.tracing import work_span
 from data_mcp.get_data.saved_rows import read_saved_rows
 from data_mcp.settings import settings as data_settings
@@ -241,7 +242,6 @@ async def read_frame[T](
     ref: Mapping[str, Any],
     work: Callable[[FrameRows], T],
     *,
-    native: bool = False,
     required_columns: Sequence[str] = (),
 ) -> T | FrameUnread:
     """Read the frame's rows and run `work` while they count against the row budget.
@@ -255,7 +255,7 @@ async def read_frame[T](
     pair = _pair(ref)
     canonical = certified_saved_frame(*pair)
     derived = pair[0].startswith(OP_SPEC_HASH_PREFIX)
-    native = native or data_settings().v2_graph_enabled
+    native = readers().native
     if canonical is not None:
         claimed = await _read_certified(canonical, required_columns=required_columns)
     elif derived and native:
@@ -870,10 +870,10 @@ def _select_key(select: Mapping[str, Any]) -> str:
 
 
 async def placement_facts(
-    ref: Mapping[str, Any], query: PlacementQuery, *, native: bool = False
+    ref: Mapping[str, Any], query: PlacementQuery
 ) -> PlacementFacts | FrameUnread:
     """Place the frame's rows and verify their meaning when a cut would rank them."""
-    placed = await read_frame(ref, functools.partial(_placement, query=query), native=native)
+    placed = await read_frame(ref, functools.partial(_placement, query=query))
     if isinstance(placed, FrameUnread) or placed.cut != Unranked("values_unknown"):
         return placed
     canonical = certified_saved_frame(*_pair(ref))
@@ -890,7 +890,7 @@ async def placement_facts(
             held = replace(held, rank_positions=False)
         return _placement(held, query=query)
 
-    return await read_frame(ref, place_figures, native=native)
+    return await read_frame(ref, place_figures)
 
 
 async def frame_ranking(ref: Mapping[str, Any]) -> RankedMembers | FrameUnread | None:

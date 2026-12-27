@@ -202,7 +202,7 @@ async def resolve_anchor_tool(populations: Any, roots: Any) -> ToolResult:
     )
     if isinstance(request, ToolResult):
         return request
-    if runner_holder.get().v2_graph_enabled:
+    if runner_holder.get().api_readers.native:
         return to_tool_result(
             ToolRefusal.op_spec_invalid(
                 detail="The v2 calculation resolves relative periods itself. Submit the calculation with its relative period."

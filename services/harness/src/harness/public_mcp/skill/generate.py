@@ -31,8 +31,8 @@ from functools import cached_property
 from importlib import resources
 from typing import Any
 
+from common.service.settings import readers
 from data_mcp.skills.client import SKILL_MAIN_FILE, Skill, SkillFile
-from presentation_mcp.settings import settings as presentation_settings
 
 from harness.public_mcp.catalogue import CHART, MAX_DESCRIBE_IDS, Catalogue
 from harness.public_mcp.ops.roles import ROLE_WORDS
@@ -179,9 +179,7 @@ def operations_parts(catalogue: Catalogue) -> dict[str, str]:
         "types": catalogue.types_line(),
         "role_words": "\n".join(role_word_lines()),
         "recipes": recipes,
-        "chart_repeat": _NATIVE_CHART_REPEAT
-        if presentation_settings().v2_components_enabled
-        else _CHART_REPEAT,
+        "chart_repeat": _NATIVE_CHART_REPEAT if readers().native else _CHART_REPEAT,
         "describe_ids": str(MAX_DESCRIBE_IDS),
         **{f"plan_{name}": plan_json(plan) for name, plan in worked_plans().items()},
     }

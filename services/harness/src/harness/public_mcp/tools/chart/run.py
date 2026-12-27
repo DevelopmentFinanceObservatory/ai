@@ -166,12 +166,12 @@ from common.mcp.warning_audience import for_model, stated_warnings, warning_code
 from common.reading.lists import joined
 from common.reading.role_nouns import role_nouns
 from common.service.call_limit import CallDeadline, current_call_deadline, use_call_deadline
+from common.service.settings import readers
 from fastmcp.tools.base import Tool, ToolResult
 from mcp.types import ImageContent, TextContent
 from presentation_mcp.assembler.contract import FRAME_NOTE_KEY
 from presentation_mcp.projection.card_facts import Caveat, card_facts, model_caveats
 from presentation_mcp.server import app_meta
-from presentation_mcp.settings import settings as presentation_settings
 from presentation_mcp.tools import ViewSupport, current_view_support
 from pydantic import PrivateAttr
 
@@ -1135,10 +1135,10 @@ class _McpReader:
         return (ChartRefusalError, ChildRefusedError)
 
     async def rows(self, query: PlacementQuery) -> PlacementFacts | None:
-        native = presentation_settings().v2_components_enabled
+        native = readers().native
         dataset, version = self.frame["spec_id"], self.frame["content_version"]
         saved = certified_saved_frame(dataset, version) is not None
-        pending = placement_facts(self.frame, query, native=native)
+        pending = placement_facts(self.frame, query)
         if not saved and not (native and OPS_ID.fullmatch(dataset)):
             return await within_reserve(pending)
         read = await in_time(pending)
@@ -1205,7 +1205,7 @@ async def _frame_refused(frame: Mapping[str, str], run: _Run) -> OpResult | None
     if not frame["spec_id"].startswith("spec_"):
         return None
     pair = (frame["spec_id"], frame["content_version"])
-    native = presentation_settings().v2_components_enabled
+    native = readers().native
     if pair not in run.verdicts:
         pending = frame_verdict(*pair, logger=logger, v2_enabled=native)
         run.verdicts[pair] = await in_time(pending)
@@ -1263,7 +1263,7 @@ class ChartTool(Tool):
         """The tool listing `schema`, or without one `chart_schema` over the admitted
         release's limits (`harness.cards.charts.limits.limits`), which raises
         `RuntimeError` when no release is admitted."""
-        native = presentation_settings().v2_components_enabled
+        native = readers().native
         annotations = STORES_NEW_PUBLIC_COPIES if native else STORES_PUBLIC_COPIES
         tool = cls(
             name=CHART,

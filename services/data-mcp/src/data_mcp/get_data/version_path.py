@@ -955,10 +955,15 @@ def version_result(
 
 
 async def read_typed_version(
-    *, dataset_id: str, content_version: str, deadline: CallDeadline, exact: bool = False
+    *,
+    dataset_id: str,
+    content_version: str,
+    deadline: CallDeadline,
+    exact: bool = False,
+    place_types: bool = True,
 ) -> ToolResult:
-    """The stored version `content_version` of `dataset_id`, read through route 10 with
-    the places' types (`with_place_types`) and registered, as the result
+    """The stored version `content_version` of `dataset_id`, read through route 10 and
+    registered, enriched with place types when requested, as the result
     `read_version_types` returns: structured content holding the registered frame's
     pair as `frame_ref`; or its refusal. `exact` requires facts for the requested
     pair and refuses a version-route redirect before registration."""
@@ -969,7 +974,7 @@ async def read_typed_version(
             settings=current_settings(),
             writer=current_writer(),
             deadline=deadline,
-            place_types=True,
+            place_types=place_types,
             content_version=content_version,
             exact=exact,
         )
@@ -979,7 +984,12 @@ async def read_typed_version(
         return to_tool_result(refusal_for_v2_error(exc, tool="get_data"))
     pair = frame.ref.model_dump(mode="json")
     return ToolResult(
-        content=[TextContent(type="text", text=f"Read {dataset_id} {content_version} with types.")],
+        content=[
+            TextContent(
+                type="text",
+                text=f"Read {dataset_id} {content_version}{' with types' if place_types else ''}.",
+            )
+        ],
         structured_content={"frame_ref": pair},
         is_error=False,
         meta={FRAME_REF_META_KEY: pair},

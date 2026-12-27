@@ -63,3 +63,34 @@ def nodes_handler(
         return httpx2.Response(200, json={"nodes": [entry_for(dcid) for dcid in dcids]})
 
     return handler
+
+
+def typed_node_item(entry: dict[str, Any]) -> dict[str, Any]:
+    """The typed Graph item enclosing these recorded node facts."""
+    if entry.get("status") == "not_held":
+        return {"id": entry["ref"], "status": "not_held"}
+    kind = {"country": "place", "stat_var": "indicator"}.get(entry["kind"], entry["kind"])
+    return {
+        "id": entry["ref"],
+        "kind": kind,
+        "entity_kind": entry["kind"],
+        "label": entry["label"],
+        "origin": "base",
+        "detail": entry,
+    }
+
+
+def typed_nodes_handler(
+    entry_for: Callable[[str], dict[str, Any]], requests: list[list[str]] | None = None
+) -> SyncHandler:
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        assert (request.method, request.url.path) == ("GET", "/internal/graph/nodes")
+        assert request.headers["x-dfo-principal"] == "offline-refresh"
+        ids = request.url.params.get_list("id")
+        if requests is not None:
+            requests.append(ids)
+        return httpx2.Response(
+            200, json={"mode": "batch", "items": [typed_node_item(entry_for(id_)) for id_ in ids]}
+        )
+
+    return handler

@@ -7,11 +7,11 @@ from collections.abc import Callable
 
 import httpx2
 from data_mcp.settings import Settings as DataMcpSettings
-from data_mcp.upstream.client import DATASETS_PREFIX, GATED_PREFIXES, UpstreamClient
+from data_mcp.upstream.client import UpstreamClient
 from testkit.stub_transport import StubTransport
 
 _DESCRIPTION_PATH = re.compile(r"/api/datasets/[^/]+/[^/]+/description")
-DATASETS_CAPABILITIES = GATED_PREFIXES[DATASETS_PREFIX]
+DATASETS_CAPABILITIES = "/api/datasets/capabilities"
 
 
 def problem(status: int, code: str, **members: object) -> httpx2.Response:

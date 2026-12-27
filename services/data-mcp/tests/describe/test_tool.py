@@ -7,6 +7,7 @@ from typing import Any
 import httpx2
 import pytest
 from common.apis.dcid import DCID_MAX_LENGTH
+from common.service.settings import Readers
 from data_mcp.describe.tool import (
     DESCRIBE_ID_CAP,
     _cap_and_grammar_refusal,
@@ -18,13 +19,25 @@ from data_mcp.upstream import nodes as node_lookup
 from fastmcp import Client
 from fastmcp.client.client import CallToolResult
 from testkit.net import no_network  # noqa: F401 -- imported for its autouse fixture
+from testkit.stub_transport import off_contract
+from testkit.v2_contract import problem_response
 
-from ..support.node_fixtures import country_node, load_node_fixture, node_fixture, nodes_handler
-from ..support.upstream_client import Handler, _client, text_of
+from ..support.node_fixtures import (
+    country_node,
+    load_node_fixture,
+    node_fixture,
+    typed_nodes_handler,
+)
+from ..support.upstream_client import Handler, _client, _settings, text_of
 
 
 async def _call_describe(handler: Handler, arguments: dict[str, object]) -> CallToolResult:
-    async with _client(handler) as upstream:
+    async with _client(
+        handler,
+        settings=_settings(
+            api_readers=Readers(native=True), live_refresh_principal="offline-refresh"
+        ),
+    ) as upstream:
         client_holder.set_client(upstream)
         async with Client(mcp) as client:
             return await client.call_tool("describe", arguments, raise_on_error=False)
@@ -40,7 +53,7 @@ def _not_held(dcid: str) -> dict[str, Any]:
 async def test_eight_ids_return_one_successful_digest_with_all_eight() -> None:
     dcids = [f"country/{i:03d}" for i in range(8)]
 
-    result = await _call_describe(nodes_handler(country_node), {"ids": dcids})
+    result = await _call_describe(typed_nodes_handler(country_node), {"ids": dcids})
 
     assert result.is_error is False
     text = text_of(result)
@@ -153,7 +166,7 @@ async def test_one_unheld_among_eight_is_partial_success() -> None:
     def entry_for(dcid: str) -> dict[str, Any]:
         return _not_held(dcid) if dcid == not_held_dcid else country_node(dcid)
 
-    result = await _call_describe(nodes_handler(entry_for), {"ids": dcids})
+    result = await _call_describe(typed_nodes_handler(entry_for), {"ids": dcids})
 
     assert result.is_error is True
     assert result.structured_content is not None
@@ -171,7 +184,7 @@ async def test_one_unheld_among_eight_is_partial_success() -> None:
 async def test_every_dcid_unheld_refuses_with_no_rendered_descriptions() -> None:
     dcids = ["country/AAA", "country/BBB"]
 
-    result = await _call_describe(nodes_handler(_not_held), {"ids": dcids})
+    result = await _call_describe(typed_nodes_handler(_not_held), {"ids": dcids})
 
     assert result.is_error is True
     assert result.structured_content is not None
@@ -192,7 +205,7 @@ async def test_partial_success_structured_content_matches_a_plain_refusal() -> N
     def entry_for(dcid: str) -> dict[str, Any]:
         return country_node(dcid) if dcid == "country/AAA" else _not_held(dcid)
 
-    result = await _call_describe(nodes_handler(entry_for), {"ids": dcids})
+    result = await _call_describe(typed_nodes_handler(entry_for), {"ids": dcids})
 
     assert result.is_error is True
     assert result.structured_content is not None
@@ -209,7 +222,7 @@ async def test_successful_call_structured_content_carries_nodes() -> None:
 
     payload = load_node_fixture("node_country")
 
-    result = await _call_describe(nodes_handler(lambda _dcid: payload), {"ids": [dcid]})
+    result = await _call_describe(typed_nodes_handler(lambda _dcid: payload), {"ids": [dcid]})
 
     assert result.is_error is False
     assert result.structured_content is not None
@@ -223,7 +236,9 @@ async def test_stat_var_description_reaches_the_digest_and_structured_content() 
         "description": "Publisher prose about the variable.",
     }
 
-    result = await _call_describe(nodes_handler(lambda _dcid: payload), {"ids": [payload["ref"]]})
+    result = await _call_describe(
+        typed_nodes_handler(lambda _dcid: payload), {"ids": [payload["ref"]]}
+    )
 
     assert result.is_error is False
     assert result.structured_content is not None
@@ -236,14 +251,8 @@ async def test_stat_var_description_reaches_the_digest_and_structured_content() 
 
 async def test_503_from_the_door_refuses_service_unavailable() -> None:
     def handler(_request: httpx2.Request) -> httpx2.Response:
-        return httpx2.Response(
-            503,
-            json={
-                "code": "service_unavailable",
-                "title": "pool exhausted",
-                "detail": "no reader slots",
-                "retryable": True,
-            },
+        return problem_response(
+            "service_unavailable", title="pool exhausted", detail="no reader slots"
         )
 
     result = await _call_describe(handler, {"ids": ["country/KEN"]})
@@ -259,7 +268,10 @@ async def test_503_from_the_door_refuses_service_unavailable() -> None:
 
 async def test_unvalidatable_2xx_body_refuses_upstream_response_unusable() -> None:
     def handler(_request: httpx2.Request) -> httpx2.Response:
-        return httpx2.Response(200, json={"nodes": [{"ref": "country/KEN", "kind": "nope"}]})
+        return off_contract(
+            httpx2.Response(200, json={"mode": "batch", "items": [{"id": "country/KEN"}]}),
+            reason="a node item missing both its status and its kind must be refused",
+        )
 
     result = await _call_describe(handler, {"ids": ["country/KEN"]})
 
@@ -274,7 +286,7 @@ async def test_unvalidatable_2xx_body_refuses_upstream_response_unusable() -> No
 
 
 async def test_response_dcid_mismatch_refuses_upstream_response_unusable() -> None:
-    handler = nodes_handler(lambda _dcid: country_node("country/OTHER"))
+    handler = typed_nodes_handler(lambda _dcid: country_node("country/OTHER"))
 
     result = await _call_describe(handler, {"ids": ["country/KEN"]})
 
@@ -361,7 +373,7 @@ async def test_leading_dcid_prefix_is_stripped_before_dispatch() -> None:
     requests: list[list[str]] = []
 
     result = await _call_describe(
-        nodes_handler(country_node, requests), {"ids": ["dcid:country/KEN"]}
+        typed_nodes_handler(country_node, requests), {"ids": ["dcid:country/KEN"]}
     )
 
     assert result.is_error is False
@@ -398,7 +410,7 @@ async def test_classification_value_and_place_render_distinctly_in_one_call() ->
             }
         return {**country_node(dcid), "label": "Japan"}
 
-    result = await _call_describe(nodes_handler(entry_for), {"ids": ["Japan", "country/JPN"]})
+    result = await _call_describe(typed_nodes_handler(entry_for), {"ids": ["Japan", "country/JPN"]})
 
     assert result.is_error is False
     text = text_of(result)

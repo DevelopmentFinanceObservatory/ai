@@ -4,7 +4,7 @@
 `tests/datasets_api/rendering_name_vectors.json`, which dfo-apis' `test_rendering_names`
 asserts its `frame_name.link_name` against. Each vector lists a manifest's artifacts, the
 options a mint was sent, the artifact it reads and the frame pair it names. The check
-`common.materialisation.records.record_lookup.named_record` makes of the answer dfo-apis
+`common.materialisation.records.legacy.named_record.named_record` makes of the answer dfo-apis
 names each frame by must accept every pair, so a drift on either side fails one
 repository's tests.
 """
@@ -19,9 +19,9 @@ import pytest
 from common.apis.models import RenderingName
 from common.materialisation.frame_name import requests_kinds
 from common.materialisation.frame_ref import FrameRef
+from common.materialisation.records.legacy.named_record import _record_of
 from common.materialisation.records.mint_record import DEFAULT_MINT_OPTIONS
-from common.materialisation.records.record_lookup import _record_of
-from data_mcp.frames.register import (
+from data_mcp.legacy.frames import (
     complete_rendering,
 )
 

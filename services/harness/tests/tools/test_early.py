@@ -9,7 +9,7 @@ import copy
 import hashlib
 import json
 import logging
-from collections.abc import Awaitable, Callable, Iterator, Mapping, Sequence
+from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
 from typing import Any
 
 import harness.pipeline.surface.tool_surface as surface_module
@@ -54,6 +54,7 @@ from testkit.harness.scripted_genai import (
     text_part,
 )
 
+from ..studio.clients.test_executor import _timing_for_writes
 from ..support.agents.pai_runs import DIGESTS, TODAY
 from ..support.pipeline.version_results import version_facts, version_result
 from ..support.tools.orchestrator_tools import (
@@ -269,18 +270,22 @@ def _without_times(value: Any) -> Any:
 
 
 @pytest.fixture(autouse=True)
-def _segment() -> Iterator[None]:
-    tokens = [
-        (current_conversation_id, current_conversation_id.set(_CONVERSATION)),
-        (current_user_message, current_user_message.set("US aid since 2010")),
-        (current_early_loads, current_early_loads.set(None)),
-        (current_spec_uses, current_spec_uses.set(None)),
-    ]
-    yield
-    if (loads := current_early_loads.get()) is not None:
-        loads.close()
-    for variable, token in tokens:
-        variable.reset(token)  # ty: ignore[invalid-argument-type] -- each token is its variable's
+async def _segment(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[None]:
+    # A successful description certifies the exact version the child returned.
+    async with _timing_for_writes(monkeypatch):
+        tokens = [
+            (current_conversation_id, current_conversation_id.set(_CONVERSATION)),
+            (current_user_message, current_user_message.set("US aid since 2010")),
+            (current_early_loads, current_early_loads.set(None)),
+            (current_spec_uses, current_spec_uses.set(None)),
+        ]
+        try:
+            yield
+        finally:
+            if (loads := current_early_loads.get()) is not None:
+                loads.close()
+            for variable, token in tokens:
+                variable.reset(token)  # ty: ignore[invalid-argument-type] -- each token is its variable's
 
 
 async def _searched_and_fetched(

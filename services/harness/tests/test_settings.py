@@ -45,9 +45,24 @@ _SECRET_WORDS = ("principal", "token", "secret", "key", "database_url")
 @pytest.mark.parametrize(
     ("service", "failing"),
     [
-        (DataSettings, {"V2_GRAPH_ENABLED": "true"}),
-        (AnalysisSettings, {"V2_GRAPH_ENABLED": "true"}),
-        (PresentationSettings, {"V2_COMPONENTS_ENABLED": "true"}),
+        (
+            DataSettings,
+            dict.fromkeys(
+                ("V2_GRAPH_ENABLED", "V2_PRESENTATION_ENABLED", "V2_COMPONENTS_ENABLED"), "true"
+            ),
+        ),
+        (
+            AnalysisSettings,
+            dict.fromkeys(
+                ("V2_GRAPH_ENABLED", "V2_PRESENTATION_ENABLED", "V2_COMPONENTS_ENABLED"), "true"
+            ),
+        ),
+        (
+            PresentationSettings,
+            dict.fromkeys(
+                ("V2_GRAPH_ENABLED", "V2_PRESENTATION_ENABLED", "V2_COMPONENTS_ENABLED"), "true"
+            ),
+        ),
         (Settings, {"SESSION_STORE_DATABASE": "studio"}),
         (JevSettings, {}),
         (ExportSettings, {}),

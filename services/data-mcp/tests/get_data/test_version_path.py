@@ -1023,6 +1023,41 @@ async def test_read_version_types_checks_the_pinned_versions_type_columns(
         assert held[0].table["financingProvider_type"].to_pylist() == ["Country", "untyped"]
 
 
+@pytest.mark.parametrize("enriched_first", [False, True])
+async def test_exact_saved_rows_can_read_the_canonical_frame_without_place_types(
+    frame_store: InMemoryMaterialisationStore, monkeypatch: pytest.MonkeyPatch, enriched_first: bool
+) -> None:
+    csv_bytes = (
+        _flow_csv()
+        if enriched_first
+        else _flow_csv(omit=("financingRecipient_type", "financingProvider_type"))
+    )
+    _serve_files(monkeypatch, csv_bytes)
+    apis = _flow_apis(csv_bytes, pinned=True)
+    client_holder.set_client(_client(apis))
+    ref = FrameRef(spec_id=_DATASET, content_version=_CV)
+    deadline = CallDeadline.after(60.0)
+    if enriched_first:
+        enriched = await read_saved_rows(ref, deadline=deadline)
+        assert not enriched.is_error and enriched.structured_content is not None
+        assert FrameRef.model_validate(enriched.structured_content["frame_ref"]) != ref
+        apis.calls.clear()
+
+    result = await read_saved_rows(ref, deadline=deadline, place_types=False)
+
+    assert result.is_error is False
+    assert result.structured_content == {"frame_ref": ref.model_dump()}
+    assert apis.routes() == [f"GET {_VERSIONS}/{_CV}"] + (
+        [] if enriched_first else [f"GET {_ROWS}"]
+    )
+    if not enriched_first:
+        assert apis.calls[-1].url.params["format"] == "parquet"
+    held = await frame_store.get(ref)
+    assert held is not None
+    assert held[0].columns == _FLOW.columns
+    assert held[0].table.equals(_FLOW.table)
+
+
 @pytest.mark.parametrize("redirect", [True, False], ids=["redirect", "wrong-version"])
 async def test_exact_typed_read_refuses_a_moved_or_mismatched_version(redirect: bool) -> None:
     asked = f"{_VERSIONS}/{_CV}"

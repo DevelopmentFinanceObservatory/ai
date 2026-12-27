@@ -65,7 +65,7 @@ from common.materialisation.records.record_verdict import RecordVerdict, Verdict
 from common.mcp.refusal import RetryMode
 from common.reading.breakdown_labels import label_cells
 from common.reading.role_nouns import role_nouns
-from data_mcp.settings import settings as data_settings
+from common.service.settings import readers
 from mcp.types import ContentBlock, TextContent
 
 from harness.cards.charts.rows import FrameRows, FrameUnread, read_frame
@@ -114,7 +114,7 @@ async def stated_facts(frame: Mapping[str, str]) -> StatedFacts | None:
     if spec_id.startswith("ops_") and content_version.startswith("ocv_"):
         if held is not None:
             return None
-        if data_settings().v2_graph_enabled:
+        if readers().native:
             return VersionFrame()
         from harness.public_mcp.tools.steps.legacy.frame_facts import read_derived_facts  # noqa: PLC0415 -- load the legacy reader only on its own path
 
@@ -125,7 +125,7 @@ async def stated_facts(frame: Mapping[str, str]) -> StatedFacts | None:
 async def _read_spec_frame_facts(
     spec_id: str, content_version: str, *, earlier_step: bool
 ) -> StatedFacts | None:
-    native = data_settings().v2_graph_enabled
+    native = readers().native
     read = await frame_verdict(spec_id, content_version, logger=logger, v2_enabled=native)
     if read.version is not None:
         return VersionFrame()
@@ -495,7 +495,7 @@ async def _marked_wholes(
         rows = zip(*(held.frame.column(name).to_pylist() for name in columns), strict=True)
         return sorted({member for member, kind, cell in rows if (kind, cell) == ("total", "true")})
 
-    wholes = await read_frame(frame, marked, native=True, required_columns=columns)
+    wholes = await read_frame(frame, marked, required_columns=columns)
     if not isinstance(wholes, FrameUnread):
         return wholes
     if wholes.passes:

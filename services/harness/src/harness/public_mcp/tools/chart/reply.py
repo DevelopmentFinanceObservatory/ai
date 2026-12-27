@@ -34,13 +34,13 @@ from typing import Any
 from analysis_mcp.digest.shared import LEAD_CHARS
 from common.mcp.component_pin import component_pin
 from common.mcp.frame_line import frame_line, parse_frame_line
+from common.service.settings import readers
 from presentation_mcp.charts.chart_image import chart_svg
 from presentation_mcp.projection.projection import (
     drawn_text,
     kind_text,
     summary_lines,
 )
-from presentation_mcp.settings import settings as presentation_settings
 from presentation_mcp.tools import ViewSupport
 
 logger = logging.getLogger(__name__)
@@ -307,7 +307,7 @@ def show_instruction(views: ViewSupport) -> str:
     """How to show a chart a step left not shown yet, on this client."""
     if views is ViewSupport.UNKNOWN:
         return SHOW_INSTRUCTION_UNKNOWN
-    native = presentation_settings().v2_components_enabled
+    native = readers().native
     return NATIVE_SHOW_INSTRUCTION if native else SHOW_INSTRUCTION
 
 

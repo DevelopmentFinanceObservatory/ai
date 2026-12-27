@@ -282,7 +282,6 @@ class Settings(BaseServiceSettings):
     dfo_apis_url: str = "http://localhost:8083"
     # The publish principal the stated-scope reader sends (`DATASETS_FIRST_PARTY_PRINCIPAL`).
     datasets_first_party_principal: str | None = None
-    v2_graph_enabled: bool = False
     # The combined server's limits for outside callers; see the class docstring.
     combined_mcp_requests_per_s: float = Field(default=20.0, gt=0, allow_inf_nan=False)
     combined_mcp_burst: int = Field(default=60, ge=1)

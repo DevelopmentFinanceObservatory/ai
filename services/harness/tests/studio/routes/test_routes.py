@@ -217,6 +217,7 @@ from testkit.harness.studio_routes import (
 from testkit.harness.turn_driver import CONVERSATION
 from testkit.stub_transport import StubTransport
 from testkit.v2_contract import problem_response
+from testkit.v2_contract import version_facts as wire_version_facts
 
 from ...support.agents.planner_host import served_planner
 from ...support.cards.turn_records import (
@@ -280,6 +281,7 @@ from ...support.studio.studio_app import (
     view_with,
 )
 from ...support.tools.orchestrator_tools import FRANCE_KENYA, FRANCE_KENYA_NET
+from ..clients.test_executor import _timing_for_writes
 
 # The frame `ScriptedSurface`'s plan hands back to the agent once it has run.
 PLAN_FRAME = frame_id_for({"spec_id": "ops_" + "9" * 32, "content_version": "ocv_" + "9" * 32})
@@ -6344,6 +6346,19 @@ class _TokenIssuingPlatform:
         return self._written(component_id, token=None)
 
 
+@pytest.fixture
+async def certified_card_timing(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[None]:
+    """The pinned retrieval and saved calculation used by the cross-instance card tests."""
+    saved = {
+        ("ops_" + "9" * 32, "ocv_" + "9" * 32): FrameRef(
+            spec_id="spec_" + "9" * 32, content_version="cv_" + "9" * 32
+        )
+    }
+    async with _timing_for_writes(monkeypatch, saved=saved):
+        yield
+
+
+@pytest.mark.usefixtures("certified_card_timing")
 async def test_a_write_token_reaches_the_revise_and_nothing_the_client_sees(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -6477,6 +6492,7 @@ async def test_a_write_token_reaches_the_revise_and_nothing_the_client_sees(
         ),
     ],
 )
+@pytest.mark.usefixtures("certified_card_timing")
 async def test_an_edit_on_another_instance_states_the_sources_and_count_of_the_first_draw(
     monkeypatch: pytest.MonkeyPatch, edit: dict[str, Any], event: str
 ) -> None:
@@ -6712,6 +6728,7 @@ def _drawn_cards(frames: list[dict[str, Any]]) -> dict[str, Any]:
 
 
 @pytest.mark.parametrize("restore", ["read", "fails"])
+@pytest.mark.usefixtures("certified_card_timing")
 async def test_frames_a_turn_named_before_a_pause_draw_on_another_instance(
     monkeypatch: pytest.MonkeyPatch, restore: str
 ) -> None:
@@ -8995,6 +9012,10 @@ async def test_a_rolling_card_edited_to_other_members_reads_its_rolling_frame(
     async def rows(ref: Any, query: Any) -> None:
         read.append(ref)
 
+    async def no_rank(frame: FrameRef) -> None:
+        assert frame == FrameRef.model_validate(_ROLLING)
+
+    monkeypatch.setattr("harness.cards.charts.rows.plan_ranking", no_rank)
     monkeypatch.setattr(decide, "placement_facts", rows)
     patch = {"select": {"stat_var": "dcid:Aid", "financingProvider": _DONORS[3:5]}}
 
@@ -14842,10 +14863,13 @@ async def _in_process_dfo_apis_call() -> dict[str, str | None]:
     statistics fetch and label lookups make it. Beside them, the caller and
     turn the harness's MCP clients are keyed on and name in their headers."""
     sent: list[httpx2.Request] = []
+    version = REF_A["content_version"]
+    path = f"/v2/datasets/{SPEC_A}/versions/{version}"
 
     def handler(request: httpx2.Request) -> httpx2.Response:
+        assert (request.method, request.url.path) == ("GET", path)
         sent.append(request)
-        return httpx2.Response(200, json={"ok": True})
+        return httpx2.Response(200, json=wire_version_facts(SPEC_A, version))
 
     settings = DataMcpSettings(
         dfo_apis_url="http://apis.test", dfo_caller_principal=_CALLER_PRINCIPAL
@@ -14853,8 +14877,8 @@ async def _in_process_dfo_apis_call() -> dict[str, str | None]:
     async with UpstreamClient(
         settings=settings, transport=StubTransport(handler, apis="http://apis.test")
     ) as apis:
-        await apis.request("GET", "/api/datasets/spec_1/cv_1", route="/api/datasets/{id}/{cv}")
-    (request,) = [r for r in sent if r.url.path == "/api/datasets/spec_1/cv_1"]
+        await apis.request("GET", path, route="/v2/datasets/{id}/versions/{cv}")
+    (request,) = sent
     names = (CALLER_PRINCIPAL_HEADER, CALLER_HEADER, TURN_HEADER, END_CALLER_HEADER)
     return {name: request.headers.get(name) for name in names} | {
         "mcp_clients": str(current_caller_turn())

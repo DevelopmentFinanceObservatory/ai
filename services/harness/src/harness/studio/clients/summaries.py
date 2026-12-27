@@ -547,7 +547,7 @@ async def calculated_frame(frame_ref: Mapping[str, Any]) -> CalculatedFrame:
         return _calculation_facts(derivation)
     ref = FrameRef(spec_id=spec_id, content_version=content_version)
     client = data_client()
-    if client.v2_graph_enabled:
+    if client.api_readers.native:
         try:
             canonical = certified_saved_frame(spec_id, content_version)
             if canonical is None:

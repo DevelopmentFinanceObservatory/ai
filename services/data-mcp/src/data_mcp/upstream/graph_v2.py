@@ -24,6 +24,7 @@ DETAIL = f"{NODE}/detail"
 MEMBERS = f"{NODE}/members"
 TYPED_NODES = "/internal/graph/nodes"
 TYPED_NAMES = "/internal/graph/names"
+TYPED_CODES = "/internal/graph/codes"
 _MAX_PAGES = 100
 
 

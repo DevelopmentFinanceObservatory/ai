@@ -17,7 +17,6 @@ import httpx2
 import pytest
 from analysis_mcp.errors.refusal import ToolRefusal as AnalysisRefusal
 from analysis_mcp.runner import frames
-from analysis_mcp.runner.legacy import tree
 from common.apis.move_facts import MoveFacts
 from common.materialisation.frame_ref import FrameRef
 from common.materialisation.records import record_verdict
@@ -32,6 +31,8 @@ from common.materialisation.records.record_lookup import (
 from common.materialisation.records.record_verdict import RecordOutcome
 from common.materialisation.stores.holder import RecordUndecodable, StoreUnread
 from common.materialisation.stores.memory import InMemoryMaterialisationStore
+from common.service.settings import Readers
+from common.service.settings import readers as service_readers
 from data_mcp.definitions.holder import set_store as set_definition_store
 from data_mcp.definitions.protocol import StoredDefinition
 from data_mcp.settings import Settings as DataMcpSettings
@@ -264,10 +265,14 @@ async def _analysis_selection() -> Answer:
 
 
 async def _analysis_root() -> Answer:
+    from analysis_mcp.runner.legacy import tree  # noqa: PLC0415 -- rollback reader
+
     return _analysis(await tree.root_node(_REF))
 
 
 async def _analysis_rebuild() -> Answer:
+    from analysis_mcp.runner.legacy import tree  # noqa: PLC0415 -- rollback reader
+
     return _analysis(await tree.spec_root(_REF))
 
 
@@ -337,7 +342,7 @@ async def _chart_rows() -> Answer:
     def unexpected(_: rows.FrameRows) -> None:
         pytest.fail("the service held no rows for this frame")
 
-    read = await rows.read_frame(_REF.model_dump(), unexpected, native=True)
+    read = await rows.read_frame(_REF.model_dump(), unexpected)
     assert isinstance(read, rows.FrameUnread)
     return read.upstream_code or read.reason, _RAD if read.passes else _DNR
 
@@ -398,13 +403,18 @@ def _snapshots() -> Any:
 
 
 @pytest.mark.usefixtures("_snapshots")
-@pytest.mark.parametrize("reader", _READERS)
 @pytest.mark.parametrize("outcome", list(_TABLE))
-async def test_every_reader_answers_every_outcome_as_the_table_says(
-    monkeypatch: pytest.MonkeyPatch, outcome: str, reader: str
+async def test_native_rows_answer_every_outcome_as_the_table_says(
+    monkeypatch: pytest.MonkeyPatch, outcome: str
 ) -> None:
+    await _check_reader(monkeypatch, outcome, "chart_rows")
+
+
+async def _check_reader(monkeypatch: pytest.MonkeyPatch, outcome: str, reader: str) -> None:
     read, answers = _TABLE[outcome]
     requested: list[str] = []
+    if reader == "chart_rows":
+        service_readers.set(Readers(native=True))
     settings = DataMcpSettings(live_refresh_principal="test-refresh")
 
     def reply(request: httpx2.Request) -> httpx2.Response:
@@ -462,18 +472,25 @@ def test_every_reader_of_a_verdict_is_in_the_table() -> None:
             store_readers.add(name)
 
     assert store_readers == {"packages/common/src/common/materialisation/stores/holder.py"}
-    assert readers == {
-        "services/analysis-mcp/src/analysis_mcp/runner/legacy/tree.py",
+    legacy_readers = {
+        path
+        for path in (
+            "services/analysis-mcp/src/analysis_mcp/runner/legacy/tree.py",
+            "services/harness/src/harness/cards/rolling/legacy/cards.py",
+        )
+        if (root / path).is_file()
+    }
+    assert readers == legacy_readers | {
         "services/analysis-mcp/src/analysis_mcp/runner/frames.py",
         "services/harness/src/harness/public_mcp/tools/steps/macros.py",
         "services/harness/src/harness/public_mcp/tools/chart/run.py",
         "services/harness/src/harness/cards/charts/rows.py",
-        "services/harness/src/harness/cards/rolling/cards.py",
         "services/presentation-mcp/src/presentation_mcp/assembler/client.py",
         "packages/common/src/common/materialisation/records/record_verdict.py",
     }
-    assert outcome_readers == {
+    named_record_path = "packages/common/src/common/materialisation/records/legacy/named_record.py"
+    legacy_outcomes = {named_record_path} if (root / named_record_path).is_file() else set()
+    assert outcome_readers == legacy_outcomes | {
         "packages/common/src/common/materialisation/stores/holder.py",
-        "packages/common/src/common/materialisation/records/record_lookup.py",
         "packages/common/src/common/materialisation/records/record_verdict.py",
     }

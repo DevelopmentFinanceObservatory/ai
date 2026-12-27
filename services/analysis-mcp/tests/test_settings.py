@@ -6,7 +6,8 @@ from pydantic import ValidationError
 
 
 def test_the_typed_graph_needs_the_live_principal(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("V2_GRAPH_ENABLED", "true")
+    for switch in ("V2_GRAPH_ENABLED", "V2_PRESENTATION_ENABLED", "V2_COMPONENTS_ENABLED"):
+        monkeypatch.setenv(switch, "true")
     monkeypatch.setenv("LIVE_REFRESH_PRINCIPAL", " ")
     with pytest.raises(ValidationError, match="V2_GRAPH_ENABLED"):
         Settings()

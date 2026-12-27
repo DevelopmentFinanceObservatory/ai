@@ -54,12 +54,13 @@ _PLATFORM_RESULTS = (
 # Each stand-in for `PlatformAssembler`, by its file, with the methods it answers.
 _PLATFORMS = {
     "services/harness/tests/public_mcp/server/test_parent.py": {
-        "_HoldingPlatform": ("get_component", "get_frame_view"),
+        "_HoldingPlatform": ("create_component", "get_component", "get_frame_view"),
     },
     "services/harness/tests/public_mcp/test_combined.py": {
         "_Platform": ("get_component", "get_frame_view"),
         "_Refusing": ("create_component",),
         "_Viewing": ("get_frame_view",),
+        "_Totals": ("get_frame_view",),
     },
     "services/harness/tests/support/public_mcp/public_mcp_server.py": {
         "RecordedPlatform": ("release",),
@@ -95,13 +96,10 @@ _PLATFORMS = {
     },
 }
 _ALLOWED = {
-    "services/data-mcp/tests/upstream/test_nodes.py: UpstreamClient.request": (
+    "services/data-mcp/tests/upstream/test_legacy_nodes.py: UpstreamClient.request": (
         "a spy that records the route the client names and calls the real method"
     ),
-    "services/harness/tests/tools/test_orchestrator_tools.py: _CatalogueClient.request": (
-        "answers GET /api/search/catalogue, a version 1 route the contract does not describe"
-    ),
-    "services/harness/tests/public_mcp/tools/test_macros.py: _Snapshot.request": (
+    "services/harness/tests/public_mcp/tools/test_legacy_macros.py: _Snapshot.request": (
         "answers a version 1 snapshot route the contract does not describe"
     ),
     **{

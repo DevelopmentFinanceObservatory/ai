@@ -45,8 +45,10 @@ from typing import Any, cast
 
 import httpx2
 import pytest
+from common.apis.client import LiveApisClient
 from fastapi import FastAPI
 from fastmcp.client.transports import StreamableHttpTransport
+from harness import wiring
 from harness.db.migrate import apply_pending
 from harness.plan.model.decisions import Decision, DecisionFixes, ResolvedBy
 from harness.plan.model.requirements import (
@@ -67,8 +69,24 @@ from testkit.env import no_jev_key  # noqa: F401 -- a fixture, found by name
 from testkit.harness.fixtures import helium_studio, pg_engine  # noqa: F401 -- fixtures, found by name
 from testkit.harness.guards import *  # noqa: F403 -- the autouse guards, found by name
 from testkit.postgres import create_database, database_url, drop_database, server_url
+from testkit.stub_transport import StubTransport
+
+from .support.startup import startup_handler
 
 SPEC_KENYA = "spec_" + "a" * 32
+
+
+@pytest.fixture(autouse=True)
+def _startup_reads(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Serve the real startup probe offline. Tool calls use their own transports."""
+
+    def client(**kwargs: Any) -> LiveApisClient:
+        handler = startup_handler(
+            [], publish=kwargs["datasets_principal"], refresh=kwargs["live_refresh_principal"]
+        )
+        return LiveApisClient(**kwargs, transport=StubTransport(handler, apis=kwargs["base_url"]))
+
+    monkeypatch.setattr(wiring, "LiveApisClient", client)
 
 
 @pytest.fixture(autouse=True)

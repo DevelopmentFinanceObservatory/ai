@@ -8,6 +8,7 @@ import httpx2
 import pytest
 from common.apis.auth import SERVICE_TOKEN_HEADER, TOKEN_HEADER
 from common.mcp.refusal import RetryMode
+from common.service.settings import Readers
 from data_mcp.refusals.refusal import from_upstream_error
 from data_mcp.settings import Settings
 from data_mcp.upstream.client import UpstreamClient
@@ -19,11 +20,14 @@ from data_mcp.upstream.errors import (
 from data_mcp.upstream.graph_v2 import NODE, TYPED_NAMES, Page
 from data_mcp.upstream.nodes import describe_nodes
 from data_mcp.upstream.resolution import (
+    Ambiguous,
+    AmbiguousCandidate,
     NearMatch,
     NotFound,
     NotHeld,
     ResolvedEntity,
     ResolvedRegion,
+    resolve_codes,
     resolve_entities,
 )
 from testkit.stub_transport import StubTransport, off_contract
@@ -34,7 +38,7 @@ from ..support.resolve_results import resolve_result, resolved_result
 _FIXTURES = Path(__file__).resolve().parents[1] / "fixtures" / "upstream"
 _PRINCIPAL = "live-refresh-principal"
 # The typed reads' settings: the v2 graph on, with the live-refresh principal they present.
-_TYPED = Settings(v2_graph_enabled=True, live_refresh_principal=_PRINCIPAL)
+_TYPED = Settings(api_readers=Readers(native=True), live_refresh_principal=_PRINCIPAL)
 
 
 def _resolution(result: dict[str, Any], status: str) -> dict[str, Any]:
@@ -55,6 +59,109 @@ def test_the_route_13_browse_example_is_a_page() -> None:
         "application/json"
     ]["examples"]
     assert Page.model_validate(examples["browse"]["value"]).items[0]["id"]
+
+
+@pytest.mark.parametrize("case", ["resolved", "wrong-kind", "wrong-input", "missing-route"])
+async def test_native_sector_resolution_is_scoped_and_never_uses_legacy(
+    case: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    route = "/internal/graph/codes"
+    system = "CRSPurposeCodeEnum"
+    serious = "CRSPurposeCode122"
+    general = "CRSPurposeCode121"
+    matches = [
+        {
+            "id": serious,
+            "label": "Basic health",
+            "kind": "code",
+            "entity_kind": "code",
+            "origin": "base",
+        },
+        {
+            "id": general,
+            "label": "Health, general",
+            "kind": "code",
+            "entity_kind": "code",
+            "origin": "base",
+        },
+    ]
+    name = "health"
+    alias = "basic health"
+    asked = [name, alias]
+    sent: list[str] = []
+
+    def reply(request: httpx2.Request) -> httpx2.Response:
+        sent.append(request.url.path)
+        assert (request.method, request.url.path) == ("GET", route)
+        assert request.url.params.get_list("name") == asked
+        assert request.url.params["code_system"] == system
+        assert set(request.url.params) == {"code_system", "name"}
+        assert request.headers["x-dfo-principal"] == _PRINCIPAL
+        if case == "missing-route":
+            return off_contract(
+                httpx2.Response(404, text="Not Found"),
+                reason="an earlier API deployment has no protected code resolution route",
+            )
+        match = {**matches[0], "entity_kind": "country"} if case == "wrong-kind" else matches[0]
+        return _lookup(
+            {
+                "name": name if case != "wrong-input" else "other",
+                "status": "ambiguous",
+                "choices": matches,
+                "resolution": _resolution(
+                    resolve_result(
+                        name,
+                        "ambiguous",
+                        candidates=[
+                            {"ref": node["id"], "label": node["label"], "kind": "code"}
+                            for node in matches
+                        ],
+                    ),
+                    "ambiguous",
+                ),
+            },
+            {
+                "name": alias,
+                "status": "found",
+                "node": match,
+                "resolution": _resolution(
+                    resolve_result(
+                        alias,
+                        "resolved",
+                        entity={"ref": serious, "label": "Basic health", "kind": "code"},
+                        matched={"text": alias, "as": "alias"},
+                        reading="entity",
+                    ),
+                    "found",
+                ),
+            },
+        )
+
+    async with UpstreamClient(
+        settings=_TYPED, transport=StubTransport(reply, apis=_TYPED.dfo_apis_url)
+    ) as client:
+        monkeypatch.setattr("data_mcp.upstream.resolution.get_client", lambda: client)
+        if case == "resolved":
+            assert await resolve_codes(asked, code_system=system) == {
+                name: Ambiguous(
+                    candidates=[
+                        AmbiguousCandidate(dcid=node["id"], name=node["label"], entity_type="code")
+                        for node in matches
+                    ]
+                ),
+                alias: ResolvedEntity(dcid=serious, name="Basic health", entity_type="code"),
+            }
+        elif case == "missing-route":
+            with pytest.raises(UpstreamError) as refused:
+                await resolve_codes(asked, code_system=system)
+            assert refused.value.status == 404
+        else:
+            with pytest.raises(
+                ValueError, match=r"Graph (code lookup|lookup answered different inputs)"
+            ):
+                await resolve_codes(asked, code_system=system)
+
+    assert sent == [route]
 
 
 async def test_typed_v2_nodes_keep_the_original_envelope(monkeypatch: pytest.MonkeyPatch) -> None:

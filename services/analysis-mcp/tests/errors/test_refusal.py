@@ -12,10 +12,8 @@ import pytest
 from analysis_mcp import server
 from analysis_mcp.errors.codes import ToolErrorCode
 from analysis_mcp.errors.refusal import ToolRefusal, to_tool_result
-from analysis_mcp.runner.legacy.client import RUNNER_CODES
 from common.mcp.meta_keys import REFUSAL_META_KEY
 from common.mcp.refusal import RetryMode, internal_error_message
-from testkit.v2_contract import contract, problem_codes
 
 
 def test_every_code_has_exactly_one_retry_mode() -> None:
@@ -277,26 +275,24 @@ _FIX_SAMPLES: dict[str, tuple[str, dict[str, Any]]] = {
 _NAMING_KEYS = ("parameter", "argument")
 
 
-def test_every_factory_has_a_fix_sample_and_every_code_a_source() -> None:
-    """Every code is built by a factory, or arrives from the analysis runner or from `/v2`, as
-    a problem's code or as the cause of a step it refuses."""
+def test_every_factory_has_a_fix_sample() -> None:
     factories = {
         name for name, member in vars(ToolRefusal).items() if isinstance(member, classmethod)
     }
     assert set(_FIX_SAMPLES) == factories
-    built = {
-        getattr(ToolRefusal, name)(**kwargs).code for name, (_, kwargs) in _FIX_SAMPLES.items()
-    }
-    causes = contract()["x-problem-registry"]["derive_step_invalid"]["causes"]
-    arriving = RUNNER_CODES | set(problem_codes()) | set(causes)
-    assert {code for code in ToolErrorCode if code not in built} <= arriving
 
 
-@pytest.mark.parametrize("factory", _FIX_SAMPLES)
+@pytest.mark.parametrize(
+    "factory", [factory for factory, (tool, _) in _FIX_SAMPLES.items() if tool != "resolve_anchor"]
+)
 async def test_a_fix_names_only_arguments_and_values_its_tool_accepts(factory: str) -> None:
     """A fix key that is an argument of any registered tool is one of this tool's,
     with a value its schema accepts, and a key that names an argument names one of
     this tool's."""
+    await _assert_fix_matches_tool(factory)
+
+
+async def _assert_fix_matches_tool(factory: str) -> None:
     schemas = {tool.name: tool.parameters for tool in await server.mcp.list_tools()}
     arguments = set().union(*(schema["properties"] for schema in schemas.values()))
     tool, kwargs = _FIX_SAMPLES[factory]

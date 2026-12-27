@@ -34,7 +34,7 @@ from analysis_mcp.derive.sources import (
 )
 from analysis_mcp.digest.shared import DigestLists
 from analysis_mcp.runner import pipeline, verbs
-from analysis_mcp.runner.derived import RunnerClient, runner_holder
+from analysis_mcp.runner.derived import TYPED_NODES_PATH, RunnerClient, runner_holder
 from common.apis.client import LiveApisClient
 from common.apis.derive import DATASET_MOVED
 from common.materialisation.frame_codec import frame_from_verified_parquet_bytes
@@ -49,7 +49,6 @@ from common.mcp.meta_keys import (
     RESULT_CAVEATS_META_KEY,
 )
 from common.moves.rules import frame_moves
-from common.reading.breakdown_labels import NODES_PATH
 from common.service.call_limit import CallDeadline
 from dfo_analysis_engine.definition.lines import Lines, step_lines
 from dfo_analysis_engine.definition.values import Values
@@ -146,7 +145,32 @@ def apis() -> Iterator[RecordedDerives]:
     }
 
     def runner(request: httpx2.Request) -> httpx2.Response:
-        if request.url.path == NODES_PATH:
+        if request.url.path == TYPED_NODES_PATH:
+            assert request.method == "GET"
+            assert request.headers["x-dfo-principal"] == "fixture-refresh"
+            items = []
+            for dcid in request.url.params.get_list("id"):
+                label = _LABELS.get(dcid, dcid)
+                items.append(
+                    {
+                        "id": dcid,
+                        "kind": "place",
+                        "label": label,
+                        "origin": "base",
+                        "detail": {
+                            "ref": dcid,
+                            "kind": "country",
+                            "label": label,
+                            "types": [],
+                            "description": None,
+                            "links": {},
+                            "gaps": [],
+                            "built_from": {},
+                        },
+                    }
+                )
+            return httpx2.Response(200, json={"mode": "batch", "items": items})
+        if request.url.path == "/api/graph/nodes":
             asked = json.loads(request.content)["dcids"]
             nodes = [
                 {"ref": dcid, "kind": "country", "label": _LABELS.get(dcid, dcid)} for dcid in asked
@@ -167,6 +191,7 @@ def apis() -> Iterator[RecordedDerives]:
             read_timeout_s=5.0,
             caller_principal=None,
             auth=no_token,
+            live_refresh_principal="fixture-refresh",
             transport=StubTransport(runner, apis=APIS),
         )
     )
@@ -996,7 +1021,7 @@ async def test_a_caution_is_said_everywhere_in_the_words_dfo_apis_wrote(
             "kind": "unmatched",
             "step": "step2",
             "input": "step0",
-            "members": [{"id": "country/SOM", "label": "Somalia"}],
+            "members": [{"id": "country/SOM", "label": "Somalia"}],  # codespell:ignore
             "count": 1,
         },
         "inputs": ["in1"],
@@ -1224,21 +1249,6 @@ async def test_the_first_failed_read_ends_the_others_and_is_raised_as_itself() -
     assert ended.is_set()
 
 
-async def test_a_frame_of_each_kind_is_refused(
-    apis: RecordedDerives, store: InMemoryMaterialisationStore
-) -> None:
-    older = {"spec_id": "ops_" + "1" * 32, "content_version": "ocv_" + "1" * 32}
-
-    refusal = _refused(await verbs.share_of(**{**_SHARE, "denominator_frame_ref": older}))
-
-    assert (refusal["code"], refusal["retry_mode"]) == (
-        "derived_dataset_unavailable",
-        "correct_and_retry",
-    )
-    assert refusal["fix"] == {"spec_id": older["spec_id"]}
-    assert apis.calls == []
-
-
 async def test_an_unread_frame_beside_a_v2_frame_is_retried(
     apis: RecordedDerives, store: InMemoryMaterialisationStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1256,19 +1266,6 @@ async def test_an_unread_frame_beside_a_v2_frame_is_retried(
     refusal = _refused(await verbs.share_of(**{**_SHARE, "denominator_frame_ref": unread}))
 
     assert (refusal["code"], refusal["retry_mode"]) == ("service_unavailable", "retry_after_delay")
-
-
-async def test_an_anchor_over_a_v2_frame_is_refused_for_relative_years(
-    apis: RecordedDerives, store: InMemoryMaterialisationStore
-) -> None:
-    refusal = _refused(
-        await verbs.resolve_anchor(
-            populations=[{"spec_id": _AID, "bindings": {}}], roots=[_AID_FRAME]
-        )
-    )
-
-    assert refusal["code"] == "derived_dataset_unavailable"
-    assert '{"anchor": "latest", "offset": 0}' in refusal["message"]
 
 
 async def test_a_place_level_is_a_filter_that_a_refusal_names_by_its_argument(

@@ -287,7 +287,6 @@ ignore_imports = [
     "harness.** -> presentation_mcp.projection.card_facts",
     "harness.** -> presentation_mcp.projection.projection",
     "harness.** -> presentation_mcp.server",
-    "harness.** -> presentation_mcp.settings",
     "harness.** -> presentation_mcp.tools",
 ]
 

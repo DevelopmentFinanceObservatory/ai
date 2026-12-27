@@ -87,6 +87,7 @@ from harness.wiring import (
     build_place_options_reader,
     build_planner,
     build_stated_scope_reader,
+    check_api_readers,
     handing_back_planner_failures,
 )
 
@@ -304,6 +305,7 @@ def log_place_options() -> None:
 @asynccontextmanager
 async def _lifespan(app: FastAPI) -> AsyncGenerator[None]:
     configure_logging()
+    await check_api_readers(app.state.settings)
     LIFECYCLE.open()
     # Runs at startup, so an instance that can't reach its database, or whose
     # tables are behind this release's migrations, fails its startup probe.
@@ -509,7 +511,9 @@ def create_app(
         settings=resolved_settings,
         provenance=provenance,
         card_lineages=store,
-        rolling_cards=RollingCards(surface=STUDIO_SURFACE),
+        rolling_cards=RollingCards(
+            surface=STUDIO_SURFACE, native=resolved_settings.api_readers.native
+        ),
     )
     # Each card's retrievals, sent before approval through the executor's
     # own `get_data` clients, as many at once as a run's steps.

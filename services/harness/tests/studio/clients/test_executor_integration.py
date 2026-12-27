@@ -1551,7 +1551,35 @@ async def _studio_session(
     """The orchestrator's tools once `plan_of`'s plan ran on the in-process services,
     the frame of its step `result_id` registered for charts. The rolling cards read a
     frame's calculation from the dfo-apis `derives` serves."""
-    client_holder.set_client(data_mcp_client(derives.stored.around(_unexpected)))
+    certified: dict[tuple[str, str], list[str]] = {}
+
+    def timing(request: httpx2.Request) -> httpx2.Response:
+        assert request.method == "GET"
+        assert dict(request.url.params) == {"expand": "timing"}
+        assert request.headers["x-dfo-principal"] == "studio-test-refresh"
+        directory, dataset, versions, version, resource = request.url.path.rsplit("/", 4)
+        assert (directory, versions, resource) == (
+            "/internal/presentation/datasets",
+            "versions",
+            "reference",
+        )
+        key = (dataset, version)
+        if key not in certified:
+            assert derives.stored.facts.get(dataset, {}).get("id") == version
+        return httpx2.Response(
+            200,
+            json={
+                "dataset": dataset,
+                "version": version,
+                "timing": {
+                    "periods": certified.get(key, []),
+                    "window": derives.windows.get(dataset),
+                },
+            },
+        )
+
+    monkeypatch.setenv("LIVE_REFRESH_PRINCIPAL", "studio-test-refresh")
+    client_holder.set_client(data_mcp_client(derives.stored.around(timing)))
     app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token="test-token"))
     async with running_lifespan(app):
         set_record_lookup(LiveApisClient(base_url=APIS, transport=derives.transport))
@@ -1571,7 +1599,16 @@ async def _studio_session(
         assert isinstance(outcome, Accepted), outcome
         assert plan.workflow is not None
         link_evidence_to_terminal_frames(recording, outcome, workflow=plan.workflow)
-        run_frame = outcome.results[result_id].model_dump()
+        ref = FrameRef.model_validate(outcome.results[result_id].model_dump())
+        run_frame = ref.model_dump()
+        certified[(ref.spec_id, ref.content_version)] = (
+            sorted(
+                {period for row in derives.rows(ref) for period in row["time_period"].split("/")}
+                | {anchor.period for anchor in outcome.anchors}
+            )
+            if outcome.anchors
+            else []
+        )
 
         # `plan_done` lists a plan's final frames to the agent this way.
         described = await executor(tool="describe_frame", args={"frame_ref": run_frame})

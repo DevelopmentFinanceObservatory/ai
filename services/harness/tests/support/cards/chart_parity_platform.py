@@ -6,7 +6,11 @@ writes, analysis-mcp's runner calls, the harness's recipe reads) to the replies 
 dfo-apis gave it, in the order dfo-apis gave them. `platform` patches `httpx2.AsyncHTTPTransport`,
 the transport every one of those clients sends through, so each server runs its own code
 end to end and only dfo-apis' replies are replayed. It also puts back the graph reads the
-suite's conftest replaces (`_REAL_GRAPH`), so they go to the recorded graph too.
+suite's conftest replaces (`_REAL_GRAPH`), so recording reads the real graph.
+Replay supplies the recorded graph facts by exact node ID through the native readers
+and provides explicit chart timing controls for the known fixture pairs. The chart
+reads and writes still use the recorded requests. The rolling-card suite covers
+the native timing operation and its refusals.
 
 A request is keyed by its method, its path and query with dfo-apis' origin left out, the
 `x-dfo-` headers dfo-apis branches on (a secret one by presence, never by value), and its
@@ -68,16 +72,23 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+import harness.cards.rolling.cards as rolling_cards
 import harness.pipeline.execution.statistics as executor_statistics
+import harness.tools.charts as studio_charts
 import httpx2
 import pytest
 import rfc8785
 from analysis_mcp.runner import derived
+from analysis_mcp.runner import pipeline as runner_pipeline
 from analysis_mcp.runner.derived import runner_holder
+from common.apis.frame_reference import FrameTiming
+from common.materialisation.frame_ref import FrameRef
 from common.materialisation.stores.holder import set_store as set_frame_store
 from data_mcp.definitions.holder import set_store as set_definition_store
 from data_mcp.upstream import nodes as node_lookup
 from data_mcp.upstream import resolution
+from data_mcp.upstream.client import UpstreamClient
+from data_mcp.upstream.graph_wire import NodesResponse
 from data_mcp.upstream.holder import set_client as set_data_client
 from presentation_mcp.settings import settings as presentation_settings
 from testkit.stub_transport import hold_reply, off_contract
@@ -440,6 +451,78 @@ def _fresh_state() -> None:
     runner_holder.set(None)
 
 
+# Timing controls for the chart matrix. The old recording predates the exact
+# timing route. Fixed and rolling cases are declared here as test inputs.
+_ALL_WINDOW = {"kind": "all"}
+_CLOSED_WINDOW = {"kind": "range", "start_year": 2015, "end_year": 2022}
+_TIMING_CASES = (
+    ("8c851d498d3e806d71b21abb3f785f47", "d9a8cdaf6687242d195ad02c1d5c33ea", (), _ALL_WINDOW),
+    ("0b64f10a976ac8da64ef99607f42221d", "ffea5c1cf277e598b86922bc6f82d65b", (), _CLOSED_WINDOW),
+    (
+        "0872fd83056ed373b6ae549fba8a8dfd",
+        "270ebd5e9a287bbe60e14020b9202857",
+        ("2022", "2025"),
+        _ALL_WINDOW,
+    ),
+    ("91fbbc91bc406359560d87f4f17d3094", "ce2a073f5aa2a14bc3ba518ddd3a83c0", (), _ALL_WINDOW),
+    ("4787550e7cdf05c64099f7f687ecaa3b", "a7fa02796ebfab2bcd237c7326c8b025", (), _CLOSED_WINDOW),
+    ("e981a29d28836708bb1cf57018d81bd3", "07b74286b1222d1b49a46452b0fc4a2b", (), _CLOSED_WINDOW),
+    ("24814e19149ab217a81cf55cf2c6fbc8", "9088d3e9a2f9120e76a3040fc198f9c3", (), _ALL_WINDOW),
+    ("5f1973deba513a335a36788de1c166ae", "a99d01db155d474af2b1603fab7f55b3", (), _ALL_WINDOW),
+    ("999860e798252a3368e08288150a61bc", "68c9c196d7e43cf2f61fe1fe0df78348", (), _ALL_WINDOW),
+)
+_TEST_TIMING = {
+    (f"spec_{dataset}", f"cv_{version}"): (periods, window)
+    for dataset, version, periods, window in _TIMING_CASES
+}
+
+
+def _replay_chart_facts(monkeypatch: pytest.MonkeyPatch, replayed: Platform) -> None:
+    async def exact_timing(client: UpstreamClient, ref: FrameRef) -> FrameTiming:
+        assert client.api_readers.native
+        pair = (ref.spec_id, ref.content_version)
+        assert pair in _TEST_TIMING, f"chart parity has no timing control for {ref}"
+        periods, window = _TEST_TIMING[pair]
+        return FrameTiming(canonical=ref, periods=frozenset(periods), window=dict(window))
+
+    # These are the recorded node facts, with the old transport left in the
+    # recording. The native reader seam supplies those same facts by exact id.
+    nodes: dict[str, node_lookup.NodeOutcome] = {}
+    for key in replayed.replies:
+        if not key.startswith("POST /api/graph/nodes "):
+            continue
+        dcids = json.loads(key[key.index("{") :])["dcids"]
+        for reply in replayed.recorded(key):
+            assert reply["status"] == 200, key
+            parsed = NodesResponse.model_validate(reply["json"])
+            for dcid, node in zip(dcids, parsed.nodes, strict=True):
+                assert node.ref == dcid, key
+                assert dcid not in nodes or nodes[dcid] == node, dcid
+                nodes[dcid] = node
+
+    def recorded_nodes(dcids: list[str]) -> list[node_lookup.NodeOutcome]:
+        if missing := sorted(set(dcids) - nodes.keys()):
+            detail = f"chart parity has no recorded nodes for {missing}"
+            replayed.unrecorded.append(detail)
+            raise AssertionError(detail)
+        return [nodes[dcid] for dcid in dcids]
+
+    async def typed_nodes(
+        client: UpstreamClient, dcids: list[str]
+    ) -> list[node_lookup.NodeOutcome]:
+        assert client.api_readers.native
+        return recorded_nodes(dcids)
+
+    async def labels(dcids: list[str]) -> list[dict[str, Any]]:
+        assert runner_holder.get().api_readers.native
+        return [node.model_dump(mode="json") for node in recorded_nodes(dcids)]
+
+    monkeypatch.setattr(rolling_cards, "read_frame_timing", exact_timing)
+    monkeypatch.setattr(node_lookup, "_batch", typed_nodes)
+    monkeypatch.setattr(studio_charts, "read_graph_nodes", labels)
+    monkeypatch.setattr(runner_pipeline, "read_graph_nodes", labels)
+
+
 @pytest.fixture
 def platform(monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest) -> Iterator[Platform]:
     """The run's `Platform`, answering every request to dfo-apis at the origin it was
@@ -459,6 +542,8 @@ def platform(monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest) ->
     monkeypatch.setattr(derived, "_default_client", _REAL_RUNNER_CLIENT)
     for owner, name, real in _REAL_GRAPH:
         monkeypatch.setattr(owner, name, real)
+    if not replayed.record:
+        _replay_chart_facts(monkeypatch, replayed)
     _fresh_state()
     digest = hashlib.sha256(request.node.nodeid.encode()).hexdigest()[:12]
     replayed.reset(conversation=f"conv-{digest}")
@@ -471,3 +556,5 @@ def platform(monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest) ->
         # runs through it.
         time.sleep(replayed.sent * _RECORDED_SEND_S)
     assert not replayed.unrecorded, f"requests past their recorded replies: {replayed.unrecorded}"
+    legacy = [exchange.path for exchange in replayed.exchanges if exchange.path.startswith("/api/")]
+    assert not legacy, f"native chart parity sent legacy requests: {legacy}"

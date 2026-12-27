@@ -118,7 +118,7 @@ class Settings(FrameServiceSettings):
     `live_refresh_principal` (`LIVE_REFRESH_PRINCIPAL`) is the Datasets principal proof
     holding the `refresh` grant, the one the harness process presents to apis' refresh and
     render routes. Every `/internal/` call carries it, the typed graph reads among them
-    (`common.apis.client.live_refresh_headers`). `v2_graph_enabled` turns those reads on,
+    (`common.apis.client.live_refresh_headers`). `api_readers.native` turns those reads on,
     so with it on an unset or blank value fails Settings construction, and so startup.
     """
 
@@ -165,7 +165,7 @@ class Settings(FrameServiceSettings):
     @property
     def use_bundled_skills(self) -> bool:
         """Use the packaged guides on the v2 service or when explicitly enabled."""
-        return self.v2_graph_enabled or self.local_skills_enabled
+        return self.api_readers.native or self.local_skills_enabled
 
     @model_validator(mode="after")
     def _site_origin_is_set_on_cloud_run(self) -> Self:

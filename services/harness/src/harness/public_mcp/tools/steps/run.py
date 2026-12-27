@@ -118,11 +118,11 @@ from common.service.call_limit import (
     current_call_deadline,
     use_call_deadline,
 )
+from common.service.settings import readers
 from fastmcp.server.middleware import CallNext, Middleware, MiddlewareContext
 from fastmcp.tools.base import Tool, ToolResult
 from mcp import types as mt
 from mcp.types import TextContent
-from presentation_mcp.settings import settings as presentation_settings
 from presentation_mcp.tools import current_view_support
 from pydantic import PrivateAttr
 
@@ -1046,7 +1046,7 @@ class RunStepsTool(Tool):
         `Next:` line `line` renders. A call with no deadline of its own gets one of
         `deadline_s`."""
         # A chart step stores a component as `chart` does, and is as idempotent as it.
-        native = presentation_settings().v2_components_enabled
+        native = readers().native
         annotations = STORES_NEW_PUBLIC_COPIES if native else STORES_PUBLIC_COPIES
         tool = cls(
             name=RUN_STEPS,

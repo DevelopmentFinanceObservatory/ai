@@ -15,12 +15,14 @@ from common.apis.auth import (
 )
 from common.apis.client import live_refresh_headers
 from common.apis.errors import LiveApisNotConfigured
+from common.apis.guard import native_request_guard
 from common.apis.parsers import DEFAULT_RETRY_AFTER_S, transient_status
 from common.apis.parsers import problem_json as _json
 from common.apis.v2_problem import read_v2_problem
-from common.reading.breakdown_labels import NODES_PATH, NODES_READ_TIMEOUT_S
+from common.reading.breakdown_labels import NODES_READ_TIMEOUT_S
 from common.service.caller import vouched_caller_headers
 from common.service.holder import Holder
+from common.service.settings import Readers, readers
 
 from analysis_mcp.errors.codes import ToolErrorCode
 from analysis_mcp.errors.refusal import ToolRefusal
@@ -46,15 +48,20 @@ class RunnerClient:
         caller_principal: str | None,
         auth: AuthProvider,
         live_refresh_principal: str | None = None,
-        v2_graph_enabled: bool = False,
+        api_readers: Readers | None = None,
         transport: httpx2.AsyncBaseTransport | None = None,
     ) -> None:
-        self._client = httpx2.AsyncClient(base_url=base_url, timeout=timeout_s, transport=transport)
+        self.api_readers = api_readers or readers()
+        self._client = httpx2.AsyncClient(
+            base_url=base_url,
+            timeout=timeout_s,
+            transport=transport,
+            event_hooks={"request": [native_request_guard]} if self.api_readers.native else None,
+        )
         self._read_timeout_s = read_timeout_s
         self._caller_principal = caller_principal
         self._live_refresh_principal = live_refresh_principal
         self._auth = auth
-        self.v2_graph_enabled = v2_graph_enabled
 
     async def post(
         self, path: str, body: Mapping[str, Any], *, timeout_s: float | None = None
@@ -127,7 +134,7 @@ def _default_client() -> RunnerClient:
         caller_principal=None if principal is None else principal.get_secret_value(),
         auth=apis_auth_provider(base_url=settings.dfo_apis_url),
         live_refresh_principal=None if live is None else live.get_secret_value(),
-        v2_graph_enabled=settings.v2_graph_enabled,
+        api_readers=settings.api_readers,
     )
 
 
@@ -178,8 +185,7 @@ def _derived_unread(answer: httpx2.Response | ToolRefusal) -> DerivedUnread:
 async def read_graph_nodes(dcids: list[str]) -> Sequence[Mapping[str, Any]]:
     """The entries the node batch answers for one batch of `dcids`
     (`common.reading.breakdown_labels.ReadNodes`) within `NODES_READ_TIMEOUT_S`: each
-    held item's `detail` from `GET /internal/graph/nodes?id=` with the v2 graph on, the
-    `nodes` of `POST /api/graph/nodes` with it off. An empty list means the graph holds
+    held item's detail from the selected Graph reader. An empty list means the graph holds
     none of them.
 
     Raises:
@@ -189,16 +195,18 @@ async def read_graph_nodes(dcids: list[str]) -> Sequence[Mapping[str, Any]]:
             empty one.
     """
     runner = runner_holder.get()
-    if runner.v2_graph_enabled:
+    if runner.api_readers.native:
         answer = await runner.get(
             TYPED_NODES_PATH, params={"id": dcids}, timeout_s=NODES_READ_TIMEOUT_S
         )
     else:
-        answer = await runner.post(NODES_PATH, {"dcids": dcids}, timeout_s=NODES_READ_TIMEOUT_S)
+        answer = await runner.post(
+            "/api/graph/nodes", {"dcids": dcids}, timeout_s=NODES_READ_TIMEOUT_S
+        )
     if isinstance(answer, ToolRefusal) or not answer.is_success:
         raise _derived_unread(answer)
     body = _json(answer)
-    nodes = None if body is None else body.get("items" if runner.v2_graph_enabled else "nodes")
+    nodes = None if body is None else body.get("items" if runner.api_readers.native else "nodes")
     if not isinstance(nodes, list):
         raise DerivedUnread(
             code=ToolErrorCode.UPSTREAM_ERROR.value,
@@ -206,7 +214,7 @@ async def read_graph_nodes(dcids: list[str]) -> Sequence[Mapping[str, Any]]:
             detail="dfo-apis graph nodes answer holds no nodes list",
         )
     entries = [node for node in nodes if isinstance(node, Mapping)]
-    if not runner.v2_graph_enabled:
+    if not runner.api_readers.native:
         return entries
     return [
         detail

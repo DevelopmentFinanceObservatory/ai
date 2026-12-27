@@ -28,6 +28,7 @@ from typing import Any, get_args
 import pytest
 from common.materialisation.records.record_lookup import record_lookup_client
 from common.mcp.meta_keys import SEARCH_ANSWER_META_KEY
+from common.service.settings import Readers, readers
 from evals.planner_entry import (
     decide,
     entry,
@@ -475,6 +476,12 @@ async def test_a_search_that_ran_out_of_time_is_not_recorded() -> None:
     assert resolver.calls == []
 
 
+@pytest.fixture
+def native_recorder(monkeypatch: pytest.MonkeyPatch) -> None:
+    readers.set(Readers(native=True))
+    monkeypatch.setenv("LIVE_REFRESH_PRINCIPAL", "fixture")
+
+
 # The wall bounds the whole entry, so only the stalled answer meets a short one.
 # The others refuse at once, and a wall they could reach on a loaded machine
 # would report the wall instead of their refusal.
@@ -487,6 +494,7 @@ async def test_a_search_that_ran_out_of_time_is_not_recorded() -> None:
         (_stalled, 0.5, "ran past 0.5 s"),
     ],
 )
+@pytest.mark.usefixtures("native_recorder")
 async def test_a_live_translation_that_cannot_be_replayed_is_not_recorded(
     answer: Callable[[], Any], wall_s: float, refusal: str
 ) -> None:
@@ -505,6 +513,7 @@ async def test_a_live_translation_that_cannot_be_replayed_is_not_recorded(
         assert client.asked[0] in raised.value.args[0]
 
 
+@pytest.mark.usefixtures("native_recorder")
 async def test_a_live_translation_records_each_call_a_replay_reads() -> None:
     entry.quiet_logs()
     task = _task("growth-gdp-kenya")

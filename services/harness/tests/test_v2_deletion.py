@@ -12,13 +12,16 @@ from typing import Any
 import httpx2
 import pytest
 from analysis_mcp import server as analysis_server
+from analysis_mcp.runner.derived import RunnerClient
 from common.apis.client import LiveApisClient
+from common.apis.errors import LiveApisError
 from common.apis.frame_reference import saved_references_for_call
 from common.materialisation.frame_ref import FrameRef
 from common.materialisation.records.record_lookup import record_lookup_swapped
 from common.materialisation.stores.holder import get_store
 from common.materialisation.trace import MaterialisationTrace
 from common.mcp.meta_keys import REFUSAL_META_KEY, STEPS_META_KEY
+from common.service.settings import Readers
 from data_mcp.settings import Settings as DataSettings
 from data_mcp.upstream.client import UpstreamClient
 from data_mcp.upstream.holder import set_client as set_data_client
@@ -35,6 +38,7 @@ from mcp.types import TextContent
 from presentation_mcp import server
 from presentation_mcp.assembler.client import PlatformAssembler
 from presentation_mcp.settings import Settings as PresentationSettings
+from pydantic import SecretStr
 from testkit.apis_clients import only_v2_apis_requests
 from testkit.derives import recording
 from testkit.stub_transport import StubTransport
@@ -45,6 +49,7 @@ from testkit.v2_contract import (
     dataset,
     operation,
     problem_response,
+    service_document,
     version_facts,
 )
 
@@ -123,6 +128,48 @@ async def test_wire_guard_rejects_a_v1_redirect(monkeypatch: pytest.MonkeyPatch)
             await client.get(f"{_API_ORIGIN}/v2/probe")
     assert sent == ["/v2/probe"]
     assert [request.url.path for request in seen] == ["/v2/probe", "/api/skills"]
+
+
+@pytest.mark.parametrize("surface", ["analysis", "presentation"])
+async def test_native_transports_reject_v1_before_network(surface: str) -> None:
+    seen: list[str] = []
+
+    def reply(request: httpx2.Request) -> httpx2.Response:
+        seen.append(request.url.path)
+        return httpx2.Response(200, json=service_document())
+
+    async def no_token() -> dict[str, str]:
+        return {}
+
+    native = Readers(native=True)
+    transport = httpx2.MockTransport(reply)
+    if surface == "analysis":
+        async with aclosing(
+            RunnerClient(
+                base_url=_API_ORIGIN,
+                timeout_s=1,
+                read_timeout_s=1,
+                caller_principal=None,
+                auth=no_token,
+                api_readers=native,
+                transport=transport,
+            )
+        ) as runner:
+            await runner.get("/v2")
+            with pytest.raises(LiveApisError) as caught:
+                await runner.get("/api/graph/nodes")
+    else:
+        settings = PresentationSettings(
+            dfo_apis_url=_API_ORIGIN,
+            api_readers=native,
+            live_refresh_principal=SecretStr("refresh"),
+        )
+        async with PlatformAssembler(settings=settings, transport=transport) as assembler:
+            await assembler.request("GET", "/v2", route="/v2")
+            with pytest.raises(LiveApisError) as caught:
+                await assembler.request("GET", "/api/presentation", route="/api/presentation")
+    assert caught.value.code == "legacy_route_disabled"
+    assert seen == ["/v2"]
 
 
 async def _store_chart_frame() -> None:
@@ -550,9 +597,7 @@ async def test_native_mcp_boots_and_calculates(monkeypatch: pytest.MonkeyPatch) 
             )
             await _store_chart_frame()
             before_local_read = len(wire)
-            assert (
-                await read_frame(_CHART_FRAME, lambda rows: rows.frame.num_rows, native=True) == 2
-            )
+            assert await read_frame(_CHART_FRAME, lambda rows: rows.frame.num_rows) == 2
             assert len(wire) == before_local_read
             args = {"frame_ref": _CHART_FRAME, "recipe": "trend", "title": _CHART_TITLE}
             chart = await client.call_tool("chart", args, raise_on_error=False)
@@ -560,26 +605,18 @@ async def test_native_mcp_boots_and_calculates(monkeypatch: pytest.MonkeyPatch) 
                 "describe_component", {"component_id": _OLD_CARD, "revision": 2}
             )
             with saved_references_for_call():
-                read_saved = await read_frame(
-                    _OLD_FRAME, lambda rows: rows.frame.num_rows, native=True
-                )
-                read_again = await read_frame(
-                    _OLD_FRAME, lambda rows: rows.frame.num_rows, native=True
-                )
+                read_saved = await read_frame(_OLD_FRAME, lambda rows: rows.frame.num_rows)
+                read_again = await read_frame(_OLD_FRAME, lambda rows: rows.frame.num_rows)
                 missing_archive = await read_frame(
-                    _MISSING_ARCHIVE, lambda rows: rows.frame.num_rows, native=True
+                    _MISSING_ARCHIVE, lambda rows: rows.frame.num_rows
                 )
             with saved_references_for_call():
-                rendered_cold = await read_frame(
-                    _OLD_RENDERING, lambda rows: rows.frame.num_rows, native=True
-                )
+                rendered_cold = await read_frame(_OLD_RENDERING, lambda rows: rows.frame.num_rows)
             with saved_references_for_call():
                 rendered = await server.mcp.call_tool(
                     "describe_frame", {"frame_ref": _OLD_RENDERING}
                 )
-                rendered_rows = await read_frame(
-                    _OLD_RENDERING, lambda rows: rows.frame.num_rows, native=True
-                )
+                rendered_rows = await read_frame(_OLD_RENDERING, lambda rows: rows.frame.num_rows)
             with saved_references_for_call():
                 old = await server.mcp.call_tool("describe_frame", {"frame_ref": _OLD_FRAME})
                 summary = await calculated_frame(_OLD_FRAME)
@@ -596,9 +633,7 @@ async def test_native_mcp_boots_and_calculates(monkeypatch: pytest.MonkeyPatch) 
             withdrawn = True
             refused = await client.call_tool("chart", args, raise_on_error=False)
             refused_publication = await executor.publish_result(FrameRef(**_OLD_FRAME))
-            withdrawn_rows = await read_frame(
-                _OLD_FRAME, lambda rows: rows.frame.num_rows, native=True
-            )
+            withdrawn_rows = await read_frame(_OLD_FRAME, lambda rows: rows.frame.num_rows)
 
     assert {"get_data", "describe", "chart", "run_steps"} <= tools
     assert {"describe_frame", "write_component"} <= presentation

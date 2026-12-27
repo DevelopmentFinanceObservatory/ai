@@ -9,18 +9,21 @@ from __future__ import annotations
 
 import hashlib
 import json
+from importlib.resources import files
 from pathlib import Path
 from typing import Any
 
 import httpx2
 import pytest
+import yaml
 from common.mcp.meta_keys import (
     SEARCH_ANSWER_META_KEY,
     SEARCH_CONTEXT_META_KEY,
     SEARCH_SKILL_DESCRIPTIONS_META_KEY,
     SEARCH_YEARS_ASKED_META_KEY,
 )
-from data_mcp.refusals.refusal import from_upstream_error, to_tool_result
+from common.service.settings import Readers
+from data_mcp.refusals.refusal import ToolRefusal, from_upstream_error, to_tool_result
 from data_mcp.search import answer_route
 from data_mcp.search.answer_route import (
     ENTITY_MEMBERS,
@@ -40,6 +43,8 @@ from data_mcp.search.tool import (
     SearchSource,
 )
 from data_mcp.server import mcp
+from data_mcp.settings import Settings, settings
+from data_mcp.skills.client import SkillReadRefused
 from data_mcp.upstream import holder as client_holder
 from data_mcp.upstream.errors import UpstreamError
 from fastmcp import Client
@@ -48,15 +53,14 @@ from jsonschema import Draft202012Validator
 from testkit.stub_transport import off_contract
 from testkit.v2_contract import problem, problem_response
 
-from ..support.skills_fixtures import list_entry
-from ..support.upstream_client import Handler, _client, _problem_body, text_of
+from ..support.upstream_client import Handler, _client, _settings, text_of
 
 _TESTS = Path(__file__).resolve().parents[1]
 _FIXTURES = _TESTS / "fixtures-v2"
 _CONTRACT = json.loads((_TESTS / "contract-v2" / "openapi.json").read_text())
 _MANIFEST = json.loads((_FIXTURES / "manifest.json").read_text())
 _ANSWER_REQUEST = Draft202012Validator({**_CONTRACT, "$ref": "#/components/schemas/AnswerRequest"})
-_DESCRIPTION = "Core ODA concepts: grant equivalents."
+_READERS = Readers(native=True)
 
 
 def _valid_answer_names() -> list[str]:
@@ -79,7 +83,10 @@ def _valid_answer_names() -> list[str]:
 async def _call(
     handler: Handler, parts: list[dict[str, Any]], *, meta: dict[str, Any] | None = None
 ) -> CallToolResult:
-    async with _client(handler) as upstream:
+    settings.set(Settings(api_readers=_READERS, live_refresh_principal="offline-refresh"))
+    async with _client(
+        handler, settings=_settings(api_readers=_READERS, live_refresh_principal="offline-refresh")
+    ) as upstream:
         client_holder.set_client(upstream)
         async with Client(mcp) as client:
             return await client.call_tool(
@@ -88,17 +95,14 @@ async def _call(
 
 
 def _answering(answer: dict[str, Any]) -> tuple[list[httpx2.Request], Handler]:
-    """A dfo-apis double: route 4 answers `answer`, the skills list names every guide."""
+    """Route 4 answers `answer`; native Skills uses the packaged guides."""
     seen: list[httpx2.Request] = []
-    skills = {"skills": [list_entry(skill_id=str(g)) for g in answer.get("guides") or []]}
 
     def handler(request: httpx2.Request) -> httpx2.Response:
         seen.append(request)
         if request.url.path == "/v2/search/resolve":
             return httpx2.Response(200, json=answer)
-        if request.url.path == "/api/skills":
-            return httpx2.Response(200, json=skills)
-        return httpx2.Response(404)
+        raise AssertionError(f"unexpected upstream request: {request.method} {request.url.path}")
 
     return seen, handler
 
@@ -143,9 +147,16 @@ async def test_the_tool_posts_a_contract_body_and_renders_the_digest_of_the_answ
         ]
     }
     assert posts[0].headers["accept"] == "application/json"
-    assert not any(r.url.path == "/api/search/resolve" for r in seen)
+    assert len(seen) == 1
     assert result.is_error is False
-    descriptions = {str(g): _DESCRIPTION for g in answer.get("guides") or []}
+    guides = files("data_mcp.skills").joinpath("guides")
+    descriptions = {
+        guide: yaml.safe_load(guides.joinpath(guide, "SKILL.md").read_text().split("---", 2)[1])[
+            "description"
+        ]
+        for guide in (answer.get("guides") or [])
+        if guides.joinpath(guide, "SKILL.md").is_file()
+    }
     # "since 2010" is an open range, so the digest names the served years.
     assert text_of(result) == render(collect_v2(answer, years_asked=[False]))
     assert result.meta is not None
@@ -159,27 +170,27 @@ async def test_the_tool_posts_a_contract_body_and_renders_the_digest_of_the_answ
         # The digest lists the ids and never the descriptions.
         shown = [g for p in answer["parts"] for g in p.get("guides") or []]
         assert not shown or shown[0] in text_of(result).rsplit("Methodology guides: ", 1)[-1]
-        assert _DESCRIPTION not in text_of(result)
-    else:
-        assert not any(r.url.path == "/api/skills" for r in seen)
+        assert all(description not in text_of(result) for description in descriptions.values())
 
 
-async def test_the_digest_lists_guide_ids_whether_or_not_the_skills_list_reads() -> None:
+async def test_a_guide_list_refusal_keeps_the_guide_id_in_the_digest(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     answer = json.loads((_FIXTURES / _valid_answer_names()[0]).read_text())
     answer["guides"] = ["oda-concepts"]
     answer["parts"][0]["guides"] = ["oda-concepts"]
+    seen, handler = _answering(answer)
 
-    def handler(request: httpx2.Request) -> httpx2.Response:
-        if request.url.path == "/v2/search/resolve":
-            return httpx2.Response(200, json=answer)
-        return httpx2.Response(
-            404, content=_problem_body(code="not_found", retryable=False), headers={}
-        )
+    async def unavailable() -> None:
+        raise SkillReadRefused(ToolRefusal.capability_unavailable(detail="guide list unavailable"))
 
+    monkeypatch.setattr(answer_route, "fetch_skill_list", unavailable)
     result = await _call(handler, [{"variable": "aid"}])
 
-    assert result.is_error is False
+    assert not result.is_error
     assert text_of(result).endswith("Methodology guides: oda-concepts")
+    assert SEARCH_SKILL_DESCRIPTIONS_META_KEY not in (result.meta or {})
+    assert [request.url.path for request in seen] == ["/v2/search/resolve"]
 
 
 _EVERY_FIELD = SearchPart(

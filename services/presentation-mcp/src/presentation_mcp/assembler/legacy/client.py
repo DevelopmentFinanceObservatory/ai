@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, Any
 import httpx2
 from common.apis.auth import ApisAuthError
 from common.apis.errors import LiveApisError, LiveApisNotConfigured
+from common.apis.legacy.datasets import legacy_datasets
 from common.apis.legacy.derived_replay import (
     ReplayBusy,
     ReplayFailed,
@@ -286,7 +287,7 @@ class LegacyPresentationClient:
             async with asyncio.timeout(
                 max(self._platform._retry_budget_s, self._platform._read_timeout_s)
             ):
-                answer = await self._platform._live_apis.refresh_frame(
+                answer = await legacy_datasets(self._platform._live_apis).refresh_frame(
                     spec_id=held.spec_id, content_version=held.content_version
                 )
         except TimeoutError:

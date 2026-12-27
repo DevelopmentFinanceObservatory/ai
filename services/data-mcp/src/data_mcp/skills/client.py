@@ -1,18 +1,4 @@
-"""Reads apis' Skills API for every data-mcp layer that serves skills.
-
-The module holds the skill id and bundle-relative path grammar, the models of
-the three doors data-mcp reads (`GET /api/skills`, `GET /api/skills/{skill_id}`
-and `GET /api/skills/{skill_id}/resources/{path}`), the SEP-2640 skill entry
-built from a skill door answer or a list door entry, the mapping of the Skills API's
-refusals onto the tool refusal grammar, and the paging both skill tools
-share. Requests go through `get_client()`, whose probe of
-`/api/skills/healthz` tells an unmounted Skills API from an unknown id.
-
-A read that fails raises `SkillReadRefused` carrying the mapped
-`ToolRefusal` and the Skills API's own code, so a tool returns the refusal and
-the resource layer and the Skills over MCP extension word it for their own
-callers.
-"""
+"""Shared skills models, bundled guides, and paging for the tool and resource surfaces."""
 
 from __future__ import annotations
 
@@ -26,16 +12,12 @@ from importlib.resources import files
 from importlib.resources.abc import Traversable
 from typing import Any, Self
 
-import httpx2
-from common.mcp.refusal import shape_mismatch_detail, unparsed_detail
 from fastmcp import Skill as AuthoredSkill
 from fastmcp.skills.models import MCPSkill
 from pydantic import BaseModel, ConfigDict, ValidationError, model_validator
 
-from data_mcp.refusals.refusal import ToolRefusal, from_upstream_error
+from data_mcp.refusals.refusal import ToolRefusal
 from data_mcp.settings import settings
-from data_mcp.upstream.errors import UpstreamError, UpstreamSurfaceUnavailable
-from data_mcp.upstream.holder import get_client
 
 logger = logging.getLogger(__name__)
 
@@ -65,20 +47,10 @@ _DIGEST_PATTERN = re.compile(r"sha256:[0-9a-f]{64}")
 # other skill when a `search` result names it.
 ADVERTISED_METADATA_KEY = "dfo-advertised"
 
-_LIST_ROUTE = "/api/skills"
-_SKILL_ROUTE = "/api/skills/{skill_id}"
-_FILE_ROUTE = "/api/skills/{skill_id}/resources/{path}"
-
 # The most characters one page of a skill file carries. A page ends at the
 # last line break in its second half, or at this count when there is none.
 PAGE_CHARS = 32_000
-
-_UNMOUNTED_DETAIL = "this deployment does not serve the Skills API"
-
-# The tool a skill read's `request_invalid` names.
 _SKILL_TOOL = "get_skill"
-
-_MAX_AGE = re.compile(r"(?:^|,)\s*max-age\s*=\s*(\d+)\s*(?:,|$)", re.IGNORECASE)
 
 
 class SkillReadRefused(Exception):  # noqa: N818 -- carries a refusal, not a fault
@@ -535,7 +507,7 @@ def _guide(skill_id: str) -> _LocalGuide:
 
 
 async def fetch_skill_list() -> Cacheable[SkillList]:
-    """Read the catalogue from `GET /api/skills`, with its `max-age`.
+    """Read the configured catalogue, with its `max-age`.
 
     Raises:
         SkillReadRefused: the Skills API refused, or its answer is not a list
@@ -546,15 +518,13 @@ async def fetch_skill_list() -> Cacheable[SkillList]:
             value=SkillList(skills=[guide.entry for guide in _guide_bundle().values()]),
             max_age_s=_BUNDLE_MAX_AGE_S,
         )
-    response = await _get("/api/skills", route=_LIST_ROUTE)
-    return Cacheable(
-        value=_parse(SkillList, _json(response), what="skill list"),
-        max_age_s=_max_age_s(response),
-    )
+    from data_mcp.legacy.skills import fetch_legacy_skill_list  # noqa: PLC0415 -- load the rollback reader on its own path
+
+    return await fetch_legacy_skill_list()
 
 
 async def fetch_skill(skill_id: str) -> Cacheable[Skill]:
-    """Read one skill from `GET /api/skills/{skill_id}`, with its `max-age`.
+    """Read one skill from the configured catalogue, with its `max-age`.
 
     Raises:
         SkillReadRefused: the id is malformed, the Skills API refused, or its
@@ -563,14 +533,13 @@ async def fetch_skill(skill_id: str) -> Cacheable[Skill]:
     _raise_if_refused(check_skill_id(skill_id))
     if settings().use_bundled_skills:
         return Cacheable(value=_guide(skill_id).entry, max_age_s=_BUNDLE_MAX_AGE_S)
-    response = await _get(f"/api/skills/{skill_id}", route=_SKILL_ROUTE, skill_id=skill_id)
-    return Cacheable(
-        value=_parse(Skill, _json(response), what="skill"), max_age_s=_max_age_s(response)
-    )
+    from data_mcp.legacy.skills import fetch_legacy_skill  # noqa: PLC0415 -- load the rollback reader on its own path
+
+    return await fetch_legacy_skill(skill_id)
 
 
 async def fetch_skill_file(skill_id: str, path: str) -> SkillFileContent:
-    """Read one file from `GET /api/skills/{skill_id}/resources/{path}`.
+    """Read one file from the configured catalogue.
 
     Raises:
         SkillReadRefused: the id or path is malformed, the Skills API refused,
@@ -584,10 +553,9 @@ async def fetch_skill_file(skill_id: str, path: str) -> SkillFileContent:
                 upstream_code="skill_resource_not_found",
             )
         return file
-    response = await _get(
-        f"/api/skills/{skill_id}/resources/{path}", route=_FILE_ROUTE, skill_id=skill_id, path=path
-    )
-    return _parse(SkillFileContent, _json(response), what="skill file")
+    from data_mcp.legacy.skills import fetch_legacy_skill_file  # noqa: PLC0415 -- load the rollback reader on its own path
+
+    return await fetch_legacy_skill_file(skill_id, path)
 
 
 def page_of(text: str, offset: int) -> Page:
@@ -657,73 +625,3 @@ def with_closing_line(page_text: str, line: str) -> str:
 def _raise_if_refused(refusal: ToolRefusal | None) -> None:
     if refusal is not None:
         raise SkillReadRefused(refusal)
-
-
-async def _get(
-    url: str, *, route: str, skill_id: str | None = None, path: str | None = None
-) -> httpx2.Response:
-    try:
-        return await get_client().request("GET", url, route=route)
-    except UpstreamError as exc:
-        raise SkillReadRefused(
-            _refusal_from_upstream(exc, skill_id=skill_id, path=path), upstream_code=exc.code
-        ) from exc
-
-
-def _json(response: httpx2.Response) -> Any:
-    try:
-        return response.json()
-    except ValueError as exc:
-        raise SkillReadRefused(
-            ToolRefusal.upstream_response_unusable(
-                detail=unparsed_detail("Skills API response body", exc)
-            )
-        ) from exc
-
-
-def _max_age_s(response: httpx2.Response) -> int:
-    match = _MAX_AGE.search(response.headers.get("cache-control", ""))
-    return int(match[1]) if match else 0
-
-
-def _parse[M: BaseModel](model: type[M], body: Any, *, what: str) -> M:
-    try:
-        return model.model_validate(body)
-    except ValidationError as exc:
-        raise SkillReadRefused(
-            ToolRefusal.upstream_response_unusable(
-                detail=shape_mismatch_detail(f"{what} response", exc, model)
-            )
-        ) from exc
-
-
-def _refusal_from_upstream(
-    exc: UpstreamError, *, skill_id: str | None, path: str | None
-) -> ToolRefusal:
-    """Map a failed Skills API read onto the refusal grammar.
-
-    The Skills API's `skill_not_found` and `skill_resource_not_found` carry
-    neither the id nor the path as a field, so the refusal is built with the
-    ones this read asked for. An unmounted Skills API arrives as the client's
-    `UpstreamSurfaceUnavailable`, confirmed by its `healthz` probe. Every other
-    code, `service_unavailable` while the index builds among them, maps as
-    any apis refusal does.
-    """
-    if exc.code == "skill_not_found" and skill_id is not None:
-        return ToolRefusal.skill_not_found(
-            skill_id=skill_id, trace_id=exc.trace_id, capability_version=exc.capability_version
-        )
-    if exc.code == "skill_resource_not_found" and skill_id is not None and path is not None:
-        return ToolRefusal.skill_resource_not_found(
-            skill_id=skill_id,
-            path=path,
-            trace_id=exc.trace_id,
-            capability_version=exc.capability_version,
-        )
-    if isinstance(exc, UpstreamSurfaceUnavailable):
-        return ToolRefusal.capability_unavailable(
-            detail=_UNMOUNTED_DETAIL,
-            trace_id=exc.trace_id,
-            capability_version=exc.capability_version,
-        )
-    return from_upstream_error(exc, tool=_SKILL_TOOL)

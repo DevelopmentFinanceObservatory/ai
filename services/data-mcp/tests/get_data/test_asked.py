@@ -39,6 +39,7 @@ from testkit.v2_contract import (
 from testkit.v2_contract import version_facts as contract_facts
 
 from ..support.get_data_tool import _BACKGROUND_META, _as_the_harness, _call_get_data, _StubStore
+from ..support.node_fixtures import typed_nodes_handler
 from ..support.resolve_results import resolve_result, resolved_result
 from ..support.upstream_client import text_of
 
@@ -239,14 +240,14 @@ class _Apis:
         body = json.loads(request.content) if request.content else {}
         if path == "/v2/datasets":
             return self._stored(body)
-        if "/graph/" in path:
-            listed = path == "/v2/graph/node/members"
-            answer = (
-                {"items": _codes_listed()}
-                if listed
-                else {"nodes": [*map(_code_node, body["dcids"])]}
-            )
-            return httpx2.Response(200, json=answer)
+        graph = {
+            "/v2/graph/node/members": lambda _: httpx2.Response(
+                200, json={"items": _codes_listed()}
+            ),
+            "/internal/graph/nodes": typed_nodes_handler(_code_node),
+        }
+        if path in graph:
+            return graph[path](request)
         dataset_id = path.split("/")[3]
         if path.endswith("/versions"):
             facts = self._facts(dataset_id)
@@ -466,20 +467,52 @@ async def test_a_scope_resolves_names_and_labels_their_places(ask: Any) -> None:
     apis = _Apis()
 
     def resolving(request: httpx2.Request) -> httpx2.Response:
-        if request.url.path != "/api/graph/resolve":
+        if request.url.path != "/internal/graph/names":
             return apis(request)
+        assert request.method == "GET"
+        assert request.headers["x-dfo-principal"] == "offline-refresh"
+        assert request.url.params["expand_members"] == "true"
+
+        def country(id_: str, label: str) -> dict[str, str]:
+            return {
+                "id": id_,
+                "label": label,
+                "kind": "place",
+                "entity_kind": "country",
+                "origin": "base",
+            }
+
+        ghana = country(_GHANA, "Ghana")
         congo = [
-            {"ref": ref, "label": label, "kind": "country"}
+            country(ref, label)
             for ref, label in (("country/COD", "DR Congo"), ("country/COG", "Congo"))
         ]
-        near = [{"ref": _GHANA, "label": "Ghana", "kind": "country"}]
+        # The resolution items carry the Graph match, plus its exact resolver facts.
+        matches = [{"ref": node["id"], "label": node["label"], "kind": "country"} for node in congo]
         answers = {
-            "Ghana": resolved_result("Ghana", _GHANA),
-            "Congo": resolve_result("Congo", "ambiguous", candidates=congo),
-            "Ghanna": resolve_result("Ghanna", "not_found", near_matches=near),
+            "Ghana": {
+                "name": "Ghana",
+                "status": "found",
+                "node": ghana,
+                "resolution": {**resolved_result("Ghana", _GHANA), "status": "found"},
+            },
+            "Congo": {
+                "name": "Congo",
+                "status": "ambiguous",
+                "choices": congo,
+                "resolution": resolve_result("Congo", "ambiguous", candidates=matches),
+            },
+            "Ghanna": {
+                "name": "Ghanna",
+                "status": "not_held",
+                "near_matches": [{"id": _GHANA, "label": "Ghana"}],
+                "resolution": resolve_result("Ghanna", "not_found"),
+            },
         }
-        texts = json.loads(request.content)["texts"]
-        return httpx2.Response(200, json={"results": [answers[text] for text in texts]})
+        texts = request.url.params.get_list("name")
+        return httpx2.Response(
+            200, json={"mode": "lookup", "items": [answers[text] for text in texts]}
+        )
 
     resolving.files = apis.files  # type: ignore[attr-defined]
     entities = {"provider": [_FRANCE], "recipient": ["Ghana"]}

@@ -15,7 +15,7 @@ from common.materialisation.frame_ref import FrameRef
 from common.materialisation.stores.holder import set_store
 from common.materialisation.stores.memory import InMemoryMaterialisationStore
 from common.materialisation.trace import MaterialisationTrace
-from common.reading.breakdown_labels import NODES_PATH
+from common.service.settings import Readers
 from testkit.derives import APIS, RecordedDerives, recording
 from testkit.stub_transport import StubTransport
 from testkit.v2_contract import problem_response
@@ -33,7 +33,7 @@ async def _no_token() -> Mapping[str, str]:
 
 def _runner(request: httpx2.Request) -> httpx2.Response:
     """What the version 1 runner's client reads for a `/v2` call: datasets, and labels."""
-    if request.url.path == NODES_PATH:
+    if request.url.path == "/api/graph/nodes":
         return httpx2.Response(200, json={"nodes": []})
     if request.url.path == TYPED_NODES_PATH:
         return httpx2.Response(200, json={"mode": "batch", "items": []})
@@ -72,7 +72,7 @@ async def recorded_version_frames(
             caller_principal=None,
             auth=_no_token,
             live_refresh_principal="live-refresh" if v2_graph_enabled else None,
-            v2_graph_enabled=v2_graph_enabled,
+            api_readers=Readers(native=v2_graph_enabled),
             transport=StubTransport(_runner, apis=APIS),
         )
     )

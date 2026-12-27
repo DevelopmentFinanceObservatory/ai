@@ -26,7 +26,7 @@ from collections.abc import Sequence
 
 from common.apis.dcid import bare_dcid, is_dcid
 
-from data_mcp.upstream.client import GRAPH_PREFIX, UpstreamClient
+from data_mcp.upstream.client import UpstreamClient
 from data_mcp.upstream.graph_v2 import TYPED_NODES, NotHeldNode, TypedNodeBatch
 from data_mcp.upstream.graph_wire import (
     AggregateNode,
@@ -39,7 +39,6 @@ from data_mcp.upstream.graph_wire import (
     GroupNode,
     NodeRef,
     NodeResponse,
-    NodesResponse,
     NotHeldEntry,
     OrganisationNode,
     OtherNode,
@@ -53,10 +52,7 @@ from data_mcp.upstream.graph_wire import (
 )
 from data_mcp.upstream.holder import get_client
 
-_NODES_ROUTE = f"{GRAPH_PREFIX}/nodes"
-
-# The door's own published limit on `POST /api/graph/nodes`' `dcids` list
-# (`caps.max_node_batch_dcids`).
+# The batch limit of the native and rollback node routes.
 _MAX_DCIDS_PER_REQUEST = 50
 
 HeldNode = (
@@ -82,11 +78,10 @@ NodeOutcome = HeldNode | NotHeldEntry
 
 
 async def _batch(client: UpstreamClient, dcids: list[str]) -> list[NodeOutcome]:
-    if not client.v2_graph_enabled:
-        response = await client.request(
-            "POST", _NODES_ROUTE, route=_NODES_ROUTE, json={"dcids": dcids}
-        )
-        return NodesResponse.model_validate(response.json()).nodes
+    if not client.api_readers.native:
+        from data_mcp.legacy.graph import read_nodes  # noqa: PLC0415 -- load the rollback reader on its own path
+
+        return await read_nodes(client, dcids)
 
     response = await client.request("GET", TYPED_NODES, route=TYPED_NODES, params={"id": dcids})
     items = TypedNodeBatch.model_validate(response.json()).items

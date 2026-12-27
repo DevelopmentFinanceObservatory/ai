@@ -12,11 +12,11 @@ through only with `trust_listener=True`.
 
 The proxy can stop forwarding mid-run with no error of its own, after which every
 call answers a polite refusal and a scored run looks like a planner fault.
-`ApisWatchdog` reads the proxy's `/docs` page every `WATCH_INTERVAL_S` seconds. A
+`ApisWatchdog` reads the Kenya node through v2 Graph every `WATCH_INTERVAL_S` seconds. A
 failed read is read again up to `READS_BEFORE_DOWN` times, `READ_AGAIN_S` seconds
 apart, and once every read fails `LiveSurface` raises `DevApisUnavailableError`
 before and after every call, so a run stops loudly instead of recording void results.
-One slow `/docs` answer under load leaves the run going.
+One slow Graph read under load leaves the run going.
 
 Each in-process server runs its lifespan once for every session open on it, and
 ends it when the last one closes, closing the upstream client, the definition store
@@ -29,7 +29,7 @@ server for its whole block, which keeps their lifespans and stores up.
 `LiveSurface` answers as `entry.TranslationCalls` does (`list_tools`, `call_tool`,
 `resolve_entities`, `describe_nodes`, `misses`), so production's translation runs on
 it, and as the executor's `ToolSurface`. `read_frame` reads a run's result frame: a
-derived (`ops_`) frame from dfo-apis' analysis runner (`harness.cards.frames.legacy.derived`), any
+derived (`ops_`) frame through the archived pair's certified v2 version, and any
 other from the process's materialisation store, where `get_data` put it.
 
 Nothing here writes to dev beyond what a served plan's run writes: searches, mints
@@ -50,17 +50,26 @@ from urllib.parse import urlsplit
 
 import httpx2
 from analysis_mcp.opspec.identity import OP_SPEC_HASH_PREFIX
+from analysis_mcp.runner.derived import DerivedUnread
 from analysis_mcp.server import mcp as analysis_mcp
+from common.apis.errors import RESPONSE_INVALID, ApisCallError
+from common.apis.frame_reference import read_saved_frame
+from common.apis.parsers import text
 from common.materialisation.frame_ref import FrameRef
 from common.materialisation.stores.holder import get_store as get_frame_store
+from common.mcp.meta_keys import REFUSAL_META_KEY
+from common.mcp.refusal import RetryMode
+from common.service.call_limit import CallDeadline, current_call_deadline
 from data_mcp.get_data.digest import DEGRADED_FRAME_NOTE
+from data_mcp.get_data.saved_rows import read_saved_rows
 from data_mcp.server import mcp as data_mcp
+from data_mcp.settings import settings as data_settings
 from data_mcp.upstream import resolution
+from data_mcp.upstream.holder import get_client as data_upstream_client
 from data_mcp.upstream.nodes import NodeOutcome
 from dfo_frame_grammar import Frame
 from fastmcp import Client
 from harness.agents.host.surface import child_executor, studio_deadlines
-from harness.cards.frames.legacy.derived import derived_file
 from harness.pipeline.surface.parent import ParentSurface
 from harness.pipeline.surface.tool_surface import ToolCallResult, ToolSchema
 from harness.pipeline.translation.discovery.definitions import graph_describe, graph_resolve
@@ -79,6 +88,8 @@ RESOLVE_DEFINITION = "resolve_definition"
 DEFAULT_APIS_URL = "http://localhost:8083"
 WATCH_INTERVAL_S = 30.0
 PROBE_TIMEOUT_S = 10.0
+_PROBE_PATH = "/v2/graph/node/detail"
+_PROBE_NODE = "country/KEN"
 READS_BEFORE_DOWN = 3
 READ_AGAIN_S = 5.0
 # The host every dev Cloud Run service is named under.
@@ -157,28 +168,44 @@ def check_dev_target(url: str, *, trust_listener: bool = False) -> None:
 
 
 async def probe_apis(url: str, *, timeout_s: float = PROBE_TIMEOUT_S) -> None:
-    """Read `url`'s `/docs` page once.
+    """Read the Graph node the live eval can resolve without running a plan.
 
     Raises:
-        DevApisUnavailableError: The read failed or answered anything but 200.
+        DevApisUnavailableError: The read failed or could not identify the control node.
     """
     try:
         async with httpx2.AsyncClient(timeout=timeout_s) as client:
-            answer = await client.get(f"{url}/docs")
+            answer = await client.get(
+                f"{url}{_PROBE_PATH}", params={"id": _PROBE_NODE}, follow_redirects=False
+            )
     except httpx2.HTTPError as exc:
         raise DevApisUnavailableError(
-            f"dev dfo-apis at {url} did not answer: {type(exc).__name__}: {exc}; "
+            f"dev dfo-apis at {url} did not answer {_PROBE_PATH}: {type(exc).__name__}: {exc}; "
             "restart `just apis-proxy`"
         ) from exc
     if answer.status_code != 200:
         raise DevApisUnavailableError(
-            f"dev dfo-apis at {url} answered {answer.status_code} to /docs; "
-            "restart `just apis-proxy`"
+            f"dev dfo-apis at {url} answered {answer.status_code} to {_PROBE_PATH}; "
+            "check Graph and the dev proxy"
+        )
+    try:
+        node = answer.json()
+    except ValueError:
+        node = None
+    if (
+        not isinstance(node, dict)
+        or node.get("id") != _PROBE_NODE
+        or node.get("kind") != "place"
+        or node.get("origin") != "base"
+        or not text(node.get("label"))
+    ):
+        raise DevApisUnavailableError(
+            f"dev dfo-apis at {url} did not identify {_PROBE_NODE} on {_PROBE_PATH}"
         )
 
 
 class ApisWatchdog:
-    """Reads `url`'s `/docs` every `interval_s` seconds once started. A failed read
+    """Reads the Graph control on `url` every `interval_s` seconds once started. A failed read
     is read again up to `READS_BEFORE_DOWN` times in all, `read_again_s` seconds
     apart; when every one fails, the last failure is kept in `failure` and the watch
     stops: the run it guards is void from then on."""
@@ -200,7 +227,7 @@ class ApisWatchdog:
         self._task = asyncio.create_task(self._watch())
 
     async def check_now(self) -> None:
-        """Reads `/docs` now, so a failure is attributed to dev before it is attributed
+        """Reads the Graph control now, so a failure is attributed to dev before it is attributed
         to anything else: the last read of the watch may be seconds old.
 
         Raises:
@@ -233,7 +260,7 @@ class ApisWatchdog:
             raise DevApisUnavailableError(self.failure)
 
     async def _read(self) -> None:
-        """Reads `/docs` until it answers, at most `READS_BEFORE_DOWN` times.
+        """Reads the Graph control until it answers, at most `READS_BEFORE_DOWN` times.
 
         Raises:
             DevApisUnavailableError: Every read failed; the last failure.
@@ -306,12 +333,13 @@ class LiveSurface:
 
         Raises:
             LookupError: The process's store holds no frame under `ref`.
-            analysis_mcp.runner.derived.DerivedUnread: dfo-apis serves no such
-                derived frame.
+            DerivedUnread: The exact archived frame could not be read.
         """
         self.watchdog.raise_if_down()
         if ref.spec_id.startswith(OP_SPEC_HASH_PREFIX):
-            return (await derived_file(ref)).frame()
+            frame = await _read_archived_frame(ref)
+            self.watchdog.raise_if_down()
+            return frame
         held = await get_frame_store().get(ref)
         if held is None:
             raise LookupError(f"the store holds no frame under {ref.spec_id}/{ref.content_version}")
@@ -319,6 +347,45 @@ class LiveSurface:
 
     async def aclose(self) -> None:
         await self.tools.aclose()
+
+
+async def _read_archived_frame(ref: FrameRef) -> Frame:
+    try:
+        canonical = await read_saved_frame(data_upstream_client(), ref)
+        result = await read_saved_rows(
+            canonical,
+            deadline=current_call_deadline()
+            or CallDeadline.after(data_settings().artifact_fetch_budget_s),
+            place_types=False,
+        )
+    except ApisCallError as exc:
+        raise DerivedUnread(
+            code=exc.code or "upstream_error",
+            retryable=exc.retryable,
+            detail=exc.detail or str(exc),
+        ) from exc
+    body = result.structured_content or {}
+    if result.is_error:
+        refusal = (result.meta or {}).get(REFUSAL_META_KEY) or body
+        raise DerivedUnread(
+            code=text(refusal.get("upstream_code")) or text(body.get("code")) or "upstream_error",
+            retryable=refusal.get("retry_mode") == RetryMode.RETRY_AFTER_DELAY,
+            detail=text(body.get("message")) or "the exact archived rows could not be read",
+        )
+    if body.get("frame_ref") != canonical.model_dump():
+        raise DerivedUnread(
+            code=RESPONSE_INVALID,
+            retryable=False,
+            detail="the archived rows named a different frame from the certified version",
+        )
+    # The scorer keys on the frame's columns. Read the canonical rows under the
+    # certified version, independent of any place-type rendering held by a chart.
+    held = await get_frame_store().get(canonical)
+    if held is None:
+        raise DerivedUnread(
+            code="upstream_error", retryable=True, detail="the certified frame was not held"
+        )
+    return held[0]
 
 
 class FaultWatch:
@@ -404,6 +471,15 @@ class FaultWatch:
         return result
 
 
+def require_native_readers() -> None:
+    """Check the selected generation and its refresh grant before any live call."""
+    if not data_settings().api_readers.native:
+        raise RuntimeError(
+            "Live planner evaluation requires native readers. Set V2_GRAPH_ENABLED, "
+            "V2_COMPONENTS_ENABLED and V2_PRESENTATION_ENABLED to true."
+        )
+
+
 @asynccontextmanager
 async def open_live_surface(
     *, interval_s: float = WATCH_INTERVAL_S, trust_listener: bool = False
@@ -419,8 +495,9 @@ async def open_live_surface(
     """
     url = apis_url()
     check_dev_target(url, trust_listener=trust_listener)
-    await probe_apis(url)
     os.environ["DFO_APIS_URL"] = url
+    require_native_readers()
+    await probe_apis(url)
 
     deadlines = studio_deadlines(settings=Settings())
     tools = ParentSurface(
