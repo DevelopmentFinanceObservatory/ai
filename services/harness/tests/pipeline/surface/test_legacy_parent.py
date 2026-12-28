@@ -101,5 +101,6 @@ async def test_one_turn_sends_each_child_its_call_for_its_caller_and_turn(
         **cast("dict[str, object]", (rolling.meta or {})[REFUSAL_META_KEY]),
         "code": "rolling_anchor_unresolved",
     }
-    assert unsent.is_error and unsent.structured_content is None
+    assert unsent.is_error and unsent.structured_content is not None
+    assert unsent.structured_content["code"] == "request_invalid"
     assert not unknown.value.retryable

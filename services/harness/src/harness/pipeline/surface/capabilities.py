@@ -209,8 +209,9 @@ CAPABILITIES: tuple[ToolCapability, ...] = (
             ToolOutput(extract=Extract.FRAME_REF_FROM_MANIFEST, artifact=ArtifactKind.FRAME_REF),
         ),
         implementation_version="1",
-        # Pins the `place_types` and `breakdown` parameters.
-        input_schema_hash="8fb56623ce527462f67820a478603bcc1930fa9b736ef3e3327c549d2fb3dc86",
+        # Pins the `question`, `place_types` and `breakdown` parameters. A plan sends
+        # `spec_id` alone, never a question.
+        input_schema_hash="1be3e320632438cf41ddf1782308459439bd4065a95fcf3eb6f6adb6e3f4dfd4",
         # Not retried on a transport failure: data-mcp follows the version request's
         # job within its own deadline (`data_mcp.get_data.version_path`).
         # The call timeout sits above data-mcp's `Settings.get_data_deadline_s`,
