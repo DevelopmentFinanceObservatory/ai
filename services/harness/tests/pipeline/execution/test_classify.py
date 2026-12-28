@@ -224,27 +224,6 @@ def test_every_placed_code_round_trips_through_tool_failure(code: str) -> None:
             },
             Disposition.METHOD_CHOICE,
         ),
-        # A candidate window is fixed by the spec_id's identity, like a member
-        # ceiling, so it stops.
-        (
-            {
-                "code": "over_ceiling",
-                "retry_mode": "correct_and_retry",
-                "fix": {"ceiling_kind": "candidate_window"},
-            },
-            Disposition.STOP,
-        ),
-        # `member_cardinality` is fixed by the spec_id itself and the index
-        # version behind it -- scope can't narrow it, and rediscovering the
-        # same spec reproduces the identical refusal -- so it stops.
-        (
-            {
-                "code": "over_ceiling",
-                "retry_mode": "correct_and_retry",
-                "fix": {"ceiling_kind": "member_cardinality"},
-            },
-            Disposition.STOP,
-        ),
         # No `ceiling_kind` at all -- an older upstream, or a hand-built
         # payload -- stops: the executor cannot guess whether an unnamed
         # ceiling narrows with scope or names a different spec entirely, and
@@ -285,8 +264,6 @@ def test_every_placed_code_round_trips_through_tool_failure(code: str) -> None:
         "over-ceiling-rows-choice",
         "over-ceiling-bytes-choice",
         "over-ceiling-requests-choice",
-        "over-ceiling-candidate-window-stop",
-        "over-ceiling-member-cardinality-stop",
         "over-ceiling-unrecognised-kind-stop",
         "over-ceiling-no-fix-stop",
         "empty",
@@ -337,54 +314,26 @@ def test_a_presentation_over_ceiling_is_classified_on_its_fix_alone(
     assert classify_refusal(parse_tool_failure(outcome)) is disposition
 
 
-# One row ceiling as apis reports it: refused inline by the mint door, and as a
-# failed operation whose poll carries the stored refusal's ceiling fields.
-_ROW_CEILING_DETAIL = (
-    "materialised coverage of 120000 rows exceeds the sync materialisation ceiling of 100000 rows"
-)
-_ROW_CEILING_FIELDS = {"ceiling_kind": "rows", "count": 120000, "cap": 100000}
-_OVER_CEILING_CAUSE = {"cause": {"code": "over_ceiling", "entities": [], "truncated": False}}
-
-
-@pytest.mark.parametrize(
-    ("status", "code", "extensions", "expected"),
-    [
-        (422, "over_ceiling", _ROW_CEILING_FIELDS, Disposition.METHOD_CHOICE),
-        (
-            500,
-            "operation_failed",
-            _ROW_CEILING_FIELDS | _OVER_CEILING_CAUSE,
-            Disposition.METHOD_CHOICE,
-        ),
-        # An operation failed before apis stored its refusal names the code alone.
-        (500, "operation_failed", _OVER_CEILING_CAUSE, Disposition.STOP),
-    ],
-    ids=["inline", "operation", "operation-without-stored-refusal"],
-)
-def test_a_row_ceiling_is_a_method_choice_when_its_body_names_the_kind(
-    status: int, code: str, extensions: dict[str, object], expected: Disposition
-) -> None:
-    refusal = from_upstream_error(
-        UpstreamError(status=status, code=code, detail=_ROW_CEILING_DETAIL, extensions=extensions),
+def test_dfo_apis_row_limit_stops_and_each_of_data_mcps_own_ceilings_is_a_method_choice() -> None:
+    """dfo-apis' `too_many_rows` names no kind the executor could narrow by. data-mcp's own
+    ceilings each name one that a narrower scope avoids."""
+    over = from_upstream_error(
+        UpstreamError(status=422, code="too_many_rows", detail="120,000 rows.", action="fix"),
         tool="get_data",
     )
-    payload = to_tool_result(refusal).structured_content
-    assert payload is not None
+    kinds = [
+        ToolRefusal.over_ceiling(detail="over", ceiling_kind=cast(CeilingKind, kind))
+        for kind in get_args(CeilingKind)
+    ]
 
-    assert classify_refusal(parse_tool_failure(payload)) is expected
+    def disposition(refusal: ToolRefusal) -> Disposition:
+        payload = to_tool_result(refusal).structured_content
+        assert payload is not None
+        return classify_refusal(parse_tool_failure(payload))
 
-
-@pytest.mark.parametrize("kind", get_args(CeilingKind))
-def test_a_ceiling_is_a_method_choice_exactly_when_data_mcp_offers_no_remedy(kind: str) -> None:
-    """data-mcp gives an end-user remedy to the ceilings scope cannot narrow, and
-    the executor offers a narrower request for every other kind."""
-    refusal = ToolRefusal.over_ceiling(detail="over", ceiling_kind=cast(CeilingKind, kind))
-    payload = to_tool_result(refusal).structured_content
-    assert payload is not None
-
-    disposition = classify_refusal(parse_tool_failure(payload))
-
-    assert (disposition is Disposition.METHOD_CHOICE) is ("remedy" not in refusal.fix)
+    assert over.code == "over_ceiling"
+    assert disposition(over) is Disposition.STOP
+    assert {disposition(refusal) for refusal in kinds} == {Disposition.METHOD_CHOICE}
 
 
 def test_the_delay_honours_the_refusals_own_and_otherwise_doubles() -> None:

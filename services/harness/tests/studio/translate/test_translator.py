@@ -261,7 +261,7 @@ def _on_canvas(conversation: ConversationState, change: Any) -> Any:
 
 
 _OVER_CEILING_MESSAGE = (
-    "Over the coverage ceiling: member_cardinality is 480 for "
+    "Over the coverage ceiling: rows is 480 for "
     "spec_ed5b608a610cdc5a4bc703cf7d1bc2d0, over the 400 ceiling. This spec_id's definition "
     "has more member series than one request can serve. scope.entities and scope.window do "
     "not change that."
@@ -276,7 +276,7 @@ _OVER_CEILING_MESSAGE = (
         {
             "code": "over_ceiling",
             "retry_mode": "correct_and_retry",
-            "fix": {"ceiling_kind": "member_cardinality"},
+            "fix": {"ceiling_kind": "rows"},
             "message": _OVER_CEILING_MESSAGE,
         },
         # A code no table names, with a message far past any cap.

@@ -14,9 +14,8 @@ The corpus is the recorded replies the repo holds, each served as `/mcp` serves 
   `fixtures-v2/manifest.json`), as `search`'s digest on `/mcp`
   (`data_mcp.search.tool.render_answer_digest` with
   `harness.public_mcp.server.middleware.PUBLIC_SOURCES_POINTER`, as `shape_result` renders it);
-- dfo-apis' problem documents, parsed as data-mcp's client parses them: the
-  datasets service's (data-mcp's `failed_operation_problems.json`) as `get_data` and
-  `download_data` refuse them, and Search's (route 5's refusal of a unit edit,
+- dfo-apis' problem documents, parsed as data-mcp's client parses them: one of every code
+  the `/v2` contract registers, as `get_data` and `download_data` refuse it, and Search's (route 5's refusal of a unit edit,
   `public_mcp/route5_unit_request_unsupported.json`, copied unchanged from dfo-apis'
   `contract/v2/fixtures/T08.json`, and `share_wholes_through_search.json` here) as
   `search` refuses them. `/mcp` serves these
@@ -63,11 +62,11 @@ from mcp.types import TextContent
 from presentation_mcp.server import PUBLIC_SHAPES as PRESENTATION_SHAPES
 from presentation_mcp.tools import ViewSupport
 from testkit.harness.chart_limits import LIMITS
+from testkit.v2_contract import problem, problem_codes
 
 from ..support.public_mcp.public_mcp_server import envelope_of
 
 _FIXTURES = Path(__file__).parents[1] / "fixtures"
-_DATA_FIXTURES = Path(__file__).resolve().parents[3] / "data-mcp/tests/fixtures"
 _SEARCH_ANSWERS = Path(__file__).resolve().parents[3] / "data-mcp/tests/fixtures-v2"
 _PRESENTATION_FIXTURES = Path(__file__).resolve().parents[3] / "presentation-mcp/tests/fixtures"
 
@@ -163,20 +162,18 @@ def _corpus() -> Iterator[tuple[str, ToolResult]]:
             sources_pointer=PUBLIC_SOURCES_POINTER,
         )
         yield f"{name} as search", _text_result(digest)
-    for name, problem in _problems(
-        _DATA_FIXTURES / "definitions" / "failed_operation_problems.json"
-    ):
-        error = _parsed(problem)
+    for name in problem_codes():
+        error = _parsed(problem(name))
         yield (
             f"{name} as get_data",
             _passed("get_data", from_upstream_error(error, tool="get_data")),
         )
         exported = export_refusal(error, spec_id=_EXPORTED["spec_id"])
         yield f"{name} as download_data", _passed("download_data", exported)
-    for name, problem in _search_problems():
+    for name, answered in _search_problems():
         yield (
             f"{name} as search",
-            _passed("search", from_upstream_error(_parsed(problem), tool="search")),
+            _passed("search", from_upstream_error(_parsed(answered), tool="search")),
         )
 
 
@@ -184,12 +181,6 @@ _EXPORTED = {
     "spec_id": "spec_00000000000000000000000000000000",
     "content_version": "cv_00000000000000000000000000000000",
 }
-
-
-def _problems(path: Path) -> Iterator[tuple[str, Mapping[str, Any]]]:
-    for case, bodies in json.loads(path.read_text()).items():
-        for stage, body in bodies.items():
-            yield f"{path.stem}[{case}.{stage}]", body
 
 
 def _search_problems() -> Iterator[tuple[str, Mapping[str, Any]]]:
@@ -203,10 +194,10 @@ def _search_problems() -> Iterator[tuple[str, Mapping[str, Any]]]:
             yield f"share_wholes_through_search[{case}]", answers["refused"]
 
 
-def _parsed(problem: Mapping[str, Any]) -> Any:
-    """`problem` as data-mcp's client reads it off a response (`UpstreamError`)."""
+def _parsed(answered: Mapping[str, Any]) -> Any:
+    """`answered` as data-mcp's client reads it off a response (`UpstreamError`)."""
     client = UpstreamClient(settings=Settings())
-    response = httpx2.Response(problem["status"], json=dict(problem))
+    response = httpx2.Response(answered["status"], json=dict(answered))
     return client._to_upstream_error(response)
 
 

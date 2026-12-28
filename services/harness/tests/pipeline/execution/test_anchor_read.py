@@ -404,15 +404,8 @@ async def test_a_refused_retrieval_stops_the_translation_with_the_code_the_run_g
             ),
             ReferralKind.REQUIREMENT_UNMEETABLE,
         ),
-        # A definition the platform refused is one the requirement cannot be met from.
-        (
-            DataRefusal.spec_not_registered(
-                tool="get_data", spec_id="spec_" + "0" * 32, upstream_code="bad", detail="bad"
-            ),
-            ReferralKind.REQUIREMENT_UNMEETABLE,
-        ),
     ],
-    ids=["upstream-failure", "upstream-refusal", "spec-not-registered"],
+    ids=["upstream-failure", "upstream-refusal"],
 )
 async def test_an_upstream_refusal_of_the_newest_year_read_is_referred_by_whose_it_is(
     served: DataRefusal,

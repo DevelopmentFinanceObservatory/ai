@@ -226,13 +226,6 @@ def _served(
     )
 
 
-# data-mcp's refusal of a definition the platform would not register, which
-# shares `upstream_error` with an upstream service's own failures.
-_SPEC_NOT_REGISTERED = DataRefusal.spec_not_registered(
-    tool="get_data", spec_id="spec_" + "0" * 32, upstream_code="spec_invalid", detail="bad"
-)
-
-
 def _upstream(status: int, *, retryable: bool = False) -> DataRefusal:
     """data-mcp's refusal for a dfo-apis answer of `status` under a code it does not map."""
     failure = UpstreamError(status=status, code="unmapped_code", detail="d", retryable=retryable)
@@ -263,7 +256,6 @@ def _every_stop() -> list[Refused]:
         for fix in fixes
         for wait in (None, 1.0)
     ]
-    stops.append(_tool_stop(_served(_SPEC_NOT_REGISTERED)))
     stops.append(_tool_stop(_served(_MINTED_FRAME_FAILED)))
     stops.append(_tool_stop(parse_tool_failure({"retry_mode": "do_not_retry"})))
     stops += [
@@ -402,11 +394,8 @@ _GET_DATA = ToolId(server="data-mcp", name="get_data")
             Remedy.REPLAN,
             id="runner-refusal",
         ),
-        # A definition the platform refused, or a refusal of the request under
-        # a code data-mcp does not map, which another spec or request may avoid.
-        pytest.param(
-            _tool_stop(_served(_SPEC_NOT_REGISTERED)), Remedy.REPLAN, id="spec-not-registered"
-        ),
+        # A refusal of the request under a code data-mcp does not map, which another
+        # spec or request may avoid.
         pytest.param(_tool_stop(_served(_upstream(422))), Remedy.REPLAN, id="upstream-4xx"),
         # A service failure that names a wait.
         pytest.param(
@@ -459,17 +448,9 @@ _GET_DATA = ToolId(server="data-mcp", name="get_data")
         ),
         # Any other data stop reads its code's place.
         pytest.param(
-            _tool_stop(
-                _served(
-                    DataRefusal(
-                        code=DataCode.OVER_CEILING,
-                        message="m",
-                        fix={"ceiling_kind": "member_cardinality"},
-                    )
-                )
-            ),
+            _tool_stop(_served(DataRefusal(code=DataCode.OVER_CEILING, message="m", fix={}))),
             Remedy.USER,
-            id="member-cardinality-ceiling",
+            id="ceiling-of-no-kind",
         ),
         pytest.param(
             _tool_stop(

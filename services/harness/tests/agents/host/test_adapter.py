@@ -1080,7 +1080,7 @@ async def test_a_picks_replan_run_as_a_task_still_pauses_on_an_ask_and_resumes()
 def _rediscovery_refusal(spec_id: str, code: str = "over_ceiling") -> dict[str, Any]:
     """A `RediscoveryNeeded` replan payload, the shape `harness.graph.nodes.execute`'s
     `_replan_refusal` builds, refusing `spec_id` for `code` with the
-    `over_ceiling`/`member_cardinality` message -- the one refusal shape that
+    `over_ceiling` message -- the one refusal shape that
     names a `spec_id` at the top level today."""
     return {
         "kind": "rediscovery_needed",
@@ -1092,7 +1092,7 @@ def _rediscovery_refusal(spec_id: str, code: str = "over_ceiling") -> dict[str, 
             "code": code,
             "message": "resolved.stat_vars.member_count = 872 against a cap of 700",
             "retry_mode": "correct_and_retry",
-            "fix": {"ceiling_kind": "member_cardinality"},
+            "fix": {"ceiling_kind": "rows"},
         },
     }
 

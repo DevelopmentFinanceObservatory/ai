@@ -1076,4 +1076,5 @@ async def test_a_problem_with_a_refusal_of_its_own_keeps_it(ask: Any) -> None:
     content = _content(await ask(apis, scope={"facets": facets}))
 
     assert content["code"] == "facet_not_available"
-    assert [issue["axis"] for issue in content["fix"]["issues"]] == ["measurementMethod"]
+    assert content["fix"]["pointer"] == "/scope/facets/measurementMethod"
+    assert "measurementMethod" in content["message"]

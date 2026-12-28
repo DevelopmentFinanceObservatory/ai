@@ -60,8 +60,12 @@ from data_mcp.get_data.version_path import (
     request_in_background,
     version_result,
 )
-from data_mcp.refusals.refusal import ToolRefusal, from_upstream_error, to_tool_result
-from data_mcp.refusals.upstream_map import UPSTREAM_CODE_MAP
+from data_mcp.refusals.refusal import (
+    REFUSED_BY_CODE,
+    ToolRefusal,
+    from_upstream_error,
+    to_tool_result,
+)
 from data_mcp.refusals.v2_problem import (
     DERIVE_STEP_INVALID,
     problem_of,
@@ -663,8 +667,6 @@ def _refusal(problem: V2Problem, *, argument: str, exc: UpstreamError | None = N
     if problem.code == DERIVE_STEP_INVALID and pointer != "/breakdown/level":
         if (fault := total_words(problem.cause, names=_NAMES)) is None:
             return ToolRefusal.rollup_not_summable(
-                axes=[],
-                detail=None,
                 counted_twice=problem.cause == SERIES_COUNTED_TWICE,
                 trace_id=problem.trace_id,
             )
@@ -675,7 +677,7 @@ def _refusal(problem: V2Problem, *, argument: str, exc: UpstreamError | None = N
             trace_id=problem.trace_id,
         )
     if problem.action != "fix" or (
-        problem.code in UPSTREAM_CODE_MAP and problem.code != "request_invalid"
+        problem.code in REFUSED_BY_CODE and problem.code != "request_invalid"
     ):
         told = relayed(problem, exc=exc, pointer_of=lambda stated: pointer or stated)
         return from_upstream_error(told, tool=_TOOL)

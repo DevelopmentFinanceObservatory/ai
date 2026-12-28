@@ -175,12 +175,9 @@ def _presentation_codes() -> set[str]:
 def _emitted(runner_codes: Collection[str] = ()) -> dict[str, set[str]]:
     """Every code each child tool behind a public tool can refuse with."""
     executor = _executor_codes()
-    unregistered = str(
-        ToolRefusal.spec_not_registered(tool="t", spec_id="s", upstream_code=None, detail=None).code
-    )
     data = {str(code) for code in DataCode} | executor
-    analysis = {str(code) for code in AnalysisCode} | set(runner_codes) | executor | {unregistered}
-    presentation = _presentation_codes() | executor | {unregistered}
+    analysis = {str(code) for code in AnalysisCode} | set(runner_codes) | executor
+    presentation = _presentation_codes() | executor
     return {
         **dict.fromkeys(DATA_TOOLS, data),
         **dict.fromkeys(VERBS, analysis),

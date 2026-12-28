@@ -127,14 +127,9 @@ _GRAPH_SURFACE_PROBES = {
 }
 
 
-# Codes that reproduce identically on retry, whatever `retryable` the body
-# carries. `upstream_version_changed` is a 503 with `retryable: true`
-# (doors/mint.py:423, materialise/errors.py:148, version.py:149), which #26
-# handles as `refresh_then_retry`. `operation_failed` is the poll route's
-# answer for an operation that has ended: its `retryable` says whether
-# submitting the mint again could succeed, and every further poll of the same
-# operation returns the same problem.
-NON_RETRYABLE_CODES = frozenset({"upstream_version_changed", "operation_failed"})
+# Codes the client never sends again. `upstream_version_changed` states a wait, and its
+# refusal asks for the whole request again (`refresh_then_retry`).
+NON_RETRYABLE_CODES = frozenset({"upstream_version_changed"})
 
 # The statuses of a `/v2` problem the client repeats itself. A 500 and a 429 also state
 # `retry`, and are left to the caller with the wait they name.
@@ -156,7 +151,6 @@ _KNOWN_PROBLEM_FIELDS = frozenset(
         "instance",
         "retryable",
         "trace_id",
-        "capability_version",
     }
 )
 
@@ -606,7 +600,6 @@ class UpstreamClient:
             detail=problem.get("detail"),
             retryable=bool(problem.get("retryable", False)),
             trace_id=problem.get("trace_id"),
-            capability_version=problem.get("capability_version"),
             body=body,
             extensions=extensions,
             retry_after_s=stated_wait_s(response.headers),
@@ -660,7 +653,6 @@ class UpstreamClient:
             prefix=prefix,
             probe_path=self._surface_probes[prefix],
             trace_id=error.trace_id,
-            capability_version=error.capability_version,
             attempts=error.attempts,
             elapsed_s=error.elapsed_s,
         )

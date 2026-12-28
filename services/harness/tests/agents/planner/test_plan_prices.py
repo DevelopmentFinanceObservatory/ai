@@ -1875,7 +1875,7 @@ async def test_a_fetch_of_data_found_in_constant_prices_falls_back_to_current_on
     ("second", "code", "retry"),
     [
         (TimeoutError(), "unit_not_served", "retry_after_delay"),
-        ("spec_not_exportable", "unit_not_served", "do_not_retry"),
+        ("facet_not_available", "unit_not_served", "do_not_retry"),
         ("window_not_served", "window_not_served", None),
     ],
     ids=["passing-fault", "never-served", "scope-refused"],
@@ -1892,7 +1892,7 @@ async def test_a_second_read_in_current_prices_is_bounded_and_tells_its_own_fail
 
     async def get_data(_args: dict[str, Any], seconds: float | None) -> dict[str, Any]:
         waits.append(seconds)
-        answer = "spec_not_exportable" if len(waits) == 1 else second
+        answer = "facet_not_available" if len(waits) == 1 else second
         if isinstance(answer, Exception):
             raise answer
         return {"outcome": "refusal", "refusal": {"code": answer, "message": "no"}}

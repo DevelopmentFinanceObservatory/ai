@@ -1,14 +1,11 @@
 """The refusal of a failed dfo-apis `/v2` call, read from its RFC 9457 problem
 (`common.apis.v2_problem`).
 
-`refusal_for_v2_error` relays the problem as a v1 problem of the same code
-(`upstream.errors.v2_upstream_error`), so a code `UPSTREAM_CODE_MAP` maps reaches its typed
-factory (`from_upstream_error`): a `facet_not_available` keeps its issues and remedy, a
-`too_many_rows` refuses `over_ceiling`. An unmapped code refuses `upstream_error`. The
-problem's `action` sets the retry mode of either and the wait comes with `retry` alone.
-A `derive_step_invalid` relays under its `cause`, the derive step's own reason (such as
-`quotient_of_zero_denominator`), which the refusal tables and their readers key on. A cause
-`DERIVE_CAUSES` does not hold relays under `derive_step_invalid` itself, which they know.
+`refusal_for_v2_error` refuses under the problem's own code, with what dfo-apis said and its
+`action` (`data_mcp.refusals.refusal.from_upstream_error`). A `derive_step_invalid` refuses
+under its `cause`, the derive step's own reason (such as `quotient_of_zero_denominator`),
+which the refusal tables and their readers key on. A cause `DERIVE_CAUSES` does not hold
+refuses under `derive_step_invalid` itself, which they know.
 """
 
 from __future__ import annotations
@@ -90,7 +87,7 @@ def relayed(
     pointer_of: Callable[[str], str] | None = None,
 ) -> UpstreamError:
     """`problem`, answered by the call that failed with `exc` (`None` for a problem a
-    failed job states), as the v1 `UpstreamError` of the same code (`v2_upstream_error`).
+    failed job states), as an `UpstreamError` (`v2_upstream_error`).
     A `derive_step_invalid` that names a cause of `DERIVE_CAUSES` relays under that cause as
     its code. Its `pointer` is rebased by `pointer_of` when one is given; a `parameter` is a query
     parameter or header and stays as stated. A trace id and a wait the document leaves out
@@ -109,7 +106,6 @@ def relayed(
     )
     if exc is not None:
         error.trace_id = error.trace_id or exc.trace_id
-        error.capability_version = exc.capability_version
         if error.retry_after_s is None:
             error.retry_after_s = exc.retry_after_s
     return error
@@ -128,7 +124,7 @@ def refusal_for_v2_error(
     route's group unmounted. A 404 saying the group is not mounted
     (`absent_route_group`) refuses as `capability_unavailable` naming the setting and
     logs an error, since no retry mends a misconfigured deployment. A `/v2` problem
-    refuses as the v1 problem of the same code (`relayed`). Any other failure refuses
+    refuses under its own code (`relayed`). Any other failure refuses
     as `from_upstream_error` does."""
     problem = problem_of(exc)
     code = problem.code if problem is not None else exc.code
@@ -138,9 +134,7 @@ def refusal_for_v2_error(
     ):
         detail = route_group_absent_detail(*route, setting)
         logger.error("%s", detail)
-        return ToolRefusal.capability_unavailable(
-            detail=detail, trace_id=exc.trace_id, capability_version=exc.capability_version
-        )
+        return ToolRefusal.capability_unavailable(detail=detail, trace_id=exc.trace_id)
     if problem is None:
         return from_upstream_error(exc, tool=tool)
     return from_upstream_error(relayed(problem, exc=exc, pointer_of=pointer_of), tool=tool)

@@ -684,9 +684,8 @@ def _refused_step(*, step_id: str | None, failure: ToolFailure) -> dict[str, Any
 
     A tool's `fix` can carry its own `remedy`, one sentence written for the
     end user, where the rest of `fix` holds code/detail prose for a retrying
-    caller. `data_mcp.refusals.refusal` sets one for an `over_ceiling` on
-    `member_cardinality` and for the `member_not_resolvable` a mint apis
-    refuses. `plan_done` hands it to the orchestrator under `failed_step`.
+    caller. `data_mcp.refusals.refusal` sets one for a
+    `rollup_not_summable` and a `member_not_resolvable`. `plan_done` hands it to the orchestrator under `failed_step`.
     """
     failed: dict[str, Any] = {
         "step_id": step_id,
@@ -900,11 +899,9 @@ _DATA_STOP_REMEDY: dict[str, Remedy] = {
     "facet_not_available": Remedy.REPLAN,
     "default_facet_undefined": Remedy.REPLAN,
     "node_not_held": Remedy.REPLAN,
-    "spec_not_exportable": Remedy.REPLAN,
     "member_not_resolvable": Remedy.REPLAN,
     "rollup_not_summable": Remedy.REPLAN,
-    # A member-cardinality or candidate-window ceiling is fixed by the spec's
-    # own definition, so the user narrows the topic or names a breakdown. A
+    # A ceiling that names no kind a narrower scope avoids is the user's to narrow. A
     # ceiling a narrower request avoids is a method choice.
     "over_ceiling": Remedy.USER,
     "capability_unavailable": Remedy.USER,
