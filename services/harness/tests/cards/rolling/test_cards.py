@@ -29,7 +29,6 @@ from common.service.caller import (
     MCP_SURFACE,
 )
 from common.service.lifecycle import LIFECYCLE
-from data_mcp.definitions.holder import set_store as set_definition_store
 from data_mcp.settings import Settings as DataSettings
 from data_mcp.upstream.client import UpstreamClient
 from harness.cards.rolling import cards as rolling_cards
@@ -55,7 +54,6 @@ from ...support.cards.rolling_cards import (
     STAT_VAR,
     VIEW,
     Platform,
-    WindowDefinitions,
     Wire,
     reporter_frame,
     shared_wire,
@@ -204,17 +202,13 @@ async def _served(held: Mapping[str, _Dataset]) -> AsyncIterator[_Datasets]:
 
 async def test_a_bare_rolling_window_requires_an_answer_from_the_dataset_route() -> None:
     async with _served({}) as datasets:
-        set_definition_store(WindowDefinitions(None, held=False))
-        try:
-            datasets.definition_refusal = "not_found"
-            with pytest.raises(WindowUnread) as refused:
-                await RollingCards().window({"spec_id": _GROWTH})
-            assert refused.value.refusal["code"] == "frame_unavailable"
-            datasets.definition_refusal = "dataset_unknown"
-            assert await RollingCards().window({"spec_id": _GROWTH}) is None
-            assert datasets.asked == [f"/v2/datasets/{_GROWTH}"] * 2
-        finally:
-            set_definition_store(None)
+        datasets.definition_refusal = "not_found"
+        with pytest.raises(WindowUnread) as refused:
+            await RollingCards().window({"spec_id": _GROWTH})
+        assert refused.value.refusal["code"] == "frame_unavailable"
+        datasets.definition_refusal = "dataset_unknown"
+        assert await RollingCards().window({"spec_id": _GROWTH}) is None
+        assert datasets.asked == [f"/v2/datasets/{_GROWTH}"] * 2
 
 
 @pytest.mark.parametrize(
@@ -568,34 +562,28 @@ async def test_a_bare_calculation_obeys_its_fixed_inputs_window(
         definition["inputs"]["same"] = {"version": _CV, "dataset": _AID}
     elif sources == "multiple":
         definition["inputs"]["other"] = {"dataset": _RANKED, "version": _CV}
-    set_definition_store(WindowDefinitions(None, held=False))
-    try:
-        exact = FrameRef(spec_id=_AID, content_version=_CV)
-        async with (
-            _served({_GROWTH: (definition, facts)}) as public,
-            _timing_client(
-                monkeypatch,
-                exact,
-                lambda: _timing_reply(dataset=_AID, window={"kind": "range", "to": 2022}),
-            ) as private,
-        ):
-            card = _card({"spec_id": _GROWTH}, window=_WINDOW)
-            if sources == "multiple":
-                assert await _admit(RollingCards(), card) == card
-            else:
-                with pytest.raises(CardWithheld) as refused:
-                    await _admit(RollingCards(), card)
-                assert refused.value.refusal["code"] == HarnessCode.RELATIVE_PERIOD_ON_CLOSED_WINDOW
-            assert public.asked == [f"/v2/datasets/{_GROWTH}"]
-            assert private == (
-                []
-                if sources == "multiple"
-                else [
-                    f"/internal/presentation/datasets/{_AID}/versions/{_CV}/reference?expand=timing"
-                ]
-            )
-    finally:
-        set_definition_store(None)
+    exact = FrameRef(spec_id=_AID, content_version=_CV)
+    async with (
+        _served({_GROWTH: (definition, facts)}) as public,
+        _timing_client(
+            monkeypatch,
+            exact,
+            lambda: _timing_reply(dataset=_AID, window={"kind": "range", "to": 2022}),
+        ) as private,
+    ):
+        card = _card({"spec_id": _GROWTH}, window=_WINDOW)
+        if sources == "multiple":
+            assert await _admit(RollingCards(), card) == card
+        else:
+            with pytest.raises(CardWithheld) as refused:
+                await _admit(RollingCards(), card)
+            assert refused.value.refusal["code"] == HarnessCode.RELATIVE_PERIOD_ON_CLOSED_WINDOW
+        assert public.asked == [f"/v2/datasets/{_GROWTH}"]
+        assert private == (
+            []
+            if sources == "multiple"
+            else [f"/internal/presentation/datasets/{_AID}/versions/{_CV}/reference?expand=timing"]
+        )
 
 
 @pytest.mark.parametrize(

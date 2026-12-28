@@ -38,7 +38,7 @@ stop bucket by omission:
   has moved on, and only discovering it again, under a new plan revision,
   changes what a retry would get. `upstream_version_changed` says so in its
   mode. `definition_not_held` is `correct_and_retry` on the wire, but the
-  approved `spec_id` has left the definition store and nothing this loop
+  dfo-apis holds no dataset under the approved `spec_id` and nothing this loop
   can do brings it back; its `fix` says `search`, which is discovery.
   `open_role_unavailable` is `correct_and_retry` too. The identity keeps an
   open role the StatVars it elects do not declare, so the same identity

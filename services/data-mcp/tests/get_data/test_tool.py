@@ -6,14 +6,12 @@ from __future__ import annotations
 
 import httpx2
 import pytest
-from data_mcp.definitions.identity import canonicalize, spec_id_for
-from data_mcp.definitions.protocol import StoredDefinition
 from data_mcp.frames.fetch import FLOW_PARTY_ROLE_COLUMNS, kind_columns_refusal
 from data_mcp.server import mcp
 from fastmcp import Client
 from testkit.net import no_network  # noqa: F401 -- imported for its autouse fixture
 
-from ..support.get_data_tool import _call_get_data, _StubStore
+from ..support.get_data_tool import _call_get_data
 
 
 @pytest.mark.parametrize("spec_id", ["not-a-spec-id", "spec_short"])
@@ -38,22 +36,7 @@ async def test_an_argument_the_tool_does_not_take_is_refused_before_any_call(
     def handler(request: httpx2.Request) -> httpx2.Response:
         raise AssertionError("a refused argument must not reach dfo-apis")
 
-    canonical_bytes = canonicalize(
-        {
-            "identity_version": "spec1",
-            "shape": {"id": "Count_Person", "kind": "stat_var"},
-            "entities": {"observationAbout": ["country/GTM"]},
-            "requested_window": {"kind": "all"},
-            "slots": [],
-        }
-    )
-    stored = StoredDefinition(
-        spec_id=spec_id_for(canonical_bytes), schema_version=1, canonical_bytes=canonical_bytes
-    )
-
-    result = await _call_get_data(
-        handler, _StubStore(stored), {"spec_id": "spec_" + "a" * 32, **argument}
-    )
+    result = await _call_get_data(handler, {"spec_id": "spec_" + "a" * 32, **argument})
 
     assert result.is_error is True
 

@@ -13,15 +13,15 @@ That holds for identity version 1, whose documents state
 `"identity_version": "spec1"` or no version at all. A version 2 document
 states `"identity_version": 2` and is hashed by apis under rules this service
 does not hold, so its spec_id is taken as apis issued it after a grammar check
-(`identity_version`, `verify_write`, `verify_read`).
+(`identity_version`, `verify_write`).
 """
 
 from __future__ import annotations
 
 import hashlib
-import json
 import re
 from collections.abc import Mapping
+from dataclasses import dataclass
 from typing import Any, Literal
 
 import rfc8785
@@ -59,6 +59,20 @@ class MalformedSpecId(IdentityMismatch):
         self.args = (f"a version 2 identity claims a malformed spec_id: {expected_spec_id!r}",)
 
 
+@dataclass(frozen=True, kw_only=True)
+class StoredDefinition:
+    """One checked definition, keyed by `spec_id` and `schema_version`.
+
+    `canonical_bytes` is the RFC 8785 canonical JSON of its identity document. The wire
+    sidecar `{schema_version, spec_id, identity}` a caller hands back is reconstructed from
+    these three fields.
+    """
+
+    spec_id: str
+    schema_version: int
+    canonical_bytes: bytes
+
+
 def identity_version(identity: Mapping[str, Any]) -> Literal[1, 2]:
     """The identity version `identity` states: 2 for `"identity_version": 2`, else 1.
 
@@ -82,7 +96,7 @@ def spec_id_for(canonical_bytes: bytes) -> str:
 def verify_write(identity: dict[str, Any], expected_spec_id: str) -> bytes:
     """Canonicalise `identity` and verify it reproduces `expected_spec_id`.
 
-    Returns the canonical bytes on success, ready to store. Raises
+    Returns the canonical bytes on success. Raises
     `IdentityMismatch` when the canonicalised identity does not reproduce the
     envelope's own spec_id. A version 2 identity keeps the spec_id apis issued
     and raises `MalformedSpecId` only when that id breaks the grammar.
@@ -95,32 +109,6 @@ def verify_write(identity: dict[str, Any], expected_spec_id: str) -> bytes:
     if actual_spec_id != expected_spec_id:
         raise IdentityMismatch(expected_spec_id=expected_spec_id, actual_spec_id=actual_spec_id)
     return canonical_bytes
-
-
-def verify_read(canonical_bytes: bytes, expected_spec_id: str) -> None:
-    """Verify bytes read back from storage still hash to `expected_spec_id`.
-
-    A bare hash, no re-canonicalisation: the bytes were already canonical
-    when `verify_write` stored them. Raises `IdentityMismatch` on a mismatch;
-    the caller must refuse rather than serve the tampered value. Bytes that
-    hash to another id but decode to a version 2 identity pass after the
-    grammar check, as `verify_write` stored them.
-    """
-    actual_spec_id = spec_id_for(canonical_bytes)
-    if actual_spec_id == expected_spec_id:
-        return
-    if _is_version_2(canonical_bytes):
-        _check_grammar(expected_spec_id)
-        return
-    raise IdentityMismatch(expected_spec_id=expected_spec_id, actual_spec_id=actual_spec_id)
-
-
-def _is_version_2(canonical_bytes: bytes) -> bool:
-    try:
-        document = json.loads(canonical_bytes)
-    except ValueError:
-        return False
-    return isinstance(document, dict) and identity_version(document) == 2
 
 
 def _check_grammar(spec_id: str) -> None:

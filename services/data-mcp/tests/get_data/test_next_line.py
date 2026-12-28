@@ -52,7 +52,6 @@ from ..support.get_data_tool import (
     _BACKGROUND_META,
     _as_the_harness,
     _call_get_data,
-    _StubStore,
 )
 from ..support.upstream_client import text_of
 from . import test_version_path as version_routes
@@ -199,9 +198,7 @@ async def _get_version(
             **version_routes._STORED_FILE,
         }
     )
-    result = await _call_get_data(
-        apis, _StubStore(None), {"spec_id": version_routes._DATASET, **arguments}
-    )
+    result = await _call_get_data(apis, {"spec_id": version_routes._DATASET, **arguments})
     assert result.is_error is False, result.structured_content
     LIFECYCLE.open()
     goal = arguments.get("goal")
@@ -307,7 +304,6 @@ async def test_a_background_call_carries_no_moves(caplog: pytest.LogCaptureFixtu
     with caplog.at_level(logging.INFO), _as_the_harness():
         result = await _call_get_data(
             apis,
-            _StubStore(None),
             {"spec_id": version_routes._DATASET, "goal": "x"},
             meta=_BACKGROUND_META,
         )

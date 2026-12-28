@@ -32,8 +32,8 @@ from typing import Any, cast, override
 
 import pytest
 from common.apis.errors import LiveApisError
+from data_mcp.definitions.edits import windowed_identity
 from data_mcp.definitions.identity import canonicalize, spec_id_for
-from data_mcp.definitions.writes import windowed_identity
 from evals.planner_entry import entry as planner_entry
 from evals.planner_entry import recordings, validate
 from google.genai import types

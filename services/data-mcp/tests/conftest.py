@@ -1,8 +1,8 @@
 """Shared fixtures for the data-mcp test suite.
 
-`_reset_client`, `_reset_store`, `_reset_frame_store`,
-`no_jev_key` (from `testkit.env`) and `_no_held_statistics` are autouse: every test wires its own fake upstream client,
-definition store, and (where relevant) frame materialisation store, starts with
+`_reset_client`, `_reset_frame_store`,
+`no_jev_key` (from `testkit.env`) and `_no_held_statistics` are autouse: every test wires its own fake upstream client
+and (where relevant) frame materialisation store, starts with
 no Jev key and no verified statistics tables held, and nothing should leak
 into the next test, including a later test in another package entirely, since this
 workspace's whole suite runs in one process (`pyproject.toml`'s root `testpaths`).
@@ -19,7 +19,6 @@ from typing import Any
 import pytest
 from common.materialisation.stores.holder import set_store as set_frame_store
 from common.service.logging import JSON_FIELDS
-from data_mcp.definitions.holder import set_store
 from data_mcp.upstream import holder as client_holder
 from testkit.env import no_jev_key  # noqa: F401 -- a fixture, found by name
 
@@ -28,12 +27,6 @@ from testkit.env import no_jev_key  # noqa: F401 -- a fixture, found by name
 async def _reset_client() -> Any:
     yield
     client_holder.set_client(None)
-
-
-@pytest.fixture(autouse=True)
-async def _reset_store() -> Any:
-    yield
-    set_store(None)
 
 
 @pytest.fixture(autouse=True)

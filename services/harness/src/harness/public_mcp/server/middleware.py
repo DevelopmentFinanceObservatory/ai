@@ -1,19 +1,14 @@
-"""The public parent's middleware: result shaping, argument checks, the import of a
-version 1 `spec_` id passed alone, and refusal of raised errors."""
+"""The public parent's middleware: result shaping, argument checks, and refusal of
+raised errors."""
 
 from __future__ import annotations
 
-import asyncio
-import json
 import logging
-import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, override
 
 from analysis_mcp.server import PUBLIC_SHAPES as ANALYSIS_PUBLIC_SHAPES
-from common.apis.errors import LiveApisError
-from common.materialisation.records.record_lookup import record_lookup_client
 from common.mcp.echoed_text import truncate_value
 from common.mcp.frame_line import frame_line
 from common.mcp.meta_keys import (
@@ -26,12 +21,7 @@ from common.mcp.meta_keys import (
 )
 from common.mcp.public_shape import PublicShape
 from common.mcp.refusal import RetryMode, internal_error_message, log_unexpected_error
-from data_mcp.definitions.holder import get_store
-from data_mcp.definitions.identity import IdentityMismatch
-from data_mcp.definitions.protocol import SCHEMA_VERSION, DefinitionStoreUnavailable
-from data_mcp.definitions.writes import SPEC_ID_PATTERN
 from data_mcp.get_data.question import unread_answer_text
-from data_mcp.refusals.refusal import ToolRefusal, to_tool_result
 from data_mcp.search.tool import render_answer_digest
 from data_mcp.server import PUBLIC_SHAPES as DATA_PUBLIC_SHAPES
 from fastmcp import FastMCP
@@ -44,7 +34,6 @@ from mcp.types import TextContent
 from presentation_mcp.server import PUBLIC_SHAPES as PRESENTATION_PUBLIC_SHAPES
 from pydantic import ValidationError as PydanticValidationError
 
-from harness.plan.search.dataset_definition import importer_refused
 from harness.public_mcp.server.admission import envelope_in_meta, refusal
 
 # The logger name is fixed: readers select `/mcp`'s request lines by it.
@@ -192,100 +181,6 @@ def public_arguments(name: str, sent: Mapping[str, Any]) -> dict[str, Any]:
     return {**sent, **shape.forced}
 
 
-async def import_bare_specs(name: str, arguments: Mapping[str, Any]) -> dict[str, Any] | ToolResult:
-    """The arguments tool `name` runs with when a caller passes `arguments`: each
-    `spec_` id passed alone that is a version 1 id moved to the `/v2` dataset dfo-apis
-    imports it to (`v2_dataset_id`), every other argument as sent.
-
-    A version 1 id fresh from `search` names a definition data-mcp's definition store
-    holds, and dfo-apis' `/v2` route 5 imports it (`{"import": definition}`), so the
-    call runs on the `/v2` dataset. An id the store does not hold, a `/v2` dataset id
-    among them, passes as sent. Returns the refusal, in `name`'s name, of the first id
-    that cannot be imported in place of the arguments. Studio goes through `get_data`,
-    and its conversations hold `/v2` datasets once loaded.
-    """
-    spec_ids = _bare_spec_ids(arguments)
-    moved = await asyncio.gather(*(v2_dataset_id(spec_id, tool=name) for spec_id in spec_ids))
-    if refused := next((one for one in moved if isinstance(one, ToolResult)), None):
-        return refused
-    moves = {
-        spec_id: dataset_id
-        for spec_id, dataset_id in zip(spec_ids, moved, strict=True)
-        if isinstance(dataset_id, str) and dataset_id != spec_id
-    }
-    return _with_spec_ids(arguments, moves)
-
-
-# What one id may take of a call: the store read.
-_STORE_READ_LIMIT_S = 2.0
-# How long a caller waits before retrying an import dfo-apis did not answer.
-_IMPORT_RETRY_AFTER_S = 2.0
-# The `/v2` dataset each version 1 id this process imported moved to, oldest first.
-# Route 5 answers an id it imported before with the same dataset.
-_IMPORTED_LIMIT = 10_000
-_imported: dict[str, str] = {}
-
-
-async def v2_dataset_id(spec_id: str, *, tool: str) -> str | ToolResult:
-    """The id tool `tool` reads `spec_id` under: the `/v2` dataset dfo-apis' route 5
-    imports it to when data-mcp's definition store holds it as a version 1 definition,
-    else `spec_id` itself, logged when the store could not answer.
-
-    Returns the refusal of `tool` for an import that did not land:
-    `ToolRefusal.spec_not_registered` where dfo-apis' importer refuses the definition
-    (`harness.plan.search.dataset_definition.importer_refused`), which the same id
-    meets again, else `ToolRefusal.service_unavailable`, to retry.
-    """
-    if (held := _imported.get(spec_id)) is not None:
-        return held
-    definition = await _held_definition(spec_id)
-    if definition is None:
-        return spec_id
-    client = record_lookup_client()
-    if client is None:
-        logger.warning("no dfo-apis client imports %s", spec_id)
-        return _import_unavailable(tool, detail=None)
-    try:
-        dataset = await client.import_dataset(definition=definition)
-    except LiveApisError as exc:
-        logger.warning("dfo-apis did not import %s: %r", spec_id, exc)
-        if importer_refused(exc):
-            return to_tool_result(
-                ToolRefusal.spec_not_registered(
-                    tool=tool, spec_id=spec_id, upstream_code=exc.code, detail=exc.detail
-                )
-            )
-        return _import_unavailable(tool, detail=exc.code)
-    dataset_id = str(dataset["id"])
-    _imported[spec_id] = dataset_id
-    while len(_imported) > _IMPORTED_LIMIT:
-        del _imported[next(iter(_imported))]
-    return dataset_id
-
-
-async def _held_definition(spec_id: str) -> dict[str, Any] | None:
-    """The version 1 definition data-mcp's definition store holds for `spec_id`, `None`
-    where it holds none or could not answer, which is logged."""
-    try:
-        async with asyncio.timeout(_STORE_READ_LIMIT_S):
-            stored = await get_store().get(spec_id, schema_version=SCHEMA_VERSION)
-    except (TimeoutError, DefinitionStoreUnavailable, IdentityMismatch):
-        logger.warning("definition of %s unread; passed as sent", spec_id, exc_info=True)
-        return None
-    return json.loads(stored.canonical_bytes) if stored is not None else None
-
-
-def _import_unavailable(tool: str, *, detail: str | None) -> ToolResult:
-    """`tool`'s refusal of an id whose import dfo-apis did not answer, to retry."""
-    return to_tool_result(
-        ToolRefusal.service_unavailable(
-            service=f"{tool}'s dataset import",
-            retry_after_s=_IMPORT_RETRY_AFTER_S,
-            detail=detail,
-        )
-    )
-
-
 class ShapeResults(Middleware):
     """Answers each call with `shape_result`, and drops `outputSchema` from
     `tools/list`.
@@ -342,84 +237,6 @@ class PublicArguments(Middleware):
     ) -> ToolResult:
         sent = context.message.arguments or {}
         arguments = public_arguments(context.message.name, sent)
-        if arguments == sent:
-            return await call_next(context)
-        message = context.message.model_copy(update={"arguments": arguments})
-        return await call_next(context.copy(message=message))
-
-
-# The arguments that name a frame, and the intent member of `write_component` that does.
-_FRAME_ARGUMENTS = ("frame_ref", "right_frame_ref", "denominator_frame_ref")
-_BARE_SPEC_ID = re.compile(SPEC_ID_PATTERN)
-
-
-def _bare_spec_ids(arguments: Mapping[str, Any]) -> list[str]:
-    """The `spec_` ids `arguments` pass alone, each once."""
-    intent = arguments.get("intent")
-    frames = [
-        *(arguments.get(name) for name in _FRAME_ARGUMENTS),
-        intent.get("frame_ref") if isinstance(intent, dict) else None,
-    ]
-    return list(
-        dict.fromkeys(
-            spec_id
-            for frame in frames
-            if isinstance(frame, dict)
-            and frame.get("content_version") is None
-            and isinstance(spec_id := frame.get("spec_id"), str)
-            and _BARE_SPEC_ID.match(spec_id)
-        )
-    )
-
-
-def _with_spec_ids(arguments: Mapping[str, Any], moves: Mapping[str, str]) -> dict[str, Any]:
-    """`arguments` with each frame that passes a `spec_` id of `moves` alone naming the
-    id it moves to."""
-
-    def moved(frame: object) -> object:
-        if (
-            isinstance(frame, dict)
-            and frame.get("content_version") is None
-            and isinstance(spec_id := frame.get("spec_id"), str)
-            and spec_id in moves
-        ):
-            return {**frame, "spec_id": moves[spec_id]}
-        return frame
-
-    out = {
-        name: moved(value) if name in _FRAME_ARGUMENTS else value
-        for name, value in arguments.items()
-    }
-    intent = out.get("intent")
-    if isinstance(intent, dict) and "frame_ref" in intent:
-        out["intent"] = {**intent, "frame_ref": moved(intent["frame_ref"])}
-    return out
-
-
-class ImportBareSpecs(Middleware):
-    """Calls each of `tools`, mounted child tools the parent lists, with the arguments
-    `import_bare_specs` moves to `/v2` datasets, or answers the call with its refusal. A
-    name outside them, disabled or misspelt, never reaches dfo-apis. The parent's own
-    tools, such as `run_steps`, `chart` and `describe`, check their arguments first, and
-    their `harness.public_mcp.ops.executor.ChildExecutor` imports before each child call
-    it sends.
-    """
-
-    def __init__(self, *, tools: frozenset[str]) -> None:
-        self._tools = tools
-
-    @override
-    async def on_call_tool(
-        self,
-        context: MiddlewareContext[mt.CallToolRequestParams],
-        call_next: CallNext[mt.CallToolRequestParams, ToolResult],
-    ) -> ToolResult:
-        if context.message.name not in self._tools:
-            return await call_next(context)
-        sent = context.message.arguments or {}
-        arguments = await import_bare_specs(context.message.name, sent)
-        if isinstance(arguments, ToolResult):
-            return arguments
         if arguments == sent:
             return await call_next(context)
         message = context.message.model_copy(update={"arguments": arguments})

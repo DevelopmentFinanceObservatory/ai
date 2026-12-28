@@ -15,7 +15,7 @@ from enum import StrEnum
 from typing import Any
 
 from common.apis.identity_view import engine_view, is_version_2
-from data_mcp.definitions.writes import MAX_IDENTITY_BYTES, SPEC_ID_PATTERN
+from data_mcp.definitions.edits import MAX_IDENTITY_BYTES, SPEC_ID_PATTERN
 from pydantic import Field, field_validator, model_validator
 
 from harness.wire.base import WireModel

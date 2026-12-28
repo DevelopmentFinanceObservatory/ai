@@ -41,7 +41,7 @@ from testkit.v2_contract import (
     version_facts,
 )
 
-from ..support.get_data_tool import _as_the_harness, _call_get_data, _StubStore
+from ..support.get_data_tool import _as_the_harness, _call_get_data
 
 _APIS = "http://apis.test"
 _ANALYSIS_TESTS = Path(__file__).parents[3] / "analysis-mcp" / "tests"
@@ -199,7 +199,7 @@ async def _read(apis: _Apis, plan: Mapping[str, Any]) -> dict[str, dict[str, str
         asked = {key: frame[key] for key in ("stat_vars", "breakdown") if frame[key] is not None}
         arguments = {"spec_id": frame["dataset"], **asked}
         with _as_the_harness():
-            result = await _call_get_data(apis, _StubStore(None), arguments)
+            result = await _call_get_data(apis, arguments)
         assert result.structured_content is not None, result
         assert "frame_ref" in result.structured_content, result.structured_content
         refs[name] = result.structured_content["frame_ref"]

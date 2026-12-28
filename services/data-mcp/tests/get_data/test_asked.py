@@ -38,7 +38,7 @@ from testkit.v2_contract import (
 )
 from testkit.v2_contract import version_facts as contract_facts
 
-from ..support.get_data_tool import _BACKGROUND_META, _as_the_harness, _call_get_data, _StubStore
+from ..support.get_data_tool import _BACKGROUND_META, _as_the_harness, _call_get_data
 from ..support.node_fixtures import typed_nodes_handler
 from ..support.resolve_results import resolve_result, resolved_result
 from ..support.upstream_client import text_of
@@ -302,7 +302,6 @@ def ask(monkeypatch: pytest.MonkeyPatch, frames: InMemoryMaterialisationStore) -
         with _as_the_harness():
             return await _call_get_data(
                 apis,
-                _StubStore(None),
                 {"spec_id": _BASE, **arguments},
                 meta=meta,
                 routes_nodes="breakdown" in arguments,

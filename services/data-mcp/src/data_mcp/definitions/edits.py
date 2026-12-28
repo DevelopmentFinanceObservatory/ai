@@ -1,14 +1,11 @@
-"""Writing spec definitions from Search results into the definition store.
+"""Checking the definition a caller hands in, and editing a version 1 identity.
 
-`search` and `resolve_definition` register every definition their own
-envelope carries (`stored_definition`, `put_definitions`). Every write is
-verified first: an identity must hash to the spec_id it is stored under, so
-a write can only ever add the definition its spec_id names.
-`caller_definition` checks a definition this service did not read from
-Search itself, as the apis service's registry takes it, and `windowed_identity`
-computes an identity over other years and `unit_identity` one in another unit, each with
-the spec_id it hashes to (`edited_spec_id`). An edit of a version 2 identity raises
-`EditNeedsServer`: apis hashes those under rules this service does not hold.
+A definition is checked before anything uses it: a version 1 identity must hash to the
+spec_id it states (`stored_definition`). `caller_definition` checks a definition this
+service did not read from Search itself, as the apis service's registry takes it, and
+`windowed_identity` computes an identity over other years and `unit_identity` one in
+another unit, each with the spec_id it hashes to (`edited_spec_id`). An edit of a version 2
+identity raises `EditNeedsServer`: apis hashes those under rules this service does not hold.
 
 `window_edit` is the window edit a caller acts on, as a closed result: `Same` or `Copy`.
 The edit of a version 2 identity is a `NeedsServer`, which only this module builds and
@@ -18,28 +15,20 @@ whose one handler is `unapplied_window`.
 from __future__ import annotations
 
 import json
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
 import rfc8785
 from common.apis.identity_view import same_window, with_window
-from fastmcp.tools import ToolResult
 
-from data_mcp.definitions.holder import get_store
 from data_mcp.definitions.identity import (
+    StoredDefinition,
     canonicalize,
     identity_version,
     spec_id_for,
     verify_write,
 )
-from data_mcp.definitions.protocol import DefinitionStoreUnavailable, StoredDefinition
-from data_mcp.refusals.refusal import ToolRefusal, to_tool_result
-
-# A definition-store write failure carries no `UpstreamError` to compute a
-# wait from, so a fixed floor stands in for one.
-_DEFINITION_STORE_RETRY_AFTER_S = 5.0
-_DEFINITION_STORE_SERVICE_NAME = "the definition store"
 
 # "spec_" and the 32 lowercase hex characters
 # `data_mcp.definitions.identity.spec_id_for` mints.
@@ -47,7 +36,7 @@ SPEC_ID_PATTERN = r"^spec_[0-9a-f]{32}$"
 
 # The largest identity the apis service's registry takes, in bytes of compact UTF-8
 # JSON (`spec_registry.identity._MAX_IDENTITY_DOCUMENT_BYTES`): a larger one
-# could never be minted, so it is not stored either.
+# could never be minted, so it is refused here.
 MAX_IDENTITY_BYTES = 65_536
 
 
@@ -80,24 +69,8 @@ def stored_definition(node: Mapping[str, Any]) -> StoredDefinition | None:
     return identity_definition(definition)
 
 
-async def put_definitions(definitions: Sequence[StoredDefinition]) -> ToolResult | None:
-    """Write `definitions`, returning a refusal when the store is unreachable and `None` otherwise."""
-    if not definitions:
-        return None
-    try:
-        await get_store().put_many(definitions)
-    except DefinitionStoreUnavailable:
-        return to_tool_result(
-            ToolRefusal.service_unavailable(
-                service=_DEFINITION_STORE_SERVICE_NAME,
-                retry_after_s=_DEFINITION_STORE_RETRY_AFTER_S,
-            )
-        )
-    return None
-
-
 class IdentityUnusable(ValueError):  # noqa: N818 -- named for what it says of the identity, as `IdentityMismatch` is
-    """An identity this service will not store: past `MAX_IDENTITY_BYTES`, or not
+    """An identity this service will not take: past `MAX_IDENTITY_BYTES`, or not
     representable as RFC 8785 JSON (an integer past 2**53, say), so no spec_id can
     be computed for it."""
 
@@ -162,7 +135,7 @@ def windowed_identity(
     whole of the scope surgery apis runs for `get_data`'s `scope.window`
     (`datasets_api.surgery.apply_scope_surgery`), and spec_ids hash the same
     RFC 8785 bytes on both sides, so the spec_id is the one that mint answers
-    under; `tests/definitions/test_writes.py` pins that against recorded dev
+    under; `tests/definitions/test_edits.py` pins that against recorded dev
     answers. A served identity is already in the identity core's normal form,
     and a range window of two whole years is too, so hashing it as it stands
     is hashing what apis hashes. The edit of a version 2 identity goes to its one

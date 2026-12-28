@@ -55,7 +55,6 @@ from common.telemetry.mcp_middleware import (
     _harness_call_attributes,
     from_harness,
 )
-from data_mcp.definitions.holder import set_store as set_definition_store
 from data_mcp.get_data import admission as mint_admission
 from data_mcp.search import answer_route
 from data_mcp.search import tool as search_tool
@@ -124,9 +123,6 @@ from testkit import v2_contract
 from testkit.clock import FakeClock, until
 from testkit.stub_transport import StubTransport
 
-from ...support.cards.rolling_cards import (
-    WindowDefinitions,
-)
 from ...support.pipeline.version_results import RECORDED_VERSION, version_facts, version_result
 from ...support.resolved_revision import resolved_revision
 from ...support.studio.stand_in_child import serve_children
@@ -804,16 +800,6 @@ async def test_the_executor_asks_presentation_mcp_for_no_projection_or_image_on_
     assert "include_projection" not in args
 
 
-@pytest.fixture
-def definitions_without_window() -> Iterator[None]:
-    """A definition store whose every definition states no window, so a card stating a
-    relative period on any frame passes the closed-window rule."""
-    set_definition_store(WindowDefinitions(None))
-    yield
-    set_definition_store(None)
-
-
-@pytest.mark.usefixtures("definitions_without_window")
 async def test_a_revise_is_held_to_the_basis_the_stored_revision_resolved(
     scripted_presentation_client: Callable[[list[Any]], _ScriptedMcpClient],
 ) -> None:
@@ -848,7 +834,6 @@ async def test_a_revise_is_held_to_the_basis_the_stored_revision_resolved(
     assert result["refusal"]["code"] == "title_quotes_rolling_period"
 
 
-@pytest.mark.usefixtures("definitions_without_window")
 async def test_a_revise_stating_a_new_basis_is_held_to_the_basis_it_resolved(
     scripted_presentation_client: Callable[[list[Any]], _ScriptedMcpClient],
 ) -> None:
@@ -883,7 +868,6 @@ async def test_a_revise_stating_a_new_basis_is_held_to_the_basis_it_resolved(
     assert result["refusal"]["fix"] == {"period": "2024"}
 
 
-@pytest.mark.usefixtures("definitions_without_window")
 async def test_a_revise_changing_only_the_select_is_held_to_the_window_it_resolved(
     scripted_presentation_client: Callable[[list[Any]], _ScriptedMcpClient],
 ) -> None:

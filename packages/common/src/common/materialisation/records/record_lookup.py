@@ -169,6 +169,11 @@ def install_record_lookup(
     _installed.closed = False
 
 
+def record_lookup_owners() -> int:
+    """How many services hold the process's client: the installs with no close yet."""
+    return _installed.owners
+
+
 def set_record_lookup(client: LiveApisClient | None) -> None:
     """Set (or clear) the lookup's client, held by no service and naming frames. Tests
     install one over a mock transport."""
@@ -195,8 +200,7 @@ async def record_lookup_swapped(client: LiveApisClient) -> AsyncGenerator[LiveAp
 def record_lookup_client() -> LiveApisClient | None:
     """The dfo-apis client the lookup asks: the one `record_lookup_swapped` holds in this
     context, else the installed one, `None` when no service installed one. Other reads of
-    dfo-apis by the same process share it, such as a stored definition the process's own
-    definition store misses."""
+    dfo-apis by the same process share it, such as a dataset's stored definition."""
     return _swapped.get() or _installed.client
 
 

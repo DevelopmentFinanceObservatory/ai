@@ -9,9 +9,7 @@ explicitly against the module-level `mcp` instance.
 
 from __future__ import annotations
 
-import asyncio
 import logging
-import os
 from collections.abc import AsyncGenerator, Callable, Mapping
 from contextlib import AsyncExitStack, asynccontextmanager
 
@@ -29,11 +27,6 @@ from fastmcp import FastMCP
 from fastmcp.tools import Tool
 from mcp.types import ToolAnnotations
 
-from data_mcp.definitions.caching import CachingDefinitionStore
-from data_mcp.definitions.gcs import GCSDefinitionStore
-from data_mcp.definitions.holder import aclose_store, set_store
-from data_mcp.definitions.memory import InMemoryDefinitionStore
-from data_mcp.definitions.protocol import DefinitionStore
 from data_mcp.definitions.resolve_tool import resolve_definition
 from data_mcp.describe.tool import describe
 from data_mcp.export.tool import download_data
@@ -41,7 +34,7 @@ from data_mcp.get_data.tool import TYPE_COLUMNS, get_data
 from data_mcp.get_data.version_types_tool import read_version_types
 from data_mcp.refusals.result_bound import ResultBoundMiddleware
 from data_mcp.search import tool as search_tool
-from data_mcp.settings import Settings, settings
+from data_mcp.settings import settings
 from data_mcp.skills.resources import SkillsProvider
 from data_mcp.skills.tool import get_skill
 from data_mcp.sources.tool import sources
@@ -50,35 +43,10 @@ from data_mcp.upstream.holder import aclose_client, build_client, set_client
 logger = logging.getLogger(__name__)
 
 
-def _build_store(settings: Settings) -> DefinitionStore:
-    """Build the definition store this process serves, per `settings.definition_store_bucket`.
-
-    No bucket means an in-memory store. On a Cloud Run instance (`K_SERVICE`
-    set) that is a deliberate local choice logged as a warning: a second
-    instance can't see it, so a `get_data` against this instance's own
-    unregistered id refuses `definition_not_held`, whose message tells the
-    model the store is up and to search again -- true of the store, false of
-    why the id is missing.
-    """
-    if settings.definition_store_bucket is None:
-        if os.environ.get("K_SERVICE"):
-            logger.warning(
-                "DEFINITION_STORE_BUCKET is unset on a Cloud Run instance "
-                "(K_SERVICE=%s); falling back to an in-memory definition store "
-                "that other instances can't see.",
-                os.environ["K_SERVICE"],
-            )
-        inner: DefinitionStore = InMemoryDefinitionStore()
-    else:
-        inner = GCSDefinitionStore(bucket_name=settings.definition_store_bucket)
-    return CachingDefinitionStore(inner, max_entries=settings.definition_store_cache_max_entries)
-
-
 @asynccontextmanager
 async def _lifespan(_server: FastMCP) -> AsyncGenerator[None]:
-    """Builds the definition store on startup; closes the store, the upstream client, the
-    Jev client (`common.moves.jev`), and the shared frame materialisation store on
-    shutdown.
+    """Closes the upstream client, the Jev client (`common.moves.jev`), and the shared
+    frame materialisation store on shutdown.
 
     This lifespan, not `main()`, is what actually runs in production: the
     harness runs this app's lifespan via `combine_lifespans` and never
@@ -105,11 +73,6 @@ async def _lifespan(_server: FastMCP) -> AsyncGenerator[None]:
     LIFECYCLE.open()
     config = settings()
     logger.info("search_sends_conversation_context=%s", config.search_sends_conversation_context)
-    # `_build_store` can construct a real `storage.Client()`, which touches
-    # ADC and possibly the metadata server -- `to_thread` crosses that onto a
-    # worker thread instead of blocking the event loop at startup, matching
-    # every other GCS call in `gcs.py`.
-    set_store(await asyncio.to_thread(_build_store, config))
     if config.frame_store_bucket is not None:
         install_store_if_unset(
             bucket_name=config.frame_store_bucket,
@@ -125,7 +88,6 @@ async def _lifespan(_server: FastMCP) -> AsyncGenerator[None]:
     async with AsyncExitStack() as closers:
         closers.push_async_callback(aclose_record_lookup)
         closers.push_async_callback(aclose_frame_store)
-        closers.push_async_callback(aclose_store)
         closers.push_async_callback(aclose_jev_client)
         closers.push_async_callback(aclose_client)
         # Pushed last, so it runs first: the process's gate shuts and its kept work

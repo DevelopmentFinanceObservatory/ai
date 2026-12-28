@@ -385,8 +385,7 @@ window, coverage stated as breadth rather than an exact window, no
 recognisable currency, no price basis for a current-price requirement, no
 provenance to check a stated source against -- comes back as a warning for the approval summary,
 at the severity `coverage.on_missing` asks for. A source stating no identity
-document at all is an error: nothing was written to the definition store for
-it, so no retrieval could serve it and no drift check could protect it. No
+document at all is an error: no retrieval could serve it and no drift check could protect it. No
 operation restates a series in other prices, so a requirement in constant
 prices is met only by a source already in constant prices of that base year,
 stated by the unit the definition binds by request or by the unit id. A

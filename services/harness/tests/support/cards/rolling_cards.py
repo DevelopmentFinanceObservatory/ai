@@ -11,7 +11,6 @@ from typing import Any
 import httpx2
 from common.apis.client import LiveApisClient
 from common.service.caller import CALLER_PRINCIPAL_HEADER, SURFACE_HEADER, vouched_caller_headers
-from data_mcp.definitions.protocol import StoredDefinition
 from dfo_frame_grammar import Frame, frame_sha256, mint_content_version
 from testkit import v2_contract
 from testkit.stub_transport import StubTransport
@@ -74,27 +73,6 @@ _RECORDED_MANIFEST: dict[str, Any] = json.loads(
         Path(__file__).parents[2] / "fixtures" / "studio" / "mint_manifest_recent_years.json"
     ).read_text()
 )
-
-
-class WindowDefinitions:
-    """A definition store holding, under every `spec_id`, an identity stating `window`
-    (none when `None`), or holding nothing when `held` is false."""
-
-    def __init__(self, window: Mapping[str, Any] | None, *, held: bool = True) -> None:
-        self.window = window
-        self.held = held
-        self.reads: list[str] = []
-
-    async def get(self, spec_id: str, *, schema_version: int) -> StoredDefinition | None:
-        self.reads.append(spec_id)
-        if not self.held:
-            return None
-        identity = {} if self.window is None else {"requested_window": dict(self.window)}
-        return StoredDefinition(
-            spec_id=spec_id,
-            schema_version=schema_version,
-            canonical_bytes=json.dumps(identity).encode(),
-        )
 
 
 def apis_definitions(

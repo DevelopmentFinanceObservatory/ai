@@ -19,7 +19,7 @@ from common.service.call_limit import CallDeadline
 from fastmcp.tools import ToolResult
 from pydantic import Field
 
-from data_mcp.definitions.writes import SPEC_ID_PATTERN
+from data_mcp.definitions.edits import SPEC_ID_PATTERN
 from data_mcp.get_data.version_path import read_typed_version
 from data_mcp.settings import settings
 from data_mcp.upstream.deadline import current_call_budget

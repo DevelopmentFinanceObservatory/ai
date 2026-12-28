@@ -15,7 +15,7 @@ from typing import Any
 
 from common.mcp.frame_line import parse_frame_line
 from common.mcp.meta_keys import COMPONENT_META_KEY, FRAME_REF_META_KEY, STEPS_META_KEY
-from data_mcp.definitions.writes import SPEC_ID_PATTERN
+from data_mcp.definitions.edits import SPEC_ID_PATTERN
 
 from evals.model_view.record import Call, IdCheck
 from evals.model_view.views import HOST_RULES, content_text, model_view

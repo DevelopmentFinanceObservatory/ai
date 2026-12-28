@@ -14,8 +14,8 @@ from enum import StrEnum
 from typing import Annotated, Any, Literal, cast, get_args
 
 from common.apis.identity_view import engine_view, identity_window, window_key
+from data_mcp.definitions.edits import IdentityUnusable, caller_definition
 from data_mcp.definitions.identity import IdentityMismatch
-from data_mcp.definitions.writes import IdentityUnusable, caller_definition
 from dfo_analysis_engine.vocabulary.place_type import PartyClass
 from harness.wire.base import WireModel
 from pydantic import (
@@ -98,7 +98,7 @@ class SeedDefinition(WireModel):
     """A Spec's canonical definition, `{schema_version, spec_id, identity}`,
     exactly as the Search API serialises it. `identity` must hash to
     `spec_id`; data-mcp checks that before it stores the definition
-    (`data_mcp.definitions.writes.caller_definition`)."""
+    (`data_mcp.definitions.edits.caller_definition`)."""
 
     schema_version: Literal[1]
     spec_id: str = Field(max_length=MAX_SEED_TEXT_CHARS)
@@ -112,7 +112,7 @@ class SeedDefinition(WireModel):
         (`common.apis.identity_view`) and lists the
         `entities` roles and the `shape` kind. The identity as a whole is
         bounded where it is stored
-        (`data_mcp.definitions.writes.MAX_IDENTITY_BYTES`).
+        (`data_mcp.definitions.edits.MAX_IDENTITY_BYTES`).
         """
         at = f"definition.identity.{window_key(self.identity)}"
         window = _seed_mapping(identity_window(self.identity))
@@ -342,7 +342,7 @@ class SeedSpec(BaseModel):
     Search stopped listing members, whose `resolved.stat_vars.items` names
     them, reads the same. The block is bounded at `MAX_SEED_SPEC_BYTES` as
     posted; the identity's own bound is data-mcp's
-    (`data_mcp.definitions.writes.MAX_IDENTITY_BYTES`).
+    (`data_mcp.definitions.edits.MAX_IDENTITY_BYTES`).
     """
 
     model_config = ConfigDict(extra="ignore")

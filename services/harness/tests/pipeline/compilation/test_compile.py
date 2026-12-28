@@ -37,7 +37,7 @@ from analysis_mcp.derive.lines import RowFacts
 from analysis_mcp.opspec.types import Predicate as RunnerPredicate
 from analysis_mcp.runner.verbs import op_spec_of
 from common.materialisation.frame_ref import FrameRef
-from data_mcp.definitions.writes import windowed_identity
+from data_mcp.definitions.edits import windowed_identity
 from dfo_analysis_engine.definition.as_input import read_as_input
 from dfo_analysis_engine.vocabulary.unit_refs import PERCENT_UNIT
 from dfo_frame_grammar.frame import Frame

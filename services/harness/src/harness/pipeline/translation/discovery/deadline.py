@@ -27,8 +27,7 @@ class DefinitionNotResolvedError(RuntimeError):
     """data-mcp's `resolve_definition` gave no part for an identity, for the reason the message states.
 
     `retryable` is whether the same call can succeed later: data-mcp or the
-    Search API could not be reached, or the definition store could not take
-    the write; the message is the refusal's. Otherwise Search refused the
+    Search API could not be reached; the message is the refusal's. Otherwise Search refused the
     identity (`refused`) or answered it with no part, and the message says
     so in words a user reads, naming the refusal's code when it states one.
     `code` is that code, `None` when the refusal states none or nothing was

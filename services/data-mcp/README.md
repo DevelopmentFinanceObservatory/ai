@@ -10,7 +10,7 @@ The service connects LLM agents to the upstream data platform. It translates use
 
 ### search
 
-The `search` tool finds datasets and indicators matching a structured query. It accepts split query parts, queries the upstream search API, stores resolved definitions in the definition store, and returns a text digest, a small structured answer, and the upstream envelope in the result's `_meta`.
+The `search` tool finds datasets and indicators matching a structured query. It accepts split query parts, queries the upstream search API, and returns a text digest, a small structured answer, and the upstream envelope in the result's `_meta`.
 
 #### Parameters
 
@@ -232,18 +232,9 @@ The frame and its lineage trace are stored in `common.materialisation` under a `
 
 apis keeps one `content_version` for every rendering of a materialisation, so a mint with `options.columns` and one without come back under one pair, and the store is insert-only. `common.materialisation.frame_name.frame_ref_for` gives each rendering its own key. A frame with the default columns keeps the manifest's pair, so a frame stored under it before renderings had their own key still resolves. A frame with extra columns is held under `cv_` and the first 32 hex digits of the SHA-256 of the RFC 8785 form of `{"columns": [...], "content_version": ...}`, with the columns sorted. The artifact is still fetched under the manifest's pair.
 
-## Definition store
+## Dataset definitions
 
-The definition store records canonical dataset definitions keyed by `spec_id`, and holds the identity alone. Canonical identity bytes are verified using RFC 8785 canonicalisation and SHA-256 hashing. The `spec_id` is the identity's hash, so every write of one key carries the same bytes and the first write wins.
-
-`search` and `resolve_definition` register every definition their envelope carries (`data_mcp.definitions.writes.stored_definition`, `put_definitions`). `resolve_definition` first checks the identity a caller hands in (`caller_definition`, which also holds it to the 65,536 bytes apis registers). `windowed_identity` replaces an identity's `requested_window` and returns the spec_id that hashes from the result, which is the spec_id `get_data`'s `scope.window` mints. Every write is verified first, so a write can only add the definition its spec_id names.
-
-The service provides two storage backends.
-
-- `GCSDefinitionStore`: Backs storage with a Google Cloud Storage bucket when `DEFINITION_STORE_BUCKET` is set.
-- `InMemoryDefinitionStore`: Keeps definitions in local memory when `DEFINITION_STORE_BUCKET` is unset.
-
-Both backends are wrapped with `CachingDefinitionStore`, which maintains an in-memory LRU read cache bounded by `DEFINITION_STORE_CACHE_MAX_ENTRIES`. It caches every hit, since a stored definition never changes, and never caches a miss.
+dfo-apis holds every dataset's definition, and this service keeps none. A version 1 `spec_id` is the SHA-256 hash of its identity's RFC 8785 form. `data_mcp.definitions.edits` checks a definition a stored conversation hands in (`caller_definition`, which also holds it to the 65,536 bytes apis registers), and edits a version 1 identity: `windowed_identity` replaces its `requested_window` and returns the spec_id that hashes from the result.
 
 ## Call budgets
 
@@ -264,8 +255,6 @@ Settings load from environment variables using `data_mcp.settings.Settings`.
 | `UPSTREAM_RETRY_BUDGET_S`            | `120.0`                 | Wall-clock retry budget for upstream requests                              |
 | `UPSTREAM_MAX_ATTEMPTS`              | `3`                     | Maximum retry attempts for upstream calls                                  |
 | `UPSTREAM_BACKOFF_BASE_S`            | `1.0`                   | Base backoff duration in seconds                                           |
-| `DEFINITION_STORE_BUCKET`            | `None`                  | GCS bucket name for definition persistence                                 |
-| `DEFINITION_STORE_CACHE_MAX_ENTRIES` | `4096`                  | Capacity of the definition cache                                           |
 | `MAX_FRAME_ROWS`                     | `250000`                | Maximum row count accepted during frame materialisation                    |
 | `ARTIFACT_FETCH_BUDGET_S`            | `60.0`                  | Wall-clock budget for artifact retrieval                                   |
 | `GET_DATA_DEADLINE_S`                | `165.0`                 | Wall-clock deadline for a `get_data` call under `DIRECT_CALL_BUDGET`       |

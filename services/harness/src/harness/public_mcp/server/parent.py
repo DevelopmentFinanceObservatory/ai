@@ -8,7 +8,7 @@ very objects whose lifespans `harness.server.create_app` runs and Studio calls i
 process. FastMCP reference-counts a server's lifespan per object, so a child whose
 lifespan the app runs and that is mounted under the parent starts once. A second
 `FastMCP` built with a child's lifespan would keep its own count and run that
-lifespan again, replacing the stores the first run installed. `children_start_once`
+lifespan again, and close the shared stores and clients twice. `children_start_once`
 refuses startup when that happens.
 
 `mount()` runs a child's tool in process through the child's own middleware, with no
@@ -47,8 +47,6 @@ adds it outermost first:
   from `tools/list`.
 - `PublicArguments` lists each tool as `public_tool` declares it and calls it with
   `public_arguments`.
-- `ImportBareSpecs` calls each mounted child tool the caller names (`imported_tools`)
-  with the arguments `import_bare_specs` moves to `/v2` datasets.
 - `RefuseRaisedErrors` answers a call that raised with a refusal: an
   unknown tool name, arguments that fail the tool's input schema, or an
   exception from the tool itself. A resource read that raised an
@@ -93,11 +91,10 @@ from typing import override
 
 from analysis_mcp.server import healthz as analysis_healthz
 from analysis_mcp.server import mcp as analysis_mcp
+from common.materialisation.records.record_lookup import record_lookup_owners
 from common.materialisation.records.record_verdict import lookups_for_call
-from common.materialisation.stores.holder import get_store as get_frame_store
 from common.mcp.public_shape import on_public_surface
 from common.service.auth import BearerTokenVerifier
-from data_mcp.definitions.holder import get_store as get_definition_store
 from data_mcp.server import healthz as data_healthz
 from data_mcp.server import mcp as data_mcp
 from data_mcp.skills.extension import HandlerGuard, SkillsExtension
@@ -127,7 +124,6 @@ from harness.public_mcp.server.admission import (
     guard_extension_method,
 )
 from harness.public_mcp.server.middleware import (
-    ImportBareSpecs,
     MergedName,
     PublicArguments,
     RefuseRaisedErrors,
@@ -180,7 +176,6 @@ def build_public_parent(
     next_line: NextLine,
     call_limit_s: float,
     skills_extension: Callable[[HandlerGuard], ServerExtension] = _skills_api_extension,
-    imported_tools: frozenset[str] = frozenset(),
     lifespan: Callable[[FastMCP], AbstractAsyncContextManager[None]] | None = None,
 ) -> FastMCP:
     """A public parent named `name` over data-mcp's, analysis-mcp's and
@@ -204,9 +199,6 @@ def build_public_parent(
     `call_limit_s` is the longest a tool call or resource read runs.
     `data_mcp.skills.extension` builds the Skills over MCP extension from the guard each of its
     handlers runs under; by default it serves the Skills API's skills alone.
-    `imported_tools` names the mounted child tools a call to which moves each version 1
-    `spec_` id it passes alone to the `/v2` dataset dfo-apis imports it to first
-    (`ImportBareSpecs`); a call to any other name imports none.
     `lifespan` is the parent's own, which FastMCP enters when the parent starts and
     before the children's; where `harness.server.create_app` serves the children on
     their own mounts first, they have started by then.
@@ -240,7 +232,6 @@ def build_public_parent(
         ShapeResults(server=parent),
         RefuseRaisedErrors(server=parent, merged_names=merged_names),
         PublicArguments(),
-        ImportBareSpecs(tools=imported_tools),
     ):
         parent.add_middleware(middleware)
     parent.add_extension(
@@ -314,38 +305,23 @@ def public_http_app(parent: FastMCP) -> StarletteWithLifespan:
     )
 
 
-def _installed_stores() -> dict[str, object]:
-    """The process-wide stores the children's lifespans install at startup.
-
-    data-mcp's lifespan sets the definition store on every entry, and
-    analysis-mcp's (or data-mcp's, with a frame-store bucket) installs the
-    frame store. data-mcp's upstream client holder is written only at
-    shutdown, so a second entry could not change it at startup.
-    """
-    return {"definition store": get_definition_store(), "frame store": get_frame_store()}
-
-
 def children_start_once[AppT](lifespan: Lifespan[AppT]) -> StatelessLifespan[AppT]:
     """Wrap a public parent's app `lifespan` to refuse startup if it re-ran a child's
     lifespan.
 
-    Enter the wrapped lifespan after every child server's own, so the stores
-    are installed before it starts. Each store must be the same
-    object after the parent starts as before.
+    Each child's lifespan installs the process's dfo-apis client once
+    (`common.materialisation.records.record_lookup.install_record_lookup`), so the parent's
+    start must leave the number of its holders as it was.
     """
 
     @asynccontextmanager
     async def checked(app: AppT) -> AsyncGenerator[None]:
-        before = _installed_stores()
+        before = record_lookup_owners()
         async with lifespan(app):
-            replaced = [
-                name for name, store in _installed_stores().items() if store is not before[name]
-            ]
-            if replaced:
+            if record_lookup_owners() != before:
                 raise RuntimeError(
-                    f"a public MCP parent replaced the {' and '.join(replaced)} when it "
-                    "started: it ran a child's lifespan a second time. Mount the same FastMCP "
-                    "objects whose lifespans the app runs."
+                    "a public MCP parent ran a child's lifespan a second time when it "
+                    "started. Mount the same FastMCP objects whose lifespans the app runs."
                 )
             yield
 

@@ -12,8 +12,8 @@ from weakref import WeakValueDictionary
 
 from common.apis.identity_view import is_version_2
 from common.mcp.search_gap import Gap, part_gap
+from data_mcp.definitions.edits import IdentityUnusable, caller_definition
 from data_mcp.definitions.identity import IdentityMismatch
-from data_mcp.definitions.writes import IdentityUnusable, caller_definition
 from pydantic import Field, ValidationError
 
 from harness.pipeline.evidence.entities import (

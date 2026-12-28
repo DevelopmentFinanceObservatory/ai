@@ -20,7 +20,7 @@ from testkit.clock import FakeClock
 from testkit.net import no_network  # noqa: F401 -- imported for its autouse fixture
 from testkit.v2_contract import check_body
 
-from ..support.get_data_tool import _call_get_data, _StubStore
+from ..support.get_data_tool import _call_get_data
 from ..support.upstream_client import text_of
 from .test_version_path import (
     _CV,
@@ -90,7 +90,7 @@ async def test_a_question_that_settles_on_one_dataset_is_read_in_the_same_call(p
         }
     )
 
-    result = await _call_get_data(apis, _StubStore(None), {"question": _QUESTION})
+    result = await _call_get_data(apis, {"question": _QUESTION})
 
     assert result.is_error is False, result.structured_content
     assert apis.routes() == ["POST /v2/search/resolve", f"POST {_VERSIONS}", f"GET {_ROWS}"]
@@ -119,7 +119,7 @@ async def test_a_question_that_settles_on_no_one_dataset_reads_nothing(
     answer = _answer(*statuses)
     apis = _apis({_ASK: [httpx2.Response(200, json=answer)]})
 
-    result = await _call_get_data(apis, _StubStore(None), {"question": _QUESTION})
+    result = await _call_get_data(apis, {"question": _QUESTION})
 
     assert result.is_error is False
     assert apis.routes() == ["POST /v2/search/resolve"]
@@ -136,7 +136,7 @@ async def test_a_question_naming_no_measure_says_why_nothing_was_read() -> None:
     check_body("Answer", answer)
     apis = _apis({_ASK: [httpx2.Response(200, json=answer)]})
 
-    result = await _call_get_data(apis, _StubStore(None), {"question": "debt"})
+    result = await _call_get_data(apis, {"question": "debt"})
 
     assert apis.routes() == ["POST /v2/search/resolve"]
     assert "catalogue_question" in text_of(result)
@@ -152,7 +152,7 @@ async def test_an_answer_that_leaves_too_little_time_names_the_dataset_to_read(
         on_call=lambda: setattr(clock, "now", 161.0),
     )
 
-    result = await _call_get_data(apis, _StubStore(None), {"question": _QUESTION})
+    result = await _call_get_data(apis, {"question": _QUESTION})
 
     assert result.is_error is False
     assert apis.routes() == ["POST /v2/search/resolve"]
@@ -162,7 +162,7 @@ async def test_an_answer_that_leaves_too_little_time_names_the_dataset_to_read(
 async def test_a_refused_question_is_get_datas_own_refusal() -> None:
     apis = _apis({_ASK: [_problem("request_invalid", pointer="/question")]})
 
-    result = await _call_get_data(apis, _StubStore(None), {"question": _QUESTION})
+    result = await _call_get_data(apis, {"question": _QUESTION})
 
     assert result.is_error is True
     assert result.structured_content is not None
@@ -174,7 +174,7 @@ async def test_a_refused_question_is_get_datas_own_refusal() -> None:
 async def test_a_call_names_one_of_a_dataset_and_a_question(arguments: dict[str, str]) -> None:
     apis = _apis({})
 
-    result = await _call_get_data(apis, _StubStore(None), arguments)
+    result = await _call_get_data(apis, arguments)
 
     assert result.is_error is True
     assert result.structured_content is not None

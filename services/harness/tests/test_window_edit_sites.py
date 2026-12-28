@@ -1,7 +1,7 @@
 """No source file catches the failure of a window edit and goes on.
 
 A window edit of a version 2 identity has one handler,
-`data_mcp.definitions.writes.unapplied_window`, which refuses. A `try` or a
+`data_mcp.definitions.edits.unapplied_window`, which refuses. A `try` or a
 `contextlib.suppress` around a window edit, or around a direct `edited_spec_id` hash of an
 edited identity, that catches that refusal, or the errors it descends from, could keep
 the identity's own window in use, so none may exist in any
@@ -20,7 +20,7 @@ from pathlib import Path
 import pytest
 
 _ROOT = Path(__file__).resolve().parents[3]
-_WRITES = _ROOT / "services/data-mcp/src/data_mcp/definitions/writes.py"
+_WRITES = _ROOT / "services/data-mcp/src/data_mcp/definitions/edits.py"
 
 # The functions that make a window edit.
 _WINDOW_EDITS = frozenset(
