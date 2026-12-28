@@ -13,22 +13,18 @@ import asyncio
 import contextlib
 import copy
 import hashlib
+import importlib.util
 import io
 import json
+import sys
 from pathlib import Path
+from types import ModuleType
 from typing import Any, Final
 
 import pytest
 from harness.db import migrate, plan_rewrite, price_key_rewrite
-from harness.db.price_key_rewrite import (
-    Conversion,
-    ConversionOutcome,
-    Mode,
-    Recorded,
-    StoredValues,
-    old_part_key,
-    wired_convert,
-)
+from harness.db.conversion import Conversion, ConversionOutcome, Recorded, StoredValues
+from harness.db.price_key_rewrite import Mode, old_part_key, wired_convert
 from harness.pipeline.evidence import series
 from harness.plan.search.answer import spec_block_view
 from harness.turn.conversation.store.serialize import KEY_TURN_PRICE_DECISIONS
@@ -256,11 +252,27 @@ async def _stamped(values: StoredValues) -> Conversion:
     return Conversion(ConversionOutcome.STAMPED, values)
 
 
+def _as_program() -> ModuleType:
+    """The job's file loaded a second time under another name, as `python -m` loads it,
+    so `_run` runs what the deployed job runs: a type the job defined and compared with
+    the conversion's, which imports by name, would differ here as it does there."""
+    spec = importlib.util.spec_from_file_location("job_as_program", price_key_rewrite.__file__)
+    assert spec is not None
+    assert spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+_PROGRAM: Final = _as_program()
+
+
 async def _run(engine: AsyncEngine, mode: Mode, **kw: Any) -> tuple[int, _Json, list[_Json]]:
     out = io.StringIO()
-    status = await price_key_rewrite.run(
+    status = await _PROGRAM.run(
         engine,
-        mode=mode,
+        mode=_PROGRAM.Mode(mode.value),
         new_key=kw.pop("new_key", _new),
         convert=kw.pop("convert", _stamped),
         time_sql=StoreClock.SQL,

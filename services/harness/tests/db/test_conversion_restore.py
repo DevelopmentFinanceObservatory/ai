@@ -23,15 +23,10 @@ from typing import Any, Final
 import harness
 import pytest
 from harness.db import conversion_restore, plan_rewrite, price_key_rewrite, retire_legacy_plans
+from harness.db.conversion import Conversion, ConversionOutcome, StoredValues
 from harness.db.conversion_restore import _TRIGGER_TABLES, Mode, TriggerVerb
 from harness.db.migrate import apply_pending
-from harness.db.price_key_rewrite import (
-    CONVERSION_TARGETS,
-    TARGETS_NAME,
-    Conversion,
-    ConversionOutcome,
-    StoredValues,
-)
+from harness.db.price_key_rewrite import CONVERSION_TARGETS, TARGETS_NAME
 from harness.db.price_key_rewrite import Mode as RewriteMode
 from harness.graph.seeds import seeds_slot
 from harness.turn.conversation.store.convert import HISTORY_STUBS_KEY

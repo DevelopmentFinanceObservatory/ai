@@ -127,7 +127,7 @@ from common.mcp.refusal import render_validation_errors_without_input
 from pydantic import ValidationError
 
 from harness.db import version_1
-from harness.db.price_key_rewrite import (
+from harness.db.conversion import (
     Conversion,
     ConversionOutcome,
     StoredValues,
