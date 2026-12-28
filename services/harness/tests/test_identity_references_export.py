@@ -143,11 +143,14 @@ def test_a_dataset_member_naming_no_id_is_counted_by_what_it_names() -> None:
             {"source_spec_id": "spec_1"},
             {"spec_id": ""},
             {"spec_id": None},
+            {"spec_id": "o2", "label": "Net disbursements"},
+            {"spec_id": "o2"},
             json.dumps({"spec_id": "spec_1"}),
         ]
     )
 
-    assert (found.collections, found.other_ids, found.damaged_in_text) == (1, 1, 1)
+    assert (found.collections, found.other_ids, found.damaged_in_text) == (1, 2, 1)
+    assert found.option_places == 1
 
 
 def test_every_id_of_the_recorded_documents_is_a_reference() -> None:
@@ -299,6 +302,17 @@ async def _seeded(engine: AsyncEngine) -> None:
         kind=record.kind,
         body=record.body,
     )
+    # A question's options, one a dataset and one its place alone.
+    options = [{"spec_id": _spec(15), "label": "Aid"}, {"spec_id": "o2", "label": "Loans"}]
+    await _insert(
+        engine,
+        "agent_records",
+        turn=turn,
+        seq=1,
+        agent=record.agent,
+        kind=record.kind,
+        body={"questions": [{"candidates": options}]},
+    )
     # The before-image of a card's lineage a conversion deleted.
     await _insert(
         engine,
@@ -352,6 +366,7 @@ async def test_the_part_of_a_database_the_stores_wrote(
     assert Counter(trailer["counts"]) == Counter(line["source"] for line in lines) + Counter(
         trailer["other_ids"]
     )
+    assert summary["option_places"] == {"agent_records.body": 1}
     member = Counter({(_spec(1), _cv(1)): 1, (_spec(2), _cv(2)): 1, (_spec(3), None): 1})
     frame = Counter({(_spec(1), _cv(1)): 1})
     for source, pairs in {
