@@ -144,13 +144,14 @@ def test_a_dataset_member_naming_no_id_is_counted_by_what_it_names() -> None:
             {"spec_id": ""},
             {"spec_id": None},
             {"spec_id": "o2", "label": "Net disbursements"},
+            {"kind": "option", "spec_id": "o2"},
             {"spec_id": "o2"},
             json.dumps({"spec_id": "spec_1"}),
         ]
     )
 
     assert (found.collections, found.other_ids, found.damaged_in_text) == (1, 2, 1)
-    assert found.option_places == 1
+    assert found.option_places == 2
 
 
 def test_every_id_of_the_recorded_documents_is_a_reference() -> None:

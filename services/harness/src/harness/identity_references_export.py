@@ -30,8 +30,8 @@ version, and the search leaves out both: a computed frame's `frame_content_versi
 Two statements check the extraction, which walks the decoded JSON. The database counts the ids
 in each column's text and its `spec_id` members that name none, and the run stops when a
 column's count differs from what the walk found. An answer option that offers no dataset has its
-place in the question, such as `o2`, as its `spec_id`. The part counts none of these, and the
-summary says how many there are (`option_places`).
+place in the question, such as `o2`, as its `spec_id`, and so has an answer that picks it. The part
+counts none of these, and the summary says how many there are (`option_places`).
 
 Everything is read in one read-only repeatable-read transaction, as the harness's own role
 (`harness.db.engine.run_job`). The part, the output and the errors hold ids, column names and
@@ -286,7 +286,7 @@ class Reference:
 class Found:
     """What a document holds: its references, and its `spec_id` members that name no id, by whether
     they name a retired collection. `option_places` counts the answer options that offer no
-    dataset. Members of JSON held as a string are in `damaged_in_text`,
+    dataset, and the answers that pick one. Members of JSON held as a string are in `damaged_in_text`,
     since the database cannot count those. `component_digests` counts each digest a combined
     dataset's trace states for a component (`_component_digests`)."""
 
@@ -339,7 +339,9 @@ def _walk_object(
                 found.damaged_in_text += bool(member)
             elif _IS_COLLECTION.fullmatch(member):
                 found.collections += 1
-            elif "label" in value and _IS_OPTION.fullmatch(member):
+            elif _IS_OPTION.fullmatch(member) and (
+                "label" in value or value.get("kind") == "option"
+            ):
                 found.option_places += 1
             else:
                 found.other_ids += bool(member)
