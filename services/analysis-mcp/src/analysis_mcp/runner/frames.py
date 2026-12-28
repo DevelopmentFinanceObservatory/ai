@@ -97,9 +97,7 @@ async def _placed_spec_version(ref: FrameRef) -> Read | ToolRefusal:
         return read.version
     if read.needs_saved_reference:
         return await _saved_version(ref)
-    refusal = (
-        None if read.reason == "version_unverified" else record_refusal(ref, read, rebuilding=False)
-    )
+    refusal = None if read.reason == "version_unverified" else record_refusal(ref, read)
     return refusal or ToolRefusal.frame_not_held(
         spec_id=ref.spec_id, content_version=ref.content_version
     )

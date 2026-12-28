@@ -28,15 +28,15 @@ from analysis_mcp.derive.sources import derived_apis_holder
 from analysis_mcp.runner.derived import runner_holder
 from common.materialisation.stores.holder import set_store
 from testkit.env import no_jev_key  # noqa: F401 -- a fixture, found by name
-
-from .support.runner_replay import ReplayedRunner, replayed_runner
+from testkit.harness.analysis_reads import hold_no_dataset
 
 
 @pytest.fixture(autouse=True)
-def runner(monkeypatch: pytest.MonkeyPatch) -> Iterator[ReplayedRunner]:
-    """The registered tools' runner, answering from its recorded replies
-    (`runner_replay`), so no test reaches a network."""
-    yield replayed_runner(monkeypatch)
+def _no_dataset_held(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """The verbs' own reads, answered by a dfo-apis that holds nothing, so no test reaches a
+    network."""
+    hold_no_dataset(monkeypatch)
+    yield
     runner_holder.set(None)
     derived_apis_holder.set(None)
 

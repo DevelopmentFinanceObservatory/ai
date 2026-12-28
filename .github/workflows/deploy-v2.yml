@@ -78,7 +78,7 @@ jobs:
       - name: The apis v2 branch contains the API pin
         run: |
           set -euo pipefail
-          pin=$(uv run --no-project --with packaging python services/analysis-mcp/tests/runner_record/pins.py)
+          pin=$(uv run --no-project --with packaging python services/analysis-mcp/tests/support/pins.py)
           target="$RUNNER_TEMP/apis"
           git clone --quiet --no-checkout --filter=blob:none https://github.com/DevelopmentFinanceObservatory/apis.git "$target"
           .github/scripts/apis_pin_on_branch.sh "$target" "$pin" v2

@@ -33,6 +33,7 @@ from common.reading.figures import (
     change_reading,
     difference,
     relative_change,
+    unit_reading,
 )
 from common.reading.one_year import (
     OneYearChange,
@@ -44,7 +45,7 @@ from common.reading.one_year import (
 )
 from dfo_analysis_engine.vocabulary.place_type import enrichment_role
 
-from analysis_mcp.digest.shared import cell_label, column_nouns, separated, unit_of
+from analysis_mcp.digest.shared import cell_label, column_nouns, separated
 from analysis_mcp.summary.one_year import OneYearGroup, OneYearMembers
 from analysis_mcp.summary.result import AnalysisWarning
 
@@ -326,7 +327,7 @@ def _printed(
     widening: int = 0,
 ) -> Operands:
     """The endpoints of a change printed as `_change_text` states them (`change_operands`)."""
-    unit = unit_of(entry.unit)
+    unit = unit_reading(entry.unit)
     return change_operands(
         first,
         latest,

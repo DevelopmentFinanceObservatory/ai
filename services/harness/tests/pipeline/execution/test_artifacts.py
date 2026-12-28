@@ -8,9 +8,7 @@ from collections.abc import Callable
 from typing import Any
 
 import pytest
-from analysis_mcp.summary.checks import VerbSummary
 from common.mcp.meta_keys import DIGEST_LIST_LINES_META_KEY
-from dfo_client_contract import rule
 from harness.pipeline.execution.artifacts import (
     ArtifactError,
     declared_list_lines,
@@ -148,17 +146,12 @@ def test_declared_shape_reads_a_verb_results_own_wire_fields() -> None:
 
 
 def test_declared_shape_reads_unstated_role_keys_as_unknown() -> None:
-    """A verb result cut to its minimal header states its role keys as `null`, which
-    reads as unknown, so no step's expected keys are compared against them."""
-    (vector,) = (
-        vector
-        for vector in rule("analysis-summary")["vectors"]
-        if vector["name"] == "rank-party-totals-long-keys"
-    )
-    content = VerbSummary.parse(vector["bounded"]).verb_result().model_dump(mode="json")
+    """A verb result too large to state is cut to its identity and counts and states its
+    role keys as `null`, which reads as unknown, so no step's expected keys are compared
+    against them."""
+    content = {"rows": 3, "role_keys": None, "stat_var_count": 1}
 
-    assert content["role_keys"] is None
-    assert declared_shape(content) == (vector["bounded"]["rows"], None, 1)
+    assert declared_shape(content) == (3, None, 1)
 
 
 def test_declared_shape_reads_no_rows_off_a_version_result() -> None:

@@ -5,12 +5,14 @@ a reader is told of."""
 
 from __future__ import annotations
 
-from typing import Self
+from typing import Annotated, Self
 
 from common.materialisation.frame_ref import FrameRef
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from dfo_frame_grammar.grammar import UnitCell, unit_cell_from_json
+from pydantic import BaseModel, ConfigDict, Field, PlainValidator, model_validator
 
-from analysis_mcp.summary.models import Unit
+# A unit cell read from its pin form.
+type Unit = Annotated[UnitCell | None, PlainValidator(unit_cell_from_json)]
 
 
 class _Stated(BaseModel):

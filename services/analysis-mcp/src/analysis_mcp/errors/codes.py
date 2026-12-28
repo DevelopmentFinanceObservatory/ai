@@ -96,8 +96,7 @@ class ToolErrorCode(StrEnum):
 # Every other code names something a caller can change (a different
 # frame_ref, a supported aggregation, a narrower group_by, a unit pin).
 # `RetryMode.REFRESH_THEN_RETRY` (the data the call read changed upstream: find
-# it again, then retry) has no entry here; only a runner refusal takes it
-# (`analysis_mcp.runner.legacy.client._FIXED_MODES`).
+# it again, then retry) has no entry here; only a refusal of dfo-apis takes it.
 RETRY_MODE_BY_CODE: dict[ToolErrorCode, RetryMode] = {
     ToolErrorCode.OP_SPEC_INVALID: RetryMode.CORRECT_AND_RETRY,
     ToolErrorCode.STAT_VAR_UNRESOLVED: RetryMode.CORRECT_AND_RETRY,

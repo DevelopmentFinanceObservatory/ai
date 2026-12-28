@@ -3,9 +3,7 @@
 A digest prints each place and party by its label alone (`analysis_mcp.digest.shared.key_text`),
 so a model copies "United States" where the frame holds `country/USA`. Before a step
 runs, each entity binding whose value is not one of its frame's values in that column
-is matched against those values' labels: exact, case-folded, and with the tag a digest
-prints after a private party (`analysis_mcp.digest.shared.PRIVATE_TAG`) read as part of
-the label only when no label holds it. One match replaces the value; two refuse
+is matched against those values' labels: exact, case-folded. One match replaces the value; two refuse
 `entity_label_ambiguous`, naming both. A value that is neither one of the column's
 values nor any one's label refuses `entity_value_unmatched`, naming it: `filter` keeps
 no row for a `category_match` value no row holds, and `compare` and `share_of` refuse
@@ -51,7 +49,6 @@ from collections import OrderedDict
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from typing import Any
 
-from analysis_mcp.digest.shared import PRIVATE_TAG
 from analysis_mcp.runner.derived import (
     DerivedUnread,
     RunnerClient,
@@ -211,14 +208,9 @@ def _listed(column: str) -> str:
 
 
 def _matches(given: str, values: Sequence[str], labels: Mapping[str, str]) -> list[str]:
-    """The values whose label is `given`, case-folded; else, for a `given` ending in
-    `PRIVATE_TAG`, those whose label is the rest of it."""
-    for wanted in (given, given.removesuffix(PRIVATE_TAG)):
-        folded = wanted.casefold()
-        found = [value for value in values if labels.get(value, "").casefold() == folded]
-        if found:
-            return found
-    return []
+    """The values whose label is `given`, case-folded."""
+    folded = given.casefold()
+    return [value for value in values if labels.get(value, "").casefold() == folded]
 
 
 class LabelResolver:

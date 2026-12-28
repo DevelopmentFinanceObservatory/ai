@@ -9,7 +9,7 @@ from typing import Any
 
 import httpx2
 import pytest
-from analysis_mcp.digest.shared import PRIVATE_TAG, cell_label, key_text
+from analysis_mcp.digest.shared import cell_label, key_text
 from analysis_mcp.runner.derived import (
     DerivedUnread,
     RunnerClient,
@@ -121,17 +121,14 @@ class _Labels:
     [
         ("UNITED KINGDOM", "country/GBR", 1),
         ("country/GBR", "country/GBR", 0),
-        # A digest prints a private party's label with `PRIVATE_TAG` after it.
-        (f"United Kingdom{PRIVATE_TAG}", "country/GBR", 1),
     ],
-    ids=["label", "id", "private-tag"],
+    ids=["label", "id"],
 )
 async def test_a_binding_named_by_its_label_becomes_the_frames_value(
     given: str, resolved: str, label_reads: int
 ) -> None:
-    """An exact, case-folded label match replaces the value, as does the label a digest
-    prints for a private party; a value the frame holds is sent as given with no label
-    read."""
+    """An exact, case-folded label match replaces the value; a value the frame holds is sent
+    as given with no label read."""
     executor = _Described({_FRAME["spec_id"]: _DONORS})
     labels = _Labels()
 

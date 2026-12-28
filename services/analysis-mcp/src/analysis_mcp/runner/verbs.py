@@ -1,37 +1,25 @@
-"""The tools `server` registers: the nine verbs, `resolve_anchor` and `calculate`,
-computed by dfo-apis.
+"""The tools `server` registers: the nine verbs and `calculate`, computed by dfo-apis.
 
 Each verb tool takes the arguments, signature and docstring of its signature
 module (`analysis_mcp.tools.aggregate.aggregate` and the rest), builds the op-spec from
-them (`op_spec_of`, which the harness reads too), and runs it on
-the runner (`analysis_mcp.runner.pipeline.run_on_runner`). An argument
+them (`op_spec_of`, which the harness reads too), and computes it as a derived dataset
+(`analysis_mcp.runner.pipeline.run_on_runner`). An argument
 that forms no op-spec refuses `op_spec_invalid` before any call. A frame
-argument naming a `spec_` id alone is read at the Spec's newest version
-(`analysis_mcp.runner.legacy.tree.newest_ref`), and one naming any other id alone refuses
+argument naming a dataset id alone is read at the dataset's newest version
+(`analysis_mcp.runner.frames.newest_ref`), and one naming any other id alone refuses
 `frame_ref_incomplete`. `rank`, `aggregate` and `share_of` also take
 `place_level`, which no signature module has: it filters each input to one level
-of place on the runner (`analysis_mcp.runner.legacy.tree.verb_tree`). `compare`
+of place. `compare`
 takes `sum_of`'s form under `operation="sum"`, and `share_of` takes
 `quotient_of`'s under `operation="quotient"`. The form picks the op-spec, so each
-keeps its own runner call, result and refusals, and on the public server, which
+keeps its own result and refusals, and on the public server, which
 lists neither `sum_of` nor `quotient_of`, a digest headed by the public tool and
 its `operation`. A share whose sides hold two
 units refuses with `fix` naming the quotient form. A window bound or a
 `time_period` threshold given as a relative year (`op_spec.RelativeYear`) goes
-to the runner as it is, with no overlay and no anchor record, and the runner
-fills it from the latest year of the call's tree. A `growth`, `rank` or
-`filter` stating a `rolling` overlay needs an `anchor_key`, checked by
-`op_spec.with_anchor_key`. The key reaches no request. The call sends the roots
-of the anchor record it names as `anchor_roots`, and the runner checks each
-rolling literal against the latest period it finds over them
-(`analysis_mcp.runner.legacy.tree.verb_tree`). The call refuses when its `rolling.population` is not
-the record's, or when the runner read a root the record was not resolved over
-(`analysis_mcp.runner.legacy.client.run_tree`).
-
-`resolve_anchor` asks the runner's anchor route for the latest period of the
-root frames over the populations, then stores the anchor record and returns its
-`anchor_key`. Its argument checks that read no frame run here first
-(`analysis_mcp.runner.legacy.resolve_anchor.too_many`, `analysis_mcp.runner.legacy.resolve_anchor.unmatched`).
+to dfo-apis as it is, which fills it from the latest year of the call's data. A `growth`,
+`rank` or `filter` stating a `rolling` overlay needs an `anchor_key`, checked by
+`op_spec.with_anchor_key`. The key reaches no request.
 
 `calculate` computes several verbs over `/v2` frames as one derived dataset
 (`analysis_mcp.runner.pipeline.run_calculation`) and answers as the last of them does.
@@ -143,10 +131,9 @@ def frame_ref_incomplete(arguments: Arguments) -> ToolRefusal | None:
     return None
 
 
-# The argument that lets a derived input's rolling years follow the call's tree
-# (`analysis_mcp.runner.legacy.client.run_tree`). The public server forces it on
-# (`server.PUBLIC_SHAPES`). The harness leaves it unset, so its requests omit
-# `rolling` and its anchor records keep their own latest years.
+# An argument no calculation reads: a derived dataset counts its relative years from its
+# own data. The public server forces it on (`server.PUBLIC_SHAPES`), which `_on_runner`'s
+# refinements read as the mark of a public call.
 FOLLOWS_TREE = "rolling_follows_tree"
 _FOLLOWS_TREE_TYPE = Annotated[
     bool,
@@ -179,10 +166,8 @@ def _held_newest(arguments: Arguments) -> dict[str, Any]:
     return held
 
 
-# Whether a frame the runner does not hold is rebuilt and the call sent again
-# (`analysis_mcp.runner.pipeline.run_on_runner`). The public server forces it on
-# (`server.PUBLIC_SHAPES`). The harness leaves it unset, so a lost frame reaches it
-# as the runner's refusal, which its own replay answers.
+# An argument no calculation reads: dfo-apis builds a dataset version again by itself. The
+# public server forces it on (`server.PUBLIC_SHAPES`).
 REBUILD_LOST_FRAMES = "rebuild_lost_frames"
 _REBUILD_LOST_FRAMES_TYPE = Annotated[
     bool,
@@ -204,9 +189,8 @@ def _followable(
     takes_place_level: bool,
     level_columns: frozenset[str],
 ) -> ToolRefusal:
-    """A runner `refusal` with advice the call's tool can follow. The runner writes
-    `rolling_anchor_unresolved` for a caller of `resolve_anchor`. A call with no
-    `anchor_key` is told of its derived inputs, whose stored recipes the call computes
+    """A `refusal` of dfo-apis with advice the call's tool can follow. A call with no
+    `anchor_key` that refuses `rolling_anchor_unresolved` is told of its derived inputs, whose stored recipes the call computes
     again, or else of the years it stated. `place_levels_mixed` asks
     for `place_level` only where the tool takes it. A party column's message asks for
     no `place_level`. A `role_ambiguous` on `predicates` naming `level_columns`, the
@@ -311,11 +295,8 @@ def _on_runner(op: str) -> Tool:
 
         return await run_on_runner(
             op_spec,
-            anchor_key=arguments.get("anchor_key"),
             place_level=place_level,
             newest=_newest_specs(arguments),
-            follows_tree=arguments[FOLLOWS_TREE],
-            rebuild_lost_frames=arguments[REBUILD_LOST_FRAMES],
             refine=refined,
         )
 

@@ -17,7 +17,7 @@ from common.apis.versions import AnswerUnusable
 from common.materialisation.frame_ref import FrameRef
 from common.mcp.warning_audience import ONE_YEAR_MEMBERS, for_model
 from common.reading.breakdown_labels import NO_LABELS, Cell, CellLabels
-from common.reading.figures import UnitReading
+from common.reading.figures import UnitReading, unit_reading
 from common.reading.share_amounts import AMOUNT_COLUMNS, Amounts, ShareAmounts, amounts_of
 from common.reading.version_notes import moved_note, series_lines, unstated_side_note
 from dfo_analysis_engine.definition.lines import FLOW_PARTIES, column_word
@@ -47,7 +47,6 @@ from analysis_mcp.digest.shared import (
     printed,
     result_warnings_block,
     span_text,
-    unit_of,
     unit_sentence,
 )
 from analysis_mcp.opspec.identity import OpSpecVariant
@@ -236,7 +235,7 @@ class DerivedAnswer:
         by_unit: dict[UnitCell | None, list[float]] = {}
         for row in self.rows:
             by_unit.setdefault(row.unit, []).append(row.value)
-        readings = {cell: unit_of(cell) for cell in by_unit}
+        readings = {cell: unit_reading(cell) for cell in by_unit}
         texts = {cell: printed(values, unit=readings[cell]) for cell, values in by_unit.items()}
         several = len({row.period for row in self.rows}) > 1
         lines = []
@@ -375,7 +374,7 @@ def answer_of(
         rows=_listed_rows(
             _with_amounts(table, amounts), keys, op_spec=op_spec, positions=positions
         ),
-        units=tuple(unit_of(cell) for cell in rows.units) or (unit_of(None),),
+        units=tuple(unit_reading(cell) for cell in rows.units) or (unit_reading(None),),
         periods=periods,
         positions=positions,
         places=moves_places(words),

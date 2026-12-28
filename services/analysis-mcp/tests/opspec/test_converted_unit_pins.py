@@ -18,11 +18,10 @@ from analysis_mcp.opspec.identity import op_spec_hash_for
 from analysis_mcp.opspec.models import AggregateOpSpec
 from common.materialisation.frame_ref import FrameRef
 from common.materialisation.stores.memory import InMemoryMaterialisationStore
-from dfo_frame_grammar import Frame
+from dfo_frame_grammar import Frame, frame_sha256
 from fastmcp import Client
 
 from ..support.engine_identity import EXECUTION_IDENTITY
-from ..support.runner_replay import frame_digest
 
 # A constant-price cell names whose prices deflated it, as every conversion
 # writes it, and dfo-apis refuses a constant-price pin that names no basis.
@@ -61,15 +60,6 @@ def _minimal_trace() -> Trace:
     )
 
 
-@pytest.fixture(
-    params=[(EUR_CONSTANT, USD_CURRENT), (EUR_PER_KM, USD_PER_PERSON)],
-    ids=["converted", "composed"],
-)
-def units(request: pytest.FixtureRequest) -> tuple[dict[str, Any], dict[str, Any]]:
-    """The two units a mixed frame holds, in the order a refusal lists them."""
-    return request.param
-
-
 async def _seed_mixed(
     store: InMemoryMaterialisationStore,
     units: tuple[dict[str, Any], dict[str, Any]],
@@ -94,7 +84,7 @@ async def _seed_mixed(
             for year, value in (("2020", base), ("2021", base * 1.5))
         ],
     )
-    token = frame_digest(frame)
+    token = frame_sha256(frame)[:32]
     ref = FrameRef(spec_id=f"spec_{token}", content_version=f"cv_{token}")
     await store.put(ref, frame=frame, trace=_minimal_trace(), writer="test")
     return {"spec_id": ref.spec_id, "content_version": ref.content_version}
@@ -109,13 +99,6 @@ async def store(monkeypatch: pytest.MonkeyPatch) -> InMemoryMaterialisationStore
 
     monkeypatch.setattr(server, "_build_store", _stub_build_store)
     return store
-
-
-# The key `_call` keeps a call's digest under, beside its structured content.
-
-
-def _pair(result: dict[str, Any]) -> dict[str, str]:
-    return {"spec_id": result["spec_id"], "content_version": result["content_version"]}
 
 
 _DONOR_A = {"donor": "dcid:DonorA"}
@@ -156,8 +139,6 @@ async def _arguments(
 
 
 # Each verb's unit-pin parameters, as its `unit_heterogeneous` refusal names them.
-# The field of each verb's summary facts that names the unit a pin resolved.
-
 PIN_PARAMETERS = {
     "aggregate": ("unit",),
     "rank": ("unit",),

@@ -9,12 +9,10 @@ from common.materialisation.records.record_verdict import RecordVerdict, Verdict
 from analysis_mcp.errors.refusal import ToolRefusal
 
 
-def record_refusal(ref: FrameRef, read: RecordVerdict, *, rebuilding: bool) -> ToolRefusal | None:
+def record_refusal(ref: FrameRef, read: RecordVerdict) -> ToolRefusal | None:
     """The refusal every reader of the `spec_` frame `ref` gives for the verdict `read`
     (`common.materialisation.records.record_verdict.verdict_of`), `None` for `READ` and `SEND_AS_GIVEN`, which
-    each reader answers on its own. `rebuilding` is a read for the rebuild of a lost
-    frame (`spec_root`), whose refusal says the server could not rebuild it. The one place
-    this module turns a verdict into a refusal."""
+    each reader answers on its own."""
     spec_id, content_version = ref.spec_id, ref.content_version
     match read.verdict:
         case Verdict.READ | Verdict.SEND_AS_GIVEN:
@@ -36,7 +34,6 @@ def record_refusal(ref: FrameRef, read: RecordVerdict, *, rebuilding: bool) -> T
                 service=read.service or "frame-store",
             )
         case Verdict.GONE:
-            gone = ToolRefusal.frame_file_gone(spec_id=spec_id, content_version=content_version)
-            return gone.not_rebuilt() if rebuilding else gone
+            return ToolRefusal.frame_file_gone(spec_id=spec_id, content_version=content_version)
         case Verdict.REVOKED:
             return ToolRefusal.frame_revoked(spec_id=spec_id, content_version=content_version)
