@@ -249,13 +249,18 @@ class _CardsFailed:
     codes: dict[str, str]
 
 
-async def converted(values: StoredValues) -> Conversion:
+async def converted(
+    values: StoredValues, *, currency_deadline_s: float | None = None
+) -> Conversion:
     """`values`, a conversation's stored values, converted to `/v2` datasets and stamped;
     `values` as they are when stamped already, or when an import or describe failed
-    for a reason a later run can mend (`ConversionOutcome.TRANSIENT`)."""
+    for a reason a later run can mend (`ConversionOutcome.TRANSIENT`). The currencies are
+    waited for until `currency_deadline_s`, or `CURRENCY_OFFER_DEADLINE_S`, after the
+    start."""
     if values.turn_state.get(KEY_CONVERTED) is True:
         return Conversion(ConversionOutcome.STAMPED, values)
-    async with _currency_reads() as reads:
+    wait_s = CURRENCY_OFFER_DEADLINE_S if currency_deadline_s is None else currency_deadline_s
+    async with _currency_reads(wait_s) as reads:
         return await _converted(values, reads)
 
 
@@ -600,8 +605,9 @@ class _CurrencyReads:
     names it (`start`), under permits no other call takes, and collected once the rest of
     the conversion is done (`listed`)."""
 
-    def __init__(self) -> None:
-        self._ends = asyncio.get_running_loop().time() + CURRENCY_OFFER_DEADLINE_S
+    def __init__(self, deadline_s: float) -> None:
+        self._deadline_s = deadline_s
+        self._ends = asyncio.get_running_loop().time() + deadline_s
         self._own = asyncio.Semaphore(CONVERSATION_CONCURRENCY)
         self._reads: dict[str, asyncio.Task[tuple[CurrencyOption, ...] | None]] = {}
         self._stopped = False
@@ -618,7 +624,7 @@ class _CurrencyReads:
 
     async def listed(self, dataset_ids: Iterable[str]) -> dict[str, tuple[CurrencyOption, ...]]:
         """The currencies route 7 lists for each of `dataset_ids`, all started, by id. One
-        whose read failed is left out, as is one not read `CURRENCY_OFFER_DEADLINE_S`
+        whose read failed is left out, as is one not read by the deadline
         after the conversion started, logged as a failed read is."""
         reads = {one: self._reads[one] for one in dataset_ids}
         if not reads:
@@ -632,7 +638,7 @@ class _CurrencyReads:
                     "%s: dfo-apis did not list the currencies of %s within %s s",
                     CURRENCY_OFFER_UNREAD,
                     dataset_id,
-                    CURRENCY_OFFER_DEADLINE_S,
+                    self._deadline_s,
                     extra={"code": CURRENCY_OFFER_UNREAD, "dataset_id": dataset_id},
                 )
             elif (items := read.result()) is not None:
@@ -648,9 +654,9 @@ class _CurrencyReads:
 
 
 @asynccontextmanager
-async def _currency_reads() -> AsyncGenerator[_CurrencyReads]:
+async def _currency_reads(deadline_s: float) -> AsyncGenerator[_CurrencyReads]:
     """A conversion's `_CurrencyReads`, none left running when it ends."""
-    reads = _CurrencyReads()
+    reads = _CurrencyReads(deadline_s)
     try:
         yield reads
     finally:

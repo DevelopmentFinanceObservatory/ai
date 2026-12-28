@@ -130,8 +130,8 @@ async def test_each_turn_reaches_dfo_apis_under_its_own_id_through_every_child(
     dfo-apis call data-mcp and analysis-mcp make names the turn that caused it.
     presentation-mcp names no caller for Studio's first-party writes, so it names
     no turn, and the card turn 1 creates is revised on turn 2. The same
-    calls made for shared work inside turn 2 name no caller and no turn, and
-    their dfo-apis calls reach it as the Studio surface's."""
+    calls made for shared work inside turn 2 name no caller and no turn. The
+    `/api` one reaches dfo-apis as the Studio surface's."""
     apis = _Apis()
     app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token=_TOKEN))
     monkeypatch.setattr(
@@ -234,11 +234,11 @@ async def test_each_turn_reaches_dfo_apis_under_its_own_id_through_every_child(
         for turn, upstream, method, _, headers in apis.seen
         if turn == "shared"
     }
-    # Every call names the principal and Studio: the mint and analysis doors
-    # only log the caller, so they take a vouched request that names none.
+    # The `/api` analysis door only logs the caller, so it takes a vouched request
+    # that names none. `/v2` refuses one, so those calls send no principal.
     assert shared == {
-        ("data", "POST", _CALLER_PRINCIPAL, "studio", None, None),
-        ("analysis", "GET", _CALLER_PRINCIPAL, "studio", None, None),
+        ("data", "POST", None, None, None, None),
+        ("analysis", "GET", None, None, None, None),
         ("analysis", "POST", _CALLER_PRINCIPAL, "studio", None, None),
     }
     # One canvas: turn 1 creates the card and turn 2 revises it with turn 1's

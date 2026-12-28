@@ -485,8 +485,8 @@ def test_shared_work_names_its_surface_and_no_caller(
     sent: dict[str, str],
 ) -> None:
     """Shared work in this process names the principal and its surface, except
-    to a door that names the caller an allowance counts against, which refuses
-    a vouched request with no caller. A request's surface header names no
+    to a door that names the caller an allowance counts against, as every `/v2`
+    path does, which refuses a vouched request with no caller. A request's surface header names no
     surface, so a client cannot claim Studio. `shared=False` runs outside shared
     work."""
     scope = {"type": "http", "headers": [(k.encode(), v.encode()) for k, v in inbound]}
@@ -495,6 +495,8 @@ def test_shared_work_names_its_surface_and_no_caller(
         assert (
             context.run(vouched_caller_headers, principal, caller_required=caller_required) == sent
         )
+        if shared is not False:
+            assert context.run(vouched_caller_headers, principal, path="/v2/datasets") == {}
 
 
 @pytest.mark.parametrize(
