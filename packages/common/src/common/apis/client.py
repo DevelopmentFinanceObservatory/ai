@@ -106,6 +106,10 @@ SNAPSHOT_REVOKED = "snapshot_revoked"
 ARTIFACT_EXPIRED = "artifact_expired"
 
 
+def _is_v2(path: str) -> bool:
+    return path == "/v2" or path.startswith("/v2/")
+
+
 async def _guard_native_request(request: httpx2.Request) -> None:
     forbid_legacy_api(request.url, native=readers().native)
 
@@ -204,14 +208,18 @@ class LiveApisClient:
         redirects: bool = False,
     ) -> httpx2.Response:
         """One call as `common.apis.versions.ApisSender` sends it, with the headers that name
-        the current caller to dfo-apis (`vouched_caller_headers`). `deadline` bounds the whole
+        the current caller to dfo-apis (`vouched_caller_headers`), which `_send` adds on a
+        `/v2` path. `deadline` bounds the whole
         call, its token, attempts and backoff included.
 
         Raises:
             LiveApisError: dfo-apis refused the call.
             LiveApisTransportError: No answer arrived by `deadline`.
         """
-        named = {**(headers or {}), **vouched_caller_headers(self._caller_principal, path=path)}
+        named = headers
+        if not _is_v2(path):
+            vouched = vouched_caller_headers(self._caller_principal, path=path)
+            named = {**(headers or {}), **vouched}
         left_s = None if deadline is None else max(deadline.remaining(), 0.0)
         try:
             with use_call_deadline(deadline or current_call_deadline()):
@@ -574,7 +582,7 @@ class LiveApisClient:
         Returns the 2xx response, or with `redirects` a redirect, unfollowed.
         """
         attempts = self._max_attempts if attempts is None else attempts
-        v2 = path == "/v2" or path.startswith("/v2/")
+        v2 = _is_v2(path)
         if v2:
             named = vouched_caller_headers(self._caller_principal, caller_required=True, path=path)
             headers = {**named, **(headers or {})}
