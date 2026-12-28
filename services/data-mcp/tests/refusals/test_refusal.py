@@ -242,7 +242,7 @@ def test_request_invalid_with_role_names_it_in_the_fix_and_message() -> None:
     assert refusal.fix == {
         "tool": "get_data",
         "problems": ["scope.entities.country: not an accepted role"],
-        "accepted": ["spec_id", "scope", "stat_vars", "breakdown", "goal"],
+        "accepted": ["spec_id", "question", "scope", "stat_vars", "breakdown", "goal"],
     }
     assert "country" in refusal.message
 

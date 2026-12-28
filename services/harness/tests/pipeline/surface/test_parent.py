@@ -149,7 +149,8 @@ async def test_one_turn_sends_each_child_its_call_for_its_caller_and_turn(
     assert [line.partition(":")[0] for line in figures] == ["  - Ghana", "  - Kenya"]
     assert all("latest US$" in line for line in figures)
     assert invalid_rank.is_error
-    assert unsent.is_error and unsent.structured_content is None
+    assert unsent.is_error and unsent.structured_content is not None
+    assert unsent.structured_content["code"] == "request_invalid"
     assert not unknown.value.retryable
 
 
