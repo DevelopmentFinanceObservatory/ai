@@ -205,6 +205,33 @@ async def test_a_version_1_conversation_holds_v2_parts_and_aliases_only() -> Non
     assert search.imported == [_V1]
 
 
+@pytest.mark.parametrize(
+    ("stored", "words"),
+    [
+        ({}, ["Aid to Kenya in current US dollars?"]),
+        ({"user_words": "Aid to Kenya?"}, ["Aid to Kenya?"]),
+        ({"applied_choice": {"choice_id": "c", "option_id": "o"}}, []),
+        ({"card_change": {"kind": "unit"}}, []),
+        ({"user_display": "Show it as a table"}, []),
+    ],
+    ids=["asked", "kept", "chip", "card_change", "display_line"],
+)
+async def test_a_converted_turn_keeps_the_words_the_user_wrote(
+    stored: _Json, words: list[str]
+) -> None:
+    """A later question reads the prices an earlier one named from `user_words`, which
+    the release before `/v2` did not record; a message the harness wrote names none."""
+    record = _record(_DAC2A, user="Aid to Kenya in current US dollars?", **stored)
+    async with serving_apis(SearchStub()):
+        conversion = await converted(_values(record))
+
+    assert conversion.outcome is ConversionOutcome.CONVERTED
+    conversation = ConversationState(
+        conversation_id="c1", turns=[dict(turn) for turn in conversion.values.turns]
+    )
+    assert conversation.earlier_user_words(1) == words
+
+
 async def test_a_version_1_scope_record_becomes_the_imported_parts_alternatives() -> None:
     """A reading's version 1 scope record, and a plan source's aligned basis holding
     one, become the scope alternatives of the part the dataset was imported to, which
