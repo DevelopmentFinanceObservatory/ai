@@ -89,8 +89,10 @@ refusals prints, before the summary, one line of its own
 (`price_key_rewrite_refusals`) with their count and row ids. No line holds a public id
 (`conversations.conversation_id`), which opens a guest's conversation. Exit status: 0 when
 nothing is left over, conversions with refusals included, 1 when a conversation is
-refused or errs, or the database refused, 3 when only `busy` or `transient` conversations remain, 2 on a usage
-error or with no database configured.
+refused or errs, or the database refused, 3 when only `busy` or `transient` conversations
+remain, or when an apply over every conversation counts any the database holds unstamped
+at its end (`unconverted` in the summary), 2 on a usage error or with no database
+configured.
 
 The key `new_key` gives is the harness's own (`NEW_KEY_FUNCTION`), read by name
 in `wired_new_key` alone, and so is the conversion (`CONVERT_FUNCTION`,
@@ -1107,6 +1109,9 @@ class Summary:
     refused: Counter[str] = field(default_factory=Counter)
     reported: Counter[str] = field(default_factory=Counter)
     left: dict[str, list[int]] = field(default_factory=lambda: defaultdict(list))
+    # The conversations not stamped converted after an apply over every conversation, by
+    # the database's own count; `None` for a run that is not one.
+    unconverted: int | None = None
 
     def line(self) -> Json:
         return {
@@ -1122,12 +1127,13 @@ class Summary:
             "transient": len(self.left.get("transient", ())),
             "reported": dict(sorted(self.reported.items())),
             "left": dict(sorted(self.left.items())),
+            "unconverted": self.unconverted,
         }
 
     def status(self) -> int:
         if any(reason not in {"busy", "transient"} for reason in self.left):
             return 1
-        return 3 if self.left else 0
+        return 3 if self.left or self.unconverted else 0
 
 
 def _report(out: TextIO, line: Mapping[str, Any]) -> None:
@@ -1223,6 +1229,8 @@ async def run(
                             usable = False
                             summary.left["not_reached"].extend(pks[index + 1 :])
                             break
+                if usable and mode is Mode.APPLY and not named:
+                    summary.unconverted = await conn.fetchval(plan_rewrite.UNCONVERTED)
             finally:
                 if usable:
                     await conn.execute("SELECT pg_advisory_unlock($1)", plan_rewrite.RUN_LOCK_KEY)

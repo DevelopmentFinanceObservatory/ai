@@ -165,17 +165,25 @@ def _new(spec_id: str, recorded: Recorded) -> str | None:
     return "part_" + hashlib.sha256(f"new {spec_id}".encode()).hexdigest()[:32]
 
 
-async def _seed(engine: AsyncEngine, conversation_id: str, *, second_v1: bool = False) -> int:
+async def _seed(
+    engine: AsyncEngine,
+    conversation_id: str,
+    *,
+    second_v1: bool = False,
+    stamped: bool = False,
+) -> int:
     """A conversation holding a version 1 block in a closed turn's record and a
     `/v2` view in its open turn's specs, read with the definition a fetch kept,
     and decisions under both old keys and an unmapped key in each map.
-    `second_v1` adds a block of another spec_id measuring what the first does."""
+    `second_v1` adds a block of another spec_id measuring what the first does;
+    `stamped` marks the conversation converted, as a key rewrite alone finds it."""
     specs: _Json = {_V1: _DAC2A}
     if second_v1:
         specs["spec_" + "9" * 32] = {**copy.deepcopy(_DAC2A), "spec_id": "spec_" + "9" * 32}
     turn_state = {
         "turn_price_decisions": {_OLD_V1: _DEFAULT, _OLD_V2: _USER},
         "turn_index": 1,
+        **({"v2_converted": True} if stamped else {}),
     }
     record = {
         "user": "Aid to Kenya?",
@@ -333,7 +341,7 @@ async def test_a_dry_run_reports_the_moves_and_changes_nothing(
 async def test_an_apply_rewrites_every_map_and_a_rerun_changes_nothing(
     pg_engine: AsyncEngine, clock: StoreClock
 ) -> None:
-    await _seed(pg_engine, "conv-apply")
+    await _seed(pg_engine, "conv-apply", stamped=True)
     before = await _snapshot(pg_engine)
 
     status, _, (line,) = await _run(pg_engine, Mode.APPLY)
@@ -384,7 +392,7 @@ async def test_an_apply_rewrites_every_map_and_a_rerun_changes_nothing(
 async def test_two_old_keys_landing_on_one_keep_the_user_decision(
     pg_engine: AsyncEngine, clock: StoreClock
 ) -> None:
-    await _seed(pg_engine, "conv-merge")
+    await _seed(pg_engine, "conv-merge", stamped=True)
     one = "part_" + "a" * 32
 
     status, _, (line,) = await _run(pg_engine, Mode.APPLY, new_key=lambda _s, _r: one)
@@ -412,7 +420,7 @@ async def test_an_old_key_of_two_new_keys_refuses_the_conversation(
 async def test_a_key_whose_spec_id_has_no_new_key_stays(
     pg_engine: AsyncEngine, clock: StoreClock
 ) -> None:
-    await _seed(pg_engine, "conv-none")
+    await _seed(pg_engine, "conv-none", stamped=True)
 
     status, _, (line,) = await _run(
         pg_engine,
@@ -456,7 +464,7 @@ async def test_a_conversion_moves_a_version_1_decision_to_its_v2_part_key(
     assert line["outcome"] == "rewritten"
     assert line["aliases"] == {_V1: imported.id}, line
     assert line["moved"].get(_OLD_V1) == fresh, line
-    assert summary["converted"] == 1
+    assert (summary["converted"], summary["unconverted"]) == (1, 0)
     async with pg_engine.connect() as conn:
         record = (await conn.execute(text("SELECT record FROM conversation_turns"))).scalar_one()
         state = (
@@ -522,13 +530,25 @@ async def test_a_transient_conversion_leaves_the_conversation_as_stored(
     assert await _snapshot(pg_engine) == before
 
 
+async def test_an_apply_that_leaves_a_conversation_unconverted_exits_3(
+    pg_engine: AsyncEngine, clock: StoreClock
+) -> None:
+    """The exit status follows the database's own count, so a conversation the run took
+    for converted, or never read, is reported whatever the run believes."""
+    await _seed(pg_engine, "conv-left")
+
+    status, summary, _ = await _run(pg_engine, Mode.APPLY)
+
+    assert (status, summary["left"], summary["unconverted"]) == (3, {}, 1)
+
+
 async def test_the_job_reads_no_conversation_while_a_migration_runs(
     pg_engine: AsyncEngine, clock: StoreClock
 ) -> None:
     """The job's snapshot read takes the migrations' advisory lock, as every other
     transaction of the job does, so no conversation is read, nor converted, until a
     running migration ends."""
-    await _seed(pg_engine, "conv-migrating")
+    await _seed(pg_engine, "conv-migrating", stamped=True)
     converted = asyncio.Event()
 
     async def convert(values: StoredValues) -> Conversion:

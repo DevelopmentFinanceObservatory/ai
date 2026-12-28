@@ -3,9 +3,9 @@
 A version 1 resolve envelope's block states what Search resolved under `resolved`, and
 the identity its spec is hashed from under `definition.identity`. Studio reads `/v2`
 parts only, so the one reader of either member is the module that converts a stored
-conversation's version 1 records (`harness.db.version_1`), with the frozen part key of
-`harness.db.conversion`, which reads a recorded identity beside a `/v2`
-definition, and `harness.wire.seed`, which reads the identity of an older page's spec
+conversation's version 1 records (`harness.db.version_1`), with
+`harness.db.conversion`, which collects a recorded identity beside a `/v2` definition for
+the frozen part key, and `harness.wire.seed`, which reads the identity of an older page's spec
 block seed for route 5's import. These tests find every read of each member in the
 harness source and hold the modules reading it to a list, so a module added to a list is
 a choice made in review.
@@ -30,8 +30,8 @@ _SRC = Path(__file__).parents[1] / "src"
 _RESOLVED_READERS = frozenset({"harness/db/version_1.py"})
 
 # Each module reading a block's `definition.identity`, by its path under `src`.
-# `conversion.py` reads a recorded identity and a `/v2` definition beside it
-# for the frozen part key the stored price decisions were written under.
+# `conversion.py` collects a recorded identity and a `/v2` definition beside it for the
+# frozen part key the stored price decisions were written under.
 # `identity_references_export.py` lists every stored definition for the move to `/v2` ids.
 # `wire/seed.py` reads an older page's spec block seed, which route 5 imports.
 _IDENTITY_READERS = frozenset(
