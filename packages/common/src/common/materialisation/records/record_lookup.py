@@ -35,6 +35,11 @@ _CONNECT_TIMEOUT_S = 2.0
 _READ_TIMEOUT_S = 3.0
 _MAX_ATTEMPTS = 2
 _BACKOFF_BASE_S = 0.25
+# A job's own: no reader waits on it, so it keeps the wait a rate limit names
+# (`common.http.retry_pause_s`) where a request gives up.
+_JOB_READ_TIMEOUT_S = 30.0
+_JOB_MAX_ATTEMPTS = 6
+_JOB_BACKOFF_BASE_S = 2.0
 
 # The statuses that say dfo-apis refused this service's credentials. A 401 can be a
 # held token that expired in flight, which the next call's fresh token mends.
@@ -110,7 +115,7 @@ _swapped: contextvars.ContextVar[LiveApisClient | None] = contextvars.ContextVar
 _logger = logging.getLogger(__name__)
 
 
-def install_record_lookup(*, base_url: str, names_frames: bool) -> None:
+def install_record_lookup(*, base_url: str, names_frames: bool, for_job: bool = False) -> None:
     """Hold the process's dfo-apis client at `base_url`, with the Cloud Run ID token
     (`apis_auth_provider`), building it unless one is already installed. Each service
     calls it once as it starts and `aclose_record_lookup` once on shutdown; the services of
@@ -120,7 +125,10 @@ def install_record_lookup(*, base_url: str, names_frames: bool) -> None:
 
     `names_frames` is whether the caller serves a durable frame store, so a pair with no
     record may be another process's: `named_record` and `served_version` ask dfo-apis once
-    one caller states it, until the client closes."""
+    one caller states it, until the client closes.
+
+    `for_job` is whether the process is a job, whose calls serve no visitor: the client
+    makes them first-party (`LiveApisClient`) and repeats them for longer."""
     if _installed.client is not None and _installed.base_url not in (None, base_url):
         _logger.warning(
             "record lookup already asks %s; the install for %s shares it",
@@ -131,11 +139,12 @@ def install_record_lookup(*, base_url: str, names_frames: bool) -> None:
         _installed.base_url = base_url
         _installed.client = LiveApisClient(
             base_url=base_url,
+            first_party=for_job,
             auth=apis_auth_provider(base_url=base_url),
             connect_timeout_s=_CONNECT_TIMEOUT_S,
-            read_timeout_s=_READ_TIMEOUT_S,
-            max_attempts=_MAX_ATTEMPTS,
-            backoff_base_s=_BACKOFF_BASE_S,
+            read_timeout_s=_JOB_READ_TIMEOUT_S if for_job else _READ_TIMEOUT_S,
+            max_attempts=_JOB_MAX_ATTEMPTS if for_job else _MAX_ATTEMPTS,
+            backoff_base_s=_JOB_BACKOFF_BASE_S if for_job else _BACKOFF_BASE_S,
         )
     _installed.owners += 1
     _installed.names_frames = _installed.names_frames or names_frames

@@ -697,6 +697,8 @@ An old key that maps to two new keys, or to a new key and none, is a `collision`
 
 Run it as the plan rewrite job runs, with `--args=-m,harness.db.price_key_rewrite` and then `--args=-m,harness.db.price_key_rewrite,--apply`, once the release whose part keys it writes serves.
 
+Its calls to dfo-apis carry the job's own service account, `<namespace>-ai-run`, so dfo-apis counts them against the first-party allowance once `DATASETS_PRINCIPAL_SOURCE` there is `account`. With `secret` they count against the anonymous allowance of 20 imports a minute and 500 a day, so set `account` before the run.
+
 The same job converts each conversation stored before Studio read `/v2` datasets, and it is the primary conversion path at the `/v2` turn-on: once the turn-on release serves, run it with `--apply` until it exits 0. A load converts a conversation the run has not stamped, holding at most eight dfo-apis calls in flight across the process and refusing the request `conversation_converting` past its 30 second budget, so a large history waits for the job.
 
 ### Conversion restore

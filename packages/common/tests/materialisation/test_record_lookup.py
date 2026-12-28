@@ -5,13 +5,16 @@ resolves through dfo-apis' rendering name route, read by `frame_mint_record` and
 from __future__ import annotations
 
 import asyncio
+import functools
 import logging
 from collections.abc import Iterator
 from typing import Any
 
 import httpx2
 import pytest
+from common.apis.auth import SERVICE_TOKEN_HEADER, TOKEN_HEADER
 from common.apis.client import LiveApisClient
+from common.apis.errors import LiveApisError
 from common.materialisation.frame_name import frame_ref_for
 from common.materialisation.frame_ref import FrameRef
 from common.materialisation.records import record_lookup, record_verdict
@@ -40,11 +43,16 @@ from common.service.call_limit import CallDeadline, use_call_deadline
 from common.service.lifecycle import LIFECYCLE
 from common.service.settings import Readers, readers
 from testkit.stub_transport import StubTransport
-from testkit.v2_contract import problem_response, version_facts
+from testkit.v2_contract import dataset_created, problem_response, version_facts
 
 _SPEC = "spec_" + "a" * 32
 _DATASET = FrameRef(spec_id=_SPEC, content_version="cv_" + "d" * 32)
 _DIGEST = "sha256:" + "1" * 64
+_WHOLE = {
+    "axis": "donor",
+    "kind": "sum_of_members",
+    "option": {"id": "donor:every", "label": "every donor"},
+}
 _STAMP = "5" * 64
 _GROUPBY = {"by": ["time_period"], "op": "sum"}
 _COLUMNS = ["party_kind", "party_class", "party_whole"]
@@ -241,6 +249,51 @@ async def test_the_lookup_closes_when_the_last_service_releases_it(
     await aclose_record_lookup()
 
     assert record_lookup._installed.client is None
+
+
+@pytest.mark.parametrize("for_job", [True, False], ids=["job", "service"])
+async def test_a_job_names_itself_and_keeps_the_wait_a_rate_limit_names(
+    monkeypatch: pytest.MonkeyPatch, store: InMemoryMaterialisationStore, for_job: bool
+) -> None:
+    requests: list[httpx2.Request] = []
+    waits: list[float] = []
+
+    def answer(request: httpx2.Request) -> httpx2.Response:
+        requests.append(request)
+        if len(requests) == 1:
+            return problem_response("rate_limited", retry_after=1)
+        return dataset_created(_SPEC, whole=_WHOLE)
+
+    async def token() -> dict[str, str]:
+        return {TOKEN_HEADER: "Bearer header.payload.signature"}
+
+    async def sleep(seconds: float) -> None:
+        waits.append(seconds)
+
+    monkeypatch.setattr(
+        record_lookup,
+        "LiveApisClient",
+        functools.partial(
+            LiveApisClient,
+            transport=StubTransport(answer, apis="http://apis.test"),
+            sleep=sleep,
+        ),
+    )
+    monkeypatch.setattr(record_lookup, "apis_auth_provider", lambda *, base_url: token)
+    install_record_lookup(base_url="http://apis.test", names_frames=True, for_job=for_job)
+    client = record_lookup_client()
+    assert client is not None
+
+    if for_job:
+        await client.post_dataset_whole(base=_SPEC, whole={"axis": "donor"})
+        assert waits[0] >= 1
+    else:
+        with pytest.raises(LiveApisError):
+            await client.post_dataset_whole(base=_SPEC, whole={"axis": "donor"})
+        assert waits == []
+
+    assert {SERVICE_TOKEN_HEADER in request.headers for request in requests} == {for_job}
+    await aclose_record_lookup()
 
 
 async def test_a_later_install_for_another_origin_shares_the_first_and_warns(

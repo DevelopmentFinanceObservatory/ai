@@ -123,6 +123,7 @@ class LiveApisClient:
         datasets_principal: str | None = None,
         live_refresh_principal: str | None = None,
         caller_principal: str | None = None,
+        first_party: bool = False,
         auth: AuthProvider | None = None,
         transport: httpx2.AsyncBaseTransport | None = None,
         connect_timeout_s: float = 5.0,
@@ -138,6 +139,10 @@ class LiveApisClient:
             datasets_principal: `DATASETS_FIRST_PARTY_PRINCIPAL`, for the first-party scope
                 read.
             live_refresh_principal: `LIVE_REFRESH_PRINCIPAL`, for refreshes.
+            first_party: Whether every call is this service's own, made for no visitor, as a
+                job's are. Its `/v2` calls then carry the service-token proof, which dfo-apis
+                counts against the first-party allowance. Without it dfo-apis counts a `/v2`
+                call that names no caller against the anonymous allowance.
             auth: Async credential hook, called once per call. Adds nothing by default.
             transport: An `httpx2` transport, `httpx2.MockTransport` in tests.
             connect_timeout_s: Connection deadline of each attempt.
@@ -149,6 +154,7 @@ class LiveApisClient:
         self._datasets_principal = datasets_principal
         self._live_refresh_principal = live_refresh_principal
         self._caller_principal = caller_principal
+        self._first_party = first_party
         self._auth = auth
         self._max_attempts = max_attempts
         self._backoff_base_s = backoff_base_s
@@ -613,8 +619,8 @@ class LiveApisClient:
 
         The auth hook's headers win over a header of the same name in `headers`. On a `v2`
         or `internal` path the hook's `Authorization` moves to `TOKEN_HEADER`, since
-        `Authorization` there is the visitor's; an `internal` call keeps its principal's
-        service-token proof.
+        `Authorization` there is the visitor's. A call with a principal carries the
+        service-token proof, except on a `v2` path, where only a `first_party` client's does.
 
         Raises:
             LiveApisTransportError: the hook could not mint a token.
@@ -626,7 +632,8 @@ class LiveApisClient:
         if (v2 or internal) and "Authorization" in auth:
             auth.setdefault(TOKEN_HEADER, auth.pop("Authorization"))
         principal = headers is not None and PRINCIPAL_HEADER in headers
-        proof = service_token_headers(auth) if principal and not v2 else {}
+        proven = self._first_party if v2 else principal
+        proof = service_token_headers(auth) if proven else {}
         return {**(headers or {}), **auth, **proof}
 
     async def _attempt(
