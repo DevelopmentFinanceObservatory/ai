@@ -115,8 +115,11 @@ async def _lifespan(_server: FastMCP) -> AsyncGenerator[None]:
             bucket_name=config.frame_store_bucket,
             verify_content_version_on_read=config.frame_store_verify_content_version,
         )
+    principal = config.dfo_caller_principal
     install_record_lookup(
-        base_url=config.dfo_apis_url, names_frames=config.frame_store_bucket is not None
+        base_url=config.dfo_apis_url,
+        names_frames=config.frame_store_bucket is not None,
+        caller_principal=None if principal is None else principal.get_secret_value(),
     )
     # Callbacks run last-in first, so each close runs even when an earlier one raises.
     async with AsyncExitStack() as closers:

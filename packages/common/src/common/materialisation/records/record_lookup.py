@@ -39,7 +39,7 @@ _BACKOFF_BASE_S = 0.25
 # (`common.http.retry_pause_s`) where a request gives up.
 _JOB_READ_TIMEOUT_S = 30.0
 _JOB_MAX_ATTEMPTS = 6
-_JOB_BACKOFF_BASE_S = 2.0
+_JOB_BACKOFF_BASE_S = 3.0
 
 # The statuses that say dfo-apis refused this service's credentials. A 401 can be a
 # held token that expired in flight, which the next call's fresh token mends.
@@ -97,11 +97,12 @@ type NamedRecord = (
 @dataclass
 class _Installed:
     """The process's lookup client, `None` until a service installs one, the dfo-apis
-    origin it was installed for, how many services hold it, whether one of them has it name
+    origin it was installed for, whether a job holds it, how many services hold it, whether one of them has it name
     frames, and whether the last of them closed a client that did."""
 
     client: LiveApisClient | None = None
     base_url: str | None = None
+    for_job: bool = False
     owners: int = 0
     names_frames: bool = False
     closed: bool = False
@@ -115,7 +116,13 @@ _swapped: contextvars.ContextVar[LiveApisClient | None] = contextvars.ContextVar
 _logger = logging.getLogger(__name__)
 
 
-def install_record_lookup(*, base_url: str, names_frames: bool, for_job: bool = False) -> None:
+def install_record_lookup(
+    *,
+    base_url: str,
+    names_frames: bool,
+    caller_principal: str | None = None,
+    for_job: bool = False,
+) -> None:
     """Hold the process's dfo-apis client at `base_url`, with the Cloud Run ID token
     (`apis_auth_provider`), building it unless one is already installed. Each service
     calls it once as it starts and `aclose_record_lookup` once on shutdown; the services of
@@ -127,8 +134,18 @@ def install_record_lookup(*, base_url: str, names_frames: bool, for_job: bool = 
     record may be another process's: `named_record` and `served_version` ask dfo-apis once
     one caller states it, until the client closes.
 
+    `caller_principal` is `DFO_CALLER_PRINCIPAL`, with which the client names the visitor
+    each `/v2` call serves. Without it dfo-apis counts the calls of every visitor against
+    one allowance, this service's address.
+
     `for_job` is whether the process is a job, whose calls serve no visitor: the client
-    makes them first-party (`LiveApisClient`) and repeats them for longer."""
+    makes them first-party (`LiveApisClient`) and repeats them for longer. A job shares its
+    client with no service.
+
+    Raises:
+        RuntimeError: a client is installed for the other kind of process."""
+    if _installed.client is not None and _installed.for_job is not for_job:
+        raise RuntimeError("a job and a service cannot share one record lookup")
     if _installed.client is not None and _installed.base_url not in (None, base_url):
         _logger.warning(
             "record lookup already asks %s; the install for %s shares it",
@@ -136,9 +153,10 @@ def install_record_lookup(*, base_url: str, names_frames: bool, for_job: bool = 
             base_url,
         )
     if _installed.client is None:
-        _installed.base_url = base_url
+        _installed.base_url, _installed.for_job = base_url, for_job
         _installed.client = LiveApisClient(
             base_url=base_url,
+            caller_principal=caller_principal,
             first_party=for_job,
             auth=apis_auth_provider(base_url=base_url),
             connect_timeout_s=_CONNECT_TIMEOUT_S,
@@ -155,6 +173,7 @@ def set_record_lookup(client: LiveApisClient | None) -> None:
     """Set (or clear) the lookup's client, held by no service and naming frames. Tests
     install one over a mock transport."""
     _installed.client, _installed.owners, _installed.closed = client, 0, False
+    _installed.for_job = False
     _installed.names_frames = client is not None
     _installed.base_url = None
 

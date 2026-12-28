@@ -111,6 +111,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import functools
 import hashlib
 import importlib
 import json
@@ -174,6 +175,9 @@ ADDED_ROW: Final = "added:"
 NEW_KEY_FUNCTION: Final = ("harness.cards.units.price_decisions", "part_key_of_record")
 # The module and name of the harness's conversion of a conversation's stored records.
 CONVERT_FUNCTION: Final = ("harness.turn.conversation.store.convert", "converted")
+# How long after a conversation's conversion starts the job waits for its currencies. No
+# reader waits on the job, and a conversation converted without them offers few units.
+CURRENCY_DEADLINE_S: Final = 120.0
 _PART_PREFIX: Final = "part_"
 _DETAILS: Final = 20
 
@@ -350,9 +354,12 @@ def old_keys(recorded: Recorded) -> list[str]:
 
 
 def wired_convert() -> Convert:
-    """The harness's conversion of a conversation's stored records (`CONVERT_FUNCTION`)."""
+    """The harness's conversion of a conversation's stored records (`CONVERT_FUNCTION`), which
+    waits `CURRENCY_DEADLINE_S` for the currencies its datasets convert to."""
     module, name = CONVERT_FUNCTION
-    return getattr(importlib.import_module(module), name)
+    return functools.partial(
+        getattr(importlib.import_module(module), name), currency_deadline_s=CURRENCY_DEADLINE_S
+    )
 
 
 # --- the key map and the rewrite ------------------------------------------------------

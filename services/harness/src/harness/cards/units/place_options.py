@@ -126,7 +126,8 @@ class RolePlaces:
 
 class ApisPlaceOptions:
     """The `PlaceOptionsReader` of dfo-apis at `base_url` (`DFO_APIS_URL`),
-    with the Cloud Run ID token `common.apis.auth.apis_auth_provider` mints.
+    with the Cloud Run ID token `common.apis.auth.apis_auth_provider` mints. An answer is
+    kept for every visitor, so the calls are first-party, this service's own.
     Build it once for the process and close it at shutdown (`aclose`).
 
     Each answer but a `partial` one is kept for `PLACE_OPTIONS_TTL_S` by the dataset and
@@ -144,6 +145,7 @@ class ApisPlaceOptions:
     ) -> None:
         self._client = client or LiveApisClient(
             base_url=base_url,
+            first_party=True,
             auth=apis_auth_provider(base_url=base_url),
             read_timeout_s=PLACE_OPTIONS_DEADLINE_S,
             max_attempts=1,

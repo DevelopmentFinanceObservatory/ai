@@ -139,8 +139,10 @@ class LiveApisClient:
             datasets_principal: `DATASETS_FIRST_PARTY_PRINCIPAL`, for the first-party scope
                 read.
             live_refresh_principal: `LIVE_REFRESH_PRINCIPAL`, for refreshes.
+            caller_principal: `DFO_CALLER_PRINCIPAL`, which vouches for the caller a call
+                names.
             first_party: Whether every call is this service's own, made for no visitor, as a
-                job's are. Its `/v2` calls then carry the service-token proof, which dfo-apis
+                job's are and those whose answer is kept for every visitor. Its `/v2` calls then carry the service-token proof, which dfo-apis
                 counts against the first-party allowance. Without it dfo-apis counts a `/v2`
                 call that names no caller against the anonymous allowance.
             auth: Async credential hook, called once per call. Adds nothing by default.
@@ -566,13 +568,19 @@ class LiveApisClient:
         `retryable` 408 or 429 (`TRANSIENT_STATUSES`), each after a jittered backoff
         and no sooner than the wait the answer names (`_pause_s`), up to `attempts`, else
         `max_attempts`. `read_timeout_s` bounds each attempt's read in place of the client's.
+        A `/v2` call names the caller it serves (`vouched_caller_headers`), whose allowance
+        dfo-apis counts it against.
 
         Returns the 2xx response, or with `redirects` a redirect, unfollowed.
         """
         attempts = self._max_attempts if attempts is None else attempts
+        v2 = path == "/v2" or path.startswith("/v2/")
+        if v2:
+            named = vouched_caller_headers(self._caller_principal, caller_required=True, path=path)
+            headers = {**named, **(headers or {})}
         headers = await self._with_auth(
             headers,
-            v2=path == "/v2" or path.startswith("/v2/"),
+            v2=v2,
             internal=path.startswith("/internal/"),
         )
         attempt = 0
