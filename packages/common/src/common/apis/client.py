@@ -80,7 +80,7 @@ from common.apis.parsers import (
 from common.http import default_sleep, retry_pause_s
 from common.materialisation.frame_ref import FrameRef
 from common.service.call_limit import CallDeadline, current_call_deadline, use_call_deadline
-from common.service.caller import vouched_caller_headers
+from common.service.caller import is_v2_path, vouched_caller_headers
 from common.service.settings import readers
 
 logger = logging.getLogger(__name__)
@@ -104,10 +104,6 @@ SPEC_NOT_FOUND = "spec_not_found"
 RENDERING_NOT_RECORDED = "rendering_not_recorded"
 SNAPSHOT_REVOKED = "snapshot_revoked"
 ARTIFACT_EXPIRED = "artifact_expired"
-
-
-def _is_v2(path: str) -> bool:
-    return path == "/v2" or path.startswith("/v2/")
 
 
 async def _guard_native_request(request: httpx2.Request) -> None:
@@ -146,9 +142,10 @@ class LiveApisClient:
             caller_principal: `DFO_CALLER_PRINCIPAL`, which vouches for the caller a call
                 names.
             first_party: Whether every call is this service's own, made for no visitor, as a
-                job's are and those whose answer is kept for every visitor. Its `/v2` calls then carry the service-token proof, which dfo-apis
-                counts against the first-party allowance. Without it dfo-apis counts a `/v2`
-                call that names no caller against the anonymous allowance.
+                job's are and those whose answer is kept for every visitor. Its `/v2` calls
+                then carry the service-token proof, which dfo-apis counts against the
+                first-party allowance. Without it dfo-apis counts a `/v2` call that names no
+                caller against the anonymous allowance.
             auth: Async credential hook, called once per call. Adds nothing by default.
             transport: An `httpx2` transport, `httpx2.MockTransport` in tests.
             connect_timeout_s: Connection deadline of each attempt.
@@ -217,7 +214,7 @@ class LiveApisClient:
             LiveApisTransportError: No answer arrived by `deadline`.
         """
         named = headers
-        if not _is_v2(path):
+        if not is_v2_path(path):
             vouched = vouched_caller_headers(self._caller_principal, path=path)
             named = {**(headers or {}), **vouched}
         left_s = None if deadline is None else max(deadline.remaining(), 0.0)
@@ -582,9 +579,9 @@ class LiveApisClient:
         Returns the 2xx response, or with `redirects` a redirect, unfollowed.
         """
         attempts = self._max_attempts if attempts is None else attempts
-        v2 = _is_v2(path)
+        v2 = is_v2_path(path)
         if v2:
-            named = vouched_caller_headers(self._caller_principal, caller_required=True, path=path)
+            named = vouched_caller_headers(self._caller_principal, path=path)
             headers = {**named, **(headers or {})}
         headers = await self._with_auth(
             headers,
