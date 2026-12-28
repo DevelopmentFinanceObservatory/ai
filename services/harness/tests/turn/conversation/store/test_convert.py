@@ -30,13 +30,9 @@ from harness.cards.frames.provenance import (
 from harness.cards.records.text import SearchReading, aligned_bases
 from harness.cards.units import card as card_unit
 from harness.cards.units.moves import UnitMove
+from harness.db.conversion import ConversionOutcome, StoredValues
 from harness.db.migrate import _ADVISORY_LOCK_KEY as _MIGRATIONS_LOCK_KEY
-from harness.db.price_key_rewrite import (
-    ConversionOutcome,
-    Outcome,
-    StoredValues,
-    convert_conversation,
-)
+from harness.db.price_key_rewrite import Outcome, convert_conversation
 from harness.pipeline.surface.retrieved import parse_retrieved
 from harness.plan.search.dataset_definition import CURRENCY_OFFER_UNREAD
 from harness.plan.search.dataset_edit import EditNotAppliedError
@@ -207,6 +203,33 @@ async def test_a_version_1_conversation_holds_v2_parts_and_aliases_only() -> Non
     assert again.outcome is ConversionOutcome.STAMPED
     assert again.values == after
     assert search.imported == [_V1]
+
+
+@pytest.mark.parametrize(
+    ("stored", "words"),
+    [
+        ({}, ["Aid to Kenya in current US dollars?"]),
+        ({"user_words": "Aid to Kenya?"}, ["Aid to Kenya?"]),
+        ({"applied_choice": {"choice_id": "c", "option_id": "o"}}, []),
+        ({"card_change": {"kind": "unit"}}, []),
+        ({"user_display": "Show it as a table"}, []),
+    ],
+    ids=["asked", "kept", "chip", "card_change", "display_line"],
+)
+async def test_a_converted_turn_keeps_the_words_the_user_wrote(
+    stored: _Json, words: list[str]
+) -> None:
+    """A later question reads the prices an earlier one named from `user_words`, which
+    the release before `/v2` did not record; a message the harness wrote names none."""
+    record = _record(_DAC2A, user="Aid to Kenya in current US dollars?", **stored)
+    async with serving_apis(SearchStub()):
+        conversion = await converted(_values(record))
+
+    assert conversion.outcome is ConversionOutcome.CONVERTED
+    conversation = ConversationState(
+        conversation_id="c1", turns=[dict(turn) for turn in conversion.values.turns]
+    )
+    assert conversation.earlier_user_words(1) == words
 
 
 async def test_a_version_1_scope_record_becomes_the_imported_parts_alternatives() -> None:

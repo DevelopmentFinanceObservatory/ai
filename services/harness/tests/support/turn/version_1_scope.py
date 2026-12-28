@@ -16,7 +16,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, Final
 
-from harness.db.price_key_rewrite import StoredValues
+from harness.db.conversion import StoredValues
 from testkit.harness.data_mcp_definitions import SearchStub, StubDataset, recorded_import
 
 _BLOCK: Final[dict[str, Any]] = json.loads(

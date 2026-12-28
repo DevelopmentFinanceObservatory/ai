@@ -127,7 +127,7 @@ from common.mcp.refusal import render_validation_errors_without_input
 from pydantic import ValidationError
 
 from harness.db import version_1
-from harness.db.price_key_rewrite import (
+from harness.db.conversion import (
     Conversion,
     ConversionOutcome,
     StoredValues,
@@ -160,7 +160,7 @@ from harness.plan.search.dataset_edit import (
 )
 from harness.plan.state.plan_slots import dataset_window
 from harness.plan.state.standing import SHOWING_KEYS
-from harness.turn.conversation.state import ConversationState
+from harness.turn.conversation.state import ConversationState, cut_words
 from harness.turn.conversation.store.serialize import (
     COMPONENT_ITEM_PREFIX,
     KEY_ALIASES,
@@ -195,6 +195,11 @@ DESCRIBE_REFUSALS: Final = frozenset({"dataset_unknown", DESCRIBE_NOT_DEFINITE, 
 # The import links a release that recorded them kept in a turn record and in the open
 # turn's state, which the aliases replace.
 _IMPORTED: Final = "imported"
+# The key a turn record keeps the user's own words under
+# (`ConversationState.earlier_user_words`), and the keys that mark a turn whose message
+# the harness wrote: a chip, a change to a card, a line shown in the message's place.
+_USER_WORDS: Final = "user_words"
+_WRITTEN_BY_HARNESS: Final = ("applied_choice", "card_change", "user_display")
 _TURN_IMPORTED: Final = "turn_imported"
 # The key a search reading and a plan source's `aligned_basis` held a version 1 scope
 # record under, and the key its `/v2` scope alternatives take.
@@ -771,13 +776,18 @@ class _Moves:
     def record(self, record: Mapping[str, Any]) -> dict[str, Any]:
         """A turn record moved, each reading of a refused dataset a history stub, and
         the definition of each imported dataset whose block it holds recorded as its
-        identity, which its price decisions are keyed by."""
+        identity, which its price decisions are keyed by. A record of a release that
+        kept no `user_words` takes them from the message it stored, so prices the user
+        named in it still hold for a later question."""
         readings, stubs = self._stubbed(record.get("readings"))
         held = {k: v for k, v in record.items() if k != _IMPORTED}
         if stubs:
             held["readings"] = readings
             held[HISTORY_STUBS_KEY] = [*(held.get(HISTORY_STUBS_KEY) or ()), *stubs]
         moved = self.value(held, history=True)
+        words = cut_words(moved.get("user") or "")
+        if words and not any(moved.get(key) for key in (_USER_WORDS, *_WRITTEN_BY_HARNESS)):
+            moved[_USER_WORDS] = words
         specs = moved.get("specs")
         if held := [
             one
