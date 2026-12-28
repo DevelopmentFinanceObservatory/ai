@@ -115,8 +115,11 @@ async def _lifespan(_server: FastMCP) -> AsyncGenerator[None]:
             bucket_name=config.frame_store_bucket,
             verify_content_version_on_read=config.frame_store_verify_content_version,
         )
+    principal = config.dfo_caller_principal
     install_record_lookup(
-        base_url=config.dfo_apis_url, names_frames=config.frame_store_bucket is not None
+        base_url=config.dfo_apis_url,
+        names_frames=config.frame_store_bucket is not None,
+        caller_principal=None if principal is None else principal.get_secret_value(),
     )
     # Callbacks run last-in first, so each close runs even when an earlier one raises.
     async with AsyncExitStack() as closers:
@@ -180,6 +183,10 @@ mcp.tool(read_version_types, version="1")
 # (`harness.public_mcp.combined`).
 PUBLIC_SHAPES: Mapping[str, PublicShape] = {
     "search": PublicShape(
+        summary=(
+            "Find what data and indicators exist, for several measures or the readings of one. "
+            "For one measure's figures, `get_data` takes the question itself."
+        ),
         fields={
             "parts": search_tool.SEARCH_PARTS_RULE,
             "parts.entities.members": (
@@ -208,10 +215,19 @@ PUBLIC_SHAPES: Mapping[str, PublicShape] = {
         },
     ),
     "get_data": PublicShape(
+        summary=(
+            "Get the data for a question about one measure in one call: send `question`, with "
+            "no search first. For a dataset a result named, send its `spec_id`."
+        ),
         paragraphs=(TYPE_COLUMNS,),
         hidden=frozenset({"place_types"}),
         forced={"place_types": True},
         fields={
+            "question": (
+                "A question about one measure in the user's words, in place of spec_id, such as "
+                "'ODA from Germany to Kenya since 2015'; several readings come back to choose "
+                "from, with no data read."
+            ),
             "scope": (
                 "Changes who and when before reading. Each member given (entities, window, "
                 "facets) replaces that whole member, so restate every role to keep."

@@ -184,6 +184,7 @@ source_modules = ["harness"]
 forbidden_modules = ["harness.db.version_1"]
 ignore_imports = [
     "harness.cited_frames_export -> harness.db.version_1",
+    "harness.db.conversion -> harness.db.version_1",
     "harness.db.price_key_rewrite -> harness.db.version_1",
     "harness.turn.conversation.store.convert -> harness.db.version_1",
 ]
@@ -258,6 +259,7 @@ ignore_imports = [
     "harness.** -> data_mcp.frames.stat_var_list",
     "harness.** -> data_mcp.get_data.admission",
     "harness.** -> data_mcp.get_data.models",
+    "harness.** -> data_mcp.get_data.question",
     "harness.cards.charts.rows -> data_mcp.get_data.saved_rows",
     "harness.** -> data_mcp.refusals.codes",
     "harness.** -> data_mcp.refusals.refusal",

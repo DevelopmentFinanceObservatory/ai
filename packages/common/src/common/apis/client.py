@@ -80,7 +80,7 @@ from common.apis.parsers import (
 from common.http import default_sleep, retry_pause_s
 from common.materialisation.frame_ref import FrameRef
 from common.service.call_limit import CallDeadline, current_call_deadline, use_call_deadline
-from common.service.caller import vouched_caller_headers
+from common.service.caller import is_v2_path, vouched_caller_headers
 from common.service.settings import readers
 
 logger = logging.getLogger(__name__)
@@ -123,6 +123,7 @@ class LiveApisClient:
         datasets_principal: str | None = None,
         live_refresh_principal: str | None = None,
         caller_principal: str | None = None,
+        first_party: bool = False,
         auth: AuthProvider | None = None,
         transport: httpx2.AsyncBaseTransport | None = None,
         connect_timeout_s: float = 5.0,
@@ -138,6 +139,13 @@ class LiveApisClient:
             datasets_principal: `DATASETS_FIRST_PARTY_PRINCIPAL`, for the first-party scope
                 read.
             live_refresh_principal: `LIVE_REFRESH_PRINCIPAL`, for refreshes.
+            caller_principal: `DFO_CALLER_PRINCIPAL`, which vouches for the caller a call
+                names.
+            first_party: Whether every call is this service's own, made for no visitor, as a
+                job's are and those whose answer is kept for every visitor. Its `/v2` calls
+                then carry the service-token proof, which dfo-apis counts against the
+                first-party allowance. Without it dfo-apis counts a `/v2` call that names no
+                caller against the anonymous allowance.
             auth: Async credential hook, called once per call. Adds nothing by default.
             transport: An `httpx2` transport, `httpx2.MockTransport` in tests.
             connect_timeout_s: Connection deadline of each attempt.
@@ -149,6 +157,7 @@ class LiveApisClient:
         self._datasets_principal = datasets_principal
         self._live_refresh_principal = live_refresh_principal
         self._caller_principal = caller_principal
+        self._first_party = first_party
         self._auth = auth
         self._max_attempts = max_attempts
         self._backoff_base_s = backoff_base_s
@@ -196,14 +205,18 @@ class LiveApisClient:
         redirects: bool = False,
     ) -> httpx2.Response:
         """One call as `common.apis.versions.ApisSender` sends it, with the headers that name
-        the current caller to dfo-apis (`vouched_caller_headers`). `deadline` bounds the whole
+        the current caller to dfo-apis (`vouched_caller_headers`), which `_send` adds on a
+        `/v2` path. `deadline` bounds the whole
         call, its token, attempts and backoff included.
 
         Raises:
             LiveApisError: dfo-apis refused the call.
             LiveApisTransportError: No answer arrived by `deadline`.
         """
-        named = {**(headers or {}), **vouched_caller_headers(self._caller_principal, path=path)}
+        named = headers
+        if not is_v2_path(path):
+            vouched = vouched_caller_headers(self._caller_principal, path=path)
+            named = {**(headers or {}), **vouched}
         left_s = None if deadline is None else max(deadline.remaining(), 0.0)
         try:
             with use_call_deadline(deadline or current_call_deadline()):
@@ -560,13 +573,19 @@ class LiveApisClient:
         `retryable` 408 or 429 (`TRANSIENT_STATUSES`), each after a jittered backoff
         and no sooner than the wait the answer names (`_pause_s`), up to `attempts`, else
         `max_attempts`. `read_timeout_s` bounds each attempt's read in place of the client's.
+        A `/v2` call names the caller it serves (`vouched_caller_headers`), whose allowance
+        dfo-apis counts it against.
 
         Returns the 2xx response, or with `redirects` a redirect, unfollowed.
         """
         attempts = self._max_attempts if attempts is None else attempts
+        v2 = is_v2_path(path)
+        if v2:
+            named = vouched_caller_headers(self._caller_principal, path=path)
+            headers = {**named, **(headers or {})}
         headers = await self._with_auth(
             headers,
-            v2=path == "/v2" or path.startswith("/v2/"),
+            v2=v2,
             internal=path.startswith("/internal/"),
         )
         attempt = 0
@@ -613,8 +632,8 @@ class LiveApisClient:
 
         The auth hook's headers win over a header of the same name in `headers`. On a `v2`
         or `internal` path the hook's `Authorization` moves to `TOKEN_HEADER`, since
-        `Authorization` there is the visitor's; an `internal` call keeps its principal's
-        service-token proof.
+        `Authorization` there is the visitor's. A call with a principal carries the
+        service-token proof, except on a `v2` path, where only a `first_party` client's does.
 
         Raises:
             LiveApisTransportError: the hook could not mint a token.
@@ -626,7 +645,8 @@ class LiveApisClient:
         if (v2 or internal) and "Authorization" in auth:
             auth.setdefault(TOKEN_HEADER, auth.pop("Authorization"))
         principal = headers is not None and PRINCIPAL_HEADER in headers
-        proof = service_token_headers(auth) if principal and not v2 else {}
+        proven = self._first_party if v2 else principal
+        proof = service_token_headers(auth) if proven else {}
         return {**(headers or {}), **auth, **proof}
 
     async def _attempt(

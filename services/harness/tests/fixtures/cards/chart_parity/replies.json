@@ -644,6 +644,32 @@
       "status": 200
     }
   ],
+  "GET /v2/datasets/spec_0b64f10a976ac8da64ef99607f42221d x-dfo-caller-principal=<set>,x-dfo-caller=conversation:<set>,x-dfo-end-caller=ip:<set>,x-dfo-turn=tr_<set> ": [
+    {
+      "body": "e10fa3f08fd02ca8c30b62c629bed8bfb64025d74efaefc594e945997dca4df4.json",
+      "headers": {
+        "content-type": "application/json",
+        "etag": "\"8903a7318f943c2e8cac096a7ce2542fcf973f3424e61638eb66b75ca9a89ac2\""
+      },
+      "status": 200
+    },
+    {
+      "body": "776fabffde580a1c70a0d050e3ba0ab8329f50259dda2c7f1c944648a5eb925a.json",
+      "headers": {
+        "content-type": "application/json",
+        "etag": "\"11cb3a3b9c57e0c65f31864d0556b8a4e98db78e430a1d77b3dff2b1beaba187\""
+      },
+      "status": 200
+    },
+    {
+      "body": "776fabffde580a1c70a0d050e3ba0ab8329f50259dda2c7f1c944648a5eb925a.json",
+      "headers": {
+        "content-type": "application/json",
+        "etag": "\"11cb3a3b9c57e0c65f31864d0556b8a4e98db78e430a1d77b3dff2b1beaba187\""
+      },
+      "status": 200
+    }
+  ],
   "GET /v2/datasets/spec_0b64f10a976ac8da64ef99607f42221d/versions/cv_ffea5c1cf277e598b86922bc6f82d65b x-dfo-caller-principal=<set>,x-dfo-caller=conversation:<set>,x-dfo-end-caller=ip:<set>,x-dfo-turn=tr_<set> ": [
     {
       "body": "0afcf259a4e4235b66ce3ed6e28df4c5f5251f4848f6153093799ecad25ea0c9.json",
@@ -812,6 +838,40 @@
     }
   ],
   "GET /v2/datasets/spec_8c851d498d3e806d71b21abb3f785f47  ": [
+    {
+      "body": "d9aeed38548560d1b7047223b3d1058179582b12071dabea778f3f7152b83ce8.json",
+      "headers": {
+        "content-type": "application/json",
+        "etag": "\"20577e57deeca0d9ce375aa05bde885d572c8987e4a75d2107f367ca6c2b1ff5\""
+      },
+      "status": 200
+    },
+    {
+      "body": "de16e3d690fbaac5e2af2c122019a4218a8f3662a4ab9f2e057b7067fe008ecb.json",
+      "headers": {
+        "content-type": "application/json",
+        "etag": "\"9079dd06e99de7e5e0401b9d84362ea3fbd97956c706b4a732878fa0955c17e4\""
+      },
+      "status": 200
+    },
+    {
+      "body": "de16e3d690fbaac5e2af2c122019a4218a8f3662a4ab9f2e057b7067fe008ecb.json",
+      "headers": {
+        "content-type": "application/json",
+        "etag": "\"9079dd06e99de7e5e0401b9d84362ea3fbd97956c706b4a732878fa0955c17e4\""
+      },
+      "status": 200
+    },
+    {
+      "body": "de16e3d690fbaac5e2af2c122019a4218a8f3662a4ab9f2e057b7067fe008ecb.json",
+      "headers": {
+        "content-type": "application/json",
+        "etag": "\"9079dd06e99de7e5e0401b9d84362ea3fbd97956c706b4a732878fa0955c17e4\""
+      },
+      "status": 200
+    }
+  ],
+  "GET /v2/datasets/spec_8c851d498d3e806d71b21abb3f785f47 x-dfo-caller-principal=<set>,x-dfo-caller=conversation:<set>,x-dfo-end-caller=ip:<set>,x-dfo-turn=tr_<set> ": [
     {
       "body": "d9aeed38548560d1b7047223b3d1058179582b12071dabea778f3f7152b83ce8.json",
       "headers": {

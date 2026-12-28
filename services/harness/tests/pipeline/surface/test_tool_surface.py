@@ -96,7 +96,8 @@ async def test_the_real_surface_carries_usable_json_schemas() -> None:
     assert aggregate["required"] == ["frame_ref", "aggregation"]
     assert aggregate["additionalProperties"] is False
     assert "frame_ref" in aggregate["properties"]
-    assert schemas["get_data"].parameters["required"] == ["spec_id"]
+    # Its one of `spec_id` and `question` is the tool's own check.
+    assert "required" not in schemas["get_data"].parameters
 
 
 async def test_the_real_surface_declares_a_version_on_every_tool_and_output_schema_on_the_verbs() -> (

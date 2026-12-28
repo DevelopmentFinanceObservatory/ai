@@ -1847,7 +1847,7 @@ DATABASE_ERRORS: Final = (asyncpg.PostgresError, asyncpg.InterfaceError, OSError
 # (`harness.turn.conversation.store.serialize.KEY_CONVERTED`).
 CONVERSION_STAMP: Final = "v2_converted"
 # How many conversations are not stamped converted, each of which a load converts.
-_UNCONVERTED: Final = (
+UNCONVERTED: Final = (
     f"SELECT count(*) FROM conversations WHERE turn_state -> '{CONVERSION_STAMP}' "
     "IS DISTINCT FROM 'true'::jsonb"
 )
@@ -2042,7 +2042,7 @@ async def _drop_backup(conn: Any, shared: _Pass) -> int | None:
             present = present and not missing
             if present:
                 await _lock_record_tables(conn)
-            if unconverted := await conn.fetchval(_UNCONVERTED):
+            if unconverted := await conn.fetchval(UNCONVERTED):
                 # A load converting one of them records its rows in these tables
                 # (`harness.db.price_key_rewrite.convert_conversation`).
                 print(

@@ -311,7 +311,8 @@ async def test_each_native_child_sends_the_turn_that_requested_its_work(
     monkeypatch: pytest.MonkeyPatch, running_lifespan: Callable[..., Any], pg_database_url: str
 ) -> None:
     """The real children fetch, calculate and draw, and the HTTP requests carry the
-    conversation and turn. Shared fetches and calculations name only the Studio surface."""
+    conversation and turn. Shared fetches and calculations name nobody, since `/v2` refuses
+    a vouched request without a caller."""
     service_readers.set(Readers(native=True))
     monkeypatch.setenv("LIVE_REFRESH_PRINCIPAL", _REFRESH)
     monkeypatch.setenv("DFO_CALLER_PRINCIPAL", _CALLER_PRINCIPAL)
@@ -399,12 +400,7 @@ async def test_each_native_child_sends_the_turn_that_requested_its_work(
 
         [shared] = await asyncio.create_task(fetch_and_compute(), context=shared_work_context())
         for request in (apis.mints[-1], shared):
-            assert tuple(request.headers.get(name) for name in _IDENTITY) == (
-                _CALLER_PRINCIPAL,
-                "studio",
-                None,
-                None,
-            )
+            assert not any(name in request.headers for name in _IDENTITY)
 
     assert len(apis.mints) == 3
     assert len(apis.writes) == 2

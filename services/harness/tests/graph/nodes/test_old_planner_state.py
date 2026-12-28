@@ -23,7 +23,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from harness.db.price_key_rewrite import ConversionOutcome, StoredValues
+from harness.db.conversion import ConversionOutcome, StoredValues
 from harness.turn.conversation.pending import PendingInterrupt
 from harness.turn.conversation.state import ConversationState
 from harness.turn.conversation.store.convert import converted

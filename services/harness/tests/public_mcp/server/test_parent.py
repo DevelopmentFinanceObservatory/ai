@@ -179,7 +179,8 @@ async def test_mcp_lists_its_seven_tools_and_serves_no_other(
         assert _without_descriptions(tool["inputSchema"]) == _without_descriptions(
             child["inputSchema"]
         )
-        assert len(tool["description"]) < len(child["description"]), tool["name"]
+        # A public shape's one-paragraph `summary` lists unchanged, as `search`'s does.
+        assert len(tool["description"]) <= len(child["description"]), tool["name"]
         # A schema whose field descriptions are each one sentence already lists unchanged.
         assert len(json.dumps(tool["inputSchema"])) <= len(json.dumps(child["inputSchema"]))
     # A field the child's public shape describes is listed with that text whole.

@@ -325,6 +325,11 @@ def visitor_credential(path: str | None) -> str | None:
     return token if valid else None
 
 
+def is_v2_path(path: str | None) -> bool:
+    """Whether `path` is one of dfo-apis' `/v2` routes."""
+    return path is not None and (path == "/v2" or path.startswith("/v2/"))
+
+
 def vouched_caller_headers(
     principal: str | None,
     *,
@@ -355,10 +360,10 @@ def vouched_caller_headers(
 
     `caller_required` marks a call to a door that names the caller an allowance
     counts against (`dfo_platform.caller.resolve_caller`): pins, new exports,
-    and presentation's card and share writes. Those doors refuse a vouched
-    request that names no caller, so shared work sends them nothing. The mint,
-    analysis and read doors only log the caller, so shared work names its
-    surface on them. A door that names the caller and is called without
+    and presentation's card and share writes. Every `/v2` path is such a door.
+    Those doors refuse a vouched request that names no caller, so shared work
+    sends them nothing. The other mint, analysis and read doors only log the
+    caller, so shared work names its surface on them. A door that names the caller and is called without
     `caller_required` refuses shared work's call 400 `request_invalid`, so a
     missing flag fails loudly.
     """
@@ -367,7 +372,7 @@ def vouched_caller_headers(
     caller = current_caller()
     if caller is None:
         surface = current_shared_surface()
-        if surface is None or caller_required:
+        if surface is None or caller_required or is_v2_path(path):
             return {}
         return {CALLER_PRINCIPAL_HEADER: principal, SURFACE_HEADER: surface}
     headers = {CALLER_PRINCIPAL_HEADER: principal, CALLER_HEADER: caller}

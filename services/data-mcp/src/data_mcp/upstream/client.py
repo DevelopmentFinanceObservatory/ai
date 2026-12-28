@@ -318,9 +318,9 @@ class UpstreamClient:
         `user:` account or `ip:` visitor the turn serves, whose allowance dfo-apis's
         `/v2` routes count the call under, when the harness names one. In shared work, such as a
         series-statistics fetch, they are the principal and `x-dfo-surface` as
-        the surface the work serves, except on a `caller_required` call, to a
-        door that names the caller an allowance counts against, which gets
-        none. Empty otherwise, and dfo-apis counts the call against this service.
+        the surface the work serves, except on a `/v2` path or a
+        `caller_required` call, to a door that names the caller an allowance
+        counts against, which gets none. Empty otherwise, and dfo-apis counts the call against this service.
         """
         return vouched_caller_headers(
             self._caller_principal, caller_required=caller_required, path=path

@@ -25,7 +25,8 @@ import pytest
 from harness.cards.units.offer import ref_unit
 from harness.cards.units.price_decisions import part_key, part_key_of_record
 from harness.db import version_1
-from harness.db.price_key_rewrite import Recorded, imported_part_key
+from harness.db.conversion import Recorded
+from harness.db.price_key_rewrite import imported_part_key
 from harness.pipeline.prices import source_unit
 from harness.plan.search.answer import spec_block_view
 from testkit.harness.data_mcp_definitions import described_part, recorded_import_definition

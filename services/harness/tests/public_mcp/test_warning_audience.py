@@ -45,6 +45,12 @@ def test_a_stale_saved_edit_is_visible_even_when_the_part_refuses() -> None:
     assert shows_to_model("saved_edit_stale", refused=True)
 
 
+@pytest.mark.parametrize("code", ["unit_not_as_stated", "unit_conversion_unavailable"])
+def test_both_codes_of_a_wrong_unit_show_to_the_model(code: str) -> None:
+    """A stored version keeps the code its build gave it."""
+    assert shows_to_model(code)
+
+
 @pytest.mark.parametrize("code", sorted(WITHHELD_CODES))
 def test_why_a_dataset_has_no_figures_shows_on_every_part(code: str) -> None:
     assert code in WARNING_AUDIENCE

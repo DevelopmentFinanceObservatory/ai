@@ -30,6 +30,7 @@ from common.apis.errors import ROUTE_GROUP_ABSENT, LiveApisError
 from common.mcp.meta_keys import SEARCH_ANSWER_META_KEY
 from common.mcp.refusal import RetryMode
 from common.moves import jev
+from common.service.caller import CALLER_HEADER, current_end_caller
 from dfo_frame_grammar import Frame
 from harness.cards.charts import rows as frame_rows
 from harness.cards.charts.binding import FrameColumns
@@ -65,6 +66,7 @@ from harness.pipeline.surface.tool_surface import (
 )
 from harness.plan.search.dataset_definition import definition_role, read_dataset_definition
 from harness.plan.state.plan_slots import WindowedPin
+from harness.settings import Settings
 from harness.studio.edit import decide, gate
 from harness.studio.edit import reads as reads_
 from harness.studio.edit.decide import _redrawn_edit, redrawn
@@ -959,7 +961,7 @@ def test_a_converted_unit_never_reaches_a_change_edit_as_a_facet() -> None:
     assert gate._decision_unit_facets({}, SPEC, None, facets) == {"provenance": {"ref": "CRS"}}
 
 
-def _changes_app(pg_engine: AsyncEngine) -> Any:
+def _changes_app(pg_engine: AsyncEngine, **members: Any) -> Any:
     """A first turn drawing France's aid to Kenya, 2015 to 2023, its search answered
     by the `/v2` answer (`Answers`), which lists the units the part converts into."""
     return build_app(
@@ -968,6 +970,7 @@ def _changes_app(pg_engine: AsyncEngine) -> Any:
         executor=ScriptedExecutor(first_turn_results()),
         tool_surface=Search(),  # ty: ignore[invalid-argument-type] -- the one tool a unit change reads
         engine=pg_engine,
+        **members,
     )
 
 
@@ -1824,17 +1827,19 @@ def test_a_card_change_keeps_only_the_blocks_of_the_retrievals_it_drew(
 
 class _Asked(Places):
     """Route 7's places, keeping the definition of the dataset each read asks for,
-    as route 6 serves it."""
+    as route 6 serves it, and the visitor each read serves."""
 
     def __init__(self) -> None:
         super().__init__()
         self.identities: list[dict[str, Any]] = []
+        self.visitors: list[str | None] = []
 
     async def __call__(
         self, *, dataset_id: str, role: str
     ) -> tuple[tuple[tuple[str, str], ...], bool]:
         definition = await read_dataset_definition(dataset_id)
         self.identities.append(dict(definition or {}))
+        self.visitors.append(current_end_caller())
         return await super().__call__(dataset_id=dataset_id, role=role)
 
 
@@ -1844,8 +1849,10 @@ async def test_a_cards_places_are_read_over_the_years_and_places_it_shows(
     """After a change of years, route 7 is read for the card as it stands, by the
     picker and by a change of places alike: the dataset route 5 stores for the card's
     dataset with the years its scope names and the places on each role, so route 7
-    lists one role's places with data beside the other's and over those years."""
-    app = _changes_app(pg_engine)
+    lists one role's places with data beside the other's and over those years. The
+    picker's calls name the visitor its request names."""
+    visitor = "user:" + "0123456789abcdef" * 2
+    app = _changes_app(pg_engine, settings=Settings(studio_api_token="test-token"))
     door = _Asked()
     app.state.studio.place_options = door
     changer = Changer()
@@ -1859,7 +1866,7 @@ async def test_a_cards_places_are_read_over_the_years_and_places_it_shows(
         picker = await client.get(
             "/api/studio/places",
             params=_places_query(component_id=created["component_id"]),
-            headers=AUTH,
+            headers={**AUTH, CALLER_HEADER: visitor},
         )
         await stream_frames(
             client, "/api/studio/turn", change_body(created["component_id"], SPEC, UGANDA)
@@ -1870,6 +1877,7 @@ async def test_a_cards_places_are_read_over_the_years_and_places_it_shows(
     assert [(i["window"], i["roles"]) for i in door.identities] == [
         (window, {"provider": ["country/FRA"], "recipient": ["country/KEN"]})
     ] * 2
+    assert door.visitors == [visitor, None]
 
 
 class _ScopedSearch(Search):

@@ -29,7 +29,9 @@ version, and the search leaves out both: a computed frame's `frame_content_versi
 
 Two statements check the extraction, which walks the decoded JSON. The database counts the ids
 in each column's text and its `spec_id` members that name none, and the run stops when a
-column's count differs from what the walk found.
+column's count differs from what the walk found. An answer option that offers no dataset has its
+place in the question, such as `o2`, as its `spec_id`, and so has an answer that picks it. The part
+counts none of these, and the summary says how many there are (`option_places`).
 
 Everything is read in one read-only repeatable-read transaction, as the harness's own role
 (`harness.db.engine.run_job`). The part, the output and the errors hold ids, column names and
@@ -100,6 +102,8 @@ _IDLESS_TYPES: Final = frozenset(
 _IS_ID: Final = re.compile(_ID)
 _IS_VERSION: Final = re.compile(_VERSION)
 _IS_COLLECTION: Final = re.compile(r"col_[0-9a-zA-Z_]{1,64}")
+# An answer option that offers no dataset, by its place in its question (`asks.ask_candidates`).
+_IS_OPTION: Final = re.compile(r"o[1-9][0-9]*")
 _FIND_ID: Final = re.compile(ID_IN_TEXT)
 # What a text states between an id and its version: `<id>/<version>`, `<id>/versions/<version>`,
 # `<id>?version=<version>`, `` `<id>` at `<version>` ``, or `<id>, <version>`. It takes every form
@@ -281,13 +285,15 @@ class Reference:
 @dataclass
 class Found:
     """What a document holds: its references, and its `spec_id` members that name no id, by whether
-    they name a retired collection. Members of JSON held as a string are in `damaged_in_text`,
+    they name a retired collection. `option_places` counts the answer options that offer no
+    dataset, and the answers that pick one. Members of JSON held as a string are in `damaged_in_text`,
     since the database cannot count those. `component_digests` counts each digest a combined
     dataset's trace states for a component (`_component_digests`)."""
 
     references: list[Reference] = field(default_factory=list)
     collections: int = 0
     other_ids: int = 0
+    option_places: int = 0
     damaged_in_text: int = 0
     component_digests: Counter[str] = field(default_factory=Counter)
 
@@ -333,6 +339,10 @@ def _walk_object(
                 found.damaged_in_text += bool(member)
             elif _IS_COLLECTION.fullmatch(member):
                 found.collections += 1
+            elif _IS_OPTION.fullmatch(member) and (
+                "label" in value or value.get("kind") == "option"
+            ):
+                found.option_places += 1
             else:
                 found.other_ids += bool(member)
         elif isinstance(member, str) and _IS_ID.fullmatch(member):
@@ -436,6 +446,7 @@ class _Part:
     lines: Counter[str] = field(default_factory=Counter)
     collections: Counter[str] = field(default_factory=Counter)
     other_ids: Counter[str] = field(default_factory=Counter)
+    option_places: Counter[str] = field(default_factory=Counter)
     damaged_in_text: Counter[str] = field(default_factory=Counter)
     component_digests: dict[str, Counter[str]] = field(default_factory=dict)
     columns: dict[str, dict[str, Any]] = field(default_factory=dict)
@@ -627,7 +638,10 @@ async def _collect_source(conn: Any, part: _Part, home: str, source: Source) -> 
                 part.note(source.name, reference)
             part.collections[source.name] += found.collections
             part.other_ids[source.name] += found.other_ids
-            read[column] += len(found.references) + found.collections + found.other_ids
+            part.option_places[source.name] += found.option_places
+            read[column] += (
+                len(found.references) + found.collections + found.other_ids + found.option_places
+            )
             name = f"{home}.{source.table}.{column}"
             part.damaged_in_text[name] += found.damaged_in_text
             part.component_digests.setdefault(name, Counter()).update(found.component_digests)
@@ -642,7 +656,7 @@ async def _collect_source(conn: Any, part: _Part, home: str, source: Source) -> 
     async for row in conn.cursor(f"SELECT {counts} FROM {table}", prefetch=_SEARCH_ROWS):
         for column, count in zip((*ids, *source.documents), row, strict=True):
             counted[column] += count
-    part.counts[source.name] = counted.total()
+    part.counts[source.name] = counted.total() - part.option_places[source.name]
     if differing := {
         column: {"counted": counted[column], "read": read[column]}
         for column in (*ids, *source.documents)
@@ -733,6 +747,7 @@ async def collect(engine: AsyncEngine, out: TextIO, *, release: str) -> dict[str
         "counts": trailer["counts"],
         "collections": trailer["collections"],
         "other_ids": trailer["other_ids"],
+        "option_places": dict(+part.option_places),
         "absent": trailer["absent"],
         "ids": len(part.named),
         "defined": len(part.defined),

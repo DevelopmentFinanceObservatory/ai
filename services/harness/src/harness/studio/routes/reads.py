@@ -33,7 +33,7 @@ from harness.studio.answers import (
     places_unavailable_response,
 )
 from harness.studio.auth import principal_for
-from harness.studio.routes.claim import studio_caller
+from harness.studio.routes.claim import name_callers, studio_caller
 from harness.studio.runner import StudioRunner
 from harness.turn.conversation.digest import PLAN_LINK_KEY, REPLACED_CARD_KEY
 from harness.turn.conversation.state import ConversationState, recorded_reply, tool_error_response
@@ -378,14 +378,12 @@ def build_places(studio: StudioRunner, *, settings: Settings) -> FunctionType:
         misses its deadline 503 `transient_unavailable`
         (`place_options_unavailable`), to retry; and an apis learnt to mount no
         `/v2` datasets routes (`harness.cards.units.place_options.places_offered`),
-        503 `capability_unavailable`. A conversion the read makes names its callers
-        as `/state`'s does."""
+        503 `capability_unavailable`. The route 5 post, and a conversion the read makes,
+        name the conversation's caller and the `x-dfo-caller` the request carries."""
         principal = principal_for(authorization, settings=settings)
-        stored = await studio.store.peek(
-            principal,
-            conversation_id,
-            end_caller=studio_caller(caller=x_dfo_caller, settings=settings),
-        )
+        end_caller = studio_caller(caller=x_dfo_caller, settings=settings)
+        name_callers(principal, conversation_id, end_caller)
+        stored = await studio.store.peek(principal, conversation_id, end_caller=end_caller)
         if stored is None:
             return unknown_conversation_response(conversation_id)
         reader = offering(studio)

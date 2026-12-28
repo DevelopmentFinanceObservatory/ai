@@ -5,13 +5,16 @@ resolves through dfo-apis' rendering name route, read by `frame_mint_record` and
 from __future__ import annotations
 
 import asyncio
+import functools
 import logging
 from collections.abc import Iterator
 from typing import Any
 
 import httpx2
 import pytest
+from common.apis.auth import SERVICE_TOKEN_HEADER, TOKEN_HEADER
 from common.apis.client import LiveApisClient
+from common.apis.errors import LiveApisError
 from common.materialisation.frame_name import frame_ref_for
 from common.materialisation.frame_ref import FrameRef
 from common.materialisation.records import record_lookup, record_verdict
@@ -37,14 +40,23 @@ from common.materialisation.store import FrameIntegrityError
 from common.materialisation.stores.holder import RecordUndecodable, frame_mint_record, set_store
 from common.materialisation.stores.memory import InMemoryMaterialisationStore
 from common.service.call_limit import CallDeadline, use_call_deadline
+from common.service.caller import CALLER_HEADER, CALLER_PRINCIPAL_HEADER, supplied_caller
 from common.service.lifecycle import LIFECYCLE
 from common.service.settings import Readers, readers
 from testkit.stub_transport import StubTransport
-from testkit.v2_contract import problem_response, version_facts
+from testkit.v2_contract import dataset_created, problem_response, version_facts
 
 _SPEC = "spec_" + "a" * 32
 _DATASET = FrameRef(spec_id=_SPEC, content_version="cv_" + "d" * 32)
 _DIGEST = "sha256:" + "1" * 64
+_CALLER = "conversation:" + "c" * 32
+# What proves whom a call to dfo-apis is counted against.
+_PROOFS = (SERVICE_TOKEN_HEADER, CALLER_PRINCIPAL_HEADER, CALLER_HEADER)
+_WHOLE = {
+    "axis": "donor",
+    "kind": "sum_of_members",
+    "option": {"id": "donor:every", "label": "every donor"},
+}
 _STAMP = "5" * 64
 _GROUPBY = {"by": ["time_period"], "op": "sum"}
 _COLUMNS = ["party_kind", "party_class", "party_whole"]
@@ -241,6 +253,65 @@ async def test_the_lookup_closes_when_the_last_service_releases_it(
     await aclose_record_lookup()
 
     assert record_lookup._installed.client is None
+
+
+@pytest.mark.parametrize("for_job", [True, False], ids=["job", "service"])
+async def test_a_job_names_itself_and_waits_and_a_service_names_its_visitor(
+    monkeypatch: pytest.MonkeyPatch, store: InMemoryMaterialisationStore, for_job: bool
+) -> None:
+    requests: list[httpx2.Request] = []
+    waits: list[float] = []
+
+    def answer(request: httpx2.Request) -> httpx2.Response:
+        requests.append(request)
+        if len(requests) == 1:
+            return problem_response("rate_limited", retry_after=3)
+        return dataset_created(_SPEC, whole=_WHOLE)
+
+    async def token() -> dict[str, str]:
+        return {TOKEN_HEADER: "Bearer header.payload.signature"}
+
+    async def sleep(seconds: float) -> None:
+        waits.append(seconds)
+
+    monkeypatch.setattr(
+        record_lookup,
+        "LiveApisClient",
+        functools.partial(
+            LiveApisClient,
+            transport=StubTransport(answer, apis="http://apis.test"),
+            sleep=sleep,
+        ),
+    )
+    monkeypatch.setattr(record_lookup, "apis_auth_provider", lambda *, base_url: token)
+    install_record_lookup(
+        base_url="http://apis.test",
+        names_frames=True,
+        caller_principal=None if for_job else "vouching",
+        for_job=for_job,
+    )
+    client = record_lookup_client()
+    assert client is not None
+
+    if for_job:
+        await client.post_dataset_whole(base=_SPEC, whole={"axis": "donor"})
+        assert waits[0] >= 3
+    else:
+        with pytest.raises(LiveApisError), supplied_caller(_CALLER):
+            await client.post_dataset_whole(base=_SPEC, whole={"axis": "donor"})
+        assert waits == []
+
+    proof = {name: requests[-1].headers.get(name) for name in _PROOFS}
+    assert proof == (
+        {SERVICE_TOKEN_HEADER: "header.payload.signature"} | dict.fromkeys(_PROOFS[1:])
+        if for_job
+        else {
+            SERVICE_TOKEN_HEADER: None,
+            CALLER_PRINCIPAL_HEADER: "vouching",
+            CALLER_HEADER: _CALLER,
+        }
+    )
+    await aclose_record_lookup()
 
 
 async def test_a_later_install_for_another_origin_shares_the_first_and_warns(
