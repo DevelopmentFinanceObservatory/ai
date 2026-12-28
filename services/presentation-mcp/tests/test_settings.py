@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import pytest
-from common.service.settings import Readers
 from presentation_mcp.settings import Settings
 from pydantic import ValidationError
 
@@ -18,9 +17,6 @@ _ENV_VARS = (
     "PRESENTATION_RELEASE_REQUIRED",
     "DFO_CALLER_PRINCIPAL",
     "DFO_SITE_ORIGIN",
-    "V2_GRAPH_ENABLED",
-    "V2_PRESENTATION_ENABLED",
-    "V2_COMPONENTS_ENABLED",
 )
 
 
@@ -34,18 +30,15 @@ def _clean_env(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("LIVE_REFRESH_PRINCIPAL", "fixture-refresh")
 
 
-@pytest.mark.parametrize("flag", ["V2_PRESENTATION_ENABLED", "V2_COMPONENTS_ENABLED"])
-def test_a_first_party_read_turned_on_needs_the_live_principal(
-    monkeypatch: pytest.MonkeyPatch, flag: str
-) -> None:
-    for switch in ("V2_GRAPH_ENABLED", "V2_PRESENTATION_ENABLED", "V2_COMPONENTS_ENABLED"):
-        monkeypatch.setenv(switch, "true")
+def test_the_internal_reads_need_the_live_principal(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("LIVE_REFRESH_PRINCIPAL", " ")
-    with pytest.raises(ValidationError, match=rf"LIVE_REFRESH_PRINCIPAL must be set.*{flag}"):
+    with pytest.raises(ValidationError, match="LIVE_REFRESH_PRINCIPAL must be set"):
         Settings()
 
     monkeypatch.setenv("LIVE_REFRESH_PRINCIPAL", "live-refresh")
-    assert Settings().live_refresh_principal is not None
+    principal = Settings().live_refresh_principal
+    assert principal is not None
+    assert principal.get_secret_value() == "live-refresh"
 
 
 def test_reads_the_site_origin_from_env(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -67,21 +60,6 @@ def test_blank_datasets_first_party_principal_is_unset(monkeypatch: pytest.Monke
     settings = Settings()
 
     assert settings.datasets_first_party_principal is None
-
-
-@pytest.mark.parametrize(
-    ("value", "principal", "native"),
-    [("live-refresh", "live-refresh", True), ("   ", None, False)],
-    ids=["set", "blank"],
-)
-def test_reads_live_refresh_principal_from_env(
-    monkeypatch: pytest.MonkeyPatch, value: str, principal: str | None, native: bool
-) -> None:
-    monkeypatch.setenv("LIVE_REFRESH_PRINCIPAL", value)
-
-    read = Settings(api_readers=Readers(native=native)).live_refresh_principal
-
-    assert (read and read.get_secret_value()) == principal
 
 
 def test_presentation_public_url_is_stripped(monkeypatch: pytest.MonkeyPatch) -> None:

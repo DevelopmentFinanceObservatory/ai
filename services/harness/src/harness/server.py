@@ -511,9 +511,7 @@ def create_app(
         settings=resolved_settings,
         provenance=provenance,
         card_lineages=store,
-        rolling_cards=RollingCards(
-            surface=STUDIO_SURFACE, native=resolved_settings.api_readers.native
-        ),
+        rolling_cards=RollingCards(surface=STUDIO_SURFACE),
     )
     # Each card's retrievals, sent before approval through the executor's
     # own `get_data` clients, as many at once as a run's steps.
@@ -586,7 +584,7 @@ def create_app(
             resolver=McpResolver(settings=resolved_settings),
             executor=recorder,
             surface=surface_recorder,
-            dfo_faq_surface=tool_surface,
+            sources_surface=tool_surface,
             definition_surface=fetch_definitions,
             recall_part=make_recall_part(store),
             canvas_series=make_canvas_series(store),

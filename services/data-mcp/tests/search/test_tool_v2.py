@@ -22,7 +22,6 @@ from common.mcp.meta_keys import (
     SEARCH_SKILL_DESCRIPTIONS_META_KEY,
     SEARCH_YEARS_ASKED_META_KEY,
 )
-from common.service.settings import Readers
 from data_mcp.refusals.refusal import ToolRefusal, from_upstream_error, to_tool_result
 from data_mcp.search import answer_route
 from data_mcp.search.answer_route import (
@@ -60,7 +59,6 @@ _FIXTURES = _TESTS / "fixtures-v2"
 _CONTRACT = json.loads((_TESTS / "contract-v2" / "openapi.json").read_text())
 _MANIFEST = json.loads((_FIXTURES / "manifest.json").read_text())
 _ANSWER_REQUEST = Draft202012Validator({**_CONTRACT, "$ref": "#/components/schemas/AnswerRequest"})
-_READERS = Readers(native=True)
 
 
 def _valid_answer_names() -> list[str]:
@@ -83,9 +81,9 @@ def _valid_answer_names() -> list[str]:
 async def _call(
     handler: Handler, parts: list[dict[str, Any]], *, meta: dict[str, Any] | None = None
 ) -> CallToolResult:
-    settings.set(Settings(api_readers=_READERS, live_refresh_principal="offline-refresh"))
+    settings.set(Settings(live_refresh_principal="offline-refresh"))
     async with _client(
-        handler, settings=_settings(api_readers=_READERS, live_refresh_principal="offline-refresh")
+        handler, settings=_settings(live_refresh_principal="offline-refresh")
     ) as upstream:
         client_holder.set_client(upstream)
         async with Client(mcp) as client:

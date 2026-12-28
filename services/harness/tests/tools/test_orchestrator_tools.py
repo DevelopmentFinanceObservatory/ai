@@ -27,7 +27,6 @@ from common.materialisation.store import FrameExpired, FrameIntegrityError, Fram
 from common.mcp.refusal import RetryMode
 from common.reading import breakdown_labels
 from common.service.row_budget import RowBudget
-from common.service.settings import Readers
 from data_mcp.refusals.codes import ToolErrorCode
 from data_mcp.settings import Settings as DataSettings
 from data_mcp.settings import settings as data_settings
@@ -340,7 +339,7 @@ def _tools(
     surface=None,
     *,
     surface_name: str = "studio",
-    dfo_faq_surface=None,
+    sources_surface=None,
     recall_part=None,
     canvas_series=None,
     canvas_cards=None,
@@ -352,7 +351,7 @@ def _tools(
         resolver=resolver or _resolver(_digest()),
         executor=executor or FakeExecutor(),
         surface=surface,
-        dfo_faq_surface=dfo_faq_surface,
+        sources_surface=sources_surface,
         recall_part=recall_part,
         canvas_series=canvas_series,
         canvas_cards=canvas_cards,
@@ -2752,7 +2751,6 @@ async def test_a_table_of_breakdown_codes_names_its_series_by_their_labels(
             read_timeout_s=5.0,
             caller_principal=None,
             auth=_no_token,
-            api_readers=Readers(native=True),
             live_refresh_principal="refresh",
             transport=StubTransport(graph, apis=None),
         )
@@ -2827,7 +2825,6 @@ async def test_a_table_of_places_names_its_series_by_the_place_names() -> None:
             read_timeout_s=5.0,
             caller_principal=None,
             auth=_no_token,
-            api_readers=Readers(native=True),
             live_refresh_principal="refresh",
             transport=StubTransport(graph, apis=None),
         )
@@ -6534,7 +6531,7 @@ async def test_a_chart_over_the_cap_on_a_rolling_frame_is_refused_and_nothing_is
         ref,
         lambda: _timing_reply(dataset=ref.spec_id, version=ref.content_version, periods=("2022",)),
     ) as asked:
-        await _assert_an_over_cap_rolling_chart_is_refused(RollingCards(native=True), ref, "2022")
+        await _assert_an_over_cap_rolling_chart_is_refused(RollingCards(), ref, "2022")
 
     assert (
         asked
@@ -7594,7 +7591,6 @@ class _CatalogueClient:
         self, body: object = None, error: Exception | None = None, *, malformed: bool = False
     ) -> None:
         self.malformed = malformed
-        self.api_readers = Readers(native=False)
         self.body = body
         self.error = error
         self.requests: list[tuple[str, str]] = []
@@ -7603,14 +7599,13 @@ class _CatalogueClient:
         self.requests.append((method, path))
         if self.error is not None:
             raise self.error
-        if self.api_readers.native:
-            checked_body(
-                method,
-                path,
-                200,
-                self.body,
-                off_contract_reason="catalogue missing its counts" if self.malformed else None,
-            )
+        checked_body(
+            method,
+            path,
+            200,
+            self.body,
+            off_contract_reason="catalogue missing its counts" if self.malformed else None,
+        )
         return SimpleNamespace(json=lambda: self.body)
 
 
@@ -7636,18 +7631,12 @@ _CATALOGUE_CASES = ["read", "no_catalogue_published", "never_answered", "wrong_s
 
 
 @pytest.mark.parametrize(("client", "counts"), _catalogue_cases(), ids=_CATALOGUE_CASES)
-async def test_explain_dfo_reads_the_bundled_faq_on_v2(
+async def test_explain_dfo_reads_the_bundled_faq(
     client: _CatalogueClient,
     counts: str,
 ) -> None:
-    data_settings.set(
-        DataSettings(api_readers=Readers(native=True), live_refresh_principal="refresh")
-    )
-    client.api_readers = Readers(native=True)
-    bare = FakeSurface(
-        ToolCallResult(is_error=True, structured_content={"code": "skill_not_found"})
-    )
-    tools, _ = _tools(dfo_faq_surface=bare)
+    data_settings.set(DataSettings(live_refresh_principal="refresh"))
+    tools, _ = _tools()
 
     client_holder.set_client(client)  # ty: ignore[invalid-argument-type]
     try:
@@ -7659,7 +7648,6 @@ async def test_explain_dfo_reads_the_bundled_faq_on_v2(
     assert "It brings data from the OECD, World Bank, IMF" in explained["explainer"]
     assert explained["counts"] == counts
     assert client.requests == [("GET", "/internal/search/catalogue")]
-    assert bare.calls == []
 
 
 @pytest.mark.parametrize(
@@ -7674,7 +7662,7 @@ async def test_sources_reads_data_mcp_s_catalogue_off_the_activity_feed(
     its own call is the step the user sees."""
     recorded = FakeSurface(ToolCallResult(is_error=False, text="unused"))
     bare = FakeSurface(ToolCallResult(is_error=False, text="## A publisher"))
-    tools, ctx = _tools(surface=recorded, dfo_faq_surface=bare)
+    tools, ctx = _tools(surface=recorded, sources_surface=bare)
 
     assert "sources" in tools
     read = await tools["sources"](ctx, ref=ref)
@@ -7686,7 +7674,7 @@ async def test_sources_reads_data_mcp_s_catalogue_off_the_activity_feed(
 
 async def test_a_cut_catalogue_returns_cut():
     cut = ToolCallResult(is_error=False, text="## A publisher", structured_content={"cut": True})
-    tools, ctx = _tools(dfo_faq_surface=FakeSurface(cut))
+    tools, ctx = _tools(sources_surface=FakeSurface(cut))
 
     read = await tools["sources"](ctx)
 
@@ -7729,7 +7717,7 @@ async def test_a_sources_read_that_fails_says_whether_to_call_again(
 ):
     """A timeout may be retried. A surface that does not cover data-mcp, or none at
     all, may not. A refusal keeps data-mcp's own code and retry mode."""
-    tools, ctx = _tools(dfo_faq_surface=surface)
+    tools, ctx = _tools(sources_surface=surface)
 
     answered = await tools["sources"](ctx, ref="dc/d/Some_Dataset")
 
@@ -7750,7 +7738,7 @@ async def test_a_transient_sources_failure_and_its_retry_leave_room_for_the_ref_
             return self.result
 
     surface = FailsOnce(ToolCallResult(is_error=False, text="## A publisher"))
-    tools, ctx = _tools(dfo_faq_surface=surface)
+    tools, ctx = _tools(sources_surface=surface)
 
     first = await tools["sources"](ctx)
     retried = await tools["sources"](ctx)

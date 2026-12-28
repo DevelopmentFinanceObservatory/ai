@@ -143,11 +143,3 @@ def test_an_accessor_answers_what_it_read_or_was_set(
     _ports.set(None)
 
     assert read(monkeypatch) == port
-
-
-def test_an_unrelated_env_key_cannot_enable_one_service_only(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setenv("API_READERS", '{"native": true}')
-    with pytest.raises(ValueError, match="api_readers"):
-        BaseServiceSettings()

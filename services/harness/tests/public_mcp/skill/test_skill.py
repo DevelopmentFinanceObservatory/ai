@@ -275,18 +275,12 @@ async def test_skill_md_is_its_pinned_prose_and_its_front_matter_parses(
 
 @pytest.fixture
 def native_readers(monkeypatch: pytest.MonkeyPatch) -> None:
-    for switch in ("V2_GRAPH_ENABLED", "V2_PRESENTATION_ENABLED", "V2_COMPONENTS_ENABLED"):
-        monkeypatch.setenv(switch, "true")
     monkeypatch.setenv("LIVE_REFRESH_PRINCIPAL", "principal-secret")
 
 
 @pytest.mark.usefixtures("native_readers")
 async def test_the_chart_tool_and_the_skill_say_how_long_a_repeat_returns_one_chart() -> None:
     """The chart and skill state the native create's 24-hour replay window."""
-    await _assert_chart_repeat_window(native=True)
-
-
-async def _assert_chart_repeat_window(*, native: bool) -> None:
     read = await read_catalogue(CHILDREN, shape=public_tool)
     (operations,) = [f for f in build_skill(read).files if f.path == OPERATIONS_FILE]
     async with Client(build_combined_mcp(settings=Settings(mcp_api_token=TOKEN))) as client:
@@ -296,9 +290,9 @@ async def _assert_chart_repeat_window(*, native: bool) -> None:
     assert description is not None
     for text in (description, operations.text, show_instruction(ViewSupport.DECLARED)):
         assert "returns the same chart" in text
-        assert ("24 hours" in text) is native
+        assert "24 hours" in text
     hints = {name: tool.annotations.idempotent_hint for name, tool in tools.items()}
-    assert (hints["chart"], hints["run_steps"]) == (not native, not native)
+    assert (hints["chart"], hints["run_steps"]) == (False, False)
     assert hints["get_data"] is True
 
 

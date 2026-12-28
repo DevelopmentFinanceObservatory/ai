@@ -65,7 +65,6 @@ from common.materialisation.records.record_verdict import RecordVerdict, Verdict
 from common.mcp.refusal import RetryMode
 from common.reading.breakdown_labels import label_cells
 from common.reading.role_nouns import role_nouns
-from common.service.settings import readers
 from mcp.types import ContentBlock, TextContent
 
 from harness.cards.charts.rows import FrameRows, FrameUnread, read_frame
@@ -104,7 +103,7 @@ logger = logging.getLogger(__name__)
 
 
 async def stated_facts(frame: Mapping[str, str]) -> StatedFacts | None:
-    """Read the frame's facts from its earlier step, v2 version, or legacy record."""
+    """Read the frame's facts from its earlier step or its v2 version."""
     spec_id, content_version = frame["spec_id"], frame["content_version"]
     held = step_facts(frame)
     if held is not None and held.facts is not None:
@@ -121,13 +120,12 @@ async def stated_facts(frame: Mapping[str, str]) -> StatedFacts | None:
 async def _read_spec_frame_facts(
     spec_id: str, content_version: str, *, earlier_step: bool
 ) -> StatedFacts | None:
-    native = readers().native
-    read = await frame_verdict(spec_id, content_version, logger=logger, v2_enabled=native)
+    read = await frame_verdict(spec_id, content_version, logger=logger)
     if read.version is not None:
         return VersionFrame()
     if earlier_step:
         return None
-    if read.verdict in REFUSING_VERDICTS and not (native and read.needs_saved_reference):
+    if read.verdict in REFUSING_VERDICTS and not read.needs_saved_reference:
         return read
     return VersionFrame() if read.needs_saved_reference else FrameNotHeld()
 

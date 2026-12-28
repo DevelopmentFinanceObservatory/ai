@@ -7,7 +7,6 @@ from typing import Any
 import httpx2
 import pytest
 from common.apis.dcid import DCID_MAX_LENGTH
-from common.service.settings import Readers
 from data_mcp.describe.tool import (
     DESCRIBE_ID_CAP,
     _cap_and_grammar_refusal,
@@ -34,9 +33,7 @@ from ..support.upstream_client import Handler, _client, _settings, text_of
 async def _call_describe(handler: Handler, arguments: dict[str, object]) -> CallToolResult:
     async with _client(
         handler,
-        settings=_settings(
-            api_readers=Readers(native=True), live_refresh_principal="offline-refresh"
-        ),
+        settings=_settings(live_refresh_principal="offline-refresh"),
     ) as upstream:
         client_holder.set_client(upstream)
         async with Client(mcp) as client:

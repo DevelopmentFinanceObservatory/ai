@@ -31,8 +31,6 @@ from common.materialisation.records.record_lookup import (
 from common.materialisation.records.record_verdict import RecordOutcome
 from common.materialisation.stores.holder import RecordUndecodable, StoreUnread
 from common.materialisation.stores.memory import InMemoryMaterialisationStore
-from common.service.settings import Readers
-from common.service.settings import readers as service_readers
 from data_mcp.definitions.holder import set_store as set_definition_store
 from data_mcp.definitions.protocol import StoredDefinition
 from data_mcp.settings import Settings as DataMcpSettings
@@ -413,8 +411,6 @@ async def test_native_rows_answer_every_outcome_as_the_table_says(
 async def _check_reader(monkeypatch: pytest.MonkeyPatch, outcome: str, reader: str) -> None:
     read, answers = _TABLE[outcome]
     requested: list[str] = []
-    if reader == "chart_rows":
-        service_readers.set(Readers(native=True))
     settings = DataMcpSettings(live_refresh_principal="test-refresh")
 
     def reply(request: httpx2.Request) -> httpx2.Response:
@@ -427,8 +423,6 @@ async def _check_reader(monkeypatch: pytest.MonkeyPatch, outcome: str, reader: s
 
     async def mint_record(spec_id: str, content_version: str, **options: object) -> RecordOutcome:
         assert (spec_id, content_version) == (_REF.spec_id, _REF.content_version)
-        if reader == "chart_rows":
-            assert options["v2_enabled"] is True
         return read
 
     monkeypatch.setattr(record_verdict, "frame_mint_record", mint_record)

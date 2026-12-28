@@ -258,7 +258,6 @@ class UpstreamClient:
             if settings.live_refresh_principal is None
             else settings.live_refresh_principal.get_secret_value()
         )
-        self.api_readers = settings.api_readers
         self._surface_probes = dict(_GRAPH_SURFACE_PROBES)
         self._client = httpx2.AsyncClient(
             base_url=settings.dfo_apis_url,

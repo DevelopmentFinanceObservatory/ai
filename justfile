@@ -425,7 +425,6 @@ eval-planner-entry-calculations:
 # Needs a v2 API at DFO_APIS_URL and LIVE_REFRESH_PRINCIPAL in the environment file.
 # Record search and skill answers for planner-entry tasks lacking a current recording
 eval-planner-entry-record *args: _check-env _check-apis
-    V2_GRAPH_ENABLED=true V2_COMPONENTS_ENABLED=true V2_PRESENTATION_ENABLED=true \
     DFO_APIS_URL={{DFO_APIS_URL}} uv run --env-file {{ENV_FILE}} --package evals \
         python -m evals.planner_entry.record "$@"
 

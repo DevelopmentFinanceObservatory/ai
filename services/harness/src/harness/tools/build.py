@@ -92,7 +92,7 @@ class ToolContext:
     resolver: Resolver
     executor: Executor
     surface: ToolSurface | None
-    dfo_faq_surface: ToolSurface | None
+    sources_surface: ToolSurface | None
     definition_surface: ToolSurface | None
     recall_part: Callable[..., Awaitable[dict[str, Any]]] | None
     canvas_series: Callable[[], list[str]] | None
@@ -110,7 +110,7 @@ def build_orchestrator_tools(
     resolver: Resolver,
     executor: Executor,
     surface: ToolSurface | None = None,
-    dfo_faq_surface: ToolSurface | None = None,
+    sources_surface: ToolSurface | None = None,
     definition_surface: ToolSurface | None = None,
     recall_part: Callable[..., Awaitable[dict[str, Any]]] | None = None,
     canvas_series: Callable[[], list[str]] | None = None,
@@ -122,11 +122,9 @@ def build_orchestrator_tools(
 ) -> list[Any]:
     """The orchestrator's tools, bound to this server's resolver, executor and tool surface.
 
-    `dfo_faq_surface` is the surface `explain_dfo` reads dfo-faq and the
-    counts of what DFO holds through, and `sources` the catalogue and a
-    dataset's documentation: the bare one, off the Activity feed, since each
-    tool's own call is the step the user sees. Left unset, `explain_dfo` says
-    it cannot describe DFO and `sources` that it is not available.
+    `sources_surface` is the surface `sources` reads the catalogue and a dataset's
+    documentation through: the bare one, off the Activity feed, since the tool's own
+    call is the step the user sees. Left unset, `sources` says it is not available.
     `definition_surface` is the surface `fetch` resolves a definition on
     record through (`_recorded_block`), the bare one, off the Activity feed,
     as the graph's `seed` node stores definitions. Left unset, such a fetch
@@ -169,7 +167,7 @@ def build_orchestrator_tools(
         resolver=resolver,
         executor=executor,
         surface=surface,
-        dfo_faq_surface=dfo_faq_surface,
+        sources_surface=sources_surface,
         definition_surface=definition_surface,
         recall_part=recall_part,
         canvas_series=canvas_series,
@@ -189,7 +187,7 @@ def build_orchestrator_tools(
     ask_user = build_ask_user(ctx)
     plan = build_plan(ctx)
     get_skill = build_get_skill(ctx)
-    explain_dfo = build_explain_dfo(ctx)
+    explain_dfo = build_explain_dfo()
     sources = build_sources(ctx)
     recall = build_recall(ctx)
 

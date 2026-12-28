@@ -21,7 +21,6 @@ from common.apis.models import PlaceListing
 from common.service.call_limit import CallDeadline, current_call_deadline, use_call_deadline
 from common.service.caller import in_shared_work
 from common.service.lifecycle import LIFECYCLE
-from common.service.settings import Readers
 from data_mcp.settings import Settings as DataSettings
 from data_mcp.upstream.client import UpstreamClient
 from data_mcp.upstream.holder import set_client as set_data_client
@@ -1734,7 +1733,7 @@ async def test_a_native_card_uses_the_archived_sum_only_for_its_certified_pair(
             },
         )
 
-    settings = DataSettings(api_readers=Readers(native=True), live_refresh_principal="refresh")
+    settings = DataSettings(live_refresh_principal="refresh")
     async with UpstreamClient(
         settings=settings, transport=StubTransport(reply, apis=settings.dfo_apis_url)
     ) as upstream:

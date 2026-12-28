@@ -29,7 +29,6 @@ from common.service.caller import (
     MCP_SURFACE,
 )
 from common.service.lifecycle import LIFECYCLE
-from common.service.settings import Readers, readers
 from data_mcp.definitions.holder import set_store as set_definition_store
 from data_mcp.settings import Settings as DataSettings
 from data_mcp.upstream.client import UpstreamClient
@@ -209,10 +208,10 @@ async def test_a_bare_rolling_window_requires_an_answer_from_the_dataset_route()
         try:
             datasets.definition_refusal = "not_found"
             with pytest.raises(WindowUnread) as refused:
-                await RollingCards(native=True).window({"spec_id": _GROWTH})
+                await RollingCards().window({"spec_id": _GROWTH})
             assert refused.value.refusal["code"] == "frame_unavailable"
             datasets.definition_refusal = "dataset_unknown"
-            assert await RollingCards(native=True).window({"spec_id": _GROWTH}) is None
+            assert await RollingCards().window({"spec_id": _GROWTH}) is None
             assert datasets.asked == [f"/v2/datasets/{_GROWTH}"] * 2
         finally:
             set_definition_store(None)
@@ -233,9 +232,7 @@ async def test_a_bare_ops_alias_is_judged_on_the_mapped_datasets_window(
     alias = "ops_" + "a" * 32
     canonical_path = f"/v2/datasets/{_GROWTH}"
     window = {"kind": "range", "from": 2014, "to": 2022} if case != "open" else {"kind": "all"}
-    settings = DataSettings(
-        api_readers=Readers(native=True), live_refresh_principal="refresh-grant"
-    )
+    settings = DataSettings(live_refresh_principal="refresh-grant")
     async with (
         UpstreamClient(settings=settings) as graph,
         _served({_GROWTH: _derived(_GROW), _AID: _base(**window)}) as datasets,
@@ -251,10 +248,10 @@ async def test_a_bare_ops_alias_is_judged_on_the_mapped_datasets_window(
             datasets.redirects[alias] = httpx2.Response(308, headers={"Location": canonical_path})
         card = _card({"spec_id": alias}, window=_WINDOW)
         if code is None:
-            assert await _admit(RollingCards(native=True), card) == card
+            assert await _admit(RollingCards(), card) == card
         else:
             with pytest.raises(CardWithheld) as withheld:
-                await _admit(RollingCards(native=True), card)
+                await _admit(RollingCards(), card)
             assert withheld.value.refusal["code"] == code
         expected = [f"/v2/datasets/{alias}"]
         if case in {"closed", "open"}:
@@ -348,7 +345,7 @@ def test_a_stored_cards_title_is_held_to_the_periods_its_relative_ones_resolved_
 async def test_a_card_stating_a_relative_period_is_marked_for_the_check_after_its_write(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    cards = RollingCards(native=True)
+    cards = RollingCards()
     platform = Platform()
     dataset = _DATASET_FRAME.model_dump()
 
@@ -384,7 +381,7 @@ async def test_a_relative_period_is_refused_on_data_defined_to_end_at_a_stated_y
     monkeypatch: pytest.MonkeyPatch, window: dict[str, Any] | None, refused: bool
 ) -> None:
     dataset = _DATASET_FRAME.model_dump()
-    cards = RollingCards(native=True)
+    cards = RollingCards()
     moving = _card(dataset, window=_WINDOW)
     platform = Platform({"cmp_1": {"stored_intent": _card(dataset)}})
 
@@ -437,7 +434,7 @@ async def test_a_card_written_after_its_write_is_refused_logs_on_the_callers_log
 
     callers = logging.getLogger("caller.test")
     with caplog.at_level(logging.WARNING), pytest.raises(CardWithheld):
-        await RollingCards(native=True).written(
+        await RollingCards().written(
             {"intent": intent},
             read_view=platform.view,
             read_stored=platform.stored,
@@ -468,7 +465,7 @@ async def test_a_window_read_runs_as_shared_work_for_the_surface_of_the_cards(
         wires.append(wire_identity())
         return {"kind": "range", "start_year": 2010}
 
-    cards = RollingCards(native=True, **({} if surface is None else {"surface": surface}))
+    cards = RollingCards(**({} if surface is None else {"surface": surface}))
 
     window = await cards.kept_window({"spec_id": "spec_a", "content_version": "ocv_a"}, read)
 
@@ -486,7 +483,7 @@ async def test_a_window_read_has_its_own_limit_whoever_waits_on_it(
     async def hung() -> Any:
         await asyncio.Event().wait()
 
-    cards = RollingCards(native=True)
+    cards = RollingCards()
 
     async with asyncio.timeout(5):
         with pytest.raises(TimeoutError):
@@ -505,7 +502,7 @@ async def test_a_window_read_after_the_gate_shuts_reads_nothing() -> None:
     await LIFECYCLE.close()
 
     with pytest.raises(WindowUnread) as unread:
-        await RollingCards(native=True).kept_window(_DATASET_FRAME.model_dump(), _reads_nothing)
+        await RollingCards().kept_window(_DATASET_FRAME.model_dump(), _reads_nothing)
 
     assert unread.value.code == "service_unavailable"
 
@@ -532,7 +529,6 @@ async def _timing_client(
     settings = DataSettings(
         dfo_apis_url="http://apis.test",
         live_refresh_principal="refresh-grant",
-        api_readers=Readers(native=True),
     )
     client = UpstreamClient(
         settings=settings, transport=StubTransport(reply, apis=settings.dfo_apis_url)
@@ -585,10 +581,10 @@ async def test_a_bare_calculation_obeys_its_fixed_inputs_window(
         ):
             card = _card({"spec_id": _GROWTH}, window=_WINDOW)
             if sources == "multiple":
-                assert await _admit(RollingCards(native=True), card) == card
+                assert await _admit(RollingCards(), card) == card
             else:
                 with pytest.raises(CardWithheld) as refused:
-                    await _admit(RollingCards(native=True), card)
+                    await _admit(RollingCards(), card)
                 assert refused.value.refusal["code"] == HarnessCode.RELATIVE_PERIOD_ON_CLOSED_WINDOW
             assert public.asked == [f"/v2/datasets/{_GROWTH}"]
             assert private == (
@@ -634,7 +630,7 @@ async def test_saved_rolling_frame_uses_certified_exact_version_with_refresh_gra
 
     monkeypatch.setattr(rolling_cards, "stored_version", unexpected_trace)
     async with _timing_client(monkeypatch, old, reply) as asked, _served({}) as public:
-        cards = RollingCards(native=True)
+        cards = RollingCards()
         if answer == "ok":
             frame = await cards.frame(old.model_dump())
             assert frame is not None
@@ -689,7 +685,7 @@ async def test_synthetic_rendering_uses_one_timing_read_per_write_and_rechecks_a
         await get_store().put(
             rendering, frame=reporter_frame({FRANCE: {"2022": 1.0}}), trace=trace, writer=""
         )
-        cards = RollingCards(native=True)
+        cards = RollingCards()
         relative = {"end": {"anchor": "latest"}}
         intent = _card(rendering.model_dump())
 
@@ -752,7 +748,7 @@ async def test_saved_timing_refuses_unverified_pair_or_facts(
 
     async with _timing_client(monkeypatch, ref, reply) as asked:
         with pytest.raises(CardWithheld) as withheld:
-            await RollingCards(native=True).frame(ref.model_dump())
+            await RollingCards().frame(ref.model_dump())
         expected = (
             HarnessCode.ROLLING_REPLAY_PENDING
             if fault == "store-down"
@@ -766,9 +762,7 @@ async def test_old_spec_uses_certified_timing_without_probing_the_public_dataset
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     old = FrameRef(spec_id="spec_" + "1" * 32, content_version="cv_" + "2" * 32)
-    readers.set(Readers(native=True))
     cards = RollingCards()
-    readers.set(Readers(native=False))
     async with _timing_client(monkeypatch, old, _timing_reply) as asked, _served({}) as public:
         frame = await cards.frame(old.model_dump())
         assert frame is not None
@@ -783,6 +777,6 @@ async def test_timing_does_not_start_after_the_call_deadline(
     ref = FrameRef(spec_id="ops_" + "1" * 32, content_version="ocv_" + "2" * 32)
     async with _timing_client(monkeypatch, ref, _timing_reply) as asked:
         with use_call_deadline(CallDeadline.after(0)), pytest.raises(CardWithheld) as withheld:
-            await RollingCards(native=True).frame(ref.model_dump())
+            await RollingCards().frame(ref.model_dump())
     assert withheld.value.refusal["code"] == HarnessCode.ROLLING_REPLAY_PENDING
     assert asked == []

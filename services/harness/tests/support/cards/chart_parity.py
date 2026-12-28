@@ -20,8 +20,7 @@ Two steps of production are stood in for, not run:
   another pair. It charts Studio's.
 
 Both run as they are deployed: frames are read as version drawings under `/internal/` and
-cards stored through `POST /v2/components` (`V2_PRESENTATION_ENABLED`,
-`V2_COMPONENTS_ENABLED`), for one website visitor with no sign-in, whom `/mcp`
+cards stored through `POST /v2/components`, for one website visitor with no sign-in, whom `/mcp`
 names as its caller and Studio as the caller its conversation serves.
 
 A chart's outcome (`Outcome`) is what dfo-apis was asked to store: the body of the one
@@ -335,24 +334,20 @@ class Surfaces:
         return outcome(self._writes(start), held.view, refused, said=said)
 
 
-# The flags the deployed assistant sets, which read frames and store cards through `/v2`.
-_DEPLOYED_FLAGS = ("V2_GRAPH_ENABLED", "V2_PRESENTATION_ENABLED", "V2_COMPONENTS_ENABLED")
-# The secrets those flags' requests carry, each read from the environment by a recording,
+# The secrets the servers' requests carry, each read from the environment by a recording,
 # which refuses without one, and given a stand-in by a replay, which sends nothing.
 PRINCIPALS = ("LIVE_REFRESH_PRINCIPAL", "DFO_CALLER_PRINCIPAL")
 
 
 def deployed_environment(platform: Platform) -> dict[str, str]:
-    """The variables both surfaces' servers read as deployed: `_DEPLOYED_FLAGS` on, and
-    `PRINCIPALS`, the environment's own while `platform` records.
+    """The variables both surfaces' servers read as deployed: `PRINCIPALS`, the environment's own while `platform` records.
 
     Raises:
         KeyError: `platform` records and the environment lacks a principal.
     """
-    principals = {
+    return {
         name: os.environ[name] if platform.record else f"test-{name.lower()}" for name in PRINCIPALS
     }
-    return {**dict.fromkeys(_DEPLOYED_FLAGS, "true"), **principals}
 
 
 @contextlib.asynccontextmanager
@@ -363,7 +358,7 @@ async def surfaces(platform: Platform) -> AsyncGenerator[Surfaces]:
     with pytest.MonkeyPatch.context() as environment:
         for name, value in deployed_environment(platform).items():
             environment.setenv(name, value)
-        # Settings read before this, by a fixture or a client, hold no flag.
+        # Settings read before this, by a fixture or a client, hold no principal.
         reset_settings()
         async with _built(platform) as built:
             yield built

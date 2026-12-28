@@ -3,12 +3,11 @@ place a process reads a settings class that module-level tools reach."""
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from collections.abc import Callable
 from typing import Any, Self
 from urllib.parse import urlsplit
 
-from pydantic import Field, InstanceOf, SecretStr, field_validator, model_validator
+from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -58,23 +57,18 @@ def site_origin(value: object) -> object:
     return origin
 
 
-def require_live_refresh_principal(
-    principal: SecretStr | None, *, flags: Mapping[str, bool]
-) -> None:
-    """Refuse a configuration that turns on a flag of `flags` (by its variable) with no
-    `LIVE_REFRESH_PRINCIPAL`: what the flag serves reads dfo-apis' `/internal/` routes,
-    which admit no call without it. A settings class calls it as it is built, so the
+def require_live_refresh_principal(principal: SecretStr | None) -> None:
+    """Refuse a configuration with no `LIVE_REFRESH_PRINCIPAL`: dfo-apis' `/internal/`
+    routes admit no call without it. A settings class calls it as it is built, so the
     process fails at startup.
 
     Raises:
-        ValueError: A flag is on and `principal` is unset.
+        ValueError: `principal` is unset.
     """
-    on = sorted(name for name, enabled in flags.items() if enabled)
-    if on and principal is None:
+    if principal is None:
         raise ValueError(
-            f"LIVE_REFRESH_PRINCIPAL must be set when {' or '.join(on)} is on: dfo-apis "
-            "admits the /internal/ reads that serves only with it. It must equal dfo-apis' "
-            "own LIVE_REFRESH_PRINCIPAL."
+            "LIVE_REFRESH_PRINCIPAL must be set: dfo-apis admits the /internal/ reads this "
+            "service makes only with it. It must equal dfo-apis' own LIVE_REFRESH_PRINCIPAL."
         )
 
 
@@ -111,20 +105,6 @@ def reset_settings() -> None:
         accessor.set(None)
 
 
-@dataclass(frozen=True, slots=True)
-class Readers:
-    """One API generation for Graph, dataset frames, and presentation."""
-
-    native: bool
-
-
-def _readers() -> Readers:
-    return Readers(native=True)
-
-
-readers = SettingsAccessor(_readers)
-
-
 class BaseServiceSettings(BaseSettings):
     """Env-driven config shared by every dfo-ai service.
 
@@ -156,7 +136,6 @@ class BaseServiceSettings(BaseSettings):
         env_file=".env", extra="ignore", case_sensitive=False, hide_input_in_errors=True
     )
 
-    api_readers: InstanceOf[Readers] = Field(default_factory=readers, exclude=True)
     port: int = 8080
     model_name: str = "gemini-3.8-flash"
     langfuse_public_key: str | None = None
@@ -191,10 +170,8 @@ class FrameServiceSettings(BaseServiceSettings):
     )(blank_is_unset)
 
     @model_validator(mode="after")
-    def _typed_graph_has_its_principal(self) -> Self:
-        require_live_refresh_principal(
-            self.live_refresh_principal, flags={"V2_GRAPH_ENABLED": self.api_readers.native}
-        )
+    def _internal_reads_have_their_principal(self) -> Self:
+        require_live_refresh_principal(self.live_refresh_principal)
         return self
 
     @model_validator(mode="after")

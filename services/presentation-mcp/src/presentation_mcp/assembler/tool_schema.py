@@ -40,11 +40,6 @@ _COMPONENT_ID_DESCRIPTION = (
     "describe the component."
 )
 
-_WRITE_TOKEN_DESCRIPTION = (
-    "The write_token the component's create returned. Required with "
-    "component_id. Without it, create a new component."
-)
-
 _INCLUDE_PROJECTION_DESCRIPTION = (
     "Whether the reply leads with a summary of the component's values. "
     "auto sends it on a create and on an edit, except an edit whose patch "
@@ -174,13 +169,10 @@ def _reachable_defs(branches: list[dict[str, Any]], defs: Mapping[str, Any]) -> 
     return {name: defs[name] for name in sorted(reachable)}
 
 
-def _component_pattern(*, native: bool) -> str:
-    if not native:
-        return COMPONENT_ID_REGEX
-    return f"^(?:{COMPONENT_ID_REGEX[1:-1]}|{COMPONENT_ID_RE})$"
+_COMPONENT_PATTERN = f"^(?:{COMPONENT_ID_REGEX[1:-1]}|{COMPONENT_ID_RE})$"
 
 
-def write_component_schema(*, release: Mapping[str, Any], native: bool = False) -> dict[str, Any]:
+def write_component_schema(*, release: Mapping[str, Any]) -> dict[str, Any]:
     """The advertised `inputSchema` for `write_component`.
 
     Args:
@@ -197,61 +189,52 @@ def write_component_schema(*, release: Mapping[str, Any], native: bool = False) 
             "description": f"{_FRAME_REF_DESCRIPTION} {_BARE_SPEC_ID_SENTENCE}",
             "required": ["spec_id"],
         }
-    if native:
-        branches.append(
-            {
-                "type": "object",
-                "properties": {
-                    "kind": {
-                        "description": _NATIVE_KIND_DESCRIPTION,
-                        "enum": [
-                            "line",
-                            "bar",
-                            "table",
-                            "key_number",
-                            "note",
-                            "source",
-                            "page",
-                            "citation",
-                        ],
-                    },
-                    "source": {"type": "object"},
-                    "title": {"type": ["string", "null"], "maxLength": 120},
-                    "text": {"type": ["string", "null"], "maxLength": 1000},
-                    "select": {"type": "object"},
-                    "items": {"type": "array", "maxItems": 24},
-                    "published": {"type": "boolean"},
-                    "fix": {"const": True},
+    branches.append(
+        {
+            "type": "object",
+            "properties": {
+                "kind": {
+                    "description": _NATIVE_KIND_DESCRIPTION,
+                    "enum": [
+                        "line",
+                        "bar",
+                        "table",
+                        "key_number",
+                        "note",
+                        "source",
+                        "page",
+                        "citation",
+                    ],
                 },
-                "additionalProperties": False,
-            }
-        )
+                "source": {"type": "object"},
+                "title": {"type": ["string", "null"], "maxLength": 120},
+                "text": {"type": ["string", "null"], "maxLength": 1000},
+                "select": {"type": "object"},
+                "items": {"type": "array", "maxItems": 24},
+                "published": {"type": "boolean"},
+                "fix": {"const": True},
+            },
+            "additionalProperties": False,
+        }
+    )
     return {
         "type": "object",
         "properties": {
             "intent": {
-                "description": _INTENT_DESCRIPTION
-                + (
-                    " A native component uses kind and source. Native edits use the active owner credential."
-                    if native
-                    else ""
-                ),
+                "description": f"{_INTENT_DESCRIPTION} A native component uses kind and source. Native edits "
+                "use the active owner credential.",
                 "anyOf": branches,
             },
             "component_id": {
                 "type": "string",
                 "minLength": 1,
-                "pattern": _component_pattern(native=native),
+                "pattern": _COMPONENT_PATTERN,
                 "description": _COMPONENT_ID_DESCRIPTION,
             },
             "write_token": {
                 "type": "string",
                 "pattern": WRITE_TOKEN_REGEX,
-                "description": (
-                    "The token required for an edit of a legacy cmp_ component."
-                    if native
-                    else _WRITE_TOKEN_DESCRIPTION
-                ),
+                "description": "The token required for an edit of a legacy cmp_ component.",
             },
             "include_projection": {
                 "type": "string",
@@ -317,7 +300,7 @@ def describe_frame_schema(*, release: Mapping[str, Any]) -> dict[str, Any]:
     }
 
 
-def describe_component_schema(*, native: bool = False) -> dict[str, Any]:
+def describe_component_schema() -> dict[str, Any]:
     """The advertised `inputSchema` for `describe_component`.
 
     The schema has a fixed shape: `component_id`, `revision`,
@@ -333,7 +316,7 @@ def describe_component_schema(*, native: bool = False) -> dict[str, Any]:
             "component_id": {
                 "type": "string",
                 "minLength": 1,
-                "pattern": _component_pattern(native=native),
+                "pattern": _COMPONENT_PATTERN,
                 "description": _DESCRIBE_COMPONENT_ID_DESCRIPTION,
             },
             "revision": {

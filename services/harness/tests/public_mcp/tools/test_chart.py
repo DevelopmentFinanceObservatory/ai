@@ -62,8 +62,6 @@ from common.reading.breakdown_labels import NODE_BATCH_DCIDS, label_cells
 from common.service.call_limit import CallDeadline, use_call_deadline
 from common.service.caller import MCP_SURFACE
 from common.service.row_budget import RowBudget
-from common.service.settings import Readers
-from common.service.settings import readers as service_readers
 from data_mcp.settings import Settings as DataSettings
 from data_mcp.upstream import holder as client_holder
 from data_mcp.upstream.client import UpstreamClient
@@ -2558,7 +2556,6 @@ async def test_describe_echoes_a_long_reference_capped(catalogue: Catalogue, ref
 
 
 def _select_native(monkeypatch: pytest.MonkeyPatch) -> None:
-    service_readers.set(Readers(native=True))
     monkeypatch.setenv("LIVE_REFRESH_PRINCIPAL", "refresh")
 
 
@@ -3300,7 +3297,7 @@ async def test_a_read_before_the_write_that_runs_past_the_reserve_refuses_to_rep
     rolling = None
     if read == "verdict":
 
-        async def slow_verdict(*pair: Any, logger: Any, v2_enabled: bool) -> Any:
+        async def slow_verdict(*pair: Any, logger: Any) -> Any:
             await asyncio.sleep(5.0)
 
         monkeypatch.setattr(chart, "frame_verdict", slow_verdict)
@@ -3359,7 +3356,7 @@ async def test_a_headline_on_a_rolling_frame_states_its_change_from_the_latest(
     else:
         executor = _Rolling()
         frame = DEU
-        rolling = RollingCards(surface=MCP_SURFACE, native=True)
+        rolling = RollingCards(surface=MCP_SURFACE)
 
     async with _certified_timing(monkeypatch, periods=("2022",)) as requests:
         result = await run_chart(

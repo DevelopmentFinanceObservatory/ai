@@ -696,8 +696,7 @@ _PRESENTATION_MESSAGES: dict[str, str | Row] = {
         sends="forbidden",
         retry_mode=RetryMode.DO_NOT_RETRY,
     ),
-    # The `/v2` component and version routes, which `V2_COMPONENTS_ENABLED` sends to: each
-    # code their contract lists, and the codes presentation-mcp states for them itself.
+    # The `/v2` component and version routes: each code their contract lists, and the codes presentation-mcp states for them itself.
     **_GONE_VERSIONS,
     "component_withdrawn": "This chart was withdrawn. Draw another one from the data.",
     "dataset_unknown": _UNHELD_DEFINITION,

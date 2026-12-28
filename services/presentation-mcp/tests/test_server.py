@@ -57,7 +57,6 @@ from common.mcp.meta_keys import (
 from common.mcp.refusal import RetryMode, internal_error_message, refusal_text
 from common.service.caller import CALLER_HEADER, supplied_caller
 from common.service.lifecycle import LIFECYCLE
-from common.service.settings import Readers
 from common.service.supplied_call import supplying_call
 from fastmcp import Client
 from fastmcp.apps import UI_EXTENSION_ID, UI_MIME_TYPE, ResourceCSP
@@ -137,15 +136,12 @@ def _release_only_transport(
     """Serve the deployment's release on its selected catalogue route."""
 
     def handler(request: httpx2.Request) -> httpx2.Response:
-        if settings.api_readers.native:
-            assert request.url.path == "/internal/presentation/catalogue"
-            principal = settings.live_refresh_principal
-            assert principal is not None
-            assert request.headers["x-dfo-principal"] == principal.get_secret_value()
-        else:
-            assert request.url.path == "/api/presentation/release"
+        assert request.url.path == "/internal/presentation/catalogue"
+        principal = settings.live_refresh_principal
+        assert principal is not None
+        assert request.headers["x-dfo-principal"] == principal.get_secret_value()
         reply = httpx2.Response(200, json=release)
-        if invalid and settings.api_readers.native:
+        if invalid:
             return off_contract(reply, reason="a release with an intentionally malformed field")
         return reply
 
@@ -337,11 +333,10 @@ async def test_tools_mount_from_a_mock_transport_served_release(
         admitted_release()
 
     assert set(tools) == {"write_component", "describe_frame", "describe_component"}
-    native = server.settings().api_readers.native
     assembled = {
-        "write_component": write_component_schema(release=RELEASE, native=native),
+        "write_component": write_component_schema(release=RELEASE),
         "describe_frame": describe_frame_schema(release=RELEASE),
-        "describe_component": describe_component_schema(native=native),
+        "describe_component": describe_component_schema(),
     }
     for name, schema in assembled.items():
         tool = tools[name]
@@ -1070,7 +1065,6 @@ async def test_describe_native_component_draws_its_saved_revision(
     server.settings.set(
         _required().model_copy(
             update={
-                "api_readers": Readers(native=True),
                 "live_refresh_principal": SecretStr("live-refresh"),
             }
         )

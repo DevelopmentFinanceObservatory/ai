@@ -88,16 +88,15 @@ async def probe_readers(client: LiveApisClient) -> None:
 
 
 async def check_api_readers(settings: Settings) -> None:
-    if settings.api_readers.native:
-        async with LiveApisClient(
-            base_url=settings.dfo_apis_url,
-            auth=apis_auth_provider(base_url=settings.dfo_apis_url),
-            datasets_principal=settings.datasets_first_party_principal,
-            live_refresh_principal=settings.live_refresh_principal,
-            read_timeout_s=5.0,
-            max_attempts=2,
-        ) as client:
-            await probe_readers(client)
+    async with LiveApisClient(
+        base_url=settings.dfo_apis_url,
+        auth=apis_auth_provider(base_url=settings.dfo_apis_url),
+        datasets_principal=settings.datasets_first_party_principal,
+        live_refresh_principal=settings.live_refresh_principal,
+        read_timeout_s=5.0,
+        max_attempts=2,
+    ) as client:
+        await probe_readers(client)
 
 
 def build_stated_scope_reader(settings: Settings) -> ApisStatedScopeReader:
@@ -116,7 +115,6 @@ def build_stated_scope_reader(settings: Settings) -> ApisStatedScopeReader:
     return apis_stated_scope_reader(
         base_url=settings.dfo_apis_url,
         first_party_principal=principal,
-        first_party=True,
     )
 
 

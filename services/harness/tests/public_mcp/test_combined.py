@@ -75,7 +75,6 @@ from common.service import auth as mcp_auth
 from common.service.call_limit import EXTERNAL_CALL_LIMIT_S
 from common.service.caller import supplied_caller
 from common.service.logging import JSON_FIELDS
-from common.service.settings import readers
 from common.telemetry import tracing as telemetry
 from data_mcp import server as data_server
 from data_mcp.definitions.holder import set_store
@@ -406,9 +405,7 @@ _SUM = {
 
 
 def _versions() -> Any:
-    return recorded_version_frames(
-        v2_graph_enabled=readers().native, live_refresh_principal="live-refresh"
-    )
+    return recorded_version_frames(live_refresh_principal="live-refresh")
 
 
 async def test_mcp_with_no_release_admitted_serves_everything_but_chart(
@@ -902,7 +899,7 @@ async def test_every_listed_tool_has_a_title_and_explicit_annotations(
             tool.annotations.idempotent_hint,
         )
     stores = {"get_data", "run_steps", "chart"}
-    replayed = {"get_data"} if readers().native else stores
+    replayed = {"get_data"}
     assert hints == {
         name: (False, False, False, name in replayed)
         if name in stores
@@ -1815,11 +1812,9 @@ class _NativeComponents(_CardUnits):
 async def test_two_identical_public_charts_are_one_native_component(
     tool: str, arguments: dict[str, Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """With `V2_COMPONENTS_ENABLED` the public chart is a native component: the same call
+    """The public chart is a native component: the same call
     names one `comp_` id, and the public schema and answer carry no write token."""
     units = _NativeComponents()
-    for switch in ("V2_GRAPH_ENABLED", "V2_PRESENTATION_ENABLED", "V2_COMPONENTS_ENABLED"):
-        monkeypatch.setenv(switch, "true")
     monkeypatch.setenv("LIVE_REFRESH_PRINCIPAL", "principal-secret")
     monkeypatch.setattr(server, "PlatformAssembler", _card_unit_platform(units))
     async with Client(build_combined_mcp(settings=Settings(mcp_api_token=TOKEN))) as client:
@@ -1872,8 +1867,6 @@ async def test_a_public_chart_asks_for_no_correction_of_a_refused_credential(
         return {"Authorization": credential}
 
     units = _RefusedCredential(code)
-    for switch in ("V2_GRAPH_ENABLED", "V2_PRESENTATION_ENABLED", "V2_COMPONENTS_ENABLED"):
-        monkeypatch.setenv(switch, "true")
     monkeypatch.setenv("LIVE_REFRESH_PRINCIPAL", "principal-secret")
     monkeypatch.setattr(server, "apis_auth_provider", lambda **_: auth)
     monkeypatch.setattr(server, "PlatformAssembler", _card_unit_platform(units))
@@ -1903,13 +1896,10 @@ _REFUSED_BLOCK: dict[str, Any] = json.loads(
 )["unemployment_rate_by_sex_spain"]["parts"][0]["candidates"]["specs"][1]
 _REFUSED_IDENTITY: dict[str, Any] = _REFUSED_BLOCK["definition"]["identity"]
 _REFUSED_SPEC = spec_id_for(canonicalize(_REFUSED_IDENTITY))
-_BARE_CALLS: dict[str, tuple[dict[str, Any], str]] = {
+_BARE_CALLS: dict[str, dict[str, Any]] = {
     # The imported id names a `/v2` dataset, which the verb reads before it refuses.
-    "aggregate": (
-        {"frame_ref": {"spec_id": _SEARCHED_SPEC}, "aggregation": "sum"},
-        "/v2/datasets/",
-    ),
-    "describe_frame": ({"frame_ref": {"spec_id": _SEARCHED_SPEC}}, "/api/presentation/frames"),
+    "aggregate": {"frame_ref": {"spec_id": _SEARCHED_SPEC}, "aggregation": "sum"},
+    "describe_frame": {"frame_ref": {"spec_id": _SEARCHED_SPEC}},
 }
 
 
@@ -2005,9 +1995,6 @@ async def test_a_bare_version_1_spec_runs_on_the_v2_dataset_dfo_apis_imports_it_
 ) -> None:
     """A `spec_` id fresh from `search` is a version 1 id; route 5 imports its stored
     definition, and the call reads the `/v2` dataset."""
-    arguments, path = _BARE_CALLS[name]
-    if readers().native:
-        path = "/v2/datasets/"
     requests: list[httpx2.Request] = []
     search = SearchStub()
 
@@ -2016,14 +2003,14 @@ async def test_a_bare_version_1_spec_runs_on_the_v2_dataset_dfo_apis_imports_it_
         return _dataset_or_empty(request)
 
     async with _bare_call_client(handler, monkeypatch, search) as client:
-        await _call_public(client, name, arguments)
+        await _call_public(client, name, _BARE_CALLS[name])
 
     imported = recorded_import(_SEARCHED_IDENTITY)
     assert isinstance(imported, StubDataset)
     assert search.imported == [_SEARCHED_SPEC]
     assert search.edited() == [{"import": _SEARCHED_IDENTITY}]
     called, *_ = requests
-    assert called.url.path.startswith(path)
+    assert called.url.path.startswith("/v2/datasets/")
     assert imported.id in _names(called)
     assert all(_SEARCHED_SPEC not in _names(request) for request in requests)
 
@@ -2121,7 +2108,7 @@ async def test_an_import_dfo_apis_did_not_answer_refuses_the_call_to_retry(
     search = SearchStub(
         imports={_SEARCHED_SPEC: problem(503, "service_unavailable", "retry", "busy")}
     )
-    arguments, _ = _BARE_CALLS["aggregate"]
+    arguments = _BARE_CALLS["aggregate"]
     async with _bare_call_client(handler, monkeypatch, search) as client:
         if not installed:
             set_record_lookup(None)
@@ -3343,8 +3330,6 @@ async def test_each_call_through_the_combined_server_is_logged(
     pg_database_url: str,
 ) -> None:
     """Each line of `/mcp/` keeps the shape dfo-analytics' `stg_mcp_calls.sql` parses."""
-    for flag in ("V2_GRAPH_ENABLED", "V2_PRESENTATION_ENABLED", "V2_COMPONENTS_ENABLED"):
-        monkeypatch.setenv(flag, "true")
     monkeypatch.setenv("LIVE_REFRESH_PRINCIPAL", "test-refresh")
     app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token=TOKEN))
     transport = StreamableHttpTransport(
@@ -4069,8 +4054,6 @@ _GUIDE_REFERENCE = "references/core-oda.md"
 @pytest.fixture
 def bundled_guides(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     """Use native readers and prove these MCP calls need no upstream request."""
-    for switch in ("V2_GRAPH_ENABLED", "V2_PRESENTATION_ENABLED", "V2_COMPONENTS_ENABLED"):
-        monkeypatch.setenv(switch, "true")
     monkeypatch.setenv("LIVE_REFRESH_PRINCIPAL", "bundled-guides-test-refresh")
     sent: list[str] = []
 

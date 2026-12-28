@@ -1,8 +1,7 @@
-"""The orchestrator's `get_skill`, `explain_dfo` and `sources` tools, and dfo-faq,
-the published skill a question about DFO itself is answered from.
+"""The orchestrator's `get_skill`, `explain_dfo` and `sources` tools.
 
-The orchestrator's `explain_dfo` reads the packaged FAQ when bundled guides
-are enabled and uses data-mcp's `get_skill` on older deployments.
+`explain_dfo` answers a question about DFO itself from the dfo-faq guide packaged with
+data-mcp.
 
 The counts of what DFO holds come from the live search catalogue, read
 by `data_mcp.upstream.catalogue_counts.read_catalogue_counts` (`read_counts`), the reader
@@ -13,14 +12,11 @@ plays no part in it.
 
 from __future__ import annotations
 
-import asyncio
 import logging
-from dataclasses import dataclass
 from types import FunctionType
 from typing import TYPE_CHECKING, Annotated, Any
 
-from common.mcp.refusal import RetryMode, refusal_code
-from data_mcp.settings import settings as data_settings
+from common.mcp.refusal import RetryMode
 from data_mcp.skills.tool import read_bundled_dfo_faq
 from data_mcp.upstream.catalogue_counts import (
     COUNTS_UNAVAILABLE,
@@ -31,8 +27,8 @@ from data_mcp.upstream.errors import UpstreamError
 from pydantic import Field
 
 from harness.pipeline.contracts import HarnessCode
-from harness.pipeline.surface.skills import DFO_FAQ_SKILL_ID, GET_SKILL
-from harness.pipeline.surface.tool_surface import ToolSurface, ToolSurfaceUnavailableError
+from harness.pipeline.surface.skills import GET_SKILL
+from harness.pipeline.surface.tool_surface import ToolSurfaceUnavailableError
 from harness.tools.budgets import failed, service_failed, spend
 from harness.tools.call import OrchestratorCall
 
@@ -44,54 +40,11 @@ logger = logging.getLogger(__name__)
 # data-mcp's catalogue of what DFO holds and each dataset's documentation.
 SOURCES = "sources"
 
-# The reply when this deployment serves no Skills API or no dfo-faq.
-CANNOT_DESCRIBE_DFO = (
-    "I can't describe the Development Finance Observatory on this deployment, "
-    "because its description is not published here. I can still look up data for you."
-)
-# The reply when the read did not complete, or the reply drafted from it came
-# back empty. Asking again can succeed.
+# The reply when the packaged description could not be read.
 DFO_FAQ_NOT_READ = (
     "I couldn't read the description of the Development Finance Observatory just "
     "now. Please ask again in a moment."
 )
-# Refusals that mean this deployment does not serve dfo-faq at all.
-_NOT_SERVED = frozenset({"capability_unavailable", "skill_not_found"})
-
-
-@dataclass(frozen=True)
-class DfoFaqUnavailable:
-    """dfo-faq could not be read; `reply` is what to say in its place."""
-
-    reply: str
-
-
-async def read_dfo_faq(surface: ToolSurface | None) -> str | DfoFaqUnavailable:
-    """dfo-faq's body, or why it could not be read.
-
-    A deployment with no surface, no Skills API or no dfo-faq answers
-    `CANNOT_DESCRIBE_DFO`. Any other refusal, or a call that never
-    completed, answers `DFO_FAQ_NOT_READ`, as the planner's skill tool
-    answers a call that did not complete with a sentence and carry on.
-    """
-    if data_settings().use_bundled_skills:
-        try:
-            return read_bundled_dfo_faq()
-        except (OSError, UnicodeError) as exc:
-            logger.warning("bundled dfo-faq could not be read: %s", exc)
-            return DfoFaqUnavailable(DFO_FAQ_NOT_READ)
-    if surface is None:
-        return DfoFaqUnavailable(CANNOT_DESCRIBE_DFO)
-    try:
-        result = await surface.call_tool(op=GET_SKILL, arguments={"skill_id": DFO_FAQ_SKILL_ID})
-    except ToolSurfaceUnavailableError as exc:
-        logger.warning("get_skill(%s) did not complete: %s", DFO_FAQ_SKILL_ID, exc)
-        return DfoFaqUnavailable(DFO_FAQ_NOT_READ)
-    if not result.is_error:
-        return result.text
-    code = refusal_code(result.structured_content)
-    logger.warning("get_skill(%s) refused %s: %s", DFO_FAQ_SKILL_ID, code, result.text)
-    return DfoFaqUnavailable(CANNOT_DESCRIBE_DFO if code in _NOT_SERVED else DFO_FAQ_NOT_READ)
 
 
 async def read_counts() -> str:
@@ -108,11 +61,8 @@ async def read_counts() -> str:
 
 
 __all__ = [
-    "CANNOT_DESCRIBE_DFO",
     "DFO_FAQ_NOT_READ",
-    "DfoFaqUnavailable",
     "read_counts",
-    "read_dfo_faq",
 ]
 
 
@@ -196,9 +146,8 @@ def build_get_skill(ctx: ToolContext) -> FunctionType:
     return get_skill
 
 
-def build_explain_dfo(ctx: ToolContext) -> FunctionType:
-    """The orchestrator's `explain_dfo` tool over `ctx`."""
-    dfo_faq_surface = ctx.dfo_faq_surface
+def build_explain_dfo() -> FunctionType:
+    """The orchestrator's `explain_dfo` tool."""
 
     async def explain_dfo() -> dict[str, Any]:
         """What the Development Finance Observatory is and what this assistant
@@ -207,23 +156,23 @@ def build_explain_dfo(ctx: ToolContext) -> FunctionType:
         own description and `counts`, its whole-catalogue totals; quote a
         count only from `counts`. Or returns an error saying why the
         description could not be read, which you pass on plainly."""
-        faq, counts = await asyncio.gather(read_dfo_faq(dfo_faq_surface), read_counts())
-        if isinstance(faq, DfoFaqUnavailable):
-            if faq.reply == CANNOT_DESCRIBE_DFO:
-                return failed(HarnessCode.TOOL_NOT_CONFIGURED, faq.reply)
+        try:
+            faq = read_bundled_dfo_faq()
+        except (OSError, UnicodeError) as exc:
+            logger.warning("bundled dfo-faq could not be read: %s", exc)
             return failed(
                 HarnessCode.TRANSIENT_UNAVAILABLE,
-                faq.reply,
+                DFO_FAQ_NOT_READ,
                 retry_mode=RetryMode.RETRY_AFTER_DELAY,
             )
-        return {"explainer": faq, "counts": counts}
+        return {"explainer": faq, "counts": await read_counts()}
 
     return explain_dfo
 
 
 def build_sources(ctx: ToolContext) -> FunctionType:
     """The orchestrator's `sources` tool over `ctx`."""
-    dfo_faq_surface = ctx.dfo_faq_surface
+    sources_surface = ctx.sources_surface
 
     async def sources(
         call: OrchestratorCall,
@@ -248,7 +197,7 @@ def build_sources(ctx: ToolContext) -> FunctionType:
         is, who publishes it, its coverage and how DFO transforms it. Or
         returns an error saying why it could not be read, which you pass on
         plainly."""
-        if dfo_faq_surface is None:
+        if sources_surface is None:
             return failed(
                 HarnessCode.TOOL_NOT_CONFIGURED, "the source catalogue is not available here"
             )
@@ -259,7 +208,7 @@ def build_sources(ctx: ToolContext) -> FunctionType:
             return spent
         arguments = {} if ref is None else {"ref": ref}
         try:
-            result = await dfo_faq_surface.call_tool(op=SOURCES, arguments=arguments)
+            result = await sources_surface.call_tool(op=SOURCES, arguments=arguments)
         except ToolSurfaceUnavailableError as exc:
             logger.warning("orchestrator sources(%s) did not complete: %s", arguments, exc)
             if not exc.retryable:

@@ -42,7 +42,6 @@ from common.materialisation.stores.memory import InMemoryMaterialisationStore
 from common.service.call_limit import CallDeadline, use_call_deadline
 from common.service.caller import CALLER_HEADER, CALLER_PRINCIPAL_HEADER, supplied_caller
 from common.service.lifecycle import LIFECYCLE
-from common.service.settings import Readers, readers
 from testkit.stub_transport import StubTransport
 from testkit.v2_contract import dataset_created, problem_response, version_facts
 
@@ -97,10 +96,8 @@ _APIS_UNREAD = RecordVerdict(verdict=Verdict.RETRY, service="dfo-apis")
 _AS_GIVEN = RecordVerdict(verdict=Verdict.SEND_AS_GIVEN)
 
 
-async def _verdict(ref: FrameRef = _FRAME, *, v2_enabled: bool = False) -> RecordVerdict:
-    return await frame_verdict(
-        ref.spec_id, ref.content_version, logger=_LOGGER, v2_enabled=v2_enabled
-    )
+async def _verdict(ref: FrameRef = _FRAME) -> RecordVerdict:
+    return await frame_verdict(ref.spec_id, ref.content_version, logger=_LOGGER)
 
 
 def _named(**members: Any) -> httpx2.Response:
@@ -160,9 +157,8 @@ def _no_lookup_left() -> Iterator[None]:
         ("service_unavailable", _APIS_UNREAD),
     ],
 )
-@pytest.mark.parametrize("process_native", [False, True])
-async def test_a_v2_version_problem_never_reaches_a_legacy_reader(
-    store: InMemoryMaterialisationStore, code: str, expected: RecordVerdict, process_native: bool
+async def test_a_version_problem_is_the_verdict_of_one_read(
+    store: InMemoryMaterialisationStore, code: str, expected: RecordVerdict
 ) -> None:
     version_path = f"/v2/datasets/{_FRAME.spec_id}/versions/{_FRAME.content_version}"
     paths: list[str] = []
@@ -180,10 +176,9 @@ async def test_a_v2_version_problem_never_reaches_a_legacy_reader(
         )
     )
 
-    readers.set(Readers(native=process_native))
     with lookups_for_call():
-        assert await _verdict(v2_enabled=not process_native) == expected
-        assert await _verdict(v2_enabled=True) == expected
+        assert await _verdict() == expected
+        assert await _verdict() == expected
     assert paths == [version_path]
 
 
@@ -204,7 +199,7 @@ async def test_v2_record_lookup_refuses_a_version_response_for_a_different_pair(
             max_attempts=1,
         )
     )
-    assert await _verdict(v2_enabled=True) == RecordVerdict(
+    assert await _verdict() == RecordVerdict(
         verdict=Verdict.UNDECODABLE, reason="version_unverified"
     )
     assert paths == [asked]

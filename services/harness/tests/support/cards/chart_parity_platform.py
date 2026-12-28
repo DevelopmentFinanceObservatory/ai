@@ -479,7 +479,6 @@ _TEST_TIMING = {
 
 def _replay_chart_facts(monkeypatch: pytest.MonkeyPatch, replayed: Platform) -> None:
     async def exact_timing(client: UpstreamClient, ref: FrameRef) -> FrameTiming:
-        assert client.api_readers.native
         pair = (ref.spec_id, ref.content_version)
         assert pair in _TEST_TIMING, f"chart parity has no timing control for {ref}"
         periods, window = _TEST_TIMING[pair]
@@ -510,11 +509,9 @@ def _replay_chart_facts(monkeypatch: pytest.MonkeyPatch, replayed: Platform) -> 
     async def typed_nodes(
         client: UpstreamClient, dcids: list[str]
     ) -> list[node_lookup.NodeOutcome]:
-        assert client.api_readers.native
         return recorded_nodes(dcids)
 
     async def labels(dcids: list[str]) -> list[dict[str, Any]]:
-        assert runner_holder.get().api_readers.native
         return [node.model_dump(mode="json") for node in recorded_nodes(dcids)]
 
     monkeypatch.setattr(rolling_cards, "read_frame_timing", exact_timing)

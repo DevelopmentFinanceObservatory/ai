@@ -52,7 +52,7 @@ from data_mcp.upstream.graph_wire import (
 )
 from data_mcp.upstream.holder import get_client
 
-# The batch limit of the native and rollback node routes.
+# The batch limit of the node routes.
 _MAX_DCIDS_PER_REQUEST = 50
 
 HeldNode = (

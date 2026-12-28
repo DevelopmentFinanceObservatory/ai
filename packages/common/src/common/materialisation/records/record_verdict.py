@@ -54,13 +54,12 @@ from common.materialisation.stores.holder import (
     frame_mint_record,
 )
 from common.service.lifecycle import LIFECYCLE
-from common.service.settings import readers
 
 # The verdict of each frame pair read in the call running now, `None` outside one
 # (`lookups_for_call`). Work several requests join starts with none
 # (`common.service.caller.shared_work_context`), since the call that started it
 # cancels its reads when it ends.
-call_verdicts: ContextVar[dict[tuple[str, str, bool], asyncio.Task[Any]] | None] = ContextVar(
+call_verdicts: ContextVar[dict[tuple[str, str], asyncio.Task[Any]] | None] = ContextVar(
     "record_verdicts_for_call", default=None
 )
 
@@ -170,9 +169,9 @@ def verdict_of(outcome: RecordOutcome) -> RecordVerdict:
 
 @contextmanager
 def lookups_for_call() -> Generator[None]:
-    """Keep the verdict of each pair and rollout mode for the enclosing call. Readers
-    using the same mode, including a rebuild or in-process child call, share the read
-    even if a record write happens meanwhile. Inside an enclosing call it keeps that
+    """Keep the verdict of each pair for the enclosing call. Its readers, a
+    rebuild or in-process child call included, share the read even if a record write
+    happens meanwhile. Inside an enclosing call it keeps that
     call's verdicts. On leaving the outermost, a read still running, which only a reader
     that stopped waiting leaves, is cancelled and handed to the process lifecycle
     (`common.service.lifecycle.LIFECYCLE`). A read handed over before the shutdown's
@@ -182,7 +181,7 @@ def lookups_for_call() -> Generator[None]:
     if call_verdicts.get() is not None:
         yield
         return
-    held: dict[tuple[str, str, bool], asyncio.Task[RecordVerdict]] = {}
+    held: dict[tuple[str, str], asyncio.Task[RecordVerdict]] = {}
     token = call_verdicts.set(held)
     try:
         with saved_references_for_call():
@@ -195,27 +194,20 @@ def lookups_for_call() -> Generator[None]:
 
 
 async def frame_verdict(
-    spec_id: str, content_version: str, *, logger: logging.Logger, v2_enabled: bool = False
+    spec_id: str, content_version: str, *, logger: logging.Logger
 ) -> RecordVerdict:
     """The verdict of reading the record of the frame `{spec_id, content_version}`
     (`holder.frame_mint_record`), or the one read earlier in the call
     (`lookups_for_call`). A failed read is logged on `logger`, the first reader's own."""
-    v2_enabled = readers().native or v2_enabled
     held = call_verdicts.get()
     if held is None:
-        return verdict_of(
-            await frame_mint_record(spec_id, content_version, logger=logger, v2_enabled=v2_enabled)
-        )
-    pair = (spec_id, content_version, v2_enabled)
+        return verdict_of(await frame_mint_record(spec_id, content_version, logger=logger))
+    pair = (spec_id, content_version)
     read = held.get(pair)
     if read is None:
 
         async def first() -> RecordVerdict:
-            return verdict_of(
-                await frame_mint_record(
-                    spec_id, content_version, logger=logger, v2_enabled=v2_enabled
-                )
-            )
+            return verdict_of(await frame_mint_record(spec_id, content_version, logger=logger))
 
         read = held[pair] = asyncio.ensure_future(first())
     # A reader that stops waiting leaves the read to the others.

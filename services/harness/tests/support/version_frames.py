@@ -15,7 +15,6 @@ from common.materialisation.frame_ref import FrameRef
 from common.materialisation.stores.holder import set_store
 from common.materialisation.stores.memory import InMemoryMaterialisationStore
 from common.materialisation.trace import MaterialisationTrace
-from common.service.settings import Readers
 from testkit.derives import APIS, RecordedDerives, recording
 from testkit.stub_transport import StubTransport
 from testkit.v2_contract import problem_response
@@ -45,7 +44,7 @@ def _runner(request: httpx2.Request) -> httpx2.Response:
 
 @asynccontextmanager
 async def recorded_version_frames(
-    *, v2_graph_enabled: bool = False, live_refresh_principal: str | None = None
+    *, live_refresh_principal: str | None = None
 ) -> AsyncIterator[RecordedDerives]:
     """dfo-apis for the verbs, over a frame store that holds `AID_FRAME` and `TOTALS_FRAME`."""
     recorded = RecordedDerives()
@@ -71,8 +70,7 @@ async def recorded_version_frames(
             read_timeout_s=5.0,
             caller_principal=None,
             auth=_no_token,
-            live_refresh_principal="live-refresh" if v2_graph_enabled else None,
-            api_readers=Readers(native=v2_graph_enabled),
+            live_refresh_principal="live-refresh",
             transport=StubTransport(_runner, apis=APIS),
         )
     )

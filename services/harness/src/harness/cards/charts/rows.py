@@ -3,10 +3,8 @@ process's row budget, and the facts a chart's placement takes from them.
 
 `frame_work` and `read_frame` run a pass over one frame's rows under the row
 budget. A saved frame certified earlier in the call reads its exact v2 version.
-With v2 disabled, an `ops_` frame reads the analysis runner's artifact
-(`harness.cards.frames.legacy.derived`). Each read records a `frame.read` span.
-Inside `frame_reads_once` a legacy artifact is fetched once and a frame that
-fails for good is not read again.
+Each read records a `frame.read` span. Inside `frame_reads_once` a frame that fails for
+good is not read again.
 
 `placement_facts` reads a frame once and gives what a chart's placement needs
 of its rows (`PlacementFacts`): the select that names every series, the cut to
@@ -50,7 +48,6 @@ from common.mcp.meta_keys import REFUSAL_META_KEY
 from common.mcp.refusal import RetryMode
 from common.service.call_limit import CallDeadline, current_call_deadline
 from common.service.row_budget import RowBudgetExhausted, RowClaim, row_budget
-from common.service.settings import readers
 from common.telemetry.tracing import work_span
 from data_mcp.get_data.saved_rows import read_saved_rows
 from data_mcp.settings import settings as data_settings
@@ -237,23 +234,20 @@ async def read_frame[T](
 
     A saved pair reads its certified version from the store or v2 artifact. Standalone
     reads certify archived calculations, and certify a historical rendering when the
-    local store lacks its rows. With v2 disabled the analysis runner remains the authority
-    for `ops_` files. Decoding and work run off
-    the event loop, and the budget covers work that outlasts its caller.
+    local store lacks its rows. Decoding and work run off the event loop, and the budget
+    covers work that outlasts its caller.
     """
     pair = _pair(ref)
     canonical = certified_saved_frame(*pair)
     derived = pair[0].startswith(OP_SPEC_HASH_PREFIX)
-    native = readers().native
     if canonical is not None:
         claimed = await _read_certified(canonical, required_columns=required_columns)
-    elif derived and native:
+    elif derived:
         claimed = await _read_archived_rows(pair, required_columns=required_columns)
     else:
-        find = _open_stored
-        claimed = await _read_span(ref, find, kind="derived" if derived else "stored")
-        if native and isinstance(claimed, FrameUnread) and claimed.reason == "not_held":
-            record = await frame_verdict(*pair, logger=logger, v2_enabled=True)
+        claimed = await _read_span(ref, _open_stored, kind="stored")
+        if isinstance(claimed, FrameUnread) and claimed.reason == "not_held":
+            record = await frame_verdict(*pair, logger=logger)
             if record.needs_saved_reference:
                 claimed = await _read_archived_rows(pair, required_columns=required_columns)
     if isinstance(claimed, FrameUnread):

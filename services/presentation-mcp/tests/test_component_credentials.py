@@ -28,7 +28,6 @@ from common.service.caller import (
     set_supplied_end_caller,
     set_supplied_turn,
 )
-from common.service.settings import Readers
 from presentation_mcp.assembler.client import PlatformAssembler
 from presentation_mcp.assembler.contract import (
     AdmittedRelease,
@@ -131,7 +130,6 @@ _DRAWING_PATH = f"/internal/presentation/components/{_COMPONENT}/drawing"
 def _client(
     handler: Any,
     *,
-    enabled: bool = True,
     drawings: list[httpx2.Request] | None = None,
     site_origin: str | None = _SITE,
 ) -> PlatformAssembler:
@@ -156,7 +154,6 @@ def _client(
 
     return PlatformAssembler(
         settings=Settings(
-            api_readers=Readers(native=enabled),
             dfo_caller_principal=SecretStr("relay"),
             datasets_first_party_principal="legacy-publisher",
             live_refresh_principal=SecretStr(_LIVE_PRINCIPAL),
@@ -708,7 +705,6 @@ async def test_a_first_party_read_with_no_live_principal_refuses_before_any_call
     client = _client(reply)
     # Settings refuse this configuration at startup.
     client._live_refresh_principal = None
-    client._readers = Readers(native=True)
     async with client:
         try:
             answered = await read(client)
@@ -845,7 +841,6 @@ async def _public_creates(
     *,
     times: int = 1,
     release: str = "2026.8.0",
-    enabled: bool = True,
     answer: Callable[[httpx2.Request], httpx2.Response | None] = lambda _request: None,
 ) -> tuple[list[httpx2.Request], list[WriteReply | Refusal]]:
     """The requests and replies of `times` content-keyed creates of `intent`, the form
@@ -866,7 +861,7 @@ async def _public_creates(
     limits = ChartLimits(
         line_chart_series=8, series_per_component=24, table_rows=2000, points_per_series=500
     )
-    async with _client(reply, drawings=[], enabled=enabled) as client:
+    async with _client(reply, drawings=[]) as client:
         set_assembler(client, AdmittedRelease(catalog_version=release, limits=limits))
         set_supplied_caller("ip:" + "a" * 32)
         try:
@@ -2005,7 +2000,7 @@ async def test_a_bare_spec_with_no_v2_head_refuses_without_trying_rollback(
         assert request.url.path == asked
         return httpx2.Response(200, json=dataset(_DATASET))
 
-    async with _client(reply, enabled=True) as client:
+    async with _client(reply) as client:
         bare = {"spec_id": _DATASET}
         written = (
             await client.create_component(
@@ -2026,7 +2021,7 @@ async def test_unmapped_analysis_source_refuses_without_trying_rollback() -> Non
         assert request.url.path == _reference(derived)
         return problem_response("version_unknown")
 
-    async with _client(reply, enabled=True) as client:
+    async with _client(reply) as client:
         read = await client.create_component(
             intent={**_INTENT, "frame_ref": derived}, caller=Caller.FIRST_PARTY
         )
@@ -2061,7 +2056,6 @@ async def test_native_workload_proof_and_visitor_ownership_coexist() -> None:
 
     transport = StubTransport(reply, apis=Settings().dfo_apis_url)
     config = Settings(
-        api_readers=Readers(native=True),
         dfo_caller_principal=SecretStr("relay"),
         datasets_first_party_principal="legacy-publisher",
         live_refresh_principal=SecretStr("legacy-refresh"),

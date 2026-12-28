@@ -108,8 +108,7 @@ class Settings(BaseServiceSettings):
     `dfo_apis_url` (`DFO_APIS_URL`) is the origin of dfo-apis, which the planner's
     stated-scope reader (`harness.wiring.build_stated_scope_reader`) calls. The reader
     uses the publish grant (`DATASETS_FIRST_PARTY_PRINCIPAL`) on
-    `POST /internal/search/stated-scope` with `V2_GRAPH_ENABLED`, and on the public
-    `/api/search/stated-scope-read` route with the switch off.
+    `POST /internal/search/stated-scope`.
     `database_url` and the `session_store_*` fields together select the
     harness's Postgres database (`harness.db.engine.build_database`), which
     holds the studio's conversations: no database when none of them is set

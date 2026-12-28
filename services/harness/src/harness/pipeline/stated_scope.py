@@ -47,8 +47,7 @@ from __future__ import annotations
 import asyncio
 import copy
 import logging
-import time
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import Any, Final, NamedTuple, Protocol
@@ -182,39 +181,14 @@ class StatedScopeReader(Protocol):
 # none: it reads any text it is given, and refuses a request outside its bounds 400.
 _NOT_SERVED_STATUS = 404
 
-# The door Search's capabilities document lists when the apis serves the route.
-_STATED_SCOPE_DOOR = "stated_scope"
-
-# How long the reader keeps the capabilities document's answer on whether the route
-# is served. Short, so a process sees an apis release or rollback within a minute.
-_DOORS_TTL_S = 60.0
-
 
 class ApisStatedScopeReader:
     """`StatedScopeReader` over dfo-apis' route, through `LiveApisClient`.
 
-    An internal 404 reaches the planner as a refusal. On a rollback route a 404
-    reads as the route not served only when Search's capabilities
-    document is read and lists no live `stated_scope` door, as an apis deployed before
-    the route does. That answer is kept for `_DOORS_TTL_S` by `clock`. A 404 the document
-    does not explain, such as a wrong or retired `DFO_APIS_URL` answers, and a document
-    that cannot be read, raise the route's own `LiveApisError`. The reader logs a warning
-    when it first finds the route not served, and again only after a read has succeeded
-    since, so a process reading an apis without the route logs it once."""
+    A refusal, a 404 included, reaches the planner as the route's own `LiveApisError`."""
 
-    def __init__(
-        self,
-        client: LiveApisClient,
-        *,
-        first_party: bool = False,
-        clock: Callable[[], float] = time.monotonic,
-    ) -> None:
+    def __init__(self, client: LiveApisClient) -> None:
         self._client = client
-        self._first_party = first_party
-        self._clock = clock
-        self._served: bool | None = None
-        self._served_expires = float("-inf")
-        self._not_served_logged = False
 
     async def __call__(self, texts: Sequence[str]) -> Sequence[TextReading]:
         """Search's readings of `texts`, in order."""
@@ -237,13 +211,11 @@ def apis_stated_scope_reader(
     *,
     base_url: str,
     first_party_principal: str | None = None,
-    first_party: bool = False,
 ) -> ApisStatedScopeReader:
     """The reader of dfo-apis at `base_url` (`DFO_APIS_URL`), with the Cloud Run ID
     token `common.apis.auth.apis_auth_provider` mints.
 
-    Native and first-party rollback calls need the publish grant. A missing
-    principal raises `LiveApisNotConfigured`."""
+    Each call needs the publish grant, so a missing principal raises `LiveApisNotConfigured`."""
     return ApisStatedScopeReader(
         LiveApisClient(
             base_url=base_url,
@@ -251,8 +223,7 @@ def apis_stated_scope_reader(
             auth=apis_auth_provider(base_url=base_url),
             read_timeout_s=_READ_TIMEOUT_S,
             max_attempts=_READ_ATTEMPTS,
-        ),
-        first_party=first_party,
+        )
     )
 
 

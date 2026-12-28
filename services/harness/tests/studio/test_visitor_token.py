@@ -22,7 +22,6 @@ from common.service.caller import (
     shared_work_context,
     vouched_caller_headers,
 )
-from common.service.settings import Readers
 from fastapi import FastAPI
 from fastapi.responses import JSONResponse
 from harness.settings import Settings
@@ -143,7 +142,6 @@ async def test_only_a_request_that_sends_no_sign_in_makes_a_component_with_no_ow
         set_supplied_caller(conversation_caller("test"))
         async with PlatformAssembler(
             settings=PresentationSettings(
-                api_readers=Readers(native=True),
                 dfo_caller_principal=SecretStr("relay"),
                 live_refresh_principal=SecretStr("live-refresh"),
             ),
@@ -198,7 +196,6 @@ async def test_studio_component_uses_address_only_for_a_visitor_with_no_sign_in(
         turn_route.name_callers(principal, conversation_id, account if enforced else None)
         async with PlatformAssembler(
             settings=PresentationSettings(
-                api_readers=Readers(native=True),
                 dfo_caller_principal=SecretStr("relay"),
                 live_refresh_principal=SecretStr("live-refresh"),
             ),

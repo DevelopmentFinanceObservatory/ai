@@ -24,8 +24,8 @@ Each store is keyed by the content of the call, so the same call returns the sam
 id and adds nothing new: the tool is idempotent. None changes or removes anything a
 caller already holds, so none is destructive.
 
-`STORES_NEW_PUBLIC_COPIES` labels `chart` and `run_steps` where dfo-apis stores their
-components through `/v2/components` (`V2_COMPONENTS_ENABLED`). It answers the same create
+`STORES_NEW_PUBLIC_COPIES` labels `chart` and `run_steps`, whose components dfo-apis
+stores through `/v2/components`. It answers the same create
 with the component it stored for 24 hours, and stores another after that, so the tool is
 not idempotent.
 

@@ -38,7 +38,6 @@ from common.mcp.meta_keys import DIGEST_LISTS_META_KEY
 from common.moves.jev import jev_settings
 from common.reading.breakdown_labels import NODES_READ_TIMEOUT_S
 from common.service.call_limit import CallDeadline
-from common.service.settings import Readers
 from dfo_client_contract.analysis_summary import LIST_CAP
 from fastmcp.tools import ToolResult
 from testkit.identity_v2 import made, vector
@@ -137,7 +136,6 @@ def _install(
     *,
     principal: str | None = None,
     nodes: Mapping[str, Mapping[str, Any]] | httpx2.Response | None = None,
-    v2_graph_enabled: bool = False,
 ) -> _Runner:
     runner = _Runner(answer, nodes={} if nodes is None else nodes)
     runner_holder.set(
@@ -148,7 +146,6 @@ def _install(
             caller_principal=principal,
             auth=_no_token,
             transport=StubTransport(runner.handle, apis="http://runner.test"),
-            api_readers=Readers(native=v2_graph_enabled),
         )
     )
     return runner
@@ -333,7 +330,7 @@ async def test_a_v2_version_lookup_failure_never_runs_legacy_analysis(
             httpx2.Response(403), reason="The gateway refused the service credentials."
         ),
     )
-    runner = _install(_problem(422, "op_spec_invalid"), v2_graph_enabled=True)
+    runner = _install(_problem(422, "op_spec_invalid"))
 
     result = await verbs.aggregate(frame_ref=_FRAME, aggregation="sum")
 
@@ -407,17 +404,17 @@ async def test_an_op_spec_that_does_not_validate_refuses_before_any_call(
 @pytest.mark.parametrize(
     ("call", "argument"),
     [
-        (lambda: verbs.aggregate(frame_ref={"spec_id": _OPS}, aggregation="sum"), "frame_ref"),
+        (lambda: verbs.aggregate(frame_ref={"spec_id": "ops_x"}, aggregation="sum"), "frame_ref"),
         (
             lambda: verbs.aggregate(frame_ref={"spec_id": "x" * 100_000}, aggregation="sum"),
             "frame_ref",
         ),
         (
-            lambda: verbs.compare(frame_ref=_FRAME, right_frame_ref={"spec_id": _OPS}),
+            lambda: verbs.compare(frame_ref=_FRAME, right_frame_ref={"spec_id": "ops_x"}),
             "right_frame_ref",
         ),
         (
-            lambda: verbs.share_of(frame_ref=_FRAME, denominator_frame_ref={"spec_id": _OPS}),
+            lambda: verbs.share_of(frame_ref=_FRAME, denominator_frame_ref={"spec_id": "ops_x"}),
             "denominator_frame_ref",
         ),
     ],
@@ -488,7 +485,7 @@ async def test_a_bare_spec_id_naming_a_v2_dataset_is_derived_with_no_runner_call
     store: InMemoryMaterialisationStore,
 ) -> None:
     """The verb asks for the native dataset's latest version."""
-    runner = _install(_reading_spec, v2_graph_enabled=True)
+    runner = _install(_reading_spec)
     runner.v2_datasets.add(_SPEC)
     derived = _refusing_derives()
     result = await verbs.aggregate(frame_ref={"spec_id": _SPEC}, aggregation="sum")
@@ -501,7 +498,6 @@ async def test_a_bare_spec_id_naming_a_v2_dataset_is_derived_with_no_runner_call
 
 async def test_an_unknown_bare_id_refuses_in_v2_mode() -> None:
     runner = _install(_reading_spec)
-    runner_holder.get().api_readers = Readers(native=True)
 
     result = await verbs.aggregate(frame_ref={"spec_id": _SPEC}, aggregation="sum")
 
@@ -594,7 +590,6 @@ async def test_saved_calculation_inputs_are_pinned_to_the_certified_version(
     store: InMemoryMaterialisationStore,
 ) -> None:
     runner = _install(_reading_spec)
-    runner_holder.get().api_readers = Readers(native=True)
     frame = FrameRef(**old)
     if old == _FRAME:
         await store.put_mint_record(
@@ -622,18 +617,16 @@ async def test_saved_calculation_inputs_are_pinned_to_the_certified_version(
         transport=StubTransport(reply, apis="http://apis.test"),
     ) as client:
         derived_apis_holder.set(DerivedApis(client=client, max_rows=10, timeout_s=5.0))
-        placed, refused = await runner_frames._placed(frame, newest=())
+        placed = await runner_frames._placed(frame, newest=())
     if missing:
-        assert placed is None
-        assert isinstance(refused, ToolRefusal)
-        refusal = _structured(to_tool_result(refused))
+        assert isinstance(placed, ToolRefusal)
+        refusal = _structured(to_tool_result(placed))
         assert refusal["code"] == "frame_not_held"
         assert refusal["upstream_code"] == "version_unknown"
         assert refusal["fix"]["spec_id"] == frame.spec_id
         assert refusal["fix"]["content_version"] == frame.content_version
     else:
         assert placed == SavedRead(source)
-        assert refused is None
     assert paths == [reference]
     assert runner.requests == []
 
@@ -663,23 +656,20 @@ async def test_a_bare_ops_alias_only_follows_its_same_origin_canonical_redirect(
         read_timeout_s=5.0,
         caller_principal=None,
         auth=_no_token,
-        api_readers=Readers(native=True),
         transport=StubTransport(reply, apis="http://runner.test"),
     )
     runner_holder.set(runner)
     try:
-        read, refused = await runner_frames._placed(runner_frames.newest_ref(_OPS), newest=(_OPS,))
+        read = await runner_frames._placed(runner_frames.newest_ref(_OPS), newest=(_OPS,))
     finally:
         await runner.aclose()
     if succeeds:
         assert isinstance(read, Mapping)
         assert read["id"] == _OTHER_SPEC
-        assert refused is None
         assert paths == [_V2_DATASETS + _OPS, _V2_DATASETS + _OTHER_SPEC]
     else:
-        assert read is None
-        assert isinstance(refused, ToolRefusal)
-        assert _structured(to_tool_result(refused))["upstream_code"] == "response_invalid"
+        assert isinstance(read, ToolRefusal)
+        assert _structured(to_tool_result(read))["upstream_code"] == "response_invalid"
         assert paths == [_V2_DATASETS + _OPS]
 
 
@@ -718,7 +708,6 @@ async def test_a_certified_calculation_source_refuses_to_change_its_pair(route: 
 
 async def test_an_unmapped_registered_bare_spec_refuses_in_v2_mode() -> None:
     runner = _install(_reading_spec)
-    runner_holder.get().api_readers = Readers(native=True)
     runner.v2_answer = httpx2.Response(200, json=dataset(_SPEC))
 
     result = await verbs.aggregate(frame_ref={"spec_id": _SPEC}, aggregation="sum")
@@ -765,7 +754,9 @@ async def test_bare_spec_ids_are_placed_at_once_and_the_first_refusal_is_given(
 async def test_a_bare_spec_id_is_one_path_segment_of_the_route_6_read() -> None:
     runner = _install(_reading_spec)
 
-    assert await runner_frames._v2_dataset("spec_a/../b", v2_enabled=False) is None
+    refused = await runner_frames._v2_dataset("spec_a/../b")
+
+    assert isinstance(refused, ToolRefusal)
 
     assert runner.v2_reads == [_V2_DATASETS + "spec_a%2F..%2Fb"]
 
@@ -825,7 +816,6 @@ async def test_the_typed_node_batch_is_read_under_the_live_refresh_principal() -
             caller_principal=None,
             auth=_workload,
             live_refresh_principal="live-refresh-principal",
-            api_readers=Readers(native=True),
             transport=StubTransport(handle, apis="http://runner.test"),
         )
     )
@@ -849,7 +839,6 @@ async def test_a_typed_node_batch_with_no_principal_is_refused_before_it_is_sent
             read_timeout_s=7.0,
             caller_principal=None,
             auth=_no_token,
-            api_readers=Readers(native=True),
             transport=StubTransport(
                 lambda request: reads.append(request) or httpx2.Response(500),
                 apis="http://runner.test",
@@ -879,7 +868,6 @@ async def test_a_refused_graph_names_read_can_be_repeated_when_its_problem_says_
             caller_principal=None,
             auth=_no_token,
             live_refresh_principal="live-refresh-principal",
-            api_readers=Readers(native=True),
             transport=StubTransport(
                 lambda _request: problem_response(code), apis="http://runner.test"
             ),

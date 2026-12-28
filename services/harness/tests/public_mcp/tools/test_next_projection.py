@@ -29,7 +29,6 @@ from common.moves.rules import (
     tier_one_line,
 )
 from common.service.logging import JSON_FIELDS
-from common.service.settings import Readers, readers
 from fastmcp import Client
 from harness.public_mcp.catalogue import MACROS, OPS, Catalogue, read_catalogue
 from harness.public_mcp.combined import CHILDREN, build_combined_mcp
@@ -599,7 +598,6 @@ _RAW = [{"op": "growth"}, "aggregate", "compare", "rank", "share_of", "filter", 
 
 
 async def test_a_version_with_no_verified_file_facts_offers_the_verbs(catalogue: Catalogue) -> None:
-    readers.set(Readers(native=True))
     frame = FrameFacts(frame_ref=FrameRef.model_validate(RENDERING), rows=240, move_facts=_CARRIED)
     carried = frame_moves(moves_meta(frame))
     assert carried is not None
@@ -756,7 +754,6 @@ async def test_a_returned_frames_line_reads_the_facts_a_later_call_reads(
 ) -> None:
     """The plan uses its own facts. A later call cannot read a v1 file for this pair."""
     monkeypatch.setenv("LIVE_REFRESH_PRINCIPAL", "refresh")
-    readers.set(Readers(native=True))
     noted = _NoteSchema.of(catalogue)
     frame = _frame_of("a")
     requested = apis({})

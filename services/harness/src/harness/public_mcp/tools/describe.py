@@ -48,7 +48,6 @@ from typing import Any, override
 from common.apis.components import COMPONENT_ID
 from common.mcp.echoed_text import truncate_value
 from common.mcp.refusal import RetryMode
-from common.service.settings import readers
 from fastmcp.tools.base import Tool, ToolResult
 from mcp.types import TextContent, ToolAnnotations
 from presentation_mcp.assembler.refusals import COMPONENT_ID_PATTERN
@@ -149,7 +148,7 @@ async def _documentation_or(
 
 
 def _native_component(ref: str) -> bool:
-    return bool(readers().native and COMPONENT_ID.fullmatch(ref))
+    return COMPONENT_ID.fullmatch(ref) is not None
 
 
 def _refused_form(ref: str | list[str] | Mapping[str, Any]) -> OpResult | None:

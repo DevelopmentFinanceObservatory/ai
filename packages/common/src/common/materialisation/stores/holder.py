@@ -39,7 +39,6 @@ from common.materialisation.trace import (
     StoredFrameTrace,
 )
 from common.service.holder import Holder
-from common.service.settings import readers
 
 logger = logging.getLogger(__name__)
 
@@ -89,7 +88,7 @@ class RecordUndecodable:
 
 
 async def frame_mint_record(
-    spec_id: str, content_version: str, *, logger: logging.Logger, v2_enabled: bool = False
+    spec_id: str, content_version: str, *, logger: logging.Logger
 ) -> NamedRecord | StoreUnread | RecordUndecodable:
     """The mint record of the frame `{spec_id, content_version}`, or what says it has
     none.
@@ -99,11 +98,9 @@ async def frame_mint_record(
     which asks `version_of` of the record's dataset pair and writes none for a `/v2`
     version or a pair it cannot read, so a stored record decides first, whether or not the store holds the frame, with no dfo-apis call.
     Without one, the version lookup identifies any `/v2` version the pair names.
-    Under v2, an old frame can be certified by the exact reference route. With the
-    rollout off, a miss can reach the original renderings route:
+    An old frame can be certified by the exact reference route:
 
-    - the `MintRecord` the store keeps, or the one dfo-apis names
-      (`records.legacy.named_record`);
+    - the `MintRecord` the store keeps;
     - `FrameNotNamed` with its `version` for a pair with no record that stands for a
       `/v2` version (`version_of`);
     - `FrameNotNamed` for an `ops_` pair, a value that is no storable pair, and a pair
@@ -118,12 +115,11 @@ async def frame_mint_record(
     `record_verdict.verdict_of` says what each reader does with each outcome. Only a
     `spec_` pair reads the store, so any other pair builds no default store.
     """
-    v2_enabled = readers().native or v2_enabled
     stored = await stored_mint_record(spec_id, content_version, logger=logger)
     if stored is not None:
         return stored
     ref = FrameRef(spec_id=spec_id, content_version=content_version)
-    version = await _frame_version(ref, logger=logger, v2_enabled=v2_enabled)
+    version = await _frame_version(ref, logger=logger)
     if isinstance(version, VersionUnverified):
         return RecordUndecodable(
             reason="version_unverified", exact_reference_needed=version.exact_reference_needed
@@ -147,18 +143,18 @@ async def version_of(
     no frame of has none, so those ask dfo-apis' version route
     (`record_lookup.served_version`). `StoreUnread` or `NameUnread` for a read a retry
     may mend, logged on `logger`."""
-    version = await _frame_version(ref, logger=logger, v2_enabled=False)
+    version = await _frame_version(ref, logger=logger)
     return None if isinstance(version, FrameNotNamed | VersionUnverified) else version
 
 
 async def _frame_version(
-    ref: FrameRef, *, logger: logging.Logger, v2_enabled: bool
+    ref: FrameRef, *, logger: logging.Logger
 ) -> FrameRef | FrameNotNamed | StoreUnread | NameUnread | VersionUnverified | None:
     trace = await _stored_trace(ref.spec_id, ref.content_version, logger=logger)
     if isinstance(trace, StoreUnread):
         return trace
     if isinstance(trace, MaterialisationTrace) and trace.format_version >= TRACE_FORMAT_VERSION:
-        if v2_enabled and (trace.spec_id, trace.content_version) != (
+        if (trace.spec_id, trace.content_version) != (
             ref.spec_id,
             ref.content_version,
         ):
@@ -168,9 +164,9 @@ async def _frame_version(
             return VersionUnverified()
         if trace.v2_version:
             pair = _dataset_pair(trace, spec_id=ref.spec_id)
-            return VersionUnverified() if pair is None and v2_enabled else pair
+            return VersionUnverified() if pair is None else pair
         return FrameNotNamed(legacy=True)
-    return await served_version(ref, logger=logger, v2_enabled=v2_enabled)
+    return await served_version(ref, logger=logger)
 
 
 async def stored_mint_record(

@@ -77,7 +77,6 @@ from analysis_mcp.opspec.models import (
     with_anchor_key,
 )
 from analysis_mcp.opspec.types import Verb
-from analysis_mcp.runner.derived import runner_holder
 from analysis_mcp.runner.frames import newest_ref, place_level_columns
 from analysis_mcp.runner.pipeline import (
     build_op_spec_or_refusal,
@@ -138,7 +137,7 @@ def frame_ref_incomplete(arguments: Arguments) -> ToolRefusal | None:
         spec_id = _bare(arguments.get(name))
         if spec_id is None or spec_id.startswith("spec_"):
             continue
-        if OPS_ID.fullmatch(spec_id) and runner_holder.get().api_readers.native:
+        if OPS_ID.fullmatch(spec_id):
             continue
         return ToolRefusal.frame_ref_incomplete(argument=name, spec_id=spec_id)
     return None

@@ -51,8 +51,8 @@ class Settings(FrameServiceSettings):
     `live_refresh_principal` (`LIVE_REFRESH_PRINCIPAL`) is the Datasets principal proof
     holding the `refresh` grant, the one the harness process presents to apis' refresh and
     render routes. Every `/internal/` call carries it, the typed node read among them
-    (`common.apis.client.live_refresh_headers`). `api_readers.native` turns that read on, so
-    with it on an unset or blank value fails Settings construction, and so startup.
+    (`common.apis.client.live_refresh_headers`). An unset or blank
+    value fails Settings construction, and so startup.
     """
 
     seed_fixture_frames: bool = False

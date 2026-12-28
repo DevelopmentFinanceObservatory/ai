@@ -34,7 +34,7 @@ A run needs a model key and, to translate and score plans, deployed dev. The eva
 
 1. Start the proxy to dev's dfo-apis, which authenticates as your gcloud account: `just apis-proxy`. It listens on `DFO_APIS_URL` (`http://localhost:8083`). A loopback URL is the only one `--live` accepts.
 1. Put `GOOGLE_API_KEY` in `.env`; `just eval-planner-entry` loads it. The planner reasons at `LOW`, the level it is served at (`PLANNER_THINKING_LEVEL`, default `LOW`); a run at another level is a different experiment and cannot resume or pair with one at `LOW`.
-1. For a live run or recording, set `V2_GRAPH_ENABLED`, `V2_PRESENTATION_ENABLED`, and `V2_COMPONENTS_ENABLED` to `true` in the environment. Supply the development API’s `LIVE_REFRESH_PRINCIPAL`. The process checks the readers and the grant before opening a session.
+1. For a live run or recording, supply the development API’s `LIVE_REFRESH_PRINCIPAL` in the environment. The process checks the grant before opening a session.
 1. Refresh the searches and references on dev, then run against that set:
 
 ```bash
@@ -160,7 +160,7 @@ The two sector-planning cases can replay the archived Graph reads without a mode
 just eval-planner-entry-validate --offline-v2-graph-fixture --only aggregate-health-population-oda-germany-by-sector,aggregate-health-population-oda-kenya-by-sector
 ```
 
-Run `just eval-planner-entry-validate --require-v2-graph-links` before retiring the legacy Graph routes. It checks the stored recordings and referenced answers for v1 Graph `links.documentation` and `links.children`. Run the recording workflow against the paired v2 API with `V2_GRAPH_ENABLED=true` to refresh old responses. Keep the capture source and the captured response bytes together so an old recording remains reproducible.
+Run `just eval-planner-entry-validate --require-v2-graph-links` before retiring the legacy Graph routes. It checks the stored recordings and referenced answers for v1 Graph `links.documentation` and `links.children`. Run the recording workflow against the paired v2 API to refresh old responses. Keep the capture source and the captured response bytes together so an old recording remains reproducible.
 
 ## Live runs on a fresh set
 

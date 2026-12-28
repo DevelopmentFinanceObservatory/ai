@@ -108,7 +108,7 @@ async def test_one_turn_sends_each_child_its_call_for_its_caller_and_turn(
 
     async with (
         running_lifespan(app),
-        recorded_version_frames(v2_graph_enabled=True, live_refresh_principal="refresh"),
+        recorded_version_frames(live_refresh_principal="refresh"),
     ):
         calls = [
             (

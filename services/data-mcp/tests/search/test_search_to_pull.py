@@ -22,7 +22,6 @@ from common.materialisation.frame_codec import (
 )
 from common.materialisation.stores.holder import set_store as set_frame_store
 from common.materialisation.stores.memory import InMemoryMaterialisationStore
-from common.service.settings import Readers
 from data_mcp.get_data import version_path
 from data_mcp.server import mcp
 from data_mcp.upstream import holder as client_holder
@@ -128,9 +127,7 @@ def _routing_handler() -> SyncHandler:
 async def test_no_signed_url_survives_the_full_search_to_pull_sequence() -> None:
     async with _client(
         _routing_handler(),
-        settings=_settings(
-            api_readers=Readers(native=True), live_refresh_principal="offline-refresh"
-        ),
+        settings=_settings(live_refresh_principal="offline-refresh"),
     ) as upstream:
         client_holder.set_client(upstream)
         async with Client(mcp) as client:

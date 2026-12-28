@@ -71,7 +71,6 @@ from evals.planner_entry.entry import (
     search_digest,
     surface_key,
 )
-from evals.planner_entry.live_surface import require_native_readers
 from evals.planner_entry.recordings import (
     RECORDING_SCHEMA,
     RecordingMismatchError,
@@ -289,7 +288,6 @@ async def _proposal_calls(
 async def at_apis(wall_s: float, *, base_url: str | None = None) -> AsyncGenerator[LiveApisCall]:
     """A `LiveApisCall` to dfo-apis at `base_url`, by default `DFO_APIS_URL`, each
     exchange bounded by `wall_s`."""
-    require_native_readers()
     async with httpx2.AsyncClient(
         base_url=base_url or DataSettings().dfo_apis_url,
         timeout=wall_s,
@@ -491,7 +489,6 @@ async def main_async(args: argparse.Namespace) -> int:
             file=sys.stderr,
         )
 
-    require_native_readers()
     async with Client(mcp) as client:
         await asyncio.gather(*(one(client, task) for task in tasks))
     for path in stray_recordings({task.id for task in load_tasks()}):

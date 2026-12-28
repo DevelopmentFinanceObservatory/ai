@@ -636,9 +636,7 @@ async def write_component(
                 content_keyed=content_keyed,
             )
         )
-    elif write_token is None and not (
-        settings().api_readers.native and COMPONENT_ID.fullmatch(component_id)
-    ):
+    elif write_token is None and not COMPONENT_ID.fullmatch(component_id):
         reply = _missing_write_token(component_id)
     else:
         reply = await _safely(

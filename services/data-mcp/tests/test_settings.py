@@ -11,9 +11,6 @@ _ENV_VARS = (
     "DFO_APIS_URL",
     "DFO_SITE_ORIGIN",
     "K_SERVICE",
-    "V2_GRAPH_ENABLED",
-    "V2_PRESENTATION_ENABLED",
-    "V2_COMPONENTS_ENABLED",
     "LIVE_REFRESH_PRINCIPAL",
     "GET_DATA_DEADLINE_S",
 )
@@ -27,13 +24,9 @@ def _configured_refresh(monkeypatch: pytest.MonkeyPatch, _clean_env: None) -> No
     monkeypatch.setenv("LIVE_REFRESH_PRINCIPAL", "fixture-refresh")
 
 
-def test_the_typed_graph_needs_the_live_principal(monkeypatch: pytest.MonkeyPatch) -> None:
-    for switch in ("V2_GRAPH_ENABLED", "V2_PRESENTATION_ENABLED", "V2_COMPONENTS_ENABLED"):
-        monkeypatch.setenv(switch, "true")
+def test_the_internal_reads_need_the_live_principal(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("LIVE_REFRESH_PRINCIPAL", " ")
-    with pytest.raises(
-        ValidationError, match=r"LIVE_REFRESH_PRINCIPAL must be set.*V2_GRAPH_ENABLED"
-    ):
+    with pytest.raises(ValidationError, match="LIVE_REFRESH_PRINCIPAL must be set"):
         Settings()
 
     monkeypatch.setenv("LIVE_REFRESH_PRINCIPAL", "live-refresh")
