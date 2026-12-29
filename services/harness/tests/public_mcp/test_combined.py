@@ -2291,7 +2291,7 @@ STALL_LIMIT_S = 2.0
 _CLIENT_TIMEOUT_S = 10
 
 _SKILL_URI = "skill://oda-dac1/SKILL.md"
-# A spec the definition store does not hold, whose stored version a public `get_data`
+# A spec dfo-apis holds no definition of, whose stored version a public `get_data`
 # requests by its id.
 _UNSTORED_IDENTITY = {
     "identity_version": "spec1",
