@@ -76,7 +76,7 @@ Returns a `ToolResult` with the following items.
 
 A refusal of a mint says what dfo-apis said, what it offers instead, and what to call next in this server's own names. `fix.detail` and `fix.alternatives` carry dfo-apis' text, and `fix.pointer` the argument at fault. dfo-apis' `action` sets the retry mode. A code without a refusal of its own refuses `upstream_error` with that code as `upstream_code`.
 
-A result over dfo-apis' row limit refuses `over_ceiling`. This server's own limits refuse `over_ceiling` with `fix.ceiling_kind` (`rows`, `bytes` or `requests`), which a narrower `scope` brings the request under. A `stat_vars` `"sum"` over StatVars dfo-apis cannot add into one total refuses `rollup_not_summable`, and a definition whose StatVars the graph defines inconsistently refuses `member_not_resolvable`. The `fix.remedy` of both is a sentence for the end user.
+A result over one of dfo-apis' limits refuses `over_ceiling`. This server's own limits refuse `over_ceiling` with `fix.ceiling_kind` (`rows`, `bytes` or `requests`), which a narrower `scope` brings the request under. A `stat_vars` `"sum"` over StatVars dfo-apis cannot add into one total refuses `rollup_not_summable`, and a definition whose StatVars the graph defines inconsistently refuses `member_not_resolvable`. The `fix.remedy` of both is a sentence for the end user.
 
 ### describe
 

@@ -171,6 +171,7 @@ env:
     resolve STUDIO_API_TOKEN    dfo-dev-studio-api-token     optional "studio auth stays open to any non-empty token until it is set"
     resolve MCP_API_TOKEN       dfo-dev-mcp-api-token        optional "the harness mints a per-process token and every external MCP client gets a 401"
     resolve DATASETS_FIRST_PARTY_PRINCIPAL dfo-dev-datasets-first-party-principal optional "Studio's cards spend one shared card allowance"
+    resolve LIVE_REFRESH_PRINCIPAL dfo-dev-live-refresh-principal optional "dfo-apis' /internal/ reads and frame refreshes are refused until it is set"
     echo ""
     echo "$TARGET is ready. Run 'just dev' to start the harness."
 
@@ -417,7 +418,8 @@ eval-planner-entry arm *args: _check-env
 eval-planner-entry-validate *args:
     uv run --package evals python -m evals.planner_entry.validate "$@"
 
-# No model and no network. Run after a change to what a reference plan compiles to.
+# No model and no network. Run after a change to what a reference plan compiles to. Exits 1
+# and writes nothing when a plan does not compile, naming the reason, such as an unset setting.
 # Write the reference plans' calculations that data-mcp's tests compile
 eval-planner-entry-calculations:
     uv run --package evals python -m evals.planner_entry.plan_calculations

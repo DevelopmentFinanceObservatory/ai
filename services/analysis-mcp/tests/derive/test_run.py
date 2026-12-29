@@ -34,7 +34,12 @@ from analysis_mcp.derive.sources import (
 )
 from analysis_mcp.digest.shared import DigestLists
 from analysis_mcp.runner import pipeline, verbs
-from analysis_mcp.runner.derived import TYPED_NODES_PATH, RunnerClient, runner_holder
+from analysis_mcp.runner.derived import (
+    TYPED_NODES_PATH,
+    DerivedUnread,
+    RunnerClient,
+    runner_holder,
+)
 from common.apis.client import LiveApisClient
 from common.apis.derive import DATASET_MOVED
 from common.materialisation.frame_codec import frame_from_verified_parquet_bytes
@@ -1157,6 +1162,19 @@ async def test_a_slow_store_does_not_cost_the_answer(
     derived_apis_holder.get().timeout_s = 4.0
 
     assert _answered(await verbs.aggregate(**_AGGREGATE))["rows"] == 10
+
+
+async def test_a_failed_label_read_leaves_the_answer_naming_ids(
+    apis: RecordedDerives, store: InMemoryMaterialisationStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def unread(_dcids: list[str]) -> list[dict[str, Any]]:
+        raise DerivedUnread(code="service_unavailable", retryable=True, detail="busy")
+
+    monkeypatch.setattr(pipeline, "read_graph_nodes", unread)
+
+    text = _text(await verbs.rank(**_IN_2022))
+
+    assert "  - country/USA: US$752.1 million" in text.splitlines()
 
 
 @pytest.mark.parametrize("unstated", ["preview", "dimensions"])
