@@ -47,6 +47,7 @@ from harness.pipeline.execution.outcomes import (
     RunOutcome,
     StepEnding,
     StepRecord,
+    ends_the_run,
 )
 from harness.pipeline.surface.arguments import step_verbs
 from harness.pipeline.surface.frame_columns import FRAME_PARAMETER
@@ -275,14 +276,25 @@ def presentable_steps(outcome: RunOutcome, *, published: bool = True) -> tuple[S
     """Every finished step of `outcome`'s run whose frame and digest may reach
     the agent, in the plan's own step order. A retrieved (`spec_`) frame is
     always presentable. A computed frame, which any other tool's step makes, is
-    presentable only once its run completed (`harness.pipeline.execution.completion`),
-    since the figure of an unfinished run is never quoted or charted: an accepted run's
-    are when `published` says so, and a stopped run's never are, whatever `published`
-    says. The answer frames (`answer_frames`) and the
-    step summaries `execute` hands back both read this one selection."""
+    presentable only once it is published (`harness.pipeline.execution.completion`),
+    since an unpublished figure is never quoted or charted: an accepted run's are
+    when `published` says its run completed, and a stopped run's are when they
+    are among its `answers`, whatever `published` says. A run that a stop about
+    the run itself ended (`ends_the_run`) shows its `answers` alone, since it can
+    end before its retrievals were checked against the approval. The answer frames
+    (`answer_frames`) and the step summaries `execute` hands back both read
+    this one selection."""
     if isinstance(outcome, Accepted) and published:
         return outcome.steps
-    return tuple(record for record in _ran(outcome) if record.tool.name == "get_data")
+    shown = frozenset() if isinstance(outcome, Accepted) else outcome.answers.keys()
+    unchecked = not isinstance(outcome, Accepted) and any(
+        ends_the_run(stop) for stop in (outcome, *outcome.also_stopped)
+    )
+    return tuple(
+        record
+        for record in _ran(outcome)
+        if record.step_id in shown or (record.tool.name == "get_data" and not unchecked)
+    )
 
 
 class AnswerFrame(NamedTuple):
@@ -299,7 +311,7 @@ def answer_frames(outcome: RunOutcome, *, published: bool = True) -> dict[str, A
     """Each terminal frame that stands as an answer, by step id, in the
     workflow's terminal order: each terminal step's on an accepted run
     (`Accepted.results`), and on a stopped run each finished terminal step's
-    that passed the same answer check (`answers`,
+    that passed the same answer check and is published (`answers`,
     `harness.pipeline.execution.run.Run._answer_refusal`), when it is presentable
     (`presentable_steps`, given `published`).
 
@@ -608,12 +620,12 @@ def _frame_warnings(
 ) -> list[dict[str, str]]:
     """The warnings a card over `record`'s frame states: those its own answer raised, the
     one on one-year members worded under the plan's `names`. A frame of totals whose own
-    answer states none takes it from the steps that take the change of those totals, since
-    its card draws the two years side by side."""
+    answer states none takes it from the presentable steps that take the change of those
+    totals (`presentable_steps`), since its card draws the two years side by side."""
     changes = _changes_of(record) or list(
         {
             (change.window_start, change.window_end): change
-            for reader in reversed(_ran(outcome))
+            for reader in reversed(presentable_steps(outcome))
             for change in _changes_of(reader)
             if change.frame == record.frame_ref
         }.values()
