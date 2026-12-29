@@ -535,6 +535,25 @@ STOP_CAUSES: dict[RefusalKind, StopCause] = {
 }
 
 
+# The refusals about the run itself: the approval no longer covers its calls or
+# its data, or the tools are not the ones it was compiled against.
+WHOLE_RUN_REFUSALS = frozenset(
+    {
+        RefusalKind.AUTHORISATION_EXPIRED,
+        RefusalKind.MANIFEST_OUTSIDE_AUTHORISATION,
+        RefusalKind.SURFACE_CHANGED,
+    }
+)
+
+
+def ends_the_run(stop: MethodChoiceNeeded | RediscoveryNeeded | Refused) -> bool:
+    """Whether `stop` ends the run once its wave is over: it names no step, or it is about the
+    run itself (`WHOLE_RUN_REFUSALS`)."""
+    return stop.step_id is None or (
+        isinstance(stop, Refused) and stop.refusal in WHOLE_RUN_REFUSALS
+    )
+
+
 def permanent_transport_stop(outcome: Refused) -> bool:
     """Whether `outcome` is a transport stop no later attempt can get past."""
     return outcome.refusal is RefusalKind.TRANSPORT_FAILED and not outcome.retryable

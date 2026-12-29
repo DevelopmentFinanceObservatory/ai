@@ -11,7 +11,7 @@ concurrently, bounded by `max_concurrent_steps` (`Run`'s semaphore, held
 for a step's own run including its retries), and the wave runs every one of
 its steps to completion. A step's stop ends the steps that rest on it
 (`Run._rests_on_a_stop`), and every other step still runs. A stop about the
-whole run ends it once its wave is over (`_ends_the_run`). A stopped run's
+whole run ends it once its wave is over (`ends_the_run`). A stopped run's
 outcome is the first stop met. Its `also_stopped` names the rest, so a run
 that surfaces two stale sources lets one replan fix both, and its `completed`
 names every step that finished, in the plan's own step order rather than the
@@ -243,6 +243,7 @@ from harness.pipeline.execution.outcomes import (
     StopCause,
     answer_checks,
     answer_refusal,
+    ends_the_run,
     stop_cause,
     stop_terms,
     unique_warnings,
@@ -343,24 +344,6 @@ STILL_COMPUTING_EVERY_S = 5.0
 # rows start, and how far past the threshold the first year kept is.
 _YEARS_PAST_THRESHOLD = {"gte": 0, "eq": 0, "gt": 1}
 _WINDOW_START = "window_start"
-
-# The refusals about the run itself: the approval no longer covers its calls or
-# its data, or the tools are not the ones it was compiled against.
-_WHOLE_RUN_REFUSALS = frozenset(
-    {
-        RefusalKind.AUTHORISATION_EXPIRED,
-        RefusalKind.MANIFEST_OUTSIDE_AUTHORISATION,
-        RefusalKind.SURFACE_CHANGED,
-    }
-)
-
-
-def _ends_the_run(stop: Stop) -> bool:
-    """Whether `stop` ends the run once its wave is over: it names no step, or it is about the
-    run itself (`_WHOLE_RUN_REFUSALS`)."""
-    return stop.step_id is None or (
-        isinstance(stop, Refused) and stop.refusal in _WHOLE_RUN_REFUSALS
-    )
 
 
 def _first_year_kept(bound: RollingBound) -> int | None:
@@ -554,7 +537,7 @@ class Run:
         Raises:
             Stopped: some step stopped, once every step that does not rest on
                 a stop has run, or after the wave that met a stop about the whole run
-                (`_ends_the_run`). It carries every stop, in the order met.
+                (`ends_the_run`). It carries every stop, in the order met.
         """
         schemas = await self._surface_as_compiled()
         for wave in dependency_waves(self.workflow):
@@ -627,11 +610,11 @@ class Run:
         """Keep each of `stops`, by the step it stopped.
 
         Raises:
-            Stopped: one of `stops` ends the run (`_ends_the_run`, `_ended`).
+            Stopped: one of `stops` ends the run (`ends_the_run`, `_ended`).
         """
         for step_id, stop in stops.items():
             self.stops.setdefault(step_id, stop)
-        if any(_ends_the_run(stop) for stop in stops.values()):
+        if any(ends_the_run(stop) for stop in stops.values()):
             raise self._ended()
 
     def _ended(self, *stops: Stop) -> Stopped:
@@ -700,8 +683,8 @@ class Run:
             met = await self._run_wave(due, schemas, check_years=False)
             if any(stop.step_id is None for stop in met.values()):
                 raise self._stopped(met.values())
-            for stop in met.values():
-                stops.setdefault(str(stop.step_id), self._restamped(stop))
+            for step_id, stop in met.items():
+                stops[step_id] = self._restamped(stop)
 
         waves = dependency_waves(self.workflow)
         await run_due([step for wave in waves for step in wave if self._retrieves(step)])

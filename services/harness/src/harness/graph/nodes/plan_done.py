@@ -30,7 +30,13 @@ from harness.graph.delivery import Delivery, deliver, frame_read
 from harness.graph.nodes.orchestrate import AgentHandBack
 from harness.pipeline.execution.classify import ExecutorCode
 from harness.pipeline.execution.ledger import RunLedger
-from harness.pipeline.execution.outcomes import ListLines, Remedy, StepRecord, remedy
+from harness.pipeline.execution.outcomes import (
+    WHOLE_RUN_REFUSALS,
+    ListLines,
+    Remedy,
+    StepRecord,
+    remedy,
+)
 from harness.pipeline.results import ProblemCode
 from harness.plan.model.plan import Plan, split_of
 from harness.plan.model.text import authored_text
@@ -494,6 +500,19 @@ def _stops_of(node_input: Mapping[str, Any]) -> list[Mapping[str, Any]]:
     return [failed, *others]
 
 
+def _ending_stop(stops: Sequence[Mapping[str, Any]]) -> Mapping[str, Any] | None:
+    """The first of `stops` that ended the whole run (`WHOLE_RUN_REFUSALS`, or at no
+    step), or None when each ended only the steps that rest on it."""
+    return next(
+        (
+            stop
+            for stop in stops
+            if stop.get("step_id") is None or stop.get("code") in WHOLE_RUN_REFUSALS
+        ),
+        None,
+    )
+
+
 def _stopped_steps(plan: Plan, stops: Sequence[Mapping[str, Any]]) -> dict[str, StoppedStep]:
     """Each step of `plan` that `stops` stopped, told by its own stop when it has
     one, and otherwise by the first of those it rests on."""
@@ -585,11 +604,14 @@ def _quoted(asks: Sequence[str]) -> str:
 
 
 def _what_stopped(
-    missing: Sequence[Mapping[str, Any]], stopped: Mapping[str, StoppedStep]
+    missing: Sequence[Mapping[str, Any]],
+    stopped: Mapping[str, StoppedStep],
+    ended: Mapping[str, Any] | None,
 ) -> list[str]:
     """What stopped each ask of `missing`, one sentence for the asks that share
     a cause (`_user_cause`), then the asks no stop explains, and those with a frame
-    for some of their steps."""
+    for some of their steps. The stop that `ended` the whole run (`_ending_stop`)
+    explains each ask with no stop of its own."""
     asks_by_cause: dict[str, list[str]] = {}
     unexplained: list[str] = []
     in_part: list[str] = []
@@ -605,6 +627,9 @@ def _what_stopped(
             unexplained.append(ask["ask"])
         if any(entry["status"] == "data" for entry in ask["answered_by"]):
             in_part.append(ask["ask"])
+    if unexplained and stopped and ended is not None:
+        asks_by_cause.setdefault(_user_cause(ended), []).extend(unexplained)
+        unexplained = []
     sentences = [f"What stopped {_quoted(asks)}: {cause}" for cause, asks in asks_by_cause.items()]
     if unexplained and stopped:
         sentences.append(
@@ -645,12 +670,13 @@ def _partial_result(
     *,
     frames: bool,
     stopped: Mapping[str, StoppedStep] | None = None,
+    ended: Mapping[str, Any] | None = None,
 ) -> str:
     """What a stopped plan computed, as `plan_done` states it: the asks whose
     every answering frame holds series (`data`) and can be charted, the asks
     computed with a frame that holds none or cannot be drawn, those an
     earlier plan computed, and the asks a failed or unrun step leaves not
-    computed, each with what stopped it (`stopped`, `_what_stopped`). An ask computed in part is named with the part not computed
+    computed, each with what stopped it (`stopped`, `ended`, `_what_stopped`). An ask computed in part is named with the part not computed
     and its reason. Without a computed ask, whether any frame is listed."""
     computed = [ask for ask in asks or () if _computed(ask)]
 
@@ -692,7 +718,7 @@ def _partial_result(
         sentences.append("The frames listed are the results computed before the stop.")
     if missing:
         sentences.append(f"Not computed: {_quoted([ask['ask'] for ask in missing])}.")
-        sentences.extend(_what_stopped(missing, stopped or {}))
+        sentences.extend(_what_stopped(missing, stopped or {}, ended))
     return " ".join(sentences) or "Its result is not available."
 
 
@@ -1466,7 +1492,9 @@ def plan_done_node(*, executor: Executor, run_ledger: RunLedger) -> Node[GraphEv
             # The failure's own remedy, only where the user is told to act on it.
             if not given_back and (advice := _user_remedy(failed)) is not None:
                 result["failed_step"]["remedy"] = advice
-            partial = _partial_result(asks, frames=bool(result["frames"]), stopped=stopped)
+            partial = _partial_result(
+                asks, frames=bool(result["frames"]), stopped=stopped, ended=_ending_stop(stops)
+            )
             if missing_capability:
                 lead = (
                     "The approved plan stopped at the step marked failed: this deployment "

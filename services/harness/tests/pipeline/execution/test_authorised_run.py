@@ -15,6 +15,7 @@ from typing import Any
 import pytest
 from common.materialisation.frame_ref import FrameRef
 from harness.agents.host.events import StepSettled
+from harness.graph.answer import presentable_steps
 from harness.graph.nodes.resume import run_resumer
 from harness.pipeline.compilation.compile import compile_plan
 from harness.pipeline.execution.classify import ExecutorCode
@@ -670,6 +671,7 @@ async def test_a_retrieval_outside_the_authorised_sources_stops_before_any_deriv
     assert isinstance(outcome, Refused), outcome
     assert outcome.refusal is RefusalKind.MANIFEST_OUTSIDE_AUTHORISATION
     assert outcome.answers == {}
+    assert outcome.completed and presentable_steps(outcome) == ()
     assert _tools(surface) == ["get_data"]
     run = await ledger.get(outcome.run_id or "")
     assert run is not None and run.status is RunStatus.FAILED

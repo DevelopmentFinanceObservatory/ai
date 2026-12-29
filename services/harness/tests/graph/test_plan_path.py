@@ -39,6 +39,7 @@ from harness.graph.nodes.plan_done import (
     StepSummary,
     StoppedStep,
     _ask_status,
+    _ending_stop,
     _partial_result,
     _retry_note,
     _stop_causes,
@@ -1242,6 +1243,35 @@ def test_an_ask_not_computed_states_its_cause_or_that_none_is_recorded(
 
     assert said in text
     assert ('Part of "the growth" was computed' in text) is in_part
+
+
+@pytest.mark.parametrize(
+    ("step_id", "code", "explained"),
+    [
+        ("growth", "surface_changed", True),
+        (None, "service_unavailable", True),
+        ("growth", "growth_gap_year", False),
+    ],
+    ids=["about-the-run", "at-no-step", "at-one-step"],
+)
+def test_a_stop_that_ended_the_run_explains_each_ask_it_kept_from_running(
+    step_id: str | None, code: str, explained: bool
+) -> None:
+    asks = [
+        {"ask": "the growth", "answered_by": [{"step": "growth", "status": "failed"}]},
+        {"ask": "the total", "answered_by": [{"step": "total", "status": "not_run"}]},
+    ]
+    own = {"step_id": "growth", "code": "growth_gap_year"}
+    stop = {"step_id": step_id, "code": code}
+
+    text = _partial_result(
+        asks,
+        frames=False,
+        stopped={"growth": StoppedStep("growth", own)},
+        ended=_ending_stop([own, stop]),
+    )
+
+    assert ('No reason is recorded for "the total"' in text) is not explained
 
 
 async def test_the_plan_hand_back_reaches_the_agent_with_its_fields_in_the_order_written(
