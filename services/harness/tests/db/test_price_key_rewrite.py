@@ -548,7 +548,7 @@ async def test_conversations_convert_side_by_side_and_take_turns_on_the_connecti
 ) -> None:
     """The first conversations wait for each other's conversion, so a run that converts
     fewer at once never ends, and no read or write starts while another is under way."""
-    bound = price_key_rewrite.CONVERSATIONS_AT_ONCE
+    bound = 6
     pks = [await _seed(pg_engine, f"conv-{n}", stamped=True) for n in range(bound + 2)]
     full = asyncio.Event()
     converting = peak = on_connection = 0
@@ -582,7 +582,7 @@ async def test_conversations_convert_side_by_side_and_take_turns_on_the_connecti
         monkeypatch.setattr(_PROGRAM, name, alone(getattr(_PROGRAM, name)))
 
     async with asyncio.timeout(30):
-        status, summary, lines = await _run(pg_engine, Mode.APPLY, convert=convert)
+        status, summary, lines = await _run(pg_engine, Mode.APPLY, convert=convert, at_once=bound)
 
     assert (status, summary["conversations"], summary["rewritten"]) == (0, len(pks), len(pks))
     assert sorted(line["conversation"] for line in lines) == pks
@@ -655,15 +655,14 @@ async def test_the_wired_conversions_hold_two_calls_for_each_conversation_at_onc
     search = SearchStub(
         imports={block["spec_id"]: imported for block in blocks}, delay_s={imported.id: 0.5}
     )
-    convert = wired_convert()
+    at_once = 6
+    convert = wired_convert(at_once)
 
     async with serving_apis(search):
-        conversions = await asyncio.gather(
-            *(convert(values) for _ in range(price_key_rewrite.CONVERSATIONS_AT_ONCE))
-        )
+        conversions = await asyncio.gather(*(convert(values) for _ in range(at_once)))
 
     assert {one.outcome for one in conversions} == {ConversionOutcome.CONVERTED}
-    assert search.peak == 2 * price_key_rewrite.CONVERSATIONS_AT_ONCE
+    assert search.peak == 2 * at_once
 
 
 async def test_the_job_reads_no_conversation_while_a_migration_runs(

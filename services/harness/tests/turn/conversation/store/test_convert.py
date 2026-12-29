@@ -35,7 +35,7 @@ from harness.db.migrate import _ADVISORY_LOCK_KEY as _MIGRATIONS_LOCK_KEY
 from harness.db.price_key_rewrite import Outcome, convert_conversation
 from harness.pipeline.surface.retrieved import parse_retrieved
 from harness.plan.search.dataset_definition import CURRENCY_OFFER_UNREAD
-from harness.plan.search.dataset_edit import EditNotAppliedError
+from harness.plan.search.dataset_edit import DescribedAnswer
 from harness.plan.search.envelope import ANSWER_ENTRY_KEY
 from harness.studio.answers import _chip_label, canonical_request, card_move
 from harness.studio.clients.summaries import retrieval_summary
@@ -68,8 +68,6 @@ from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncEngine
 from testkit.harness.data_mcp_definitions import (
-    ANSWER_PATH,
-    DATASETS_PATH,
     SearchStub,
     StubDataset,
     described_part,
@@ -413,30 +411,33 @@ async def _moved_to_constant(values: StoredValues, base_year: int) -> object:
     return await card_move(conversation, body, places=None)
 
 
-class _MeetingStub(SearchStub):
-    """A `SearchStub` answering neither a describe nor a currencies read until it has
-    received both."""
+class _DescribedFirstStub(SearchStub):
+    """A `SearchStub` noting, for each currencies read, the datasets it had answered a
+    describe of."""
 
     def __init__(self, **held: Any) -> None:
         super().__init__(**held)
-        self._both = asyncio.Barrier(2)
+        self._answered: list[str] = []
+        self.described_before: list[list[str]] = []
 
     async def __call__(self, request: _Request) -> _Response:
-        if request.url.path in {ANSWER_PATH, f"{DATASETS_PATH}/{_IMPORTED.id}/options"}:
-            async with asyncio.timeout(5):
-                await self._both.wait()
-        return await super().__call__(request)
+        if request.url.path.endswith("/options"):
+            self.described_before.append(list(self._answered))
+        response = await super().__call__(request)
+        self._answered = self.described()
+        return response
 
 
 async def test_a_converted_card_offers_every_unit_its_dataset_converts_to() -> None:
-    """The conversion reads the currencies of the imported dataset beside its describe, so
+    """The conversion reads the currencies of the imported dataset once it is described, so
     its card moves to a base year the described part does not list."""
-    search = _MeetingStub(imports={_V1: _unit_served()})
+    search = _DescribedFirstStub(imports={_V1: _unit_served()})
     async with serving_apis(search):
         conversion = await converted(_unit_card_values(_record(_DAC2A), _record(_DAC2A)))
 
     assert conversion.outcome is ConversionOutcome.CONVERTED
     assert search.options == [(_IMPORTED.id, "currency")]
+    assert search.described_before == [[_IMPORTED.id]]
     assert ["currencies" in turn for turn in conversion.values.turns] == [False, True]
     assert isinstance(await _moved_to_constant(conversion.values, 2025), UnitMove)
 
@@ -647,11 +648,11 @@ async def test_every_currencies_read_shares_one_deadline_and_no_permit_with_an_i
     assert sorted(unread) == sorted(imported)
 
 
-async def test_an_import_that_outlives_a_failed_conversion_starts_no_currencies_read(
+async def test_a_describe_that_outlives_a_failed_conversion_starts_no_currencies_read(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """One import raises while another waits for its answer. The conversion ends, and the
-    import answered after it reads no currencies, which nothing would stop."""
+    dataset imported and described after it reads no currencies, which nothing would stop."""
     answered, described = asyncio.Event(), asyncio.Event()
     read: list[str] = []
 
@@ -661,10 +662,9 @@ async def test_an_import_that_outlives_a_failed_conversion_starts_no_currencies_
         await answered.wait()
         return {"dataset_id": _IMPORTED.id, "definition": _IMPORTED.definition}
 
-    async def described_answer(*_: object, **__: object) -> None:
-        await asyncio.sleep(0)
+    async def described_answer(*_: object, **__: object) -> DescribedAnswer:
         described.set()
-        raise EditNotAppliedError("not described", code="dataset_unknown")
+        return DescribedAnswer({"parts": [_IMPORTED.part]}, None)
 
     async def read_currency_offer(dataset_id: str) -> None:
         read.append(dataset_id)
@@ -678,6 +678,7 @@ async def test_an_import_that_outlives_a_failed_conversion_starts_no_currencies_
     answered.set()
     async with asyncio.timeout(5):
         await described.wait()
+        await asyncio.sleep(0.05)
 
     assert read == []
 
