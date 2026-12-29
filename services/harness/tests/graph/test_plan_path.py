@@ -28,7 +28,9 @@ from harness.graph.nodes.approve import APPROVE_MESSAGE
 from harness.graph.nodes.plan_done import (
     HandBack,
     StepSummary,
+    StoppedStep,
     _ask_status,
+    _ending_stop,
     _partial_result,
     _retry_note,
     _stop_causes,
@@ -470,7 +472,8 @@ async def test_a_breakdown_refused_at_run_time_hands_back_a_failed_step_and_ask(
     stopped = _stop_causes(Plan.model_validate_json(ran.cursor.state["plan"]), "totals")
     assert stopped == {"totals": "totals"}
     upstream = PlanAsk(ask="the debt service series", outputs=("retrieve",))
-    assert _ask_status(upstream, {}, {"step_id": "totals"}, stopped)["answered_by"] == [
+    stops = {"totals": StoppedStep("totals", {"step_id": "totals"})}
+    assert _ask_status(upstream, {}, stops)["answered_by"] == [
         {"step": "retrieve", "status": "not_run"}
     ]
 
@@ -854,7 +857,7 @@ def test_an_ask_answered_in_part_hands_back_its_steps_and_the_part_not_computed(
         not_computed="their total",
     )
 
-    assert _ask_status(ask, {}, None, {}) == {
+    assert _ask_status(ask, {}, {}) == {
         "ask": "bilateral, imputed and their total",
         "answered_by": [{"step": "joined", "status": "not_run"}],
         "not_computed": {"part": "their total", "reason": DECLINE_REASONS[code]},
@@ -866,7 +869,7 @@ def test_a_decline_with_a_kept_reason_hands_that_reason_back(outputs: tuple[str,
     code = UnsupportedOperation.UNSUPPORTED_ASK
     ask = PlanAsk(ask="debt to exports", outputs=outputs, declined=code, not_computed="the ratio")
 
-    status = _ask_status(ask, {}, None, {}, "timed_out")
+    status = _ask_status(ask, {}, {}, "timed_out")
 
     said = status["not_computed"]["reason"] if outputs else status["declined"]
     assert said == decline_reason(code, "timed_out") != DECLINE_REASONS[code]
@@ -1132,6 +1135,57 @@ def test_a_partial_result_offers_to_chart_only_frames_that_hold_series(
     assert (
         'holds no series or cannot be drawn, as each step\'s status says: "the mean".' in text
     ) is not charted
+
+
+@pytest.mark.parametrize(
+    ("entry", "said"),
+    [
+        ({"status": "not_run"}, 'No reason is recorded for "the growth"'),
+        ({"status": "failed", "failed_at": "growth"}, 'What stopped "the growth"'),
+    ],
+    ids=["not-published", "stopped"],
+)
+@pytest.mark.parametrize("in_part", [False, True])
+def test_an_ask_not_computed_states_its_cause_or_that_none_is_recorded(
+    entry: dict[str, str], said: str, in_part: bool
+) -> None:
+    held = [{"step": "debt", "status": "data", "frame": "f1"}] if in_part else []
+    asks = [{"ask": "the growth", "answered_by": [*held, {"step": "growth", **entry}]}]
+    stop = StoppedStep("growth", {"step_id": "growth", "code": "growth_gap_year"})
+
+    text = _partial_result(asks, frames=in_part, stopped={"growth": stop})
+
+    assert said in text
+    assert ('Part of "the growth" was computed' in text) is in_part
+
+
+@pytest.mark.parametrize(
+    ("step_id", "code", "explained"),
+    [
+        ("growth", "surface_changed", True),
+        (None, "service_unavailable", True),
+        ("growth", "growth_gap_year", False),
+    ],
+    ids=["about-the-run", "at-no-step", "at-one-step"],
+)
+def test_a_stop_that_ended_the_run_explains_each_ask_it_kept_from_running(
+    step_id: str | None, code: str, explained: bool
+) -> None:
+    asks = [
+        {"ask": "the growth", "answered_by": [{"step": "growth", "status": "failed"}]},
+        {"ask": "the total", "answered_by": [{"step": "total", "status": "not_run"}]},
+    ]
+    own = {"step_id": "growth", "code": "growth_gap_year"}
+    stop = {"step_id": step_id, "code": code}
+
+    text = _partial_result(
+        asks,
+        frames=False,
+        stopped={"growth": StoppedStep("growth", own)},
+        ended=_ending_stop([own, stop]),
+    )
+
+    assert ('No reason is recorded for "the total"' in text) is not explained
 
 
 async def test_the_plan_hand_back_reaches_the_agent_with_its_fields_in_the_order_written(

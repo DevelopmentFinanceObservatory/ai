@@ -50,6 +50,8 @@ from harness.pipeline.execution.outcomes import (
     AnalysisWarning,
     AnchorResult,
     EvidenceRecord,
+    RefusalKind,
+    Refused,
     StepRecord,
     SummedRead,
 )
@@ -1291,6 +1293,25 @@ async def test_the_card_of_a_total_states_the_members_its_change_rests_on(
     assert total == change
     assert "2 recipients have no figure for 2024." in total[0]["message"]
     assert other == []
+
+    linked.clear()
+    totals = next(step for step in outcome.steps if step.step_id == "aid_total")
+    link_evidence_to_terminal_frames(
+        linker,
+        Refused(
+            revision=outcome.revision,
+            refusal=RefusalKind.EMPTY_ANSWER,
+            detail="",
+            completed=_stating(outcome, "aid_change").steps,
+            evidence=outcome.evidence,
+            answers={"aid_total": totals.frame_ref},
+        ),
+        workflow=plan.workflow,
+        plan=plan,
+    )
+
+    # A stopped run whose change is no published answer keeps its figures from the card.
+    assert [link["warnings"] for link in linked] == [[]]
 
 
 async def test_a_pooled_share_states_the_year_a_recipients_series_ends(

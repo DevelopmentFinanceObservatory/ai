@@ -34,6 +34,8 @@ from harness.pipeline.execution.ledger import (
 )
 from harness.pipeline.execution.outcomes import (
     Accepted,
+    RefusalKind,
+    Refused,
     StepEnding,
     answer_checks,
     failed_step,
@@ -434,8 +436,8 @@ _BEFORE_ENDINGS = {
     "a-rolling-step-transport-failure-no-attempt-gets-past": "9ec2b95a7508961d",
     "a-transport-stop-no-attempt-gets-past": "0b4ce7a00c85adc3",
     "rolling-anchor-behind-plan": "60d43fc5d097de58",
-    "a-second-terminal-step-the-answer-check-refused": "baf7ed658c9ccc4b",
-    "a-terminal-step-left-standing-by-another-steps-stop": "aa6315dc6881fb62",
+    "a-second-terminal-step-the-answer-check-refused": "54f84d70a2a393e8",
+    "a-terminal-step-left-standing-by-another-steps-stop": "610b6a00f1b2fac4",
     "an-authorisation-expired-before-a-retry": "d1a81ca20b313a36",
 }
 
@@ -539,6 +541,23 @@ async def test_each_kind_of_stop_closes_its_steps_line_with_its_sentence(
         [],
         [line.step_id],
     )
+
+
+async def test_an_expired_approval_ends_the_run_once_its_wave_is_over(
+    request: pytest.FixtureRequest, real_schemas: list[ToolSchema]
+) -> None:
+    """The approval expires as `pop`'s retrieval is recorded, beside `debt`'s.
+    `totals` rests on `debt` alone and is not called."""
+    del real_schemas
+    ran = _two_terminal_steps(request, _EMPTY)
+
+    _, outcome = await execute_approved_plan(
+        ran.plan, surface=ran.surface, ledger=_FaultsOnAttempt(at=2, fault=_expired), **ran.run
+    )
+
+    assert isinstance(outcome, Refused), outcome
+    assert (outcome.refusal, outcome.step_id) == (RefusalKind.AUTHORISATION_EXPIRED, "pop")
+    assert [name for name, _ in ran.surface.calls] == ["get_data"]
 
 
 def _started(step_id: str, *, tool: str) -> StepProgress:
