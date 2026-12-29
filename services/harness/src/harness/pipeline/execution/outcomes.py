@@ -251,14 +251,15 @@ class MethodChoiceNeeded(StrictModel):
     """A tool refused with a choice only the planner can make with the user.
 
     `candidates` is whatever the refusal offered to choose from, verbatim.
-    `also_stopped` names the wave's other stops, wave order, when this one
-    is the wave's first and so the one a run raises (`harness.pipeline.execution.run.Run.execute`).
-    `completed` and `evidence` hold the steps that finished before the stop
-    and the evidence their retrievals recorded, in the plan's own step order.
+    `also_stopped` names the run's other stops, in the order met, when this one
+    is the first and so the one a run raises (`harness.pipeline.execution.run.Run.execute`).
+    `completed` and `evidence` hold the steps that finished and the evidence
+    their retrievals recorded, in the plan's own step order.
     `answers` holds, by step id, each finished terminal step's frame that
     passed the answer check an accepted run applies (`harness.pipeline.execution.run.Run.
-    _answer_refusal`). `anchors` holds the newest period of each group of
-    rolling steps the run resolved before it stopped.
+    _answer_refusal`) and, when derived, is published with its replay recipe
+    (`harness.pipeline.execution.completion.published_answers`). `anchors`
+    holds the newest period of each group of rolling steps the run resolved.
     """
 
     kind: Literal["method_choice_needed"] = "method_choice_needed"
@@ -279,14 +280,15 @@ class MethodChoiceNeeded(StrictModel):
 class Refused(StrictModel):
     """The run stopped: what stopped it, where, and what was said.
 
-    `also_stopped` names the wave's other stops, wave order, when this one
-    is the wave's first and so the one a run raises (`harness.pipeline.execution.run.Run.execute`).
-    `completed` and `evidence` hold the steps that finished before the stop
-    and the evidence their retrievals recorded, in the plan's own step order.
+    `also_stopped` names the run's other stops, in the order met, when this one
+    is the first and so the one a run raises (`harness.pipeline.execution.run.Run.execute`).
+    `completed` and `evidence` hold the steps that finished and the evidence
+    their retrievals recorded, in the plan's own step order.
     `answers` holds, by step id, each finished terminal step's frame that
     passed the answer check an accepted run applies (`harness.pipeline.execution.run.Run.
-    _answer_refusal`). `anchors` holds the newest period of each group of
-    rolling steps the run resolved before it stopped.
+    _answer_refusal`) and, when derived, is published with its replay recipe
+    (`harness.pipeline.execution.completion.published_answers`). `anchors`
+    holds the newest period of each group of rolling steps the run resolved.
 
     `spec_id` names the source a `REQUIREMENT_UNMET` stop read, when the
     requirement has a binding, as a `RediscoveryNeeded` does. Other stops leave
@@ -329,14 +331,15 @@ class RediscoveryNeeded(StrictModel):
     nothing to rediscover, so its refusal comes back as `Refused` instead,
     after one more call when that call can get past it
     (`harness.pipeline.execution.classify.repost_recovers`).
-    `also_stopped` names the wave's other stops, wave order, when this one
-    is the wave's first and so the one a run raises (`harness.pipeline.execution.run.Run.execute`).
-    `completed` and `evidence` hold the steps that finished before the stop
-    and the evidence their retrievals recorded, in the plan's own step order.
+    `also_stopped` names the run's other stops, in the order met, when this one
+    is the first and so the one a run raises (`harness.pipeline.execution.run.Run.execute`).
+    `completed` and `evidence` hold the steps that finished and the evidence
+    their retrievals recorded, in the plan's own step order.
     `answers` holds, by step id, each finished terminal step's frame that
     passed the answer check an accepted run applies (`harness.pipeline.execution.run.Run.
-    _answer_refusal`). `anchors` holds the newest period of each group of
-    rolling steps the run resolved before it stopped.
+    _answer_refusal`) and, when derived, is published with its replay recipe
+    (`harness.pipeline.execution.completion.published_answers`). `anchors`
+    holds the newest period of each group of rolling steps the run resolved.
     """
 
     kind: Literal["rediscovery_needed"] = "rediscovery_needed"
@@ -591,8 +594,8 @@ def failed_step(outcome: MethodChoiceNeeded | RediscoveryNeeded | Refused) -> di
     `cause` (`stop_cause`).
 
     `wave_remedy` is the most severe remedy (`stop_remedy`) of the stop and
-    of each stop in `outcome.also_stopped`, so a new plan gets past the wave
-    only when it gets past every stop in it, and `remedy` reads it. The step
+    of each stop in `outcome.also_stopped`, so it is a new plan only when a new
+    plan gets past every stop, and `remedy` reads it. The step
     named is the stop that decides it, the first of the most severe, so the
     step, the code, the user's words and the remedy all name one stop, the
     stop itself whenever it is among them.
@@ -605,13 +608,13 @@ def failed_step(outcome: MethodChoiceNeeded | RediscoveryNeeded | Refused) -> di
 
 
 def stop_step(outcome: MethodChoiceNeeded | RediscoveryNeeded | Refused) -> dict[str, Any]:
-    """The step `outcome` itself stopped at, without its wave's siblings or remedy.
-    It is the record each stopped step keeps (`harness.graph.nodes.execute`)."""
+    """The step `outcome` itself stopped at, without the run's other stops or
+    remedy."""
     return {**_stopped_at(outcome), "cause": stop_cause(outcome).value}
 
 
 def _stopped_at(outcome: MethodChoiceNeeded | RediscoveryNeeded | Refused) -> dict[str, Any]:
-    """`failed_step` without its `cause` and its wave's remedy."""
+    """`failed_step` without its `cause` and its `wave_remedy`."""
     if isinstance(outcome, MethodChoiceNeeded):
         return {
             "step_id": outcome.step_id,
@@ -637,7 +640,7 @@ def _stopped_at(outcome: MethodChoiceNeeded | RediscoveryNeeded | Refused) -> di
     # other reason (`EMPTY_ANSWER`, `SHAPE_MISMATCH`, ...) has no tool call
     # to report and is told by its kind (`STOP_MESSAGES`), unless it carries
     # `issues` (the `REQUIREMENT_UNMET` stops of `harness.pipeline.execution.run.Run`'s
-    # `_check_evidence` and `_check_left_out_narrowings` are their only
+    # `_check_evidence` and `_left_out_narrowing_stop` are their only
     # source). `outcome.detail` there is generic, naming no sub-check of
     # `check_evidence` and no expected or actual value, so the specific
     # `EvidenceIssueCode` and its own expected/actual detail lead instead.
@@ -860,7 +863,7 @@ def stop_terms(stop: MethodChoiceNeeded | RediscoveryNeeded | Refused) -> dict[s
 
 class Remedy(StrEnum):
     """What gets past a stopped run's failure (`remedy`). The members run from
-    least to most severe, and a wave's remedy is its most severe stop's
+    least to most severe, and a run's remedy is its most severe stop's
     (`failed_step`)."""
 
     # A plan drafted afresh, from another brief or approved again.
