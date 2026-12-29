@@ -37,7 +37,7 @@ from common.materialisation.records.mint_record import (
     MintRecord,
     normal_groupby,
 )
-from common.materialisation.records.record_lookup import NameUnread
+from common.materialisation.records.record_lookup import NameUnread, VersionUnverified
 from common.materialisation.stores.holder import StoreUnread, get_store, version_of
 
 # The mint options a root is read with: the frame-layout Parquet, its enrichment
@@ -110,12 +110,12 @@ async def write_mint_record(record: MintRecord, *, logger: logging.Logger) -> bo
     A record whose dataset pair stands for a `/v2` version (`holder.version_of`) is not
     written: a `/v2` version has no mint record, and one written would send its frames
     to a version 1 reader, since a stored record decides first
-    (`holder.frame_mint_record`). Nor is one whose dataset pair that read could not tell
-    for now, since a missing record reads through dfo-apis later and a wrong one stands.
+    (`holder.frame_mint_record`). Nor is one whose dataset pair that read could not tell,
+    since a missing record reads through dfo-apis later and a wrong one stands.
     The version read keeps its own bound (`record_lookup.served_version`). Every writer
     comes through here, so every stored record names a v1 dataset pair."""
     version = await version_of(record.dataset, logger=logger)
-    if isinstance(version, StoreUnread | NameUnread):
+    if isinstance(version, StoreUnread | NameUnread | VersionUnverified):
         logger.warning(
             "mint record of %s/%s not written: whether its dataset %s is a /v2 version is unread",
             record.frame.spec_id,

@@ -17,7 +17,7 @@ the tool's own arguments (`argument_pointer_of`).
 `answer_result` renders the answer with `data_mcp.search.digest_v2.collect_v2` and the
 digest's own `render`. Guide descriptions come from the Skills API list route, which does
 not depend on the answer. dfo-apis writes a definition row for every dataset id the
-answer names, so nothing is registered in data-mcp's definition store, and `get_data`
+answer names, so data-mcp registers nothing, and `get_data`
 reads those ids through the `/v2` version routes (`data_mcp.get_data.version_path`).
 
 The coverage line prints the served years ("data for 2000 to 2023") for a part whose

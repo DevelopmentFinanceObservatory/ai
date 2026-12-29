@@ -158,6 +158,10 @@ def _hand_back_text(summary: StepSummary) -> str:
     or of `get_data` arrives with the lines of its figures and declares where they sit
     (`StepSummary.list_lines`), so the reply can state a figure that no card was drawn of.
 
+    A limited ranking is known by its `ranked_before_limit`, which no `/v2` answer
+    sets (`analysis_mcp.derive.answer.answer_of`), so only a result that states it
+    gets the wider bound.
+
     A digest past its bound that declares its list lines drops whole runs of them, the
     last run first, until the text fits, and says in place of each stretch of dropped
     runs how many lines with words it left out. A list reads whole or as a count, its

@@ -5,7 +5,9 @@
 they read. Neither service imports the harness, so this script writes the file from the
 cases' recordings, with no model call and no network, and
 `evals/tests/planner_entry/test_planner_entry_eval.py` compares each plan with it. A plan
-that calculates nothing, or that does not compile, has no entry.
+that calculates nothing has no entry. When a plan does not compile, as with a setting the
+services need unset, the script names the plan and the reason, exits 1 and leaves the file
+as it was.
 
     just eval-planner-entry-calculations
 """
@@ -74,21 +76,44 @@ def calculations(name: str, plan: Plan) -> dict[str, Any] | None:
     }
 
 
+class NotCompiled(Exception):  # noqa: N818 -- the state of one plan, not a fault of the script
+    """A task's reference plan that did not compile, with the reason."""
+
+
 async def reference_calculations(task: Task) -> dict[str, Any] | None:
-    """The `calculations` of `task`'s reference plan, compiled over its recording."""
+    """The `calculations` of `task`'s reference plan, compiled over its recording.
+
+    Raises:
+        NotCompiled: The plan did not compile.
+    """
     recording = load_recording(task.id)
     calls = TranslationCalls(recording.get("translation") or {}, schemas=await tool_schemas())
     run = await accepted_run(task, recording, task_payloads(task)[0], calls)
     plan = load_plan(run.state)
     if plan is None or plan.workflow is None:
-        print(f"{task.id} left out: {(translation_faults(run, calls) or [run.error])[0]}")
-        return None
+        raise NotCompiled(_reason(run.error) or translation_faults(run, calls)[0])
     return calculations(task.id, plan)
+
+
+def _reason(error: str | None) -> str | None:
+    """What `error` (`Admitted.error`) says before its traceback."""
+    if error is None:
+        return None
+    return error.partition("\nTraceback ")[0].strip()
 
 
 async def main() -> None:
     quiet_logs()
-    made = [await reference_calculations(task) for task in load_tasks()]
+    made: list[dict[str, Any] | None] = []
+    failed: dict[str, list[str]] = {}
+    for task in load_tasks():
+        try:
+            made.append(await reference_calculations(task))
+        except NotCompiled as exc:
+            failed.setdefault(str(exc), []).append(task.id)
+    if failed:
+        told = "\n".join(f"{', '.join(tasks)}: {reason}" for reason, tasks in failed.items())
+        raise SystemExit(f"{told}\nThese plans did not compile, so {CALCULATIONS} is unchanged.")
     kept = [plan for plan in made if plan is not None]
     CALCULATIONS.write_text(json.dumps(kept, indent=1, sort_keys=True) + "\n")
     print(f"{len(kept)} plans written to {CALCULATIONS}")

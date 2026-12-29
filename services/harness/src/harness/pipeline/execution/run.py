@@ -129,7 +129,8 @@ load-bearing:
   `expected_role_keys` spelled the way the frame read spells them, except for
   a filter, which must declare every role column of its input
   (`bound_role_keys`). A `/v2` result may hold further columns that it says tell
-  none of its rows apart (`holds_the_keys`). A non-empty result declares at least one StatVar and
+  none of its rows apart, and may leave out the columns that describe a role, such
+  as a place's type (`holds_the_keys`). A non-empty result declares at least one StatVar and
   at most the verb's bound (`bound_stat_var_count`): one for `growth`, `rank`,
   `share_of` and an `aggregate` that does not group by `stat_var`, two for a
   `join`, and the count its input declared for a `filter`, a `compare` and an
