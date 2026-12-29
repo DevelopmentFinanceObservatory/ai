@@ -180,6 +180,14 @@ def test_a_readable_source_is_none_with_a_warning_for_an_unusable_block(
     assert [record.levelname for record in caplog.records] == ["WARNING"]
 
 
+def test_a_block_stored_with_a_second_copy_of_its_part_reads_as_one_without() -> None:
+    """An earlier build stored what the part resolved to a second time, under `resolved`."""
+    block = entry_block(_definite())
+    stored = {**block, "resolved": {"rendered_sentence": "Another sentence", "provider": "x"}}
+
+    assert source_from_spec_block(stored) == source_from_spec_block(block)
+
+
 def test_a_block_carries_its_rows_back_into_the_source() -> None:
     rows = [
         BoundEntity(identity="country/COD", text="Congo", role="from", refs=("country/COD",)),

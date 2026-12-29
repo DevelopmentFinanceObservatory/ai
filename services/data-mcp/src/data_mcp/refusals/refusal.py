@@ -19,7 +19,7 @@ from typing import Any, Self
 from common.apis.dcid import ENTITY_DCID_MARKER
 from common.apis.v2_problem import Action
 from common.mcp.allowance import allowance_named, allowance_spent
-from common.mcp.echoed_text import truncate_value
+from common.mcp.echoed_text import quoted_value, truncate_value
 from common.mcp.refusal import (
     BUILD_OVER_ANONYMOUS_CAP,
     MINTED_FRAME,
@@ -82,16 +82,23 @@ class EntityCandidate:
 
 @dataclass(frozen=True, kw_only=True)
 class _Problem:
-    """How a data tool refuses one `/v2` problem code: under `code`, with `edit`, what to do
-    next in the tools' own names, after what dfo-apis said. `remedy` is the same for the end
-    user, whom a closing text shows it to."""
+    """How a data tool refuses one `/v2` problem code: under `code`, after what dfo-apis said,
+    with what to do next: `edit` for `get_data`, in the names of its arguments, and `_next_step`
+    for any other tool. `remedy` is the same for the end user, whom a closing text shows it
+    to."""
 
     code: ToolErrorCode
     edit: str
     remedy: str | None = None
 
 
-# The `/v2` problems whose way on names a tool or one of its arguments.
+# What a caller does next where no argument of its tool is known to be at fault.
+_CORRECT_THE_REQUEST = "Correct the request, then call again."
+
+# dfo-apis answers `too_many_rows` on a file for an xlsx too large for one sheet.
+_ANOTHER_FORMAT = "Call download_data again with format csv or parquet."
+
+# The `/v2` problems whose way on, for `get_data`, names a tool or one of its arguments.
 _PROBLEMS: Mapping[str, _Problem] = {
     "facet_not_available": _Problem(
         code=ToolErrorCode.FACET_NOT_AVAILABLE,
@@ -103,7 +110,8 @@ _PROBLEMS: Mapping[str, _Problem] = {
     ),
     "too_many_rows": _Problem(
         code=ToolErrorCode.OVER_CEILING,
-        edit="Narrow scope.entities or scope.window, or search again for a narrower question.",
+        # Some limits behind the code count what the definition covers, which no scope narrows.
+        edit="Search again for a narrower question and use the spec_id it returns.",
     ),
     "rollup_not_summable": _Problem(
         code=ToolErrorCode.ROLLUP_NOT_SUMMABLE,
@@ -275,7 +283,7 @@ class ToolRefusal:
         if retry_after_s is not None:
             next_step = f"Retry after {retry_after_s:.1f}s."
         elif action == "fix":
-            next_step = "Correct the request, then call again."
+            next_step = _CORRECT_THE_REQUEST
         else:
             next_step = (
                 "Upstream marked this non-retryable; a repeated call is unlikely to succeed "
@@ -807,9 +815,26 @@ class ToolRefusal:
 
 
 def _offered(alternatives: Sequence[Mapping[str, Any]]) -> str:
-    """What dfo-apis could serve instead, by the label of each alternative."""
-    labels = [label for one in alternatives if isinstance(label := one.get("label"), str)]
-    return f"It offers {joined(labels, conjunction='or')}." if labels else ""
+    """What dfo-apis could serve instead: the label of each alternative, with the ref an
+    argument takes where it states one, as `ref` or as a `/v2` alternative's `node`."""
+    named = []
+    for one in alternatives:
+        label, ref = one.get("label"), one.get("ref") or one.get("node")
+        if isinstance(label, str):
+            named.append(f"{label} (ref {quoted_value(ref)})" if isinstance(ref, str) else label)
+    return f"It offers {joined(named, conjunction='or')}." if named else ""
+
+
+def argument_pointer(pointer: str | None, *, tool: str) -> str | None:
+    """A pointer into a dfo-apis request body as one into `tool`'s arguments, `None` when its
+    first segment names none of them. A body's `input` holds arguments of the tool, so a leading
+    `input` is taken off."""
+    steps = (pointer or "").strip("/").split("/")
+    if steps[0] == "input":
+        steps = steps[1:]
+    if not steps or steps[0] not in TOOL_ARGUMENTS.get(tool, ()):
+        return None
+    return "/" + "/".join(steps)
 
 
 def _derive_retry_after_s(exc: UpstreamError) -> float:
@@ -877,17 +902,30 @@ def _over_anonymous_cap_refusal(exc: UpstreamError) -> ToolRefusal:
     return replace(refusal, fix={**refusal.fix, "kind": BUILD_OVER_ANONYMOUS_CAP})
 
 
-def _problem_refusal(exc: UpstreamError, told: _Problem) -> ToolRefusal:
-    """The refusal of a `/v2` problem whose code `_PROBLEMS` words: what dfo-apis said and of
-    which field, what it offers instead, and the edit."""
+def _next_step(told: _Problem, *, tool: str) -> str:
+    """What the caller of `tool` does after the problem `told` words."""
+    if tool == "get_data":
+        return told.edit
+    if tool == "download_data" and told.code is ToolErrorCode.OVER_CEILING:
+        return _ANOTHER_FORMAT
+    return _CORRECT_THE_REQUEST
+
+
+def _problem_refusal(exc: UpstreamError, told: _Problem, *, tool: str) -> ToolRefusal:
+    """`tool`'s refusal of a `/v2` problem whose code `_PROBLEMS` words: what dfo-apis said and
+    of which argument, what it offers instead, and what to do next."""
     alternatives = _objects(exc.extensions.get("alternatives"))
     said = detail_sentence(exc.detail or exc.title or "The platform refused the request")
-    pointer = _text_member(exc.extensions, "pointer")
+    pointer = argument_pointer(_text_member(exc.extensions, "pointer"), tool=tool)
     field = next((p for p in reversed((pointer or "").split("/")) if p and not p.isdigit()), None)
     about = f"This is about {field}." if field else ""
     return ToolRefusal(
         code=told.code,
-        message=" ".join(p for p in (said, about, _offered(alternatives), told.edit) if p),
+        message=" ".join(
+            part
+            for part in (said, about, _offered(alternatives), _next_step(told, tool=tool))
+            if part
+        ),
         fix={
             "detail": exc.detail,
             **({"pointer": pointer} if pointer else {}),
@@ -963,13 +1001,13 @@ def _refusal_by_code(exc: UpstreamError, *, tool: str) -> ToolRefusal | None:
     if exc.code in _ARGUMENT_CODES:
         return ToolRefusal.request_invalid(
             tool=tool,
-            pointer=_text_member(exc.extensions, "pointer"),
+            pointer=argument_pointer(_text_member(exc.extensions, "pointer"), tool=tool),
             parameter=_text_member(exc.extensions, "parameter"),
             detail=exc.detail,
             trace_id=exc.trace_id,
         )
     if exc.code is not None and (told := _PROBLEMS.get(exc.code)) is not None:
-        return _problem_refusal(exc, told)
+        return _problem_refusal(exc, told, tool=tool)
     if exc.code == "upstream_version_changed":
         return ToolRefusal.upstream_version_changed(
             trace_id=exc.trace_id, retry_after_s=_derive_retry_after_s(exc)

@@ -614,7 +614,7 @@ _PURPOSE_NODE = {
 
 
 async def test_the_typed_node_batch_is_read_under_the_live_refresh_principal() -> None:
-    """With the v2 graph on, a node batch is `GET /internal/graph/nodes?id=` carrying the
+    """A node batch is `GET /internal/graph/nodes?id=` carrying the
     live-refresh principal, and each held item's `detail` is the entry."""
     # The purpose code with every member a typed node states.
     detail = {

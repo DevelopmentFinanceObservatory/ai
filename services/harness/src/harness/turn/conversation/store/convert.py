@@ -4,13 +4,17 @@ A conversation stored before Studio read `/v2` holds version 1 spec blocks, iden
 and spec ids in its turn records, its open turn's draft and its cards. `converted`
 rewrites them once, durably, so every turn after it reads `/v2` parts only: for each
 version 1 dataset whose identity the records hold, it asks dfo-apis' route 5 for the
-dataset it imports the identity to (`import_definition`), then route 4 to describe that
-dataset (`described_answer`) and, beside it, route 7 for the currencies it converts to
-(`read_currency_offer`), once each per conversation, at most
-`REMOTE_CONCURRENCY` calls in flight across the process and `CONVERSATION_CONCURRENCY`
-of them for one conversation, so a large history leaves the other permits to the
-conversations loading beside it. The currencies are read under permits of their own
-(`_CurrencyReads`), so no import or describe waits for one.
+dataset it imports the identity to (`import_definition`). For one whose part the records
+use (`_used_in_full`), it then asks route 4 to describe that dataset (`described_answer`),
+and route 7 for the currencies it converts to (`read_currency_offer`), which dfo-apis reads
+off the part it has just described. A dataset the records hold by its identity alone, as
+most of those a plan offered and did not use, keeps its definition alone, and a later turn
+that pins it has it described then. Each is asked once per conversation, at most `REMOTE_CONCURRENCY` calls in flight across the
+process and `CONVERSATION_CONCURRENCY` of them for one conversation, so a large history
+leaves the other permits to the conversations loading beside it. The currencies are read
+under permits of their own (`_CurrencyReads`), so no import or describe waits for one. A
+caller that serves no reader passes `converted` permits of its own in place of the
+process's.
 
 The sweep (`python -m harness.db.price_key_rewrite --apply`) is the primary path that
 runs it, at the `/v2` turn-on; a load runs it on a conversation the sweep has not
@@ -84,7 +88,7 @@ refusal's code), so the prior ledger's `spec_ids` leave it out and it cannot be 
 fetched or offered a price choice. The before-image of the rows, kept by the job that
 writes them (`harness.db.price_key_rewrite`), is the one place its block survives.
 
-A dataset whose describe dfo-apis refuses for a reason that holds for the dataset
+A dataset described here whose describe dfo-apis refuses for a reason that holds for it
 (`DESCRIBE_REFUSALS`: `dataset_unknown`, a describe naming no one definite part,
 `describe_not_definite`, or one of the importer's own reasons) is refused the same
 way, under that code. An import or describe that failed any other way (no answer, a
@@ -114,10 +118,10 @@ import asyncio
 import json
 import logging
 import weakref
-from collections.abc import AsyncGenerator, Iterable, Mapping
+from collections.abc import AsyncGenerator, Iterable, Mapping, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
-from typing import Any, Final
+from typing import Any, Final, TypeGuard
 
 from common.apis.edit import DatasetEdit
 from common.apis.errors import LiveApisError
@@ -133,6 +137,7 @@ from harness.db.conversion import (
     StoredValues,
     collect,
 )
+from harness.pipeline.evidence.named_prices import NamedPrices, prices_for_data
 from harness.pipeline.surface.retrieved import RetrievedError, parse_retrieved, with_dataset_ref
 from harness.plan.search.alternatives import (
     RULE_AXES,
@@ -140,7 +145,7 @@ from harness.plan.search.alternatives import (
     SWITCHED,
     settled_alternatives,
 )
-from harness.plan.search.answer import entry_block
+from harness.plan.search.answer import ANSWER_ENTRY_KEY, entry_block
 from harness.plan.search.dataset_definition import (
     APIS_UNAVAILABLE,
     CURRENCY_OFFER_UNREAD,
@@ -224,11 +229,22 @@ _SETTLED_BY_PROVENANCE: Final[Mapping[str, str]] = {
 @dataclass(frozen=True)
 class _Imported:
     """A version 1 dataset's import: the `/v2` dataset's id, its definition and the
-    route 4 part describing it."""
+    route 4 part describing it, `None` for a dataset no record uses in full
+    (`_used_in_full`)."""
 
     dataset_id: str
     definition: Mapping[str, Any]
-    part: Mapping[str, Any]
+    part: Mapping[str, Any] | None
+
+    def described(self) -> Mapping[str, Any]:
+        """The part.
+
+        Raises:
+            LookupError: the dataset was not described.
+        """
+        if self.part is None:
+            raise LookupError(f"{self.dataset_id} was imported and not described")
+        return self.part
 
 
 @dataclass(frozen=True)
@@ -250,37 +266,45 @@ class _CardsFailed:
 
 
 async def converted(
-    values: StoredValues, *, currency_deadline_s: float | None = None
+    values: StoredValues,
+    *,
+    currency_deadline_s: float | None = None,
+    remote_permits: asyncio.Semaphore | None = None,
+    currency_permits: asyncio.Semaphore | None = None,
 ) -> Conversion:
     """`values`, a conversation's stored values, converted to `/v2` datasets and stamped;
     `values` as they are when stamped already, or when an import or describe failed
     for a reason a later run can mend (`ConversionOutcome.TRANSIENT`). The currencies are
     waited for until `currency_deadline_s`, or `CURRENCY_OFFER_DEADLINE_S`, after the
-    start."""
+    start. Route 7 reads take `currency_permits` and the other calls `remote_permits`,
+    each the process's own (`CURRENCY_CONCURRENCY`, `REMOTE_CONCURRENCY`) when not given;
+    the conversation holds `CONVERSATION_CONCURRENCY` of either at most."""
     if values.turn_state.get(KEY_CONVERTED) is True:
         return Conversion(ConversionOutcome.STAMPED, values)
     wait_s = CURRENCY_OFFER_DEADLINE_S if currency_deadline_s is None else currency_deadline_s
-    async with _currency_reads(wait_s) as reads:
-        return await _converted(values, reads)
+    own = _Share(asyncio.Semaphore(CONVERSATION_CONCURRENCY), remote_permits or _remote_permits())
+    async with _currency_reads(wait_s, currency_permits or _currency_permits()) as reads:
+        return await _converted(values, own, reads)
 
 
-async def _converted(values: StoredValues, reads: _CurrencyReads) -> Conversion:
-    """`converted` for `values` not stamped yet, the currencies of each dataset imported
-    read through `reads`."""
-    identities = version_1_identities(
-        [
-            values.turn_state,
-            *values.turns,
-            *values.components.values(),
-            *values.lineages.values(),
-            # The open turn's blocks: a turn they make close `abandoned` keeps its
-            # readings, which name their datasets by these blocks' ids.
-            *values.open_turn,
-        ]
-    )
+async def _converted(values: StoredValues, own: _Share, reads: _CurrencyReads) -> Conversion:
+    """`converted` for `values` not stamped yet, each call under a permit of `own` and the
+    currencies of each dataset imported read through `reads`."""
+    stored = [
+        values.turn_state,
+        *values.turns,
+        *values.components.values(),
+        *values.lineages.values(),
+        # The open turn's blocks: a turn they make close `abandoned` keeps its
+        # readings, which name their datasets by these blocks' ids.
+        *values.open_turn,
+    ]
+    identities = version_1_identities(stored)
+    used = _used_in_full(stored)
     asked = list(identities)
-    own = asyncio.Semaphore(CONVERSATION_CONCURRENCY)
-    answers = await asyncio.gather(*(_import(one, identities[one], own, reads) for one in asked))
+    answers = await asyncio.gather(
+        *(_import(one, identities[one], own, reads, describe=one in used) for one in asked)
+    )
     imported: dict[str, _Imported] = {}
     refused: dict[str, str] = {}
     transient: dict[str, str] = {}
@@ -303,7 +327,11 @@ async def _converted(values: StoredValues, reads: _CurrencyReads) -> Conversion:
     turn_state = moves.draft(held.turn_state)
     turn_state[KEY_ALIASES] = {**(held.turn_state.get(KEY_ALIASES) or {}), **aliases}
     turn_state[KEY_CONVERTED] = True
-    turns = [moves.record(record) for record in held.turns]
+    words = [_user_words(record) for record in held.turns]
+    turns = [
+        moves.record(record, [*filter(None, words[:index]), words[index]])
+        for index, record in enumerate(held.turns)
+    ]
     components = {key: moves.value(entry) for key, entry in held.components.items()}
     definitions = {one.dataset_id: one.definition for one in imported.values()}
     cards = await _drawn_cards(components, definitions, own)
@@ -314,7 +342,9 @@ async def _converted(values: StoredValues, reads: _CurrencyReads) -> Conversion:
     components, copies = cards
     offers = {
         dataset_id: currency_items(currencies)
-        for dataset_id, currencies in (await reads.listed(definitions)).items()
+        for dataset_id, currencies in (
+            await reads.listed(one.dataset_id for one in imported.values() if one.part is not None)
+        ).items()
     }
     if offers and turns:
         turns[-1] = {
@@ -445,7 +475,7 @@ def _fetch_args_moved(args: object, definition: Mapping[str, Any] | None) -> obj
 async def _drawn_cards(
     components: Mapping[str, Any],
     definitions: Mapping[str, Mapping[str, Any]],
-    own: asyncio.Semaphore,
+    own: _Share,
 ) -> tuple[dict[str, Any], dict[str, Mapping[str, Any]]] | _CardsFailed:
     """`components`, the moved card entries, each card whose `unit_card` holds a
     version 1 `scope` drawing the dataset route 5 stores for it (`_drawn_card`) over
@@ -483,7 +513,7 @@ async def _drawn_cards(
 async def _drawn_card(  # noqa: PLR0911 -- one outcome per way a card draws no copy
     unit: Mapping[str, Any],
     definitions: Mapping[str, Mapping[str, Any]],
-    own: asyncio.Semaphore,
+    own: _Share,
 ) -> tuple[dict[str, Any], str, Mapping[str, Any]] | _Failed | None:
     """`unit`, a stored `UnitCard` holding a version 1 `scope`, drawing the dataset
     route 5 stores for that scope's edit of its `/v2` dataset (`_scope_set`), with the
@@ -556,7 +586,29 @@ def version_1_identities(values: Iterable[object]) -> dict[str, Mapping[str, Any
     return found
 
 
-# The most dfo-apis calls the conversions of one process have in flight at once: each
+def _used_in_full(values: Iterable[object]) -> set[str]:
+    """The id of each dataset whose part the rewrite of `values` reads: one with a version 1
+    block, under its `spec_id` or the key the map holds it by, one a reading or an aligned basis
+    holding a version 1 scope record read, or was based on, and one a card draws and offers
+    changes of."""
+    used: set[object] = set()
+    left: list[tuple[object, object]] = [(None, value) for value in values]
+    while left:
+        key, value = left.pop()
+        if isinstance(value, Mapping):
+            if version_1.is_block(value):
+                used.add(value.get("spec_id") or key)
+            if _is_v1_scope(scope := value.get(_V1_SCOPE)):
+                used.add(value.get("spec_id") or scope.get("id"))
+            if isinstance(card := value.get(_CARD_UNIT), Mapping):
+                used.add(card.get("spec_id"))
+            left.extend(value.items())
+        elif isinstance(value, list | tuple):
+            left.extend((None, member) for member in value)
+    return {one for one in used if isinstance(one, str)}
+
+
+# The most dfo-apis calls the conversions a process's loads run have in flight at once: each
 # dataset's import and its describe, and each card's route 5 copy and
 # route 6 read, each hold one permit (`_remote_permits`), so a large history waits its
 # turn within the load's deadline rather than sending every import at once.
@@ -570,7 +622,7 @@ CONVERSATION_CONCURRENCY: Final = 2
 # (`harness.turn.conversation.store.store.CONVERSION_DEADLINE_S`). A conversation converts
 # without the currencies not read by then.
 CURRENCY_OFFER_DEADLINE_S: Final = 10.0
-# The most route 7 reads the conversions of one process have in flight at once, beside
+# The most route 7 reads the conversions a process's loads run have in flight at once, beside
 # the `REMOTE_CONCURRENCY` other calls; one conversation holds `CONVERSATION_CONCURRENCY`.
 CURRENCY_CONCURRENCY: Final = 8
 type _LoopPermits = weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Semaphore]
@@ -591,22 +643,37 @@ def _remote_permits() -> asyncio.Semaphore:
     return _on_loop(_REMOTE_PERMITS, REMOTE_CONCURRENCY)
 
 
+def _currency_permits() -> asyncio.Semaphore:
+    """The running loop's permits for the conversions' route 7 reads."""
+    return _on_loop(_CURRENCY_PERMITS, CURRENCY_CONCURRENCY)
+
+
+@dataclass(frozen=True)
+class _Share:
+    """One conversation's permits (`own`), and those it shares with the conversations
+    converting beside it (`shared`)."""
+
+    own: asyncio.Semaphore
+    shared: asyncio.Semaphore
+
+
 @asynccontextmanager
-async def _permit(own: asyncio.Semaphore) -> AsyncGenerator[None]:
-    """One of the conversation's permits `own`, then one of the process's
-    (`_remote_permits`), each waited for in turn. A conversation at its share waits on
-    its own permits, so it never queues more than its share for the process's."""
-    async with own, _remote_permits():
+async def _permit(share: _Share) -> AsyncGenerator[None]:
+    """One of the conversation's permits, then one of the shared ones, each waited for in
+    turn. A conversation at its share waits on its own permits, so it never queues more
+    than its share for the others."""
+    async with share.own, share.shared:
         yield
 
 
 class _CurrencyReads:
-    """The route 7 reads of one conversion: each dataset's started as soon as its import
-    names it (`start`), under permits no other call takes, and collected once the rest of
+    """The route 7 reads of one conversion: each dataset's started once it is described
+    (`start`), under permits no other call takes, and collected once the rest of
     the conversion is done (`listed`)."""
 
-    def __init__(self, deadline_s: float) -> None:
+    def __init__(self, deadline_s: float, permits: asyncio.Semaphore) -> None:
         self._deadline_s = deadline_s
+        self._permits = permits
         self._ends = asyncio.get_running_loop().time() + deadline_s
         self._own = asyncio.Semaphore(CONVERSATION_CONCURRENCY)
         self._reads: dict[str, asyncio.Task[tuple[CurrencyOption, ...] | None]] = {}
@@ -614,12 +681,12 @@ class _CurrencyReads:
 
     def start(self, dataset_id: str) -> None:
         """Read the currencies of `dataset_id` (`read_currency_offer`), once. Nothing after
-        `stop`: an import that outlives a conversion another one failed starts no read."""
+        `stop`: a describe that outlives a conversion another one failed starts no read."""
         if not self._stopped and dataset_id not in self._reads:
             self._reads[dataset_id] = asyncio.create_task(self._read(dataset_id))
 
     async def _read(self, dataset_id: str) -> tuple[CurrencyOption, ...] | None:
-        async with self._own, _on_loop(_CURRENCY_PERMITS, CURRENCY_CONCURRENCY):
+        async with self._own, self._permits:
             return await read_currency_offer(dataset_id)
 
     async def listed(self, dataset_ids: Iterable[str]) -> dict[str, tuple[CurrencyOption, ...]]:
@@ -654,9 +721,11 @@ class _CurrencyReads:
 
 
 @asynccontextmanager
-async def _currency_reads(deadline_s: float) -> AsyncGenerator[_CurrencyReads]:
+async def _currency_reads(
+    deadline_s: float, permits: asyncio.Semaphore
+) -> AsyncGenerator[_CurrencyReads]:
     """A conversion's `_CurrencyReads`, none left running when it ends."""
-    reads = _CurrencyReads(deadline_s)
+    reads = _CurrencyReads(deadline_s, permits)
     try:
         yield reads
     finally:
@@ -664,11 +733,17 @@ async def _currency_reads(deadline_s: float) -> AsyncGenerator[_CurrencyReads]:
 
 
 async def _import(
-    spec_id: str, identity: Mapping[str, Any], own: asyncio.Semaphore, reads: _CurrencyReads
+    spec_id: str,
+    identity: Mapping[str, Any],
+    own: _Share,
+    reads: _CurrencyReads,
+    *,
+    describe: bool,
 ) -> _Imported | _Refused | _Failed:
-    """The `/v2` dataset dfo-apis imports `spec_id` to and its describe, or why not, each
-    call under a permit of its own (`_permit`). `reads` lists the dataset's currencies
-    beside the describe."""
+    """The `/v2` dataset dfo-apis imports `spec_id` to and, with `describe`, its describe, or
+    why not, each call under a permit of its own (`_permit`). `reads` lists the dataset's currencies
+    once it is described: route 7 answers from the described part dfo-apis keeps, and
+    asked beside the describe it computes that part a second time."""
     async with _permit(own):
         link = await import_definition(spec_id, identity)
     if link is None:
@@ -676,15 +751,17 @@ async def _import(
     if isinstance(code := link.get("refused"), str):
         return _Refused(code)
     dataset_id, definition = str(link["dataset_id"]), dict(link["definition"])
-    reads.start(dataset_id)
+    if not describe:
+        return _Imported(dataset_id, definition, None)
     part = await _described_part(spec_id, dataset_id, definition, own)
     if isinstance(part, _Refused | _Failed):
         return part
+    reads.start(dataset_id)
     return _Imported(dataset_id, definition, part)
 
 
 async def _described_part(
-    spec_id: str, dataset_id: str, definition: Mapping[str, Any], own: asyncio.Semaphore
+    spec_id: str, dataset_id: str, definition: Mapping[str, Any], own: _Share
 ) -> dict[str, Any] | _Refused | _Failed:
     """The route 4 part describing `dataset_id`, imported from `spec_id`, or why not."""
     try:
@@ -779,22 +856,27 @@ class _Moves:
         self.aliases = {spec_id: one.dataset_id for spec_id, one in imported.items()}
         self.definitions = {one.dataset_id: one.definition for one in imported.values()}
 
-    def record(self, record: Mapping[str, Any]) -> dict[str, Any]:
+    def record(self, record: Mapping[str, Any], turns: Sequence[str]) -> dict[str, Any]:
         """A turn record moved, each reading of a refused dataset a history stub, and
         the definition of each imported dataset whose block it holds recorded as its
-        identity, which its price decisions are keyed by. A record of a release that
-        kept no `user_words` takes them from the message it stored, so prices the user
-        named in it still hold for a later question."""
+        identity, which its price decisions are keyed by. `turns` are the user's words
+        (`_user_words`) of each turn up to this one. The record keeps its own, so prices the
+        user named in it still hold for a later question, and a dataset whose version 1 search
+        named its prices is held in them where the user's words name them too
+        (`_prices_asked`): the model writes the words of a search."""
         readings, stubs = self._stubbed(record.get("readings"))
         held = {k: v for k, v in record.items() if k != _IMPORTED}
         if stubs:
             held["readings"] = readings
             held[HISTORY_STUBS_KEY] = [*(held.get(HISTORY_STUBS_KEY) or ()), *stubs]
         moved = self.value(held, history=True)
-        words = cut_words(moved.get("user") or "")
-        if words and not any(moved.get(key) for key in (_USER_WORDS, *_WRITTEN_BY_HARNESS)):
-            moved[_USER_WORDS] = words
+        if turns[-1]:
+            moved[_USER_WORDS] = turns[-1]
         specs = moved.get("specs")
+        for spec_id, block in (record.get("specs") or {}).items():
+            one = self.imported.get(spec_id)
+            if one is not None and version_1.is_block(block) and version_1.prices_bound(block):
+                specs[one.dataset_id] = _prices_asked(specs[one.dataset_id], prices_for_data(turns))
         if held := [
             one
             for one in self.imported.values()
@@ -913,7 +995,7 @@ class _Moves:
         moved = {key: member for key, member in holder.items() if key != _V1_SCOPE}
         own = holder.get("spec_id")
         imported = self.imported.get(own if isinstance(own, str) else str(scope.get("id")))
-        options = _stored_options(imported.part, scope) if imported is not None else None
+        options = _stored_options(imported.described(), scope) if imported is not None else None
         if options is not None:
             moved[_SCOPE_OPTIONS] = options
         # A reading's choice ids named the record's base (`"<base>:<axis>"`); where that
@@ -1015,13 +1097,42 @@ class _Moves:
     def _block(self, spec_id: str, block: Mapping[str, Any]) -> dict[str, Any]:
         """The block of the part `spec_id` was imported to, keeping `block`'s record of
         the search that served it."""
-        part = self.imported[spec_id].part
-        view = entry_block(part)
+        view = entry_block(self.imported[spec_id].described())
         kept = {key: self.value(block[key]) for key in SHOWING_KEYS if key in block}
         return {**view, **kept}
 
 
-def _is_v1_scope(value: object) -> bool:
+def _user_words(record: Mapping[str, Any]) -> str:
+    """The user's own words of the turn `record`, empty for a turn whose message the harness wrote.
+    A record of a release that kept no `user_words` takes them from the message it stored."""
+    if stored := record.get(_USER_WORDS):
+        return str(stored)
+    if any(record.get(key) for key in _WRITTEN_BY_HARNESS):
+        return ""
+    return cut_words(record.get("user") or "")
+
+
+def _prices_asked(block: Mapping[str, Any], named: NamedPrices | None) -> dict[str, Any]:
+    """`block`, a described part's, with the unit it is served in `settled_by` `asked`
+    (`harness.plan.search.part_reads.prices_bound`) where `named`, the prices of the user's words,
+    are its prices. A described part states its unit `held`, which leaves the prices open to the
+    harness's default."""
+    part = block[ANSWER_ENTRY_KEY]
+
+    def is_asked(option: Mapping[str, Any]) -> bool:
+        if named is None or option.get("axis") != "unit" or option.get("active") is not True:
+            return False
+        unit = (option.get("params") or {}).get("unit") or {}
+        return named.names(unit.get("prices"), unit.get("base_year") if named.said.years else None)
+
+    options = [
+        {**option, "settled_by": "asked"} if is_asked(option) else option
+        for option in part.get("alternatives") or ()
+    ]
+    return {**block, ANSWER_ENTRY_KEY: {**part, "alternatives": options}}
+
+
+def _is_v1_scope(value: object) -> TypeGuard[Mapping[str, Any]]:
     """Whether `value` is a version 1 scope record a stored reading held: its choices
     and the identity they compiled to."""
     return isinstance(value, Mapping) and {"choices", "compiled", "base"} <= value.keys()

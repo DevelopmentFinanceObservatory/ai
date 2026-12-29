@@ -58,7 +58,12 @@ from common.apis.errors import (
     LiveApisUnreadableAnswerError,
     absent_route_group,
 )
-from common.apis.frame_reference import OPS_ID, read_saved_frame, redirected_dataset
+from common.apis.frame_reference import (
+    OPS_ID,
+    RECIPE_ROUTE,
+    read_saved_frame,
+    redirected_dataset,
+)
 from common.apis.guard import forbid_legacy_api
 from common.apis.identity_view import is_version_2
 from common.apis.models import (
@@ -234,19 +239,22 @@ class LiveApisClient:
     # Refresh and render routes, called with the live-refresh principal.
 
     async def check_refresh_grant(self) -> None:
-        """Check the refresh grant with a single known place before admitting work."""
-        route = "/internal/graph/nodes"
-        response = await self.request(
-            "GET", route, route=route, params={"id": "country/KEN"}, headers=self._live_headers()
-        )
-        match response.json():
-            case {
-                "mode": "batch",
-                "items": [{"id": "country/KEN", "kind": "place", "detail": {"ref": "country/KEN"}}],
-            }:
+        """Check the refresh grant before admitting work. The saved-recipe route checks the
+        grant, then answers `version_unknown` for ids it can tell are none without a database
+        or graph read, so a slow or unreachable graph does not keep the process from starting.
+
+        Raises:
+            LiveApisError: dfo-apis refused the principal, or gave no answer.
+            RuntimeError: The route found a recipe under ids that name none.
+        """
+        path = RECIPE_ROUTE.format(dataset_id="none", version_id="none")
+        try:
+            await self.request("GET", path, route=RECIPE_ROUTE, headers=self._live_headers())
+        except LiveApisError as exc:
+            if exc.code == "version_unknown":
                 return
-            case _:
-                raise RuntimeError("The protected Graph reader did not return the Kenya control")
+            raise
+        raise RuntimeError("The saved-recipe reader answered for ids that name no recipe")
 
     async def read_saved_frame(self, frame: FrameRef) -> FrameRef:
         """Resolve a saved frame through the refresh-granted exact-reference route."""

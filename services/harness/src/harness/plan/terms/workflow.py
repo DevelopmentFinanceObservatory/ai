@@ -606,7 +606,8 @@ class WorkflowStep(StrictModel):
     spells them, and compares a successful call's declared `role_keys`
     against `expected_role_keys` in that spelling, or, for a filter, against
     the role keys its input declared, since a filter keeps every role column
-    of its input. A difference refuses `SHAPE_MISMATCH`, and a role the frame
+    of its input. A `/v2` result may leave out the columns that describe a role, such as a
+    place's type. Any other difference refuses `SHAPE_MISMATCH`, and a role the frame
     carries no column for refuses `COLUMN_UNBOUND` before the call. Approving
     a plan approves the roles each step reads and produces; the column names
     those roles take, and the StatVars each frame holds, come from the
