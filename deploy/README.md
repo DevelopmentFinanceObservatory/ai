@@ -162,6 +162,11 @@ Before the first real deploy, infra needs to set up, per environment:
   search until it's set. The value depends on the apis dev deployment
   existing. The Datasets surface additionally needs the apis service's
   `DFO_DATASETS_SURFACE` flag set, since that gates whether it mounts at all.
+- Where `DFO_APIS_URL` is dfo-apis' public address, `APIS_PUBLIC_ADDRESS=true` and
+  `APIS_ID_TOKEN_AUDIENCE`, the `run.app` origin that dfo-apis has as
+  `DATASETS_SERVICE_TOKEN_AUDIENCE`. An address behind Cloudflare Access also needs
+  `APIS_ACCESS_CLIENT_ID` and `APIS_ACCESS_CLIENT_SECRET`, as secrets. The import job
+  reads the same settings.
 - `DFO_SITE_ORIGIN` on that service, set to the website's public origin
   (scheme and host, no path). The artifact download links data-mcp hands to
   models sit on it, since the website proxies `/api/datasets/*` to dfo-apis

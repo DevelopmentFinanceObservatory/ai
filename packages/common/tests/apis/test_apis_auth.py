@@ -11,8 +11,11 @@ from collections.abc import Callable, Mapping
 import httpx2
 import pytest
 from common.apis.auth import (
+    ACCESS_ID_HEADER,
+    ACCESS_SECRET_HEADER,
     METADATA_IDENTITY_URL,
     REFRESH_MARGIN_S,
+    SERVICE_TOKEN_HEADER,
     TOKEN_HEADER,
     ApisAuthError,
     IdTokenProvider,
@@ -231,3 +234,85 @@ async def test_on_cloud_run_the_audience_is_the_base_url_origin(
 
     assert isinstance(auth, IdTokenProvider)
     assert auth.audience == AUDIENCE
+
+
+_PUBLIC = "https://api-trial-services.example.org"
+
+
+def _at_public_address(monkeypatch: pytest.MonkeyPatch, **settings: str) -> Metadata:
+    """Run on Cloud Run under `settings`, with the metadata server this returns."""
+    monkeypatch.setenv("K_SERVICE", "dfo-dev-ai")
+    for name, value in settings.items():
+        monkeypatch.setenv(name, value)
+    metadata = Metadata(lambda: NOW)
+    mint = IdTokenProvider
+
+    def build(*, audience: str) -> IdTokenProvider:
+        return mint(audience=audience, transport=StubTransport(metadata, apis=None), clock=_now)
+
+    monkeypatch.setattr("common.apis.auth.IdTokenProvider", build)
+    return metadata
+
+
+def _now() -> float:
+    return NOW
+
+
+async def test_at_the_public_address_every_call_proves_the_service_and_opens_access(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    metadata = _at_public_address(
+        monkeypatch,
+        APIS_PUBLIC_ADDRESS="true",
+        APIS_ID_TOKEN_AUDIENCE=f"{AUDIENCE}/",
+        APIS_ACCESS_CLIENT_ID="id",
+        APIS_ACCESS_CLIENT_SECRET="secret\n",
+    )
+
+    headers = await apis_auth_provider(base_url=_PUBLIC)()
+
+    assert metadata.requests[0].url.params["audience"] == AUDIENCE
+    assert headers == {
+        TOKEN_HEADER: headers[TOKEN_HEADER],
+        SERVICE_TOKEN_HEADER: headers[TOKEN_HEADER].removeprefix("Bearer "),
+        ACCESS_ID_HEADER: "id",
+        ACCESS_SECRET_HEADER: "secret",
+    }
+
+
+async def test_the_public_address_works_without_access_and_mints_for_the_origin_called(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    metadata = _at_public_address(monkeypatch, APIS_PUBLIC_ADDRESS="true")
+
+    headers = await apis_auth_provider(base_url=_PUBLIC)()
+
+    assert metadata.requests[0].url.params["audience"] == _PUBLIC
+    assert set(headers) == {TOKEN_HEADER, SERVICE_TOKEN_HEADER}
+
+
+@pytest.mark.parametrize(
+    "settings",
+    [
+        {"APIS_PUBLIC_ADDRESS": "true", "APIS_ACCESS_CLIENT_ID": "id"},
+        {"APIS_PUBLIC_ADDRESS": "true", "APIS_ACCESS_CLIENT_SECRET": "secret"},
+        {"APIS_ACCESS_CLIENT_ID": "id", "APIS_ACCESS_CLIENT_SECRET": "secret"},
+    ],
+    ids=["no-secret", "no-id", "not-the-public-address"],
+)
+def test_incomplete_access_settings_are_refused(
+    settings: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _at_public_address(monkeypatch, **settings)
+
+    with pytest.raises(ValueError, match="APIS_ACCESS_CLIENT_ID"):
+        apis_auth_provider(base_url=_PUBLIC)
+
+
+@pytest.mark.parametrize("value", ["", "false", "1"])
+async def test_any_other_public_address_setting_sends_the_id_token_alone(
+    value: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _at_public_address(monkeypatch, APIS_PUBLIC_ADDRESS=value)
+
+    assert set(await apis_auth_provider(base_url=AUDIENCE)()) == {TOKEN_HEADER}

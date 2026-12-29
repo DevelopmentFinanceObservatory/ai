@@ -11,6 +11,13 @@ returns a provider that sends no token (local development goes through
 which Cloud Run checks before `Authorization` and strips, so it never collides with
 an application credential.
 
+Behind dfo-apis' public address (`APIS_PUBLIC_ADDRESS` is `true`) nothing in front of
+dfo-apis checks that token, so every call also carries it in `x-dfo-service-token` for
+dfo-apis to check itself. An address behind Cloudflare Access also needs the two headers
+of an Access service token (`APIS_ACCESS_CLIENT_ID`, `APIS_ACCESS_CLIENT_SECRET`).
+`APIS_ID_TOKEN_AUDIENCE` names the origin tokens are minted for where that is not the
+origin called: dfo-apis and Cloud Run both take the service's `run.app` origin alone.
+
 A refresh that fails while the held token is before its `exp` logs a warning and
 sends the held token, and the provider waits `REFRESH_BACKOFF_S` (cut to that `exp`)
 before asking again. A failure with no unexpired token raises `ApisAuthError`; it
@@ -39,6 +46,8 @@ type AuthProvider = Callable[[], Awaitable[Mapping[str, str]]]
 
 TOKEN_HEADER = "X-Serverless-Authorization"
 SERVICE_TOKEN_HEADER = "x-dfo-service-token"
+ACCESS_ID_HEADER = "cf-access-client-id"
+ACCESS_SECRET_HEADER = "cf-access-client-secret"
 _COMPACT_TOKEN = re.compile(r"[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+){2}")
 
 
@@ -187,10 +196,48 @@ async def _no_token() -> Mapping[str, str]:
     return {}
 
 
+def _setting(name: str) -> str:
+    return os.environ.get(name, "").strip()
+
+
+def _access_headers(*, public: bool) -> dict[str, str]:
+    """The Cloudflare Access service token's headers, empty where none is set.
+
+    Raises:
+        ValueError: half of the token is set, or it is set without `APIS_PUBLIC_ADDRESS`.
+    """
+    client_id = _setting("APIS_ACCESS_CLIENT_ID")
+    secret = _setting("APIS_ACCESS_CLIENT_SECRET")
+    if not client_id and not secret:
+        return {}
+    if not (client_id and secret and public):
+        raise ValueError(
+            "APIS_ACCESS_CLIENT_ID and APIS_ACCESS_CLIENT_SECRET are set together, "
+            "and only with APIS_PUBLIC_ADDRESS=true"
+        )
+    return {ACCESS_ID_HEADER: client_id, ACCESS_SECRET_HEADER: secret}
+
+
 def apis_auth_provider(*, base_url: str) -> AuthProvider:
-    """The credential hook for a client calling dfo-apis at `base_url`: an
-    `IdTokenProvider` for its origin on Cloud Run, else a provider adding no header."""
+    """The credential hook for a client calling dfo-apis at `base_url`: on Cloud Run an
+    `IdTokenProvider`, for `APIS_ID_TOKEN_AUDIENCE` or else the origin of `base_url`, with
+    the public address's headers where `APIS_PUBLIC_ADDRESS` is `true`; elsewhere a
+    provider adding no header.
+
+    Raises:
+        ValueError: the Cloudflare Access settings are incomplete (`_access_headers`).
+    """
     if not (os.environ.get("K_SERVICE") or os.environ.get("CLOUD_RUN_JOB")):
         return _no_token
-    parts = urlsplit(base_url)
-    return IdTokenProvider(audience=f"{parts.scheme}://{parts.netloc}")
+    parts = urlsplit(_setting("APIS_ID_TOKEN_AUDIENCE") or base_url)
+    minted = IdTokenProvider(audience=f"{parts.scheme}://{parts.netloc}")
+    public = _setting("APIS_PUBLIC_ADDRESS") == "true"
+    access = _access_headers(public=public)
+    if not public:
+        return minted
+
+    async def at_public_address() -> Mapping[str, str]:
+        auth = await minted()
+        return {**auth, **service_token_headers(auth), **access}
+
+    return at_public_address
