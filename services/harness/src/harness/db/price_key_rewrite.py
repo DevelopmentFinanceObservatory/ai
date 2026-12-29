@@ -1,8 +1,8 @@
 """Rewrites the keys of the price decisions a conversation stores when part keys change.
 
-`python -m harness.db.price_key_rewrite [--apply] [--conversation PK ...]`
-walks the harness's conversations one transaction each, converting up to
-`CONVERSATIONS_AT_ONCE` of them side by side. All share one database connection, which
+`python -m harness.db.price_key_rewrite [--apply] [--at-once N] [--conversation PK ...]`
+walks the harness's conversations one transaction each, converting up to `--at-once`
+(`CONVERSATIONS_AT_ONCE`) of them side by side. All share one database connection, which
 also holds the run's lock: each read and each write takes it in turn, and a conversation
 waiting for dfo-apis holds none of it.
 
@@ -178,14 +178,13 @@ ADDED_ROW: Final = "added:"
 NEW_KEY_FUNCTION: Final = ("harness.cards.units.price_decisions", "part_key_of_record")
 # The module and name of the harness's conversion of a conversation's stored records.
 CONVERT_FUNCTION: Final = ("harness.turn.conversation.store.convert", "converted")
-# How many conversations a run converts at once, and so the most whose rows it holds in
-# memory. Each has at most two imports, describes and card reads in flight
-# (`harness.turn.conversation.store.convert.CONVERSATION_CONCURRENCY`).
-CONVERSATIONS_AT_ONCE: Final = 8
-# The most imports, describes and card reads a run has in flight at once, and the most
-# currency reads beside them: two for each conversation, so none waits for another's. A
-# serving process keeps a smaller bound of its own (`convert.REMOTE_CONCURRENCY`).
-CALLS_AT_ONCE: Final = 16
+# How many conversations a run converts at once unless told otherwise (`--at-once`), and so
+# the most whose rows it holds in memory. Each has at most two imports, describes and card
+# reads in flight, and two currency reads
+# (`harness.turn.conversation.store.convert.CONVERSATION_CONCURRENCY`). A describe is
+# seconds of processor time on dfo-apis, so past the servers it runs on, more at once only
+# makes each slower, until they pass its 90 s and are thrown away.
+CONVERSATIONS_AT_ONCE: Final = 4
 # How long after a conversation's conversion starts the job waits for its currencies. No
 # reader waits on the job, and a conversation converted without them offers few units until
 # a later turn reads the dataset. One read can take about five minutes where dfo-apis is
@@ -367,16 +366,19 @@ def old_keys(recorded: Recorded) -> list[str]:
 # --- the conversion ------------------------------------------------------------------
 
 
-def wired_convert() -> Convert:
+def wired_convert(at_once: int = CONVERSATIONS_AT_ONCE) -> Convert:
     """The harness's conversion of a conversation's stored records (`CONVERT_FUNCTION`), which
     waits `CURRENCY_DEADLINE_S` for the currencies its datasets convert to. Its calls take
-    `CALLS_AT_ONCE` permits made here, which no serving process's conversion shares."""
+    permits made here, which no serving process's conversion shares, enough for `at_once`
+    conversations to wait for none of another's."""
     module, name = CONVERT_FUNCTION
+    converted = importlib.import_module(module)
+    calls = at_once * converted.CONVERSATION_CONCURRENCY
     return functools.partial(
-        getattr(importlib.import_module(module), name),
+        getattr(converted, name),
         currency_deadline_s=CURRENCY_DEADLINE_S,
-        remote_permits=asyncio.Semaphore(CALLS_AT_ONCE),
-        currency_permits=asyncio.Semaphore(CALLS_AT_ONCE),
+        remote_permits=asyncio.Semaphore(calls),
+        currency_permits=asyncio.Semaphore(calls),
     )
 
 
@@ -1216,11 +1218,12 @@ async def run(
     new_key: NewKey,
     convert: Convert,
     conversations: Sequence[int] = (),
+    at_once: int = CONVERSATIONS_AT_ONCE,
     time_sql: str = DATABASE_NOW,
     out: TextIO = sys.stdout,
 ) -> int:
     """Run `mode` over `conversations` (every conversation when empty) on `engine`,
-    converting `CONVERSATIONS_AT_ONCE` at a time by `convert` and keying each part by
+    converting `at_once` at a time by `convert` and keying each part by
     `new_key`; print the report to `out` and return the exit status. A run stopped before
     its sweep ends closes the connection, which ends its transaction and frees the run's
     lock. `time_sql` is the store's clock
@@ -1246,7 +1249,7 @@ async def run(
                     named,
                 )
                 pks = named or [record["id"] for record in records]
-                usable = await _sweep(conn, summary, pks, new_key, convert, time_sql, out)
+                usable = await _sweep(conn, summary, pks, new_key, convert, time_sql, out, at_once)
                 if usable and mode is Mode.APPLY and not named:
                     summary.unconverted = await conn.fetchval(plan_rewrite.UNCONVERTED)
             finally:
@@ -1270,8 +1273,9 @@ async def _sweep(
     convert: Convert,
     time_sql: str,
     out: TextIO,
+    at_once: int,
 ) -> bool:
-    """Convert and rewrite `pks`, `CONVERSATIONS_AT_ONCE` at a time in their order, and
+    """Convert and rewrite `pks`, `at_once` at a time in their order, and
     return whether `conn` is still usable.
 
     A database error records its conversation as `error` and the others go on. One that
@@ -1314,7 +1318,7 @@ async def _sweep(
                 return
 
     async with asyncio.TaskGroup() as group:
-        workers = [group.create_task(work()) for _ in range(min(CONVERSATIONS_AT_ONCE, len(pks)))]
+        workers = [group.create_task(work()) for _ in range(min(at_once, len(pks)))]
     summary.conversations = len(ended)
     place = {pk: index for index, pk in enumerate(pks)}
     for left in summary.left.values():
@@ -1383,6 +1387,14 @@ def _arguments(argv: Sequence[str] | None) -> argparse.Namespace:
     )
     parser.add_argument("--apply", action="store_true", help="commit each conversation's rewrite")
     parser.add_argument(
+        "--at-once",
+        type=int,
+        choices=range(1, 33),
+        default=CONVERSATIONS_AT_ONCE,
+        metavar="N",
+        help="convert N conversations side by side, 1 to 32 (default: %(default)s)",
+    )
+    parser.add_argument(
         "--conversation",
         type=int,
         action="append",
@@ -1399,7 +1411,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     arguments = _arguments(argv)
     mode = Mode.APPLY if arguments.apply else Mode.DRY_RUN
     new_key = wired_new_key()
-    convert = wired_convert()
+    convert = wired_convert(arguments.at_once)
 
     async def work(engine: AsyncEngine) -> int:
         install_record_lookup(base_url=Settings().dfo_apis_url, names_frames=True, for_job=True)
@@ -1410,6 +1422,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 new_key=new_key,
                 convert=convert,
                 conversations=arguments.conversation,
+                at_once=arguments.at_once,
             )
         finally:
             await aclose_record_lookup()

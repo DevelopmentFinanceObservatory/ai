@@ -5,13 +5,14 @@ and spec ids in its turn records, its open turn's draft and its cards. `converte
 rewrites them once, durably, so every turn after it reads `/v2` parts only: for each
 version 1 dataset whose identity the records hold, it asks dfo-apis' route 5 for the
 dataset it imports the identity to (`import_definition`), then route 4 to describe that
-dataset (`described_answer`) and, beside it, route 7 for the currencies it converts to
-(`read_currency_offer`), once each per conversation, at most
-`REMOTE_CONCURRENCY` calls in flight across the process and `CONVERSATION_CONCURRENCY`
-of them for one conversation, so a large history leaves the other permits to the
-conversations loading beside it. The currencies are read under permits of their own
-(`_CurrencyReads`), so no import or describe waits for one. A caller that serves no
-reader passes `converted` permits of its own in place of the process's.
+dataset (`described_answer`), then route 7 for the currencies it converts to
+(`read_currency_offer`), which dfo-apis reads off the part it has just described. Each
+is asked once per conversation, at most `REMOTE_CONCURRENCY` calls in flight across the
+process and `CONVERSATION_CONCURRENCY` of them for one conversation, so a large history
+leaves the other permits to the conversations loading beside it. The currencies are read
+under permits of their own (`_CurrencyReads`), so no import or describe waits for one. A
+caller that serves no reader passes `converted` permits of its own in place of the
+process's.
 
 The sweep (`python -m harness.db.price_key_rewrite --apply`) is the primary path that
 runs it, at the `/v2` turn-on; a load runs it on a conversation the sweep has not
@@ -622,8 +623,8 @@ async def _permit(share: _Share) -> AsyncGenerator[None]:
 
 
 class _CurrencyReads:
-    """The route 7 reads of one conversion: each dataset's started as soon as its import
-    names it (`start`), under permits no other call takes, and collected once the rest of
+    """The route 7 reads of one conversion: each dataset's started once it is described
+    (`start`), under permits no other call takes, and collected once the rest of
     the conversion is done (`listed`)."""
 
     def __init__(self, deadline_s: float, permits: asyncio.Semaphore) -> None:
@@ -636,7 +637,7 @@ class _CurrencyReads:
 
     def start(self, dataset_id: str) -> None:
         """Read the currencies of `dataset_id` (`read_currency_offer`), once. Nothing after
-        `stop`: an import that outlives a conversion another one failed starts no read."""
+        `stop`: a describe that outlives a conversion another one failed starts no read."""
         if not self._stopped and dataset_id not in self._reads:
             self._reads[dataset_id] = asyncio.create_task(self._read(dataset_id))
 
@@ -692,7 +693,8 @@ async def _import(
 ) -> _Imported | _Refused | _Failed:
     """The `/v2` dataset dfo-apis imports `spec_id` to and its describe, or why not, each
     call under a permit of its own (`_permit`). `reads` lists the dataset's currencies
-    beside the describe."""
+    once it is described: route 7 answers from the described part dfo-apis keeps, and
+    asked beside the describe it computes that part a second time."""
     async with _permit(own):
         link = await import_definition(spec_id, identity)
     if link is None:
@@ -700,10 +702,10 @@ async def _import(
     if isinstance(code := link.get("refused"), str):
         return _Refused(code)
     dataset_id, definition = str(link["dataset_id"]), dict(link["definition"])
-    reads.start(dataset_id)
     part = await _described_part(spec_id, dataset_id, definition, own)
     if isinstance(part, _Refused | _Failed):
         return part
+    reads.start(dataset_id)
     return _Imported(dataset_id, definition, part)
 
 
