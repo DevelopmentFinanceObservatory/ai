@@ -290,7 +290,7 @@ def _baseline_key(record: dict[str, Any]) -> str:
 def _write_baseline(records: list[dict[str, Any]], declaration_digests: dict[str, str]) -> None:
     # `indent=2` plus a trailing newline matches the `pretty-format-json` pre-commit
     # hook's own formatting (`--indent=2 --no-sort-keys`), so it leaves this file
-    # alone, the same way `digest_baseline.json` relies on.
+    # alone.
     payload = {
         "records": sorted(
             records, key=lambda item: (item["scenario"], item["agent"], item["call_index"])
@@ -336,10 +336,9 @@ async def measured() -> Measured:
     request are looking at the same capture, so the stability assertions and the size
     assertions can never describe different rounds.
 
-    The baseline rewrite is env-gated the way `test_digest_budget.py`'s own is and
-    wrapped by the `context-baseline` `just` recipe. It happens here, in the fixture
-    every test reads through, so the ceilings are checked against the freshly written
-    file, not a skipped gate.
+    The baseline rewrite is env-gated and wrapped by the `context-baseline` `just`
+    recipe. It happens here, in the fixture every test reads through, so the ceilings
+    are checked against the freshly written file, not a skipped gate.
     """
     measured = {REALISTIC: await _realistic_round(), ANSWERED: await _answered_round()}
     if os.environ.get("CONTEXT_BASELINE_UPDATE") == "1":

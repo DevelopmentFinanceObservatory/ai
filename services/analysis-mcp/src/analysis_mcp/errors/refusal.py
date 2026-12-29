@@ -123,9 +123,7 @@ store does not raise it: a pair its lifecycle rule has deleted comes back as
 malformed `spec_id` with no `content_version`. The call is retryable with the
 full pair. A bare `spec_` id is fetched (`analysis_mcp.runner.legacy.tree.spec_root`).
 A frame the runner lost is fetched or computed again before either refusal
-reaches a caller (`analysis_mcp.runner.pipeline.run_on_runner`). When that
-fails, the refusal keeps its code and retry mode, and `not_rebuilt` adds the
-sentence saying the server could not rebuild the frame.
+reaches a caller (`analysis_mcp.runner.pipeline.run_on_runner`).
 `frame_integrity_failed` fires when a durable store's read-time check finds
 the stored object itself is wrong: its bytes differ from those recorded at
 write time, its row count differs from the recorded count, its envelope names
@@ -271,11 +269,6 @@ _LOST_CODES = frozenset(
 )
 
 # The sentence a lost-frame refusal gains when the server could not rebuild the frame.
-_NOT_REBUILT = (
-    "The server could not rebuild this frame by itself. Call get_data with the spec_id "
-    "(spec_...) to register it again and pass the frame_ref it returns; for an ops_ result, "
-    "repeat the verb calls that made it."
-)
 
 # How many of each side's members a no-key-matched refusal names.
 _PAIRED_KEY_SAMPLE = 5
@@ -352,10 +345,6 @@ class ToolRefusal:
             FrameRef(spec_id=ref["spec_id"], content_version=ref["content_version"])
             for ref in named
         )
-
-    def not_rebuilt(self) -> Self:
-        """This lost-frame refusal after the server failed to rebuild its frames."""
-        return replace(self, message=f"{self.message} {_NOT_REBUILT}")
 
     @classmethod
     def op_spec_invalid(cls, *, detail: str) -> Self:

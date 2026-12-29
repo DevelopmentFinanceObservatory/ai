@@ -37,6 +37,7 @@ from testkit.harness.data_mcp_definitions import (
     problem,
     recorded_import,
     serving_apis,
+    v1_id,
 )
 
 from ..support.studio.store_clock import StoreClock
@@ -135,6 +136,7 @@ def _v2_view(spec_id: str) -> _Json:
 
 
 _OLD_V1: Final = old_part_key(_V1, block=_DAC2A)
+_SECOND_V1: Final = "spec_" + "9" * 32
 _OLD_V2: Final = old_part_key(_V2, block=_v2_view(_V2), definition=_V2_DEFINITION)
 
 
@@ -179,7 +181,7 @@ async def _seed(
     `stamped` marks the conversation converted, as a key rewrite alone finds it."""
     specs: _Json = {_V1: _DAC2A}
     if second_v1:
-        specs["spec_" + "9" * 32] = {**copy.deepcopy(_DAC2A), "spec_id": "spec_" + "9" * 32}
+        specs[_SECOND_V1] = {**copy.deepcopy(_DAC2A), "spec_id": _SECOND_V1}
     turn_state = {
         "turn_price_decisions": {_OLD_V1: _DEFAULT, _OLD_V2: _USER},
         "turn_index": 1,
@@ -333,7 +335,7 @@ async def test_a_dry_run_reports_the_moves_and_changes_nothing(
     (line,) = lines
     assert line["conversation"] == pk
     assert line["outcome"] == "would_rewrite"
-    assert line["moved"] == {_OLD_V1: _new_of(_V1), _OLD_V2: _new_of(_V2)}
+    assert line["moved"] == {_OLD_V1: [_new_of(_V1)], _OLD_V2: [_new_of(_V2)]}
     assert line["unmapped"] == [_UNMAPPED]
     assert summary["rewritten"] == 1
 
@@ -402,19 +404,24 @@ async def test_two_old_keys_landing_on_one_keep_the_user_decision(
     assert (await _decisions(pg_engine))[0] == {one: _USER}
 
 
-async def test_an_old_key_of_two_new_keys_refuses_the_conversation(
-    pg_engine: AsyncEngine, clock: StoreClock
+@pytest.mark.parametrize("second_has_key", [True, False], ids=["two-keys", "a-key-and-none"])
+async def test_a_decision_two_datasets_shared_moves_to_each_new_key(
+    pg_engine: AsyncEngine, clock: StoreClock, second_has_key: bool
 ) -> None:
-    pk = await _seed(pg_engine, "conv-collide", second_v1=True)
-    before = await _snapshot(pg_engine)
+    await _seed(pg_engine, "conv-shared", second_v1=True, stamped=True)
 
-    status, summary, (line,) = await _run(pg_engine, Mode.APPLY)
+    def new_key(spec_id: str, recorded: Recorded) -> str | None:
+        return _new(spec_id, recorded) if second_has_key or spec_id != _SECOND_V1 else None
 
-    assert status == 1
-    assert line["outcome"] == "refused"
-    assert line["collision"] == [_OLD_V1]
-    assert summary["left"] == {"refused": [pk]}
-    assert await _snapshot(pg_engine) == before
+    status, _, (line,) = await _run(pg_engine, Mode.APPLY, new_key=new_key)
+
+    keys = {_new_of(_V1), *([_new_of(_SECOND_V1)] if second_has_key else [])}
+    assert (status, line["outcome"]) == (0, "rewritten")
+    assert line["moved"][_OLD_V1] == sorted(keys)
+    assert (await _decisions(pg_engine))[0] == {
+        **dict.fromkeys(keys, _DEFAULT),
+        _new_of(_V2): _USER,
+    }
 
 
 async def test_a_key_whose_spec_id_has_no_new_key_stays(
@@ -463,7 +470,7 @@ async def test_a_conversion_moves_a_version_1_decision_to_its_v2_part_key(
     assert status == 0
     assert line["outcome"] == "rewritten"
     assert line["aliases"] == {_V1: imported.id}, line
-    assert line["moved"].get(_OLD_V1) == fresh, line
+    assert line["moved"].get(_OLD_V1) == [fresh], line
     assert (summary["converted"], summary["unconverted"]) == (1, 0)
     async with pg_engine.connect() as conn:
         record = (await conn.execute(text("SELECT record FROM conversation_turns"))).scalar_one()
@@ -540,6 +547,128 @@ async def test_an_apply_that_leaves_a_conversation_unconverted_exits_3(
     status, summary, _ = await _run(pg_engine, Mode.APPLY)
 
     assert (status, summary["left"], summary["unconverted"]) == (3, {}, 1)
+
+
+async def test_conversations_convert_side_by_side_and_take_turns_on_the_connection(
+    pg_engine: AsyncEngine, clock: StoreClock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The first conversations wait for each other's conversion, so a run that converts
+    fewer at once never ends, and no read or write starts while another is under way."""
+    bound = 6
+    pks = [await _seed(pg_engine, f"conv-{n}", stamped=True) for n in range(bound + 2)]
+    full = asyncio.Event()
+    converting = peak = on_connection = 0
+
+    async def convert(values: StoredValues) -> Conversion:
+        nonlocal converting, peak
+        converting += 1
+        peak = max(peak, converting)
+        if converting == bound:
+            full.set()
+        await full.wait()
+        # A conversation past the bound would start here.
+        await asyncio.sleep(0.1)
+        converting -= 1
+        return Conversion(ConversionOutcome.STAMPED, values)
+
+    def alone(step: Any) -> Any:
+        async def stepped(*args: Any, **kw: Any) -> Any:
+            nonlocal on_connection
+            assert on_connection == 0
+            on_connection += 1
+            try:
+                await asyncio.sleep(0)
+                return await step(*args, **kw)
+            finally:
+                on_connection -= 1
+
+        return stepped
+
+    for name in ("_unlocked", "rewrite_conversation"):
+        monkeypatch.setattr(_PROGRAM, name, alone(getattr(_PROGRAM, name)))
+
+    async with asyncio.timeout(30):
+        status, summary, lines = await _run(pg_engine, Mode.APPLY, convert=convert, at_once=bound)
+
+    assert (status, summary["conversations"], summary["rewritten"]) == (0, len(pks), len(pks))
+    assert sorted(line["conversation"] for line in lines) == pks
+    assert peak == bound
+
+
+async def test_a_lost_connection_lists_every_conversation_not_visited(
+    pg_engine: AsyncEngine, clock: StoreClock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The first conversation loses the connection while others convert: those stop, and
+    are listed in order with the ones never started."""
+    bound = price_key_rewrite.CONVERSATIONS_AT_ONCE
+    pks = [await _seed(pg_engine, f"conv-{n}", stamped=True) for n in range(bound + 2)]
+    full = asyncio.Event()
+    started = stopped = 0
+
+    async def convert(values: StoredValues) -> Conversion:
+        nonlocal started, stopped
+        started += 1
+        first = started == 1
+        if started == bound:
+            full.set()
+        await full.wait()
+        if not first:
+            try:
+                await asyncio.Event().wait()
+            finally:
+                stopped += 1
+        return Conversion(ConversionOutcome.STAMPED, values)
+
+    rewrite = _PROGRAM.rewrite_conversation
+
+    async def dropped(conn: Any, *args: Any, **kw: Any) -> Any:
+        async with pg_engine.connect() as other:
+            await other.execute(
+                text("SELECT pg_terminate_backend(:pid)"), {"pid": conn.get_server_pid()}
+            )
+        return await rewrite(conn, *args, **kw)
+
+    monkeypatch.setattr(_PROGRAM, "rewrite_conversation", dropped)
+
+    async with asyncio.timeout(30):
+        status, summary, lines = await _run(pg_engine, Mode.APPLY, convert=convert)
+
+    assert (status, summary["conversations"], stopped) == (1, 1, bound - 1)
+    assert summary["left"] == {"error": pks[:1], "not_reached": pks[1:]}
+    assert [line["conversation"] for line in lines] == pks[:1]
+
+
+async def test_the_wired_conversions_hold_two_calls_for_each_conversation_at_once() -> None:
+    """Every conversation a run converts at once describes two datasets together, more
+    calls than a serving process allows itself."""
+    imported = recorded_import(_DAC2A["definition"]["identity"])
+    assert isinstance(imported, StubDataset)
+    blocks = []
+    for start_year in (2000, 2004):
+        block = copy.deepcopy(_DAC2A)
+        identity = block["definition"]["identity"]
+        identity["requested_window"] = {
+            "end_year": start_year + 2,
+            "kind": "range",
+            "start_year": start_year,
+        }
+        block["spec_id"] = block["definition"]["spec_id"] = v1_id(identity)
+        blocks.append(block)
+    values = StoredValues(
+        turn_state={"turn_index": 1},
+        turns=({"user": "Aid?", "specs": {block["spec_id"]: block for block in blocks}},),
+    )
+    search = SearchStub(
+        imports={block["spec_id"]: imported for block in blocks}, delay_s={imported.id: 0.5}
+    )
+    at_once = 6
+    convert = wired_convert(at_once)
+
+    async with serving_apis(search):
+        conversions = await asyncio.gather(*(convert(values) for _ in range(at_once)))
+
+    assert {one.outcome for one in conversions} == {ConversionOutcome.CONVERTED}
+    assert search.peak == 2 * at_once
 
 
 async def test_the_job_reads_no_conversation_while_a_migration_runs(

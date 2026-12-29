@@ -84,9 +84,11 @@ class NameOutsideContract:
 
 @dataclass(frozen=True, kw_only=True)
 class VersionUnverified:
-    """The version route did not identify this pair."""
+    """The version route did not identify this pair. `moved` where it sent the pair on to
+    another address, which leaves open whether the pair stands for a `/v2` version."""
 
     exact_reference_needed: bool = False
+    moved: bool = False
 
 
 type NamedRecord = (
@@ -315,7 +317,7 @@ def _version_refused(
     """What a refused or failed version read says of `ref` (`served_version`)."""
     if exc.status == 308 or (exc.status, exc.code) == (404, "version_unknown"):
         # The exact reference can prove a historical name. Neither reply permits a v1 read.
-        return VersionUnverified(exact_reference_needed=True)
+        return VersionUnverified(exact_reference_needed=True, moved=exc.status == 308)
     if exc.status == 410 and exc.code in {
         "version_expired",
         "version_withdrawn",

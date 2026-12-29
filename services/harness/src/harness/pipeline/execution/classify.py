@@ -37,7 +37,7 @@ stop bucket by omission:
 - `REDISCOVERY_CODES`: the source the step was approved to read is gone or
   has moved on, and only discovering it again, under a new plan revision,
   changes what a retry would get. `upstream_version_changed` says so in its
-  mode. `definition_not_held` is `correct_and_retry` on the wire, but the
+  mode. `definition_not_held` is `correct_and_retry` on the wire, but
   dfo-apis holds no dataset under the approved `spec_id` and nothing this loop
   can do brings it back; its `fix` says `search`, which is discovery.
   `open_role_unavailable` is `correct_and_retry` too. The identity keeps an

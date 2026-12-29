@@ -3,7 +3,6 @@ extension tests."""
 
 from __future__ import annotations
 
-import hashlib
 import json
 from typing import Any
 
@@ -15,25 +14,18 @@ from data_mcp.upstream import holder as client_holder
 from fastmcp import Client
 from fastmcp.client.client import CallToolResult
 
+from .skill_bundle import (
+    REFERENCES,
+    SKILL_ID,
+    SKILL_MD,
+    digest_of,
+    refusal_of,  # noqa: F401 -- the version 1 tests read it here
+)
 from .upstream_client import SyncHandler, _client, _problem_body
 
-SKILL_ID = "oda-concepts"
-SKILL_MD = (
-    "---\nname: oda-concepts\ndescription: >-\n  Core ODA concepts: grant equivalents.\n"
-    "version: 1.10\n---\n\n# ODA concepts\n\nRead references/core-oda.md first.\n"
-)
 # The `Cache-Control: max-age` every 200 from the stub carries.
 MAX_AGE_S = 120
 CACHE_CONTROL = {"cache-control": f"public, max-age={MAX_AGE_S}"}
-
-REFERENCES = {
-    "references/core-oda.md": "# Core ODA\n\n" + "Grant equivalents count loans.\n" * 180,
-    "references/donor-groupings.md": "# Donor groupings\n\nDAC members.\n",
-}
-
-
-def digest_of(text: str) -> str:
-    return "sha256:" + hashlib.sha256(text.encode()).hexdigest()
 
 
 def _manifest_entry(path: str, text: str) -> dict[str, Any]:
@@ -201,9 +193,3 @@ async def call_tool(
         client_holder.set_client(upstream)
         async with Client(mcp) as client:
             return await client.call_tool(tool, arguments, raise_on_error=False)
-
-
-def refusal_of(result: CallToolResult) -> dict[str, Any]:
-    assert result.is_error is True
-    assert result.structured_content is not None
-    return result.structured_content

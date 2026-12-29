@@ -100,6 +100,69 @@ async def test_every_task_validates(
     assert compiled == _CALCULATIONS.get(task.id)
 
 
+@pytest.fixture
+def two_plans(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[list[str], Path]:
+    """`plan_calculations.main` over two tasks that calculate, writing to a file that holds
+    text: the tasks' ids and the file. The second's translation searches, so its plan
+    compiles over its recorded answers alone."""
+    ids = ["aggregate-average-oda-kenya", "aggregate-two-donors-yearly"]
+    tasks = [task for task in recordings_.load_tasks() if task.id in ids]
+    written = tmp_path / "calculations.json"
+    written.write_text("as committed")
+    monkeypatch.setattr(plan_calculations, "load_tasks", lambda: tasks)
+    monkeypatch.setattr(plan_calculations, "CALCULATIONS", written)
+    return ids, written
+
+
+@pytest.mark.usefixtures("native_readers")
+async def test_the_calculations_are_written_when_every_plan_compiles(
+    two_plans: tuple[list[str], Path],
+) -> None:
+    ids, written = two_plans
+
+    await plan_calculations.main()
+
+    assert json.loads(written.read_text()) == [_CALCULATIONS[each] for each in ids]
+
+
+@pytest.mark.usefixtures("native_readers")
+async def test_an_unset_setting_leaves_the_calculations_as_committed_and_is_named(
+    two_plans: tuple[list[str], Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ids, written = two_plans
+    monkeypatch.delenv("LIVE_REFRESH_PRINCIPAL")
+
+    with pytest.raises(SystemExit) as refused:
+        await plan_calculations.main()
+
+    said = str(refused.value)
+    assert "LIVE_REFRESH_PRINCIPAL must be set" in said
+    assert ", ".join(ids) in said
+    assert written.read_text() == "as committed"
+
+
+@pytest.mark.usefixtures("native_readers")
+async def test_one_plan_that_does_not_compile_leaves_the_calculations_as_committed(
+    two_plans: tuple[list[str], Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (compiled, failing), written = two_plans
+    load_recording = plan_calculations.load_recording
+
+    def untranslated(task_id: str) -> dict[str, Any]:
+        recording = load_recording(task_id)
+        return {**recording, "translation": None} if task_id == failing else recording
+
+    monkeypatch.setattr(plan_calculations, "load_recording", untranslated)
+
+    with pytest.raises(SystemExit) as refused:
+        await plan_calculations.main()
+
+    said = str(refused.value)
+    assert f"{failing}: no recording for" in said
+    assert compiled not in said
+    assert written.read_text() == "as committed"
+
+
 def test_the_task_set_covers_every_kind() -> None:
     assert validate.coverage_faults(recordings_.load_tasks()) == []
 

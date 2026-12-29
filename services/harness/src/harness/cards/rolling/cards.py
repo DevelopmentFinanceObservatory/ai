@@ -565,7 +565,7 @@ async def _stored_dataset_window(
 async def _derived_dataset_window(
     sources: object, *, read_exact: _ReadExact | None
 ) -> _Stated | str | None:
-    """Follow a sole input, certifying a fixed version when the v2 graph is enabled."""
+    """Follow a sole input, certifying a fixed version."""
     if not isinstance(sources, Mapping) or not sources:
         return _INTEGRITY_FAILED
     inputs = {_window_source(source) for source in sources.values()}
