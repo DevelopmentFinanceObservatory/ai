@@ -1,7 +1,10 @@
 """Rewrites the keys of the price decisions a conversation stores when part keys change.
 
 `python -m harness.db.price_key_rewrite [--apply] [--conversation PK ...]`
-walks the harness's conversations one transaction each.
+walks the harness's conversations one transaction each, converting up to
+`CONVERSATIONS_AT_ONCE` of them side by side. All share one database connection, which
+also holds the run's lock: each read and each write takes it in turn, and a conversation
+waiting for dfo-apis holds none of it.
 
 A decision on a part's prices is stored by its part key, `part_<32 hex>`
 (`harness.cards.units.price_decisions.part_key`), in four maps: the open turn's
@@ -78,7 +81,7 @@ written between the run and the release.
 Modes: the default dry run does every write and rolls back. `--apply` commits.
 
 Output: a start line naming the mode and the `rewrite_id`, one JSON line per
-conversation with a change or a problem, naming its row id, the
+conversation with a change or a problem, in the order they end, naming its row id, the
 keys moved, the datasets converted and refused, and up to 20 keys of each
 problem, and one summary line counting the conversations converted, those of them
 whose conversion refused a dataset (`converted_with_refusals`), the readings
@@ -119,7 +122,7 @@ import sys
 import uuid
 from collections import Counter, defaultdict
 from collections.abc import AsyncGenerator, Callable, Mapping, Sequence
-from contextlib import AbstractAsyncContextManager, asynccontextmanager, nullcontext
+from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Any, Final, TextIO
@@ -175,9 +178,20 @@ ADDED_ROW: Final = "added:"
 NEW_KEY_FUNCTION: Final = ("harness.cards.units.price_decisions", "part_key_of_record")
 # The module and name of the harness's conversion of a conversation's stored records.
 CONVERT_FUNCTION: Final = ("harness.turn.conversation.store.convert", "converted")
+# How many conversations a run converts at once, and so the most whose rows it holds in
+# memory. Each has at most two imports, describes and card reads in flight
+# (`harness.turn.conversation.store.convert.CONVERSATION_CONCURRENCY`).
+CONVERSATIONS_AT_ONCE: Final = 8
+# The most imports, describes and card reads a run has in flight at once, and the most
+# currency reads beside them: two for each conversation, so none waits for another's. A
+# serving process keeps a smaller bound of its own (`convert.REMOTE_CONCURRENCY`).
+CALLS_AT_ONCE: Final = 16
 # How long after a conversation's conversion starts the job waits for its currencies. No
-# reader waits on the job, and a conversation converted without them offers few units.
-CURRENCY_DEADLINE_S: Final = 120.0
+# reader waits on the job, and a conversation converted without them offers few units until
+# a later turn reads the dataset. One read can take about five minutes where dfo-apis is
+# slow: six attempts of up to 30 s and the waits between them
+# (`common.materialisation.records.record_lookup`).
+CURRENCY_DEADLINE_S: Final = 600.0
 _PART_PREFIX: Final = "part_"
 _DETAILS: Final = 20
 
@@ -355,10 +369,14 @@ def old_keys(recorded: Recorded) -> list[str]:
 
 def wired_convert() -> Convert:
     """The harness's conversion of a conversation's stored records (`CONVERT_FUNCTION`), which
-    waits `CURRENCY_DEADLINE_S` for the currencies its datasets convert to."""
+    waits `CURRENCY_DEADLINE_S` for the currencies its datasets convert to. Its calls take
+    `CALLS_AT_ONCE` permits made here, which no serving process's conversion shares."""
     module, name = CONVERT_FUNCTION
     return functools.partial(
-        getattr(importlib.import_module(module), name), currency_deadline_s=CURRENCY_DEADLINE_S
+        getattr(importlib.import_module(module), name),
+        currency_deadline_s=CURRENCY_DEADLINE_S,
+        remote_permits=asyncio.Semaphore(CALLS_AT_ONCE),
+        currency_permits=asyncio.Semaphore(CALLS_AT_ONCE),
     )
 
 
@@ -1202,8 +1220,10 @@ async def run(
     out: TextIO = sys.stdout,
 ) -> int:
     """Run `mode` over `conversations` (every conversation when empty) on `engine`,
-    converting each by `convert` and keying each part by `new_key`; print the report
-    to `out` and return the exit status. `time_sql` is the store's clock
+    converting `CONVERSATIONS_AT_ONCE` at a time by `convert` and keying each part by
+    `new_key`; print the report to `out` and return the exit status. A run stopped before
+    its sweep ends closes the connection, which ends its transaction and frees the run's
+    lock. `time_sql` is the store's clock
     (`harness.db.engine.DATABASE_NOW`)."""
     summary = Summary(mode=mode, rewrite_id=uuid.uuid4().hex)
     _report(
@@ -1217,7 +1237,7 @@ async def run(
             ):
                 print("price_key_rewrite: another run holds the lock", file=sys.stderr)
                 return 1
-            usable = True
+            usable = False
             try:
                 named = list(dict.fromkeys(conversations))
                 records = await conn.fetch(
@@ -1226,16 +1246,7 @@ async def run(
                     named,
                 )
                 pks = named or [record["id"] for record in records]
-                for index, pk in enumerate(pks):
-                    try:
-                        await _one(conn, summary, pk, new_key, convert, time_sql, out)
-                    except plan_rewrite.DATABASE_ERRORS as exc:
-                        summary.left["error"].append(pk)
-                        _report(out, {**_line(pk, "error"), "error": type(exc).__name__})
-                        if plan_rewrite.lost(conn, exc):
-                            usable = False
-                            summary.left["not_reached"].extend(pks[index + 1 :])
-                            break
+                usable = await _sweep(conn, summary, pks, new_key, convert, time_sql, out)
                 if usable and mode is Mode.APPLY and not named:
                     summary.unconverted = await conn.fetchval(plan_rewrite.UNCONVERTED)
             finally:
@@ -1251,8 +1262,70 @@ async def run(
     return summary.status()
 
 
-async def _one(
+async def _sweep(
     conn: Any,
+    summary: Summary,
+    pks: Sequence[int],
+    new_key: NewKey,
+    convert: Convert,
+    time_sql: str,
+    out: TextIO,
+) -> bool:
+    """Convert and rewrite `pks`, `CONVERSATIONS_AT_ONCE` at a time in their order, and
+    return whether `conn` is still usable.
+
+    A database error records its conversation as `error` and the others go on. One that
+    lost the connection, or left a transaction open on it, ends the sweep: the
+    conversations in flight stop where they are, none of them in a transaction, and are
+    listed as `not_reached` with those never started, in order."""
+    turn = asyncio.Lock()
+    usable = True
+    waiting = iter(pks)
+    ended: set[int] = set()
+
+    @asynccontextmanager
+    async def connection() -> AsyncGenerator[Any]:
+        nonlocal usable
+        async with turn:
+            try:
+                yield conn
+            except Exception as exc:
+                # Judged here, while no other conversation can have a transaction open.
+                usable = not (plan_rewrite.lost(conn, exc) or conn.is_in_transaction())
+                raise
+
+    async def work() -> None:
+        for pk in waiting:
+            try:
+                await _one(connection, summary, pk, new_key, convert, time_sql, out)
+            except Exception as exc:
+                # A rollback on a lost connection can raise an error of another class.
+                if usable and not isinstance(exc, plan_rewrite.DATABASE_ERRORS):
+                    raise
+                summary.left["error"].append(pk)
+                _report(out, {**_line(pk, "error"), "error": type(exc).__name__})
+            ended.add(pk)
+            if not usable:
+                # No other task has run since the failure let go of `turn`, so none has
+                # taken the connection.
+                for worker in workers:
+                    if worker is not asyncio.current_task():
+                        worker.cancel()
+                return
+
+    async with asyncio.TaskGroup() as group:
+        workers = [group.create_task(work()) for _ in range(min(CONVERSATIONS_AT_ONCE, len(pks)))]
+    summary.conversations = len(ended)
+    place = {pk: index for index, pk in enumerate(pks)}
+    for left in summary.left.values():
+        left.sort(key=place.__getitem__)
+    if not usable:
+        summary.left["not_reached"].extend(pk for pk in pks if pk not in ended)
+    return usable
+
+
+async def _one(
+    connection: Connection,
     summary: Summary,
     pk: int,
     new_key: NewKey,
@@ -1262,10 +1335,9 @@ async def _one(
 ) -> None:
     """Convert and rewrite conversation `pk` (`converted_rewrite`), its write committed
     only under `Mode.APPLY`."""
-    summary.conversations += 1
     commit = summary.mode is Mode.APPLY
     rewritten = await converted_rewrite(
-        lambda: nullcontext(conn),
+        connection,
         pk,
         new_key=new_key,
         convert=convert,

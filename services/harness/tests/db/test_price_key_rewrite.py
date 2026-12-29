@@ -37,6 +37,7 @@ from testkit.harness.data_mcp_definitions import (
     problem,
     recorded_import,
     serving_apis,
+    v1_id,
 )
 
 from ..support.studio.store_clock import StoreClock
@@ -540,6 +541,129 @@ async def test_an_apply_that_leaves_a_conversation_unconverted_exits_3(
     status, summary, _ = await _run(pg_engine, Mode.APPLY)
 
     assert (status, summary["left"], summary["unconverted"]) == (3, {}, 1)
+
+
+async def test_conversations_convert_side_by_side_and_take_turns_on_the_connection(
+    pg_engine: AsyncEngine, clock: StoreClock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The first conversations wait for each other's conversion, so a run that converts
+    fewer at once never ends, and no read or write starts while another is under way."""
+    bound = price_key_rewrite.CONVERSATIONS_AT_ONCE
+    pks = [await _seed(pg_engine, f"conv-{n}", stamped=True) for n in range(bound + 2)]
+    full = asyncio.Event()
+    converting = peak = on_connection = 0
+
+    async def convert(values: StoredValues) -> Conversion:
+        nonlocal converting, peak
+        converting += 1
+        peak = max(peak, converting)
+        if converting == bound:
+            full.set()
+        await full.wait()
+        # A conversation past the bound would start here.
+        await asyncio.sleep(0.1)
+        converting -= 1
+        return Conversion(ConversionOutcome.STAMPED, values)
+
+    def alone(step: Any) -> Any:
+        async def stepped(*args: Any, **kw: Any) -> Any:
+            nonlocal on_connection
+            assert on_connection == 0
+            on_connection += 1
+            try:
+                await asyncio.sleep(0)
+                return await step(*args, **kw)
+            finally:
+                on_connection -= 1
+
+        return stepped
+
+    for name in ("_unlocked", "rewrite_conversation"):
+        monkeypatch.setattr(_PROGRAM, name, alone(getattr(_PROGRAM, name)))
+
+    async with asyncio.timeout(30):
+        status, summary, lines = await _run(pg_engine, Mode.APPLY, convert=convert)
+
+    assert (status, summary["conversations"], summary["rewritten"]) == (0, len(pks), len(pks))
+    assert sorted(line["conversation"] for line in lines) == pks
+    assert peak == bound
+
+
+async def test_a_lost_connection_lists_every_conversation_not_visited(
+    pg_engine: AsyncEngine, clock: StoreClock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The first conversation loses the connection while others convert: those stop, and
+    are listed in order with the ones never started."""
+    bound = price_key_rewrite.CONVERSATIONS_AT_ONCE
+    pks = [await _seed(pg_engine, f"conv-{n}", stamped=True) for n in range(bound + 2)]
+    full = asyncio.Event()
+    started = stopped = 0
+
+    async def convert(values: StoredValues) -> Conversion:
+        nonlocal started, stopped
+        started += 1
+        first = started == 1
+        if started == bound:
+            full.set()
+        await full.wait()
+        if not first:
+            try:
+                await asyncio.Event().wait()
+            finally:
+                stopped += 1
+        return Conversion(ConversionOutcome.STAMPED, values)
+
+    rewrite = _PROGRAM.rewrite_conversation
+
+    async def dropped(conn: Any, *args: Any, **kw: Any) -> Any:
+        async with pg_engine.connect() as other:
+            await other.execute(
+                text("SELECT pg_terminate_backend(:pid)"), {"pid": conn.get_server_pid()}
+            )
+        return await rewrite(conn, *args, **kw)
+
+    monkeypatch.setattr(_PROGRAM, "rewrite_conversation", dropped)
+
+    async with asyncio.timeout(30):
+        status, summary, lines = await _run(pg_engine, Mode.APPLY, convert=convert)
+
+    assert (status, summary["conversations"], stopped) == (1, 1, bound - 1)
+    assert summary["left"] == {"error": pks[:1], "not_reached": pks[1:]}
+    assert [line["conversation"] for line in lines] == pks[:1]
+
+
+async def test_the_wired_conversions_hold_two_calls_for_each_conversation_at_once() -> None:
+    """Every conversation a run converts at once describes two datasets together, more
+    calls than a serving process allows itself."""
+    imported = recorded_import(_DAC2A["definition"]["identity"])
+    assert isinstance(imported, StubDataset)
+    blocks = []
+    for start_year in (2000, 2004):
+        block = copy.deepcopy(_DAC2A)
+        identity = block["definition"]["identity"]
+        identity["requested_window"] = {
+            "end_year": start_year + 2,
+            "kind": "range",
+            "start_year": start_year,
+        }
+        block["spec_id"] = block["definition"]["spec_id"] = v1_id(identity)
+        blocks.append(block)
+    values = StoredValues(
+        turn_state={"turn_index": 1},
+        turns=({"user": "Aid?", "specs": {block["spec_id"]: block for block in blocks}},),
+    )
+    search = SearchStub(
+        imports={block["spec_id"]: imported for block in blocks}, delay_s={imported.id: 0.5}
+    )
+    convert = wired_convert()
+
+    async with serving_apis(search):
+        conversions = await asyncio.gather(
+            *(convert(values) for _ in range(price_key_rewrite.CONVERSATIONS_AT_ONCE))
+        )
+
+    assert {one.outcome for one in conversions} == {ConversionOutcome.CONVERTED}
+    assert search.peak == 2 * price_key_rewrite.CONVERSATIONS_AT_ONCE
 
 
 async def test_the_job_reads_no_conversation_while_a_migration_runs(
