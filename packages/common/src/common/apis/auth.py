@@ -15,8 +15,14 @@ Behind dfo-apis' public address (`APIS_PUBLIC_ADDRESS` is `true`) nothing in fro
 dfo-apis checks that token, so every call also carries it in `x-dfo-service-token` for
 dfo-apis to check itself. An address behind Cloudflare Access also needs the two headers
 of an Access service token (`APIS_ACCESS_CLIENT_ID`, `APIS_ACCESS_CLIENT_SECRET`).
-`APIS_ID_TOKEN_AUDIENCE` names the origin tokens are minted for where that is not the
-origin called: dfo-apis and Cloud Run both take the service's `run.app` origin alone.
+`APIS_ID_TOKEN_AUDIENCE` names the origin tokens are minted for, which the public address
+needs: dfo-apis and Cloud Run both take the service's `run.app` origin alone. A setting
+that would only show as a refused call is refused at startup instead.
+
+On a `/v2` call made for a visitor the service token sits beside the headers that name the
+visitor. dfo-apis counts such a call under the visitor, not under this service, only from
+the release that has its own public address setting (`DFO_PUBLIC_EDGE`), so that release has
+to serve before `APIS_PUBLIC_ADDRESS` is turned on.
 
 A refresh that fails while the held token is before its `exp` logs a warning and
 sends the held token, and the provider waits `REFRESH_BACKOFF_S` (cut to that `exp`)
@@ -200,11 +206,43 @@ def _setting(name: str) -> str:
     return os.environ.get(name, "").strip()
 
 
+def _public_address() -> bool:
+    """Whether dfo-apis is called at its public address.
+
+    Raises:
+        ValueError: the setting is neither `true` nor `false`.
+    """
+    value = _setting("APIS_PUBLIC_ADDRESS")
+    if value not in ("", "false", "true"):
+        raise ValueError("APIS_PUBLIC_ADDRESS is `true` or `false`")
+    return value == "true"
+
+
+def _audience(base_url: str, *, public: bool) -> str:
+    """The origin dfo-apis ID tokens are minted for: `APIS_ID_TOKEN_AUDIENCE`, or else the
+    origin of `base_url`.
+
+    Raises:
+        ValueError: the setting is no `https` origin, or is unset for the public address,
+            whose own origin dfo-apis refuses in a token.
+    """
+    stated = _setting("APIS_ID_TOKEN_AUDIENCE")
+    parts = urlsplit(stated or base_url)
+    if (stated and not (parts.scheme == "https" and parts.netloc)) or (public and not stated):
+        raise ValueError(
+            "APIS_ID_TOKEN_AUDIENCE is dfo-apis' run.app origin, https:// included, "
+            "and is required with APIS_PUBLIC_ADDRESS=true"
+        )
+    return f"{parts.scheme}://{parts.netloc}"
+
+
 def _access_headers(*, public: bool) -> dict[str, str]:
     """The Cloudflare Access service token's headers, empty where none is set.
 
     Raises:
-        ValueError: half of the token is set, or it is set without `APIS_PUBLIC_ADDRESS`.
+        ValueError: half of the token is set, it is set without `APIS_PUBLIC_ADDRESS`, or it
+            holds a character no header takes. The message never holds the value, which an
+            HTTP client's own refusal of it would.
     """
     client_id = _setting("APIS_ACCESS_CLIENT_ID")
     secret = _setting("APIS_ACCESS_CLIENT_SECRET")
@@ -215,6 +253,12 @@ def _access_headers(*, public: bool) -> dict[str, str]:
             "APIS_ACCESS_CLIENT_ID and APIS_ACCESS_CLIENT_SECRET are set together, "
             "and only with APIS_PUBLIC_ADDRESS=true"
         )
+    for name, value in (
+        ("APIS_ACCESS_CLIENT_ID", client_id),
+        ("APIS_ACCESS_CLIENT_SECRET", secret),
+    ):
+        if not (value.isascii() and value.isprintable()):
+            raise ValueError(f"{name} holds a character that no HTTP header takes")
     return {ACCESS_ID_HEADER: client_id, ACCESS_SECRET_HEADER: secret}
 
 
@@ -225,13 +269,13 @@ def apis_auth_provider(*, base_url: str) -> AuthProvider:
     provider adding no header.
 
     Raises:
-        ValueError: the Cloudflare Access settings are incomplete (`_access_headers`).
+        ValueError: a setting is wrong or missing (`_public_address`, `_audience`,
+            `_access_headers`).
     """
     if not (os.environ.get("K_SERVICE") or os.environ.get("CLOUD_RUN_JOB")):
         return _no_token
-    parts = urlsplit(_setting("APIS_ID_TOKEN_AUDIENCE") or base_url)
-    minted = IdTokenProvider(audience=f"{parts.scheme}://{parts.netloc}")
-    public = _setting("APIS_PUBLIC_ADDRESS") == "true"
+    public = _public_address()
+    minted = IdTokenProvider(audience=_audience(base_url, public=public))
     access = _access_headers(public=public)
     if not public:
         return minted

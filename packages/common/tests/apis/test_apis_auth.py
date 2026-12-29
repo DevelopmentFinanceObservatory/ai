@@ -280,15 +280,57 @@ async def test_at_the_public_address_every_call_proves_the_service_and_opens_acc
     }
 
 
-async def test_the_public_address_works_without_access_and_mints_for_the_origin_called(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    metadata = _at_public_address(monkeypatch, APIS_PUBLIC_ADDRESS="true")
+async def test_the_public_address_works_without_access(monkeypatch: pytest.MonkeyPatch) -> None:
+    _at_public_address(monkeypatch, APIS_PUBLIC_ADDRESS="true", APIS_ID_TOKEN_AUDIENCE=AUDIENCE)
 
     headers = await apis_auth_provider(base_url=_PUBLIC)()
 
-    assert metadata.requests[0].url.params["audience"] == _PUBLIC
     assert set(headers) == {TOKEN_HEADER, SERVICE_TOKEN_HEADER}
+
+
+@pytest.mark.parametrize(
+    "settings",
+    [
+        {"APIS_PUBLIC_ADDRESS": "true"},
+        {"APIS_PUBLIC_ADDRESS": "true", "APIS_ID_TOKEN_AUDIENCE": "dfo-apis.example.run.app"},
+        {"APIS_ID_TOKEN_AUDIENCE": "dfo-apis.example.run.app"},
+    ],
+    ids=["unset", "no-scheme", "no-scheme-at-the-old-address"],
+)
+def test_an_audience_dfo_apis_would_refuse_is_refused_by_name(
+    settings: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _at_public_address(monkeypatch, **settings)
+
+    with pytest.raises(ValueError, match="APIS_ID_TOKEN_AUDIENCE"):
+        apis_auth_provider(base_url=_PUBLIC)
+
+
+@pytest.mark.parametrize("value", ["True", "1", "yes"])
+def test_a_public_address_setting_that_is_no_true_or_false_is_refused(
+    value: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _at_public_address(monkeypatch, APIS_PUBLIC_ADDRESS=value)
+
+    with pytest.raises(ValueError, match="APIS_PUBLIC_ADDRESS"):
+        apis_auth_provider(base_url=_PUBLIC)
+
+
+def test_an_access_secret_no_header_takes_is_refused_without_its_value(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _at_public_address(
+        monkeypatch,
+        APIS_PUBLIC_ADDRESS="true",
+        APIS_ID_TOKEN_AUDIENCE=AUDIENCE,
+        APIS_ACCESS_CLIENT_ID="id",
+        APIS_ACCESS_CLIENT_SECRET="top\nsecret",
+    )
+
+    with pytest.raises(ValueError, match="APIS_ACCESS_CLIENT_SECRET") as refused:
+        apis_auth_provider(base_url=_PUBLIC)
+
+    assert "top" not in str(refused.value)
 
 
 @pytest.mark.parametrize(
@@ -303,13 +345,13 @@ async def test_the_public_address_works_without_access_and_mints_for_the_origin_
 def test_incomplete_access_settings_are_refused(
     settings: dict[str, str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    _at_public_address(monkeypatch, **settings)
+    _at_public_address(monkeypatch, APIS_ID_TOKEN_AUDIENCE=AUDIENCE, **settings)
 
     with pytest.raises(ValueError, match="APIS_ACCESS_CLIENT_ID"):
         apis_auth_provider(base_url=_PUBLIC)
 
 
-@pytest.mark.parametrize("value", ["", "false", "1"])
+@pytest.mark.parametrize("value", ["", "false"])
 async def test_any_other_public_address_setting_sends_the_id_token_alone(
     value: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
