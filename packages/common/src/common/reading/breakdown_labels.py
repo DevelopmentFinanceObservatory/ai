@@ -109,11 +109,6 @@ def cell_text(label: str | None, value: str) -> str:
     return text + suffix
 
 
-def widest_cell_text(value: str) -> int:
-    """The most characters `cell_text` writes for `value` under any label."""
-    return max(MAX_LABEL_CHARS, len(truncate_value(value)) + len(" ()")) + len(_TRUNCATED)
-
-
 @dataclass(frozen=True)
 class CellLabels:
     """The label of each breakdown cell read as a code of its axis and each entity cell

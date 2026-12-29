@@ -9,7 +9,6 @@ Test support the workspace's suites share.
 | `testkit.asgi`          | `run_lifespan`, which drives an ASGI app's lifespan by hand                                       |
 | `testkit.clock`         | `FakeClock`, and `until`, which polls a condition                                                 |
 | `testkit.env`           | `clean_env`, which builds a fixture that unsets variables, and `no_jev_key`                       |
-| `testkit.digest_budget` | the baseline writer and the id-match gate both MCP digest suites run                              |
 | `testkit.frames`        | `mixed_unit_frame`, a `Frame` over every unit shape                                               |
 | `testkit.stub_transport` | `StubTransport` and `off_contract`, which serve stub replies held to the `/v2` contract           |
 | `testkit.apis_clients`  | `replies_held`, which holds every reply a dfo-apis client receives to the `/v2` contract          |

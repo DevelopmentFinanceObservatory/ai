@@ -32,7 +32,7 @@ gcloud run services proxy <service> --region <region> --project <project> --port
 just dev   # from a second terminal
 ```
 
-Your gcloud account needs `roles/run.invoker` on that service. Every dataset, version and card a turn makes is stored in that deployment, and its limits count the calls. `just record-calculations http://localhost:8083` records through the same proxy (step 6 of [Moving the API pin](#moving-the-api-pin)).
+Your gcloud account needs `roles/run.invoker` on that service. Every dataset, version and card a turn makes is stored in that deployment, and its limits count the calls. `just record-calculations http://localhost:8083` records through the same proxy (step 5 of [Moving the API pin](#moving-the-api-pin)).
 
 A chart is stored as a `/v2/components` component, which needs a visitor whom the website names, so a chart made in a local Studio is refused `unauthenticated`.
 
