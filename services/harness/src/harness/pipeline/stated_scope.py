@@ -29,12 +29,10 @@ opening after Search recovers is served. Every other outcome, and the second suc
 failure, is answered from the record without calling Search again. A failed read ends
 the entry: on `STATED_SCOPE_UNAVAILABLE`, which asks the user to try again shortly,
 where the failure can pass, and on
-`STATED_SCOPE_UNREADABLE`, a fault in the system, where it cannot. An apis that serves
-no stated-scope route (`StatedScopeNotServedError`), one deployed before the route or
-rolled back past it, holds no reading of the turn's words, so admission compares
-nothing, as for a turn with no words of the user's, such as a chip's or one outside
-Studio. Only Search's capabilities document can say the route is not served, so a 404
-from a wrong address ends the entry.
+`STATED_SCOPE_UNREADABLE`, a fault in the system, where it cannot, a 404 included. A
+turn with no words of the user's, such as a chip's or one outside Studio, holds no
+reading, so admission compares nothing. So does an evaluation replay whose recording
+holds no reading of the words (`StatedScopeNotServedError`).
 
 Two more slots hold for the turn: the pins Search refused to compile on a declared
 option (`UNCOMPILED_STATE_KEY`), and the compiles moving a declared option beside a
@@ -163,23 +161,18 @@ class StatedScopeRecord(StrictModel):
 
 
 class StatedScopeNotServedError(Exception):
-    """The apis read serves no stated-scope route, as one deployed before the route, or
-    rolled back past it, does: it answered the route 404, and its Search capabilities
-    document lists no live `stated_scope` door."""
+    """No reading of the words is to be had, so the entry goes on without one. Only an
+    evaluation's reader raises it, for a recording that holds none
+    (`evals.planner_entry.replay_drafts`). A missing route is a `LiveApisError`."""
 
 
 class StatedScopeReader(Protocol):
     """Search's reader of the scope words of `texts`, one reading per text, in order.
 
-    Raises `StatedScopeNotServedError` when the apis read serves no stated-scope route,
-    and `LiveApisError` when Search does not answer otherwise."""
+    Raises `LiveApisError` when Search does not answer, and `StatedScopeNotServedError`
+    where a replay holds no reading."""
 
     async def __call__(self, texts: Sequence[str]) -> Sequence[TextReading]: ...
-
-
-# The status an apis answers a path it does not route with. The route itself answers
-# none: it reads any text it is given, and refuses a request outside its bounds 400.
-_NOT_SERVED_STATUS = 404
 
 
 class ApisStatedScopeReader:
@@ -322,9 +315,8 @@ async def read_stated_scope(
     (`STATED_SCOPE_STATE_KEY`) and update the conversation's licence from it
     (`LICENCE_STATE_KEY`, `_licence_read`).
 
-    A turn with no words of the user's holds nothing, so admission compares nothing. An
-    apis that serves no stated-scope route (`StatedScopeNotServedError`) holds no
-    reading of them either. Returns `None` once the reading is held, or where none is.
+    A turn with no words of the user's holds nothing, so admission compares nothing. A
+    replay with no reading to serve (`StatedScopeNotServedError`) holds none either. Returns `None` once the reading is held, or where none is.
     A read Search did not answer, after the reader's own retries, holds nothing new and
     returns the `STATED_SCOPE_UNAVAILABLE` refusal where the failure can pass
     (`LiveApisError.retryable`) and the `STATED_SCOPE_UNREADABLE` refusal where it
@@ -379,7 +371,7 @@ async def _read(state: SessionState, reader: StatedScopeReader) -> dict[str, obj
         )
         return refusal
     except StatedScopeNotServedError:
-        # A route not served holds no reading and no retry changes it, so the
+        # A replay with no reading has none on a retry either, so the
         # words license nothing and every later read of the turn answers the
         # same without calling Search.
         STATED_SCOPE_SLOT.write(state, None)

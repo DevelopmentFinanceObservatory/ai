@@ -144,8 +144,7 @@ class Settings(BaseServiceSettings):
     `refresh`, the value `harness.settings.Settings` reads from the same env var, since
     the harness runs this service in its process. `rebuild_lost_frames` sends it to
     `POST /api/datasets/frames/refresh` for a lost `spec_` frame whose rows a newest read
-    would not hold (`client.PlatformAssembler._refreshed`). Unset or blank, such a frame
-    refuses `rendering_not_recorded`. It is also the principal proof of every
+    would not hold (`client.PlatformAssembler._refreshed`). It is also the principal proof of every
     `/internal/presentation/*` read (`client.PlatformAssembler.request`): the catalogue
     `release()` reads, a component's drawing and a version's frame view. An unset or blank
     value fails Settings construction, and so startup.

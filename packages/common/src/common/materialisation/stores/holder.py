@@ -133,18 +133,22 @@ async def frame_mint_record(
 
 async def version_of(
     ref: FrameRef, *, logger: logging.Logger
-) -> FrameRef | StoreUnread | NameUnread | None:
+) -> FrameRef | StoreUnread | NameUnread | VersionUnverified | None:
     """The `/v2` dataset version the `spec_` pair `ref` stands for, or `None` for a pair
-    that is none.
+    that is none, one dfo-apis holds no version under included.
 
     A frame the store holds under a current-format trace
     (`MaterialisationTrace.format_version`) is answered by its `v2_version` mark alone,
     with no dfo-apis call. A legacy-format trace cannot say, and a pair the store holds
     no frame of has none, so those ask dfo-apis' version route
     (`record_lookup.served_version`). `StoreUnread` or `NameUnread` for a read a retry
-    may mend, logged on `logger`."""
+    may mend, and `VersionUnverified` for an answer or a trace that names no version of
+    `ref` and does not say it is none, each logged on `logger`."""
     version = await _frame_version(ref, logger=logger)
-    return None if isinstance(version, FrameNotNamed | VersionUnverified) else version
+    if isinstance(version, VersionUnverified):
+        # The exact reference may still name the pair, but no `/v2` version is under it.
+        return None if version.exact_reference_needed else version
+    return None if isinstance(version, FrameNotNamed) else version
 
 
 async def _frame_version(

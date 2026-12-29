@@ -1119,7 +1119,8 @@ def _arguments() -> argparse.Namespace:
     parser.add_argument(
         "--v2-presentation",
         action="store_true",
-        help="probe /v2 and enable v2 Presentation in the harness (requires the refresh grant)",
+        help="probe /v2 and enable v2 Presentation in the harness (requires the refresh grant); "
+        "an ai commit that reads /v2 alone needs it",
     )
     return parser.parse_args()
 
