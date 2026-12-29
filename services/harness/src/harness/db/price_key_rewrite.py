@@ -1,7 +1,10 @@
 """Rewrites the keys of the price decisions a conversation stores when part keys change.
 
-`python -m harness.db.price_key_rewrite [--apply] [--conversation PK ...]`
-walks the harness's conversations one transaction each.
+`python -m harness.db.price_key_rewrite [--apply] [--at-once N] [--conversation PK ...]`
+walks the harness's conversations one transaction each, converting up to `--at-once`
+(`CONVERSATIONS_AT_ONCE`) of them side by side. All share one database connection, which
+also holds the run's lock: each read and each write takes it in turn, and a conversation
+waiting for dfo-apis holds none of it.
 
 A decision on a part's prices is stored by its part key, `part_<32 hex>`
 (`harness.cards.units.price_decisions.part_key`), in four maps: the open turn's
@@ -39,14 +42,13 @@ For each conversation:
 5. Compute each spec_id's old keys (`old_keys`) from the conversation before the
    conversion, and its new key (`new_key`) from it after: a version 1 dataset's
    old keys, and the key its block gave with the imported definition
-   (`imported_part_key`), move to the new key of the dataset it converted to. An old
-   key held in a decision map that maps to two outcomes (two new keys, or a new key
-   and none) is a `collision`: the conversation stays as it is.
-6. Rewrite the keys of each decision map. A key with one new key moves to it.
+   (`imported_part_key`), move to the new key of the dataset it converted to.
+6. Rewrite the keys of each decision map. A decision moves to each new key of its old
+   one: datasets that shared a key were all served by it, and `/v2` can tell them apart.
    Two keys landing on one key keep the decision a reader of both would read
    (`harness.cards.units.price_decisions.held_decision_at`): a `user` decision
    over any other, else the first held (`merged`). A key no spec_id maps is kept
-   and reported (`unmapped`), as is an old key whose spec_id has no new key
+   and reported (`unmapped`), as is an old key none of whose spec_ids has a new key
    (`no_new_key`). A key that already is a new key is left alone, so a re-run
    changes nothing.
 7. Write the converted and rekeyed rows together. A `json` column is re-encoded only
@@ -78,7 +80,7 @@ written between the run and the release.
 Modes: the default dry run does every write and rolls back. `--apply` commits.
 
 Output: a start line naming the mode and the `rewrite_id`, one JSON line per
-conversation with a change or a problem, naming its row id, the
+conversation with a change or a problem, in the order they end, naming its row id, the
 keys moved, the datasets converted and refused, and up to 20 keys of each
 problem, and one summary line counting the conversations converted, those of them
 whose conversion refused a dataset (`converted_with_refusals`), the readings
@@ -119,7 +121,7 @@ import sys
 import uuid
 from collections import Counter, defaultdict
 from collections.abc import AsyncGenerator, Callable, Mapping, Sequence
-from contextlib import AbstractAsyncContextManager, asynccontextmanager, nullcontext
+from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Any, Final, TextIO
@@ -175,9 +177,19 @@ ADDED_ROW: Final = "added:"
 NEW_KEY_FUNCTION: Final = ("harness.cards.units.price_decisions", "part_key_of_record")
 # The module and name of the harness's conversion of a conversation's stored records.
 CONVERT_FUNCTION: Final = ("harness.turn.conversation.store.convert", "converted")
+# How many conversations a run converts at once unless told otherwise (`--at-once`), and so
+# the most whose rows it holds in memory. Each has at most two imports, describes and card
+# reads in flight, and two currency reads
+# (`harness.turn.conversation.store.convert.CONVERSATION_CONCURRENCY`). A describe is
+# seconds of processor time on dfo-apis, so past the servers it runs on, more at once only
+# makes each slower, until they pass its 90 s and are thrown away.
+CONVERSATIONS_AT_ONCE: Final = 4
 # How long after a conversation's conversion starts the job waits for its currencies. No
-# reader waits on the job, and a conversation converted without them offers few units.
-CURRENCY_DEADLINE_S: Final = 120.0
+# reader waits on the job, and a conversation converted without them offers few units until
+# a later turn reads the dataset. One read can take about five minutes where dfo-apis is
+# slow: six attempts of up to 30 s and the waits between them
+# (`common.materialisation.records.record_lookup`).
+CURRENCY_DEADLINE_S: Final = 600.0
 _PART_PREFIX: Final = "part_"
 _DETAILS: Final = 20
 
@@ -353,12 +365,19 @@ def old_keys(recorded: Recorded) -> list[str]:
 # --- the conversion ------------------------------------------------------------------
 
 
-def wired_convert() -> Convert:
+def wired_convert(at_once: int = CONVERSATIONS_AT_ONCE) -> Convert:
     """The harness's conversion of a conversation's stored records (`CONVERT_FUNCTION`), which
-    waits `CURRENCY_DEADLINE_S` for the currencies its datasets convert to."""
+    waits `CURRENCY_DEADLINE_S` for the currencies its datasets convert to. Its calls take
+    permits made here, which no serving process's conversion shares, enough for `at_once`
+    conversations to wait for none of another's."""
     module, name = CONVERT_FUNCTION
+    converted = importlib.import_module(module)
+    calls = at_once * converted.CONVERSATION_CONCURRENCY
     return functools.partial(
-        getattr(importlib.import_module(module), name), currency_deadline_s=CURRENCY_DEADLINE_S
+        getattr(converted, name),
+        currency_deadline_s=CURRENCY_DEADLINE_S,
+        remote_permits=asyncio.Semaphore(calls),
+        currency_permits=asyncio.Semaphore(calls),
     )
 
 
@@ -420,21 +439,20 @@ def key_map(
 
 
 class Problem(StrEnum):
-    COLLISION = "collision"
     NOT_ROUND_TRIP = "not_round_trip"
     UNMAPPED = "unmapped"
     NO_NEW_KEY = "no_new_key"
 
 
 # The problems that refuse a conversation; the rest are reported only.
-_REFUSING: Final = frozenset({Problem.COLLISION, Problem.NOT_ROUND_TRIP})
+_REFUSING: Final = frozenset({Problem.NOT_ROUND_TRIP})
 
 
 @dataclass
 class KeyRewrite:
     """What a conversation's rewrite moves and finds."""
 
-    moves: dict[str, str] = field(default_factory=dict)
+    moves: dict[str, list[str]] = field(default_factory=dict)
     merged: set[str] = field(default_factory=set)
     problems: dict[Problem, set[str]] = field(default_factory=lambda: defaultdict(set))
 
@@ -444,31 +462,28 @@ class KeyRewrite:
 
 
 def rekeyed(held: Mapping[str, Any], keys: KeyMap, plan: KeyRewrite) -> dict[str, Any]:
-    """The decision map `held` with each key moved by `keys`, noting moves and
-    problems in `plan`. Two keys landing on one keep a `user` decision over any
-    other, else the first held."""
+    """The decision map `held` with each decision under every new key `keys` gives its own,
+    noting moves and problems in `plan`. Two keys landing on one keep a `user` decision over
+    any other, else the first held."""
     out: dict[str, Any] = {}
     for key, decision in held.items():
-        target = key
-        outcomes = keys.outcomes.get(key)
+        targets = [key]
         if key.startswith(_PART_PREFIX) and key not in keys.new_keys:
+            outcomes = keys.outcomes.get(key)
             if not outcomes:
                 plan.problems[Problem.UNMAPPED].add(key)
-            elif len(outcomes) > 1:
-                plan.problems[Problem.COLLISION].add(key)
-            elif (only := next(iter(outcomes))) is None:
-                plan.problems[Problem.NO_NEW_KEY].add(key)
+            elif new := sorted(one for one in outcomes if one is not None):
+                targets = plan.moves[key] = new
             else:
-                target = only
-        if target != key:
-            plan.moves[key] = target
-        if target not in out:
-            out[target] = decision
-            continue
-        if out[target] != decision:
-            plan.merged.add(target)
-        if _source(decision) == "user" and _source(out[target]) != "user":
-            out[target] = decision
+                plan.problems[Problem.NO_NEW_KEY].add(key)
+        for target in targets:
+            if target not in out:
+                out[target] = decision
+                continue
+            if out[target] != decision:
+                plan.merged.add(target)
+            if _source(decision) == "user" and _source(out[target]) != "user":
+                out[target] = decision
     return out
 
 
@@ -1198,12 +1213,15 @@ async def run(
     new_key: NewKey,
     convert: Convert,
     conversations: Sequence[int] = (),
+    at_once: int = CONVERSATIONS_AT_ONCE,
     time_sql: str = DATABASE_NOW,
     out: TextIO = sys.stdout,
 ) -> int:
     """Run `mode` over `conversations` (every conversation when empty) on `engine`,
-    converting each by `convert` and keying each part by `new_key`; print the report
-    to `out` and return the exit status. `time_sql` is the store's clock
+    converting `at_once` at a time by `convert` and keying each part by
+    `new_key`; print the report to `out` and return the exit status. A run stopped before
+    its sweep ends closes the connection, which ends its transaction and frees the run's
+    lock. `time_sql` is the store's clock
     (`harness.db.engine.DATABASE_NOW`)."""
     summary = Summary(mode=mode, rewrite_id=uuid.uuid4().hex)
     _report(
@@ -1217,7 +1235,7 @@ async def run(
             ):
                 print("price_key_rewrite: another run holds the lock", file=sys.stderr)
                 return 1
-            usable = True
+            usable = False
             try:
                 named = list(dict.fromkeys(conversations))
                 records = await conn.fetch(
@@ -1226,16 +1244,7 @@ async def run(
                     named,
                 )
                 pks = named or [record["id"] for record in records]
-                for index, pk in enumerate(pks):
-                    try:
-                        await _one(conn, summary, pk, new_key, convert, time_sql, out)
-                    except plan_rewrite.DATABASE_ERRORS as exc:
-                        summary.left["error"].append(pk)
-                        _report(out, {**_line(pk, "error"), "error": type(exc).__name__})
-                        if plan_rewrite.lost(conn, exc):
-                            usable = False
-                            summary.left["not_reached"].extend(pks[index + 1 :])
-                            break
+                usable = await _sweep(conn, summary, pks, new_key, convert, time_sql, out, at_once)
                 if usable and mode is Mode.APPLY and not named:
                     summary.unconverted = await conn.fetchval(plan_rewrite.UNCONVERTED)
             finally:
@@ -1251,8 +1260,71 @@ async def run(
     return summary.status()
 
 
-async def _one(
+async def _sweep(
     conn: Any,
+    summary: Summary,
+    pks: Sequence[int],
+    new_key: NewKey,
+    convert: Convert,
+    time_sql: str,
+    out: TextIO,
+    at_once: int,
+) -> bool:
+    """Convert and rewrite `pks`, `at_once` at a time in their order, and
+    return whether `conn` is still usable.
+
+    A database error records its conversation as `error` and the others go on. One that
+    lost the connection, or left a transaction open on it, ends the sweep: the
+    conversations in flight stop where they are, none of them in a transaction, and are
+    listed as `not_reached` with those never started, in order."""
+    turn = asyncio.Lock()
+    usable = True
+    waiting = iter(pks)
+    ended: set[int] = set()
+
+    @asynccontextmanager
+    async def connection() -> AsyncGenerator[Any]:
+        nonlocal usable
+        async with turn:
+            try:
+                yield conn
+            except Exception as exc:
+                # Judged here, while no other conversation can have a transaction open.
+                usable = not (plan_rewrite.lost(conn, exc) or conn.is_in_transaction())
+                raise
+
+    async def work() -> None:
+        for pk in waiting:
+            try:
+                await _one(connection, summary, pk, new_key, convert, time_sql, out)
+            except Exception as exc:
+                # A rollback on a lost connection can raise an error of another class.
+                if usable and not isinstance(exc, plan_rewrite.DATABASE_ERRORS):
+                    raise
+                summary.left["error"].append(pk)
+                _report(out, {**_line(pk, "error"), "error": type(exc).__name__})
+            ended.add(pk)
+            if not usable:
+                # No other task has run since the failure let go of `turn`, so none has
+                # taken the connection.
+                for worker in workers:
+                    if worker is not asyncio.current_task():
+                        worker.cancel()
+                return
+
+    async with asyncio.TaskGroup() as group:
+        workers = [group.create_task(work()) for _ in range(min(at_once, len(pks)))]
+    summary.conversations = len(ended)
+    place = {pk: index for index, pk in enumerate(pks)}
+    for left in summary.left.values():
+        left.sort(key=place.__getitem__)
+    if not usable:
+        summary.left["not_reached"].extend(pk for pk in pks if pk not in ended)
+    return usable
+
+
+async def _one(
+    connection: Connection,
     summary: Summary,
     pk: int,
     new_key: NewKey,
@@ -1262,10 +1334,9 @@ async def _one(
 ) -> None:
     """Convert and rewrite conversation `pk` (`converted_rewrite`), its write committed
     only under `Mode.APPLY`."""
-    summary.conversations += 1
     commit = summary.mode is Mode.APPLY
     rewritten = await converted_rewrite(
-        lambda: nullcontext(conn),
+        connection,
         pk,
         new_key=new_key,
         convert=convert,
@@ -1311,6 +1382,14 @@ def _arguments(argv: Sequence[str] | None) -> argparse.Namespace:
     )
     parser.add_argument("--apply", action="store_true", help="commit each conversation's rewrite")
     parser.add_argument(
+        "--at-once",
+        type=int,
+        choices=range(1, 33),
+        default=CONVERSATIONS_AT_ONCE,
+        metavar="N",
+        help="convert N conversations side by side, 1 to 32 (default: %(default)s)",
+    )
+    parser.add_argument(
         "--conversation",
         type=int,
         action="append",
@@ -1327,7 +1406,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     arguments = _arguments(argv)
     mode = Mode.APPLY if arguments.apply else Mode.DRY_RUN
     new_key = wired_new_key()
-    convert = wired_convert()
+    convert = wired_convert(arguments.at_once)
 
     async def work(engine: AsyncEngine) -> int:
         install_record_lookup(base_url=Settings().dfo_apis_url, names_frames=True, for_job=True)
@@ -1338,6 +1417,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 new_key=new_key,
                 convert=convert,
                 conversations=arguments.conversation,
+                at_once=arguments.at_once,
             )
         finally:
             await aclose_record_lookup()

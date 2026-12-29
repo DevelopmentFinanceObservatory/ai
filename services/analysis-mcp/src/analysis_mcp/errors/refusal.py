@@ -167,9 +167,8 @@ class ToolRefusal:
         get_data, or produce a fresh verb result); fabricated (invented rather
         than copied from a prior tool response; a fabricated pair parses, since
         it need only match the {spec_id, content_version} shape); or aged out of
-        the store's retention (a durable store's bucket lifecycle rule deleted
-        it; an in-memory store's TTL sweep surfaces the same pair as
-        `frame_expired`, since it can tell "was held" from "never held")."""
+        the store's retention, by a durable store's bucket lifecycle rule or an
+        in-memory store's TTL sweep."""
         return cls(
             code=ToolErrorCode.FRAME_NOT_HELD,
             message=(

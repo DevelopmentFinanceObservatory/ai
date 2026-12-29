@@ -128,7 +128,7 @@ _GRAPH_SURFACE_PROBES = {
 
 
 # Codes the client never sends again. `upstream_version_changed` states a wait, and its
-# refusal asks for the whole request again (`refresh_then_retry`).
+# refusal asks the caller for the whole request again after it (`retry_after_delay`).
 NON_RETRYABLE_CODES = frozenset({"upstream_version_changed"})
 
 # The statuses of a `/v2` problem the client repeats itself. A 500 and a 429 also state

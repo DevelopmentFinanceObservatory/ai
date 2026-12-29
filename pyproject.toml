@@ -498,7 +498,7 @@ python-version = "3.13"
 # directory, so same-named test modules in different services resolve to
 # distinct dotted names ("services.data-mcp.tests.test_server" vs.
 # "services.presentation-mcp.tests.test_server"), and relative imports such
-# as `from ..support.digest_corpus import ...` resolve within their own tree.
+# as `from ..support.engine_identity import ...` resolve within their own tree.
 [tool.pytest.ini_options]
 testpaths = [
     "tests",
