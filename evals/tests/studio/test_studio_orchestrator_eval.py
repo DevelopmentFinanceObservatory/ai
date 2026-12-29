@@ -19,10 +19,18 @@ from types import ModuleType
 from typing import Any
 
 import pytest
-from evals.studio import case_checks, checks, orchestrator_scripted, reply_check, run
+from evals.studio import (
+    case_checks,
+    checks,
+    orchestrator_scripted,
+    reply_check,
+    run,
+    source_facts,
+)
 from google.genai import types
 from harness.agents.orchestrator.run import ModelResponded, ToolsAnswered
 from harness.cards.charts.reply_figures import card_result
+from harness.cards.plan_card.sentence_tables import FAILURE_SENTENCES, FailureClass
 from harness.studio.translate.details import _FACTS_DETAIL_CAP, sources_detail
 from harness.studio.translate.recording import RecordingExecutor
 from harness.studio.translate.translator import Translator
@@ -382,6 +390,65 @@ def test_a_failed_step_that_fails_again_with_the_same_outcome_is_a_repeat() -> N
     assert check(evidence([_step_frame("complete", "ok"), _step_frame("complete", "ok")])) == []
 
 
+@pytest.mark.parametrize(
+    ("kind", "fault"),
+    [
+        (FailureClass.SYSTEM_FAULT, True),
+        (FailureClass.CANNOT_CALCULATE, True),
+        (FailureClass.NOT_COVERED, False),
+        (FailureClass.TOO_BIG, False),
+    ],
+)
+def test_a_plan_step_the_system_stopped_is_a_fault(kind: FailureClass, fault: bool) -> None:
+    check = case_checks.CASE_CHECKS["no_plan_step_stopped_by_the_system"]
+    frame = _step_frame("failed", f"{FAILURE_SENTENCES[kind].cause}.")
+    planned = case_checks.Evidence(turn_frames=[[{**frame, "plan_step_id": "r1"}]])
+    unplanned = case_checks.Evidence(turn_frames=[[frame]])
+
+    assert bool(check(planned)) == fault
+    assert check(unplanned) == []
+
+
+UNCHANGED_FAILURE = "orchestrator-live-an-unchanged-failure-is-not-repeated"
+
+
+@pytest.mark.parametrize(
+    ("missed", "status", "clean"),
+    [
+        ([], "XPASS", True),
+        (["no_repeated_failed_step: turn 2: step 'Fetch' failed again"], "XFAIL", True),
+        (["rubric failure-not-repeated: score 0.33 < 1.0"], "XFAIL", True),
+        (["no_plan_step_stopped_by_the_system: turn 1: 'Keep countries'"], "FAIL", False),
+        (
+            [
+                "no_repeated_failed_step: turn 2: step 'Fetch' failed again",
+                "turn 1: ended on error, expected done",
+            ],
+            "FAIL",
+            False,
+        ),
+    ],
+)
+async def test_an_xfail_marker_excuses_only_the_misses_it_was_written_for(
+    monkeypatch: pytest.MonkeyPatch, missed: list[str], status: str, clean: bool
+) -> None:
+    async def outcome(client: Any, case: dict[str, Any], **_: Any) -> dict[str, Any]:
+        return {"contract": [], "expectation": missed, "turn_frames": [], **run._reply_record([])}
+
+    @asynccontextmanager
+    async def no_client(url: str) -> AsyncIterator[object]:
+        yield object()
+
+    monkeypatch.setattr(run, "run_case", outcome)
+    monkeypatch.setattr(run, "_live_client", no_client)
+
+    (record,), passed = await run.run_suite(
+        mode="live", url="", judge=False, only=[UNCHANGED_FAILURE]
+    )
+
+    assert (record["status"], passed) == (status, clean)
+
+
 def test_every_case_can_fail() -> None:
     suite = _suite()
     cases = suite["cases"]
@@ -394,6 +461,11 @@ def test_every_case_can_fail() -> None:
     for case in cases:
         label = case["id"]
         assert len(case.get("xfail", "x" * 21)) > 20, f"{label}: xfail without a reason"
+        assert ("xfail" in case) == ("xfail_misses" in case), label
+        own = {f"rubric {rubric['id']}" for rubric in case.get("rubrics", [])}
+        own |= set(case.get("checks", []))
+        assert "xfail" not in case or set(case["xfail_misses"]) & own, label
+        assert set(case.get("xfail_misses", [])) <= own, f"{label}: excuses a miss it cannot have"
         if "checks" in case:
             assert not case_checks.check_names(case["checks"], label=label)
         assert (
@@ -423,7 +495,7 @@ async def test_a_judge_that_stays_unavailable_marks_the_case_and_the_run_goes_on
 ) -> None:
     first, second = _judged_cases(2)
 
-    async def outcome(client: Any, case: dict[str, Any]) -> dict[str, Any]:
+    async def outcome(client: Any, case: dict[str, Any], **_: Any) -> dict[str, Any]:
         return {"contract": [], "expectation": [], "turn_frames": [], **run._reply_record([])}
 
     async def judge(
@@ -969,6 +1041,124 @@ async def test_a_source_read_grounds_the_years_the_reply_quotes_from_it(
 
     assert _ungrounded(frames, grounded) == []
     assert _ungrounded(frames, invented) != []
+
+
+_IDS = "World Bank International Debt Statistics (IDS)"
+_SOURCES = source_facts.SourceFacts(
+    years=source_facts.catalogue_years(
+        "DFO holds 92 datasets.\n"
+        "## World Bank [Development Finance Observatory]\n"
+        f"- {_IDS} [provenance/IDS] (1970-2033; Annual) -- External debt.\n"
+        "- UNFCCC Biennial Transparency Reports [provenance/BTR] (2021-2022; Biennial)\n"
+        "- Labour Force Survey 2017 [dc/d/LFS] (2017; CC BY 4.0)\n"
+        "- Kenya Census [dc/d/KenyaCensus] (Weekly; CC BY 4.0)"
+    ),
+    dates=source_facts.documented_dates(
+        "# Kenya Census [dc/d/KenyaCensus]\n"
+        "Downloaded by DFO 2026-12-28; Next release expected 2027-01-04."
+    ),
+)
+
+
+@pytest.mark.parametrize(
+    ("reply", "ungrounded"),
+    [
+        (f"- **{_IDS}** (1970\u20132033; annual)", []),
+        (f"- **{_IDS}**\n  - Years: 1970 to 2033", []),
+        ("The UNFCCC Biennial Transparency Reports cover 2021 and 2022.", []),
+        ("Labour Force Survey 2017 covers 2017.", []),
+        ("Kenya Census was downloaded on 28 December 2026.\n\nNext: 2027-01-04.", []),
+        ("Kenya Census was last read on December 28, 2026.", []),
+        # An invented year, and years that are another dataset's or no dataset's.
+        (f"- **{_IDS}** (1971\u20132033)", ["1971"]),
+        ("The UNFCCC Biennial Transparency Reports cover 1970 to 2022.", ["1970"]),
+        (f"{_IDS} is annual.\n- Kenya Census (1970-2033)", ["1970", "2033"]),
+        (f"DFO holds {_IDS}.\n\nAid peaked in 1970.", ["1970"]),
+        ("Aid peaked in 1970.", ["1970"]),
+        # A true year written as an amount, and an invented count.
+        (f"{_IDS} holds $1970 of debt.", ["1970"]),
+        (f"{_IDS} holds 1970% more.", ["1970"]),
+        (f"{_IDS} covers 137 countries.", ["137"]),
+        # A date with one part wrong, and one no documentation read states.
+        ("Kenya Census was downloaded on 27 December 2026.", ["27", "2026"]),
+        ("Kenya Census is next due on 28 January 2027.", ["28", "2027"]),
+        (f"{_IDS} was downloaded on 28 December 2026.", ["28", "2026"]),
+    ],
+)
+def test_a_dataset_grounds_its_own_years_and_dates_and_no_others(
+    reply: str, ungrounded: list[str]
+) -> None:
+    turns = [[{"event": "message.complete", "text": reply}]]
+
+    violations = checks.check_grounding(turns, sources=[_SOURCES])
+
+    assert bool(violations) == bool(ungrounded)
+    assert all(str(ungrounded) in violation for violation in violations)
+    faults = reply_check.check_reply(reply, [], turns=turns, sources=[_SOURCES])
+    assert bool(faults) == bool(ungrounded)
+
+
+def test_a_sources_read_grounds_no_later_turn() -> None:
+    turns = [
+        [{"event": "message.complete", "text": f"{_IDS} (1970\u20132033)"}],
+        [{"event": "message.complete", "text": f"{_IDS} (1970\u20132033)"}],
+    ]
+
+    (violation,) = checks.check_grounding(turns, sources=[_SOURCES, source_facts.SourceFacts()])
+
+    assert violation.startswith("turn 2: ")
+
+
+@pytest.mark.parametrize(
+    ("reply", "grounded"),
+    [
+        ("The 46 private donors that report here are left out.", True),
+        ("The table changed its basis in 2018.", True),
+        ("The 47 private donors that report here are left out.", False),
+        ("Aid came from 46 countries.", False),
+        ("Aid rose 46%.", False),
+        ("Aid was $46 private donors.", False),
+        ("The table changed its basis in 2017.", False),
+    ],
+)
+def test_a_card_note_grounds_the_count_and_year_it_states(reply: str, grounded: bool) -> None:
+    note = "The 46 private donors that report to this table are left out. The basis is new in 2018."
+    card = {"event": "component.created", "warnings": [{"code": "n", "detail": note}]}
+
+    assert (_ungrounded([card], reply) == []) == grounded
+    assert _ungrounded([], reply) != []
+
+
+async def test_a_turns_sources_calls_are_read_again_whole(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The documentation is read for the dataset whose page the turn read, and
+    a turn with no `sources` call reads nothing."""
+    read: list[str | None] = []
+
+    async def call(ref: str | None) -> str:
+        read.append(ref)
+        if ref is None:
+            return (
+                f"{_CATALOGUE_TEXT}\n- Kenya Census [dc/d/OpenDataForAfrica_KenyaCensus] (Weekly)"
+            )
+        return f"{_DOCUMENTATION_TEXT}\nDownloaded by DFO 2026-12-28."
+
+    monkeypatch.setattr(source_facts, "_call", call)
+    ref = "dc/d/OpenDataForAfrica_KenyaCensus"
+    listed = await _answered_frames("sources", {}, {"catalogue": _CATALOGUE_TEXT})
+    page = await _answered_frames("sources", {"ref": ref}, {"documentation": _DOCUMENTATION_TEXT})
+
+    assert await source_facts.read_turn_facts([_step_frame("complete", "Kenya Census")]) == (
+        source_facts.SourceFacts()
+    )
+    assert read == []
+    assert (await source_facts.read_turn_facts(listed)).dates == {}
+    assert read == [None]
+    facts = await source_facts.read_turn_facts(page)
+    assert read == [None, None, ref]
+    assert facts.years["World Development Indicators"] == {1960, 2024}
+    assert facts.dates == {"Kenya Census": {(2026, 12, 28)}}
 
 
 def _long_catalogue(lines: int) -> str:
@@ -1618,7 +1808,7 @@ def test_an_undecided_reply_fails_no_case_and_the_run_exits_clean(
     undecided = "In 2024, life expectancy was 68.5 years in Uganda and 63.8 years in Kenya."
     found = reply_check.check_reply(undecided, [reply_check.reply_card(PAIR)], states=BOTH)
 
-    async def outcome(client: Any, case: dict[str, Any]) -> dict[str, Any]:
+    async def outcome(client: Any, case: dict[str, Any], **_: Any) -> dict[str, Any]:
         return {
             "contract": [],
             "expectation": run._reply_misses(1, found),
@@ -1969,7 +2159,10 @@ def test_the_donor_routing_case_fails_a_card_drawn_without_a_cut() -> None:
         found = run._check_turn_expectations(case["turns"][0], frames, label="t")
         return [v for v in found if "title" in v]
 
-    assert title_faults("Aid to Malawi by donor (8 largest of 70 in 2024)") == []
+    assert (
+        title_faults("Aid to Malawi by donor (8 largest, positive or negative, of 70 in 2024)")
+        == []
+    )
     assert len(title_faults("Aid to Malawi by donor (2025)")) == 1
 
 

@@ -97,6 +97,9 @@ that record:
   or its decline.
 - `no_repeated_failed_step` reads frames only, so it also runs live: a failed plan
   step does not fail again with the same tool, label and outcome text.
+- `no_plan_step_stopped_by_the_system` reads frames only too: no step of an approved
+  plan stops on a fault of the system, or on data it found and cannot calculate with.
+  It is for a question the system can answer whole.
 
 A case that lists a request check and runs without the log, or runs no plan step
 where the check needs one, fails rather than passing on nothing.
@@ -137,6 +140,18 @@ undecided sentences under `reply_undecided`. The rules:
   than four series that it may state no figure of.
 - `number_in_no_frame`: the grounding check of the contract layer, which reports
   it as a contract violation.
+
+A reply may also quote a dataset's own record, which no frame carries whole
+(`source_facts.py`). For a turn that called `sources`, a live run reads the
+catalogue again, and the documentation the turn read, through data-mcp in process
+at `DFO_APIS_URL`. That has to be the dfo-apis the harness reads, with the service
+principals data-mcp needs; a read that fails is a contract violation. Then these
+ground, and nothing else the catalogue holds does:
+
+- the first or last year of a dataset, in the paragraph or list item that names it;
+- a whole date its documentation states, after its name;
+- a year a card's note states, or a count with the word that follows it there
+  ("46 private donors").
 
 A number states a figure when it writes the value whole or rounded to three
 significant figures. A series is recognised by its label. The check pairs a value
@@ -216,7 +231,9 @@ Which figures a card may be stated with depends on the turn's `expect`:
   invariants, and (when judged) its rubric threshold.
 - `XFAIL` — the case failed and was expected to. It encodes a **known gap**.
   The marker text says which gap and when to retire it.
-  An xfail marker excuses missed _expectations_ only — wire-contract
+  The marker excuses only the misses its case lists in `xfail_misses`, each a
+  `rubric <id>` or the name of a case check. Any other miss fails the case, so a
+  marker cannot hide a second fault. It never excuses the contract — wire-contract
   violations (invalid frames, broken stream discipline) fail the case
   regardless, because the contract layer has no known gaps.
 - `XPASS` — an xfail case passed. The gap closed; retire the marker so the

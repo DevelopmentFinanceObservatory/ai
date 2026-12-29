@@ -44,7 +44,7 @@ import os
 import sys
 import time
 import uuid
-from collections.abc import AsyncGenerator, Callable, Sequence
+from collections.abc import AsyncGenerator, Awaitable, Callable, Sequence
 from contextlib import asynccontextmanager, nullcontext
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -52,6 +52,7 @@ from typing import TYPE_CHECKING, Any
 import httpx2
 
 from evals.studio import case_checks, checks, reply_check
+from evals.studio.source_facts import SourceFacts, read_turn_facts
 
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncEngine
@@ -350,6 +351,7 @@ def _reply_faults(
     turns: list[list[dict[str, Any]]],
     *,
     before: Sequence[dict[str, Any]] = (),
+    sources: Sequence[SourceFacts] = (),
 ) -> tuple[list[reply_check.ReplyFault], list[reply_check.ReplyCard], set[float]]:
     """The faults of the closing message of the last of `turns` against the
     cards that turn drew or revised (`_turn_cards`) and the cards on the
@@ -386,8 +388,12 @@ def _reply_faults(
     ]
     message = "\n".join(f["text"] for f in turns[-1] if f["event"] == "message.complete")
     states = expect["states"] if expect else []
-    faults = reply_check.check_reply(message, cards, states=states, turns=turns)
+    faults = reply_check.check_reply(message, cards, states=states, turns=turns, sources=sources)
     return faults, cards, reply_check.stated_values(cards, states, message=message)
+
+
+async def _no_sources(turn: list[dict[str, Any]]) -> SourceFacts:
+    return SourceFacts()
 
 
 async def run_case(
@@ -396,6 +402,7 @@ async def run_case(
     *,
     conversation_id: str | None = None,
     on_turn: Callable[[int], None] | None = None,
+    read_sources: Callable[[list[dict[str, Any]]], Awaitable[SourceFacts]] = _no_sources,
 ) -> dict[str, Any]:
     """Runs one case's turns. Violations come back in two buckets, because
     they mean different things to an xfail marker: `contract` (wire
@@ -405,11 +412,13 @@ async def run_case(
     over every turn (`reply_check.reply_verdict`), `reply_rules` names each rule
     of `reply_check.REPLY_RULES` a closing message broke, and `reply_undecided`
     lists each statement the check could not decide, which fails nothing. `on_turn` is told each
-    message turn's number as it starts."""
+    message turn's number as it starts. `read_sources` reads what a turn's `sources` calls
+    answered, which the stream cuts short (`source_facts.read_turn_facts`)."""
     conversation_id = conversation_id or f"eval_{uuid.uuid4().hex[:12]}"
     all_frames: list[dict[str, Any]] = []
     turn_frames: list[list[dict[str, Any]]] = []
     turn_stated: list[set[float]] = []
+    turn_sources: list[SourceFacts] = []
     # Every frame of the turns so far, and the canvas each mutation left.
     canvas_log: list[dict[str, Any]] = []
     findings: list[tuple[int, reply_check.ReplyFault]] = []
@@ -441,7 +450,14 @@ async def run_case(
         components = [f for f in frames if f["event"] == "component.created"]
         produced.append(components[-1] if components else {})
         expectation += _check_turn_expectations(turn, frames, label=f"turn {index}")
-        faults, _, stated = _reply_faults(turn, turn_frames, before=canvas_log)
+        try:
+            turn_sources.append(await read_sources(frames))
+        except Exception as error:  # any failure leaves the reply's years unchecked
+            contract.append(f"turn {index}: what its sources calls answered went unread: {error!r}")
+            turn_sources.append(SourceFacts())
+        faults, _, stated = _reply_faults(
+            turn, turn_frames, before=canvas_log, sources=turn_sources
+        )
         canvas_log += frames
         turn_stated.append(stated)
         findings += [(index, fault) for fault in faults]
@@ -453,7 +469,7 @@ async def run_case(
     contract += [
         violation
         for violation in checks.check_transcript(
-            all_frames, complete_conversation=True, stated=turn_stated
+            all_frames, complete_conversation=True, stated=turn_stated, sources=turn_sources
         )
         if not any(violation.startswith(f"turn {index}: ends on ") for index in declined)
     ]
@@ -1159,7 +1175,7 @@ async def run_suite(
                     outcome = await _run_scripted_case(case, engine=engine)
                 else:
                     assert client is not None  # only the scripted mode has none
-                    outcome = await run_case(client, case)
+                    outcome = await run_case(client, case, read_sources=read_turn_facts)
                     outcome["expectation"] += _frame_checks(case, outcome)
                 record["contract_violations"] = outcome["contract"]
                 record["expectation_violations"] = outcome["expectation"]
@@ -1193,7 +1209,8 @@ async def run_suite(
                 record["contract_violations"] = [f"transport failure: {error!r}"]
             record["duration_s"] = round(time.monotonic() - started, 1)
 
-            # An xfail marker excuses missed EXPECTATIONS only. Contract
+            # An xfail marker excuses the missed EXPECTATIONS its case lists in
+            # `xfail_misses` only: any other miss is a fault of its own. Contract
             # violations — invalid frames, broken stream discipline — fail
             # the case regardless: the contract layer has no known gaps.
             contract_broken = bool(record["contract_violations"])
@@ -1206,13 +1223,23 @@ async def run_suite(
                 record["status"] = "JUDGE_ERROR"
                 suite_passed = False
             elif case.get("xfail"):
-                record["status"] = "XFAIL" if missed else "XPASS"
+                hidden = _other_misses(case, record["expectation_violations"])
+                record["status"] = "FAIL" if hidden else "XFAIL" if missed else "XPASS"
+                suite_passed = suite_passed and not hidden
             else:
                 record["status"] = "FAIL" if missed else "PASS"
                 suite_passed = suite_passed and not missed
             results.append(record)
             _print_record(record)
     return results, suite_passed
+
+
+def _other_misses(case: dict[str, Any], missed: list[str]) -> list[str]:
+    """The missed expectations of an xfail `case` that its marker was not written
+    for. `xfail_misses` names each it was by how its violation opens: `rubric <id>`
+    or the name of a case check."""
+    excused = tuple(f"{name}: " for name in case["xfail_misses"])
+    return [violation for violation in missed if not violation.startswith(excused)]
 
 
 def _frame_checks(case: dict[str, Any], outcome: dict[str, Any]) -> list[str]:

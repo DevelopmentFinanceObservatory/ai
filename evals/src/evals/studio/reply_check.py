@@ -23,6 +23,7 @@ from evals.studio.checks import (
     cited,
     round_significant,
 )
+from evals.studio.source_facts import SourceFacts
 
 # The rules `check_reply` reports a fault under.
 REPLY_RULES = (
@@ -780,6 +781,7 @@ def check_reply(
     *,
     states: Sequence[Mapping[str, Any]] = (),
     turns: Sequence[list[dict[str, Any]]] | None = None,
+    sources: Sequence[SourceFacts] = (),
 ) -> list[ReplyFault]:
     """A turn's closing `message` against the figures its `cards` supplied:
     its findings, which `reply_verdict` sums up.
@@ -803,7 +805,8 @@ def check_reply(
       card is exempt (`ReplyCard.held`).
     - `number_in_no_frame`: with `turns`, the conversation's frames by turn
       up to this one, a number `check_grounding` finds in no fact frame and
-      among no figure the cards supplied (`stated_values`).
+      among no figure the cards supplied (`stated_values`) or fact of a dataset
+      it names (`sources`, `check_grounding`'s).
 
     A series is recognised by its label alone. The readings that decide:
 
@@ -838,7 +841,7 @@ def check_reply(
         supplied = [*([set()] * (len(turns) - 1)), _stated_values(cards, states, points)]
         faults += [
             ReplyFault("number_in_no_frame", violation.removeprefix(here))
-            for violation in check_grounding(list(turns), stated=supplied)
+            for violation in check_grounding(list(turns), stated=supplied, sources=sources)
             if violation.startswith(here)
         ]
     return faults
