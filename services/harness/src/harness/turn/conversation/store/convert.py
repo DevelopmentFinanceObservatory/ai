@@ -10,7 +10,8 @@ dataset (`described_answer`) and, beside it, route 7 for the currencies it conve
 `REMOTE_CONCURRENCY` calls in flight across the process and `CONVERSATION_CONCURRENCY`
 of them for one conversation, so a large history leaves the other permits to the
 conversations loading beside it. The currencies are read under permits of their own
-(`_CurrencyReads`), so no import or describe waits for one.
+(`_CurrencyReads`), so no import or describe waits for one. A caller that serves no
+reader passes `converted` permits of its own in place of the process's.
 
 The sweep (`python -m harness.db.price_key_rewrite --apply`) is the primary path that
 runs it, at the `/v2` turn-on; a load runs it on a conversation the sweep has not
@@ -250,23 +251,30 @@ class _CardsFailed:
 
 
 async def converted(
-    values: StoredValues, *, currency_deadline_s: float | None = None
+    values: StoredValues,
+    *,
+    currency_deadline_s: float | None = None,
+    remote_permits: asyncio.Semaphore | None = None,
+    currency_permits: asyncio.Semaphore | None = None,
 ) -> Conversion:
     """`values`, a conversation's stored values, converted to `/v2` datasets and stamped;
     `values` as they are when stamped already, or when an import or describe failed
     for a reason a later run can mend (`ConversionOutcome.TRANSIENT`). The currencies are
     waited for until `currency_deadline_s`, or `CURRENCY_OFFER_DEADLINE_S`, after the
-    start."""
+    start. Route 7 reads take `currency_permits` and the other calls `remote_permits`,
+    each the process's own (`CURRENCY_CONCURRENCY`, `REMOTE_CONCURRENCY`) when not given;
+    the conversation holds `CONVERSATION_CONCURRENCY` of either at most."""
     if values.turn_state.get(KEY_CONVERTED) is True:
         return Conversion(ConversionOutcome.STAMPED, values)
     wait_s = CURRENCY_OFFER_DEADLINE_S if currency_deadline_s is None else currency_deadline_s
-    async with _currency_reads(wait_s) as reads:
-        return await _converted(values, reads)
+    own = _Share(asyncio.Semaphore(CONVERSATION_CONCURRENCY), remote_permits or _remote_permits())
+    async with _currency_reads(wait_s, currency_permits or _currency_permits()) as reads:
+        return await _converted(values, own, reads)
 
 
-async def _converted(values: StoredValues, reads: _CurrencyReads) -> Conversion:
-    """`converted` for `values` not stamped yet, the currencies of each dataset imported
-    read through `reads`."""
+async def _converted(values: StoredValues, own: _Share, reads: _CurrencyReads) -> Conversion:
+    """`converted` for `values` not stamped yet, each call under a permit of `own` and the
+    currencies of each dataset imported read through `reads`."""
     identities = version_1_identities(
         [
             values.turn_state,
@@ -279,7 +287,6 @@ async def _converted(values: StoredValues, reads: _CurrencyReads) -> Conversion:
         ]
     )
     asked = list(identities)
-    own = asyncio.Semaphore(CONVERSATION_CONCURRENCY)
     answers = await asyncio.gather(*(_import(one, identities[one], own, reads) for one in asked))
     imported: dict[str, _Imported] = {}
     refused: dict[str, str] = {}
@@ -445,7 +452,7 @@ def _fetch_args_moved(args: object, definition: Mapping[str, Any] | None) -> obj
 async def _drawn_cards(
     components: Mapping[str, Any],
     definitions: Mapping[str, Mapping[str, Any]],
-    own: asyncio.Semaphore,
+    own: _Share,
 ) -> tuple[dict[str, Any], dict[str, Mapping[str, Any]]] | _CardsFailed:
     """`components`, the moved card entries, each card whose `unit_card` holds a
     version 1 `scope` drawing the dataset route 5 stores for it (`_drawn_card`) over
@@ -483,7 +490,7 @@ async def _drawn_cards(
 async def _drawn_card(  # noqa: PLR0911 -- one outcome per way a card draws no copy
     unit: Mapping[str, Any],
     definitions: Mapping[str, Mapping[str, Any]],
-    own: asyncio.Semaphore,
+    own: _Share,
 ) -> tuple[dict[str, Any], str, Mapping[str, Any]] | _Failed | None:
     """`unit`, a stored `UnitCard` holding a version 1 `scope`, drawing the dataset
     route 5 stores for that scope's edit of its `/v2` dataset (`_scope_set`), with the
@@ -556,7 +563,7 @@ def version_1_identities(values: Iterable[object]) -> dict[str, Mapping[str, Any
     return found
 
 
-# The most dfo-apis calls the conversions of one process have in flight at once: each
+# The most dfo-apis calls the conversions a process's loads run have in flight at once: each
 # dataset's import and its describe, and each card's route 5 copy and
 # route 6 read, each hold one permit (`_remote_permits`), so a large history waits its
 # turn within the load's deadline rather than sending every import at once.
@@ -570,7 +577,7 @@ CONVERSATION_CONCURRENCY: Final = 2
 # (`harness.turn.conversation.store.store.CONVERSION_DEADLINE_S`). A conversation converts
 # without the currencies not read by then.
 CURRENCY_OFFER_DEADLINE_S: Final = 10.0
-# The most route 7 reads the conversions of one process have in flight at once, beside
+# The most route 7 reads the conversions a process's loads run have in flight at once, beside
 # the `REMOTE_CONCURRENCY` other calls; one conversation holds `CONVERSATION_CONCURRENCY`.
 CURRENCY_CONCURRENCY: Final = 8
 type _LoopPermits = weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Semaphore]
@@ -591,12 +598,26 @@ def _remote_permits() -> asyncio.Semaphore:
     return _on_loop(_REMOTE_PERMITS, REMOTE_CONCURRENCY)
 
 
+def _currency_permits() -> asyncio.Semaphore:
+    """The running loop's permits for the conversions' route 7 reads."""
+    return _on_loop(_CURRENCY_PERMITS, CURRENCY_CONCURRENCY)
+
+
+@dataclass(frozen=True)
+class _Share:
+    """One conversation's permits (`own`), and those it shares with the conversations
+    converting beside it (`shared`)."""
+
+    own: asyncio.Semaphore
+    shared: asyncio.Semaphore
+
+
 @asynccontextmanager
-async def _permit(own: asyncio.Semaphore) -> AsyncGenerator[None]:
-    """One of the conversation's permits `own`, then one of the process's
-    (`_remote_permits`), each waited for in turn. A conversation at its share waits on
-    its own permits, so it never queues more than its share for the process's."""
-    async with own, _remote_permits():
+async def _permit(share: _Share) -> AsyncGenerator[None]:
+    """One of the conversation's permits, then one of the shared ones, each waited for in
+    turn. A conversation at its share waits on its own permits, so it never queues more
+    than its share for the others."""
+    async with share.own, share.shared:
         yield
 
 
@@ -605,8 +626,9 @@ class _CurrencyReads:
     names it (`start`), under permits no other call takes, and collected once the rest of
     the conversion is done (`listed`)."""
 
-    def __init__(self, deadline_s: float) -> None:
+    def __init__(self, deadline_s: float, permits: asyncio.Semaphore) -> None:
         self._deadline_s = deadline_s
+        self._permits = permits
         self._ends = asyncio.get_running_loop().time() + deadline_s
         self._own = asyncio.Semaphore(CONVERSATION_CONCURRENCY)
         self._reads: dict[str, asyncio.Task[tuple[CurrencyOption, ...] | None]] = {}
@@ -619,7 +641,7 @@ class _CurrencyReads:
             self._reads[dataset_id] = asyncio.create_task(self._read(dataset_id))
 
     async def _read(self, dataset_id: str) -> tuple[CurrencyOption, ...] | None:
-        async with self._own, _on_loop(_CURRENCY_PERMITS, CURRENCY_CONCURRENCY):
+        async with self._own, self._permits:
             return await read_currency_offer(dataset_id)
 
     async def listed(self, dataset_ids: Iterable[str]) -> dict[str, tuple[CurrencyOption, ...]]:
@@ -654,9 +676,11 @@ class _CurrencyReads:
 
 
 @asynccontextmanager
-async def _currency_reads(deadline_s: float) -> AsyncGenerator[_CurrencyReads]:
+async def _currency_reads(
+    deadline_s: float, permits: asyncio.Semaphore
+) -> AsyncGenerator[_CurrencyReads]:
     """A conversion's `_CurrencyReads`, none left running when it ends."""
-    reads = _CurrencyReads(deadline_s)
+    reads = _CurrencyReads(deadline_s, permits)
     try:
         yield reads
     finally:
@@ -664,7 +688,7 @@ async def _currency_reads(deadline_s: float) -> AsyncGenerator[_CurrencyReads]:
 
 
 async def _import(
-    spec_id: str, identity: Mapping[str, Any], own: asyncio.Semaphore, reads: _CurrencyReads
+    spec_id: str, identity: Mapping[str, Any], own: _Share, reads: _CurrencyReads
 ) -> _Imported | _Refused | _Failed:
     """The `/v2` dataset dfo-apis imports `spec_id` to and its describe, or why not, each
     call under a permit of its own (`_permit`). `reads` lists the dataset's currencies
@@ -684,7 +708,7 @@ async def _import(
 
 
 async def _described_part(
-    spec_id: str, dataset_id: str, definition: Mapping[str, Any], own: asyncio.Semaphore
+    spec_id: str, dataset_id: str, definition: Mapping[str, Any], own: _Share
 ) -> dict[str, Any] | _Refused | _Failed:
     """The route 4 part describing `dataset_id`, imported from `spec_id`, or why not."""
     try:
