@@ -71,7 +71,6 @@ from common.apis.parsers import (
     error_from,
     invalid,
     json_object,
-    rolling_definition,
     segment,
     stated_scope_reading,
     stored_dataset,
@@ -287,16 +286,6 @@ class LiveApisClient:
         if dataset["id"] != dataset_id:
             raise invalid(response, "dataset")
         return dataset
-
-    async def read_rolling_definition(self, *, dataset_id: str) -> dict[str, Any] | None:
-        """Read a rolling definition, recognising a registered base with no public definition.
-
-        A base registered under a v1 identity has no public definition. The separate
-        reader keeps the stricter definition contract used by other consumers.
-        """
-        path = _DATASET_PATH.format(dataset_id=segment(dataset_id))
-        response = await self._send("GET", path, follow_redirects=True)
-        return rolling_definition(response)
 
     async def read_dataset_definition(self, *, dataset_id: str) -> dict[str, Any]:
         """The stored definition of the dataset `dataset_id`. Raises as `read_dataset` does."""
@@ -562,7 +551,6 @@ class LiveApisClient:
         headers: Mapping[str, str] | None = None,
         json: Any | None = None,
         params: Mapping[str, Any] | None = None,
-        follow_redirects: bool = False,
         read_timeout_s: float | None = None,
         attempts: int | None = None,
         redirects: bool = False,
@@ -595,7 +583,6 @@ class LiveApisClient:
                 headers=headers,
                 json=json,
                 params=params,
-                follow_redirects=follow_redirects,
                 read_timeout_s=read_timeout_s,
                 redirects=redirects,
             )
@@ -655,7 +642,6 @@ class LiveApisClient:
         headers: Mapping[str, str],
         json: Any | None,
         params: Mapping[str, Any] | None,
-        follow_redirects: bool,
         read_timeout_s: float | None,
         redirects: bool,
     ) -> httpx2.Response | LiveApisError:
@@ -671,7 +657,6 @@ class LiveApisClient:
                 headers=headers,
                 json=json,
                 params=params,
-                follow_redirects=follow_redirects,
                 timeout=timeout,
             )
         except httpx2.TransportError as exc:

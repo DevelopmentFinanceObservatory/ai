@@ -635,20 +635,3 @@ async def test_native_client_refuses_legacy_paths_without_sending(
         response = await client.request("GET", control, route="read", params={"q": "/api"})
         assert response.json() == dataset
         assert paths == [control]
-
-
-async def test_native_rolling_definition_refuses_a_legacy_redirect() -> None:
-    calls = Calls(
-        off_contract(
-            httpx2.Response(308, headers={"Location": f"/api/datasets/{SPEC}"}),
-            reason="the redirect crosses the legacy boundary",
-        ),
-        httpx2.Response(200, json=v2_contract.dataset(SPEC)),
-    )
-    async with LiveApisClient(
-        base_url="https://apis.test", transport=httpx2.MockTransport(calls)
-    ) as client:
-        with pytest.raises(LiveApisError) as raised:
-            await client.read_rolling_definition(dataset_id=SPEC)
-        assert (raised.value.code, raised.value.retryable) == ("legacy_route_disabled", False)
-    assert [request.url.path for request in calls.requests] == [f"/v2/datasets/{SPEC}"]
