@@ -444,7 +444,7 @@ async def test_a_rolling_step_reading_a_left_out_entity_alone_stops_the_translat
 ) -> None:
     """The retrieval holds Kenya's series alone, so Ghana is left out, and the
     rolling filter keeping Ghana's newest year stops the read as the run stops
-    (`harness.pipeline.execution.run.Run._check_left_out_narrowings`), before the filter runs."""
+    (`harness.pipeline.execution.run.Run._left_out_narrowing_stops`), before the filter runs."""
     dataset = requirement(
         entities=[Entity(name="Kenya", role="debtor"), Entity(name="Ghana", role="debtor")],
         period_end_open=True,
