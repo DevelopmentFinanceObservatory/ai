@@ -148,13 +148,14 @@ def holds_the_keys(
     every row of a ranking of Kenya's donors is one: the plan ranks by donor and need not
     name it.
 
-    A result may also lack the columns that describe a place or party `expected` names
+    A result may also lack every column that describes a place or party `expected` names
     (`enrichment_columns`: its type, kind, class and whole). `get_data` adds them to the frame a
-    plan retrieves with place types, and dfo-apis stores none of them on a calculated version."""
+    plan retrieves with place types, and dfo-apis stores none of them on a calculated version. A
+    result that keeps some of them and lacks others is refused."""
     carried = declared_carried_columns(meta) - set(expected)
     held = tuple(key for key in role_keys if key not in carried)
-    unstored = {column for key in expected for column in enrichment_columns(key)} - set(held)
-    return held == tuple(key for key in expected if key not in unstored)
+    described = {column for key in expected for column in enrichment_columns(key)}
+    return held in (expected, tuple(key for key in expected if key not in described))
 
 
 def declared_dropped_key_counts(

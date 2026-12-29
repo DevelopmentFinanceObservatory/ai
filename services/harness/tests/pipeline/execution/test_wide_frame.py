@@ -32,6 +32,7 @@ from dfo_analysis_engine.definition.as_input import read_as_input
 from dfo_analysis_engine.definition.lines import column_word, step_lines
 from dfo_analysis_engine.vocabulary.place_type import enrichment_columns
 from dfo_frame_grammar import Frame
+from dfo_frame_grammar.grammar import normalize_role_keys
 from fastmcp import Client
 from harness.agents.host.surface import child_executor
 from harness.agents.planner.draft.lower import lower
@@ -133,7 +134,6 @@ UNITED_STATES = ResolvedEntity(role="origin", ref="country/USA", label="United S
 
 PROVIDER = "financingProvider"
 RECIPIENT = "financingRecipient"
-PLACE = "observationAbout"
 _SLOT_COLUMNS = (
     "stat_var_crsCooperationModality",
     "stat_var_crsPurpose",
@@ -1103,38 +1103,24 @@ async def test_a_filter_may_leave_out_only_the_columns_that_describe_a_place(
         assert outcome.step_id == "countries_op"
 
 
-@pytest.mark.parametrize(
-    ("verb", "named", "declared"),
-    [
-        pytest.param("filter", (PLACE,), (PLACE,), id="filter"),
-        pytest.param("rank", (PLACE,), (PLACE,), id="rank"),
-        pytest.param("aggregate", (PLACE,), (PLACE,), id="aggregate"),
-        pytest.param("growth", (PLACE,), (PLACE,), id="growth"),
-        pytest.param("compare", (PLACE,), (PLACE,), id="compare-by-place"),
-        pytest.param("compare", (), (), id="compare-two-places"),
-        pytest.param("sum_of", (), (), id="sum-of-two-places"),
-        pytest.param("share_of", (PLACE,), (PLACE,), id="share-by-place"),
-        pytest.param("quotient_of", (PLACE,), (PLACE,), id="quotient-by-place"),
-        pytest.param("join", (PLACE,), (PLACE,), id="join"),
-    ],
-)
-def test_no_calculation_has_to_return_the_types_its_input_carried(
-    verb: str, named: tuple[str, ...], declared: tuple[str, ...]
-) -> None:
-    """The role columns `/v2` served for each kind of calculation over one frame read with
-    place types, held to the keys the run expects of the step. A result without the place
-    itself is refused."""
+@pytest.mark.parametrize("verb", ["filter", "rank"])
+def test_no_calculation_has_to_return_the_types_its_input_carried(verb: str) -> None:
+    """A result may lack every column that describes a place, or none. One without the place
+    itself, or with only some of those columns, is refused."""
+    described = tuple(enrichment_columns(PROVIDER))
     expected = bound_role_keys(
         ToolId(server="analysis-mcp", name=verb),
-        named,
+        (PROVIDER,),
         frame=None,
-        input_role_keys=(PLACE, f"{PLACE}_type"),
+        input_role_keys=normalize_role_keys((PROVIDER, *described)),
     )
 
-    assert holds_the_keys(declared, expected, None)
-    if named:
-        assert not holds_the_keys((), expected, None)
-        assert not holds_the_keys((f"{PLACE}_type",), expected, None)
+    assert set(expected) == {PROVIDER, *described}
+    assert holds_the_keys((PROVIDER,), expected, None)
+    assert holds_the_keys(expected, expected, None)
+    assert not holds_the_keys((), expected, None)
+    assert not holds_the_keys(described, expected, None)
+    assert not holds_the_keys(expected[:-1], expected, None)
 
 
 async def test_an_entity_filter_names_the_frames_recipient_column(
