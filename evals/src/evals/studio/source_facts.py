@@ -7,15 +7,17 @@ live run therefore reads the same text again, through the tool the agent called
 (`read_turn_facts`), and only for a turn that called it. `quoted` then says
 which numbers of the reply are facts of the dataset it was naming:
 
-- a year is the first or last of that dataset's own range in the catalogue, in the
-  paragraph or list item that names it;
-- a date is one that dataset's documentation states, read in that turn, and
-  matches whole: a right year with a wrong day grounds nothing.
+- a year is the first or last of the range the catalogue gives a dataset, in a block
+  of the message that names the dataset (`_blocks`);
+- a date is one that dataset's documentation states, read in that turn, after its
+  name and before the next one, and matches whole: a right year with a wrong day
+  grounds nothing.
 
-`noted` does the same for the note a card carries (`warnings`): a year the note
-states, or a count followed by the word that follows it there.
+`noted` does the same for the note a card of the turn carries (`warnings`): a year
+the note states, anywhere in the reply, or a count followed by the word that follows
+it there.
 
-Each answers with positions in the message, so a number that is true of one
+Each answers with positions in the message, so a year or date that is true of one
 dataset grounds nowhere else.
 """
 
@@ -51,17 +53,42 @@ _DATE = re.compile(
 # (year, month, day), the day `None` for a month alone.
 type Day = tuple[int, int, int | None]
 
-_YEAR = re.compile(r"(?<![\d.,$€£-])(?:19|20)\d{2}(?![\d%]|[.,]\d)")
-_COUNT = re.compile(r"(?<![\d.,$€£])(?P<count>\d[\d,]*)\s+(?P<word>[a-z]+)", re.IGNORECASE)
-_BLOCK_END = re.compile(r"\n\s*\n")
+# Four digits that are no amount: no currency sign before them, no decimals, per cent or
+# scale word after them. A hyphen before them joins a range ("1970-2033"), and is no minus.
+_YEAR = re.compile(
+    r"(?<![\d.,$€£])(?<![$€£]\s)(?<!(?<!\w)-)\d{4}"
+    r"(?!\d|[.,]\d|\s?%|\s?(?:per\s?cent|thousand|million|billion|trillion)\b)",
+    re.IGNORECASE,
+)
+# A count and the word after it, when that is no scale or function word, which would not
+# say what is counted.
+_COUNT = re.compile(
+    r"(?<![\d.,$€£])(?P<count>\d[\d,]*)[*_]*\s+[*_]*"
+    r"(?!(?:percent|per|thousand|million|billion|trillion|an?|and|are|as|at|but|by|for|from|had"
+    r"|has|have|in|is|it|of|on|or|than|that|the|these|this|those|to|was|were|which|who|with)\b)"
+    r"(?P<word>[a-z]+)",
+    re.IGNORECASE,
+)
+
+# A line that opens a list item or is a table row, and a heading.
+_ENTRY = re.compile(r"[ \t]*(?:(?:[-*+•]|\d+[.)])[ \t]|\|)")
+_TITLE = re.compile(r"[ \t]*#{1,6}[ \t].*\s*")
+# What a line that is only a name holds besides it: marks, and the number of a title.
+_MARKS = re.compile(r"[\W_]*(?:\d+[.)][\W_]*)?")
+# A label's own short form: "International Debt Statistics (IDS)".
+_BRACKETED = re.compile(r"(?P<bare>.+?) \((?P<inside>[^()]+)\)")
+_ACRONYM = re.compile(r"(?=(?:.*[A-Z]){2})[\w-]+")
 
 
 @dataclass(frozen=True)
 class SourceFacts:
-    """What the `sources` reads of one turn state, by dataset label."""
+    """What the `sources` reads of one turn state, by dataset label. `unread` is what a
+    documentation read shows of a dataset the catalogue does not list, whose dates are
+    then missing."""
 
     years: Mapping[str, frozenset[int]] = field(default_factory=dict)
     dates: Mapping[str, frozenset[Day]] = field(default_factory=dict)
+    unread: tuple[str, ...] = ()
 
 
 def _dates(text: str) -> Iterator[tuple[re.Match[str], Day]]:
@@ -87,9 +114,14 @@ def catalogue_years(catalogue: str) -> dict[str, frozenset[int]]:
     return years
 
 
-def _refs(catalogue: str) -> dict[str, str]:
-    entries = filter(None, map(_CATALOGUE_LINE.match, catalogue.splitlines()))
-    return {entry["label"]: entry["ref"] for entry in entries}
+def _refs(catalogue: str) -> dict[str, list[str]]:
+    """The refs the catalogue lists under each label. A ref names itself too, since the
+    documentation of a dataset with no title is headed by its ref."""
+    refs: dict[str, list[str]] = {}
+    for entry in filter(None, map(_CATALOGUE_LINE.match, catalogue.splitlines())):
+        refs.setdefault(entry["label"], []).append(entry["ref"])
+        refs.setdefault(entry["ref"], []).append(entry["ref"])
+    return refs
 
 
 def documented_dates(documentation: str) -> dict[str, frozenset[Day]]:
@@ -117,48 +149,112 @@ async def _call(ref: str | None) -> str:
     return "\n".join(block.text for block in answer.content if block.type == "text")
 
 
+def _documented(detail: str) -> str | None:
+    """The label a documentation read's detail opens with, alone or before the coverage;
+    `None` for a catalogue read, which opens with its counts or lists several datasets."""
+    label, coverage, _ = detail.partition(" \u00b7 Coverage:")
+    listed = " \u00b7 " in label or label.startswith("DFO holds ")
+    return label if coverage or not listed else None
+
+
 async def read_turn_facts(turn: Sequence[Mapping[str, Any]]) -> SourceFacts:
     """What the `sources` calls of `turn` answered, read again from the dfo-apis
-    at `DFO_APIS_URL`; empty for a turn that made none. A documentation read
-    opens its detail with the dataset's label alone, where a catalogue read's
-    first fact is its counts or a dataset with its years."""
+    at `DFO_APIS_URL`; empty for a turn that made none. A detail names a dataset by its
+    label, so the documentation of every dataset under that label is read."""
     details = _sources_details(turn)
     if not details:
         return SourceFacts()
     catalogue = await _call(None)
     refs = _refs(catalogue)
+    labels = [label for label in map(_documented, details) if label is not None]
     dates: dict[str, frozenset[Day]] = {}
-    for detail in details:
-        label, _, rest = detail.partition(" \u00b7 ")
-        if label in refs and (not rest or rest.startswith("Coverage:")):
-            dates |= documented_dates(await _call(refs[label]))
-    return SourceFacts(years=catalogue_years(catalogue), dates=dates)
+    for ref in dict.fromkeys(ref for label in labels for ref in refs.get(label, ())):
+        for label, days in documented_dates(await _call(ref)).items():
+            dates[label] = dates.get(label, frozenset()) | days
+    unread = tuple(label for label in labels if label not in refs)
+    return SourceFacts(years=catalogue_years(catalogue), dates=dates, unread=unread)
+
+
+def _names(labels: Iterable[str]) -> dict[str, str]:
+    """Each way a reply names a dataset, with its label: the label itself, and the label
+    without its bracketed part or a bracketed acronym where only one dataset has it."""
+    labels = set(labels)
+    short: dict[str, set[str]] = {}
+    for label in labels:
+        if parts := _BRACKETED.fullmatch(label):
+            short.setdefault(parts["bare"], set()).add(label)
+            if _ACRONYM.fullmatch(parts["inside"]):
+                short.setdefault(parts["inside"], set()).add(label)
+    return {name: next(iter(of)) for name, of in short.items() if len(of) == 1} | {
+        label: label for label in labels
+    }
 
 
 def _named(message: str, labels: Iterable[str]) -> list[tuple[int, int, str]]:
-    """Where `message` names each label, the longest where two overlap."""
+    """Where `message` names each dataset, the longest name where two overlap. A short
+    name counts only as written, since in lower case it may be a common word."""
     found: list[tuple[int, int, str]] = []
-    for label in sorted(set(labels), key=len, reverse=True):
-        for match in re.finditer(rf"(?<!\w){re.escape(label)}(?!\w)", message, re.IGNORECASE):
+    for name, label in sorted(_names(labels).items(), key=lambda pair: -len(pair[0])):
+        flags = re.IGNORECASE if name == label else 0
+        for match in re.finditer(rf"(?<!\w){re.escape(name)}(?!\w)", message, flags):
             if not any(start < match.end() and match.start() < end for start, end, _ in found):
                 found.append((match.start(), match.end(), label))
     return sorted(found)
 
 
+def _blocks(message: str) -> Iterator[tuple[int, int, bool]]:
+    """Where each block of `message` starts and ends, and whether it is an entry: a list
+    item with what is indented under it, or a table row. Any other is a paragraph or a
+    heading."""
+    start = at = 0
+    entry: int | None = None  # the indent of the entry the lines are in
+    blank = False
+    for line in message.splitlines(keepends=True):
+        indent = len(line) - len(line.lstrip())
+        opens = _ENTRY.match(line)
+        outside = bool(line.strip()) and (entry is None or indent <= entry)
+        if outside and (opens or blank or _TITLE.match(line)):
+            yield start, at, entry is not None
+            start, entry = at, indent if opens else None
+        blank = not line.strip()
+        at += len(line)
+    yield start, at, entry is not None
+
+
+def _stated_years(
+    message: str, names: Sequence[tuple[int, int, str]], years: Mapping[str, frozenset[int]]
+) -> Iterator[int]:
+    """Where a block states the first or last year of a dataset it names. A heading, or a
+    line that is only a name, names its dataset for the block after it, or for each entry
+    of the list or table after it."""
+    unnamed = message
+    for start, end, _ in names:
+        unnamed = unnamed[:start] + " " * (end - start) + unnamed[end:]
+    above: set[str] = set()  # the datasets the headings before the block name
+    listing = False
+    for start, end, entry in _blocks(message):
+        if listing and not entry:
+            above = set()
+        listing = entry
+        labels = above | {label for at, _, label in names if start <= at < end}
+        ends = {year for label in labels for year in years.get(label, ())}
+        for match in _YEAR.finditer(message, start, end):
+            if int(match.group()) in ends:
+                yield match.start()
+        if not entry:
+            title = _TITLE.fullmatch(message, start, end) or _MARKS.fullmatch(unnamed, start, end)
+            above = labels if title else set()
+
+
 def quoted(message: str, facts: SourceFacts) -> set[int]:
-    """The positions in `message` of the numbers that state a year or a date of
-    the dataset named last before them, or sit in a dataset's name written whole."""
+    """The positions in `message` of the numbers that state a year of a dataset their
+    block names, or a date of the dataset named last before them, or sit in a dataset's
+    name written whole."""
     names = _named(message, [*facts.years, *facts.dates])
-    positions: set[int] = set()
+    positions = set(_stated_years(message, names, facts.years))
     for index, (start, end, label) in enumerate(names):
         positions |= {start + digits.start() for digits in re.finditer(r"\d+", message[start:end])}
         until = names[index + 1][0] if index + 1 < len(names) else len(message)
-        block = _BLOCK_END.search(message, end, until)
-        positions |= {
-            match.start()
-            for match in _YEAR.finditer(message, end, block.start() if block else until)
-            if int(match.group()) in facts.years.get(label, ())
-        }
         for match, day in _dates(message[end:until]):
             if day in facts.dates.get(label, ()):
                 positions |= {
@@ -178,14 +274,21 @@ def _notes(turn: Iterable[Mapping[str, Any]]) -> str:
     )
 
 
+def _counts(text: str) -> dict[int, tuple[str, str]]:
+    """Each count in `text`, by where it starts, with the word for what it counts."""
+    return {
+        match.start(): (match["count"].replace(",", ""), match["word"].lower())
+        for match in _COUNT.finditer(text)
+    }
+
+
 def noted(message: str, turn: Iterable[Mapping[str, Any]]) -> set[int]:
-    """The positions in `message` of the numbers a card's note states: a year, or
-    a count of the same thing ("46 private donors")."""
+    """The positions in `message`, the reply of `turn`, of the numbers a note on that
+    turn's cards states: a year of 1900 to 2099, wherever the reply writes it, or a count
+    of the same thing ("46 private donors")."""
     notes = _notes(turn)
-    years = set(_YEAR.findall(notes))
-    counts = {(match["count"], match["word"].lower()) for match in _COUNT.finditer(notes)}
+    years = {year for year in _YEAR.findall(notes) if year.startswith(("19", "20"))}
+    counts = set(_counts(notes).values())
     return {match.start() for match in _YEAR.finditer(message) if match.group() in years} | {
-        match.start()
-        for match in _COUNT.finditer(message)
-        if (match["count"], match["word"].lower()) in counts
+        start for start, count in _counts(message).items() if count in counts
     }

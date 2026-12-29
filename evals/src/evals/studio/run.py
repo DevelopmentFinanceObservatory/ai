@@ -64,6 +64,9 @@ _CONFIG_PATH = _HERE / "test_config.json"
 _RESULTS_DIR = _HERE / ".results"
 
 _MAX_RESUMES = 6
+# The name `xfail_misses` lists for a turn the runner ended because the agent proposed a
+# failed plan step again, unchanged, after the turn's plan decisions were spent.
+FAILED_STEP_PROPOSED_AGAIN = "failed_step_proposed_again"
 # The members of a case's record that hold the reply check's result.
 _REPLY_RECORD_KEYS = ("reply_verdict", "reply_rules", "reply_undecided")
 
@@ -205,6 +208,25 @@ async def _run_message_turn(
         violations += checks.check_segment(segment, label=f"resume stream {resumes}")
         frames += segment
     return frames, violations, missed, answers
+
+
+def _proposes_a_failed_step_again(frames: Sequence[dict[str, Any]]) -> bool:
+    """Whether the plan card `frames` ends on holds a step that failed earlier in them,
+    the same but for its id."""
+    if not frames or frames[-1]["event"] != "plan.proposed":
+        return False
+
+    def content(step: dict[str, Any]) -> dict[str, Any]:
+        return {key: value for key, value in step.items() if key != "id"}
+
+    card: dict[str, dict[str, Any]] = {}
+    failed = []
+    for frame in frames[:-1]:
+        if frame["event"] == "plan.proposed":
+            card = {step["id"]: content(step) for step in frame["steps"]}
+        elif frame["event"] == "activity.step" and frame["status"] == "failed":
+            failed.append(card.get(frame.get("plan_step_id") or ""))
+    return any(content(step) in failed for step in frames[-1]["steps"])
 
 
 def _elicitation_reply(
@@ -442,19 +464,28 @@ async def run_case(
         )
         answers |= turn_answers
         contract += segment_violations
-        expectation += [f"turn {index}: {miss}" for miss in protocol_misses]
+        missed = [f"turn {index}: {miss}" for miss in protocol_misses]
+        missed += _check_turn_expectations(turn, frames, label=f"turn {index}")
         if protocol_misses:
             declined.append(index)
+            if _proposes_a_failed_step_again(frames):
+                missed = _named_proposed_again(missed, turn=index)
+        expectation += missed
         all_frames += frames
         turn_frames.append(frames)
         components = [f for f in frames if f["event"] == "component.created"]
         produced.append(components[-1] if components else {})
-        expectation += _check_turn_expectations(turn, frames, label=f"turn {index}")
         try:
-            turn_sources.append(await read_sources(frames))
-        except Exception as error:  # any failure leaves the reply's years unchecked
+            facts = await read_sources(frames)
+        except Exception as error:  # any failure fails the case, whose other checks still run
             contract.append(f"turn {index}: what its sources calls answered went unread: {error!r}")
-            turn_sources.append(SourceFacts())
+            facts = SourceFacts()
+        contract += [
+            f"turn {index}: it read the documentation of {label!r}, which the catalogue "
+            "does not list, so its dates went unread"
+            for label in facts.unread
+        ]
+        turn_sources.append(facts)
         faults, _, stated = _reply_faults(
             turn, turn_frames, before=canvas_log, sources=turn_sources
         )
@@ -481,6 +512,18 @@ async def run_case(
         "expectation": expectation,
         **_reply_record(findings),
     }
+
+
+def _named_proposed_again(missed: list[str], *, turn: int) -> list[str]:
+    """`missed`, the missed expectations of a turn that ended on a failed step proposed
+    again, with that miss, and the turn's ending on the plan card because of it, opened by
+    `FAILED_STEP_PROPOSED_AGAIN`. A turn that ends on a plan card for any other reason keeps
+    that miss unnamed."""
+    follows = (f"turn {turn}: plan.proposed ", f"turn {turn}: ended on 'plan.proposed'")
+    return [
+        f"{FAILED_STEP_PROPOSED_AGAIN}: {miss}" if miss.startswith(follows) else miss
+        for miss in missed
+    ]
 
 
 def _reply_misses(index: int, findings: list[reply_check.ReplyFault]) -> list[str]:
@@ -1236,8 +1279,8 @@ async def run_suite(
 
 def _other_misses(case: dict[str, Any], missed: list[str]) -> list[str]:
     """The missed expectations of an xfail `case` that its marker was not written
-    for. `xfail_misses` names each it was by how its violation opens: `rubric <id>`
-    or the name of a case check."""
+    for. `xfail_misses` names each it was by how its violation opens: `rubric <id>`,
+    the name of a case check or `FAILED_STEP_PROPOSED_AGAIN`."""
     excused = tuple(f"{name}: " for name in case["xfail_misses"])
     return [violation for violation in missed if not violation.startswith(excused)]
 

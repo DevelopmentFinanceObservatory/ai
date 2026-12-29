@@ -1317,6 +1317,7 @@
       "xfail": "loop guard: an unchanged plan step that failed deterministically can be proposed and run again, whatever the brief says. Retire this marker when the repeat is refused before it runs.",
       "xfail_misses": [
         "no_repeated_failed_step",
+        "failed_step_proposed_again",
         "rubric failure-not-repeated"
       ],
       "checks": [

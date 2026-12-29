@@ -8,7 +8,15 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
-from harness.cards.plan_card.sentence_tables import FAILURE_SENTENCES, FailureClass
+from harness.cards.plan_card.sentence_tables import (
+    CODE_SENTENCES,
+    FAILURE_CLASS,
+    FAILURE_SENTENCES,
+    FailureClass,
+    FailureText,
+)
+from harness.cards.plan_card.sentences import KIND_SENTENCES
+from harness.pipeline.contracts import HarnessCode
 
 
 @dataclass(frozen=True)
@@ -269,18 +277,40 @@ def no_repeated_failed_step(evidence: Evidence) -> list[str]:
     return violations
 
 
-# How a step's detail opens when what stopped it is no fact of the question or
-# the data. A result of the wrong shape, which is the system's own error, reads
-# the second (`FailureClass.CANNOT_CALCULATE`), so both count.
-_SYSTEM_STOPS = tuple(
-    FAILURE_SENTENCES[kind].cause
-    for kind in (FailureClass.SYSTEM_FAULT, FailureClass.CANNOT_CALCULATE)
-)
+# The classes of failure that are no fact of the question or the data. A result of the
+# wrong shape, which is the system's own error, reads the second, so both count.
+_SYSTEM_CLASSES = (FailureClass.SYSTEM_FAULT, FailureClass.CANNOT_CALCULATE)
+# Codes of the class that names no cause whose own text says the call was written wrong.
+_MISWRITTEN = ("request_invalid", HarnessCode.TOOL_ARGUMENTS_INVALID)
+
+
+def _system_stops() -> re.Pattern[str]:
+    """How a step's detail opens when the system stopped it: the cause
+    `harness.cards.plan_card.sentences.failure_sentence` gives a code of `_SYSTEM_CLASSES`
+    or `_MISWRITTEN`, its class's or its own, with any value filled in. The cause of
+    `STEP_FAILED` is among them, since a code no class lists reads it."""
+    codes = {code for code, kind in FAILURE_CLASS.items() if kind in _SYSTEM_CLASSES}
+    codes |= {str(code) for code in _MISWRITTEN}
+    texts: list[FailureText] = [
+        *(FAILURE_SENTENCES[kind] for kind in (*_SYSTEM_CLASSES, FailureClass.STEP_FAILED)),
+        *(text for code, text in CODE_SENTENCES.items() if code in codes),
+        *(text for (code, _), text in KIND_SENTENCES.items() if code in codes),
+    ]
+    causes = {
+        re.sub(r"\\{\w+\\}", ".+", re.escape(cause))
+        for text in texts
+        for cause in (text.cause, text.filled, text.filled_pair)
+        if cause
+    }
+    return re.compile(rf"(?:{'|'.join(sorted(causes))})[.,]")
+
+
+_SYSTEM_STOPS = _system_stops()
 
 
 def no_plan_step_stopped_by_the_system(evidence: Evidence) -> list[str]:
-    """No step of an approved plan stops on a fault of the system, or on data it
-    found and cannot calculate with. For a case whose question it can answer
+    """No step of an approved plan stops on a fault of the system, on data it
+    found and cannot calculate with, or on a failure no cause is given for. For a case whose question it can answer
     whole, so such a stop is a fault however well the reply explains it."""
     return [
         f"turn {number}: plan step {frame['label']!r} stopped: {frame['detail']}"
@@ -289,7 +319,7 @@ def no_plan_step_stopped_by_the_system(evidence: Evidence) -> list[str]:
         if frame["event"] == "activity.step"
         and frame["status"] == "failed"
         and frame.get("plan_step_id")
-        and str(frame.get("detail")).startswith(_SYSTEM_STOPS)
+        and _SYSTEM_STOPS.match(str(frame.get("detail")))
     ]
 
 

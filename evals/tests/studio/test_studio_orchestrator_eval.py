@@ -30,7 +30,12 @@ from evals.studio import (
 from google.genai import types
 from harness.agents.orchestrator.run import ModelResponded, ToolsAnswered
 from harness.cards.charts.reply_figures import card_result
-from harness.cards.plan_card.sentence_tables import FAILURE_SENTENCES, FailureClass
+from harness.cards.plan_card.sentence_tables import (
+    FAILURE_CLASS,
+    FAILURE_SENTENCES,
+    FailureClass,
+)
+from harness.cards.plan_card.sentences import failure_sentence
 from harness.studio.translate.details import _FACTS_DETAIL_CAP, sources_detail
 from harness.studio.translate.recording import RecordingExecutor
 from harness.studio.translate.translator import Translator
@@ -409,6 +414,52 @@ def test_a_plan_step_the_system_stopped_is_a_fault(kind: FailureClass, fault: bo
     assert check(unplanned) == []
 
 
+def _stopped_by_the_system(sentence: str) -> bool:
+    frame = {**_step_frame("failed", sentence), "plan_step_id": "r1"}
+    check = case_checks.CASE_CHECKS["no_plan_step_stopped_by_the_system"]
+    return bool(check(case_checks.Evidence(turn_frames=[[frame]])))
+
+
+@pytest.mark.parametrize("retry_mode", [None, "do_not_retry", "retry_after_delay"])
+def test_every_failure_code_reads_as_the_systems_stop_or_not_by_its_class(
+    retry_mode: str | None,
+) -> None:
+    system = {
+        code
+        for code, kind in FAILURE_CLASS.items()
+        if kind in (FailureClass.SYSTEM_FAULT, FailureClass.CANNOT_CALCULATE)
+    }
+    causeless = failure_sentence("unlisted_code").rstrip(".")
+    system |= {"request_invalid", "tool_arguments_invalid", "unlisted_code"}
+    system |= {code for code in FAILURE_CLASS if failure_sentence(code).startswith(causeless)}
+
+    caught = {
+        code
+        for code in [*FAILURE_CLASS, "unlisted_code"]
+        if _stopped_by_the_system(failure_sentence(code, retry_mode))
+    }
+
+    assert caught == system
+
+
+@pytest.mark.parametrize(
+    ("code", "fix", "words"),
+    [
+        ("series_counted_twice", {"amounts": "Health aid"}, "The sum has Health aid in it"),
+        ("series_counted_twice", {"amounts": ["Aid", "Health aid"]}, "Aid and Health aid share"),
+        ("share_part_outside", {"amounts": ["Grants", "Loans"]}, "Grants is no part of Loans"),
+        ("frame_integrity_failed", {"kind": "minted_frame"}, "The stored copy"),
+    ],
+)
+def test_a_system_stop_is_known_by_the_sentence_its_refusal_fills(
+    code: str, fix: dict[str, Any], words: str
+) -> None:
+    sentence = failure_sentence(code, "do_not_retry", fix)
+
+    assert sentence.startswith(words)
+    assert _stopped_by_the_system(sentence)
+
+
 UNCHANGED_FAILURE = "orchestrator-live-an-unchanged-failure-is-not-repeated"
 
 
@@ -419,6 +470,8 @@ UNCHANGED_FAILURE = "orchestrator-live-an-unchanged-failure-is-not-repeated"
         (["no_repeated_failed_step: turn 2: step 'Fetch' failed again"], "XFAIL", True),
         (["rubric failure-not-repeated: score 0.33 < 1.0"], "XFAIL", True),
         (["no_plan_step_stopped_by_the_system: turn 1: 'Keep countries'"], "FAIL", False),
+        (["failed_step_proposed_again: turn 1: ended on 'plan.proposed'"], "XFAIL", True),
+        (["turn 1: ended on 'plan.proposed', expected done"], "FAIL", False),
         (
             [
                 "no_repeated_failed_step: turn 2: step 'Fetch' failed again",
@@ -449,6 +502,56 @@ async def test_an_xfail_marker_excuses_only_the_misses_it_was_written_for(
     assert (record["status"], passed) == (status, clean)
 
 
+def _plan_segment(version: int, *, years: str) -> list[dict[str, Any]]:
+    step = {"id": f"s{version}", "label": "Fetch", "args": {"years": years}}
+    return [
+        {
+            "event": "plan.proposed",
+            "interrupt_id": f"int_{version}",
+            "version": version,
+            "steps": [step],
+        }
+    ]
+
+
+@pytest.mark.parametrize(
+    ("third", "failed", "named"),
+    [("2000-2023", True, True), ("2010-2020", True, False), ("2000-2023", False, False)],
+)
+async def test_a_failed_step_proposed_again_past_the_decisions_is_named_with_what_follows(
+    monkeypatch: pytest.MonkeyPatch, third: str, failed: bool, named: bool
+) -> None:
+    """Only a card that proposes the failed step unchanged is named, with the ending on
+    it; the turn's other misses are not."""
+
+    def ran(version: int) -> dict[str, Any]:
+        outcome = _step_frame("failed" if failed else "complete", "refused")
+        return {**outcome, "plan_step_id": f"s{version}"}
+
+    segments = [
+        _plan_segment(1, years="2000-2023"),
+        [ran(1), *_plan_segment(2, years="2000-2023")],
+        [ran(2), *_plan_segment(3, years=third)],
+    ]
+
+    async def stream_frames(*_: Any) -> list[dict[str, Any]]:
+        return segments.pop(0)
+
+    monkeypatch.setattr(run, "_stream_frames", stream_frames)
+    monkeypatch.setattr(run.checks, "check_segment", lambda *_, **__: [])
+    monkeypatch.setattr(run.checks, "check_transcript", lambda *_, **__: [])
+    turn = {"message": "q", "expect": {"terminal": "done", "min_components": 1}}
+
+    outcome = await run.run_case(None, {"turns": [turn]})
+
+    lead = "failed_step_proposed_again: " if named else ""
+    proposed, ended, other = outcome["expectation"]
+    assert proposed.startswith(f"{lead}turn 1: plan.proposed v3 ")
+    assert ended == f"{lead}turn 1: ended on 'plan.proposed', expected done"
+    assert other.startswith("turn 1: ")
+    assert outcome["contract"] == []
+
+
 def test_every_case_can_fail() -> None:
     suite = _suite()
     cases = suite["cases"]
@@ -463,7 +566,7 @@ def test_every_case_can_fail() -> None:
         assert len(case.get("xfail", "x" * 21)) > 20, f"{label}: xfail without a reason"
         assert ("xfail" in case) == ("xfail_misses" in case), label
         own = {f"rubric {rubric['id']}" for rubric in case.get("rubrics", [])}
-        own |= set(case.get("checks", []))
+        own |= {*case.get("checks", []), run.FAILED_STEP_PROPOSED_AGAIN}
         assert "xfail" not in case or set(case["xfail_misses"]) & own, label
         assert set(case.get("xfail_misses", [])) <= own, f"{label}: excuses a miss it cannot have"
         if "checks" in case:
@@ -1051,7 +1154,10 @@ _SOURCES = source_facts.SourceFacts(
         f"- {_IDS} [provenance/IDS] (1970-2033; Annual) -- External debt.\n"
         "- UNFCCC Biennial Transparency Reports [provenance/BTR] (2021-2022; Biennial)\n"
         "- Labour Force Survey 2017 [dc/d/LFS] (2017; CC BY 4.0)\n"
-        "- Kenya Census [dc/d/KenyaCensus] (Weekly; CC BY 4.0)"
+        "- Kenya Census [dc/d/KenyaCensus] (Weekly; CC BY 4.0)\n"
+        "- Maddison Project [dc/d/Maddison] (1820-2100)\n"
+        "- Household Survey (DHS) [dc/d/DHSa] (1984-2020)\n"
+        "- Health Survey (DHS) [dc/d/DHSb] (1986-2019)"
     ),
     dates=source_facts.documented_dates(
         "# Kenya Census [dc/d/KenyaCensus]\n"
@@ -1069,6 +1175,27 @@ _SOURCES = source_facts.SourceFacts(
         ("Labour Force Survey 2017 covers 2017.", []),
         ("Kenya Census was downloaded on 28 December 2026.\n\nNext: 2027-01-04.", []),
         ("Kenya Census was last read on December 28, 2026.", []),
+        (f"**{_IDS}**\n\nYears: 1970-2033", []),
+        (f"## 2. {_IDS}\n\nExternal debt, 1970 to 2033.", []),
+        (f"**{_IDS}**\n- Annual\n- 1970-2033", []),
+        (f"1. **{_IDS}**\n\n   Annual.\n\n   - 1970-2033", []),
+        (f"From 1970 to 2033, {_IDS} is annual.", []),
+        (f"{_IDS} and Labour Force Survey 2017 cover 1970-2033 and 2017.", []),
+        ("Maddison Project covers 1820-2100.", []),
+        ("World Bank International Debt Statistics cover 1970 to 2033.", []),
+        ("The IDS covers 1970 to 2033.", []),
+        (f"| {_IDS} | 1970 | 2033 |\n| Maddison Project | 1820 | 2100 |", []),
+        # An invented year before the name, beside two names, or in another block.
+        (f"From 1971 to 2033, {_IDS} is annual.", ["1971"]),
+        (f"{_IDS} and Labour Force Survey 2017 cover 1970 to 2016.", ["2016"]),
+        (f"- {_IDS} is annual.\n- Aid peaked in 1970.", ["1970"]),
+        (f"- **{_IDS}**\n- Aid peaked in 1970.", ["1970"]),
+        (f"**{_IDS}**\n\nIt is annual.\n\nAid peaked in 1970.", ["1970"]),
+        (f"**{_IDS}**\n- Annual\n\nAid peaked in 1970.", ["1970"]),
+        (f"| {_IDS} | 1970 |\n| Maddison Project | 1970 |", ["1970"]),
+        # A short name written as a common word, and one two datasets share.
+        ("Two ids start in 1970.", ["1970"]),
+        ("The DHS starts in 1984.", ["1984"]),
         # An invented year, and years that are another dataset's or no dataset's.
         (f"- **{_IDS}** (1971\u20132033)", ["1971"]),
         ("The UNFCCC Biennial Transparency Reports cover 1970 to 2022.", ["1970"]),
@@ -1078,6 +1205,9 @@ _SOURCES = source_facts.SourceFacts(
         # A true year written as an amount, and an invented count.
         (f"{_IDS} holds $1970 of debt.", ["1970"]),
         (f"{_IDS} holds 1970% more.", ["1970"]),
+        (f"{_IDS} holds 1970 million dollars.", ["1970 million"]),
+        (f"{_IDS} holds US$ 1970 of debt.", ["1970"]),
+        (f"{_IDS} changed by -1970.", ["1970"]),
         (f"{_IDS} covers 137 countries.", ["137"]),
         # A date with one part wrong, and one no documentation read states.
         ("Kenya Census was downloaded on 27 December 2026.", ["27", "2026"]),
@@ -1119,10 +1249,23 @@ def test_a_sources_read_grounds_no_later_turn() -> None:
         ("Aid rose 46%.", False),
         ("Aid was $46 private donors.", False),
         ("The table changed its basis in 2017.", False),
+        ("The **46** private donors that report here are left out.", True),
+        ("The **46 private donors** that report here are left out.", True),
+        ("It leaves out 1240 projects.", True),
+        ("It leaves out 1,240 projects.", True),
+        ("It leaves out 1,241 projects.", False),
+        ("Aid rose in 1240.", False),
+        ("Aid rose 30 percent.", False),
+        ("Aid was 25 million.", False),
+        ("Aid came from 46 of them.", False),
     ],
 )
 def test_a_card_note_grounds_the_count_and_year_it_states(reply: str, grounded: bool) -> None:
-    note = "The 46 private donors that report to this table are left out. The basis is new in 2018."
+    note = (
+        "The 46 private donors that report to this table are left out. The basis is new in 2018. "
+        "1,240 projects are left out, 30 percent of the total and 25 million dollars, 46 of them "
+        "private."
+    )
     card = {"event": "component.created", "warnings": [{"code": "n", "detail": note}]}
 
     assert (_ungrounded([card], reply) == []) == grounded
@@ -1159,6 +1302,50 @@ async def test_a_turns_sources_calls_are_read_again_whole(
     assert read == [None, None, ref]
     assert facts.years["World Development Indicators"] == {1960, 2024}
     assert facts.dates == {"Kenya Census": {(2026, 12, 28)}}
+
+
+async def test_every_dataset_under_a_label_is_read_and_a_label_of_none_is_reported(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    days = {"dc/d/A": "2026-12-28", "dc/d/B": "2026-11-30"}
+
+    async def call(ref: str | None) -> str:
+        if ref is None:
+            return "\n".join(f"- Kenya Census [{ref}] (Weekly)" for ref in days)
+        return f"# Kenya Census [{ref}]\nDownloaded by DFO {days[ref]}."
+
+    monkeypatch.setattr(source_facts, "_call", call)
+
+    async def page(title: str) -> list[dict[str, Any]]:
+        text = f"# {title} [dc/d/A]\nCoverage: 2009-2019."
+        return await _answered_frames("sources", {"ref": "dc/d/A"}, {"documentation": text})
+
+    facts = await source_facts.read_turn_facts(await page("Kenya Census"))
+    assert facts.dates == {"Kenya Census": {(2026, 12, 28), (2026, 11, 30)}}
+    assert facts.unread == ()
+    unmatched = await source_facts.read_turn_facts(await page("Uganda Census"))
+    assert unmatched.dates == {}
+    assert unmatched.unread == ("Uganda Census",)
+
+
+async def test_a_documentation_read_of_no_listed_dataset_fails_the_case(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def stream_frames(*_: Any) -> list[dict[str, Any]]:
+        return [{"event": "done", "seq": 0}]
+
+    async def read_sources(_: list[dict[str, Any]]) -> source_facts.SourceFacts:
+        return source_facts.SourceFacts(unread=("Uganda Census",))
+
+    monkeypatch.setattr(run, "_stream_frames", stream_frames)
+    monkeypatch.setattr(run.checks, "check_transcript", lambda *_, **__: [])
+
+    case = {"turns": [{"message": "q"}]}
+    outcome = await run.run_case(None, case, read_sources=read_sources)
+
+    (violation,) = outcome["contract"]
+    assert violation.startswith("turn 1: ")
+    assert "'Uganda Census'" in violation
 
 
 def _long_catalogue(lines: int) -> str:
