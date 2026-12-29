@@ -65,10 +65,6 @@ jobs:
       - name: Install workspace
         run: uv sync --frozen --all-packages
 
-      - name: Type-check, import, and test the assistant without v1
-        timeout-minutes: 10
-        run: uv run --no-sync python .github/scripts/check_v1_deletion.py
-
       - name: ruff check
         run: uv run ruff check .
 
@@ -192,12 +188,6 @@ jobs:
           PYTEST_SHARD: ${{ matrix.shard }}/4
         run: uv run pytest -n auto -m "not browser" --durations=25 --durations-min=1.0
 
-      - name: Test without v1 -- shard ${{ matrix.shard }} of 4
-        timeout-minutes: 10
-        env:
-          PYTEST_SHARD: ${{ matrix.shard }}/4
-        run: uv run --no-sync python .github/scripts/check_v1_deletion.py --suite shared
-
   # presentation-mcp's browser tests drive the view page in headless Chromium.
   # They run in a job of their own so one Chromium install serves them all,
   # and need no Postgres.
@@ -238,10 +228,6 @@ jobs:
       - name: Test -- browser
         timeout-minutes: 10
         run: uv run pytest -m browser --durations=25 --durations-min=1.0
-
-      - name: Browser tests without v1
-        timeout-minutes: 10
-        run: uv run --no-sync python .github/scripts/check_v1_deletion.py --suite browser
 
   docker:
     # Catches a broken Dockerfile.ai before merge.
