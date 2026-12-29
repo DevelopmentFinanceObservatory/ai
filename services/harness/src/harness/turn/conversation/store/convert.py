@@ -4,10 +4,12 @@ A conversation stored before Studio read `/v2` holds version 1 spec blocks, iden
 and spec ids in its turn records, its open turn's draft and its cards. `converted`
 rewrites them once, durably, so every turn after it reads `/v2` parts only: for each
 version 1 dataset whose identity the records hold, it asks dfo-apis' route 5 for the
-dataset it imports the identity to (`import_definition`), then route 4 to describe that
-dataset (`described_answer`), then route 7 for the currencies it converts to
-(`read_currency_offer`), which dfo-apis reads off the part it has just described. Each
-is asked once per conversation, at most `REMOTE_CONCURRENCY` calls in flight across the
+dataset it imports the identity to (`import_definition`). For one whose part the records
+use (`_used_in_full`), it then asks route 4 to describe that dataset (`described_answer`),
+and route 7 for the currencies it converts to (`read_currency_offer`), which dfo-apis reads
+off the part it has just described. A dataset the records hold by its identity alone, as
+most of those a plan offered and did not use, keeps its definition alone, and a later turn
+that pins it has it described then. Each is asked once per conversation, at most `REMOTE_CONCURRENCY` calls in flight across the
 process and `CONVERSATION_CONCURRENCY` of them for one conversation, so a large history
 leaves the other permits to the conversations loading beside it. The currencies are read
 under permits of their own (`_CurrencyReads`), so no import or describe waits for one. A
@@ -119,7 +121,7 @@ import weakref
 from collections.abc import AsyncGenerator, Iterable, Mapping
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
-from typing import Any, Final
+from typing import Any, Final, TypeGuard
 
 from common.apis.edit import DatasetEdit
 from common.apis.errors import LiveApisError
@@ -226,11 +228,22 @@ _SETTLED_BY_PROVENANCE: Final[Mapping[str, str]] = {
 @dataclass(frozen=True)
 class _Imported:
     """A version 1 dataset's import: the `/v2` dataset's id, its definition and the
-    route 4 part describing it."""
+    route 4 part describing it, `None` for a dataset no record uses in full
+    (`_used_in_full`)."""
 
     dataset_id: str
     definition: Mapping[str, Any]
-    part: Mapping[str, Any]
+    part: Mapping[str, Any] | None
+
+    def described(self) -> Mapping[str, Any]:
+        """The part.
+
+        Raises:
+            LookupError: the dataset was not described.
+        """
+        if self.part is None:
+            raise LookupError(f"{self.dataset_id} was imported and not described")
+        return self.part
 
 
 @dataclass(frozen=True)
@@ -276,19 +289,21 @@ async def converted(
 async def _converted(values: StoredValues, own: _Share, reads: _CurrencyReads) -> Conversion:
     """`converted` for `values` not stamped yet, each call under a permit of `own` and the
     currencies of each dataset imported read through `reads`."""
-    identities = version_1_identities(
-        [
-            values.turn_state,
-            *values.turns,
-            *values.components.values(),
-            *values.lineages.values(),
-            # The open turn's blocks: a turn they make close `abandoned` keeps its
-            # readings, which name their datasets by these blocks' ids.
-            *values.open_turn,
-        ]
-    )
+    stored = [
+        values.turn_state,
+        *values.turns,
+        *values.components.values(),
+        *values.lineages.values(),
+        # The open turn's blocks: a turn they make close `abandoned` keeps its
+        # readings, which name their datasets by these blocks' ids.
+        *values.open_turn,
+    ]
+    identities = version_1_identities(stored)
+    used = _used_in_full(stored)
     asked = list(identities)
-    answers = await asyncio.gather(*(_import(one, identities[one], own, reads) for one in asked))
+    answers = await asyncio.gather(
+        *(_import(one, identities[one], own, reads, describe=one in used) for one in asked)
+    )
     imported: dict[str, _Imported] = {}
     refused: dict[str, str] = {}
     transient: dict[str, str] = {}
@@ -322,7 +337,9 @@ async def _converted(values: StoredValues, own: _Share, reads: _CurrencyReads) -
     components, copies = cards
     offers = {
         dataset_id: currency_items(currencies)
-        for dataset_id, currencies in (await reads.listed(definitions)).items()
+        for dataset_id, currencies in (
+            await reads.listed(one.dataset_id for one in imported.values() if one.part is not None)
+        ).items()
     }
     if offers and turns:
         turns[-1] = {
@@ -564,6 +581,28 @@ def version_1_identities(values: Iterable[object]) -> dict[str, Mapping[str, Any
     return found
 
 
+def _used_in_full(values: Iterable[object]) -> set[str]:
+    """The id of each dataset whose part the rewrite of `values` reads: one with a version 1
+    block, under its `spec_id` or the key the map holds it by, one a reading or an aligned basis
+    holding a version 1 scope record read, or was based on, and one a card draws and offers
+    changes of."""
+    used: set[object] = set()
+    left: list[tuple[object, object]] = [(None, value) for value in values]
+    while left:
+        key, value = left.pop()
+        if isinstance(value, Mapping):
+            if version_1.is_block(value):
+                used.add(value.get("spec_id") or key)
+            if _is_v1_scope(scope := value.get(_V1_SCOPE)):
+                used.add(value.get("spec_id") or scope.get("id"))
+            if isinstance(card := value.get(_CARD_UNIT), Mapping):
+                used.add(card.get("spec_id"))
+            left.extend(value.items())
+        elif isinstance(value, list | tuple):
+            left.extend((None, member) for member in value)
+    return {one for one in used if isinstance(one, str)}
+
+
 # The most dfo-apis calls the conversions a process's loads run have in flight at once: each
 # dataset's import and its describe, and each card's route 5 copy and
 # route 6 read, each hold one permit (`_remote_permits`), so a large history waits its
@@ -689,10 +728,15 @@ async def _currency_reads(
 
 
 async def _import(
-    spec_id: str, identity: Mapping[str, Any], own: _Share, reads: _CurrencyReads
+    spec_id: str,
+    identity: Mapping[str, Any],
+    own: _Share,
+    reads: _CurrencyReads,
+    *,
+    describe: bool,
 ) -> _Imported | _Refused | _Failed:
-    """The `/v2` dataset dfo-apis imports `spec_id` to and its describe, or why not, each
-    call under a permit of its own (`_permit`). `reads` lists the dataset's currencies
+    """The `/v2` dataset dfo-apis imports `spec_id` to and, with `describe`, its describe, or
+    why not, each call under a permit of its own (`_permit`). `reads` lists the dataset's currencies
     once it is described: route 7 answers from the described part dfo-apis keeps, and
     asked beside the describe it computes that part a second time."""
     async with _permit(own):
@@ -702,6 +746,8 @@ async def _import(
     if isinstance(code := link.get("refused"), str):
         return _Refused(code)
     dataset_id, definition = str(link["dataset_id"]), dict(link["definition"])
+    if not describe:
+        return _Imported(dataset_id, definition, None)
     part = await _described_part(spec_id, dataset_id, definition, own)
     if isinstance(part, _Refused | _Failed):
         return part
@@ -939,7 +985,7 @@ class _Moves:
         moved = {key: member for key, member in holder.items() if key != _V1_SCOPE}
         own = holder.get("spec_id")
         imported = self.imported.get(own if isinstance(own, str) else str(scope.get("id")))
-        options = _stored_options(imported.part, scope) if imported is not None else None
+        options = _stored_options(imported.described(), scope) if imported is not None else None
         if options is not None:
             moved[_SCOPE_OPTIONS] = options
         # A reading's choice ids named the record's base (`"<base>:<axis>"`); where that
@@ -1041,7 +1087,7 @@ class _Moves:
     def _block(self, spec_id: str, block: Mapping[str, Any]) -> dict[str, Any]:
         """The block of the part `spec_id` was imported to, keeping `block`'s record of
         the search that served it and of prices the question fixed (`_prices_asked`)."""
-        part = self.imported[spec_id].part
+        part = self.imported[spec_id].described()
         if version_1.prices_bound(block):
             part = _prices_asked(part)
         view = spec_block_view(part)
@@ -1064,7 +1110,7 @@ def _prices_asked(part: Mapping[str, Any]) -> dict[str, Any]:
     }
 
 
-def _is_v1_scope(value: object) -> bool:
+def _is_v1_scope(value: object) -> TypeGuard[Mapping[str, Any]]:
     """Whether `value` is a version 1 scope record a stored reading held: its choices
     and the identity they compiled to."""
     return isinstance(value, Mapping) and {"choices", "compiled", "base"} <= value.keys()

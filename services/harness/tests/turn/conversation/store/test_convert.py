@@ -591,6 +591,40 @@ async def test_two_version_1_datasets_imported_to_one_name_it_once() -> None:
     assert list(moved["specs"]) == [_IMPORTED.id]
 
 
+@pytest.mark.parametrize("holder", ["identity", "block", "keyed_block", "scope", "card"])
+async def test_only_a_dataset_whose_part_the_records_use_is_described(holder: str) -> None:
+    """A dataset held by its identity alone is imported, and described when a turn pins it."""
+    other = copy.deepcopy(_DAC2A)
+    identity = other["definition"]["identity"]
+    identity["requested_window"] = {"end_year": 2020, "kind": "range", "start_year": 2018}
+    held = other["spec_id"] = other["definition"]["spec_id"] = v1_id(identity)
+    offered = replace(_IMPORTED, part=described_part(_V2_HELD, "Aid, 2018 to 2020"))
+    record = _record(_DAC2A)
+    record["identities"][held] = {"identity": identity}
+    values = _values(record)
+    if holder == "block":
+        record["specs"][held] = other
+    elif holder == "keyed_block":
+        record["specs"][held] = {key: other[key] for key in other if key != "spec_id"}
+    elif holder == "scope":
+        scope = {"id": held, "choices": [], "compiled": held, "base": identity}
+        record["readings"].append({"text": "aid", "status": "definite", "scope": scope})
+    elif holder == "card":
+        values = replace(values, components={"card_1": {"unit_card": {"spec_id": held}}})
+    search = SearchStub(imports={held: offered})
+
+    async with serving_apis(search):
+        conversion = await converted(values)
+
+    assert conversion.outcome is ConversionOutcome.CONVERTED
+    assert conversion.aliases == {_V1: _IMPORTED.id, held: _V2_HELD}
+    described = {_IMPORTED.id} if holder == "identity" else {_IMPORTED.id, _V2_HELD}
+    assert set(search.described()) == described
+    assert {dataset for dataset, _ in search.options} == described
+    (moved,) = conversion.values.turns
+    assert moved["identities"][_V2_HELD]["identity"] == offered.definition
+
+
 async def test_the_conversions_hold_at_most_the_process_s_remote_permits(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
