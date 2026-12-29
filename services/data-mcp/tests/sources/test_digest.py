@@ -169,7 +169,8 @@ async def test_the_catalogue_answer_carries_the_counts_and_the_publishers() -> N
 @pytest.mark.parametrize(
     "answer",
     [
-        problem_response("service_unavailable"),
+        # No wait stated, so nothing but the reader's own rule stops a second read.
+        problem_response("service_unavailable", retry_after=0),
         off_contract(
             httpx2.Response(200, json={"catalogue_version": "v", "counts": {}}),
             reason="the counts are missing, which the reader must refuse",

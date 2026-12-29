@@ -20,7 +20,7 @@ from presentation_mcp.assembler.contract import Caller, Refusal
 from presentation_mcp.assembler.errors import PlatformError, PlatformTransportError
 from presentation_mcp.settings import Settings
 from testkit.net import no_network  # noqa: F401 -- imported for its autouse fixture
-from testkit.stub_transport import StubTransport
+from testkit.stub_transport import StubTransport, off_contract
 from testkit.v2_contract import problem_response
 
 pytestmark = pytest.mark.usefixtures("native_readers")
@@ -184,21 +184,36 @@ async def test_a_read_that_gets_no_answer_is_repeated_up_to_the_limit(
     ("code", "attempts"),
     [
         ("service_unavailable", 3),
-        # Its action is `stop`.
-        ("internal_error", 1),
+        ("internal_error", 3),
         # The caller's own limit: its action is `retry`, and the caller decides when.
         ("rate_limited", 1),
         ("not_found", 1),
     ],
 )
-async def test_only_a_5xx_problem_whose_action_is_retry_is_repeated(
+async def test_a_problem_is_repeated_only_when_a_5xx_says_to_retry(
     code: str, attempts: int
 ) -> None:
-    waits = {"retry_after": 0} if code == "service_unavailable" else {}
+    # No wait stated, so only the client's own rule stops a repeat.
+    waits = {"retry_after": 0} if code != "not_found" else {}
     refusal, sent = await _refused(lambda _request: problem_response(code, **waits))
 
     assert refusal.error == code
     assert len(sent) == attempts
+
+
+async def test_a_5xx_problem_that_says_to_stop_is_sent_once() -> None:
+    def stopped(_request: httpx2.Request) -> httpx2.Response:
+        served = problem_response("internal_error", retry_after=0)
+        return off_contract(
+            httpx2.Response(
+                served.status_code, headers=served.headers, json={**served.json(), "action": "stop"}
+            ),
+            reason="the contract gives every 5xx problem the action retry today",
+        )
+
+    _, sent = await _refused(stopped)
+
+    assert len(sent) == 1
 
 
 async def test_the_wait_between_attempts_doubles_up_to_its_random_cap(
