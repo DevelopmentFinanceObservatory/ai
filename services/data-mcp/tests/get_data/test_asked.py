@@ -872,6 +872,7 @@ async def test_an_argument_the_dataset_cannot_take_is_refused_before_it_is_poste
         ("edit", "/set", "scope"),
         ("edit", "/set/unit/currency/role", "scope.facets.unit"),
         ("edit", "/base", "spec_id"),
+        ("edit", "/facets/unit", "scope"),
         ("derive", "/derive/steps/0/by/2/level", "breakdown.level"),
     ],
 )
