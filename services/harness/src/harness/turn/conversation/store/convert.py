@@ -1040,11 +1040,28 @@ class _Moves:
 
     def _block(self, spec_id: str, block: Mapping[str, Any]) -> dict[str, Any]:
         """The block of the part `spec_id` was imported to, keeping `block`'s record of
-        the search that served it."""
+        the search that served it and of prices the question fixed (`_prices_asked`)."""
         part = self.imported[spec_id].part
+        if version_1.prices_bound(block):
+            part = _prices_asked(part)
         view = spec_block_view(part)
         kept = {key: self.value(block[key]) for key in SHOWING_KEYS if key in block}
         return {**view, **kept}
+
+
+def _prices_asked(part: Mapping[str, Any]) -> dict[str, Any]:
+    """`part`, a described `/v2` part, with the unit it is served in `settled_by` `asked`
+    (`harness.plan.search.part_reads.prices_bound`): a described part states it `held`, which
+    leaves the prices open to the harness's default."""
+    return {
+        **part,
+        "alternatives": [
+            {**option, "settled_by": "asked"}
+            if option.get("axis") == "unit" and option.get("active") is True
+            else option
+            for option in part.get("alternatives") or ()
+        ],
+    }
 
 
 def _is_v1_scope(value: object) -> bool:

@@ -37,6 +37,7 @@ from harness.pipeline.surface.retrieved import parse_retrieved
 from harness.plan.search.dataset_definition import CURRENCY_OFFER_UNREAD
 from harness.plan.search.dataset_edit import DescribedAnswer
 from harness.plan.search.envelope import ANSWER_ENTRY_KEY
+from harness.plan.search.part_reads import prices_bound
 from harness.studio.answers import _chip_label, canonical_request, card_move
 from harness.studio.clients.summaries import retrieval_summary
 from harness.turn.conversation.state import ConversationState
@@ -440,6 +441,19 @@ async def test_a_converted_card_offers_every_unit_its_dataset_converts_to() -> N
     assert search.described_before == [[_IMPORTED.id]]
     assert ["currencies" in turn for turn in conversion.values.turns] == [False, True]
     assert isinstance(await _moved_to_constant(conversion.values, 2025), UnitMove)
+
+
+@pytest.mark.parametrize(("basis", "fixed"), [("bound", True), ("declared_default", False)])
+async def test_a_converted_part_keeps_prices_the_question_fixed(basis: str, fixed: bool) -> None:
+    """A described part states its unit `held`, whatever the question named, so prices the user
+    asked for would take the default of a later chart."""
+    block = copy.deepcopy(_DAC2A)
+    block["resolved"]["facets"]["unit"]["request_basis"] = {"currency": "bound", "prices": basis}
+    async with serving_apis(SearchStub(imports={_V1: _unit_served()})):
+        conversion = await converted(_values(_record(block)))
+
+    (record,) = conversion.values.turns
+    assert prices_bound(record["specs"][_IMPORTED.id]) is fixed
 
 
 class _UnlistedStub(SearchStub):
