@@ -54,6 +54,7 @@ Secrets come from Secret Manager in `dev-fin-observatory`:
 | -------------------------------------------- | ------------------------------------------------------------ |
 | `GOOGLE_API_KEY`                             | `dfo-dev-gemini-api-key` (shared with `dcp` and `apis`)      |
 | `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY` | `dfo-dev-langfuse-public-key`, `dfo-dev-langfuse-secret-key` |
+| `LIVE_REFRESH_PRINCIPAL`                     | `dfo-dev-live-refresh-principal`                             |
 
 Everything else (`MODEL_NAME`, `DFO_APIS_URL`, `LANGFUSE_BASE_URL`, `PORT`) is a committed default in `.env.example`, so git distributes it. `just env` carries new keys into an existing `.env` on the next run, and `just doctor` reports when yours has fallen behind.
 
