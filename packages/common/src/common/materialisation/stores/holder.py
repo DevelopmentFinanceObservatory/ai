@@ -107,8 +107,7 @@ async def frame_mint_record(
       neither names;
     - `NameOutsideContract` for a dfo-apis answer outside the route's contract or a
       fault in the lookup's code;
-    - `FrameGone` and `FrameRevoked` for a file or dataset version dfo-apis no longer
-      serves, `NameUnread` for a read a retry may mend, the version read's included;
+    - `NameUnread` for a read a retry may mend, the version read's included;
     - `StoreUnread` for a failed store read, logged on the caller's `logger`;
     - `RecordUndecodable` for a stored record that does not decode (dfo-apis is not asked).
 

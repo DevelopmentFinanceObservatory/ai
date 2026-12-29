@@ -16,14 +16,10 @@ into its own refusal in one place and branches on no outcome type.
 | `RecordUndecodable`: the stored record does not decode | `UNDECODABLE` |
 | `StoreUnread`: the store failed the read | `RETRY`, service `frame-store` |
 | `NameUnread`: dfo-apis could not be read | `RETRY`, service `dfo-apis` |
-| `FrameGone`: the file the frame was read from aged out or was replaced | `GONE` |
-| `FrameRevoked`: the dataset version it was read from is taken down | `REVOKED` |
 
 `READ` and `UNKNOWN_RENDERING` carry the record, whose `dataset` is the pair dfo-apis
 holds. `SEND_AS_GIVEN` leaves the pair to dfo-apis, which refuses a frame it does not
-hold, and states no rendering. `RETRY` may be mended by the same call later. `GONE` is
-mended by fetching the same data again with `get_data`, and `REVOKED` by fetching it at
-a version still served.
+hold, and states no rendering. `RETRY` may be mended by the same call later.
 """
 
 from __future__ import annotations
@@ -41,9 +37,7 @@ from common.apis.frame_reference import saved_references_for_call
 from common.materialisation.frame_ref import FrameRef
 from common.materialisation.records.mint_record import MintRecord
 from common.materialisation.records.record_lookup import (
-    FrameGone,
     FrameNotNamed,
-    FrameRevoked,
     NameOutsideContract,
     NameUnread,
 )
@@ -72,20 +66,11 @@ class Verdict(StrEnum):
     SEND_AS_GIVEN = "send_as_given"
     UNDECODABLE = "undecodable"
     RETRY = "retry"
-    GONE = "gone"
-    REVOKED = "revoked"
 
 
 # Every outcome a read of a frame's record ends in (`holder.frame_mint_record`).
 type RecordOutcome = (
-    MintRecord
-    | FrameNotNamed
-    | NameOutsideContract
-    | RecordUndecodable
-    | StoreUnread
-    | NameUnread
-    | FrameGone
-    | FrameRevoked
+    MintRecord | FrameNotNamed | NameOutsideContract | RecordUndecodable | StoreUnread | NameUnread
 )
 
 
@@ -138,8 +123,6 @@ _VERDICTS: dict[type, RecordVerdict] = {
     NameOutsideContract: RecordVerdict(verdict=Verdict.SEND_AS_GIVEN),
     StoreUnread: RecordVerdict(verdict=Verdict.RETRY, service="frame-store"),
     NameUnread: RecordVerdict(verdict=Verdict.RETRY, service="dfo-apis"),
-    FrameGone: RecordVerdict(verdict=Verdict.GONE),
-    FrameRevoked: RecordVerdict(verdict=Verdict.REVOKED),
 }
 if set(_VERDICTS) | {MintRecord, RecordUndecodable} != set(get_args(RecordOutcome.__value__)):
     # A plain `raise`, kept under `python -O`: a new outcome needs its verdict here.

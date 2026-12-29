@@ -154,7 +154,6 @@ from common.apis.components import COMPONENT_ID, VERSION_ID
 from common.apis.frame_reference import OPS_ID, certified_saved_frame
 from common.materialisation.records.record_verdict import (
     RecordVerdict,
-    Verdict,
     frame_verdict,
     lookups_for_call,
 )
@@ -567,15 +566,9 @@ class _RecordRefusedError(Exception):
         self.result = result
 
 
-# The record verdict each refusal of a window read stands for, which the chart words as it
-# words a record it reads before the write (`record_refusal`).
-_RECORD_REFUSALS = {"frame_expired": Verdict.GONE, "snapshot_revoked": Verdict.REVOKED}
-
-
 def _window_unread(unread: WindowUnread) -> Exception:
     """The refusal of a write whose frame's window is unknown or unread
-    (`RollingCards.window`). `service_unavailable` repeats after `WINDOW_RETRY_S`. A
-    file that aged out or a version taken down refuses as `record_refusal` words it.
+    (`RollingCards.window`). `service_unavailable` repeats after `WINDOW_RETRY_S`.
     Every other code is corrected the way that always works, by stating the window's
     years (`fix.argument` is `window`), which needs no stored object, under
     `chart_window`'s rows; a code dfo-apis gave outside `WINDOW_UNREAD_CODES` refuses
@@ -590,8 +583,6 @@ def _window_unread(unread: WindowUnread) -> Exception:
         }
         child = narrowed(WRITE, envelope, upstream_code=None)
         return ChildRefusedError(OpResult(op=WRITE, content=[], child=child))
-    if (verdict := _RECORD_REFUSALS.get(code)) is not None and frame is not None:
-        return _RecordRefusedError(record_refusal(CHART, frame, RecordVerdict(verdict=verdict)))
     if code not in WINDOW_UNREAD_CODES | {
         "frame_unavailable",
         "frame_integrity_failed",

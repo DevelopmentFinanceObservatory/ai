@@ -101,7 +101,6 @@ _STATED_SCOPE_INTERNAL_PATH = "/internal/search/stated-scope"
 # Codes apis registers that a caller branches on.
 SPEC_NOT_FOUND = "spec_not_found"
 RENDERING_NOT_RECORDED = "rendering_not_recorded"
-SNAPSHOT_REVOKED = "snapshot_revoked"
 ARTIFACT_EXPIRED = "artifact_expired"
 
 

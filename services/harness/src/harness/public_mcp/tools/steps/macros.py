@@ -15,8 +15,7 @@ own dimensions (`harness.public_mcp.tools.steps.version_calls`) and dfo-apis jud
 mint record read refuses (`common.materialisation.records.record_verdict.Verdict`) refuses as every
 reader of the frame does (`_frame_refusal`): `service_unavailable` after a delay for a
 read that failed, `rendering_not_recorded` for a frame fetched with options no read
-carries, mended by `get_data` without the options in `fix.options`, `frame_expired` for a frame whose file dfo-apis no longer serves and
-`snapshot_revoked` for one read from a version it took down, both mended by `get_data`.
+carries, mended by `get_data` without the options in `fix.options`.
 Only `share_of_total` runs tools first, to find the frame that divides.
 
 - `top_n` runs the stated `rank` over its `by` side, with `limit` set to `n`. A window

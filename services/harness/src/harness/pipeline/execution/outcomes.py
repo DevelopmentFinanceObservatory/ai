@@ -907,9 +907,6 @@ _DATA_STOP_REMEDY: dict[str, Remedy] = {
     "capability_unavailable": Remedy.USER,
     # Every plan needs the same allowance, which a guest widens by signing in.
     "allowance_exhausted": Remedy.USER,
-    # A frame of an earlier kind beside a stored dataset version, or a recorded
-    # retrieval its dataset no longer answers. A plan's retrievals read the data anew.
-    "derived_dataset_unavailable": Remedy.REPLAN,
     "entity_not_found": Remedy.USER,
     # A definition the platform refused to register, or a refusal of the
     # request under a code the server does not map, which another spec or
@@ -930,7 +927,6 @@ _DATA_STOP_REMEDY: dict[str, Remedy] = {
     "frame_integrity_failed": Remedy.REPLAN,
     "non_finite_result": Remedy.REPLAN,
     "frame_not_held": Remedy.REPLAN,
-    "frame_expired": Remedy.REPLAN,
     "version_expired": Remedy.REPLAN,
     "version_replaced": Remedy.REPLAN,
     "version_withdrawn": Remedy.REPLAN,
@@ -938,9 +934,7 @@ _DATA_STOP_REMEDY: dict[str, Remedy] = {
     "filter_unit_conversion_unsupported": Remedy.REPLAN,
     "join_output_collision": Remedy.REPLAN,
     "derived_input_unusable": Remedy.REPLAN,
-    "derived_input_unrecoverable": Remedy.REPLAN,
     "derived_input_ordinal": Remedy.REPLAN,
-    "rolling_reanchor_unavailable": Remedy.REPLAN,
     "quotient_of_side_unit_unsupported": Remedy.REPLAN,
     # What to leave out is the user's to change: the data holds it in no row of its own.
     "left_out_member_absent": Remedy.USER,

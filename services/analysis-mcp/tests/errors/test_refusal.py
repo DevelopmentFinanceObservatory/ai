@@ -48,7 +48,6 @@ def test_every_other_code_is_correct_and_retry() -> None:
     _not_correct_and_retry = {
         ToolErrorCode.NON_FINITE_RESULT,
         ToolErrorCode.INTERNAL_ERROR,
-        ToolErrorCode.DERIVED_INPUT_UNRECOVERABLE,
         ToolErrorCode.MIXED_TIME_GRAIN,
         ToolErrorCode.FRAME_INTEGRITY_FAILED,
         ToolErrorCode.ROLLING_GRAIN_UNSUPPORTED,
@@ -61,16 +60,6 @@ def test_every_other_code_is_correct_and_retry() -> None:
             continue
         refusal = ToolRefusal(code=code, message="x", fix={})
         assert refusal.retry_mode == RetryMode.CORRECT_AND_RETRY
-
-
-def test_a_frame_read_from_a_revoked_version_is_fetched_again_and_never_rebuilt() -> None:
-    """The fix names get_data, so the mode says to correct the call; the code is no
-    lost-frame code, so a public call does not rebuild the frame by asking again."""
-    refusal = ToolRefusal.frame_revoked(spec_id=_SPEC, content_version=_CV)
-
-    assert refusal.retry_mode == RetryMode.CORRECT_AND_RETRY
-    assert refusal.fix["tool"] == "get_data"
-    assert refusal.lost_frames == ()
 
 
 def test_op_spec_invalid_carries_the_detail_in_fix() -> None:
@@ -185,7 +174,6 @@ def test_the_envelope_never_carries_a_retry_after_s_key(refusal: ToolRefusal) ->
 
 _SPEC = "spec_" + "1" * 32
 _CV = "cv_" + "2" * 32
-_PAIR = {"spec_id": _SPEC, "content_version": _CV}
 
 # One refusal of each factory, and a registered tool that refuses with it.
 _FIX_SAMPLES: dict[str, tuple[str, dict[str, Any]]] = {
@@ -195,12 +183,7 @@ _FIX_SAMPLES: dict[str, tuple[str, dict[str, Any]]] = {
         {"columns": ["observationAbout_type"], "available": ["financingRecipient_type"]},
     ),
     "frame_not_held": ("aggregate", {"spec_id": _SPEC, "content_version": _CV}),
-    "frame_expired": ("aggregate", {"spec_id": _SPEC, "content_version": _CV}),
-    "frame_file_gone": ("aggregate", {"spec_id": _SPEC, "content_version": _CV}),
-    "frame_revoked": ("aggregate", {"spec_id": _SPEC, "content_version": _CV}),
-    "frames_lost": ("compare", {"frame_refs": [_PAIR, _PAIR], "expired": False}),
-    "frames_revoked": ("compare", {"frame_refs": [_PAIR, _PAIR]}),
-    "bare_frames_lost": ("compare", {"spec_ids": ["spec_" + "1" * 32], "expired": False}),
+    "bare_frames_lost": ("compare", {"spec_ids": ["spec_" + "1" * 32]}),
     "frame_ref_incomplete": (
         "compare",
         {"argument": "right_frame_ref", "spec_id": "ops_" + "1" * 32},
@@ -213,36 +196,11 @@ _FIX_SAMPLES: dict[str, tuple[str, dict[str, Any]]] = {
         "share_of",
         {"numerator_unit": "dcid:USDollar", "denominator_unit": "dcid:Person"},
     ),
-    "paired_no_key_matched": (
-        "sum_of",
-        {
-            "code": ToolErrorCode.SUM_OF_NO_KEY_MATCHED,
-            "fix": {
-                "left_keys": [{"donor": "France"}],
-                "right_keys": [{"provider": "Japan"}],
-                "left_key_count": 1,
-                "right_key_count": 1,
-            },
-        },
-    ),
-    "derived_input_root_lost": (
-        "growth",
-        {"frame_refs": [_PAIR], "root": _PAIR, "upstream_code": "snapshot_not_found"},
-    ),
     "place_levels_mixed": (
         "rank",
         {"column": "observationAbout_type", "types": ["Country", "Place"]},
     ),
-    "rolling_anchor_unresolved": (
-        "growth",
-        {
-            "detail": "anchor_record_missing",
-            "reason": "digest mismatch",
-            "context": {"anchor_key": "rak_" + "1" * 32},
-        },
-    ),
     "latest_year_unresolved": ("growth", {"fix": {"detail": "no_qualifying_period"}}),
-    "rolling_reanchor_unavailable": ("compare", {"frame_refs": [_PAIR]}),
     "frame_store_unavailable": (
         "aggregate",
         {"spec_id": _SPEC, "content_version": _CV, "retry_after_s": 5.0},
@@ -254,11 +212,6 @@ _FIX_SAMPLES: dict[str, tuple[str, dict[str, Any]]] = {
         "aggregate",
         {"spec_id": _SPEC, "content_version": _CV, "options": ["currency"]},
     ),
-    "derived_dataset_unavailable": (
-        "resolve_anchor",
-        {"spec_id": _SPEC, "content_version": _CV},
-    ),
-    "frames_of_two_kinds": ("compare", {"spec_id": _SPEC, "bare": False}),
     "upstream_error": (
         "aggregate",
         {
@@ -312,12 +265,10 @@ async def _assert_fix_matches_tool(factory: str) -> None:
 _UNSENT_FIX_KEYS = frozenset(
     {"kind", "next_step", "tool", "service", "retryable", "accepted", "operations"}
 )
-# The refusals whose fix carries the engine's own account, kept for diagnosis, which
-# the message words for its reader instead: a rolling anchor's failed record names
-# the key a fresh `resolve_anchor` call replaces.
+# The refusals whose fix carries an account kept for diagnosis, which the message words for
+# its reader instead.
 _DIAGNOSTIC_KEYS = {
     "calculation_too_long": frozenset({"reason"}),
-    "rolling_anchor_unresolved": frozenset({"detail", "anchor_key"}),
 }
 
 

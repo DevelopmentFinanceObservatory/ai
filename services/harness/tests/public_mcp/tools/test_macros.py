@@ -670,23 +670,9 @@ _EVERY_MACRO = pytest.mark.parametrize(
             DEFAULT_RETRY_AFTER_S,
             None,
         ),
-        (
-            RecordVerdict(verdict=Verdict.GONE),
-            "frame_expired",
-            RetryMode.CORRECT_AND_RETRY,
-            None,
-            "get_data",
-        ),
-        (
-            RecordVerdict(verdict=Verdict.REVOKED),
-            "snapshot_revoked",
-            RetryMode.CORRECT_AND_RETRY,
-            None,
-            "get_data",
-        ),
         (FrameNotHeld(), "frame_not_held", RetryMode.CORRECT_AND_RETRY, None, "get_data"),
     ],
-    ids=["retry", "gone", "revoked", "not-held"],
+    ids=["retry", "not-held"],
 )
 async def test_every_macro_over_a_frame_whose_record_read_refuses_refuses_as_it_says(
     op: str,
