@@ -30,6 +30,7 @@ from common.mcp.meta_keys import CARRIED_COLUMNS_META_KEY
 from data_mcp.frames.parse import observed_shape
 from dfo_analysis_engine.definition.as_input import read_as_input
 from dfo_analysis_engine.definition.lines import column_word, step_lines
+from dfo_analysis_engine.vocabulary.place_type import enrichment_columns
 from dfo_frame_grammar import Frame
 from fastmcp import Client
 from harness.agents.host.surface import child_executor
@@ -51,6 +52,7 @@ from harness.pipeline.execution.outcomes import (
     failed_step,
 )
 from harness.pipeline.execution.records import AnchorRead
+from harness.pipeline.surface.frame_columns import bound_role_keys
 from harness.pipeline.surface.parent import ParentSurface
 from harness.pipeline.surface.tool_surface import ProgressCallback, ToolCallResult, ToolSchema
 from harness.pipeline.translation.mechanical import build_translation
@@ -104,7 +106,13 @@ from harness.plan.terms.records import (
     RollingWindow,
     StatVarReading,
 )
-from harness.plan.terms.workflow import OpenAxis, OpenEntityAxis, ResolvedEntity, SelectedSource
+from harness.plan.terms.workflow import (
+    OpenAxis,
+    OpenEntityAxis,
+    ResolvedEntity,
+    SelectedSource,
+    ToolId,
+)
 from pydantic import JsonValue, TypeAdapter
 from testkit import identity_v2
 from testkit.v2_contract import base_as_input
@@ -125,6 +133,7 @@ UNITED_STATES = ResolvedEntity(role="origin", ref="country/USA", label="United S
 
 PROVIDER = "financingProvider"
 RECIPIENT = "financingRecipient"
+PLACE = "observationAbout"
 _SLOT_COLUMNS = (
     "stat_var_crsCooperationModality",
     "stat_var_crsPurpose",
@@ -995,6 +1004,137 @@ async def test_a_filter_that_drops_a_frame_column_is_still_a_shape_mismatch(
     assert isinstance(outcome, Refused), outcome
     assert outcome.refusal is RefusalKind.SHAPE_MISMATCH
     assert outcome.step_id == "since_op"
+
+
+def _typed_frame() -> Frame:
+    """Germany's aid by recipient with each role's type and party columns, as
+    `get_data(place_types=true)` serves a dataset of one StatVar."""
+    described = {
+        column: "Country" if column.endswith("_type") else "party"
+        for role in (PROVIDER, RECIPIENT)
+        for column in enrichment_columns(role)
+    }
+    return Frame.build(
+        role_keys=[PROVIDER, RECIPIENT, *described],
+        rows=[
+            {
+                "stat_var": "dcid:Oda",
+                PROVIDER: GERMANY.ref,
+                RECIPIENT: recipient.ref,
+                **described,
+                "time_period": "2023",
+                "value": value,
+                "unit": "usd",
+            }
+            for recipient, value in ((KENYA, 100.0), (UGANDA, 90.0))
+        ],
+    )
+
+
+# What a "Keep countries" step over aid by recipient answered on dfo-apis' `/v2`, recorded on
+# 29 December 2026: the filter read the type columns and its result holds none of them.
+_KEPT_COUNTRIES: dict[str, Any] = {
+    "spec_id": "spec_4f8d1f6f4105d19aa23666912a8662b9",
+    "content_version": "cv_49b8ca671be3e02d401e699d2c89b21c",
+    "frame_content_version": "cv_e78ee8b3d4a0439bbede026bfaa4f87b",
+    "rows": 141,
+    "role_keys": [PROVIDER, RECIPIENT],
+    "stat_var_count": 1,
+    "dropped_key_count": 0,
+    "right_dropped_key_count": 0,
+    "ranked_before_limit": None,
+    "exclusions": None,
+    "time": {"kind": "observation"},
+    "stat_vars_summed": [],
+    "warnings": [],
+}
+
+
+@pytest.mark.parametrize(
+    ("role_keys", "accepted"),
+    [
+        pytest.param([PROVIDER, RECIPIENT], True, id="as-recorded"),
+        pytest.param([PROVIDER], False, id="without-the-recipient"),
+        pytest.param([PROVIDER, f"{RECIPIENT}_type"], False, id="type-without-its-recipient"),
+    ],
+)
+async def test_a_filter_may_leave_out_only_the_columns_that_describe_a_place(
+    role_keys: list[str],
+    accepted: bool,
+    plan_for: PlanFactory,
+    retrieved: Retrieved,
+    surface_for: Callable[..., FrameSurface],
+) -> None:
+    source = _source(
+        entities=(GERMANY,),
+        open_entity_axes=(OpenEntityAxis(column="destination", member_count=193),),
+    )
+    surface = surface_for(
+        get_data=[
+            ok(
+                await retrieved(
+                    source,
+                    frame=_typed_frame(),
+                    providers=(GERMANY,),
+                    recipients=(KENYA, UGANDA),
+                    dimensions=[
+                        *DIMENSIONS[:1],
+                        {"label": RECIPIENT, "count": 193, "axis": "destination"},
+                        *DIMENSIONS[2:],
+                    ],
+                )
+            )
+        ],
+        filter=[
+            ok({**_KEPT_COUNTRIES, "role_keys": role_keys}).model_copy(
+                update={"meta": {CARRIED_COLUMNS_META_KEY: [PROVIDER]}}
+            )
+        ],
+    )
+
+    outcome = await _run(_strict_destination_country_filter_plan(plan_for, source), surface)
+
+    if accepted:
+        assert isinstance(outcome, Accepted), outcome
+        assert outcome.steps[-1].row_count == 141
+    else:
+        assert isinstance(outcome, Refused), outcome
+        assert outcome.refusal is RefusalKind.SHAPE_MISMATCH
+        assert outcome.step_id == "countries_op"
+
+
+@pytest.mark.parametrize(
+    ("verb", "named", "declared"),
+    [
+        pytest.param("filter", (PLACE,), (PLACE,), id="filter"),
+        pytest.param("rank", (PLACE,), (PLACE,), id="rank"),
+        pytest.param("aggregate", (PLACE,), (PLACE,), id="aggregate"),
+        pytest.param("growth", (PLACE,), (PLACE,), id="growth"),
+        pytest.param("compare", (PLACE,), (PLACE,), id="compare-by-place"),
+        pytest.param("compare", (), (), id="compare-two-places"),
+        pytest.param("sum_of", (), (), id="sum-of-two-places"),
+        pytest.param("share_of", (PLACE,), (PLACE,), id="share-by-place"),
+        pytest.param("quotient_of", (PLACE,), (PLACE,), id="quotient-by-place"),
+        pytest.param("join", (PLACE,), (PLACE,), id="join"),
+    ],
+)
+def test_no_calculation_has_to_return_the_types_its_input_carried(
+    verb: str, named: tuple[str, ...], declared: tuple[str, ...]
+) -> None:
+    """The role columns `/v2` served for each kind of calculation over one frame read with
+    place types, held to the keys the run expects of the step. A result without the place
+    itself is refused."""
+    expected = bound_role_keys(
+        ToolId(server="analysis-mcp", name=verb),
+        named,
+        frame=None,
+        input_role_keys=(PLACE, f"{PLACE}_type"),
+    )
+
+    assert holds_the_keys(declared, expected, None)
+    if named:
+        assert not holds_the_keys((), expected, None)
+        assert not holds_the_keys((f"{PLACE}_type",), expected, None)
 
 
 async def test_an_entity_filter_names_the_frames_recipient_column(
