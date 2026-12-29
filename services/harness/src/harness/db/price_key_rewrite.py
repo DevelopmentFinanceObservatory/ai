@@ -42,14 +42,13 @@ For each conversation:
 5. Compute each spec_id's old keys (`old_keys`) from the conversation before the
    conversion, and its new key (`new_key`) from it after: a version 1 dataset's
    old keys, and the key its block gave with the imported definition
-   (`imported_part_key`), move to the new key of the dataset it converted to. An old
-   key held in a decision map that maps to two outcomes (two new keys, or a new key
-   and none) is a `collision`: the conversation stays as it is.
-6. Rewrite the keys of each decision map. A key with one new key moves to it.
+   (`imported_part_key`), move to the new key of the dataset it converted to.
+6. Rewrite the keys of each decision map. A decision moves to each new key of its old
+   one: datasets that shared a key were all served by it, and `/v2` can tell them apart.
    Two keys landing on one key keep the decision a reader of both would read
    (`harness.cards.units.price_decisions.held_decision_at`): a `user` decision
    over any other, else the first held (`merged`). A key no spec_id maps is kept
-   and reported (`unmapped`), as is an old key whose spec_id has no new key
+   and reported (`unmapped`), as is an old key none of whose spec_ids has a new key
    (`no_new_key`). A key that already is a new key is left alone, so a re-run
    changes nothing.
 7. Write the converted and rekeyed rows together. A `json` column is re-encoded only
@@ -440,21 +439,20 @@ def key_map(
 
 
 class Problem(StrEnum):
-    COLLISION = "collision"
     NOT_ROUND_TRIP = "not_round_trip"
     UNMAPPED = "unmapped"
     NO_NEW_KEY = "no_new_key"
 
 
 # The problems that refuse a conversation; the rest are reported only.
-_REFUSING: Final = frozenset({Problem.COLLISION, Problem.NOT_ROUND_TRIP})
+_REFUSING: Final = frozenset({Problem.NOT_ROUND_TRIP})
 
 
 @dataclass
 class KeyRewrite:
     """What a conversation's rewrite moves and finds."""
 
-    moves: dict[str, str] = field(default_factory=dict)
+    moves: dict[str, list[str]] = field(default_factory=dict)
     merged: set[str] = field(default_factory=set)
     problems: dict[Problem, set[str]] = field(default_factory=lambda: defaultdict(set))
 
@@ -464,31 +462,28 @@ class KeyRewrite:
 
 
 def rekeyed(held: Mapping[str, Any], keys: KeyMap, plan: KeyRewrite) -> dict[str, Any]:
-    """The decision map `held` with each key moved by `keys`, noting moves and
-    problems in `plan`. Two keys landing on one keep a `user` decision over any
-    other, else the first held."""
+    """The decision map `held` with each decision under every new key `keys` gives its own,
+    noting moves and problems in `plan`. Two keys landing on one keep a `user` decision over
+    any other, else the first held."""
     out: dict[str, Any] = {}
     for key, decision in held.items():
-        target = key
-        outcomes = keys.outcomes.get(key)
+        targets = [key]
         if key.startswith(_PART_PREFIX) and key not in keys.new_keys:
+            outcomes = keys.outcomes.get(key)
             if not outcomes:
                 plan.problems[Problem.UNMAPPED].add(key)
-            elif len(outcomes) > 1:
-                plan.problems[Problem.COLLISION].add(key)
-            elif (only := next(iter(outcomes))) is None:
-                plan.problems[Problem.NO_NEW_KEY].add(key)
+            elif new := sorted(one for one in outcomes if one is not None):
+                targets = plan.moves[key] = new
             else:
-                target = only
-        if target != key:
-            plan.moves[key] = target
-        if target not in out:
-            out[target] = decision
-            continue
-        if out[target] != decision:
-            plan.merged.add(target)
-        if _source(decision) == "user" and _source(out[target]) != "user":
-            out[target] = decision
+                plan.problems[Problem.NO_NEW_KEY].add(key)
+        for target in targets:
+            if target not in out:
+                out[target] = decision
+                continue
+            if out[target] != decision:
+                plan.merged.add(target)
+            if _source(decision) == "user" and _source(out[target]) != "user":
+                out[target] = decision
     return out
 
 
