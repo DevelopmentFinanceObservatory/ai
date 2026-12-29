@@ -9,8 +9,8 @@ and the sources its names say it was asked for as `resolved_sources`. The guides
 names are its `skills`.
 
 A part's `spec_block` and `candidate_blocks` are its dataset's and its offered
-datasets' blocks as `harness.plan.search.answer.entry_block` puts them, the one
-adapter from the answer to the readers that read blocks. Each holds the parties and
+datasets' blocks, each the answer's own entry held whole
+(`harness.plan.search.answer.entry_block`). Each holds the parties and
 places the question's words named that the part bound
 (`harness.plan.search.part_reads.asked_rows`) under `_bound_refs`, so a block
 compiled from it later keeps the rows that still name its places

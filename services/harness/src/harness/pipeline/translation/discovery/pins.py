@@ -65,8 +65,8 @@ class PartNotResolvedError(Exception):
 
 def resolved_spec(part: Mapping[str, Any], *, spec_id: str | None = None) -> dict[str, Any]:
     """The block of `part`, a route 4 part `resolve_definition` returns, when it
-    describes one dataset: its spec block view (`harness.plan.search.answer.entry_block`),
-    keeping the part whole, as a `/v2` search part's block is held.
+    describes one dataset: the part whole, held as a search part's block is
+    (`harness.plan.search.answer.entry_block`).
 
     `spec_id` is the dataset a describe asked for, which the part must name; `None`
     for an edit, whose dataset dfo-apis names.
