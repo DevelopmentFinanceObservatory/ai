@@ -5,7 +5,7 @@ plan are in the model's words, whose prices are no choice."""
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import Any, NamedTuple
 
 from harness.pipeline.evidence.chosen_prices import prices_chosen, series_prices
@@ -60,12 +60,18 @@ def words_so_far() -> tuple[int, int]:
     return len(current_earlier_words.get()), len(_lines(current_user_message.get() or ""))
 
 
-def named_prices() -> NamedPrices | None:
+def _turns() -> list[str]:
+    """The user's words of each earlier turn that holds any, oldest first, then this turn's."""
+    return [*current_earlier_words.get(), current_user_message.get() or ""]
+
+
+def named_prices(turns: Sequence[str] | None = None) -> NamedPrices | None:
     """The prices the user chose last, in the newest line of theirs that chooses any
     (`harness.pipeline.evidence.chosen_prices.prices_chosen`), whichever turn it is of; `None`
     where none does. Words of an earlier turn that ask for current and constant prices both, as a
-    comparison of the two does, leave no one choice for later figures."""
-    turns = [*current_earlier_words.get(), current_user_message.get() or ""]
+    comparison of the two does, leave no one choice for later figures. `turns` are the user's words
+    of each turn, the one read last, and those of the turn being answered where not given."""
+    turns = _turns() if turns is None else turns
     for turn, message in reversed(list(enumerate(turns))):
         now = turn == len(turns) - 1
         for line, words in reversed(list(enumerate(_lines(message)))):
@@ -75,14 +81,16 @@ def named_prices() -> NamedPrices | None:
     return None
 
 
-def prices_for_data() -> NamedPrices | None:
+def prices_for_data(turns: Sequence[str] | None = None) -> NamedPrices | None:
     """The prices the user's words give a dataset searched or read this turn: those they chose
     (`named_prices`) and those of a series this turn's message names since, as "nominal GDP" does.
     The name of a series fixes the prices of its own data, so a caller holds these to the prices
-    the data was asked in, and takes `named_prices` for any other money."""
-    chosen = named_prices()
-    turn = len(current_earlier_words.get())
-    lines = _lines(current_user_message.get() or "")
+    the data was asked in, and takes `named_prices` for any other money. `turns` is as
+    `named_prices` takes it."""
+    turns = _turns() if turns is None else turns
+    chosen = named_prices(turns)
+    turn = len(turns) - 1
+    lines = _lines(turns[-1])
     since = chosen.at[1] if chosen is not None and chosen.now else 0
     named = [
         (line, said)

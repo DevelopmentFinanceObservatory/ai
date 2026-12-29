@@ -37,6 +37,7 @@ from harness.pipeline.surface.retrieved import parse_retrieved
 from harness.plan.search.dataset_definition import CURRENCY_OFFER_UNREAD
 from harness.plan.search.dataset_edit import DescribedAnswer
 from harness.plan.search.envelope import ANSWER_ENTRY_KEY
+from harness.plan.search.part_reads import prices_bound
 from harness.studio.answers import _chip_label, canonical_request, card_move
 from harness.studio.clients.summaries import retrieval_summary
 from harness.turn.conversation.state import ConversationState
@@ -442,6 +443,31 @@ async def test_a_converted_card_offers_every_unit_its_dataset_converts_to() -> N
     assert isinstance(await _moved_to_constant(conversion.values, 2025), UnitMove)
 
 
+@pytest.mark.parametrize(
+    ("basis", "messages", "fixed"),
+    [
+        ("bound", ["Aid to Kenya in current dollars"], True),
+        ("bound", ["Aid to Ghana in current dollars", "The same for Kenya"], True),
+        ("bound", ["Aid to Kenya"], False),
+        ("bound", ["Aid to Kenya in constant prices"], False),
+        ("declared_default", ["Aid to Kenya in current dollars"], False),
+    ],
+    ids=["asked", "asked-before", "by-the-model", "other-prices", "by-default"],
+)
+async def test_a_converted_part_keeps_prices_the_user_named(
+    basis: str, messages: list[str], fixed: bool
+) -> None:
+    """A described part states its unit `held`, whatever the user named, so prices they asked for
+    would take the default of a later chart. The model can name prices in a search too."""
+    block = copy.deepcopy(_DAC2A)
+    block["resolved"]["facets"]["unit"]["request_basis"] = {"currency": "bound", "prices": basis}
+    records = [_record(block, user=message) for message in messages]
+    async with serving_apis(SearchStub(imports={_V1: _unit_served()})):
+        conversion = await converted(_values(*records))
+
+    assert prices_bound(conversion.values.turns[-1]["specs"][_IMPORTED.id]) is fixed
+
+
 class _UnlistedStub(SearchStub):
     """A `SearchStub` whose route 7 answers 503, or, `silent`, answers nothing."""
 
@@ -575,6 +601,40 @@ async def test_two_version_1_datasets_imported_to_one_name_it_once() -> None:
     assert moved["pinned"] == [_IMPORTED.id]
     assert moved["unit_defaults"] == {_IMPORTED.id: [{"part": "first"}]}
     assert list(moved["specs"]) == [_IMPORTED.id]
+
+
+@pytest.mark.parametrize("holder", ["identity", "block", "keyed_block", "scope", "card"])
+async def test_only_a_dataset_whose_part_the_records_use_is_described(holder: str) -> None:
+    """A dataset held by its identity alone is imported, and described when a turn pins it."""
+    other = copy.deepcopy(_DAC2A)
+    identity = other["definition"]["identity"]
+    identity["requested_window"] = {"end_year": 2020, "kind": "range", "start_year": 2018}
+    held = other["spec_id"] = other["definition"]["spec_id"] = v1_id(identity)
+    offered = replace(_IMPORTED, part=described_part(_V2_HELD, "Aid, 2018 to 2020"))
+    record = _record(_DAC2A)
+    record["identities"][held] = {"identity": identity}
+    values = _values(record)
+    if holder == "block":
+        record["specs"][held] = other
+    elif holder == "keyed_block":
+        record["specs"][held] = {key: other[key] for key in other if key != "spec_id"}
+    elif holder == "scope":
+        scope = {"id": held, "choices": [], "compiled": held, "base": identity}
+        record["readings"].append({"text": "aid", "status": "definite", "scope": scope})
+    elif holder == "card":
+        values = replace(values, components={"card_1": {"unit_card": {"spec_id": held}}})
+    search = SearchStub(imports={held: offered})
+
+    async with serving_apis(search):
+        conversion = await converted(values)
+
+    assert conversion.outcome is ConversionOutcome.CONVERTED
+    assert conversion.aliases == {_V1: _IMPORTED.id, held: _V2_HELD}
+    described = {_IMPORTED.id} if holder == "identity" else {_IMPORTED.id, _V2_HELD}
+    assert set(search.described()) == described
+    assert {dataset for dataset, _ in search.options} == described
+    (moved,) = conversion.values.turns
+    assert moved["identities"][_V2_HELD]["identity"] == offered.definition
 
 
 async def test_the_conversions_hold_at_most_the_process_s_remote_permits(
