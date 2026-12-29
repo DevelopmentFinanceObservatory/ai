@@ -614,12 +614,12 @@ def _frame_warnings(
 ) -> list[dict[str, str]]:
     """The warnings a card over `record`'s frame states: those its own answer raised, the
     one on one-year members worded under the plan's `names`. A frame of totals whose own
-    answer states none takes it from the steps that take the change of those totals, since
-    its card draws the two years side by side."""
+    answer states none takes it from the presentable steps that take the change of those
+    totals (`presentable_steps`), since its card draws the two years side by side."""
     changes = _changes_of(record) or list(
         {
             (change.window_start, change.window_end): change
-            for reader in reversed(_ran(outcome))
+            for reader in reversed(presentable_steps(outcome))
             for change in _changes_of(reader)
             if change.frame == record.frame_ref
         }.values()

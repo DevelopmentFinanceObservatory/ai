@@ -882,7 +882,7 @@ def test_a_decline_with_a_kept_reason_hands_that_reason_back(outputs: tuple[str,
     code = UnsupportedOperation.UNSUPPORTED_ASK
     ask = PlanAsk(ask="debt to exports", outputs=outputs, declined=code, not_computed="the ratio")
 
-    status = _ask_status(ask, {}, None, {}, "timed_out")
+    status = _ask_status(ask, {}, {}, "timed_out")
 
     said = status["not_computed"]["reason"] if outputs else status["declined"]
     assert said == decline_reason(code, "timed_out") != DECLINE_REASONS[code]
@@ -1220,6 +1220,28 @@ def test_a_partial_result_offers_to_chart_only_frames_that_hold_series(
     assert (
         'holds no series or cannot be drawn, as each step\'s status says: "the mean".' in text
     ) is not charted
+
+
+@pytest.mark.parametrize(
+    ("entry", "said"),
+    [
+        ({"status": "not_run"}, 'No reason is recorded for "the growth"'),
+        ({"status": "failed", "failed_at": "growth"}, 'What stopped "the growth"'),
+    ],
+    ids=["not-published", "stopped"],
+)
+@pytest.mark.parametrize("in_part", [False, True])
+def test_an_ask_not_computed_states_its_cause_or_that_none_is_recorded(
+    entry: dict[str, str], said: str, in_part: bool
+) -> None:
+    held = [{"step": "debt", "status": "data", "frame": "f1"}] if in_part else []
+    asks = [{"ask": "the growth", "answered_by": [*held, {"step": "growth", **entry}]}]
+    stop = StoppedStep("growth", {"step_id": "growth", "code": "growth_gap_year"})
+
+    text = _partial_result(asks, frames=in_part, stopped={"growth": stop})
+
+    assert said in text
+    assert ('Part of "the growth" was computed' in text) is in_part
 
 
 async def test_the_plan_hand_back_reaches_the_agent_with_its_fields_in_the_order_written(

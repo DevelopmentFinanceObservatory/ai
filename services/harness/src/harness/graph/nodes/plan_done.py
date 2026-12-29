@@ -487,19 +487,23 @@ def _stops_of(node_input: Mapping[str, Any]) -> list[Mapping[str, Any]]:
     if not failed:
         return []
     others = [
-        stop for stop in node_input.get("stops", ()) if stop["step_id"] != failed.get("step_id")
+        stop
+        for stop in node_input.get("stops", ())
+        if (stop["step_id"], stop.get("code")) != (failed.get("step_id"), failed.get("code"))
     ]
     return [failed, *others]
 
 
 def _stopped_steps(plan: Plan, stops: Sequence[Mapping[str, Any]]) -> dict[str, StoppedStep]:
-    """Each step of `plan` that `stops` stopped, a step resting on several told
-    by the first of them."""
-    stopped: dict[str, StoppedStep] = {}
+    """Each step of `plan` that `stops` stopped, told by its own stop when it has
+    one, and otherwise by the first of those it rests on."""
+    own: dict[str, StoppedStep] = {}
+    rests: dict[str, StoppedStep] = {}
     for stop in stops:
         for step, landed_at in _stop_causes(plan, stop.get("step_id")).items():
-            stopped.setdefault(step, StoppedStep(landed_at, stop))
-    return stopped
+            told = own if step == landed_at else rests
+            told.setdefault(step, StoppedStep(landed_at, stop))
+    return rests | own
 
 
 def _ask_status(
@@ -584,8 +588,11 @@ def _what_stopped(
     missing: Sequence[Mapping[str, Any]], stopped: Mapping[str, StoppedStep]
 ) -> list[str]:
     """What stopped each ask of `missing`, one sentence for the asks that share
-    a cause (`_user_cause`)."""
+    a cause (`_user_cause`), then the asks no stop explains, and those with a frame
+    for some of their steps."""
     asks_by_cause: dict[str, list[str]] = {}
+    unexplained: list[str] = []
+    in_part: list[str] = []
     for ask in missing:
         causes = [
             _user_cause(stopped[entry["step"]].stop)
@@ -594,7 +601,22 @@ def _what_stopped(
         ]
         for cause in dict.fromkeys(causes):
             asks_by_cause.setdefault(cause, []).append(ask["ask"])
-    return [f"What stopped {_quoted(asks)}: {cause}" for cause, asks in asks_by_cause.items()]
+        if not causes:
+            unexplained.append(ask["ask"])
+        if any(entry["status"] == "data" for entry in ask["answered_by"]):
+            in_part.append(ask["ask"])
+    sentences = [f"What stopped {_quoted(asks)}: {cause}" for cause, asks in asks_by_cause.items()]
+    if unexplained and stopped:
+        sentences.append(
+            f"No reason is recorded for {_quoted(unexplained)}: say that its result is not "
+            "available, and give no reason."
+        )
+    if in_part:
+        sentences.append(
+            f"Part of {_quoted(in_part)} was computed: the frames its steps name can be charted "
+            "and quoted as that part."
+        )
+    return sentences
 
 
 def _earlier_result(asks: Sequence[Mapping[str, Any]] | None) -> str:
@@ -1401,7 +1423,7 @@ def plan_done_node(*, executor: Executor, run_ledger: RunLedger) -> Node[GraphEv
             )
             if not unfinished:
                 terminal = plan.translation.terminal if plan.translation is not None else ()
-                not_shown = {*stopped, *(step for step in terminal if step not in ran)}
+                not_shown = {step for step in terminal if step not in ran}
                 show_money(ctx.state, plan_money(ctx.state, plan, not_shown))
             failed = shown_stop(failed, plan) if failed else None
             record["plan_record"] = plan_record.render(budget=_PLAN_RECORD_CHARS)

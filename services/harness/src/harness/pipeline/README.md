@@ -554,15 +554,17 @@ that binds another step's frame waits for the wave that step is in. Steps in
 one wave run concurrently, and every one of them runs to completion.
 
 **A run goes on with every step that does not rest on a stopped one.** A step
-rests on the steps it binds a frame of, and a rolling step on every retrieval
-of its group and on the group's newest period. A stop in one ask's steps
+rests on the calls that give the frames its own call reads. Its call computes some
+earlier steps itself, so it can finish when the separate call of such a step stopped.
+Each call counts its own newest year. A stop in one ask's steps
 therefore leaves the others their answers. A stop about the whole run ends it
 once its wave is over: an expired approval, data outside the approval, a changed
 tool surface, or a stop that names no step. The outcome a stopped run raises is
 the first stop met, and its `also_stopped` names the rest, so each ask gets its
 own reason and a replan can act on every stale source. `completed` names every
 step that finished, in the plan's own step order, and `answers` each terminal
-frame that stands, a derived one only once it is published with its replay
+frame that stands, none when the run stopped before its reads were checked against the
+approval, and a derived `ops_` one only once it is published with its replay
 recipe (`harness.pipeline.execution.completion.published_answers`). The run is
 recorded `failed` whatever it answers, so its key admits a new run.
 

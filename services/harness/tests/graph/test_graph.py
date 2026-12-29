@@ -52,6 +52,7 @@ from harness.graph.nodes.execute import (
 )
 from harness.graph.nodes.plan_done import (
     _REST_UNANSWERED,
+    _stopped_steps,
     authored_report,
     frame_unavailable_reason,
     plan_done_node,
@@ -3119,6 +3120,20 @@ async def test_a_stop_on_a_copy_names_the_requirement_the_model_wrote(
         ),
     ]
     assert ctx.state[ORCHESTRATOR_UNAVAILABLE_KEY] == unavailable
+
+
+def test_a_step_with_its_own_stop_is_told_by_it_and_not_by_the_step_it_reads(
+    decision: Callable[..., Decision],
+) -> None:
+    plan = _with_a_second_rolling_reader(decision)
+    assert plan.workflow is not None
+    reader = next(step for step in plan.workflow.steps if step.bindings)
+    read = next(iter(reader.bindings.values())).from_step
+    stops = [{"step_id": read, "code": "first"}, {"step_id": reader.id, "code": "second"}]
+
+    told = _stopped_steps(plan, stops)
+
+    assert [told[step].stop["code"] for step in (read, reader.id)] == ["first", "second"]
 
 
 async def test_each_failed_ask_is_told_its_own_stop(decision: Callable[..., Decision]) -> None:

@@ -645,6 +645,12 @@ async def test_a_retrieval_outside_the_authorised_sources_stops_before_any_deriv
     approved_plan: PlanFactory, manifest: ManifestFactory, real_schemas: list[ToolSchema]
 ) -> None:
     plan = approved_plan()
+    assert plan.workflow is not None
+    # The retrieval is an answer of its own too.
+    terminal = [*plan.workflow.terminal_steps, "debt"]
+    plan = plan.model_copy(
+        update={"workflow": plan.workflow.model_copy(update={"terminal_steps": terminal})}
+    )
     submission = _submission(plan)
     elsewhere = _approval(
         plan, SourcePolicy(sources=(SPEC_POPULATION,)), expires_at=datetime.now(UTC) + HOUR
@@ -663,6 +669,7 @@ async def test_a_retrieval_outside_the_authorised_sources_stops_before_any_deriv
 
     assert isinstance(outcome, Refused), outcome
     assert outcome.refusal is RefusalKind.MANIFEST_OUTSIDE_AUTHORISATION
+    assert outcome.answers == {}
     assert _tools(surface) == ["get_data"]
     run = await ledger.get(outcome.run_id or "")
     assert run is not None and run.status is RunStatus.FAILED
