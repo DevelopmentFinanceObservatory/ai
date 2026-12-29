@@ -39,7 +39,7 @@ from harness.pipeline.surface.tool_surface import ToolSurface
 from harness.pipeline.translation.discovery.discover_source import build_discover_source
 from harness.pipeline.translation.mechanical import build_translation
 from harness.plan.model.plan import Plan
-from harness.plan.search.answer import block_source, spec_block_view
+from harness.plan.search.answer import block_source, entry_block
 from harness.plan.search.envelope import readable_source
 from harness.plan.state.held_plan import load_plan
 from harness.plan.state.plan_slots import ASKS_SLOT, PIN_SOURCES_SLOT, PinSource
@@ -65,7 +65,7 @@ _WORDS = {"provider": "donor", "recipient": "recipient"}
 
 def _pin(held: Mapping[str, Any]) -> PinSource:
     return PinSource(
-        block=spec_block_view(held["part"]),
+        block=entry_block(held["part"]),
         answer=held["part"],
         definition=held["definition"],
         settled=True,
@@ -88,7 +88,7 @@ def _readings(parts: Parts) -> Readings:
                 for ref in refs
             ),
             across=tuple(word for role, word in _WORDS.items() if role not in roles),
-            source=readable_source(spec_block_view(part), definition=held["definition"]),
+            source=readable_source(entry_block(part), definition=held["definition"]),
         )
     question = "Germany's share of aid to Nepal for health and education together in 2022"
     return Readings(question=question, asks=(Ask(text=question),), readings=readings)

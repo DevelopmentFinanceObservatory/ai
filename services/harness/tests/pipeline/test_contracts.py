@@ -13,7 +13,7 @@ from data_mcp.search.scope import ScopeEntry
 from data_mcp.search.tool import SearchContext
 from harness.pipeline.answer_digest import answer_digest
 from harness.pipeline.contracts import reading_facts
-from harness.plan.search.answer import spec_block_view
+from harness.plan.search.answer import entry_block
 from harness.plan.search.groups import block_groups, wire_groups
 from harness.plan.terms.workflow import ResolvedGroup
 from pydantic import ValidationError
@@ -72,7 +72,7 @@ def test_a_stored_reading_keeps_a_set_without_its_members() -> None:
         },
     ]
     part = _definite("spec_a", names=names)
-    block = spec_block_view(part)
+    block = entry_block(part)
     block_read = block_groups(block)
 
     stored = reading_facts(block)["entity_groups"]
@@ -89,7 +89,7 @@ def test_a_stored_reading_keeps_a_set_without_its_members() -> None:
 def _held_back_block(coverage: dict[str, Any]) -> dict[str, Any]:
     """The spec block of a `definite` part whose coverage is `coverage`."""
     part = _definite("spec_a", coverage={"kind": "exact", **coverage})
-    return spec_block_view(part)
+    return entry_block(part)
 
 
 _CRS_PARTIAL = {"partial": True, "source": "dfo/crs", "start_year": 2025, "end_year": 2025}

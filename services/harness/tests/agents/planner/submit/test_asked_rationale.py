@@ -6,7 +6,7 @@ from pathlib import Path
 
 from harness.agents.planner.submit.chain import scope_choice_decisions
 from harness.pipeline.surface.context import current_user_message
-from harness.plan.search.answer import spec_block_view
+from harness.plan.search.answer import entry_block
 from harness.plan.state.plan_slots import PinSource
 
 # US total ODA from 2018 to 2022 as dfo-apis answered the search text "total ODA grant
@@ -19,7 +19,7 @@ _PART = json.loads(
 def test_a_count_that_searchs_words_settled_is_not_credited_to_the_user() -> None:
     """The user's message holds the words of the count and turns it down, so the plan
     states what the figure is counted as, and no asking."""
-    source = PinSource(block=spec_block_view(_PART), answer=_PART, settled=True)
+    source = PinSource(block=entry_block(_PART), answer=_PART, settled=True)
     token = current_user_message.set("Total ODA, but not in grant equivalents")
     try:
         decisions = scope_choice_decisions({_PART["dataset"]["id"]: source})

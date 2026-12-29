@@ -28,7 +28,7 @@ from harness.db import version_1
 from harness.db.conversion import Recorded
 from harness.db.price_key_rewrite import imported_part_key
 from harness.pipeline.prices import source_unit
-from harness.plan.search.answer import spec_block_view
+from harness.plan.search.answer import entry_block
 from testkit.harness.data_mcp_definitions import described_part, recorded_import_definition
 
 _ROOT = Path(__file__).parents[4]
@@ -169,7 +169,7 @@ def _v2_view(dataset: str) -> dict[str, Any]:
             "origin": "asked",
         }
     ]
-    return spec_block_view(part)
+    return entry_block(part)
 
 
 def _v1_dac2a_block() -> dict[str, Any]:

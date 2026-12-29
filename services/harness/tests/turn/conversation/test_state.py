@@ -56,7 +56,7 @@ from harness.db import engine as engine_module
 from harness.db.commit import transaction_committed
 from harness.pipeline.surface.context import current_conversation_key
 from harness.plan.model.decisions import PlanStatus
-from harness.plan.search.answer import spec_block_view
+from harness.plan.search.answer import entry_block
 from harness.plan.search.envelope import source_from_spec_block
 from harness.plan.state.plan_slots import PLANNED_SPECS_STATE_KEY
 from harness.plan.terms.workflow import ElectedMeasure, MeasureAlternative, SelectedSource
@@ -1567,7 +1567,7 @@ def _v2_block(block: Mapping[str, Any]) -> dict[str, Any]:
     """The spec block of the `/v2` part route 4 describes the dataset of `block`, a
     recorded version 1 spec block, with (`described`)."""
     part = described(block)
-    return spec_block_view(part)
+    return entry_block(part)
 
 
 def _plan_json_retrieving(source: SelectedSource) -> dict[str, Any]:
@@ -5028,9 +5028,7 @@ def test_a_plan_retrieving_a_sets_places_records_the_set_into_the_next_turn():
         if name["kind"] == "place" and name["node"] != "africa":
             name["member_of"] = "africa"
     part["names"].append({"kind": "place", "node": "africa", "label": "Africa", "origin": "asked"})
-    source = source_from_spec_block(
-        spec_block_view(part), definition=block["definition"]["identity"]
-    )
+    source = source_from_spec_block(entry_block(part), definition=block["definition"]["identity"])
     plan_json = _plan_json_retrieving(source)
     (source,) = plan_json["sources"]
     [group] = source["groups"]

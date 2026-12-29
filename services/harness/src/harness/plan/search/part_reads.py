@@ -2,7 +2,7 @@
 
 Every spec block the harness holds keeps a route 4 part, or an entry the part offers,
 whole under `harness.plan.search.envelope.ANSWER_ENTRY_KEY`
-(`harness.plan.search.answer.spec_block_view`): Search's answers keep it, and a
+(`harness.plan.search.answer.entry_block`): Search's answers keep it, and a
 stored conversation's older readings are converted to it once, at load
 (`harness.turn.conversation.store.convert`). The readers of a block's counts, units,
 members and currencies read them here, off the part, through the part's own readers
@@ -33,10 +33,10 @@ from harness.plan.search.alternatives import UnitAlternative, answered_part, uni
 from harness.plan.search.answer import (
     bound_rows,
     dataset_id,
+    entry_block,
     measure_alternatives,
     measure_label,
     named_facet,
-    offered_block_view,
     served_years,
     source_of_answer,
     unit_in_force,
@@ -63,7 +63,7 @@ def served_measure(block: Mapping[str, Any] | None) -> str | None:
 def count_block(block: Mapping[str, Any] | None, count: str) -> dict[str, Any] | None:
     """The block of `count`, another count the part `block` keeps offers: its `measure`
     alternative on the `what` axis naming `count`'s dataset, as a block states it
-    (`offered_block_view`). `None` when the part offers none."""
+    (`entry_block`). `None` when the part offers none."""
     part = answered_part(block)
     if part is None:
         return None
@@ -73,7 +73,7 @@ def count_block(block: Mapping[str, Any] | None, count: str) -> dict[str, Any] |
             and alternative.get("axis") == "what"
             and dataset_id(alternative) == count
         ):
-            return offered_block_view(alternative)
+            return entry_block(alternative)
     return None
 
 

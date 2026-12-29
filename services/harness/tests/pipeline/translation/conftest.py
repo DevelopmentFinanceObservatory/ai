@@ -37,7 +37,7 @@ from harness.pipeline.surface.tool_surface import ToolSchema
 from harness.plan.model.decisions import Decision, PlanStatus
 from harness.plan.model.plan import Plan
 from harness.plan.model.requirements import EvidenceRequirement
-from harness.plan.search.answer import spec_block_view
+from harness.plan.search.answer import entry_block
 from harness.plan.state.plan_slots import PLAN_STATE_KEY
 from testkit import identity_v2
 from testkit.harness.data_mcp_definitions import SearchStub, StubDataset, serving_apis
@@ -126,7 +126,7 @@ def held_block(
     names: Sequence[Mapping[str, Any]] = (),
     entity_axes: Sequence[Mapping[str, Any]] = (),
 ) -> dict[str, Any]:
-    """The spec block the harness holds for `answer_part`'s part (`spec_block_view`)."""
+    """The spec block the harness holds for `answer_part`'s part (`entry_block`)."""
     part = answer_part(
         spec_id,
         sentence,
@@ -138,7 +138,7 @@ def held_block(
         names=names,
         entity_axes=entity_axes,
     )
-    return spec_block_view(part)
+    return entry_block(part)
 
 
 # The reason the canned search refuses each `source_code` with: IDS files one

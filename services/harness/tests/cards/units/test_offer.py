@@ -18,7 +18,7 @@ from harness.cards.units.offer import (
     unit_words,
     whole_units,
 )
-from harness.plan.search.answer import spec_block_view
+from harness.plan.search.answer import entry_block
 from harness.plan.search.dataset_definition import HeldCurrencies, held_currency_map
 from harness.wire.units import UnitChoice, UnitCurrency, UnitOffer, UnitPrices
 from testkit.harness.data_mcp_definitions import price_edit
@@ -218,7 +218,7 @@ def test_a_recorded_v2_part_offers_each_currency_its_unit_options_name() -> None
     dollars."""
     (part,) = json.loads(_UNIT_ROWS.read_text())["parts"]
 
-    offer = unit_offer([spec_block_view(part)])
+    offer = unit_offer([entry_block(part)])
 
     assert offer is not None
     both = [UnitPrices.CURRENT, UnitPrices.CONSTANT]

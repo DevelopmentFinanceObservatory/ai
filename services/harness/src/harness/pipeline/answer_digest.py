@@ -9,7 +9,7 @@ and the sources its names say it was asked for as `resolved_sources`. The guides
 names are its `skills`.
 
 A part's `spec_block` and `candidate_blocks` are its dataset's and its offered
-datasets' blocks as `harness.plan.search.answer.spec_block_view` puts them, the one
+datasets' blocks as `harness.plan.search.answer.entry_block` puts them, the one
 adapter from the answer to the readers that read blocks. Each holds the parties and
 places the question's words named that the part bound
 (`harness.plan.search.part_reads.asked_rows`) under `_bound_refs`, so a block
@@ -42,13 +42,12 @@ from harness.plan.search.answer import (
     ambiguous_entity_readings,
     ambiguous_source_readings,
     dataset_id,
+    entry_block,
     entry_sentence,
-    offered_block_view,
     offered_entries,
     part_warnings,
     served_years,
     source_mentions,
-    spec_block_view,
     whole,
     words_unread,
 )
@@ -335,7 +334,7 @@ def _part_summary(
     if status == "no_data" and gap in UNREAD_IN_FULL:
         message = None
     mentions = source_mentions(part, sent=sent_sources)
-    rows = [row.model_dump(mode="json") for row in asked_rows(spec_block_view(part), sent=sent)]
+    rows = [row.model_dump(mode="json") for row in asked_rows(entry_block(part), sent=sent)]
     candidates: list[dict[str, Any]] = []
     for entry, warning in zip(offered, withheld, strict=True):
         spec_id = str(dataset_id(entry))
@@ -358,7 +357,7 @@ def _part_summary(
         definition = definitions.get(str(dataset_id(part)))
         if (window := answer_window(part, definition)) is not None:
             summary["window"] = window
-        summary["spec_block"] = _with_rows(spec_block_view(part), rows)
+        summary["spec_block"] = _with_rows(entry_block(part), rows)
         if mentions:
             summary["spec_block"]["_resolved_sources"] = mentions
         summary.update(measure_choice(summary["spec_block"]))
@@ -403,7 +402,7 @@ def _part_summary(
     if status == "no_data" and reason == ENTITY_AMBIGUITY:
         summary["ambiguous_entities"] = _ambiguous_entities(refusal, sent=sent)
     summary["candidate_blocks"] = {
-        str(dataset_id(entry)): _with_rows(offered_block_view(entry), rows) for entry in offered
+        str(dataset_id(entry)): _with_rows(entry_block(entry), rows) for entry in offered
     }
     if status in ("definite", "candidates") and mentions:
         summary["resolved_sources"] = mentions

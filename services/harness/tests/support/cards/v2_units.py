@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from harness.plan.search.answer import spec_block_view
+from harness.plan.search.answer import entry_block
 
 
 def constant_usd(year: int, *, available: bool = True) -> dict[str, Any]:
@@ -80,4 +80,4 @@ def v2_block(
             *options,
         ],
     }
-    return spec_block_view(part)
+    return entry_block(part)

@@ -85,7 +85,7 @@ from harness.plan.model.phrasing import CONSTANT_PRICES, CURRENT_PRICES
 from harness.plan.model.plan import DecisionPick, authored, plan_revision
 from harness.plan.model.plan import Plan as PlannerPlan
 from harness.plan.model.requirements import DatasetRequirement, Entity, RankRequirement, Unit
-from harness.plan.search.answer import ANSWER_ENTRY_KEY, measure_alternatives, spec_block_view
+from harness.plan.search.answer import ANSWER_ENTRY_KEY, entry_block, measure_alternatives
 from harness.plan.search.dataset_definition import CurrencyOption, currency_items
 from harness.plan.search.envelope import source_from_spec_block
 from harness.plan.search.scope_choices import PLANNER_AXES_BLOCK_KEY
@@ -1868,7 +1868,7 @@ def test_a_switch_moving_no_recipient_renames_neither_of_two_sets_on_that_side()
         / "data-mcp/tests/fixtures-v2"
         / "share_of--share-g7-africa-of-g7-developing-inclusive--recording.searches_1_envelope.json"
     )
-    block = spec_block_view(json.loads(recorded.read_text())["parts"][0])
+    block = entry_block(json.loads(recorded.read_text())["parts"][0])
 
     assert switch_module._relabelled(block, block) == {}
 
@@ -1885,7 +1885,7 @@ async def test_a_later_period_amendment_reads_the_switched_dataset_over_every_ye
 
     state = run.cursor.state
     shown = state["planner:pin_sources"][new_pin]["block"]
-    assert shown["resolved"]["coverage"]["window"]["start_year"] == 1995
+    assert shown[ANSWER_ENTRY_KEY]["coverage"]["from"] == 1995
     stored = SearchReading.model_validate(state[ORCHESTRATOR_SEARCHES_KEY][-1])
     assert stored.spec_id == new_pin
     assert WINDOWED_PINS_SLOT.read(cast(SessionState, state))[copy_pin].windowed_from == new_pin
@@ -1986,7 +1986,7 @@ async def _provider_switched(real_schemas: list[ToolSchema]) -> _ProviderSwitche
     pin = bilateral["spec_id"]
     # The card's pin is the `/v2` part route 4 describes the bilateral dataset with.
     shown = described(bilateral)
-    source = PinSource(block=spec_block_view(shown), answer=shown, settled=True)
+    source = PinSource(block=entry_block(shown), answer=shown, settled=True)
     scoped = scope_choice_decisions({pin: source})[pin]
     measure = Decision(
         slot="measure",
@@ -2039,7 +2039,7 @@ async def _provider_switched(real_schemas: list[ToolSchema]) -> _ProviderSwitche
             "variable": "US net ODA",
             "status": "definite",
             "spec_id": pin,
-            **reading_facts(spec_block_view(shown)),
+            **reading_facts(entry_block(shown)),
             "asked_roles": ["donor"],
         }
     )
@@ -2731,7 +2731,7 @@ def _held(*datasets: str) -> dict[str, Any]:
     route 7 currencies dfo-apis stores for its dataset."""
     held = [_UNIT_DATASETS[one] for one in datasets]
     return {
-        ORCHESTRATOR_SPECS_KEY: {one.id: spec_block_view(one.part) for one in held},
+        ORCHESTRATOR_SPECS_KEY: {one.id: entry_block(one.part) for one in held},
         ORCHESTRATOR_DEFINITIONS_KEY: {one.id: dict(one.definition) for one in held},
         ORCHESTRATOR_CURRENCIES_KEY: {
             one.id: currency_items(
@@ -3059,7 +3059,7 @@ def _dac_donors(spec_id: str) -> dict[str, Any]:
     members as its providers in place of France (`_dac_member_names`)."""
     part = copy.deepcopy(dict(_UNIT_DATASETS[spec_id].part))
     _dac_member_names(part)
-    return spec_block_view(part)
+    return entry_block(part)
 
 
 class _DacUnitSearch(UnitSearch):
@@ -3444,7 +3444,7 @@ async def test_a_unit_row_switch_after_a_count_switch_reads_the_count_switched_t
     state = _unit_state(plan, parts=(FK_GROSS,))
     # The net count the read names beside it is served in the read's unit.
     read = _offering_count(_UNIT_DATASETS[_READ_RECENT], _READ_RECENT_NET)
-    state[ORCHESTRATOR_SPECS_KEY][_READ_RECENT] = spec_block_view(read.part)
+    state[ORCHESTRATOR_SPECS_KEY][_READ_RECENT] = entry_block(read.part)
     search = UnitSearch()
     search.hold(read)
     search.hold(_UNIT_DATASETS[_READ_RECENT_NET])

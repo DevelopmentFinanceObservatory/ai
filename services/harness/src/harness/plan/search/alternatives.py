@@ -419,8 +419,8 @@ def mark_searched_axes(digest: dict[str, Any], *, spec_id: str) -> None:
 
 
 def answered_part(block: Mapping[str, Any] | None) -> Mapping[str, Any] | None:
-    """The `/v2` part `block`, a spec block put in the resolve envelope's shape
-    (`harness.plan.search.answer.spec_block_view`), keeps whole; `None` for a block
+    """The `/v2` part `block`, a spec block from Search
+    (`harness.plan.search.answer.entry_block`), keeps whole; `None` for a block
     of the resolve route."""
     part = (block or {}).get(ANSWER_ENTRY_KEY)
     return part if isinstance(part, Mapping) else None

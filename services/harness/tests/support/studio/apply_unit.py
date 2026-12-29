@@ -21,7 +21,7 @@ from harness.cards.units.card import UnitCard
 from harness.cards.units.moves import ChangeMove
 from harness.pipeline.answer_digest import answer_digest
 from harness.pipeline.surface.tool_surface import ProgressCallback, ToolCallResult
-from harness.plan.search.answer import spec_block_view
+from harness.plan.search.answer import entry_block
 from harness.plan.search.dataset_definition import definition_role
 from harness.plan.state.plan_slots import requested_window
 from harness.turn.slots.frames import frame_id_for
@@ -822,9 +822,9 @@ def spec_part(
 def spec_block(
     unit: Mapping[str, Any] | None = None, *, converts: bool = True, measure: str = MEASURE
 ) -> dict[str, Any]:
-    """`SPEC`'s block as a search keeps it (`spec_block_view`) of its part `spec_part`."""
+    """`SPEC`'s block as a search keeps it (`entry_block`) of its part `spec_part`."""
     part = spec_part(unit, converts=converts, measure=measure)
-    return spec_block_view(part)
+    return entry_block(part)
 
 
 # Each copy over a window `WindowCopies` stored, by id: the dataset it copies and the

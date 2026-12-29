@@ -59,7 +59,7 @@ from harness.pipeline.surface.skills import GET_SKILL
 from harness.pipeline.surface.tool_surface import ToolSurfaceUnavailableError
 from harness.plan.model.requirements import EvidenceRequirement
 from harness.plan.search.alternatives import SWITCHED
-from harness.plan.search.answer import spec_block_view
+from harness.plan.search.answer import entry_block
 from harness.plan.state.held_plan import load_plan
 from harness.settings import ThinkingLevelName
 from langfuse.api import DatasetItem, NotFoundError
@@ -2009,7 +2009,7 @@ _GROSS = ("measure_basis", "measure_basis:gross")
 
 def _block(part: dict[str, Any], **marks: Any) -> dict[str, Any]:
     """`part` as the spec block a conversation keeps it under, with `marks` added."""
-    return {**spec_block_view(part), **marks}
+    return {**entry_block(part), **marks}
 
 
 @pytest.mark.parametrize(

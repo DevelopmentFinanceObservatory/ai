@@ -80,7 +80,7 @@ from harness.plan.model.requirements import (
     Unit,
     UnsupportedOperation,
 )
-from harness.plan.search.answer import ANSWER_ENTRY_KEY, source_of_answer, spec_block_view
+from harness.plan.search.answer import ANSWER_ENTRY_KEY, entry_block, source_of_answer
 from harness.plan.search.dataset_definition import NO_HELD_CURRENCIES
 from harness.plan.search.envelope import source_from_spec_block
 from harness.plan.state.held_plan import load_plan
@@ -648,7 +648,7 @@ def _fr(
 def _key(dataset: StubDataset) -> str:
     """The key a decision on the part describing `dataset` is held under: its `/v2`
     part read with the definition dfo-apis stores for it (`part_key`)."""
-    block = spec_block_view(dataset.part)
+    block = entry_block(dataset.part)
     return part_key(dataset.id, block=block, definition_of={dataset.id: dataset.definition}.get)
 
 
@@ -665,7 +665,7 @@ def _decision_of(state: Any, dataset: StubDataset) -> dict[str, Any] | None:
     definition on record for it."""
     key = part_key(
         dataset.id,
-        block=spec_block_view(dataset.part),
+        block=entry_block(dataset.part),
         definition_of=definitions_on_record(state),
     )
     return price_decision(state, key, dataset.id)
@@ -1905,7 +1905,7 @@ async def test_a_second_read_in_current_prices_is_bounded_and_tells_its_own_fail
             gated = await serve_part(
                 conversation.state,
                 part=found.id,
-                block=spec_block_view(found.part),
+                block=entry_block(found.part),
                 args={"spec_id": found.id, "scope": _TREND},
                 surface=conversation.fetch_search,
                 get_data=get_data,
@@ -1928,7 +1928,7 @@ def test_figures_in_current_prices_of_data_held_in_others_by_default_say_so(
 ) -> None:
     state: dict[str, Any] = {ORCHESTRATOR_PRIOR_LEDGER_KEY: {"money_shown": _money(*last)}}
     _decide(state, _US, held)
-    part = Part(_key(_US), _US.id, spec_block_view(_US.part))
+    part = Part(_key(_US), _US.id, entry_block(_US.part))
     money = [PartMoney(part, ShownMoney(unit=_CURRENT_CHOICE), stated=stated)]
 
     said = moved_prices(state, money)
@@ -1941,7 +1941,7 @@ def test_new_prices_after_an_answer_in_several_units_name_none_of_them_as_the_la
     state = {
         ORCHESTRATOR_PRIOR_LEDGER_KEY: {"money_shown": _money(_CONSTANT_2024, _SERVED_CURRENT)}
     }
-    part = Part(_key(_US), _US.id, spec_block_view(_US.part))
+    part = Part(_key(_US), _US.id, entry_block(_US.part))
 
     (said,) = moved_prices(state, [PartMoney(part, ShownMoney(unit=_CONSTANT_2022))])
 
@@ -1983,7 +1983,7 @@ async def test_a_card_change_leaves_a_default_it_cannot_read_to_be_refused() -> 
     unread = {"source": "default", "unit": {"currency": "USD", "prices": "real"}}
     _decide(conversation.state, _US, unread)
 
-    read = PartRead(_US.id, block=spec_block_view(_US.part))
+    read = PartRead(_US.id, block=entry_block(_US.part))
     hold_edited_unit(conversation.state, read, _CURRENT_CHOICE)
 
     assert _decision_of(conversation.state, _US) == unread
@@ -2737,7 +2737,7 @@ def test_kept_prices_are_said_to_follow_the_last_ones_only_where_the_rule_kept_t
         _decide(state, _US, _BY_USER)
     if by_whom == "edit":
         EDITED_PRICES_SLOT.write(state, {_key(_US): _IN_2022})
-    part = Part(_key(_US), _US.id, spec_block_view(dataset.part))
+    part = Part(_key(_US), _US.id, entry_block(dataset.part))
     money = PartMoney(part, ShownMoney(unit=_CONSTANT_2022), stated=by_whom == "read")
 
     assert len(moved_prices(state, [money])) == (by_whom == "rule")
@@ -2752,7 +2752,7 @@ def test_new_prices_are_compared_with_those_of_an_earlier_answer(
 ) -> None:
     """The reader has seen none of the figures this turn fetched before."""
     state: dict[str, Any] = {ORCHESTRATOR_PRIOR_LEDGER_KEY: {"money_shown": _money(*earlier)}}
-    part = Part(_key(_US), _US.id, spec_block_view(_US.part))
+    part = Part(_key(_US), _US.id, entry_block(_US.part))
     shown = _CURRENT_CHOICE if earlier else _IN_2024
     show_money(state, [PartMoney(part, ShownMoney(unit=shown))])
 
@@ -3593,7 +3593,7 @@ def _v2_read(*, identity: Mapping[str, Any] | None = None) -> _PlanRead:
             },
         ],
     }
-    block = spec_block_view(part_json)
+    block = entry_block(part_json)
     source = source_from_spec_block(block)
     if identity is not None:
         source = source.model_copy(update={"identity": dict(identity)})

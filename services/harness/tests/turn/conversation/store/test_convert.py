@@ -158,7 +158,9 @@ def _strings_and_keys(value: Any) -> list[str]:
 
 def _blocks(value: Any) -> list[_Json]:
     if isinstance(value, dict):
-        own = [value] if "spec_id" in value and "resolved" in value else []
+        own = (
+            [value] if "spec_id" in value and {"resolved", ANSWER_ENTRY_KEY} & value.keys() else []
+        )
         return [*own, *(b for member in value.values() for b in _blocks(member))]
     if isinstance(value, list | tuple):
         return [b for member in value for b in _blocks(member)]

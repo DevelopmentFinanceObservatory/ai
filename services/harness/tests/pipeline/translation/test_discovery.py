@@ -2438,7 +2438,6 @@ def test_resolved_spec_is_the_block_of_a_definite_part_naming_the_spec_id_keepin
     block = resolved_spec(_KENYA_PART, spec_id=SPEC_KENYA)
 
     assert block["spec_id"] == SPEC_KENYA
-    assert block["resolved"]["rendered_sentence"] == _KENYA_PART["sentence"]
     assert block[ANSWER_ENTRY_KEY] == _KENYA_PART
 
 

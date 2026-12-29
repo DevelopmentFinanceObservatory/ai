@@ -29,7 +29,7 @@ that reads the dataset reads them again.
 The described part is the dataset as stored, which no words of the planner's chose: it
 has no word roles and marks no axis as the planner's, as a dataset handed over from
 Search does. Each version 1 block becomes that part's block
-(`harness.plan.search.answer.spec_block_view`), keeping the old block's record of the
+(`harness.plan.search.answer.entry_block`), keeping the old block's record of the
 search that served it (`harness.plan.state.standing.SHOWING_KEYS`); each version 1
 identity becomes the imported definition; and every structured occurrence of the
 version 1 id, as a value or a map key, becomes the `/v2` id, except in a frame pair.
@@ -140,7 +140,7 @@ from harness.plan.search.alternatives import (
     SWITCHED,
     settled_alternatives,
 )
-from harness.plan.search.answer import spec_block_view
+from harness.plan.search.answer import entry_block
 from harness.plan.search.dataset_definition import (
     APIS_UNAVAILABLE,
     CURRENCY_OFFER_UNREAD,
@@ -1016,7 +1016,7 @@ class _Moves:
         """The block of the part `spec_id` was imported to, keeping `block`'s record of
         the search that served it."""
         part = self.imported[spec_id].part
-        view = spec_block_view(part)
+        view = entry_block(part)
         kept = {key: self.value(block[key]) for key in SHOWING_KEYS if key in block}
         return {**view, **kept}
 
@@ -1043,7 +1043,7 @@ def _stored_options(part: Mapping[str, Any], scope: Mapping[str, Any]) -> dict[s
     for step in scope.get("ledger") or ():
         if isinstance(step, Mapping) and isinstance(step.get("axis"), str):
             settled[step["axis"]] = SWITCHED
-    options = settled_alternatives({**spec_block_view(part), SETTLED_AXES_BLOCK_KEY: settled})
+    options = settled_alternatives({**entry_block(part), SETTLED_AXES_BLOCK_KEY: settled})
     return options.model_dump(mode="json", exclude_none=True) if options is not None else None
 
 

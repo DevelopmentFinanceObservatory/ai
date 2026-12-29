@@ -119,7 +119,7 @@ from harness.plan.model.phrasing import CONSTANT_PRICES, CURRENT_PRICES
 from harness.plan.model.plan import Plan as PlannerPlan
 from harness.plan.model.plan import plan_revision
 from harness.plan.model.requirements import DatasetRequirement, Entity, GrowthRequirement
-from harness.plan.search.answer import spec_block_view
+from harness.plan.search.answer import entry_block
 from harness.plan.state.plan_slots import dataset_window
 from harness.plan.terms.operations import GrowthOperation, RetrieveOperation, Translation
 from harness.plan.terms.records import Period
@@ -11841,7 +11841,7 @@ async def test_a_count_chip_fetches_the_other_count_as_the_answer_fetched_it() -
     pins = _pin_sources(
         [SearchReading.model_validate(r) for r in ledger["readings"]],
         [gross],
-        blocks={gross: spec_block_view(gross_part)},
+        blocks={gross: entry_block(gross_part)},
         earlier=(),
         warnings={},
     )

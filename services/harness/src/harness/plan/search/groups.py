@@ -19,7 +19,7 @@ logger = logging.getLogger(__name__)
 
 
 ANSWER_ENTRY_KEY = "_answer_entry"
-"""The block key `harness.plan.search.answer.spec_block_view` keeps the `/v2` part or
+"""The block key `harness.plan.search.answer.entry_block` keeps the `/v2` part or
 candidate under, whole."""
 
 

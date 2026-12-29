@@ -26,7 +26,7 @@ from harness.db import migrate, plan_rewrite, price_key_rewrite
 from harness.db.conversion import Conversion, ConversionOutcome, Recorded, StoredValues
 from harness.db.price_key_rewrite import Mode, old_part_key, wired_convert
 from harness.pipeline.evidence import series
-from harness.plan.search.answer import spec_block_view
+from harness.plan.search.answer import entry_block
 from harness.turn.conversation.store.serialize import KEY_TURN_PRICE_DECISIONS
 from harness.turn.slots.keys import ORCHESTRATOR_PRICE_DECISIONS_KEY, ORCHESTRATOR_PRIOR_LEDGER_KEY
 from sqlalchemy import text
@@ -131,7 +131,7 @@ _USER: Final[_Json] = {"unit": {"currency": "USD", "prices": "constant"}, "sourc
 
 def _v2_view(spec_id: str) -> _Json:
     part = us_total_part(spec_id)
-    return spec_block_view(part)
+    return entry_block(part)
 
 
 _OLD_V1: Final = old_part_key(_V1, block=_DAC2A)
@@ -449,7 +449,7 @@ async def test_a_conversion_moves_a_version_1_decision_to_its_v2_part_key(
         imported.id,
         Recorded(
             imported.id,
-            blocks=(spec_block_view(part),),
+            blocks=(entry_block(part),),
             definitions=(dict(imported.definition),),
         ),
     )

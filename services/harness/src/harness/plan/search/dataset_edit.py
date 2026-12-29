@@ -30,7 +30,7 @@ from common.mcp.refusal import fenced_alternatives, fenced_detail
 from pydantic import ValidationError
 
 from harness.plan.search.alternatives import DatasetWhole
-from harness.plan.search.answer import spec_block_view
+from harness.plan.search.answer import entry_block
 from harness.plan.search.dataset_definition import (
     APIS_UNAVAILABLE,
     DefinitionNotReadError,
@@ -184,7 +184,7 @@ async def described_count(count: str, offered: Mapping[str, Any]) -> Mapping[str
 
 async def described_count_block(count: str) -> Mapping[str, Any] | None:
     """The block of `count`, another count a part offers: the route 4 part describing its
-    dataset, as a block states it (`spec_block_view`); `None` where dfo-apis describes
+    dataset, as a block states it (`entry_block`); `None` where dfo-apis describes
     none. Its definition is the reader's to read (`harness.tools.fetch`)."""
     try:
         answer = await _described(count)
@@ -192,7 +192,7 @@ async def described_count_block(count: str) -> Mapping[str, Any] | None:
         logger.info("count %s not described: code=%s: %s", count, exc.code, exc)
         return None
     part = answer["parts"][0]
-    return spec_block_view(part)
+    return entry_block(part)
 
 
 class WholeAnswer(NamedTuple):

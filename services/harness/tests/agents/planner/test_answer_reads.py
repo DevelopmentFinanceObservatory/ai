@@ -39,7 +39,7 @@ from harness.plan.search.alternatives import (
     answered_part,
     part_alternatives,
 )
-from harness.plan.search.answer import block_source, dataset_id, offered_block_view, spec_block_view
+from harness.plan.search.answer import block_source, dataset_id, entry_block
 from harness.plan.search.scope_choices import planner_axes
 from harness.plan.state.plan_slots import (
     PIN_SOURCES_SLOT,
@@ -204,7 +204,7 @@ def test_a_v2_pin_states_a_scope_decision_per_rule_axis_with_other_options() -> 
 def test_an_axis_a_switch_moved_is_the_users_choice_on_the_plan() -> None:
     part = _scenario_part("choose-part-by-mention.exchanges_1")
     spec_id = part["dataset"]["id"]
-    block = {**spec_block_view(part), SETTLED_AXES_BLOCK_KEY: {"provider": SWITCHED}}
+    block = {**entry_block(part), SETTLED_AXES_BLOCK_KEY: {"provider": SWITCHED}}
 
     decisions = scope_choice_decisions({spec_id: PinSource(block=block, settled=True)})
 
@@ -217,7 +217,7 @@ def test_an_axis_a_switch_moved_is_the_users_choice_on_the_plan() -> None:
 def test_a_basis_the_user_chose_claims_no_choice_of_the_prices_in_its_label(how: str) -> None:
     part = _scenario_part("choose-part-by-mention.exchanges_1")
     spec_id = part["dataset"]["id"]
-    block = {**spec_block_view(part), SETTLED_AXES_BLOCK_KEY: {"measure_basis": how}}
+    block = {**entry_block(part), SETTLED_AXES_BLOCK_KEY: {"measure_basis": how}}
 
     decisions = scope_choice_decisions({spec_id: PinSource(block=block, settled=True)})
 
@@ -294,7 +294,7 @@ def test_a_shown_part_reads_with_the_rows_its_block_binds() -> None:
     row = BoundEntity(
         identity="DACCountries", text="DAC countries", role="from", refs=("dc/g/DACCountries",)
     )
-    block = {**spec_block_view(part), "_bound_refs": [row.model_dump(mode="json")]}
+    block = {**entry_block(part), "_bound_refs": [row.model_dump(mode="json")]}
     shown = {spec_id: PinSource(block=block, answer=dict(part), settled=True)}
 
     source = SourceReadings.of_shown(shown).get(spec_id)
@@ -520,8 +520,8 @@ def test_a_definite_part_states_its_scope_and_an_entry_it_offers_does_not() -> N
     (part,) = answer["parts"]
     entry = {"dataset": dict(part["dataset"])}
 
-    assert SCOPE_UNREAD_BLOCK_KEY not in scope_unread(spec_block_view(part))
-    assert scope_unread(offered_block_view(entry))[SCOPE_UNREAD_BLOCK_KEY]
+    assert SCOPE_UNREAD_BLOCK_KEY not in scope_unread(entry_block(part))
+    assert scope_unread(entry_block(entry))[SCOPE_UNREAD_BLOCK_KEY]
 
 
 async def test_a_candidate_pin_is_read_by_describing_its_dataset() -> None:
@@ -531,7 +531,7 @@ async def test_a_candidate_pin_is_read_by_describing_its_dataset() -> None:
     in its block, unmarked, held with that definition."""
     candidate_id = f"spec_{'c' * 32}"
     entry = {"dataset": {"id": candidate_id, "href": f"/v2/datasets/{candidate_id}"}}
-    block = scope_unread(offered_block_view(entry))
+    block = scope_unread(entry_block(entry))
     described = json.loads(json.dumps(_definite(stated_drop=False)))
     (part,) = described["parts"]
     part["dataset"] = dict(entry["dataset"])

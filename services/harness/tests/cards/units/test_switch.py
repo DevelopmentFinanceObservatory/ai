@@ -14,7 +14,7 @@ from common.mcp.meta_keys import SEARCH_ANSWER_META_KEY
 from harness.cards.units.series import Refused, Served, resolve_series, unit_edit
 from harness.cards.units.switch import UnitRefused, UnitResubmitted, resubmit_unit, scope_years
 from harness.pipeline.surface.tool_surface import ProgressCallback, ToolCallResult
-from harness.plan.search.answer import spec_block_view
+from harness.plan.search.answer import entry_block
 from harness.plan.search.dataset_definition import (
     ENGINE_SENTENCES,
     held_currency_map,
@@ -73,7 +73,7 @@ def _offering(*alternatives: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def _block(part: Mapping[str, Any]) -> dict[str, Any]:
-    return spec_block_view(part)
+    return entry_block(part)
 
 
 def _route_5_body(arguments: Mapping[str, Any]) -> dict[str, Any]:

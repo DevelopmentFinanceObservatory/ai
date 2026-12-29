@@ -59,7 +59,7 @@ from harness.plan.search.alternatives import (
     part_held,
     settled_after_edit,
 )
-from harness.plan.search.answer import dataset_id, spec_block_view
+from harness.plan.search.answer import dataset_id, entry_block
 from harness.plan.search.scope_choices import planner_axes
 from harness.plan.state.held_plan import load_plan
 from harness.plan.state.plan_slots import WINDOWED_PINS_SLOT
@@ -417,7 +417,7 @@ class PinRead:
 
 
 def block_spec_id(block: Mapping[str, Any]) -> str | None:
-    """The dataset id a spec block names (`harness.plan.search.answer.spec_block_view`)."""
+    """The dataset id a spec block names (`harness.plan.search.answer.entry_block`)."""
     spec_id = block.get("spec_id")
     return spec_id if isinstance(spec_id, str) else None
 
@@ -532,5 +532,5 @@ def resolve_pin(
         "stated" if switches else "default",
         rows,
         tags=_tags(alternatives, settled),
-        block=spec_block_view(part),
+        block=entry_block(part),
     )

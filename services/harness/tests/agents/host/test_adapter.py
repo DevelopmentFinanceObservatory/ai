@@ -96,7 +96,7 @@ from harness.plan.model.requirements import (
 )
 from harness.plan.model.text import CUT_MARKER, MAX_QUESTION_CHARS
 from harness.plan.search.alternatives import SETTLED_AXES_BLOCK_KEY, SWITCHED, DatasetWhole
-from harness.plan.search.answer import spec_block_view
+from harness.plan.search.answer import entry_block
 from harness.plan.search.scope_choices import option_axis
 from harness.plan.state.held_plan import decision_pick, load_plan, save_plan
 from harness.plan.state.plan_slots import (
@@ -3281,7 +3281,7 @@ async def _opened_on_the_reading() -> _ToolContext:
     part = described(_AID_BLOCK)
     harness = PlannerHarness(
         {
-            ORCHESTRATOR_SPECS_KEY: {_AID_SPEC: spec_block_view(part)},
+            ORCHESTRATOR_SPECS_KEY: {_AID_SPEC: entry_block(part)},
             ORCHESTRATOR_DEFINITIONS_KEY: {_AID_SPEC: definition_of(_AID_BLOCK)},
             ORCHESTRATOR_SEARCHES_KEY: [reading],
         }
@@ -3894,7 +3894,7 @@ def test_a_revision_names_a_pin_by_the_block_it_is_held_in(
     dataset the planner was shown that alignment also compiled another input
     onto, an average say, the block it was shown with, not the compile's."""
     part = _settled_for(HEALTH, "health")
-    block = spec_block_view(part)
+    block = entry_block(part)
     state: dict[str, Any] = {}
     pinned = HEALTH
     if held == "earlier_turn":
@@ -3918,7 +3918,7 @@ def test_a_revision_names_a_pin_by_the_block_it_is_held_in(
             {HEALTH: PinSource(block=block, answer=part, settled=True)},
         )
         averaged = _settled_for(HEALTH, "average health aid")
-        compiled = spec_block_view(averaged)
+        compiled = entry_block(averaged)
         save_aligned_pin(
             cast(SessionState, state),
             AlignedPin(

@@ -21,7 +21,7 @@ from harness.graph.nodes.seed import chip_fetch
 from harness.graph.nodes.switch import SCOPE_CHOICE_NOT_APPLIED
 from harness.pipeline.contracts import HarnessCode, reading_facts
 from harness.pipeline.surface.tool_surface import ProgressCallback
-from harness.plan.search.answer import spec_block_view
+from harness.plan.search.answer import entry_block
 from harness.tools.build import build_orchestrator_tools
 from harness.turn.slots.frames import frame_id_for
 from harness.turn.slots.keys import (
@@ -107,7 +107,7 @@ async def _chip_turn(
     scope = _hashed_scope()
     pin = scope["compiled"]["spec_id"]
     part = search.datasets[pin].part
-    block = spec_block_view(part)
+    block = entry_block(part)
     reading = SearchReading.from_part(
         {"variable": "health aid", "status": "definite", "spec_id": pin, **reading_facts(block)}
     ).model_dump(mode="json")

@@ -14,7 +14,8 @@ from __future__ import annotations
 from typing import Any
 
 from harness.cards.units.price_decisions import decided, part_key
-from harness.plan.search.answer import spec_block_view
+from harness.plan.search.answer import entry_block
+from harness.plan.search.envelope import ANSWER_ENTRY_KEY
 from harness.plan.state.plan_slots import PIN_SOURCES_SLOT, PinSource
 from harness.studio.edit import gate
 from harness.studio.edit import reads as reads_
@@ -66,7 +67,7 @@ _FRANCE_KENYA_DEFINITION = identity_v2.made(
 _CURRENT = UnitChoice.model_validate({"currency": "USD", "prices": "current"})
 _PART = us_total_part(_US_TOTAL_ID)
 # US total ODA's `/v2` part as the readers that read blocks hold it.
-_US_TOTAL = spec_block_view(_PART)
+_US_TOTAL = entry_block(_PART)
 _KEY = part_key(
     _US_TOTAL_ID, block=_US_TOTAL, definition_of={_US_TOTAL_ID: US_TOTAL_DEFINITION}.get
 )
@@ -204,7 +205,7 @@ async def test_a_card_change_reads_a_pick_held_under_the_parts_spec_id() -> None
         oda_dataset(
             SPEC,
             _FRANCE_KENYA_DEFINITION,
-            sentence=part["resolved"]["rendered_sentence"],
+            sentence=part[ANSWER_ENTRY_KEY]["sentence"],
             provider="country/FRA",
             years=(1978, 2024),
         )
@@ -251,7 +252,7 @@ async def test_a_card_change_over_another_window_reads_route_5_s_copy_over_it() 
         oda_dataset(
             SPEC,
             _FRANCE_KENYA_DEFINITION,
-            sentence=part["resolved"]["rendered_sentence"],
+            sentence=part[ANSWER_ENTRY_KEY]["sentence"],
             provider="country/FRA",
             years=(1978, 2024),
         )

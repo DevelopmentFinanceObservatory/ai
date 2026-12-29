@@ -8,7 +8,7 @@ from collections.abc import Mapping
 from typing import Any, override
 
 from harness.cards.records.text import SearchReading, WindowReading
-from harness.plan.search.answer import spec_block_view
+from harness.plan.search.answer import entry_block
 from harness.plan.search.dataset_definition import CurrencyOption, currency_items
 from harness.turn.slots.keys import (
     ORCHESTRATOR_CURRENCIES_KEY,
@@ -206,12 +206,12 @@ class UnitSearch(_UnitSearch):
 
     def searched(self, *datasets: str, text: str | None = AID) -> dict[str, Any]:
         """The state a search answered by a part for each of `datasets`, held datasets,
-        leaves on the turn: each part's block (`spec_block_view`), the definition and
+        leaves on the turn: each part's block (`entry_block`), the definition and
         currencies dfo-apis stores for its dataset, and a `definite` reading of it with
         `text` over the years its part covers."""
         held = [self.search.datasets[one] for one in datasets]
         return {
-            ORCHESTRATOR_SPECS_KEY: {one.id: spec_block_view(one.part) for one in held},
+            ORCHESTRATOR_SPECS_KEY: {one.id: entry_block(one.part) for one in held},
             ORCHESTRATOR_DEFINITIONS_KEY: {one.id: dict(one.definition) for one in held},
             ORCHESTRATOR_CURRENCIES_KEY: {
                 one.id: currency_items(

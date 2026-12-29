@@ -90,7 +90,7 @@ from harness.plan.model.requirements import (
     UnsupportedOperation,
     WholeOf,
 )
-from harness.plan.search.answer import spec_block_view
+from harness.plan.search.answer import entry_block
 from harness.plan.state.plan_slots import DECLINE_REASONS_STATE_KEY, PLAN_STATE_KEY, PinSource
 from harness.plan.terms.records import (
     AmbiguousEntityReading,
@@ -5097,7 +5097,7 @@ def _ids_block() -> dict[str, Any]:
             "origin": "provider_reported",
         }
     ]
-    return spec_block_view(part)
+    return entry_block(part)
 
 
 @pytest.mark.parametrize(

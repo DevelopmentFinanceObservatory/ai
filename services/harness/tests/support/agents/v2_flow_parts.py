@@ -16,7 +16,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
-from harness.plan.search.answer import spec_block_view
+from harness.plan.search.answer import entry_block
 from harness.plan.search.part_reads import asked_rows
 from harness.plan.state.plan_slots import PinSource
 from testkit import identity_v2
@@ -59,7 +59,7 @@ class FlowDataset:
         holding the rows the question's words bound (`_bound_refs`), as a search's
         digest holds them (`harness.pipeline.answer_digest`)."""
         part = self.part
-        block = spec_block_view(part)
+        block = entry_block(part)
         if rows := asked_rows(block):
             block["_bound_refs"] = [row.model_dump(mode="json") for row in rows]
         return PinSource(

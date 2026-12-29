@@ -34,7 +34,7 @@ from harness.pipeline.surface.tool_surface import FixtureSurface, ToolCallResult
 from harness.plan.model.decisions import PlanStatus
 from harness.plan.model.plan import Plan
 from harness.plan.model.requirements import DatasetRequirement
-from harness.plan.search.answer import spec_block_view
+from harness.plan.search.answer import entry_block
 from harness.plan.state.held_plan import load_plan, save_plan
 from harness.plan.state.plan_slots import PIN_SOURCES_SLOT, PinSource
 from harness.plan.state.slot import SessionState
@@ -377,7 +377,7 @@ def _pinned_plan(plan: Plan) -> tuple[Plan, DatasetRequirement, dict[str, PinSou
     # The blocks of the `/v2` parts route 4 describes each dataset with, listing its
     # scope choices as scope alternatives (`described`).
     blocks = {
-        spec_id: spec_block_view(part)
+        spec_id: entry_block(part)
         for spec_id, choices in ((_SPEC, scope), (_SPEC_NEW, switched))
         for part in [described({"spec_id": spec_id, "resolved": {"scope_choices": choices}})]
     }

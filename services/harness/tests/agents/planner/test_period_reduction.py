@@ -67,7 +67,7 @@ from harness.plan.model.requirements import (
     whole_history_split,
 )
 from harness.plan.model.text import MAX_PLAN_RECORD_CHARS
-from harness.plan.search.answer import spec_block_view
+from harness.plan.search.answer import entry_block
 from harness.plan.shapes.rules import VALUE_KEPT_SPAN_PAIRS
 from harness.plan.state.held_plan import load_plan, save_plan
 from harness.plan.state.plan_slots import (
@@ -1385,7 +1385,7 @@ def _shown_every_year(spec_id: str, definition: dict[str, Any]) -> PinSource:
         "sentence": "Annual ODA from 1990 to 2024",
         "coverage": {"kind": "exact", "from": 1990, "to": 2024, "rows": 35},
     }
-    return PinSource(block=spec_block_view(part), answer=part, definition=definition)
+    return PinSource(block=entry_block(part), answer=part, definition=definition)
 
 
 _EVERY_YEAR_HELD = _every_year("NetODA")

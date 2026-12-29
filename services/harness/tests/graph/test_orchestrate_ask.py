@@ -30,7 +30,7 @@ from harness.plan.model.decisions import Decision, DecisionFixes, ResolvedBy
 from harness.plan.model.plan import Plan
 from harness.plan.model.requirements import DatasetRequirement, Entity, Unit
 from harness.plan.search import dataset_edit
-from harness.plan.search.answer import spec_block_view
+from harness.plan.search.answer import entry_block
 from harness.plan.search.dataset_edit import DescribedAnswer, EditNotAppliedError
 from harness.plan.terms.records import Period
 from harness.turn.loop import Outcome
@@ -609,7 +609,7 @@ async def test_a_candidate_picked_is_a_reading_the_planner_reads(
     search = UnitSearch()
     state = search.searched()
     state[ORCHESTRATOR_SPECS_KEY] = {
-        FK_GROSS: spec_block_view({"dataset": {"id": FK_GROSS}, "sentence": "gross"})
+        FK_GROSS: entry_block({"dataset": {"id": FK_GROSS}, "sentence": "gross"})
     }
     described: list[str] = []
 
