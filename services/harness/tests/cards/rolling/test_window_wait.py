@@ -71,9 +71,7 @@ async def test_a_window_read_that_runs_long_is_refused_and_answers_the_repeat(
         await reset_record_lookup()
 
     assert withheld.value.code == "service_unavailable"
-    assert card_withheld_words(withheld.value)["message"] == WINDOW_PENDING_MESSAGE, (
-        WINDOW_UNKNOWN_MESSAGE
-    )
+    assert card_withheld_words(withheld.value)["message"] == WINDOW_PENDING_MESSAGE
     assert repeated == _INTENT
     assert asked == [f"/v2/datasets/{_SPEC}"]
 

@@ -168,6 +168,32 @@ async def test_a_chart_of_a_frame_whose_record_went_unread_calls_no_child() -> N
     assert executor.calls == []
 
 
+async def _edited(
+    view: Any, card: dict[str, Any], change: dict[str, Any], record: CardRecord
+) -> decide.EditDecided:
+    """Studio's `change` of the stored `card`, drawn over the frame `view` describes."""
+    retyped = "type" in change
+    draft = {**card, **change} if retyped else change
+    edit = await decide.decided_edit(
+        _NoCalls(),  # ty: ignore[invalid-argument-type] -- an edit that makes no call
+        component_id="cmp_1",
+        stored=card,
+        edit=decide.drafted_edit(
+            card,
+            patch=None if retyped else draft,
+            recreate=draft if retyped else None,
+            record=record,
+        ),
+        drafted=draft,
+        recreate=retyped,
+        viewed={"outcome": "ok", "view": view},
+        write_deadline_s=60.0,
+        record=record,
+    )
+    assert isinstance(edit, decide.EditDecided), edit
+    return edit
+
+
 async def test_a_user_who_removes_a_charts_order_gets_none_until_they_pick_one(
     held: Hold, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -183,36 +209,47 @@ async def test_a_user_who_removes_a_charts_order_gets_none_until_they_pick_one(
     stored = _write_of(executor)["intent"]
     view = _view(members, coverage=["2022", "2022"]).structured_content
 
-    async def edited(
-        card: dict[str, Any], change: dict[str, Any], record: CardRecord
-    ) -> decide.EditDecided:
-        retyped = "type" in change
-        draft = {**card, **change} if retyped else change
-        edit = await decide.decided_edit(
-            _NoCalls(),  # ty: ignore[invalid-argument-type] -- an edit that makes no call
-            component_id="cmp_1",
-            stored=card,
-            edit=decide.drafted_edit(
-                card,
-                patch=None if retyped else draft,
-                recreate=draft if retyped else None,
-                record=record,
-            ),
-            drafted=draft,
-            recreate=retyped,
-            viewed={"outcome": "ok", "view": view},
-            write_deadline_s=60.0,
-            record=record,
-        )
-        assert isinstance(edit, decide.EditDecided), edit
-        return edit
-
-    removed = await edited(stored, {"order": None}, NO_RECORD)
+    removed = await _edited(view, stored, {"order": None}, NO_RECORD)
     assert "order" not in removed.written
     assert removed.record.chosen_order == "unordered"
 
-    retyped = await edited(
-        removed.written, {"type": "table"}, CardRecord.from_json(removed.record.as_json())
+    retyped = await _edited(
+        view, removed.written, {"type": "table"}, CardRecord.from_json(removed.record.as_json())
     )
     assert "order" not in retyped.written
     assert retyped.record.chosen_order == "unordered"
+
+
+async def test_a_recut_card_with_no_record_states_the_new_cut_in_place_of_its_own(
+    held: Hold, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A card stored before DFO kept what its title states of its cut. Its title's end is read
+    as DFO's own where it states the cut the card's members and period make. Any other title
+    is its user's, whole, and gains the new cut."""
+    await held(DEU, _growing(_OVER, ["2022"]))
+    _plan(monkeypatch, None)
+    _, executor = await _ranked_bar(_OVER)
+    stored = _write_of(executor)["intent"]
+    view = _view(_OVER, coverage=["2022", "2022"]).structured_content
+    unnamed = {key: value for key, value in stored["select"].items() if key != "financingProvider"}
+    recut = {
+        "type": "bar_chart",
+        "select": unnamed,
+        "order": {"by": "value", "direction": "ascending"},
+    }
+    fewer = {"select": {**stored["select"], "financingProvider": _OVER[:2]}}
+    now = f"({_CAP} smallest of {len(_OVER)} in 2022)"
+
+    own = {**stored, "title": f"Aid by donor ({_CAP} largest of {len(_OVER)} in 2022)"}
+    retitled = await _edited(view, own, recut, NO_RECORD)
+    assert retitled.written["title"] == f"Aid by donor {now}"
+    assert retitled.record.title is not None
+    assert retitled.record.title.subject == "Aid by donor"
+
+    users = "Aid by donor (24 largest of 53 in 2024)"
+    titled = {**stored, "title": users}
+    gained = await _edited(view, titled, recut, NO_RECORD)
+    assert gained.written["title"] == f"{users} {now}"
+    assert gained.record.title is not None
+    kept = await _edited(view, titled, fewer, NO_RECORD)
+    assert (kept.written["title"], kept.record.title) == (users, None)
