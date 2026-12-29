@@ -212,21 +212,23 @@ async def _run_message_turn(
 
 def _proposes_a_failed_step_again(frames: Sequence[dict[str, Any]]) -> bool:
     """Whether the plan card `frames` ends on holds a step that failed earlier in them,
-    the same but for its id."""
+    it and every step before it the same but for their ids. A step's arguments do not say
+    which step feeds it, so a changed earlier step may give it other data."""
     if not frames or frames[-1]["event"] != "plan.proposed":
         return False
 
-    def content(step: dict[str, Any]) -> dict[str, Any]:
-        return {key: value for key, value in step.items() if key != "id"}
+    def upto(steps: list[dict[str, Any]]) -> dict[str, list[dict[str, Any]]]:
+        contents = [{key: value for key, value in step.items() if key != "id"} for step in steps]
+        return {step["id"]: contents[: at + 1] for at, step in enumerate(steps)}
 
-    card: dict[str, dict[str, Any]] = {}
+    card: dict[str, list[dict[str, Any]]] = {}
     failed = []
     for frame in frames[:-1]:
         if frame["event"] == "plan.proposed":
-            card = {step["id"]: content(step) for step in frame["steps"]}
+            card = upto(frame["steps"])
         elif frame["event"] == "activity.step" and frame["status"] == "failed":
             failed.append(card.get(frame.get("plan_step_id") or ""))
-    return any(content(step) in failed for step in frames[-1]["steps"])
+    return any(steps in failed for steps in upto(frames[-1]["steps"]).values())
 
 
 def _elicitation_reply(
@@ -480,11 +482,6 @@ async def run_case(
         except Exception as error:  # any failure fails the case, whose other checks still run
             contract.append(f"turn {index}: what its sources calls answered went unread: {error!r}")
             facts = SourceFacts()
-        contract += [
-            f"turn {index}: it read the documentation of {label!r}, which the catalogue "
-            "does not list, so its dates went unread"
-            for label in facts.unread
-        ]
         turn_sources.append(facts)
         faults, _, stated = _reply_faults(
             turn, turn_frames, before=canvas_log, sources=turn_sources
@@ -503,6 +500,16 @@ async def run_case(
             all_frames, complete_conversation=True, stated=turn_stated, sources=turn_sources
         )
         if not any(violation.startswith(f"turn {index}: ends on ") for index in declined)
+    ]
+    # Why a true date may be among the numbers a turn's reply is faulted for.
+    contract += [
+        f"turn {index}: it read the documentation of {label!r}, which the catalogue "
+        "does not list, so its dates went unread"
+        for index, facts in enumerate(turn_sources, start=1)
+        for label in facts.unread
+        if any(
+            violation.startswith(f"turn {index}: message.complete cites") for violation in contract
+        )
     ]
     return {
         "frames": all_frames,

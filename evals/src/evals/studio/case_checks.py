@@ -310,8 +310,9 @@ _SYSTEM_STOPS = _system_stops()
 
 def no_plan_step_stopped_by_the_system(evidence: Evidence) -> list[str]:
     """No step of an approved plan stops on a fault of the system, on data it
-    found and cannot calculate with, or on a failure no cause is given for. For a case whose question it can answer
-    whole, so such a stop is a fault however well the reply explains it."""
+    found and cannot calculate with, on a call written in a form the system could not run,
+    or on a failure no cause is given for. For a case whose question it can answer whole,
+    so such a stop is a fault however well the reply explains it."""
     return [
         f"turn {number}: plan step {frame['label']!r} stopped: {frame['detail']}"
         for number, turn in enumerate(evidence.turn_frames, start=1)

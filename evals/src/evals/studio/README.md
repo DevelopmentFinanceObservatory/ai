@@ -98,8 +98,9 @@ that record:
 - `no_repeated_failed_step` reads frames only, so it also runs live: a failed plan
   step does not fail again with the same tool, label and outcome text.
 - `no_plan_step_stopped_by_the_system` reads frames only too: no step of an approved
-  plan stops on a fault of the system, on data it found and cannot calculate with, or on
-  a failure no cause is given for. It knows such a stop by the sentences the harness
+  plan stops on a fault of the system, on data it found and cannot calculate with, on
+  a call written in a form the system could not run, or on a failure no cause is given
+  for. It knows such a stop by the sentences the harness
   gives those failure codes.
   It is for a question the system can answer whole.
 
@@ -149,13 +150,16 @@ catalogue again, and the documentation the turn read, through data-mcp in proces
 at `DFO_APIS_URL`. That has to be the dfo-apis the harness reads, with the service
 principals data-mcp needs, and `just eval-studio` sets it to the address
 `just studio-live` uses. A read that fails is a contract violation, and so is a
-documentation read of a dataset the catalogue does not list. Then these ground, and
+documentation read of a dataset the catalogue does not list, in a turn whose reply
+states a number nothing grounds. Then these ground, and
 nothing else the catalogue holds does:
 
 - the first or last year of a dataset, written as no amount, in a block that names it: a
   paragraph, a table row, or a list item with what is indented under it. A block that
   names several datasets grounds the years of each. A heading, or a line that is only a
-  name, counts for the block after it, or for each entry of the list or table after it.
+  name, counts for the block after it, or for each entry of the list or table after it,
+  and a heading for the headings below it in level. A paragraph that ends in a colon
+  counts for the list or table right after it.
   A dataset is named by its label, by the label without its bracketed part, or by the
   acronym in brackets ("IDS"), where one dataset only has that short name;
 - a whole date its documentation states, after its name and before the next name;

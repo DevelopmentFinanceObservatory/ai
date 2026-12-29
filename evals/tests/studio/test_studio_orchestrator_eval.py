@@ -502,24 +502,30 @@ async def test_an_xfail_marker_excuses_only_the_misses_it_was_written_for(
     assert (record["status"], passed) == (status, clean)
 
 
-def _plan_segment(version: int, *, years: str) -> list[dict[str, Any]]:
-    step = {"id": f"s{version}", "label": "Fetch", "args": {"years": years}}
+def _plan_segment(version: int, *, years: str, fetch: str = "aid") -> list[dict[str, Any]]:
+    first = {"id": f"f{version}", "label": "Fetch", "args": {"dataset": fetch}}
+    step = {"id": f"s{version}", "label": "Rank", "args": {"years": years}}
     return [
         {
             "event": "plan.proposed",
             "interrupt_id": f"int_{version}",
             "version": version,
-            "steps": [step],
+            "steps": [first, step],
         }
     ]
 
 
 @pytest.mark.parametrize(
-    ("third", "failed", "named"),
-    [("2000-2023", True, True), ("2010-2020", True, False), ("2000-2023", False, False)],
+    ("third", "fetch", "failed", "named"),
+    [
+        ("2000-2023", "aid", True, True),
+        ("2010-2020", "aid", True, False),
+        ("2000-2023", "debt", True, False),
+        ("2000-2023", "aid", False, False),
+    ],
 )
 async def test_a_failed_step_proposed_again_past_the_decisions_is_named_with_what_follows(
-    monkeypatch: pytest.MonkeyPatch, third: str, failed: bool, named: bool
+    monkeypatch: pytest.MonkeyPatch, third: str, fetch: str, failed: bool, named: bool
 ) -> None:
     """Only a card that proposes the failed step unchanged is named, with the ending on
     it; the turn's other misses are not."""
@@ -531,7 +537,7 @@ async def test_a_failed_step_proposed_again_past_the_decisions_is_named_with_wha
     segments = [
         _plan_segment(1, years="2000-2023"),
         [ran(1), *_plan_segment(2, years="2000-2023")],
-        [ran(2), *_plan_segment(3, years=third)],
+        [ran(2), *_plan_segment(3, years=third, fetch=fetch)],
     ]
 
     async def stream_frames(*_: Any) -> list[dict[str, Any]]:
@@ -1201,11 +1207,19 @@ _SOURCES = source_facts.SourceFacts(
         ("The UNFCCC Biennial Transparency Reports cover 1970 to 2022.", ["1970"]),
         (f"{_IDS} is annual.\n- Kenya Census (1970-2033)", ["1970", "2033"]),
         (f"DFO holds {_IDS}.\n\nAid peaked in 1970.", ["1970"]),
+        (f"## {_IDS}\n\n## Aid\n\nAid peaked in 1970.", ["1970"]),
+        (f"**{_IDS}**\n\n---\n\nAid peaked in 1970.", ["1970"]),
+        (f"{_IDS} is annual:\n\nAid peaked in 1970.", ["1970"]),
+        # A name that leads a list, and a heading over a lower one.
+        (f"The {_IDS} dataset covers:\n- Years: 1970\u20132033", []),
+        (f"**{_IDS}** (annual):\n\n- Years: 1970\u20132033", []),
+        (f"## {_IDS}\n\n### Coverage\n\n1970 to 2033.", []),
         ("Aid peaked in 1970.", ["1970"]),
         # A true year written as an amount, and an invented count.
         (f"{_IDS} holds $1970 of debt.", ["1970"]),
         (f"{_IDS} holds 1970% more.", ["1970"]),
         (f"{_IDS} holds 1970 million dollars.", ["1970 million"]),
+        (f"{_IDS} holds 1970bn dollars.", ["1970"]),
         (f"{_IDS} holds US$ 1970 of debt.", ["1970"]),
         (f"{_IDS} changed by -1970.", ["1970"]),
         (f"{_IDS} covers 137 countries.", ["137"]),
@@ -1328,9 +1342,12 @@ async def test_every_dataset_under_a_label_is_read_and_a_label_of_none_is_report
     assert unmatched.unread == ("Uganda Census",)
 
 
-async def test_a_documentation_read_of_no_listed_dataset_fails_the_case(
-    monkeypatch: pytest.MonkeyPatch,
+@pytest.mark.parametrize("faulted", [True, False])
+async def test_a_documentation_read_of_no_listed_dataset_is_named_beside_an_ungrounded_number(
+    monkeypatch: pytest.MonkeyPatch, faulted: bool
 ) -> None:
+    ungrounded = "turn 1: message.complete cites number(s) ['27'] with no source"
+
     async def stream_frames(*_: Any) -> list[dict[str, Any]]:
         return [{"event": "done", "seq": 0}]
 
@@ -1338,12 +1355,18 @@ async def test_a_documentation_read_of_no_listed_dataset_fails_the_case(
         return source_facts.SourceFacts(unread=("Uganda Census",))
 
     monkeypatch.setattr(run, "_stream_frames", stream_frames)
-    monkeypatch.setattr(run.checks, "check_transcript", lambda *_, **__: [])
+    monkeypatch.setattr(
+        run.checks, "check_transcript", lambda *_, **__: [ungrounded] if faulted else []
+    )
 
     case = {"turns": [{"message": "q"}]}
     outcome = await run.run_case(None, case, read_sources=read_sources)
 
-    (violation,) = outcome["contract"]
+    if not faulted:
+        assert outcome["contract"] == []
+        return
+    first, violation = outcome["contract"]
+    assert first == ungrounded
     assert violation.startswith("turn 1: ")
     assert "'Uganda Census'" in violation
 

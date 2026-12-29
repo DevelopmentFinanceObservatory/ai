@@ -57,7 +57,7 @@ type Day = tuple[int, int, int | None]
 # scale word after them. A hyphen before them joins a range ("1970-2033"), and is no minus.
 _YEAR = re.compile(
     r"(?<![\d.,$€£])(?<![$€£]\s)(?<!(?<!\w)-)\d{4}"
-    r"(?!\d|[.,]\d|\s?%|\s?(?:per\s?cent|thousand|million|billion|trillion)\b)",
+    r"(?!\d|[.,]\d|\s?%|\s?(?:per\s?cent|thousand|million|billion|trillion|mn|bn|tn)\b)",
     re.IGNORECASE,
 )
 # A count and the word after it, when that is no scale or function word, which would not
@@ -72,7 +72,7 @@ _COUNT = re.compile(
 
 # A line that opens a list item or is a table row, and a heading.
 _ENTRY = re.compile(r"[ \t]*(?:(?:[-*+•]|\d+[.)])[ \t]|\|)")
-_TITLE = re.compile(r"[ \t]*#{1,6}[ \t].*\s*")
+_TITLE = re.compile(r"[ \t]*(?P<level>#{1,6})[ \t].*\s*")
 # What a line that is only a name holds besides it: marks, and the number of a title.
 _MARKS = re.compile(r"[\W_]*(?:\d+[.)][\W_]*)?")
 # A label's own short form: "International Debt Statistics (IDS)".
@@ -226,24 +226,33 @@ def _stated_years(
 ) -> Iterator[int]:
     """Where a block states the first or last year of a dataset it names. A heading, or a
     line that is only a name, names its dataset for the block after it, or for each entry
-    of the list or table after it."""
+    of the list or table after it, and a heading for one below it in level too. A paragraph
+    that ends in a colon names its datasets for the entries right after it."""
     unnamed = message
     for start, end, _ in names:
         unnamed = unnamed[:start] + " " * (end - start) + unnamed[end:]
-    above: set[str] = set()  # the datasets the headings before the block name
-    listing = False
+    above: set[str] = set()  # the datasets the blocks before this one name for it
+    level = 0  # the level of the heading `above` is from, 0 for no heading
+    listing = False  # whether `above` is for list items and table rows alone
     for start, end, entry in _blocks(message):
         if listing and not entry:
             above = set()
         listing = entry
-        labels = above | {label for at, _, label in names if start <= at < end}
+        own = {label for at, _, label in names if start <= at < end}
+        labels = above | own
         ends = {year for label in labels for year in years.get(label, ())}
         for match in _YEAR.finditer(message, start, end):
             if int(match.group()) in ends:
                 yield match.start()
-        if not entry:
-            title = _TITLE.fullmatch(message, start, end) or _MARKS.fullmatch(unnamed, start, end)
-            above = labels if title else set()
+        if entry:
+            continue
+        if title := _TITLE.fullmatch(message, start, end):
+            inner = 0 < level < len(title["level"])
+            above, level = (labels if inner else own), len(title["level"])
+            continue
+        listing = message[start:end].rstrip("*_ \t\r\n").endswith(":")
+        above = own if listing or _MARKS.fullmatch(unnamed, start, end) else set()
+        level = 0
 
 
 def quoted(message: str, facts: SourceFacts) -> set[int]:
