@@ -69,12 +69,14 @@ def typed_node_item(entry: dict[str, Any]) -> dict[str, Any]:
     """The typed Graph item enclosing these recorded node facts."""
     if entry.get("status") == "not_held":
         return {"id": entry["ref"], "status": "not_held"}
-    kind = {"country": "place", "stat_var": "indicator"}.get(entry["kind"], entry["kind"])
+    kind = {"continent": "place", "country": "place", "stat_var": "indicator"}.get(
+        entry["kind"], entry["kind"]
+    )
     return {
         "id": entry["ref"],
         "kind": kind,
         "entity_kind": entry["kind"],
-        "label": entry["label"],
+        "label": entry["label"] or entry["ref"],
         "origin": "base",
         "detail": entry,
     }

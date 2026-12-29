@@ -294,7 +294,7 @@ _IN_PROCESS_TWINS = {
     "calculate": tools_calculate.calculate,
 }
 # The tools that run no verb of their own, so take none of the verbs' flags.
-_NO_VERBS = {"calculate", "resolve_anchor"}
+_NO_VERBS = {"calculate"}
 
 
 # Each registered tool's full definition as a caller lists it. A change to what a

@@ -109,6 +109,100 @@ def test_a_worded_problem_states_what_dfo_apis_said_what_it_offers_and_the_edit(
     assert refusal.retry_mode == RetryMode.CORRECT_AND_RETRY
 
 
+def _refused(code: str, *, tool: str, **members: Any) -> ToolRefusal:
+    """`tool`'s refusal of the `/v2` problem `code`, on a call that maps no pointer."""
+    answered = problem_response(code, **members)
+    exc = UpstreamClient(settings=Settings())._to_upstream_error(answered)
+    return refusal_for_v2_error(exc, tool=tool)
+
+
+@pytest.mark.parametrize("tool", ["search", "download_data"])
+@pytest.mark.parametrize(
+    "code",
+    [
+        "facet_not_available",
+        "default_facet_undefined",
+        "too_many_rows",
+        "rollup_not_summable",
+        "open_role_unavailable",
+        "member_not_resolvable",
+    ],
+)
+def test_a_tool_other_than_get_data_is_told_of_none_of_its_arguments(code: str, tool: str) -> None:
+    message = _refused(code, tool=tool, detail="Why.").message
+
+    assert message == (
+        "«Why.». Call download_data again with format csv or parquet."
+        if (tool, code) == ("download_data", "too_many_rows")
+        else "«Why.». Correct the request, then call again."
+    )
+
+
+@pytest.mark.parametrize(
+    "detail",
+    [
+        "The build needs about 2000001 rows and 3 source requests.",
+        "It enumerates 2400 member(s), and a narrower scope.window does not clear it.",
+        "The member count past the window is unknown, not zero.",
+    ],
+    ids=["rows", "members", "candidates"],
+)
+def test_get_data_over_any_limit_is_told_to_search_for_a_narrower_question(detail: str) -> None:
+    """A scope brings a build under some of the limits behind the code and not under others, so
+    only dfo-apis' detail says what the scope does."""
+    assert _refused("too_many_rows", tool="get_data", detail=detail).message == (
+        f"«{detail}». Search again for a narrower question and use the spec_id it returns."
+    )
+
+
+@pytest.mark.parametrize(
+    ("tool", "pointer", "argument"),
+    [
+        ("get_data", "/input/scope/window", "/scope/window"),
+        ("get_data", "/scope/facets/unit", "/scope/facets/unit"),
+        ("get_data", "/derive/steps/0", None),
+        ("get_data", "/facets/unit", None),
+        ("get_data", "/input", None),
+        ("search", "/input/parts/0/place", "/parts/0/place"),
+        ("search", "/scope/window", None),
+        ("download_data", "/input/format", "/format"),
+        ("download_data", "/input/scope/window", None),
+    ],
+)
+def test_a_pointer_is_named_only_where_it_is_an_argument_of_the_tool(
+    tool: str, pointer: str, argument: str | None
+) -> None:
+    invalid = _refused("request_invalid", tool=tool, detail="Why.", pointer=pointer)
+    worded = _refused("facet_not_available", tool=tool, detail="Why.", pointer=pointer)
+
+    assert worded.fix.get("pointer") == argument
+    if argument is None:
+        assert invalid.message == "The request was invalid: «Why.». Correct the argument and retry."
+        assert invalid.fix["problems"] == ["«Why.»"]
+        assert "This is about" not in worded.message
+    else:
+        assert f"invalid at {argument}: «Why.»" in invalid.message
+        field = argument.strip("/").replace("/", ".")
+        assert invalid.fix["problems"] == [f"{field}: «Why.»"]
+        assert f"This is about {argument.rsplit('/', 1)[-1]}." in worded.message
+
+
+@pytest.mark.parametrize("tool", ["get_data", "search", "download_data"])
+def test_an_offered_alternative_states_the_ref_an_argument_takes(tool: str) -> None:
+    edit = {"relation": "edit", "ask": {"question": "aid"}}
+    alternatives = [
+        {**edit, "label": "OECD CRS", "node": "provenance/OECDCreditorReportingSystem"},
+        {**edit, "label": "Yearly"},
+    ]
+
+    refusal = _refused("facet_not_available", tool=tool, detail="Why.", alternatives=alternatives)
+
+    assert (
+        'It offers «OECD CRS» (ref "provenance/OECDCreditorReportingSystem") or «Yearly».'
+        in refusal.message
+    )
+
+
 def test_refresh_then_retry_message_says_to_run_the_request_again() -> None:
     refusal = ToolRefusal.upstream_version_changed()
     assert refusal.message == (

@@ -23,7 +23,7 @@ from harness.wiring import build_planner, build_stated_scope_reader, probe_reade
 from testkit.stub_transport import StubTransport
 from testkit.v2_contract import problem_response
 
-from .support.startup import startup_handler
+from .support.startup import GRANT_CHECK, startup_handler
 
 
 def test_threads_the_given_surface_into_the_planner_adapter(monkeypatch: Any) -> None:
@@ -170,7 +170,7 @@ def test_the_first_party_read_refuses_to_start_without_the_principal(
     "missing",
     [
         None,
-        "unrecognised_place",
+        "refresh_grant",
         "resolveTypedCodes",
         "getSavedRecipe",
         "getTypedNodes",
@@ -189,9 +189,10 @@ async def test_native_startup_requires_the_mounted_protected_readers(missing: st
         live_refresh_principal="refresh-secret",
         transport=StubTransport(handler, apis="http://apis.test"),
     ) as client:
-        if missing == "unrecognised_place":
-            with pytest.raises(RuntimeError, match="Kenya control"):
+        if missing == "refresh_grant":
+            with pytest.raises(LiveApisError) as refused:
                 await probe_readers(client)
+            assert refused.value.code == "forbidden"
         elif missing:
             with pytest.raises(RuntimeError, match=missing):
                 await probe_readers(client)
@@ -201,5 +202,5 @@ async def test_native_startup_requires_the_mounted_protected_readers(missing: st
             assert seen == [
                 "/v2/openapi.json",
                 "/internal/search/stated-scope",
-                "/internal/graph/nodes",
+                GRANT_CHECK,
             ]
