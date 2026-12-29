@@ -23,6 +23,8 @@ from data_mcp.definitions.holder import set_store
 from data_mcp.upstream import holder as client_holder
 from testkit.env import no_jev_key  # noqa: F401 -- a fixture, found by name
 
+from .support.skill_bundle import serve_skills  # noqa: F401 -- a fixture, found by name
+
 
 @pytest.fixture(autouse=True)
 async def _reset_client() -> Any:

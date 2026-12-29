@@ -38,7 +38,7 @@ A chart is stored as a `/v2/components` component, which needs a visitor whom th
 
 `LIVE_REFRESH_PRINCIPAL` must equal the deployment's own value, since dfo-apis admits an `/internal/` read only with it. The harness refuses to start with the variable blank.
 
-Every plan needs `DATASETS_FIRST_PARTY_PRINCIPAL`, whatever the flags: the planner reads the scope words of the question through a route that admits only its holder. The harness refuses to start without a value, and with another deployment's value each plan ends on that read. `just env` fills in the dev deployment's. Leave `DFO_CALLER_PRINCIPAL` blank unless it equals the deployment's, since `/v2` answers a wrong one with `401 unauthenticated`. Without it your calls count against your own address.
+Every plan needs `DATASETS_FIRST_PARTY_PRINCIPAL`: the planner reads the scope words of the question through a route that admits only its holder. The harness refuses to start without a value, and with another deployment's value each plan ends on that read. `just env` fills in the dev deployment's. Leave `DFO_CALLER_PRINCIPAL` blank unless it equals the deployment's, since `/v2` answers a wrong one with `401 unauthenticated`. Without it your calls count against your own address.
 
 ## Configuration
 
@@ -50,6 +50,7 @@ Secrets come from Secret Manager in `dev-fin-observatory`:
 | -------------------------------------------- | ------------------------------------------------------------ |
 | `GOOGLE_API_KEY`                             | `dfo-dev-gemini-api-key` (shared with `dcp` and `apis`)      |
 | `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY` | `dfo-dev-langfuse-public-key`, `dfo-dev-langfuse-secret-key` |
+| `LIVE_REFRESH_PRINCIPAL`                     | `dfo-dev-live-refresh-principal`                             |
 
 Everything else (`MODEL_NAME`, `DFO_APIS_URL`, `LANGFUSE_BASE_URL`, `PORT`) is a committed default in `.env.example`, so git distributes it. `just env` carries new keys into an existing `.env` on the next run, and `just doctor` reports when yours has fallen behind.
 

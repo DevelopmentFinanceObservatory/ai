@@ -11,7 +11,7 @@ name: CI
 # `lint` and `docker`.
 on:
   pull_request:
-    branches: [dev, main, v2, "toolkit/**", "cc/**", "refactor/**", "feat/**"]
+    branches: [dev, main, v2, v2-both, "toolkit/**", "cc/**", "refactor/**", "feat/**"]
     # `edited` catches a stacked PR's base retargeting, which emits only that
     # event. Without it, required checks would hang on "Expected".
     # `ready_for_review` starts the run when a draft is marked ready; the jobs
@@ -114,7 +114,7 @@ jobs:
           git clone --no-checkout --filter=blob:none https://github.com/DevelopmentFinanceObservatory/apis.git "$target"
           cd "$target"
           case "$TARGET" in
-            v2|dev|main) "$GITHUB_WORKSPACE/.github/scripts/apis_pin_on_branch.sh" . "$pin" "$TARGET" ;;
+            v2|v2-both|dev|main) "$GITHUB_WORKSPACE/.github/scripts/apis_pin_on_branch.sh" . "$pin" "$TARGET" ;;
           esac
 
   # The suite less the browser tests, in four shards. PYTEST_SHARD=i/4 keeps
