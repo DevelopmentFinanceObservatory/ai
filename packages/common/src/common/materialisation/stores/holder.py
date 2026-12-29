@@ -147,7 +147,7 @@ async def version_of(
     version = await _frame_version(ref, logger=logger)
     if isinstance(version, VersionUnverified):
         # The exact reference may still name the pair, but no `/v2` version is under it.
-        return None if version.exact_reference_needed else version
+        return None if version.exact_reference_needed and not version.moved else version
     return None if isinstance(version, FrameNotNamed) else version
 
 
@@ -168,7 +168,14 @@ async def _frame_version(
             return VersionUnverified()
         if trace.v2_version:
             pair = _dataset_pair(trace, spec_id=ref.spec_id)
-            return VersionUnverified() if pair is None else pair
+            if pair is None:
+                logger.error(
+                    "Stored trace of the /v2 frame %s/%s names no dataset pair",
+                    ref.spec_id,
+                    ref.content_version,
+                )
+                return VersionUnverified()
+            return pair
         return FrameNotNamed(legacy=True)
     return await served_version(ref, logger=logger)
 

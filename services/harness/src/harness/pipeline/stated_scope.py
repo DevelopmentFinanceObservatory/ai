@@ -259,8 +259,7 @@ def turn_licence(state: SessionState) -> Licence:
 
     A turn with no words of the user's, as a chip's or a plan-card switch's, reads
     the record. A typed turn whose words hold no reading, because no reader is
-    configured, the apis serves no stated-scope route, or the read failed, licenses
-    nothing, and the record stays for later turns.
+    configured or the read failed, licenses nothing, and the record stays for later turns.
     """
     words = _turn_words(current_user_message.get())
     if words is None:

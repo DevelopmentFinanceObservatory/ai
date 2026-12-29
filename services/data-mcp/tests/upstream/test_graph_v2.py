@@ -36,7 +36,7 @@ from ..support.resolve_results import resolve_result, resolved_result
 
 _FIXTURES = Path(__file__).resolve().parents[1] / "fixtures" / "upstream"
 _PRINCIPAL = "live-refresh-principal"
-# The typed reads' settings: the v2 graph on, with the live-refresh principal they present.
+# The typed reads' settings: the live-refresh principal they present.
 _TYPED = Settings(live_refresh_principal=_PRINCIPAL)
 
 

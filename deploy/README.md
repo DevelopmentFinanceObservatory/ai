@@ -208,6 +208,8 @@ At startup the harness checks the mounted API operations and makes two authentic
 
 This build reads `/v2` alone and ignores `V2_GRAPH_ENABLED`, `V2_PRESENTATION_ENABLED` and `V2_COMPONENTS_ENABLED`. Keep all three set to `true` on the service for as long as a rollback could serve the build before it. That build reads them, takes a missing one as off, and a rollback changes the image and not the variables, so without them it would start on v1 over conversations and frames written on `/v2`. Remove them once no image you would roll back to reads them.
 
+Keep `DEFINITION_STORE_BUCKET`, `DEFINITION_STORE_CACHE_MAX_ENTRIES` and the bucket for as long as a rollback could serve a build on v1. That build searches on one instance and reads the definition back on another through the bucket.
+
 To return to a release that reads v1, restore the API first and verify the v1 routes before restoring the assistant and then the website. Switching the clients back first would send calls to missing routes.
 
 ### Rehearsing removal

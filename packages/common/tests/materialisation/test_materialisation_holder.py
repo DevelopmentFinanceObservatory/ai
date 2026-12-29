@@ -401,6 +401,9 @@ _CALLER_RECORDS = {
         pytest.param(problem_response("version_expired"), False, id="expired-v2"),
         pytest.param(problem_response("not_found"), False, id="route-missing"),
         pytest.param(
+            httpx2.Response(308, headers={"Location": "/v2/datasets/x"}), False, id="moved"
+        ),
+        pytest.param(
             httpx2.Response(200, json=version_facts(_SPEC, "cv_" + "9" * 32)),
             False,
             id="another-version-named",
