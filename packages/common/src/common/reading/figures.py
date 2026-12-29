@@ -63,8 +63,6 @@ SERIES_LINE_CAP = 8
 
 # Wide enough to round any finite float's exact expansion.
 _CONTEXT = Context(prec=400)
-# A root of a ratio of printed figures, which has no exact expansion: forty digits
-# round a per cent to three figures far past any tie.
 
 # Decimals a mantissa below one takes, so float noise such as 7e-15 reads "0".
 _MAX_DECIMALS = 9
