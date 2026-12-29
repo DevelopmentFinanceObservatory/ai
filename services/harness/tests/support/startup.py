@@ -4,7 +4,9 @@ from collections.abc import Callable
 
 import httpx2
 from common.apis.client import PRINCIPAL_HEADER
-from testkit.v2_contract import contract
+from testkit.v2_contract import contract, problem_response
+
+GRANT_CHECK = "/internal/presentation/datasets/none/versions/none/recipe"
 
 
 def startup_handler(
@@ -23,42 +25,10 @@ def startup_handler(
         seen.append(request.url.path)
         if request.url.path == "/v2/openapi.json":
             return httpx2.Response(200, json={"paths": paths})
-        if request.url.path == "/internal/graph/nodes":
-            assert request.headers[PRINCIPAL_HEADER] == refresh
-            assert request.url.params["id"] == "country/KEN"
-            if missing == "unrecognised_place":
-                return httpx2.Response(
-                    200,
-                    json={"mode": "batch", "items": [{"id": "country/KEN", "status": "not_held"}]},
-                )
-            return httpx2.Response(
-                200,
-                json={
-                    "mode": "batch",
-                    "items": [
-                        {
-                            "id": "country/KEN",
-                            "kind": "place",
-                            "label": "Kenya",
-                            "origin": "base",
-                            "description": "A country in East Africa.",
-                            "detail": {
-                                "ref": "country/KEN",
-                                "label": "Kenya",
-                                "types": ["Country"],
-                                "description": "A country in East Africa.",
-                                "links": {},
-                                "gaps": [],
-                                "built_from": {
-                                    "code_index": "4cca1fe7ac6b4a9c7b91f7d445f7917f77ae0dac6d6bf8200d68fbc364b2ceb5"
-                                },
-                                "kind": "country",
-                                "country": {"contained_in": [], "membership": None},
-                            },
-                        }
-                    ],
-                },
-            )
+        if request.url.path == GRANT_CHECK:
+            if missing == "refresh_grant" or request.headers[PRINCIPAL_HEADER] != refresh:
+                return problem_response("forbidden")
+            return problem_response("version_unknown")
         assert request.url.path == "/internal/search/stated-scope"
         assert request.headers[PRINCIPAL_HEADER] == publish
         return httpx2.Response(
