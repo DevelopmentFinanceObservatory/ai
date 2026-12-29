@@ -136,6 +136,7 @@ def _v2_view(spec_id: str) -> _Json:
 
 
 _OLD_V1: Final = old_part_key(_V1, block=_DAC2A)
+_SECOND_V1: Final = "spec_" + "9" * 32
 _OLD_V2: Final = old_part_key(_V2, block=_v2_view(_V2), definition=_V2_DEFINITION)
 
 
@@ -180,7 +181,7 @@ async def _seed(
     `stamped` marks the conversation converted, as a key rewrite alone finds it."""
     specs: _Json = {_V1: _DAC2A}
     if second_v1:
-        specs["spec_" + "9" * 32] = {**copy.deepcopy(_DAC2A), "spec_id": "spec_" + "9" * 32}
+        specs[_SECOND_V1] = {**copy.deepcopy(_DAC2A), "spec_id": _SECOND_V1}
     turn_state = {
         "turn_price_decisions": {_OLD_V1: _DEFAULT, _OLD_V2: _USER},
         "turn_index": 1,
@@ -334,7 +335,7 @@ async def test_a_dry_run_reports_the_moves_and_changes_nothing(
     (line,) = lines
     assert line["conversation"] == pk
     assert line["outcome"] == "would_rewrite"
-    assert line["moved"] == {_OLD_V1: _new_of(_V1), _OLD_V2: _new_of(_V2)}
+    assert line["moved"] == {_OLD_V1: [_new_of(_V1)], _OLD_V2: [_new_of(_V2)]}
     assert line["unmapped"] == [_UNMAPPED]
     assert summary["rewritten"] == 1
 
@@ -403,19 +404,24 @@ async def test_two_old_keys_landing_on_one_keep_the_user_decision(
     assert (await _decisions(pg_engine))[0] == {one: _USER}
 
 
-async def test_an_old_key_of_two_new_keys_refuses_the_conversation(
-    pg_engine: AsyncEngine, clock: StoreClock
+@pytest.mark.parametrize("second_has_key", [True, False], ids=["two-keys", "a-key-and-none"])
+async def test_a_decision_two_datasets_shared_moves_to_each_new_key(
+    pg_engine: AsyncEngine, clock: StoreClock, second_has_key: bool
 ) -> None:
-    pk = await _seed(pg_engine, "conv-collide", second_v1=True)
-    before = await _snapshot(pg_engine)
+    await _seed(pg_engine, "conv-shared", second_v1=True, stamped=True)
 
-    status, summary, (line,) = await _run(pg_engine, Mode.APPLY)
+    def new_key(spec_id: str, recorded: Recorded) -> str | None:
+        return _new(spec_id, recorded) if second_has_key or spec_id != _SECOND_V1 else None
 
-    assert status == 1
-    assert line["outcome"] == "refused"
-    assert line["collision"] == [_OLD_V1]
-    assert summary["left"] == {"refused": [pk]}
-    assert await _snapshot(pg_engine) == before
+    status, _, (line,) = await _run(pg_engine, Mode.APPLY, new_key=new_key)
+
+    keys = {_new_of(_V1), *([_new_of(_SECOND_V1)] if second_has_key else [])}
+    assert (status, line["outcome"]) == (0, "rewritten")
+    assert line["moved"][_OLD_V1] == sorted(keys)
+    assert (await _decisions(pg_engine))[0] == {
+        **dict.fromkeys(keys, _DEFAULT),
+        _new_of(_V2): _USER,
+    }
 
 
 async def test_a_key_whose_spec_id_has_no_new_key_stays(
@@ -464,7 +470,7 @@ async def test_a_conversion_moves_a_version_1_decision_to_its_v2_part_key(
     assert status == 0
     assert line["outcome"] == "rewritten"
     assert line["aliases"] == {_V1: imported.id}, line
-    assert line["moved"].get(_OLD_V1) == fresh, line
+    assert line["moved"].get(_OLD_V1) == [fresh], line
     assert (summary["converted"], summary["unconverted"]) == (1, 0)
     async with pg_engine.connect() as conn:
         record = (await conn.execute(text("SELECT record FROM conversation_turns"))).scalar_one()
