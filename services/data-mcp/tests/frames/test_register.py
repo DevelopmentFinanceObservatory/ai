@@ -1862,3 +1862,28 @@ async def test_a_canonical_frame_whose_rows_no_frame_holds_refuses(order: list[i
     assert outcome.refusal.code == ToolErrorCode.UPSTREAM_ERROR
     assert outcome.refusal.retry_mode == RetryMode.DO_NOT_RETRY
     assert await get_frame_store().get(_FRAME_REF) is None
+
+
+def test_a_frame_naming_its_reporting_organisations_reads_with_its_own_roles() -> None:
+    """An apis frame of a declared dataset carries `reporting_organisation`, the member
+    provenance that reported each row, null where a value folds several. It is a grammar
+    column outside the grain, so the frame reads back with the frame's own role keys."""
+    frame = Frame.build(
+        role_keys=["observationAbout"],
+        rows=[
+            {
+                "stat_var": "dcid:Test",
+                "observationAbout": "country/FRA",
+                "time_period": period,
+                "value": value,
+                "reporting_organisation": reporter,
+            }
+            for period, value, reporter in (("2020", 1.5, "provenance/North"), ("2021", 2.5, None))
+        ],
+    )
+
+    read = parse.frame_from_parquet_bytes(frame_to_parquet_bytes(frame))
+
+    assert parse.observed_shape(read) == (("observationAbout",), 1)
+    reporter = read.columns.index("reporting_organisation")
+    assert [row[reporter] for row in read.rows] == ["provenance/North", None]

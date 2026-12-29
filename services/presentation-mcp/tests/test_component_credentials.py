@@ -1643,6 +1643,54 @@ async def _revise(client: PlatformAssembler, patch: dict[str, Any]) -> WriteRepl
         )
 
 
+@pytest.mark.parametrize(
+    ("write", "drawn_at", "logged"),
+    [
+        ("create", 1, ["2026.9.0", "2026.10.0"]),
+        ("revise", 2, ["2026.9.0", "2026.10.0"]),
+        # A revise that changed nothing answers the stored revision, which it did not mint.
+        ("revise", 1, []),
+    ],
+    ids=["create", "revise", "unchanged-revise"],
+)
+async def test_a_write_minted_under_another_catalogue_logs_an_error_once_per_catalogue(
+    write: str, drawn_at: int, logged: list[str], caplog: pytest.LogCaptureFixture
+) -> None:
+    """The harness counts a chart against the limits of the release admitted at startup, so a
+    write dfo-apis mints under a later one is logged."""
+    minted = iter(["2026.8.0", "2026.9.0", "2026.9.0", "2026.10.0", "2026.8.0"])
+
+    def reply(request: httpx2.Request) -> httpx2.Response:
+        if request.url.path == _DRAWING_PATH:
+            drawing = _drawing(revision=drawn_at)
+            drawing["payload"]["chart"]["catalog_version"] = next(minted)
+            return httpx2.Response(200, json=drawing)
+        if request.method == "POST":
+            return _created()
+        revision = drawn_at if request.method == "PATCH" else 1
+        return httpx2.Response(200, json=_chart(revision=revision), headers={"ETag": _ETAG})
+
+    limits = ChartLimits(
+        line_chart_series=8, series_per_component=24, table_rows=2000, points_per_series=500
+    )
+    async with _client(reply) as client:
+        set_assembler(client, AdmittedRelease(catalog_version="2026.8.0", limits=limits))
+        try:
+            for _ in range(5):
+                if write == "create":
+                    stored = await client.create_component(intent=_INTENT, caller=Caller.EXTERNAL)
+                else:
+                    stored = await _revise(client, {"title": "Debt"})
+                assert isinstance(stored, WriteReply), stored
+        finally:
+            set_assembler(None)
+
+    records = [r for r in caplog.records if r.name == "presentation_mcp.assembler.client"]
+    assert [(r.levelno, r.args) for r in records] == [
+        (logging.ERROR, (version, "2026.8.0")) for version in logged
+    ]
+
+
 @pytest.mark.parametrize("write", ["create", "revise"])
 @pytest.mark.parametrize(
     ("kind", "members", "reads"),

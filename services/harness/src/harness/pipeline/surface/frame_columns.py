@@ -477,7 +477,8 @@ def bound_role_keys(
     party's kind, class and whole columns) that its input carries
     (`dfo_analysis_engine.kernel.common.frame_keeping_role_types`), so the keys
     take them too when `input_role_keys` holds them. With neither known,
-    `expected` stands as compiled.
+    `expected` stands as compiled. A `/v2` result may leave the enrichment columns out
+    (`harness.pipeline.execution.artifacts.holds_the_keys`).
 
     Args:
         tool: The step's tool.
