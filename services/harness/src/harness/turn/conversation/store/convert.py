@@ -88,7 +88,7 @@ refusal's code), so the prior ledger's `spec_ids` leave it out and it cannot be 
 fetched or offered a price choice. The before-image of the rows, kept by the job that
 writes them (`harness.db.price_key_rewrite`), is the one place its block survives.
 
-A dataset whose describe dfo-apis refuses for a reason that holds for the dataset
+A dataset described here whose describe dfo-apis refuses for a reason that holds for it
 (`DESCRIBE_REFUSALS`: `dataset_unknown`, a describe naming no one definite part,
 `describe_not_definite`, or one of the importer's own reasons) is refused the same
 way, under that code. An import or describe that failed any other way (no answer, a
@@ -118,7 +118,7 @@ import asyncio
 import json
 import logging
 import weakref
-from collections.abc import AsyncGenerator, Iterable, Mapping
+from collections.abc import AsyncGenerator, Iterable, Mapping, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from typing import Any, Final, TypeGuard
@@ -137,6 +137,7 @@ from harness.db.conversion import (
     StoredValues,
     collect,
 )
+from harness.pipeline.evidence.named_prices import NamedPrices, prices_for_data
 from harness.pipeline.surface.retrieved import RetrievedError, parse_retrieved, with_dataset_ref
 from harness.plan.search.alternatives import (
     RULE_AXES,
@@ -144,7 +145,7 @@ from harness.plan.search.alternatives import (
     SWITCHED,
     settled_alternatives,
 )
-from harness.plan.search.answer import spec_block_view
+from harness.plan.search.answer import ANSWER_ENTRY_KEY, spec_block_view
 from harness.plan.search.dataset_definition import (
     APIS_UNAVAILABLE,
     CURRENCY_OFFER_UNREAD,
@@ -326,7 +327,11 @@ async def _converted(values: StoredValues, own: _Share, reads: _CurrencyReads) -
     turn_state = moves.draft(held.turn_state)
     turn_state[KEY_ALIASES] = {**(held.turn_state.get(KEY_ALIASES) or {}), **aliases}
     turn_state[KEY_CONVERTED] = True
-    turns = [moves.record(record) for record in held.turns]
+    words = [_user_words(record) for record in held.turns]
+    turns = [
+        moves.record(record, [*filter(None, words[:index]), words[index]])
+        for index, record in enumerate(held.turns)
+    ]
     components = {key: moves.value(entry) for key, entry in held.components.items()}
     definitions = {one.dataset_id: one.definition for one in imported.values()}
     cards = await _drawn_cards(components, definitions, own)
@@ -851,22 +856,27 @@ class _Moves:
         self.aliases = {spec_id: one.dataset_id for spec_id, one in imported.items()}
         self.definitions = {one.dataset_id: one.definition for one in imported.values()}
 
-    def record(self, record: Mapping[str, Any]) -> dict[str, Any]:
+    def record(self, record: Mapping[str, Any], turns: Sequence[str]) -> dict[str, Any]:
         """A turn record moved, each reading of a refused dataset a history stub, and
         the definition of each imported dataset whose block it holds recorded as its
-        identity, which its price decisions are keyed by. A record of a release that
-        kept no `user_words` takes them from the message it stored, so prices the user
-        named in it still hold for a later question."""
+        identity, which its price decisions are keyed by. `turns` are the user's words
+        (`_user_words`) of each turn up to this one. The record keeps its own, so prices the
+        user named in it still hold for a later question, and a dataset whose version 1 search
+        named its prices is held in them where the user's words name them too
+        (`_prices_asked`): the model writes the words of a search."""
         readings, stubs = self._stubbed(record.get("readings"))
         held = {k: v for k, v in record.items() if k != _IMPORTED}
         if stubs:
             held["readings"] = readings
             held[HISTORY_STUBS_KEY] = [*(held.get(HISTORY_STUBS_KEY) or ()), *stubs]
         moved = self.value(held, history=True)
-        words = cut_words(moved.get("user") or "")
-        if words and not any(moved.get(key) for key in (_USER_WORDS, *_WRITTEN_BY_HARNESS)):
-            moved[_USER_WORDS] = words
+        if turns[-1]:
+            moved[_USER_WORDS] = turns[-1]
         specs = moved.get("specs")
+        for spec_id, block in (record.get("specs") or {}).items():
+            one = self.imported.get(spec_id)
+            if one is not None and version_1.is_block(block) and version_1.prices_bound(block):
+                specs[one.dataset_id] = _prices_asked(specs[one.dataset_id], prices_for_data(turns))
         if held := [
             one
             for one in self.imported.values()
@@ -1086,28 +1096,40 @@ class _Moves:
 
     def _block(self, spec_id: str, block: Mapping[str, Any]) -> dict[str, Any]:
         """The block of the part `spec_id` was imported to, keeping `block`'s record of
-        the search that served it and of prices the question fixed (`_prices_asked`)."""
-        part = self.imported[spec_id].described()
-        if version_1.prices_bound(block):
-            part = _prices_asked(part)
-        view = spec_block_view(part)
+        the search that served it."""
+        view = spec_block_view(self.imported[spec_id].described())
         kept = {key: self.value(block[key]) for key in SHOWING_KEYS if key in block}
         return {**view, **kept}
 
 
-def _prices_asked(part: Mapping[str, Any]) -> dict[str, Any]:
-    """`part`, a described `/v2` part, with the unit it is served in `settled_by` `asked`
-    (`harness.plan.search.part_reads.prices_bound`): a described part states it `held`, which
-    leaves the prices open to the harness's default."""
-    return {
-        **part,
-        "alternatives": [
-            {**option, "settled_by": "asked"}
-            if option.get("axis") == "unit" and option.get("active") is True
-            else option
-            for option in part.get("alternatives") or ()
-        ],
-    }
+def _user_words(record: Mapping[str, Any]) -> str:
+    """The user's own words of the turn `record`, empty for a turn whose message the harness wrote.
+    A record of a release that kept no `user_words` takes them from the message it stored."""
+    if stored := record.get(_USER_WORDS):
+        return str(stored)
+    if any(record.get(key) for key in _WRITTEN_BY_HARNESS):
+        return ""
+    return cut_words(record.get("user") or "")
+
+
+def _prices_asked(block: Mapping[str, Any], named: NamedPrices | None) -> dict[str, Any]:
+    """`block`, a described part's, with the unit it is served in `settled_by` `asked`
+    (`harness.plan.search.part_reads.prices_bound`) where `named`, the prices of the user's words,
+    are its prices. A described part states its unit `held`, which leaves the prices open to the
+    harness's default."""
+    part = block[ANSWER_ENTRY_KEY]
+
+    def is_asked(option: Mapping[str, Any]) -> bool:
+        if named is None or option.get("axis") != "unit" or option.get("active") is not True:
+            return False
+        unit = (option.get("params") or {}).get("unit") or {}
+        return named.names(unit.get("prices"), unit.get("base_year") if named.said.years else None)
+
+    options = [
+        {**option, "settled_by": "asked"} if is_asked(option) else option
+        for option in part.get("alternatives") or ()
+    ]
+    return {**block, ANSWER_ENTRY_KEY: {**part, "alternatives": options}}
 
 
 def _is_v1_scope(value: object) -> TypeGuard[Mapping[str, Any]]:

@@ -443,17 +443,29 @@ async def test_a_converted_card_offers_every_unit_its_dataset_converts_to() -> N
     assert isinstance(await _moved_to_constant(conversion.values, 2025), UnitMove)
 
 
-@pytest.mark.parametrize(("basis", "fixed"), [("bound", True), ("declared_default", False)])
-async def test_a_converted_part_keeps_prices_the_question_fixed(basis: str, fixed: bool) -> None:
-    """A described part states its unit `held`, whatever the question named, so prices the user
-    asked for would take the default of a later chart."""
+@pytest.mark.parametrize(
+    ("basis", "messages", "fixed"),
+    [
+        ("bound", ["Aid to Kenya in current dollars"], True),
+        ("bound", ["Aid to Ghana in current dollars", "The same for Kenya"], True),
+        ("bound", ["Aid to Kenya"], False),
+        ("bound", ["Aid to Kenya in constant prices"], False),
+        ("declared_default", ["Aid to Kenya in current dollars"], False),
+    ],
+    ids=["asked", "asked-before", "by-the-model", "other-prices", "by-default"],
+)
+async def test_a_converted_part_keeps_prices_the_user_named(
+    basis: str, messages: list[str], fixed: bool
+) -> None:
+    """A described part states its unit `held`, whatever the user named, so prices they asked for
+    would take the default of a later chart. The model can name prices in a search too."""
     block = copy.deepcopy(_DAC2A)
     block["resolved"]["facets"]["unit"]["request_basis"] = {"currency": "bound", "prices": basis}
+    records = [_record(block, user=message) for message in messages]
     async with serving_apis(SearchStub(imports={_V1: _unit_served()})):
-        conversion = await converted(_values(_record(block)))
+        conversion = await converted(_values(*records))
 
-    (record,) = conversion.values.turns
-    assert prices_bound(record["specs"][_IMPORTED.id]) is fixed
+    assert prices_bound(conversion.values.turns[-1]["specs"][_IMPORTED.id]) is fixed
 
 
 class _UnlistedStub(SearchStub):

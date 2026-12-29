@@ -69,8 +69,8 @@ def block_identity(block: Mapping[str, Any]) -> object:
 
 
 def prices_bound(block: Mapping[str, Any]) -> bool:
-    """Whether the request `block`, a version 1 spec block, answered fixed its prices, as "in
-    current dollars" does: its unit facet states `prices` `bound`."""
+    """Whether the words of the search `block`, a version 1 spec block, answered named its prices:
+    its unit facet states `prices` `bound`. The model wrote those words."""
     unit = mapping(mapping(mapping(block.get("resolved")).get("facets")).get("unit"))
     return mapping(unit.get("request_basis")).get("prices") == "bound"
 
