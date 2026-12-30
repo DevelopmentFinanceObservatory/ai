@@ -17,8 +17,9 @@ from common.reading.held_note import NO_PROJECTIONS_NOTE
 from harness.cards.records.text import BASIS_LEAD
 
 _YEARS = r"\d{4}(?: to \d{4})?"
-# A source's name, in which a number can only follow a letter or a hyphen: "OECD DAC2A".
-_SOURCE = r"(?:(?!(?<!-)\b\d)[^\n])+?"
+# A source's name, within one sentence, whose digits are single and follow a letter or
+# a hyphen: "OECD DAC2A".
+_SOURCE = r"(?:(?<=[A-Za-z-])\d(?!\d)|(?![.!?]\s)[^\n\d])+?"
 _SHARE = r"(?:less than )?\d+(?:\.\d+)?% of \d{4}'s (?:value|series) so far"
 # What `held_note.served_note` and `held_note.held_back_note` write, each for a projected
 # and a partial run.

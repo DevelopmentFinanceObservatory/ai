@@ -1393,6 +1393,16 @@ _PROJECTED = served_note(_HELD_RUNS[0])
             "which these figures leave out.",
             ["345 million", "2026,"],
         ),
+        (
+            "Aid fell to USD345 million and IDS also publishes projections for 2026, "
+            "which these figures leave out.",
+            ["345 million", "2026,"],
+        ),
+        (
+            "Aid shrank by -345 million. IDS also publishes projections for 2026, "
+            "which these figures leave out.",
+            ["345 million", "2026,"],
+        ),
     ],
 )
 def test_only_the_closing_lines_are_exempt(reply: str, ungrounded: list[str]) -> None:
@@ -1427,6 +1437,13 @@ def test_the_digits_of_a_series_code_are_no_citation(text: str, grounded: bool) 
         ("Relative change", "It grew by 2.0391%.", False),
         ("Relative change", "It grew by 2.04 years.", False),
         ("Relative change", "It grew by 100%.", False),
+        ("Relative change", "It grew by 8 per cent.", False),
+        ("Relative change", "It grew by 0.0204%.", False),
+        ("Relative change", "It was 2.04 percentage points higher.", True),
+        ("Relative change", "It fell by 2.04%.", False),
+        ("Relative change", "It changed by 2.04%.", True),
+        ("Relative change", "It grew by 2.04 and 2.04 per cent.", True),
+        ("Relative change", "It grew by 2.05 and 2.04 per cent.", False),
         ("Year", "It grew by 2.04%.", False),
     ],
 )
@@ -1447,7 +1464,17 @@ def test_a_relative_change_grounds_the_percentage_it_is(
 def test_an_earlier_turns_plan_grounds_a_count_once_approved(approved: bool) -> None:
     plan = {
         "event": "plan.proposed",
-        "steps": [{"id": "r1", "description": "Debt service of 120 debtors to 94 creditors."}],
+        "steps": [
+            {
+                "id": "r1",
+                "label": "Fetch debt service",
+                "description": "Debt service of 120 debtors to 94 creditors.",
+                "args": {"limit": 250},
+            }
+        ],
+        "decisions": [
+            {"chosen": "The 24 largest", "reason": "It reads best.", "alternatives": ["Top 50"]}
+        ],
     }
     approval = {"event": "plan.approved", "steps": [{"id": "r1", "label": "Fetch 120 debtors"}]}
     turns = [
@@ -1456,8 +1483,9 @@ def test_an_earlier_turns_plan_grounds_a_count_once_approved(approved: bool) -> 
     ]
 
     assert (checks.check_grounding(turns) == []) == approved
-    turns[1][0]["text"] = "It sums 121 debtors."
-    assert checks.check_grounding(turns) != []
+    for unread in ("It sums 121 debtors.", "It holds 250 rows.", "It shows the top 50."):
+        turns[1][0]["text"] = unread
+        assert checks.check_grounding(turns) != []
 
 
 def _version(*series: dict[str, float], total: int | None = None, rows: int = 99) -> dict[str, Any]:
@@ -1512,10 +1540,6 @@ def _calculated_card(*steps: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _growth(start: str, end: str) -> dict[str, Any]:
-    return {"op": "growth", "params": {"change": "relative", "start": start, "end": end}}
-
-
 @pytest.fixture
 def stored(monkeypatch: pytest.MonkeyPatch) -> dict[tuple[str, str], dict[str, Any]]:
     """The versions dfo-apis serves, by dataset and version. Reading any other fails."""
@@ -1528,75 +1552,94 @@ def stored(monkeypatch: pytest.MonkeyPatch) -> dict[tuple[str, str], dict[str, A
     return held
 
 
-async def test_the_values_a_drawn_calculation_took_in_ground_its_reply(
-    stored: dict[tuple[str, str], dict[str, Any]],
-) -> None:
-    """A card that names no input is no calculation, and nothing is read for it."""
-    card = _calculated_card({"op": "share"})
-    plain = {**card, "description": {"cite": {}}}
-    assert await source_facts.read_turn_facts([plain]) == source_facts.SourceFacts()
-
-    stored[_RESULT] = _share_version(("2025", 3612791112, 8379586289))
+async def _ungrounded_beside(card: dict[str, Any], text: str) -> list[str]:
+    """What fails of a later turn's reply `text` once `card` is drawn and read again."""
     facts = await source_facts.read_turn_facts([card])
-
-    def ungrounded(text: str) -> list[str]:
-        turns = [[card], [{"event": "message.complete", "text": text}]]
-        return checks.check_grounding(turns, sources=[facts, source_facts.SourceFacts()])
-
-    assert ungrounded("That is $3.61 billion of $8.38 billion.") == []
-    assert ungrounded("That is of $8.39 billion.") != []
-    assert ungrounded("That is of $8.4 billion.") != []
+    years = {"event": "activity.step", "detail": "Years 2015, 2018, 2022, 2024 and 2025"}
+    turns = [[card], [years, {"event": "message.complete", "text": text}]]
+    return checks.check_grounding(turns, sources=[facts, source_facts.SourceFacts()])
 
 
 @pytest.mark.parametrize(
-    ("facts", "operands"),
+    ("text", "grounded"),
     [
-        (_share_version(("2020", 1, 4), ("2021", 2, 5), ("2022", 3, 6)), {1, 4, 3, 6}),
-        # The rows past the preview hold the share's last period.
-        (_share_version(("2020", 1, 4), ("2021", 2, 5), count=3), set()),
+        ("That is $3.61 billion of $8.38 billion.", True),
+        ("In 2025 that is $3.61 billion of $8.38 billion.", True),
+        ("In 2024 that is $3.61 billion of $8.38 billion.", False),
+        ("That is of $8.39 billion.", False),
+        ("That is of $8.4 billion.", False),
+        ("Aid grew by 8.38 per cent.", False),
     ],
 )
-async def test_a_share_is_grounded_by_the_amounts_at_its_ends(
-    stored: dict[tuple[str, str], dict[str, Any]], facts: dict[str, Any], operands: set[float]
+async def test_the_amounts_of_a_drawn_share_ground_its_reply(
+    stored: dict[tuple[str, str], dict[str, Any]], text: str, grounded: bool
 ) -> None:
-    stored[_RESULT] = facts
+    stored[_RESULT] = _share_version(("2025", 3612791112, 8379586289))
 
-    read = await source_facts.read_turn_facts([_calculated_card({"op": "share"})])
+    violations = await _ungrounded_beside(_calculated_card({"op": "share"}), text)
 
-    assert read.operands == operands
+    assert (violations == []) == grounded
+
+
+async def test_a_card_with_no_input_to_read_takes_nothing_in(
+    stored: dict[tuple[str, str], dict[str, Any]],
+) -> None:
+    """Nothing is read for a card that names no input, or one with no id, and nothing for a
+    sum over years, whose reply could give one year's amount for the total."""
+    card = _calculated_card({"op": "retrieve"})
+    for inputs in ([], [{"id": None, "content_version": "cv_2"}]):
+        plain = {**card, "description": {"cite": {"inputs": inputs}}}
+        assert await source_facts.read_turn_facts([plain]) == source_facts.SourceFacts()
+
+    summed = _calculated_card({"op": "retrieve"}, {"op": "aggregate"})
+    assert await source_facts.read_turn_facts([summed]) == source_facts.SourceFacts()
 
 
 _LIFE = {"2010": 60.1, "2015": 62.279, "2018": 62.8, "2022": 63.549, "2023": 64.2}
 
 
 @pytest.mark.parametrize(
-    ("steps", "source", "operands"),
+    ("text", "grounded"),
     [
-        # The growth's own years, and neither the input's ends nor a year between.
-        ([_growth("2015", "2022")], _version(_LIFE), {62.279, 63.549}),
-        # The input's ends, where they are the growth's.
-        ([_growth("2010", "2023")], _version(_LIFE, rows=0), {60.1, 64.2}),
-        # A year past the rows stated grounds nothing.
-        ([_growth("2015", "2022")], _version(_LIFE, rows=2), {62.279}),
-        ([_growth("2015", "2022")], _version(_LIFE, rows=0), set()),
-        ([_growth("2015", "2022")], _version(_LIFE, total=5), set()),
-        # Any other calculation takes in each series from end to end.
-        ([{"op": "quotient"}], _version(_LIFE), {60.1, 64.2}),
-        ([{"op": "quotient"}], _version(_LIFE, total=5), set()),
+        ("It rose from 62.3 years in 2015 to 63.5 years in 2022.", True),
+        ("Between 2015 and 2022 it changed little. It went from 62.3 to 63.5 years.", True),
+        ("Life expectancy was 63.5 in 2015 and 62.3 in 2022.", False),
+        ("Life expectancy was 62.3 years in 2018.", False),
+        ("Life expectancy grew 62.3 per cent from 2015.", False),
+        ("It went from 62.3 to 63.5 years.", False),
     ],
 )
-async def test_a_growth_is_grounded_by_its_inputs_values_in_its_own_years(
-    stored: dict[tuple[str, str], dict[str, Any]],
-    steps: list[dict[str, Any]],
-    source: dict[str, Any],
-    operands: set[float],
+async def test_an_inputs_amount_grounds_beside_its_own_year(
+    stored: dict[tuple[str, str], dict[str, Any]], text: str, grounded: bool
+) -> None:
+    stored[_RESULT] = _version({"2015/2022": 0.0204})
+    stored[_INPUT] = _version(_LIFE)
+    card = _calculated_card({"op": "retrieve"}, {"op": "growth"})
+
+    violations = await _ungrounded_beside(card, text)
+
+    assert (violations == []) == grounded
+
+
+@pytest.mark.parametrize(
+    ("source", "periods"),
+    [
+        (_version(_LIFE), set(_LIFE)),
+        (_version(_LIFE, rows=2), {"2010", "2015", "2023"}),
+        (_version(_LIFE, rows=0), {"2010", "2023"}),
+        # Too many series for a number near one of their values to mean anything.
+        (_version(_LIFE, total=5), set()),
+    ],
+)
+async def test_an_inputs_amounts_are_those_its_version_states(
+    stored: dict[tuple[str, str], dict[str, Any]], source: dict[str, Any], periods: set[str]
 ) -> None:
     stored[_RESULT] = _version({"2015/2022": 0.0204})
     stored[_INPUT] = source
 
-    read = await source_facts.read_turn_facts([_calculated_card({"op": "retrieve"}, *steps)])
+    read = await source_facts.read_turn_facts([_calculated_card({"op": "quotient"})])
 
-    assert read.operands == operands
+    assert read.operands == {source_facts.Operand(period, _LIFE[period]) for period in periods}
 
 
 async def test_a_turns_sources_calls_are_read_again_whole(
@@ -2097,6 +2140,12 @@ SPAN = _card_frame(
         ("In 2024, life expectancy was 68.5 years in Uganda.", {"figure_missing"}),
         # Two figures state no value a reply rounds to three.
         ("In 2024 Uganda stood at about 69 years. Kenya stood at 63.8 years.", {"figure_missing"}),
+        # The year of a price base dates no figure.
+        ("In 2024 Uganda and Kenya were at 68.5 and 63.8 in constant 2023 US dollars.", set()),
+        (
+            "Uganda and Kenya were at 68.5 and 63.8 in constant 2024 US dollars.",
+            {"figure_without_period"},
+        ),
     ],
 )
 def test_a_reply_states_each_required_figure_beside_its_series_and_its_year(

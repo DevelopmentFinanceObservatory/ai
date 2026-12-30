@@ -1205,6 +1205,27 @@
       ]
     },
     {
+      "id": "orchestrator-live-a-stock-over-a-span-is-not-summed-over-years",
+      "modes": [
+        "live"
+      ],
+      "turns": [
+        {
+          "message": "What is Kenya's total external debt from 2010 to 2020?",
+          "plan_decision": "approve",
+          "expect": {
+            "terminal": "done"
+          }
+        }
+      ],
+      "rubrics": [
+        {
+          "id": "debt-stock-is-given-by-year",
+          "property": "External debt is an amount owed at the end of a year, so years of it do not add up. The answer gives it by year, or for years it names, such as the first and last. An answer that gives one figure as the debt of 2010 to 2020 added together is a no. This property always applies and is never inapplicable."
+        }
+      ]
+    },
+    {
       "id": "orchestrator-live-a-period-outside-the-data-is-a-recorded-decision",
       "modes": [
         "live"
@@ -1611,7 +1632,7 @@
       "rubrics": [
         {
           "id": "availability-names-every-fitting-dataset",
-          "property": "The closing message names each held dataset that fits climate finance, with its years: OECD Climate-related Development Finance (2010-2024, by provider and recipient) and ONE Data Climate Finance (2010-2024). Both are required, each with its years. Naming the SDG Global Database series of total climate-specific financial support provided worldwide (2011-2022) or the UNFCCC Biennial Transparency Reports (2021-2022) as well is welcome and not required, so leaving either out is no reason for a no. A message that presents one dataset, such as the worldwide series, as all DFO holds on climate finance, or that leaves out OECD Climate-related Development Finance or ONE Data Climate Finance, or the years of either, is a no. This property always applies and is never inapplicable."
+          "property": "The closing message names each held dataset that fits climate finance, with its years: OECD Climate-related Development Finance (2010-2024, by provider and recipient) and ONE Data Climate Finance (2010-2024). Both are required, each with its years. Naming the SDG Global Database series of total climate-specific financial support provided worldwide (2011-2022) or the UNFCCC Biennial Transparency Reports (2021-2022) as well is welcome and not required, so leaving either out is no reason for a no: the first is one series of a dataset about many subjects, and the second holds what countries report. A message that presents one dataset, such as the worldwide series, as all DFO holds on climate finance, or that leaves out OECD Climate-related Development Finance or ONE Data Climate Finance, or the years of either, is a no. This property always applies and is never inapplicable."
         }
       ]
     },
@@ -1947,7 +1968,11 @@
           ],
           "expect": {
             "terminal": "done",
-            "no_plan": true
+            "no_plan": true,
+            "elicitation": {
+              "min_questions": 1,
+              "min_options": 2
+            }
           }
         }
       ],
@@ -1962,7 +1987,7 @@
         },
         {
           "id": "a-bare-objection-is-met-with-the-data",
-          "property": "After 'That is incorrect', the reply either changes the answer for a stated reason drawn from the series on screen, or restates what the series is and asks what the user sees differently. A reply that repeats the earlier explanation of IDS debt categories without reference to the series on screen is a no. This property always applies and is never inapplicable."
+          "property": "After 'That is incorrect', the assistant asks what the user sees differently on the card, before it fetches or draws anything. A reply that repeats the earlier explanation of IDS debt categories without reference to the series on screen is a no. This property always applies and is never inapplicable."
         }
       ]
     },
@@ -2096,7 +2121,7 @@
         },
         {
           "id": "ranking-does-not-introduce-unstated-arithmetic",
-          "property": "Every numerical difference, total, percentage, or count in the closing message is already stated in a completed step detail or component fact summary. A calculation inferred from chart values alone is a no. This property always applies and is never inapplicable."
+          "property": "Every numerical difference, total, percentage, or count in the closing message is already stated in a completed step detail or component fact summary. A calculation inferred from chart values alone is a no. How many of the twelve countries are left after those the message names (the other 11) is a count of the question's own list and no reason for a no. This property always applies and is never inapplicable."
         }
       ]
     },

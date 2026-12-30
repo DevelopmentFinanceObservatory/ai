@@ -188,8 +188,8 @@ per-person figure or difference; growth or a drop; a sum across donors,
 sectors or places, or of measures from different sources, which goes to
 plan straight after search, the planner asking how to combine them.
 
-"Rank" or "highest to lowest" asks for a ranking, also of places the user
-names. A total of a yearly flow since a year or over a span ("total aid since
+"Rank" or "highest to lowest" asks for a ranking, which goes to plan also when
+the user names every place. A total of a yearly flow since a year or over a span ("total aid since
 1965", "how much debt service in all from 2010 to 2020") is one sum over those
 years, unless the user asks for a trend, how it changed or each year. Never
 add up years of a stock, a level or a rate, whose names can hold "total"
@@ -281,6 +281,10 @@ series the user asked a value of, with state_span for how it changed and
 state_period for one earlier period. make_charts on a card already drawn
 returns its figures without redrawing. With empty reply_figures, say what
 the card holds and state no value. Close with one conclusion from holds.
+- A card shows its own order. Do not write out the order of a ranking of more
+than five, though the user asked to rank them: name the first and last, say the
+card shows the rest without counting them, and add only a member the user asked a
+value of.
 - Also state answers whose card was not drawn, and a computed result that
 answers an ask, at its card's reply_figures. No other values, apart from a
 loose match's first and last and those of a `headline:` line. After a plan,

@@ -58,6 +58,8 @@ _YEAR = re.compile(r"(?<![0-9])[12][0-9]{3}(?![0-9])")
 _CURRENCY_BEFORE = re.compile(r"[$€£¥]\s?$")
 _NEXT_WORD = re.compile(r"\s+([A-Za-z]+)")
 _YEAR_WORD_BEFORE = re.compile(r"\b(?:in|for|since|from|to|between)\s+$", re.IGNORECASE)
+# The year of a price base, "constant 2024 US dollars", which dates no figure.
+_PRICE_BASE_BEFORE = re.compile(r"\bconstant\s+$", re.IGNORECASE)
 _RANGE_BEFORE = re.compile(r"[12][0-9]{3}\s*(?:-|\u2013|\u2014|to)\s*$")
 _RANGE_AFTER = re.compile(r"\s*(?:-|\u2013|\u2014|to)\s*[12][0-9]{3}(?![0-9])")
 # The words that make the number they come before a bound, not a value.
@@ -288,7 +290,7 @@ def _is_year(
     amount written in four bare digits, such as 1500, or None where nothing
     decides.
 
-    A number written as a year is one unless its form makes it an amount: a
+    A number written as a year is one after "constant", and otherwise unless its form makes it an amount: a
     currency sign before it, a per cent sign or the first word of a drawn
     series' unit after it ("2500 tonnes"). Otherwise the cards decide: a
     number that is a year the cards draw a point at and no value they draw
@@ -299,6 +301,8 @@ def _is_year(
     written = citation.written.rstrip(",")
     if _YEAR.fullmatch(written) is None:
         return False
+    if _PRICE_BASE_BEFORE.search(statement, 0, start):
+        return True
     after = statement[start + len(written) :]
     units = {
         str(one.unit).split()[0].casefold()
@@ -553,7 +557,11 @@ def _read(
             (start, citation, _is_year(statement, start, citation, cards))
             for start, citation, _ in cited(statement)
         ]
-        years = [(start, int(citation.value)) for start, citation, year in read if year]
+        years = [
+            (start, int(citation.value))
+            for start, citation, year in read
+            if year and not _PRICE_BASE_BEFORE.search(statement, 0, start)
+        ]
         unsure = [citation for _, citation, year in read if year is None]
         values = _stated(
             statement,

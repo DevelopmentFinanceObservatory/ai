@@ -171,12 +171,12 @@ nothing else the catalogue holds does:
 
 A card of a calculation carries its result alone, so for each one a live run also reads,
 from the same dfo-apis, the versions the card names (`SourceFacts.operands`): the two
-amounts a share was divided from at its first and last period, the values of a growth's
-inputs in its start and end year, and for any other calculation the first and last value
-of each input. They ground a number of three significant figures or more, and only where the
-dataset holds at most four series. A share whose version states only its first rows
-grounds neither amount, and a growth's value that its input's version states nowhere
-grounds nothing. A read that fails is a contract violation.
+amounts of each share, or the amounts of each input, as far as the version states them.
+One grounds a number of three significant figures or more beside its own year, the nearest
+year on either side in the sentence, and only where the dataset holds at most four series.
+A percentage grounds only on an amount in per cent. A card that sums over years gives no
+amounts, since one year's could pass for the total. A read that fails is a contract
+violation. A reply that swaps a share's part and whole passes.
 
 The harness writes the last lines of a reply in code: the "Counted as:" line, then the
 sentences on partial and projected years. `closing_lines.py` knows them by their place at
@@ -184,7 +184,8 @@ the end of the reply and their wording, and their numbers need no grounding. An 
 that ends its own reply on a paragraph worded as one of them goes unchecked there.
 
 A percentage states a relative change when it is 100 times the value drawn: 0.0204 is
-"2.04%", and it is at both years of its period. The digits in a source's
+"2.04%", and it is at both years of its period. A sentence that says it went the other
+way fails ("fell by 2.04%"), and so does the fraction written as a percentage ("0.0204%"). The digits in a source's
 series code ("SL.UEM.1524.ZS") are no number.
 
 A number states a figure when it writes the value whole or rounded to three
@@ -250,7 +251,8 @@ Which figures a card may be stated with depends on the turn's `expect`:
 
 - With a `reply` expectation, a card gives what `make_charts` gives a card none of
   whose series the model named: a lone series' latest value, the largest and
-  smallest of a card whose series share one period, and nothing for a card whose
+  smallest of a card whose series share one period (every one of five series or fewer),
+  and nothing for a card whose
   every series a card on the canvas drew as the turn began, as the last
   composition before it holds. The figures `reply.states` lists are added,
   and any other value a card draws fails.

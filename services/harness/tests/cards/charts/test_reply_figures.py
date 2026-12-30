@@ -162,6 +162,14 @@ def _stated(result: dict[str, Any]) -> list[tuple[Any, ...]]:
         ),
         pytest.param(
             "bar_chart",
+            {"country/KEN": {"2024": 3.5}, "country/UGA": {"2024": 3.5}},
+            {},
+            [("KEN", 3.5, "2024"), ("UGA", 3.5, "2024")],
+            {},
+            id="every_member_of_a_short_card_of_one_value",
+        ),
+        pytest.param(
+            "bar_chart",
             RANKED,
             {"state_values_for": ["country/KEN", "country/NGA"]},
             [
