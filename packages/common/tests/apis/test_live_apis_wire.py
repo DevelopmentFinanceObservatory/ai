@@ -84,8 +84,9 @@ class CountingAuth:
         (_read_scopes, "DATASETS_FIRST_PARTY_PRINCIPAL"),
         (_read_saved, "LIVE_REFRESH_PRINCIPAL"),
         (LiveApisClient.check_refresh_grant, "LIVE_REFRESH_PRINCIPAL"),
+        (LiveApisClient.check_mounted_routes, "LIVE_REFRESH_PRINCIPAL"),
     ],
-    ids=["stated-scopes", "saved-frame", "refresh-grant"],
+    ids=["stated-scopes", "saved-frame", "refresh-grant", "mounted-routes"],
 )
 async def test_an_unset_principal_refuses_before_a_token_or_a_request(
     call: Call, setting: str, principal: str | None
@@ -342,3 +343,11 @@ async def test_a_stated_scope_answer_outside_the_contract_is_invalid(answer: obj
             await _read_scopes(client)
 
     assert raised.value.code == RESPONSE_INVALID
+
+
+async def test_the_route_check_fails_on_an_answer_to_a_read_the_route_should_refuse() -> None:
+    async with make_client(
+        Calls(off_contract(ok({}), reason="an answer where a refusal is due"))
+    ) as client:
+        with pytest.raises(RuntimeError, match="/internal/graph/codes"):
+            await client.check_mounted_routes()

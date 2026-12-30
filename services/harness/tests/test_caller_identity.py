@@ -405,4 +405,5 @@ async def test_each_native_child_sends_the_turn_that_requested_its_work(
     assert len(apis.mints) == 3
     assert len(apis.writes) == 2
     assert len({request.headers["Idempotency-Key"] for request in apis.writes}) == 2
-    assert paths.count(_COMPONENTS) == 2
+    # Startup reads the route once, and each of the two turns writes to it.
+    assert paths.count(_COMPONENTS) == 3

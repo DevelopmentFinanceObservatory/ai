@@ -48,6 +48,7 @@ from typing import Any, Self
 import httpx2
 
 from common.apis.auth import TOKEN_HEADER, ApisAuthError, AuthProvider, service_token_headers
+from common.apis.components import COMPONENT_PATH
 from common.apis.edit import DatasetEdit
 from common.apis.errors import (
     WITHDRAWAL_CHECK_FAILED,
@@ -103,6 +104,7 @@ _OPTIONS_PAGE_SIZE = 500
 _EMPTIED_AXES = frozenset({"currency", "base_year"})
 _ANSWER_PATH = "/v2/search/resolve"
 _STATED_SCOPE_INTERNAL_PATH = "/internal/search/stated-scope"
+_GRAPH_CODES_PATH = "/internal/graph/codes"
 
 # Codes apis registers that a caller branches on.
 SPEC_NOT_FOUND = "spec_not_found"
@@ -258,6 +260,30 @@ class LiveApisClient:
                 return
             raise
         raise RuntimeError("The saved-recipe reader answered for ids that name no recipe")
+
+    async def check_mounted_routes(self) -> None:
+        """Check that dfo-apis serves its graph and component routes, two groups it can leave
+        out. Each read misses or misstates a parameter, so a served route refuses it
+        `request_invalid` before it reads the graph or the database, and one left out answers
+        `not_found`.
+
+        Raises:
+            LiveApisError: A route is not served, refused the principal, or gave no answer.
+            RuntimeError: A route answered a read it should refuse.
+        """
+        reads: tuple[tuple[str, dict[str, Any], dict[str, str]], ...] = (
+            (_GRAPH_CODES_PATH, {}, self._live_headers()),
+            (COMPONENT_PATH, {"page_size": 0}, {}),
+        )
+        for path, params, headers in reads:
+            try:
+                await self.request("GET", path, route=path, params=params, headers=headers)
+            except LiveApisError as exc:
+                if exc.code != "request_invalid":
+                    logger.error("dfo-apis did not refuse GET %s as a served route does", path)
+                    raise
+            else:
+                raise RuntimeError(f"GET {path} answered a read it should refuse")
 
     async def read_saved_frame(self, frame: FrameRef) -> FrameRef:
         """Resolve a saved frame through the refresh-granted exact-reference route."""
