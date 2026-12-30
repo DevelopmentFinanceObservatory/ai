@@ -19,7 +19,7 @@ before and after every call, so a run stops loudly instead of recording void res
 One slow Graph read under load leaves the run going.
 
 Each in-process server runs its lifespan once for every session open on it, and
-ends it when the last one closes, closing the upstream client, the definition store
+ends it when the last one closes, closing the upstream client
 and the frame store every call shares. `ParentSurface` calls the servers' tools
 directly and opens no session, so `open_live_surface` holds a session on each
 server for its whole block, which keeps their lifespans and stores up.

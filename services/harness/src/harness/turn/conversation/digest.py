@@ -18,14 +18,14 @@ from common.reading.held_note import (
     reaches,
 )
 from common.reading.periods import period_year
-from data_mcp.definitions.identity import IdentityMismatch
-from data_mcp.definitions.writes import (
+from data_mcp.definitions.edits import (
     Copy,
     IdentityUnusable,
     Same,
     caller_definition,
     window_edit,
 )
+from data_mcp.definitions.identity import IdentityMismatch
 from pydantic import BaseModel, ValidationError
 
 from harness.cards.charts.cuts import CardRecord
@@ -333,7 +333,7 @@ def copied_sources(
     """The spec_ids of `candidates` that one of `sources` copies over another window.
 
     A copy's identity is its source's with its window replaced
-    (`data_mcp.definitions.writes.window_edit`), so a candidate whose
+    (`data_mcp.definitions.edits.window_edit`), so a candidate whose
     identity over the copy's window hashes to the copy's spec_id is the one
     it copies.
     """
@@ -344,7 +344,7 @@ def copied_sources(
             continue
         for spec_id, recorded in candidates.items():
             # No copy of a version 2 identity is made in this repository
-            # (`data_mcp.definitions.writes.unapplied_window` refuses each).
+            # (`data_mcp.definitions.edits.unapplied_window` refuses each).
             if spec_id == source.spec_id or is_version_2(recorded.identity):
                 continue
             match window_edit(recorded.identity, window):

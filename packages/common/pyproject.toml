@@ -19,8 +19,7 @@ dependencies = [
     # depends on for its own artifact parsing.
     "pyarrow>=18.0",
     # `common.materialisation.stores.gcs`'s durable, bucket-backed
-    # `MaterialisationStore` -- the same version floor data-mcp's own
-    # `data_mcp.definitions.gcs` depends on.
+    # `MaterialisationStore`.
     "google-cloud-storage>=2.18",
     # Imported lazily by common.telemetry.tracing, and only when the LANGFUSE_* trio is
     # set. It is a hard dependency anyway because `just env` fills those keys

@@ -28,7 +28,7 @@ from fastmcp.tools import ToolResult
 from mcp.types import TextContent
 from pydantic import Field
 
-from data_mcp.definitions.writes import SPEC_ID_PATTERN
+from data_mcp.definitions.edits import SPEC_ID_PATTERN
 from data_mcp.refusals.refusal import ToolRefusal, to_tool_result
 from data_mcp.search.answer_route import ask_answer, refusal_for_error
 from data_mcp.upstream.errors import UpstreamError

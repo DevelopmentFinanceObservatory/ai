@@ -11,9 +11,6 @@ import httpx2
 import pytest
 from common.apis.auth import AuthProvider
 from common.mcp.meta_keys import MINT_ADMISSION_META_KEY
-from data_mcp.definitions.holder import set_store
-from data_mcp.definitions.identity import canonicalize, spec_id_for
-from data_mcp.definitions.protocol import StoredDefinition
 from data_mcp.get_data import admission as mint_admission
 from data_mcp.server import mcp
 from data_mcp.upstream import holder as client_holder
@@ -22,24 +19,6 @@ from fastmcp.client.client import CallToolResult
 
 from .node_fixtures import typed_nodes_handler
 from .upstream_client import Handler, _client, _settings
-
-
-class _StubStore:
-    """A store that always answers `stored` for `.get()`, whatever the id."""
-
-    def __init__(self, stored: StoredDefinition | None) -> None:
-        self._stored = stored
-        self.get_calls: list[tuple[str, int]] = []
-
-    async def put_many(self, definitions: Any) -> None:
-        raise AssertionError("no re-mint is expected in this test")
-
-    async def get(self, spec_id: str, *, schema_version: int) -> StoredDefinition | None:
-        self.get_calls.append((spec_id, schema_version))
-        return self._stored
-
-    async def aclose(self) -> None:
-        pass
 
 
 def _identity_doc(
@@ -57,14 +36,6 @@ def _identity_doc(
         "slots": [],
         **({"open_roles": open_roles} if open_roles is not None else {}),
     }
-
-
-def _stored_definition(**identity_kwargs: Any) -> StoredDefinition:
-    identity = _identity_doc(**identity_kwargs)
-    canonical_bytes = canonicalize(identity)
-    return StoredDefinition(
-        spec_id=spec_id_for(canonical_bytes), schema_version=1, canonical_bytes=canonical_bytes
-    )
 
 
 def _manifest_response(
@@ -130,7 +101,6 @@ def answering_nodes(handler: Handler) -> Handler:
 
 async def _call_get_data(
     handler: Handler,
-    store: Any,
     arguments: dict[str, object],
     *,
     auth: AuthProvider | None = None,
@@ -147,11 +117,6 @@ async def _call_get_data(
     ) as upstream:
         client_holder.set_client(upstream)
         async with Client(mcp) as client:
-            # server.py's lifespan already built its own store on entering
-            # `Client(mcp)`; this override lands before the tool call itself
-            # runs, since `get_data` only reads the store via `get_store()`
-            # once the request is dispatched below.
-            set_store(store)
             return await client.call_tool("get_data", arguments, raise_on_error=False, meta=meta)
 
 

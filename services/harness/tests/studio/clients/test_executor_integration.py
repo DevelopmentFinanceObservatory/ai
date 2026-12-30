@@ -1823,8 +1823,7 @@ GDP_IDENTITY: dict[str, Any] = {
     "requested_window": {"kind": "all"},
     "slots": [],
 }
-# The id apis' registry holds the identity under: `get_data` reads an identity the
-# definition store lacks from the registry and keeps it only when it hashes to its id.
+# The id apis' registry holds the identity under.
 GDP_SPEC = spec_id_for(canonicalize(GDP_IDENTITY))
 GDP_BY_PLACE: dict[str, tuple[str, float]] = {
     "Earth": ("Place", 105.0),

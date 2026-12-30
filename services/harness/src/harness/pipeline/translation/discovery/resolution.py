@@ -186,8 +186,8 @@ async def answered_once_at(
 def refusal_retryable(answer: ToolCallResult) -> bool:
     """Whether `answer`, a data-mcp refusal, can succeed if the same call is made later.
 
-    data-mcp marks such a refusal `retry_after_delay`: Search or the
-    definition store could not be reached or could not take the call. Any
+    data-mcp marks such a refusal `retry_after_delay`: Search
+    could not be reached or could not take the call. Any
     other refusal is Search's answer to the call as made.
     """
     return (answer.structured_content or {}).get("retry_mode") == "retry_after_delay"

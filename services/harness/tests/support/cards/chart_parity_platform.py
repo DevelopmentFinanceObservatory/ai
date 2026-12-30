@@ -45,7 +45,7 @@ pinned `/v2` contract covers is held to it as it is replayed or recorded
 that is served it.
 
 Each test starts from empty process state: a conversation id of its own, no
-materialisation or definition store (the servers' lifespans install fresh ones), no
+materialisation store (the servers' lifespans install fresh ones), no
 series statistics held, no runner client and no data-mcp client, so the requests a test
 sends do not hang on which tests ran before it in its process.
 
@@ -84,7 +84,6 @@ from analysis_mcp.runner.derived import runner_holder
 from common.apis.frame_reference import FrameTiming
 from common.materialisation.frame_ref import FrameRef
 from common.materialisation.stores.holder import set_store as set_frame_store
-from data_mcp.definitions.holder import set_store as set_definition_store
 from data_mcp.upstream import nodes as node_lookup
 from data_mcp.upstream import resolution
 from data_mcp.upstream.client import UpstreamClient
@@ -447,7 +446,6 @@ def session_platform() -> Platform:
 def _fresh_state() -> None:
     set_data_client(None)
     set_frame_store(None)
-    set_definition_store(None)
     runner_holder.set(None)
 
 

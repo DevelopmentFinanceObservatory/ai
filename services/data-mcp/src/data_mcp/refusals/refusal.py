@@ -22,7 +22,7 @@ is never reached through `from_upstream_error` either: its one source is
 `data_mcp.get_data.version_path`, when the call deadline ends its wait on a version
 request's job. `service_unavailable` comes from
 `from_upstream_error` (apis' own `service_unavailable` code, or a
-transport error), an unreachable definition store (`search`), a version build job
+transport error), a version build job
 dfo-apis no longer holds (`version_path`), `get_data`'s refusals for work
 the call deadline left no time for, and `row_budget_full`, for a held pair or a fetched
 artifact whose rows the
@@ -602,8 +602,8 @@ class ToolRefusal:
         trace_id: str | None = None,
         capability_version: str | None = None,
     ) -> Self:
-        # `definition_not_held` means the store answered and holds no such id,
-        # distinct from `service_unavailable`, where the store itself is down.
+        # `definition_not_held` means dfo-apis answered and holds no such id,
+        # distinct from `service_unavailable`, where dfo-apis itself is down.
         return cls(
             code=ToolErrorCode.DEFINITION_NOT_HELD,
             message=(

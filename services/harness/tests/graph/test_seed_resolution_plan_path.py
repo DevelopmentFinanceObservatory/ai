@@ -6,7 +6,6 @@ It runs two turns through the Studio routes. The other seeded turns are in
 
 from __future__ import annotations
 
-import pytest
 from google.genai import types
 from sqlalchemy.ext.asyncio import AsyncEngine
 from testkit.harness.scripted_tools import CannedSearch, fetch_call, plan_call
@@ -20,7 +19,6 @@ from ..support.graph.seed_resolution import (
 )
 
 
-@pytest.mark.usefixtures("definition_store")
 async def test_a_seed_is_fetched_without_a_search_and_a_later_turns_planner_reads_it(
     pg_engine: AsyncEngine,
 ) -> None:

@@ -59,7 +59,6 @@ reported as `WindowUnread` or the refusal of the exact frame reader.
 from __future__ import annotations
 
 import asyncio
-import json
 import logging
 import re
 import time
@@ -67,11 +66,11 @@ from collections import OrderedDict, defaultdict
 from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from http import HTTPStatus
-from typing import Any, Final, Literal
+from typing import Any, Final
 
 from common.apis.errors import ApisCallError, LiveApisError, LiveApisTransportError
 from common.apis.frame_reference import OPS_ID, FrameTiming, read_frame_timing
-from common.apis.identity_view import identity_window as stated_window
+from common.apis.identity_view import identity_window
 from common.materialisation.frame_ref import FrameRef
 from common.materialisation.records.record_lookup import record_lookup_client
 from common.materialisation.stores.holder import StoreUnread, stored_version
@@ -80,9 +79,6 @@ from common.service.call_limit import current_call_deadline
 from common.service.caller import STUDIO_SURFACE
 from common.service.flight import FlightClosedError, SingleFlight
 from common.service.lifecycle import LIFECYCLE
-from data_mcp.definitions.holder import get_store as definition_store
-from data_mcp.definitions.identity import IdentityMismatch
-from data_mcp.definitions.protocol import SCHEMA_VERSION, DefinitionStoreUnavailable
 from data_mcp.upstream.holder import get_client as data_client
 from dfo_analysis_engine.spec.rolling import flat_populations
 from dfo_frame_grammar.grammar import parse_time_period
@@ -110,7 +106,6 @@ __all__ = [
     "card_selection",
     "drawn_period_window",
     "holds_relative_period",
-    "identity_window",
     "merged_card",
     "named_year",
     "resolved_basis",
@@ -186,12 +181,6 @@ def merged_card(stored: Mapping[str, Any], patch: Mapping[str, Any]) -> dict[str
     """The card a revise leaves: `stored` with `patch` merged in. Top-level members
     replace whole and `null` deletes, as the platform merges a revise."""
     return {key: value for key, value in {**stored, **patch}.items() if value is not None}
-
-
-def identity_window(identity: Any) -> Mapping[str, Any] | None:
-    """The window a definition's identity document states, in the version 1 form
-    (`common.apis.identity_view`), `None` when it states none (`RollingCards.window`)."""
-    return stated_window(identity) if isinstance(identity, Mapping) else None
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -569,7 +558,7 @@ async def _stored_dataset_window(
             return None
         return _unread_code(exc, f"the dataset {dataset_id}")
     if not definition.get("steps"):
-        return _Stated(window=stated_window(definition))
+        return _Stated(window=identity_window(definition))
     return await _derived_dataset_window(definition.get("inputs"), read_exact=read_exact)
 
 
@@ -673,24 +662,19 @@ async def _exact_window(frame: FrameRef) -> Mapping[str, Any] | None:
 async def _bare_window(
     spec_id: str, *, read_exact: _ReadExact | None = None
 ) -> Mapping[str, Any] | None:
-    """The window of the dataset `spec_id` passed with no version, from its own
-    definition (`_dataset_window`). With none held a bare Spec is written as asked.
-    A bare calculation alias needs a verified mapping and a readable window decision.
+    """The window of the dataset `spec_id` passed with no version, from the definition
+    dfo-apis stores for it (`_stored_dataset_window`). With none held a bare Spec is written
+    as asked. A bare calculation alias needs a verified mapping and a readable window
+    decision.
 
     Raises:
-        WindowUnread: The definition fails its check (`frame_integrity_failed`), or a
-            store or dfo-apis read failed (`_dataset_window`'s code).
+        WindowUnread: dfo-apis' read failed (`_stored_dataset_window`'s code), or it holds
+            nothing under a calculation alias.
     """
     alias = OPS_ID.fullmatch(spec_id) is not None
-    stated = (
-        await _stored_dataset_window(spec_id, require_mapping=True, read_exact=read_exact)
-        if alias
-        else await _dataset_window(spec_id, read_exact=read_exact)
-    )
+    stated = await _stored_dataset_window(spec_id, require_mapping=alias, read_exact=read_exact)
     if stated is None and alias:
         raise WindowUnread(_FRAME_UNAVAILABLE, f"the window of {spec_id} could not be read")
-    if stated is False:
-        raise WindowUnread(_INTEGRITY_FAILED, f"the definition {spec_id} fails its check")
     if isinstance(stated, str):
         raise WindowUnread(stated, f"the definition {spec_id} was not read")
     if stated is None:
@@ -701,56 +685,6 @@ async def _bare_window(
         )
         return None
     return stated.window
-
-
-async def _dataset_window(
-    spec_id: str, *, read_exact: _ReadExact | None = None
-) -> _Stated | str | Literal[False] | None:
-    """The window the definition of the dataset `spec_id` states: the identity the
-    definition store holds under it, else the `/v2` definition dfo-apis stores for
-    it (`_stored_dataset_window`). `False` when the stored identity fails its check;
-    a refusal code when dfo-apis' read failed; `None` when neither holds one.
-
-    Raises:
-        WindowUnread: The definition store could not be read.
-    """
-    identity = await _definition(spec_id)
-    if identity is False:
-        return False
-    if identity is not None:
-        return _Stated(window=identity_window(identity))
-    return await _stored_dataset_window(spec_id, read_exact=read_exact)
-
-
-async def _definition(spec_id: str) -> Mapping[str, Any] | Literal[False] | None:
-    """The identity of the definition `spec_id` in the definition store. `False` when it
-    fails its identity check or is no JSON object, logged at ERROR since the same read
-    gives the same fault; `None` when the store does not hold it.
-
-    Raises:
-        WindowUnread: The store could not be read.
-    """
-    try:
-        stored = await definition_store().get(spec_id, schema_version=SCHEMA_VERSION)
-    except DefinitionStoreUnavailable as exc:
-        raise WindowUnread(
-            _UNAVAILABLE, f"the definition {spec_id} could not be read: {exc!r}"
-        ) from exc
-    except IdentityMismatch as exc:
-        logger.error("the definition %s fails its identity check: %r", spec_id, exc)
-        return False
-    if stored is None:
-        logger.warning("the definition %s is not held", spec_id)
-        return None
-    try:
-        identity = json.loads(stored.canonical_bytes)
-    except ValueError as exc:
-        logger.error("the definition %s is not JSON: %r", spec_id, exc)
-        return False
-    if not isinstance(identity, Mapping):
-        logger.error("the definition %s is JSON but no object", spec_id)
-        return False
-    return identity
 
 
 class RollingCards:

@@ -13,7 +13,6 @@ from common.service.settings import (
 )
 from pydantic import Field, SecretStr, field_validator, model_validator
 
-from data_mcp.definitions.caching import DEFAULT_MAX_ENTRIES
 from data_mcp.upstream.deadline import DIRECT_CALL_BUDGET
 
 
@@ -43,12 +42,6 @@ class Settings(FrameServiceSettings):
     (`SEARCH_REQUEST_TIMEOUT_S`) with headroom, and `upstream_retry_budget_s`
     is the wall-clock ceiling for *all* attempts of one call rather than a
     per-attempt timeout.
-
-    `definition_store_bucket` unset means `server.py`'s lifespan builds an
-    in-memory definition store; set it to back the store with GCS.
-    `definition_store_cache_max_entries` bounds the read cache `server.py`
-    wraps either store in; the class default matches
-    `data_mcp.definitions.caching.DEFAULT_MAX_ENTRIES`.
 
     `max_frame_rows` comes from `common.service.settings.FrameServiceSettings`, shared with
     analysis-mcp and presentation-mcp: this service bounds a fetched artifact's parse
@@ -129,8 +122,6 @@ class Settings(FrameServiceSettings):
     upstream_retry_budget_s: float = Field(default=120.0, gt=0, allow_inf_nan=False)
     upstream_max_attempts: int = 3
     upstream_backoff_base_s: float = Field(default=1.0, ge=0, allow_inf_nan=False)
-    definition_store_bucket: str | None = None
-    definition_store_cache_max_entries: int = DEFAULT_MAX_ENTRIES
     artifact_fetch_budget_s: float = Field(default=60.0, gt=0, allow_inf_nan=False)
     frame_store_bucket: str | None = None
     frame_store_verify_content_version: bool = False

@@ -36,7 +36,7 @@ _VIEWS = frozenset({"engine_view", "dataset_view"})
 # identity only: it refuses a version 2 one (`EditNeedsServer`, or `_scope_over`'s
 # version check), or only such an edit calls it (`open_roles_left_open`).
 _V1_EDITS = {
-    "services/data-mcp/src/data_mcp/definitions/writes.py": {"unit_identity"},
+    "services/data-mcp/src/data_mcp/definitions/edits.py": {"unit_identity"},
     "services/harness/src/harness/cards/units/card.py": {"_scope_over", "open_roles_left_open"},
     "services/harness/src/harness/cards/units/changes.py": {"effective_identity"},
     "services/harness/src/harness/cards/units/series.py": {"series_identity"},

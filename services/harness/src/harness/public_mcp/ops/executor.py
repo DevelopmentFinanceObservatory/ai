@@ -21,8 +21,7 @@ server that serves a tool directly, through that child's own middleware, as `mou
 does, so the public parent's admission, call limit and `Next:` line do not run again
 for an op. It applies the public call helpers of
 `harness.public_mcp.server.middleware` as a public call does: `public_arguments` writes each forced
-argument over what the step sent, and `import_bare_specs` moves a version 1 `spec_` id
-passed alone to the `/v2` dataset dfo-apis imports it to. The op runs under the `run_steps` call's own deadline
+argument over what the step sent. The op runs under the `run_steps` call's own deadline
 (`common.service.call_limit.current_call_deadline`), which the context it runs in carries.
 
 Studio calls the same children in process through its own executor
@@ -51,7 +50,7 @@ from mcp.types import ContentBlock, TextContent
 from pydantic import ValidationError as SchemaValidationError
 
 from harness.public_mcp.ops.refusals import ChildRefusal, narrowed
-from harness.public_mcp.server.middleware import import_bare_specs, public_arguments
+from harness.public_mcp.server.middleware import public_arguments
 
 logger = logging.getLogger(__name__)
 
@@ -213,10 +212,7 @@ class ChildExecutor:
     async def _send(self, server: FastMCP, tool: str, arguments: Mapping[str, Any]) -> ToolResult:
         """Call `tool` on `server` with `arguments` as a public call sends them, raising
         what the call raises."""
-        imported = await import_bare_specs(tool, public_arguments(tool, arguments))
-        if isinstance(imported, ToolResult):
-            return imported
-        sent = imported
+        sent = public_arguments(tool, arguments)
         if tool == _WRITE_TOOL:
             # Noted as the write goes to the child, after every check of the
             # executor's own, so a step cut before this point sent nothing.

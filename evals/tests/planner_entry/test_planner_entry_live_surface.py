@@ -309,13 +309,12 @@ async def test_the_recording_transport_refuses_legacy_targets(
         assert caught.value.code == "legacy_route_disabled"
 
 
-def test_a_dropped_session_leaves_the_stores_intact(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_dropped_session_leaves_the_store_intact(monkeypatch: pytest.MonkeyPatch) -> None:
     """Each in-process server ends its lifespan, closing its stores, when its last
     session closes. `ParentSurface` opens no session of its own, so the surface keeps
     one session per server open for the whole block. Without them the stores a run reads its
     frames from would be rebuilt empty mid-run."""
     from common.materialisation.stores.holder import get_store as frame_store  # noqa: PLC0415
-    from data_mcp.definitions.holder import get_store as definition_store  # noqa: PLC0415
 
     async def reachable(url: str, **_: Any) -> None:
         return None
@@ -324,17 +323,17 @@ def test_a_dropped_session_leaves_the_stores_intact(monkeypatch: pytest.MonkeyPa
     monkeypatch.setenv("LIVE_REFRESH_PRINCIPAL", "fixture")
     monkeypatch.setattr(live, "probe_apis", reachable)
 
-    async def run() -> tuple[bool, bool]:
+    async def run() -> bool:
         async with live.open_live_surface(trust_listener=True, interval_s=3600) as surface:
-            frames, definitions = frame_store(), definition_store()
+            frames = frame_store()
             # Arguments the schema refuses: the call reaches the child and calls
             # nothing on dev.
             await surface.call_tool(op="aggregate", arguments={})
             await surface.tools.aclose()
             await surface.list_tools()
-            return frame_store() is frames, definition_store() is definitions
+            return frame_store() is frames
 
-    assert asyncio.run(run()) == (True, True)
+    assert asyncio.run(run())
 
 
 # Lists the live surface's tools, with dev's dfo-apis probe answering, and prints each

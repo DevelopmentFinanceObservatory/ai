@@ -1,19 +1,14 @@
-"""Tests for definition writes: the definitions a Search envelope carries, the check a caller's definition passes, and an identity over other years."""
+"""Tests for definition checks and edits: the definitions a Search envelope carries, the check a caller's definition passes, and an identity over other years."""
 
 from __future__ import annotations
 
 import copy
 import json
-from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
 import pytest
-from data_mcp.definitions.holder import get_store, set_store
-from data_mcp.definitions.identity import IdentityMismatch, canonicalize, spec_id_for
-from data_mcp.definitions.memory import InMemoryDefinitionStore
-from data_mcp.definitions.protocol import DefinitionStoreUnavailable, StoredDefinition
-from data_mcp.definitions.writes import (
+from data_mcp.definitions.edits import (
     MAX_IDENTITY_BYTES,
     Copy,
     EditNeedsServer,
@@ -21,35 +16,20 @@ from data_mcp.definitions.writes import (
     Same,
     WindowEditNeedsServer,
     caller_definition,
-    put_definitions,
     stored_definition,
     unit_identity,
     window_edit,
     windowed_identity,
 )
+from data_mcp.definitions.identity import (
+    IdentityMismatch,
+    StoredDefinition,
+    canonicalize,
+    spec_id_for,
+)
 from testkit import identity_v2
 
 _FIXTURES = Path(__file__).parent.parent / "fixtures"
-
-
-@pytest.fixture(autouse=True)
-def _memory_store() -> Any:
-    set_store(InMemoryDefinitionStore())
-    yield
-    set_store(None)
-
-
-class _FailingStore:
-    """A store whose backend is unreachable."""
-
-    async def put_many(self, definitions: Sequence[StoredDefinition]) -> None:
-        raise DefinitionStoreUnavailable("backend unreachable")
-
-    async def get(self, spec_id: str, *, schema_version: int) -> StoredDefinition | None:
-        raise DefinitionStoreUnavailable("backend unreachable")
-
-    async def aclose(self) -> None:
-        pass
 
 
 def _spec(fixture: str) -> dict[str, Any]:
@@ -57,22 +37,17 @@ def _spec(fixture: str) -> dict[str, Any]:
     return json.loads((_FIXTURES / fixture).read_text())["parts"][0]["spec"]
 
 
-async def test_a_searched_definition_is_stored_as_its_identity_alone() -> None:
+def test_a_searched_definition_is_its_identity_alone() -> None:
     spec = _spec("definitions/resolve_health_spending_broad.json")
 
-    definition = stored_definition(spec)
-    assert definition is not None
-    assert await put_definitions([definition]) is None
-    held = await get_store().get(spec["spec_id"], schema_version=1)
-
-    assert held == StoredDefinition(
+    assert stored_definition(spec) == StoredDefinition(
         spec_id=spec["spec_id"],
         schema_version=1,
         canonical_bytes=canonicalize(spec["definition"]["identity"]),
     )
 
 
-def test_a_block_without_a_definition_stores_nothing() -> None:
+def test_a_block_without_a_definition_carries_none() -> None:
     spec = _spec("definitions/resolve_population_guatemala.json")
 
     assert stored_definition({**spec, "definition": None}) is None
@@ -89,25 +64,7 @@ def test_a_definition_that_does_not_hash_to_its_spec_id_is_refused() -> None:
     assert refused.value.expected_spec_id == spec["spec_id"]
 
 
-async def test_an_unreachable_store_refuses_retryably() -> None:
-    set_store(_FailingStore())
-    definition = stored_definition(_spec("definitions/resolve_population_guatemala.json"))
-    assert definition is not None
-
-    result = await put_definitions([definition])
-
-    assert result is not None
-    assert result.structured_content is not None
-    assert result.structured_content["code"] == "service_unavailable"
-
-
-async def test_nothing_to_write_never_reaches_the_store() -> None:
-    set_store(_FailingStore())
-
-    assert await put_definitions([]) is None
-
-
-def test_a_searched_definition_is_its_identity_alone() -> None:
+def test_a_caller_definition_is_checked_to_the_searched_one() -> None:
     spec = _spec("definitions/resolve_health_spending_broad.json")
 
     assert stored_definition(spec) == caller_definition(spec["definition"])

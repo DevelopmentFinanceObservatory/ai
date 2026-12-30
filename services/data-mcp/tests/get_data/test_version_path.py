@@ -28,7 +28,6 @@ from common.materialisation.trace import MaterialisationTrace
 from common.mcp.meta_keys import DIGEST_LIST_LINES_META_KEY, MINT_ADMISSION_META_KEY
 from common.service.call_limit import CallDeadline
 from common.service.row_budget import row_budget
-from data_mcp.definitions.holder import set_store
 from data_mcp.export.tool import ExportFrameRef, download_data
 from data_mcp.get_data import tool as get_data_tool
 from data_mcp.get_data import version_path
@@ -50,7 +49,7 @@ from testkit.net import no_network  # noqa: F401 -- imported for its autouse fix
 from testkit.stub_transport import StubTransport, off_contract
 from testkit.v2_contract import check_body, contract, problem, problem_response
 
-from ..support.get_data_tool import _BACKGROUND_META, _as_the_harness, _call_get_data, _StubStore
+from ..support.get_data_tool import _BACKGROUND_META, _as_the_harness, _call_get_data
 from ..support.upstream_client import _client, _settings, text_of
 
 _DATASET = "spec_" + "a" * 32
@@ -237,9 +236,8 @@ async def test_a_stored_version_is_one_tool_call_and_two_api_calls(
             **_STORED_FILE,
         }
     )
-    definitions = _StubStore(None)
 
-    result = await _call_get_data(apis, definitions, arguments)
+    result = await _call_get_data(apis, arguments)
 
     assert result.is_error is False, result.structured_content
     assert apis.routes() == routes
@@ -248,7 +246,6 @@ async def test_a_stored_version_is_one_tool_call_and_two_api_calls(
     assert version_request.headers["Prefer"].startswith("wait=")
     assert "format" not in version_request.url.params
     assert apis.calls[-1].url.params["format"] == "parquet"
-    assert definitions.get_calls == []
     pair = {"spec_id": _DATASET, "content_version": _CV}
     assert result.structured_content is not None
     assert result.structured_content["frame_ref"] == pair
@@ -286,7 +283,7 @@ async def test_the_canonical_file_is_the_one_the_facts_list(
         }
     )
 
-    result = await _call_get_data(apis, _StubStore(None), {"spec_id": _DATASET})
+    result = await _call_get_data(apis, {"spec_id": _DATASET})
 
     assert result.is_error is False, result.structured_content
     expected = "parquet" if form == "parquet_only" else "frame"
@@ -314,7 +311,6 @@ async def test_the_registered_tool_reads_a_stored_version_in_two_api_calls(
     async with _client(apis) as upstream:
         client_holder.set_client(upstream)
         async with Client(mcp) as client:
-            set_store(_StubStore(None))
             assert "get_data" in {tool.name for tool in await client.list_tools()}
             result = await client.call_tool("get_data", {"spec_id": _DATASET}, raise_on_error=False)
 
@@ -356,7 +352,7 @@ async def test_a_version_built_by_a_job_is_followed_to_its_file(
         }
     )
 
-    result = await _call_get_data(apis, _StubStore(None), {"spec_id": _DATASET})
+    result = await _call_get_data(apis, {"spec_id": _DATASET})
 
     assert result.is_error is False, result.structured_content
     assert apis.routes() == [
@@ -390,7 +386,7 @@ async def test_a_held_read_waits_past_the_hold_it_asks_for(
         }
     )
 
-    result = await _call_get_data(apis, _StubStore(None), {"spec_id": _DATASET})
+    result = await _call_get_data(apis, {"spec_id": _DATASET})
 
     assert result.is_error is False, result.structured_content
     held = [request for request in apis.calls if "Prefer" in request.headers]
@@ -421,7 +417,7 @@ async def test_a_succeeded_job_is_read_at_the_version_its_href_links(
         }
     )
 
-    result = await _call_get_data(apis, _StubStore(None), {"spec_id": _OLD_ID})
+    result = await _call_get_data(apis, {"spec_id": _OLD_ID})
 
     assert result.is_error is False, result.structured_content
     assert f"GET {_VERSIONS}/{_CV}" in apis.routes()
@@ -519,7 +515,7 @@ async def test_a_version_past_the_row_ceiling_refuses_before_its_file_is_read() 
         }
     )
 
-    result = await _call_get_data(apis, _StubStore(None), {"spec_id": _DATASET})
+    result = await _call_get_data(apis, {"spec_id": _DATASET})
 
     assert result.structured_content is not None
     assert result.structured_content["code"] == "over_ceiling"
@@ -541,7 +537,7 @@ async def test_a_job_outlasting_the_deadline_refuses_still_processing(
         on_call=spend_the_deadline,
     )
 
-    result = await _call_get_data(apis, _StubStore(None), {"spec_id": _DATASET})
+    result = await _call_get_data(apis, {"spec_id": _DATASET})
 
     assert result.is_error is True
     assert result.structured_content is not None
@@ -559,7 +555,7 @@ async def test_a_job_read_that_asks_for_a_long_wait_is_not_read_again() -> None:
         }
     )
 
-    result = await _call_get_data(apis, _StubStore(None), {"spec_id": _DATASET})
+    result = await _call_get_data(apis, {"spec_id": _DATASET})
 
     assert result.structured_content is not None
     assert result.structured_content["code"] == "operation_still_processing"
@@ -594,7 +590,7 @@ async def test_a_job_read_with_no_problem_body_is_read_by_its_status(
         }
     )
 
-    result = await _call_get_data(apis, _StubStore(None), {"spec_id": _DATASET})
+    result = await _call_get_data(apis, {"spec_id": _DATASET})
 
     refused = result.structured_content
     assert refused is not None
@@ -611,7 +607,7 @@ async def test_an_ended_job_that_built_no_version_is_refused_unread() -> None:
     )
     apis = _apis({("POST", _VERSIONS): [job]})
 
-    result = await _call_get_data(apis, _StubStore(None), {"spec_id": _DATASET})
+    result = await _call_get_data(apis, {"spec_id": _DATASET})
 
     assert result.structured_content is not None
     assert result.structured_content["code"] == "upstream_error"
@@ -733,7 +729,7 @@ async def test_a_problem_maps_by_its_code_onto_a_get_data_refusal(
     retry_mode: str,
     fix: dict[str, Any],
 ) -> None:
-    result = await _call_get_data(_apis(answers), _StubStore(None), {"spec_id": _DATASET})
+    result = await _call_get_data(_apis(answers), {"spec_id": _DATASET})
 
     assert result.is_error is True
     refusal = result.structured_content
@@ -792,7 +788,7 @@ async def test_a_not_held_code_after_the_version_request_refuses_with_its_own_co
     """Only the version request's answer says dfo-apis holds no dataset under the id. A
     failed job that states the same code, and the 404 of the version route or the rows
     route, refuse with their own code."""
-    result = await _call_get_data(_apis(answers), _StubStore(None), {"spec_id": _DATASET})
+    result = await _call_get_data(_apis(answers), {"spec_id": _DATASET})
 
     assert result.is_error is True
     refusal = result.structured_content
@@ -805,7 +801,7 @@ async def test_a_not_held_code_after_the_version_request_refuses_with_its_own_co
 async def test_a_retry_problem_refuses_with_the_wait_it_names(code: str) -> None:
     answers = {("POST", _VERSIONS): [_problem(code, retry_after=7)]}
 
-    result = await _call_get_data(_apis(answers), _StubStore(None), {"spec_id": _DATASET})
+    result = await _call_get_data(_apis(answers), {"spec_id": _DATASET})
 
     assert result.structured_content is not None
     assert result.structured_content["retry_after_s"] == 7
@@ -821,7 +817,7 @@ async def test_a_file_whose_rows_differ_from_the_version_is_refused(
         }
     )
 
-    result = await _call_get_data(apis, _StubStore(None), {"spec_id": _DATASET})
+    result = await _call_get_data(apis, {"spec_id": _DATASET})
 
     assert result.is_error is True
     assert result.structured_content is not None
@@ -928,9 +924,7 @@ async def test_place_types_are_read_from_the_version_csv(
     _serve_files(monkeypatch, csv_bytes)
     apis = _flow_apis(csv_bytes)
 
-    result = await _call_get_data(
-        apis, _StubStore(None), {"spec_id": _DATASET, "place_types": True}
-    )
+    result = await _call_get_data(apis, {"spec_id": _DATASET, "place_types": True})
 
     assert result.is_error is False, result.structured_content
     assert sorted(f"{r.method} {r.url.path}?{r.url.params['format']}" for r in apis.calls[1:]) == [
@@ -1102,9 +1096,7 @@ async def test_the_csv_and_parquet_files_are_fetched_at_once(
 
     monkeypatch.setattr(version_path, "storage_transport", StubTransport(storage, apis=None))
 
-    result = await _call_get_data(
-        _flow_apis(csv_bytes), _StubStore(None), {"spec_id": _DATASET, "place_types": True}
-    )
+    result = await _call_get_data(_flow_apis(csv_bytes), {"spec_id": _DATASET, "place_types": True})
 
     assert result.is_error is False, result.structured_content
     assert asked == set(files)
@@ -1118,7 +1110,7 @@ async def test_a_failing_csv_of_a_held_version_refuses_with_no_row_claim_held(
     store read has returned, with no rows claimed."""
     csv_bytes = _flow_csv()
     _serve_files(monkeypatch, csv_bytes)
-    held = await _call_get_data(_flow_apis(csv_bytes), _StubStore(None), {"spec_id": _DATASET})
+    held = await _call_get_data(_flow_apis(csv_bytes), {"spec_id": _DATASET})
     assert held.is_error is False, held.structured_content
     set_frame_store(frame_store)
     in_flight: list[int] = []
@@ -1133,9 +1125,7 @@ async def test_a_failing_csv_of_a_held_version_refuses_with_no_row_claim_held(
     monkeypatch.setattr(version_path, "storage_transport", StubTransport(storage, apis=None))
     apis = _flow_apis(csv_bytes)
 
-    result = await _call_get_data(
-        apis, _StubStore(None), {"spec_id": _DATASET, "place_types": True}
-    )
+    result = await _call_get_data(apis, {"spec_id": _DATASET, "place_types": True})
 
     assert result.is_error is True
     assert result.structured_content is not None
@@ -1169,9 +1159,7 @@ async def test_a_failing_parquet_file_cancels_the_csv_fetch(
 
     monkeypatch.setattr(version_path, "storage_transport", StubTransport(storage, apis=None))
 
-    result = await _call_get_data(
-        _flow_apis(csv_bytes), _StubStore(None), {"spec_id": _DATASET, "place_types": True}
-    )
+    result = await _call_get_data(_flow_apis(csv_bytes), {"spec_id": _DATASET, "place_types": True})
 
     assert result.is_error is True
     assert result.structured_content is not None
@@ -1187,9 +1175,7 @@ async def test_a_csv_whose_rows_do_not_line_up_with_the_parquet_is_refused(
     csv_bytes = _flow_csv(swapped)
     _serve_files(monkeypatch, csv_bytes)
 
-    result = await _call_get_data(
-        _flow_apis(csv_bytes), _StubStore(None), {"spec_id": _DATASET, "place_types": True}
-    )
+    result = await _call_get_data(_flow_apis(csv_bytes), {"spec_id": _DATASET, "place_types": True})
 
     assert result.is_error is True
     assert result.structured_content is not None
@@ -1214,7 +1200,7 @@ def _series(label: str, unit: str, first: float, latest: float) -> dict[str, Any
 async def _version_digest(facts: dict[str, Any]) -> tuple[str, dict[str, Any]]:
     """The text and `_meta` of an unscoped `get_data` reading a version of `facts`."""
     apis = _apis({("POST", _VERSIONS): [httpx2.Response(200, json=facts)], **_STORED_FILE})
-    result = await _call_get_data(apis, _StubStore(None), {"spec_id": _DATASET})
+    result = await _call_get_data(apis, {"spec_id": _DATASET})
     assert result.is_error is False, result.structured_content
     return text_of(result), dict(result.meta or {})
 
@@ -1277,7 +1263,7 @@ async def test_a_stored_share_states_the_amounts_it_was_divided_from(
     ) | {"amounts_unit": {"currency": "USD", "prices": "current"}}
     apis = _apis({("POST", _VERSIONS): [httpx2.Response(200, json=facts)], **_STORED_FILE})
 
-    text = text_of(await _call_get_data(apis, _StubStore(None), {"spec_id": _DATASET}))
+    text = text_of(await _call_get_data(apis, {"spec_id": _DATASET}))
 
     assert "US$2.00 million of US$10.00 million (2015)" in text
     assert "US$3.00 million of US$12.00 million (2023)" in text
@@ -1341,9 +1327,7 @@ async def test_a_background_call_sends_the_version_request_alone_and_answers_at_
     apis = _apis({("POST", _VERSIONS): [answer]})
 
     with _as_the_harness():
-        result = await _call_get_data(
-            apis, _StubStore(None), {"spec_id": _DATASET}, meta=_BACKGROUND_META
-        )
+        result = await _call_get_data(apis, {"spec_id": _DATASET}, meta=_BACKGROUND_META)
 
     assert result.is_error is False
     assert apis.routes() == [f"POST {_VERSIONS}"]
@@ -1357,9 +1341,7 @@ async def test_a_background_call_refused_by_dfo_apis_answers_the_refusal() -> No
     apis = _apis({("POST", _VERSIONS): [_problem("dataset_unknown")]})
 
     with _as_the_harness():
-        result = await _call_get_data(
-            apis, _StubStore(None), {"spec_id": _DATASET}, meta=_BACKGROUND_META
-        )
+        result = await _call_get_data(apis, {"spec_id": _DATASET}, meta=_BACKGROUND_META)
 
     assert background_outcome(result.structured_content) == "definition_not_held"
 
@@ -1370,9 +1352,7 @@ async def test_a_background_mark_from_an_outside_client_reads_in_the_foreground(
     apis = _apis({("POST", _VERSIONS): [httpx2.Response(200, json=_facts())], **_STORED_FILE})
 
     with _as_the_harness(harness=False):
-        result = await _call_get_data(
-            apis, _StubStore(None), {"spec_id": _DATASET}, meta=_BACKGROUND_META
-        )
+        result = await _call_get_data(apis, {"spec_id": _DATASET}, meta=_BACKGROUND_META)
 
     assert result.is_error is False, result.structured_content
     assert apis.routes() == [f"POST {_VERSIONS}", f"GET {_ROWS}"]
@@ -1389,9 +1369,7 @@ async def test_a_background_load_of_a_stored_version_reads_its_frame(
     apis = _apis({("POST", _VERSIONS): [httpx2.Response(200, json=_facts())], **_STORED_FILE})
 
     with _as_the_harness():
-        result = await _call_get_data(
-            apis, _StubStore(None), {"spec_id": _DATASET}, meta=_LOAD_META
-        )
+        result = await _call_get_data(apis, {"spec_id": _DATASET}, meta=_LOAD_META)
 
     assert result.is_error is False, result.structured_content
     assert apis.routes() == [f"POST {_VERSIONS}", f"GET {_ROWS}"]
@@ -1409,9 +1387,7 @@ async def test_a_background_load_starts_a_build_and_waits_for_none(
     apis = _apis({("POST", _VERSIONS): [_accepted(_job("queued"), retry_after=7)]})
 
     with _as_the_harness():
-        result = await _call_get_data(
-            apis, _StubStore(None), {"spec_id": _DATASET}, meta=_LOAD_META
-        )
+        result = await _call_get_data(apis, {"spec_id": _DATASET}, meta=_LOAD_META)
 
     assert background_outcome(result.structured_content) == "operation_still_processing"
     assert apis.routes() == [f"POST {_VERSIONS}"]
@@ -1431,7 +1407,7 @@ async def test_any_other_call_asks_for_a_foreground_build_and_waits(
     apis = _apis({("POST", _VERSIONS): [httpx2.Response(200, json=_facts())], **_STORED_FILE})
 
     with _as_the_harness(harness=harness):
-        result = await _call_get_data(apis, _StubStore(None), {"spec_id": _DATASET}, meta=meta)
+        result = await _call_get_data(apis, {"spec_id": _DATASET}, meta=meta)
 
     assert result.is_error is False, result.structured_content
     assert apis.calls[0].headers["Prefer"] == "wait=60"
@@ -1473,7 +1449,6 @@ async def test_a_second_read_of_a_held_version_requests_no_file(
     async with _client(apis) as upstream:
         client_holder.set_client(upstream)
         async with Client(mcp) as client:
-            set_store(_StubStore(None))
             first, second = [
                 await client.call_tool("get_data", {"spec_id": _DATASET}, raise_on_error=False)
                 for _ in range(2)
@@ -1526,9 +1501,7 @@ async def test_a_version_read_writes_no_mint_record_and_reads_back_as_the_versio
     else:
         apis = _apis({("POST", _VERSIONS): [httpx2.Response(200, json=_facts())], **_STORED_FILE})
 
-    result = await _call_get_data(
-        apis, _StubStore(None), {"spec_id": _DATASET, "place_types": place_types}
-    )
+    result = await _call_get_data(apis, {"spec_id": _DATASET, "place_types": place_types})
 
     assert result.is_error is False, result.structured_content
     assert result.structured_content is not None

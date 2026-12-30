@@ -7,7 +7,6 @@ A new outcome fails `test_the_table_covers_every_outcome`, and a new reader fail
 
 from __future__ import annotations
 
-import json
 import re
 from collections.abc import Awaitable, Callable, Mapping
 from pathlib import Path
@@ -31,8 +30,6 @@ from common.materialisation.records.record_lookup import (
 from common.materialisation.records.record_verdict import RecordOutcome
 from common.materialisation.stores.holder import RecordUndecodable, StoreUnread
 from common.materialisation.stores.memory import InMemoryMaterialisationStore
-from data_mcp.definitions.holder import set_store as set_definition_store
-from data_mcp.definitions.protocol import StoredDefinition
 from data_mcp.settings import Settings as DataMcpSettings
 from data_mcp.upstream import holder as client_holder
 from data_mcp.upstream.client import UpstreamClient
@@ -345,28 +342,13 @@ async def _chart_rows() -> Answer:
     return read.upstream_code or read.reason, _RAD if read.passes else _DNR
 
 
-class _OpenDefinitions:
-    """A definition store holding, under every id, a definition whose window is open."""
-
-    async def get(self, spec_id: str, *, schema_version: int) -> StoredDefinition:
-        identity = {"requested_window": {"kind": "range", "start_year": 2010}}
-        return StoredDefinition(
-            spec_id=spec_id,
-            schema_version=schema_version,
-            canonical_bytes=json.dumps(identity).encode(),
-        )
-
-
 async def _card_window() -> Answer:
     """The window both surfaces judge a card stating a relative period by
-    (`RollingCards.window`), with the definition the record names stored."""
-    set_definition_store(_OpenDefinitions())
+    (`RollingCards.window`)."""
     try:
         await RollingCards().window(_REF.model_dump())
     except WindowUnread as unread:
         return unread.refusal["code"], unread.refusal["retry_mode"]
-    finally:
-        set_definition_store(None)
     return None
 
 

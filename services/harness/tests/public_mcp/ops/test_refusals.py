@@ -1173,17 +1173,16 @@ class _WriteServer:
 async def test_the_executor_notes_a_write_only_as_it_goes_out(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A step cut while the executor still checks a write, such as while it imports
-    the write's bare frames, sent nothing, so the write is noted only as the call goes
+    """A step cut while the executor still checks a write sent nothing, so the write is noted only as the call goes
     to the child."""
     noted: list[str] = []
-    at_import: list[list[str]] = []
+    at_check: list[list[str]] = []
 
-    async def importing(tool: str, sent: Mapping[str, Any]) -> dict[str, Any]:
-        at_import.append(list(noted))
+    def checking(tool: str, sent: Mapping[str, Any]) -> dict[str, Any]:
+        at_check.append(list(noted))
         return dict(sent)
 
-    monkeypatch.setattr(public_mcp.ops.executor, "import_bare_specs", importing)
+    monkeypatch.setattr(public_mcp.ops.executor, "public_arguments", checking)
     server = _WriteServer(noted)
 
     with recording_writes(lambda: noted.append("write")):
@@ -1191,7 +1190,7 @@ async def test_the_executor_notes_a_write_only_as_it_goes_out(
             "write_component", {"intent": {"type": "line_chart"}}
         )
 
-    assert at_import == [[]]
+    assert at_check == [[]]
     assert server.seen == [["write"]]
 
 

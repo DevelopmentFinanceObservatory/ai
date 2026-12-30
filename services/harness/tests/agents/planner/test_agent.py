@@ -33,8 +33,8 @@ from typing import Any, cast, override
 import pytest
 from analysis_mcp.server import mcp as analysis_mcp
 from common.mcp.meta_keys import SEARCH_ANSWER_META_KEY
+from data_mcp.definitions.edits import MAX_IDENTITY_BYTES, windowed_identity
 from data_mcp.definitions.identity import canonicalize, spec_id_for
-from data_mcp.definitions.writes import MAX_IDENTITY_BYTES, windowed_identity
 from data_mcp.refusals.refusal import ToolRefusal, to_tool_result
 from data_mcp.server import mcp as data_mcp
 from harness.agents.host.answers import RevisionSession

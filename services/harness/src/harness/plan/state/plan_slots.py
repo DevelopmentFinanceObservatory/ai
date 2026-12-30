@@ -16,8 +16,8 @@ from common.apis.identity_view import (
     is_version_2,
     without_window,
 )
+from data_mcp.definitions.edits import IdentityUnusable, caller_definition
 from data_mcp.definitions.identity import IdentityMismatch
-from data_mcp.definitions.writes import IdentityUnusable, caller_definition
 from pydantic import Field
 
 from harness.plan.model.asks import AskBreakdown
@@ -622,7 +622,7 @@ class WindowedPin(StrictModel):
     with no end year for a requirement stating `period_end_open`.
 
     A copy a conversation stored before route 5 copied windows was built in the
-    harness from its origin's identity (`data_mcp.definitions.writes.windowed_identity`):
+    harness from its origin's identity (`data_mcp.definitions.edits.windowed_identity`):
     it holds no `block`, and `groups` are the sets its places were asked for as, posted
     again beside the copy.
     """

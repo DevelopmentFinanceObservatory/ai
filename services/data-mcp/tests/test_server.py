@@ -22,11 +22,8 @@ from common.materialisation.stores.holder import store_is_set as frame_store_is_
 from common.materialisation.stores.memory import InMemoryMaterialisationStore
 from common.moves import jev
 from data_mcp import server
-from data_mcp.definitions.caching import CachingDefinitionStore
-from data_mcp.definitions.memory import InMemoryDefinitionStore
 from data_mcp.search.tool import SEARCH_PARTS_RULE
 from data_mcp.server import PUBLIC_SHAPES, mcp
-from data_mcp.settings import Settings
 from data_mcp.skills.resources import SKILL_FILE_TEMPLATE
 from fastmcp import Client
 from pydantic import ValidationError
@@ -154,21 +151,17 @@ async def test_lifespan_still_closes_client_and_store_when_the_body_raises(
     async def fake_aclose_client() -> None:
         closed.append("client")
 
-    async def fake_aclose_store() -> None:
-        closed.append("store")
-
     async def fake_aclose_frame_store() -> None:
         closed.append("frame_store")
 
     monkeypatch.setattr(server, "aclose_client", fake_aclose_client)
-    monkeypatch.setattr(server, "aclose_store", fake_aclose_store)
     monkeypatch.setattr(server, "aclose_frame_store", fake_aclose_frame_store)
 
     with pytest.raises(RuntimeError, match="boom"):
         async with server._lifespan(mcp):
             raise RuntimeError("boom")
 
-    assert closed == ["client", "store", "frame_store"]
+    assert closed == ["client", "frame_store"]
 
 
 async def test_lifespan_closes_the_other_stores_when_the_jev_close_raises(
@@ -179,49 +172,17 @@ async def test_lifespan_closes_the_other_stores_when_the_jev_close_raises(
     async def fake_aclose_jev_client() -> None:
         raise RuntimeError("jev")
 
-    async def fake_aclose_store() -> None:
-        closed.append("store")
-
     async def fake_aclose_frame_store() -> None:
         closed.append("frame_store")
 
     monkeypatch.setattr(server, "aclose_jev_client", fake_aclose_jev_client)
-    monkeypatch.setattr(server, "aclose_store", fake_aclose_store)
     monkeypatch.setattr(server, "aclose_frame_store", fake_aclose_frame_store)
 
     with pytest.raises(RuntimeError, match="jev"):
         async with server._lifespan(mcp):
             pass
 
-    assert closed == ["store", "frame_store"]
-
-
-class _FakeGCSDefinitionStore:
-    """Stands in for `GCSDefinitionStore`, monkeypatched over the name `_build_store`
-    looks up, so the GCS branch can be exercised without real credentials or network.
-    """
-
-    def __init__(self, *, bucket_name: str) -> None:
-        self.bucket_name = bucket_name
-
-
-def test_build_store_defaults_to_in_memory_when_no_bucket_is_configured() -> None:
-    store = server._build_store(Settings(definition_store_bucket=None))
-
-    assert isinstance(store, CachingDefinitionStore)
-    assert isinstance(store._inner, InMemoryDefinitionStore)
-
-
-def test_build_store_uses_gcs_when_a_bucket_is_configured(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr(server, "GCSDefinitionStore", _FakeGCSDefinitionStore)
-
-    store = server._build_store(Settings(definition_store_bucket="my-bucket"))
-
-    assert isinstance(store, CachingDefinitionStore)
-    assert isinstance(store._inner, _FakeGCSDefinitionStore)
-    assert store._inner.bucket_name == "my-bucket"
+    assert closed == ["frame_store"]
 
 
 class _FakeGcsMaterialisationStore:

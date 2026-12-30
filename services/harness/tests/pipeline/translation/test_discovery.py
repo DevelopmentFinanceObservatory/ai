@@ -19,7 +19,7 @@ from typing import Any
 
 import pytest
 from common.mcp.meta_keys import SEARCH_ANSWER_META_KEY
-from data_mcp.definitions.writes import windowed_identity
+from data_mcp.definitions.edits import windowed_identity
 from data_mcp.upstream import resolution
 from data_mcp.upstream.errors import UpstreamError
 from data_mcp.upstream.graph_wire import CodeNode, PlaceOtherNode

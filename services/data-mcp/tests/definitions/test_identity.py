@@ -16,7 +16,6 @@ from data_mcp.definitions.identity import (
     MalformedSpecId,
     canonicalize,
     spec_id_for,
-    verify_read,
     verify_write,
 )
 from testkit import identity_v2
@@ -67,20 +66,6 @@ def test_verify_write_refuses_when_identity_does_not_reproduce_the_claimed_spec_
         verify_write(_IDENTITY, "spec_" + "0" * 32)
 
 
-def test_verify_read_succeeds_on_untampered_bytes() -> None:
-    canonical_bytes = canonicalize(_IDENTITY)
-    verify_read(canonical_bytes, spec_id_for(canonical_bytes))  # does not raise
-
-
-def test_verify_read_refuses_a_tampered_stored_value() -> None:
-    canonical_bytes = canonicalize(_IDENTITY)
-    expected = spec_id_for(canonical_bytes)
-    tampered = canonical_bytes.replace(b"Person", b"Entity")
-
-    with pytest.raises(IdentityMismatch):
-        verify_read(tampered, expected)
-
-
 def test_a_real_captured_envelope_round_trips_byte_exactly() -> None:
     """`captured_definition.json` is a real `Spec.definition` object, captured from
     apis' own offline `TestClient` fixture at
@@ -97,22 +82,19 @@ def test_a_real_captured_envelope_round_trips_byte_exactly() -> None:
     This test is the one that would have caught a canonicalisation mismatch
     a synthetic fixture cannot: it verifies `rfc8785.dumps` plus
     `hashlib.sha256` over apis' actual wire bytes reproduces the actual
-    `spec_id` apis minted, which is exactly the guarantee `data_mcp.search.tool`'s
-    write path leans on.
+    `spec_id` apis minted.
     """
     captured = json.loads((_FIXTURES / "definitions" / "captured_definition.json").read_text())
 
     canonical_bytes = verify_write(captured["identity"], captured["spec_id"])
 
     assert canonical_bytes == canonicalize(captured["identity"])
-    verify_read(canonical_bytes, captured["spec_id"])  # does not raise
 
 
-def test_a_version_2_identity_is_stored_under_the_spec_id_apis_issued() -> None:
+def test_a_version_2_identity_is_taken_under_the_spec_id_apis_issued() -> None:
     assert spec_id_for(canonicalize(_V2_IDENTITY)) != _V2_SPEC_ID
     canonical_bytes = verify_write(_V2_IDENTITY, _V2_SPEC_ID)
     assert canonical_bytes == canonicalize(_V2_IDENTITY)
-    verify_read(canonical_bytes, _V2_SPEC_ID)  # does not raise
 
 
 @pytest.mark.parametrize(
@@ -121,8 +103,6 @@ def test_a_version_2_identity_is_stored_under_the_spec_id_apis_issued() -> None:
 def test_a_version_2_identity_under_a_malformed_spec_id_is_refused(spec_id: str) -> None:
     with pytest.raises(MalformedSpecId):
         verify_write(_V2_IDENTITY, spec_id)
-    with pytest.raises(MalformedSpecId):
-        verify_read(canonicalize(_V2_IDENTITY), spec_id)
 
 
 @pytest.mark.parametrize("version", ["spec1", None, "2", 2.5, True])
@@ -130,8 +110,6 @@ def test_any_other_identity_version_is_still_hashed_and_verified(version: object
     identity = {**_IDENTITY, "identity_version": version}
     if version is None:
         del identity["identity_version"]
-    canonical_bytes = verify_write(identity, spec_id_for(canonicalize(identity)))
+    assert verify_write(identity, spec_id_for(canonicalize(identity))) == canonicalize(identity)
     with pytest.raises(IdentityMismatch):
         verify_write(identity, _V2_SPEC_ID)
-    with pytest.raises(IdentityMismatch):
-        verify_read(canonical_bytes, _V2_SPEC_ID)

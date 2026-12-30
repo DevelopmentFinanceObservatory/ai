@@ -54,7 +54,7 @@ _clean_env = clean_env(("DATABASE_URL", "PORT"))
 @pytest.fixture(autouse=True)
 async def _reset_data_mcp_client() -> AsyncIterator[None]:
     """Nothing in `data_mcp.server`'s own lifespan touches `data_mcp.upstream.holder` (only the
-    definition store and the frame store are lifespan-managed), so a client set here
+    frame store is lifespan-managed), so a client set here
     would otherwise leak into a later test -- including one in another package
     entirely, since this workspace's whole suite runs in one process.
     """

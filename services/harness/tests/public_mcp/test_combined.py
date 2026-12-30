@@ -54,7 +54,7 @@ from common.materialisation.frame_codec import (
 )
 from common.materialisation.frame_ref import FrameRef
 from common.materialisation.records.mint_record import MintRecord
-from common.materialisation.records.record_lookup import record_lookup_swapped, set_record_lookup
+from common.materialisation.records.record_lookup import record_lookup_swapped
 from common.materialisation.stores.holder import get_store as get_frame_store
 from common.materialisation.trace import MaterialisationTrace
 from common.mcp import refusal as refusal_module
@@ -77,10 +77,7 @@ from common.service.caller import supplied_caller
 from common.service.logging import JSON_FIELDS
 from common.telemetry import tracing as telemetry
 from data_mcp import server as data_server
-from data_mcp.definitions.holder import set_store
 from data_mcp.definitions.identity import canonicalize, spec_id_for
-from data_mcp.definitions.memory import InMemoryDefinitionStore
-from data_mcp.definitions.protocol import StoredDefinition
 from data_mcp.get_data import tool as get_data_tool
 from data_mcp.get_data import version_path
 from data_mcp.refusals import codes as refusals_codes
@@ -152,12 +149,6 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 from testkit.clock import until
 from testkit.env import clean_env
 from testkit.harness.chart_limits import admit
-from testkit.harness.data_mcp_definitions import (
-    SearchStub,
-    StubDataset,
-    problem,
-    recorded_import,
-)
 from testkit.identity_v2 import made
 from testkit.stub_transport import StubTransport
 from testkit.v2_contract import (
@@ -757,16 +748,6 @@ async def _serving_every_tool(
     app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token=TOKEN))
 
     async with running_lifespan(app), _versions():
-        identity = manifest["definition"]["identity"]
-        definitions = InMemoryDefinitionStore()
-        await definitions.put_many(
-            [
-                StoredDefinition(
-                    spec_id=spec_id, schema_version=1, canonical_bytes=canonicalize(identity)
-                )
-            ]
-        )
-        set_store(definitions)
         await get_frame_store().put_mint_record(
             MintRecord(frame=ref, dataset=ref, options={}, artifact_digest=digest)
         )
@@ -1883,23 +1864,11 @@ async def test_a_public_chart_asks_for_no_correction_of_a_refused_credential(
     assert refusal["upstream_code"] == code
 
 
-# The version 1 definitions `search` stores: one dfo-apis' recorded answer imports
-# (`testkit.harness.data_mcp_definitions.recorded_import`), and one its importer
-# refuses (422 `no_family`).
-_FIXTURES = Path(__file__).parents[1] / "fixtures"
-_SEARCHED_IDENTITY: dict[str, Any] = json.loads(
-    (_FIXTURES / "agents/dac2a_inclusive_spec_block.json").read_text()
-)["definition"]["identity"]
-_SEARCHED_SPEC = spec_id_for(canonicalize(_SEARCHED_IDENTITY))
-_REFUSED_BLOCK: dict[str, Any] = json.loads(
-    (_FIXTURES / "turn/family_spec_blocks.json").read_text()
-)["unemployment_rate_by_sex_spain"]["parts"][0]["candidates"]["specs"][1]
-_REFUSED_IDENTITY: dict[str, Any] = _REFUSED_BLOCK["definition"]["identity"]
-_REFUSED_SPEC = spec_id_for(canonicalize(_REFUSED_IDENTITY))
+# A version 1 dataset id, which a client may still hold from an earlier conversation.
+_OLD_SPEC = "spec_" + "5" * 32
 _BARE_CALLS: dict[str, dict[str, Any]] = {
-    # The imported id names a `/v2` dataset, which the verb reads before it refuses.
-    "aggregate": {"frame_ref": {"spec_id": _SEARCHED_SPEC}, "aggregation": "sum"},
-    "describe_frame": {"frame_ref": {"spec_id": _SEARCHED_SPEC}},
+    "aggregate": {"frame_ref": {"spec_id": _OLD_SPEC}, "aggregation": "sum"},
+    "describe_frame": {"frame_ref": {"spec_id": _OLD_SPEC}},
 }
 
 
@@ -1919,12 +1888,9 @@ async def _call_public(client: Client, name: str, arguments: dict[str, Any]) -> 
 async def _bare_call_client(
     handler: Callable[[httpx2.Request], httpx2.Response],
     monkeypatch: pytest.MonkeyPatch,
-    search: SearchStub | None = None,
 ) -> AsyncIterator[Client]:
-    """A client of the combined server whose three upstream clients answer through
-    `handler`, with the release answered, `_SEARCHED_SPEC` and `_REFUSED_SPEC` as `search`
-    stores them, and `search` as the process's dfo-apis `/v2` client, a `SearchStub`
-    answering dfo-apis' recorded imports by default."""
+    """A client of the combined server whose upstream clients answer through `handler`,
+    with the release answered."""
 
     def answer(request: httpx2.Request) -> httpx2.Response:
         if request.url.path == "/internal/presentation/catalogue":
@@ -1933,7 +1899,6 @@ async def _bare_call_client(
             return httpx2.Response(200, json=STUB_RELEASE)
         return handler(request)
 
-    middleware._imported.clear()
     transport = StubTransport(answer, apis=PresentationSettings().dfo_apis_url)
     monkeypatch.setattr(
         server,
@@ -1943,19 +1908,6 @@ async def _bare_call_client(
         ),
     )
     async with Client(build_combined_mcp(settings=Settings(mcp_api_token=TOKEN))) as client:
-        store = InMemoryDefinitionStore()
-        await store.put_many(
-            [
-                StoredDefinition(
-                    spec_id=spec_id, schema_version=1, canonical_bytes=canonicalize(identity)
-                )
-                for spec_id, identity in (
-                    (_SEARCHED_SPEC, _SEARCHED_IDENTITY),
-                    (_REFUSED_SPEC, _REFUSED_IDENTITY),
-                )
-            ]
-        )
-        set_store(store)
         client_holder.set_client(UpstreamClient(settings=DataMcpSettings(), transport=transport))
         runner_holder.set(
             RunnerClient(
@@ -1969,7 +1921,7 @@ async def _bare_call_client(
         )
         apis = LiveApisClient(
             base_url="http://apis.test",
-            transport=StubTransport(search or SearchStub(), apis="http://apis.test"),
+            transport=StubTransport(handler, apis="http://apis.test"),
             max_attempts=1,
         )
         async with record_lookup_swapped(apis):
@@ -1990,81 +1942,55 @@ def _names(request: httpx2.Request) -> str:
 
 
 @pytest.mark.parametrize("name", _BARE_CALLS)
-async def test_a_bare_version_1_spec_runs_on_the_v2_dataset_dfo_apis_imports_it_to(
+async def test_a_bare_version_1_spec_reaches_dfo_apis_as_sent(
     name: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A `spec_` id fresh from `search` is a version 1 id; route 5 imports its stored
-    definition, and the call reads the `/v2` dataset."""
+    """dfo-apis alone knows what an old id names, so the call reads it there."""
     requests: list[httpx2.Request] = []
-    search = SearchStub()
 
     def handler(request: httpx2.Request) -> httpx2.Response:
         requests.append(request)
         return _dataset_or_empty(request)
 
-    async with _bare_call_client(handler, monkeypatch, search) as client:
+    async with _bare_call_client(handler, monkeypatch) as client:
         await _call_public(client, name, _BARE_CALLS[name])
 
-    imported = recorded_import(_SEARCHED_IDENTITY)
-    assert isinstance(imported, StubDataset)
-    assert search.imported == [_SEARCHED_SPEC]
-    assert search.edited() == [{"import": _SEARCHED_IDENTITY}]
     called, *_ = requests
     assert called.url.path.startswith("/v2/datasets/")
-    assert imported.id in _names(called)
-    assert all(_SEARCHED_SPEC not in _names(request) for request in requests)
-
-
-async def test_a_spec_dfo_apis_importer_refuses_refuses_in_the_calling_tools_name(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    requests: list[httpx2.Request] = []
-
-    def handler(request: httpx2.Request) -> httpx2.Response:
-        requests.append(request)
-        return httpx2.Response(200, json={})
-
-    arguments = {"frame_ref": {"spec_id": _REFUSED_SPEC}, "aggregation": "sum"}
-    async with _bare_call_client(handler, monkeypatch) as client:
-        result = await _call_public(client, "aggregate", arguments)
-
-    envelope = envelope_of(result)
-    assert (envelope["code"], envelope["fix"]["tool"]) == ("upstream_error", "aggregate")
-    assert envelope["retry_mode"] == RetryMode.DO_NOT_RETRY.value
-    assert requests == []
+    assert _OLD_SPEC in _names(called)
 
 
 # A call to each of `/mcp`'s own tools, and to download_data, that passes
-# `_SEARCHED_SPEC` alone where the tool's own checks refuse it, and to a child tool
+# `_OLD_SPEC` alone where the tool's own checks refuse it, and to a child tool
 # `/mcp` does not list, with the code each answers and the tool its `fix.tool` names,
 # none for an unlisted name or for download_data, whose fix names the argument.
 _OWN_TOOL_BARE_CALLS: dict[str, tuple[dict[str, Any], str, str | None]] = {
     "chart": (
-        {"frame_ref": {"spec_id": _SEARCHED_SPEC}, "recipe": "trend"},
+        {"frame_ref": {"spec_id": _OLD_SPEC}, "recipe": "trend"},
         "frame_ref_incomplete",
         "chart",
     ),
     "describe": (
-        {"ref": "country/KEN", "frame_ref": {"spec_id": _SEARCHED_SPEC}},
+        {"ref": "country/KEN", "frame_ref": {"spec_id": _OLD_SPEC}},
         "request_invalid",
         "describe",
     ),
     "run_steps": (
         {
             "steps": [{"id": "a", "op": "rank", "args": {"rank_by": ["financingProvider"]}}],
-            "frame_ref": {"spec_id": _SEARCHED_SPEC},
+            "frame_ref": {"spec_id": _OLD_SPEC},
         },
         "steps_invalid",
         "run_steps",
     ),
-    # download_data writes nothing: a bare id refuses before any route 5 import.
+    # download_data writes nothing: a bare id refuses before any request.
     "download_data": (
-        {"frame_ref": {"spec_id": _SEARCHED_SPEC}},
+        {"frame_ref": {"spec_id": _OLD_SPEC}},
         "frame_ref_incomplete",
         None,
     ),
     "rank": (
-        {"frame_ref": {"spec_id": _SEARCHED_SPEC}, "rank_by": ["financingProvider"]},
+        {"frame_ref": {"spec_id": _OLD_SPEC}, "rank_by": ["financingProvider"]},
         "tool_not_found",
         "run_steps",
     ),
@@ -2072,66 +1998,25 @@ _OWN_TOOL_BARE_CALLS: dict[str, tuple[dict[str, Any], str, str | None]] = {
 
 
 @pytest.mark.parametrize("name", _OWN_TOOL_BARE_CALLS)
-async def test_mcps_own_tools_check_a_bare_spec_before_any_import(
+async def test_mcps_own_tools_check_a_bare_spec_before_any_request(
     name: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """`chart`, `describe`, `run_steps` and `download_data` refuse a call their checks
     refuse in their own name, and a name `/mcp` no longer lists refuses `tool_not_found`
-    naming the call that does its work, each importing nothing."""
+    naming the call that does its work, each reading nothing."""
     arguments, code, tool = _OWN_TOOL_BARE_CALLS[name]
     requests: list[httpx2.Request] = []
-    search = SearchStub()
 
     def handler(request: httpx2.Request) -> httpx2.Response:
         requests.append(request)
         return _dataset_or_empty(request)
 
-    async with _bare_call_client(handler, monkeypatch, search) as client:
+    async with _bare_call_client(handler, monkeypatch) as client:
         result = await client.call_tool(name, arguments, raise_on_error=False)
 
     envelope = envelope_of(result)
     assert (envelope["code"], envelope["fix"].get("tool")) == (code, tool)
-    assert (requests, search.imported, search.edited()) == ([], [], [])
-
-
-@pytest.mark.parametrize("installed", [True, False], ids=["5xx", "no-client"])
-async def test_an_import_dfo_apis_did_not_answer_refuses_the_call_to_retry(
-    installed: bool, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The version 1 id runs nowhere: the call is refused `service_unavailable`, to retry."""
-    requests: list[httpx2.Request] = []
-
-    def handler(request: httpx2.Request) -> httpx2.Response:
-        requests.append(request)
-        return httpx2.Response(200, json={})
-
-    search = SearchStub(
-        imports={_SEARCHED_SPEC: problem(503, "service_unavailable", "retry", "busy")}
-    )
-    arguments = _BARE_CALLS["aggregate"]
-    async with _bare_call_client(handler, monkeypatch, search) as client:
-        if not installed:
-            set_record_lookup(None)
-        result = await _call_public(client, "aggregate", arguments)
-
-    envelope = envelope_of(result)
-    assert envelope["code"] == "service_unavailable"
-    assert envelope["retry_mode"] == RetryMode.RETRY_AFTER_DELAY.value
     assert requests == []
-
-
-async def test_each_bare_id_imports_once_in_a_process(monkeypatch: pytest.MonkeyPatch) -> None:
-    search = SearchStub()
-
-    arguments = {
-        "frame_ref": {"spec_id": _SEARCHED_SPEC},
-        "right_frame_ref": {"spec_id": _SEARCHED_SPEC},
-    }
-    async with _bare_call_client(_dataset_or_empty, monkeypatch, search) as client:
-        await _call_public(client, "compare", arguments)
-        await _call_public(client, "compare", arguments)
-
-    assert search.imported == [_SEARCHED_SPEC]
 
 
 async def test_the_public_get_data_lists_the_type_columns_in_place_of_place_types() -> None:
@@ -2406,7 +2291,7 @@ STALL_LIMIT_S = 2.0
 _CLIENT_TIMEOUT_S = 10
 
 _SKILL_URI = "skill://oda-dac1/SKILL.md"
-# A spec the definition store does not hold, whose stored version a public `get_data`
+# A spec dfo-apis holds no definition of, whose stored version a public `get_data`
 # requests by its id.
 _UNSTORED_IDENTITY = {
     "identity_version": "spec1",
@@ -3971,23 +3856,6 @@ async def test_a_contextvar_set_in_parent_middleware_reaches_a_mounted_childs_to
     assert direct.data == "direct"
 
 
-async def test_startup_refuses_a_combined_server_that_replaces_a_childs_store() -> None:
-    """The check itself, against a lifespan that swaps the definition store."""
-
-    @asynccontextmanager
-    async def replacing(_app: object) -> AsyncIterator[None]:
-        set_store(InMemoryDefinitionStore())
-        yield
-
-    set_store(InMemoryDefinitionStore())
-    try:
-        with pytest.raises(RuntimeError, match="replaced the definition store"):
-            async with children_start_once(replacing)(object()):
-                pass
-    finally:
-        set_store(None)
-
-
 async def test_startup_refuses_a_parent_that_mounts_a_second_copy_of_a_child() -> None:
     """A second `FastMCP` built with data-mcp's lifespan keeps its own
     reference count, so the parent runs that lifespan again."""
@@ -3998,7 +3866,7 @@ async def test_startup_refuses_a_parent_that_mounts_a_second_copy_of_a_child() -
     lifespan = combine_lifespans(direct_app.lifespan, children_start_once(parent_app.lifespan))
 
     with pytest.RaisesGroup(
-        pytest.RaisesExc(RuntimeError, match="replaced the definition store"),
+        pytest.RaisesExc(RuntimeError, match="a second time"),
         flatten_subgroups=True,
     ):
         async with lifespan(Starlette()):

@@ -46,7 +46,6 @@ from common.materialisation.stores.holder import set_store as set_frame_store
 from common.service import auth as mcp_auth
 from common.service.caller import set_supplied_caller, set_supplied_end_caller, set_supplied_turn
 from common.service.settings import reset_settings
-from data_mcp.definitions.holder import set_store as set_definition_store
 from data_mcp.upstream import nodes as node_lookup
 from data_mcp.upstream import resolution
 from data_mcp.upstream.graph_wire import NotHeldEntry
@@ -223,8 +222,7 @@ def _reset_lazy_holders() -> Iterator[None]:
 
     Harness code run with no lifespan makes each holder build its lazy default
     and keep it: the frame store (the Studio app's chart and card reads,
-    `frame_rows`), data-mcp's definition store (search and discovery tools) and
-    data-mcp's upstream client. A later test would read that leftover. For the
+    `frame_rows`) and data-mcp's upstream client. A later test would read that leftover. For the
     frame store it does even under a lifespan: analysis-mcp's installs its own
     store only when none is set, so a fixture handing that lifespan a store
     (`_build_store`) would be ignored. The values are dropped unclosed: each was
@@ -233,7 +231,6 @@ def _reset_lazy_holders() -> Iterator[None]:
     """
     yield
     set_frame_store(None)
-    set_definition_store(None)
     set_upstream_client(None)
 
 
