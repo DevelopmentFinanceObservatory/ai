@@ -108,7 +108,6 @@ _GRAPH_CODES_PATH = "/internal/graph/codes"
 # Codes apis registers that a caller branches on.
 SPEC_NOT_FOUND = "spec_not_found"
 RENDERING_NOT_RECORDED = "rendering_not_recorded"
-SNAPSHOT_REVOKED = "snapshot_revoked"
 ARTIFACT_EXPIRED = "artifact_expired"
 
 

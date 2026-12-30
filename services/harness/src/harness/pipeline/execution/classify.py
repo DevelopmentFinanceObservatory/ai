@@ -63,7 +63,7 @@ stop bucket by omission:
   the correction it asks for is one the executor may not make and the user
   could not pick from offered candidates -- a different entity, frame,
   ceiling or aggregation is a different plan. `derived_input_ordinal` joins
-  `derived_input_unusable`/`derived_input_unrecoverable` here for the same
+  `derived_input_unusable` here for the same
   reason: each `fix` names a fact (a reason, a span, an engine version), not
   a set of candidates, and the actual correction (a different `frame_ref`,
   `change="absolute"`, or a fresh run from the source data) is a different
@@ -218,11 +218,6 @@ STOP_CODES = frozenset(
         # pair, a code it cannot decode, sources that disagree). `do_not_retry`
         # on the wire; reading the family separately is a different plan.
         "rollup_not_summable",
-        # A call reads a frame of an earlier kind beside a stored dataset version
-        # (analysis-mcp), or a recorded card asks for a scope, sum or breakdown a
-        # stored version does not hold (data-mcp). Only frames retrieved afresh
-        # get past it.
-        "derived_dataset_unavailable",
         # The skill tools' own refusals. No workflow step calls those tools
         # (`harness.pipeline.surface.capabilities.EXCLUDED_TOOLS`).
         "skill_not_found",
@@ -238,7 +233,6 @@ STOP_CODES = frozenset(
         "calculation_too_long",
         "non_finite_result",
         "frame_not_held",
-        "frame_expired",
         # The dataset version a frame was read from aged out, was replaced or was
         # withdrawn. A plan drafted afresh retrieves the data that stands.
         "version_expired",
@@ -252,10 +246,6 @@ STOP_CODES = frozenset(
         "filter_unit_conversion_unsupported",
         "join_output_collision",
         "derived_input_unusable",
-        "derived_input_unrecoverable",
-        # A derived input with no stored recipe, which the runner cannot compute
-        # again inside the call's tree. Making it again is a different plan.
-        "rolling_reanchor_unavailable",
         "derived_input_ordinal",
         "quotient_of_side_unit_unsupported",
         # A sum asked to leave out a member the frame gives no row of its own, a group
@@ -289,7 +279,7 @@ STOP_CODES = frozenset(
         "internal_error",
         # dfo-apis' analysis runner, past what analysis-mcp writes again in its
         # own words. A root it cannot read stands for frames that are gone, as
-        # `frame_not_held` and `frame_expired` do, and a Spec root's mint refuses
+        # `frame_not_held` does, and a Spec root's mint refuses
         # with the mint's own codes. Each reproduces on the same plan.
         "artifact_expired",
         "snapshot_not_found",

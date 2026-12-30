@@ -157,7 +157,7 @@ def _dataset_answer(spec_id: str, answer: httpx2.Response) -> Mapping[str, Any] 
                 and "definition" not in document
                 and document.get("links") == {"versions": f"/v2/datasets/{spec_id}/versions"}
             ):
-                return ToolRefusal.bare_frames_lost(spec_ids=(spec_id,), expired=False)
+                return ToolRefusal.bare_frames_lost(spec_ids=(spec_id,))
             return refusal_of_failure(unusable)
     problem = read_v2_problem(
         answer.content, status=status, retry_after=answer.headers.get("Retry-After")
@@ -170,7 +170,7 @@ def _dataset_answer(spec_id: str, answer: httpx2.Response) -> Mapping[str, Any] 
         stated = problem_json(answer) or {}
         code, detail = text(stated.get("code")), text(stated.get("detail"))
     if code == "dataset_not_carried_over":
-        return ToolRefusal.bare_frames_lost(spec_ids=(spec_id,), expired=False)
+        return ToolRefusal.bare_frames_lost(spec_ids=(spec_id,))
     transient = (
         problem.retryable
         if problem is not None

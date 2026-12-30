@@ -223,7 +223,7 @@ _NO_PAIRS = (
     "combine. Check that both frames name the same entities."
 )
 
-# analysis-mcp's `ToolRefusal.paired_no_key_matched`, which lists at most five members
+# analysis-mcp's refusal of two sides that share no member, which lists at most five members
 # of each side.
 _UNPAIRED = Row(
     template=_NO_PAIRS,
@@ -329,14 +329,6 @@ _DATA_MESSAGES: dict[str, str | Row] = {
 
 _ANALYSIS_MESSAGES: dict[str, str | Row] = {
     **_EXECUTOR,
-    "derived_dataset_unavailable": Row(
-        template=(
-            "One frame passed to {name} was fetched the earlier way, and no calculation "
-            "reads it beside a newer one. Search for its data again, call get_data on what "
-            "the search finds, repeat the steps made on it, and pass the new frame."
-        ),
-        data=("spec_id",),
-    ),
     **_GONE_VERSIONS,
     **_common(
         "allowance_exhausted",
@@ -425,7 +417,6 @@ _ANALYSIS_MESSAGES: dict[str, str | Row] = {
         "{name} overflowed to a value that is not finite. The same frame gives the same result."
     ),
     "frame_not_held": f"A frame passed to {{name}} is not held. {_FETCH_AGAIN}",
-    "frame_expired": f"A frame passed to {{name}} has aged out. {_FETCH_AGAIN}",
     "mixed_time_grain": (
         "The frame mixes period grains, such as years and months, so no "
         "operation can read its periods."
@@ -495,9 +486,6 @@ _ANALYSIS_MESSAGES: dict[str, str | Row] = {
         "{name} reads a result whose rows hold spans of periods, which it cannot read "
         "over a window."
     ),
-    "derived_input_unrecoverable": (
-        f"A result passed to {{name}} cannot be computed again. {_FETCH_AGAIN}"
-    ),
     "derived_input_ordinal": (
         "{name} reads rank positions, which have no ratio or growth. Pass the frame the rank read."
     ),
@@ -551,10 +539,6 @@ _ANALYSIS_MESSAGES: dict[str, str | Row] = {
     ),
     "rolling_grain_unsupported": (
         "{name} counts from the latest period only over yearly data. Name the window's years."
-    ),
-    "rolling_reanchor_unavailable": (
-        "A result passed to {name} cannot be computed again under the latest period. Name "
-        "the window's years."
     ),
     "rolling_populations_differ": (
         "The steps that count from the latest period read different series. Name the "

@@ -368,9 +368,7 @@ class WindowUnread(CardWithheld):
     a card stating a relative period cannot be judged (`RollingCards.window`). `code` is
     `service_unavailable` for a read that may pass if repeated after `WINDOW_RETRY_S`;
     otherwise `frame_unavailable`, `frame_integrity_failed`, `recipe_not_found`, or the
-    code dfo-apis gave for a derived frame it does not serve, and `frame_expired` or
-    `snapshot_revoked` for a dataset frame whose file aged out or whose version was taken
-    down. `frame` is the frame pair whose read failed, when the reader had it. The
+    code dfo-apis gave for a derived frame it does not serve. `frame` is the frame pair whose read failed, when the reader had it. The
     `message` is the log's; each surface words the refusal its own way."""
 
     def __init__(

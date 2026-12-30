@@ -21,7 +21,6 @@ class ToolErrorCode(StrEnum):
     COVERAGE_INSUFFICIENT = "coverage_insufficient"
     NON_FINITE_RESULT = "non_finite_result"
     FRAME_NOT_HELD = "frame_not_held"
-    FRAME_EXPIRED = "frame_expired"
     FRAME_REF_INCOMPLETE = "frame_ref_incomplete"
     MIXED_TIME_GRAIN = "mixed_time_grain"
     FRAME_INTEGRITY_FAILED = "frame_integrity_failed"
@@ -50,7 +49,6 @@ class ToolErrorCode(StrEnum):
     JOIN_OUTPUT_COLLISION = "join_output_collision"
     JOIN_NO_COMMON_KEY_COLUMNS = "join_no_common_key_columns"
     DERIVED_INPUT_UNUSABLE = "derived_input_unusable"
-    DERIVED_INPUT_UNRECOVERABLE = "derived_input_unrecoverable"
     DERIVED_INPUT_ORDINAL = "derived_input_ordinal"
     PLACE_LEVELS_MIXED = "place_levels_mixed"
     LEFT_OUT_MEMBER_ABSENT = "left_out_member_absent"
@@ -61,11 +59,9 @@ class ToolErrorCode(StrEnum):
     ROLLING_ANCHOR_UNRESOLVED = "rolling_anchor_unresolved"
     ROLLING_GRAIN_UNSUPPORTED = "rolling_grain_unsupported"
     ROLLING_POPULATIONS_DIFFER = "rolling_populations_differ"
-    ROLLING_REANCHOR_UNAVAILABLE = "rolling_reanchor_unavailable"
     SERVICE_UNAVAILABLE = "service_unavailable"
     ALLOWANCE_EXHAUSTED = "allowance_exhausted"
     RENDERING_NOT_RECORDED = "rendering_not_recorded"
-    DERIVED_DATASET_UNAVAILABLE = "derived_dataset_unavailable"
     # dfo-apis no longer serves the version a frame was read from: its file aged out, a
     # corrected version replaced it, or its publisher withdrew it.
     VERSION_EXPIRED = "version_expired"
@@ -79,8 +75,6 @@ class ToolErrorCode(StrEnum):
 # was wrong, so retrying unchanged reaches the identical failure.
 # `non_finite_result`/`internal_error`: no specific argument to change.
 # `mixed_time_grain`: the frame `frame_ref` names is fixed between calls.
-# `derived_input_unrecoverable`: a derived input whose root dfo-apis does not
-# hold, so only a fresh run from the source data fixes it.
 # `frame_integrity_failed`: a corrupted or tampered stored object, so the
 # identical frame_ref reaches the identical bytes.
 # `rolling_grain_unsupported`: the root frames' periods are fixed between calls.
@@ -109,7 +103,6 @@ RETRY_MODE_BY_CODE: dict[ToolErrorCode, RetryMode] = {
     ToolErrorCode.COVERAGE_INSUFFICIENT: RetryMode.CORRECT_AND_RETRY,
     ToolErrorCode.NON_FINITE_RESULT: RetryMode.DO_NOT_RETRY,
     ToolErrorCode.FRAME_NOT_HELD: RetryMode.CORRECT_AND_RETRY,
-    ToolErrorCode.FRAME_EXPIRED: RetryMode.CORRECT_AND_RETRY,
     ToolErrorCode.FRAME_REF_INCOMPLETE: RetryMode.CORRECT_AND_RETRY,
     ToolErrorCode.MIXED_TIME_GRAIN: RetryMode.DO_NOT_RETRY,
     ToolErrorCode.FRAME_INTEGRITY_FAILED: RetryMode.DO_NOT_RETRY,
@@ -137,7 +130,6 @@ RETRY_MODE_BY_CODE: dict[ToolErrorCode, RetryMode] = {
     ToolErrorCode.JOIN_OUTPUT_COLLISION: RetryMode.CORRECT_AND_RETRY,
     ToolErrorCode.JOIN_NO_COMMON_KEY_COLUMNS: RetryMode.CORRECT_AND_RETRY,
     ToolErrorCode.DERIVED_INPUT_UNUSABLE: RetryMode.CORRECT_AND_RETRY,
-    ToolErrorCode.DERIVED_INPUT_UNRECOVERABLE: RetryMode.DO_NOT_RETRY,
     ToolErrorCode.DERIVED_INPUT_ORDINAL: RetryMode.CORRECT_AND_RETRY,
     ToolErrorCode.PLACE_LEVELS_MIXED: RetryMode.CORRECT_AND_RETRY,
     ToolErrorCode.LEFT_OUT_MEMBER_ABSENT: RetryMode.CORRECT_AND_RETRY,
@@ -148,11 +140,9 @@ RETRY_MODE_BY_CODE: dict[ToolErrorCode, RetryMode] = {
     ToolErrorCode.ROLLING_ANCHOR_UNRESOLVED: RetryMode.CORRECT_AND_RETRY,
     ToolErrorCode.ROLLING_GRAIN_UNSUPPORTED: RetryMode.DO_NOT_RETRY,
     ToolErrorCode.ROLLING_POPULATIONS_DIFFER: RetryMode.CORRECT_AND_RETRY,
-    ToolErrorCode.ROLLING_REANCHOR_UNAVAILABLE: RetryMode.CORRECT_AND_RETRY,
     ToolErrorCode.SERVICE_UNAVAILABLE: RetryMode.RETRY_AFTER_DELAY,
     ToolErrorCode.ALLOWANCE_EXHAUSTED: RetryMode.DO_NOT_RETRY,
     ToolErrorCode.RENDERING_NOT_RECORDED: RetryMode.CORRECT_AND_RETRY,
-    ToolErrorCode.DERIVED_DATASET_UNAVAILABLE: RetryMode.CORRECT_AND_RETRY,
     ToolErrorCode.VERSION_EXPIRED: RetryMode.CORRECT_AND_RETRY,
     ToolErrorCode.VERSION_REPLACED: RetryMode.CORRECT_AND_RETRY,
     ToolErrorCode.VERSION_WITHDRAWN: RetryMode.CORRECT_AND_RETRY,

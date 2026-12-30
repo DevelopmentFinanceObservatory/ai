@@ -402,8 +402,17 @@ _MODES = (None, *RetryMode)
 _FORBIDDEN = re.compile(r"spec_|dcid|scope\.|_component|trace|[{}]", re.IGNORECASE)
 
 
+# The codes no service refuses with any more, whose sentence a stored card's refusal reads.
+_RETIRED_CODES = {
+    "derived_dataset_unavailable",
+    "derived_input_unrecoverable",
+    "rolling_reanchor_unavailable",
+    "spec_not_exportable",
+}
+
+
 def test_every_enumerable_failure_code_has_a_class() -> None:
-    enumerated = {str(code) for source in _FAILURE_SOURCES for code in source}
+    enumerated = {str(code) for source in _FAILURE_SOURCES for code in source} | _RETIRED_CODES
 
     assert set(FAILURE_CLASS) == enumerated, {
         "unclassed": sorted(enumerated - set(FAILURE_CLASS)),

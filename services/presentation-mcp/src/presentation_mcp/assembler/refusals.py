@@ -310,29 +310,6 @@ def retry_shortly(failure: str) -> Refusal:
     )
 
 
-def _frame_gone(spec_id: str, asked: str) -> Refusal:
-    """The refusal for a `spec_` frame whose file dfo-apis no longer serves
-    (`artifact_expired`): it aged out or a later render replaced it, so no read holds the
-    frame's rows."""
-    return Refusal(
-        error="frame_unavailable",
-        retry=RetryMode.CORRECT_AND_RETRY,
-        detail=f"The frame {spec_id}, {asked} is no longer held.",
-        fix=FETCH_AGAIN_FIX,
-    )
-
-
-def _frame_taken_down(spec_id: str, asked: str) -> Refusal:
-    """The refusal for a `spec_` frame read from a dataset version dfo-apis took down
-    (`snapshot_revoked`)."""
-    return Refusal(
-        error="frame_unavailable",
-        retry=RetryMode.CORRECT_AND_RETRY,
-        detail=f"The data behind the frame {spec_id}, {asked} was taken down.",
-        fix=FETCH_AGAIN_FIX,
-    )
-
-
 def verdict_refusal(spec_id: str, asked: str, read: RecordVerdict) -> Refusal | None:
     """The refusal of the frame `spec_id`, `asked` whose record read gave `read`
     (`common.materialisation.records.record_verdict.verdict_of`) before the platform is called, `None` for a
@@ -348,10 +325,6 @@ def verdict_refusal(spec_id: str, asked: str, read: RecordVerdict) -> Refusal | 
             return retry_shortly(
                 f"The record of the frame {spec_id}, {asked} could not be read just now."
             )
-        case Verdict.GONE:
-            return _frame_gone(spec_id, asked)
-        case Verdict.REVOKED:
-            return _frame_taken_down(spec_id, asked)
 
 
 @dataclass(frozen=True, kw_only=True)

@@ -61,17 +61,6 @@ class FrameNotNamed:
 
 
 @dataclass(frozen=True, kw_only=True)
-class FrameGone:
-    """The file the frame was read from aged out or was replaced, so no read holds the
-    frame's rows."""
-
-
-@dataclass(frozen=True, kw_only=True)
-class FrameRevoked:
-    """The dataset version the frame was read from is taken down."""
-
-
-@dataclass(frozen=True, kw_only=True)
 class NameUnread:
     """dfo-apis could not be read just now."""
 
@@ -91,9 +80,7 @@ class VersionUnverified:
     moved: bool = False
 
 
-type NamedRecord = (
-    MintRecord | FrameNotNamed | FrameGone | FrameRevoked | NameUnread | NameOutsideContract
-)
+type NamedRecord = MintRecord | FrameNotNamed | NameUnread | NameOutsideContract
 
 
 @dataclass

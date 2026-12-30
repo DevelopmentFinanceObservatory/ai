@@ -240,20 +240,14 @@ def _constructor_fixes() -> dict[str, set[str]]:
 _CONSTRUCTOR_NOT_CARRIED = {
     "allowance_exhausted": {"resets_in"},
     "calculation_too_long": {"detail", "reason"},
-    "derived_dataset_unavailable": {"content_version"},
-    "derived_input_unrecoverable": {"frame_refs", "root"},
-    "frame_expired": {"spec_id", "content_version", "spec_ids", "tool"},
     "frame_integrity_failed": {"spec_id", "content_version", "reason"},
-    "frame_not_held": {"spec_id", "content_version", "spec_ids", "tool"},
+    "frame_not_held": {"spec_id", "content_version", "spec_ids"},
     "frame_ref_incomplete": {"argument", "spec_id"},
     "internal_error": {"tool"},
     "op_spec_invalid": {"detail"},
     "rendering_not_recorded": {"tool"},
     "role_ambiguous": {"parameter"},
-    "rolling_anchor_unresolved": {"detail"},
-    "rolling_reanchor_unavailable": {"frame_refs", "tool"},
     "service_unavailable": {"spec_id", "content_version", "service", "operations"},
-    "snapshot_revoked": {"spec_id", "content_version", "tool"},
     "upstream_error": {"detail", "kind"},
 }
 

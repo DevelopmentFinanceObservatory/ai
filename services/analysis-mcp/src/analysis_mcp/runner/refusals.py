@@ -33,7 +33,3 @@ def record_refusal(ref: FrameRef, read: RecordVerdict) -> ToolRefusal | None:
                 retry_after_s=DEFAULT_RETRY_AFTER_S,
                 service=read.service or "frame-store",
             )
-        case Verdict.GONE:
-            return ToolRefusal.frame_file_gone(spec_id=spec_id, content_version=content_version)
-        case Verdict.REVOKED:
-            return ToolRefusal.frame_revoked(spec_id=spec_id, content_version=content_version)

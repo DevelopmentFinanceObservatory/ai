@@ -1,238 +1,44 @@
 """Tool-facing refusal grammar, following `data_mcp.refusals.refusal`'s shape: a
 `StrEnum` code, the shared `common.mcp.refusal.RetryMode`, a frozen kw-only `ToolRefusal`
-with one classmethod factory per code, and `to_tool_result` to render one.
+with one classmethod factory per refusal this service words, and `to_tool_result` to render
+one.
 
-The verbs and `resolve_anchor` compute in dfo-apis' analysis runner
-(`analysis_mcp.runner.legacy.client`), which refuses with the engine's own codes, retry modes and
-fixes, so a runner refusal maps onto this module's fields: `code`, `message`,
-`fix`, `runner_retry_mode`, and the `retry_after_s` that `service_unavailable`
-and a retryable `upstream_error` set. A runner code this module defines no
-factory for passes through as the runner wrote it. `upstream_code` names the
-runner's own code under `upstream_error`, which stands for a reply outside the
-runner's contract. The paragraphs below say what each code means when a verb's
-computation refuses with it, in the runner or, for the store codes, here.
+dfo-apis computes every verb and refuses a calculation with a cause of its own.
+`analysis_mcp.derive.refusals` turns that cause into the `code`, `message` and `fix` here,
+and a code or cause it does not know refuses `upstream_error` naming it in `upstream_code`.
+The factories below are the refusals this service raises before a calculation is sent, or
+words in the terms of its tools.
 
-`unit_heterogeneous` and `facet_heterogeneous` carry a disambiguation payload
-in `fix["disambiguation"]`: its `candidates`, each an `id` and a `label`.
-`unit_heterogeneous` is retryable through whichever unit-pin parameter the
-calling verb declares (`fix["parameter"]`); `facet_heterogeneous` has no pin,
-so its payload names the axis and candidates for a caller to act on by
-choosing a differently-scoped `frame_ref`. A unit refusal's `fix["units"]`
-lists each candidate in the form the pin parameter accepts: a unit ref as
-its string, a converted unit (a `UnitRequest` cell) as its request object,
-a composed unit (a `ComposedUnit` cell) as its `{numerator, denominator}`
-object. A converted candidate's label names its price basis and currency, a
-composed candidate's label reads "<numerator> per <denominator>", and the
-`id` of either is the object to pin. `role_ambiguous` names the column-list
-parameter the calling verb declares in `fix["parameter"]`. `place_level_side_unnamed`
-is the same code for the `place_level` argument, whose column the call's keys
-did not settle. `fix["available"]` lists the frame's `{role}_type` columns, and
-the retry goes through `filter` with the argument in `fix["retry_without"]` left
-out, since sending it again repeats the refused step.
-
-`comparison_periods_disjoint` fires when compare's two sides share no
-overlapping period; `growth_gap_year` fires when no entity has a row in
-both of growth's endpoint years. `cross_frame_unit_mismatch`/`cross_frame_unit_unbound`/
-`cross_frame_facet_mismatch` fire when two independently-resolved sides
-(`compare`'s left/right, `share_of`'s numerator/denominator) disagree on
-unit or facet. `unit_heterogeneous` and `facet_heterogeneous` differ: they
-fire when one frame itself carries more than one value.
-A `share_of` call in share mode whose sides resolve to two units refuses
-`cross_frame_unit_mismatch` with `fix["operation"]` `quotient`, the form that
-divides across units (`share_units_differ`).
-`cross_frame_facet_mismatch` fires only when the two sides hold the same
-StatVar; two different measures each keep their own facet selection.
-`cross_frame_unit_unbound` is the narrower case where one side's rows leave
-`unit` unbound entirely instead of resolving to a second unit.
-
-`share_of_grain_mismatch` fires when no numerator key shares a period with
-its denominator group; `share_of` leaves out and names each key sharing
-none, and `fix["key"]` names the call's key when it has one.
-`share_of_zero_denominator` is split out from `non_finite_result` because a
-different `frame_ref` or entity binding can produce a nonzero sum, so it is
-retryable.
-
-`quotient_of` also leaves out a matched cell whose denominator sums to zero,
-which `share_of` refuses, so its three codes name the calls that have
-nothing left to return or no unit to state.
-`quotient_of_no_key_matched` fires when no numerator key has a denominator
-group under `denominator_by`; `fix` samples each side's keys under its own
-column names. `quotient_of_zero_denominator` fires when the denominator sums
-to zero in every matched cell. `quotient_of_side_unit_unsupported` fires
-when a side can be no part of a composed unit; `fix["reason"]` is
-`dimensionless` (a share or a relative growth rate), `composed` (a quotient
-already) or `operation_stat_var` (rows with no unit under a `sum_of`
-result's own stat_var, which nothing names). A quotient whose keys pair but
-share no period reuses `comparison_periods_disjoint` under the labels
-`numerator` and `denominator`.
-
-`compare_no_key_matched` and `sum_of_no_key_matched` are the same refusal
-for a `compare` or `sum_of` with `on`: no member of one side has a partner
-on the other. `fix` samples each side's members under its own column names
-(`left_members`, `right_members`) and counts them, and the message states
-`on` from the left side to the right, as both tools take it. A pairing whose
-members match but share no period refuses `comparison_periods_disjoint`.
-
-`composed_unit_sum_unsupported` fires when a verb is asked to add values in
-a composed unit, the unit a `quotient_of` result carries: `aggregate` and
-`rank` with `aggregation="sum"`, `sum_of` on either side, and `share_of`
-on a side whose (key, period) cell holds more than one row. Two figures
-per head added together are not a figure per head, so no total is written
-under that unit. `fix` names the verb, the composed unit and, for `sum_of`
-and `share_of`, the side. A `share_of` side of one row per cell computes,
-as does a mean, max or min over the same frame, and one figure
-pooled across entities comes from totalling each measure first and dividing
-the totals with `quotient_of`. A frame holding more than one unit refuses
-`unit_heterogeneous` first.
-
-`share_of_key_unknown` fires when `denominator_by` is non-empty but leaves
-out a `numerator_by` column: a partial mapping has no pairing for the columns
-it omits. A `denominator_by` key `numerator_by` does not carry refuses
-earlier, at the op-spec, as `op_spec_invalid`.
-`share_of_key_unmatched` fires when no numerator key has a denominator
-group under `denominator_by`'s mapping. A call where some key has one
-divides those keys and records the rest as `unmatched_key`, as
-`quotient_of` does.
-
-`filter_predicate_type_mismatch` fires when a predicate's column exists but
-its declared cell type doesn't admit that predicate kind, or an
-`ordered_threshold` operand carries the wrong type; it is retryable.
-`filter_unit_conversion_unsupported` fires when a `category_match` on `unit`
-meets a frame whose `unit` cells carry a converted or composed unit, which no
-unit string matches. Predicates on every other column still apply to that
-frame, so it is retryable: without the unit predicate, or after a `get_data`
-call that binds one unit, or, for a composed unit, with the unit pinned in the
-verb that reads the frame.
-
-`join_output_collision` fires when both sides of a `join` resolve to the
-identical `stat_var`, unit, and facets, so a matched key's two rows would
-collide on one grain. `join_no_common_key_columns` fires when `join_keys`
-is left empty and the two frames declare no role column in common while
-both declare some. `join_output_collision` fires after a match is found.
-
-`mixed_time_grain` fires when an input's `time_period` column carries more
-than one grain, a span beside a point, or two different spans. It is `do_not_retry`,
-since the stored frame is the same on every call. `frame_not_held` fires when a
-resolved `frame_ref` names a pair the store cannot return: never
-registered, fabricated, or past the store's retention. `frame_expired`
-fires when a pair aged out past an in-memory store's TTL, with a `get_data`
-retry only for a Datasets-family (`spec_...`) pair. A durable, bucket-backed
-store does not raise it: a pair its lifecycle rule has deleted comes back as
-`frame_not_held`, as a never-registered pair does.
-`frame_ref_incomplete` fires when a frame argument names a derived (`ops_`) or
-malformed `spec_id` with no `content_version`. The call is retryable with the
-full pair. A bare `spec_` id is fetched (`analysis_mcp.runner.legacy.tree.spec_root`).
-A frame the runner lost is fetched or computed again before either refusal
-reaches a caller (`analysis_mcp.runner.pipeline.run_on_runner`).
-`frame_integrity_failed` fires when a durable store's read-time check finds
-the stored object itself is wrong: its bytes differ from those recorded at
-write time, its row count differs from the recorded count, its envelope names
-a different reference than the one requested, or, with the recompute check
-enabled, a recomputed content_version disagrees with the one it compares
-against. In each case the identical reference reaches the identical wrong
-object, so the fix is a fresh result under a new reference.
-`frame_too_large` fires when a step's result is too large to store, so nothing
-is stored and narrowing the call's inputs is the fix.
-`calculation_too_long` fires when a call and the steps behind its frames pass what
-one derived dataset takes, in steps, inputs or depth. Starting from data already
-summed and narrowed is the fix.
-
-`derived_input_unusable` refuses a derived input a verb cannot read, with a
-retry over a different `frame_ref`. `derived_input_unrecoverable` refuses a
-derived (`ops_`) input computed from a dataset version dfo-apis does not
-hold (`derived_input_root_lost`), so no retry over the same result fixes it.
-Running the steps again from the source data does.
-
-`derived_input_ordinal` fires when an input is a per-period `rank`'s result.
-Its `value` column holds a rank position, not a measured value, and no verb
-may treat a position as a quantity to ratio, grow at a percentage rate or
-rank again. `share_of` and `quotient_of` raise it on either side (a ratio has
-no meaning over a position), `growth` when `change="relative"` (a rank moves
-by places, not by a percentage of one) and `rank` (highest first over
-positions puts the last-placed entity first). The message names the retry for `growth`
-(`change="absolute"`) and for `rank` (the frame the per-period rank read,
-with `limit` set on that call); `share_of` and `quotient_of` have none to
-name.
-
-`place_levels_mixed` fires when `rank`, an `aggregate` whose `group_by`
-leaves a place column out, or either side of a `share_of` reads a frame
-carrying that column's `{role}_type` enrichment whose several places
-share no level of `dfo_analysis_engine.vocabulary.place_type.PLACE_LEVELS`. The frame names no place, so it holds
-the world, regions, World Bank groups, countries and their subdivisions
-side by side. A type outside `PLACE_LEVELS`, such as `Place`,
-`ProvisionalNode` or `UNGeoRegion`, names no level, so places sharing only
-that type are refused, and one place alone passes whatever its type. It is
-retryable with `place_level` set, which `rank`, `aggregate` and `share_of` take,
-and `fix["place_level"]` names a level some of the places sit at. On a flow
-party role (`financingProvider`, `financingRecipient`) the verbs leave out the
-parties whose
-`{role}_party_kind` cell is `total` and record them as `party_total`
-exclusions; the refusal fires there only when several parties include one
-with no kind or a cell no kind names, are all totals on a role the verb pools
-(a role of totals alone, each `true` in `{role}_party_whole` on every row, is
-summed), hold on a pooled role a whole total beside members it may hold (one
-of its `{role}_party_class`, or of none, or any member when the total has no
-class; a whole total of a class no member has is summed beside them), or sit
-in a frame that carries no kind column for their role. On a role the verb
-groups by, a whole total that may hold a member is left out as a
-`party_total` and one that holds none keeps its own row. `rank`
-ranks a role holding only totals, and leaves the residuals of a ranked role
-holding parties out as `party_residual` exclusions.
-
-`service_unavailable` fires when the analysis runner is busy (`analysis_mcp.runner.legacy.client`),
-when a root dataset of the call is still building (`analysis_pending`), or when
-the frame store fails a read (`frame_store_unavailable`). It is the one
-`retry_after_delay` code. The same call succeeds once the wait it names has
-passed.
-
-`allowance_exhausted` fires when the caller's allowance of builds and calculations for the
-UTC day is used up. The same call is refused until the next midnight, so it is `do_not_retry`.
-
-`rolling_anchor_unresolved` fires when the latest period a rolling call stands
-on is not established. `resolve_anchor` raises it when its populations and
-root frames do not fit together or no period is held by half of the series,
-and `growth`, `rank` and `filter` raise it for a rolling call whose
-`anchor_key` names no stored record, or a record that does not cover the
-call. `fix["detail"]` names the check that failed. It is retryable, since a
-`resolve_anchor` call over the question's populations and root frames gives
-the key and the period to write the literals from. A call stating a relative
-year has no key. The runner raises the code from its own latest year, and
-`ToolRefusal.latest_year_unresolved` asks for fixed years. `rolling_grain_unsupported`
-fires when a population's periods are not calendar years, which the frames
-do not change between calls, so it is `do_not_retry`.
-
-`rendering_not_recorded` fires when a `spec_` frame was fetched with an option
-the runner does not read a root with, so no runner call reproduces that frame.
-It is retryable over a frame fetched without the option. It also fires when a
-lost frame has no mint record to state its rendering, and `get_data` names a
-frame that has one.
-
-`derived_dataset_unavailable` fires when no derived dataset can be computed of a call that
-reads a frame of a dfo-apis `/v2` dataset version: a call that reads a version 1 frame
-beside it (`analysis_mcp.runner.legacy.tree.v2_frames`), and an anchor over one, since a derive finds
-the latest year of its own data (`analysis_mcp.runner.legacy.tree.root_node`).
-
-`upstream_error` is a runner refusal under a code this service defines for its
-own failures (`analysis_mcp.runner.legacy.client._LOCAL_CODES`), or an answer outside the runner's
-contract. `upstream_code` names the
-runner's code. It is `retry_after_delay` when the refusal was retryable and
-carries a delay, and `do_not_retry` otherwise.
-
-`internal_error` is the registration-site catch-all's code (see `server.py`).
-Every other code names a specific, anticipated failure; `internal_error`
-marks an exception no code anticipated.
+- `role_ambiguous` for a `place_level` whose column the call's keys did not settle:
+  `fix["available"]` lists the frame's `{role}_type` columns, and `fix["retry_without"]` the
+  argument to leave out, since sending it again repeats the refused step.
+- `cross_frame_unit_mismatch` for a share whose sides have two units: `fix["operation"]` is
+  `quotient`, the form that divides across units.
+- `frame_not_held` for a pair the store and dfo-apis hold nothing under, and
+  `frame_ref_incomplete` for an id other than a `spec_` one given with no `content_version`.
+- `frame_integrity_failed` for a stored object that is not what was written. The same
+  reference reaches the same object, so the fix is a fresh result.
+- `place_levels_mixed` for a frame whose places share no level of
+  `dfo_analysis_engine.vocabulary.place_type.PLACE_LEVELS`, or that pools a flow side's totals
+  with its members. `fix["place_level"]` names a level some of the places sit at.
+- `rolling_anchor_unresolved` for a relative year over data whose latest year is not
+  established. It asks for fixed years.
+- `rendering_not_recorded` for a frame fetched with an option no calculation reads.
+- `service_unavailable` while an input is still building (`analysis_pending`) or when the frame
+  store fails a read (`frame_store_unavailable`). The same call succeeds after the wait named.
+- `allowance_exhausted` when the caller's allowance for the UTC day is used up.
+- `internal_error` from the registration-site catch-all (`server.py`), for an exception no
+  code anticipated.
 """
 
 from __future__ import annotations
 
 import json
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from typing import Any, Self
 
-from common.apis.client import SNAPSHOT_REVOKED
 from common.apis.v2_problem import Action
-from common.materialisation.frame_ref import FrameRef
 from common.mcp.allowance import allowance_spent
 from common.mcp.echoed_text import truncate_value
 from common.mcp.refusal import (
@@ -259,20 +65,6 @@ from fastmcp.tools import ToolResult
 
 from analysis_mcp.errors.codes import RETRY_MODE_BY_CODE, ToolErrorCode
 
-# The codes of a refusal whose caller frames the runner no longer holds.
-_LOST_CODES = frozenset(
-    {
-        ToolErrorCode.FRAME_NOT_HELD,
-        ToolErrorCode.FRAME_EXPIRED,
-        ToolErrorCode.DERIVED_INPUT_UNRECOVERABLE,
-    }
-)
-
-# The sentence a lost-frame refusal gains when the server could not rebuild the frame.
-
-# How many of each side's members a no-key-matched refusal names.
-_PAIRED_KEY_SAMPLE = 5
-
 # The level a `place_levels_mixed` fix names first when the places sit at it.
 _COUNTRY_LEVEL = "Country"
 
@@ -284,20 +76,12 @@ _MEMBER_KINDS: tuple[PartyKind, ...] = ("party",)
 _POOLED_MEMBER_KINDS: tuple[PartyKind, ...] = ("party", "residual")
 
 
-# The sentence that ends a refusal over several lost frames (`ToolRefusal._naming_all`).
-# An unpinned frame is fetched again the same way. A pinned frame's `get_data` call
-# returns another frame_ref.
-_FETCH_AGAIN_TAIL = "fetch each again the same way and retry with the new frame_refs."
-_GET_DATA_TAIL = "call get_data for each spec_id and retry with the frame_refs it returns."
-
-
 @dataclass(frozen=True, kw_only=True)
 class ToolRefusal:
     """A tool's structured refusal, built by one of its typed factories, or passed
-    through from dfo-apis' analysis runner (`analysis_mcp.runner.legacy.client.refusal_for`). A runner
-    refusal keeps the runner's `code`, which may be one this module does not define,
-    and the `runner_retry_mode` its problem document states. A factory that refuses
-    with a dfo-apis code (`frame_revoked`) states its mode there too."""
+    through from dfo-apis, whose refusal keeps its own `code`, which may be one this
+    module does not define, and the retry mode its problem document states
+    (`runner_retry_mode`)."""
 
     code: ToolErrorCode | str
     message: str
@@ -328,22 +112,6 @@ class ToolRefusal:
             fix=self.fix,
             retry_after_s=self.retry_after_s,
             upstream_code=self.upstream_code,
-        )
-
-    @property
-    def lost_frames(self) -> tuple[FrameRef, ...]:
-        """The caller's frames this refusal says the runner no longer holds: every
-        frame `frames_lost` or `derived_input_root_lost` names, none for any other."""
-        if self.code not in _LOST_CODES:
-            return ()
-        named = self.fix.get("frame_refs")
-        if named is None and "spec_id" in self.fix and "content_version" in self.fix:
-            named = [self.fix]
-        if not isinstance(named, list):
-            return ()
-        return tuple(
-            FrameRef(spec_id=ref["spec_id"], content_version=ref["content_version"])
-            for ref in named
         )
 
     @classmethod
@@ -394,48 +162,13 @@ class ToolRefusal:
         )
 
     @classmethod
-    def derived_dataset_unavailable(cls, *, spec_id: str, content_version: str) -> Self:
-        """An anchor over the frame `{spec_id, content_version}`, which was read from a
-        `/v2` dataset version. A calculation over one counts the latest year itself."""
-        return cls(
-            code=ToolErrorCode.DERIVED_DATASET_UNAVAILABLE,
-            message=(
-                f"The frame {spec_id}, {content_version} takes no anchor: a calculation over it "
-                "finds the latest year of its own data. Leave anchor_key and rolling out, and "
-                'give each year as {"anchor": "latest", "offset": 0}, with the offset counted '
-                "back from the latest year."
-            ),
-            fix={"spec_id": spec_id, "content_version": content_version},
-        )
-
-    @classmethod
-    def frames_of_two_kinds(cls, *, spec_id: str, bare: bool) -> Self:
-        """The call reads a `/v2` frame beside `spec_id`, a version 1 one, `bare` when the
-        call names it with no version."""
-        again = (
-            f"Search for the data of {spec_id} again and call get_data on what it finds"
-            if bare or spec_id.startswith("ops_")
-            else f"Call get_data for {spec_id} again"
-        )
-        return cls(
-            code=ToolErrorCode.DERIVED_DATASET_UNAVAILABLE,
-            message=(
-                f"The call reads {spec_id}, a frame of an earlier kind, beside a stored dataset "
-                f"version, and no calculation takes both. {again}, repeat the steps made on it, "
-                "and pass the new frame_ref."
-            ),
-            fix={"spec_id": spec_id},
-        )
-
-    @classmethod
     def frame_not_held(cls, *, spec_id: str, content_version: str) -> Self:
         """No result held for this pair. Three causes: never registered (call
         get_data, or produce a fresh verb result); fabricated (invented rather
         than copied from a prior tool response; a fabricated pair parses, since
         it need only match the {spec_id, content_version} shape); or aged out of
-        the store's retention (a durable store's bucket lifecycle rule deleted
-        it; an in-memory store's TTL sweep surfaces the same pair as
-        `frame_expired`, since it can tell "was held" from "never held")."""
+        the store's retention, by a durable store's bucket lifecycle rule or an
+        in-memory store's TTL sweep."""
         return cls(
             code=ToolErrorCode.FRAME_NOT_HELD,
             message=(
@@ -446,118 +179,12 @@ class ToolRefusal:
         )
 
     @classmethod
-    def frame_revoked(cls, *, spec_id: str, content_version: str) -> Self:
-        """dfo-apis took down the dataset version the `spec_` frame was read from
-        (`snapshot_revoked`, the code its analysis runner refuses such a root with), so
-        no read stands for the frame. A `get_data` call names a version still served."""
-        return cls(
-            code=SNAPSHOT_REVOKED,
-            message=(
-                f"The data behind spec_id={spec_id!r}, content_version={content_version!r} "
-                "was taken down, so this frame cannot be read. Call get_data for the same "
-                "data and retry with the frame_ref it returns."
-            ),
-            fix={"spec_id": spec_id, "content_version": content_version, "tool": "get_data"},
-            runner_retry_mode=RetryMode.CORRECT_AND_RETRY,
-        )
-
-    @classmethod
-    def frame_file_gone(cls, *, spec_id: str, content_version: str) -> Self:
-        """`frame_expired` for the `get_data` frame whose file dfo-apis no longer serves
-        (`artifact_expired`): it aged out or a later render replaced it, so `get_data`
-        reads the data again and returns a new frame_ref."""
-        return cls(
-            code=ToolErrorCode.FRAME_EXPIRED,
-            message=(
-                f"The file the frame spec_id={spec_id!r}, content_version={content_version!r} "
-                "was read from aged out or was replaced, so no read holds its rows. Call "
-                "get_data with this spec_id and pass the new frame_ref it returns."
-            ),
-            fix={"spec_id": spec_id, "content_version": content_version, "tool": "get_data"},
-        )
-
-    @classmethod
-    def frame_expired(cls, *, spec_id: str, content_version: str) -> Self:
-        if spec_id.startswith("spec_"):
-            fix_text = "Call get_data with this spec_id to re-register the identical reference."
-        else:
-            fix_text = (
-                "This was a toolkit result, not a Datasets snapshot -- there is no get_data "
-                "retry for it. Retry the verb call that produced it (its own inputs may have "
-                "aged out too, in which case resolve those first)."
-            )
-        return cls(
-            code=ToolErrorCode.FRAME_EXPIRED,
-            message=(
-                f"The frame held for spec_id={spec_id!r}, content_version={content_version!r} "
-                f"aged out. {fix_text}"
-            ),
-            fix={"spec_id": spec_id, "content_version": content_version},
-        )
-
-    @classmethod
-    def frames_lost(
-        cls, *, frame_refs: Sequence[Mapping[str, str]], expired: bool, pinned: bool = False
-    ) -> Self:
-        """The refusal of the caller's frames `frame_refs`, which the runner read as one
-        dataset version it no longer holds: `frame_expired` (`expired`) or
-        `frame_not_held`. Two sides fetched from one version with different options are
-        two frames over one root, so the refusal names both and one round of fetches
-        mends the call.
-
-        `pinned` says the runner read the frames as roots pinned to their files. An
-        `expired` file aged out or was replaced, so the refusal is `frame_file_gone`,
-        and `get_data` returns another frame_ref. A version not held is `frame_not_held`
-        with `tool: get_data`. Over several frames, each refusal says to call `get_data`
-        for each spec_id."""
-        first, *_ = frame_refs
-        pair = {"spec_id": first["spec_id"], "content_version": first["content_version"]}
-        if not pinned:
-            lost = cls.frame_expired if expired else cls.frame_not_held
-            return lost(**pair)._naming_all(frame_refs, tail=_FETCH_AGAIN_TAIL)
-        if expired:
-            refusal = cls.frame_file_gone(**pair)
-        else:
-            held = cls.frame_not_held(**pair)
-            refusal = replace(held, fix={**held.fix, "tool": "get_data"})
-        return refusal._naming_all(frame_refs, tail=_GET_DATA_TAIL)
-
-    @classmethod
-    def frames_revoked(cls, *, frame_refs: Sequence[Mapping[str, str]]) -> Self:
-        """`frame_revoked` for the caller's frames `frame_refs`, read from one dataset
-        version dfo-apis took down, naming each as `frames_lost` does for pinned frames."""
-        first, *_ = frame_refs
-        refusal = cls.frame_revoked(
-            spec_id=first["spec_id"], content_version=first["content_version"]
-        )
-        return refusal._naming_all(frame_refs, tail=_GET_DATA_TAIL)
-
-    def _naming_all(self, frame_refs: Sequence[Mapping[str, str]], *, tail: str) -> Self:
-        """This refusal of the first of `frame_refs`, naming the others with the sentence
-        `tail` when there are any, and every one of them under `frame_refs` in its fix."""
-        _, *others = frame_refs
-        if not others:
-            return self
-        named = ", ".join(f"{ref['spec_id']}/{ref['content_version']}" for ref in others)
-        return replace(
-            self,
-            message=(
-                f"{self.message} The frame(s) {named} of this call were read from the "
-                f"same data and are lost with it: {tail}"
-            ),
-            fix={**self.fix, "frame_refs": [dict(ref) for ref in frame_refs]},
-        )
-
-    @classmethod
-    def bare_frames_lost(cls, *, spec_ids: Sequence[str], expired: bool) -> Self:
-        """`frame_expired` (`expired`) or `frame_not_held` for a call whose frames
-        `spec_ids`, passed without a `content_version`, the runner could not read at
-        their newest version. Its refusal names no root, so each is named, and it names
-        no version, so `lost_frames` holds none of them. Reading the newest version is
-        all a rebuild would do."""
+    def bare_frames_lost(cls, *, spec_ids: Sequence[str]) -> Self:
+        """`frame_not_held` for a call whose frames `spec_ids`, passed without a
+        `content_version`, cannot be read at their newest version."""
         named = ", ".join(spec_ids)
         return cls(
-            code=ToolErrorCode.FRAME_EXPIRED if expired else ToolErrorCode.FRAME_NOT_HELD,
+            code=ToolErrorCode.FRAME_NOT_HELD,
             message=(
                 f"The newest version of {named} cannot be read, and retrying with the same "
                 "spec_id reaches the same refusal. Call get_data with the spec_id, or search "
@@ -617,64 +244,6 @@ class ToolRefusal:
                 "operation": "quotient",
                 "numerator": numerator_unit,
                 "denominator": denominator_unit,
-            },
-        )
-
-    @classmethod
-    def paired_no_key_matched(cls, *, code: ToolErrorCode, fix: Mapping[str, Any]) -> Self:
-        """The runner's `compare_no_key_matched` or `sum_of_no_key_matched` (`code`),
-        written from its `fix` in the terms of the `compare` and `sum_of` tools: both
-        take `on` from the left side's columns to the right side's, while the
-        runner's message names its `data` side, which is a difference's right side.
-        The runner's `fix` holds `left_keys` and `right_keys`, a sample of each
-        side's members under its own column names, and `left_key_count` and
-        `right_key_count`, how many each side holds. This `fix` names them
-        `left_members`, `right_members`, `left_member_count` and
-        `right_member_count`, since `right_keys` is an argument of `join`."""
-        left = list(fix.get("left_keys") or ())[:_PAIRED_KEY_SAMPLE]
-        right = list(fix.get("right_keys") or ())[:_PAIRED_KEY_SAMPLE]
-        left_count = fix.get("left_key_count", len(left))
-        right_count = fix.get("right_key_count", len(right))
-        return cls(
-            code=code,
-            message=(
-                f"None of the left side's {left_count} member(s) pairs with any of the "
-                f"right side's {right_count}. Left members include {json.dumps(left)}; "
-                f"right members include {json.dumps(right)}. on maps each left-side "
-                "column (frame_ref) to the right-side column (right_frame_ref) holding "
-                'the same entities, {"<left column>": "<right column>"}. Retry with that '
-                "mapping, or with frames (or entity bindings) that hold the same entities."
-            ),
-            fix={
-                "left_members": left,
-                "right_members": right,
-                "left_member_count": left_count,
-                "right_member_count": right_count,
-            },
-        )
-
-    @classmethod
-    def derived_input_root_lost(
-        cls, *, frame_refs: Sequence[Mapping[str, str]], root: Mapping[str, Any], upstream_code: str
-    ) -> Self:
-        """`frame_refs` are the derived (`ops_`) inputs of the call computed from
-        `root`, the dataset version dfo-apis no longer holds
-        (`upstream_code`: `snapshot_not_found`, `recipe_not_found` or
-        `artifact_expired`). dfo-apis computes a derived input again from its
-        stored recipe, so the input is lost with its root."""
-        named = ", ".join(f"{ref['spec_id']}/{ref['content_version']}" for ref in frame_refs)
-        return cls(
-            code=ToolErrorCode.DERIVED_INPUT_UNRECOVERABLE,
-            message=(
-                f"The derived frame {named} was computed from data the analysis service no "
-                f"longer holds ({upstream_code}), so it cannot be computed again, and "
-                "retrying with the same frame_ref reaches the same refusal. Recompute it "
-                "from its sources: call get_data for the data it came from, repeat the "
-                "steps that produced it, and retry with the new frame_ref."
-            ),
-            fix={
-                "frame_refs": [dict(ref) for ref in frame_refs],
-                "root": {key: root[key] for key in ("spec_id", "content_version") if key in root},
             },
         )
 
@@ -796,22 +365,6 @@ class ToolRefusal:
         )
 
     @classmethod
-    def rolling_anchor_unresolved(
-        cls, *, detail: str, reason: str, context: Mapping[str, Any] | None = None
-    ) -> Self:
-        """`detail` is the machine-readable name of the check that failed and
-        `reason` says it in words. `context` adds the values the check read."""
-        return cls(
-            code=ToolErrorCode.ROLLING_ANCHOR_UNRESOLVED,
-            message=(
-                f"The latest period of the data is not established: {reason}. Call "
-                "resolve_anchor with the populations and every root frame of the question, "
-                "then retry with the anchor_key and the periods it gives."
-            ),
-            fix={"detail": detail, **(context or {})},
-        )
-
-    @classmethod
     def latest_year_unresolved(cls, *, fix: Mapping[str, Any], derived: Sequence[str] = ()) -> Self:
         """`rolling_anchor_unresolved` for a call with no `anchor_key` to resolve and
         retry with. `fix` is the runner's, whose `detail` names the check that failed.
@@ -830,23 +383,6 @@ class ToolRefusal:
                 f"a year counted from it cannot be worked out. {fixed_years}"
             ),
             fix=dict(fix),
-        )
-
-    @classmethod
-    def rolling_reanchor_unavailable(cls, *, frame_refs: Sequence[Mapping[str, str]]) -> Self:
-        """The derived (`ops_`) inputs `frame_refs` hold no stored recipe, so the
-        runner cannot compute them again inside this call's tree, where every
-        rolling year follows one latest year."""
-        named = ", ".join(f"{ref['spec_id']}/{ref['content_version']}" for ref in frame_refs)
-        return cls(
-            code=ToolErrorCode.ROLLING_REANCHOR_UNAVAILABLE,
-            message=(
-                f"The derived frame {named} holds no stored recipe, so this call cannot "
-                "compute it again under one latest year with its other inputs. Make it "
-                "again: call get_data for the data it came from, repeat the verb calls "
-                "that made it, and retry with the frame_ref the last one returns."
-            ),
-            fix={"frame_refs": [dict(ref) for ref in frame_refs], "tool": "get_data"},
         )
 
     @classmethod

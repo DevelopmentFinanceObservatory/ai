@@ -189,7 +189,7 @@ def test_every_placed_code_round_trips_through_tool_failure(code: str) -> None:
         # `derived_input_ordinal`'s own fix names a reason, not a set of
         # candidates, and its correction (a different frame_ref, or
         # `change="absolute"`) is a different plan, like
-        # `derived_input_unusable`/`derived_input_unrecoverable`.
+        # `derived_input_unusable`.
         (
             {"code": "derived_input_ordinal", "retry_mode": "correct_and_retry"},
             Disposition.STOP,
@@ -431,7 +431,7 @@ _ENVELOPES = [
         fix={"dcids": ["country/XXX"], "argument": "ref"},
     ),
     RefusalEnvelope(
-        code="frame_expired",
+        code="frame_not_held",
         retry_mode=RetryMode.REFRESH_THEN_RETRY,
         message="m",
         fix={"pointer": "/frame_ref", "detail": "gone"},
