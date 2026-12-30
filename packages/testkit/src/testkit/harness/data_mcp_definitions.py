@@ -11,10 +11,9 @@ base, `POST /v2/datasets` with an edit (`{base, options?, set?, clear?}`), a who
 `GET /v2/datasets/{id}/options?axis=currency`. `DataMcpDefinitions` runs data-mcp's
 tool over a stub, and `serving_apis` installs a stub as the process's dfo-apis client.
 
-The answers are dfo-apis' own, recorded in its client scenarios and copied unchanged into
-`recorded_v2/` (`recorded_answer`), or a test's datasets (`StubDataset`). Route 5's answer
+The answers are dfo-apis' own, recorded in `recorded_v2/` (`recorded_answer`), or a test's datasets (`StubDataset`). Route 5's answer
 to an import is dfo-apis' own for every version 1 definition the repo's JSON fixtures hold,
-projected into data-mcp's `tests/fixtures-v2/imports.json` (`recorded_import`).
+recorded in data-mcp's `tests/fixtures-v2/imports.json` (`recorded_import`).
 """
 
 from __future__ import annotations
@@ -47,8 +46,7 @@ from testkit.v2_contract import RELEASE, check_body, dataset, dataset_created, s
 
 _RECORDED = Path(__file__).parent / "recorded_v2"
 # dfo-apis' route 5 answer to `{"import": definition}` for every version 1 definition the
-# repo's JSON fixtures hold, as its consumer fixtures project them
-# (`scripts/project_consumer_fixtures.py --consumer ai` in dfo-apis).
+# repo's JSON fixtures hold, recorded before dfo-apis dropped version 1.
 IMPORTS_PATH = Path(__file__).parents[5] / "services/data-mcp/tests/fixtures-v2/imports.json"
 
 ANSWER_PATH = "/v2/search/resolve"

@@ -1,10 +1,10 @@
 """The digest reads the same entries from a `/v2` answer as from the v1 envelope it projects.
 
 `tests/fixtures-v2/` holds one v2 answer per recorded v1 envelope, its `manifest.json` and
-its `equality.json`, all written by dfo-apis's `scripts/project_consumer_fixtures.py` for the
-`ai` consumer. `tests/fixtures-v2/v1/` holds, under the v2 answer's file name, the v1
-envelope it was projected from (the manifest row's `source` at `pointer`), whose hash the
-manifest row states as `v1_sha256`. `equality.json` holds dfo-apis's consumer-equality register (`rows`: one row
+its `equality.json`, which dfo-apis projected before it dropped version 1.
+`tests/fixtures-v2/v1/` holds, under the v2 answer's file name, the v1 envelope it was
+projected from (the manifest row's `source` at `pointer`), whose hash the manifest row
+states as `v1_sha256`. `equality.json` holds dfo-apis's consumer-equality register (`rows`: one row
 per v1 member ai reads, with its v2 home and comparator), the row differences dfo-apis's
 replay judge approved per file and part (`differences`), and the keys the digest may offer on
 one side only (`may_differ`). `support.consumer_equality` mirrors the generator's

@@ -1,12 +1,11 @@
 """The recorded route 5 imports cover every version 1 definition the repo's JSON fixtures hold.
 
 `testkit.harness.data_mcp_definitions.SearchStub` answers `{"import": definition}` from
-`imports.json` (`recorded_import`), which dfo-apis' consumer fixtures project for the files
-its manifest's `imports.globs` match (`imports.sources`, the files that held one when it
-ran). The v1 envelopes the projection read from files since re-recorded on `/v2` sit under
-`fixtures-v2/v1/`, so they are read here beside the globs' files. A fixture added or edited
-since the projection holds a definition with no recorded answer, which the stub would refuse
-as unrecorded; this test names it, so the projection is run again.
+`imports.json` (`recorded_import`), recorded from dfo-apis for the files its manifest's
+`imports.globs` match (`imports.sources`, the files that held one then). The v1 envelopes
+among them sit under `fixtures-v2/v1/`. dfo-apis no longer projects these files, so no new
+fixture may state a version 1 definition: the stub would refuse one with no recorded answer,
+and this test names the file. State a new fixture's data by its version 2 dataset id.
 """
 
 from __future__ import annotations
@@ -18,6 +17,7 @@ from typing import Any
 
 import pytest
 from dfo_spec_kit.identity import IdentityError
+from testkit import identity_v2
 from testkit.harness.data_mcp_definitions import IMPORTS_PATH, recorded_imports, v1_id
 
 _ROOT = IMPORTS_PATH.parents[4]
@@ -68,12 +68,17 @@ _MATCHED = _matched()
 
 def test_the_manifest_sources_are_the_files_holding_definitions() -> None:
     assert _MANIFEST["file"] == IMPORTS_PATH.name
-    manifest = json.loads((IMPORTS_PATH.parent / "manifest.json").read_text())
-    assert recorded_imports()["contract_sha256"] == manifest["contract_sha256"]
     vendored = {source for source in _MATCHED if Path(source).match(_V1_ENVELOPES)}
     assert vendored
     # A file re-recorded on `/v2` since the projection holds no definition any more.
     assert sorted(set(_MATCHED) - vendored - set(_MANIFEST["sources"])) == []
+
+
+def test_every_recorded_dataset_is_one_the_contract_admits() -> None:
+    datasets = recorded_imports()["datasets"]
+    assert datasets
+    for definition in datasets.values():
+        identity_v2.validate(definition)
 
 
 @pytest.mark.parametrize("source", sorted(_MATCHED))
