@@ -594,12 +594,8 @@ async def test_an_avoidable_failure_offers_one_new_plan_whose_card_names_the_fai
 @pytest.mark.parametrize(
     ("code", "fix"),
     [
-        # Narrowing the topic is the user's call. The words name the ceiling
-        # the refusal's `fix` names, and data-mcp's remedy gives the advice.
-        (
-            "over_ceiling",
-            {"ceiling_kind": "member_cardinality", "remedy": "Ask about one sector."},
-        ),
+        # Narrowing the topic is the user's call, and the remedy gives the advice.
+        ("over_ceiling", {"remedy": "Ask about one sector."}),
         ("place_levels_mixed", {}),
     ],
 )

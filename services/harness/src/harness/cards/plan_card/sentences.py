@@ -47,7 +47,6 @@ from common.mcp.refusal import (
     BUILD_OVER_ANONYMOUS_CAP,
     MINTED_FRAME,
     SERIES_COUNTED_TWICE,
-    SPEC_NOT_REGISTERED,
     RetryMode,
 )
 from data_mcp.refusals.codes import ToolErrorCode
@@ -76,9 +75,9 @@ _NARROW_SCOPE = FailureText(
 
 # The text of an `over_ceiling` refusal, by the `ceiling_kind` its `fix` names.
 # Fewer places or a shorter period bring a request under a ceiling on its rows,
-# bytes or upstream requests. The other two count the series the definition
-# itself covers, which only a narrower question changes. An `over_ceiling` that
-# names no kind here reads its class's text.
+# bytes or upstream requests. An `over_ceiling` that names no kind here reads its
+# class's text. No tool names `member_cardinality` or `candidate_window` now: a stop
+# stored by an earlier release does, and is worded when its turn or run is carried on.
 CEILING_SENTENCES: Mapping[str, FailureText] = {
     "rows": _NARROW_SCOPE,
     "bytes": _NARROW_SCOPE,
@@ -205,7 +204,8 @@ _OVER_GUEST_SIZE = FailureText(
 # The text of a code by the `fix.kind` that says whose failure, or whose limit, it is
 # (`common.mcp.refusal`, `common.mcp.allowance`), where the code's own text would misstate it.
 KIND_SENTENCES: Mapping[tuple[str, str], FailureText] = {
-    (ToolErrorCode.UPSTREAM_ERROR, SPEC_NOT_REGISTERED): FailureText(
+    # Only a stop stored by an earlier release names this kind, as in `CEILING_SENTENCES`.
+    (ToolErrorCode.UPSTREAM_ERROR, "spec_not_registered"): FailureText(
         "The platform refused this definition of the data", "so ask for it from another source"
     ),
     # The minted copy reads back wrong, and a narrower request mints another.

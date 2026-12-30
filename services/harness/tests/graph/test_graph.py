@@ -2219,16 +2219,13 @@ async def test_a_stop_classified_refusal_closes_the_turn_without_spending_a_repl
     }
 
 
-async def test_a_member_cardinality_ceiling_closes_the_turn_without_replanning(
+async def test_a_ceiling_that_names_no_kind_closes_the_turn_without_replanning(
     pg_engine: AsyncEngine,
     real_schemas: list[ToolSchema],
 ) -> None:
-    """A `member_cardinality` `over_ceiling` refusal is fixed by the resolved
-    spec_id's own five-tuple and the index version behind it: no scope edit
-    narrows it, and rediscovering the same spec by paraphrase search
-    reproduces the identical refusal. `classify_refusal` classifies it
-    `STOP`, so `execute` closes the turn on this first refusal instead of
-    spending the turn's one replan on a rediscovery that cannot help."""
+    """Nothing says whether a narrower scope avoids an `over_ceiling` that names no kind.
+    `classify_refusal` classifies it `STOP`, so `execute` closes the turn on this first
+    refusal and does not spend the turn's one replan on it."""
     plan = _planner_plan(schemas=real_schemas, bind_evidence=True)
     planner = _Planner([{"plan": plan.model_dump(mode="json"), "summary": {}}])
     refusal = ToolCallResult(
@@ -2236,14 +2233,8 @@ async def test_a_member_cardinality_ceiling_closes_the_turn_without_replanning(
         structured_content={
             "code": "over_ceiling",
             "retry_mode": "correct_and_retry",
-            "message": "over the coverage ceiling: 2933 members. A narrower question "
-            "resolves to a smaller definition.",
-            "fix": {
-                "detail": "2933 members",
-                "ceiling_kind": "member_cardinality",
-                "count": 2933,
-                "cap": 700,
-            },
+            "message": "The request needs 2,933,000 rows. Narrow scope.window.",
+            "fix": {"detail": "2,933,000 rows"},
         },
         text="refused",
     )
@@ -2261,10 +2252,9 @@ async def test_a_member_cardinality_ceiling_closes_the_turn_without_replanning(
         "step_id": "get_data",
         "tool": None,
         "code": "over_ceiling",
-        "message": "over the coverage ceiling: 2933 members. A narrower question "
-        "resolves to a smaller definition.",
+        "message": "The request needs 2,933,000 rows. Narrow scope.window.",
         "retry_mode": "correct_and_retry",
-        "fix": {"ceiling_kind": "member_cardinality"},
+        "fix": {},
         "disposition": "stop",
         "cause": "data",
         "wave_remedy": "user",
@@ -2276,35 +2266,23 @@ async def test_a_member_cardinality_ceiling_closes_the_turn_without_replanning(
     )
 
 
-async def test_a_member_cardinality_ceilings_remedy_reaches_the_agent_in_the_hand_back(
+async def test_a_refusals_remedy_reaches_the_agent_in_the_hand_back(
     pg_engine: AsyncEngine,
     real_schemas: list[ToolSchema],
 ) -> None:
-    """`fix.remedy`, the one user-facing sentence naming what the user can do
-    after a `member_cardinality` ceiling's dead end, reaches
-    the agent verbatim in the hand-back's `failed_step`, beside the code and
+    """`fix.remedy`, the one user-facing sentence naming what the user can do after a dead
+    end, reaches the agent verbatim in the hand-back's `failed_step`, beside the code and
     message."""
     plan = _planner_plan(schemas=real_schemas, bind_evidence=True)
     planner = _Planner([{"plan": plan.model_dump(mode="json"), "summary": {}}])
-    remedy = (
-        "This spec_id's definition has more member series than one request can "
-        "serve. scope.entities and scope.window do not change that. A narrower "
-        "question, such as one naming a sector for aid flows, resolves to a "
-        "smaller definition."
-    )
+    remedy = "Ask about one sector."
     refusal = ToolCallResult(
         is_error=True,
         structured_content={
             "code": "over_ceiling",
             "retry_mode": "correct_and_retry",
-            "message": f"over the coverage ceiling: 2933 members. {remedy}",
-            "fix": {
-                "detail": "2933 members",
-                "ceiling_kind": "member_cardinality",
-                "count": 2933,
-                "cap": 700,
-                "remedy": remedy,
-            },
+            "message": f"The request needs too many rows. {remedy}",
+            "fix": {"detail": "too many rows", "remedy": remedy},
         },
         text="refused",
     )
@@ -2420,15 +2398,15 @@ type _StopSpec = Sequence[tuple[EvidenceIssueCode, Severity]] | None
 
 def _stop(revision: str, step_id: str, spec: _StopSpec) -> Refused:
     """A stop at `step_id`: a `requirement_unmet` one on `spec`'s issues, or a
-    tool's `spec_not_exportable` refusal when `spec` is `None`."""
+    tool's `member_not_resolvable` refusal when `spec` is `None`."""
     if spec is None:
         return Refused(
             revision=revision,
             refusal=RefusalKind.STEP_REFUSED,
-            detail="'get_data' refused: spec_not_exportable",
+            detail="'get_data' refused: member_not_resolvable",
             step_id=step_id,
             payload=ToolFailure(
-                code="spec_not_exportable",
+                code="member_not_resolvable",
                 message="the definition mints no dataset",
                 retry_mode="do_not_retry",
             ),
@@ -2457,7 +2435,7 @@ def _stop(revision: str, step_id: str, spec: _StopSpec) -> Refused:
         ((_REBOUND,), (), "stat_var_membership_drift", "user"),
         ((_REBOUND, _UNCONFIRMED), ((_SHORT,),), "stat_var_membership_drift", "user"),
         (None, ((_SHORT,),), None, None),
-        (None, (None,), "spec_not_exportable", "replan"),
+        (None, (None,), "member_not_resolvable", "replan"),
     ],
     ids=[
         "binding-rebound",

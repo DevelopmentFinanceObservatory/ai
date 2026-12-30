@@ -3195,7 +3195,7 @@ async def test_a_presentation_refusal_records_its_code_with_or_without_a_view(
         ("rate_limited", "WARNING"),
         ("request_invalid", "WARNING"),
         ("definition_not_held", "WARNING"),
-        ("spec_not_exportable", "WARNING"),
+        ("member_not_resolvable", "WARNING"),
         ("binding_invalid", "WARNING"),
         ("write_refused", "WARNING"),
     ],

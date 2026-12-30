@@ -36,7 +36,6 @@ class UpstreamError(ApisCallError):
         detail: str | None = None,
         retryable: bool = False,
         trace_id: str | None = None,
-        capability_version: str | None = None,
         body: bytes = b"",
         extensions: Mapping[str, Any] | None = None,
         retry_after_s: float | None = None,
@@ -48,7 +47,6 @@ class UpstreamError(ApisCallError):
         self.detail = detail
         self.retryable = retryable
         self.trace_id = trace_id
-        self.capability_version = capability_version
         self.body = body
         self.extensions: dict[str, Any] = dict(extensions or {})
         # The response's `Retry-After` in seconds, when it named one. A `/v2` problem's
@@ -78,8 +76,7 @@ _NAMED_V2_MEMBERS = frozenset(
 def v2_upstream_error(
     problem: V2Problem, *, body: bytes, pointer: str | None = None
 ) -> UpstreamError:
-    """`problem` as the `UpstreamError` an earlier apis problem of the same code gives, so
-    one refusal mapping reads both. `retryable` is the problem's `action`, `cause`, a
+    """`problem` as an `UpstreamError`. `retryable` is the problem's `action`, `cause`, a
     sub-code, becomes `{"code": cause}`, and `pointer` stands in for the problem's own
     when given. Its text is fenced, and a refused credential's action is `stop`
     (`common.mcp.refusal.relayed_problem`)."""
@@ -155,7 +152,6 @@ class UpstreamSurfaceUnavailable(UpstreamError):  # noqa: N818 -- named for the 
         prefix: str,
         probe_path: str,
         trace_id: str | None = None,
-        capability_version: str | None = None,
         attempts: int = 1,
         elapsed_s: float = 0.0,
     ) -> None:
@@ -171,7 +167,6 @@ class UpstreamSurfaceUnavailable(UpstreamError):  # noqa: N818 -- named for the 
             ),
             retryable=False,
             trace_id=trace_id,
-            capability_version=capability_version,
         )
         self.attempts = attempts
         self.elapsed_s = elapsed_s

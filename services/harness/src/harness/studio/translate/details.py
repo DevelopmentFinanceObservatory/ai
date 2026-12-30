@@ -44,8 +44,8 @@ from harness.wire.frames import (
 from harness.wire.units import UnitOffer
 
 # The bound on a recorded refusal's `message` and on a running line's detail.
-# Large enough to hold a real over_ceiling/member_cardinality refusal whole,
-# including the advice sentence at the end that says scope cannot narrow it.
+# Large enough to hold a real `over_ceiling` refusal whole, including the
+# advice sentence at its end.
 STEP_DETAIL_CAP = 400
 
 # The bound on every running detail the harness composes (a plan step's

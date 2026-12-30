@@ -87,19 +87,10 @@ reading its mode. The same plan runs once the step is taken, so
 `classify_refusal` reads directly rather than through the code-only tables
 above. `rows`, `bytes` and `requests` ceilings narrow with those scope
 members, so they are a method choice: which narrower request to try, same as
-any other `METHOD_CHOICE_CODES` member. A `member_cardinality` or
-`candidate_window` ceiling is fixed by the resolved spec_id's own five-tuple
-and slots -- `scope.entities`/`scope.window` cannot narrow it -- and it is a
-function of that spec_id's identity and the index version behind it: a retry
-against the same index reproduces the identical refusal, and so does a replan
-that rediscovers the same spec by paraphrase search. It stays at
-`over_ceiling`'s `STOP_CODES` default, and the turn says so rather than
-spending its one replan on a rediscovery that cannot change what a retry
-gets. Every presentation-mcp `over_ceiling` carries its ceiling in the refusal's
-`_meta`, outside `fix`, so whatever its kind it reaches this function with no
-`ceiling_kind` and stops by the rule below. A refusal built without a
-`ceiling_kind` at all -- an older upstream, or a raw payload assembled by
-hand -- stays `STOP` for the same reason: the executor cannot tell whether
+any other `METHOD_CHOICE_CODES` member. An `over_ceiling` that names no kind
+stays at its `STOP_CODES` default. dfo-apis' own `too_many_rows` names none, and
+every presentation-mcp `over_ceiling` carries its ceiling in the refusal's
+`_meta`, outside `fix`. The executor cannot tell whether
 an unnamed ceiling narrows with scope, and guessing wrong spends a replan
 reproducing the identical failing call.
 
@@ -214,12 +205,9 @@ STOP_CODES = frozenset(
         "facet_not_available",
         "default_facet_undefined",
         "over_ceiling",
-        # The spec mints no dataset as posted: it describes a family with
-        # nothing to export (`spec_not_exportable`), or the graph cannot
-        # resolve its StatVars (`member_not_resolvable`). `do_not_retry` on
-        # the wire, and no scope edit reaches it: a different spec is a
-        # different plan.
-        "spec_not_exportable",
+        # The graph cannot resolve the spec's StatVars. `do_not_retry` on the
+        # wire, and no scope edit reaches it: a different spec is a different
+        # plan.
         "member_not_resolvable",
         "capability_unavailable",
         # The caller's allowance for the day is used up, whatever the call.
@@ -375,9 +363,8 @@ _CORRECTION_DISPOSITIONS: dict[str, Disposition] = (
 )
 
 # `over_ceiling` kinds `scope.entities`/`scope.window` can actually narrow --
-# these go to `METHOD_CHOICE`. Every other kind, `member_cardinality` and
-# `candidate_window` included, falls through to `over_ceiling`'s `STOP_CODES`
-# default.
+# these go to `METHOD_CHOICE`. A refusal naming none falls through to
+# `over_ceiling`'s `STOP_CODES` default.
 _NARROWABLE_CEILING_KINDS = frozenset({"rows", "bytes", "requests"})
 
 

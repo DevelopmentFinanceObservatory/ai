@@ -195,22 +195,18 @@ def refusal_from_upstream(exc: UpstreamError, ref: str | None) -> ToolResult:
     path under a surface this deployment does not mount.
     """
     if exc.code == "node_not_held" and ref is not None:
-        refusal = ToolRefusal.node_not_held(
-            dcids=[ref], trace_id=exc.trace_id, capability_version=exc.capability_version
-        )
+        refusal = ToolRefusal.node_not_held(dcids=[ref], trace_id=exc.trace_id)
     elif exc.code == "request_invalid" and ref is not None:
         refusal = ToolRefusal.request_invalid(
             tool="sources",
             pointer="/ref",
             detail=exc.detail or f"{ref!r} is not a dataset the catalogue names",
             trace_id=exc.trace_id,
-            capability_version=exc.capability_version,
         )
     elif exc.code == "not_found":
         refusal = ToolRefusal.capability_unavailable(
             detail="this deployment does not serve the Graph API's source doors",
             trace_id=exc.trace_id,
-            capability_version=exc.capability_version,
         )
     else:
         refusal = from_upstream_error(exc, tool="sources")

@@ -9758,7 +9758,6 @@ _RESOLVE_AGAIN_CODES = ("definition_not_held", "upstream_version_changed", "fram
         ("definition_not_held", "correct_and_retry"),
         ("upstream_version_changed", "refresh_then_retry"),
         ("frame_unavailable", "refresh_then_retry"),
-        ("spec_not_exportable", "do_not_retry"),
         ("capability_unavailable", "do_not_retry"),
         ("facet_not_available", "correct_and_retry"),
         ("request_invalid", "correct_and_retry"),
@@ -9861,7 +9860,7 @@ async def test_a_series_failure_fetches_the_part_within_what_is_left_of_the_turn
     the part is fetched."""
     search = _UnitSearch()
     executor = _RefusingExecutor(
-        _US_TOTAL_ID, retry_mode="do_not_retry", code="spec_not_exportable", search=search
+        _US_TOTAL_ID, retry_mode="do_not_retry", code="default_facet_undefined", search=search
     )
     tools, ctx, _ = await _searched_parts(search, _US_TOTAL_ID, executor=executor)
     now = [0.0]
@@ -10119,7 +10118,7 @@ class _WindowRefusingExecutor(FakeExecutor):
             return {
                 "outcome": "refusal",
                 "refusal": {
-                    "code": "spec_not_exportable",
+                    "code": "default_facet_undefined",
                     "message": "No data in that window.",
                     "retry_mode": "do_not_retry",
                 },
@@ -10206,7 +10205,7 @@ class _SeriesSwitch(FakeExecutor):
     """A `FakeExecutor` whose `get_data` refuses every spec_id but `part`
     under `code` while `refusing` is set, and for the next `stale` calls."""
 
-    def __init__(self, part: str, *, code: str = "spec_not_exportable", stale: int = 0) -> None:
+    def __init__(self, part: str, *, code: str = "default_facet_undefined", stale: int = 0) -> None:
         super().__init__()
         self.part = part
         self.code = code
@@ -10586,7 +10585,7 @@ class _SeriesRefusing(FakeExecutor):
         ("entity_ambiguous", True),
         ("node_not_held", True),
         ("capability_unavailable", True),
-        ("spec_not_exportable", False),
+        ("default_facet_undefined", False),
     ],
     ids=["scope-refusal", "node-not-held", "capability-unavailable", "series-refusal"],
 )

@@ -51,6 +51,7 @@ from harness.cards.plan_card.sentences import (
     RETRY_MODE_SENTENCES,
     failure_cause,
     failure_sentence,
+    worded_fix,
 )
 from harness.pipeline.compilation.issues import CompileIssueCode
 from harness.pipeline.contracts import HarnessCode, harness_refusal
@@ -605,23 +606,58 @@ def test_a_failure_sentence_fits_the_activity_log_and_names_nothing_internal(cod
                 assert sentence == plain
 
 
+# The kinds only a stop stored by an earlier release names.
+_STORED_CEILING_KINDS = ("member_cardinality", "candidate_window")
+
+
+@pytest.mark.parametrize(
+    ("code", "kind", "sentence"),
+    [
+        (
+            "over_ceiling",
+            {"ceiling_kind": "member_cardinality"},
+            "That covers more series than one request can serve, so ask about a narrower topic, "
+            "such as one sector.",
+        ),
+        (
+            "over_ceiling",
+            {"ceiling_kind": "candidate_window"},
+            "That covers too broad a family of series to list in one request, so name the "
+            "breakdown you want.",
+        ),
+        (
+            "upstream_error",
+            {"kind": "spec_not_registered"},
+            "The platform refused this definition of the data, so ask for it from another source.",
+        ),
+    ],
+)
+def test_a_stop_an_earlier_release_stored_keeps_its_sentence(
+    code: str, kind: dict[str, object], sentence: str
+) -> None:
+    """A turn's cursor and a run's ledger record keep the refusal's `fix`, and the release
+    that carries the turn or run on words it."""
+    stored = worded_fix(code, {**kind, "detail": "d"})
+
+    assert stored == kind
+    assert failure_sentence(code, "correct_and_retry", stored) == sentence
+    _assert_fits_the_activity_log(sentence)
+
+
 def test_an_over_ceiling_reads_the_sentence_of_the_ceiling_it_names() -> None:
-    """Fewer places or a shorter period do not bring a definition under a
-    ceiling on the series it covers, so those two kinds advise otherwise."""
+    """Fewer places or a shorter period bring a request under a ceiling its `fix`
+    names. One that names none reads its class's sentence."""
     code = DataCode.OVER_CEILING
     by_kind = {
         kind: {failure_sentence(code, mode, {"ceiling_kind": kind}) for mode in _MODES}
         for kind in CEILING_SENTENCES
     }
 
-    assert set(CEILING_SENTENCES) == set(get_args(CeilingKind))
+    assert set(CEILING_SENTENCES) == {*get_args(CeilingKind), *_STORED_CEILING_KINDS}
     for sentences in by_kind.values():
         assert len(sentences) == 1
         _assert_fits_the_activity_log(*sentences)
     assert by_kind["rows"] == by_kind["bytes"] == by_kind["requests"]
-    assert (
-        len({*by_kind["rows"], *by_kind["member_cardinality"], *by_kind["candidate_window"]}) == 3
-    )
     for fix in (None, {}, {"ceiling_kind": "publish_body_bytes"}, {"ceiling_kind": 7}):
         assert failure_sentence(code, fix=fix) == failure_sentence(AnalysisCode.FRAME_TOO_LARGE)
     assert (
@@ -636,16 +672,6 @@ def test_a_fill_in_reads_only_the_member_its_code_names() -> None:
     assert "Kenya" in failure_sentence("binding_invalid", fix=fix)
     assert "2023" not in failure_sentence("binding_invalid", fix=fix)
     assert failure_sentence("schema_invalid", fix=fix) == failure_sentence("schema_invalid")
-    # A definition the platform refused reads as no failure of the service.
-    refused = DataRefusal.spec_not_registered(
-        tool="get_data", spec_id="spec_" + "0" * 32, upstream_code="bad", detail="bad"
-    )
-    assert failure_sentence(refused.code, refused.retry_mode, refused.fix).startswith(
-        "The platform refused this definition"
-    )
-    assert failure_sentence(refused.code, refused.retry_mode) != failure_sentence(
-        refused.code, refused.retry_mode, refused.fix
-    )
     # A frame data-mcp minted that failed its check is read again narrower. Any
     # other is the system's fault.
     minted = DataRefusal.frame_integrity_failed(spec_id="spec_x", content_version="v", reason="r")

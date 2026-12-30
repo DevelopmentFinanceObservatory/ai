@@ -60,8 +60,13 @@ from data_mcp.get_data.version_path import (
     request_in_background,
     version_result,
 )
-from data_mcp.refusals.refusal import ToolRefusal, from_upstream_error, to_tool_result
-from data_mcp.refusals.upstream_map import UPSTREAM_CODE_MAP
+from data_mcp.refusals.refusal import (
+    REFUSED_BY_CODE,
+    ToolRefusal,
+    argument_pointer,
+    from_upstream_error,
+    to_tool_result,
+)
 from data_mcp.refusals.v2_problem import (
     DERIVE_STEP_INVALID,
     problem_of,
@@ -650,17 +655,16 @@ def _apart(argument: str) -> str:
 def _refusal(problem: V2Problem, *, argument: str, exc: UpstreamError | None = None) -> ToolRefusal:
     """`get_data`'s refusal of a `/v2` problem, with its reason in the tool's own arguments.
 
-    A calculation dfo-apis cannot add up refuses by its cause (`total_words`), or
-    `rollup_not_summable` for any other, without dfo-apis' detail, which names steps and inputs
-    a `get_data` caller does not have. A code with a refusal of its own keeps it. Any other problem
-    the caller can mend refuses `request_invalid` at the argument at fault, with what dfo-apis
+    A step dfo-apis cannot calculate (`derive_step_invalid`) refuses by its cause (`total_words`),
+    or `rollup_not_summable` for any other. It alone goes without dfo-apis' detail, which names
+    steps and inputs a `get_data` caller does not have. A code with a refusal of its own keeps it,
+    `rollup_not_summable` too, and opens with the detail. Any other problem the caller can mend
+    refuses `request_invalid` at the argument at fault, with what dfo-apis
     answered and an edit that works."""
     pointer = _argument_pointer(problem.pointer, argument=argument)
     if problem.code == DERIVE_STEP_INVALID and pointer != "/breakdown/level":
         if (fault := total_words(problem.cause, names=_NAMES)) is None:
             return ToolRefusal.rollup_not_summable(
-                axes=[],
-                detail=None,
                 counted_twice=problem.cause == SERIES_COUNTED_TWICE,
                 trace_id=problem.trace_id,
             )
@@ -671,11 +675,11 @@ def _refusal(problem: V2Problem, *, argument: str, exc: UpstreamError | None = N
             trace_id=problem.trace_id,
         )
     if problem.action != "fix" or (
-        problem.code in UPSTREAM_CODE_MAP and problem.code != "request_invalid"
+        problem.code in REFUSED_BY_CODE and problem.code != "request_invalid"
     ):
         told = relayed(problem, exc=exc, pointer_of=lambda stated: pointer or stated)
         return from_upstream_error(told, tool=_TOOL)
-    at = pointer or "/scope"
+    at = argument_pointer(pointer, tool=_TOOL) or "/scope"
     return ToolRefusal.request_invalid(
         tool=_TOOL,
         pointer=at,

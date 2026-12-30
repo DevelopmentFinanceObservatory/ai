@@ -271,7 +271,6 @@ _COMMON: dict[str, str | Row] = {
     ),
     "capability_unavailable": "This deployment does not support what {name} asks for.",
     "over_ceiling": "The data behind {name} is too large. Narrow the frame first.",
-    "spec_not_exportable": _DEFINITION,
     "member_not_resolvable": _DEFINITION,
     "facet_not_available": (
         "No observations match the facet values asked for. Search again for another "
@@ -299,7 +298,6 @@ _DATA_MESSAGES: dict[str, str | Row] = {
         "frame_integrity_failed",
         "frame_unavailable",
         "over_ceiling",
-        "spec_not_exportable",
         "member_not_resolvable",
         "facet_not_available",
         "default_facet_undefined",
@@ -349,7 +347,6 @@ _ANALYSIS_MESSAGES: dict[str, str | Row] = {
         "frame_ref_incomplete",
         "frame_integrity_failed",
         "over_ceiling",
-        "spec_not_exportable",
         "member_not_resolvable",
         "facet_not_available",
         "default_facet_undefined",

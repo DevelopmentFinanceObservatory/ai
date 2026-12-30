@@ -26,7 +26,6 @@ class ToolErrorCode(StrEnum):
     REQUEST_INVALID = "request_invalid"
     NODE_NOT_HELD = "node_not_held"
     FRAME_INTEGRITY_FAILED = "frame_integrity_failed"
-    SPEC_NOT_EXPORTABLE = "spec_not_exportable"
     OPERATION_STILL_PROCESSING = "operation_still_processing"
     SKILL_NOT_FOUND = "skill_not_found"
     SKILL_RESOURCE_NOT_FOUND = "skill_resource_not_found"
@@ -58,7 +57,6 @@ RETRY_MODE_BY_CODE: dict[ToolErrorCode, RetryMode] = {
     ToolErrorCode.REQUEST_INVALID: RetryMode.CORRECT_AND_RETRY,
     ToolErrorCode.NODE_NOT_HELD: RetryMode.CORRECT_AND_RETRY,
     ToolErrorCode.FRAME_INTEGRITY_FAILED: RetryMode.DO_NOT_RETRY,
-    ToolErrorCode.SPEC_NOT_EXPORTABLE: RetryMode.DO_NOT_RETRY,
     ToolErrorCode.OPERATION_STILL_PROCESSING: RetryMode.RETRY_AFTER_DELAY,
     ToolErrorCode.SKILL_NOT_FOUND: RetryMode.CORRECT_AND_RETRY,
     ToolErrorCode.SKILL_RESOURCE_NOT_FOUND: RetryMode.CORRECT_AND_RETRY,
@@ -96,27 +94,6 @@ TOOL_ARGUMENTS: Mapping[str, tuple[str, ...]] = {
 # of real choices.
 ENTITY_CANDIDATE_CAP = 5
 
-# The ceilings `over_ceiling`'s `fix.ceiling_kind` can name, each by the unit
-# its `count` and `cap` measure. `_UPSTREAM_CEILING_KINDS` maps apis' own
-# kinds onto these. `candidate_window` is apis' member walk stopping at its
-# candidate page before it could prove the family complete;
-# `member_cardinality` is a family counted and found over the member cap.
-CeilingKind = Literal["bytes", "candidate_window", "member_cardinality", "requests", "rows"]
-
-
-# The end-user remedy for the ceilings `scope.entities` and `scope.window`
-# cannot narrow, keyed by kind.
-CEILING_REMEDIES: dict[CeilingKind, str] = {
-    "member_cardinality": (
-        "This spec_id's definition has more member series than one request can "
-        "serve. scope.entities and scope.window do not change that. A narrower "
-        "question, such as one naming a sector for aid flows, resolves to a "
-        "smaller definition."
-    ),
-    "candidate_window": (
-        "This spec_id's definition covers too broad a family of series to list in "
-        "one request. scope.entities and scope.window do not change that. A "
-        "narrower question, such as one naming a breakdown, resolves to a smaller "
-        "definition."
-    ),
-}
+# The ceilings `over_ceiling`'s `fix.ceiling_kind` can name, each by the unit its `count` and
+# `cap` measure.
+CeilingKind = Literal["bytes", "requests", "rows"]

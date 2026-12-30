@@ -74,14 +74,12 @@ RESOLVE_AGAIN = frozenset(
 )
 
 # The `get_data` refusal codes that name the series a part is read through
-# rather than the scope the read asked for: its definition cannot be
-# exported, a facet its identity binds (the unit among them) is not served
+# rather than the scope the read asked for: a facet its identity binds (the unit among them) is not served
 # or not elected, or its frame failed its integrity check. A decided part refused
 # under one of them is not served in its unit (`unit_not_served`); any
 # other refusal is the part's own (`harness.turn.price_gate.serve_part`).
 SERIES_REFUSALS = frozenset(
     {
-        ToolErrorCode.SPEC_NOT_EXPORTABLE.value,
         ToolErrorCode.FACET_NOT_AVAILABLE.value,
         ToolErrorCode.DEFAULT_FACET_UNDEFINED.value,
         ToolErrorCode.FRAME_INTEGRITY_FAILED.value,
