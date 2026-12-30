@@ -1,8 +1,7 @@
-"""Validate verb op-specs and select how a calculation runs.
+"""Validate verb op-specs and run them.
 
-Native calls compute a derived dataset over `/v2` frames. The reply contains the
-verb result, its digest with Graph cell labels, and its available moves. Rollback
-calls use the tree runner in `analysis_mcp.runner.legacy.pipeline`.
+A call computes a derived dataset over `/v2` frames. The reply contains the verb result,
+its digest with Graph cell labels, and its available moves.
 """
 
 from __future__ import annotations
@@ -41,7 +40,7 @@ from analysis_mcp.derive.sources import DerivedApis, derived_apis_holder, togeth
 from analysis_mcp.digest.shared import DigestLists, listing, stating_caveats
 from analysis_mcp.errors.refusal import ToolRefusal, to_tool_result
 from analysis_mcp.runner.derived import DerivedUnread, read_graph_nodes
-from analysis_mcp.runner.frames import LegacyFrames, V2Frames, analysis_frames
+from analysis_mcp.runner.frames import Reads, analysis_frames
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable, Collection, Sequence
@@ -56,8 +55,7 @@ logger = logging.getLogger(__name__)
 def build_op_spec_or_refusal[T: BaseModel](build: Callable[[], T]) -> T | ToolResult:
     """Call `build` -- a verb's own op-spec constructor, bound to its
     already-parsed parameters -- catching the `pydantic.ValidationError`
-    every verb maps to the identical `op_spec_invalid` refusal. `resolve_anchor`
-    builds its request model through it for the same refusal.
+    every verb maps to the identical `op_spec_invalid` refusal.
     """
     try:
         return build()
@@ -140,17 +138,11 @@ async def run_on_runner(
     rebuild_lost_frames: bool = False,
     refine: Callable[[ToolRefusal], ToolRefusal] | None = None,
 ) -> ToolResult:
-    """Read the frame verdicts once per call, including any rollback retries."""
+    """Compute `op_spec`, reading each input frame's verdict once per call."""
     with lookups_for_call():
         frames = await analysis_frames(op_spec, newest=newest)
         if isinstance(frames, ToolRefusal):
             return to_tool_result(frames)
-        if isinstance(frames, LegacyFrames):
-            return to_tool_result(
-                ToolRefusal.frame_not_held(
-                    spec_id=frames.first.spec_id, content_version=frames.first.content_version
-                )
-            )
         return await _run_on_versions(op_spec, frames, place_level=place_level, refine=refine)
 
 
@@ -165,7 +157,6 @@ async def run_calculation(steps: Sequence[VerbStep]) -> ToolResult:
     it reads by their `ref`, as one derived dataset."""
     results = [step.ref for step in steps]
     versions: dict[tuple[str, str], Read] = {}
-    legacy: LegacyFrames | None = None
     with lookups_for_call():
         placed = await together(
             analysis_frames(step.op_spec, newest=(), results=results) for step in steps
@@ -173,22 +164,15 @@ async def run_calculation(steps: Sequence[VerbStep]) -> ToolResult:
     for frames in placed:
         if isinstance(frames, ToolRefusal):
             return to_tool_result(frames)
-        if isinstance(frames, LegacyFrames):
-            legacy = legacy or frames
-        else:
-            versions |= frames.versions
+        versions |= frames
     if not versions:
         return to_tool_result(
             ToolRefusal.op_spec_invalid(detail="the calls read no frame of a /v2 dataset")
         )
-    if legacy is not None:
-        return to_tool_result(
-            ToolRefusal.frames_of_two_kinds(spec_id=legacy.first.spec_id, bare=False)
-        )
     *under, last = steps
     return await _run_on_versions(
         last.op_spec,
-        V2Frames(versions=versions),
+        versions,
         place_level=last.place_level,
         refine=None,
         under=under,
@@ -197,7 +181,7 @@ async def run_calculation(steps: Sequence[VerbStep]) -> ToolResult:
 
 async def _run_on_versions(
     op_spec: OpSpecVariant,
-    frames: V2Frames,
+    versions: Reads,
     *,
     place_level: PlaceLevel | None,
     refine: Callable[[ToolRefusal], ToolRefusal] | None,
@@ -210,7 +194,7 @@ async def _run_on_versions(
     deadline = _derive_deadline(apis)
     answer = await run_derived(
         op_spec,
-        versions=frames.versions,
+        versions=versions,
         place_level=place_level,
         apis=apis,
         deadline=deadline,
@@ -241,7 +225,7 @@ async def _run_on_versions(
     if (latest := answer.version.resolved_periods) is not None and latest.period is not None:
         meta = {**meta, LATEST_YEAR_META_KEY: {"period": latest.period, "rule": latest.rule}}
     sentences = []
-    for (spec_id, _), source in frames.versions.items():
+    for (spec_id, _), source in versions.items():
         if isinstance(source, FrameRef | SavedRead):
             continue
         canonical = source["id"]

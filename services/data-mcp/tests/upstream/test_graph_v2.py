@@ -8,7 +8,6 @@ import httpx2
 import pytest
 from common.apis.auth import SERVICE_TOKEN_HEADER, TOKEN_HEADER
 from common.mcp.refusal import RetryMode
-from common.service.settings import Readers
 from data_mcp.refusals.refusal import from_upstream_error
 from data_mcp.settings import Settings
 from data_mcp.upstream.client import UpstreamClient
@@ -37,8 +36,8 @@ from ..support.resolve_results import resolve_result, resolved_result
 
 _FIXTURES = Path(__file__).resolve().parents[1] / "fixtures" / "upstream"
 _PRINCIPAL = "live-refresh-principal"
-# The typed reads' settings: the v2 graph on, with the live-refresh principal they present.
-_TYPED = Settings(api_readers=Readers(native=True), live_refresh_principal=_PRINCIPAL)
+# The typed reads' settings: the live-refresh principal they present.
+_TYPED = Settings(live_refresh_principal=_PRINCIPAL)
 
 
 def _resolution(result: dict[str, Any], status: str) -> dict[str, Any]:

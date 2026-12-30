@@ -47,21 +47,15 @@ _SECRET_WORDS = ("principal", "token", "secret", "key", "database_url")
     [
         (
             DataSettings,
-            dict.fromkeys(
-                ("V2_GRAPH_ENABLED", "V2_PRESENTATION_ENABLED", "V2_COMPONENTS_ENABLED"), "true"
-            ),
+            {},
         ),
         (
             AnalysisSettings,
-            dict.fromkeys(
-                ("V2_GRAPH_ENABLED", "V2_PRESENTATION_ENABLED", "V2_COMPONENTS_ENABLED"), "true"
-            ),
+            {},
         ),
         (
             PresentationSettings,
-            dict.fromkeys(
-                ("V2_GRAPH_ENABLED", "V2_PRESENTATION_ENABLED", "V2_COMPONENTS_ENABLED"), "true"
-            ),
+            {},
         ),
         (Settings, {"SESSION_STORE_DATABASE": "studio"}),
         (JevSettings, {}),
@@ -82,11 +76,11 @@ def test_a_failed_startup_s_error_holds_no_part_of_a_secret(
     for name, value in failing.items():
         monkeypatch.setenv(name, value)
     monkeypatch.setenv("PRESENTATION_PUBLIC_URL", "https://ai.example/mcp/presentation")
-    # Its absence is what fails a service with a v2 surface on.
+    # Its absence is what fails the three MCP services.
     monkeypatch.delenv("LIVE_REFRESH_PRINCIPAL", raising=False)
     secrets.pop("live_refresh_principal", None)
 
-    if not failing:  # A class with no check of its own to fail.
+    if service in (JevSettings, ExportSettings):  # Neither has a check of its own to fail.
         assert service.model_config.get("hide_input_in_errors") is True
         return
     with pytest.raises(ValidationError) as raised:

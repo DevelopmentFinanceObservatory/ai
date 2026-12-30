@@ -32,7 +32,6 @@ from common.mcp.meta_keys import MOVES_META_KEY
 from common.moves.rules import FrameMoves, Move
 from common.service import auth as mcp_auth
 from common.service.call_limit import EXTERNAL_CALL_LIMIT_S
-from common.service.settings import readers
 from data_mcp.frames.parse import frame_from_parquet_bytes
 from data_mcp.get_data import version_path
 from data_mcp.server import PUBLIC_SHAPES as DATA_PUBLIC_SHAPES
@@ -443,10 +442,6 @@ class _HoldingPlatform(StubPlatform):
         content_keyed: bool = False,
     ) -> WriteReply:
         self.intent = intent
-        if not readers().native:
-            return await super().create_component(
-                intent=intent, caller=caller, content_keyed=content_keyed
-            )
         component_id = "comp_" + "1" * 26
         return WriteReply(
             component_id=component_id,
@@ -466,7 +461,7 @@ class _HoldingPlatform(StubPlatform):
 
     @override
     async def get_component(self, *, component_id: str, revision: int | None) -> Any:
-        assert component_id == ("comp_" + "1" * 26 if readers().native else "cmp_1")
+        assert component_id == "comp_" + "1" * 26
         payload = resolved_revision("line_chart", component_id=component_id, revision=1)
         return {
             "component_id": component_id,
@@ -510,9 +505,8 @@ async def test_a_text_only_client_reads_a_charts_lead_summary_and_source_from_te
     assert charted.structured_content is None
     lead, *summary, source = drawn.splitlines()
     assert _COMPONENT_IN_TEXT.findall(lead) == [component]
-    if readers().native:
-        instruction, *summary = summary
-        assert instruction == "To change this chart, call chart again: it draws a new one."
+    instruction, *summary = summary
+    assert instruction == "To change this chart, call chart again: it draws a new one."
     # One summary line per drawn series, each with its endpoints and extremes, then at
     # most one line naming the unit the figures leave out ("Values are in ...").
     series = [line for line in summary if not line.startswith("Values are in ")]

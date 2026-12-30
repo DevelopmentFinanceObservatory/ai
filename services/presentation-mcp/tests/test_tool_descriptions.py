@@ -22,7 +22,6 @@ from presentation_mcp.assembler.tool_schema import (
     _FRAME_REF_DESCRIPTION,
     _INCLUDE_PROJECTION_DESCRIPTION,
     _INTENT_DESCRIPTION,
-    _WRITE_TOKEN_DESCRIPTION,
     write_component_schema,
 )
 from presentation_mcp.tools import describe_component, describe_frame, write_component
@@ -68,9 +67,9 @@ def test_write_component_docstring_states_the_write_token_rule() -> None:
     assert "Without the token, create a new component" in doc
 
 
-def test_write_token_description_states_it_is_required_with_component_id() -> None:
-    assert "Required with component_id" in _WRITE_TOKEN_DESCRIPTION
-    assert "Without it, create a new component" in _WRITE_TOKEN_DESCRIPTION
+def test_write_token_description_states_which_edit_requires_it() -> None:
+    described = write_component_schema(release=RELEASE)["properties"]["write_token"]["description"]
+    assert "required for an edit of a legacy cmp_ component" in described
     assert "write_token" in _COMPONENT_ID_DESCRIPTION
 
 

@@ -37,7 +37,7 @@ from typing import Any, Literal
 from common.apis import versions
 from common.apis.parsers import dataset_ref_id
 from common.materialisation.frame_ref import FrameRef
-from common.materialisation.records.record_lookup import NameUnread
+from common.materialisation.records.record_lookup import NameUnread, VersionUnverified
 from common.materialisation.stores.holder import StoreUnread, version_of
 from common.mcp.frame_line import frame_line
 from common.mcp.meta_keys import EXPORT_META_KEY
@@ -397,8 +397,9 @@ async def _held_facts(
             retry_after_s=DEADLINE_RETRY_AFTER_S,
             detail=f"whether {spec_id}, {content_version} is a /v2 version could not be read",
         )
-    stored = version is not None
-    if version is None:
+    stored = isinstance(version, FrameRef)
+    if version is None or isinstance(version, VersionUnverified):
+        # The version's own route says what the pair is, or refuses it.
         version = pair
     return await _pair_facts(version, deadline=deadline, stored=stored)
 

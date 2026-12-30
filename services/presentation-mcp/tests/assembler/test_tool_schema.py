@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import copy
 import json
+import re
 from pathlib import Path
 from typing import Any
 
@@ -41,12 +42,13 @@ def _all_refs(node: Any) -> set[str]:
     return found
 
 
-def test_write_component_schema_has_six_anyof_branches() -> None:
+def test_write_component_schema_offers_each_member_and_a_component_by_kind() -> None:
     schema = write_component_schema(release=RELEASE)
 
-    branches = schema["properties"]["intent"]["anyOf"]
-    assert len(branches) == 6
-    assert {branch["properties"]["type"]["const"] for branch in branches} == set(MEMBERS)
+    *members, by_kind = schema["properties"]["intent"]["anyOf"]
+    assert {branch["properties"]["type"]["const"] for branch in members} == set(MEMBERS)
+    assert len(members) == len(MEMBERS)
+    assert "kind" in by_kind["properties"]
 
 
 def test_write_component_schema_defs_are_exactly_the_reachable_four() -> None:
@@ -62,7 +64,7 @@ def test_write_component_schema_offers_a_relative_period_wherever_a_period_is_st
     (stat_card,) = [
         branch
         for branch in schema["properties"]["intent"]["anyOf"]
-        if branch["properties"]["type"]["const"] == "stat_card"
+        if branch["properties"].get("type") == {"const": "stat_card"}
     ]
     change, _ = stat_card["properties"]["change"]["anyOf"]
     window = schema["$defs"]["window"]["properties"]
@@ -146,7 +148,10 @@ def test_write_component_schema_component_id_requires_a_non_empty_string() -> No
     schema = write_component_schema(release=RELEASE)
 
     assert schema["properties"]["component_id"]["minLength"] == 1
-    assert schema["properties"]["component_id"]["pattern"] == r"^cmp_[A-Za-z0-9_-]{1,64}$"
+    pattern = schema["properties"]["component_id"]["pattern"]
+    assert re.fullmatch(pattern, "cmp_" + "a" * 64)
+    assert re.fullmatch(pattern, "comp_" + "0" * 26)
+    assert not re.fullmatch(pattern, "frame_a")
 
 
 def test_describe_frame_schema_rejects_additional_properties() -> None:
@@ -199,7 +204,10 @@ def test_describe_component_schema_requires_a_non_empty_component_id() -> None:
     schema = describe_component_schema()
 
     assert schema["properties"]["component_id"]["minLength"] == 1
-    assert schema["properties"]["component_id"]["pattern"] == r"^cmp_[A-Za-z0-9_-]{1,64}$"
+    pattern = schema["properties"]["component_id"]["pattern"]
+    assert re.fullmatch(pattern, "cmp_" + "a" * 64)
+    assert re.fullmatch(pattern, "comp_" + "0" * 26)
+    assert not re.fullmatch(pattern, "frame_a")
     assert schema["required"] == ["component_id"]
 
 

@@ -1,15 +1,13 @@
-"""Settings tests: the principal the typed graph read needs at startup."""
+"""Settings tests: the principal the internal reads need at startup."""
 
 import pytest
 from analysis_mcp.settings import Settings
 from pydantic import ValidationError
 
 
-def test_the_typed_graph_needs_the_live_principal(monkeypatch: pytest.MonkeyPatch) -> None:
-    for switch in ("V2_GRAPH_ENABLED", "V2_PRESENTATION_ENABLED", "V2_COMPONENTS_ENABLED"):
-        monkeypatch.setenv(switch, "true")
+def test_the_internal_reads_need_the_live_principal(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("LIVE_REFRESH_PRINCIPAL", " ")
-    with pytest.raises(ValidationError, match="V2_GRAPH_ENABLED"):
+    with pytest.raises(ValidationError, match="LIVE_REFRESH_PRINCIPAL must be set"):
         Settings()
 
     monkeypatch.setenv("LIVE_REFRESH_PRINCIPAL", "live-refresh")

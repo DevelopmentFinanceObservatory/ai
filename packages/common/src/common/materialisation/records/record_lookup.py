@@ -84,9 +84,11 @@ class NameOutsideContract:
 
 @dataclass(frozen=True, kw_only=True)
 class VersionUnverified:
-    """The version route did not identify this pair."""
+    """The version route did not identify this pair. `moved` where it sent the pair on to
+    another address, which leaves open whether the pair stands for a `/v2` version."""
 
     exact_reference_needed: bool = False
+    moved: bool = False
 
 
 type NamedRecord = (
@@ -242,10 +244,10 @@ async def aclose_record_lookup() -> None:
 
 
 async def served_version(
-    ref: FrameRef, *, logger: logging.Logger, v2_enabled: bool = False
+    ref: FrameRef, *, logger: logging.Logger
 ) -> FrameRef | NameUnread | VersionUnverified | None:
-    """Read the version served under `ref`. With v2 enabled, an ambiguous or malformed
-    response cannot select another reader. Rollback keeps the original lookup rules."""
+    """Read the version served under `ref`. An ambiguous or malformed response is
+    `VersionUnverified`, and selects no other reader."""
     client = frame_lookup_client()
     if client is None:
         return NameUnread() if _installed.closed else None
@@ -259,7 +261,7 @@ async def served_version(
             budget,
         )
         return NameUnread()
-    return await _read_version(client, ref, budget=budget, logger=logger, v2_enabled=v2_enabled)
+    return await _read_version(client, ref, budget=budget, logger=logger)
 
 
 async def _read_version(
@@ -268,7 +270,6 @@ async def _read_version(
     *,
     budget: float,
     logger: logging.Logger,
-    v2_enabled: bool,
 ) -> FrameRef | NameUnread | VersionUnverified | None:
     """What dfo-apis' version route answers of `ref` within `budget` seconds."""
     try:
@@ -276,8 +277,6 @@ async def _read_version(
             facts = await client.read_dataset_version(
                 dataset_id=ref.spec_id, content_version=ref.content_version
             )
-        if not v2_enabled:
-            return FrameRef(spec_id=str(facts["dataset"]["id"]), content_version=str(facts["id"]))
         if (dataset_ref_id(facts.get("dataset")), facts.get("id")) != (
             ref.spec_id,
             ref.content_version,
@@ -295,7 +294,7 @@ async def _read_version(
         )
         return NameUnread()
     except LiveApisError as exc:
-        return _version_refused(ref, exc, logger=logger, v2_enabled=v2_enabled)
+        return _version_refused(ref, exc, logger=logger)
     except Exception as exc:
         if isinstance(exc, httpx2.HTTPError | ApisAuthError) or (
             isinstance(exc, RuntimeError) and client.is_closed
@@ -305,26 +304,21 @@ async def _read_version(
             )
             return NameUnread()
         logger.exception("version %s/%s failed", ref.spec_id, ref.content_version)
-        return VersionUnverified() if v2_enabled else None
+        return VersionUnverified()
 
 
 def _version_refused(
-    ref: FrameRef, exc: LiveApisError, *, logger: logging.Logger, v2_enabled: bool
+    ref: FrameRef, exc: LiveApisError, *, logger: logging.Logger
 ) -> FrameRef | NameUnread | VersionUnverified | None:
     """What a refused or failed version read says of `ref` (`served_version`)."""
-    if v2_enabled and (exc.status == 308 or (exc.status, exc.code) == (404, "version_unknown")):
+    if exc.status == 308 or (exc.status, exc.code) == (404, "version_unknown"):
         # The exact reference can prove a historical name. Neither reply permits a v1 read.
-        return VersionUnverified(exact_reference_needed=True)
-    if (
-        v2_enabled
-        and exc.status == 410
-        and exc.code
-        in {
-            "version_expired",
-            "version_withdrawn",
-            "version_replaced",
-        }
-    ):
+        return VersionUnverified(exact_reference_needed=True, moved=exc.status == 308)
+    if exc.status == 410 and exc.code in {
+        "version_expired",
+        "version_withdrawn",
+        "version_replaced",
+    }:
         return ref
     if (
         isinstance(exc, LiveApisTransportError)
@@ -340,12 +334,11 @@ def _version_refused(
             exc.code,
         )
         return NameUnread()
-    if v2_enabled or exc.code == RESPONSE_INVALID or exc.status in _CREDENTIAL_STATUSES:
-        logger.error(
-            "version %s/%s refused: status=%s code=%s",
-            ref.spec_id,
-            ref.content_version,
-            exc.status,
-            exc.code,
-        )
-    return VersionUnverified() if v2_enabled else None
+    logger.error(
+        "version %s/%s refused: status=%s code=%s",
+        ref.spec_id,
+        ref.content_version,
+        exc.status,
+        exc.code,
+    )
+    return VersionUnverified()

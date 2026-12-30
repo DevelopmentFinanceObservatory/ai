@@ -144,11 +144,9 @@ class Settings(BaseServiceSettings):
     `refresh`, the value `harness.settings.Settings` reads from the same env var, since
     the harness runs this service in its process. `rebuild_lost_frames` sends it to
     `POST /api/datasets/frames/refresh` for a lost `spec_` frame whose rows a newest read
-    would not hold (`client.PlatformAssembler._refreshed`). Unset or blank, such a frame
-    refuses `rendering_not_recorded`. It is also the principal proof of every
+    would not hold (`client.PlatformAssembler._refreshed`). It is also the principal proof of every
     `/internal/presentation/*` read (`client.PlatformAssembler.request`): the catalogue
-    `release()` reads with `api_readers.native`, and with `api_readers.native` a
-    component's drawing and a version's frame view. With either flag on, an unset or blank
+    `release()` reads, a component's drawing and a version's frame view. An unset or blank
     value fails Settings construction, and so startup.
 
     `dfo_site_origin` (`DFO_SITE_ORIGIN`) is the website's public origin, the value
@@ -218,13 +216,7 @@ class Settings(BaseServiceSettings):
 
     @model_validator(mode="after")
     def _first_party_reads_have_their_principal(self) -> Self:
-        require_live_refresh_principal(
-            self.live_refresh_principal,
-            flags={
-                "V2_PRESENTATION_ENABLED": self.api_readers.native,
-                "V2_COMPONENTS_ENABLED": self.api_readers.native,
-            },
-        )
+        require_live_refresh_principal(self.live_refresh_principal)
         return self
 
     @model_validator(mode="after")

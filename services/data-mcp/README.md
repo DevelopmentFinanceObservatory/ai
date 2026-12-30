@@ -283,7 +283,7 @@ pytest services/data-mcp/tests
 
 ## Bundled guides
 
-With `V2_GRAPH_ENABLED=true` or `LOCAL_SKILLS_ENABLED=true`, data-mcp serves the
+data-mcp serves the
 public Markdown guides bundled in the image. The files are sourced from
 [DevelopmentFinanceObservatory/skills](https://github.com/DevelopmentFinanceObservatory/skills)
 and carry its CC BY 4.0 license. `skills/guides/UPSTREAM.json` in the package

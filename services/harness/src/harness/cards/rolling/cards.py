@@ -5,14 +5,13 @@ one, or that reads another such frame. The latest year is the newest one at leas
 the series the calculation reads hold, so it moves as data arrives. A card on such a frame
 must not name in its title a year it will move past, one worked out from the latest data.
 
-In native mode, dfo-apis certifies the exact frame and returns both its rolling
+dfo-apis certifies the exact frame and returns both its rolling
 periods and the window of its single source. The read uses recorded versions of inputs.
 A locally stored rendering resolves first to the version its trace names, and the card
 keeps the original frame reference. Admission reads this proof afresh for each write.
 
-During rollback, the separate `rolling.legacy` reader classifies stored recipes and
-version definitions and keeps reusable frame records. A card drawing other series has
-another latest period, so it is told to compute the frame anew.
+A card drawing other series has another latest period, so it is told to compute the frame
+anew.
 
 `RollingCards.admit` applies the rules to one `write_component` call.
 `harness.studio.clients.executor.McpExecutor` runs it on every write, the one
@@ -53,8 +52,7 @@ could never move. A definition with no end year, or of another kind, is drawn.
 Studio and `/mcp` use the same window rule (`RollingCards.window`). A frame with
 multiple sources or a definition that states no window has no closed end to check. A
 bare dataset is judged by its stored definition. A bare calculation alias needs a
-verified mapping. Exact native pairs are certified afresh for each admission, and the
-rollback reader resolves the recorded definition or recipe for the pair. Failures are
+verified mapping. Exact pairs are certified afresh for each admission. Failures are
 reported as `WindowUnread` or the refusal of the exact frame reader.
 """
 
@@ -578,7 +576,7 @@ async def _stored_dataset_window(
 async def _derived_dataset_window(
     sources: object, *, read_exact: _ReadExact | None
 ) -> _Stated | str | None:
-    """Follow a sole input, certifying a fixed version when the v2 graph is enabled."""
+    """Follow a sole input, certifying a fixed version."""
     if not isinstance(sources, Mapping) or not sources:
         return _INTEGRITY_FAILED
     inputs = {_window_source(source) for source in sources.values()}
@@ -758,8 +756,7 @@ async def _definition(spec_id: str) -> Mapping[str, Any] | Literal[False] | None
 class RollingCards:
     """The rolling-card rules for every write of one process. See the module docstring.
 
-    In rollback mode, it remembers classification for `MAX_FRAMES_KEPT`
-    pairs and windows for `WINDOW_KEPT_S`. Certified timing is local to one request.
+    It keeps the windows of up to `MAX_FRAMES_KEPT` bare datasets for `WINDOW_KEPT_S`. Certified timing is local to one request.
 
     The definition and recipe window reads run as shared work (`common.service.flight.SingleFlight`), so cards
     written side by side share each. The work names no conversation, since other
@@ -775,7 +772,6 @@ class RollingCards:
         *,
         clock: Callable[[], float] = time.monotonic,
         surface: str = STUDIO_SURFACE,
-        native: bool | None = None,
     ) -> None:
         """Build it for the delivery `surface` its reads name: Studio's, or `/mcp`'s
         (`common.service.caller.MCP_SURFACE`). `clock` times how long a window is kept."""
@@ -880,24 +876,19 @@ class RollingCards:
                 raise WindowUnread(
                     code, f"the window of {drawn.spec_id} could not be read"
                 ) from exc
-        frame = {"spec_id": drawn} if isinstance(drawn, str) else drawn.model_dump()
         try:
             async with asyncio.timeout(WINDOW_WAIT_S):
-                if isinstance(drawn, str) and OPS_ID.fullmatch(drawn):
+                if OPS_ID.fullmatch(drawn):
                     if not LIFECYCLE.admitting:
                         raise WindowUnread(_UNAVAILABLE, _CLOSED)
-                    return await self._read_window(drawn)
-                return await self.kept_window(frame, lambda: self._read_window(drawn))
+                    return await _bare_window(drawn, read_exact=_exact_window)
+                return await self.kept_window(
+                    {"spec_id": drawn}, lambda: _bare_window(drawn, read_exact=_exact_window)
+                )
         except TimeoutError as exc:
             raise WindowUnread(
                 _UNAVAILABLE, f"the window of {dict(ref)} was not read within {WINDOW_WAIT_S:g}s"
             ) from exc
-
-    async def _read_window(self, drawn: FrameRef | str) -> Mapping[str, Any] | None:
-        """Read a bare dataset or a retained pair in this instance's API mode."""
-        if isinstance(drawn, str):
-            return await _bare_window(drawn, read_exact=_exact_window)
-        return await _exact_window(drawn)
 
     async def _admission_frame(
         self, card: Mapping[str, Any]

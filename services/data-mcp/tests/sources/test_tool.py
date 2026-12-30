@@ -6,7 +6,6 @@ from typing import Any
 
 import httpx2
 import pytest
-from common.service.settings import Readers
 from data_mcp.server import mcp
 from data_mcp.settings import Settings
 from data_mcp.sources import named
@@ -62,7 +61,6 @@ async def test_only_a_v2_not_found_says_the_deployment_holds_no_such_source(
         return answer
 
     settings = Settings(
-        api_readers=Readers(native=True),
         live_refresh_principal="live-refresh",
         upstream_max_attempts=1,
     )
@@ -104,7 +102,7 @@ async def test_v2_counts_only_read_the_published_search_catalogue() -> None:
 
     async with _client(
         serve,
-        settings=Settings(api_readers=Readers(native=True), live_refresh_principal="live-refresh"),
+        settings=Settings(live_refresh_principal="live-refresh"),
     ) as upstream:
         client_holder.set_client(upstream)
         try:

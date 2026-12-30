@@ -28,7 +28,6 @@ from common.mcp.echoed_text import MAX_LABEL_CHARS
 from common.mcp.meta_keys import REFUSAL_META_KEY, STEPS_META_KEY
 from common.mcp.refusal import RefusalEnvelope, RetryMode
 from common.mcp.refusal_result import refusal_result
-from common.service.settings import Readers, readers
 from dfo_frame_grammar import Frame
 from fastmcp.tools.base import ToolResult
 from harness.public_mcp.catalogue import Catalogue, read_catalogue
@@ -1225,7 +1224,6 @@ async def test_a_saved_frame_macro_uses_v2_children_with_the_original_pair(
     records: InMemoryMaterialisationStore,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    readers.set(Readers(native=True))
     if frame == ETH:
         await records.put_mint_record(rendering_record(frame, DIGEST))
     executor = RecordingExecutor({"describe_frame": _VERSION_VIEW})
@@ -1387,7 +1385,6 @@ async def test_saved_share_reads_the_certified_local_rows_without_legacy_file(
         ),
         writer="",
     )
-    readers.set(Readers(native=True))
 
     async def no_legacy_file(*_args: Any) -> None:
         pytest.fail("a certified frame cannot read the legacy artifact")
@@ -1518,7 +1515,7 @@ async def test_a_macro_over_a_v2_frame_answers_the_derived_dataset(
         ][frame == TOTALS_FRAME :],
     }
     with only_v2_apis_requests() as paths:
-        async with recorded_version_frames(v2_graph_enabled=True):
+        async with recorded_version_frames():
             handler = macro_handlers(facts_of=stated_facts)[op]
             result = await handler({"frame_ref": frame, **args}, _OverRecordedVersions(view))
 

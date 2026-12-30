@@ -10,7 +10,6 @@ from the code that serves it, so the reference cannot drift from it:
 - the role words the macros take, from `harness.public_mcp.ops.roles.ROLE_WORDS`;
 - the plan limits, from `harness.public_mcp.tools.steps.run` and the `run_steps` schema;
 - the chart recipes, from the `chart` schema's recipe description;
-- what a repeated `chart` call returns, by whether `V2_COMPONENTS_ENABLED` is on;
 - the worked plans (`worked_plans`), each a `run_steps` argument object that
   `harness.public_mcp.tools.steps.validate.validate_plan` accepts.
 
@@ -31,7 +30,6 @@ from functools import cached_property
 from importlib import resources
 from typing import Any
 
-from common.service.settings import readers
 from data_mcp.skills.client import SKILL_MAIN_FILE, Skill, SkillFile
 
 from harness.public_mcp.catalogue import CHART, MAX_DESCRIBE_IDS, Catalogue
@@ -62,10 +60,8 @@ _TEMPLATES = {
     SKILL_MAIN_FILE: "SKILL.md.in",
     OPERATIONS_FILE: "references/operations.md.in",
 }
-# What the same `chart` call returns again: one component for good, or with
-# `V2_COMPONENTS_ENABLED` for the 24 hours dfo-apis replays a create.
-_CHART_REPEAT = "The same call returns the same chart: the same `component_id` at revision 1."
-_NATIVE_CHART_REPEAT = (
+# What the same `chart` call returns again, for the 24 hours dfo-apis replays a create.
+_CHART_REPEAT = (
     "The same call made again within 24 hours returns the same chart: the same `component_id` "
     "at revision 1."
 )
@@ -179,7 +175,7 @@ def operations_parts(catalogue: Catalogue) -> dict[str, str]:
         "types": catalogue.types_line(),
         "role_words": "\n".join(role_word_lines()),
         "recipes": recipes,
-        "chart_repeat": _NATIVE_CHART_REPEAT if readers().native else _CHART_REPEAT,
+        "chart_repeat": _CHART_REPEAT,
         "describe_ids": str(MAX_DESCRIBE_IDS),
         **{f"plan_{name}": plan_json(plan) for name, plan in worked_plans().items()},
     }

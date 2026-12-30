@@ -21,7 +21,6 @@ from common.materialisation.records.record_lookup import record_lookup_swapped
 from common.materialisation.stores.holder import get_store
 from common.materialisation.trace import MaterialisationTrace
 from common.mcp.meta_keys import REFUSAL_META_KEY, STEPS_META_KEY
-from common.service.settings import Readers
 from data_mcp.settings import Settings as DataSettings
 from data_mcp.upstream.client import UpstreamClient
 from data_mcp.upstream.holder import set_client as set_data_client
@@ -141,7 +140,6 @@ async def test_native_transports_reject_v1_before_network(surface: str) -> None:
     async def no_token() -> dict[str, str]:
         return {}
 
-    native = Readers(native=True)
     transport = httpx2.MockTransport(reply)
     if surface == "analysis":
         async with aclosing(
@@ -151,7 +149,6 @@ async def test_native_transports_reject_v1_before_network(surface: str) -> None:
                 read_timeout_s=1,
                 caller_principal=None,
                 auth=no_token,
-                api_readers=native,
                 transport=transport,
             )
         ) as runner:
@@ -161,7 +158,6 @@ async def test_native_transports_reject_v1_before_network(surface: str) -> None:
     else:
         settings = PresentationSettings(
             dfo_apis_url=_API_ORIGIN,
-            api_readers=native,
             live_refresh_principal=SecretStr("refresh"),
         )
         async with PlatformAssembler(settings=settings, transport=transport) as assembler:
@@ -239,10 +235,6 @@ async def test_native_mcp_boots_and_calculates(monkeypatch: pytest.MonkeyPatch) 
             module = path.split("/src/", 1)[1].replace("/", ".")
             assert find_spec(module) is None, module
 
-    monkeypatch.setenv("V2_GRAPH_ENABLED", "true")
-    monkeypatch.setenv("LOCAL_SKILLS_ENABLED", "false")
-    monkeypatch.setenv("V2_PRESENTATION_ENABLED", "true")
-    monkeypatch.setenv("V2_COMPONENTS_ENABLED", "true")
     monkeypatch.setenv("LIVE_REFRESH_PRINCIPAL", _REFRESH)
     monkeypatch.setenv("DATASETS_FIRST_PARTY_PRINCIPAL", _PUBLISH)
     monkeypatch.setenv("DFO_APIS_URL", _API_ORIGIN)
@@ -537,9 +529,7 @@ async def test_native_mcp_boots_and_calculates(monkeypatch: pytest.MonkeyPatch) 
             lookup,
             aclosing(planner_scope),
             Client(build_combined_mcp(settings=settings)) as client,
-            recorded_version_frames(
-                v2_graph_enabled=True, live_refresh_principal=_REFRESH
-            ) as derived,
+            recorded_version_frames(live_refresh_principal=_REFRESH) as derived,
             record_lookup_swapped(lookup),
         ):
             tools = {tool.name for tool in await client.list_tools()}

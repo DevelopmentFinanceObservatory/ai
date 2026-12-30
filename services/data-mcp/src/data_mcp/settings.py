@@ -118,12 +118,11 @@ class Settings(FrameServiceSettings):
     `live_refresh_principal` (`LIVE_REFRESH_PRINCIPAL`) is the Datasets principal proof
     holding the `refresh` grant, the one the harness process presents to apis' refresh and
     render routes. Every `/internal/` call carries it, the typed graph reads among them
-    (`common.apis.client.live_refresh_headers`). `api_readers.native` turns those reads on,
-    so with it on an unset or blank value fails Settings construction, and so startup.
+    (`common.apis.client.live_refresh_headers`). An unset or blank
+    value fails Settings construction, and so startup.
     """
 
     dfo_apis_url: str = "http://localhost:8083"
-    local_skills_enabled: bool = False
     dfo_site_origin: str | None = None
     upstream_connect_timeout_s: float = Field(default=5.0, gt=0, allow_inf_nan=False)
     upstream_read_timeout_s: float = Field(default=50.0, gt=0, allow_inf_nan=False)
@@ -161,11 +160,6 @@ class Settings(FrameServiceSettings):
     )
 
     _site_origin_is_an_origin = field_validator("dfo_site_origin", mode="before")(site_origin)
-
-    @property
-    def use_bundled_skills(self) -> bool:
-        """Use the packaged guides on the v2 service or when explicitly enabled."""
-        return self.api_readers.native or self.local_skills_enabled
 
     @model_validator(mode="after")
     def _site_origin_is_set_on_cloud_run(self) -> Self:

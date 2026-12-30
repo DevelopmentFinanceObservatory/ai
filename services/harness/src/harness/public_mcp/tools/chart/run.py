@@ -18,7 +18,7 @@ with no `component_id`, which presentation-mcp creates under a write token deriv
 the posted body (`content_keyed`, forced on every public write by
 `presentation_mcp.server.PUBLIC_SHAPES`). dfo-apis replays a create whose token and body
 it already holds, so the same call returns the same component at revision 1 and spends
-no second card unit. With `V2_COMPONENTS_ENABLED` a frame the native route can hold is
+no second card unit. A frame the native route can hold is
 created there under no token, with an `Idempotency-Key` derived from the body: dfo-apis
 replays it to the same caller for 24 hours, and stores another component after that or for
 another caller, so the tool then lists `idempotentHint` false. No answer carries the token
@@ -161,12 +161,11 @@ from common.materialisation.records.record_verdict import (
 from common.mcp.echoed_text import truncate_value
 from common.mcp.meta_keys import COMPONENT_REPLY_META_KEY, RESOLVED_PAYLOAD_META_KEY
 from common.mcp.refusal import RetryMode
-from common.mcp.tool_annotations import STORES_NEW_PUBLIC_COPIES, STORES_PUBLIC_COPIES
+from common.mcp.tool_annotations import STORES_NEW_PUBLIC_COPIES
 from common.mcp.warning_audience import for_model, stated_warnings, warning_code
 from common.reading.lists import joined
 from common.reading.role_nouns import role_nouns
 from common.service.call_limit import CallDeadline, current_call_deadline, use_call_deadline
-from common.service.settings import readers
 from fastmcp.tools.base import Tool, ToolResult
 from mcp.types import ImageContent, TextContent
 from presentation_mcp.assembler.contract import FRAME_NOTE_KEY
@@ -223,7 +222,6 @@ from harness.public_mcp.catalogue import (
     CHART_DESCRIPTION,
     MAYBE_STORED,
     MAYBE_STORED_FINAL,
-    NATIVE_CHART_DESCRIPTION,
     STORED,
     Catalogue,
     chart_schema,
@@ -1135,11 +1133,10 @@ class _McpReader:
         return (ChartRefusalError, ChildRefusedError)
 
     async def rows(self, query: PlacementQuery) -> PlacementFacts | None:
-        native = readers().native
         dataset, version = self.frame["spec_id"], self.frame["content_version"]
         saved = certified_saved_frame(dataset, version) is not None
         pending = placement_facts(self.frame, query)
-        if not saved and not (native and OPS_ID.fullmatch(dataset)):
+        if not saved and not OPS_ID.fullmatch(dataset):
             return await within_reserve(pending)
         read = await in_time(pending)
         if isinstance(read, FrameUnread):
@@ -1205,12 +1202,11 @@ async def _frame_refused(frame: Mapping[str, str], run: _Run) -> OpResult | None
     if not frame["spec_id"].startswith("spec_"):
         return None
     pair = (frame["spec_id"], frame["content_version"])
-    native = readers().native
     if pair not in run.verdicts:
-        pending = frame_verdict(*pair, logger=logger, v2_enabled=native)
+        pending = frame_verdict(*pair, logger=logger)
         run.verdicts[pair] = await in_time(pending)
     read = run.verdicts[pair]
-    if read.verdict not in REFUSING_VERDICTS or (native and read.needs_saved_reference):
+    if read.verdict not in REFUSING_VERDICTS or read.needs_saved_reference:
         return None
     return dataclasses.replace(record_refusal(CHART, frame, read), expansion=tuple(run.expansion))
 
@@ -1263,16 +1259,14 @@ class ChartTool(Tool):
         """The tool listing `schema`, or without one `chart_schema` over the admitted
         release's limits (`harness.cards.charts.limits.limits`), which raises
         `RuntimeError` when no release is admitted."""
-        native = readers().native
-        annotations = STORES_NEW_PUBLIC_COPIES if native else STORES_PUBLIC_COPIES
         tool = cls(
             name=CHART,
             title="Chart a frame",
-            description=NATIVE_CHART_DESCRIPTION if native else CHART_DESCRIPTION,
+            description=CHART_DESCRIPTION,
             parameters=(
                 schema if schema is not None else chart_schema(model_facing_limits.limits())
             ),
-            annotations=annotations.model_copy(update={"title": "Chart a frame"}),
+            annotations=STORES_NEW_PUBLIC_COPIES.model_copy(update={"title": "Chart a frame"}),
             meta=app_meta(),
         )
         tool._executor = executor

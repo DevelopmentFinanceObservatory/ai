@@ -92,8 +92,6 @@ async def test_a_pin_must_match_the_unit_of_the_recorded_version(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The version already binds its unit, so a matching pin needs no filter."""
-    for flag in ("V2_GRAPH_ENABLED", "V2_PRESENTATION_ENABLED", "V2_COMPONENTS_ENABLED"):
-        monkeypatch.setenv(flag, "true")
     principal = "test-refresh"
     monkeypatch.setenv("LIVE_REFRESH_PRINCIPAL", principal)
     arguments = {
@@ -104,9 +102,7 @@ async def test_a_pin_must_match_the_unit_of_the_recorded_version(
 
     with only_v2_apis_requests() as paths:
         async with (
-            recorded_version_frames(
-                v2_graph_enabled=True, live_refresh_principal=principal
-            ) as apis,
+            recorded_version_frames(live_refresh_principal=principal) as apis,
             Client(server.mcp) as client,
         ):
             accepted = await client.call_tool("aggregate", {**arguments, "unit": "CurrencyUSD"})

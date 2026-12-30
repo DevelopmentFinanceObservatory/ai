@@ -34,7 +34,6 @@ from typing import Any
 from analysis_mcp.digest.shared import LEAD_CHARS
 from common.mcp.component_pin import component_pin
 from common.mcp.frame_line import frame_line, parse_frame_line
-from common.service.settings import readers
 from presentation_mcp.charts.chart_image import chart_svg
 from presentation_mcp.projection.projection import (
     drawn_text,
@@ -67,10 +66,8 @@ STEP_NO_VIEW_TABLE = "No view: its rows are not here."
 # server cannot see the capabilities of gets the view and no image.
 SHOW_INSTRUCTION = (
     "To show a step's chart, call chart with that step's args and its frame as a "
-    "{spec_id, content_version} pair; the same call returns the same chart."
+    "{spec_id, content_version} pair; the same call returns the same chart for 24 hours."
 )
-# With `V2_COMPONENTS_ENABLED`, dfo-apis returns the stored chart for 24 hours.
-NATIVE_SHOW_INSTRUCTION = f"{SHOW_INSTRUCTION.removesuffix('.')} for 24 hours."
 SHOW_INSTRUCTION_UNKNOWN = (
     "To show a step's chart where views draw, call chart with that step's args and its "
     "frame as a {spec_id, content_version} pair; otherwise describe it."
@@ -307,8 +304,7 @@ def show_instruction(views: ViewSupport) -> str:
     """How to show a chart a step left not shown yet, on this client."""
     if views is ViewSupport.UNKNOWN:
         return SHOW_INSTRUCTION_UNKNOWN
-    native = readers().native
-    return NATIVE_SHOW_INSTRUCTION if native else SHOW_INSTRUCTION
+    return SHOW_INSTRUCTION
 
 
 def _ids(*, component_id: str | None, revision: int | None) -> str:

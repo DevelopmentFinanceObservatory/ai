@@ -15,7 +15,6 @@ import httpx2
 import pytest
 from common.apis.client import PRINCIPAL_HEADER, LiveApisClient
 from common.apis.errors import LiveApisError
-from common.service.settings import Readers, readers
 from harness.agents.models.settings import AgentSettings
 from harness.pipeline.stated_scope import ApisStatedScopeReader, apis_stated_scope_reader
 from harness.pipeline.surface.tool_surface import FixtureSurface
@@ -99,16 +98,10 @@ async def test_the_stated_scope_reader_reads_the_first_party_route(
     reader = build_stated_scope_reader(Settings())
     await reader.aclose()
 
-    assert seen["first_party"] is True
     assert seen["first_party_principal"] == "publish-secret"
 
 
-@pytest.mark.parametrize("first_party", [True, False])
-async def test_the_native_reader_uses_the_protected_route(first_party: bool) -> None:
-    await assert_scope_route(first_party, True, "/internal/search/stated-scope")
-
-
-async def assert_scope_route(first_party: bool, native: bool, path: str) -> None:
+async def test_the_stated_scope_reader_uses_the_protected_route() -> None:
     requests: list[httpx2.Request] = []
 
     def handler(request: httpx2.Request) -> httpx2.Response:
@@ -134,16 +127,13 @@ async def assert_scope_route(first_party: bool, native: bool, path: str) -> None
         datasets_principal="publish-secret",
         transport=StubTransport(handler, apis="http://apis.test"),
     )
-    readers.set(Readers(native=native))
     async with client:
-        scope = await ApisStatedScopeReader(client, first_party=first_party)(["total ODA"])
+        scope = await ApisStatedScopeReader(client)(["total ODA"])
 
     (request,) = requests
-    assert request.url.path == path
+    assert request.url.path == "/internal/search/stated-scope"
     assert request.method == "POST"
-    assert request.headers.get(PRINCIPAL_HEADER) == (
-        "publish-secret" if native or first_party else None
-    )
+    assert request.headers[PRINCIPAL_HEADER] == "publish-secret"
     assert [reading.total for reading in scope] == [True]
 
 
@@ -162,9 +152,8 @@ async def test_a_first_party_403_and_a_404_reach_the_planner_as_apis_errors() ->
         transport=StubTransport(handler, apis="http://apis.test"),
         max_attempts=1,
     )
-    readers.set(Readers(native=True))
     async with client:
-        reader = ApisStatedScopeReader(client, first_party=True)
+        reader = ApisStatedScopeReader(client)
         with pytest.raises(LiveApisError) as forbidden:
             await reader(["x"])
         with pytest.raises(LiveApisError) as missing:
@@ -202,7 +191,6 @@ async def test_native_startup_requires_both_grants_and_every_route_group_and_rea
     handler = startup_handler(
         seen, publish="publish-secret", refresh="refresh-secret", missing=missing
     )
-    readers.set(Readers(native=True))
     async with LiveApisClient(
         base_url="http://apis.test",
         datasets_principal="publish-secret",

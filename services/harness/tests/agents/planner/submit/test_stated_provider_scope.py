@@ -32,8 +32,6 @@ import pytest
 from common.apis.client import LiveApisClient
 from common.materialisation.records.record_lookup import record_lookup_client
 from common.mcp.meta_keys import SEARCH_ANSWER_META_KEY
-from common.service.settings import Readers
-from common.service.settings import readers as service_readers
 from harness.agents.planner.reads.source_reads import _UNANSWERED
 from harness.agents.planner.submit.alignment.pins import save_aligned_pin, searched_pins
 from harness.agents.planner.submit.chain import _ALIGNED_REASONS, _scope_words
@@ -231,7 +229,6 @@ class _Reader:
 @pytest.fixture(autouse=True)
 def _native_scope(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("LIVE_REFRESH_PRINCIPAL", "refresh")
-    service_readers.set(Readers(native=True))
 
 
 # Search's compile of a recorded DAC2a bilateral part on provider:inclusive, by the

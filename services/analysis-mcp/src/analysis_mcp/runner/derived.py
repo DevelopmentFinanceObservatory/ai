@@ -22,7 +22,6 @@ from common.apis.v2_problem import read_v2_problem
 from common.reading.breakdown_labels import NODES_READ_TIMEOUT_S
 from common.service.caller import vouched_caller_headers
 from common.service.holder import Holder
-from common.service.settings import Readers, readers
 
 from analysis_mcp.errors.codes import ToolErrorCode
 from analysis_mcp.errors.refusal import ToolRefusal
@@ -48,15 +47,13 @@ class RunnerClient:
         caller_principal: str | None,
         auth: AuthProvider,
         live_refresh_principal: str | None = None,
-        api_readers: Readers | None = None,
         transport: httpx2.AsyncBaseTransport | None = None,
     ) -> None:
-        self.api_readers = api_readers or readers()
         self._client = httpx2.AsyncClient(
             base_url=base_url,
             timeout=timeout_s,
             transport=transport,
-            event_hooks={"request": [native_request_guard]} if self.api_readers.native else None,
+            event_hooks={"request": [native_request_guard]},
         )
         self._read_timeout_s = read_timeout_s
         self._caller_principal = caller_principal
@@ -134,7 +131,6 @@ def _default_client() -> RunnerClient:
         caller_principal=None if principal is None else principal.get_secret_value(),
         auth=apis_auth_provider(base_url=settings.dfo_apis_url),
         live_refresh_principal=None if live is None else live.get_secret_value(),
-        api_readers=settings.api_readers,
     )
 
 

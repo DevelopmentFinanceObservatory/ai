@@ -18,7 +18,6 @@ from analysis_mcp.runner.derived import (
 )
 from common.mcp.refusal import RetryMode
 from common.reading.breakdown_labels import MAX_LABELLED_CELLS, NODE_BATCH_DCIDS, label_cells
-from common.service.settings import Readers
 from fastmcp.tools.base import ToolResult
 from harness.public_mcp.ops.answers import refused_op
 from harness.public_mcp.ops.executor import OpResult, op_result
@@ -386,7 +385,6 @@ def _graph(answer: Callable[[httpx2.Request], httpx2.Response]) -> RunnerClient:
         caller_principal=None,
         auth=_no_token,
         live_refresh_principal="refresh",
-        api_readers=Readers(native=True),
         transport=StubTransport(answer, apis="http://apis.test"),
     )
 

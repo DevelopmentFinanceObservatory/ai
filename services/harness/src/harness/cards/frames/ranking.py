@@ -114,12 +114,10 @@ def _one_ranking(ranks: Iterable[_Rank]) -> PlanRanking | None:
 
 async def _dataset_of(frame: FrameRef) -> FrameRef | None:
     """The `/v2` version behind `frame`: itself, or for a saved calculation the version it is
-    certified as (`read_saved_frame`), None while the v2 graph is off."""
+    certified as (`read_saved_frame`)."""
     if not OPS_ID.fullmatch(frame.spec_id):
         return frame
     client = data_client()
-    if not client.api_readers.native:
-        return None
     held = certified_saved_frame(frame.spec_id, frame.content_version)
     return held or await read_saved_frame(client, frame)
 

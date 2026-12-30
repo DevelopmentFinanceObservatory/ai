@@ -154,9 +154,9 @@ def _render_fix(exc: PlatformError) -> str | None:
 
 
 def _checked_create_frame_ref(
-    frame_ref: object, *, content_keyed: bool, v2_enabled: bool
+    frame_ref: object, *, content_keyed: bool
 ) -> tuple[str, str | None] | Refusal | None:
-    """Check a create's frame reference and return the pair used for v2 routing when enabled.
+    """Check a create's frame reference and return the pair it routes by.
 
     A create's intent is complete. The platform resolves a `spec_` id with no
     content_version to its newest version and stores that pair, so only another id
@@ -168,7 +168,7 @@ def _checked_create_frame_ref(
     content_version = frame_ref.get("content_version") if isinstance(frame_ref, Mapping) else None
     if content_keyed and not (isinstance(spec_id, str) and isinstance(content_version, str)):
         return frame_pair_required(spec_id if isinstance(spec_id, str) else None)
-    if v2_enabled and isinstance(frame_ref, Mapping):
+    if isinstance(frame_ref, Mapping):
         return frame_ref_or_refusal(frame_ref, allow_ops_alone=True)
     if isinstance(spec_id, str) and content_version is None and not resolves_alone(spec_id):
         return frame_ref_incomplete(spec_id)
@@ -204,7 +204,6 @@ class PlatformAssembler:
                 tests.
         """
         self._v2 = V2PresentationClient(self)
-        self._readers = settings.api_readers
         self._retry_budget_s = settings.upstream_retry_budget_s
         self._max_attempts = settings.upstream_max_attempts
         self._backoff_base_s = settings.upstream_backoff_base_s
@@ -236,7 +235,7 @@ class PlatformAssembler:
             ),
             transport=transport,
             headers={"Accept": DEFAULT_ACCEPT_HEADER},
-            event_hooks={"request": [native_request_guard]} if self._readers.native else None,
+            event_hooks={"request": [native_request_guard]},
         )
         self._live_apis = LiveApisClient(
             base_url=settings.dfo_apis_url,
@@ -293,7 +292,7 @@ class PlatformAssembler:
         `spec_` id alone names a version that changes; anything else refuses
         `frame_ref_incomplete` before any call.
 
-        With `api_readers.native`, a create `native.chart_create` can translate
+        A create `native.chart_create` can translate
         goes to `/v2/components`, which takes no write token and keys the create on its
         `Idempotency-Key` (`_idempotency_key`). The same call made again answers the
         component the first one stored, for a Studio create within one turn.
@@ -307,7 +306,7 @@ class PlatformAssembler:
         reply. A content-keyed rebuild names the replacement by its whole pair,
         so its token is derived from the version it draws.
         """
-        if self._readers.native and "kind" in intent:
+        if "kind" in intent:
             if content_keyed:
                 return frame_pair_required(None)
             return await self._v2.create_component(native_create(intent), caller=caller)
@@ -321,7 +320,6 @@ class PlatformAssembler:
         checked = _checked_create_frame_ref(
             intent.get("frame_ref"),
             content_keyed=content_keyed,
-            v2_enabled=self._readers.native,
         )
         if isinstance(checked, Refusal):
             return checked
@@ -398,9 +396,9 @@ class PlatformAssembler:
         query: str | None = None,
         rebuild_lost_frames: bool = False,
     ) -> Mapping[str, Any] | Refusal:
-        if self._readers.native and "dataset" in frame_ref:
+        if "dataset" in frame_ref:
             return await self._v2.read_dataset_facts(frame_ref, dimension=dimension, query=query)
-        checked = frame_ref_or_refusal(frame_ref, allow_ops_alone=self._readers.native)
+        checked = frame_ref_or_refusal(frame_ref, allow_ops_alone=True)
         if isinstance(checked, Refusal):
             return checked
         spec_id, content_version = checked
@@ -430,9 +428,10 @@ class PlatformAssembler:
         component_id: str,
         revision: int | None = None,
     ) -> Mapping[str, Any] | Refusal:
-        if (not self._readers.native or not COMPONENT_ID.fullmatch(component_id)) and (
-            refusal := component_id_refusal(component_id)
-        ) is not None:
+        if (
+            not COMPONENT_ID.fullmatch(component_id)
+            and (refusal := component_id_refusal(component_id)) is not None
+        ):
             return refusal
         try:
             return await self._v2.draw_component(component_id, revision=revision)
@@ -630,13 +629,12 @@ class PlatformAssembler:
         }, sent
 
     async def _platform_pair(self, spec_id: str, content_version: str) -> Sent | Refusal:
-        """Select the stored native pair, the exact saved reference, or the legacy read."""
-        v2 = self._readers.native
-        if v2 and OPS_ID.fullmatch(spec_id):
+        """Select the stored native pair or the exact saved reference."""
+        if OPS_ID.fullmatch(spec_id):
             read = RecordVerdict(verdict=Verdict.SEND_AS_GIVEN, legacy=True)
         else:
-            read = await frame_verdict(spec_id, content_version, logger=logger, v2_enabled=v2)
-        if v2 and read.needs_saved_reference:
+            read = await frame_verdict(spec_id, content_version, logger=logger)
+        if read.needs_saved_reference:
             try:
                 pair = await read_saved_frame(
                     self, FrameRef(spec_id=spec_id, content_version=content_version)
@@ -657,7 +655,7 @@ class PlatformAssembler:
             return refusal
         if read.version is not None:
             return Sent(pair=(read.version.spec_id, read.version.content_version), read=read)
-        if v2 and read.verdict is Verdict.UNDECODABLE:
+        if read.verdict is Verdict.UNDECODABLE:
             return Refusal(
                 error="frame_unavailable",
                 retry=RetryMode.DO_NOT_RETRY,

@@ -90,8 +90,8 @@ The service takes `LIVE_REFRESH_PRINCIPAL` as a second secret (infra
 generates it in the apis stack and mounts one value on apis and this service).
 It is the principal this service presents to apis' frame refresh and `/internal/`
 routes. presentation-mcp, running in the same process, reads the same variable to
-rebuild a lost summed or cut frame for a public `/mcp` client. Without it such a
-frame refuses `rendering_not_recorded`. Startup fails when it equals `STUDIO_API_TOKEN`, and when it is unset with `V2_GRAPH_ENABLED`, `V2_PRESENTATION_ENABLED` or `V2_COMPONENTS_ENABLED` on, since those read apis' `/internal/` routes with it.
+rebuild a lost summed or cut frame for a public `/mcp` client. Startup
+fails when it is unset, or when it equals `STUDIO_API_TOKEN`.
 
 `DATASETS_FIRST_PARTY_PRINCIPAL` is the principal apis grants publish to, and
 must equal apis' own value. presentation-mcp sends it when it publishes a
@@ -202,13 +202,17 @@ Before the first real deploy, infra needs to set up, per environment:
   Environment and a `staging` entry in `deploy-dev.yml`'s `deploy` job
   `environment` list are the only changes needed on this side.
 
-## Switching the API readers
+## Checking the API readers
 
-Set `V2_GRAPH_ENABLED`, `V2_PRESENTATION_ENABLED`, and `V2_COMPONENTS_ENABLED` together. All three default to off. A mixed configuration fails at startup. With all three on, the harness makes four reads at startup, and does not start when one fails. It reads a stated scope with `DATASETS_FIRST_PARTY_PRINCIPAL` and a saved recipe that does not exist with `LIVE_REFRESH_PRINCIPAL`. It then sends one invalid request to the graph routes and one to the component routes, which the API refuses before reading any data. An API with either group off (`DFO_V2_MOUNT_GRAPH`, `DFO_V2_MOUNT_COMPONENTS`) answers `not_found` instead, and the harness does not start. Before them, presentation-mcp reads the presentation catalogue with `LIVE_REFRESH_PRINCIPAL`, and fails startup too while `PRESENTATION_RELEASE_REQUIRED` is on. Both credentials must match the API deployment.
+The harness makes four reads at startup, and does not start when one fails. It reads a stated scope with `DATASETS_FIRST_PARTY_PRINCIPAL` and a saved recipe that does not exist with `LIVE_REFRESH_PRINCIPAL`. It then sends one invalid request to the graph routes and one to the component routes, which the API refuses before reading any data. An API with either group off (`DFO_V2_MOUNT_GRAPH`, `DFO_V2_MOUNT_COMPONENTS`) answers `not_found` instead, and the harness does not start. Before them, presentation-mcp reads the presentation catalogue with `LIVE_REFRESH_PRINCIPAL`, and fails startup too while `PRESENTATION_RELEASE_REQUIRED` is on. Both credentials must match the API deployment.
 
-Startup does not check that the API takes chart writes. Confirm that `DFO_V2_COMPONENT_WRITES` is on at the API before switching.
+Startup does not check that the API takes chart writes. Confirm that `DFO_V2_COMPONENT_WRITES` is on at the API.
 
-While both generations are available, roll back the website first, then the assistant, then the API. Check a search, a saved version, and a chart before moving to the next service. After deletion, restore the API first and verify the v1 routes before restoring the assistant and then the website. Switching the clients back first would send calls to missing routes.
+This build reads `/v2` alone and ignores `V2_GRAPH_ENABLED`, `V2_PRESENTATION_ENABLED` and `V2_COMPONENTS_ENABLED`. Keep all three set to `true` on the service for as long as a rollback could serve the build before it. That build reads them, takes a missing one as off, and a rollback changes the image and not the variables, so without them it would start on v1 over conversations and frames written on `/v2`. Remove them once no image you would roll back to reads them.
+
+Keep `DEFINITION_STORE_BUCKET`, `DEFINITION_STORE_CACHE_MAX_ENTRIES` and the bucket for as long as a rollback could serve a build on v1. That build searches on one instance and reads the definition back on another through the bucket.
+
+To return to a release that reads v1, restore the API first and verify the v1 routes before restoring the assistant and then the website. Switching the clients back first would send calls to missing routes.
 
 ### Rehearsing removal
 

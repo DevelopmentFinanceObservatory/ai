@@ -32,8 +32,6 @@ from common.service.caller import (
     conversation_caller,
     current_caller,
 )
-from common.service.settings import Readers
-from common.service.settings import readers as service_readers
 from data_mcp.settings import Settings as DataMcpSettings
 from data_mcp.upstream import holder as client_holder
 from data_mcp.upstream.client import UpstreamClient
@@ -313,7 +311,6 @@ async def test_each_native_child_sends_the_turn_that_requested_its_work(
     """The real children fetch, calculate and draw, and the HTTP requests carry the
     conversation and turn. Shared fetches and calculations name nobody, since `/v2` refuses
     a vouched request without a caller."""
-    service_readers.set(Readers(native=True))
     monkeypatch.setenv("LIVE_REFRESH_PRINCIPAL", _REFRESH)
     monkeypatch.setenv("DFO_CALLER_PRINCIPAL", _CALLER_PRINCIPAL)
     apis = _NativeApis()
@@ -333,7 +330,7 @@ async def test_each_native_child_sends_the_turn_that_requested_its_work(
         paths = stack.enter_context(only_v2_apis_requests())
         await stack.enter_async_context(running_lifespan(app))
         recorded = await stack.enter_async_context(
-            recorded_version_frames(v2_graph_enabled=True, live_refresh_principal=_REFRESH)
+            recorded_version_frames(live_refresh_principal=_REFRESH)
         )
         client = await stack.enter_async_context(
             LiveApisClient(

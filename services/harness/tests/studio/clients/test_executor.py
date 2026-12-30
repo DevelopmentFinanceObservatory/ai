@@ -48,7 +48,6 @@ from common.service.caller import (
     current_mcp_client,
     current_turn,
 )
-from common.service.settings import Readers
 from common.service.supplied_call import HARNESS_MCP_CLIENT, supplied_progress
 from common.telemetry import tracing as telemetry
 from common.telemetry.mcp_middleware import (
@@ -514,7 +513,7 @@ async def _timing_for_writes(
             },
         )
 
-    data = DataMcpSettings(api_readers=Readers(native=True), live_refresh_principal="refresh")
+    data = DataMcpSettings(live_refresh_principal="refresh")
     async with UpstreamClient(
         settings=data, transport=StubTransport(answer, apis=data.dfo_apis_url)
     ) as client:
@@ -939,9 +938,7 @@ async def test_a_card_after_restart_uses_the_certified_window(
     frame_ref = {"spec_id": "spec_" + "1" * 32, "content_version": "cv_" + "1" * 32}
     client = scripted_presentation_client([])
     async with _timing_for_writes(monkeypatch, window={"kind": "range", "to": 2020}) as asked:
-        result = await McpExecutor(
-            settings=Settings(api_readers=Readers(native=True), live_refresh_principal="refresh")
-        )(
+        result = await McpExecutor(settings=Settings(live_refresh_principal="refresh"))(
             tool="write_component",
             args={
                 "intent": {
@@ -1570,19 +1567,13 @@ async def test_studio_preserves_exact_saved_frame_refusal_and_sends_no_write(
         asked.append(request.url.path)
         return v2_contract.problem_response(code)
 
-    data_settings = DataMcpSettings(
-        api_readers=Readers(native=True), live_refresh_principal="refresh"
-    )
+    data_settings = DataMcpSettings(live_refresh_principal="refresh")
     presentation = scripted_presentation_client([_tool_result({"columns": []})])
     async with UpstreamClient(
         settings=data_settings, transport=StubTransport(reply, apis=data_settings.dfo_apis_url)
     ) as data:
         monkeypatch.setattr("harness.cards.rolling.cards.data_client", lambda: data)
-        executor = McpExecutor(
-            settings=Settings(
-                api_readers=data_settings.api_readers, live_refresh_principal="refresh"
-            )
-        )
+        executor = McpExecutor(settings=Settings(live_refresh_principal="refresh"))
         described = await executor(tool="describe_frame", args={"frame_ref": frame})
         written = await executor(tool="write_component", args={"intent": {"frame_ref": frame}})
 

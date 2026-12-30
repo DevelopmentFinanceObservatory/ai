@@ -340,9 +340,7 @@ class McpExecutor:
         # frames they have found, shared by every conversation. A caller
         # that passes its own closes them.
         self._rolling_cards = (
-            rolling_cards
-            if rolling_cards is not None
-            else RollingCards(clock=clock, native=settings.api_readers.native)
+            rolling_cards if rolling_cards is not None else RollingCards(clock=clock)
         )
         self._data_calls = InProcessCalls("data-mcp", deadlines=self._deadlines)
         self._presentation_calls = InProcessCalls("presentation-mcp", deadlines=self._deadlines)

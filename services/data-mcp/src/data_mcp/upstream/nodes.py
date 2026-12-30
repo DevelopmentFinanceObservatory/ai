@@ -1,8 +1,7 @@
 """Node lookup client: dcids to node envelopes, via apis' typed node batch.
 
 `describe_nodes` reads every dcid it is given through the node batch route,
-`GET /internal/graph/nodes?id=` (each item's `detail`) with the v2 graph on and
-`POST /api/graph/nodes` with it off, up to
+`GET /internal/graph/nodes?id=` (each item's `detail`), up to
 `_MAX_DCIDS_PER_REQUEST` per request, and validates each entry through the generated
 `data_mcp.upstream.graph_wire` models. An entry is one envelope per kind (`ref`, `label`, `kind`,
 `types`, `description`, `links`, `gaps`, `built_from` and the kind's block), or a
@@ -52,7 +51,7 @@ from data_mcp.upstream.graph_wire import (
 )
 from data_mcp.upstream.holder import get_client
 
-# The batch limit of the native and rollback node routes.
+# The batch limit of the node routes.
 _MAX_DCIDS_PER_REQUEST = 50
 
 HeldNode = (

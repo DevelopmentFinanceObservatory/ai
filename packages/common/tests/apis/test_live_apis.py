@@ -27,7 +27,6 @@ from common.apis.models import (
     PlaceListing,
 )
 from common.service.call_limit import CallDeadline, use_call_deadline
-from common.service.settings import Readers, readers
 from testkit import v2_contract
 from testkit.stub_transport import StubTransport, off_contract
 from testkit.v2_contract import problem_response
@@ -612,7 +611,6 @@ async def test_a_v2_problem_is_repeated_no_sooner_than_the_wait_it_states(
 async def test_native_client_refuses_legacy_paths_without_sending(
     path: str,
 ) -> None:
-    readers.set(Readers(native=True))
     control = f"/v2/datasets/{SPEC}"
     dataset = v2_contract.dataset(SPEC)
     paths = []
@@ -640,7 +638,6 @@ async def test_native_client_refuses_legacy_paths_without_sending(
 
 
 async def test_native_rolling_definition_refuses_a_legacy_redirect() -> None:
-    readers.set(Readers(native=True))
     calls = Calls(
         off_contract(
             httpx2.Response(308, headers={"Location": f"/api/datasets/{SPEC}"}),

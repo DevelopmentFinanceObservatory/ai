@@ -38,7 +38,7 @@ from data_mcp.upstream.holder import get_client
 
 logger = logging.getLogger(__name__)
 
-# The shared limits of the native and rollback resolution routes.
+# The limits of the resolution routes.
 _MAX_TEXTS_PER_REQUEST = 25
 _MAX_NAME_CHARS = 200
 

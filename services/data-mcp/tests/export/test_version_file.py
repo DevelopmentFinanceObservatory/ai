@@ -260,9 +260,8 @@ async def test_a_legacy_trace_exports_the_version_dfo_apis_serves_under_its_pair
     store: InMemoryMaterialisationStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A frame held under a trace stored before it kept `v2_version` cannot say whether a
-    `/v2` version holds it, so the version dfo-apis' version route serves under its pair
-    (`holder.version_of`) is the one exported, and the pair itself is never read on
-    route 10."""
+    `/v2` version holds it. The version route redirects its pair to the version it is
+    kept as, and that version is the one exported."""
 
     async def get_trace(ref: FrameRef) -> MaterialisationTrace | None:
         return MaterialisationTrace(
@@ -275,27 +274,38 @@ async def test_a_legacy_trace_exports_the_version_dfo_apis_serves_under_its_pair
 
     monkeypatch.setattr(store, "get_trace", get_trace)
 
-    def served(request: httpx2.Request) -> httpx2.Response:
-        assert request.url.path == f"/v2/datasets/{DATASET}/versions/{RENDERING}"
-        return httpx2.Response(200, json=_facts())
+    old = f"/v2/datasets/{DATASET}/versions/{RENDERING}"
+
+    def redirected(request: httpx2.Request) -> httpx2.Response:
+        assert request.url.path == old
+        return httpx2.Response(308, headers={"Location": VERSION_PATH})
 
     set_record_lookup(
         LiveApisClient(
             base_url="http://apis.test",
-            transport=StubTransport(served, apis="http://apis.test"),
+            transport=StubTransport(redirected, apis="http://apis.test"),
             max_attempts=1,
         )
     )
     requests: list[httpx2.Request] = []
+    door = _v2_door(requests)
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        if request.url.path == old:
+            requests.append(request)
+            return redirected(request)
+        return door(request)
+
     try:
         result = await _call(
-            _v2_door(requests), {"frame_ref": {"spec_id": DATASET, "content_version": RENDERING}}
+            handler, {"frame_ref": {"spec_id": DATASET, "content_version": RENDERING}}
         )
     finally:
         await reset_record_lookup()
 
     assert not result.is_error, text_of(result)
     assert [(r.method, r.url.path) for r in requests] == [
+        ("GET", old),
         ("GET", VERSION_PATH),
     ]
     structured = result.structured_content

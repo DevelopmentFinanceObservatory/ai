@@ -107,7 +107,7 @@ from common.mcp.refusal import (
     log_unexpected_error,
     refusal_meta,
 )
-from common.mcp.tool_annotations import STORES_NEW_PUBLIC_COPIES, STORES_PUBLIC_COPIES
+from common.mcp.tool_annotations import STORES_NEW_PUBLIC_COPIES
 from common.mcp.warning_audience import ONE_YEAR_MEMBERS
 from common.reading.lists import joined
 from common.reading.waits import wait_words
@@ -118,7 +118,6 @@ from common.service.call_limit import (
     current_call_deadline,
     use_call_deadline,
 )
-from common.service.settings import readers
 from fastmcp.server.middleware import CallNext, Middleware, MiddlewareContext
 from fastmcp.tools.base import Tool, ToolResult
 from mcp import types as mt
@@ -1046,14 +1045,12 @@ class RunStepsTool(Tool):
         `Next:` line `line` renders. A call with no deadline of its own gets one of
         `deadline_s`."""
         # A chart step stores a component as `chart` does, and is as idempotent as it.
-        native = readers().native
-        annotations = STORES_NEW_PUBLIC_COPIES if native else STORES_PUBLIC_COPIES
         tool = cls(
             name=RUN_STEPS,
             title="Run analysis steps",
             description="",
             parameters={"type": "object"},
-            annotations=annotations.model_copy(update={"title": "Run analysis steps"}),
+            annotations=STORES_NEW_PUBLIC_COPIES.model_copy(update={"title": "Run analysis steps"}),
         )
         tool._catalogue = catalogue
         tool._handlers = handlers

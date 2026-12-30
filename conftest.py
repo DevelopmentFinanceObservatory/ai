@@ -34,7 +34,7 @@ from testkit.apis_clients import replies_held
 
 # `pg_empty_engine`, which the harness suite and the evals build on, and the failure of a test
 # whose reply dfo-apis' contract refuses, though the code under test caught the refusal, and
-# `native_readers`, which runs a test on dfo-apis' /v2 routes.
+# `native_readers`, which sets what the /v2 readers need.
 pytest_plugins = ["testkit.native", "testkit.postgres", "testkit.refusals_plugin"]
 
 # presentation-mcp's `Settings` has no default for `PRESENTATION_PUBLIC_URL`, and

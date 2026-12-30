@@ -212,9 +212,7 @@ async def test_a_pair_the_store_lacks_is_asked_of_the_v2_version_route_first(
         )
     )
     try:
-        read = await frame_mint_record(
-            _SPEC, _FRAME_CV, logger=logging.getLogger(__name__), v2_enabled=True
-        )
+        read = await frame_mint_record(_SPEC, _FRAME_CV, logger=logging.getLogger(__name__))
     finally:
         await reset_record_lookup()
         set_store(None)
@@ -341,9 +339,7 @@ async def test_a_current_trace_says_whether_its_frame_is_a_v2_version_without_df
         )
     )
     try:
-        read = await frame_mint_record(
-            _SPEC, _FRAME_CV, logger=logging.getLogger(__name__), v2_enabled=True
-        )
+        read = await frame_mint_record(_SPEC, _FRAME_CV, logger=logging.getLogger(__name__))
     finally:
         await reset_record_lookup()
         set_store(None)
@@ -364,9 +360,7 @@ async def test_a_v1_trace_naming_another_frame_cannot_select_legacy(
 
     monkeypatch.setattr(store, "get_trace", get_trace)
     monkeypatch.setattr("common.materialisation.stores.holder.get_store", lambda: store)
-    read = await frame_mint_record(
-        _SPEC, _FRAME_CV, logger=logging.getLogger(__name__), v2_enabled=True
-    )
+    read = await frame_mint_record(_SPEC, _FRAME_CV, logger=logging.getLogger(__name__))
     assert read == RecordUndecodable(reason="version_unverified")
 
 
@@ -404,7 +398,16 @@ _CALLER_RECORDS = {
     [
         pytest.param(httpx2.Response(200, json=version_facts(_SPEC, _FRAME_CV)), False, id="v2"),
         pytest.param(problem_response("version_unknown"), True, id="v1"),
-        pytest.param(problem_response("not_found"), True, id="route-unavailable-on-rollback"),
+        pytest.param(problem_response("version_expired"), False, id="expired-v2"),
+        pytest.param(problem_response("not_found"), False, id="route-missing"),
+        pytest.param(
+            httpx2.Response(308, headers={"Location": "/v2/datasets/x"}), False, id="moved"
+        ),
+        pytest.param(
+            httpx2.Response(200, json=version_facts(_SPEC, "cv_" + "9" * 32)),
+            False,
+            id="another-version-named",
+        ),
         pytest.param(problem_response("service_unavailable"), False, id="unread"),
     ],
 )

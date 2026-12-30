@@ -87,7 +87,6 @@ from common.http import default_sleep, retry_pause_s
 from common.materialisation.frame_ref import FrameRef
 from common.service.call_limit import CallDeadline, current_call_deadline, use_call_deadline
 from common.service.caller import is_v2_path, vouched_caller_headers
-from common.service.settings import readers
 
 logger = logging.getLogger(__name__)
 
@@ -114,7 +113,7 @@ ARTIFACT_EXPIRED = "artifact_expired"
 
 
 async def _guard_native_request(request: httpx2.Request) -> None:
-    forbid_legacy_api(request.url, native=readers().native)
+    forbid_legacy_api(request.url)
 
 
 class LiveApisClient:

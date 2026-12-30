@@ -28,7 +28,6 @@ from typing import Any, get_args
 import pytest
 from common.materialisation.records.record_lookup import record_lookup_client
 from common.mcp.meta_keys import SEARCH_ANSWER_META_KEY
-from common.service.settings import Readers, readers
 from evals.planner_entry import (
     decide,
     entry,
@@ -541,7 +540,6 @@ async def test_a_search_that_ran_out_of_time_is_not_recorded() -> None:
 
 @pytest.fixture
 def native_recorder(monkeypatch: pytest.MonkeyPatch) -> None:
-    readers.set(Readers(native=True))
     monkeypatch.setenv("LIVE_REFRESH_PRINCIPAL", "fixture")
 
 

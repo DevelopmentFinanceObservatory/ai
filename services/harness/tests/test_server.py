@@ -405,9 +405,9 @@ def test_early_load_decides_whether_a_search_can_start_one(
     early, definitions = captured["early"], captured["definition_surface"]
     if not on:
         assert early is None
-        assert definitions is captured["dfo_faq_surface"]
+        assert definitions is captured["sources_surface"]
         return
-    bare = captured["dfo_faq_surface"]
+    bare = captured["sources_surface"]
     assert early.start is start_early_load
     assert early.executor.__func__ is McpExecutor.early
     assert early.definition_surface == EarlyLoadSurface(bare=bare, early=True)

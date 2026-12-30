@@ -19,7 +19,6 @@ from analysis_mcp.runner.derived import DerivedUnread
 from common.apis.errors import LiveApisError
 from common.materialisation.frame_ref import FrameRef
 from common.service.call_limit import CallDeadline
-from common.service.settings import Readers, readers
 from data_mcp.get_data.digest import DEGRADED_FRAME_NOTE
 from data_mcp.settings import Settings as DataSettings
 from data_mcp.upstream.client import UpstreamClient
@@ -295,29 +294,9 @@ def test_the_watchdog_stops_only_when_every_read_of_a_check_fails(
             watchdog.raise_if_down()
 
 
-@pytest.mark.parametrize("recording", [False, True])
-async def test_live_planner_refuses_rollback_before_opening_a_session(
-    monkeypatch: pytest.MonkeyPatch, recording: bool
-) -> None:
-    readers.set(Readers(native=False))
-    monkeypatch.setenv("DFO_APIS_URL", "http://localhost:8083")
-
-    async def unexpected(*args: Any, **kwargs: Any) -> None:
-        pytest.fail("A rollback process must not probe the API")
-
-    monkeypatch.setattr(live, "probe_apis", unexpected)
-    with pytest.raises(RuntimeError, match="native"):
-        if recording:
-            async with record.at_apis(1):
-                pytest.fail("The recorder accepted rollback readers")
-        else:
-            await _listed()
-
-
 async def test_the_recording_transport_refuses_legacy_targets(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    readers.set(Readers(native=True))
     monkeypatch.setenv("LIVE_REFRESH_PRINCIPAL", "fixture")
 
     async def unexpected(*args: Any, **kwargs: Any) -> None:
@@ -342,7 +321,6 @@ def test_a_dropped_session_leaves_the_stores_intact(monkeypatch: pytest.MonkeyPa
         return None
 
     monkeypatch.setenv("DFO_APIS_URL", "http://localhost:8083")
-    readers.set(Readers(native=True))
     monkeypatch.setenv("LIVE_REFRESH_PRINCIPAL", "fixture")
     monkeypatch.setattr(live, "probe_apis", reachable)
 
@@ -386,9 +364,6 @@ def test_the_surface_lists_its_tools_without_the_presentation_url(tmp_path: Path
     env |= {
         "DFO_APIS_URL": "http://localhost:8083",
         "LIVE_REFRESH_PRINCIPAL": "fixture",
-        "V2_GRAPH_ENABLED": "true",
-        "V2_COMPONENTS_ENABLED": "true",
-        "V2_PRESENTATION_ENABLED": "true",
     }
     done = subprocess.run(
         [sys.executable, "-c", _LIST_TOOLS],
@@ -404,7 +379,6 @@ def test_the_surface_lists_its_tools_without_the_presentation_url(tmp_path: Path
 
     with pytest.MonkeyPatch.context() as patch:
         patch.setenv("DFO_APIS_URL", "http://localhost:8083")
-        readers.set(Readers(native=True))
         patch.setenv("LIVE_REFRESH_PRINCIPAL", "fixture")
         patch.setattr(live, "probe_apis", _reachable)
         listed = asyncio.run(_listed())

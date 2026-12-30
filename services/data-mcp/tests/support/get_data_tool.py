@@ -11,7 +11,6 @@ import httpx2
 import pytest
 from common.apis.auth import AuthProvider
 from common.mcp.meta_keys import MINT_ADMISSION_META_KEY
-from common.service.settings import Readers
 from data_mcp.definitions.holder import set_store
 from data_mcp.definitions.identity import canonicalize, spec_id_for
 from data_mcp.definitions.protocol import StoredDefinition
@@ -144,9 +143,7 @@ async def _call_get_data(
     async with _client(
         routed,
         auth=auth,
-        settings=_settings(
-            api_readers=Readers(native=True), live_refresh_principal="offline-refresh"
-        ),
+        settings=_settings(live_refresh_principal="offline-refresh"),
     ) as upstream:
         client_holder.set_client(upstream)
         async with Client(mcp) as client:

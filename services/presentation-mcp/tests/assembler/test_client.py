@@ -6,7 +6,6 @@ from pathlib import Path
 
 import httpx2
 import pytest
-from common.service.settings import Readers
 from presentation_mcp.assembler import refusals
 from presentation_mcp.assembler.client import PlatformAssembler
 from presentation_mcp.assembler.errors import PlatformError
@@ -23,7 +22,7 @@ _CATALOGUE = json.loads(
 
 
 def _assembler(handler: Callable[[httpx2.Request], httpx2.Response]) -> PlatformAssembler:
-    settings = Settings(api_readers=Readers(native=True), live_refresh_principal=_LIVE_PRINCIPAL)
+    settings = Settings(live_refresh_principal=_LIVE_PRINCIPAL)
     return PlatformAssembler(
         settings=settings, transport=StubTransport(handler, apis=settings.dfo_apis_url)
     )

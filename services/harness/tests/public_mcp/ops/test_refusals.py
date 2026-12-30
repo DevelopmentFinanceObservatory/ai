@@ -163,7 +163,7 @@ def _presentation_codes() -> set[str]:
         if entry.classification == "refusal"
         and any(mapping.endpoint in _PRESENTATION_ENDPOINTS for mapping in entry.mappings)
     }
-    # `/v2/components` and its frame views answer these under `V2_COMPONENTS_ENABLED`.
+    # `/v2/components` and its frame views answer these.
     # A rebuild's refusal reaches the caller under one of them.
     return (
         presentation_refusal_codes()

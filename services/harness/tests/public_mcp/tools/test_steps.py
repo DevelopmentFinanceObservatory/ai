@@ -17,7 +17,6 @@ from analysis_mcp.digest.shared import LEAD_CHARS
 from common.mcp.meta_keys import REFUSAL_META_KEY, RESULT_CAVEATS_META_KEY, STEPS_META_KEY
 from common.mcp.refusal import RetryMode
 from common.service.call_limit import CallDeadline, use_call_deadline
-from common.service.settings import Readers, readers
 from fastmcp import Client
 from fastmcp.client.transports import StreamableHttpTransport
 from fastmcp.tools.base import ToolResult
@@ -996,8 +995,8 @@ _MADE = "Line chart made (component_id=`cmp_{n}`). {state}"
 @pytest.mark.parametrize(
     ("views", "show"),
     [
-        (ViewSupport.DECLARED, chart_reply.NATIVE_SHOW_INSTRUCTION),
-        (ViewSupport.UNDECLARED, chart_reply.NATIVE_SHOW_INSTRUCTION),
+        (ViewSupport.DECLARED, chart_reply.SHOW_INSTRUCTION),
+        (ViewSupport.UNDECLARED, chart_reply.SHOW_INSTRUCTION),
         (ViewSupport.UNKNOWN, chart_reply.SHOW_INSTRUCTION_UNKNOWN),
     ],
     ids=["views", "png", "unknown"],
@@ -1030,7 +1029,6 @@ def test_a_plan_closes_once_with_how_to_show_its_charts(
     """Chart step lines state a fact, not shown yet or no view; the plan's answer closes
     with how to show a chart on this client where a step's is not shown yet, once
     however many steps call for it, and names no write token."""
-    readers.set(Readers(native=True))
     monkeypatch.setattr(run_module, "current_view_support", lambda: views)
     plan, results = _closing_plan(catalogue, firsts, failed=failed)
 
@@ -1449,12 +1447,11 @@ async def test_a_plan_runs_through_mcp_on_a_recorded_version(
 ) -> None:
     """The MCP catalogue and step handles describe the version that was actually read."""
     monkeypatch.setenv("LIVE_REFRESH_PRINCIPAL", "refresh")
-    readers.set(Readers(native=True))
     app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token=TOKEN))
 
     async with (
         running_lifespan(app),
-        recorded_version_frames(v2_graph_enabled=True, live_refresh_principal="refresh"),
+        recorded_version_frames(live_refresh_principal="refresh"),
     ):
         plan = {
             "steps": [
