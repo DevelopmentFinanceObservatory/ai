@@ -136,7 +136,8 @@ undecided sentences under `reply_undecided`. The rules:
 
 - `figure_missing`: a figure the turn's `reply.states` lists is not stated.
 - `value_outside_reply_figures`: the message states a value a card draws that is
-  not one of its figures, or states a figure beside another series' name.
+  not one of its figures, or states a figure beside another series' name or in the
+  prices of another base year ("constant 2015 US dollars" for a card in 2024 ones).
 - `figure_without_period`: a figure sits beside a year that is not its period's,
   or is stated nowhere with its period.
 - `series_outside_reply_figures`: the message names a series of a card of more
@@ -165,6 +166,8 @@ nothing else the catalogue holds does:
 - a whole date its documentation states, after its name and before the next name;
 - a year from 1900 to 2099 that a note on one of the turn's cards states, anywhere in
   the reply;
+- how many series a card of the turn draws besides two, after "remaining" or "other"
+  ("the remaining 22" of 24), once the reply has named the first and last;
 - a count such a note states, with the word that follows it there ("46 private donors").
   A scale word, "percent" or a word such as "of" names nothing counted, so "25 million"
   does not ground.
@@ -172,10 +175,14 @@ nothing else the catalogue holds does:
 A card of a calculation carries its result alone, so for each one a live run also reads,
 from the same dfo-apis, the versions the card names (`SourceFacts.operands`): the two
 amounts of each share, or the amounts of each input, as far as the version states them.
-One grounds a number of three significant figures or more beside its own year, the nearest
-year on either side in the sentence, and only where the dataset holds at most four series.
-A percentage grounds only on an amount in per cent. A card that sums over years gives no
-amounts, since one year's could pass for the total. A read that fails is a contract
+One grounds a number of three significant figures or more beside its own year, and only
+where the dataset holds at most four series. As many amounts as years pair in order ("from
+2015 to 2022 it rose from 62.3 to 63.5"); otherwise an amount's year is the nearest on
+either side in the sentence. A sentence with no year pairs in order with the last one before
+it that has any, and otherwise takes any year the message states. The year of a price base
+("constant 2024 US dollars") dates nothing, here and in the pairing below.
+A percentage grounds only on an amount in per cent. A card that sums gives the amounts of
+its shares alone, since a part could pass for the total. A read that fails is a contract
 violation. A reply that swaps a share's part and whole passes.
 
 The harness writes the last lines of a reply in code: the "Counted as:" line, then the
@@ -184,8 +191,10 @@ the end of the reply and their wording, and their numbers need no grounding. An 
 that ends its own reply on a paragraph worded as one of them goes unchecked there.
 
 A percentage states a relative change when it is 100 times the value drawn: 0.0204 is
-"2.04%", and it is at both years of its period. A sentence that says it went the other
-way fails ("fell by 2.04%"), and so does the fraction written as a percentage ("0.0204%"). The digits in a source's
+"2.04%", and it is at both years of its period. One written to fewer than four figures
+states only a series' first or last. A sentence that says it went the other way fails
+("fell by 2.04%"): by a minus sign on the number, else by the nearest word of a list in
+`checks.py`. A verb outside the list says nothing, and passes. So fails the fraction written as a percentage ("0.0204%"). The digits in a source's
 series code ("SL.UEM.1524.ZS") are no number.
 
 A number states a figure when it writes the value whole or rounded to three

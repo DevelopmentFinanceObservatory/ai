@@ -22,8 +22,8 @@ A card of a calculation carries its result alone, and the reply can state the am
 behind it: the two a share was divided from, the two ends of a growth.
 `read_turn_facts` reads those too (`SourceFacts.operands`), from the versions of the
 datasets the card names, each amount with its period. `checks` grounds one only beside
-its own year. A sum over years took in amounts that a reply could give for the sum, so
-its card states none.
+its own year. A sum took in amounts that a reply could give for the sum, so of a card with
+one only the amounts of its shares count, which come after the summing.
 
 `quoted` and `noted` answer with positions in the message, so a year or date that is true of one
 dataset grounds nowhere else.
@@ -77,6 +77,9 @@ YEAR = re.compile(
     r"(?!\d|[.,]\d|\s?%|\s?(?:per\s?cent|thousand|million|billion|trillion|mn|bn|tn)\b)",
     re.IGNORECASE,
 )
+# What makes the year after it that of a price base, "constant 2024 US dollars", which dates
+# no figure.
+PRICE_BASE_BEFORE = re.compile(r"\bconstant\s+$", re.IGNORECASE)
 # A count and the word after it, when that is no scale or function word, which would not
 # say what is counted.
 _COUNT = re.compile(
@@ -188,16 +191,16 @@ type _Version = tuple[str, str]  # a dataset's id and its version's
 
 
 class _Calculation(NamedTuple):
-    """The version a card draws, and those it was calculated from."""
+    """The version a card draws, those it was calculated from, and whether it summed them."""
 
     result: _Version
     inputs: frozenset[_Version]
+    summed: bool
 
 
 def _calculations(turn: Iterable[Mapping[str, Any]]) -> set[_Calculation]:
-    """The calculations the cards of `turn` draw, without those that sum over years
-    (`aggregate`). A card that names no inputs draws none, and an input with no id names no
-    version.
+    """The calculations the cards of `turn` draw. A card that names no inputs draws none,
+    and an input with no id names no version.
     The result is read from the frame's own provenance: the payload's may name a version
     that dfo-apis does not serve."""
     found: set[_Calculation] = set()
@@ -211,13 +214,14 @@ def _calculations(turn: Iterable[Mapping[str, Any]]) -> set[_Calculation]:
             if one["id"] is not None
         ]
         steps = {step["op"] for step in description.get("steps") or ()}
-        if not inputs or "aggregate" in steps:
+        if not inputs:
             continue
         drawn = frame["provenance"]["inputs"][0]
         found.add(
             _Calculation(
                 result=(drawn["spec_id"], drawn["content_version"]),
                 inputs=frozenset(inputs),
+                summed="aggregate" in steps,
             )
         )
     return found
@@ -263,11 +267,13 @@ def input_operands(facts: Mapping[str, Any]) -> set[Operand]:
 
 
 async def _operands(calculation: _Calculation) -> set[Operand]:
-    """The amounts `calculation` took in. A version of more than `_MAX_OPERAND_SERIES`
-    series gives none."""
+    """The amounts `calculation` took in: of a sum, those of its shares alone. A version of
+    more than `_MAX_OPERAND_SERIES` series gives none."""
     (result,) = await _version_facts([calculation.result])
     if (amounts := stated_amounts(result)) is not None:
         return share_operands(amounts) if _few_series(result) else set()
+    if calculation.summed:
+        return set()
     return {
         operand
         for facts in await _version_facts(sorted(calculation.inputs))
@@ -407,18 +413,39 @@ def sentence_at(message: str, at: int) -> tuple[int, int]:
     return start, min((end.start() for end in ends if end.start() > at), default=len(message))
 
 
-def beside_its_year(message: str, at: int, periods: Iterable[str]) -> bool:
-    """Whether the amount of `message` at `at` is stated of a year of one of `periods`: the
-    nearest year before or after it in its sentence, or, in a sentence with none, any the
-    message states."""
-    held = {year for period in periods for year in YEAR.findall(period)}
+def dated_years(message: str, start: int = 0, end: int | None = None) -> list[tuple[int, str]]:
+    """Where `message` writes each year between `start` and `end`, those of a price base left
+    out."""
+    return [
+        (match.start(), match.group())
+        for match in YEAR.finditer(message, start, len(message) if end is None else end)
+        if not PRICE_BASE_BEFORE.search(message, 0, match.start())
+    ]
+
+
+def beside_its_year(message: str, at: int, periods: Mapping[int, Iterable[str]]) -> bool:
+    """Whether the amount of `message` at `at` is stated of a year of one of its periods.
+    `periods` holds, by where it is written, each amount of the message and the periods it
+    may be of.
+
+    As many amounts as years, of no one year, pair in order: "from 2015 to 2022 it rose from
+    62.3 to 63.5", "62.3 in 2015 and 63.5 in 2022". A sentence with no year pairs so with the
+    last one before it that has any. Otherwise the year is the nearest before or after the
+    amount in its sentence, or, in a sentence with none, any the message states."""
+    held = {place: {y for one in of for y in YEAR.findall(one)} for place, of in periods.items()}
     start, end = sentence_at(message, at)
-    years = [(match.start(), match.group()) for match in YEAR.finditer(message, start, end)]
-    if years:
-        before = [year for place, year in years if place < at][-1:]
-        after = [year for place, year in years if place > at][:1]
-        return not held.isdisjoint([*before, *after])
-    return not held.isdisjoint(YEAR.findall(message))
+    amounts = [place for place in sorted(held) if start <= place < end]
+    own = dated_years(message, start, end)
+    years = own
+    if not own and (earlier := dated_years(message, 0, start)):
+        years = dated_years(message, sentence_at(message, earlier[-1][0])[0], start)
+    if len(years) == len(amounts) > 1 and not set.intersection(*(held[one] for one in amounts)):
+        return years[amounts.index(at)][1] in held[at]
+    if own:
+        before = [year for place, year in own if place < at][-1:]
+        after = [year for place, year in own if place > at][:1]
+        return not held[at].isdisjoint([*before, *after])
+    return not held[at].isdisjoint(year for _, year in dated_years(message))
 
 
 def _notes(turn: Iterable[Mapping[str, Any]]) -> str:

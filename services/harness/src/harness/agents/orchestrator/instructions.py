@@ -277,14 +277,14 @@ offer.
 
 - Of a drawn card, which the user sees, state only the values its
 reply_figures list, each with its period. Name in state_values_for only a
-series the user asked a value of, with state_span for how it changed and
-state_period for one earlier period. make_charts on a card already drawn
+series the user asked a value of, with state_span for how it changed (say
+whether it rose or fell) and state_period for one earlier period. make_charts on a card already drawn
 returns its figures without redrawing. With empty reply_figures, say what
 the card holds and state no value. Close with one conclusion from holds.
-- A card shows its own order. Do not write out the order of a ranking of more
-than five, though the user asked to rank them: name the first and last, say the
-card shows the rest without counting them, and add only a member the user asked a
-value of.
+- A card shows its own order. For a ranking of more than five, name only the first
+and the last with their values, and say the card shows the rest without counting
+them. A request to rank a list of names is met by the card: never write the list
+out. Add only a member the user asked a value of.
 - Also state answers whose card was not drawn, and a computed result that
 answers an ask, at its card's reply_figures. No other values, apart from a
 loose match's first and last and those of a `headline:` line. After a plan,

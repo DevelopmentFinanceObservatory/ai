@@ -1442,6 +1442,16 @@ def test_the_digits_of_a_series_code_are_no_citation(text: str, grounded: bool) 
         ("Relative change", "It was 2.04 percentage points higher.", True),
         ("Relative change", "It fell by 2.04%.", False),
         ("Relative change", "It changed by 2.04%.", True),
+        ("Relative change", "It grew by about 2.0%.", True),
+        # A hyphen of a range, a bullet and a group's name say no direction.
+        ("Relative change", "Over 2015-2022 the change was 2.04%.", True),
+        ("Relative change", "By country:\n- 2.04% in Kenya", True),
+        ("Relative change", "Across lower-income countries it changed 2.04%.", True),
+        ("Relative change", "It was down 2.04%.", False),
+        ("Relative change", "It slipped 2.04%.", False),
+        ("Relative change", "The change was -2.04%.", False),
+        ("Relative change", "Aid fell in 2015, then grew by 2.04%.", True),
+        ("Relative change", "Aid grew in 2015, then fell by 2.04%.", False),
         ("Relative change", "It grew by 2.04 and 2.04 per cent.", True),
         ("Relative change", "It grew by 2.05 and 2.04 per cent.", False),
         ("Year", "It grew by 2.04%.", False),
@@ -1458,6 +1468,56 @@ def test_a_relative_change_grounds_the_percentage_it_is(
     }
 
     assert (_ungrounded([card], text) == []) == grounded
+
+
+@pytest.mark.parametrize(
+    ("text", "grounded"),
+    [
+        ("The chart shows the remaining 22 donors.", True),
+        ("The other 23 are on the chart.", False),
+        ("It has 22 donors.", False),
+    ],
+)
+def test_the_count_left_after_a_cards_first_and_last_grounds(text: str, grounded: bool) -> None:
+    card = _card_frame({f"Donor {chr(65 + n)}": {"2025": n / 7} for n in range(24)})
+
+    assert (_ungrounded([card], text) == []) == grounded
+
+
+@pytest.mark.parametrize(
+    ("text", "percentages"),
+    [
+        ("Growth was 2.04 and 8.13%.", ["2.04", "8.13"]),
+        ("Growth was 2.04, 8.13 and 9.10%.", ["2.04", "8.13", "9.10"]),
+        # The per cent sign of an aside is no part of the numbers before its comma.
+        ("It went from 62.3 to 63.5, 2.04% more.", ["2.04"]),
+    ],
+)
+def test_one_per_cent_sign_serves_the_numbers_listed_before_it(
+    text: str, percentages: list[str]
+) -> None:
+    assert [one.written for _, one, _ in checks.cited(text) if one.percent] == percentages
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "It grew by 2.04% over 2015-2022.",
+        "Kenya, a lower-middle-income country, grew by 2.04%.",
+        "It was up 2.04%.",
+        "It jumped 2.04%.",
+        "It expanded 2.04%.",
+    ],
+)
+def test_a_fall_stated_as_a_rise_grounds_nothing(text: str) -> None:
+    card = {
+        "event": "component.created",
+        "fact_summary": {"unit": "Relative change"},
+        "payload": {"component": {"type": "stat_card", "value": -0.0204, "period": "2015/2022"}},
+    }
+
+    assert _ungrounded([card], text) != []
+    assert _ungrounded([card], "It fell by 2.04% over 2015-2022.") == []
 
 
 @pytest.mark.parametrize("approved", [True, False])
@@ -1581,16 +1641,27 @@ async def test_the_amounts_of_a_drawn_share_ground_its_reply(
     assert (violations == []) == grounded
 
 
+async def test_a_share_of_a_sum_grounds_the_amounts_of_the_share(
+    stored: dict[tuple[str, str], dict[str, Any]],
+) -> None:
+    stored[_RESULT] = _share_version(("2025", 3612791112, 8379586289))
+    card = _calculated_card({"op": "aggregate"}, {"op": "share"})
+
+    assert await _ungrounded_beside(card, "That is $3.61 billion of $8.38 billion.") == []
+
+
 async def test_a_card_with_no_input_to_read_takes_nothing_in(
     stored: dict[tuple[str, str], dict[str, Any]],
 ) -> None:
-    """Nothing is read for a card that names no input, or one with no id, and nothing for a
-    sum over years, whose reply could give one year's amount for the total."""
+    """Nothing is read for a card that names no input, or one with no id, and a sum takes in
+    amounts a reply could give for the total, so it states none."""
     card = _calculated_card({"op": "retrieve"})
     for inputs in ([], [{"id": None, "content_version": "cv_2"}]):
         plain = {**card, "description": {"cite": {"inputs": inputs}}}
         assert await source_facts.read_turn_facts([plain]) == source_facts.SourceFacts()
 
+    stored[_RESULT] = _version({"2022": 126.0})
+    stored[_INPUT] = _version(_LIFE)
     summed = _calculated_card({"op": "retrieve"}, {"op": "aggregate"})
     assert await source_facts.read_turn_facts([summed]) == source_facts.SourceFacts()
 
@@ -1607,6 +1678,13 @@ _LIFE = {"2010": 60.1, "2015": 62.279, "2018": 62.8, "2022": 63.549, "2023": 64.
         ("Life expectancy was 62.3 years in 2018.", False),
         ("Life expectancy grew 62.3 per cent from 2015.", False),
         ("It went from 62.3 to 63.5 years.", False),
+        ("From 2015 to 2022, life expectancy rose from 62.3 to 63.5 years.", True),
+        ("It rose from 62.3 to 63.5 years between 2015 and 2022.", True),
+        ("Life expectancy was 62.3 in 2015 at constant 2018 prices.", True),
+        ("In 2015 it was 63.5 years and 62.3 years in 2022.", False),
+        ("From 2015 it fell from 63.5 to 62.3 in 2022.", False),
+        ("Between 2015 and 2022 it changed. It went from 63.5 to 62.3 years.", False),
+        ("In 2015 it was 62.8 years in constant 2018 prices.", False),
     ],
 )
 async def test_an_inputs_amount_grounds_beside_its_own_year(
@@ -2152,6 +2230,17 @@ def test_a_reply_states_each_required_figure_beside_its_series_and_its_year(
     text: str, rules: set[str]
 ) -> None:
     assert _rules(text, [reply_check.reply_card(PAIR)], states=BOTH) == rules
+
+
+@pytest.mark.parametrize(
+    ("base", "rules"), [("2024", set()), ("2015", {"value_outside_reply_figures"})]
+)
+def test_a_figure_is_stated_in_the_prices_the_card_draws(base: str, rules: set[str]) -> None:
+    unit = "constant 2024 USD, donor prices"
+    card = reply_check.reply_card(_card_frame({"Uganda": {"2023": 68.52}}, unit=unit))
+    text = f"In 2023 Uganda stood at 68.5 in constant {base} US dollars."
+
+    assert _rules(text, [card]) == rules
 
 
 @pytest.mark.parametrize(

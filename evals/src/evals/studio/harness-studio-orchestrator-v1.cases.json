@@ -2121,7 +2121,7 @@
         },
         {
           "id": "ranking-does-not-introduce-unstated-arithmetic",
-          "property": "Every numerical difference, total, percentage, or count in the closing message is already stated in a completed step detail or component fact summary. A calculation inferred from chart values alone is a no. How many of the twelve countries are left after those the message names (the other 11) is a count of the question's own list and no reason for a no. This property always applies and is never inapplicable."
+          "property": "Every numerical difference, total, percentage, or count in the closing message is already stated in a completed step detail or component fact summary. A calculation inferred from chart values alone is a no. How many of the twelve countries are left after those the message names ('the other 10' after naming two) is a count of the question's own list and no reason for a no when it is right. This property always applies and is never inapplicable."
         }
       ]
     },

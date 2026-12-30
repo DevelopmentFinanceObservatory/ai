@@ -47,7 +47,7 @@ import math
 import re
 from collections.abc import Iterator, Mapping, Sequence, Set
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, NamedTuple
 
 from harness.cards.charts.reply_figures import drawn_series, series_ends
 from harness.wire.frames import STUDIO_FRAME_ADAPTER
@@ -55,10 +55,10 @@ from pydantic import ValidationError
 
 from evals.studio.closing_lines import closing_numbers
 from evals.studio.source_facts import (
-    YEAR,
     Operand,
     SourceFacts,
     beside_its_year,
+    dated_years,
     noted,
     quoted,
     sentence_at,
@@ -75,19 +75,27 @@ _NON_FACT_KEYS = frozenset({"duration_ms", "seq", "message_seq"})
 _NUMBER_TOKEN = re.compile(r"\d[\d,]*(?:\.\d+)?")
 
 _PERCENT = re.compile(r"\s?(?:%|per\s?cent(?:age points?)?\b)", re.IGNORECASE)
-# What joins a number to the next where one per cent sign serves both: "2.04 and 8.13%".
-_JOINED = re.compile(r"\s*(?:,|(?:, ?)?\b(?:and|or|to)\b|[-\u2013\u2014])\s*", re.IGNORECASE)
+# What joins a number to the next where one per cent sign serves both: "2.04 and 8.13%", and
+# a comma where the next is itself joined so: "2.04, 8.13 and 9.10%".
+_JOINED = re.compile(r"\s*(?:(?:, ?)?\b(?:and|or|to)\b|[-\u2013\u2014])\s*", re.IGNORECASE)
+_LISTED = re.compile(r"\s*,\s*")
 _BARE_YEAR = re.compile(r"(?:19|20)\d{2}")
-# The words that say which way a change went.
+# The words that say which way a change went, and those that can say it but also compare or
+# name a group ("lower-middle-income countries"), which count where no other word does.
 _ROSE = re.compile(
-    r"\b(?:grew|grow\w*|rose|ris(?:e|es|en|ing)|increas\w*|gain\w*|climb\w*|higher)\b",
+    r"\b(?:grew|grow\w*|rose|ris(?:e|es|en|ing)|increas\w*|gain\w*|climb\w*|jump\w*|surg\w*"
+    r"|expan[ds]\w*)\b",
     re.IGNORECASE,
 )
 _FELL = re.compile(
     r"\b(?:f[ae]ll\w*|declin\w*|decreas\w*|dropp?\w*|shrank|shr[iu]nk\w*|contract\w*|reduc\w*"
-    r"|lower|lost|loss|cut|negative|minus)\b|[-\u2212]\s?\d",
+    r"|slipp?\w*|dipp?(?:ed|ing|s)?|plung\w*|halv\w*|lost|loss|cut|negative|minus)\b",
     re.IGNORECASE,
 )
+_UP = re.compile(r"\b(?:higher(?!-)|up(?! to\b))\b", re.IGNORECASE)
+_DOWN = re.compile(r"\b(?:lower(?!-|\smiddle|\sincome)|down)\b", re.IGNORECASE)
+# A minus sign right before a number: no hyphen of a range, and no bullet of a list.
+_MINUS = re.compile(r"(?<![\w-])[-\u2212]$|\u2212\s$")
 
 # A scale word after a number multiplies it: "7.6 million" is 7,600,000.
 _SCALE_WORD = re.compile(r"\s*(thousand|million|billion|trillion)\b", re.IGNORECASE)
@@ -243,7 +251,13 @@ def _percent_numbers(text: str) -> set[int]:
         if _PERCENT.match(text, match.end()) or (
             following is not None
             and following.start() in found
-            and _JOINED.fullmatch(text, match.end(), following.start())
+            and (
+                _JOINED.fullmatch(text, match.end(), following.start())
+                or (
+                    _LISTED.fullmatch(text, match.end(), following.start())
+                    and not _PERCENT.match(text, following.end())
+                )
+            )
             and not _BARE_YEAR.fullmatch(match.group())
         ):
             found.add(match.start())
@@ -393,37 +407,61 @@ def _drawn_ends(frame: dict[str, Any]) -> set[float]:
 RELATIVE_CHANGE = "Relative change"
 
 
-def _changes(frame: dict[str, Any]) -> set[float]:
-    """The changes a component draws as fractions of the start, each with its sign, as the
-    percentages a reply writes them as: 0.0204 is "2.04%"."""
+class _Change(NamedTuple):
+    """A drawn change as a percentage, with its sign, and whether its series starts or ends
+    on it."""
+
+    percent: float
+    end: bool
+
+
+def _changes(frame: dict[str, Any]) -> set[_Change]:
+    """The changes a component draws as fractions of the start, as the percentages a reply
+    writes them as: 0.0204 is "2.04%"."""
     component = (frame.get("payload") or {}).get("component") or {}
     summary = frame.get("fact_summary") or {}
     return {
-        100 * float(value)
+        _Change(100 * float(value), (period, value) in (series_ends(series) or ()))
         for series in drawn_series(component, summary)
         if RELATIVE_CHANGE in (series.unit, summary.get("unit"))
-        for _, value in series.points
+        for period, value in series.points
     }
 
 
-def _states_change(citation: Citation, change: float) -> bool:
-    """Whether a percentage writes `change`: whole, at three figures, or at the decimals
-    of a citation of three figures or more."""
-    exact = {abs(change), abs(round_significant(change, REPLY_SIGNIFICANT_FIGURES))}
-    return any(math.isclose(citation.value, one, rel_tol=1e-9) for one in exact) or (
-        citation.figures >= REPLY_SIGNIFICANT_FIGURES
-        and round(abs(change), citation.decimals) == citation.value
+def _states_change(citation: Citation, change: _Change) -> bool:
+    """Whether a percentage writes `change`: whole, or rounded to the decimals of a citation
+    of `_DRAWN_MIN_SIGNIFICANT_FIGURES` figures. One figure fewer states only a series' first
+    or last, as for any drawn value, and so do two."""
+    value = abs(change.percent)
+    if math.isclose(citation.value, value, rel_tol=1e-9):
+        return True
+    if citation.figures >= _DRAWN_MIN_SIGNIFICANT_FIGURES:
+        return round(value, citation.decimals) == citation.value
+    return change.end and any(
+        math.isclose(citation.value, round_significant(value, figures), rel_tol=1e-9)
+        for figures in (REPLY_SIGNIFICANT_FIGURES, 2)
+        if figures in (citation.figures, REPLY_SIGNIFICANT_FIGURES)
     )
 
 
-def _wrong_way(text: str, at: int, changes: Set[float]) -> bool:
+def _wrong_way(text: str, at: int, changes: Set[_Change]) -> bool:
     """Whether the sentence of `text` around `at` says of `changes`, those the percentage
-    there may state, that they went the other way. One that says both, or neither, does not."""
+    there may state, that they went the other way. A minus sign on the number says it, then
+    the nearest of `_ROSE` and `_FELL`, then the nearest of `_UP` and `_DOWN`. A sentence
+    with none does not say."""
     start, end = sentence_at(text, at)
-    rose, fell = _ROSE.search(text, start, end), _FELL.search(text, start, end)
-    if bool(rose) == bool(fell):
-        return False
-    return all(change < 0 if rose else change > 0 for change in changes)
+    if _MINUS.search(text[start:at]):
+        return all(change.percent > 0 for change in changes)
+    for up, down in ((_ROSE, _FELL), (_UP, _DOWN)):
+        said = [
+            (min(abs(match.start() - at), abs(match.end() - at)), rose)
+            for words, rose in ((up, True), (down, False))
+            for match in words.finditer(text, start, end)
+        ]
+        if said:
+            rose = min(said)[1]
+            return all(change.percent < 0 if rose else change.percent > 0 for change in changes)
+    return False
 
 
 # The suffix `make_charts` writes on the title of a cut card
@@ -441,6 +479,21 @@ def _card_counts(frame: dict[str, Any]) -> set[float]:
     title = component.get("title")
     cut = _CUT_TITLE.search(str(title.get("text") if isinstance(title, Mapping) else title or ""))
     return {float(len(drawn)), *(float(count) for count in (cut.groups() if cut else ()))}
+
+
+# How many of a card's series are left after the first and last, which the assistant's
+# instructions have it name: "the remaining 22" of 24.
+_LEFT_OVER = re.compile(r"\b(?:remaining|other)\s+(\d+)\b", re.IGNORECASE)
+
+
+def _left_over(text: str, turn: Sequence[Mapping[str, Any]]) -> set[int]:
+    """Where `text` counts the series a card of `turn` draws besides two."""
+    counts = {
+        len(drawn_series(component, frame.get("fact_summary") or {})) - 2
+        for frame in turn
+        if (component := (frame.get("payload") or {}).get("component"))
+    }
+    return {match.start(1) for match in _LEFT_OVER.finditer(text) if int(match[1]) in counts}
 
 
 def _matches(citation: Citation, facts: Set[float]) -> bool:
@@ -472,22 +525,28 @@ def _grounded(
     return citation.figures >= _DRAWN_MIN_SIGNIFICANT_FIGURES and _matches(citation, drawn)
 
 
-def _took_in(citation: Citation, text: str, at: int, operands: Set[Operand]) -> bool:
-    """Whether the number of `text` at `at` states one of `operands`, the amounts a drawn
-    calculation took in, to three figures or more and beside its own year, which goes
-    without saying where all are of one period. A percentage states only an amount in per
-    cent."""
+def _periods(citation: Citation, operands: Set[Operand]) -> list[str]:
+    """The periods of the `operands` a number of three figures or more states. A percentage
+    states only an amount in per cent."""
     if citation.figures < REPLY_SIGNIFICANT_FIGURES:
-        return False
-    matching = [
+        return []
+    return [
         operand.period
         for operand in operands
         if (operand.percent or not citation.percent) and _matches(citation, {operand.value})
     ]
-    if not matching:
+
+
+def _took_in(text: str, at: int, operands: Set[Operand]) -> bool:
+    """Whether the number of `text` at `at` states one of `operands`, the amounts a drawn
+    calculation took in, beside its own year, which goes without saying where all are of one
+    period."""
+    periods = {start: _periods(citation, operands) for start, citation, _ in cited(text)}
+    stated = {start: of for start, of in periods.items() if of}
+    if at not in stated:
         return False
-    undated = len({operand.period for operand in operands}) == 1 and not YEAR.search(text)
-    return undated or beside_its_year(text, at, matching)
+    undated = len({operand.period for operand in operands}) == 1 and not dated_years(text)
+    return undated or beside_its_year(text, at, stated)
 
 
 @dataclass(frozen=True)
@@ -498,7 +557,7 @@ class _Facts:
     corpus: Set[float]
     drawn: Set[float]
     ends: Set[float]
-    changes: Set[float]
+    changes: Set[_Change]
     operands: Set[Operand]
 
 
@@ -514,12 +573,13 @@ def _grounds(facts: _Facts, citation: Citation, text: str, at: int) -> bool:
         fractions = {
             abs(one)
             for change in facts.changes
-            for one in (change / 100, round_significant(change / 100, REPLY_SIGNIFICANT_FIGURES))
+            for one in (
+                change.percent / 100,
+                round_significant(change.percent / 100, REPLY_SIGNIFICANT_FIGURES),
+            )
         }
         corpus, drawn, ends = corpus - fractions, drawn - fractions, ends - fractions
-    return _grounded(citation, corpus, drawn=drawn, ends=ends) or _took_in(
-        citation, text, at, facts.operands
-    )
+    return _grounded(citation, corpus, drawn=drawn, ends=ends) or _took_in(text, at, facts.operands)
 
 
 # The members of a plan card, and of its approval, that a user reads.
@@ -595,7 +655,7 @@ def check_grounding(
     digest_corpus: set[float] = set()
     digest_drawn: set[float] = set()
     digest_ends: set[float] = set()
-    changes: set[float] = set()
+    changes: set[_Change] = set()
     operands: set[Operand] = set()
     for number, turn in enumerate(turns, start=1):
         corpus = set(digest_corpus)
@@ -614,7 +674,7 @@ def check_grounding(
             if frame.get("event") != "message.complete":
                 continue
             text = frame.get("text", "")
-            sourced = noted(text, turn) | closing_numbers(text)
+            sourced = noted(text, turn) | closing_numbers(text) | _left_over(text, turn)
             if number <= len(sources):
                 sourced |= quoted(text, sources[number - 1])
             facts = _Facts(corpus, drawn, ends, changes, operands)

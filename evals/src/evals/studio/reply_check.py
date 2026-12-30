@@ -24,7 +24,7 @@ from evals.studio.checks import (
     cited,
     round_significant,
 )
-from evals.studio.source_facts import SourceFacts
+from evals.studio.source_facts import PRICE_BASE_BEFORE, SourceFacts
 
 # The rules `check_reply` reports a fault under.
 REPLY_RULES = (
@@ -58,8 +58,8 @@ _YEAR = re.compile(r"(?<![0-9])[12][0-9]{3}(?![0-9])")
 _CURRENCY_BEFORE = re.compile(r"[$€£¥]\s?$")
 _NEXT_WORD = re.compile(r"\s+([A-Za-z]+)")
 _YEAR_WORD_BEFORE = re.compile(r"\b(?:in|for|since|from|to|between)\s+$", re.IGNORECASE)
-# The year of a price base, "constant 2024 US dollars", which dates no figure.
-_PRICE_BASE_BEFORE = re.compile(r"\bconstant\s+$", re.IGNORECASE)
+# The price base a drawn unit names: "constant 2024 USD, donor prices".
+_PRICE_BASE = re.compile(r"\bconstant\s+([0-9]{4})\b", re.IGNORECASE)
 _RANGE_BEFORE = re.compile(r"[12][0-9]{3}\s*(?:-|\u2013|\u2014|to)\s*$")
 _RANGE_AFTER = re.compile(r"\s*(?:-|\u2013|\u2014|to)\s*[12][0-9]{3}(?![0-9])")
 # The words that make the number they come before a bound, not a value.
@@ -301,7 +301,7 @@ def _is_year(
     written = citation.written.rstrip(",")
     if _YEAR.fullmatch(written) is None:
         return False
-    if _PRICE_BASE_BEFORE.search(statement, 0, start):
+    if PRICE_BASE_BEFORE.search(statement, 0, start):
         return True
     after = statement[start + len(written) :]
     units = {
@@ -543,6 +543,13 @@ def _read(
         for year in _period_years(period)
     }
 
+    price_bases = {
+        base
+        for card in cards
+        for one in card.series
+        for base in _PRICE_BASE.findall(str(one.unit or ""))
+    }
+
     stated: dict[tuple[Any, ...], set[str]] = {}
     maybe_stated: set[tuple[Any, ...]] = set()
     points: list[Mapping[str, Any]] = []
@@ -560,7 +567,7 @@ def _read(
         years = [
             (start, int(citation.value))
             for start, citation, year in read
-            if year and not _PRICE_BASE_BEFORE.search(statement, 0, start)
+            if year and not PRICE_BASE_BEFORE.search(statement, 0, start)
         ]
         unsure = [citation for _, citation, year in read if year is None]
         values = _stated(
@@ -571,6 +578,15 @@ def _read(
             {start for start, _, year in read if year is not False},
         )
         by_start = {value.start: value for value in values}
+        other = set(_PRICE_BASE.findall(statement)) - price_bases
+        if values and price_bases and other:
+            faults.append(
+                ReplyFault(
+                    "value_outside_reply_figures",
+                    f"{statement!r} states a drawn value in constant {', '.join(sorted(other))} "
+                    f"prices, and the cards draw constant {', '.join(sorted(price_bases))}",
+                )
+            )
         starts = list(by_start)
         # What of the statement nothing decides: the number, and why.
         open_readings: list[str] = []
@@ -808,7 +824,8 @@ def check_reply(
 
     - `figure_missing`: a figure of `states` the message does not state.
     - `value_outside_reply_figures`: a value a card draws that is no figure of
-      it, or a figure stated beside another series' name.
+      it, or a figure stated beside another series' name or in the prices of
+      another base year.
     - `figure_without_period`: a figure stated beside a year that is not its
       period's, or stated nowhere in the message with its period.
     - `pairing_undecided`, a finding and no fault: a sentence, quoted, with a
