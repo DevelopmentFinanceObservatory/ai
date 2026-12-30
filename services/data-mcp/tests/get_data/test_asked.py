@@ -6,7 +6,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 import httpx2
@@ -135,8 +135,9 @@ class _Apis:
     """dfo-apis holding one base dataset, `definition`. An edit makes `_EDITED`, and a
     calculation over either makes `_DERIVED`. Every dataset is stored at `_BUILT`, the
     calculation at `_SUMMED`. A dataset that names no role has the column `place` with
-    `places` alone, and its latest version states how many `variables` it has. Its versions count `count` members on each of `sides`, and a calculation
-    states the group totals `left_out` of it and `warnings`. The graph holds `_HIERARCHY`."""
+    `places` alone, and its latest version states how many `variables` it has. Its versions count
+    `count` members on each of `sides`, and a calculation states the group totals `left_out` of it
+    and `warnings`. The base states `base_warnings`. The graph holds `_HIERARCHY`."""
 
     def __init__(
         self,
@@ -149,7 +150,8 @@ class _Apis:
         dimensions: bool = True,
         sides: tuple[str, ...] = _FLOW,
         left_out: list[dict[str, Any]] | None = None,
-        warnings: tuple[dict[str, Any], ...] = (),
+        warnings: Sequence[dict[str, Any]] = (),
+        base_warnings: Sequence[dict[str, Any]] = (),
         variables: int | None = None,
     ) -> None:
         self.definition = definition or _aid()
@@ -168,6 +170,7 @@ class _Apis:
         self.sides = sides
         self.left_out = left_out
         self.warnings = warnings
+        self.base_warnings = base_warnings
         self.replies: dict[str, httpx2.Response] = {}
         # No file is served until this is set.
         self.rows_served = asyncio.Event()
@@ -200,6 +203,7 @@ class _Apis:
         base: dict[str, Any] = {
             "sentence": "Aid from France to Kenya for two sectors",
             "citation": [{**cited[0], "source": "The dataset under the total"}],
+            "warnings": list(self.base_warnings),
         }
         if self.dimensions:
             counted = {} if self.count is None else {"count": self.count}
@@ -1030,6 +1034,15 @@ async def test_a_total_says_the_warnings_its_version_states_alone(ask: Any) -> N
     assert text_of(stated).count("Counted twice.") == 1
     assert [each["code"] for each in _content(stated)["derived"]["warnings"]] == [warning["code"]]
     assert _content(unstated)["derived"]["warnings"] == []
+
+
+async def test_a_total_says_a_caution_its_version_passes_on_once(ask: Any) -> None:
+    caution = {"code": "years_not_final", "severity": "warn", "detail": "2025 is an estimate."}
+    passed_on = {**caution, "detail": f"In the data used here: {caution['detail']}"}
+
+    said = await ask(_Apis(warnings=[passed_on], base_warnings=[caution]), stat_vars="sum")
+
+    assert text_of(said).count(caution["detail"]) == 1
 
 
 async def test_a_role_the_frame_has_no_column_for_is_refused(ask: Any) -> None:
