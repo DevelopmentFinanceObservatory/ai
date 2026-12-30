@@ -24,7 +24,13 @@ from harness.wiring import build_planner, build_stated_scope_reader, probe_reade
 from testkit.stub_transport import StubTransport
 from testkit.v2_contract import problem_response
 
-from .support.startup import GRANT_CHECK, STATED_SCOPE, startup_handler
+from .support.startup import (
+    COMPONENT_CHECK,
+    GRANT_CHECK,
+    GRAPH_CHECK,
+    STATED_SCOPE,
+    startup_handler,
+)
 
 
 def test_threads_the_given_surface_into_the_planner_adapter(monkeypatch: Any) -> None:
@@ -180,14 +186,16 @@ def test_the_first_party_read_refuses_to_start_without_the_principal(
 @pytest.mark.parametrize(
     ("missing", "code", "reads"),
     [
-        (None, None, [STATED_SCOPE, GRANT_CHECK]),
+        (None, None, [STATED_SCOPE, GRANT_CHECK, GRAPH_CHECK, COMPONENT_CHECK]),
         (STATED_SCOPE, "not_found", [STATED_SCOPE]),
         ("publish_grant", "forbidden", [STATED_SCOPE]),
         (GRANT_CHECK, "not_found", [STATED_SCOPE, GRANT_CHECK]),
         ("refresh_grant", "forbidden", [STATED_SCOPE, GRANT_CHECK]),
+        (GRAPH_CHECK, "not_found", [STATED_SCOPE, GRANT_CHECK, GRAPH_CHECK]),
+        (COMPONENT_CHECK, "not_found", [STATED_SCOPE, GRANT_CHECK, GRAPH_CHECK, COMPONENT_CHECK]),
     ],
 )
-async def test_native_startup_requires_both_service_grants_and_reads_no_route_list(
+async def test_native_startup_requires_both_grants_and_every_route_group_and_reads_no_route_list(
     missing: str | None, code: str | None, reads: list[str]
 ) -> None:
     seen: list[str] = []
