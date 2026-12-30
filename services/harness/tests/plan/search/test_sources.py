@@ -18,9 +18,9 @@ from harness.pipeline.evidence.entities import named_members, own_parties, resol
 from harness.plan.model.requirements import Entity
 from harness.plan.search.answer import (
     _entities,
+    entry_block,
     outcome_from_answer,
     source_of_answer,
-    spec_block_view,
 )
 from harness.plan.search.breakdowns import breakdown_level
 from harness.plan.search.envelope import (
@@ -173,11 +173,19 @@ def test_a_readable_source_is_none_with_a_warning_for_an_unusable_block(
     """A caller naming by the source reads an unusable block, one keeping no `/v2`
     part, as none, logged once, and a usable one as `source_from_spec_block` reads it."""
     part = _definite()
-    block = spec_block_view(part)
+    block = entry_block(part)
     assert readable_source(block) == source_from_spec_block(block)
     with caplog.at_level("WARNING", logger="harness.plan.search.envelope"):
         assert readable_source({"spec_id": SPEC_KENYA, "resolved": {}}) is None
     assert [record.levelname for record in caplog.records] == ["WARNING"]
+
+
+def test_a_block_stored_with_a_second_copy_of_its_part_reads_as_one_without() -> None:
+    """An earlier build stored what the part resolved to a second time, under `resolved`."""
+    block = entry_block(_definite())
+    stored = {**block, "resolved": {"rendered_sentence": "Another sentence", "provider": "x"}}
+
+    assert source_from_spec_block(stored) == source_from_spec_block(block)
 
 
 def test_a_block_carries_its_rows_back_into_the_source() -> None:
@@ -187,7 +195,7 @@ def test_a_block_carries_its_rows_back_into_the_source() -> None:
     ]
     part = _definite()
     block = {
-        **spec_block_view(part),
+        **entry_block(part),
         "_bound_refs": [row.model_dump(mode="json") for row in rows],
     }
 
@@ -197,7 +205,7 @@ def test_a_block_carries_its_rows_back_into_the_source() -> None:
 def test_a_block_holding_bound_refs_by_text_is_not_usable() -> None:
     part = _definite()
     block = {
-        **spec_block_view(part),
+        **entry_block(part),
         "_bound_refs": {"congo": ["country/COD", "country/COG"]},
     }
 
@@ -660,7 +668,7 @@ def test_a_switched_dataset_keeps_the_names_its_origins_parties_had(
     names only itself. A second switch, from the block the first left, does the same."""
     asked = FlowDataset(SPEC_KENYA, "Aid", **origin).pin().block
     # A described part names its parties as asked, whatever words the search had.
-    stored = spec_block_view(FlowDataset(SPEC_OTHER, "Aid", entities=bound).part)
+    stored = entry_block(FlowDataset(SPEC_OTHER, "Aid", entities=bound).part)
     assert asked is not None
     role = "donor" if bound[0]["role"] == "origin" else "recipient"
     entity = Entity(name=name, role=role, members=members)
@@ -689,14 +697,14 @@ def _to_africa_and(africa: list[dict[str, Any]]) -> dict[str, Any]:
     """The block of `_TWO_SETS` with `africa`, names of recipients, for Africa's total."""
     names = [name for name in _TWO_SETS["names"] if name.get("node") != "DACAfrica"]
     recipients = [{"kind": "recipient", "origin": "asked"} | name for name in africa]
-    return spec_block_view({**_TWO_SETS, "names": [*recipients, *names]})
+    return entry_block({**_TWO_SETS, "names": [*recipients, *names]})
 
 
 def test_a_switch_tells_two_sets_on_one_side_apart() -> None:
     """With Africa and the developing countries both on the recipient side, a switch of the
     measure renames neither. A switch of Africa's reading keeps Africa for the parties the
     option binds, and leaves the developing countries' total as it is."""
-    stated = spec_block_view(_TWO_SETS)
+    stated = entry_block(_TWO_SETS)
     measured = with_switched_names(copy.deepcopy(stated), origin=stated)
     assert paired_labels(stated, measured) == {
         "Africa (DAC)": "Africa (DAC)",

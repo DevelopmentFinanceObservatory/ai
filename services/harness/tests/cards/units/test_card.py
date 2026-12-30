@@ -36,7 +36,7 @@ from harness.cards.units import changes, moves, place_options
 from harness.cards.units.card import unit_card
 from harness.cards.units.moves import retitled
 from harness.pipeline.surface.retrieved import Retrieved
-from harness.plan.search.answer import spec_block_view
+from harness.plan.search.answer import entry_block
 from harness.studio.routes.reads import _read_card_change
 from harness.wire.units import (
     CardChanges,
@@ -238,11 +238,11 @@ _FRANCE = _asked("provider", "origin", "country/FRA", "France")
 def _part_block(
     spec_id: str, *names: dict[str, str], years: tuple[int, int] = (1978, 2024)
 ) -> dict[str, Any]:
-    """The block a search keeps (`spec_block_view`) of the route 4 part describing
+    """The block a search keeps (`entry_block`) of the route 4 part describing
     `spec_id` over `years`, naming `names`."""
     part = described_part(spec_id, "Aid", rows=years[1] - years[0] + 1, years=years)
     part["names"] = list(names)
-    return spec_block_view(part)
+    return entry_block(part)
 
 
 # The `/v2` definition dfo-apis stores for `_BASE`: France's aid to Kenya, 2015 to 2023.
@@ -1307,7 +1307,7 @@ def test_a_card_of_one_year_offers_the_years_its_series_hold(
     if held is not None:
         part = with_years_held(part, *held)
     check_body("Coverage", part["coverage"])
-    block = spec_block_view(part)
+    block = entry_block(part)
     card = card_unit.encoded(
         card_unit.UnitCard(spec_id=_BASE, args={}),
         block,
@@ -1348,7 +1348,7 @@ def test_a_narrowed_card_offers_the_years_its_dataset_serves_beyond_the_reported
     outside the offer is refused with the span the offer names."""
     part = with_years_held(described_part(_BASE, "Aid", years=served), 1980, last_held, [1988])
     part["names"] = [_KENYA, _FRANCE]
-    block = spec_block_view(part)
+    block = entry_block(part)
     card = card_unit.encoded(
         card_unit.UnitCard(spec_id=_BASE, args={}),
         block,
@@ -1435,7 +1435,7 @@ def test_the_missing_years_are_those_neither_span_holds(
         ]
     check_body("Coverage", part["coverage"])
 
-    assert changes.years_held(spec_block_view(part)) == years
+    assert changes.years_held(entry_block(part)) == years
 
 
 _PROJECTED = {"kind": "all", "include": ["projected"]}

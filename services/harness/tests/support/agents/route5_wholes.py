@@ -48,7 +48,7 @@ from harness.db import version_1
 from harness.pipeline.surface.tool_surface import ToolCallResult
 from harness.pipeline.translation.discovery.log import load_log
 from harness.plan.search.alternatives import SETTLED_AXES_BLOCK_KEY, DatasetWhole
-from harness.plan.search.answer import spec_block_view
+from harness.plan.search.answer import entry_block
 from harness.plan.search.envelope import ANSWER_ENTRY_KEY, source_from_spec_block
 from harness.plan.search.families import count
 from harness.plan.search.groups import (
@@ -1147,7 +1147,7 @@ def held_part(
     settled (`SETTLED_AXES_BLOCK_KEY`), and `definition`, by
     default the definition route 6 stores for it (`definition_of`)."""
     part = described(block)
-    view = spec_block_view(part)
+    view = entry_block(part)
     for key in (PLANNER_AXES_BLOCK_KEY, SETTLED_AXES_BLOCK_KEY):
         if key in block:
             view[key] = json.loads(json.dumps(block[key]))
@@ -1164,7 +1164,7 @@ def v1_block_source(block: Mapping[str, Any]) -> SelectedSource:
     `block`, a recorded version 1 spec block, with (`described`), holding the
     definition route 6 stores for it (`definition_of`)."""
     part = described(block)
-    return source_from_spec_block(spec_block_view(part), definition=definition_of(block))
+    return source_from_spec_block(entry_block(part), definition=definition_of(block))
 
 
 class CompilesAmong:

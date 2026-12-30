@@ -3,7 +3,7 @@ conversation holding them is converted (`harness.turn.conversation.store.convert
 
 The conversion asks route 5 for the dataset each version 1 identity imports to and
 route 4 to describe it, and keeps the described part's block
-(`harness.plan.search.answer.spec_block_view`) with the old block's record of the
+(`harness.plan.search.answer.entry_block`) with the old block's record of the
 search that served it. `converted_block` builds that block offline: the definition
 `stored_definition` reads off the block, which keeps each role the block leaves open
 as an open role, with the slots its identity binds, under the id `minted_id` gives it, and the part route 4 describes it
@@ -17,7 +17,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from harness.db import version_1
-from harness.plan.search.answer import block_source, spec_block_view
+from harness.plan.search.answer import block_source, entry_block
 from harness.plan.state.plan_slots import PinSource
 from harness.plan.state.standing import SHOWING_KEYS
 from harness.plan.terms.workflow import SelectedSource
@@ -166,7 +166,7 @@ def converted_block(block: Mapping[str, Any]) -> dict[str, Any]:
     block of the part route 4 describes its imported dataset with (`described_part`),
     keeping the old block's record of the search that served it (`SHOWING_KEYS`)."""
     part = described_part(block)
-    converted = spec_block_view(part)
+    converted = entry_block(part)
     for key in SHOWING_KEYS:
         if key in block:
             converted[key] = block[key]

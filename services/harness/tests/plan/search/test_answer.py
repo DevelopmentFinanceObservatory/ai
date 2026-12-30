@@ -16,13 +16,12 @@ from harness.plan.search.answer import (
     block_source,
     bound_rows,
     concept_label,
+    entry_block,
     joined_sources,
     measure_label,
-    offered_block_view,
     outcome_from_answer,
     served_years,
     source_of_answer,
-    spec_block_view,
     words_unread,
 )
 from harness.plan.search.envelope import DiscoveryStatus
@@ -173,7 +172,6 @@ def test_a_part_that_serves_several_sources_names_no_single_one(
     (source,), (block,) = outcome.sources, outcome.blocks
     assert (source.provenance_ref, source.provenance_label) == (None, None)
     assert source.published_tables == "OECD DAC2a and OECD DAC1"
-    assert "provenance" not in block["resolved"]["facets"]
     assert block_dataset(block) == (None, "OECD DAC2a and OECD DAC1")
 
 
@@ -273,17 +271,16 @@ def test_a_definite_part_naming_no_dataset_is_unreadable() -> None:
         outcome_from_answer({**answer, "parts": [part]})
 
 
-def test_a_candidate_s_block_states_only_its_dataset_and_sentence() -> None:
+def test_a_candidate_s_block_is_the_candidate_beside_its_dataset() -> None:
     candidate = {
         "dataset": {"id": "spec_cccccccccccccccccccccccccccccccc"},
         "sentence": "Another reading.",
     }
 
-    block = offered_block_view(candidate)
+    block = entry_block(candidate)
 
     assert block == {
         "spec_id": "spec_cccccccccccccccccccccccccccccccc",
-        "resolved": {"rendered_sentence": "Another reading."},
         ANSWER_ENTRY_KEY: candidate,
     }
 
@@ -354,7 +351,7 @@ def test_a_part_read_back_from_storage_keeps_what_it_states_of_its_dataset() -> 
 
     assert source_of_answer(stored) == source_of_answer(part)
     assert source_of_answer(stored).measure_label == "OECD headline ODA"
-    assert spec_block_view(stored) == spec_block_view(part)
+    assert entry_block(stored) == entry_block(part)
 
 
 def test_what_a_dataset_covers_leaves_out_how_its_flow_is_counted() -> None:

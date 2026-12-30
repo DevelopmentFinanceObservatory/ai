@@ -22,7 +22,7 @@ from harness.pipeline.surface.tool_surface import (
 from harness.plan.model.decisions import Decision, ResolvedBy
 from harness.plan.model.plan import Plan as PlannerPlan
 from harness.plan.model.requirements import AggregateRequirement, DatasetRequirement, Entity
-from harness.plan.search.answer import spec_block_view
+from harness.plan.search.answer import entry_block
 from harness.plan.state.plan_slots import PinSource
 from harness.plan.terms.operations import AggregateOperation, RetrieveOperation, Translation
 from harness.plan.terms.records import GroupBy, Period, Reduction
@@ -237,7 +237,7 @@ def scoped_plan(
     `route5_wholes.described`)."""
     plan = _planner_plan(schemas=schemas)
     part = described({"spec_id": pin, "resolved": {"scope_choices": scope}})
-    source = PinSource(block=spec_block_view(part), answer=part, settled=True)
+    source = PinSource(block=entry_block(part), answer=part, settled=True)
     scoped = scope_choice_decisions({pin: source})[pin]
     return PlannerPlan.model_validate(
         {

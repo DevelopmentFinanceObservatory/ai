@@ -42,7 +42,7 @@ from harness.plan.model.plan import plan_revision
 from harness.plan.model.requirements import DatasetRequirement
 from harness.plan.search import dataset_edit
 from harness.plan.search.alternatives import answered_part
-from harness.plan.search.answer import block_source, outcome_from_answer, spec_block_view
+from harness.plan.search.answer import block_source, entry_block, outcome_from_answer
 from harness.plan.search.dataset_definition import DefinitionNotReadError
 from harness.plan.search.envelope import DiscoveryOutcome, DiscoveryStatus
 from harness.plan.search.scope_choices import PLANNER_AXES_BLOCK_KEY
@@ -196,7 +196,7 @@ def _held(spec_id: str, *, warnings: tuple[str, ...] = ()) -> PinSource:
     held = held_part(_block(spec_id))
     part = {**(held.answer or {})}
     part["alternatives"] = [*part["alternatives"], *_unit_axis(spec_id)]
-    block = spec_block_view(part)
+    block = entry_block(part)
     if PLANNER_AXES_BLOCK_KEY in (held.block or {}):
         block[PLANNER_AXES_BLOCK_KEY] = (held.block or {})[PLANNER_AXES_BLOCK_KEY]
     return held.model_copy(
@@ -788,7 +788,7 @@ def test_a_comparison_whose_other_input_carries_no_choice_reads_no_candidate(
         ctx.state,
         {
             **shown,
-            _IDRC: shown[_IDRC].model_copy(update={"answer": part, "block": spec_block_view(part)}),
+            _IDRC: shown[_IDRC].model_copy(update={"answer": part, "block": entry_block(part)}),
         },
     )
     comparison = {
@@ -1009,7 +1009,6 @@ def test_a_shown_candidate_reads_the_scope_of_a_block_that_says_more_and_keeps_i
     held = held_sources(state)[FOUND]
 
     assert held.block is not None
-    assert held.block["resolved"] == better["resolved"]
     assert answered_part(held.block) == answered_part(better)
     assert SCOPE_UNREAD_BLOCK_KEY not in held.block
     assert (held.warnings, held.block["_bound_refs"]) == (("default_not_declared",), [])

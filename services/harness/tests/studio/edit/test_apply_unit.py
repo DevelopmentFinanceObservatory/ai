@@ -65,6 +65,7 @@ from harness.pipeline.surface.tool_surface import (
     ToolSurfaceUnavailableError,
 )
 from harness.plan.search.dataset_definition import definition_role, read_dataset_definition
+from harness.plan.search.envelope import ANSWER_ENTRY_KEY
 from harness.plan.state.plan_slots import WindowedPin
 from harness.settings import Settings
 from harness.studio.edit import decide, gate
@@ -3376,9 +3377,8 @@ def _places_only() -> tuple[ConversationState, dict[str, Any], CardLineage]:
     """A conversation holding card `cmp_1` on `_REF`, of a spec that converts
     into no other unit and states no years it holds, with the card it wrote:
     the card offers only its places. Its entry keeps its `UnitCard`."""
-    block = copy.deepcopy(spec_block())
-    for key in ("price_bases", "unit_conversion", "years_with_data", "download", "coverage"):
-        block["resolved"].pop(key, None)
+    block = copy.deepcopy(spec_block(converts=False))
+    del block[ANSWER_ENTRY_KEY]["coverage"]
     written = written_component("cmp_1", REF, TITLE)
     component, lineage = written["component"], written[CARD_LINEAGE_KEY]
     component["fact_summary"].pop("window", None)

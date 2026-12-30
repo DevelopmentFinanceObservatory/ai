@@ -94,7 +94,7 @@ from harness.plan.model.requirements import (
     Unit,
     WholeOf,
 )
-from harness.plan.search.answer import elected_measure_of, source_of_answer, spec_block_view
+from harness.plan.search.answer import elected_measure_of, entry_block, source_of_answer
 from harness.plan.search.envelope import source_from_spec_block
 from harness.plan.terms.operations import (
     AggregateOperation,
@@ -3912,7 +3912,7 @@ def _v2_view(block: dict[str, Any]) -> dict[str, Any]:
     part = described(block)
     label = block["resolved"]["shape"]["label"]
     part["names"].append({"kind": "measure", "label": label, "origin": "served"})
-    return spec_block_view(part)
+    return entry_block(part)
 
 
 @pytest.mark.parametrize("derived", [True, False], ids=["whole-answer", "other-answer"])
@@ -4985,7 +4985,7 @@ _MOVED_PART = {
             id="a-stored-source-stating-its-concept",
         ),
         pytest.param(
-            source_from_spec_block(spec_block_view(_MOVED_PART)),
+            source_from_spec_block(entry_block(_MOVED_PART)),
             _RECORDED_SECTOR_LABEL,
             id="a-v2-part",
         ),

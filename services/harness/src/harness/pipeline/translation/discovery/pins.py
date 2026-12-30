@@ -9,7 +9,7 @@ from typing import Any
 from harness.pipeline.translation.discovery.deadline import DefinitionNotResolvedError
 from harness.pipeline.translation.discovery.log import DiscoveryLog
 from harness.plan.model.requirements import AlignedInput
-from harness.plan.search.answer import dataset_id, spec_block_view
+from harness.plan.search.answer import dataset_id, entry_block
 from harness.plan.search.dataset_definition import engine_reason
 from harness.plan.search.groups import mapping
 from harness.plan.state.plan_slots import (
@@ -65,8 +65,8 @@ class PartNotResolvedError(Exception):
 
 def resolved_spec(part: Mapping[str, Any], *, spec_id: str | None = None) -> dict[str, Any]:
     """The block of `part`, a route 4 part `resolve_definition` returns, when it
-    describes one dataset: its spec block view (`harness.plan.search.answer.spec_block_view`),
-    keeping the part whole, as a `/v2` search part's block is held.
+    describes one dataset: the part whole, held as a search part's block is
+    (`harness.plan.search.answer.entry_block`).
 
     `spec_id` is the dataset a describe asked for, which the part must name; `None`
     for an edit, whose dataset dfo-apis names.
@@ -84,7 +84,7 @@ def resolved_spec(part: Mapping[str, Any], *, spec_id: str | None = None) -> dic
         raise PartNotResolvedError(PartFault.NO_DEFINITION, part=part)
     if spec_id is not None and answered != spec_id:
         raise PartNotResolvedError(PartFault.ANOTHER_DATASET, part=part, answered=answered)
-    return spec_block_view(part)
+    return entry_block(part)
 
 
 def engine_refusal(error: DefinitionNotResolvedError | PartNotResolvedError) -> str | None:

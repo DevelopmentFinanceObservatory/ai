@@ -170,7 +170,7 @@ from harness.plan.search.answer import (
     answer_exact_codes,
     block_source,
     dataset_id,
-    spec_block_view,
+    entry_block,
 )
 from harness.plan.search.dataset_definition import PartRecords
 from harness.plan.search.dataset_edit import (
@@ -694,7 +694,7 @@ async def _edited(
     (summary,) = digest.get("part_digests") or [{}]
     summary["variable"] = target.reading.text
     summary["choice_base"] = _choice_base(target.reading)
-    origin = target.block or own_block(state, target.dataset) or spec_block_view(target.part)
+    origin = target.block or own_block(state, target.dataset) or entry_block(target.part)
     _keep_names(digest, origin=origin)
     mark_settled_axes(digest, settled_after_edit(before, moved=(axis,)))
     settled = target.reading.planner_axes if target.block is None else planner_axes(target.block)

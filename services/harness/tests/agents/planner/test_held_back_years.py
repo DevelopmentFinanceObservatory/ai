@@ -40,7 +40,7 @@ from harness.plan.model.requirements import (
     EvidenceRequirement,
     GrowthRequirement,
 )
-from harness.plan.search.answer import spec_block_view
+from harness.plan.search.answer import entry_block
 from harness.plan.search.scope_choices import PLANNER_AXES_BLOCK_KEY
 from harness.plan.state.held_plan import load_plan
 from harness.plan.state.plan_slots import (
@@ -121,7 +121,7 @@ def _holding_back(pin: PinSource, held_back: Sequence[dict[str, Any]]) -> PinSou
         for run in held_back
     ]
     part["coverage"] = {**(part.get("coverage") or {}), "held_back_runs": runs}
-    block = spec_block_view(part)
+    block = entry_block(part)
     for key in (PLANNER_AXES_BLOCK_KEY, "_bound_refs"):
         if key in (pin.block or {}):
             block[key] = (pin.block or {})[key]

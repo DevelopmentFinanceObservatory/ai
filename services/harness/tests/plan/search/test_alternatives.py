@@ -15,7 +15,7 @@ from harness.plan.search.alternatives import (
     part_alternatives,
     stated_drops,
 )
-from harness.plan.search.answer import spec_block_view
+from harness.plan.search.answer import entry_block
 
 _ANSWERS = Path(__file__).parents[2] / "fixtures" / "answers_v2"
 
@@ -70,7 +70,7 @@ def test_an_option_folded_readings_list_twice_is_read_once() -> None:
 def test_a_block_of_a_v2_part_keeps_the_part_and_a_resolve_block_none() -> None:
     part = _part("choose-part-by-mention.exchanges_1")
 
-    assert answered_part(spec_block_view(part)) == part
+    assert answered_part(entry_block(part)) == part
     assert answered_part({"spec_id": part["dataset"]["id"], "resolved": {}}) is None
 
 

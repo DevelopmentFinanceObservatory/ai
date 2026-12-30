@@ -12,7 +12,7 @@ from typing import Any
 
 import pytest
 from harness.cards.units.price_decisions import merged_decisions, part_key
-from harness.plan.search.answer import spec_block_view
+from harness.plan.search.answer import entry_block
 from testkit import identity_v2
 from testkit.harness.data_mcp_definitions import described_part
 
@@ -38,7 +38,7 @@ def _v2_view(dataset: str) -> dict[str, Any]:
             "origin": "asked",
         }
     ]
-    return spec_block_view(part)
+    return entry_block(part)
 
 
 def test_window_copies_of_a_v2_measure_key_as_one_part() -> None:

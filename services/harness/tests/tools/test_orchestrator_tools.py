@@ -94,7 +94,7 @@ from harness.plan.model.asks import AskBreakdown
 from harness.plan.model.plan import Plan, plan_revision
 from harness.plan.model.requirements import MAX_PLAN_ASKS, DatasetRequirement
 from harness.plan.model.text import MAX_ASK_CHARS
-from harness.plan.search.answer import spec_block_view
+from harness.plan.search.answer import entry_block
 from harness.plan.search.envelope import ANSWER_ENTRY_KEY, source_from_spec_block
 from harness.plan.state.held_plan import save_plan
 from harness.plan.state.plan_slots import (
@@ -302,8 +302,8 @@ SPEC_AID = "spec_" + "a" * 32
 
 
 def _block_of(part: dict[str, Any]) -> dict[str, Any]:
-    """The spec block a search keeps of the `/v2` part `part` (`spec_block_view`)."""
-    return spec_block_view(part)
+    """The spec block a search keeps of the `/v2` part `part` (`entry_block`)."""
+    return entry_block(part)
 
 
 # The spec block of a `/v2` part that `harness.plan.search.envelope.source_from_spec_block`
@@ -1811,7 +1811,7 @@ def _role_open_block(
             for run in held_back
         ]
         part["coverage"] = {**part.get("coverage", {}), "held_back_runs": runs}
-    return spec_block_view(part)
+    return entry_block(part)
 
 
 def _copying(**held: Mapping[str, Any]) -> _UnitSearch:
@@ -1931,7 +1931,7 @@ def _v2_block(spec_id: str) -> dict[str, Any]:
     )
     (part,) = answer["parts"]
     part = {**part, "dataset": {**part["dataset"], "id": spec_id}}
-    return spec_block_view(part)
+    return entry_block(part)
 
 
 def _v2_definitions(
@@ -9101,7 +9101,7 @@ async def test_a_refusal_on_another_limit_is_relayed_as_the_platform_gave_it(
 
 
 # US total ODA's `/v2` part as the readers that read blocks hold it.
-_US_TOTAL = spec_block_view(us_total_part(_US_TOTAL_ID))
+_US_TOTAL = entry_block(us_total_part(_US_TOTAL_ID))
 
 
 def _hold_us_bilateral(search: _UnitSearch) -> str:

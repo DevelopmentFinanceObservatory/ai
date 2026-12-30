@@ -10,13 +10,9 @@ entity or source its refusal offers (`ambiguous_entity_readings`,
 `ambiguous_source_readings`). `words_unread`
 and `served_years` read a part's refusal and coverage.
 
-`spec_block_view` puts a `/v2` part, and `offered_block_view` a candidate or
-alternative it offers, in the resolve envelope's block shape
-for the readers of stored blocks (the orchestrator's searches, fetch, pins and cards)
-until they read the part itself. It copies only what the answer states and keeps the
-`/v2` entry whole under `ANSWER_ENTRY_KEY`; every member of the block the answer has
-no counterpart for, `definition.identity` and the scope choices among them, is left
-out, which those readers read as unknown.
+`entry_block` holds a part, or an entry it offers, as the stored turn state keeps one
+(the orchestrator's searches, fetch, pins and cards): whole, under `ANSWER_ENTRY_KEY`,
+beside the dataset it names.
 """
 
 from __future__ import annotations
@@ -693,70 +689,15 @@ def elected_measure_of(part: Mapping[str, object]) -> ElectedMeasure | None:
     return ElectedMeasure(label=label, alternatives=measure_alternatives(part))
 
 
-def spec_block_view(part: Mapping[str, object]) -> dict[str, Any]:
-    """`part`, an answered `/v2` part, in the resolve envelope's spec block shape, for
-    the readers that read blocks.
-
-    The block holds the dataset id as `spec_id`, the sentence as
-    `resolved.rendered_sentence`, the part's coverage (`kind`, the served years as
-    `window`, and `has_data` from its row count), its members' count, its parties and
-    places, unit and source from its names, and the sources it was asked for or to leave
-    out under `_resolved_sources`. `part` is kept whole under `ANSWER_ENTRY_KEY`.
-    """
-    block = _block_view(part, _part_facts(part))
-    if mentions := source_mentions(part):
+def entry_block(entry: Mapping[str, object]) -> dict[str, Any]:
+    """`entry`, an answered `/v2` part or a candidate or alternative one offers, as the
+    turn state holds it: its dataset id as `spec_id` and `entry` whole under
+    `ANSWER_ENTRY_KEY`, with the sources a part was asked for or to leave out under
+    `_resolved_sources`."""
+    block: dict[str, Any] = {"spec_id": dataset_id(entry), ANSWER_ENTRY_KEY: dict(entry)}
+    if mentions := source_mentions(entry):
         block["_resolved_sources"] = mentions
     return block
-
-
-def offered_block_view(entry: Mapping[str, object]) -> dict[str, Any]:
-    """`entry`, a candidate or alternative a `/v2` part offers, in the resolve envelope's
-    spec block shape: the dataset id as `spec_id` and the sentence as
-    `resolved.rendered_sentence`, the only things an offered entry states, with `entry`
-    kept whole under `ANSWER_ENTRY_KEY`."""
-    return _block_view(entry, {})
-
-
-def _block_view(entry: Mapping[str, object], facts: Mapping[str, Any]) -> dict[str, Any]:
-    """`entry` in the resolve envelope's spec block shape, its `resolved` holding the
-    sentence and then `facts`."""
-    resolved: dict[str, Any] = {}
-    if sentence := entry_sentence(entry):
-        resolved["rendered_sentence"] = sentence
-    resolved.update(facts)
-    return {"spec_id": dataset_id(entry), "resolved": resolved, ANSWER_ENTRY_KEY: dict(entry)}
-
-
-def _part_facts(part: Mapping[str, object]) -> dict[str, Any]:
-    """What a `/v2` part states of its own dataset, under the resolve envelope's keys."""
-    facts: dict[str, Any] = {}
-    coverage = mapping(part.get("coverage"))
-    if coverage:
-        read: dict[str, Any] = {}
-        if kind := text(coverage.get("kind")):
-            read["kind"] = kind
-        start, end = coverage.get("from"), coverage.get("to")
-        if whole(start) and whole(end):
-            read["window"] = {"start_year": start, "end_year": end}
-        if whole(rows := coverage.get("rows")):
-            read["has_data"] = rows > 0
-        facts["coverage"] = read
-    members = mapping(part.get("members"))
-    if whole(member_count := members.get("count")):
-        facts["stat_vars"] = {
-            "member_count": member_count,
-            "member_count_exact": members.get("exact") is not False,
-        }
-    if entities := _entities(part):
-        facts["entities"] = entities
-    facets = {
-        key: facet
-        for key, kind in (("unit", "unit"), ("provenance", "source"))
-        if (facet := named_facet(part, kind)) is not None
-    }
-    if facets:
-        facts["facets"] = facets
-    return facts
 
 
 def whole(value: object) -> TypeIs[int]:
@@ -789,8 +730,7 @@ def outcome_from_answer(
 
     A `definite` part is one source, a `candidates` part one per candidate and a
     `no_data` part one per nearest alternative, each read from the answer
-    (`source_of_answer`, `source_of_offered_entry`), beside its block
-    (`spec_block_view`, `offered_block_view`) for the readers that read blocks. A
+    (`source_of_answer`, `source_of_offered_entry`), beside its block (`entry_block`). A
     `no_data` or `unsupported` part's refusal code is the outcome's `reason` (`no_data`
     only), its detail the outcome's `detail`, and why it has no series the outcome's `gap`
     (`answered_gap`, `no_data` only). Each warning names the dataset it is about
@@ -842,10 +782,10 @@ def outcome_from_answer(
             sent_sources=sequence(asked.get("sources")),
         )
         read: tuple[SelectedSource, ...] = (source,)
-        blocks: tuple[dict[str, Any], ...] = (_with_asked(spec_block_view(part), source),)
+        blocks: tuple[dict[str, Any], ...] = (_with_asked(entry_block(part), source),)
     else:
         read = tuple(source_of_offered_entry(entry) for entry in offered)
-        blocks = tuple(offered_block_view(entry) for entry in offered)
+        blocks = tuple(entry_block(entry) for entry in offered)
     refusal = mapping(part.get("refusal"))
     code = text(refusal.get("code"))
     no_data = status is DiscoveryStatus.NO_DATA

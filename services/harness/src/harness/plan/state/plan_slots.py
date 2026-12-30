@@ -617,7 +617,7 @@ class WindowedPin(StrictModel):
     The copy is the dataset dfo-apis' route 5 stores for the edit setting the window of
     `windowed_from` (`dataset_window`): `spec_id` is its id, `identity` the definition
     dfo-apis stores for it, and `block` the spec block of the route 4 answer describing
-    it (`harness.plan.search.answer.spec_block_view`), from which discovery reads its
+    it (`harness.plan.search.answer.entry_block`), from which discovery reads its
     source with no further call. The window is the requirement's period, or a range
     with no end year for a requirement stating `period_end_open`.
 

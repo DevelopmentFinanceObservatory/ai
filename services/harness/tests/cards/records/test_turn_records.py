@@ -45,7 +45,7 @@ from harness.plan.model.plan import Plan, plan_revision
 from harness.plan.model.requirements import AskAnswer, Decline, UnsupportedOperation
 from harness.plan.model.text import CUT_MARKER
 from harness.plan.search.alternatives import PartAlternatives
-from harness.plan.search.answer import spec_block_view
+from harness.plan.search.answer import entry_block
 from harness.plan.search.dataset_definition import held_currency_map
 from harness.plan.state.plan_slots import RefusedSpec
 from harness.wire.units import UnitChoice, UnitPrices
@@ -691,7 +691,7 @@ def test_a_reading_keeps_and_renders_the_years_its_read_held_back() -> None:
         "dataset": {"id": "spec_ids", "href": "/v2/datasets/spec_ids"},
         "coverage": {"kind": "bare", "held_back_runs": runs},
     }
-    block = spec_block_view(part)
+    block = entry_block(part)
 
     reading = SearchReading.from_part(
         {"variable": "debt service", "status": "definite", "spec_id": "spec_ids"}
@@ -707,7 +707,7 @@ def test_a_reading_keeps_and_renders_the_years_its_read_held_back() -> None:
         "   coverage bare; held: 2025 partial, left out; held: 2026-2030 projected, served"
     )
     unheld = {**part, "coverage": {"kind": "bare"}}
-    assert "held_back" not in reading_facts(spec_block_view(unheld))
+    assert "held_back" not in reading_facts(entry_block(unheld))
 
 
 def test_a_reading_keeps_its_parts_scope_choices_and_a_reading_without_stores_no_key() -> None:
@@ -735,7 +735,7 @@ def _source_block(spec_id: str, source: str) -> dict[str, Any]:
         "dataset": {"id": spec_id, "href": f"/v2/datasets/{spec_id}"},
         "names": [{"kind": "source", "node": "dc/base/OECD_DAC1", "label": source}],
     }
-    return spec_block_view(part)
+    return entry_block(part)
 
 
 @pytest.mark.parametrize(
@@ -1936,7 +1936,7 @@ def test_the_recorded_trend_block_is_one_whose_prices_are_open() -> None:
     several years, asks its prices in the "unit" form."""
     (part,) = json.loads(_UNIT_ROWS.read_text())["parts"]
 
-    assert prices_form(spec_block_view(part), window=_TREND) == "unit"
+    assert prices_form(entry_block(part), window=_TREND) == "unit"
 
 
 _COUNTS = [CandidateReading(spec_id=f"spec_{n}", label=f"count {n}") for n in "ab"]

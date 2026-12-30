@@ -200,7 +200,7 @@ from harness.plan.search.alternatives import (
     answered_part,
     part_alternatives,
 )
-from harness.plan.search.answer import block_source, outcome_from_answer, spec_block_view
+from harness.plan.search.answer import block_source, entry_block, outcome_from_answer
 from harness.plan.search.envelope import (
     ANSWER_ENTRY_KEY,
     PROVIDER_ACCOUNT,
@@ -10609,7 +10609,7 @@ async def test_a_warning_stating_no_code_reads_the_same_on_both_pin_source_paths
     stored = _pin_sources(
         [SearchReading.model_validate({"text": "t", "status": "definite", "spec_id": spec_id})],
         [spec_id],
-        blocks={spec_id: spec_block_view(part)},
+        blocks={spec_id: entry_block(part)},
         earlier=set(),
         warnings={spec_id: warnings},
     )

@@ -164,7 +164,7 @@ def source_from_spec_block(
     block: Mapping[str, object], *, definition: Mapping[str, Any] | None = None
 ) -> SelectedSource:
     """The source `block`, a held spec block, states: the `/v2` entry it keeps under
-    `ANSWER_ENTRY_KEY` (`harness.plan.search.answer.spec_block_view`), read as
+    `ANSWER_ENTRY_KEY` (`harness.plan.search.answer.entry_block`), read as
     `harness.plan.search.answer.source_of_answer` reads a part, with what it states of
     its own dataset, and `harness.plan.search.answer.source_of_offered_entry` a
     candidate or alternative, with its dataset and sentence.

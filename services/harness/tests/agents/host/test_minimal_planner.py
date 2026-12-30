@@ -87,7 +87,7 @@ from harness.plan.model.decisions import DecisionFixes, PlanStatus, ResolvedBy
 from harness.plan.model.phrasing import CONSTANT_PRICES, CURRENT_PRICES
 from harness.plan.model.plan import DecisionPick, Plan
 from harness.plan.model.requirements import UnsupportedOperation
-from harness.plan.search.answer import spec_block_view
+from harness.plan.search.answer import entry_block
 from harness.plan.state.held_plan import decision_pick as held_pick
 from harness.plan.state.held_plan import load_plan, save_plan
 from harness.plan.state.plan_slots import (
@@ -2531,12 +2531,12 @@ def _reading(block: Mapping[str, Any], words: str) -> dict[str, Any]:
 
 def _searched(block: Mapping[str, Any]) -> dict[str, Any]:
     """The state the turn's search answering `block`'s dataset leaves: its part's block
-    (`spec_block_view` of `stated_drop_part`) and the definition dfo-apis stores for its
+    (`entry_block` of `stated_drop_part`) and the definition dfo-apis stores for its
     dataset, which holds the unit its identity's request states."""
     part = stated_drop_part(block)
     unit = block["definition"]["identity"]["facets"]["unit"]["request"]
     return {
-        ORCHESTRATOR_SPECS_KEY: {block["spec_id"]: spec_block_view(part)},
+        ORCHESTRATOR_SPECS_KEY: {block["spec_id"]: entry_block(part)},
         ORCHESTRATOR_DEFINITIONS_KEY: {block["spec_id"]: definition_of(block) | {"unit": unit}},
     }
 
