@@ -1,4 +1,5 @@
-"""The years, counts and dates a reply may quote from a dataset's own record.
+"""What a reply may quote that no frame carries: the years, counts and dates of a
+dataset's own record, and the values a drawn calculation took in.
 
 The stream shows a `sources` read as one line cut to a fixed length
 (`harness.studio.translate.details.sources_detail`), and leaves out the dates a dataset's
@@ -17,7 +18,12 @@ which numbers of the reply are facts of the dataset it was naming:
 the note states, anywhere in the reply, or a count followed by the word that follows
 it there.
 
-Each answers with positions in the message, so a year or date that is true of one
+A card of a calculation carries its result alone, and the reply can state the amounts
+behind it: the two a share was divided from, the two ends of a growth.
+`read_turn_facts` reads those too (`SourceFacts.operands`), from the versions of the
+datasets the card names.
+
+`quoted` and `noted` answer with positions in the message, so a year or date that is true of one
 dataset grounds nowhere else.
 """
 
@@ -26,13 +32,19 @@ from __future__ import annotations
 import calendar
 import re
 from collections.abc import Iterable, Iterator, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 
+from common.materialisation.records.record_lookup import record_lookup_client
+from common.reading.share_amounts import stated_amounts
 from data_mcp.server import mcp
 from fastmcp import Client
 
 SOURCES = "sources"
+
+# The most series a dataset may hold for its values to count as a calculation's operands.
+# Past it, some value would lie near any number a reply invents.
+_MAX_OPERAND_SERIES = 4
 
 # A dataset's line in the catalogue: `- label [ref] (years; cadence; licence) -- text`.
 _CATALOGUE_LINE = re.compile(
@@ -84,11 +96,12 @@ _ACRONYM = re.compile(r"(?=(?:.*[A-Z]){2})[\w-]+")
 class SourceFacts:
     """What the `sources` reads of one turn state, by dataset label. `unread` is what a
     documentation read shows of a dataset the catalogue does not list, whose dates are
-    then missing."""
+    then missing. `operands` are the values the calculations its cards draw took in."""
 
     years: Mapping[str, frozenset[int]] = field(default_factory=dict)
     dates: Mapping[str, frozenset[Day]] = field(default_factory=dict)
     unread: tuple[str, ...] = ()
+    operands: frozenset[float] = frozenset()
 
 
 def _dates(text: str) -> Iterator[tuple[re.Match[str], Day]]:
@@ -157,9 +170,64 @@ def _documented(detail: str) -> str | None:
     return label if coverage or not listed else None
 
 
+def _calculation_versions(turn: Iterable[Mapping[str, Any]]) -> set[tuple[str, str]]:
+    """The dataset and version ids of each calculation a card of `turn` draws, and of the
+    datasets it was made from. A card that names none draws no calculation."""
+    versions: set[tuple[str, str]] = set()
+    for frame in turn:
+        if frame.get("event") not in ("component.created", "component.revised"):
+            continue
+        inputs = ((frame.get("description") or {}).get("cite") or {}).get("inputs")
+        if not inputs:
+            continue
+        drawn = ((frame.get("payload") or {}).get("provenance") or {}).get("inputs") or ()
+        versions |= {(one["id"], one["content_version"]) for one in inputs}
+        versions |= {(one["spec_id"], one["content_version"]) for one in drawn}
+    return versions
+
+
+async def _version_facts(versions: Iterable[tuple[str, str]]) -> list[dict[str, Any]]:
+    async with Client(mcp):
+        apis = record_lookup_client()
+        assert apis is not None  # data-mcp installs it while it serves
+        return [
+            await apis.read_dataset_version(dataset_id=dataset, content_version=version)
+            for dataset, version in versions
+        ]
+
+
+def operand_values(facts: Mapping[str, Any]) -> set[float]:
+    """The magnitudes a calculation took in, as one version's `facts` state them: the two
+    amounts of each share at the first and last period of a share, else the first and last
+    value of each series. Empty for a version of more than `_MAX_OPERAND_SERIES` series."""
+    series = facts.get("series") or ()
+    if not 0 < facts.get("series_total", len(series)) <= _MAX_OPERAND_SERIES:
+        return set()
+    if amounts := stated_amounts(facts):
+        periods = [row.period for row in amounts.rows]
+        ends = {min(periods, default=None), max(periods, default=None)}
+        return {
+            abs(value) for row in amounts.rows if row.period in ends for value in row.amounts or ()
+        }
+    return {
+        abs(float(one[end]["value"]))
+        for one in series
+        for end in ("first", "latest")
+        if (one.get(end) or {}).get("value") is not None
+    }
+
+
 async def read_turn_facts(turn: Sequence[Mapping[str, Any]]) -> SourceFacts:
-    """What the `sources` calls of `turn` answered, read again from the dfo-apis
-    at `DFO_APIS_URL`; empty for a turn that made none. A detail names a dataset by its
+    """What the `sources` calls of `turn` answered and what the calculations its cards draw
+    took in, read again from the dfo-apis at `DFO_APIS_URL`; empty for a turn with neither."""
+    versions = _calculation_versions(turn)
+    read = await _version_facts(sorted(versions)) if versions else []
+    operands = frozenset(value for facts in read for value in operand_values(facts))
+    return replace(await _read_sources(turn), operands=operands)
+
+
+async def _read_sources(turn: Sequence[Mapping[str, Any]]) -> SourceFacts:
+    """What the `sources` calls of `turn` answered. A detail names a dataset by its
     label, so the documentation of every dataset under that label is read."""
     details = _sources_details(turn)
     if not details:

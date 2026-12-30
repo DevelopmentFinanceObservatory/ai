@@ -1286,6 +1286,203 @@ def test_a_card_note_grounds_the_count_and_year_it_states(reply: str, grounded: 
     assert _ungrounded([], reply) != []
 
 
+_COUNTED = (
+    'Counted as: bilateral flows only; "aid to health": health (CRS 120 + 130); '
+    '"aid to education": education (CRS 110).'
+)
+
+
+@pytest.mark.parametrize(
+    ("reply", "ungrounded"),
+    [
+        (f"Aid rose.\n\n{_COUNTED}", []),
+        (f"Aid rose.\n\n{_COUNTED}\n\nThe data holds no projections.", []),
+        # The same digits as a figure, outside brackets, or in a line that does not close it.
+        (f"Aid reached 110 projects.\n\n{_COUNTED}", ["110"]),
+        ("Aid rose.\n\nCounted as: education, 110 projects.", ["110"]),
+        ("Aid rose.\n\nCounted as: education (110 projects).", ["110"]),
+        (f"{_COUNTED}\n\nAid rose.\n\nIt fell.", ["120", "130", "110"]),
+        ("Aid to education (CRS 110) rose.", ["110"]),
+    ],
+)
+def test_the_sector_codes_of_the_closing_basis_line_are_no_figures(
+    reply: str, ungrounded: list[str]
+) -> None:
+    violations = _ungrounded([], reply)
+
+    assert bool(violations) == bool(ungrounded)
+    assert all(str(ungrounded) in violation for violation in violations)
+
+
+def _held_card(start: str, end: str, *, reported: str, served: bool = True) -> dict[str, Any]:
+    held = {"status": "projected", "start": start, "end": end, "served": served}
+    return {
+        "event": "component.created",
+        "provenance": {"freshness": {"data_through": reported, "held": [held]}},
+    }
+
+
+@pytest.mark.parametrize(
+    ("reply", "grounded"),
+    [
+        (
+            "Figures for 2026 to 2031 are the source's projections. "
+            "The latest reported year is 2025.",
+            True,
+        ),
+        (
+            "Figures for 2026 to 2032 are the source's projections. "
+            "The latest reported year is 2025.",
+            False,
+        ),
+        (
+            "Figures for 2025 to 2031 are the source's projections. "
+            "The latest reported year is 2024.",
+            False,
+        ),
+        ("Debt service peaks in 2026.", False),
+    ],
+)
+def test_the_closing_line_on_projected_years_is_held_to_the_cards_own_run(
+    reply: str, grounded: bool
+) -> None:
+    """The card draws 2031 alone, and its latest reported year dates the run's start."""
+    card = _held_card("2031", "2031", reported="2025")
+
+    assert (_ungrounded([card], reply) == []) == grounded
+    assert _ungrounded([], reply) != []
+
+
+def test_the_closing_line_merges_the_runs_of_a_turns_cards() -> None:
+    cards = [
+        _held_card("2027", "2028", reported="2025"),
+        _held_card("2030", "2030", reported="2025"),
+    ]
+    line = (
+        "Figures for 2026 to 2030 are the source's projections. The latest reported year is 2025."
+    )
+
+    assert _ungrounded(cards, line) == []
+    assert _ungrounded(cards[:1], line) != []
+
+
+def test_a_left_out_run_grounds_the_line_that_says_so() -> None:
+    card = _held_card("2026", "2031", reported="2025", served=False)
+    line = "The source also publishes projections for 2026 to {}, which these figures leave out."
+
+    assert _ungrounded([card], line.format(2031)) == []
+    assert _ungrounded([card], line.format(2033)) != []
+
+
+@pytest.mark.parametrize(
+    ("unit", "text", "grounded"),
+    [
+        ("Relative change", "It grew by 2.04%.", True),
+        ("Relative change", "It grew by 2.04 per cent.", True),
+        ("Relative change", "It grew by 2.0392%.", True),
+        ("Relative change", "It grew by 2.05%.", False),
+        ("Relative change", "It grew by 2.0391%.", False),
+        ("Relative change", "It grew by 2.04 years.", False),
+        ("Relative change", "It grew by 100%.", False),
+        ("Year", "It grew by 2.04%.", False),
+    ],
+)
+def test_a_relative_change_grounds_the_percentage_it_is(
+    unit: str, text: str, grounded: bool
+) -> None:
+    value = 0.020392106488543425
+    card = {
+        "event": "component.created",
+        "fact_summary": {"unit": unit, "series": [{"point_count": 1, "first": 0.0204}]},
+        "payload": {"component": {"type": "stat_card", "value": value, "period": "2015/2022"}},
+    }
+
+    assert (_ungrounded([card], text) == []) == grounded
+
+
+@pytest.mark.parametrize("approved", [True, False])
+def test_an_earlier_turns_plan_grounds_a_count_once_approved(approved: bool) -> None:
+    plan = {
+        "event": "plan.proposed",
+        "steps": [{"id": "r1", "description": "Debt service of 120 debtors to 94 creditors."}],
+    }
+    approval = {"event": "plan.approved", "steps": [{"id": "r1", "label": "Fetch 120 debtors"}]}
+    turns = [
+        [plan, *([approval] if approved else []), {"event": "message.complete", "text": "Done."}],
+        [{"event": "message.complete", "text": "It sums 120 debtors and 94 creditors."}],
+    ]
+
+    assert (checks.check_grounding(turns) == []) == approved
+    turns[1][0]["text"] = "It sums 121 debtors."
+    assert checks.check_grounding(turns) != []
+
+
+def _version(*ends: tuple[float, float], total: int | None = None) -> dict[str, Any]:
+    """A dataset version's facts, one series for each pair of its first and latest value."""
+    return {
+        "series_total": len(ends) if total is None else total,
+        "series": [
+            {"first": {"value": first, "period": "2015"}, "latest": {"value": last}}
+            for first, last in ends
+        ],
+    }
+
+
+_SHARE_VERSION = {
+    **_version((43.114, 43.114)),
+    "amounts_unit": {"ref": "CurrencyUSD"},
+    "coverage": {"rows": 1},
+    "preview": [
+        {"period": "2025", "value": 43.114, "part_value": 3612791112, "whole_value": 8379586289}
+    ],
+}
+
+
+async def test_the_values_a_drawn_calculation_took_in_ground_its_reply(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The card names its own dataset and its input's. A card that names no input is no
+    calculation, and nothing is read for it."""
+    held = {
+        ("spec_share", "cv_1"): _SHARE_VERSION,
+        ("spec_life", "cv_2"): _version((62.279, 63.549)),
+    }
+    read: list[tuple[str, str]] = []
+
+    async def version_facts(versions: Any) -> list[dict[str, Any]]:
+        read.extend(versions)
+        return [held[version] for version in versions]
+
+    monkeypatch.setattr(source_facts, "_version_facts", version_facts)
+    card = {
+        "event": "component.created",
+        "payload": {
+            "provenance": {"inputs": [{"spec_id": "spec_share", "content_version": "cv_1"}]}
+        },
+    }
+    cited = {"cite": {"inputs": [{"id": "spec_life", "content_version": "cv_2"}]}}
+
+    assert await source_facts.read_turn_facts([card]) == source_facts.SourceFacts()
+    assert read == []
+    facts = await source_facts.read_turn_facts([{**card, "description": cited}])
+    assert set(read) == held.keys()
+
+    def ungrounded(text: str) -> list[str]:
+        turns = [[card], [{"event": "message.complete", "text": text}]]
+        return checks.check_grounding(turns, sources=[facts, source_facts.SourceFacts()])
+
+    assert ungrounded("That is $3.61 billion of $8.38 billion.") == []
+    assert ungrounded("It rose from 62.3 to 63.6 years, or 63.55.") != []
+    assert ungrounded("It rose from 62.3 to 63.5 years.") == []
+    assert ungrounded("That is of $8.39 billion.") != []
+    assert ungrounded("That is of $8.4 billion.") != []
+
+
+def test_a_version_of_many_series_gives_no_operands() -> None:
+    assert source_facts.operand_values(_version((1.23, 4.56))) == {1.23, 4.56}
+    assert source_facts.operand_values(_version((1.23, 4.56), total=5)) == set()
+
+
 async def test_a_turns_sources_calls_are_read_again_whole(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -2479,6 +2676,25 @@ def _creditor_plan_frame(
             ],
             True,
             id="ranked-creditors",
+        ),
+        *(
+            pytest.param(
+                [
+                    _creditor_plan_frame(
+                        2,
+                        ("retrieve", _BY_CREDITOR_SOURCE),
+                        ("aggregate", f"The total of debt service, {groups}"),
+                    )
+                ],
+                kept,
+                id=name,
+            )
+            for name, groups, kept in (
+                ("grouped-by-creditor", "grouped by year and by creditor.", True),
+                ("grouped-and-numbered", "grouped by year and by creditor (2). A note.", True),
+                ("measure-says-grouped", "grouped by creditor, grouped by year.", False),
+                ("creditor-in-a-note-alone", "grouped by year. X is every creditor.", False),
+            )
         ),
         pytest.param(
             [_creditor_plan_frame(2, ("retrieve", _BY_CREDITOR_SOURCE))],

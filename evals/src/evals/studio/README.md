@@ -169,6 +169,16 @@ nothing else the catalogue holds does:
   A scale word, "percent" or a word such as "of" names nothing counted, so "25 million"
   does not ground.
 
+A card of a calculation carries its result alone, so for each one a live run also reads,
+from the same dfo-apis, the versions the card names (`SourceFacts.operands`): the two
+amounts a share was divided from, and the first and last value of each input. They ground
+a number of three significant figures or more, and only where the dataset holds at most
+four series. A read that fails is a contract violation.
+
+The lines the harness closes a reply with are held by `closing_lines.py`: the sector
+codes in brackets in its "Counted as:" line are identifiers, and a sentence on partial or
+projected years grounds where a card of the turn gives that sentence word for word.
+
 A number states a figure when it writes the value whole or rounded to three
 significant figures. A series is recognised by its label. The check pairs a value
 with a series and a year by sentence shape, and decides only these readings:
@@ -279,8 +289,9 @@ must appear in it, and no `message_excludes` string may. `plan.operations_contai
 takes a list of strings, each of which the turn's highest-version plan card must
 say, case-insensitively, of an ask it answers and does not decline. Only the
 operations that ask lists in `answered_by` count, and of those only a retrieve's
-sentence, which is Search's account of what the source holds, and a rank's
-population after its colon. Every other sentence, the step labels included,
+sentence, which is Search's account of what the source holds, a rank's
+population after its colon, and the words after an aggregate's last "grouped by", which
+the harness writes from the plan's structure. Every other sentence, the step labels included,
 restates the planner's measure, which repeats the user's words whatever the plan
 keeps. A turn's `seed_spec` is sent
 as the request's seeds, the Search results a seeded turn starts from, and

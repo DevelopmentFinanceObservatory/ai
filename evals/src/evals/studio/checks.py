@@ -15,10 +15,12 @@ invariants `docs/frontend-interface.md` promises the frontend:
   frames — fact summaries, step results, plan text, the periods a component
   draws, the first and last value of each series it draws, its series count
   and the counts of a cut card's title, or a prior
-  turn's fact summaries (the canvas digest narration may cite), or is a
-  value a component draws (cited to four or more significant figures), or a
+  turn's fact summaries and approved plans, or is a
+  value a component draws (cited to four or more significant figures), or one
+  a drawn calculation took in (`SourceFacts.operands`), or a
   year, count or date of the dataset the sentence names, from a card's note
-  or a `sources` read (`evals.studio.source_facts`); ids,
+  or a `sources` read (`evals.studio.source_facts`), or stands in a line the
+  harness closes the reply with (`evals.studio.closing_lines`); ids,
   revisions, and timestamps are structure and never ground anything
 - a live runner additionally holds each SSE response to `check_segment`:
   exactly one terminal frame, last (a flat transcript has lost its
@@ -51,6 +53,7 @@ from harness.cards.charts.reply_figures import drawn_series, series_ends
 from harness.wire.frames import STUDIO_FRAME_ADAPTER
 from pydantic import ValidationError
 
+from evals.studio.closing_lines import closing_numbers
 from evals.studio.source_facts import SourceFacts, noted, quoted
 
 TERMINAL_EVENTS = frozenset({"done", "error", "plan.proposed", "elicitation.request"})
@@ -62,6 +65,8 @@ TURN_FINAL_EVENTS = frozenset({"done", "error"})
 _NON_FACT_KEYS = frozenset({"duration_ms", "seq", "message_seq"})
 
 _NUMBER_TOKEN = re.compile(r"\d[\d,]*(?:\.\d+)?")
+
+_PERCENT = re.compile(r"\s?(?:%|per\s?cent\b)", re.IGNORECASE)
 
 # A scale word after a number multiplies it: "7.6 million" is 7,600,000.
 _SCALE_WORD = re.compile(r"\s*(thousand|million|billion|trillion)\b", re.IGNORECASE)
@@ -194,13 +199,15 @@ def check_conversation(
 @dataclass(frozen=True)
 class Citation:
     """One number narration cites. `decimals` and `figures` come from the
-    written digits, so "1.260" keeps the zero a float would drop."""
+    written digits, so "1.260" keeps the zero a float would drop. `percent` is
+    whether a per cent sign or word follows it."""
 
     written: str
     value: float
     scale: float
     decimals: int
     figures: int
+    percent: bool = False
 
 
 def cited(text: str) -> Iterator[tuple[int, Citation, bool]]:
@@ -234,6 +241,7 @@ def cited(text: str) -> Iterator[tuple[int, Citation, bool]]:
             scale=scale,
             decimals=len(fraction),
             figures=len((whole + fraction).lstrip("0")),
+            percent=_PERCENT.match(text, match.end()) is not None,
         )
         yield match.start(), citation, structural
 
@@ -335,6 +343,46 @@ def _drawn_ends(frame: dict[str, Any]) -> set[float]:
     }
 
 
+# The unit a card's fact summary names for a change as a fraction of the start.
+_RELATIVE_CHANGE = "Relative change"
+
+
+@dataclass(frozen=True)
+class _Drawn:
+    """The magnitudes a component states, by how a citation may write them
+    (`_grounded`): those its fact summary lists, those it draws, and the ends
+    of its series."""
+
+    listed: Set[float] = frozenset()
+    values: Set[float] = frozenset()
+    ends: Set[float] = frozenset()
+
+    def __or__(self, other: _Drawn) -> _Drawn:
+        return _Drawn(
+            self.listed | other.listed, self.values | other.values, self.ends | other.ends
+        )
+
+
+def _percentages(frame: dict[str, Any]) -> _Drawn:
+    """The changes a component states as fractions, as the percentages a reply writes
+    them as: 0.0204 is "2.04%". Empty for a component in any other unit."""
+    summary = frame.get("fact_summary") or {}
+    if summary.get("unit") != _RELATIVE_CHANGE:
+        return _Drawn()
+    listed = {
+        abs(float(series[end]))
+        for series in summary.get("series") or ()
+        for end in ("first", "last")
+        if isinstance(series.get(end), (int, float))
+    }
+    return _Drawn(
+        *(
+            {100 * value for value in found}
+            for found in (listed, _drawn_values(frame), _drawn_ends(frame))
+        )
+    )
+
+
 # The suffix `make_charts` writes on the title of a cut card
 # (`harness.cards.charts.cuts.Cut.words`): how many it draws, of how many with a value.
 _CUT_TITLE = re.compile(r"\((\d+) [a-z, ]+ of (\d+) in ")
@@ -364,6 +412,7 @@ def _grounded(
     *,
     drawn: Set[float] = frozenset(),
     ends: Set[float] = frozenset(),
+    operands: Set[float] = frozenset(),
 ) -> bool:
     """Exact, or a rounding of a corpus fact at the decimals the narration
     wrote (54.462 grounds "54.5" and "54"; 12.6 grounds "13"; 7,640,000
@@ -372,13 +421,23 @@ def _grounded(
     `_DRAWN_MIN_SIGNIFICANT_FIGURES` significant figures, zeros of a whole
     number and trailing decimal zeros included. One of `ends`, a series'
     first or last drawn value at three figures (`_drawn_ends`), grounds the
-    citation that writes exactly that."""
+    citation that writes exactly that. One of `operands`, a value a drawn
+    calculation took in, grounds a citation of three figures or more."""
     if _matches(citation, corpus):
         return True
     written = citation.value * citation.scale
     if any(math.isclose(written, end, rel_tol=1e-9) for end in ends):
         return True
+    if citation.figures >= REPLY_SIGNIFICANT_FIGURES and _matches(citation, operands):
+        return True
     return citation.figures >= _DRAWN_MIN_SIGNIFICANT_FIGURES and _matches(citation, drawn)
+
+
+# The members of a plan card, and of its approval, that a user reads.
+_PLAN_TEXT = {
+    "plan.proposed": ("title", "steps", "decisions"),
+    "plan.approved": ("title", "summary", "steps", "caveats"),
+}
 
 
 def _fact_corpus(frame: dict[str, Any]) -> set[float]:
@@ -395,13 +454,26 @@ def _fact_corpus(frame: dict[str, Any]) -> set[float]:
         return _numbers_in_data(summary) | _drawn_periods(frame) | _card_counts(frame)
     if event == "activity.step":
         return _numbers_in_data([frame.get("label"), frame.get("detail")])
-    if event == "plan.proposed":
-        return _numbers_in_data([frame.get("title"), frame.get("steps"), frame.get("decisions")])
+    if event in _PLAN_TEXT:
+        return _numbers_in_data([frame.get(key) for key in _PLAN_TEXT[event]])
     if event == "error":
         return _numbers_in_data(frame.get("error"))
     if event == "elicitation.request":
         return _numbers_in_data(frame.get("questions"))
     return set()
+
+
+def _approved_plan(turn: Sequence[dict[str, Any]]) -> set[float]:
+    """The numbers of the plans the user approved in `turn`: the card each approval
+    answered, and what the approval restates of it."""
+    found: set[float] = set()
+    card: set[float] = set()
+    for frame in turn:
+        if frame.get("event") == "plan.proposed":
+            card = _fact_corpus(frame)
+        elif frame.get("event") == "plan.approved":
+            found |= card | _fact_corpus(frame)
+    return found
 
 
 def check_grounding(
@@ -411,17 +483,26 @@ def check_grounding(
     sources: Sequence[SourceFacts] = (),
 ) -> list[str]:
     """Numbers in `message.complete` must exist in the turn's own fact
-    frames or in an earlier turn's fact summaries (the canvas digest), or
-    match a value a component draws. Facts compare by magnitude: narration
-    says "an outflow of $223 million" for -223e6. `stated` adds, turn by
-    turn, the figures the turn's cards gave its reply (`stated_values`), and
-    `sources`, turn by turn, what its `sources` calls answered. Those and the
-    notes on the turn's cards ground a number only where the message states it
-    of that dataset (`source_facts.quoted`, `source_facts.noted`)."""
+    frames, in an earlier turn's fact summaries (the canvas digest) or in a
+    plan approved there, or match a value a component draws. Facts compare by
+    magnitude: narration says "an outflow of $223 million" for -223e6. A
+    change a component draws as a fraction grounds the percentage it is
+    (`_percentages`).
+
+    `stated` adds, turn by turn, the figures the turn's cards gave its reply
+    (`stated_values`), and `sources` what was read again for the turn. The
+    values its drawn calculations took in (`SourceFacts.operands`) ground as
+    the cards' own do, in later turns too. What its `sources` calls answered,
+    and the notes on its cards, ground a number only where the message states
+    it of that dataset (`source_facts.quoted`, `source_facts.noted`). The
+    lines the harness closes a reply with ground by
+    `closing_lines.closing_numbers`."""
     violations = []
     digest_corpus: set[float] = set()
     digest_drawn: set[float] = set()
     digest_ends: set[float] = set()
+    percentages = _Drawn()
+    operands: set[float] = set()
     for number, turn in enumerate(turns, start=1):
         corpus = set(digest_corpus)
         if number <= len(stated):
@@ -432,11 +513,14 @@ def check_grounding(
             corpus |= _fact_corpus(frame)
             drawn |= _drawn_values(frame)
             ends |= _drawn_ends(frame)
+            percentages |= _percentages(frame)
+        if number <= len(sources):
+            operands |= sources[number - 1].operands
         for frame in turn:
             if frame.get("event") != "message.complete":
                 continue
             text = frame.get("text", "")
-            sourced = noted(text, turn)
+            sourced = noted(text, turn) | closing_numbers(text, turn)
             if number <= len(sources):
                 sourced |= quoted(text, sources[number - 1])
             ungrounded = [
@@ -444,13 +528,23 @@ def check_grounding(
                 for start, citation, structural in cited(text)
                 if not structural
                 and start not in sourced
-                and not _grounded(citation, corpus, drawn=drawn, ends=ends)
+                and not _grounded(citation, corpus, drawn=drawn, ends=ends, operands=operands)
+                and not (
+                    citation.percent
+                    and _grounded(
+                        citation,
+                        percentages.listed,
+                        drawn=percentages.values,
+                        ends=percentages.ends,
+                    )
+                )
             ]
             if ungrounded:
                 violations.append(
                     f"turn {number}: message.complete cites number(s) {ungrounded} "
                     "found in no fact frame of this conversation"
                 )
+        digest_corpus |= _approved_plan(turn)
         for frame in turn:
             if frame.get("event") in ("component.created", "component.revised"):
                 digest_corpus |= _fact_corpus(frame)

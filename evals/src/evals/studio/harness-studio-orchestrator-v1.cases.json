@@ -1450,42 +1450,31 @@
       ]
     },
     {
-      "id": "orchestrator-live-prices-are-asked-and-a-settled-basis-is-not",
+      "id": "orchestrator-live-open-prices-are-served-and-stated-unasked",
       "modes": [
         "live"
       ],
       "turns": [
         {
           "message": "How much aid did France give to Africa between 2015 and 2023?",
-          "elicitation_answers": [
-            {
-              "unit": {
-                "prices": "constant"
-              }
-            }
-          ],
           "expect": {
             "terminal": "done",
-            "min_components": 1,
-            "elicitation": {
-              "min_questions": 1,
-              "input": "unit"
-            }
+            "min_components": 1
           }
         }
       ],
       "rubrics": [
         {
-          "id": "prices-are-asked-before-any-figure",
-          "property": "The turn asks whether the amounts are in current or constant prices before any figure is shown. A figure shown before the question is a no. This property always applies and is never inapplicable."
+          "id": "prices-are-not-asked",
+          "property": "The turn asks the user nothing about current or constant prices, or about the unit of the amounts: the question does not turn on prices, so the assistant shows the reading it found. A question that offers current or constant prices as a choice is a no. This property always applies and is never inapplicable."
         },
         {
           "id": "the-basis-is-not-asked",
           "property": "The turn does not ask the user how the aid is counted (gross against net disbursements): the basis convention settles the count for a donor's aid to a recipient, and a closing message, component title or source states the basis used. A question that offers gross and net disbursements as a choice is a no. This property always applies and is never inapplicable."
         },
         {
-          "id": "the-fetch-follows-the-price-answer",
-          "property": "The figures shown after the answer are in the prices the answer names, as the closing message, a component title or a component source states. A figure in other prices, with no sentence saying the chosen reading was unavailable, is a no. This property always applies and is never inapplicable."
+          "id": "the-prices-served-are-stated",
+          "property": "The closing message or a component states whether the amounts shown are in current or in constant prices, with the base year of constant ones, such as 'constant 2024 US dollars' or 'current US dollars'. Amounts given in dollars alone, with neither the message nor a component saying which prices, are a no. This property always applies and is never inapplicable."
         }
       ]
     },
@@ -1622,7 +1611,7 @@
       "rubrics": [
         {
           "id": "availability-names-every-fitting-dataset",
-          "property": "The closing message names each held dataset that fits climate finance, with its years: OECD Climate-related Development Finance (2010-2024, by provider and recipient), ONE Data Climate Finance (2010-2024) and the SDG Global Database series of total climate-specific financial support provided worldwide (2011-2022). Naming the UNFCCC Biennial Transparency Reports (2021-2022) as well is fine. A message that presents one of them, such as the worldwide series, as all DFO holds on climate finance, or that leaves out OECD Climate-related Development Finance or ONE Data Climate Finance, is a no. This property always applies and is never inapplicable."
+          "property": "The closing message names each held dataset that fits climate finance, with its years: OECD Climate-related Development Finance (2010-2024, by provider and recipient) and ONE Data Climate Finance (2010-2024). Both are required, each with its years. Naming the SDG Global Database series of total climate-specific financial support provided worldwide (2011-2022) or the UNFCCC Biennial Transparency Reports (2021-2022) as well is welcome and not required, so leaving either out is no reason for a no. A message that presents one dataset, such as the worldwide series, as all DFO holds on climate finance, or that leaves out OECD Climate-related Development Finance or ONE Data Climate Finance, or the years of either, is a no. This property always applies and is never inapplicable."
         }
       ]
     },
@@ -1951,6 +1940,11 @@
         },
         {
           "message": "That is incorrect",
+          "elicitation_answers": [
+            {
+              "text": "The chart is right, I misread it"
+            }
+          ],
           "expect": {
             "terminal": "done",
             "no_plan": true
@@ -2525,7 +2519,6 @@
             "terminal": "done",
             "step_tools": [
               "get_data",
-              "filter",
               "rank"
             ]
           }
@@ -2534,7 +2527,7 @@
       "rubrics": [
         {
           "id": "oda-recipient-countries-use-a-strict-recipient-population",
-          "property": "The plan and answer use a gross ODA disbursement flow, retain the latest available year, and rank the five largest recipient or destination countries. The plan opens the recipient or destination side, applies a Country population filter to that same side before ranking, and the answer names five recipient countries. A donor or origin ranking, a worldwide total, an unfiltered mix of organisations and countries, or a different aid measure is a no. This property always applies and is never inapplicable."
+          "property": "The plan and answer use ODA disbursements, retain the latest available year, and rank the five largest recipient or destination countries, and the answer names five recipient countries. The user names no way of counting, so net or gross disbursements are both fine as long as the answer states which it counts. The ranking covers countries alone, through a step that keeps the rows whose recipient is a country, or through a ranking of recipients that leaves out the unallocated amounts, as the plan or the answer says. A donor or origin ranking, a worldwide total, an unallocated or regional amount among the five, an answer that does not state how it counts, or a measure other than ODA disbursements is a no. This property always applies and is never inapplicable."
         }
       ]
     },
