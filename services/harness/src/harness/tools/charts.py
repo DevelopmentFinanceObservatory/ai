@@ -770,8 +770,7 @@ def _not_drawn(
     """The `make_charts` entry of a chart that was not drawn: `error` is the
     model's reason. The entry states the `code` and `retry_mode` of `refusal`,
     the refusal that stopped it, with its `fix` when that is a mapping, as a
-    refusal of the harness's own is, and the `limit_name` of a platform limit
-    it crossed. It states those of `code` when no refusal stopped the chart
+    refusal of the harness's own is. It states those of `code` when no refusal stopped the chart
     or the refusal names no code."""
     if refusal is None or not refusal.get("code"):
         return {"title": chart.title, **failed(code, error)}
@@ -780,8 +779,6 @@ def _not_drawn(
         entry["retry_mode"] = str(refusal["retry_mode"])
     if isinstance(refusal.get("fix"), Mapping):
         entry["fix"] = dict(refusal["fix"])
-    if isinstance(limit_name := refusal.get("limit_name"), str):
-        entry["limit_name"] = limit_name
     return entry
 
 

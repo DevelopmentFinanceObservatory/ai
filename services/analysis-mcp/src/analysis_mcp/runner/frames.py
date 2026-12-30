@@ -17,14 +17,12 @@ from common.materialisation.frame_ref import FrameRef
 from common.materialisation.records.record_verdict import frame_verdict
 from common.mcp.allowance import ALLOWANCE_EXHAUSTED, allowance_named
 from common.mcp.refusal import relayed_problem
-from dfo_analysis_engine.vocabulary.place_type import PLACE_ROLE, TYPED_ROLES, type_column
 
 from analysis_mcp.derive.refusals import refusal_of_failure
 from analysis_mcp.derive.run import Read, SavedRead
 from analysis_mcp.derive.sources import derived_apis_holder, together
 from analysis_mcp.errors.refusal import ToolRefusal
 from analysis_mcp.opspec.identity import OpSpecVariant
-from analysis_mcp.opspec.models import AggregateOpSpec, RankOpSpec
 from analysis_mcp.runner.derived import runner_holder
 from analysis_mcp.runner.refusals import record_refusal
 
@@ -201,29 +199,3 @@ def _dataset_answer(spec_id: str, answer: httpx2.Response) -> Mapping[str, Any] 
             action=None if problem is None else problem.action,
         )
     )
-
-
-def place_role(keys: tuple[str, ...]) -> str:
-    """The role whose places a `place_level` step keeps on a side keyed by `keys`."""
-    return next((key for key in keys if key in TYPED_ROLES), PLACE_ROLE)
-
-
-def side_keys(op_spec: OpSpecVariant) -> tuple[tuple[str, ...], tuple[str, ...]]:
-    """The columns `op_spec` keys `data` and `other` by. A rank keys by `rank_by`, then
-    `partition_by`, so a rank of keys with no place keeps the partitions' places."""
-    if isinstance(op_spec, RankOpSpec):
-        keys = (*op_spec.rank_by, *op_spec.partition_by)
-        return keys, keys
-    if isinstance(op_spec, AggregateOpSpec):
-        return op_spec.group_by, op_spec.group_by
-    numerator_by: tuple[str, ...] = getattr(op_spec, "numerator_by", ())
-    denominator_by: Mapping[str, str] = getattr(op_spec, "denominator_by", {})
-    if not denominator_by:
-        # A pooled denominator, which no column keys.
-        return numerator_by, ()
-    return numerator_by, tuple(denominator_by.get(key, key) for key in numerator_by)
-
-
-def place_level_columns(op_spec: OpSpecVariant) -> frozenset[str]:
-    """The columns the `place_level` steps of a call of `op_spec` read."""
-    return frozenset(type_column(place_role(keys)) for keys in side_keys(op_spec))

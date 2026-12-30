@@ -6,7 +6,6 @@ from common.apis.v2_problem import Action, V2Problem
 
 # The one code this module mints itself, for a 2xx answer outside the contract.
 RESPONSE_INVALID = "response_invalid"
-SNAPSHOT_NOT_FOUND = "snapshot_not_found"
 
 # The code of `ApisRouteGroupAbsent`.
 ROUTE_GROUP_ABSENT = "route_group_absent"
@@ -84,8 +83,7 @@ class LiveApisError(ApisCallError):
     """An apis service call failed.
 
     `status` is the HTTP status and `code` the problem body's machine-readable
-    code, `None` when the body is not a problem document. `constraint_id` names the
-    cause of a 409. `detail` is apis' own text. A `/v2` problem's `cause` narrows its
+    code, `None` when the body is not a problem document. `detail` is apis' own text. A `/v2` problem's `cause` narrows its
     code, its `pointer` names the body member and its `parameter` the query parameter or
     header it refuses, and a 422 `/v2` problem's `alternatives` are the ready requests it
     offers in place of the one refused, as it lists them. `action` is what a `/v2` problem
@@ -99,7 +97,6 @@ class LiveApisError(ApisCallError):
         status: int | None,
         code: str | None,
         retryable: bool,
-        constraint_id: str | None = None,
         detail: str | None = None,
         cause: str | None = None,
         pointer: str | None = None,
@@ -113,7 +110,6 @@ class LiveApisError(ApisCallError):
         self.code = code
         self.retryable = retryable
         self._problem = problem
-        self.constraint_id = constraint_id
         self.detail = detail
         self.cause = cause
         self.pointer = pointer

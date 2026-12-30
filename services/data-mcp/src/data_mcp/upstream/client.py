@@ -25,7 +25,7 @@ from common.apis.errors import LiveApisError, LiveApisNotConfigured
 from common.apis.guard import native_request_guard
 from common.apis.parsers import transient_status
 from common.apis.v2_problem import read_v2_problem
-from common.http import default_sleep, parse_problem_json, retry_pause_s, stated_wait_s
+from common.http import default_sleep, retry_pause_s, stated_wait_s
 from common.service.call_limit import CallDeadline
 from common.service.caller import vouched_caller_headers
 from common.service.logging import JSON_FIELDS
@@ -141,19 +141,6 @@ _ERROR_BODY_CAP_BYTES = 64 * 1024
 # The six fields `UpstreamError.__init__` already reads off a problem, plus
 # RFC 9457's other core members (`type`, `status`, `instance`), so nothing
 # from the problem document lands twice under two different names.
-_KNOWN_PROBLEM_FIELDS = frozenset(
-    {
-        "type",
-        "status",
-        "code",
-        "title",
-        "detail",
-        "instance",
-        "retryable",
-        "trace_id",
-    }
-)
-
 # The probe runs after the retry loop, outside `upstream_retry_budget_s`, so
 # it carries a timeout of its own, clipped to a caller's deadline.
 _PROBE_TIMEOUT_S = 5.0
@@ -576,32 +563,11 @@ class UpstreamClient:
             if len(response.content) > _ERROR_BODY_CAP_BYTES:
                 v2 = replace(v2, document={})
             return v2_upstream_error(v2, body=body)
-        problem = parse_problem_json(response.content)
-        if problem is None:
-            return UpstreamError(
-                status=response.status_code,
-                code=None,
-                retryable=transient_status(response.status_code),
-                body=body,
-                retry_after_s=stated_wait_s(response.headers),
-            )
-        # Only within the body cap: an oversized problem's extensions would
-        # otherwise carry the full, uncapped dict onto the exception even
-        # though `body` itself got truncated above.
-        extensions = (
-            {k: v for k, v in problem.items() if k not in _KNOWN_PROBLEM_FIELDS}
-            if len(response.content) <= _ERROR_BODY_CAP_BYTES
-            else {}
-        )
         return UpstreamError(
             status=response.status_code,
-            code=problem.get("code"),
-            title=problem.get("title"),
-            detail=problem.get("detail"),
-            retryable=bool(problem.get("retryable", False)),
-            trace_id=problem.get("trace_id"),
+            code=None,
+            retryable=transient_status(response.status_code),
             body=body,
-            extensions=extensions,
             retry_after_s=stated_wait_s(response.headers),
         )
 

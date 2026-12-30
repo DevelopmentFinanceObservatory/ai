@@ -56,12 +56,12 @@ A record holds:
   sends a dataset pair and a rendering, not a record. So a count-less record serves
   only as the mapping from a frame reference to its dataset pair and rendering.
 - `enrichment_stamp`: the `enrichment_stamp` of the artifact the frame was read from
-  (`data_mcp.get_data.manifest.ArtifactEntry.enrichment_stamp`) when `options.columns` asks for
+  when `options.columns` asks for
   a `{role}_party_kind` column, else `None`. It is also `None` on a record written
   before apis sent one and on a frame read from an artifact without one.
   `frame_ref_for` takes it back to reproduce `frame`.
 - `artifact_digest`: the digest of the file the frame was read from
-  (`data_mcp.get_data.manifest.ArtifactEntry.artifact_digest`) when `frame` names a rendering, else
+  when `frame` names a rendering, else
   `None`. It is also `None` on a record written before `frame_ref_for` named frames by it,
   and on one a bare read, a Spec read or a frame refresh wrote, which saw no file.
   `frame_ref_for` takes it back to reproduce `frame`.

@@ -2723,9 +2723,6 @@ async def test_studio_and_public_chart_apply_the_same_certified_timing(
     }
     studio_sent: list[dict[str, Any]] = []
 
-    async def frame_view(_: Any) -> dict[str, Any]:
-        return {}
-
     async def sent(tool: str, args: dict[str, Any], **_: Any) -> dict[str, Any]:
         assert tool == "write_component"
         studio_sent.append(args)
@@ -2733,7 +2730,6 @@ async def test_studio_and_public_chart_apply_the_same_certified_timing(
 
     async with _certified_timing(monkeypatch, window=window, problem=problem) as requests:
         studio = McpExecutor(settings=Settings(), rolling_cards=RollingCards())
-        monkeypatch.setattr(studio, "_frame_view", frame_view)
         monkeypatch.setattr(studio, "_retried", sent)
         studio_answer = await studio(tool="write_component", args={"intent": intent})
 
@@ -2901,16 +2897,11 @@ def _codes_admit_can_raise() -> set[HarnessCode]:
     }
 
 
-# The code `RollingCards.admit` raises only for a revise, a write naming a component,
-# which `chart` never sends.
-_REVISE_ONLY = {HarnessCode.ROLLING_SELECT_NEEDS_NEW_FRAME}
-
-
 def test_every_code_admit_can_raise_has_a_public_row_and_a_retry_mode() -> None:
     """A code `RollingCards.admit` raises for a create that `/mcp` has no row for would
     answer the generic message, so a new code fails here until its row and retry mode
     are written."""
-    assert _codes_admit_can_raise() - _REVISE_ONLY == set(readers._WITHHELD_RETRY)
+    assert _codes_admit_can_raise() == set(readers._WITHHELD_RETRY)
     for code, retry in readers._WITHHELD_RETRY.items():
         refusal = rolling_cards.CardWithheld(
             harness_refusal(code=code, message="in Studio's words")

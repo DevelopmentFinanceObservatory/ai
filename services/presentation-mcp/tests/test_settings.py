@@ -11,7 +11,6 @@ _ENV_VARS = (
     "PORT",
     "MODEL_NAME",
     "DFO_APIS_URL",
-    "DATASETS_FIRST_PARTY_PRINCIPAL",
     "LIVE_REFRESH_PRINCIPAL",
     "PRESENTATION_PUBLIC_URL",
     "PRESENTATION_RELEASE_REQUIRED",
@@ -44,22 +43,6 @@ def test_the_internal_reads_need_the_live_principal(monkeypatch: pytest.MonkeyPa
 def test_reads_the_site_origin_from_env(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("DFO_SITE_ORIGIN", "https://site.example/")
     assert Settings().dfo_site_origin == "https://site.example"
-
-
-def test_reads_datasets_first_party_principal_from_env(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("DATASETS_FIRST_PARTY_PRINCIPAL", "presentation-mcp")
-
-    settings = Settings()
-
-    assert settings.datasets_first_party_principal == "presentation-mcp"
-
-
-def test_blank_datasets_first_party_principal_is_unset(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("DATASETS_FIRST_PARTY_PRINCIPAL", "   ")
-
-    settings = Settings()
-
-    assert settings.datasets_first_party_principal is None
 
 
 def test_presentation_public_url_is_stripped(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -4,12 +4,31 @@ from __future__ import annotations
 
 import pyarrow as pa
 from data_mcp.frames.series_statistics import series_index, series_statistics_table
-from data_mcp.get_data.manifest import Manifest, SeriesStatisticsModel
+from data_mcp.get_data.manifest import CitationModel, CoverageModel, SeriesStatisticsModel
 from harness.pipeline.evidence.entities import RetrievalEvidence
 from harness.pipeline.evidence.series import evidence_from_retrieved
 from harness.pipeline.surface.retrieved import Retrieved
+from pydantic import BaseModel
 
 from ..agents.planner_translation import SPEC_KENYA as SPEC
+
+
+class Definition(BaseModel):
+    """The dataset a `Manifest` is of, with the identity it was defined by."""
+
+    spec_id: str
+    identity: dict[str, object]
+
+
+class Manifest(BaseModel):
+    """What the evidence tests state of one retrieval. `_retrieved_of` turns it into the
+    version result `get_data` answers."""
+
+    definition: Definition
+    content_version: str
+    coverage: CoverageModel
+    citation: CitationModel
+    trace: dict[str, object]
 
 
 def _continuing_method(manifest: Manifest) -> str | None:
@@ -60,9 +79,7 @@ def _manifest(**overrides: object) -> Manifest:
     statistics artifact.
     """
     fields: dict[str, object] = {
-        "schema_version": 1,
         "definition": {
-            "schema_version": 1,
             "spec_id": SPEC,
             "identity": {"stat_var": "DebtServicePaid"},
         },
@@ -70,8 +87,6 @@ def _manifest(**overrides: object) -> Manifest:
         "coverage": {"rows": 10, "dimensions": []},
         "citation": {"text": "World Bank", "sources": []},
         "trace": _trace("DebtServicePaid"),
-        "warnings": [],
-        "artifacts": [],
     }
     return Manifest.model_validate(fields | overrides)
 

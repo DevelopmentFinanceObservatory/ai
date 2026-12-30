@@ -58,9 +58,9 @@ from presentation_mcp.views.app_view import app_shell, notice_view, plots_as_cha
 
 logger = logging.getLogger(__name__)
 
-# The `write_component` argument that keys a create's write token on the body it
-# posts (`PlatformAssembler.create_component`), so an identical create returns the
-# component the first one stored. The public form forces it on
+# The `write_component` argument that refuses a create whose `frame_ref` is no whole pair
+# (`PlatformAssembler.create_component`), so an identical create returns the component the
+# first one stored. The public form forces it on
 # (`presentation_mcp.server.PUBLIC_SHAPES`); Studio's calls leave it off.
 CONTENT_KEYED = "content_keyed"
 
@@ -147,11 +147,7 @@ def _refusal_result(
     `_meta` is `refusal_meta` of the code, beside `detail`, `advice` and
     `values`. These are the refusal's detail, display-text fix and mapping fix
     as the assembler gave them, which the harness reads, so a Studio retry merges
-    `values` alone and no `pointer` into its arguments. A `resource_exhausted`
-    refusal that names its limit adds `limit_name` there, and an `over_ceiling`
-    refusal that names its ceiling adds `ceiling`, its `kind` with the `cap` and
-    `count` the refusal states. Neither goes in `values`, which a retry would merge
-    into the call's arguments.
+    `values` alone and no `pointer` into its arguments.
     """
     advice = refusal.fix if isinstance(refusal.fix, str) else None
     values = dict(refusal.fix) if isinstance(refusal.fix, Mapping) else None
@@ -165,11 +161,6 @@ def _refusal_result(
             if value
         }
         fix = {**(values or {}), **named}
-    ceiling = (
-        None
-        if refusal.ceiling is None
-        else {key: value for key, value in asdict(refusal.ceiling).items() if value is not None}
-    )
     result = refusal_result(
         RefusalEnvelope(
             code=refusal.error,
@@ -179,9 +170,7 @@ def _refusal_result(
             retry_after_s=refusal.retry_after_s,
         ),
         structured_content=view if SHELL_IN_STRUCTURED_CONTENT else None,
-        meta_extra={"detail": refusal.detail, "advice": advice, "values": values}
-        | ({} if refusal.limit_name is None else {"limit_name": refusal.limit_name})
-        | ({} if ceiling is None else {"ceiling": ceiling}),
+        meta_extra={"detail": refusal.detail, "advice": advice, "values": values},
     )
     if view is not None:
         result.meta = {**(result.meta or {}), VIEW_SHELL_META_KEY: view}

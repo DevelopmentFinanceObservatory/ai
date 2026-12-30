@@ -205,9 +205,8 @@ class V2PresentationClient:
         return replace(drawn, frame_note=note)
 
     def _idempotency_key(self, posted: Mapping[str, Any], *, caller: Caller) -> str:
-        """The `Idempotency-Key` of a `/v2` create of `posted`, derived as a content-keyed
-        create's write token is (`content_key`), so it differs whenever the body or the
-        admitted release does. A Studio create's differs by conversation and turn too: a
+        """The `Idempotency-Key` of a `/v2` create of `posted`, derived from it
+        (`content_key`), so it differs whenever the body or the admitted release does. A Studio create's differs by conversation and turn too: a
         chart asked for again in a later turn is a component of its own, and a repeat
         inside one turn answers the component the first stored. A process that holds no `DFO_CALLER_PRINCIPAL` or has
         admitted no release derives it over an empty one."""

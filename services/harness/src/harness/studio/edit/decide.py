@@ -856,9 +856,8 @@ async def decided_edit(
       rows that went unread for now.
     - Other members of a card on a rolling frame whose lineage cannot be read: the
       replay frame the card is stored on holds only its own series, so no decision over
-      it stands, and the platform refuses the revise `rolling_select_needs_new_frame`,
-      which rebuilds the card with the draft merged in, on the frame the executor
-      picks. Its order and cut mark are the draft's."""
+      it stands and the platform judges the revise. Its order and cut mark are the
+      draft's."""
     stored_ref = stored.get("frame_ref")
     view = view_of(viewed)
     if not isinstance(stored_ref, Mapping) or view is None:

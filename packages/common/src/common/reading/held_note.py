@@ -211,15 +211,6 @@ def held_facts(manifest: Mapping[str, Any], *, every_run: bool = False) -> list[
     ]
 
 
-def reached_runs(coverage: Mapping[str, Any]) -> tuple[HeldBack, ...]:
-    """The runs of a Search part's or a read's `coverage` its window reaches, each served
-    run ending where the window ends inside it, as `held_facts` words them."""
-    window = coverage.get("window")
-    end = window.get("end_year") if isinstance(window, Mapping) else None
-    end = end if isinstance(end, int) else None
-    return tuple(_read_end(run, end=end) for run in reached_held_back(coverage))
-
-
 def _read_end(run: HeldBack, *, end: int | None) -> HeldBack:
     """`run` with a served run's last year cut to `end` where `end` falls inside it."""
     if not run.served or end is None or not run.start_year <= end < run.end_year:

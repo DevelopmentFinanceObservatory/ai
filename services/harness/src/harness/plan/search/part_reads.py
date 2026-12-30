@@ -13,7 +13,6 @@ members and currencies read them here, off the part, through the part's own read
 - the units it lists on its unit axis, each other one with the ready route 5 edit
   storing the dataset in it (`unit_options`), and the unit it is served in
   (`served_unit_facts`);
-- the variables a build of its dataset serves (`served_members`);
 - route 7's currencies of its dataset, which the conversation holds by dataset id and
   no block holds (`dataset_currencies`);
 - the parties and places it serves (`served_places`), the years its coverage spans
@@ -116,14 +115,6 @@ def unit_label(block: Mapping[str, Any] | None) -> str | None:
     part = answered_part(block)
     named = named_facet(part, "unit") if part is not None else None
     return named.get("label") if named is not None else None
-
-
-def served_members(block: Mapping[str, Any] | None) -> int | None:
-    """How many variables a build of the dataset of the part `block` keeps serves, its
-    `members.served`; `None` where the part does not settle it."""
-    part = answered_part(block)
-    served = mapping(part.get("members")).get("served") if part is not None else None
-    return served if whole(served) else None
 
 
 def dataset_currencies(

@@ -168,15 +168,6 @@ def decision_keys(
     return list(keys)
 
 
-def held_decision(
-    turn: Mapping[str, Any], earlier: Mapping[str, Any], keys: Iterable[str]
-) -> dict[str, Any] | None:
-    """The decision on a part's prices held under `keys` (`held_decision_at`),
-    `None` when no key holds one."""
-    held = held_decision_at(turn, earlier, keys)
-    return held[0] if held is not None else None
-
-
 def held_decision_at(
     turn: Mapping[str, Any], earlier: Mapping[str, Any], keys: Iterable[str]
 ) -> tuple[dict[str, Any], str] | None:

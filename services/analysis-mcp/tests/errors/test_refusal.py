@@ -68,35 +68,6 @@ def test_op_spec_invalid_carries_the_detail_in_fix() -> None:
     assert refusal.fix["detail"] == "missing field 'aggregation'"
 
 
-@pytest.mark.parametrize("whole_class", ["official", None], ids=["class", "no-class"])
-def test_place_levels_mixed_beside_a_whole_total_counts_the_members_and_names_examples(
-    whole_class: str | None,
-) -> None:
-    refusal = ToolRefusal.place_levels_mixed(
-        column="financingProvider_party_kind",
-        types=["party", "total"],
-        whole_total="DACOfficialDonors",
-        whole_class=whole_class,
-        member_count=30,
-        members=["country/AUT", "country/BEL", "country/DEU"],
-    )
-
-    assert refusal.fix == {
-        "column": "financingProvider_party_kind",
-        "types": ["party", "total"],
-        "whole_total": "DACOfficialDonors",
-        "whole_class": whole_class,
-        "member_count": 30,
-        "example_members": ["country/AUT", "country/BEL", "country/DEU"],
-        "filters": [
-            {"column": "financingProvider_party_whole", "values": ["true"]},
-            {"column": "financingProvider_party_kind", "values": ["party", "residual"]},
-        ],
-    }
-    # The count, not the three examples, is how many members the model is told of.
-    assert "30 members" in refusal.message
-
-
 def test_internal_error_names_the_tool_alone() -> None:
     refusal = ToolRefusal.internal_error(tool="aggregate")
     assert refusal.code == ToolErrorCode.INTERNAL_ERROR
@@ -178,10 +149,6 @@ _CV = "cv_" + "2" * 32
 # One refusal of each factory, and a registered tool that refuses with it.
 _FIX_SAMPLES: dict[str, tuple[str, dict[str, Any]]] = {
     "op_spec_invalid": ("rank", {"detail": "the op spec is malformed"}),
-    "place_level_side_unnamed": (
-        "aggregate",
-        {"columns": ["observationAbout_type"], "available": ["financingRecipient_type"]},
-    ),
     "frame_not_held": ("aggregate", {"spec_id": _SPEC, "content_version": _CV}),
     "bare_frames_lost": ("compare", {"spec_ids": ["spec_" + "1" * 32]}),
     "frame_ref_incomplete": (
@@ -191,14 +158,6 @@ _FIX_SAMPLES: dict[str, tuple[str, dict[str, Any]]] = {
     "frame_integrity_failed": (
         "aggregate",
         {"spec_id": _SPEC, "content_version": _CV, "reason": "digest mismatch"},
-    ),
-    "share_units_differ": (
-        "share_of",
-        {"numerator_unit": "dcid:USDollar", "denominator_unit": "dcid:Person"},
-    ),
-    "place_levels_mixed": (
-        "rank",
-        {"column": "observationAbout_type", "types": ["Country", "Place"]},
     ),
     "latest_year_unresolved": ("growth", {"fix": {"detail": "no_qualifying_period"}}),
     "frame_store_unavailable": (

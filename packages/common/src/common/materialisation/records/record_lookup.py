@@ -199,11 +199,6 @@ def frame_lookup_client() -> LiveApisClient | None:
     return _swapped.get() or (_installed.client if _installed.names_frames else None)
 
 
-def frame_lookup_closed() -> bool:
-    """Whether the last service holding a frame lookup closed it."""
-    return _installed.closed
-
-
 def record_lookup_held() -> bool:
     """Whether a lookup client is installed or swapped in, or the last service holding
     one closed it: the state `reset_record_lookup` clears."""

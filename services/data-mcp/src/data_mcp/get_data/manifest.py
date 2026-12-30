@@ -1,26 +1,17 @@
-"""The URL-free dataset metadata used by get_data digests and stored frames.
+"""The dataset metadata `get_data`'s digest and series statistics are written from.
 
-The version path projects v2 facts into these models. The rollback reader validates
-a legacy mint manifest through the same models, stripping artifact URLs and
-retaining their digests.
+The version path (`data_mcp.get_data.version_path`) projects `/v2` facts into these models.
 """
 
 from __future__ import annotations
 
-from collections.abc import Mapping
-from typing import Annotated, Literal
-
-from common.apis.held_back import HeldBack, ReportedShare, valid_entries
-from common.apis.move_facts import LineOnly, MoveFacts
 from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
-    TypeAdapter,
     ValidationError,
     ValidatorFunctionWrapHandler,
     field_validator,
-    model_validator,
 )
 
 # Applied to every model in this tree instead of the house `extra="forbid"`
@@ -75,58 +66,12 @@ class CoverageDimension(BaseModel):
             return None
 
 
-class YearCoverage(BaseModel):
-    """What one calendar year holds of a mint's admitted slice: its series,
-    and the distinct members of each role those series carry."""
-
-    model_config = _UNSEEN_FIELDS_ARE_DROPPED
-    year: int
-    series: int
-    role_counts: dict[str, int] = Field(default_factory=dict)
-
-
-def _is_none(value: object) -> bool:
-    return value is None
-
-
-class IncompleteAfter(BaseModel):
-    """How complete a group of a frame's rows is, the rows of `provenance` whose
-    stat var is one of `stat_vars`.
-
-    `partial` rows at or after `partial_period` hold part of their source's data,
-    and `reported_share` says how much of `reported_share.against` they hold so
-    far when apis could compare. A `projected` entry's `partial_period` is its
-    first projected period. `unknown` and `unmarked` say nothing is known or
-    marked."""
-
-    model_config = _UNSEEN_FIELDS_ARE_DROPPED
-    provenance: str | None = None
-    stat_vars: list[str] = Field(default_factory=list)
-    source: str | None = None
-    status: Literal["partial", "projected", "unknown", "unmarked"]
-    partial_period: str | None = None
-    reported_share: ReportedShare | None = None
-
-
 class CoverageModel(BaseModel):
-    """What a mint served: its rows, counted dimensions and window.
-
-    `recent_years` holds three calendar years, newest first, `elected_year`
-    the year apis' election chooses among them, and `fullest_year` the
-    fullest of the last ten. apis sends each only for a frame of one
-    year, and `fullest_year` only when it judges the served year thin beside
-    it. An absent one stays out of a dump, so a manifest without them
-    serialises as it arrived.
-    """
+    """What a frame holds: its rows and counted dimensions."""
 
     model_config = _UNSEEN_FIELDS_ARE_DROPPED
     rows: int
     dimensions: list[CoverageDimension]
-    window: dict[str, object] | None = None
-    recent_years: list[YearCoverage] | None = Field(default=None, exclude_if=_is_none)
-    elected_year: int | None = Field(default=None, exclude_if=_is_none)
-    fullest_year: YearCoverage | None = Field(default=None, exclude_if=_is_none)
-    held_back: list[HeldBack] = Field(default_factory=list, exclude_if=lambda v: not v)
 
 
 class CitationSource(BaseModel):
@@ -143,61 +88,13 @@ class CitationModel(BaseModel):
     sources: list[CitationSource]
 
 
-class CountedRefsModel(BaseModel):
-    """The things of one kind a warning counts: how many, and the `dcid:` refs of the
-    first few (apis' `CountedRefsModel`). The warning's message states the count and
-    names none."""
-
-    model_config = _UNSEEN_FIELDS_ARE_DROPPED
-    count: int
-    refs: list[str]
-
-
-class EntityYearsModel(BaseModel):
-    """One entity a conversion left rows out of, and the years of those rows as runs,
-    `1990-2001` or `2004` (apis' `EntityYearsModel`)."""
-
-    model_config = _UNSEEN_FIELDS_ARE_DROPPED
-    ref: str
-    years: list[str]
-
-
-class CountedEntityYearsModel(BaseModel):
-    """The entities a conversion left rows out of: how many, and the first few, each with
-    its years (apis' `CountedEntityYearsModel`)."""
-
-    model_config = _UNSEEN_FIELDS_ARE_DROPPED
-    count: int
-    entities: list[EntityYearsModel]
-
-
 class WarningModel(BaseModel):
-    """One manifest warning.
-
-    `contributing_member_count` and `stat_var_label` are set on a `stat_vars_summed`
-    warning only: the number of StatVars with rows that apis added into the family
-    total, and the label apis' presentation door gives the family ref.
-
-    A `coverage_below_scope` warning can carry `member_count`, the series a group
-    requested, `off_cadence_members` and `out_of_window_members`, the group members the
-    figures leave out, and `unserved_entities`, the bound entities that served nothing.
-    `omitted_entities` is set on `currency_unmapped_omitted` and `omitted_entity_years`
-    on `deflator_missing_omitted`. Each stays out of a dump when absent, so a warning
-    without them serialises as it arrived.
-    """
+    """One warning a version states."""
 
     model_config = _UNSEEN_FIELDS_ARE_DROPPED
     code: str
     severity: str
     message: str
-    contributing_member_count: int | None = None
-    stat_var_label: str | None = None
-    member_count: int | None = Field(default=None, exclude_if=_is_none)
-    off_cadence_members: CountedRefsModel | None = Field(default=None, exclude_if=_is_none)
-    out_of_window_members: CountedRefsModel | None = Field(default=None, exclude_if=_is_none)
-    unserved_entities: CountedRefsModel | None = Field(default=None, exclude_if=_is_none)
-    omitted_entities: CountedRefsModel | None = Field(default=None, exclude_if=_is_none)
-    omitted_entity_years: CountedEntityYearsModel | None = Field(default=None, exclude_if=_is_none)
 
 
 class StatPointModel(BaseModel):
@@ -239,132 +136,3 @@ class SeriesStatisticsModel(BaseModel):
     # above: a series with only one observation ships no `change` key at
     # all rather than `"change": null`.
     change: SeriesChangeModel | None = None
-
-
-class ArtifactEntry(BaseModel):
-    """One artifact, minus its download link.
-
-    `enrichment_stamp` is the digest of the code-index facts behind the file's
-    `{role}_party_kind`, `{role}_party_class` and `{role}_party_whole` cells (apis'
-    `CodeIndex.enrichment_digest`). apis sends
-    it exactly when the file holds party-kind cells read under the code index serving
-    the call. A file with no party-kind cell carries none, and so does a listed file
-    rendered under an earlier digest with no current twin (a pinned file, an older
-    layout), whose kinds may be out of date. `common.materialisation.frame_name.frame_ref_for`
-    salts the name of a frame read from the file with it, so a change
-    to a party's kind names a new frame, and a frame read from a file without one is
-    named unsalted. It stays out of a dump when absent.
-    """
-
-    model_config = _UNSEEN_FIELDS_ARE_DROPPED
-    artifact_digest: str
-    rendering: dict[str, object]
-    bytes: int
-    media_type: str
-    created_at: str
-    tier: str
-    enrichment_stamp: str | None = Field(default=None, exclude_if=_is_none)
-
-
-class DefinitionModel(BaseModel):
-    model_config = _UNSEEN_FIELDS_ARE_DROPPED
-    schema_version: int
-    spec_id: str
-    identity: Mapping[str, object]
-
-
-class PartyTotalsLeftOut(BaseModel):
-    """The group totals apis left out of one party role of a frame minted with
-    `options.without_party_totals`, in ref order, within one provenance: one entry of the
-    manifest's `trace.party_totals_left_out` (`party_totals_left_out`). `provenance` is the
-    dcid of the dataset whose rows lost them, and `None` for the rows that carry no
-    provenance. An entry with no `provenance` key comes from a trace recorded before apis
-    keyed the cut on the dataset, whose cut covered every dataset; `model_fields_set` tells
-    that entry from a null one."""
-
-    model_config = _UNSEEN_FIELDS_ARE_DROPPED
-    role: str
-    provenance: str | None = None
-    entities: list[str]
-
-
-# The trace member apis lists a cut frame's left-out totals under, present only when
-# the cut left some out (`datasets_api.party_totals.TRACE_KEY`).
-PARTY_TOTALS_LEFT_OUT_KEY = "party_totals_left_out"
-_PARTY_TOTALS_LEFT_OUT = TypeAdapter(list[PartyTotalsLeftOut])
-
-
-def party_totals_left_out(trace: Mapping[str, object]) -> list[PartyTotalsLeftOut]:
-    """The group totals a manifest's `trace` says apis left out of its frame, one entry
-    per party role and provenance in role order, and none for a frame that left none out.
-
-    Raises:
-        pydantic.ValidationError: When the trace lists them in another shape.
-    """
-    return _PARTY_TOTALS_LEFT_OUT.validate_python(trace.get(PARTY_TOTALS_LEFT_OUT_KEY) or [])
-
-
-class Manifest(BaseModel):
-    """The mint route's manifest, re-validated with every artifact URL gone.
-
-    Mirrors `datasets_api.manifest_models.Manifest` field for field, except
-    `artifacts` holds `ArtifactEntry` rather than upstream's
-    `ArtifactEntryModel`. `series_count` is the number of distinct series.
-    Per-series figures live in a `series-statistics/1` Parquet entry:
-    whenever `series_count` is not `None`, `artifacts` carries one.
-
-    `series_count` defaults to `None` because it is optional upstream too: a
-    manifest minted before that field existed has no backfill path, and
-    would otherwise fail retrieval forever. Such a record may carry an
-    inline `statistics` array upstream once sent; this model does not
-    declare that field, so `extra="ignore"` (`_UNSEEN_FIELDS_ARE_DROPPED`)
-    silently drops it before a reader ever sees it.
-
-    The stamp of the kind cells sits on each artifact (`ArtifactEntry.enrichment_stamp`),
-    since one manifest may list files rendered under different code indexes.
-    """
-
-    model_config = _UNSEEN_FIELDS_ARE_DROPPED
-    schema_version: int = 1
-    definition: DefinitionModel
-    content_version: str
-    coverage: CoverageModel
-    citation: CitationModel
-    trace: dict[str, object]
-    warnings: list[WarningModel] = Field(default_factory=list)
-    artifacts: list[ArtifactEntry]
-    series_count: int | None = None
-    incomplete_after: list[IncompleteAfter] = Field(
-        default_factory=list, exclude_if=lambda v: not v
-    )
-    # The facts the `Next:` line reads (`common.apis.move_facts`), left out of the dump, which
-    # is apis' document as the harness reads it.
-    move_facts: Annotated[MoveFacts | None, LineOnly] = Field(default=None, exclude=True)
-
-    @model_validator(mode="before")
-    @classmethod
-    def _drop_unreadable_held_entries(cls, data: object) -> object:
-        """`data` with each `coverage.held_back` and `incomplete_after` entry outside
-        the contract dropped, with a warning naming the spec_id
-        (`common.apis.held_back.valid_entries`).
-
-        apis can add a status or kind before this service reads it, and one such
-        entry must not refuse the rows the rest of the manifest serves.
-        """
-        if not isinstance(data, Mapping):
-            return data
-        definition = data.get("definition")
-        label = definition.get("spec_id") if isinstance(definition, Mapping) else None
-        label = label if isinstance(label, str) else None
-        out = dict(data)
-        if isinstance(entries := out.get("incomplete_after"), list):
-            out["incomplete_after"] = valid_entries(
-                IncompleteAfter, entries, field="incomplete_after", label=label
-            )
-        coverage = out.get("coverage")
-        if isinstance(coverage, Mapping) and isinstance(entries := coverage.get("held_back"), list):
-            out["coverage"] = {
-                **coverage,
-                "held_back": valid_entries(HeldBack, entries, field="held_back", label=label),
-            }
-        return out

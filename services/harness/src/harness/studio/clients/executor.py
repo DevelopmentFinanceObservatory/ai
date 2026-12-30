@@ -37,7 +37,7 @@ values as the assembler gave them (`presentation_refusal_outcome`).
 `refusal_outcome` normalises both into the graph's
 `{"outcome": "refusal", "refusal": {code, retry_mode, fix, advice, message, origin}}` so
 the execute node branches on one grammar, plus the refusal's own
-`retry_after_s` and `limit_name` when it names them.
+`retry_after_s` when it names one.
 `origin` says who declined: `"service"` for a refusal an MCP service
 returned, `"harness"` for those this module builds itself
 (`unknown_tool`, and `resolved_revision_unavailable`,
@@ -399,7 +399,6 @@ class McpExecutor:
             try:
                 return await self._rolling_cards.written(
                     args,
-                    read_view=self._frame_view,
                     read_stored=self._stored_component,
                     send=send,
                     drawn=_drawn_periods,
@@ -688,11 +687,6 @@ class McpExecutor:
             warnings=assembled.warnings,
         )
         return outcome
-
-    async def _frame_view(self, frame_ref: Mapping[str, Any]) -> dict[str, Any] | None:
-        """The view of `frame_ref`, or `None` when presentation-mcp refuses it."""
-        described = await self._presentation("describe_frame", {"frame_ref": dict(frame_ref)})
-        return described.get("view") if described.get("outcome") == "ok" else None
 
     async def _stored_component(self, component_id: str) -> dict[str, Any] | None:
         """`component_id`'s head revision as `describe_component` gives it, with

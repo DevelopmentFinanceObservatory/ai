@@ -43,7 +43,7 @@ from harness.studio.clients.summaries import (
     _tolerant_outcome_fields,
     presentation_refusal_outcome,
 )
-from presentation_mcp.assembler.contract import Ceiling, Refusal
+from presentation_mcp.assembler.contract import Refusal
 from presentation_mcp.tools import _refusal_result
 
 _PLACED = (
@@ -281,25 +281,23 @@ def test_a_refusal_is_retried_referred_or_stopped_on_by_its_mode_and_code(
 
 
 @pytest.mark.parametrize(
-    ("fix", "ceiling", "expected"),
+    ("fix", "expected"),
     [
-        ("violates constraint 'frame_rows'", Ceiling(kind="rows", cap=250000, count=300000), None),
-        ({"ceiling_kind": "rows"}, None, {"ceiling_kind": "rows"}),
+        ("violates constraint 'frame_rows'", None),
+        ({"ceiling_kind": "rows"}, {"ceiling_kind": "rows"}),
     ],
-    ids=["publish-ceiling-in-meta", "ceiling-kind-in-fix"],
+    ids=["a-sentence", "ceiling-kind-in-fix"],
 )
 def test_a_presentation_over_ceiling_is_classified_on_its_fix_alone(
-    fix: object, ceiling: Ceiling | None, expected: dict[str, object] | None
+    fix: object, expected: dict[str, object] | None
 ) -> None:
-    """presentation-mcp carries a publish ceiling in `_meta`, so neither the envelope
-    the executor classifies nor the values a retry merges name a `ceiling_kind`, and
-    the refusal stops even where the kind is one a request narrows on."""
+    """A `fix` that is a sentence names no `ceiling_kind` to the envelope the executor
+    classifies or to the values a retry merges, and the refusal stops."""
     refusal = Refusal(
         error="over_ceiling",
         retry=RetryMode.CORRECT_AND_RETRY,
         detail="This frame is too large to publish.",
         fix=cast(Any, fix),
-        ceiling=ceiling,
     )
     result = _refusal_result(refusal, tool="describe_frame")
     outcome = presentation_refusal_outcome(

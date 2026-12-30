@@ -231,8 +231,6 @@ async def _edit_flow(  # noqa: PLR0911 -- one ending per refusal of the edit
 
     write_token = c.write_tokens.get(component_id)
     can_revise = bool(write_token) or COMPONENT_ID.fullmatch(component_id) is not None
-    # Set when the revise was refused because the new select needs another frame.
-    moved = False
     if patch and can_revise:
         revise_args: dict[str, Any] = {
             "intent": patch,
@@ -245,10 +243,6 @@ async def _edit_flow(  # noqa: PLR0911 -- one ending per refusal of the edit
             # card's stored intent read above names.
             revise_args[CARD_FRAME_KEY] = stored["frame_ref"]
         written = await recorder(tool="write_component", args=revise_args)
-        moved = (written.get("refusal") or {}).get(
-            "code"
-        ) == HarnessCode.ROLLING_SELECT_NEEDS_NEW_FRAME
-    if patch and can_revise and not moved:
         if written.get("outcome") != "ok" or not written.get("component"):
             frames = refused(
                 "e2",
@@ -341,15 +335,9 @@ async def _edit_flow(  # noqa: PLR0911 -- one ending per refusal of the edit
                 yield frame
             return
         intent = decided.written if decided is not None else merge_patch(stored, patch)
-        if moved:
-            step_label = "Rebuild the card"
-            closing_text = closing(
-                text or "Done -- the card was rebuilt with your change.", sentence
-            )
-        else:
-            step_label = "Rebuild as a new card"
-            # The model drafted `text` for an in-place revise; this is a new card.
-            closing_text = closing(_REBUILT_TEXT, sentence)
+        step_label = "Rebuild as a new card"
+        # The model drafted `text` for an in-place revise; this is a new card.
+        closing_text = closing(_REBUILT_TEXT, sentence)
     else:
         if decided is not None:
             intent = decided.written

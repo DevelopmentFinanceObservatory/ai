@@ -170,8 +170,8 @@ env:
     resolve LANGFUSE_SECRET_KEY dfo-dev-langfuse-secret-key  optional
     resolve STUDIO_API_TOKEN    dfo-dev-studio-api-token     optional "studio auth stays open to any non-empty token until it is set"
     resolve MCP_API_TOKEN       dfo-dev-mcp-api-token        optional "the harness mints a per-process token and every external MCP client gets a 401"
-    resolve DATASETS_FIRST_PARTY_PRINCIPAL dfo-dev-datasets-first-party-principal optional "Studio's cards spend one shared card allowance"
-    resolve LIVE_REFRESH_PRINCIPAL dfo-dev-live-refresh-principal optional "dfo-apis' /internal/ reads and frame refreshes are refused until it is set"
+    resolve DATASETS_FIRST_PARTY_PRINCIPAL dfo-dev-datasets-first-party-principal optional "the harness refuses to start until it is set"
+    resolve LIVE_REFRESH_PRINCIPAL dfo-dev-live-refresh-principal optional "dfo-apis' /internal/ reads are refused until it is set"
     echo ""
     echo "$TARGET is ready. Run 'just dev' to start the harness."
 
@@ -563,11 +563,6 @@ graph-models:
 # Refresh the Graph v2 contract from the service's OpenAPI document.
 graph-schema url=DFO_APIS_URL: (_check-apis url)
     curl -fsS "{{url}}/v2/openapi.json" | python3 services/data-mcp/scripts/snapshot_graph_contract.py > services/data-mcp/tests/fixtures/upstream/graph_v2_openapi.json
-
-# Keep the independently generated v1 models available while legacy reads remain in service.
-graph-schema-v1 url=DFO_APIS_URL: (_check-apis url)
-    curl -fsS "{{url}}/api/graph/json-schema" | python3 -c 'import json, sys; print(json.dumps(json.load(sys.stdin), indent=2, sort_keys=True))' > services/data-mcp/tests/fixtures/upstream/graph_api_schema.json
-    curl -fsS "{{url}}/api/graph/capabilities" | python3 -c 'import json, sys; print(json.dumps(json.load(sys.stdin), indent=2, sort_keys=True))' > services/data-mcp/tests/fixtures/upstream/graph_api_capabilities.json
 
 # Re-measure what the served planner's model is handed and rewrite the committed
 # composition baseline. Run after any deliberate change to the planner's

@@ -19,9 +19,7 @@ and a write_component it sends gets a line or bar chart as a PNG `ImageContent` 
 after the projection, unless `include_projection` is `none` or the chart's value axis
 is logarithmic.
 The component id the platform mints lets any call describe the component.
-Revising it also needs the write token the create returned, which the create's
-result carries in `_meta` under `COMPONENT_REPLY_META_KEY` alone, never in `content`
-or a Prefab shell. The server never asks who is calling.
+The platform decides from the call's visitor credential who may revise it.
 The assembler validates intents and answers with typed refusals.
 The server owns two behaviours of its own: the safety net, which turns an
 unexpected exception into an `internal_error` refusal instead of a raw
@@ -133,9 +131,9 @@ _WRITE_ANNOTATIONS = ToolAnnotations(
 # The public form of each tool `/mcp`'s `chart` calls, where it differs from this
 # server's own (`common.mcp.public_shape`). A public describe_frame or create builds a frame
 # the platform does not hold again. The harness keeps `frame_unavailable` and
-# replays the frame itself. A public create keys its write token on the body it posts
-# (`content_keyed`), so the same chart call returns the same component at revision 1. A
-# native create sends an `Idempotency-Key` in its place (`PlatformAssembler.create_component`).
+# replays the frame itself. A public create needs a whole frame pair
+# (`content_keyed`), so the same chart call returns the same component
+# (`PlatformAssembler.create_component`).
 PUBLIC_SHAPES: Mapping[str, PublicShape] = {
     "write_component": PublicShape(
         hidden=frozenset({REBUILD_LOST_FRAMES, CONTENT_KEYED}),

@@ -23,9 +23,7 @@ A create (an intent with a `frame_ref` and no `component_id`):
 1. On a rolling frame, `title_refusal` refuses a title naming one of the frame's resolved
    periods (`RollingFrame.periods`): the latest one, and each year counted back from it. A
    year the plan fixed, and any other number, may be named.
-2. On a rolling `ops_` frame, a select that keeps other series than the frame's populations
-   (`card_selection`) is refused `rolling_replay_refused`.
-3. An intent that itself states a relative period has its periods resolved by
+2. An intent that itself states a relative period has its periods resolved by
    the platform as it stores the card. `written_title_refusal` reads them from
    the stored card and refuses a title naming one, after the write: the
    platform then holds a revision that no canvas shows.
@@ -36,13 +34,12 @@ only for a patch that could break a rule: one that changes `select`, `window`
 or `change` (the members that can move the periods a card resolves), or whose
 title holds four digits in a row. Its title is held to the frame's resolved
 periods. A merged card that states a relative period is marked like a create
-that does (step 3): its title is judged after the write, against the periods
+that does (step 2): its title is judged after the write, against the periods
 the new revision resolved. A patch that changes none of those three members
 leaves those periods as the stored revision resolved them, so its title is
 also judged before the write, against the window and the `change.basis` the
 stored card resolved, and no revision is stored for a title that would be
-refused. A select that keeps other series than a rolling `ops_` frame's is refused
-`rolling_select_needs_new_frame`.
+refused.
 
 A card, created or revised, that states a relative period on a frame that
 does not roll is refused `relative_period_on_closed_window` when the dataset's definition ends at a
@@ -62,7 +59,7 @@ import asyncio
 import logging
 import re
 import time
-from collections import OrderedDict, defaultdict
+from collections import OrderedDict
 from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from http import HTTPStatus
@@ -80,7 +77,6 @@ from common.service.caller import STUDIO_SURFACE
 from common.service.flight import FlightClosedError, SingleFlight
 from common.service.lifecycle import LIFECYCLE
 from data_mcp.upstream.holder import get_client as data_client
-from dfo_analysis_engine.spec.rolling import flat_populations
 from dfo_frame_grammar.grammar import parse_time_period
 from pydantic import ValidationError
 
@@ -103,7 +99,6 @@ __all__ = [
     "SavedFrameWithheld",
     "WindowUnread",
     "axis_window",
-    "card_selection",
     "drawn_period_window",
     "holds_relative_period",
     "merged_card",
@@ -129,21 +124,11 @@ _REFUSED_MESSAGE = (
     "The latest period of the data this card shows could not be worked out, so the "
     "card was not drawn. Compute it again, then draw the card on the new result."
 )
-_OTHER_SERIES_MESSAGE = (
-    "This data was computed the earlier way, with its latest period worked out over other "
-    "series than the ones selected. Compute it again for the series wanted, then draw the "
-    "card on the new result."
-)
 _CLOSED_WINDOW_MESSAGE = (
     "This data is defined to end at {end_year}, so a period counted back from the latest "
     "data would never move on it. Fetch it again with scope window "
     '{{"kind": "range", "start_year": Y}} and no end_year, then draw the card on that frame.'
 )
-_NEW_FRAME_MESSAGE = (
-    "The series now selected have another latest period than the card's data was "
-    "computed for, so the card cannot be changed in place."
-)
-
 # Seconds a frame's window, as `kept_window` read it, serves the calls that follow. A
 # frame's window is fixed when it is fetched, so this only bounds what is held.
 WINDOW_KEPT_S: Final = 60.0
@@ -270,56 +255,11 @@ def resolved_basis(envelope: object) -> Sequence[object] | None:
 
 @dataclass(frozen=True, kw_only=True)
 class RollingFrame:
-    """A calculated frame that rolls: its pair, the `periods` its relative years resolved to,
-    and for an `ops_` frame the `populations` its latest period was taken over, in canonical
-    form."""
+    """A calculated frame that rolls: its pair and the `periods` its relative years
+    resolved to."""
 
     ref: FrameRef
     periods: frozenset[str]
-    populations: Sequence[Mapping[str, Any]] = ()
-    # An `ops_` frame's recipe, whose roots are the retrievals it rests on.
-    recipe: Mapping[str, Any] | None = None
-
-    def bound(self) -> dict[str, set[str]]:
-        """The members the populations keep, by column."""
-        kept: dict[str, set[str]] = defaultdict(set)
-        for population in flat_populations(list(self.populations)):
-            for column, members in population["bindings"].items():
-                kept[column].update(map(str, members))
-        return dict(kept)
-
-
-def card_selection(
-    select: Mapping[str, Any], *, view: Mapping[str, Any], bound: frozenset[str]
-) -> dict[str, list[str]]:
-    """The dimensions of `select` that say which series a card's latest period
-    is taken over, each with the values it keeps.
-
-    Args:
-        select: The card's select, each dimension to one value or a list.
-        view: The frame's view, as `describe_frame` gives it.
-        bound: The columns the frame's own populations bind.
-
-    Returns:
-        A dimension in `bound`, and a dimension that lists fewer values than
-        the view counts for it (`total_count`, or one for a dimension the view
-        marks not plural). A dimension the view gives no count for is kept.
-    """
-    counts: dict[str, int | None] = {}
-    for dimension in view.get("dimensions") or []:
-        if not isinstance(dimension, Mapping) or not dimension.get("name"):
-            continue
-        count = dimension.get("total_count")
-        if not isinstance(count, int):
-            count = 1 if dimension.get("plural") is False else None
-        counts[str(dimension["name"])] = count
-    selection: dict[str, list[str]] = {}
-    for name, value in select.items():
-        values = sorted({str(one) for one in (value if isinstance(value, list) else [value])})
-        count = counts.get(name)
-        if name in bound or count is None or len(values) < count:
-            selection[name] = values
-    return selection
 
 
 class CardWithheld(Exception):  # noqa: N818 -- a control-flow signal carrying a refusal
@@ -388,10 +328,6 @@ class WindowUnread(CardWithheld):
         self.code = code
         self.frame = dict(frame) if frame is not None else None
         logger.warning("a card stating a relative period was not checked (%s): %s", code, detail)
-
-
-class _MissingAnchor(CardWithheld):
-    """The stored recipe rolls but has no anchor for a fresh drawing."""
 
 
 def _refused_frame() -> CardWithheld:
@@ -463,7 +399,6 @@ def drawn_period_window(
 # Reads a frame's view, and a component's head revision as `describe_component`
 # gives it (`stored_intent`, `fact_summary`) with the revision's resolved
 # payload beside them under `resolved_payload`; `None` when unreadable.
-ReadView = Callable[[Mapping[str, Any]], Awaitable[Mapping[str, Any] | None]]
 ReadStored = Callable[[str], Awaitable[Mapping[str, Any] | None]]
 
 _FrameKey = tuple[str, str]
@@ -722,7 +657,7 @@ class RollingCards:
         """The rolling frame held under `ref`, or `None` for a frame that cannot roll.
 
         A base dataset's frame, a calculated frame of fixed periods, and an `ops_` frame
-        with no recipe to be had (`_recipe_of`) all answer `None`: a card on one shows the
+        that states no period all answer `None`: a card on one shows the
         periods it was written with.
 
         Raises:
@@ -859,14 +794,12 @@ class RollingCards:
         self,
         args: Mapping[str, Any],
         *,
-        read_view: ReadView,
         read_stored: ReadStored,
     ) -> AdmittedWrite:
         """The arguments to send for the `write_component` call `args`.
 
         Args:
             args: The call's arguments: `intent`, and `component_id` on a revise.
-            read_view: Reads a frame's view (`describe_frame`).
             read_stored: Reads a component's stored intent (`describe_component`).
 
         Raises:
@@ -880,7 +813,6 @@ class RollingCards:
             card = await self._check_revise(
                 str(component_id),
                 intent,
-                read_view=read_view,
                 read_stored=read_stored,
             )
             return AdmittedWrite(args=dict(args), stored_card=_resolved_later(card))
@@ -889,19 +821,12 @@ class RollingCards:
             await self._refuse_closed_window(intent, timing=timing)
             return AdmittedWrite(args=dict(args), stored_card=_resolved_later(intent))
         _refuse_title(intent.get("title"), frame)
-        if await self._draws_other_series(frame, intent.get("select"), read_view=read_view):
-            raise CardWithheld(
-                harness_refusal(
-                    code=HarnessCode.ROLLING_REPLAY_REFUSED, message=_OTHER_SERIES_MESSAGE
-                )
-            )
         return AdmittedWrite(args=dict(args), stored_card=_resolved_later(intent))
 
     async def written[T](
         self,
         args: Mapping[str, Any],
         *,
-        read_view: ReadView,
         read_stored: ReadStored,
         send: Callable[[AdmittedWrite], Awaitable[T]],
         drawn: Callable[[T], DrawnPeriods | None],
@@ -920,7 +845,6 @@ class RollingCards:
 
         Args:
             args: The call's arguments, as `admit` reads them.
-            read_view: As `admit`.
             read_stored: As `admit`.
             send: Sends the admitted write and answers.
             drawn: The periods the card `send` stored was drawn on.
@@ -931,7 +855,6 @@ class RollingCards:
         """
         admitted = await self.admit(
             args,
-            read_view=read_view,
             read_stored=read_stored,
         )
         answer = await send(admitted)
@@ -960,16 +883,13 @@ class RollingCards:
         component_id: str,
         patch: Mapping[str, Any],
         *,
-        read_view: ReadView,
         read_stored: ReadStored,
     ) -> Mapping[str, Any] | None:
         """Refuse the revise `patch` of `component_id` when the card it leaves
         breaks a rule, and return that card: the stored intent with `patch`
         merged in, or `patch` alone when the stored card cannot be read. A
         patch that can break no rule is not read against the stored intent,
-        and gives `None`. A revise of the title alone on a rolling frame refused for its
-        null anchor (`frame`) meets the checks of a frame that does not roll: the
-        closed window and the title against the stored card's window."""
+        and gives `None`."""
         moves_periods = not _PERIOD_MEMBERS.isdisjoint(patch)
         names_digits = _YEAR.search(str(patch.get("title") or "")) is not None
         if not (moves_periods or names_digits):
@@ -981,13 +901,7 @@ class RollingCards:
             return patch
         # Top-level members replace whole and `null` deletes, as the platform merges a revise.
         merged = merged_card(stored, patch)
-        try:
-            frame, timing = await self._admission_frame(merged)
-        except _MissingAnchor:
-            # A title-only edit keeps the stored drawing and its periods.
-            if set(patch) != {"title"}:
-                raise
-            frame, timing = None, None
+        frame, timing = await self._admission_frame(merged)
         if frame is None:
             await self._refuse_closed_window(merged, timing=timing)
         else:
@@ -1003,27 +917,4 @@ class RollingCards:
             )
             if refusal is not None:
                 raise CardWithheld(refusal)
-        if frame is None or merged.get("select") == stored.get("select"):
-            return merged
-        if await self._draws_other_series(frame, merged.get("select"), read_view=read_view):
-            raise CardWithheld(
-                harness_refusal(
-                    code=HarnessCode.ROLLING_SELECT_NEEDS_NEW_FRAME, message=_NEW_FRAME_MESSAGE
-                )
-            )
         return merged
-
-    @staticmethod
-    async def _draws_other_series(
-        frame: RollingFrame, select: Mapping[str, Any] | None, *, read_view: ReadView
-    ) -> bool:
-        """Whether a card with `select` draws other series than those the latest period of an
-        `ops_` frame was taken over: `select` keeps other members of a column its populations
-        bind, or fewer members than the frame holds of another. A `/v2` frame has no
-        populations, since dfo-apis takes the latest year over every series."""
-        if not frame.populations or not select:
-            return False
-        view = await read_view(frame.ref.model_dump()) or {}
-        bound = frame.bound()
-        kept = card_selection(select, view=view, bound=frozenset(bound))
-        return any(set(members) != bound.get(column) for column, members in kept.items())

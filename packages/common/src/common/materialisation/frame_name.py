@@ -67,15 +67,13 @@ def frame_ref_for(
 
     A `columns` that asks for `KIND_COLUMNS` also names `enrichment_stamp`, the digest
     of the code-index facts behind the kind cells of the artifact the frame is read
-    from (`data_mcp.get_data.manifest.ArtifactEntry.enrichment_stamp`), in the preimage as an
-    `"enrichment_stamp"` member. apis keeps one
+    from, in the preimage as an `"enrichment_stamp"` member. apis keeps one
     `content_version` across a change to a party's kind, so without it the store
     would serve the frame holding the old kinds for as long as it keeps the entry.
     With no stamp, or with columns that ask for no kinds, the ref is the unsalted one.
 
-    `artifact_digest` is the digest of the bytes of the file the frame is read from
-    (`data_mcp.get_data.manifest.ArtifactEntry.artifact_digest`), named in the preimage as an
-    `"artifact_digest"` member when set. apis links each rendering of a version to one
+    `artifact_digest` is the digest of the bytes of the file the frame is read from,
+    named in the preimage as an `"artifact_digest"` member when set. apis links each rendering of a version to one
     file and links a new one when it renders that rendering's cells another way, such as
     a change to how it decodes a breakdown code, keeping the `content_version`. Naming
     the frame by its file's digest makes such a change a new frame, so the store serves

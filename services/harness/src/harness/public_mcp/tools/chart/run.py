@@ -464,7 +464,6 @@ class _Run:
         try:
             return await rolling.written(
                 arguments,
-                read_view=self._view_of,
                 read_stored=_no_stored,
                 send=send,
                 drawn=_drawn_periods,
@@ -477,19 +476,6 @@ class _Run:
             refused = withheld(card_withheld)
             assert refused.child is not None
             raise ChildRefusedError(refused, argument=refused.child.argument) from card_withheld
-
-    async def _view_of(self, frame: Mapping[str, Any]) -> dict[str, Any] | None:
-        """The `describe_frame` view of `frame`, its reply's `structuredContent`, `None`
-        for a reply carrying none.
-
-        Raises:
-            ChildRefusedError: `describe_frame` refused.
-        """
-        read = await self.executor.call("describe_frame", {"frame_ref": dict(frame)})
-        if not read.ok:
-            raise ChildRefusedError(read, argument="frame_ref")
-        view = read.structured_content
-        return dict(view) if isinstance(view, Mapping) else None
 
     async def answer(
         self,

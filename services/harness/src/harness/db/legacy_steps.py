@@ -625,24 +625,6 @@ def migrate_plan(raw: JsonValue) -> dict[str, JsonValue]:
     return {**plan, "workflow": _migrate_workflow(workflow, "workflow")}
 
 
-def migrate_submission(raw: JsonValue) -> dict[str, JsonValue]:
-    """The run submission `raw` holds (`harness.pipeline.execution.records.Submission`),
-    as an object or a JSON string, with every workflow step in the op shape and
-    nothing else changed.
-
-    Its `revision` stays as stored.
-
-    Raises:
-        UnreadablePlanError: If `raw` is no JSON object, lacks a field every
-            `Submission` holds, holds a value canonical JSON cannot encode, nests too
-            deeply, or holds no workflow either shape reads.
-    """
-    submission = _loaded(raw)
-    _require_fields(submission, "Submission")
-    _check(submission, "Submission", "", canonical=True)
-    return {**submission, "workflow": _migrate_workflow(submission["workflow"], "workflow")}
-
-
 def migrate_run_record(raw: JsonValue) -> dict[str, JsonValue]:
     """The run record `raw` holds (`harness.pipeline.execution.ledger.RunRecord`), as an
     object or a JSON string, with every tool holder in its outcome naming its op by

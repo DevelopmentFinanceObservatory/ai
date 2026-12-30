@@ -13,7 +13,6 @@ from pathlib import Path
 from typing import Any, Final
 
 import pytest
-from data_mcp.frames.stat_var_list import without_long_stat_var_list
 from google.api_core.exceptions import PreconditionFailed
 from harness import identity_references_export as export
 from harness.cards.frames.provenance import ProvenanceInput, lineage_json
@@ -440,7 +439,6 @@ async def test_a_combined_datasets_component_digests_are_left_out_and_any_other_
     digests = [component["content_version"] for component in _COMBINED["trace"]["components"]]
     spec_id, version = _COMBINED["definition"]["spec_id"], _COMBINED["content_version"]
     assert len({version, *digests}) == 3
-    result = without_long_stat_var_list(_COMBINED)
     await seeded.store.load(PRINCIPAL, seeded.conversation_id)
     seeded.store.claim_segment(PRINCIPAL, seeded.conversation_id)
     await seeded.store.save(PRINCIPAL, seeded.conversation_id)
@@ -451,7 +449,9 @@ async def test_a_combined_datasets_component_digests_are_left_out_and_any_other_
         approved = run.authorisation.source_policy.sources[0]
         await ledger.record(
             seeded.run_id,
-            Seal((ManifestEntry(spec_id=approved, content_version=version),), retrievals=(result,)),
+            Seal(
+                (ManifestEntry(spec_id=approved, content_version=version),), retrievals=(_COMBINED,)
+            ),
         )
     finally:
         current_conversation_key.reset(token)
@@ -482,7 +482,7 @@ async def test_a_combined_datasets_component_digests_are_left_out_and_any_other_
         assert status == 0, summary
         return summary, json.loads((tmp_path / name).read_text().splitlines()[-1])
 
-    await store_lineage("card_1", result)
+    await store_lineage("card_1", _COMBINED)
     summary, trailer = await exported("stored.jsonl")
     assert trailer["unextracted_versions"] == []
     assert {c.split(".", 1)[1]: n for c, n in summary["component_digests"].items()} == {
@@ -493,9 +493,9 @@ async def test_a_combined_datasets_component_digests_are_left_out_and_any_other_
 
     # A version under another key of a component, one beside the components, the digest itself
     # under another key, and a longer value at the known key.
-    first, second = result["trace"]["components"]
+    first, second = _COMBINED["trace"]["components"]
     trace = {
-        **result["trace"],
+        **_COMBINED["trace"],
         "components": [
             {**first, "base_version": _cv(5)},
             {**second, "content_version": f"was {_cv(7)}"},
@@ -503,7 +503,7 @@ async def test_a_combined_datasets_component_digests_are_left_out_and_any_other_
         "content_version": _cv(6),
         "read_version": digests[0],
     }
-    await store_lineage("card_2", {**result, "trace": trace})
+    await store_lineage("card_2", {**_COMBINED, "trace": trace})
     _, trailer = await exported("strays.jsonl")
     assert trailer["unextracted_versions"] == sorted([_cv(5), _cv(6), _cv(7), digests[0]])
 

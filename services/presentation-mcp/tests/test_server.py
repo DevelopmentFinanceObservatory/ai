@@ -2787,7 +2787,6 @@ def _relayed(code: str) -> Callable[[], Awaitable[Refusal]]:
 # one relayed from the platform for each code the release's retry table names.
 _REFUSAL_SAMPLES: dict[str, tuple[str, Callable[[], Refusal | Awaitable[Refusal]]]] = {
     "component-id": ("describe_component", lambda: refusals.component_id_refusal("x y")),
-    "write-token": ("write_component", lambda: refusals.write_token_refusal("x")),
     "missing-write-token": (
         "write_component",
         lambda: presentation_mcp_tools._missing_write_token("cmp_1"),
@@ -2874,28 +2873,6 @@ def test_a_pointer_reaches_the_envelope_and_stays_out_of_what_a_retry_merges() -
     assert result.meta[REFUSAL_META_KEY]["values"] == {"recipient": "country/KEN"}
 
 
-def test_a_limit_name_reaches_the_meta_and_stays_out_of_what_a_retry_merges() -> None:
-    refusal = Refusal(
-        error="resource_exhausted",
-        retry=RetryMode.CORRECT_AND_RETRY,
-        detail=(
-            "the selection resolves to 20 series, and a line chart draws at most 8; "
-            "financingProvider (20 values) is the series dimension; bind it to at most 8 "
-            "values, or draw the same select as a table, which draws all 20 series"
-        ),
-        pointer="/select",
-        limit_name="MAX_LINE_CHART_SERIES",
-    )
-
-    result = presentation_mcp_tools._refusal_result(refusal, tool="write_component")
-
-    assert result.structured_content is not None
-    assert result.structured_content["fix"] == {"pointer": "/select"}
-    assert result.meta is not None
-    assert result.meta[REFUSAL_META_KEY]["limit_name"] == "MAX_LINE_CHART_SERIES"
-    assert result.meta[REFUSAL_META_KEY]["values"] is None
-
-
 @pytest.mark.parametrize("sample", list(_REFUSAL_SAMPLES))
 async def test_a_presentation_fix_names_only_arguments_and_values_its_tool_accepts(
     sample: str, monkeypatch: pytest.MonkeyPatch
@@ -2962,7 +2939,6 @@ async def test_a_presentation_fix_names_only_arguments_and_values_its_tool_accep
                 retry=RetryMode.RETRY_AFTER_DELAY,
                 detail="d",
                 retry_after_s=4.0,
-                limit_name="MAX_LINE_CHART_SERIES",
             ),
             None,
             'D.\n\n{"code":"resource_exhausted","retry_mode":"retry_after_delay",'
@@ -2978,7 +2954,6 @@ async def test_a_presentation_fix_names_only_arguments_and_values_its_tool_accep
                 "detail": "d",
                 "advice": None,
                 "values": None,
-                "limit_name": "MAX_LINE_CHART_SERIES",
             },
             id="delay",
         ),

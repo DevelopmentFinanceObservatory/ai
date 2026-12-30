@@ -19,15 +19,7 @@ class PlatformError(Exception):
 
     `code` is only ever read off the wire, so an unmapped code and a body
     that never parsed as a problem document (both leave `code` as `None`)
-    stay distinguishable from one another. `cause_code` is the problem's `cause.code`,
-    why a refusal fired beneath its `code`, `None` on a refusal with no cause.
-    `limit_name` is the limit a `resource_exhausted` refusal names, the problem
-    body's `limit_name` member. `retry_mode` is the body's `retry_mode` member, what
-    the platform says a caller does with this occurrence, `None` from a platform
-    that states none. `ceiling_kind`, `cap` and `count` are the members of an
-    `over_ceiling` problem, naming the unit the limit counts, the limit in that
-    unit and the size that went over it. All are `None` on any other problem. `action` is
-    what a `/v2` problem says to do next, `None` for any other failure, and
+    stay distinguishable from one another. `action` is what a `/v2` problem says to do next, `None` for any other failure, and
     `retry_after_s` the wait it names. `pointer` is the body member a problem is about and
     `parameter` the query parameter or header, which a `/v2` problem names in place of a
     pointer. `validator` is the strong entity tag a problem about a stored component states,
@@ -44,17 +36,8 @@ class PlatformError(Exception):
         detail: str | None = None,
         pointer: str | None = None,
         parameter: str | None = None,
-        alternatives: Sequence[Mapping[str, Any]] | None = None,
-        issues: Sequence[Mapping[str, Any]] | None = None,
-        constraint_id: str | None = None,
-        truncated: bool = False,
+        alternatives: Sequence[Mapping[str, Any]] = (),
         trace_id: str | None = None,
-        cause_code: str | None = None,
-        limit_name: str | None = None,
-        retry_mode: str | None = None,
-        ceiling_kind: str | None = None,
-        cap: int | None = None,
-        count: int | None = None,
         action: Action | None = None,
         retry_after_s: float | None = None,
         validator: str | None = None,
@@ -66,16 +49,7 @@ class PlatformError(Exception):
         self.pointer = pointer
         self.parameter = parameter
         self.alternatives = alternatives
-        self.issues = issues
-        self.constraint_id = constraint_id
-        self.truncated = truncated
         self.trace_id = trace_id
-        self.cause_code = cause_code
-        self.limit_name = limit_name
-        self.retry_mode = retry_mode
-        self.ceiling_kind = ceiling_kind
-        self.cap = cap
-        self.count = count
         self.action = action
         self.retry_after_s = retry_after_s
         self.validator = validator

@@ -4,30 +4,22 @@ from __future__ import annotations
 
 import logging
 import re
-import secrets
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import Any
 
 import httpx2
-from common.apis.models import Current, FramePair, Moved
 from common.apis.parsers import DEFAULT_RETRY_AFTER_S
-from common.materialisation.frame_name import WITHOUT_PARTY_TOTALS, frame_ref_for
-from common.materialisation.frame_ref import FrameRef
-from common.materialisation.records.mint_record import MintRecord
 from common.materialisation.records.record_verdict import RecordVerdict, Verdict
-from common.materialisation.rendering import record_bare_read, write_mint_record
 from common.mcp.echoed_text import truncate_value
 from common.mcp.refusal import RetryMode
-from pydantic import ValidationError
 
-from presentation_mcp.assembler.contract import Refusal, WriteReply
+from presentation_mcp.assembler.contract import Refusal
 from presentation_mcp.assembler.errors import PlatformError
 from presentation_mcp.assembler.tool_schema import (
     COMPONENT_ID_REGEX,
     CONTENT_VERSION_REGEX,
     SPEC_ID_REGEX,
-    WRITE_TOKEN_REGEX,
 )
 
 logger = logging.getLogger(__name__)
@@ -36,49 +28,18 @@ logger = logging.getLogger(__name__)
 # admit well-formed unknown ids so the platform, rather than this client,
 # decides whether a referenced component or frame exists.
 COMPONENT_ID_PATTERN = re.compile(COMPONENT_ID_REGEX)
-WRITE_TOKEN_PATTERN = re.compile(WRITE_TOKEN_REGEX)
 _SPEC_ID_PATTERN = re.compile(SPEC_ID_REGEX)
 _CONTENT_VERSION_PATTERN = re.compile(CONTENT_VERSION_REGEX)
 
-# Sent on the two calls whose apis route reads it, a first-party component
-# create and revise. apis spends one unit of a per-caller daily card allowance
-# on each create and revise, and exempts a principal holding the publish grant,
-# so Studio's conversations, which share the harness's one address, spend
-# none. The frame refresh route reads the same header for its own principal,
-# which `LiveApisClient` sends. No other route reads it, so no other call carries it.
+# The service principal of a first-party read under `/internal/`
+# (`PlatformAssembler.request`).
 PRINCIPAL_HEADER = "x-dfo-principal"
-
-# Sent only on a revise: the component's write token, which apis checks
-# before it merges a patch.
-WRITE_TOKEN_HEADER = "x-dfo-write-token"
-
-# The code apis answers a revise with when its write token is missing or
-# wrong (403, not retryable). The apis service's own detail and fix name its REST
-# routes and the write-token header, which a caller of this server cannot
-# use, so `_refusal` answers this code with the tool-level text below.
-WRITE_REFUSED = "write_refused"
-WRITE_REFUSED_DETAIL = (
-    "The write_token sent does not grant revising this component: it is not the "
-    "token this component's create returned, or the component predates write tokens. "
-    "To go on, call write_component without component_id. describe_component on this "
-    "id returns the intent to start from."
-)
-WRITE_REFUSED_FIX = (
-    "Create a new component: call write_component without component_id. "
-    "describe_component on this id returns its intent, which the new "
-    "component can start from."
-)
 
 # The parsed door serves SSE or a buffered body from one route, chosen by
 # `Accept`. Every caller here wants the buffered body.
 DEFAULT_ACCEPT_HEADER = "application/json"
 
 SleepFn = Callable[[float], Awaitable[None]]
-
-
-def new_write_token() -> str:
-    """Mint a component write token: `cmw_` and 22 url-safe characters (128 bits)."""
-    return f"cmw_{secrets.token_urlsafe(16)}"
 
 
 def component_id_refusal(component_id: str) -> Refusal | None:
@@ -96,20 +57,6 @@ def component_id_refusal(component_id: str) -> Refusal | None:
         retry=RetryMode.DO_NOT_RETRY,
         detail="component_id must be a valid id a previous write_component reply returned.",
         pointer="/component_id",
-    )
-
-
-def write_token_refusal(write_token: str) -> Refusal | None:
-    """A local refusal for a malformed `write_token`, which would otherwise
-    reach the wire as a header value."""
-    if WRITE_TOKEN_PATTERN.fullmatch(write_token):
-        return None
-    return Refusal(
-        error="request_invalid",
-        retry=RetryMode.DO_NOT_RETRY,
-        detail="write_token must be the token this component's create returned.",
-        fix=WRITE_REFUSED_FIX,
-        pointer="/write_token",
     )
 
 
@@ -159,39 +106,6 @@ def resolves_alone(spec_id: str) -> bool:
     return spec_id.startswith("spec_")
 
 
-# The `frame_unavailable` causes of a frame apis does not hold, which a rebuild can
-# stand in for. dfo-apis names every other cause for a frame it refuses to serve.
-_LOST_CAUSES = frozenset({"unknown", "expired", "ops_unsupported"})
-# dfo-apis also answers `missing_rendering` for a `spec_` frame whose stored frame file
-# expired while a later file of the version did not, which its refresh renders again. For
-# an `ops_` frame the cause means over the row bound, which a replay would only repeat.
-_LOST_SPEC_CAUSES = _LOST_CAUSES | {"missing_rendering"}
-
-
-def frame_lost(exc: PlatformError, spec_id: str) -> bool:
-    """Whether the platform refused a pair of `spec_id` because it no longer holds it.
-    That is a 404 `frame_unavailable` whose `cause.code` is in `_LOST_CAUSES`, or
-    `_LOST_SPEC_CAUSES` for a `spec_` id, whatever its `retryable` flag, since apis
-    marks an expired frame retryable. dfo-apis checks revocation before any of these
-    causes, so a revoked frame answers another cause. Any other 404
-    stays the platform's refusal, since a revoked, quarantined or digest-mismatched
-    frame must not be read again under a newer version. A retryable 404 `frame_unavailable`
-    whose cause is `recipe_pending`, and a 503 `service_unavailable` for a failed read, pass
-    back as the retryable refusals they are. With `rebuild_lost_frames`, the frame is then
-    built again as the analysis verbs' rebuild builds it, a `spec_` frame in the rendering
-    it holds (`_lost_spec_frame`) and an `ops_` frame computed again from its recipe
-    (`common.apis.legacy.derived_replay`)."""
-    return (
-        exc.code == "frame_unavailable"
-        and exc.status == httpx2.codes.NOT_FOUND
-        and exc.cause_code in (_LOST_SPEC_CAUSES if resolves_alone(spec_id) else _LOST_CAUSES)
-    )
-
-
-# How a lost frame was built again, by its id's kind, as the frame note says.
-FETCHED_AGAIN = "fetched again at its newest version"
-RENDERED_AGAIN = "rendered again from its dataset's current version"
-COMPUTED_AGAIN = "computed again from its recipe on current data"
 REBUILT_AGAIN = "built again from the same definition"
 
 # What a caller does for a frame whose version dfo-apis no longer serves.
@@ -354,96 +268,6 @@ def rebuild_waits(spec_id: str, asked: str, *, wait: float, busy: str | None = N
         ),
         retry_after_s=wait,
     )
-
-
-@dataclass(frozen=True, kw_only=True)
-class Refreshed:
-    """The refresh route's answer for a lost `spec_` frame: `frame` is the pair the platform
-    holds and reads, and `named` the pair a caller names it by, `None` when the frame asked
-    for still stands."""
-
-    frame: FramePair
-    named: tuple[str, str] | None
-
-
-@dataclass(frozen=True, kw_only=True)
-class Rebuild:
-    """A create's intent with its lost frame_ref built again, with `how` the frame
-    `spec_id`, `asked` was built and the pair `read` in its place (`None` when the
-    create's reply names it). `same_frame` says `read` is the frame asked for, so the
-    reply has nothing to note."""
-
-    intent: Mapping[str, Any]
-    spec_id: str
-    asked: str
-    how: str
-    read: tuple[str, str] | None
-    same_frame: bool = False
-
-
-def input_version(envelope: Mapping[str, Any] | None, spec_id: str) -> object:
-    """The content_version of `spec_id` among the envelope's provenance
-    inputs, `None` when no input names it."""
-    provenance = envelope.get("provenance") if isinstance(envelope, Mapping) else None
-    inputs = provenance.get("inputs") if isinstance(provenance, Mapping) else None
-    for frame in inputs if isinstance(inputs, list) else ():
-        if isinstance(frame, Mapping) and frame.get("spec_id") == spec_id:
-            return frame.get("content_version")
-    return None
-
-
-async def _record_moved_pair(lost: MintRecord, frame: FramePair) -> tuple[str, str]:
-    """The pair that names the rendering of the record `lost` at `frame`, the version the
-    refresh route moved it to, with that pair's mint record written.
-
-    `frame` alone may be the raw head, the pair of the plain frame, when the rendering leaves
-    the frame unchanged, so the frame is named as `get_data` names it (`frame_ref_for`) and
-    `frame` is the record's `dataset`. The stamp, the artifact digest and the StatVar count
-    described the old frame, so none is kept. A value that does not fit `FrameRef` writes
-    nothing and names itself.
-    """
-    try:
-        dataset = FrameRef(spec_id=frame.spec_id, content_version=frame.content_version)
-        named = frame_ref_for(
-            spec_id=frame.spec_id,
-            content_version=frame.content_version,
-            columns=tuple(lost.options.get("columns") or ()),
-            groupby=lost.options.get("groupby"),
-            without_party_totals=lost.options.get(WITHOUT_PARTY_TOTALS) is True,
-        )
-    except ValidationError:
-        return frame.spec_id, frame.content_version
-    moved = lost.model_copy(
-        update={
-            "frame": named,
-            "dataset": dataset,
-            "stat_var_count": None,
-            "enrichment_stamp": None,
-            "artifact_digest": None,
-        }
-    )
-    await write_mint_record(moved, logger=logger)
-    return named.spec_id, named.content_version
-
-
-async def named_frame(answer: Current | Moved, record: MintRecord | None) -> Refreshed:
-    """The refresh route's `answer` with the name of the frame it holds. A frame that moved
-    is named by `_record_moved_pair` when its `record` is known, and by the route's pair
-    when not, since no options are known to name it by."""
-    frame = answer.frame
-    if isinstance(answer, Current):
-        return Refreshed(frame=frame, named=None)
-    if record is None:
-        return Refreshed(frame=frame, named=(frame.spec_id, frame.content_version))
-    return Refreshed(frame=frame, named=await _record_moved_pair(record, frame))
-
-
-async def record_drawn_pair(spec_id: str, reply: WriteReply) -> None:
-    """Write the mint record of the pair a create resolved the bare `spec_id` to, which
-    the reply's provenance names (`common.materialisation.rendering.record_bare_read`)."""
-    version = input_version(reply.resolved_payload, spec_id)
-    if isinstance(version, str):
-        await record_bare_read(spec_id, version, logger=logger)
 
 
 def frame_ref_or_refusal(

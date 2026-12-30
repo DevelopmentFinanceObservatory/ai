@@ -109,21 +109,6 @@ class Settings(BaseServiceSettings):
     `presentation_release_required` like every other startup admission
     failure.
 
-    `datasets_first_party_principal` is the principal apis grants `publish`
-    to, sent as the `x-dfo-principal` header (`client.PRINCIPAL_HEADER`) on
-    a component create and revise that the harness makes for a Studio
-    conversation (`Caller.FIRST_PARTY`). apis spends one unit of a per-caller daily card allowance
-    on a create or
-    revise and exempts a principal holding the publish grant, so Studio's
-    writes spend none. An external caller's write never carries it
-    (`client.PlatformAssembler._card_write_headers`). No other apis route this
-    service calls reads this principal. It must equal
-    whatever the apis deployment's own `DATASETS_FIRST_PARTY_PRINCIPAL` env
-    var holds. The two are separate deployments, and nothing keeps them in
-    sync but a deployer setting the same value on both. `None` (the default,
-    including a blank env value) sends no header, so Studio's cards spend the
-    allowance of the address dfo-apis sees.
-
     `dfo_caller_principal` (`DFO_CALLER_PRINCIPAL`) is the secret dfo-apis
     shares with the website, the same value analysis-mcp reads. An external
     caller's component create or revise whose request the website named as
@@ -132,19 +117,15 @@ class Settings(BaseServiceSettings):
     against that client's allowance. Unset or blank, or for a caller named any
     other way, the write carries neither header, and dfo-apis counts it against
     the address it sees for this service, one allowance every such caller shares.
-    It also keys the write token of a content-keyed create, the public `chart`'s
-    (`assembler.content_key`), so the same create draws the same chart and no
-    one without it can derive the token that revises it. A deployment, one with
-    `presentation_release_required` set, refuses to start without it, since the
-    public `chart` cannot draw a chart without the key. With
+    It also keys the `Idempotency-Key` of a create (`assembler.content_key`), so the
+    same create draws the same chart. A deployment, one with
+    `presentation_release_required` set, refuses to start without it. With
     `presentation_release_required` unset (local development and tests) it may
-    be unset, and a content-keyed create then raises.
+    be unset, and the key is then derived under an empty secret.
 
     `live_refresh_principal` (`LIVE_REFRESH_PRINCIPAL`) is the principal apis grants
     `refresh`, the value `harness.settings.Settings` reads from the same env var, since
-    the harness runs this service in its process. `rebuild_lost_frames` sends it to
-    `POST /api/datasets/frames/refresh` for a lost `spec_` frame whose rows a newest read
-    would not hold (`client.PlatformAssembler._refreshed`). It is also the principal proof of every
+    the harness runs this service in its process. It is the principal proof of every
     `/internal/presentation/*` read (`client.PlatformAssembler.request`): the catalogue
     `release()` reads, a component's drawing and a version's frame view. An unset or blank
     value fails Settings construction, and so startup.
@@ -192,7 +173,6 @@ class Settings(BaseServiceSettings):
     release_startup_deadline_s: float = 90.0
     frame_store_bucket: str | None = None
     frame_store_verify_content_version: bool = False
-    datasets_first_party_principal: str | None = None
     dfo_caller_principal: SecretStr | None = None
     live_refresh_principal: SecretStr | None = None
     dfo_site_origin: str | None = None
@@ -202,11 +182,10 @@ class Settings(BaseServiceSettings):
 
     # A blank env value means "unconfigured", as in
     # `BaseServiceSettings._blank_mcp_token_is_unset`: an env file that sets
-    # `DATASETS_FIRST_PARTY_PRINCIPAL=` (present but empty) degrades like an absent
+    # `DFO_CALLER_PRINCIPAL=` (present but empty) degrades like an absent
     # variable, and sends no empty header that apis would refuse as a
     # non-matching principal.
     _blank_principal_is_unset = field_validator(
-        "datasets_first_party_principal",
         "dfo_caller_principal",
         "live_refresh_principal",
         mode="before",
@@ -222,11 +201,11 @@ class Settings(BaseServiceSettings):
     @model_validator(mode="after")
     def _deployment_keys_its_charts(self) -> Self:
         """Refuse a deployment with no `DFO_CALLER_PRINCIPAL` at startup: the public
-        `chart` keys its write tokens with it, and fails every call without it."""
+        `chart` keys its creates with it."""
         if self.presentation_release_required and self.dfo_caller_principal is None:
             msg = (
                 "DFO_CALLER_PRINCIPAL must be set when PRESENTATION_RELEASE_REQUIRED is on: "
-                "the public chart tool derives each chart's write token from a key made "
+                "the public chart tool derives each chart's Idempotency-Key from a key made "
                 "from it. Infra mounts it on the Cloud Run service. A local run sets it "
                 "to any non-blank value, or sets PRESENTATION_RELEASE_REQUIRED=false."
             )

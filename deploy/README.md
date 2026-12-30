@@ -88,18 +88,13 @@ service without it accepts any non-empty bearer token and logs
 
 The service takes `LIVE_REFRESH_PRINCIPAL` as a second secret (infra
 generates it in the apis stack and mounts one value on apis and this service).
-It is the principal this service presents to apis' frame refresh and `/internal/`
-routes. presentation-mcp, running in the same process, reads the same variable to
-rebuild a lost summed or cut frame for a public `/mcp` client. Startup
+It is the principal this service presents to apis' `/internal/` routes.
+presentation-mcp, running in the same process, reads the same variable. Startup
 fails when it is unset, or when it equals `STUDIO_API_TOKEN`.
 
-`DATASETS_FIRST_PARTY_PRINCIPAL` is the principal apis grants publish to, and
-must equal apis' own value. presentation-mcp sends it when it publishes a
-derived frame, and on the card creates and revises of Studio conversations,
-which the harness makes in process. apis exempts a principal
-holding the publish grant from the per-caller card allowance, so Studio's
-cards spend none. A card an external MCP client writes through `/mcp` never
-carries it.
+`DATASETS_FIRST_PARTY_PRINCIPAL` admits the harness to apis' first-party
+stated-scope read, which the planner makes for every question, and must equal
+apis' own value. The harness refuses to start without it.
 
 `DFO_CALLER_PRINCIPAL` is the secret apis shares with the website, and must equal apis' and the website's value. The website names each `/mcp` client in `x-dfo-caller` as `ip:<digest>`. data-mcp and analysis-mcp send the secret and that caller with each dfo-apis call, beside `x-dfo-surface: mcp`, the client's `User-Agent` as `x-dfo-user-agent` and the name in its `clientInfo` as `x-dfo-mcp-client` (`invalid` for a name outside printable ASCII without quotes or backslashes, up to 128 characters; absent when the call carries no `clientInfo`, as a 2025-11-25 client's tool calls do, where analytics falls back to `x-dfo-user-agent`), and presentation-mcp sends them with each card an external client creates or revises, so apis counts the client's own allowance. For a Studio call, whose caller is `conversation:<digest>`, data-mcp and analysis-mcp send the secret, the caller, and the turn's id as `x-dfo-turn`, with no surface and no user agent, as does the harness for the dfo-apis calls its graph makes in process. Work several requests share, such as the read of a card's window or a series-statistics fetch, names no caller: it sends the secret and `x-dfo-surface` as the surface that started it (`studio` or `mcp`), which dfo-apis logs with no caller, and sends nothing to the pin, export and card doors, which refuse a vouched request without a caller. Unset, none sends a caller, so calls are not attributed to a client, and every external client's cards spend the one allowance of the address apis sees for this service. Deploy this harness only to an environment whose dfo-apis accepts a `conversation:` caller beside the principal and logs deliveries by caller and turn. An earlier dfo-apis answers 400 `request_invalid` to every Studio analysis, `download_data` and pin call, since infra mounts `DFO_CALLER_PRINCIPAL` on this service in dev and prod and the harness then names the conversation on each of them.
 

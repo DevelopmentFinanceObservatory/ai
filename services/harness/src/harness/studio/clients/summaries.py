@@ -261,12 +261,9 @@ def presentation_refusal_outcome(
 
     presentation-mcp's `_meta` carries the refusal as the assembler gave it,
     beside its code: `detail`, display-text `advice` such as the values the
-    platform would accept as `label (ref)` and the violated constraint id,
-    and `values`, the mapping fix a retry can use. The refusal's `message` is
+    platform would accept, and `values`, the mapping fix a retry can use. The refusal's `message` is
     the detail, its `advice` the text and its `fix` the values, or `None`
-    when there are none. A refusal that names the limit it crossed, such as
-    `resource_exhausted` with `MAX_TABLE_ROWS`, carries it as `limit_name`. A
-    refusal with a ceiling (kind, cap and, when known, count) carries it as `ceiling`.
+    when there are none.
     A refusal whose envelope points into the call's arguments carries that JSON
     Pointer as `pointer`, beside the fix, which a retry merges into its arguments.
     The envelope in `structured` writes the advice into its message and a
@@ -284,10 +281,6 @@ def presentation_refusal_outcome(
         fallback_text=fallback_text,
         advice=advice if isinstance(advice, str) else None,
     )
-    if isinstance(limit_name := parts.get("limit_name"), str):
-        outcome["refusal"]["limit_name"] = limit_name
-    if isinstance(ceiling := parts.get("ceiling"), dict):
-        outcome["refusal"]["ceiling"] = ceiling
     fix = body.get("fix")
     if isinstance(fix, dict) and isinstance(pointer := fix.get("pointer"), str):
         outcome["refusal"]["pointer"] = pointer
