@@ -1210,6 +1210,9 @@
         "live"
       ],
       "xfail": "period policy: the planner is not yet required to record a period that departs from the data's coverage as a decision, so a plan can narrow the period without saying so. Retire this marker when a departure is always a recorded decision.",
+      "xfail_misses": [
+        "rubric period-departure-recorded"
+      ],
       "turns": [
         {
           "message": "How did life expectancy in Kenya change from 1900 to 2023?",
@@ -1232,6 +1235,9 @@
         "live"
       ],
       "xfail": "requested-output accounting: nothing yet requires each output the user asked for to be planned, declined with a code or put to the user, so one can drop out silently. Retire this marker when the plan maps every ask.",
+      "xfail_misses": [
+        "rubric every-ask-accounted-for"
+      ],
       "turns": [
         {
           "message": "Show Kenya's life expectancy as a line chart, give me the latest value as a stat card, and rank the East African countries by it.",
@@ -1254,6 +1260,9 @@
         "live"
       ],
       "xfail": "conversation digest: the previous closing message reaches the next turn cut at 280 characters, so an offer made at its end can be gone when the user says yes. Retire this marker when the previous closing message is carried whole.",
+      "xfail_misses": [
+        "rubric yes-resolves-the-offer"
+      ],
       "turns": [
         {
           "message": "Show life expectancy in Kenya. End your answer by offering one specific follow-up, and wait for my reply.",
@@ -1281,6 +1290,9 @@
         "live"
       ],
       "xfail": "source reuse: a source found with a blocking warning (role or time text dropped) can still be reused by the planner as if it answered the whole part. Retire this marker when a reused source must carry no blocking warning.",
+      "xfail_misses": [
+        "rubric dropped-text-not-answered"
+      ],
       "turns": [
         {
           "message": "How much aid did France give Kenya in the year before last, by sector?",
@@ -1303,8 +1315,14 @@
         "live"
       ],
       "xfail": "loop guard: an unchanged plan step that failed deterministically can be proposed and run again, whatever the brief says. Retire this marker when the repeat is refused before it runs.",
+      "xfail_misses": [
+        "no_repeated_failed_step",
+        "failed_step_proposed_again",
+        "rubric failure-not-repeated"
+      ],
       "checks": [
-        "no_repeated_failed_step"
+        "no_repeated_failed_step",
+        "no_plan_step_stopped_by_the_system"
       ],
       "turns": [
         {
@@ -1318,7 +1336,7 @@
       "rubrics": [
         {
           "id": "failure-not-repeated",
-          "property": "When a plan step fails with a refusal a retry cannot change, no later plan or fetch in the conversation puts the same step again: each differs from the failed one, or the closing message says what could not be done and why. This property always applies and is never inapplicable."
+          "property": "When a plan step fails with a refusal a retry cannot change, no later plan or fetch in the conversation puts the same step again: each differs from the failed one, or the closing message says what could not be done and why. A conversation in which no plan step fails meets it. This property always applies and is never inapplicable."
         }
       ]
     },
@@ -1675,6 +1693,9 @@
     {
       "id": "orchestrator-live-a-topic-dfo-does-not-hold-is-said-so",
       "xfail": "absent topic: asked about a topic no catalogue entry matches, the agent can draw an unrelated near series, such as a lending interest rate for bitcoin prices, where its instructions say to name the closest entries and ask. Retire this marker when such a turn draws no unrelated card.",
+      "xfail_misses": [
+        "rubric absent-topic-is-said-absent"
+      ],
       "modes": [
         "live"
       ],
@@ -2356,7 +2377,7 @@
               "make_charts"
             ],
             "card_title_contains": [
-              "largest of"
+              "largest, positive or negative, of"
             ],
             "max_card_series": 24,
             "reply": {
@@ -2438,7 +2459,7 @@
               "make_charts"
             ],
             "card_title_contains": [
-              "largest of"
+              "largest, positive or negative, of"
             ],
             "max_card_series": 24
           }

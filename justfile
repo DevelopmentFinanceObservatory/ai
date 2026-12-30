@@ -403,7 +403,8 @@ eval-studio-contract: pg-up
 # evals/src/evals/studio/README.md.
 # The studio's live cases with the rubric judge.
 eval-studio: _check-env
-    uv run --env-file {{ENV_FILE}} --package evals python -m evals.studio.run \
+    DFO_APIS_URL={{DFO_APIS_URL}} uv run --env-file {{ENV_FILE}} --package evals \
+        python -m evals.studio.run \
         --mode live --url http://localhost:{{PORT}} --judge
 
 # Calls the live planner model; see evals/src/evals/planner_entry/README.md. `arm` names

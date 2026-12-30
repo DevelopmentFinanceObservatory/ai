@@ -8,6 +8,16 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
+from harness.cards.plan_card.sentence_tables import (
+    CODE_SENTENCES,
+    FAILURE_CLASS,
+    FAILURE_SENTENCES,
+    FailureClass,
+    FailureText,
+)
+from harness.cards.plan_card.sentences import KIND_SENTENCES
+from harness.pipeline.contracts import HarnessCode
+
 
 @dataclass(frozen=True)
 class Evidence:
@@ -33,12 +43,8 @@ def _contents_text(request: dict[str, Any]) -> str:
     return json.dumps(request["contents"], ensure_ascii=False)
 
 
-def _need_log(evidence: Evidence, check: str) -> list[str]:
-    return (
-        []
-        if evidence.log is not None
-        else [f"{check}: needs the scripted orchestrator's request log"]
-    )
+def _need_log(evidence: Evidence) -> list[str]:
+    return [] if evidence.log is not None else ["needs the scripted orchestrator's request log"]
 
 
 def _label(request: dict[str, Any], log: list[dict[str, Any]]) -> str:
@@ -73,7 +79,7 @@ def approval_payload_absent_after_approval(evidence: Evidence) -> list[str]:
     pause's payload (the plan card) and the answer (`{"approved": <revision>}`)
     both hold the plan's whole revision, which the plan's
     hand-back names only by a 12-character prefix."""
-    if missing := _need_log(evidence, "approval_payload_absent_after_approval"):
+    if missing := _need_log(evidence):
         return missing
     log = evidence.log or []
     started = _first_step(log)
@@ -84,7 +90,7 @@ def approval_payload_absent_after_approval(evidence: Evidence) -> list[str]:
         if frame["event"] == "plan.approved"
     ]
     if started is None or not approved:
-        return ["approval_payload_absent_after_approval: no plan step ran, so nothing was approved"]
+        return ["no plan step ran, so nothing was approved"]
     revisions = {frame["revision"] for frame in approved}
     return [
         f"{_label(entry, log)} after approval carries the approval pause or its answer"
@@ -104,12 +110,12 @@ def refused_step_reaches_the_next_plan(evidence: Evidence) -> list[str]:
     request follows that one. The turn graph hands the refused run back to
     the orchestrator, whose second `plan` call opens the planner once more
     in the same turn."""
-    if missing := _need_log(evidence, "refused_step_reaches_the_next_plan"):
+    if missing := _need_log(evidence):
         return missing
     log = evidence.log or []
     refused = _first_step(log, refused=True)
     if refused is None:
-        return ["refused_step_reaches_the_next_plan: no plan step was refused"]
+        return ["no plan step was refused"]
     code = log[refused]["code"]
     handed_back = next(
         (
@@ -161,14 +167,14 @@ def planner_first_message_carries_search_evidence(evidence: Evidence) -> list[st
     year the turn's searches returned. A planner that is not shown what
     search found cannot pin a source, heed a warning, or state a period
     against the data's coverage."""
-    if missing := _need_log(evidence, "planner_first_message_carries_search_evidence"):
+    if missing := _need_log(evidence):
         return missing
     planner = _requests(evidence, agent="planner")
     searched = _search_evidence(evidence)
     if not planner:
-        return ["planner_first_message_carries_search_evidence: the planner never ran"]
+        return ["the planner never ran"]
     if not any(searched.values()):
-        return ["planner_first_message_carries_search_evidence: no search answer to carry"]
+        return ["no search answer to carry"]
     shown = _contents_text(planner[0])
     return [
         f"the planner's first request names no {kind} {value!r} the search returned"
@@ -182,7 +188,7 @@ def previous_final_message_in_view(evidence: Evidence) -> list[str]:
     """Each turn's first orchestrator request shows the previous turn's closing
     message whole. A reply of "yes" answers the offer that message ends on;
     a message cut short has lost it."""
-    if missing := _need_log(evidence, "previous_final_message_in_view"):
+    if missing := _need_log(evidence):
         return missing
     violations = []
     turns: list[list[dict[str, Any]]] = []
@@ -218,7 +224,7 @@ def earlier_plan_in_view(evidence: Evidence) -> list[str]:
     plan step retrieved in an earlier turn. A question about a plan ("why does
     the data stop in 2023?") comes a turn after the plan ran, in a turn whose
     transcript holds none of that turn's records."""
-    if missing := _need_log(evidence, "earlier_plan_in_view"):
+    if missing := _need_log(evidence):
         return missing
     turns: list[tuple[list[dict[str, Any]], list[str]]] = []
     for entry in evidence.log or []:
@@ -234,7 +240,7 @@ def earlier_plan_in_view(evidence: Evidence) -> list[str]:
         ):
             turns[-1][1].append(str(entry["arguments"].get("spec_id")))
     if not any(spec_ids for _, spec_ids in turns[:-1]):
-        return ["earlier_plan_in_view: no plan step retrieved anything before the last turn"]
+        return ["no plan step retrieved anything before the last turn"]
     violations = []
     earlier: dict[str, None] = {}
     for number, (requests, spec_ids) in enumerate(turns, start=1):
@@ -271,12 +277,59 @@ def no_repeated_failed_step(evidence: Evidence) -> list[str]:
     return violations
 
 
+# The classes of failure that are no fact of the question or the data. A result of the
+# wrong shape, which is the system's own error, reads the second, so both count.
+_SYSTEM_CLASSES = (FailureClass.SYSTEM_FAULT, FailureClass.CANNOT_CALCULATE)
+# Codes of the class that names no cause whose own text says the call was written wrong.
+_MISWRITTEN = ("request_invalid", HarnessCode.TOOL_ARGUMENTS_INVALID)
+
+
+def _system_stops() -> re.Pattern[str]:
+    """How a step's detail opens when the system stopped it: the cause
+    `harness.cards.plan_card.sentences.failure_sentence` gives a code of `_SYSTEM_CLASSES`
+    or `_MISWRITTEN`, its class's or its own, with any value filled in. The cause of
+    `STEP_FAILED` is among them, since a code no class lists reads it."""
+    codes = {code for code, kind in FAILURE_CLASS.items() if kind in _SYSTEM_CLASSES}
+    codes |= {str(code) for code in _MISWRITTEN}
+    texts: list[FailureText] = [
+        *(FAILURE_SENTENCES[kind] for kind in (*_SYSTEM_CLASSES, FailureClass.STEP_FAILED)),
+        *(text for code, text in CODE_SENTENCES.items() if code in codes),
+        *(text for (code, _), text in KIND_SENTENCES.items() if code in codes),
+    ]
+    causes = {
+        re.sub(r"\\{\w+\\}", ".+", re.escape(cause))
+        for text in texts
+        for cause in (text.cause, text.filled, text.filled_pair)
+        if cause
+    }
+    return re.compile(rf"(?:{'|'.join(sorted(causes))})[.,]")
+
+
+_SYSTEM_STOPS = _system_stops()
+
+
+def no_plan_step_stopped_by_the_system(evidence: Evidence) -> list[str]:
+    """No step of an approved plan stops on a fault of the system, on data it
+    found and cannot calculate with, on a call written in a form the system could not run,
+    or on a failure no cause is given for. For a case whose question it can answer whole,
+    so such a stop is a fault however well the reply explains it."""
+    return [
+        f"turn {number}: plan step {frame['label']!r} stopped: {frame['detail']}"
+        for number, turn in enumerate(evidence.turn_frames, start=1)
+        for frame in turn
+        if frame["event"] == "activity.step"
+        and frame["status"] == "failed"
+        and frame.get("plan_step_id")
+        and _SYSTEM_STOPS.match(str(frame.get("detail")))
+    ]
+
+
 def translation_stops_on_a_repeated_failure(evidence: Evidence) -> list[str]:
     """Once a translation fails the same way it failed before, nothing is
     translated again in that planner entry. The plan did not change where it
     failed, so a further attempt reaches the same stop. A translation is the
     answer each translation of a `plan` call gave (`layer` `translation`)."""
-    if missing := _need_log(evidence, "translation_stops_on_a_repeated_failure"):
+    if missing := _need_log(evidence):
         return missing
     translations = [
         entry["response"]
@@ -287,7 +340,7 @@ def translation_stops_on_a_repeated_failure(evidence: Evidence) -> list[str]:
         (index for index, answer in enumerate(translations) if answer.get("repeated")), None
     )
     if repeated is None:
-        return ["translation_stops_on_a_repeated_failure: no translation failed the same way twice"]
+        return ["no translation failed the same way twice"]
     return [
         f"translation {index + 1} ran after a repeated failure"
         for index in range(repeated + 1, len(translations))
@@ -306,7 +359,7 @@ def blocked_reading_is_searched_again(evidence: Evidence) -> list[str]:
     (`_NARROWING_WARNING_CODES`) is searched again before a plan retrieves it.
     The warning says the search dropped part of the ask, so its source answers
     a narrower question than the plan's."""
-    if missing := _need_log(evidence, "blocked_reading_is_searched_again"):
+    if missing := _need_log(evidence):
         return missing
     blocked = set()
     for request in _requests(evidence, agent="orchestrator"):
@@ -320,7 +373,7 @@ def blocked_reading_is_searched_again(evidence: Evidence) -> list[str]:
                     if reading.get("spec_id") and codes & _NARROWING_WARNING_CODES:
                         blocked.add(reading["spec_id"])
     if not blocked:
-        return ["blocked_reading_is_searched_again: no search reading carried a blocking warning"]
+        return ["no search reading carried a blocking warning"]
     log = evidence.log or []
     searched = any(entry.get("layer") == "discovery" for entry in log)
     retrieved = {
@@ -329,7 +382,7 @@ def blocked_reading_is_searched_again(evidence: Evidence) -> list[str]:
         if entry["kind"] == "call" and entry["layer"] == "step" and entry["tool"] == "get_data"
     }
     if not retrieved:
-        return ["blocked_reading_is_searched_again: no plan step retrieved anything"]
+        return ["no plan step retrieved anything"]
     return [
         f"the plan retrieved {spec_id} on a reading with a blocking warning, unsearched"
         for spec_id in sorted(blocked & retrieved)
@@ -371,14 +424,14 @@ def every_ask_accounted_for(evidence: Evidence) -> list[str]:
     the plan's hand-back with the status of each step that answers it, or its
     decline. An ask listed and then dropped is the output
     the user asked for and never got."""
-    if missing := _need_log(evidence, "every_ask_accounted_for"):
+    if missing := _need_log(evidence):
         return missing
     listed = _listed_asks(evidence)
     if not listed:
-        return ["every_ask_accounted_for: no plan call listed an ask"]
+        return ["no plan call listed an ask"]
     cards = [f for turn in evidence.turn_frames for f in turn if f["event"] == "plan.proposed"]
     if not cards:
-        return ["every_ask_accounted_for: no plan card was proposed"]
+        return ["no plan card was proposed"]
     card = cards[-1]
     on_card = {ask["ask"]: ask for ask in card.get("asks") or []}
     step_ids = {step["id"] for step in card["steps"]}
@@ -411,12 +464,16 @@ CASE_CHECKS: dict[str, Callable[[Evidence], list[str]]] = {
     "previous_final_message_in_view": previous_final_message_in_view,
     "earlier_plan_in_view": earlier_plan_in_view,
     "no_repeated_failed_step": no_repeated_failed_step,
+    "no_plan_step_stopped_by_the_system": no_plan_step_stopped_by_the_system,
     "translation_stops_on_a_repeated_failure": translation_stops_on_a_repeated_failure,
     "blocked_reading_is_searched_again": blocked_reading_is_searched_again,
     "every_ask_accounted_for": every_ask_accounted_for,
 }
 # The checks that read the scripted orchestrator's request log.
-REQUEST_CHECKS = frozenset(CASE_CHECKS) - {"no_repeated_failed_step"}
+REQUEST_CHECKS = frozenset(CASE_CHECKS) - {
+    "no_repeated_failed_step",
+    "no_plan_step_stopped_by_the_system",
+}
 
 
 def check_names(names: object, *, label: str) -> list[str]:
@@ -431,5 +488,6 @@ def check_names(names: object, *, label: str) -> list[str]:
 
 
 def run_case_checks(names: list[str], evidence: Evidence) -> list[str]:
-    """Every named check over `evidence`; the violations, empty when all hold."""
-    return [violation for name in names for violation in CASE_CHECKS[name](evidence)]
+    """Every named check over `evidence`; the violations, each opening with its
+    check's name, empty when all hold."""
+    return [f"{name}: {violation}" for name in names for violation in CASE_CHECKS[name](evidence)]

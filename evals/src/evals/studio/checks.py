@@ -16,7 +16,9 @@ invariants `docs/frontend-interface.md` promises the frontend:
   draws, the first and last value of each series it draws, its series count
   and the counts of a cut card's title, or a prior
   turn's fact summaries (the canvas digest narration may cite), or is a
-  value a component draws (cited to four or more significant figures); ids,
+  value a component draws (cited to four or more significant figures), or a
+  year, count or date of the dataset the sentence names, from a card's note
+  or a `sources` read (`evals.studio.source_facts`); ids,
   revisions, and timestamps are structure and never ground anything
 - a live runner additionally holds each SSE response to `check_segment`:
   exactly one terminal frame, last (a flat transcript has lost its
@@ -48,6 +50,8 @@ from typing import Any
 from harness.cards.charts.reply_figures import drawn_series, series_ends
 from harness.wire.frames import STUDIO_FRAME_ADAPTER
 from pydantic import ValidationError
+
+from evals.studio.source_facts import SourceFacts, noted, quoted
 
 TERMINAL_EVENTS = frozenset({"done", "error", "plan.proposed", "elicitation.request"})
 TURN_FINAL_EVENTS = frozenset({"done", "error"})
@@ -199,19 +203,13 @@ class Citation:
     figures: int
 
 
-def _numbers_in_text(text: str) -> list[Citation]:
-    """Numeric claims in narration text: "7.60 million" is value 7.6 at scale
-    1e6, written to 2 decimals and 3 significant figures. Integers up to the
-    floor are exempt (structural counts) -- unless written as a percentage or
-    with a scale word, which are always quantitative claims. Known residual
-    gaps, accepted: scientific notation, and malformed thousands separators
-    ("1,2" reads as 12)."""
-    return [citation for _, citation, structural in cited(text) if not structural]
-
-
 def cited(text: str) -> Iterator[tuple[int, Citation, bool]]:
     """Every number `text` writes, with where it starts and whether it is a
-    structural count (a bare integer up to the grounding floor)."""
+    structural count: a bare integer up to the grounding floor, which is no
+    quantitative claim unless written as a percentage or with a scale word.
+    "7.60 million" is value 7.6 at scale 1e6, written to 2 decimals and 3
+    significant figures. Known residual gaps, accepted: scientific notation,
+    and malformed thousands separators ("1,2" reads as 12)."""
     for match in _NUMBER_TOKEN.finditer(text):
         token = match.group()
         digits = token.replace(",", "")
@@ -407,13 +405,19 @@ def _fact_corpus(frame: dict[str, Any]) -> set[float]:
 
 
 def check_grounding(
-    turns: list[list[dict[str, Any]]], *, stated: Sequence[Set[float]] = ()
+    turns: list[list[dict[str, Any]]],
+    *,
+    stated: Sequence[Set[float]] = (),
+    sources: Sequence[SourceFacts] = (),
 ) -> list[str]:
     """Numbers in `message.complete` must exist in the turn's own fact
     frames or in an earlier turn's fact summaries (the canvas digest), or
     match a value a component draws. Facts compare by magnitude: narration
     says "an outflow of $223 million" for -223e6. `stated` adds, turn by
-    turn, the figures the turn's cards gave its reply (`stated_values`)."""
+    turn, the figures the turn's cards gave its reply (`stated_values`), and
+    `sources`, turn by turn, what its `sources` calls answered. Those and the
+    notes on the turn's cards ground a number only where the message states it
+    of that dataset (`source_facts.quoted`, `source_facts.noted`)."""
     violations = []
     digest_corpus: set[float] = set()
     digest_drawn: set[float] = set()
@@ -431,10 +435,16 @@ def check_grounding(
         for frame in turn:
             if frame.get("event") != "message.complete":
                 continue
+            text = frame.get("text", "")
+            sourced = noted(text, turn)
+            if number <= len(sources):
+                sourced |= quoted(text, sources[number - 1])
             ungrounded = [
                 citation.written
-                for citation in _numbers_in_text(frame.get("text", ""))
-                if not _grounded(citation, corpus, drawn=drawn, ends=ends)
+                for start, citation, structural in cited(text)
+                if not structural
+                and start not in sourced
+                and not _grounded(citation, corpus, drawn=drawn, ends=ends)
             ]
             if ungrounded:
                 violations.append(
@@ -474,9 +484,10 @@ def check_transcript(
     *,
     complete_conversation: bool = False,
     stated: Sequence[Set[float]] = (),
+    sources: Sequence[SourceFacts] = (),
 ) -> list[str]:
     """All checks over one conversation's frames. Empty list = conformant.
-    `stated` is `check_grounding`'s.
+    `stated` and `sources` are `check_grounding`'s.
 
     A validation failure short-circuits: the structural checks assume
     contract-shaped frames, and running them over arbitrary dicts would
@@ -488,5 +499,5 @@ def check_transcript(
     for number, turn in enumerate(turns, start=1):
         violations += check_turn(turn, label=f"turn {number}")
     violations += check_conversation(frames, complete_conversation=complete_conversation)
-    violations += check_grounding(turns, stated=stated)
+    violations += check_grounding(turns, stated=stated, sources=sources)
     return violations

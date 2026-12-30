@@ -26,6 +26,7 @@ _POSITIONAL_CALLS = {
     "harness/public_mcp/ops/executor.py",
     "model_view/capture.py",
     "planner_entry/record.py",
+    "studio/source_facts.py",
     "testkit/harness/data_mcp_definitions.py",
 }
 # Floors on what the guard reads; fewer means a surface or a caller left its
