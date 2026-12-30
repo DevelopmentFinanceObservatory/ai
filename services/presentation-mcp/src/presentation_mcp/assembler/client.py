@@ -1,4 +1,4 @@
-"""Async HTTP `Assembler` implementation over apis' presentation surface.
+"""Async HTTP `Assembler` implementation over apis' presentation routes.
 
 Copies `data_mcp.upstream.client.UpstreamClient`'s shape: one `httpx2.AsyncClient`
 behind a retry loop bounded by wall-clock, problem-body parsing that keeps a
@@ -9,9 +9,8 @@ surface is mounted before any tool call reaches this client.
 
 The `caller` kwarg on `create_component`/`revise_component` is
 presentation-mcp's own reading of the transport a write arrived on
-(`server._transport_caller`), and decides which caller headers the write
-carries (`PlatformAssembler._card_write_headers`). The kind itself never goes
-on the wire.
+(`server._transport_caller`), and decides what a create is keyed on
+(`V2PresentationClient._idempotency_key`). The kind itself never goes on the wire.
 """
 
 from __future__ import annotations
@@ -19,33 +18,26 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from typing import Any, Self
 
 import httpx2
 from common.apis.auth import TOKEN_HEADER, ApisAuthError, AuthProvider, service_token_headers
-from common.apis.client import LiveApisClient
 from common.apis.components import COMPONENT_ID
 from common.apis.errors import LiveApisError
 from common.apis.frame_reference import OPS_ID, read_saved_frame
 from common.apis.guard import native_request_guard
 from common.apis.parsers import transient_status
 from common.apis.v2_problem import read_v2_problem
-from common.http import default_sleep, parse_problem_json, retry_pause_s, stated_wait_s
+from common.http import default_sleep, retry_pause_s, stated_wait_s
 from common.materialisation.frame_ref import FrameRef
 from common.materialisation.records.record_verdict import RecordVerdict, Verdict, frame_verdict
 from common.mcp.refusal import RETRY_MODE_BY_ACTION, RetryMode, relayed_problem
-from common.service.caller import (
-    WEBSITE_CALLER,
-    current_caller,
-    vouched_caller_headers,
-)
 from opentelemetry import trace
 
 from presentation_mcp.assembler.content_key import chart_key
 from presentation_mcp.assembler.contract import (
     Caller,
-    Ceiling,
     Refusal,
     WriteReply,
     period_members,
@@ -61,9 +53,6 @@ from presentation_mcp.assembler.refusals import (
     FETCH_AGAIN_FIX,
     PRINCIPAL_HEADER,
     VERSION_REFETCHED,
-    WRITE_REFUSED,
-    WRITE_REFUSED_DETAIL,
-    WRITE_REFUSED_FIX,
     Sent,
     SleepFn,
     component_id_refusal,
@@ -84,73 +73,18 @@ tracer = trace.get_tracer("presentation_mcp.client")
 _INTERNAL_PREFIX = "/internal/"
 
 
-def _str_member(problem: Mapping[str, Any], name: str) -> str | None:
-    """The non-empty string member `name` of `problem`, else `None`."""
-    value = problem.get(name)
-    return value if isinstance(value, str) and value else None
-
-
-def _int_member(problem: Mapping[str, Any], name: str) -> int | None:
-    """The integer member `name` of `problem`, else `None`."""
-    value = problem.get(name)
-    return value if isinstance(value, int) and not isinstance(value, bool) else None
-
-
-def _cause_code(problem: Mapping[str, Any]) -> str | None:
-    """The `cause.code` of the problem document `problem`, `None` without one."""
-    cause = problem.get("cause")
-    code = cause.get("code") if isinstance(cause, Mapping) else None
-    return code if isinstance(code, str) else None
-
-
-def _render_alternatives(alternatives: Sequence[Mapping[str, Any]]) -> str:
-    """Each legal value as `label (ref)`, or its ref alone where the two match.
-
-    A retry's select names values by ref (`country/USA`), so the ref rides
-    beside the label the model reads. A `/v2` problem's alternative has a label and no ref,
-    and its label arrives fenced (`PlatformAssembler._to_platform_error`).
-    """
-    rendered = []
-    for alt in alternatives:
-        label, ref = alt.get("label"), alt.get("ref")
-        if label is None or ref is None or label == ref:
-            rendered.append(str(label if ref is None else ref))
-        else:
-            rendered.append(f"{label} ({ref})")
-    return ", ".join(rendered)
-
-
 def _render_fix(exc: PlatformError) -> str | None:
-    """A short, model-facing rendering of what would satisfy the request instead.
+    """The other values a `/v2` problem offers, for the model to read. Their labels arrive
+    fenced (`PlatformAssembler._to_platform_error`)."""
+    labels = [str(alt["label"]) for alt in exc.alternatives if alt.get("label") is not None]
+    return f"legal values: {', '.join(labels)}" if labels else None
 
-    `constraint_id` names the violated rule, `alternatives` is a flat list of
-    legal values for the axis that triggered the refusal, and `issues` is one
-    such list per axis/member the refusal concerns. Each list gets its own
-    more-values-exist note from its own `truncated` flag: the top-level
-    `truncated` for `alternatives`, and each issue's own `truncated` for that
-    issue's list -- the two are computed independently on the wire and do not
-    imply one another.
-    """
-    parts: list[str] = []
-    if exc.constraint_id:
-        parts.append(f"violates constraint {exc.constraint_id!r}")
-    if exc.alternatives:
-        labels = _render_alternatives(exc.alternatives)
-        if exc.truncated:
-            labels += " (more values exist than are listed)"
-        parts.append(f"legal values: {labels}")
-    if exc.issues:
-        for issue in exc.issues:
-            axis = issue.get("axis") or issue.get("member") or issue.get("pointer") or "field"
-            alternatives = issue.get("alternatives") or []
-            if alternatives:
-                labels = _render_alternatives(alternatives)
-                if issue.get("truncated"):
-                    labels += " (more values exist than are listed)"
-                parts.append(f"{axis}: {labels}")
-    if not parts:
-        return None
-    return "; ".join(parts)
+
+def _retry_mode(exc: PlatformError) -> RetryMode:
+    """The retry mode a `/v2` problem's `action` names, else the one `retryable` states."""
+    if exc.action is not None:
+        return RETRY_MODE_BY_ACTION[exc.action]
+    return RetryMode.RETRY_AFTER_DELAY if exc.retryable else RetryMode.DO_NOT_RETRY
 
 
 def _checked_create_frame_ref(
@@ -176,7 +110,8 @@ def _checked_create_frame_ref(
 
 
 class PlatformAssembler:
-    """`Assembler` implementation calling apis' `/api/presentation/*` surface.
+    """`Assembler` implementation calling apis' `/v2/components` and
+    `/internal/presentation/*` routes.
 
     Use as an async context manager or call `aclose()` directly to release
     the connection pool.
@@ -198,7 +133,7 @@ class PlatformAssembler:
             auth: Async credential provider, called once per call rather than
                 per attempt. The deployed assembler gets
                 `common.apis.auth.apis_auth_provider`'s Cloud Run ID token.
-                Injects nothing by default. The refresh client sends the same one.
+                Injects nothing by default.
             sleep: Backoff sleep, which tests replace to avoid waiting.
             transport: `httpx2` transport override, `httpx2.MockTransport` in
                 tests.
@@ -209,7 +144,6 @@ class PlatformAssembler:
         self._backoff_base_s = settings.upstream_backoff_base_s
         self._read_timeout_s = settings.upstream_read_timeout_s
         self._connect_timeout_s = settings.upstream_connect_timeout_s
-        self._publish_principal = settings.datasets_first_party_principal
         self._live_refresh_principal = (
             None
             if settings.live_refresh_principal is None
@@ -220,7 +154,7 @@ class PlatformAssembler:
             if settings.dfo_caller_principal is None
             else settings.dfo_caller_principal.get_secret_value()
         )
-        # The key a content-keyed create derives its write token under
+        # The key a create derives its `Idempotency-Key` under
         # (`content_key`), `None` without `DFO_CALLER_PRINCIPAL`.
         self._chart_key = (
             None if self._caller_principal is None else chart_key(self._caller_principal)
@@ -237,22 +171,6 @@ class PlatformAssembler:
             headers={"Accept": DEFAULT_ACCEPT_HEADER},
             event_hooks={"request": [native_request_guard]},
         )
-        self._live_apis = LiveApisClient(
-            base_url=settings.dfo_apis_url,
-            live_refresh_principal=self._live_refresh_principal,
-            auth=auth,
-            transport=transport,
-            connect_timeout_s=settings.upstream_connect_timeout_s,
-            read_timeout_s=settings.upstream_read_timeout_s,
-            max_attempts=settings.upstream_max_attempts,
-            backoff_base_s=settings.upstream_backoff_base_s,
-            sleep=sleep,
-        )
-        # code -> RetryMode, cached from the last successful `release()`
-        # call. The server lifespan always calls `release()` before any tool
-        # call, so this is populated in practice by the time a refusal needs
-        # to compose a retry mode.
-        self._retry_modes: dict[str, RetryMode] = {}
         # The repr of each write reply `catalog_version` `_check_catalog_version`
         # has logged as differing from the admitted release's.
         self._unadmitted: set[str] = set()
@@ -264,9 +182,8 @@ class PlatformAssembler:
         await self.aclose()
 
     async def aclose(self) -> None:
-        """Release the underlying connection pools."""
+        """Release the underlying connection pool."""
         await self._client.aclose()
-        await self._live_apis.aclose()
 
     async def create_component(
         self,
@@ -278,33 +195,20 @@ class PlatformAssembler:
     ) -> WriteReply | Refusal:
         """Create a component, retrying transport failures and retryable 5xx replies.
 
-        The write token is minted here, once per call, and sent in the body of
-        every attempt. apis treats it as the create's idempotency key: a
-        repeat carrying the same token and intent returns the draft the first
-        attempt stored, so a create is retried like any other call. When every
-        attempt fails, the model may call `write_component` again, which mints a
-        fresh token and can store a second draft.
+        A native body goes to `/v2/components` as `native_create` writes it, and a catalogue
+        intent as `native.chart_create` translates it. The create carries an
+        `Idempotency-Key` derived from what it posts (`_idempotency_key`), so a retry, or
+        the same call made again, answers the component the first one stored, for a Studio
+        create within one turn.
 
-        With `content_keyed`, the token is derived from the create it is sent
-        with (`_write_token`) instead of drawn at random, so an identical create
-        returns the component the first one stored, at revision 1. Its
-        `frame_ref` must be a whole `{spec_id, content_version}` pair, since a
-        `spec_` id alone names a version that changes; anything else refuses
-        `frame_ref_incomplete` before any call.
+        With `content_keyed`, the `frame_ref` must be a whole `{spec_id, content_version}`
+        pair, since a `spec_` id alone names a version that changes and an identical create
+        would not draw the same chart. Anything else refuses `frame_ref_incomplete` before
+        any call.
 
-        A create `native.chart_create` can translate
-        goes to `/v2/components`, which takes no write token and keys the create on its
-        `Idempotency-Key` (`_idempotency_key`). The same call made again answers the
-        component the first one stored, for a Studio create within one turn.
-
-        `caller` picks the headers that name who the card counts against
-        (`_card_write_headers`).
-
-        With `rebuild_lost_frames`, a frame_ref the platform no longer holds
-        is built again (`_rebuilt_intent`), and the reply's `frame_note` names
-        both versions. Without it, the platform's `frame_unavailable` is the
-        reply. A content-keyed rebuild names the replacement by its whole pair,
-        so its token is derived from the version it draws.
+        With `rebuild_lost_frames`, a version whose files dfo-apis no longer holds is built
+        again, and the reply's `frame_note` names both versions. Without it, the platform's
+        refusal is the reply.
         """
         if "kind" in intent:
             if content_keyed:
@@ -356,8 +260,7 @@ class PlatformAssembler:
         write_token: str,
         caller: Caller,
     ) -> WriteReply | Refusal:
-        # `caller` picks the headers that name who the card counts against
-        # (`_card_write_headers`). A repeated identical patch is the platform's
+        # A repeated identical patch is the platform's
         # structural no-op, so a revise is safe to retry.
         if not COMPONENT_ID.fullmatch(component_id):
             if (refusal := component_id_refusal(component_id)) is not None:
@@ -367,26 +270,6 @@ class PlatformAssembler:
             except PlatformError as exc:
                 return self._refusal(exc)
         return await self._v2.revise_component(component_id, patch)
-
-    def _card_write_headers(self, caller: Caller) -> dict[str, str]:
-        """The headers that tell dfo-apis whose card allowance a create or revise spends.
-
-        A first-party write, Studio's, carries the publish principal, which
-        dfo-apis exempts. An external write carries the caller principal and
-        the caller the website named, when this process holds the principal
-        and the request's `x-dfo-caller` is an `ip:` or `user:` digest
-        (`vouched_caller_headers`, with the surface, user agent and MCP client
-        name), so dfo-apis counts that client or account. Any other external
-        write carries neither, and dfo-apis counts it against the address it
-        sees for this service.
-        """
-        if caller is Caller.FIRST_PARTY:
-            principal = self._publish_principal
-            return {} if principal is None else {PRINCIPAL_HEADER: principal}
-        named = current_caller()
-        if named is None or not WEBSITE_CALLER.fullmatch(named):
-            return {}
-        return vouched_caller_headers(self._caller_principal, caller_required=True)
 
     async def get_frame_view(
         self,
@@ -442,24 +325,9 @@ class PlatformAssembler:
         """The platform's release document, fetched fresh every call.
 
         Raises `PlatformError`/`PlatformTransportError` on failure; it is the one
-        `Assembler` call with no `Refusal` path. On success, caches this
-        document's `retry_modes` table for `_refusal` to compose a retry mode
-        from.
+        `Assembler` call with no `Refusal` path.
         """
-        client = self._v2
-        document = await client.release()
-        retry_modes = document.get("retry_modes")
-        if isinstance(retry_modes, Mapping):
-            parsed = {code: self._parse_retry_mode(mode) for code, mode in retry_modes.items()}
-            self._retry_modes = {code: mode for code, mode in parsed.items() if mode is not None}
-        return document
-
-    @staticmethod
-    def _parse_retry_mode(value: Any) -> RetryMode | None:
-        try:
-            return RetryMode(value)
-        except ValueError:
-            return None
+        return await self._v2.release()
 
     def _write_reply(self, body: Mapping[str, Any], *, stored: bool = False) -> WriteReply:
         """The wire's create/revise reply, mapped onto `WriteReply`.
@@ -538,13 +406,9 @@ class PlatformAssembler:
                 detail=detail,
                 retry_after_s=exc.retry_after_s,
             )
-        retry = self._occurrence_retry_mode(exc)
-        if exc.code == WRITE_REFUSED:
-            detail, fix = WRITE_REFUSED_DETAIL, WRITE_REFUSED_FIX
-        else:
-            detail, fix = exc.detail or "The platform refused this call.", _render_fix(exc)
-            if fix is None and exc.code in VERSION_REFETCHED:
-                fix = FETCH_AGAIN_FIX
+        detail, fix = exc.detail or "The platform refused this call.", _render_fix(exc)
+        if fix is None and exc.code in VERSION_REFETCHED:
+            fix = FETCH_AGAIN_FIX
         if isinstance(exc.trace_id, str) and exc.trace_id:
             logger.warning(
                 "platform refused a call code=%s status=%s platform_trace_id=%s",
@@ -554,44 +418,13 @@ class PlatformAssembler:
             )
         return Refusal(
             error=exc.code,
-            retry=retry,
+            retry=_retry_mode(exc),
             detail=detail,
             fix=fix,
             pointer=exc.pointer,
             parameter=exc.parameter,
             retry_after_s=exc.retry_after_s,
-            limit_name=exc.limit_name,
-            ceiling=Ceiling(kind=exc.ceiling_kind, cap=exc.cap, count=exc.count)
-            if exc.ceiling_kind
-            else None,
         )
-
-    def _occurrence_retry_mode(self, exc: PlatformError) -> RetryMode:
-        """The retry mode the problem states (`retry_mode`), when it states a known one, or
-        the one a `/v2` problem's `action` names.
-        A platform that states none answers by `retryable`, giving `DO_NOT_RETRY` when
-        false and otherwise the code's mode from the cached `release()` table
-        (`_retry_mode_for`)."""
-        if exc.action is not None:
-            return RETRY_MODE_BY_ACTION[exc.action]
-        stated = self._parse_retry_mode(exc.retry_mode)
-        if stated is not None:
-            return stated
-        if exc.retry_mode is not None:
-            logger.warning(
-                "platform stated an unknown retry_mode %r for code=%s", exc.retry_mode, exc.code
-            )
-        if not exc.retryable or exc.code is None:
-            return RetryMode.DO_NOT_RETRY
-        return self._retry_mode_for(exc.code)
-
-    def _retry_mode_for(self, code: str) -> RetryMode:
-        """The retry mode for a retryable `code`, from the cached `release()` table.
-
-        Falls back to `RETRY_AFTER_DELAY` for a code the table doesn't name,
-        or before the table has ever been populated.
-        """
-        return self._retry_modes.get(code, RetryMode.RETRY_AFTER_DELAY)
 
     async def _presentable(
         self, body: Mapping[str, Any]
@@ -680,17 +513,14 @@ class PlatformAssembler:
         Args:
             method: HTTP method, e.g. "GET" or "POST".
             path: The interpolated request path, e.g.
-                `/api/presentation/components/cmp_1`.
+                `/v2/components/cmp_1`.
             route: The path *template*, e.g.
-                `/api/presentation/components/{component_id}`. Kept separate
+                `/v2/components/{component_id}`. Kept separate
                 from `path` because it lands on the span as `url.template`,
                 which bounds span cardinality.
             json: JSON request body.
             params: Query parameters.
-            headers: Further request headers, sent on every attempt. A component
-                create and revise send their principal here
-                (`_card_write_headers`), and `revise_component` sends
-                `WRITE_TOKEN_HEADER`.
+            headers: Further request headers, sent on every attempt.
             redirect: Return a 308 as it came, for the caller to validate.
 
         A path under `/internal/` is a first-party read, and this is the one place that
@@ -877,41 +707,17 @@ class PlatformAssembler:
                 detail=v2.detail,
                 pointer=v2.pointer,
                 parameter=v2.parameter,
-                alternatives=list(v2.alternatives),
+                alternatives=v2.alternatives,
                 trace_id=v2.trace_id,
-                cause_code=v2.cause,
                 action=v2.action,
                 retry_after_s=v2.retry_after_s,
                 validator=_validator(response, v2.document),
             )
-        problem = parse_problem_json(response.content)
-        if problem is None:
-            return PlatformError(
-                status=response.status_code,
-                code=None,
-                retryable=transient_status(response.status_code),
-                retry_after_s=stated_wait_s(response.headers),
-            )
-        over_ceiling = problem.get("code") == "over_ceiling"
         return PlatformError(
             status=response.status_code,
-            code=problem.get("code"),
-            retryable=bool(problem.get("retryable", False)),
-            detail=problem.get("detail"),
-            pointer=problem.get("pointer"),
-            alternatives=problem.get("alternatives"),
-            issues=problem.get("issues"),
-            constraint_id=problem.get("constraint_id"),
-            truncated=bool(problem.get("truncated", False)),
-            trace_id=problem.get("trace_id"),
-            cause_code=_cause_code(problem),
-            limit_name=_str_member(problem, "limit_name"),
-            ceiling_kind=_str_member(problem, "ceiling_kind") if over_ceiling else None,
-            cap=_int_member(problem, "cap") if over_ceiling else None,
-            count=_int_member(problem, "count") if over_ceiling else None,
-            retry_mode=problem.get("retry_mode")
-            if isinstance(problem.get("retry_mode"), str)
-            else None,
+            code=None,
+            retryable=transient_status(response.status_code),
+            retry_after_s=stated_wait_s(response.headers),
         )
 
     def _should_retry(self, error: PlatformError) -> bool:
@@ -919,7 +725,7 @@ class PlatformAssembler:
 
         Every call this client makes is safe to repeat: a read changes nothing,
         a revise merges the same patch into the same stored intent, a create
-        carries its own write token or `Idempotency-Key`, so the platform answers
+        carries its own `Idempotency-Key`, so the platform answers
         a repeat with the draft the first attempt stored, and a version rebuild
         joins the build the first attempt started.
         A transport error is therefore always eligible, and so is a received

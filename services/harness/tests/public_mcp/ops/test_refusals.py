@@ -246,7 +246,6 @@ _CONSTRUCTOR_NOT_CARRIED = {
     "internal_error": {"tool"},
     "op_spec_invalid": {"detail"},
     "rendering_not_recorded": {"tool"},
-    "role_ambiguous": {"parameter"},
     "service_unavailable": {"spec_id", "content_version", "service", "operations"},
     "upstream_error": {"detail", "kind"},
 }
@@ -271,7 +270,7 @@ def test_a_verb_row_carries_each_key_analysis_mcps_refusal_constructors_write() 
         )
     }
 
-    assert {"place_levels_mixed", "cross_frame_unit_mismatch", "role_ambiguous"} <= set(fixes)
+    assert {"allowance_exhausted", "rendering_not_recorded", "upstream_error"} <= set(fixes)
     assert left_out == _CONSTRUCTOR_NOT_CARRIED
 
 
@@ -711,18 +710,28 @@ def test_a_childs_fix_crosses_as_its_rows_data_alone() -> None:
     assert (served.refusal or {})["fix"] == {"units": units, "pinned_unit": "CurrencyUSD"}
 
 
+def _levels_mixed(**fix: Any) -> AnalysisRefusal:
+    """A `place_levels_mixed` refusal stating `fix`."""
+    return AnalysisRefusal(code="place_levels_mixed", message="The levels are mixed.", fix=fix)
+
+
 @pytest.mark.parametrize("count", [pytest.param(3, id="whole"), pytest.param(40, id="cut")])
 def test_a_list_of_members_crosses_whole_or_as_its_count_alone(count: int) -> None:
     """`place_levels_mixed` names the members pooled beside a whole total. The public
     refusal names every one of a list it can name whole, and of a longer list the
     count alone, so no message names part of a list."""
     members = [f"country/C{index:02d}" for index in range(count)]
-    refused = AnalysisRefusal.place_levels_mixed(
+    refused = _levels_mixed(
         column="financingProvider_party_kind",
         types=["party", "total"],
         whole_total="DACCountries",
+        whole_class=None,
         member_count=len(members),
-        members=members,
+        example_members=members,
+        filters=[
+            {"column": "financingProvider_party_whole", "values": ["true"]},
+            {"column": "financingProvider_party_kind", "values": ["party", "residual"]},
+        ],
     )
 
     served = public_refusal(op_result("rank", analysis_result(refused)), name="rank")
@@ -747,7 +756,11 @@ def test_places_at_several_levels_are_named_by_plain_nouns() -> None:
         "Place",
         "UNGeoRegion",
     ]
-    refused = AnalysisRefusal.place_levels_mixed(column="observationAbout_type", types=types)
+    refused = _levels_mixed(
+        column="observationAbout_type",
+        types=types,
+        **({"place_level": "Country"} if any("Country" in one for one in types) else {}),
+    )
 
     served = public_refusal(op_result("rank", analysis_result(refused)), name="rank")
 
@@ -801,7 +814,11 @@ def test_places_of_types_no_table_names_read_as_plain_nouns_of_their_own(
 ) -> None:
     """Each place type reads as a noun of its own, so places at several levels never
     read as one noun, and neither the type column nor a type name reaches the model."""
-    refused = AnalysisRefusal.place_levels_mixed(column="observationAbout_type", types=types)
+    refused = _levels_mixed(
+        column="observationAbout_type",
+        types=types,
+        **({"place_level": "Country"} if any("Country" in one for one in types) else {}),
+    )
 
     served = public_refusal(op_result("rank", analysis_result(refused)), name="rank")
 
@@ -1434,7 +1451,7 @@ def _child_refusal(
         "accepted": [f"argument_{variant}", *names.split()],
     }
     retry_after_s = 5.0 if mode == RetryMode.RETRY_AFTER_DELAY else None
-    meta_extra = {"detail": noise, "advice": noise, "values": [noise], "limit_name": noise}
+    meta_extra = {"detail": noise, "advice": noise, "values": [noise]}
     if shape == "bare":
         refused = ToolResult(
             content=[TextContent(type="text", text=noise)],

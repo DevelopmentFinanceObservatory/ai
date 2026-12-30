@@ -387,7 +387,6 @@ def _setup_get_data(store: GcsMaterialisationStore, inputs: _Inputs) -> _Run:
                 settings=settings,
                 writer="bench",
                 deadline=None,
-                kinds_asked=True,
             )
         )
         if outcome.status != "registered":

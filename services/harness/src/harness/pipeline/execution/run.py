@@ -163,12 +163,12 @@ from collections.abc import AsyncGenerator, Iterable, Iterator, Mapping, Sequenc
 from contextlib import asynccontextmanager
 from dataclasses import replace
 from functools import partial
+from typing import cast
 
 from common.apis.derive import DATASET_MOVED
 from common.materialisation.frame_ref import FrameRef
 from common.reading.breakdown_labels import Cell
 from common.service.call_limit import CallDeadline
-from data_mcp.frames.stat_var_list import without_long_stat_var_list
 from dfo_frame_grammar import shift_period
 from pydantic import JsonValue
 
@@ -1580,8 +1580,8 @@ class Run:
                         self.inputs[step.id] = ManifestEntry(
                             spec_id=read.spec_id, content_version=read.content_version
                         )
-                        self.retrievals[step.id] = without_long_stat_var_list(
-                            result.structured_content or {}
+                        self.retrievals[step.id] = cast(
+                            dict[str, JsonValue], result.structured_content or {}
                         )
                     self._learn_columns(step, result)
                     self._check_declared_shape(step, result, arguments, expected_role_keys)

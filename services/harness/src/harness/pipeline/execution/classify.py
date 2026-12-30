@@ -89,8 +89,7 @@ above. `rows`, `bytes` and `requests` ceilings narrow with those scope
 members, so they are a method choice: which narrower request to try, same as
 any other `METHOD_CHOICE_CODES` member. An `over_ceiling` that names no kind
 stays at its `STOP_CODES` default. dfo-apis' own `too_many_rows` names none, and
-every presentation-mcp `over_ceiling` carries its ceiling in the refusal's
-`_meta`, outside `fix`. The executor cannot tell whether
+no presentation-mcp refusal names one. The executor cannot tell whether
 an unnamed ceiling narrows with scope, and guessing wrong spends a replan
 reproducing the identical failing call.
 

@@ -32,13 +32,11 @@ from common.service.row_budget import RowBudgetExhausted, RowClaim, row_budget
 from dfo_frame_grammar import Frame, FrameError, frame_sha256
 
 from data_mcp.frames.fetch import (
-    kind_columns_refusal,
     parquet_footer,
 )
 from data_mcp.frames.parse import holds_family_ref, observed_shape
 from data_mcp.refusals.refusal import ToolRefusal
 from data_mcp.settings import Settings
-from data_mcp.upstream.deadline import DEADLINE_RETRY_AFTER_S
 
 logger = logging.getLogger(__name__)
 
@@ -122,7 +120,6 @@ async def register_canonical(
     settings: Settings,
     writer: str,
     deadline: CallDeadline | None,
-    kinds_asked: bool = False,
     on_frame: OnFrame | None = None,
 ) -> MaterialisationOutcome:
     """Register the canonical frame held under `ref`, or report why it could not.
@@ -143,9 +140,7 @@ async def register_canonical(
 
     No mint record is written: the trace names the version
     (`MaterialisationTrace.v2_version`), which `holder.version_of` reads, and no version
-    1 route serves the pair a record would send it to. `kinds_asked` checks that every
-    flow party role column the frame holds has its `{role}_party_kind` column
-    (`data_mcp.frames.fetch.kind_columns_refusal`).
+    1 route serves the pair a record would send it to.
     `on_frame` is called with the frame whenever this call reads the held one or parses
     the fetched one, while its rows are still claimed.
     """
@@ -176,7 +171,7 @@ async def register_canonical(
             ),
         )
     elif isinstance(checked, MaterialisationOutcome):
-        outcome = _held_kinds_checked(checked, spec_id=ref.spec_id, kinds_asked=kinds_asked)
+        outcome = checked
     else:
         outcome = await _load_and_put(
             ref,
@@ -188,10 +183,9 @@ async def register_canonical(
             writer=writer,
             store=store,
             deadline=deadline,
-            kinds_asked=kinds_asked,
             on_frame=on_frame,
         )
-    return _kinds_read(outcome, ref=ref, kinds_asked=kinds_asked)
+    return outcome if outcome.status == "refused" else replace(outcome, frame_ref=ref)
 
 
 async def register_rendering(
@@ -250,7 +244,6 @@ async def _load_and_put(
     writer: str,
     store: MaterialisationStore,
     deadline: CallDeadline | None,
-    kinds_asked: bool,
     on_frame: OnFrame | None,
 ) -> MaterialisationOutcome:
     """`register_canonical` after a store miss: load, bound, claim, decode, verify, put."""
@@ -260,7 +253,7 @@ async def _load_and_put(
     loaded = await load_bytes(budget_s, failure_reason)
     if isinstance(loaded, MaterialisationOutcome):
         return loaded
-    claim = _claimed_rows(loaded, ref=ref, settings=settings, kinds_asked=kinds_asked)
+    claim = _claimed_rows(loaded, ref=ref, settings=settings)
     if isinstance(claim, MaterialisationOutcome):
         return claim
     with claim:
@@ -275,30 +268,6 @@ async def _load_and_put(
             write_deadline=_write_deadline(deadline),
             on_frame=on_frame,
         )
-
-
-def _kinds_read(
-    outcome: MaterialisationOutcome, *, ref: FrameRef, kinds_asked: bool
-) -> MaterialisationOutcome:
-    """`outcome` with `ref` set, or the refusal it ends in.
-
-    A call that asked for the kinds refuses `service_unavailable` with a wait when the
-    frame's columns were never read (a `"fetch"` or `"store_unchecked"` degrade)."""
-    if outcome.status == "refused":
-        return outcome
-    if kinds_asked and outcome.status == "degraded" and outcome.role_keys is None:
-        return MaterialisationOutcome(
-            status="refused",
-            attempts=outcome.attempts,
-            refusal=ToolRefusal.service_unavailable(
-                service="the frame store",
-                detail=f"the frame of {ref.spec_id} could not be read inside this call's "
-                f"deadline ({outcome.degraded_reason}), so its party kind columns could not "
-                "be checked",
-                retry_after_s=DEADLINE_RETRY_AFTER_S,
-            ),
-        )
-    return replace(outcome, frame_ref=ref)
 
 
 def _fetch_budget(
@@ -327,23 +296,6 @@ def _write_deadline(deadline: CallDeadline | None) -> CallDeadline | None:
     if deadline is None:
         return None
     return deadline.reserving(_AFTER_WRITE_RESERVE_S)
-
-
-def _held_kinds_checked(
-    checked: MaterialisationOutcome, *, spec_id: str, kinds_asked: bool
-) -> MaterialisationOutcome:
-    """`checked`, the outcome the store read settled on, or the refusal of a held frame of
-    `spec_id` that lacks a flow party role's kind column when the call asked for the kinds
-    (`data_mcp.frames.fetch.kind_columns_refusal`), read off the columns the frame was read back
-    with."""
-    if not kinds_asked or checked.role_keys is None:
-        return checked
-    refusal = kind_columns_refusal(
-        checked.role_keys, frame=f"the frame this service holds for {spec_id}"
-    )
-    if refusal is None:
-        return checked
-    return MaterialisationOutcome(status="refused", attempts=0, refusal=refusal)
 
 
 async def _check_store(
@@ -458,13 +410,13 @@ def _seconds_left(deadline: CallDeadline | None) -> float | None:
 
 
 def _claimed_rows(
-    fetched: bytes, *, ref: FrameRef, settings: Settings, kinds_asked: bool
+    fetched: bytes, *, ref: FrameRef, settings: Settings
 ) -> RowClaim | MaterialisationOutcome:
     """A claim on the rows `fetched` holds, read off its Parquet footer, or the refusal of
-    a file that does not parse, holds more than `settings.max_frame_rows`, lacks a party
-    kind column a `kinds_asked` call needs, or does not fit the row budget."""
+    a file that does not parse, holds more than `settings.max_frame_rows`, or does
+    not fit the row budget."""
     try:
-        row_count, columns = parquet_footer(fetched)
+        row_count, _columns = parquet_footer(fetched)
     except pa.ArrowException as exc:
         return _unparseable(exc)
     if row_count > settings.max_frame_rows:
@@ -476,10 +428,6 @@ def _claimed_rows(
                 f"{settings.max_frame_rows:,} this service reads"
             ),
         )
-    if kinds_asked and (
-        refusal := kind_columns_refusal(columns, frame=f"the frame apis served for {ref.spec_id}")
-    ):
-        return MaterialisationOutcome(status="refused", attempts=1, refusal=refusal)
     try:
         return row_budget().claim(row_count)
     except RowBudgetExhausted as exc:

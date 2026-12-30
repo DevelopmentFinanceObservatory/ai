@@ -71,7 +71,7 @@ def _patch_refused(detail: str, pointer: str) -> PlatformError:
         retryable=False,
         detail=detail,
         pointer=pointer,
-        retry_mode="correct_and_retry",
+        action="fix",
     )
 
 

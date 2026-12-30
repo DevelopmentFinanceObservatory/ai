@@ -3532,10 +3532,9 @@ _LINE_SERIES_REFUSAL = Refusal(
     detail=(
         "the selection resolves to 20 series, and a line chart draws at most 8; "
         "financingProvider (20 values) is the series dimension; bind it to at most 8 values, "
-        "or draw the same select as a table, which draws all 20 series"
+        "or draw the same select as a table, which draws all 20 series (MAX_LINE_CHART_SERIES)"
     ),
     pointer="/select",
-    limit_name="MAX_LINE_CHART_SERIES",
 )
 _TABLE_ROWS_REFUSAL = Refusal(
     error="resource_exhausted",
@@ -3543,10 +3542,9 @@ _TABLE_ROWS_REFUSAL = Refusal(
     detail=(
         "selection resolves to 20 series x 240 periods = 4800 rows, over the maximum of "
         "2000; bind the select to at most 8 series over these periods, or narrow the window "
-        "to at most 100 periods"
+        "to at most 100 periods (MAX_TABLE_ROWS)"
     ),
     pointer="/select",
-    limit_name="MAX_TABLE_ROWS",
 )
 
 
@@ -3565,9 +3563,8 @@ def _limit_refusal(limit: str, found: str, cap: int) -> Refusal:
     return Refusal(
         error="resource_exhausted",
         retry=RetryMode.CORRECT_AND_RETRY,
-        detail=f"{found}, over the maximum of {cap}",
+        detail=f"{found}, over the maximum of {cap} ({limit})",
         pointer="/select",
-        limit_name=limit,
     )
 
 
@@ -3658,11 +3655,10 @@ def _shape_refusal(intent: dict[str, Any], *, view: dict[str, Any]) -> Refusal |
                 retry=RetryMode.CORRECT_AND_RETRY,
                 detail=(
                     f"select lists {len(distinct)} values on {name!r}, one series each, "
-                    f"over the maximum of {limits.line_chart_series}; bind it to at most "
-                    f"{limits.line_chart_series} values"
+                    f"over the maximum of {limits.line_chart_series} (MAX_LINE_CHART_SERIES); "
+                    f"bind it to at most {limits.line_chart_series} values"
                 ),
                 pointer=f"/select/{name}",
-                limit_name="MAX_LINE_CHART_SERIES",
             )
     if select:
         return None
@@ -3698,14 +3694,13 @@ def _series_refusal(intent: dict[str, Any], *, series: int, view: dict[str, Any]
 
 def _relayed(refusal: Refusal, *, title: str = "Aid to Kenya") -> dict[str, Any]:
     """The `make_charts` entry of a chart titled `title` that ends with the
-    platform's `refusal`: its detail, code, retry mode and limit, unchanged."""
-    entry = {
+    platform's `refusal`: its detail, code and retry mode, unchanged."""
+    return {
         "title": title,
         "error": refusal.detail,
         "code": refusal.error,
         "retry_mode": refusal.retry.value,
     }
-    return entry | ({"limit_name": refusal.limit_name} if refusal.limit_name else {})
 
 
 class CapExecutor(WideFrameExecutor):
@@ -6513,7 +6508,6 @@ class RollingPlatform(FakeExecutor):
         try:
             admitted = await self.cards.admit(
                 args,
-                read_view=platform.view,
                 read_stored=platform.stored,
             )
         except CardWithheld as withheld:
@@ -6644,9 +6638,8 @@ async def test_make_charts_keeps_the_cap_refusal_when_the_frame_cannot_be_ranked
     if warned:
         assert _writes(executor) == 1
         assert refused == _relayed(executor.refusals[-1])
-        assert refused["limit_name"] == (
-            "MAX_LINE_CHART_SERIES" if chart else "MAX_SERIES_PER_COMPONENT"
-        )
+        limit = "MAX_LINE_CHART_SERIES" if chart else "MAX_SERIES_PER_COMPONENT"
+        assert limit in refused["error"]
     else:
         assert _writes(executor) == 0
         assert refused["code"] == "show_over_cap"
@@ -8706,7 +8699,8 @@ async def _assert_a_chart_over_its_limit_ends_cut_or_refused(
         # cut, rides beside the platform's body.
         harness_written = {} if refused == cell.select else {"written_select": refused}
         assert entry == _relayed(executor.refusals[-1]) | harness_written
-        assert (entry["code"], entry.get("limit_name")) == (cell.outcome.code, cell.outcome.limit)
+        assert entry["code"] == cell.outcome.code
+        assert (cell.outcome.limit or "") in entry["error"]
         if cell.refused_select is not None:
             assert refused == cell.refused_select
     assert store.opens == cell.opens
@@ -9059,7 +9053,6 @@ _COMPONENT_SERIES_REFUSAL = Refusal(
         "financingProvider (30 values) is the series dimension; bind it to at most 24 values"
     ),
     pointer="/select",
-    limit_name="MAX_SERIES_PER_COMPONENT",
 )
 
 
@@ -9069,7 +9062,6 @@ _POINTS_REFUSAL = Refusal(
     retry=RetryMode.CORRECT_AND_RETRY,
     detail="window spans 1025 periods at this frame's grain, over the maximum of 500 points per series",
     pointer="/window",
-    limit_name="MAX_POINTS_PER_SERIES",
 )
 
 
@@ -9085,15 +9077,15 @@ async def test_a_refusal_on_another_limit_is_relayed_as_the_platform_gave_it(
 ) -> None:
     """A write dfo-apis refuses on a limit the harness counted it within, a
     drift between their counts, is not written again: the model gets the
-    platform's code, retry mode and limit, and the chart is written once."""
+    platform's detail, code and retry mode, and the chart is written once."""
     executor, result = await _draw_scripted(monkeypatch, [refusal], _wide_chart(type=type_))
 
     assert _writes(executor) == 1
     (entry,) = result["charts"]
-    assert (*_stated(entry), entry["limit_name"]) == (
+    assert (entry["error"], *_stated(entry)) == (
+        refusal.detail,
         "resource_exhausted",
         "correct_and_retry",
-        refusal.limit_name,
     )
 
 

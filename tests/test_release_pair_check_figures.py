@@ -23,21 +23,19 @@ _APIS_COMMIT = "abc123" + "0" * 34
 
 
 @pytest.mark.parametrize(
-    ("v2_presentation", "status", "headers", "expected_commit", "error"),
+    ("status", "headers", "expected_commit", "error"),
     [
-        (False, 200, {"x-dfo-commit": _APIS_COMMIT}, "abc", "the control failed"),
-        (True, 200, {"x-dfo-commit": _APIS_COMMIT}, "abc", "the control failed"),
-        (True, 200, {"x-dfo-commit": _APIS_COMMIT}, "def", "the expected apis def"),
-        (True, 200, {}, None, "missing x-dfo-commit"),
-        (False, 200, {"x-dfo-commit": "unknown"}, None, "invalid x-dfo-commit"),
-        (False, 200, {"x-dfo-commit": "abc123"}, "abc", "invalid x-dfo-commit"),
-        (False, 200, {"x-dfo-commit": "z" * 40}, None, "invalid x-dfo-commit"),
-        (True, 503, {"x-dfo-commit": _APIS_COMMIT}, None, "HTTP 503"),
-        (True, 308, {"Location": "/api/presentation/release"}, None, "HTTP 308"),
+        (200, {"x-dfo-commit": _APIS_COMMIT}, "abc", "the control failed"),
+        (200, {"x-dfo-commit": _APIS_COMMIT}, "def", "the expected apis def"),
+        (200, {}, None, "missing x-dfo-commit"),
+        (200, {"x-dfo-commit": "unknown"}, None, "invalid x-dfo-commit"),
+        (200, {"x-dfo-commit": "abc123"}, "abc", "invalid x-dfo-commit"),
+        (200, {"x-dfo-commit": "z" * 40}, None, "invalid x-dfo-commit"),
+        (503, {"x-dfo-commit": _APIS_COMMIT}, None, "HTTP 503"),
+        (308, {"Location": "/api/presentation/release"}, None, "HTTP 308"),
     ],
     ids=[
-        "legacy",
-        "v2",
+        "control-reached",
         "wrong-commit",
         "missing-commit",
         "unknown-commit",
@@ -47,10 +45,9 @@ _APIS_COMMIT = "abc123" + "0" * 34
         "redirect-to-legacy",
     ],
 )
-def test_dev_control_checks_the_selected_probe_build(
+def test_dev_control_checks_the_build_the_probe_answers(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
-    v2_presentation: bool,
     status: int,
     headers: dict[str, str],
     expected_commit: str | None,
@@ -59,15 +56,13 @@ def test_dev_control_checks_the_selected_probe_build(
     env_file = tmp_path / ".env"
     env_file.write_text("MCP_API_TOKEN=test\n")
     apis_url = "http://dev-apis.invalid"
-    expected_probe = "/v2" if v2_presentation else "/api/presentation/release"
     requests: list[str] = []
 
     def respond(request: httpx2.Request) -> httpx2.Response:
         requests.append(str(request.url))
         return httpx2.Response(status, headers=headers)
 
-    def start_proxy(*_args: object, probe_path: str) -> tuple[None, str]:
-        assert probe_path == expected_probe
+    def start_proxy(*_args: object) -> tuple[None, str]:
         return None, apis_url
 
     async def run_control(label: str, url: str, _token: str, *, transcript: Path) -> object:
@@ -82,7 +77,6 @@ def test_dev_control_checks_the_selected_probe_build(
     arguments = argparse.Namespace(
         env_file=env_file,
         ai_ref=None,
-        v2_presentation=v2_presentation,
         expect_apis=expected_commit,
     )
 
@@ -90,7 +84,7 @@ def test_dev_control_checks_the_selected_probe_build(
         monkeypatch.setattr(pair_check.httpx2, "get", client.get)
         with pytest.raises(pair_check.SetupError, match=error):
             pair_check.check(arguments)
-    assert requests == [f"{apis_url}{expected_probe}"]
+    assert requests == [f"{apis_url}/v2"]
 
 
 # (verb, digest text, figure lines the digest states). The text is the digest as the

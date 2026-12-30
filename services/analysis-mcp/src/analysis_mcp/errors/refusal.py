@@ -9,18 +9,10 @@ and a code or cause it does not know refuses `upstream_error` naming it in `upst
 The factories below are the refusals this service raises before a calculation is sent, or
 words in the terms of its tools.
 
-- `role_ambiguous` for a `place_level` whose column the call's keys did not settle:
-  `fix["available"]` lists the frame's `{role}_type` columns, and `fix["retry_without"]` the
-  argument to leave out, since sending it again repeats the refused step.
-- `cross_frame_unit_mismatch` for a share whose sides have two units: `fix["operation"]` is
-  `quotient`, the form that divides across units.
 - `frame_not_held` for a pair the store and dfo-apis hold nothing under, and
   `frame_ref_incomplete` for an id other than a `spec_` one given with no `content_version`.
 - `frame_integrity_failed` for a stored object that is not what was written. The same
   reference reaches the same object, so the fix is a fresh result.
-- `place_levels_mixed` for a frame whose places share no level of
-  `dfo_analysis_engine.vocabulary.place_type.PLACE_LEVELS`, or that pools a flow side's totals
-  with its members. `fix["place_level"]` names a level some of the places sit at.
 - `rolling_anchor_unresolved` for a relative year over data whose latest year is not
   established. It asks for fixed years.
 - `rendering_not_recorded` for a frame fetched with an option no calculation reads.
@@ -33,7 +25,6 @@ words in the terms of its tools.
 
 from __future__ import annotations
 
-import json
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Self
@@ -50,30 +41,9 @@ from common.mcp.refusal import (
     is_upstream_error_without_wait,
 )
 from common.mcp.refusal_result import refusal_result
-from dfo_analysis_engine.vocabulary.place_type import (
-    PARTY_ROLES,
-    PLACE_LEVELS,
-    WHOLE_CELL,
-    WHOLE_SIDE_POPULATIONS,
-    PartyKind,
-    class_column,
-    enrichment_role,
-    levels_of,
-    whole_column,
-)
 from fastmcp.tools import ToolResult
 
 from analysis_mcp.errors.codes import RETRY_MODE_BY_CODE, ToolErrorCode
-
-# The level a `place_levels_mixed` fix names first when the places sit at it.
-_COUNTRY_LEVEL = "Country"
-
-# The party kinds a filter keeps to compare or rank a flow side's members: private parties
-# are of kind `party` too, told apart by their class.
-_MEMBER_KINDS: tuple[PartyKind, ...] = ("party",)
-# The kinds a filter keeps to sum the members of a role alone: its parties and the
-# unallocated residuals, which add to a sum though no ranking compares them.
-_POOLED_MEMBER_KINDS: tuple[PartyKind, ...] = ("party", "residual")
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -130,35 +100,6 @@ class ToolRefusal:
             code=ToolErrorCode.CALCULATION_TOO_LONG,
             message=detail,
             fix={"detail": detail, "reason": reason},
-        )
-
-    @classmethod
-    def place_level_side_unnamed(cls, *, columns: list[str], available: list[str]) -> Self:
-        """A `place_level` step read `columns`, which this frame lacks. `available`
-        holds the frame's `{role}_type` columns. Choosing a side here could drop every
-        row, as on a frame whose provider is a DAC group, so the caller chooses. `filter`
-        is the one route for every verb, since a pooled `share_of` denominator has no key to
-        name a side with and a key added to `group_by` changes the rows the call returns.
-        """
-        next_step = (
-            "Call filter with a place_level predicate on the column of the side to keep, on "
-            "each frame this call reads. Then repeat this call on the filtered frames without "
-            "place_level. Or leave place_level out."
-            if available
-            else "Leave place_level out."
-        )
-        return cls(
-            code=ToolErrorCode.ROLE_AMBIGUOUS,
-            message=(
-                f"place_level reads {columns}, which this frame does not have. Its place "
-                f"type columns: {available}. {next_step}"
-            ),
-            fix={
-                "parameter": "place_level",
-                "columns": columns,
-                "available": available,
-                "retry_without": "place_level",
-            },
         )
 
     @classmethod
@@ -224,144 +165,6 @@ class ToolRefusal:
                 "with this spec_id, or re-run the verb call that produced it."
             ),
             fix={"spec_id": spec_id, "content_version": content_version, "reason": reason},
-        )
-
-    @classmethod
-    def share_units_differ(cls, *, numerator_unit: object, denominator_unit: object) -> Self:
-        """A share whose numerator and denominator resolved to two units, each a
-        unit as the runner's refusal states it: a unit ref, or a converted or
-        composed unit's object. Two units make a quotient, so `fix` names that
-        form beside the runner's two units."""
-        units = (json.dumps(numerator_unit), json.dumps(denominator_unit))
-        return cls(
-            code=ToolErrorCode.CROSS_FRAME_UNIT_MISMATCH,
-            message=(
-                f"The numerator is in {units[0]} and the denominator in {units[1]}, so the "
-                "numerator is no share of the denominator. Repeat the call with "
-                'operation="quotient" and the same arguments to divide one by the other.'
-            ),
-            fix={
-                "operation": "quotient",
-                "numerator": numerator_unit,
-                "denominator": denominator_unit,
-            },
-        )
-
-    @classmethod
-    def place_levels_mixed(
-        cls,
-        *,
-        column: str,
-        types: Sequence[str],
-        whole_total: str | None = None,
-        whole_class: str | None = None,
-        member_count: int = 0,
-        members: Sequence[str] = (),
-        takes_place_level: bool = True,
-    ) -> Self:
-        """`types` are the distinct cells of `column`, sorted and capped by
-        the engine that found them, and empty when the frame carries no such
-        column. A flow party role's type or kind column (`PARTY_ROLES`) gets a
-        message naming the role and the group-total exclusion, since a
-        `place_level` filter is not what its refusal asks for. It names a
-        search naming the population for a total across the whole side, a
-        filter keeping party and residual for a sum of members, and for a
-        comparison of members a filter keeping the kinds a kind column's
-        `fix.member_kinds` lists. `whole_total` names a whole total of
-        `whole_class`, or of no class when None, pooled beside `member_count`
-        members it may hold, of which `members` are examples. The message asks
-        to keep the whole totals alone, by a filter on the role's whole column,
-        or the members alone, by a filter on `column`, and `fix.filters` holds
-        both. Any other column's message asks for `place_level` where the
-        tool takes it (`takes_place_level`), and otherwise for a `place_level`
-        predicate through `filter`."""
-        role = enrichment_role(column, roles=PARTY_ROLES)
-        if role is not None and whole_total is not None:
-            counted = f"{member_count} member{'' if member_count == 1 else 's'}"
-            held = (
-                f"a whole total of the {whole_class} {role} parties, and {counted} beside "
-                "it are of that class or of none"
-                if whole_class is not None
-                else f"a whole total of no one class, and it may hold the {counted} beside it"
-            )
-            whole = whole_column(role)
-            return cls(
-                code=ToolErrorCode.PLACE_LEVELS_MIXED,
-                message=(
-                    f"The {role} parties in this frame cannot be pooled: {whole_total} is "
-                    f"{held}, such as {', '.join(members)}. A sum across them would count "
-                    "those members twice. Filter the frame with a category_match on "
-                    f"{whole!r} keeping {WHOLE_CELL}, to sum the whole totals alone, or a "
-                    f"category_match on {column!r} keeping {' and '.join(_POOLED_MEMBER_KINDS)}, "
-                    "to sum the members alone, then retry with that result's frame_ref."
-                ),
-                fix={
-                    "column": column,
-                    "types": list(types),
-                    "whole_total": whole_total,
-                    "whole_class": whole_class,
-                    "member_count": member_count,
-                    "example_members": list(members),
-                    "filters": [
-                        {"column": whole, "values": [WHOLE_CELL]},
-                        {"column": column, "values": list(_POOLED_MEMBER_KINDS)},
-                    ],
-                },
-            )
-        if role is not None and not types:
-            return cls(
-                code=ToolErrorCode.PLACE_LEVELS_MIXED,
-                message=(
-                    f"The {role} parties in this frame cannot be pooled or ranked: the frame "
-                    f"carries no {column!r} column, so its parties cannot be told apart from "
-                    "the group totals that hold them. Call get_data again for this spec_id, "
-                    "with place_types=true where get_data takes that argument (otherwise it "
-                    "adds the party kinds by default), and repeat the call with the frame_ref "
-                    f"it returns, or filter the frame to a single {role} party."
-                ),
-                fix={"column": column, "types": []},
-            )
-        if role is not None:
-            return cls(
-                code=ToolErrorCode.PLACE_LEVELS_MIXED,
-                message=(
-                    f"The {role} parties in this frame cannot be pooled: {column!r} holds "
-                    f"{', '.join(types)}. Parties of kind total, such as a DAC regional total, "
-                    "are left out of sums and ranks beside their members, and totals alone are "
-                    f"summed when {whole_column(role)!r} is true on every row. So a party here has "
-                    "no declared kind, or every party is a total and not all are whole. For a "
-                    "total across the whole side, search naming the population "
-                    f'("{WHOLE_SIDE_POPULATIONS[role]}") with no operation over that side. '
-                    f"Otherwise filter the frame with a category_match on {role!r} naming the "
-                    f"parties to keep, or a category_match on {column!r}: to sum the members, "
-                    f"keep party and residual; to compare or rank them, keep "
-                    f"{', '.join(_MEMBER_KINDS)} alone. Then retry with that result's frame_ref; "
-                    f"{class_column(role)!r} tells private parties from official ones."
-                ),
-                fix={"column": column, "types": list(types), "member_kinds": list(_MEMBER_KINDS)},
-            )
-        levels = sorted({level for cell in types for level in levels_of(cell) & PLACE_LEVELS})
-        level = _COUNTRY_LEVEL if _COUNTRY_LEVEL in levels else next(iter(levels), None)
-        keep_one_level = (
-            "Repeat the call with place_level set to the level to keep, for example "
-            'place_level="Country".'
-            if takes_place_level
-            else f"Filter the frame first with a place_level predicate on {column!r} naming "
-            "the level to keep, such as Country, then retry with that result's frame_ref."
-        )
-        return cls(
-            code=ToolErrorCode.PLACE_LEVELS_MIXED,
-            message=(
-                f"This frame's places share no level a filter can keep: {column!r} holds "
-                f"{', '.join(types)}, and no one of {', '.join(sorted(PLACE_LEVELS))} is "
-                "among every place's types. A frame that names no place holds the world, "
-                "regions, World Bank groups, countries and their subdivisions side by side, "
-                "and ranking or summing them together counts a place beside the places inside "
-                "it. A type outside those levels, such as Place or ProvisionalNode, names no "
-                f"level, and no level kept leaves the places that carry it alone. {keep_one_level}"
-            ),
-            fix={"column": column, "types": list(types)}
-            | ({} if level is None or not takes_place_level else {"place_level": level}),
         )
 
     @classmethod

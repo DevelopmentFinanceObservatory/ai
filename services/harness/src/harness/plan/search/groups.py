@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import logging
 from collections.abc import Iterable, Mapping, Sequence
 from enum import StrEnum
 from typing import NamedTuple, cast
@@ -14,9 +13,6 @@ from pydantic import JsonValue
 
 from harness.plan.terms.parties import Party, flow_side, role_party
 from harness.plan.terms.workflow import OpenEntityAxis, ResolvedGroup, SelectedSource, nodes_held
-
-logger = logging.getLogger(__name__)
-
 
 ANSWER_ENTRY_KEY = "_answer_entry"
 """The block key `harness.plan.search.answer.entry_block` keeps the `/v2` part or
@@ -128,12 +124,6 @@ def block_groups(block: Mapping[str, object]) -> tuple[ResolvedGroup, ...]:
     return answer_groups(cast(Mapping[str, object], part)) if isinstance(part, Mapping) else ()
 
 
-def block_group(block: Mapping[str, object], role: str) -> ResolvedGroup | None:
-    """The named set a spec block states on the role column `role` (`block_groups`),
-    `None` where it states none there."""
-    return next((group for group in block_groups(block) if group.role == role), None)
-
-
 def block_wire_groups(
     block: Mapping[str, object], *, leaving_out: str | None = None
 ) -> tuple[ResolvedGroup, ...]:
@@ -146,34 +136,6 @@ def block_wire_groups(
         for group in block_groups(block)
         if group.role != leaving_out
     )
-
-
-def readable_wire_groups(
-    block: Mapping[str, object], *, leaving_out: str | None = None
-) -> tuple[ResolvedGroup, ...] | None:
-    """What a resubmit posts of each named set `block` states (`block_wire_groups`),
-    skipping the set on the role column `leaving_out`, `None` with a warning logged
-    where that is not readable. A caller refuses the resubmit on `None`, since a
-    definition posted without its sets can bind another population."""
-    try:
-        return block_wire_groups(block, leaving_out=leaving_out)
-    except ValueError as exc:
-        logger.warning("posted named sets of %s are not readable: %s", block.get("spec_id"), exc)
-        return None
-
-
-def readable_groups(block: Mapping[str, object]) -> tuple[ResolvedGroup, ...] | None:
-    """The named sets `block` states (`block_groups`), `None` with a warning logged
-    where they are not readable, as a set naming a class of party outside
-    `PartyClass`, for a caller that reads them and goes on without. A resubmit
-    posts only each set's identity (`readable_wire_groups`) and refuses where that is
-    not readable, since a definition posted without its sets can bind another
-    population."""
-    try:
-        return block_groups(block)
-    except ValueError as exc:
-        logger.warning("named sets of %s are not readable: %s", block.get("spec_id"), exc)
-        return None
 
 
 # The role column a whole over every donor or recipient leaves open, by
@@ -195,7 +157,7 @@ class WholeSide(NamedTuple):
     `bound` are the parties it binds there, none where it leaves the column open.
     `group` is the named set Search states there (`ResolvedGroup`), `None` where it
     states none, and `readable` is false where it states one this release cannot
-    read (`block_group`).
+    read (`block_groups` raises).
     """
 
     bound: tuple[str, ...]

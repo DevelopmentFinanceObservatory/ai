@@ -25,7 +25,6 @@ from pydantic import TypeAdapter
 
 from harness.plan.search.groups import (
     ANSWER_ENTRY_KEY,
-    mapping,
     sequence,
 )
 from harness.plan.terms.records import (
@@ -128,24 +127,6 @@ class DiscoveryOutcome(StrictModel):
     warnings: tuple[PartWarning, ...] = ()
     ambiguous_sources: tuple[AmbiguousSourceReading, ...] = ()
     ambiguous_entities: tuple[AmbiguousEntityReading, ...] = ()
-
-
-def resolved_source_mentions(part: Mapping[str, object]) -> tuple[ResolvedSourceMention, ...]:
-    """The source constraints a part applied, excluding explicitly dropped wording."""
-    dropped = [
-        str(warning.get("message") or "").casefold()
-        for warning in sequence(part.get("warnings"))
-        if warning.get("code") == "query_qualifier_dropped"
-    ]
-    mentions = (
-        ResolvedSourceMention.model_validate(mention)
-        for mention in sequence(mapping(part.get("restatement")).get("sources"))
-    )
-    return tuple(
-        mention
-        for mention in mentions
-        if not any((mention.text or mention.ref or "").casefold() in message for message in dropped)
-    )
 
 
 def source_constraint_matches(

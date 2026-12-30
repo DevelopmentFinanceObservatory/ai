@@ -6,13 +6,6 @@ decides between a revise patch (title / select / order) and a full recreate
 `component.revised` or `component.created`. A recreated component takes
 the replaced block's slot on the canvas.
 
-A card on a frame whose period follows the latest data stands on the frame of
-the series it draws (`harness.cards.rolling.cards`, applied by the executor to every
-write). A revise cannot move a card to another frame, so when the executor
-refuses one `rolling_select_needs_new_frame` the edit is written as a new card
-from the stored intent with the patch merged in, on the frame the executor
-picks, and takes the old block's slot.
-
 A revise needs the write token the platform issued when this conversation
 created the card (`ConversationState.write_tokens`). A card the
 conversation holds no token for (one it did not create, or one created

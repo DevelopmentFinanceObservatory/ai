@@ -83,7 +83,7 @@ def resolving_once(
 
     The outermost block opens the invocation's answers (`_Invocation`), and
     a block inside it shares them, so concurrent identical calls anywhere in
-    the invocation wait on the first (`answered_once`). A `resolve_definition`
+    the invocation wait on the first (`answered_once_at`). A `resolve_definition`
     call whose part the turn's session state holds (`RESOLVED_STATE_PREFIX`)
     is served that part and not made; data-mcp stored its definition when it
     first answered, so the run's `get_data` finds it. Each `definite` part
@@ -125,20 +125,11 @@ class Answered(NamedTuple):
     at: datetime | None
 
 
-async def answered_once(
-    op: str, arguments: Mapping[str, object], call: Callable[[], Awaitable[ToolCallResult]]
-) -> ToolCallResult:
-    """`call`'s answer, the call of `op` with `arguments`, or the one the turn holds for it (`resolving_once`).
-
-    Outside `resolving_once` the call is made.
-    """
-    return (await answered_once_at(op, arguments, call)).answer
-
-
 async def answered_once_at(
     op: str, arguments: Mapping[str, object], call: Callable[[], Awaitable[ToolCallResult]]
 ) -> Answered:
-    """`answered_once`, with the time the call answering it was made.
+    """The one answer the invocation holds for `op` with `arguments`, from `call` when none
+    is held, with the time the call answering it was made.
 
     An answer the turn holds keeps the time its call was made, and a part
     stored with no time answers with none.

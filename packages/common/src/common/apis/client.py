@@ -17,8 +17,7 @@ front of dfo-apis checks. A hook that raises `ApisAuthError` fails the call
 with `LiveApisTransportError` before any request is made, as an unreachable
 dfo-apis does.
 
-A refusal is an RFC 9457 problem body. `LiveApisError` carries its `code` and
-`constraint_id`.
+A refusal is a `/v2` problem document. `LiveApisError` carries its members.
 
 A 404 from a `/v2` route whose group dfo-apis does not mount raises
 `ApisRouteGroupAbsent`, code `route_group_absent`, naming the setting that mounts it
@@ -104,10 +103,7 @@ _ANSWER_PATH = "/v2/search/resolve"
 _STATED_SCOPE_INTERNAL_PATH = "/internal/search/stated-scope"
 _GRAPH_CODES_PATH = "/internal/graph/codes"
 
-# Codes apis registers that a caller branches on.
-SPEC_NOT_FOUND = "spec_not_found"
 RENDERING_NOT_RECORDED = "rendering_not_recorded"
-ARTIFACT_EXPIRED = "artifact_expired"
 
 
 async def _guard_native_request(request: httpx2.Request) -> None:

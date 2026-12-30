@@ -36,7 +36,6 @@ from harness.cards.rolling.cards import (
     CardWithheld,
     RollingCards,
     WindowUnread,
-    card_selection,
     title_refusal,
     written_title_refusal,
 )
@@ -48,52 +47,14 @@ from testkit.v2_contract import dataset as dataset_document
 from testkit.v2_contract import problem_response, version_facts
 
 from ...support.cards.rolling_cards import (
-    BRITAIN,
     FRANCE,
     REPORTERS,
-    STAT_VAR,
-    VIEW,
     Platform,
     Wire,
     reporter_frame,
     shared_wire,
     wire_identity,
 )
-
-
-@pytest.mark.parametrize(
-    ("select", "bound", "selection"),
-    [
-        pytest.param(
-            {"reporter": [BRITAIN, FRANCE], "stat_var": STAT_VAR},
-            frozenset(),
-            {"reporter": sorted([BRITAIN, FRANCE])},
-            id="fewer-values-than-the-view-holds",
-        ),
-        pytest.param(
-            {"reporter": list(REPORTERS), "stat_var": STAT_VAR},
-            frozenset(),
-            {},
-            id="every-value-of-the-view",
-        ),
-        pytest.param(
-            {"reporter": list(REPORTERS)},
-            frozenset({"reporter"}),
-            {"reporter": sorted(REPORTERS)},
-            id="every-value-of-a-dimension-the-frame-binds",
-        ),
-        pytest.param(
-            {"sector": "dcid:Health"},
-            frozenset(),
-            {"sector": ["dcid:Health"]},
-            id="a-dimension-the-view-does-not-count",
-        ),
-    ],
-)
-def test_a_select_dimension_counts_when_the_frame_binds_it_or_it_narrows_the_view(
-    select: dict[str, Any], bound: frozenset[str], selection: dict[str, list[str]]
-) -> None:
-    assert card_selection(select, view=VIEW, bound=bound) == selection
 
 
 async def _admit(
@@ -103,7 +64,6 @@ async def _admit(
     platform = platform or Platform()
     admitted = await cards.admit(
         {"intent": intent, **args},
-        read_view=platform.view,
         read_stored=platform.stored,
     )
     return admitted.args["intent"]
@@ -346,7 +306,6 @@ async def test_a_card_stating_a_relative_period_is_marked_for_the_check_after_it
     async def marked(**intent: Any) -> bool:
         admitted = await cards.admit(
             {"intent": _card(dataset, **intent)},
-            read_view=platform.view,
             read_stored=platform.stored,
         )
         return admitted.stored_card is not None
@@ -430,7 +389,6 @@ async def test_a_card_written_after_its_write_is_refused_logs_on_the_callers_log
     with caplog.at_level(logging.WARNING), pytest.raises(CardWithheld):
         await RollingCards().written(
             {"intent": intent},
-            read_view=platform.view,
             read_stored=platform.stored,
             send=send,
             drawn=drawn,

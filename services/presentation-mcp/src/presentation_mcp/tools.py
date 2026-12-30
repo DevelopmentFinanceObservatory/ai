@@ -58,9 +58,9 @@ from presentation_mcp.views.app_view import app_shell, notice_view, plots_as_cha
 
 logger = logging.getLogger(__name__)
 
-# The `write_component` argument that keys a create's write token on the body it
-# posts (`PlatformAssembler.create_component`), so an identical create returns the
-# component the first one stored. The public form forces it on
+# The `write_component` argument that refuses a create whose `frame_ref` is no whole pair
+# (`PlatformAssembler.create_component`), so an identical create returns the component the
+# first one stored. The public form forces it on
 # (`presentation_mcp.server.PUBLIC_SHAPES`); Studio's calls leave it off.
 CONTENT_KEYED = "content_keyed"
 
@@ -147,11 +147,7 @@ def _refusal_result(
     `_meta` is `refusal_meta` of the code, beside `detail`, `advice` and
     `values`. These are the refusal's detail, display-text fix and mapping fix
     as the assembler gave them, which the harness reads, so a Studio retry merges
-    `values` alone and no `pointer` into its arguments. A `resource_exhausted`
-    refusal that names its limit adds `limit_name` there, and an `over_ceiling`
-    refusal that names its ceiling adds `ceiling`, its `kind` with the `cap` and
-    `count` the refusal states. Neither goes in `values`, which a retry would merge
-    into the call's arguments.
+    `values` alone and no `pointer` into its arguments.
     """
     advice = refusal.fix if isinstance(refusal.fix, str) else None
     values = dict(refusal.fix) if isinstance(refusal.fix, Mapping) else None
@@ -165,11 +161,6 @@ def _refusal_result(
             if value
         }
         fix = {**(values or {}), **named}
-    ceiling = (
-        None
-        if refusal.ceiling is None
-        else {key: value for key, value in asdict(refusal.ceiling).items() if value is not None}
-    )
     result = refusal_result(
         RefusalEnvelope(
             code=refusal.error,
@@ -179,9 +170,7 @@ def _refusal_result(
             retry_after_s=refusal.retry_after_s,
         ),
         structured_content=view if SHELL_IN_STRUCTURED_CONTENT else None,
-        meta_extra={"detail": refusal.detail, "advice": advice, "values": values}
-        | ({} if refusal.limit_name is None else {"limit_name": refusal.limit_name})
-        | ({} if ceiling is None else {"ceiling": ceiling}),
+        meta_extra={"detail": refusal.detail, "advice": advice, "values": values},
     )
     if view is not None:
         result.meta = {**(result.meta or {}), VIEW_SHELL_META_KEY: view}
@@ -327,7 +316,7 @@ async def _component_reply(
     A successful reply's `resolved_payload` leaves the payload and rides in
     `_meta` under `RESOLVED_PAYLOAD_META_KEY`. A write reply's period members
     (`period_members`) ride in `_meta` under `PERIOD_META_KEY`; a read's body keeps
-    them. The rest of the payload, with a create's write token, rides in `_meta`
+    them. The rest of the payload, with a write token where the reply holds one, rides in `_meta`
     under `COMPONENT_REPLY_META_KEY` (`_write_result`). `content` is the projection
     `_projection` picks, when it picks one. An Apps client, one whose `views` is
     `DECLARED` or `UNKNOWN`, gets the envelope's Prefab shell in `_meta` under
@@ -592,9 +581,8 @@ async def write_component(
     """Write a component: one of the platform's six typed members, line_chart, stat_card, bar_chart, table, note_narration, or source_card.
 
     Omitting component_id creates a new component from a complete intent.
-    Passing component_id and write_token, which the component's create
-    returned, edits that component from intent as a patch holding only the
-    changed fields.
+    Passing component_id edits that component from intent as a patch
+    holding only the changed fields.
     An edit adds a revision. Earlier revisions stay stored, and
     describe_component reads one by its number.
 
@@ -604,12 +592,10 @@ async def write_component(
     whatever the intent sends.
 
     The component_id a reply returns is the only way back to that component.
-    A create's reply also returns a write_token, in its _meta beside the
-    component's stored intent and fact_summary. A revise needs the token,
-    and the component_id alone lets anyone read the component. Use the token
-    only in later tool calls and leave it out of replies to the user, since
-    anyone who sees it can revise the component. Mention the component_id
-    only when the user asks for it. Without the token, create a new
+    The component_id alone lets anyone read the component. Mention it only
+    when the user asks for it. Only a component with a legacy cmp_ id needs a
+    write_token to edit, the one its create returned: use it only in tool
+    calls and leave it out of replies to the user. Without it, create a new
     component; describe_component returns the old one's intent to start from.
 
     intent's frame_ref is the spec_id and content_version pair a data tool's

@@ -3,11 +3,8 @@
 A frame recovered at its Spec's newest version, or exported from the dataset version
 its record names, must hold the rows the caller's frame holds. Those rows depend on
 the frame's rendering: a `groupby` sums them and `without_party_totals` cuts them.
-`get_data` stores no mint record. Three callers write one through `write_mint_record`:
-`record_bare_read` for the pair dfo-apis resolved a bare `spec_id` to, analysis-mcp's
-`runner.tree.record_spec_reads` for the Spec roots a runner recipe read, and
-presentation-mcp's `assembler.refusals._record_moved_pair` for a record a frame refresh
-moved. dfo-apis names the frame of every file a mint lists, so a pair with no stored
+`get_data` stores no mint record. `record_bare_read` writes one, through
+`write_mint_record`, for the pair dfo-apis resolved a bare `spec_id` to. dfo-apis names the frame of every file a mint lists, so a pair with no stored
 record reads through its name (`records.legacy.named_record`). A pair neither names is
 one whose rendering nobody can state.
 

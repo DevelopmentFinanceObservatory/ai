@@ -63,8 +63,7 @@ def period_members(body: Mapping[str, Any]) -> dict[str, Any]:
     return members
 
 
-# The four limits `ChartLimits` reads from the release document's `limits` table, by
-# the `limit_name` a refusal of each states.
+# The four limits `ChartLimits` reads from the release document's `limits` table.
 _LIMIT_NAMES = (
     "MAX_LINE_CHART_SERIES",
     "MAX_SERIES_PER_COMPONENT",
@@ -128,18 +127,6 @@ class Caller(StrEnum):
 
 
 @dataclass(frozen=True, kw_only=True)
-class Ceiling:
-    """The limit an `over_ceiling` refusal crossed: `kind`, the unit the limit counts
-    (`rows`, `publish_body_bytes`, ...), `cap`, the limit in that unit, and `count`,
-    the size that went over it. `cap` and `count` are `None` when the platform states
-    neither."""
-
-    kind: str
-    cap: int | None = None
-    count: int | None = None
-
-
-@dataclass(frozen=True, kw_only=True)
 class Refusal:
     """A structured refusal, built by the assembler.
 
@@ -163,12 +150,6 @@ class Refusal:
     # Seconds to wait before repeating the call unchanged, on a
     # `retry_after_delay` refusal that names a wait.
     retry_after_s: float | None = None
-    # The limit a `resource_exhausted` refusal names, such as `MAX_LINE_CHART_SERIES`,
-    # so a caller tells one limit from another without reading `detail`.
-    limit_name: str | None = None
-    # The ceiling an `over_ceiling` refusal crossed. It is a fact of the call that
-    # went over, which a corrected call cannot set, so it stays out of `fix`.
-    ceiling: Ceiling | None = None
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -236,18 +217,13 @@ class Assembler(Protocol):
     ) -> WriteReply | Refusal:
         """Resolve a complete intent against its frame and mint revision 1.
 
-        With `content_keyed`, the write token is derived from the create instead of
-        drawn at random, so an identical create returns the component the first one
-        stored, at revision 1. Its `frame_ref` must then be a whole
-        `{spec_id, content_version}` pair, else the create refuses
-        `frame_ref_incomplete`.
+        With `content_keyed`, `frame_ref` must be a whole `{spec_id, content_version}`
+        pair, else the create refuses `frame_ref_incomplete`, so an identical create
+        returns the component the first one stored.
 
-        With `rebuild_lost_frames`, a frame_ref the platform no longer holds is
-        built again, a `spec_` frame at its newest version when that read holds
-        its rows and otherwise at the current frame of its rendering, and an
-        `ops_` frame from its recipe on current data. The reply names both pairs
-        under `FRAME_NOTE_KEY` when they differ. A `spec_` frame it cannot build
-        refuses `rendering_not_recorded`.
+        With `rebuild_lost_frames`, a version whose files the platform no longer holds is
+        built again, and the reply names both pairs under `FRAME_NOTE_KEY` when they
+        differ.
         """
         ...
 
@@ -261,8 +237,8 @@ class Assembler(Protocol):
     ) -> WriteReply | Refusal:
         """Merge a patch into the stored intent, re-resolve, mint the next revision.
 
-        `write_token` is the token the component's create returned. The
-        platform refuses a missing or wrong one with `write_refused`.
+        `write_token` is the token an older component was created with. A `/v2` component
+        has none: the platform reads the call's visitor credential.
         """
         ...
 

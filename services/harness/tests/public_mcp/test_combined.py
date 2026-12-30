@@ -138,7 +138,6 @@ from presentation_mcp import server
 from presentation_mcp.assembler import holder
 from presentation_mcp.assembler.client import PlatformAssembler
 from presentation_mcp.assembler.contract import ChartLimits, Refusal
-from presentation_mcp.assembler.refusals import WRITE_TOKEN_HEADER
 from presentation_mcp.settings import Settings as PresentationSettings
 from presentation_mcp.views import theme
 from pydantic import BaseModel, field_validator
@@ -3300,7 +3299,7 @@ async def test_the_request_log_names_the_host_and_what_it_declared_about_views(
         auth=TOKEN,
         headers={
             "x-dfo-caller": "ip:test",
-            WRITE_TOKEN_HEADER: _HEADER_WRITE_TOKEN,
+            "x-dfo-write-token": _HEADER_WRITE_TOKEN,
             "user-agent": "Host/2.5",
         },
         httpx_client_factory=cast(

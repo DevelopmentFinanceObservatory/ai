@@ -12,7 +12,6 @@ import pytest
 from data_mcp.frames.series_statistics import (
     SERIES_STATISTICS_ARROW_SCHEMA,
 )
-from data_mcp.get_data.manifest import Manifest
 from dfo_analysis_engine.vocabulary.place_type import IDENTITY_KEY_AXES
 from harness.pipeline.answer_digest import answer_digest
 from harness.pipeline.evidence.check import check_evidence, errors
@@ -68,6 +67,7 @@ from testkit import identity_v2
 
 from ...support.pipeline.converted_blocks import converted_source
 from ...support.pipeline.evidence_manifest import (
+    Manifest,
     _manifest,
     _series_stats,
     _stat,

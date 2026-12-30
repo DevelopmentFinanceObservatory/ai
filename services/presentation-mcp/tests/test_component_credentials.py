@@ -155,7 +155,6 @@ def _client(
     return PlatformAssembler(
         settings=Settings(
             dfo_caller_principal=SecretStr("relay"),
-            datasets_first_party_principal="legacy-publisher",
             live_refresh_principal=SecretStr(_LIVE_PRINCIPAL),
             dfo_site_origin=site_origin,
         ),
@@ -2105,7 +2104,6 @@ async def test_native_workload_proof_and_visitor_ownership_coexist() -> None:
     transport = StubTransport(reply, apis=Settings().dfo_apis_url)
     config = Settings(
         dfo_caller_principal=SecretStr("relay"),
-        datasets_first_party_principal="legacy-publisher",
         live_refresh_principal=SecretStr("legacy-refresh"),
     )
     async with PlatformAssembler(settings=config, auth=auth, transport=transport) as assembler:

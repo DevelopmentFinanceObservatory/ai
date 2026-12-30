@@ -41,10 +41,9 @@ _JOB_READ_TIMEOUT_S = 30.0
 _JOB_MAX_ATTEMPTS = 6
 _JOB_BACKOFF_BASE_S = 3.0
 
-# The statuses that say dfo-apis refused this service's credentials. A 401 can be a
+# dfo-apis refused this service's credentials, which can be a
 # held token that expired in flight, which the next call's fresh token mends.
 _UNAUTHENTICATED = 401
-_CREDENTIAL_STATUSES = frozenset({_UNAUTHENTICATED, 403})
 # The first status of a dfo-apis failure, which says nothing of the frame.
 _SERVER_ERROR = 500
 
@@ -197,11 +196,6 @@ def frame_lookup_client() -> LiveApisClient | None:
     """The client a frame this process holds nothing of is looked up through: the swapped
     one, else the installed one where a service has it name frames, else `None`."""
     return _swapped.get() or (_installed.client if _installed.names_frames else None)
-
-
-def frame_lookup_closed() -> bool:
-    """Whether the last service holding a frame lookup closed it."""
-    return _installed.closed
 
 
 def record_lookup_held() -> bool:

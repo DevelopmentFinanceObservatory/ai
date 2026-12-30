@@ -3,22 +3,24 @@
 from __future__ import annotations
 
 import pytest
-from common.apis.held_back import HeldBack, served_window
+from common.apis.held_back import HeldBack
 from common.reading.held_note import (
     held_back_fact,
     held_back_note,
     held_fact_line,
-    held_lines,
     held_period,
     held_period_notes,
     held_runs,
-    held_sentence,
     holds_projections,
-    include_hint,
     pertinent,
     reaches,
     served_note,
 )
+
+
+def _held_lines(manifests: list[dict[str, object]]) -> list[str]:
+    """The data line of each run the `manifests` state."""
+    return [fact.line for fact in held_runs(manifests)]
 
 
 def _partial(share: dict[str, object] | None = None) -> HeldBack:
@@ -132,7 +134,7 @@ def test_held_lines_say_each_run_a_manifest_states_once() -> None:
         ],
     }
 
-    assert held_lines([manifest]) == [
+    assert _held_lines([manifest]) == [
         "held: 2026-2030 projected (World Bank), served",
         "held: 2025 partial, left out",
     ]
@@ -180,8 +182,7 @@ def test_a_served_run_ends_where_the_read_ends(run: HeldBack, end: int, line: st
         }
     }
 
-    assert held_lines([manifest]) == [line]
-    assert [fact.line for fact in held_runs([manifest])] == [line]
+    assert _held_lines([manifest]) == [line]
 
 
 @pytest.mark.parametrize(
@@ -218,16 +219,6 @@ def test_a_drawn_run_is_reached_where_it_overlaps_the_drawn_window(
     assert reaches({**period, "served": True}, drawn=drawn) is reached
 
 
-def test_include_hint_names_the_request_field_for_each_kind_held() -> None:
-    assert include_hint([_projected(), _partial(), _projected()]) == (
-        "When the user names these years or asks about projections, get_data serves"
-        " them if its scope.window is a range naming those years and adds"
-        ' "include": ["partial", "projected"].'
-    )
-    assert include_hint([]) is None
-    assert include_hint([_projected().model_copy(update={"served": True})]) is None
-
-
 def test_two_projected_sources_each_state_their_own_run() -> None:
     """A frame drawing IMF 2025 to 2029 and IDS 2026 to 2030 states each run
     under its own source and years, whatever `incomplete_after` marks."""
@@ -252,7 +243,7 @@ def test_two_projected_sources_each_state_their_own_run() -> None:
         ],
     }
 
-    assert held_lines([manifest]) == [
+    assert _held_lines([manifest]) == [
         "held: 2025-2029 projected (IMF WEO), served",
         "held: 2026-2030 projected (World Bank IDS), served",
     ]
@@ -293,7 +284,7 @@ def test_a_run_one_read_drew_and_another_left_out_is_stated_once_as_drawn() -> N
         }
     }
 
-    assert held_lines([left_out, drew]) == [
+    assert _held_lines([left_out, drew]) == [
         "held: 2025 partial, 0.1% of 2024 value reported, served"
     ]
 
@@ -329,27 +320,6 @@ def test_held_period_notes_say_each_card_run_once_and_a_drawn_run_silences_it_le
 
 
 @pytest.mark.parametrize(
-    ("run", "window", "stated"),
-    [
-        (_partial(), {"start_year": 2005, "end_year": 2010}, False),
-        (_projected(), {"start_year": 2000, "end_year": 2010}, False),
-        (_partial(), {"start_year": 2005, "end_year": 2024}, True),
-        (_projected(), {"start_year": 2000, "end_year": 2025}, True),
-        (_projected(), {"start_year": 2000}, True),
-    ],
-)
-def test_a_run_left_out_is_stated_only_where_the_reads_window_reaches_it(
-    run: HeldBack, window: dict[str, int], stated: bool
-) -> None:
-    """dfo-apis states every run its source holds whatever the window. A run
-    left out is stated where the window ends at or after the year before it
-    starts, or states no end."""
-    manifest = {"coverage": {"window": window, "held_back": [run.model_dump()]}}
-
-    assert bool(held_lines([manifest])) is stated
-
-
-@pytest.mark.parametrize(
     ("run", "line"),
     [
         (
@@ -371,30 +341,6 @@ def test_held_fact_line_states_each_run_as_data(run: HeldBack, line: str) -> Non
 
 
 @pytest.mark.parametrize(
-    ("window", "runs", "end"),
-    [
-        ({"start_year": 2024, "end_year": 2025}, [_partial()], 2024),
-        ({"start_year": 2024, "end_year": 2025}, [_served(_partial())], 2025),
-        (
-            {"start_year": 2020, "end_year": 2030},
-            [_served(_partial(), start_year=2024), _projected()],
-            2025,
-        ),
-        ({"start_year": 2020, "end_year": 2030}, [_projected(), _partial()], 2024),
-        ({"start_year": 2020, "end_year": 2030}, [_partial(), _served(_projected())], 2030),
-        ({"start_year": 2025, "end_year": 2025}, [_partial()], 2025),
-        ({"start_year": 2000, "end_year": 2010}, [_partial()], 2010),
-    ],
-)
-def test_served_window_ends_at_the_newest_year_no_run_left_out_holds(
-    window: dict[str, int], runs: list[HeldBack], end: int
-) -> None:
-    """A window ending inside runs left out ends the year before the earliest
-    of them it runs into. A window wholly inside one keeps its end."""
-    assert served_window(window, runs)["end_year"] == end
-
-
-@pytest.mark.parametrize(
     ("window", "kept"),
     [
         ({"kind": "range", "start_year": 2015, "end_year": 2024}, False),
@@ -410,33 +356,3 @@ def test_pertinent_drops_a_run_wholly_outside_a_closed_range(
     window: dict[str, object] | None, kept: bool
 ) -> None:
     assert pertinent(_partial(), window) is kept
-
-
-@pytest.mark.parametrize(
-    ("run", "sentence"),
-    [
-        (
-            _partial({"basis": "value", "share": 0.000166, "against": 2024}),
-            "2025 is partly reported: less than 0.1% of 2024's value so far, and is left out."
-            ' To include it, set scope.window to a range ending 2025 and add "include": ["partial"].',
-        ),
-        (
-            _partial(),
-            "2025 is partly reported, and is left out."
-            ' To include it, set scope.window to a range ending 2025 and add "include": ["partial"].',
-        ),
-        (
-            _projected(),
-            "World Bank IDS also publishes projections for 2026 to 2030, which are left out."
-            ' To include it, set scope.window to a range ending 2030 and add "include": ["projected"].',
-        ),
-    ],
-)
-def test_held_sentence_of_a_left_out_run(run: HeldBack, sentence: str) -> None:
-    assert held_sentence(run) == sentence
-
-
-def test_held_sentence_of_a_served_run_is_the_served_note() -> None:
-    run = _projected().model_copy(update={"served": True})
-
-    assert held_sentence(run) == served_note(run)

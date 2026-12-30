@@ -56,9 +56,7 @@ async def test_a_window_read_that_runs_long_is_refused_and_answers_the_repeat(
     cards, platform = RollingCards(), Platform()
 
     async def admit() -> dict[str, object]:
-        admitted = await cards.admit(
-            {"intent": _INTENT}, read_view=platform.view, read_stored=platform.stored
-        )
+        admitted = await cards.admit({"intent": _INTENT}, read_stored=platform.stored)
         return admitted.args["intent"]
 
     try:
@@ -88,9 +86,7 @@ async def test_a_dataset_dfo_apis_refuses_to_describe_leaves_its_window_unknown(
     platform = Platform()
     try:
         with pytest.raises(WindowUnread) as withheld:
-            await RollingCards().admit(
-                {"intent": _INTENT}, read_view=platform.view, read_stored=platform.stored
-            )
+            await RollingCards().admit({"intent": _INTENT}, read_stored=platform.stored)
     finally:
         await reset_record_lookup()
 
@@ -116,8 +112,6 @@ async def test_a_write_naming_no_frame_it_can_read_is_left_for_the_platform_to_j
 ) -> None:
     platform = Platform()
 
-    admitted = await RollingCards().admit(
-        args, read_view=platform.view, read_stored=platform.stored
-    )
+    admitted = await RollingCards().admit(args, read_stored=platform.stored)
 
     assert admitted.args == args

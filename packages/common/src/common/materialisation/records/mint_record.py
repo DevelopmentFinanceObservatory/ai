@@ -7,15 +7,10 @@ the request that produced it, and that trace is written inside the frame's
 insert-only object, so it can gain no field for a frame the store already holds.
 The mint record is written separately, under the same pair. `get_data` reads `/v2`
 dataset versions (`data_mcp.get_data.version_path`) and writes none; the records a
-store holds come from version 1 mints and from three writers, each through
-`rendering.write_mint_record`, which writes none for a `/v2` version:
-`analysis_mcp.runner.tree.record_spec_reads` records the frame a Spec root read, from
-the stored recipe's root records, `rendering.record_bare_read` records the pair a bare
-`spec_id` resolved to, and `presentation_mcp.assembler.refusals._record_moved_pair`
-copies a lost frame's rendering to the pair `frame_ref_for` derives from the version
-dfo-apis' frame refresh moved it to.
-That pair names no file digest, and `get_data` names every rendering by its file's
-digest, so no mint stores a frame under it: it keys the moved record alone.
+store holds come from version 1 mints and from `rendering.record_bare_read`, which
+records the pair a bare `spec_id` resolved to through `rendering.write_mint_record`, and
+that writes none for a `/v2` version. A store also holds the records earlier releases
+wrote for a recipe's Spec roots and for a frame a refresh moved.
 
 A record holds:
 
@@ -46,9 +41,8 @@ A record holds:
   the frame (`data_mcp.frames.parse.observed_shape`). `None` on a record
   written before the count was kept, on one a `get_data` mint wrote that read no
   frame (a `"fetch"` or `"store_unchecked"` degrade), on one a bare read wrote
-  (`rendering.record_bare_read`), which saw no frame, and on one a frame refresh
-  moved (`presentation_mcp.assembler.refusals._record_moved_pair`), which saw none of the
-  new version. A record without the count stands for good once written. No reader in
+  (`rendering.record_bare_read`), which saw no frame, and on one an earlier release
+  wrote for a frame a refresh moved, which saw none of the new version. A record without the count stands for good once written. No reader in
   this repository gates on the count. dfo-apis reads `stat_var_count` only on a recipe
   root copied from a mint record (`datasets_api.maintenance._is_copy` and
   `_rendering_shared`), and a recorded root holds none: the analysis runner
@@ -56,12 +50,12 @@ A record holds:
   sends a dataset pair and a rendering, not a record. So a count-less record serves
   only as the mapping from a frame reference to its dataset pair and rendering.
 - `enrichment_stamp`: the `enrichment_stamp` of the artifact the frame was read from
-  (`data_mcp.get_data.manifest.ArtifactEntry.enrichment_stamp`) when `options.columns` asks for
+  when `options.columns` asks for
   a `{role}_party_kind` column, else `None`. It is also `None` on a record written
   before apis sent one and on a frame read from an artifact without one.
   `frame_ref_for` takes it back to reproduce `frame`.
 - `artifact_digest`: the digest of the file the frame was read from
-  (`data_mcp.get_data.manifest.ArtifactEntry.artifact_digest`) when `frame` names a rendering, else
+  when `frame` names a rendering, else
   `None`. It is also `None` on a record written before `frame_ref_for` named frames by it,
   and on one a bare read, a Spec read or a frame refresh wrote, which saw no file.
   `frame_ref_for` takes it back to reproduce `frame`.

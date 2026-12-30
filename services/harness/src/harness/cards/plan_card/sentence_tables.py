@@ -1166,7 +1166,6 @@ _CLASS_CODES: Mapping[FailureClass, frozenset[str]] = {
             HarnessCode.FIELD_CREATE_ONLY,
             HarnessCode.TITLE_QUOTES_ROLLING_PERIOD,
             HarnessCode.ROLLING_REPLAY_REFUSED,
-            HarnessCode.ROLLING_SELECT_NEEDS_NEW_FRAME,
             HarnessCode.FRAME_UNKNOWN,
         }
     ),
@@ -1453,10 +1452,6 @@ CODE_SENTENCES: Mapping[str, FailureText] = {
     HarnessCode.STORED_CARD_UNREADABLE: FailureText(
         "A card was saved but could not be read back, so it is not shown",
         "and asking again will not fix it",
-    ),
-    HarnessCode.ROLLING_SELECT_NEEDS_NEW_FRAME: FailureText(
-        "The series now chosen have another latest period than this card was made for",
-        "so ask for a new card",
     ),
     HarnessCode.TOOL_ARGUMENTS_INVALID: ARGUMENTS_MAY_CORRECT,
     "request_invalid": ARGUMENTS_MAY_CORRECT,

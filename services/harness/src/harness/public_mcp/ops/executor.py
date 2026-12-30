@@ -269,7 +269,6 @@ def op_result(op: str, result: ToolResult) -> OpResult:
             op,
             envelope,
             upstream_code=envelope.get("upstream_code"),
-            limit_name=stated.get("limit_name"),
             detail=stated.get("detail"),
         )
         return OpResult(op=op, content=[], child=child, expansion=(op,))

@@ -629,11 +629,16 @@ async def test_an_unavoidable_failure_ends_the_turn_on_its_sentence_with_no_seco
         assert sentence in after_plan
 
 
-# analysis-mcp's refusal of a donor pool whose party kind column mixes typed
-# and untyped cells, as a deployed rank step met it: its message names the
-# frame's column and the filter that keeps the parties.
-_MIXED_KINDS = AnalysisRefusal.place_levels_mixed(
-    column="financingProvider_party_kind", types=["party", "untyped"]
+# A refusal of a donor pool whose party kind column mixes typed and untyped cells: its
+# message names the frame's column and the filter that keeps the parties.
+_MIXED_KINDS = AnalysisRefusal(
+    code="place_levels_mixed",
+    message=(
+        "The financingProvider parties in this frame cannot be pooled: "
+        "'financingProvider_party_kind' holds party, untyped. Filter the frame with a "
+        "category_match on 'financingProvider_party_kind', keeping party alone."
+    ),
+    fix={"column": "financingProvider_party_kind", "types": ["party", "untyped"]},
 )
 
 
@@ -644,7 +649,7 @@ class _MixedKindsSurface(ScriptedSurface):
         if op != "get_data":
             return await super().call_tool(op=op, arguments=arguments, on_progress=on_progress)
         refusal = {
-            "code": _MIXED_KINDS.code.value,
+            "code": _MIXED_KINDS.code,
             "retry_mode": _MIXED_KINDS.retry_mode.value,
             "fix": _MIXED_KINDS.fix,
             "message": _MIXED_KINDS.message,

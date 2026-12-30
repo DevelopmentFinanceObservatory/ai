@@ -750,8 +750,7 @@ _PRESENTATION_MESSAGES: dict[str, str | Row] = {
 }
 
 
-# The verbs that take `place_level`, whose `role_ambiguous` may name it as the argument
-# to leave out (analysis-mcp's `ToolRefusal.place_level_side_unnamed`).
+# The verbs that take `place_level`, whose `role_ambiguous` may be about it.
 _PLACE_LEVEL_VERBS = ("rank", "aggregate", "share_of")
 
 # What an op with no `leave_out` of its own answers each refusal of one with. dfo-apis
@@ -778,8 +777,8 @@ _LEFT_OUT_OF_FRAME: dict[str, tuple[str, tuple[str, ...]]] = {
     ),
 }
 
-# The rows of a code that differ for some verbs, since analysis-mcp writes keys into
-# that verb's refusal alone, or the code's own row names an argument the verb does not take.
+# The rows of a code that differ for some verbs, since the refusal can be about an argument
+# of that verb alone, or the code's own row names an argument the verb does not take.
 _VERB_ROWS: dict[tuple[str, str], Row] = {
     **{
         (verb, "role_ambiguous"): Row(
@@ -792,7 +791,7 @@ _VERB_ROWS: dict[tuple[str, str], Row] = {
         )
         for verb in _PLACE_LEVEL_VERBS
     },
-    # `ToolRefusal.share_units_differ`: a share of two units is a quotient.
+    # A share of two units is a quotient.
     ("share_of", "cross_frame_unit_mismatch"): Row(
         template=("The two frames passed to {name} are in different units."),
         data=("left", "right", "operation", "numerator", "denominator"),
@@ -1113,8 +1112,6 @@ def public_message(
 RESERVED = frozenset({"tool", "op", "accepted", "argument", "verb", "cause", "step", "problems"})
 _FRACTION = unit_reading(RELATIVE_CHANGE_UNIT)
 _TOKEN = re.compile(r"^[a-z][a-z0-9_]*$")
-# A platform limit's name, such as `MAX_TABLE_ROWS`.
-_LIMIT = re.compile(r"^[A-Z][A-Z0-9_]*$")
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -1131,9 +1128,6 @@ class ChildRefusal:
             (`Row.data`).
         argument: The argument the child's `fix` names (`argument` or `parameter`),
             `None` when it names none as one string.
-        limit_name: The limit a `resource_exhausted` refusal's `_meta` names, a token
-            such as `MAX_LINE_CHART_SERIES`, which `chart` reads to cut a chart the
-            platform refused; `None` when it names none. It is never shown.
         diagnostics: What the child states to diagnose the refusal, each where it states
             it: `pointer`, its `fix.pointer`; `detail`, its `_meta` `detail`, or else its
             `fix.detail` when that one is empty or absent. It is never shown:
@@ -1149,7 +1143,6 @@ class ChildRefusal:
     upstream_code: str | None
     data: Mapping[str, Any]
     argument: str | None
-    limit_name: str | None = None
     # Log-only, so two refusals that differ in it alone compare equal.
     diagnostics: Mapping[str, str] = field(default_factory=dict, compare=False)
 
@@ -1159,11 +1152,10 @@ def narrowed(
     envelope: Mapping[str, Any],
     *,
     upstream_code: object,
-    limit_name: object = None,
     detail: object = None,
 ) -> ChildRefusal:
     """`envelope`, the refusal envelope of the child tool `tool`, as a `ChildRefusal`.
-    `upstream_code`, `limit_name` and `detail` are the ones the refusal's `_meta` states;
+    `upstream_code` and `detail` are the ones the refusal's `_meta` states;
     with no `detail` there, the envelope's `fix.detail` is read. The envelope's own
     fields are read by `_child_fields`."""
     code, retry_mode, retry_after_s, fix = _child_fields(envelope)
@@ -1182,7 +1174,6 @@ def narrowed(
         else None,
         data=MappingProxyType({key: fix[key] for key in keys if key in fix}),
         argument=argument,
-        limit_name=limit_name if isinstance(limit_name, str) and _LIMIT.match(limit_name) else None,
         diagnostics=_diagnostics(fix, detail=detail),
     )
 

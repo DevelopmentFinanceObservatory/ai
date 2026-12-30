@@ -117,7 +117,7 @@ from mcp.types import INTERNAL_ERROR, INVALID_PARAMS, REQUEST_TIMEOUT, ErrorData
 from opentelemetry import context as otel_context
 from presentation_mcp import server as presentation_mcp_server
 from presentation_mcp import tools
-from presentation_mcp.assembler.contract import Caller, Ceiling, Refusal
+from presentation_mcp.assembler.contract import Caller, Refusal
 from pydantic import TypeAdapter, ValidationError
 from testkit import v2_contract
 from testkit.clock import FakeClock, until
@@ -396,23 +396,6 @@ def test_a_platform_refusal_is_stamped_as_a_service_refusal_and_keeps_its_advice
             **({} if refusal.error == "request_invalid" else {"pointer": refusal.pointer}),
         },
     }
-
-
-def test_a_presentation_refusal_carries_its_ceiling_and_limit_name() -> None:
-    ceiling = {"kind": "publish_body_bytes", "cap": 33_554_432, "count": 40_000_000}
-    refusal = Refusal(
-        error="over_ceiling",
-        retry=RetryMode.CORRECT_AND_RETRY,
-        detail="Narrow the frame.",
-        limit_name="PUBLISH",
-        ceiling=Ceiling(kind="publish_body_bytes", cap=33_554_432, count=40_000_000),
-    )
-    result = _presentation_result(refusal)
-
-    outcome = presentation_refusal_outcome(result.structured_content, result.meta, fallback_text="")
-
-    assert outcome["refusal"]["ceiling"] == ceiling
-    assert outcome["refusal"]["limit_name"] == "PUBLISH"
 
 
 def test_a_mapping_fix_stays_a_fix_and_carries_no_advice() -> None:

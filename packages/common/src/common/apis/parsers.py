@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import Any, cast
+from typing import Any
 from urllib.parse import quote
 
 import httpx2
@@ -10,12 +10,11 @@ from common.apis.errors import RESPONSE_INVALID, LiveApisError
 from common.apis.identity_view import is_version_2
 from common.apis.models import (
     FramePair,
-    RenderingName,
     StatedScopeEntry,
     StatedScopeReading,
 )
 from common.apis.v2_problem import read_v2_problem
-from common.http import parse_problem_json, stated_wait_s
+from common.http import stated_wait_s
 
 
 def segment(value: str) -> str:
@@ -71,21 +70,11 @@ def error_from(response: httpx2.Response) -> LiveApisError:
     else its status (`transient_status`) and the wait its `Retry-After` states."""
     if (v2 := v2_problem_error(response)) is not None:
         return v2
-    problem = parse_problem_json(response.content)
-    if problem is None:
-        status = response.status_code
-        return LiveApisError(
-            status=status,
-            code=None,
-            retryable=transient_status(status),
-            retry_after_s=stated_wait_s(response.headers),
-        )
     return LiveApisError(
         status=response.status_code,
-        code=text(problem.get("code")),
-        retryable=problem["retryable"],
-        constraint_id=text(problem.get("constraint_id")),
-        detail=text(problem.get("detail")),
+        code=None,
+        retryable=transient_status(response.status_code),
+        retry_after_s=stated_wait_s(response.headers),
     )
 
 
@@ -203,39 +192,3 @@ def stated_scope_reading(value: object) -> StatedScopeReading | None:
         named_years=tuple(named_years),
         projection=projection,
     )
-
-
-def rendering_name(body: Mapping[str, Any]) -> RenderingName | None:
-    """The rendering name answer, or `None` when it is outside the contract, which a
-    name whose file dfo-apis does not state as `current` is."""
-    spec_id, frame_version = text(body.get("spec_id")), text(body.get("frame_version"))
-    content_version, rendering = text(body.get("content_version")), body.get("rendering")
-    digest, stamp = body.get("artifact_digest"), body.get("enrichment_stamp")
-    artifact_rendering = body.get("artifact_rendering")
-    if (
-        spec_id is None
-        or frame_version is None
-        or content_version is None
-        or not isinstance(rendering, dict)
-        or not isinstance(digest, str | None)
-        or not isinstance(stamp, str | None)
-        or not isinstance(artifact_rendering, dict | None)
-        or body.get("current") is not True
-    ):
-        return None
-    return RenderingName(
-        spec_id,
-        frame_version,
-        content_version,
-        rendering,
-        digest,
-        stamp,
-        None if artifact_rendering is None else cast("dict[str, Any]", artifact_rendering),
-    )
-
-
-def required_frame(response: httpx2.Response, value: object, what: str) -> FramePair:
-    frame = frame_pair(value)
-    if frame is None:
-        raise invalid(response, what)
-    return frame

@@ -7306,57 +7306,6 @@ async def test_a_repeat_of_a_rebuild_stored_unreadable_writes_again() -> None:
     assert len(rebuilds) == 2
 
 
-async def test_a_revise_that_needs_another_frame_is_written_as_a_new_card_in_its_slot() -> None:
-    """The executor refuses a revise whose select counts other series than the
-    card's rolling frame did. The edit is then written as a create of the stored
-    intent with the patch merged in, which the executor moves to the right frame."""
-    patch = {"select": {"stat_var": "dcid:Aid", "donor": "country/FRA"}}
-    recreated = {**COMPONENT, "component_id": "cmp_01test0002"}
-    executor = ScriptedExecutor(
-        [
-            *card_results(write_token=WRITE_TOKEN),
-            described_view(),
-            view_with("donor", "country/FRA"),
-            {
-                "outcome": "refusal",
-                "refusal": {
-                    "code": "rolling_select_needs_new_frame",
-                    "origin": "harness",
-                    "retry_mode": "do_not_retry",
-                    "message": "The card cannot be changed in place.",
-                },
-            },
-            {"outcome": "ok", "frame_refs": [], "component": recreated},
-        ],
-        strict=True,
-    )
-    app = build_app(
-        *card_parts(),
-        resolver=canned_search(),
-        executor=executor,
-        edit_model=ScriptedEditModel({"text": "Now France.", "patch": patch, "recreate": None}),
-    )
-    async with app_client(app) as client:
-        await _conversation_with_component(client)
-        frames = await stream_frames(client, "/api/studio/turn", edit_body("only France"))
-
-    revise, create = executor.calls[-2:]
-    assert revise["args"] == {
-        "intent": patch,
-        "component_id": "cmp_01test0001",
-        "write_token": WRITE_TOKEN,
-        CARD_FRAME_KEY: STORED_INTENT["frame_ref"],
-    }
-    assert create == {
-        "tool": "write_component",
-        "args": {"intent": {**STORED_INTENT, **patch}},
-    }
-    assert frame_of(frames, "component.created")["component_id"] == "cmp_01test0002"
-    assert frame_of(frames, "message.complete")["text"] == "Now France."
-    manifest = frame_of(frames, "done")["composition"]
-    assert [block["component_id"] for block in manifest["blocks"]] == ["cmp_01test0002"]
-
-
 @pytest.mark.parametrize(
     "period",
     [
@@ -8689,15 +8638,6 @@ async def test_an_edit_keeps_a_stored_order_by_label_under_a_members_patch(
     assert write["intent"] == patch
 
 
-_MOVED = {
-    "outcome": "refusal",
-    "refusal": {
-        "code": "rolling_select_needs_new_frame",
-        "origin": "harness",
-        "retry_mode": "do_not_retry",
-        "message": "The card cannot be changed in place.",
-    },
-}
 _REBUILT_CARD = {
     "outcome": "ok",
     "frame_refs": [],
@@ -8705,7 +8645,7 @@ _REBUILT_CARD = {
 }
 
 
-@pytest.mark.parametrize("path", ["revise", "no-write-token", "moved", "recreate"])
+@pytest.mark.parametrize("path", ["revise", "no-write-token", "recreate"])
 @pytest.mark.parametrize(
     ("stored", "patch", "rows"),
     [
@@ -8741,13 +8681,13 @@ async def test_an_edit_writes_the_same_card_by_every_path(
     held_rows: Any, stored: dict[str, Any], patch: dict[str, Any], rows: bool, path: str
 ) -> None:
     """One edit of one card writes the same intent whichever way it is written: a revise
-    in place, a rebuild for want of a write token, a rebuild when the platform refuses
-    the revise in place, and a recreate restating the stored card with the edit. Each
+    in place, a rebuild for want of a write token, and a recreate restating the stored
+    card with the edit. Each
     keeps what the edit could not check (a headline's change over unread rows, whatever
     member it draws) or cannot state (an order by label).
 
     One path is named apart: an edit naming other members of a card on a rolling frame
-    whose lineage cannot be read is written as drafted, and rebuilt by the platform
+    whose lineage cannot be read is written as drafted
     (`test_a_rolling_card_with_no_lineage_edited_to_other_members_is_written_as_drafted`)."""
     asked = {key: value for key, value in {**stored, **patch}.items() if key != "frame_ref"}
     draft = (
@@ -8758,7 +8698,6 @@ async def test_an_edit_writes_the_same_card_by_every_path(
     writes = {
         "revise": [{"outcome": "ok", "frame_refs": [], "component": _REVISED}],
         "no-write-token": [_REBUILT_CARD],
-        "moved": [_MOVED, _REBUILT_CARD],
         "recreate": [_REBUILT_CARD],
     }[path]
 
@@ -8982,9 +8921,9 @@ async def test_a_rolling_card_edited_to_other_members_reads_its_rolling_frame(
 ) -> None:
     """A card on a rolling frame was written on a replay of it holding the card's own
     series. An edit naming other members decides them over the rolling frame, which
-    holds every series, and creates the card on it for the executor to replay. A
-    window naming a period the replay lacks is refused by the platform's window check:
-    the edit closes on that refusal's sentence and nothing is drawn."""
+    holds every series. A window naming a period the replay lacks is refused by the
+    platform's window check: the edit closes on that refusal's sentence and nothing is
+    drawn."""
     stored = {
         "type": "bar_chart",
         "title": "Growth by donor",
@@ -9025,15 +8964,6 @@ async def test_a_rolling_card_edited_to_other_members_reads_its_rolling_frame(
         view=_donor_view(),
         writes=[
             _donor_view(),
-            {
-                "outcome": "refusal",
-                "refusal": {
-                    "code": "rolling_select_needs_new_frame",
-                    "origin": "harness",
-                    "retry_mode": "do_not_retry",
-                    "message": "The card cannot be changed in place.",
-                },
-            },
             window_refused,
         ],
         card=card_results(write_token=WRITE_TOKEN, **{CARD_LINEAGE_KEY: lineage}),
@@ -9042,9 +8972,9 @@ async def test_a_rolling_card_edited_to_other_members_reads_its_rolling_frame(
     described = [c["args"] for c in executor.calls[3:] if c["tool"] == "describe_frame"]
     assert described == [{"frame_ref": _REPLAY}, {"frame_ref": _ROLLING}]
     assert read == [_ROLLING]
-    _, create = _edit_writes(executor)
-    assert create["intent"]["frame_ref"] == _ROLLING
-    assert "component.created" not in frame_events(frames)
+    (revise,) = _edit_writes(executor)
+    assert revise["intent"]["select"] == patch["select"]
+    assert "component.revised" not in frame_events(frames)
     assert frame_of(frames, "message.complete")["text"] == (
         f"The edit was refused. {classed_sentence('binding_invalid', 'correct_and_retry')}"
     )
@@ -9056,9 +8986,7 @@ async def test_a_rolling_card_with_no_lineage_edited_to_other_members_is_written
     """A card on a rolling frame whose lineage the edit cannot read (none stored, or
     the read failed or ran out) cannot name the rolling frame to decide other members
     over, and its replay frame holds only the card's own series. The edit is written as
-    drafted, with no rule of `decide` applied: the platform refuses the revise in place,
-    the card is rebuilt with the patch merged in for the executor to move, and a
-    WARNING names the card."""
+    drafted, with no rule of `decide` applied, and a WARNING names the card."""
     stored = {
         "type": "line_chart",
         "title": "Aid by donor",
@@ -9074,12 +9002,11 @@ async def test_a_rolling_card_with_no_lineage_edited_to_other_members_is_written
             stored,
             {"text": "Done.", "patch": patch, "recreate": None},
             view=rolling,
-            writes=[_MOVED, _REBUILT_CARD],
+            writes=[{"outcome": "ok", "frame_refs": [], "component": _REVISED}],
         )
 
-    revise, create = _edit_writes(executor)
+    (revise,) = _edit_writes(executor)
     assert revise["intent"] == patch
-    assert create["intent"] == {**stored, **patch}
     assert any(
         "lineage was not read" in record.getMessage() and "cmp_01test0001" in record.getMessage()
         for record in caplog.records

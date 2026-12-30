@@ -86,15 +86,6 @@ def ok(body: object, status: int = 200) -> httpx2.Response:
     return httpx2.Response(status, json=body)
 
 
-def problem(
-    status: int, code: str, *, constraint_id: str | None = None, retryable: bool = False
-) -> httpx2.Response:
-    body: dict[str, Any] = {"code": code, "retryable": retryable, "detail": "refused"}
-    if constraint_id is not None:
-        body["constraint_id"] = constraint_id
-    return httpx2.Response(status, json=body, headers={"content-type": "application/problem+json"})
-
-
 def body_of(request: httpx2.Request) -> Any:
     return json.loads(request.content)
 

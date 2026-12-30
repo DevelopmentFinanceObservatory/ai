@@ -37,13 +37,8 @@ from typing import Annotated, Any
 from common.apis.frame_reference import OPS_ID
 from common.materialisation.frame_ref import FrameRef
 from dfo_analysis_engine.vocabulary.place_type import (
-    PARTY_ROLES,
-    TYPED_ROLES,
     PlaceLevel,
-    enrichment_role,
-    type_column,
 )
-from dfo_analysis_engine.vocabulary.unit_refs import PERCENT_UNIT, RELATIVE_CHANGE_UNIT
 from fastmcp.tools import ToolResult
 from pydantic import Field
 
@@ -65,7 +60,7 @@ from analysis_mcp.opspec.models import (
     with_anchor_key,
 )
 from analysis_mcp.opspec.types import Verb
-from analysis_mcp.runner.frames import newest_ref, place_level_columns
+from analysis_mcp.runner.frames import newest_ref
 from analysis_mcp.runner.pipeline import (
     build_op_spec_or_refusal,
     run_calculation,
@@ -84,7 +79,6 @@ from analysis_mcp.tools import sum_of as tools_sum_of
 
 type Arguments = Mapping[str, Any]
 type Tool = Callable[..., Awaitable[ToolResult]]
-type Refine = Callable[[Arguments, ToolRefusal], ToolRefusal]
 
 _FRAME_ARGUMENTS = ("frame_ref", "right_frame_ref", "denominator_frame_ref")
 
@@ -132,8 +126,7 @@ def frame_ref_incomplete(arguments: Arguments) -> ToolRefusal | None:
 
 
 # An argument no calculation reads: a derived dataset counts its relative years from its
-# own data. The public server forces it on (`server.PUBLIC_SHAPES`), which `_on_runner`'s
-# refinements read as the mark of a public call.
+# own data. The public server forces it on (`server.PUBLIC_SHAPES`).
 FOLLOWS_TREE = "rolling_follows_tree"
 _FOLLOWS_TREE_TYPE = Annotated[
     bool,
@@ -182,56 +175,22 @@ _REBUILD_LOST_FRAMES_TYPE = Annotated[
 ]
 
 
-def _followable(
-    arguments: Arguments,
-    refusal: ToolRefusal,
-    *,
-    takes_place_level: bool,
-    level_columns: frozenset[str],
-) -> ToolRefusal:
+def _latest_year_told(arguments: Arguments, refusal: ToolRefusal) -> ToolRefusal:
     """A `refusal` of dfo-apis with advice the call's tool can follow. A call with no
-    `anchor_key` that refuses `rolling_anchor_unresolved` is told of its derived inputs, whose stored recipes the call computes
-    again, or else of the years it stated. `place_levels_mixed` asks
-    for `place_level` only where the tool takes it. A party column's message asks for
-    no `place_level`. A `role_ambiguous` on `predicates` naming `level_columns`, the
-    columns the call's `place_level` steps read, is about an argument the caller sent
-    as `place_level`, so it says so."""
+    `anchor_key` that refuses `rolling_anchor_unresolved` is told of its derived inputs, whose
+    stored recipes the call computes again, or else of the years it stated."""
     if (
-        refusal.code == ToolErrorCode.ROLLING_ANCHOR_UNRESOLVED
-        and arguments.get("anchor_key") is None
+        refusal.code != ToolErrorCode.ROLLING_ANCHOR_UNRESOLVED
+        or arguments.get("anchor_key") is not None
     ):
-        inputs = (arguments.get(name) for name in _FRAME_ARGUMENTS)
-        derived = [
-            ref["spec_id"]
-            for ref in inputs
-            if isinstance(ref, Mapping) and str(ref.get("spec_id")).startswith("ops_")
-        ]
-        return ToolRefusal.latest_year_unresolved(fix=refusal.fix, derived=derived)
-    columns = refusal.fix.get("columns")
-    if (
-        refusal.code == ToolErrorCode.ROLE_AMBIGUOUS
-        and refusal.fix.get("parameter") == "predicates"
-        and columns
-        and level_columns.issuperset(columns)
-    ):
-        available = refusal.fix.get("available", ())
-        return ToolRefusal.place_level_side_unnamed(
-            columns=columns,
-            available=[
-                column for role in TYPED_ROLES if (column := type_column(role)) in available
-            ],
-        )
-    column = refusal.fix.get("column")
-    if (
-        refusal.code == ToolErrorCode.PLACE_LEVELS_MIXED
-        and not takes_place_level
-        and isinstance(column, str)
-        and enrichment_role(column, roles=PARTY_ROLES) is None
-    ):
-        return ToolRefusal.place_levels_mixed(
-            column=column, types=refusal.fix.get("types", ()), takes_place_level=False
-        )
-    return refusal
+        return refusal
+    inputs = (arguments.get(name) for name in _FRAME_ARGUMENTS)
+    derived = [
+        ref["spec_id"]
+        for ref in inputs
+        if isinstance(ref, Mapping) and str(ref.get("spec_id")).startswith("ops_")
+    ]
+    return ToolRefusal.latest_year_unresolved(fix=refusal.fix, derived=derived)
 
 
 # The arguments every verb tool takes beside its signature module's own.
@@ -261,13 +220,11 @@ def _on_runner(op: str) -> Tool:
     refuses a frame argument naming an id other than a `spec_` id alone
     (`frame_ref_incomplete`), builds its op-spec from the bound arguments
     (`build_op_spec`), checks a rolling call's `anchor_key` against it
-    (`op_spec.with_anchor_key`), and computes it on the runner. The op's `refine`
-    rewrites a runner refusal given the call's arguments."""
+    (`op_spec.with_anchor_key`), and computes it on the runner."""
     registered = _OPS[op]
     signed = registered.signed
     signature = registered.signature
     place_level_description = registered.place_level_description
-    refine = registered.refine
 
     @functools.wraps(signed)
     async def tool(*args: Any, **kwargs: Any) -> ToolResult:
@@ -282,22 +239,11 @@ def _on_runner(op: str) -> Tool:
         )
         if isinstance(op_spec, ToolResult):
             return op_spec
-        level_columns = frozenset() if place_level is None else place_level_columns(op_spec)
-
-        def refined(refusal: ToolRefusal) -> ToolRefusal:
-            followable = _followable(
-                arguments,
-                refusal,
-                takes_place_level=place_level_description is not None,
-                level_columns=level_columns,
-            )
-            return followable if refine is None else refine(arguments, followable)
-
         return await run_on_runner(
             op_spec,
             place_level=place_level,
             newest=_newest_specs(arguments),
-            refine=refined,
+            refine=functools.partial(_latest_year_told, arguments),
         )
 
     listed = [*signature.parameters.values()]
@@ -477,27 +423,6 @@ def _share_of(a: Arguments) -> ShareOfOpSpec | QuotientOfOpSpec:
     return _two_sided(QuotientOfOpSpec if a["operation"] == "quotient" else ShareOfOpSpec)(a)
 
 
-def _quotient_for_two_units(a: Arguments, refusal: ToolRefusal) -> ToolRefusal:
-    """A public share's `cross_frame_unit_mismatch` between two unit refs, rewritten to
-    name the quotient form. The harness writes its own quotient, and only the public
-    server sets `FOLLOWS_TREE`. The runner's `fix` names each side's unit under its
-    label, a ref as a string. A converted or composed unit, or a side already a ratio
-    (in per cent, or a relative growth in `RELATIVE_CHANGE_UNIT`), keeps the runner's
-    refusal, since a quotient of those would either read as a share or refuse itself."""
-    if (
-        not a[FOLLOWS_TREE]
-        or a["operation"] != "share"
-        or refusal.code != ToolErrorCode.CROSS_FRAME_UNIT_MISMATCH
-    ):
-        return refusal
-    units = (refusal.fix.get("numerator"), refusal.fix.get("denominator"))
-    if not all(
-        isinstance(unit, str) and unit not in (PERCENT_UNIT, RELATIVE_CHANGE_UNIT) for unit in units
-    ):
-        return refusal
-    return ToolRefusal.share_units_differ(numerator_unit=units[0], denominator_unit=units[1])
-
-
 def _join(a: Arguments) -> JoinOpSpec:
     return JoinOpSpec(
         frame_ref=a["frame_ref"],
@@ -512,15 +437,13 @@ def _join(a: Arguments) -> JoinOpSpec:
 @dataclass(frozen=True, slots=True)
 class _Op:
     """One verb tool: its signature module's function `signed`, the signature its
-    calls bind to (`_with_flags`), its op-spec builder, the description of its
-    `place_level` argument when it takes one, and the rewrite of its runner
-    refusals."""
+    calls bind to (`_with_flags`), its op-spec builder, and the description of its
+    `place_level` argument when it takes one."""
 
     signed: Tool
     signature: inspect.Signature
     build: Callable[[Arguments], OpSpecVariant]
     place_level_description: str | None = None
-    refine: Refine | None = None
 
 
 def _op(
@@ -528,14 +451,12 @@ def _op(
     build: Callable[[Arguments], OpSpecVariant],
     *,
     place_level_description: str | None = None,
-    refine: Refine | None = None,
 ) -> _Op:
     return _Op(
         signed=signed,
         signature=_with_flags(signed),
         build=build,
         place_level_description=place_level_description,
-        refine=refine,
     )
 
 
@@ -551,7 +472,6 @@ _OPS: dict[str, _Op] = {
     Verb.SHARE_OF: _op(
         tools_share_of.share_of,
         _share_of,
-        refine=_quotient_for_two_units,
         place_level_description=_SHARE_PLACE_LEVEL_DESCRIPTION,
     ),
     Verb.JOIN: _op(tools_join.join, _join),
