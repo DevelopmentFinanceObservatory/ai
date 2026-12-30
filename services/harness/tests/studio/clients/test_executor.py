@@ -2367,6 +2367,15 @@ def test_retrieval_summary_names_the_series_count_when_there_are_several() -> No
     )
 
 
+def test_retrieval_summary_counts_the_group_totals_left_out() -> None:
+    result = _recorded_result()
+    result["version"]["party_totals_left_out"] = [{"id": "DAC", "label": "DAC countries"}, {}]
+
+    assert retrieval_summary(result) == (
+        "3 observations, 2020\u20132022 \u00b7 OECD DAC2A \u00b7 2 group totals left out"
+    )
+
+
 def test_retrieval_summary_without_years_keeps_the_count_and_citation() -> None:
     assert retrieval_summary(_recorded_result(**{"from": None, "to": None})) == (
         "3 observations \u00b7 OECD DAC2A"

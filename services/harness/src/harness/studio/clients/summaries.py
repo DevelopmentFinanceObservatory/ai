@@ -9,7 +9,7 @@ from collections.abc import Mapping, Sequence
 from datetime import UTC, date, datetime
 from typing import Any
 
-from common.apis.derive import derivation_of
+from common.apis.derive import PARTY_TOTALS_LEFT_OUT, derivation_of
 from common.apis.errors import ApisCallError
 from common.apis.frame_reference import certified_saved_frame, read_saved_frame
 from common.apis.held_back import held_back_of
@@ -298,7 +298,8 @@ def retrieval_summary(structured_content: Mapping[str, Any]) -> str | None:
     """A one-line human result for the Activity feed ("64 observations,
     1960\u20132023 \u00b7 World Development Indicators"), read off the version a
     `get_data` result read: its coverage's rows and years, its cited sources
-    (`Retrieved.citation_text`) and its series count, with no model involved. `None`
+    (`Retrieved.citation_text`), its series count and how many group totals it leaves out,
+    which a reply can state, with no model involved. `None`
     for a version that states none of them.
 
     Raises:
@@ -320,6 +321,9 @@ def retrieval_summary(structured_content: Mapping[str, Any]) -> str | None:
         parts.append(str(citation_text))
     if series_count and series_count > 1:
         parts.append(f"{series_count} series")
+    if left_out := structured_content["version"].get(PARTY_TOTALS_LEFT_OUT):
+        totals = "group total" if len(left_out) == 1 else "group totals"
+        parts.append(f"{len(left_out)} {totals} left out")
     return _first_line(" \u00b7 ".join(parts)) if parts else None
 
 
