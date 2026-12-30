@@ -44,9 +44,9 @@ from harness.studio.translate.details import (
     SEED_UNUSED,
     SEEDS_UNUSED,
     STEP_DETAIL_CAP,
-    facts,
     result_detail,
     step_label,
+    with_counts,
 )
 from harness.studio.translate.fatal import failure_detail
 from harness.tools.charts import current_chart_entry
@@ -783,8 +783,7 @@ def settled_detail(event: StepSettled) -> str | None:
     if event.result is None or event.called is None:
         return None
     stated = result_detail(event.called, _surface_call_outcome(event.called, event.result))
-    beside = event.years_beside
-    return facts(stated, beside.removeprefix("years: ") if beside else None)
+    return with_counts(stated, [event.years_beside])
 
 
 def failed_detail(event: StepSettled) -> str:

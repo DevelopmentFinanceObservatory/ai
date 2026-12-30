@@ -51,6 +51,7 @@ from harness.pipeline.execution.ledger import (
 )
 from harness.pipeline.execution.outcomes import (
     Accepted,
+    EvidenceRecord,
     MethodChoiceNeeded,
     RediscoveryNeeded,
     RefusalKind,
@@ -266,12 +267,13 @@ def _emit_settled(
     endings: Iterable[StepEnding],
     *,
     run_id: str | None,
+    evidence: Iterable[EvidenceRecord] = (),
 ) -> None:
     """Emit a `StepSettled` for each of `endings` on `plan`'s steps of run
-    `run_id` (`settled_steps`)."""
+    `run_id`, which gathered `evidence` (`settled_steps`)."""
     if plan.workflow is None:
         return
-    for settled in settled_steps(plan.workflow, endings, run_id=run_id):
+    for settled in settled_steps(plan.workflow, endings, run_id=run_id, evidence=evidence):
         ctx.emit(settled)
 
 
@@ -660,6 +662,7 @@ def execute_node(
                 plan,
                 step_endings(endings, outcome, checks=answer_checks(workflow, CAPABILITIES)),
                 run_id=outcome.run_id,
+                evidence=outcome.evidence,
             )
         except Exception:
             logger.exception("execute: no step endings for run %s", outcome.run_id)

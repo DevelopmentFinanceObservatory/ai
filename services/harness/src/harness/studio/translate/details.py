@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Callable, Collection, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from typing import Any, NamedTuple, get_args
 
 from common.mcp.refusal import RetryMode
@@ -117,6 +117,18 @@ def facts(*facts: Any) -> str | None:
     order, or `None` when it states none. The Studio eval's grounding check
     reads a reply's numbers against it."""
     return " \u00b7 ".join(str(fact) for fact in facts if fact)[:STEP_DETAIL_CAP] or None
+
+
+def with_counts(detail: str | None, lines: Iterable[object]) -> str | None:
+    """`detail` followed by the `years:` lines a reply can cite (`SelectedSource.years_beside`),
+    cut at a word where they pass `STEP_DETAIL_CAP`, so no count is cut. A line that leaves
+    `detail` less than half of it is left out."""
+    counts = ""
+    for line in lines:
+        added = f"{counts} \u00b7 {str(line).removeprefix('years: ')}"
+        if line and len(added) <= STEP_DETAIL_CAP // 2:
+            counts = added
+    return cut_at_word(detail or "", STEP_DETAIL_CAP - len(counts)) + counts or None
 
 
 def _rows_held(tool: str, result: Mapping[str, Any]) -> str | None:
@@ -623,7 +635,7 @@ def charts_detail(args: Mapping[str, Any], *, again: bool) -> str | None:
 def search_detail(searched: str | None, answer: dict[str, Any]) -> str | None:
     """A search's result in words: what it looked for, what it found (a definite
     part by the measure it resolved to), and what it did not find with the
-    reason Search gave."""
+    reason Search gave, then each part's counts of the years around the one it serves."""
     found: list[str] = []
     missed: list[str] = []
     for part in answer.get("parts") or []:
@@ -642,8 +654,9 @@ def search_detail(searched: str | None, answer: dict[str, Any]) -> str | None:
         outcome.append("Found " + ", ".join(found))
     outcome.extend(missed)
     words = "; ".join(outcome)
-    text = " · ".join(str(piece) for piece in (searched, words) if piece)
-    return text[:STEP_DETAIL_CAP] or None
+    text = " \u00b7 ".join(str(piece) for piece in (searched, words) if piece)
+    beside = [part.get("years_beside") for part in answer.get("parts") or []]
+    return with_counts(text[:STEP_DETAIL_CAP] or None, beside)
 
 
 def _unmet(part: Mapping[str, Any], variable: str) -> str:

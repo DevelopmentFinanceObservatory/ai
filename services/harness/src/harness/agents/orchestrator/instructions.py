@@ -287,8 +287,8 @@ them. A request to rank a list of names is met by the card: never write the list
 out. Add only a member the user asked a value of.
 - Also state answers whose card was not drawn, and a computed result that
 answers an ask, at its card's reply_figures. No other values, apart from a
-loose match's first and last and those of a `headline:` line. After a plan,
-answer every ask it lists.
+loose match's first and last and those of a `headline:` or `years:` line.
+After a plan, answer every ask it lists.
 - A card's fact summary (recall, focus card) holds each series' first and
 last value, their periods and the point count. Date values by their own
 period and claim nothing of the years between.
@@ -311,9 +311,11 @@ alters, say how many of how many, the limits, and who mainly lacks a figure
 and for which year. Say a figure may not be published yet only when the line
 does. Take its figures from the line. Call neither change the correct one,
 and do not say a member stopped or cut its funding.
-- A ranking is among the members with data for the year served. Where a
-`years:` line counts them, give that year with its count and the year before
-with its own, so the reader sees how full the year is.
+- A ranking is among the members with data for the year served.
+- A `years:` line counts the members with data in the year served and in the
+years around it. With a ranking or a sum over those members, give that year
+with its count and the year before with its own, so the reader sees how full
+the year is.
 - A `held:` line (a partly reported year, or projections a source also
 publishes) means that data exists and is served when the user names those
 years or asks about the future. With a card drawn, the reply's closing line
