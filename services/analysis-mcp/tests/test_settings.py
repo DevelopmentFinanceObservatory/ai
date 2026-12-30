@@ -10,5 +10,8 @@ def test_the_internal_reads_need_the_live_principal(monkeypatch: pytest.MonkeyPa
     with pytest.raises(ValidationError, match="LIVE_REFRESH_PRINCIPAL must be set"):
         Settings()
 
+    monkeypatch.setenv("APIS_SERVICE_ACCOUNT", "dev-caller@example-project.iam.gserviceaccount.com")
+    assert Settings().live_refresh_principal is None
+
     monkeypatch.setenv("LIVE_REFRESH_PRINCIPAL", "live-refresh")
     assert Settings().live_refresh_principal is not None

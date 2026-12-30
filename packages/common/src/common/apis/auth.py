@@ -5,11 +5,12 @@ token whose audience is the apis URL, for an identity with `roles/run.invoker`.
 
 `apis_auth_provider` returns an `IdTokenProvider` on Cloud Run (`K_SERVICE` or
 `CLOUD_RUN_JOB` set), which asks the metadata server for the runtime service
-account's token and caches it until `REFRESH_MARGIN_S` before expiry. Elsewhere it
-returns a provider that sends no token (local development goes through
-`gcloud run services proxy`). The token travels in `X-Serverless-Authorization`,
-which Cloud Run checks before `Authorization` and strips, so it never collides with
-an application credential.
+account's token and caches it until `REFRESH_MARGIN_S` before expiry. Elsewhere,
+`APIS_SERVICE_ACCOUNT` names a service account whose token the developer's own Google
+credentials mint, for the origin `APIS_ID_TOKEN_AUDIENCE`. With neither, it returns a
+provider that sends no token (a dfo-apis run beside this process asks for none). The
+token travels in `X-Serverless-Authorization`, which Cloud Run checks before
+`Authorization` and strips, so it never collides with an application credential.
 
 Behind dfo-apis' public address (`APIS_PUBLIC_ADDRESS` is `true`) nothing in front of
 dfo-apis checks that token, so every call also carries it in `x-dfo-service-token` for
@@ -42,7 +43,12 @@ import time
 from collections.abc import Awaitable, Callable, Mapping
 from urllib.parse import urlsplit
 
+import google.auth
 import httpx2
+import requests
+from google.auth.exceptions import GoogleAuthError
+from google.auth.impersonated_credentials import Credentials, IDTokenCredentials
+from google.auth.transport.requests import Request
 
 logger = logging.getLogger(__name__)
 
@@ -81,7 +87,7 @@ _ERROR_BODY_CHARS = 200
 
 
 class ApisAuthError(RuntimeError):
-    """The metadata server did not return a usable ID token. No request was made."""
+    """No usable ID token could be minted. No request was made."""
 
 
 class IdTokenProvider:
@@ -181,6 +187,42 @@ class IdTokenProvider:
         return token, expires_at
 
 
+class ImpersonatedTokenProvider(IdTokenProvider):
+    """An `IdTokenProvider` for a process outside Google Cloud: the token of
+    `service_account`, minted with the developer's own application default credentials,
+    which need `roles/iam.serviceAccountTokenCreator` on it."""
+
+    def __init__(self, *, audience: str, service_account: str) -> None:
+        super().__init__(audience=audience)
+        self._service_account = service_account
+
+    async def _mint(self) -> tuple[str, float]:
+        try:
+            token = await asyncio.to_thread(self._impersonated)
+        # google-auth leaves a failed connection, a timeout and a body that is no JSON
+        # as the exceptions of `requests`.
+        except (GoogleAuthError, requests.RequestException) as exc:
+            logger.error("Minting an ID token of %s failed: %s", self._service_account, exc)
+            raise ApisAuthError(
+                f"no ID token of the service account APIS_SERVICE_ACCOUNT names: "
+                f"{type(exc).__name__}"
+            ) from exc
+        expires_at = _expiry(token)
+        if expires_at is None:
+            raise ApisAuthError("Google answered a token with no readable exp")
+        return token, expires_at
+
+    def _impersonated(self) -> str:
+        scopes = ["https://www.googleapis.com/auth/cloud-platform"]
+        source, _ = google.auth.default(scopes=scopes)
+        account = Credentials(
+            source_credentials=source, target_principal=self._service_account, target_scopes=scopes
+        )
+        minted = IDTokenCredentials(account, target_audience=self.audience, include_email=True)
+        minted.refresh(Request())
+        return str(minted.token)
+
+
 def _expiry(token: str) -> float | None:
     """The `exp` claim of a JWT, read without verifying the signature, or `None`."""
     parts = token.split(".")
@@ -204,6 +246,16 @@ async def _no_token() -> Mapping[str, str]:
 
 def _setting(name: str) -> str:
     return os.environ.get(name, "").strip()
+
+
+def _on_cloud_run() -> bool:
+    return bool(os.environ.get("K_SERVICE") or os.environ.get("CLOUD_RUN_JOB"))
+
+
+def mints_tokens() -> bool:
+    """Whether calls to dfo-apis carry a Google ID token from this process, which proves
+    them its own without a shared secret (`apis_auth_provider`)."""
+    return _on_cloud_run() or bool(_setting("APIS_SERVICE_ACCOUNT"))
 
 
 def _public_address() -> bool:
@@ -265,15 +317,25 @@ def _access_headers(*, public: bool) -> dict[str, str]:
 def apis_auth_provider(*, base_url: str) -> AuthProvider:
     """The credential hook for a client calling dfo-apis at `base_url`: on Cloud Run an
     `IdTokenProvider`, for `APIS_ID_TOKEN_AUDIENCE` or else the origin of `base_url`, with
-    the public address's headers where `APIS_PUBLIC_ADDRESS` is `true`; elsewhere a
-    provider adding no header.
+    the public address's headers where `APIS_PUBLIC_ADDRESS` is `true`; elsewhere an
+    `ImpersonatedTokenProvider` where `APIS_SERVICE_ACCOUNT` names an account, and a
+    provider adding no header where it does not.
 
     Raises:
         ValueError: a setting is wrong or missing (`_public_address`, `_audience`,
-            `_access_headers`).
+            `_access_headers`), or `APIS_SERVICE_ACCOUNT` is set without
+            `APIS_ID_TOKEN_AUDIENCE`, whose value a local address cannot stand in for.
     """
-    if not (os.environ.get("K_SERVICE") or os.environ.get("CLOUD_RUN_JOB")):
-        return _no_token
+    if not _on_cloud_run():
+        if not (account := _setting("APIS_SERVICE_ACCOUNT")):
+            return _no_token
+        if not _setting("APIS_ID_TOKEN_AUDIENCE"):
+            raise ValueError(
+                "APIS_SERVICE_ACCOUNT needs APIS_ID_TOKEN_AUDIENCE, dfo-apis' run.app origin"
+            )
+        audience = _audience(base_url, public=False)
+        logger.info("Calls to dfo-apis carry an ID token of %s for %s", account, audience)
+        return ImpersonatedTokenProvider(audience=audience, service_account=account)
     public = _public_address()
     minted = IdTokenProvider(audience=_audience(base_url, public=public))
     access = _access_headers(public=public)

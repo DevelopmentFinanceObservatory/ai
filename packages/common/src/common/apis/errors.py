@@ -55,7 +55,7 @@ def route_group_absent_detail(method: str, path: str, setting: str) -> str:
 
 
 class LiveApisNotConfigured(RuntimeError):  # noqa: N818 -- a configuration state, not a failed call
-    """A principal this call needs is unset or blank. No request was made."""
+    """This call has neither the principal it needs nor an ID token. No request was made."""
 
 
 # A caller cannot use figures whose withdrawal status could not be checked.

@@ -171,6 +171,10 @@ def test_the_first_party_read_refuses_to_start_without_the_principal(
     with pytest.raises(RuntimeError, match="DATASETS_FIRST_PARTY_PRINCIPAL"):
         build_stated_scope_reader(Settings())
 
+    # On Cloud Run the service's own token proves the read.
+    monkeypatch.setenv("K_SERVICE", "dfo-dev-ai")
+    assert build_stated_scope_reader(Settings()) is not None
+
 
 @pytest.mark.parametrize(
     ("missing", "code", "reads"),

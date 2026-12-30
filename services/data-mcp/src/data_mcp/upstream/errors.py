@@ -119,8 +119,8 @@ class UpstreamAuthUnavailable(UpstreamTransportError):  # noqa: N818 -- a kind o
 
 
 class UpstreamNotConfigured(UpstreamError):  # noqa: N818 -- a configuration state, not a failed call
-    """Raised before anything is sent for a call this deployment holds no principal for. No
-    retry mends it, so its refusal is `capability_unavailable`. `detail` reaches the caller
+    """Raised before anything is sent for a call this deployment holds neither a
+    principal nor an ID token for. No retry mends it, so its refusal is `capability_unavailable`. `detail` reaches the caller
     and names no setting; the client logs which one is unset.
     """
 

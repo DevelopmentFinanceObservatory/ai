@@ -613,9 +613,12 @@ _PURPOSE_NODE = {
 }
 
 
-async def test_the_typed_node_batch_is_read_under_the_live_refresh_principal() -> None:
+@pytest.mark.parametrize("principal", ["live-refresh-principal", None])
+async def test_the_typed_node_batch_carries_the_token_and_any_principal(
+    principal: str | None,
+) -> None:
     """A node batch is `GET /internal/graph/nodes?id=` carrying the
-    live-refresh principal, and each held item's `detail` is the entry."""
+    workload's token, with the live-refresh principal where set, and each held item's `detail` is the entry."""
     # The purpose code with every member a typed node states.
     detail = {
         **_PURPOSE_NODE,
@@ -652,7 +655,7 @@ async def test_the_typed_node_batch_is_read_under_the_live_refresh_principal() -
             read_timeout_s=7.0,
             caller_principal=None,
             auth=_workload,
-            live_refresh_principal="live-refresh-principal",
+            live_refresh_principal=principal,
             transport=StubTransport(handle, apis="http://runner.test"),
         )
     )
@@ -663,7 +666,7 @@ async def test_the_typed_node_batch_is_read_under_the_live_refresh_principal() -
     (read,) = reads
     assert (read.method, read.url.path) == ("GET", "/internal/graph/nodes")
     assert read.url.params.get_list("id") == [_PURPOSE_NODE["ref"], "country/XXK"]
-    assert read.headers["x-dfo-principal"] == "live-refresh-principal"
+    assert read.headers.get("x-dfo-principal") == principal
     assert read.headers[SERVICE_TOKEN_HEADER] == "a.b.c"
 
 

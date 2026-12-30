@@ -146,7 +146,9 @@ class _Subclassed(httpx2.MockTransport):
 
 
 def _live(transport: httpx2.AsyncBaseTransport | None = None) -> LiveApisClient:
-    return LiveApisClient(base_url=_ORIGIN, transport=transport, max_attempts=1)
+    return LiveApisClient(
+        base_url=_ORIGIN, live_refresh_principal="refresh", transport=transport, max_attempts=1
+    )
 
 
 def _imported(_: pytest.MonkeyPatch, folder: Path) -> LiveApisClient:

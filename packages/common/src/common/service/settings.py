@@ -10,6 +10,8 @@ from urllib.parse import urlsplit
 from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from common.apis.auth import mints_tokens
+
 
 def blank_is_unset(value: object) -> object:
     """`None` for a blank or whitespace-only string, else `value`. A `mode="before"`
@@ -58,17 +60,18 @@ def site_origin(value: object) -> object:
 
 
 def require_live_refresh_principal(principal: SecretStr | None) -> None:
-    """Refuse a configuration with no `LIVE_REFRESH_PRINCIPAL`: dfo-apis' `/internal/`
-    routes admit no call without it. A settings class calls it as it is built, so the
-    process fails at startup.
+    """Refuse a configuration with no `LIVE_REFRESH_PRINCIPAL` where this process mints no
+    Google ID token either: dfo-apis' `/internal/` routes admit no call without one of the
+    two. A settings class calls it as it is built, so the process fails at startup.
 
     Raises:
-        ValueError: `principal` is unset.
+        ValueError: `principal` is unset and no token is minted.
     """
-    if principal is None:
+    if principal is None and not mints_tokens():
         raise ValueError(
-            "LIVE_REFRESH_PRINCIPAL must be set: dfo-apis admits the /internal/ reads this "
-            "service makes only with it. It must equal dfo-apis' own LIVE_REFRESH_PRINCIPAL."
+            "LIVE_REFRESH_PRINCIPAL must be set, to dfo-apis' own value, or "
+            "APIS_SERVICE_ACCOUNT must name an account to call dfo-apis as: dfo-apis admits "
+            "the /internal/ reads this service makes only with one of them."
         )
 
 

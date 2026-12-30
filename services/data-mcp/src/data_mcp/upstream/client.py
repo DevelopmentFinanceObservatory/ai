@@ -19,7 +19,7 @@ from dataclasses import replace
 from typing import Any, Self
 
 import httpx2
-from common.apis.auth import ApisAuthError, AuthProvider, service_token_headers
+from common.apis.auth import ApisAuthError, AuthProvider
 from common.apis.client import live_refresh_headers
 from common.apis.errors import LiveApisError, LiveApisNotConfigured
 from common.apis.guard import native_request_guard
@@ -362,7 +362,7 @@ class UpstreamClient:
             UpstreamError: apis returned a non-2xx response.
             UpstreamAuthUnavailable: the auth provider could not mint a token, so
                 nothing was sent. A subclass of `UpstreamTransportError`.
-            UpstreamNotConfigured: an `/internal/` call has no
+            UpstreamNotConfigured: an `/internal/` call has neither a token nor a
                 `Settings.live_refresh_principal` to present, so nothing was sent.
             UpstreamTransportError: no response was ever received, including
                 when `deadline` passed before or during an attempt.
@@ -372,21 +372,23 @@ class UpstreamClient:
         attempt_timeout = timeout if timeout is not None else self._read_timeout_s
         internal = path.startswith(INTERNAL_PREFIX)
         try:
-            proof = live_refresh_headers(self._live_refresh_principal) if internal else {}
-        except LiveApisNotConfigured as exc:
-            logger.error("%s %s was not sent: %s", method, route, exc)
-            raise UpstreamNotConfigured from exc
-        try:
             auth = dict(await self._auth()) if self._auth else {}
         except ApisAuthError as exc:
             raise UpstreamAuthUnavailable(detail=f"no dfo-apis ID token: {exc}") from exc
+        try:
+            proof = (
+                live_refresh_headers(auth, principal=self._live_refresh_principal)
+                if internal
+                else {}
+            )
+        except LiveApisNotConfigured as exc:
+            logger.error("%s %s was not sent: %s", method, route, exc)
+            raise UpstreamNotConfigured from exc
         sent_headers = {
             **(headers or {}),
             **self.caller_headers(caller_required=caller_required, path=path),
-            **proof,
             **auth,
-            # The workload's token beside the principal: dfo-apis takes either as proof.
-            **(service_token_headers(auth) if internal else {}),
+            **proof,
         }
         # The budget bounds retrying, not one attempt a caller asked for.
         # Mint's 125s exceeds the 120s budget and must survive it.

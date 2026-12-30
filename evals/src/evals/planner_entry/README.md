@@ -34,11 +34,11 @@ A run needs a model key and, to translate and score plans, deployed dev. The eva
 
 1. Start the proxy to dev's dfo-apis, which authenticates as your gcloud account: `just apis-proxy`. It listens on `DFO_APIS_URL` (`http://localhost:8083`). A loopback URL is the only one `--live` accepts.
 1. Put `GOOGLE_API_KEY` in `.env`; `just eval-planner-entry` loads it. The planner reasons at `LOW`, the level it is served at (`PLANNER_THINKING_LEVEL`, default `LOW`); a run at another level is a different experiment and cannot resume or pair with one at `LOW`.
-1. For a live run or recording, supply the development API’s `LIVE_REFRESH_PRINCIPAL` in the environment. The process checks the grant before opening a session.
+1. For a live run or recording, supply the development API’s `LIVE_REFRESH_PRINCIPAL` and `DATASETS_FIRST_PARTY_PRINCIPAL` in the environment, or `APIS_SERVICE_ACCOUNT` and `APIS_ID_TOKEN_AUDIENCE` ([docs/development.md](../../../../docs/development.md)). The process checks the grant before opening a session.
 1. Refresh the searches and references on dev, then run against that set:
 
 ```bash
-uv run --package evals python -m evals.planner_entry.refresh
+uv run --env-file .env --package evals python -m evals.planner_entry.refresh
 just eval-planner-entry baseline --live --recordings evals/src/evals/planner_entry/.results/recordings/<day>
 ```
 

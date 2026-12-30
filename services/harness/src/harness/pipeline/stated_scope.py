@@ -208,7 +208,8 @@ def apis_stated_scope_reader(
     """The reader of dfo-apis at `base_url` (`DFO_APIS_URL`), with the Cloud Run ID
     token `common.apis.auth.apis_auth_provider` mints.
 
-    Each call needs the publish grant, so a missing principal raises `LiveApisNotConfigured`."""
+    Each call needs the publish grant, so one with neither the principal nor a token raises
+    `LiveApisNotConfigured`."""
     return ApisStatedScopeReader(
         LiveApisClient(
             base_url=base_url,

@@ -124,8 +124,9 @@ class Settings(BaseServiceSettings):
     `refresh`, the value `harness.settings.Settings` reads from the same env var, since
     the harness runs this service in its process. It is the principal proof of every
     `/internal/presentation/*` read (`client.PlatformAssembler.request`): the catalogue
-    `release()` reads, a component's drawing and a version's frame view. An unset or blank
-    value fails Settings construction, and so startup.
+    `release()` reads, a component's drawing and a version's frame view. Unset or blank,
+    Settings construction, and so startup, fails unless the process mints an ID token
+    (`common.apis.auth.mints_tokens`).
 
     `dfo_site_origin` (`DFO_SITE_ORIGIN`) is the website's public origin, the value
     `data_mcp.settings.Settings` reads from the same env var. A reply that names a stored
