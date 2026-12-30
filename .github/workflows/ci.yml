@@ -104,23 +104,18 @@ jobs:
         timeout-minutes: 2
         run: uv run python .github/scripts/check_apis_copies.py
 
-      - name: Verify the API pin and run the rendering checks against it
+      - name: Verify the API pin
         env:
           TARGET: ${{ github.base_ref || github.ref_name }}
-          SEARCH_GRAPH_BASE: https://graph.offline.invalid
         run: |
           set -euo pipefail
-          checks="$PWD/services/analysis-mcp/tests/runner_record"
-          pin=$(uv run python "$checks/pins.py")
+          pin=$(uv run python services/analysis-mcp/tests/support/pins.py)
           target="$RUNNER_TEMP/runner-api"
           git clone --no-checkout --filter=blob:none https://github.com/DevelopmentFinanceObservatory/apis.git "$target"
           cd "$target"
           case "$TARGET" in
             v2|v2-both|dev|main) "$GITHUB_WORKSPACE/.github/scripts/apis_pin_on_branch.sh" . "$pin" "$TARGET" ;;
           esac
-          git checkout --detach "$pin"
-          uv sync --frozen --extra engine --extra eval --extra datasets --extra graph
-          PYTHONPATH=. uv run --no-sync python "$checks/check_renderings.py"
 
   # The suite less the browser tests, in four shards. PYTEST_SHARD=i/4 keeps
   # every fourth test from the i-th, in collection order, after -m has

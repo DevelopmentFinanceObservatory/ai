@@ -8,10 +8,10 @@ name isn't a valid identifier). With a `__init__.py` present in `tests`, every
 service's own `tests` package therefore resolves to the identical dotted
 name `tests.<module>`, and pytest's importlib import mode silently reuses
 whichever service's module it imported first for every later same-named
-file (`test_digest.py`, `test_server.py`, ...) instead of raising -- tests
+file (`test_server.py`, `test_settings.py`, ...) instead of raising -- tests
 never fail, they just quietly stop being the ones this file wrote. Run from
 the workspace root (`uv run pytest`, what CI runs), that would mask every
-one of this service's own `test_digest.py`/`test_digest_budget.py` cases
+one of this service's own `test_server.py`/`test_settings.py` cases
 behind `data-mcp`'s identically-named, identically-shaped ones.
 
 Removing `__init__.py` sends every file here through the root-relative
@@ -28,15 +28,15 @@ from analysis_mcp.derive.sources import derived_apis_holder
 from analysis_mcp.runner.derived import runner_holder
 from common.materialisation.stores.holder import set_store
 from testkit.env import no_jev_key  # noqa: F401 -- a fixture, found by name
-
-from .support.runner_replay import ReplayedRunner, replayed_runner
+from testkit.harness.analysis_reads import hold_no_dataset
 
 
 @pytest.fixture(autouse=True)
-def runner(monkeypatch: pytest.MonkeyPatch) -> Iterator[ReplayedRunner]:
-    """The registered tools' runner, answering from its recorded replies
-    (`runner_replay`), so no test reaches a network."""
-    yield replayed_runner(monkeypatch)
+def _no_dataset_held(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """The verbs' own reads, answered by a dfo-apis that holds nothing, so no test reaches a
+    network."""
+    hold_no_dataset(monkeypatch)
+    yield
     runner_holder.set(None)
     derived_apis_holder.set(None)
 

@@ -1,13 +1,11 @@
 """The worked fixtures: a fully expanded op-spec and the trace it produces,
-cross-checked against the identity functions rather than trusted verbatim, and
-the recorded runner replies, held to the single dfo-apis commit the
-package pins.
+cross-checked against the identity functions rather than trusted verbatim, and the
+single dfo-apis commit every package pins.
 """
 
 from __future__ import annotations
 
 import json
-import os
 from importlib.metadata import distribution
 from pathlib import Path
 
@@ -20,9 +18,8 @@ from analysis_mcp.opspec.identity import (
     recompute_op_spec_hash,
 )
 
-from ..runner_record.pins import API_PACKAGES, API_REPO, apis_pins, check_lock, engine_pin
 from ..support.op_spec_adapter import OpSpecAdapter
-from ..support.runner_replay import recorded_replies, recorded_with
+from ..support.pins import API_PACKAGES, API_REPO, apis_pins, check_lock, engine_pin
 
 _FIXTURES = Path(__file__).parent.parent / "fixtures"
 _SERVICES = Path(__file__).resolve().parents[3]
@@ -63,39 +60,6 @@ def test_trace_fixture_recomputes_the_content_version() -> None:
     assert recomputed == trace.content_version
 
 
-_HARNESS_RECORD = (
-    " --package harness --fixture services/harness/tests/fixtures/runner_replies.json"
-    " services/harness/tests"
-)
-
-
-@pytest.mark.parametrize(
-    ("package", "suite", "suite_args"),
-    [("analysis_mcp", "analysis-mcp", ""), ("harness", "harness", _HARNESS_RECORD)],
-)
-def test_runner_replies_are_recorded_at_the_engine_pin(
-    package: str, suite: str, suite_args: str
-) -> None:
-    replies = _SERVICES / suite / "tests" / "fixtures" / "runner_replies.json"
-    recording = os.getenv("RUNNER_RECORD_PACKAGE")
-    if recording == package:
-        replies = Path(os.environ["RUNNER_STAGED_REPLIES"])
-    elif recording is not None:
-        # A recording round writes one package's replies; the other's are
-        # recorded by their own run, in either order.
-        pytest.skip(f"recording {recording}'s replies")
-    engine = engine_pin()
-    recorded = recorded_with(replies)
-    assert recorded_replies(replies)
-    assert recorded == {"dfo_apis": engine, "sum_selected_codes": False}, (
-        f"{suite} recorded {recorded}, expected {engine} and selected-code sums off. "
-        "Sync as services/analysis-mcp/tests/runner_record/record.py "
-        f"says: uv run --package {package} python "
-        "services/analysis-mcp/tests/runner_record/record.py "
-        f"<dfo-apis checkout> <scratch dir>{suite_args}"
-    )
-
-
 @pytest.mark.parametrize("repository", ["DevelopmentFinanceObservatory/spec-kit", "fork/apis"])
 def test_runner_pin_rejects_another_repository(tmp_path: Path, repository: str) -> None:
     project = tmp_path / "pyproject.toml"
@@ -103,11 +67,6 @@ def test_runner_pin_rejects_another_repository(tmp_path: Path, repository: str) 
     project.write_text(src.replace("DevelopmentFinanceObservatory/apis", repository))
     with pytest.raises(ValueError, match="must come from"):
         apis_pins(project)
-
-
-@pytest.mark.parametrize("filename", ["digest_engine_facts.json", "bounded_summaries.json"])
-def test_summary_fixture_revision(filename: str) -> None:
-    assert recorded_with(_FIXTURES / filename) == {"dfo_apis": engine_pin()}
 
 
 def test_package_aliases_and_extras_do_not_bypass_the_source_check(tmp_path: Path) -> None:

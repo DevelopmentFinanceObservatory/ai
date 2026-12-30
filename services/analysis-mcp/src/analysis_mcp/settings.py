@@ -32,14 +32,10 @@ class Settings(FrameServiceSettings):
     reads the same env var into the same field name, since either service's
     lifespan may install the shared store.
 
-    `dfo_apis_url` is the base URL of dfo-apis, whose analysis runner
-    (`POST /api/datasets/analysis`) computes every verb and `resolve_anchor`
-    (`analysis_mcp.runner.legacy.client`). `analysis_runner_timeout_s` bounds one
-    runner call; it sits above the runner's own 120 s run limit, so the
-    runner's `timeout` refusal arrives first. `derived_read_timeout_s` bounds
-    one read of a frame the runner stored (`read_derived_manifest`,
-    `read_derived_file`); a read computes nothing, so a stalled dfo-apis fails
-    it in seconds.
+    `dfo_apis_url` is the base URL of dfo-apis, which computes every verb.
+    `analysis_runner_timeout_s` bounds one calculation, its wait included.
+    `derived_read_timeout_s` bounds one read of a dataset or of graph names; a read
+    computes nothing, so a stalled dfo-apis fails it in seconds.
 
     `dfo_caller_principal` (`DFO_CALLER_PRINCIPAL`) is the secret dfo-apis shares
     with the website. Every call carries it beside an `ip:<digest>` or

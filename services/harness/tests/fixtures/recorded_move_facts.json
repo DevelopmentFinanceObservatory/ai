@@ -1,0 +1,1622 @@
+{
+ "frames": [
+  {
+   "frame_ref": {
+    "content_version": "ocv_6d86d31a3411afeb3cb159374664d8db",
+    "spec_id": "ops_e53e9768d45737f1812b435d04184588"
+   },
+   "kept_by_limit": false,
+   "move_facts": {
+    "additive_across_entities": false,
+    "calls": [],
+    "composed_unit": false,
+    "dimensionless": true,
+    "facets_uniform": true,
+    "ordinal": false,
+    "periods": {
+     "complete_through": "2015/2024",
+     "count": 1,
+     "first": "2015/2024",
+     "last": "2015/2024"
+    },
+    "roles": [],
+    "stat_vars": 1,
+    "sum_all": null,
+    "units": 1,
+    "version": 2
+   },
+   "rows": 1,
+   "summarised": false
+  },
+  {
+   "frame_ref": {
+    "content_version": "ocv_a5535cf0f1bfd3856ac428906e7d184d",
+    "spec_id": "ops_fa5744ffb5f328d9d3d6696d43e5b946"
+   },
+   "kept_by_limit": false,
+   "move_facts": {
+    "additive_across_entities": false,
+    "calls": [],
+    "composed_unit": true,
+    "dimensionless": null,
+    "facets_uniform": true,
+    "ordinal": false,
+    "periods": {
+     "complete_through": "2020/2021",
+     "count": 1,
+     "first": "2020/2021",
+     "last": "2020/2021"
+    },
+    "roles": [
+     {
+      "column": "donor",
+      "count": 2,
+      "sum_over": "composed_unit_sum_unsupported"
+     }
+    ],
+    "stat_vars": 1,
+    "sum_all": "composed_unit_sum_unsupported",
+    "units": 1,
+    "version": 2
+   },
+   "rows": 2,
+   "summarised": false
+  },
+  {
+   "frame_ref": {
+    "content_version": "ocv_d6410c6c2ec82047e96a2ebaa0b24a51",
+    "spec_id": "ops_45dd8e70e52fe28a919d912f9348e487"
+   },
+   "kept_by_limit": false,
+   "move_facts": {
+    "additive_across_entities": null,
+    "calls": [],
+    "composed_unit": false,
+    "dimensionless": null,
+    "facets_uniform": true,
+    "ordinal": false,
+    "periods": {
+     "complete_through": "2021/2022",
+     "count": 1,
+     "first": "2021/2022",
+     "last": "2021/2022"
+    },
+    "roles": [
+     {
+      "column": "recipient",
+      "count": 3,
+      "sum_over": null
+     },
+     {
+      "column": "stat_var_crsPurpose",
+      "count": 3,
+      "sum_over": null
+     }
+    ],
+    "stat_vars": 1,
+    "sum_all": null,
+    "units": 1,
+    "version": 2
+   },
+   "rows": 3,
+   "summarised": false
+  },
+  {
+   "frame_ref": {
+    "content_version": "ocv_c7874a4bd824a939032ab87576a011fb",
+    "spec_id": "ops_1cd71db3852bcb40351f9590df15d8e6"
+   },
+   "kept_by_limit": false,
+   "move_facts": {
+    "additive_across_entities": null,
+    "calls": [],
+    "composed_unit": false,
+    "dimensionless": null,
+    "facets_uniform": true,
+    "ordinal": false,
+    "periods": {
+     "complete_through": "2020/2021",
+     "count": 1,
+     "first": "2020/2021",
+     "last": "2020/2021"
+    },
+    "roles": [
+     {
+      "column": "donor",
+      "count": 2,
+      "sum_over": null
+     }
+    ],
+    "stat_vars": 1,
+    "sum_all": null,
+    "units": 1,
+    "version": 2
+   },
+   "rows": 2,
+   "summarised": false
+  },
+  {
+   "frame_ref": {
+    "content_version": "ocv_0a7a8d32275324e9c8affbf15e3d1c4c",
+    "spec_id": "ops_407b3a70a3dbe1cd2669fbaaf94ad460"
+   },
+   "kept_by_limit": false,
+   "move_facts": {
+    "additive_across_entities": null,
+    "calls": [],
+    "composed_unit": false,
+    "dimensionless": null,
+    "facets_uniform": true,
+    "ordinal": false,
+    "periods": {
+     "complete_through": "2023/2024",
+     "count": 1,
+     "first": "2023/2024",
+     "last": "2023/2024"
+    },
+    "roles": [
+     {
+      "column": "observationAbout",
+      "count": 1,
+      "sum_over": null
+     }
+    ],
+    "stat_vars": 1,
+    "sum_all": null,
+    "units": 1,
+    "version": 2
+   },
+   "rows": 1,
+   "summarised": false
+  },
+  {
+   "frame_ref": {
+    "content_version": "ocv_0a3d7599c7a596fee51360111a1a30cc",
+    "spec_id": "ops_adc8098bb9891570fee9d957251f96ce"
+   },
+   "kept_by_limit": false,
+   "move_facts": {
+    "additive_across_entities": null,
+    "calls": [],
+    "composed_unit": false,
+    "dimensionless": null,
+    "facets_uniform": true,
+    "ordinal": false,
+    "periods": {
+     "complete_through": "2022/2023",
+     "count": 1,
+     "first": "2022/2023",
+     "last": "2022/2023"
+    },
+    "roles": [
+     {
+      "column": "observationAbout",
+      "count": 3,
+      "sum_over": null
+     }
+    ],
+    "stat_vars": 1,
+    "sum_all": null,
+    "units": 1,
+    "version": 2
+   },
+   "rows": 3,
+   "summarised": false
+  },
+  {
+   "frame_ref": {
+    "content_version": "ocv_498874bf026ce3d614b4675429f02d7b",
+    "spec_id": "ops_b76317209421d8c8f3c2ddd1110908df"
+   },
+   "kept_by_limit": false,
+   "move_facts": {
+    "additive_across_entities": null,
+    "calls": [],
+    "composed_unit": false,
+    "dimensionless": null,
+    "facets_uniform": true,
+    "ordinal": false,
+    "periods": {
+     "complete_through": "2021/2022",
+     "count": 1,
+     "first": "2021/2022",
+     "last": "2021/2022"
+    },
+    "roles": [
+     {
+      "column": "reporter",
+      "count": 2,
+      "sum_over": null
+     }
+    ],
+    "stat_vars": 1,
+    "sum_all": null,
+    "units": 1,
+    "version": 2
+   },
+   "rows": 2,
+   "summarised": false
+  },
+  {
+   "frame_ref": {
+    "content_version": "ocv_042b5f52f68ca3473ac3c4f75cc1e5ba",
+    "spec_id": "ops_7484607947fed3fc19c056088274653e"
+   },
+   "kept_by_limit": false,
+   "move_facts": {
+    "additive_across_entities": null,
+    "calls": [],
+    "composed_unit": false,
+    "dimensionless": null,
+    "facets_uniform": true,
+    "ordinal": false,
+    "periods": {
+     "complete_through": "2021/2023",
+     "count": 1,
+     "first": "2021/2023",
+     "last": "2021/2023"
+    },
+    "roles": [
+     {
+      "column": "reporter",
+      "count": 5,
+      "sum_over": null
+     }
+    ],
+    "stat_vars": 1,
+    "sum_all": null,
+    "units": 1,
+    "version": 2
+   },
+   "rows": 5,
+   "summarised": false
+  },
+  {
+   "frame_ref": {
+    "content_version": "ocv_82186dacde6150d47b4b4d0fb3c867a9",
+    "spec_id": "ops_f19843d5714a50564346828f3daf05d9"
+   },
+   "kept_by_limit": false,
+   "move_facts": {
+    "additive_across_entities": null,
+    "calls": [
+     {
+      "arguments": {
+       "rank_by": [
+        "observationAbout"
+       ],
+       "window_end": "2023",
+       "window_start": "2023"
+      },
+      "code": "place_levels_mixed",
+      "verb": "rank"
+     },
+     {
+      "arguments": {
+       "change": "absolute",
+       "entity_by": [
+        "observationAbout"
+       ],
+       "window_end": "2023",
+       "window_start": "2022"
+      },
+      "code": null,
+      "verb": "growth"
+     }
+    ],
+    "composed_unit": false,
+    "dimensionless": null,
+    "facets_uniform": true,
+    "ordinal": false,
+    "periods": {
+     "complete_through": "2023",
+     "count": 2,
+     "first": "2022",
+     "last": "2023"
+    },
+    "roles": [
+     {
+      "column": "observationAbout",
+      "count": 4,
+      "sum_over": null
+     }
+    ],
+    "stat_vars": 1,
+    "sum_all": "place_levels_mixed",
+    "units": 1,
+    "version": 2
+   },
+   "rows": 8,
+   "summarised": false
+  },
+  {
+   "frame_ref": {
+    "content_version": "ocv_0b7cc52616986e0a257746b1ed56f1a1",
+    "spec_id": "ops_b0e457a924251a945a560fe5a681c18f"
+   },
+   "kept_by_limit": false,
+   "move_facts": {
+    "additive_across_entities": null,
+    "calls": [
+     {
+      "arguments": {
+       "change": "absolute",
+       "entity_by": [],
+       "window_end": "2023",
+       "window_start": "2022"
+      },
+      "code": null,
+      "verb": "growth"
+     }
+    ],
+    "composed_unit": false,
+    "dimensionless": null,
+    "facets_uniform": true,
+    "ordinal": false,
+    "periods": {
+     "complete_through": "2023",
+     "count": 2,
+     "first": "2022",
+     "last": "2023"
+    },
+    "roles": [],
+    "stat_vars": 1,
+    "sum_all": null,
+    "units": 1,
+    "version": 2
+   },
+   "rows": 2,
+   "summarised": false
+  },
+  {
+   "frame_ref": {
+    "content_version": "ocv_4c7d3fa1de7d9205cac024fb916c2684",
+    "spec_id": "ops_0d7913947b127c738d79e966a3d6796d"
+   },
+   "kept_by_limit": false,
+   "move_facts": {
+    "additive_across_entities": null,
+    "calls": [
+     {
+      "arguments": {
+       "change": "absolute",
+       "entity_by": [],
+       "window_end": "2022",
+       "window_start": "2021"
+      },
+      "code": null,
+      "verb": "growth"
+     }
+    ],
+    "composed_unit": false,
+    "dimensionless": null,
+    "facets_uniform": true,
+    "ordinal": false,
+    "periods": {
+     "complete_through": "2022",
+     "count": 2,
+     "first": "2021",
+     "last": "2022"
+    },
+    "roles": [],
+    "stat_vars": 1,
+    "sum_all": null,
+    "units": 1,
+    "version": 2
+   },
+   "rows": 2,
+   "summarised": false
+  },
+  {
+   "frame_ref": {
+    "content_version": "ocv_93b10039821018438d118c9ba27ee60b",
+    "spec_id": "ops_09c5df7d2d6b5db7d3d3c8264740f12b"
+   },
+   "kept_by_limit": false,
+   "move_facts": {
+    "additive_across_entities": null,
+    "calls": [],
+    "composed_unit": false,
+    "dimensionless": null,
+    "facets_uniform": true,
+    "ordinal": false,
+    "periods": {
+     "complete_through": "2021/2022",
+     "count": 1,
+     "first": "2021/2022",
+     "last": "2021/2022"
+    },
+    "roles": [],
+    "stat_vars": 1,
+    "sum_all": null,
+    "units": 1,
+    "version": 2
+   },
+   "rows": 1,
+   "summarised": false
+  },
+  {
+   "frame_ref": {
+    "content_version": "ocv_938a0a5577aa894d56cd1646e7e1c0b3",
+    "spec_id": "ops_352fff6dfac1775fe3665dd41b73db21"
+   },
+   "kept_by_limit": false,
+   "move_facts": {
+    "additive_across_entities": null,
+    "calls": [],
+    "composed_unit": false,
+    "dimensionless": null,
+    "facets_uniform": true,
+    "ordinal": false,
+    "periods": {
+     "complete_through": "2021/2023",
+     "count": 1,
+     "first": "2021/2023",
+     "last": "2021/2023"
+    },
+    "roles": [],
+    "stat_vars": 1,
+    "sum_all": null,
+    "units": 1,
+    "version": 2
+   },
+   "rows": 1,
+   "summarised": false
+  },
+  {
+   "frame_ref": {
+    "content_version": "ocv_c0e25d57bf950b77eea18ddcdfad4a82",
+    "spec_id": "ops_9be8f794bf1ef425a57251d9ecf370b8"
+   },
+   "kept_by_limit": false,
+   "move_facts": {
+    "additive_across_entities": false,
+    "calls": [],
+    "composed_unit": false,
+    "dimensionless": true,
+    "facets_uniform": true,
+    "ordinal": false,
+    "periods": {
+     "complete_through": "2020/2021",
+     "count": 1,
+     "first": "2020/2021",
+     "last": "2020/2021"
+    },
+    "roles": [
+     {
+      "column": "donor",
+      "count": 2,
+      "sum_over": null
+     }
+    ],
+    "stat_vars": 1,
+    "sum_all": null,
+    "units": 1,
+    "version": 2
+   },
+   "rows": 2,
+   "summarised": false
+  },
+  {
+   "frame_ref": {
+    "content_version": "ocv_58e4e1e37668521632c219b5f56a08c5",
+    "spec_id": "ops_8d220cb014a130773db6713af1eda8ac"
+   },
+   "kept_by_limit": false,
+   "move_facts": {
+    "additive_across_entities": false,
+    "calls": [],
+    "composed_unit": false,
+    "dimensionless": true,
+    "facets_uniform": true,
+    "ordinal": false,
+    "periods": {
+     "complete_through": "2022/2023",
+     "count": 1,
+     "first": "2022/2023",
+     "last": "2022/2023"
+    },
+    "roles": [
+     {
+      "column": "observationAbout",
+      "count": 4,
+      "sum_over": null
+     }
+    ],
+    "stat_vars": 1,
+    "sum_all": "place_levels_mixed",
+    "units": 1,
+    "version": 2
+   },
+   "rows": 4,
+   "summarised": false
+  },
+  {
+   "frame_ref": {
+    "content_version": "ocv_fdbd0f24be7f633215754584bbedd0e8",
+    "spec_id": "ops_db9acec8aa1864262b0439225debcdef"
+   },
+   "kept_by_limit": false,
+   "move_facts": {
+    "additive_across_entities": false,
+    "calls": [],
+    "composed_unit": false,
+    "dimensionless": true,
+    "facets_uniform": true,
+    "ordinal": false,
+    "periods": {
+     "complete_through": "2021/2022",
+     "count": 1,
+     "first": "2021/2022",
+     "last": "2021/2022"
+    },
+    "roles": [],
+    "stat_vars": 1,
+    "sum_all": null,
+    "units": 1,
+    "version": 2
+   },
+   "rows": 1,
+   "summarised": false
+  },
+  {
+   "frame_ref": {
+    "content_version": "ocv_176afd2faad2161b261c4f446e024ecc",
+    "spec_id": "ops_2719a7dd1ebc0c15567f9fb24ff4c75c"
+   },
+   "kept_by_limit": false,
+   "move_facts": {
+    "additive_across_entities": false,
+    "calls": [],
+    "composed_unit": false,
+    "dimensionless": true,
+    "facets_uniform": true,
+    "ordinal": false,
+    "periods": {
+     "complete_through": "2016/2025",
+     "count": 1,
+     "first": "2016/2025",
+     "last": "2016/2025"
+    },
+    "roles": [],
+    "stat_vars": 1,
+    "sum_all": null,
+    "units": 1,
+    "version": 2
+   },
+   "rows": 1,
+   "summarised": false
+  },
+  {
+   "frame_ref": {
+    "content_version": "ocv_cccbc73904ceb1810b52cd924b0fee12",
+    "spec_id": "ops_94d7b6dd600ba146f89fa88dd186ebc6"
+   },
+   "kept_by_limit": false,
+   "move_facts": {
+    "additive_across_entities": false,
+    "calls": [
+     {
+      "arguments": {
+       "change": "absolute",
+       "entity_by": [],
+       "window_end": "2021",
+       "window_start": "2020"
+      },
+      "code": null,
+      "verb": "growth"
+     }
+    ],
+    "composed_unit": false,
+    "dimensionless": true,
+    "facets_uniform": true,
+    "ordinal": false,
+    "periods": {
+     "complete_through": "2021",
+     "count": 2,
+     "first": "2020",
+     "last": "2021"
+    },
+    "roles": [],
+    "stat_vars": 1,
+    "sum_all": null,
+    "units": 1,
+    "version": 2
+   },
+   "rows": 2,
+   "summarised": false
+  },
+  {
+   "frame_ref": {
+    "content_version": "ocv_f0601ffb53c5ff780d6a20528242bd18",
+    "spec_id": "ops_e77faaed74fe0e211b0fc9bf6520d4c3"
+   },
+   "kept_by_limit": false,
+   "move_facts": {
+    "additive_across_entities": false,
+    "calls": [
+     {
+      "arguments": {
+       "change": "absolute",
+       "entity_by": [],
+       "window_end": "2021",
+       "window_start": "2020"
+      },
+      "code": null,
+      "verb": "growth"
+     }
+    ],
+    "composed_unit": true,
+    "dimensionless": null,
+    "facets_uniform": true,
+    "ordinal": false,
+    "periods": {
+     "complete_through": "2021",
+     "count": 2,
+     "first": "2020",
+     "last": "2021"
+    },
+    "roles": [],
+    "stat_vars": 1,
+    "sum_all": "composed_unit_sum_unsupported",
+    "units": 1,
+    "version": 2
+   },
+   "rows": 2,
+   "summarised": false
+  },
+  {
+   "frame_ref": {
+    "content_version": "ocv_12f42fecbb26f18b475fe1ddcf72600d",
+    "spec_id": "ops_b76cfb589ebd46027e1410a6ba73faec"
+   },
+   "kept_by_limit": false,
+   "move_facts": {
+    "additive_across_entities": false,
+    "calls": [
+     {
+      "arguments": {
+       "rank_by": [
+        "financingProvider"
+       ],
+       "window_end": "2022",
+       "window_start": "2022"
+      },
+      "code": null,
+      "verb": "rank"
+     },
+     {
+      "arguments": {
+       "change": "absolute",
+       "entity_by": [
+        "financingProvider"
+       ],
+       "window_end": "2022",
+       "window_start": "2021"
+      },
+      "code": null,
+      "verb": "growth"
+     }
+    ],
+    "composed_unit": false,
+    "dimensionless": true,
+    "facets_uniform": true,
+    "ordinal": false,
+    "periods": {
+     "complete_through": "2022",
+     "count": 2,
+     "first": "2021",
+     "last": "2022"
+    },
+    "roles": [
+     {
+      "column": "financingProvider",
+      "count": 2,
+      "sum_over": null
+     }
+    ],
+    "stat_vars": 1,
+    "sum_all": null,
+    "units": 1,
+    "version": 2
+   },
+   "rows": 4,
+   "summarised": false
+  },
+  {
+   "frame_ref": {
+    "content_version": "ocv_e5a292bd733167ce4e4b0789afe09de9",
+    "spec_id": "ops_a1aca02b5c01c0b43e1a75053d0aa288"
+   },
+   "kept_by_limit": false,
+   "move_facts": {
+    "additive_across_entities": false,
+    "calls": [
+     {
+      "arguments": {
+       "rank_by": [
+        "observationAbout"
+       ],
+       "window_end": "2023",
+       "window_start": "2023"
+      },
+      "code": null,
+      "verb": "rank"
+     },
+     {
+      "arguments": {
+       "change": "absolute",
+       "entity_by": [
+        "observationAbout"
+       ],
+       "window_end": "2023",
+       "window_start": "2022"
+      },
+      "code": null,
+      "verb": "growth"
+     }
+    ],
+    "composed_unit": false,
+    "dimensionless": true,
+    "facets_uniform": true,
+    "ordinal": false,
+    "periods": {
+     "complete_through": "2023",
+     "count": 2,
+     "first": "2022",
+     "last": "2023"
+    },
+    "roles": [
+     {
+      "column": "observationAbout",
+      "count": 3,
+      "sum_over": null
+     }
+    ],
+    "stat_vars": 1,
+    "sum_all": null,
+    "units": 1,
+    "version": 2
+   },
+   "rows": 6,
+   "summarised": false
+  },
+  {
+   "frame_ref": {
+    "content_version": "ocv_cacaa1647a54a9f691c48cd57d4ccc7d",
+    "spec_id": "ops_856aadb917fb1e0c2db4f2fcaec7b3f8"
+   },
+   "kept_by_limit": false,
+   "move_facts": {
+    "additive_across_entities": false,
+    "calls": [
+     {
+      "arguments": {
+       "change": "absolute",
+       "entity_by": [],
+       "window_end": "2022",
+       "window_start": "2021"
+      },
+      "code": null,
+      "verb": "growth"
+     }
+    ],
+    "composed_unit": true,
+    "dimensionless": null,
+    "facets_uniform": true,
+    "ordinal": false,
+    "periods": {
+     "complete_through": "2022",
+     "count": 2,
+     "first": "2021",
+     "last": "2022"
+    },
+    "roles": [],
+    "stat_vars": 1,
+    "sum_all": "composed_unit_sum_unsupported",
+    "units": 1,
+    "version": 2
+   },
+   "rows": 2,
+   "summarised": false
+  },
+  {
+   "frame_ref": {
+    "content_version": "ocv_15e7dc2a280692ae1cde02f5b9aff45e",
+    "spec_id": "ops_da73c8ee243103e41778f83d4bab5adb"
+   },
+   "kept_by_limit": false,
+   "move_facts": {
+    "additive_across_entities": false,
+    "calls": [
+     {
+      "arguments": {
+       "change": "absolute",
+       "entity_by": [],
+       "window_end": "2022",
+       "window_start": "2021"
+      },
+      "code": null,
+      "verb": "growth"
+     }
+    ],
+    "composed_unit": false,
+    "dimensionless": true,
+    "facets_uniform": true,
+    "ordinal": false,
+    "periods": {
+     "complete_through": "2022",
+     "count": 2,
+     "first": "2021",
+     "last": "2022"
+    },
+    "roles": [],
+    "stat_vars": 1,
+    "sum_all": null,
+    "units": 1,
+    "version": 2
+   },
+   "rows": 2,
+   "summarised": false
+  },
+  {
+   "frame_ref": {
+    "content_version": "ocv_64de5cab22d408bf5d2cbbc9f9ced0ce",
+    "spec_id": "ops_e67dd07f0445c94009881f73e5ecbf17"
+   },
+   "kept_by_limit": false,
+   "move_facts": {
+    "additive_across_entities": null,
+    "calls": [
+     {
+      "arguments": {
+       "rank_by": [
+        "reporter"
+       ],
+       "window_end": "2022",
+       "window_start": "2022"
+      },
+      "code": "stat_var_unresolved",
+      "verb": "rank"
+     },
+     {
+      "arguments": {
+       "change": "absolute",
+       "entity_by": [
+        "reporter"
+       ],
+       "window_end": "2022",
+       "window_start": "2021"
+      },
+      "code": "stat_var_unresolved",
+      "verb": "growth"
+     }
+    ],
+    "composed_unit": false,
+    "dimensionless": null,
+    "facets_uniform": true,
+    "ordinal": false,
+    "periods": {
+     "complete_through": "2022",
+     "count": 2,
+     "first": "2021",
+     "last": "2022"
+    },
+    "roles": [
+     {
+      "column": "reporter",
+      "count": 2,
+      "sum_over": "stat_var_unresolved"
+     }
+    ],
+    "stat_vars": 2,
+    "sum_all": "stat_var_unresolved",
+    "units": 1,
+    "version": 2
+   },
+   "rows": 8,
+   "summarised": false
+  },
+  {
+   "frame_ref": {
+    "content_version": "ocv_8e4658db773ad2d100171f65d0cc9d69",
+    "spec_id": "ops_dcde1eb7a1c0554c7ad1e5e8a79c68ea"
+   },
+   "kept_by_limit": false,
+   "move_facts": {
+    "additive_across_entities": null,
+    "calls": [
+     {
+      "arguments": {
+       "rank_by": [
+        "donor"
+       ],
+       "window_end": "2021",
+       "window_start": "2021"
+      },
+      "code": "stat_var_unresolved",
+      "verb": "rank"
+     },
+     {
+      "arguments": {
+       "change": "absolute",
+       "entity_by": [
+        "donor"
+       ],
+       "window_end": "2021",
+       "window_start": "2020"
+      },
+      "code": "stat_var_unresolved",
+      "verb": "growth"
+     }
+    ],
+    "composed_unit": false,
+    "dimensionless": null,
+    "facets_uniform": true,
+    "ordinal": false,
+    "periods": {
+     "complete_through": "2021",
+     "count": 2,
+     "first": "2020",
+     "last": "2021"
+    },
+    "roles": [
+     {
+      "column": "donor",
+      "count": 2,
+      "sum_over": "stat_var_unresolved"
+     }
+    ],
+    "stat_vars": 2,
+    "sum_all": "stat_var_unresolved",
+    "units": 1,
+    "version": 2
+   },
+   "rows": 8,
+   "summarised": false
+  },
+  {
+   "frame_ref": {
+    "content_version": "ocv_1637fbdf5957add4b562c2459c5b899d",
+    "spec_id": "ops_959ea5498479d1db3890a6377eedd843"
+   },
+   "kept_by_limit": false,
+   "move_facts": {
+    "additive_across_entities": null,
+    "calls": [
+     {
+      "arguments": {
+       "rank_by": [
+        "donor"
+       ],
+       "window_end": "2021",
+       "window_start": "2021"
+      },
+      "code": "stat_var_unresolved",
+      "verb": "rank"
+     },
+     {
+      "arguments": {
+       "change": "absolute",
+       "entity_by": [
+        "donor"
+       ],
+       "window_end": "2021",
+       "window_start": "2020"
+      },
+      "code": "stat_var_unresolved",
+      "verb": "growth"
+     }
+    ],
+    "composed_unit": true,
+    "dimensionless": null,
+    "facets_uniform": true,
+    "ordinal": false,
+    "periods": {
+     "complete_through": "2021",
+     "count": 2,
+     "first": "2020",
+     "last": "2021"
+    },
+    "roles": [
+     {
+      "column": "donor",
+      "count": 2,
+      "sum_over": "stat_var_unresolved"
+     }
+    ],
+    "stat_vars": 2,
+    "sum_all": "stat_var_unresolved",
+    "units": 1,
+    "version": 2
+   },
+   "rows": 8,
+   "summarised": false
+  },
+  {
+   "frame_ref": {
+    "content_version": "ocv_c7bb66bab4e7973e0a4295818bfef540",
+    "spec_id": "ops_9edb37594cac2dad43c5cd2b5af56c04"
+   },
+   "kept_by_limit": false,
+   "move_facts": {
+    "additive_across_entities": null,
+    "calls": [
+     {
+      "arguments": {
+       "rank_by": [
+        "reporter"
+       ],
+       "window_end": "2023",
+       "window_start": "2023"
+      },
+      "code": "stat_var_unresolved",
+      "verb": "rank"
+     },
+     {
+      "arguments": {
+       "change": "absolute",
+       "entity_by": [
+        "reporter"
+       ],
+       "window_end": "2023",
+       "window_start": "2022"
+      },
+      "code": "stat_var_unresolved",
+      "verb": "growth"
+     }
+    ],
+    "composed_unit": false,
+    "dimensionless": null,
+    "facets_uniform": true,
+    "ordinal": false,
+    "periods": {
+     "complete_through": "2023",
+     "count": 2,
+     "first": "2022",
+     "last": "2023"
+    },
+    "roles": [
+     {
+      "column": "reporter",
+      "count": 3,
+      "sum_over": "stat_var_unresolved"
+     }
+    ],
+    "stat_vars": 2,
+    "sum_all": "stat_var_unresolved",
+    "units": 1,
+    "version": 2
+   },
+   "rows": 12,
+   "summarised": false
+  },
+  {
+   "frame_ref": {
+    "content_version": "ocv_262362997a47215dd3e420b52fa8920f",
+    "spec_id": "ops_150eae1f0871a259976082e46b7156d0"
+   },
+   "kept_by_limit": false,
+   "move_facts": {
+    "additive_across_entities": null,
+    "calls": [
+     {
+      "arguments": {
+       "change": "absolute",
+       "entity_by": [],
+       "window_end": "2021",
+       "window_start": "2020"
+      },
+      "code": null,
+      "verb": "growth"
+     }
+    ],
+    "composed_unit": false,
+    "dimensionless": null,
+    "facets_uniform": true,
+    "ordinal": false,
+    "periods": {
+     "complete_through": "2021",
+     "count": 2,
+     "first": "2020",
+     "last": "2021"
+    },
+    "roles": [],
+    "stat_vars": 1,
+    "sum_all": null,
+    "units": 1,
+    "version": 2
+   },
+   "rows": 2,
+   "summarised": false
+  },
+  {
+   "frame_ref": {
+    "content_version": "ocv_21b0b7388deb2cefd7a0beaf01d7ce3c",
+    "spec_id": "ops_65a1dcfaf90c878aca9ad242531d3501"
+   },
+   "kept_by_limit": false,
+   "move_facts": {
+    "additive_across_entities": null,
+    "calls": [
+     {
+      "arguments": {
+       "change": "absolute",
+       "entity_by": [],
+       "window_end": "2021",
+       "window_start": "2020"
+      },
+      "code": null,
+      "verb": "growth"
+     }
+    ],
+    "composed_unit": true,
+    "dimensionless": null,
+    "facets_uniform": true,
+    "ordinal": false,
+    "periods": {
+     "complete_through": "2021",
+     "count": 2,
+     "first": "2020",
+     "last": "2021"
+    },
+    "roles": [],
+    "stat_vars": 1,
+    "sum_all": "composed_unit_sum_unsupported",
+    "units": 1,
+    "version": 2
+   },
+   "rows": 2,
+   "summarised": false
+  },
+  {
+   "frame_ref": {
+    "content_version": "ocv_8ed7af1674d603c4766d099b3c242e1c",
+    "spec_id": "ops_21fe9886e96728a138ee382b0cbce7db"
+   },
+   "kept_by_limit": false,
+   "move_facts": {
+    "additive_across_entities": null,
+    "calls": [
+     {
+      "arguments": {
+       "rank_by": [
+        "financingRecipient"
+       ],
+       "window_end": "2022",
+       "window_start": "2022"
+      },
+      "code": "place_levels_mixed",
+      "verb": "rank"
+     },
+     {
+      "arguments": {
+       "change": "absolute",
+       "entity_by": [
+        "financingRecipient"
+       ],
+       "window_end": "2022",
+       "window_start": "2021"
+      },
+      "code": null,
+      "verb": "growth"
+     }
+    ],
+    "composed_unit": false,
+    "dimensionless": null,
+    "facets_uniform": true,
+    "ordinal": false,
+    "periods": {
+     "complete_through": "2022",
+     "count": 2,
+     "first": "2021",
+     "last": "2022"
+    },
+    "roles": [
+     {
+      "column": "financingRecipient",
+      "count": 2,
+      "sum_over": null
+     }
+    ],
+    "stat_vars": 1,
+    "sum_all": "place_levels_mixed",
+    "units": 1,
+    "version": 2
+   },
+   "rows": 4,
+   "summarised": false
+  },
+  {
+   "frame_ref": {
+    "content_version": "ocv_3eaee8868fd7914e819ddb53d5a08266",
+    "spec_id": "ops_e7d89f10b4e4d4d45d900ad0e951e966"
+   },
+   "kept_by_limit": false,
+   "move_facts": {
+    "additive_across_entities": null,
+    "calls": [
+     {
+      "arguments": {
+       "rank_by": [
+        "financingProvider"
+       ],
+       "window_end": "2021",
+       "window_start": "2021"
+      },
+      "code": "place_levels_mixed",
+      "verb": "rank"
+     }
+    ],
+    "composed_unit": false,
+    "dimensionless": null,
+    "facets_uniform": true,
+    "ordinal": false,
+    "periods": {
+     "complete_through": "2021",
+     "count": 1,
+     "first": "2021",
+     "last": "2021"
+    },
+    "roles": [
+     {
+      "column": "financingProvider",
+      "count": 3,
+      "sum_over": null
+     }
+    ],
+    "stat_vars": 1,
+    "sum_all": "place_levels_mixed",
+    "units": 1,
+    "version": 2
+   },
+   "rows": 3,
+   "summarised": false
+  },
+  {
+   "frame_ref": {
+    "content_version": "ocv_0ea0ea6562b8517597286eb019c02c44",
+    "spec_id": "ops_a757a8b62c080726cbeeb0d3b11767ae"
+   },
+   "kept_by_limit": false,
+   "move_facts": {
+    "additive_across_entities": null,
+    "calls": [
+     {
+      "arguments": {
+       "rank_by": [
+        "financingRecipient"
+       ],
+       "window_end": "2022",
+       "window_start": "2022"
+      },
+      "code": null,
+      "verb": "rank"
+     },
+     {
+      "arguments": {
+       "change": "absolute",
+       "entity_by": [],
+       "window_end": "2022",
+       "window_start": "2021"
+      },
+      "code": null,
+      "verb": "growth"
+     }
+    ],
+    "composed_unit": false,
+    "dimensionless": null,
+    "facets_uniform": true,
+    "ordinal": false,
+    "periods": {
+     "complete_through": "2022",
+     "count": 2,
+     "first": "2021",
+     "last": "2022"
+    },
+    "roles": [
+     {
+      "column": "financingRecipient",
+      "count": 1,
+      "sum_over": null
+     }
+    ],
+    "stat_vars": 1,
+    "sum_all": null,
+    "units": 1,
+    "version": 2
+   },
+   "rows": 2,
+   "summarised": false
+  },
+  {
+   "frame_ref": {
+    "content_version": "ocv_47498c64f2a4f17a99fa698f430c6c9c",
+    "spec_id": "ops_99f5fa1b7b395f6017c0854fc83c2fef"
+   },
+   "kept_by_limit": false,
+   "move_facts": {
+    "additive_across_entities": null,
+    "calls": [
+     {
+      "arguments": {
+       "rank_by": [
+        "financingRecipient"
+       ],
+       "window_end": "2022",
+       "window_start": "2022"
+      },
+      "code": "place_levels_mixed",
+      "verb": "rank"
+     },
+     {
+      "arguments": {
+       "change": "absolute",
+       "entity_by": [
+        "financingRecipient"
+       ],
+       "window_end": "2022",
+       "window_start": "2011"
+      },
+      "code": null,
+      "verb": "growth"
+     }
+    ],
+    "composed_unit": false,
+    "dimensionless": null,
+    "facets_uniform": true,
+    "ordinal": false,
+    "periods": {
+     "complete_through": "2022",
+     "count": 12,
+     "first": "2011",
+     "last": "2022"
+    },
+    "roles": [
+     {
+      "column": "financingRecipient",
+      "count": 40,
+      "sum_over": null
+     }
+    ],
+    "stat_vars": 1,
+    "sum_all": "place_levels_mixed",
+    "units": 1,
+    "version": 2
+   },
+   "rows": 480,
+   "summarised": false
+  },
+  {
+   "frame_ref": {
+    "content_version": "ocv_579e0d2dc736a4a5c1b4d12f7c5bb59d",
+    "spec_id": "ops_5f0b8578397cfb7fbda106bb65dcf552"
+   },
+   "kept_by_limit": false,
+   "move_facts": {
+    "additive_across_entities": null,
+    "calls": [
+     {
+      "arguments": {
+       "rank_by": [
+        "financingRecipient"
+       ],
+       "window_end": "2022",
+       "window_start": "2022"
+      },
+      "code": "place_levels_mixed",
+      "verb": "rank"
+     },
+     {
+      "arguments": {
+       "change": "absolute",
+       "entity_by": [
+        "financingRecipient"
+       ],
+       "window_end": "2022",
+       "window_start": "2021"
+      },
+      "code": null,
+      "verb": "growth"
+     }
+    ],
+    "composed_unit": false,
+    "dimensionless": null,
+    "facets_uniform": true,
+    "ordinal": false,
+    "periods": {
+     "complete_through": "2022",
+     "count": 2,
+     "first": "2021",
+     "last": "2022"
+    },
+    "roles": [
+     {
+      "column": "financingRecipient",
+      "count": 30,
+      "sum_over": null
+     }
+    ],
+    "stat_vars": 1,
+    "sum_all": "place_levels_mixed",
+    "units": 1,
+    "version": 2
+   },
+   "rows": 60,
+   "summarised": false
+  },
+  {
+   "frame_ref": {
+    "content_version": "ocv_01c4360a9be7f7ba3c018df0cdfb0f8d",
+    "spec_id": "ops_6e2867f140f19b2219b101e6fbfec51d"
+   },
+   "kept_by_limit": false,
+   "move_facts": {
+    "additive_across_entities": null,
+    "calls": [
+     {
+      "arguments": {
+       "rank_by": [
+        "observationAbout"
+       ],
+       "window_end": "2023",
+       "window_start": "2023"
+      },
+      "code": null,
+      "verb": "rank"
+     },
+     {
+      "arguments": {
+       "change": "absolute",
+       "entity_by": [
+        "observationAbout"
+       ],
+       "window_end": "2023",
+       "window_start": "2022"
+      },
+      "code": null,
+      "verb": "growth"
+     }
+    ],
+    "composed_unit": false,
+    "dimensionless": null,
+    "facets_uniform": true,
+    "ordinal": false,
+    "periods": {
+     "complete_through": "2023",
+     "count": 2,
+     "first": "2022",
+     "last": "2023"
+    },
+    "roles": [
+     {
+      "column": "observationAbout",
+      "count": 3,
+      "sum_over": null
+     }
+    ],
+    "stat_vars": 1,
+    "sum_all": null,
+    "units": 1,
+    "version": 2
+   },
+   "rows": 6,
+   "summarised": false
+  },
+  {
+   "frame_ref": {
+    "content_version": "ocv_b22145f2273c0a1660e528c9e749ac09",
+    "spec_id": "ops_efa70f8a3b60aed92d95ff0d8af2f0e2"
+   },
+   "kept_by_limit": false,
+   "move_facts": {
+    "additive_across_entities": null,
+    "calls": [
+     {
+      "arguments": {
+       "rank_by": [
+        "observationAbout"
+       ],
+       "window_end": "2024",
+       "window_start": "2024"
+      },
+      "code": null,
+      "verb": "rank"
+     },
+     {
+      "arguments": {
+       "change": "absolute",
+       "entity_by": [],
+       "window_end": "2024",
+       "window_start": "2022"
+      },
+      "code": null,
+      "verb": "growth"
+     }
+    ],
+    "composed_unit": false,
+    "dimensionless": null,
+    "facets_uniform": true,
+    "ordinal": false,
+    "periods": {
+     "complete_through": "2024",
+     "count": 3,
+     "first": "2022",
+     "last": "2024"
+    },
+    "roles": [
+     {
+      "column": "observationAbout",
+      "count": 1,
+      "sum_over": null
+     }
+    ],
+    "stat_vars": 1,
+    "sum_all": null,
+    "units": 1,
+    "version": 2
+   },
+   "rows": 3,
+   "summarised": false
+  },
+  {
+   "frame_ref": {
+    "content_version": "ocv_ef2ef4574db53ee37c1f8e863b183c47",
+    "spec_id": "ops_4e94bce5a3cb0214b18928f199dc8b88"
+   },
+   "kept_by_limit": false,
+   "move_facts": {
+    "additive_across_entities": null,
+    "calls": [
+     {
+      "arguments": {
+       "rank_by": [
+        "reporter"
+       ],
+       "window_end": "2022",
+       "window_start": "2022"
+      },
+      "code": null,
+      "verb": "rank"
+     },
+     {
+      "arguments": {
+       "change": "absolute",
+       "entity_by": [],
+       "window_end": "2022",
+       "window_start": "2021"
+      },
+      "code": null,
+      "verb": "growth"
+     }
+    ],
+    "composed_unit": false,
+    "dimensionless": null,
+    "facets_uniform": true,
+    "ordinal": false,
+    "periods": {
+     "complete_through": "2022",
+     "count": 2,
+     "first": "2021",
+     "last": "2022"
+    },
+    "roles": [
+     {
+      "column": "reporter",
+      "count": 1,
+      "sum_over": null
+     }
+    ],
+    "stat_vars": 1,
+    "sum_all": null,
+    "units": 1,
+    "version": 2
+   },
+   "rows": 2,
+   "summarised": false
+  }
+ ],
+ "recorded_with": {
+  "dfo_apis": "3c7462794744d391e65facc204b3e7628fb39ced"
+ }
+}

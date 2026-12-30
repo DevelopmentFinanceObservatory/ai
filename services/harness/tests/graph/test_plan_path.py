@@ -11,23 +11,14 @@ its real tools over a scripted Gemini client, on Postgres
 
 from __future__ import annotations
 
-import dataclasses
 import json
-import re
 from datetime import UTC, datetime
 from types import SimpleNamespace
 from typing import Any, cast
 
 import pytest
-from analysis_mcp.digest.rank import render_rank_digest
-from analysis_mcp.digest.shared import DigestLists, listing
 from analysis_mcp.errors.refusal import ToolRefusal as AnalysisRefusal
-from analysis_mcp.summary.checks import result_facts
-from analysis_mcp.summary.models import EntityRank, RankFacts
-from common.mcp.meta_keys import DIGEST_LISTS_META_KEY
-from harness.agents.host import surface as surface_module
 from harness.agents.host.events import StepProgress
-from harness.agents.host.surface import digest_lists_meta
 from harness.cards.plan_card.display import card_rows
 from harness.cards.plan_card.sentence_tables import DECLINE_REASONS, decline_reason
 from harness.cards.plan_card.sentences import failure_cause, failure_sentence
@@ -78,7 +69,6 @@ from harness.turn.slots.keys import (
 )
 from harness.turn.store import TurnStatus
 from sqlalchemy.ext.asyncio import AsyncEngine
-from testkit.harness.chart_limits import LIMITS, admit
 from testkit.harness.scripted import ScriptedPlannerModel, ScriptedSurface
 from testkit.harness.scripted_genai import reply, text_part
 from testkit.harness.scripted_tools import ask_user_call, plan_call, scripted_orchestrator
@@ -887,78 +877,6 @@ def test_a_decline_with_a_kept_reason_hands_that_reason_back(outputs: tuple[str,
 
     said = status["not_computed"]["reason"] if outputs else status["declined"]
     assert said == decline_reason(code, "timed_out") != DECLINE_REASONS[code]
-
-
-def _ranking(entities: int, *, limit: int | None = None, label: str = "") -> RankFacts:
-    """The facts of a rank over `entities` countries named `label` after their number,
-    keeping `limit` of them when given."""
-    ranks = tuple(
-        EntityRank(
-            entity_key=(("observationAbout", f"country/C{number:02d}{label}"),),
-            value=80.0 - number,
-            rank=number + 1,
-            row_count=1,
-            coverage_fraction=1.0,
-            time_period="2023",
-        )
-        for number in range(entities)
-    )
-    full = {
-        "resolved_unit": "dcid:Years",
-        "warnings": [],
-        "periods_in_window": ["2023"],
-        "overall_coverage_fraction": 1.0,
-        "entity_ranks": [rank.model_dump(mode="json") for rank in ranks],
-        "per_period": False,
-        "limit": limit,
-    }
-    result = result_facts({"verb": "rank", "parameters": {}, "result": full})
-    assert isinstance(result, RankFacts)
-    return result
-
-
-def _studio_digest(result: RankFacts) -> str:
-    """`result`'s digest as a Studio verb call asks for it (`digest_lists_meta`)."""
-    with listing(DigestLists.of(digest_lists_meta()[DIGEST_LISTS_META_KEY])):
-        return render_rank_digest(rank_by=("observationAbout",), result=result)
-
-
-def _rows_of(digest: str) -> list[str]:
-    return [line for line in digest.split("\n") if re.match(r"  \d+\. ", line)]
-
-
-@pytest.mark.parametrize(
-    ("entities", "limit", "label", "drawn", "whole"),
-    [
-        (12, None, "", 9, False),
-        (70, 9, "", 9, True),
-        (70, 10, "", 9, False),
-        (70, 5, "", None, False),
-        (70, 20, "x" * 150, 20, False),
-    ],
-    ids=["unlimited", "limited-a-card-draws", "past-the-card", "no-release", "past-the-chars"],
-)
-def test_a_studio_rank_digest_lists_its_rows_only_for_a_limited_ranking_a_card_draws(
-    monkeypatch: pytest.MonkeyPatch,
-    entities: int,
-    limit: int | None,
-    label: str,
-    drawn: int | None,
-    whole: bool,
-) -> None:
-    """Studio's verb calls ask each digest for its lists as counts. A ranking that ran
-    with a limit keeps its rows when a card under the admitted release draws them all
-    within the character bound; any other prints its heading as a sentence and no
-    rows. With no release admitted no card is drawn, so no ranking keeps its rows."""
-    if drawn is None:
-        monkeypatch.setattr(surface_module, "held_limits", lambda: None)
-    else:
-        admit(monkeypatch, dataclasses.replace(LIMITS, series_per_component=drawn))
-
-    digest = _studio_digest(_ranking(entities, limit=limit, label=label))
-
-    assert len(_rows_of(digest)) == (limit if whole else 0)
-    assert digest.splitlines()[0].endswith(":" if whole else ".")
 
 
 # What one step summary may carry in a hand-back, and what a get_data summary may

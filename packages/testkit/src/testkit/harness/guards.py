@@ -22,11 +22,8 @@ chdirs every test into an empty `tmp_path`.
 `_reset_mcp_auth_gate` overrides the workspace-root conftest's fixture of the
 same name, which makes the same `common.service.auth` reset.
 
-`runner` answers every call the analysis verbs make to dfo-apis' analysis
-runner, and every read of a frame it stored, from the replies recorded in
-`services/harness/tests/fixtures/runner_replies.json`, through analysis-mcp's
-own replay (`services/analysis-mcp/tests/support/runner_replay.py`, which says
-how to record more).
+`runner` answers analysis-mcp's own reads of dfo-apis as one that holds nothing
+(`testkit.harness.analysis_reads`), so no test reaches a network.
 
 `_admitted_release` holds `chart_limits.RELEASE` as the release
 presentation-mcp admitted, so every chart decision reads its limits;
@@ -36,12 +33,9 @@ presentation-mcp admitted, so every chart decision reads its limits;
 from __future__ import annotations
 
 import contextlib
-import importlib.util
 import logging
 import sys
 from collections.abc import Iterator, Mapping, Sequence
-from pathlib import Path
-from types import ModuleType
 from typing import Any
 
 import common.service.logging as common_logging
@@ -67,6 +61,7 @@ from harness.pipeline.surface.context import (
 )
 from harness.settings import Settings
 
+from testkit.harness.analysis_reads import hold_no_dataset
 from testkit.harness.chart_limits import LIMITS, admit
 
 __all__ = [
@@ -87,30 +82,12 @@ __all__ = [
     "runner",
 ]
 
-_REPO = Path(__file__).resolve().parents[5]
-_RUNNER_REPLIES = _REPO / "services" / "harness" / "tests" / "fixtures" / "runner_replies.json"
-
-
-def _load_runner_replay() -> ModuleType:
-    """analysis-mcp's `runner_replay`, loaded from its file: that suite's tests are
-    no package another suite imports from."""
-    path = _REPO / "services" / "analysis-mcp" / "tests" / "support" / "runner_replay.py"
-    spec = importlib.util.spec_from_file_location("harness_tests_runner_replay", path)
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
-
-_runner_replay = _load_runner_replay()
-
 
 @pytest.fixture(autouse=True)
-def runner(monkeypatch: pytest.MonkeyPatch) -> Iterator[Any]:
-    """The analysis runner the verbs call and the derived frames the harness reads,
-    answering from the replies recorded for this suite, so no test reaches a
-    network."""
-    yield _runner_replay.replayed_runner(monkeypatch, replies_path=_RUNNER_REPLIES)
+def runner(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """analysis-mcp's own reads, answered by a dfo-apis that holds nothing."""
+    hold_no_dataset(monkeypatch)
+    yield
     runner_holder.set(None)
 
 

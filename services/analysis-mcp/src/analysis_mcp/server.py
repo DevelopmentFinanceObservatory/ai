@@ -3,16 +3,15 @@
 Holds infrastructure: the FastMCP instance, the `/healthz` liveness route,
 the fixture-store lifespan, and the console-script entry point (settings,
 logging, telemetry, transport). Registers the closed nine-verb set, one
-tool per verb, each under an explicit wire name, and `resolve_anchor`, which
-finds the latest period rolling calls follow and computes no frame. Every
-registered tool (`verbs`) computes in dfo-apis' analysis runner. `filter` needs
+tool per verb, each under an explicit wire name, and `calculate`, which runs several of
+them as one derived dataset. dfo-apis computes every one of them. `filter` needs
 the explicit name because the Python function backing it cannot be called
 `filter` without shadowing the builtin (see `tools/filter.py`'s own docstring).
 
 Refusal policy: every anticipated failure gets its own typed refusal, built
 and returned via `to_tool_result`: an op-spec that does not validate, a frame
-the runner cannot be sent (`analysis_mcp.runner.legacy.tree`), and each runner refusal
-(`analysis_mcp.runner.legacy.client`). Underneath all nine sits the
+that stands for no dataset version (`analysis_mcp.runner.frames`), and each
+refusal of dfo-apis (`analysis_mcp.derive.refusals`). Underneath all of them sits the
 backstop: `_with_internal_error_backstop` wraps each verb at its
 registration site, so an exception the verb's own typed handling missed
 becomes an `internal_error` refusal instead of a raw traceback crossing the
@@ -222,8 +221,6 @@ _register(join, "join")
 _register(filter_verb, "filter")
 _register(sum_of, "sum_of")
 _register(quotient_of, "quotient_of")
-
-# The anchor tool is shipped with the legacy runner and retains its schema there.
 
 # `calculate` answers as the last verb it runs does.
 

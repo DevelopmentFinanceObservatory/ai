@@ -121,8 +121,7 @@ RESULT_CAVEATS_META_KEY = "org.one.dfo/result_caveats"
 # (`harness.pipeline.execution.artifacts.declared_latest_year`).
 LATEST_YEAR_META_KEY = "org.one.dfo/latest_year"
 
-# How a Studio verb call asks its digest to print lists,
-# `{lines: "counts", whole_ranking_rows, whole_ranking_chars}`
+# How a Studio verb call asks its digest to print lists, `{lines: "counts"}`
 # (`analysis_mcp.digest.shared.DigestLists`), sent on the request. The public executor
 # calls children with no inbound `_meta`, so no public caller can send it.
 DIGEST_LISTS_META_KEY = "org.one.dfo/digest_lists"

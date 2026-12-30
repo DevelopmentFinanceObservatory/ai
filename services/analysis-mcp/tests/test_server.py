@@ -6,7 +6,6 @@ import copy
 import json
 import logging
 import os
-from importlib.util import find_spec
 from pathlib import Path
 from typing import Any
 
@@ -64,8 +63,6 @@ async def test_every_verb_declares_its_implementation_version_and_output_schema(
     """
     tools = {tool.name: tool for tool in await mcp.list_tools(run_middleware=False)}
     # Each tool that is no verb states its own result and version.
-    if find_spec("analysis_mcp.runner.legacy") is not None:
-        tools.pop("resolve_anchor")
     calculation_tool = tools.pop("calculate")
 
     assert calculation_tool.version == CALCULATE_VERSION
@@ -297,7 +294,7 @@ _IN_PROCESS_TWINS = {
     "calculate": tools_calculate.calculate,
 }
 # The tools that run no verb of their own, so take none of the verbs' flags.
-_NO_VERBS = {"calculate", "resolve_anchor"}
+_NO_VERBS = {"calculate"}
 
 
 # Each registered tool's full definition as a caller lists it. A change to what a
@@ -327,8 +324,6 @@ async def test_registered_tool_definitions_match_the_snapshot() -> None:
             _TOOL_SCHEMAS.write_text(written)
             pytest.fail(f"rewrote {_TOOL_SCHEMAS.name}; review its diff and run again")
     expected = json.loads(_TOOL_SCHEMAS.read_text())
-    if find_spec("analysis_mcp.runner.legacy") is None:
-        expected.pop("resolve_anchor")
     assert registered == expected
 
 
@@ -337,10 +332,6 @@ async def test_every_registered_tool_keeps_its_in_process_twins_schema_and_descr
     docstring of the in-process functions, so a caller sees the same tools."""
     twins = FastMCP(name="in-process")
     in_process = dict(_IN_PROCESS_TWINS)
-    if find_spec("analysis_mcp.runner.legacy") is not None:
-        from analysis_mcp.runner.legacy.resolve_anchor import resolve_anchor  # noqa: PLC0415 -- rollback tool
-
-        in_process["resolve_anchor"] = resolve_anchor
     for name, fn in in_process.items():
         twins.add_tool(declared_tool(Tool.from_function(fn, name=name)))
     async with Client(twins) as twin_client, Client(mcp) as client:

@@ -16,7 +16,6 @@ from analysis_mcp.server import mcp as analysis_mcp
 from common.mcp.meta_keys import DIGEST_LISTS_META_KEY
 from data_mcp.server import mcp as data_mcp
 
-from harness.cards.charts.limits import held_limits
 from harness.pipeline.surface.context import current_caller_turn
 from harness.pipeline.surface.parent import CallDeadlines, ParentSurface
 from harness.pipeline.surface.vouched import vouched_executor
@@ -42,26 +41,10 @@ def studio_deadlines(*, settings: Settings) -> CallDeadlines:
     )
 
 
-# The most characters the rank lines of a limited ranking take for Studio's hand-back to
-# keep them (`digest_lists_meta`), within the hand-back's own bound for a ranking
-# (`harness.graph.nodes.plan_done._WHOLE_RANKING_CHARS`, 3,000), which leaves room for
-# the heading, the totals and what the ranking leaves out.
-WHOLE_RANKING_LINE_CHARS = 2_400
-
-
 def digest_lists_meta() -> dict[str, Any]:
-    """The `_meta` a Studio verb call sends so its digest prints each list's heading and
-    totals without its lines, except a limited ranking a card can draw whole: at most
-    the admitted release's `series_per_component` rows, in `WHOLE_RANKING_LINE_CHARS`.
-    With no release admitted no card can be drawn, so no ranking keeps its lines."""
-    limits = held_limits()
-    return {
-        DIGEST_LISTS_META_KEY: {
-            "lines": "counts",
-            "whole_ranking_rows": 0 if limits is None else limits.series_per_component,
-            "whole_ranking_chars": WHOLE_RANKING_LINE_CHARS,
-        }
-    }
+    """The `_meta` a Studio verb call sends so its digest states lists as counts
+    (`analysis_mcp.digest.shared.DigestLists`)."""
+    return {DIGEST_LISTS_META_KEY: {"lines": "counts"}}
 
 
 def build_studio_surface(*, settings: Settings) -> ParentSurface:

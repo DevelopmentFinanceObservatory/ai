@@ -131,11 +131,8 @@ def _label_deadline_at() -> float:
 async def run_on_runner(
     op_spec: OpSpecVariant,
     *,
-    anchor_key: str | None = None,
     place_level: PlaceLevel | None = None,
     newest: Collection[str] = (),
-    follows_tree: bool = False,
-    rebuild_lost_frames: bool = False,
     refine: Callable[[ToolRefusal], ToolRefusal] | None = None,
 ) -> ToolResult:
     """Compute `op_spec`, reading each input frame's verdict once per call."""
@@ -188,8 +185,7 @@ async def _run_on_versions(
     under: Sequence[VerbStep] = (),
 ) -> ToolResult:
     """The reply of `op_spec` over `/v2` frames, computed with `under` as one derived dataset
-    (`analysis_mcp.derive.run.run_derived`), in the form a runner reply has. An anchor
-    record is not read: the derive counts its relative years from its own data."""
+    (`analysis_mcp.derive.run.run_derived`), in the form a runner reply has."""
     apis = derived_apis_holder.get()
     deadline = _derive_deadline(apis)
     answer = await run_derived(

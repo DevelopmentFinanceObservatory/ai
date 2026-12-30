@@ -568,10 +568,6 @@ graph-schema-v1 url=DFO_APIS_URL: (_check-apis url)
     curl -fsS "{{url}}/api/graph/json-schema" | python3 -c 'import json, sys; print(json.dumps(json.load(sys.stdin), indent=2, sort_keys=True))' > services/data-mcp/tests/fixtures/upstream/graph_api_schema.json
     curl -fsS "{{url}}/api/graph/capabilities" | python3 -c 'import json, sys; print(json.dumps(json.load(sys.stdin), indent=2, sort_keys=True))' > services/data-mcp/tests/fixtures/upstream/graph_api_capabilities.json
 
-# Re-measure analysis-mcp's aggregate digest corpus and rewrite its committed baseline
-analysis-digest-baseline:
-    DIGEST_BASELINE_UPDATE=1 uv run pytest services/analysis-mcp/tests/digest/test_digest_budget.py -q
-
 # Re-measure what the served planner's model is handed and rewrite the committed
 # composition baseline. Run after any deliberate change to the planner's
 # instruction, its tool declarations, its brief or the history a run sends. The

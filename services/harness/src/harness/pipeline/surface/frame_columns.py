@@ -434,8 +434,7 @@ def _frames_of(
 def _key_frames(
     name: str, side: Sequence[JsonValue], *, roots: Mapping[str, Sequence[FrameColumns | None]]
 ) -> list[FrameColumns | None]:
-    """The retrieved frames a pairing's key `name` is read from on one `side`,
-    as `analysis_mcp.runner.legacy.resolve_anchor` reads it: the frames of each flat population
+    """The retrieved frames a pairing's key `name` is read from on one `side`: the frames of each flat population
     on the side, and on a pairing nested there, the frames of its left side,
     and of its right side too unless `name` is one of its keys, which its
     right side holds under the column the nested pairing maps it to. Of a

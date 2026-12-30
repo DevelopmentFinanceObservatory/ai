@@ -4,23 +4,15 @@ from __future__ import annotations
 
 import copy
 import json
-from collections.abc import AsyncIterator, Mapping, Sequence
-from contextlib import asynccontextmanager
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
 import httpx2
-from analysis_mcp.runner import verbs
 from common.apis.client import LiveApisClient
-from common.materialisation.frame_ref import FrameRef
-from common.materialisation.records.mint_record import MintRecord
-from common.materialisation.stores.holder import set_store
-from common.materialisation.stores.memory import InMemoryMaterialisationStore
-from common.materialisation.trace import MaterialisationTrace
 from common.service.caller import CALLER_PRINCIPAL_HEADER, SURFACE_HEADER, vouched_caller_headers
 from data_mcp.definitions.protocol import StoredDefinition
 from dfo_frame_grammar import Frame, frame_sha256, mint_content_version
-from fastmcp.tools import ToolResult
 from testkit import v2_contract
 from testkit.stub_transport import StubTransport
 
@@ -147,177 +139,6 @@ def apis_definitions(
         transport=StubTransport(answer, apis="http://apis.test"),
         max_attempts=1,
     )
-
-
-@asynccontextmanager
-async def one_reporter_ahead(runner: Any) -> AsyncIterator[Scene]:
-    """A scene over a store of its own whose dataset has France alone at 2023, on
-    the replayed runner `runner` (`conftest.runner`)."""
-    store = InMemoryMaterialisationStore()
-    set_store(store)
-    made = Scene(store, runner)
-    made.dataset.serve(
-        reporter_frame(
-            {
-                FRANCE: yearly(range(2019, 2024), start=100.0),
-                BRITAIN: yearly(range(2019, 2023), start=200.0),
-                AMERICA: yearly(range(2019, 2023), start=300.0),
-            }
-        )
-    )
-    try:
-        yield made
-    finally:
-        set_store(None)
-
-
-class Dataset:
-    """data-mcp's store of one dataset's frames: each call registers the current frame under
-    the current version's pair, with its mint record. `others` holds the frame of any other
-    dataset, by spec id."""
-
-    def __init__(self, store: InMemoryMaterialisationStore) -> None:
-        self._store = store
-        self.content_version = FIRST
-        self.frame: Frame = reporter_frame(FIRST_VALUES)
-        self.others: dict[str, Frame] = {}
-
-    async def store(self, spec_id: str) -> FrameRef:
-        ref = FrameRef(spec_id=spec_id, content_version=self.content_version)
-        trace = MaterialisationTrace(
-            upstream_trace={
-                "graph_revision": "rev_test",
-                "source_revisions": [{"source": "test", "revision": ref.content_version}],
-                "facets": [],
-                "conversion": None,
-            },
-            spec_id=ref.spec_id,
-            content_version=ref.content_version,
-        )
-        frame = self.others.get(spec_id, self.frame)
-        await self._store.put(ref, frame=frame, trace=trace, writer="test")
-        count = len(set(frame.table.column("stat_var").to_pylist()))
-        await self._store.put_mint_record(
-            MintRecord(frame=ref, dataset=ref, options=dict(OPTIONS), stat_var_count=count)
-        )
-        return ref
-
-    def serve(self, frame: Frame) -> None:
-        """Serve `frame` as the dataset's next version, named by its canonical bytes."""
-        self.content_version = mint_content_version(frame_sha256=frame_sha256(frame))
-        self.frame = frame
-
-
-def _ref(result: ToolResult) -> FrameRef:
-    assert result.is_error is False, result.content
-    content = result.structured_content
-    assert content is not None
-    return FrameRef(spec_id=content["spec_id"], content_version=content["content_version"])
-
-
-# Keeps the last two years to the latest.
-_SINCE = {
-    "kind": "ordered_threshold",
-    "column": "time_period",
-    "op": "gte",
-    "rolling": {"anchor": "latest", "offset": -1, "rule": "half1"},
-}
-
-
-_KEPT = ["dcid:FRA", "dcid:GBR"]
-
-
-class Scene:
-    """One dataset, and the `ops_` frames dfo-apis' version 1 analysis runner computed of it
-    with their recipes."""
-
-    def __init__(self, store: InMemoryMaterialisationStore, runner: Any) -> None:
-        self.store = store
-        self.dataset = Dataset(store)
-        self.runner = runner
-
-    async def root(self, *, spec_id: str = SPEC) -> FrameRef:
-        return await self.dataset.store(spec_id)
-
-    async def fixed(self) -> tuple[FrameRef, dict[str, Any]]:
-        """A filter to two reporters, then their growth from 2019 to 2022."""
-        kept = _ref(
-            await verbs.filter_verb(
-                frame_ref=(await self.root()).model_dump(),
-                predicates=[{"kind": "category_match", "column": "reporter", "values": _KEPT}],
-            )
-        )
-        return await self.stored(
-            _ref(
-                await verbs.growth(
-                    frame_ref=kept.model_dump(),
-                    window_start="2019",
-                    window_end="2022",
-                    entity_by=("reporter",),
-                )
-            )
-        )
-
-    async def rolling(self) -> tuple[FrameRef, dict[str, Any]]:
-        """The growth of every reporter over the three years to the latest."""
-        root = await self.root()
-        populations = [{"spec_id": SPEC, "bindings": {}}]
-        anchor = await verbs.resolve_anchor(populations=populations, roots=[root.model_dump()])
-        assert anchor.structured_content is not None
-        assert anchor.structured_content["period"] == "2022"
-        return await self.stored(
-            _ref(
-                await verbs.growth(
-                    frame_ref=root.model_dump(),
-                    window_start="2019",
-                    window_end="2022",
-                    entity_by=("reporter",),
-                    rolling={
-                        "window_start": {"anchor": "latest", "offset": -3, "rule": "half1"},
-                        "window_end": {"anchor": "latest", "offset": 0, "rule": "half1"},
-                        "population": populations,
-                    },
-                    anchor_key=anchor.structured_content["anchor_key"],
-                )
-            )
-        )
-
-    async def since(self, root: FrameRef, *, spec_ids: Sequence[str]) -> FrameRef:
-        """The rows of `root` from the year before the latest that the datasets
-        `spec_ids` hold, as a rolling filter."""
-        populations = [{"spec_id": spec_id, "bindings": {}} for spec_id in spec_ids]
-        roots = [(await self.root(spec_id=spec_id)).model_dump() for spec_id in spec_ids]
-        anchor = (
-            await verbs.resolve_anchor(populations=populations, roots=roots)
-        ).structured_content
-        assert anchor is not None
-        return _ref(
-            await verbs.filter_verb(
-                frame_ref=root.model_dump(),
-                predicates=[{**_SINCE, "value": str(int(anchor["period"]) - 1)}],
-                rolling={"population": populations},
-                anchor_key=anchor["anchor_key"],
-            )
-        )
-
-    async def joined(
-        self, left: FrameRef, right: FrameRef, *, join_keys: Sequence[str] = ()
-    ) -> FrameRef:
-        """`left` joined with `right` on `join_keys`, auto-detected when empty."""
-        return _ref(
-            await verbs.join(
-                frame_ref=left.model_dump(),
-                right_frame_ref=right.model_dump(),
-                join_keys=tuple(join_keys),
-            )
-        )
-
-    async def stored(self, ref: FrameRef) -> tuple[FrameRef, dict[str, Any]]:
-        """`ref` and the recipe the runner stored with it."""
-        path = f"/api/datasets/frames/{ref.spec_id}/{ref.content_version}/recipe"
-        answer = await self.runner.handle(httpx2.Request("GET", f"http://apis.test{path}"))
-        assert answer.status_code == httpx2.codes.OK
-        return ref, answer.json()
 
 
 class Platform:

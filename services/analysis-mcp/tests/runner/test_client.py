@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-import json
 from collections.abc import Callable, Iterator, Mapping
 from pathlib import Path
 from typing import Any
@@ -12,7 +11,6 @@ import httpx2
 import pytest
 from analysis_mcp.derive.run import SavedRead, _source_of
 from analysis_mcp.derive.sources import DerivedApis, derived_apis_holder
-from analysis_mcp.digest.header import render_summary_digest
 from analysis_mcp.digest.shared import DigestLists
 from analysis_mcp.errors.refusal import ToolRefusal, to_tool_result
 from analysis_mcp.runner import frames as runner_frames
@@ -23,7 +21,6 @@ from analysis_mcp.runner.derived import (
     read_graph_nodes,
     runner_holder,
 )
-from analysis_mcp.summary.checks import VerbSummary
 from common.apis.auth import SERVICE_TOKEN_HEADER, TOKEN_HEADER
 from common.apis.client import LiveApisClient
 from common.apis.errors import LiveApisError
@@ -36,15 +33,11 @@ from common.materialisation.stores.holder import set_store
 from common.materialisation.stores.memory import InMemoryMaterialisationStore
 from common.mcp.meta_keys import DIGEST_LISTS_META_KEY
 from common.moves.jev import jev_settings
-from common.reading.breakdown_labels import NODES_READ_TIMEOUT_S
 from common.service.call_limit import CallDeadline
-from dfo_client_contract.analysis_summary import LIST_CAP
 from fastmcp.tools import ToolResult
 from testkit.identity_v2 import made, vector
 from testkit.stub_transport import StubTransport, off_contract
 from testkit.v2_contract import check_body, dataset, problem_response, version_facts
-
-from ..support.runner_replay import recorded_replies
 
 _SPEC = "spec_" + "1" * 32
 _CV = "cv_" + "2" * 32
@@ -55,9 +48,7 @@ _FRAME = {"spec_id": _SPEC, "content_version": _CV}
 _DERIVED = {"spec_id": _OPS, "content_version": _OCV}
 _OTHER_SPEC = "spec_" + "7" * 32
 _OTHER_FRAME = {"spec_id": _OTHER_SPEC, "content_version": "cv_" + "8" * 32}
-_BREAKDOWN = {"by": ["crsPurpose", "time_period"], "op": "sum", "levels": {"crsPurpose": 1}}
-
-type Handler = Callable[[httpx2.Request], httpx2.Response]
+_OTHER_DATASET = {"spec_id": _OTHER_SPEC, "content_version": _DATASET_CV}
 
 
 async def _workload() -> dict[str, str]:
@@ -73,31 +64,17 @@ _V2_DATASETS = "/v2/datasets/"
 
 
 class _Runner:
-    """A runner answering every request with `answer`, or with what `answer` gives
-    for the request's body, keeping each request. A graph nodes read is answered apart,
-    from `nodes` by dcid with `not_held` for the rest, or with `nodes` when it is a
-    response, and kept in `node_reads` alone. A `/v2` dataset read is kept in
-    `v2_reads` and answers 404 `dataset_unknown`, as a dfo-apis that serves no `/v2`
-    dataset under the id (`analysis_mcp.runner.legacy.tree.v2_frames`), 200 when
-    `v2_datasets` names the id, or `v2_answer` when it is set."""
+    """A dfo-apis answering analysis-mcp's own client. A `/v2` dataset read is kept in
+    `v2_reads` and answers 404 `dataset_unknown`, 200 when `v2_datasets` names the id, or
+    `v2_answer` when it is set. Any other request is kept in `requests` and refused."""
 
-    def __init__(
-        self,
-        answer: httpx2.Response | Callable[[dict[str, Any]], httpx2.Response],
-        *,
-        nodes: Mapping[str, Mapping[str, Any]] | httpx2.Response,
-    ) -> None:
-        self.answer = answer
-        self.nodes = nodes
+    def __init__(self) -> None:
         self.v2_datasets: set[str] = set()
         self.v2_answer: httpx2.Response | None = None
         self.v2_reads: list[str] = []
         self.requests: list[httpx2.Request] = []
-        self.node_reads: list[list[str]] = []
 
     def handle(self, request: httpx2.Request) -> httpx2.Response:
-        if request.url.path == "/api/graph/nodes":
-            return self._read_nodes(request)
         if request.url.path.startswith(_V2_DATASETS):
             dataset_id = request.url.path.removeprefix(_V2_DATASETS)
             self.v2_reads.append(request.url.raw_path.decode())
@@ -107,43 +84,17 @@ class _Runner:
                 return httpx2.Response(200, json=dataset(dataset_id, definition=made()))
             return problem_response("dataset_unknown")
         self.requests.append(request)
-        if isinstance(self.answer, httpx2.Response):
-            return self.answer
-        # A read has no body: `answer` gets its path.
-        return self.answer(
-            json.loads(request.content) if request.content else {"get": request.url.path}
-        )
-
-    def _read_nodes(self, request: httpx2.Request) -> httpx2.Response:
-        dcids = json.loads(request.content)["dcids"]
-        self.node_reads.append(dcids)
-        assert request.extensions["timeout"]["read"] == NODES_READ_TIMEOUT_S
-        if isinstance(self.nodes, httpx2.Response):
-            return self.nodes
-        held = self.nodes
-        nodes = [held.get(dcid, {"ref": dcid, "status": "not_held"}) for dcid in dcids]
-        return httpx2.Response(200, json={"nodes": nodes})
-
-    @property
-    def body(self) -> dict[str, Any]:
-        """The body of the last POST, past any manifest read after it."""
-        posts = [request for request in self.requests if request.method == "POST"]
-        return json.loads(posts[-1].content)
+        return problem_response("service_unavailable")
 
 
-def _install(
-    answer: httpx2.Response | Callable[[dict[str, Any]], httpx2.Response],
-    *,
-    principal: str | None = None,
-    nodes: Mapping[str, Mapping[str, Any]] | httpx2.Response | None = None,
-) -> _Runner:
-    runner = _Runner(answer, nodes={} if nodes is None else nodes)
+def _install() -> _Runner:
+    runner = _Runner()
     runner_holder.set(
         RunnerClient(
             base_url="http://runner.test",
             timeout_s=5.0,
             read_timeout_s=5.0,
-            caller_principal=principal,
+            caller_principal=None,
             auth=_no_token,
             transport=StubTransport(runner.handle, apis="http://runner.test"),
         )
@@ -169,15 +120,6 @@ def _refusing_derives() -> list[str]:
     return paths
 
 
-# The runner's `fix` for a pairing that matched no member, and the fix the tools
-# state for it, whose names are no tool's arguments.
-
-
-def _problem(status: int, code: str, *, fix: object = None, **extra: object) -> httpx2.Response:
-    body = {"code": code, "detail": f"{code} detail", "retryable": False, "fix": fix, **extra}
-    return httpx2.Response(status, json=body)
-
-
 def _structured(result: ToolResult) -> dict[str, Any]:
     assert result.structured_content is not None
     return result.structured_content
@@ -189,36 +131,6 @@ def store() -> Iterator[InMemoryMaterialisationStore]:
     set_store(held)
     yield held
     set_store(None)
-
-
-def _recorded_ready(verb: str | None = None, *, resolved: bool = False) -> dict[str, Any]:
-    """A 200 body dfo-apis' runner gave, for a call of `verb` when given, from the
-    recorded replies; with `resolved`, one that resolved a relative period."""
-    replies = recorded_replies()
-    return next(
-        reply["body"]
-        for key, reply in replies.items()
-        if reply["status"] == 200
-        and key.startswith("/api/datasets/analysis {")
-        and verb in (None, reply["body"]["summary"]["verb"])
-        and (reply["body"].get("resolved_periods") or not resolved)
-    )
-
-
-def _reading(body: dict[str, Any], *roots: dict[str, str]) -> dict[str, Any]:
-    """The ready answer `body` with its ref naming `roots` as the roots it read."""
-    members = [
-        {**member, "roots": [{**root, "rendering": {"format": "parquet"}} for root in roots]}
-        for member in body["ref"]["members"]
-    ]
-    return {**body, "ref": {**body["ref"], "members": members}}
-
-
-_OTHER_DATASET = {"spec_id": _OTHER_SPEC, "content_version": _DATASET_CV}
-
-
-# A version the runner rendered from `_FRAME`'s dataset: a sum over its StatVars,
-# or a party-totals cut.
 
 
 class _UnreadableMintRecords(InMemoryMaterialisationStore):
@@ -247,7 +159,7 @@ async def test_a_failed_mint_record_read_refuses_before_any_call(
 ) -> None:
     set_store(_UnreadableMintRecords(error))
     try:
-        runner = _install(_problem(422, "op_spec_invalid"))
+        runner = _install()
         result = await verbs.aggregate(frame_ref=_FRAME, aggregation="sum")
     finally:
         set_store(None)
@@ -308,7 +220,7 @@ async def test_a_frame_the_store_lacks_that_dfo_apis_serves_as_a_v2_version_is_d
     paths = _naming_apis(
         _apis_problem(404, "snapshot_not_found"), version=httpx2.Response(200, json=facts)
     )
-    runner = _install(_problem(422, "op_spec_invalid"))
+    runner = _install()
 
     derived = _refusing_derives()
     result = await verbs.aggregate(frame_ref=_FRAME, aggregation="sum")
@@ -330,7 +242,7 @@ async def test_a_v2_version_lookup_failure_never_runs_legacy_analysis(
             httpx2.Response(403), reason="The gateway refused the service credentials."
         ),
     )
-    runner = _install(_problem(422, "op_spec_invalid"))
+    runner = _install()
 
     result = await verbs.aggregate(frame_ref=_FRAME, aggregation="sum")
 
@@ -339,61 +251,10 @@ async def test_a_v2_version_lookup_failure_never_runs_legacy_analysis(
     assert runner.requests == []
 
 
-# The fix dfo-apis gives a pinned root that names its dataset alone (`analysis.pin_fix`).
-
-
-# A per-period rank dfo-apis computed, 26 donors in each of 2019 to 2021: a full summary
-# as a runner from before the bound states it.
-
-
-# A `reporters_summed` warning as dfo-apis' analysis answer states it.
-
-
-# A CRS purpose code as dfo-apis' `POST /api/graph/nodes` answers it.
-_PURPOSE_NODE = {
-    "ref": "CRSPurposeCode15220",
-    "kind": "code",
-    "label": "civilian peace-building, conflict prevention and resolution (CRS Purpose)",
-    "code": {
-        "code": "15220",
-        "property": "crsPurpose",
-        "code_system": {"ref": "CRSPurposeCodeEnum", "label": "CRS Purpose"},
-    },
-}
-
-
-# Full summaries of a dfo-apis that stated them whole (`test_bounded_summaries`).
-_FULL_SUMMARIES_PATH = (
-    Path(__file__).resolve().parent.parent / "fixtures" / "bounded_summaries.json"
-)
-
-
-@pytest.mark.parametrize(
-    ("verb", "entries", "value"),
-    [("join", "matched_keys", "left_value"), ("filter", "kept_row_summaries", "value")],
-)
-def test_a_summary_holds_only_the_entries_its_digest_shows(
-    verb: str, entries: str, value: str
-) -> None:
-    summary = json.loads(_FULL_SUMMARIES_PATH.read_text())[verb]
-    entry = summary["result"][entries][0]
-    listed = [{**entry, value: float(index)} for index in range(LIST_CAP * 5)]
-
-    parsed = VerbSummary.parse({**summary, "result": {**summary["result"], entries: listed}})
-
-    held = getattr(parsed.result, entries)
-    assert held.count == LIST_CAP * 5
-    # The largest values, in the order the runner listed them.
-    assert [getattr(item, value) for item in held.shown] == [
-        float(index) for index in range(LIST_CAP * 4, LIST_CAP * 5)
-    ]
-    assert f"{LIST_CAP * 5} " in render_summary_digest(parsed)
-
-
 async def test_an_op_spec_that_does_not_validate_refuses_before_any_call(
     store: InMemoryMaterialisationStore,
 ) -> None:
-    runner = _install(_problem(422, "op_spec_invalid"))
+    runner = _install()
     result = await verbs.aggregate(frame_ref="not-a-pair", aggregation="sum")
 
     assert result.structured_content is not None
@@ -423,7 +284,7 @@ async def test_an_op_spec_that_does_not_validate_refuses_before_any_call(
 async def test_a_frame_argument_without_its_content_version_refuses_before_any_call(
     store: InMemoryMaterialisationStore, call: Callable[[], Any], argument: str
 ) -> None:
-    runner = _install(_problem(422, "op_spec_invalid"))
+    runner = _install()
     result = await call()
 
     assert result.structured_content is not None
@@ -439,53 +300,16 @@ async def test_a_frame_argument_without_its_content_version_refuses_before_any_c
 
 # Bare spec_ids, lost frames and place_level -----------------------------------------
 
-_NEWER_CV = "cv_" + "9" * 32
-
 
 def _text(result: Any) -> str:
     return result.content[0].text
-
-
-# The frame a Spec root was read as, as the result's stored recipe records it.
-_READ_FRAME = {"spec_id": _SPEC, "content_version": "cv_" + "a" * 32}
-_READ_RECORD = MintRecord(
-    frame=FrameRef(**_READ_FRAME),
-    dataset=FrameRef(spec_id=_SPEC, content_version=_NEWER_CV),
-    options={
-        "format": "parquet",
-        "bundle": False,
-        "layout": "frame",
-        "columns": ["observationAbout_type"],
-    },
-)
-
-
-def _recipe_of(*roots: object) -> httpx2.Response:
-    """A result's manifest, whose recipe reads each of `roots` in one slot of its verb."""
-    slots = ("frame_ref", "right_frame_ref")
-    inputs = {slot: {"root": index} for index, slot in enumerate(slots[: len(roots)])}
-    recipe = {"tree": {"op_spec": {"verb": "aggregate"}, "inputs": inputs}, "roots": list(roots)}
-    return httpx2.Response(200, json={"recipe": recipe})
-
-
-def _reading_spec(body: dict[str, Any]) -> httpx2.Response:
-    """The runner's answer to a call that reads `_SPEC` at its newest version, and to
-    the read of its result's manifest, whose recipe records the frame read."""
-    if "get" in body:
-        return _recipe_of(_READ_RECORD.model_dump(mode="json"))
-    read = {"spec_id": _SPEC, "content_version": _NEWER_CV}
-    return httpx2.Response(200, json=_reading(_recorded_ready("aggregate"), read))
-
-
-def _posts(runner: _Runner) -> list[dict[str, Any]]:
-    return [json.loads(request.content) for request in runner.requests if request.content]
 
 
 async def test_a_bare_spec_id_naming_a_v2_dataset_is_derived_with_no_runner_call(
     store: InMemoryMaterialisationStore,
 ) -> None:
     """The verb asks for the native dataset's latest version."""
-    runner = _install(_reading_spec)
+    runner = _install()
     runner.v2_datasets.add(_SPEC)
     derived = _refusing_derives()
     result = await verbs.aggregate(frame_ref={"spec_id": _SPEC}, aggregation="sum")
@@ -497,7 +321,7 @@ async def test_a_bare_spec_id_naming_a_v2_dataset_is_derived_with_no_runner_call
 
 
 async def test_an_unknown_bare_id_refuses_in_v2_mode() -> None:
-    runner = _install(_reading_spec)
+    runner = _install()
 
     result = await verbs.aggregate(frame_ref={"spec_id": _SPEC}, aggregation="sum")
 
@@ -562,7 +386,7 @@ async def test_a_bare_spec_id_route_6_did_not_place_refuses_before_any_runner_ca
 ) -> None:
     """Only an answer that says the id is no `/v2` dataset sends it to the runner, so a
     `/v2` id never reaches a Spec root because route 6 failed."""
-    runner = _install(_reading_spec)
+    runner = _install()
     runner.v2_answer = answer
 
     result = await verbs.aggregate(frame_ref={"spec_id": _SPEC}, aggregation="sum")
@@ -589,7 +413,7 @@ async def test_saved_calculation_inputs_are_pinned_to_the_certified_version(
     missing: bool,
     store: InMemoryMaterialisationStore,
 ) -> None:
-    runner = _install(_reading_spec)
+    runner = _install()
     frame = FrameRef(**old)
     if old == _FRAME:
         await store.put_mint_record(
@@ -707,7 +531,7 @@ async def test_a_certified_calculation_source_refuses_to_change_its_pair(route: 
 
 
 async def test_an_unmapped_registered_bare_spec_refuses_in_v2_mode() -> None:
-    runner = _install(_reading_spec)
+    runner = _install()
     runner.v2_answer = httpx2.Response(200, json=dataset(_SPEC))
 
     result = await verbs.aggregate(frame_ref={"spec_id": _SPEC}, aggregation="sum")
@@ -752,7 +576,7 @@ async def test_bare_spec_ids_are_placed_at_once_and_the_first_refusal_is_given(
 
 
 async def test_a_bare_spec_id_is_one_path_segment_of_the_route_6_read() -> None:
-    runner = _install(_reading_spec)
+    runner = _install()
 
     refused = await runner_frames._v2_dataset("spec_a/../b")
 
@@ -764,7 +588,7 @@ async def test_a_bare_spec_id_is_one_path_segment_of_the_route_6_read() -> None:
 async def test_a_malformed_bare_spec_id_refuses_as_an_argument_error(
     store: InMemoryMaterialisationStore,
 ) -> None:
-    runner = _install(_problem(422, "op_spec_invalid"))
+    runner = _install()
 
     result = await verbs.growth(
         frame_ref={"spec_id": "spec_abc"}, window_start="2021", window_end="2022"
@@ -774,6 +598,19 @@ async def test_a_malformed_bare_spec_id_refuses_as_an_argument_error(
     assert structured["code"] == "op_spec_invalid"
     assert structured["retry_mode"] == "correct_and_retry"
     assert runner.requests == []
+
+
+# A CRS purpose code as dfo-apis' node batch states it.
+_PURPOSE_NODE = {
+    "ref": "CRSPurposeCode15220",
+    "kind": "code",
+    "label": "civilian peace-building, conflict prevention and resolution (CRS Purpose)",
+    "code": {
+        "code": "15220",
+        "property": "crsPurpose",
+        "code_system": {"ref": "CRSPurposeCodeEnum", "label": "CRS Purpose"},
+    },
+}
 
 
 async def test_the_typed_node_batch_is_read_under_the_live_refresh_principal() -> None:

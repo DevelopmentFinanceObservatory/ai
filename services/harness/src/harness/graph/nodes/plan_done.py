@@ -91,9 +91,8 @@ logger = logging.getLogger(__name__)
 _HAND_BACK_CAP = 800
 # Twice the cap: the non-series lines of 115 recorded get_data digests reach 1,160.
 _LISTED_HAND_BACK_CEILING = 2 * _HAND_BACK_CAP
-# Characters of a step summary that hands back a limited ranking: its heading, the rank
-# lines Studio's digest keeps (`harness.agents.host.surface.WHOLE_RANKING_LINE_CHARS`),
-# its totals and what it leaves out.
+# Characters of a step summary that hands back a limited ranking: its heading, its rank
+# lines, its totals and what it leaves out.
 _WHOLE_RANKING_CHARS = 3_000
 _PLAN_RECORD_CHARS = 2_000
 
@@ -161,12 +160,13 @@ class StepSummary(NamedTuple):
 
 def _hand_back_text(summary: StepSummary) -> str:
     """`summary` as the orchestrator reads it, cut to `_HAND_BACK_CAP` characters, or
-    `_WHOLE_RANKING_CHARS` for a ranking that ran with a limit. Studio's verb calls ask
-    each digest for its lists as counts (`harness.agents.host.surface.digest_lists_meta`),
-    so a version 1 analysis digest arrives with its headings and totals, and a limited ranking
-    keeps its rank lines within that bound. The digest of a `/v2` calculation or of `get_data`
-    arrives with the lines of its figures and declares where they sit
+    `_WHOLE_RANKING_CHARS` for a ranking that ran with a limit. The digest of a calculation
+    or of `get_data` arrives with the lines of its figures and declares where they sit
     (`StepSummary.list_lines`), so the reply can state a figure that no card was drawn of.
+
+    A limited ranking is known by its `ranked_before_limit`, which no `/v2` answer
+    sets (`analysis_mcp.derive.answer.answer_of`), so only a result that states it
+    gets the wider bound.
 
     A digest past its bound that declares its list lines drops whole runs of them, the
     last run first, until the text fits, and says in place of each stretch of dropped
@@ -176,7 +176,7 @@ def _hand_back_text(summary: StepSummary) -> str:
     up to `_LISTED_HAND_BACK_CEILING` (`_without_list_lines`). When those other lines
     alone pass the bound, runs drop only until the text fits the ceiling.
 
-    Any other digest past its bound, such as an analysis digest, a step stored before
+    Any other digest past its bound, such as a step stored before
     digests declared their list lines, or a listed digest still past the ceiling once
     its list lines are dropped, keeps its whole leading lines that fit and says how many
     lines with words it left out, so no list reads as whole (`_leading_lines`). A first

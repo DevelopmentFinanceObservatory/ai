@@ -13,8 +13,6 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from analysis_mcp.summary.checks import VerbSummary
-from analysis_mcp.summary.output_shape import output_shape
 from common.apis.move_facts import MoveFacts
 from common.materialisation.frame_ref import FrameRef
 from common.mcp.meta_keys import MOVES_META_KEY
@@ -389,35 +387,24 @@ _NEXT_FRAMES = {
 }
 
 
-_ANALYSIS_REPLIES = (
-    Path(__file__).resolve().parents[4]
-    / "analysis-mcp"
-    / "tests"
-    / "fixtures"
-    / "runner_replies.json"
-)
-
-
-def _recorded_summaries() -> list[VerbSummary]:
-    """The summary of every runner reply analysis-mcp's tests replay, with the move
-    facts dfo-apis' runner recorded for its result."""
-    replies = json.loads(_ANALYSIS_REPLIES.read_text())
-    # The revisions the replies were recorded at, which analysis-mcp's
-    # `runner_replay.recorded_replies` leaves out the same way.
-    replies.pop("recorded_with", None)
-    return [
-        VerbSummary.parse(reply["body"]["summary"])
-        for reply in replies.values()
-        if isinstance(reply["body"], dict) and "summary" in reply["body"]
-    ]
+_RECORDED_FACTS = Path(__file__).resolve().parents[2] / "fixtures" / "recorded_move_facts.json"
 
 
 def _recorded_facts() -> list[FrameFacts]:
-    """The facts of every result analysis-mcp's recorded runner replies hold, and the
-    frames `/mcp`'s line tests read."""
-    return [output_shape(summary) for summary in _recorded_summaries()] + list(
-        _NEXT_FRAMES.values()
-    )
+    """The facts dfo-apis' engine stated of the results it computed, as recorded at the
+    commit the fixture names, and the frames `/mcp`'s line tests read."""
+    frames = json.loads(_RECORDED_FACTS.read_text())["frames"]
+    recorded = [
+        FrameFacts(
+            frame_ref=FrameRef(**frame["frame_ref"]),
+            rows=frame["rows"],
+            move_facts=MoveFacts.model_validate(frame["move_facts"]),
+            summarised=frame["summarised"],
+            kept_by_limit=frame["kept_by_limit"],
+        )
+        for frame in frames
+    ]
+    return recorded + list(_NEXT_FRAMES.values())
 
 
 async def test_every_ready_step_over_recorded_move_facts_passes_validate_plan(

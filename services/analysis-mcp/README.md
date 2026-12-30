@@ -1,6 +1,6 @@
 # analysis-mcp
 
-`analysis-mcp` provides analytical operations over tabular data frames. The service exposes nine analytical tools over Model Context Protocol (MCP). Each tool builds a structured operation specification from its arguments and sends it to dfo-apis' analysis runner (`POST /api/datasets/analysis`), which computes and stores the result, and the tool renders the runner's summary as a model-facing text digest.
+`analysis-mcp` provides analytical operations over tabular data frames. The service exposes nine analytical tools over Model Context Protocol (MCP). Each tool builds a structured operation specification from its arguments, sends it to dfo-apis as one derived dataset (`POST /v2/datasets`), and renders the version dfo-apis computed as a model-facing text digest.
 
 ## Analytical tools
 
@@ -18,28 +18,26 @@ The service registers nine analytical tools.
 | `sum_of`      | Adds two slices for each period both report, one series a side or member by member with `on`, leaving out a period only one side reports                                                                   |
 | `quotient_of` | Divides one measure by another at each period both report and states a composed unit, leaving out and recording unmatched periods, unmatched keys and zero denominators, and refusing when nothing is left |
 
-It also registers `resolve_anchor`, which computes no frame. A `growth`, `rank` or `filter` call can state a period as rolling: relative to the latest period of the data, the newest calendar year at least half of the series hold. `resolve_anchor` takes the populations of a question (each root dataset with the bindings that narrow its series) and the root frames, finds that period, stores it as an anchor record in the materialisation store, and returns an `anchor_key`, the period, and the series that hold no value at it. A rolling call carries the key and the literal periods written from the period, and runs only when the record covers it: the same populations, every root frame the input was computed from, and each literal equal to the period moved by its offset. Anything else refuses `rolling_anchor_unresolved`, with the failed check in `fix.detail`.
-
 It also registers `calculate`, for a share, a comparison or a join whose two sides each count their own latest year. It takes the verbs of both sides and the one that pairs them, computes them as one derived dataset whose relative years all count from one latest year, and returns the frame of the last verb.
 
-The combined server at `/mcp/` (`harness.public_mcp.combined`) lists none of this server's tools. An outside client runs the verbs as `run_steps` steps (`harness.public_mcp`), which call them on this server in process. The `run_steps` catalogue lists `compare` and `share_of` with their `operation` argument, `growth`, `rank` and `filter` without their `rolling` and `anchor_key` arguments, and leaves out `sum_of`, `quotient_of`, `resolve_anchor` and `calculate`, which the harness calls on this server in process.
+The combined server at `/mcp/` (`harness.public_mcp.combined`) lists none of this server's tools. An outside client runs the verbs as `run_steps` steps (`harness.public_mcp`), which call them on this server in process. The `run_steps` catalogue lists `compare` and `share_of` with their `operation` argument, `growth`, `rank` and `filter` without their `rolling` and `anchor_key` arguments, and leaves out `sum_of`, `quotient_of` and `calculate`, which the harness calls on this server in process.
 
-Each frame argument (`frame_ref`, `right_frame_ref`, `denominator_frame_ref`) is declared as an object with `spec_id` required and `content_version` optional. A frame read from a dfo-apis `/v2` dataset version, or a bare id that names a `/v2` dataset, is computed as one derived dataset (`analysis_mcp.derive`), and the result is `{derived dataset id, version}`. A call that reads such a frame beside a version 1 frame refuses `derived_dataset_unavailable`. A frame whose version dfo-apis no longer serves refuses `version_expired`, `version_replaced` or `version_withdrawn`, whose fix names `get_data`. What follows is of version 1 frames. A bare `spec_` id is sent to the runner as the Spec itself, which reads its newest version with the type columns the public `get_data` adds, so the result has the `ops_` id the same call over the frame `get_data` returns would have. The frame it read is recorded in the shared store as the mint record `get_data` writes, read from the result's stored recipe, and the digest names its pair, so a later call passing that pair reads the same frame. Any other id without its `content_version` refuses `frame_ref_incomplete` before any call to the runner. On the public server, which sets the hidden `rebuild_lost_frames` argument on every verb, a frame the runner no longer holds is rebuilt and the call sent again, once for each lost side: a `spec_` frame is fetched at its newest version in the rendering its mint record states, and an `ops_` frame is computed again from its stored recipe on current data (`latest: true`). A `spec_` frame with no readable record refuses `rendering_not_recorded`, whose fix names `get_data`, since another rendering holds other rows, and a failed read of the record refuses `service_unavailable`. The digest names the old and new pair when they differ. A replay the runner cannot run yet refuses `service_unavailable` with its delay, and a transient failure of the call sent again keeps its own retryable refusal. When any other rebuild fails the call refuses with the lost frame's code and retry mode, and the message says the server could not rebuild the frame. The public server also sends a call once more at once when the runner refuses `upstream_version_changed`, which a source refreshing under the read gives, when a call as long as the first, then the record write and label read after it, still ends before the deadline the combined server starts 3 s short of its 45 s call limit (`common.service.call_limit.current_call_deadline`). The second send runs only until the time for that work is left. It answers a second such refusal, or the first when too little time is left or the second send runs over, as the runner wrote it. The record write, derived-manifest read included, gives way to the deadline before the label read does, and a read cut short costs the record or the labels, not the answer. The harness's calls leave the argument unset and get the runner's refusal: its executor sends again a step bound to no evidence and refers a bound one to the planner.
+Each frame argument (`frame_ref`, `right_frame_ref`, `denominator_frame_ref`) is declared as an object with `spec_id` required and `content_version` optional. A bare id reads the dataset's newest version, and the digest names the version read. Any other id without its `content_version` refuses `frame_ref_incomplete` before any call. The call is computed as one derived dataset (`analysis_mcp.derive`), and the result is `{derived dataset id, version}`. A frame saved before version 2 is read as the version its saved reference certifies, and one that has none refuses `frame_not_held`. A frame whose version dfo-apis no longer serves refuses `version_expired`, `version_replaced` or `version_withdrawn`, whose fix names `get_data`.
 
 ## Operation specifications and execution pipeline
 
 Every analytical request runs through one pipeline.
 
 1. The tool parses incoming arguments into a typed `OpSpec` model with strict field validation (`analysis_mcp.runner.pipeline.build_op_spec_or_refusal`).
-1. The tool sends the op-spec to the analysis runner as a one-node tree over its frame arguments (`analysis_mcp.runner.tree.verb_tree`, `analysis_mcp.runner.client.run_tree`).
-1. The runner normalises the op-spec, computes the result, mints its `ops_`/`ocv_` pair, and stores the frame with its trace in dfo-apis.
-1. The tool renders the runner's summary as the digest (`digest.render_summary_digest`) and returns it with the structured result (`result.VerbResult`).
+1. The tool reads which dataset version each frame argument stands for (`analysis_mcp.runner.frames.analysis_frames`).
+1. The op-spec is written as the steps of one derived dataset (`analysis_mcp.derive.compile`), which dfo-apis computes and stores (`analysis_mcp.derive.run.run_derived`).
+1. The tool renders the version's facts and rows as the digest (`analysis_mcp.derive.answer.DerivedAnswer`) and returns it with the structured result (`analysis_mcp.summary.result.VerbResult`).
 
 ## Refusal codes
 
 A tool call that fails returns a typed refusal, carrying a `code`, a `message`, and a machine-readable `fix`. Each code maps to exactly one retry mode. `correct_and_retry` means a different argument value can succeed. `do_not_retry` means the identical call reaches the identical outcome, so the caller needs a different approach. `retry_after_delay` means the identical call can succeed after the wait `retry_after_s` names.
 
-The runner refuses with its own codes, retry modes and fixes, and a refusal reaches the caller under the runner's code. `op_spec_invalid` comes from op-spec validation before the call, `frame_ref_incomplete` from a frame argument without its `content_version`, and `internal_error` from the registration-site backstop that catches an unanticipated failure at the wire. `frame_not_held` and `frame_expired` name a frame the runner does not hold. `service_unavailable` fires when the runner is busy or a root dataset of the call is still building, and the same call succeeds after the wait it names. A code this service defines for its own failures that arrives in a runner reply becomes `upstream_error` naming it.
+A refusal dfo-apis gives reaches the caller under its `cause` (`analysis_mcp.derive.refusals`). `op_spec_invalid` comes from op-spec validation before the call, `frame_ref_incomplete` from a frame argument without its `content_version`, and `internal_error` from the registration-site backstop that catches an unanticipated failure at the wire. `frame_not_held` names a frame that stands for no dataset version. `service_unavailable` fires when dfo-apis is busy or a dataset of the call is still building, and the same call succeeds after the wait it names. Any other failure of dfo-apis becomes `upstream_error` naming its code.
 
 | Code                                 | Retry               | Returned by                                                                           |
 | ------------------------------------ | ------------------- | ------------------------------------------------------------------------------------- |
@@ -87,8 +85,8 @@ The runner refuses with its own codes, retry modes and fixes, and a refusal reac
 | `left_out_member_held`               | `correct_and_retry` | `aggregate`                                                                           |
 | `breakdown_label_ambiguous`          | `correct_and_retry` | `aggregate`, `filter`, `growth`, `rank`, `share_of`                                   |
 | `several_members`                    | `correct_and_retry` | every verb                                                                            |
-| `rolling_anchor_unresolved`          | `correct_and_retry` | `resolve_anchor`, `growth`, `rank`, `filter`                                          |
-| `rolling_grain_unsupported`          | `do_not_retry`      | `resolve_anchor`                                                                      |
+| `rolling_anchor_unresolved`          | `correct_and_retry` | `growth`, `rank`, `filter`                                                            |
+| `rolling_grain_unsupported`          | `do_not_retry`      | `growth`, `rank`, `filter`                                                            |
 | `rolling_populations_differ`         | `correct_and_retry` | `compare`, `join`, `quotient_of`, `share_of`, `sum_of`                                |
 | `service_unavailable`                | `retry_after_delay` | every verb                                                                            |
 | `allowance_exhausted`                | `do_not_retry`      | every verb                                                                            |
@@ -124,18 +122,9 @@ Every successful tool execution produces two outputs.
 
 The primary tool response is a text digest designed for language model consumption. Digests contain structured summaries, formatted numbers, group breakdowns, realised coverage statistics, and active warnings.
 
-### Trace record
+### Structured result
 
-The runner stores an execution trace with lineage and replay metadata beside each result.
-
-- `upstream_trace`: Original materialisation lineage, including dataset revisions and applied facets.
-- `op_spec_hash`: Cryptographic digest of the canonical operation specification.
-- `execution_record`: Canonical JCS serialisation of the operation specification for replay.
-- `applied_policy`: Record of coverage fractions, skipped cells, and derived metadata flags.
-- `content_version`: Minted toolkit content version for the output frame.
-- `input_content_versions`: Content versions of all consumed input frames.
-- `steps`: The step record of the verb's own operation: its inputs, policy, the caller's parameters, what it kept and left out, and the unit it produces. dfo-apis' analysis runner records the step list of each frame it stores (`datasets_api.analysis.described_steps`).
-- `execution_identity`: The engine version, frame grammar version and reduction policy version that computed the result.
+`structuredContent` is a `VerbResult`: the pair the next chained call binds to, the row count, the role columns and the counts of what the verb left out. The lineage of a result stays on its version in dfo-apis.
 
 ## Configuration and environment variables
 
@@ -144,9 +133,9 @@ The service reads configuration through `Settings`.
 | Variable                 | Type    | Default | Description                                                                               |
 | ------------------------ | ------- | ------- | ----------------------------------------------------------------------------------------- |
 | `SEED_FIXTURE_FRAMES`    | Boolean | `false` | Seeds the materialisation store with development finance fixture frames on startup        |
-| `DERIVED_READ_TIMEOUT_S` | Float   | `15.0`  | Seconds one read of a frame the runner stored (manifest or file) may take before it fails |
+| `DERIVED_READ_TIMEOUT_S` | Float   | `15.0`  | Seconds one read of a dataset or of graph names may take before it fails                  |
 
-## Testing and baseline updates
+## Testing
 
 Run the test suite using `uv`.
 
@@ -158,10 +147,4 @@ A recipe in `justfile` runs the package tests.
 
 ```bash
 just test-analysis-mcp
-```
-
-Digest outputs are verified against committed test baselines. When changes to digest formatting are intended, update the baseline file.
-
-```bash
-just analysis-digest-baseline
 ```
