@@ -1,6 +1,5 @@
 """The `Next:` line on `/mcp` (`harness.public_mcp.server.next_line`): moves offered as
-`run_steps` operations, complete calls as ready steps, one line per returned frame, and
-the plan's `goal`."""
+`run_steps` operations, one line per returned frame, and the plan's `goal`."""
 
 from __future__ import annotations
 
@@ -14,7 +13,6 @@ from common.materialisation.frame_ref import FrameRef
 from common.mcp.meta_keys import MOVES_META_KEY
 from common.moves.rules import (
     NEXT_LINE_LOG,
-    NEXT_LINE_PREFIX,
     FrameFacts,
     FrameMoves,
     frame_moves,
@@ -37,8 +35,6 @@ from ...support.public_mcp.public_mcp_server import serve_recorded_release  # no
 
 TOKEN = "test-token"
 PAIR = {"spec_id": "ops_" + "1" * 32, "content_version": "ocv_" + "1" * 32}
-PROVIDER = "financingProvider"
-RECIPIENT = "financingRecipient"
 
 
 @pytest.fixture
@@ -48,105 +44,20 @@ async def catalogue() -> Catalogue:
         return await read_catalogue(CHILDREN, shape=public_tool)
 
 
-def _carried(moves: list[tuple[str, dict[str, Any] | None]]) -> FrameMoves:
-    return FrameMoves.model_validate(
-        {
-            "frame_ref": PAIR,
-            "moves": [{"op": op, "arguments": arguments} for op, arguments in moves],
-        }
-    )
-
-
-_GROWTH = {"window_start": "2015", "window_end": "2023", "change": "relative"}
-_RANK = {"rank_by": [PROVIDER], "aggregation": "sum", "window_start": "2023", "window_end": "2023"}
-
-
 @pytest.mark.parametrize(
-    ("moves", "line"),
+    ("ops", "line"),
     [
-        pytest.param(
-            [
-                ("write_component", None),
-                ("filter", None),
-                ("share_of", None),
-                ("rank", None),
-                ("growth", None),
-                ("compare", None),
-                ("aggregate", None),
-            ],
-            ["aggregate, compare, growth, rank, share_of, filter, chart"],
-            id="named-in-one-order",
-        ),
-        pytest.param(
-            [
-                ("growth", {"frame_ref": PAIR, **_GROWTH, "entity_by": [PROVIDER, RECIPIENT]}),
-                ("rank", None),
-                ("write_component", None),
-            ],
-            [
-                'growth(window_start="2015", window_end="2023", change="relative",'
-                ' entity_by=["financingProvider","financingRecipient"])',
-                "also: rank, chart",
-            ],
-            id="a-complete-call-is-a-ready-step",
-        ),
-        pytest.param(
-            [
-                (
-                    "growth",
-                    {"frame_ref": PAIR, **_GROWTH, "entity_by": [PROVIDER], "change": "ratio"},
-                )
-            ],
-            ["growth"],
-            id="call-failing-the-plan-named",
-        ),
-        pytest.param(
-            [("join", None), ("filter", None)], ["filter"], id="a-verb-no-line-offers-left-out"
-        ),
+        pytest.param(["write_component", "filter"], "Next: filter, chart", id="in-one-order"),
+        pytest.param(["join", "filter"], "Next: filter", id="a-verb-no-line-offers-left-out"),
+        pytest.param(["join"], None, id="none-offered"),
     ],
 )
 async def test_moves_are_offered_as_run_steps_operations(
-    moves: list[tuple[str, dict[str, Any] | None]], line: list[str], catalogue: Catalogue
+    ops: list[str], line: str | None, catalogue: Catalogue
 ) -> None:
-    offered = offered_moves(_carried(moves), catalogue=catalogue)
+    carried = FrameMoves.model_validate({"frame_ref": PAIR, "moves": [{"op": op} for op in ops]})
 
-    assert _parts(tier_one_line(offered)) == line
-
-
-def _parts(line: str | None) -> list[str]:
-    """The line's parts: each ready step in call notation, then the named moves."""
-    assert line is not None and line.startswith(NEXT_LINE_PREFIX)
-    return line.removeprefix(NEXT_LINE_PREFIX).split(" · ")
-
-
-def _plan_of(step: Mapping[str, Any]) -> dict[str, Any]:
-    return {"steps": [{"id": "s1", **step}]}
-
-
-@pytest.mark.parametrize(
-    ("verb", "arguments"),
-    [
-        ("rank", {**_RANK, "limit": 10}),
-        ("growth", {**_GROWTH, "entity_by": [PROVIDER, RECIPIENT]}),
-        ("growth", {**_GROWTH, "entity_by": []}),
-        ("growth", {**_GROWTH, "entity_by": [PROVIDER], "change": "absolute"}),
-    ],
-    ids=["rank", "growth", "growth-of-one-series", "absolute-growth"],
-)
-async def test_every_ready_step_passes_validate_plan(
-    verb: str, arguments: dict[str, Any], catalogue: Catalogue
-) -> None:
-    """A complete call is offered as a step a plan runs as written once the frame is added,
-    and the line prints it without the frame."""
-    call = {"frame_ref": PAIR, **arguments}
-    [move] = offered_moves(_carried([(verb, call)]), catalogue=catalogue)
-
-    assert move.arguments == call
-    assert _parts(tier_one_line([move])) == [move.render()]
-    assert "frame_ref" not in move.render()
-    step = {"op": move.label, "args": dict(move.arguments)}
-    _, problems = validate_plan(_plan_of(step), catalogue=catalogue, ops=OPS)
-    assert problems == []
+    assert tier_one_line(offered_moves(carried, catalogue=catalogue)) == line
 
 
 async def test_a_frames_moves_are_offered_by_name(catalogue: Catalogue) -> None:
@@ -155,7 +66,7 @@ async def test_a_frames_moves_are_offered_by_name(catalogue: Catalogue) -> None:
 
     moves = await catalogue_offer(_source(catalogue))(carried)
 
-    assert [(move.label, move.arguments) for move in moves] == [("filter", None), ("chart", None)]
+    assert [move.label for move in moves] == ["filter", "chart"]
 
 
 def _source(catalogue: Catalogue) -> Any:
@@ -163,18 +74,6 @@ def _source(catalogue: Catalogue) -> Any:
         return catalogue
 
     return source
-
-
-async def test_the_plan_check_refuses_a_step_a_corrupt_call_would_render(
-    catalogue: Catalogue,
-) -> None:
-    """The property above can fail: a step naming an argument its op lacks does not
-    pass."""
-    step = {"op": "top_n", "args": {"frame_ref": PAIR, "by": PROVIDER, "limit": 10}}
-
-    _, problems = validate_plan(_plan_of(step), catalogue=catalogue, ops=OPS)
-
-    assert [(problem["step"], problem["field"]) for problem in problems] == [("s1", "args.limit")]
 
 
 # ----------------------------------------------------------------------------

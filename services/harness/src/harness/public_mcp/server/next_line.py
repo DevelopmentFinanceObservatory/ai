@@ -14,14 +14,9 @@ successful result carrying moves, `NextLine`:
 - appends the line to the digest, the result's first text block, and drops the moves
   from `_meta`.
 
-A child hands its moves over before it returns (`common.moves.rules.MovesTaker`), so
-the line starts, and Jev ranks the moves, while the child finishes: `get_data` during its
-breakdown-label read. The analysis verbs are reached only through `run_steps`, which
-renders their lines itself (`offered_line`).
-
-`offered_line` renders one line from a result's `_meta`, as `NextLine` does, for a
-caller that renders lines itself, such as `run_steps`, which renders one per returned
-frame.
+`offered_line` renders one line from a result's `_meta`, for `NextLine` and for a caller
+that renders lines itself: `run_steps`, through which alone the analysis verbs are reached,
+renders one per returned frame.
 
 The line is advice on a call that already succeeded, so a fault while rendering it
 gives no line and one `NEXT_LINE_FAILED` warning, and the call answers without it. A
@@ -34,16 +29,14 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections.abc import Awaitable, Callable, Mapping, Sequence
-from dataclasses import dataclass
 from typing import Any, override
 
 from common.mcp.meta_keys import MOVES_META_KEY
-from common.moves.jev import PendingLine, start_next_line
-from common.moves.rules import FrameMoves, Move, MovesTaker, frame_moves, taking_moves
+from common.moves.jev import start_next_line
+from common.moves.rules import FrameMoves, Move, frame_moves
 from common.service.call_limit import current_call_deadline
 from common.service.logging import JSON_FIELDS
 from fastmcp.server.middleware import CallNext, Middleware, MiddlewareContext
-from fastmcp.server.providers.fastmcp_provider import FastMCPProviderTool
 from fastmcp.tools.base import ToolResult
 from mcp import types as mt
 
@@ -61,21 +54,12 @@ type Offer = Callable[[FrameMoves], Awaitable[Sequence[Move]]]
 class NextLine(Middleware):
     """Renders the `Next:` line of a result's moves for the public parent.
 
-    A call that enters a mounted child runs with a `common.moves.rules.MovesTaker`, so a
-    child that hands over its moves before it returns, as `get_data` does before its
-    label read, starts the line then. Jev reads the digest the child hands over
-    (`common.moves.rules.FrameMoves.digest`). A call to one of the parent's own tools,
-    such as `run_steps`, runs without one, so the children it calls start no line of
-    this call.
-
     Args:
         offer: The moves the parent offers for the moves a result carries.
     """
 
     def __init__(self, *, offer: Offer) -> None:
         self._offer = offer
-        # Whether each tool the parent resolved is served by a mounted child.
-        self._mounted: dict[str, bool] = {}
 
     @override
     async def on_call_tool(
@@ -83,104 +67,24 @@ class NextLine(Middleware):
         context: MiddlewareContext[mt.CallToolRequestParams],
         call_next: CallNext[mt.CallToolRequestParams, ToolResult],
     ) -> ToolResult:
-        name = context.message.name
-        goal = (context.message.arguments or {}).get("goal")
-        early: _EarlyLine | None = None
-        if await self._enters_child(context):
-            early = _EarlyLine(offer=self._offer, goal=goal, tool=name)
-        if early is None:
-            result = await call_next(context)
-        else:
-            with taking_moves(MovesTaker(take=early.take)):
-                try:
-                    result = await call_next(context)
-                except BaseException:
-                    # A call that ended before its line rendered still ends the line.
-                    await early.abandon()
-                    raise
+        result = await call_next(context)
         meta = result.meta or {}
         content = list(result.content)
         first = content[0] if content else None
-        if MOVES_META_KEY not in meta or result.is_error or not isinstance(first, mt.TextContent):
-            if early is not None:
-                await early.abandon()
-            if MOVES_META_KEY not in meta:
-                return result
+        if MOVES_META_KEY not in meta:
+            return result
+        if result.is_error or not isinstance(first, mt.TextContent):
             return _with(result, content=content, meta=_without_moves(meta))
-        if early is not None and early.taken:
-            line = await early.line()
-        else:
-            line = await offered_line(
-                meta,
-                offer=self._offer,
-                goal=goal,
-                body=first.text,
-                tool=name,
-            )
+        line = await offered_line(
+            meta,
+            offer=self._offer,
+            goal=(context.message.arguments or {}).get("goal"),
+            body=first.text,
+            tool=context.message.name,
+        )
         if line is not None:
             content[0] = first.model_copy(update={"text": f"{first.text}\n\n{line}"})
         return _with(result, content=content, meta=_without_moves(meta))
-
-    async def _enters_child(self, context: MiddlewareContext[mt.CallToolRequestParams]) -> bool:
-        """Whether the call's tool is one a mounted child serves. A name the parent does
-        not resolve is not kept, so unknown names do not grow the record."""
-        name = context.message.name
-        if name not in self._mounted:
-            server = None if context.fastmcp_context is None else context.fastmcp_context.fastmcp
-            if server is None:
-                return False
-            try:
-                tool = await server.get_tool(name)
-            except Exception:
-                return False
-            if tool is None:
-                return False
-            self._mounted[name] = isinstance(tool, FastMCPProviderTool)
-        return self._mounted[name]
-
-
-@dataclass(kw_only=True)
-class _EarlyLine:
-    """The line of one call that enters a mounted child, started from the moves the
-    child hands over before it returns (`common.moves.rules.MovesTaker`)."""
-
-    offer: Offer
-    goal: object
-    tool: str
-    # Whether the child handed over moves this line started from, or failed to start
-    # from with one warning.
-    taken: bool = False
-    pending: PendingLine | None = None
-
-    async def take(self, meta: Mapping[str, Any]) -> None:
-        if self.taken:
-            return
-        try:
-            carried = frame_moves(meta)
-            if carried is None or carried.digest is None:
-                return
-            self.taken = True
-            self.pending = await _started(
-                carried,
-                offer=self.offer,
-                goal=self.goal,
-                body=carried.digest,
-                tool=self.tool,
-            )
-        except Exception as exc:
-            self.taken = True
-            _log_failed(self.tool, exc)
-
-    async def line(self) -> str | None:
-        pending, self.pending = self.pending, None
-        if pending is None:
-            return None
-        return await _finished(pending, tool=self.tool)
-
-    async def abandon(self) -> None:
-        pending, self.pending = self.pending, None
-        if pending is not None:
-            await pending.abandon()
 
 
 async def offered_line(
@@ -208,36 +112,16 @@ async def offered_line(
         carried = frame_moves(meta)
         if carried is None:
             return None
-        pending = await _started(
-            carried,
-            offer=offer,
-            goal=goal,
+        pending = await start_next_line(
+            await offer(carried),
+            goal=goal if isinstance(goal, str) else None,
             body=body if carried.digest is None else carried.digest,
             tool=tool,
+            deadline=current_call_deadline(),
         )
     except Exception as exc:
         _log_failed(tool, exc)
         return None
-    return await _finished(pending, tool=tool)
-
-
-async def _started(
-    carried: FrameMoves, *, offer: Offer, goal: object, body: str, tool: str
-) -> PendingLine:
-    """The line of `carried`'s moves as `offer` offers them, started now, with Jev
-    reading `body` (`common.moves.jev.start_next_line`)."""
-    return await start_next_line(
-        await offer(carried),
-        goal=goal if isinstance(goal, str) else None,
-        body=body,
-        tool=tool,
-        deadline=current_call_deadline(),
-    )
-
-
-async def _finished(pending: PendingLine, *, tool: str) -> str | None:
-    """`pending`'s line, or `None` with one `NEXT_LINE_FAILED` warning on a fault. A
-    call cancelled while the line waits still ends the line."""
     try:
         return await pending.line()
     except asyncio.CancelledError:

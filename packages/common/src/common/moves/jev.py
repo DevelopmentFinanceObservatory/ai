@@ -71,14 +71,6 @@ _clock = time.monotonic
 # What each verb does, as Jev reads it in the question about that verb.
 _DESCRIPTIONS = {
     "filter": "keep only rows matching entity, time or value conditions",
-    "aggregate": (
-        "sum, mean, min, max or count over groups or the whole frame, "
-        "for example the total from all donors"
-    ),
-    "rank": "order entities by a value over a window and keep the top or bottom few",
-    "share_of": "express each entity as a share of a whole",
-    "growth": "change or growth rate between two periods for each entity",
-    "compare": "set two entities or two periods side by side with their differences",
     CHART: ("draw this frame as a chart or table (trend line, ranked bar, table, headline figure)"),
 }
 
@@ -369,8 +361,7 @@ class PendingLine:
 
 def jev_request(moves: Sequence[Move], *, question: str, body: str) -> dict[str, object]:
     """The Jev body: one noul question per verb, the user's question and the digest
-    as state. Several complete calls of one verb share one question and so one score,
-    and keep their tier-one order among themselves."""
+    as state."""
     return {
         "model": JEV_MODEL,
         "state": {"user_question": question, "frame_digest": body},

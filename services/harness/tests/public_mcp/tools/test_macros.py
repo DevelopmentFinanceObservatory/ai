@@ -38,6 +38,7 @@ from harness.public_mcp.tools.steps import macros
 from harness.public_mcp.tools.steps import run as steps_run
 from harness.public_mcp.tools.steps.macros import frame_state, macro_handlers
 from harness.public_mcp.tools.steps.run import FrameNotHeld, FrameState, VersionFrame, run_steps
+from mcp.types import TextContent
 from testkit.apis_clients import only_v2_apis_requests
 from testkit.derives import recording
 from testkit.stub_transport import StubTransport
@@ -106,6 +107,8 @@ async def test_every_macro_over_a_frame_with_no_version_refuses_naming_its_verb_
     executor = RecordingExecutor()
     result = await _run(op, args, None, executor)
 
+    assert result.op == op
+    assert result.expansion == ()
     assert result.code == "facts_unavailable"
     assert (result.refusal or {})["fix"]["verb"] == verb
     message = (result.refusal or {})["message"]
@@ -123,11 +126,13 @@ _ONE_DONOR_VIEW = {
 
 
 @pytest.mark.parametrize(
-    ("op", "args", "said"),
+    ("op", "args", "code", "fix", "said"),
     [
         pytest.param(
             "total_by",
             {"by": ["recipient"]},
+            "role_unresolved",
+            {"columns": [PROVIDER, "time_period"]},
             '"recipient" names none of the columns this call can be over. Name the '
             "provider (financingProvider) or the period (time_period).",
             id="role-unresolved",
@@ -135,25 +140,31 @@ _ONE_DONOR_VIEW = {
         pytest.param(
             "top_n",
             {"by": "donor", "window_end": 2019},
+            "move_unstated",
+            {"verb": "rank"},
             "window_end alone does not say where the ranking starts.",
             id="window-with-no-start",
         ),
         pytest.param(
             "change_over",
             {},
+            "move_unstated",
+            {"verb": "growth"},
             "This frame holds no calendar year to start from.",
             id="no-calendar-year",
         ),
     ],
 )
 async def test_a_macros_own_refusal_says_in_words_why(
-    op: str, args: dict[str, Any], said: str
+    op: str, args: dict[str, Any], code: str, fix: dict[str, Any], said: str
 ) -> None:
     """A macro that sends no call says why in plain words, with no internal service name or
     bare refusal code."""
     executor = RecordingExecutor({"describe_frame": _ONE_DONOR_VIEW})
     result = await _run(op, {"frame_ref": ETH, **args}, VersionFrame(), executor)
 
+    assert result.code == code
+    assert (result.refusal or {})["fix"] == fix
     message = (result.refusal or {})["message"]
     assert said in message
     assert "dfo-apis" not in message
@@ -566,12 +577,34 @@ async def test_a_frame_of_a_v2_version_is_told_apart_and_reads_no_snapshot(
     assert requested == []
 
 
-async def test_a_macro_over_an_earlier_steps_frame_that_holds_no_version_refuses(
-    catalogue: Catalogue,
+@pytest.mark.parametrize("held", [False, True], ids=["passed-in", "of-an-earlier-step"])
+async def test_a_stored_calculation_is_read_as_a_version_with_no_request(
+    apis: Any, held: bool
 ) -> None:
-    """The same pair is read as a stored calculation outside the plan that made it."""
-    made = ops_frame(1)
-    executor = RecordingExecutor({"describe_frame": _VERSION_VIEW})
+    requested = apis({})
+    token = steps_run._STEP_FRAMES.set(
+        {(WHOLE["spec_id"], WHOLE["content_version"])} if held else None
+    )
+    try:
+        assert await frame_state(WHOLE) == VersionFrame()
+    finally:
+        steps_run._STEP_FRAMES.reset(token)
+    assert requested == []
+
+
+async def test_a_macro_over_an_earlier_steps_frame_that_holds_no_version_refuses(
+    catalogue: Catalogue, apis: Any, records: InMemoryMaterialisationStore
+) -> None:
+    """The step answered a frame the store holds no version of, so no version is read for it."""
+    apis({})
+    made = RENDERING
+    filtered = OpResult(
+        op="filter",
+        content=[TextContent(type="text", text="filter digest")],
+        frame_ref=made,
+        expansion=("filter",),
+    )
+    executor = RecordingExecutor({"filter": filtered, "describe_frame": _VERSION_VIEW})
     plan = {
         "steps": [
             {"id": "f", "op": "filter", "args": {"frame_ref": ETH}},
@@ -589,7 +622,6 @@ async def test_a_macro_over_an_earlier_steps_frame_that_holds_no_version_refuses
     assert accounts["f"]["handle"] == made
     assert accounts["t"]["code"] == "facts_unavailable"
     assert [tool for tool, _ in executor.calls] == ["filter"]
-    assert await frame_state(made) == VersionFrame()
 
 
 _NEWEST = {"anchor": "latest", "offset": 0}
@@ -736,6 +768,7 @@ async def test_top_n_over_a_v2_frame_refuses_a_window_with_no_start() -> None:
     result = await _run("top_n", args, VersionFrame(), executor)
 
     assert result.code == "move_unstated"
+    assert (result.refusal or {})["fix"]["verb"] == "rank"
     assert "window_start" in (result.refusal or {})["message"]
     assert executor.sent("rank") == []
 

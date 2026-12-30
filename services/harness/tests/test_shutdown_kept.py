@@ -101,7 +101,7 @@ async def _parked_until(started: asyncio.Event) -> Any:
 
 async def _jev_line_waiting(started: asyncio.Event) -> None:
     """A `Next:` line waiting on its Jev exchange gives the tier-one line."""
-    moves = (Move("rank"), Move("trend"))
+    moves = (Move("filter"), Move("write_component"))
     pending = jev.PendingLine(moves=moves, tool="rank", question="q", goal_chars=1)
     pending.exchange = jev._in_background(_parked_until(started))
     pending.started = jev._clock()

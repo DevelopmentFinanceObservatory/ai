@@ -82,7 +82,7 @@
         ],
         "goal": "How GDP per capita grew in Kenya, Uganda and Tanzania from 2010 to 2023"
       },
-      "note": "growth rather than change_over, which refuses facts_unavailable on World Development Indicators frames."
+      "note": "growth called directly, the operation change_over runs."
     }
   ]
 }

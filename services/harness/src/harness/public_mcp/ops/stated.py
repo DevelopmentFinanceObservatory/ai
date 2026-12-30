@@ -23,7 +23,7 @@ from common.reading.role_nouns import MEMBER_NOUNS, role_nouns
 from harness.public_mcp.codes import PublicCode
 from harness.public_mcp.ops.roles import ROLE_WORDS
 
-type Verb = Literal["rank", "growth", "aggregate", "share_of"]
+type Verb = Literal["rank", "growth", "aggregate"]
 
 TIME_PERIOD = "time_period"
 ROLE_UNRESOLVED = "role_unresolved"

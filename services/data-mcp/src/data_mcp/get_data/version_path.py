@@ -924,12 +924,7 @@ def version_result(
     )
     coverage = facts.get("coverage")
     rows = coverage.get("rows") if isinstance(coverage, Mapping) else None
-    # Jev reads the result's text, which no label read follows.
-    moves = frame_moves_meta(
-        frame.ref,
-        rows=rows if type(rows) is int else 0,
-        digest=None,
-    )
+    moves = frame_moves_meta(frame.ref, rows=rows if type(rows) is int else 0)
     return ToolResult(
         content=[TextContent(type="text", text=digest.text)],
         structured_content={
@@ -992,22 +987,17 @@ async def read_typed_version(
     )
 
 
-def frame_moves_meta(
-    frame_ref: FrameRef,
-    *,
-    rows: int,
-    digest: str | None,
-) -> dict[str, Any] | None:
+def frame_moves_meta(frame_ref: FrameRef, *, rows: int) -> dict[str, Any] | None:
     """The `_meta` entry naming the moves of the registered frame held under `frame_ref`
     (`common.moves.rules.moves_meta`), which the combined server renders as the digest's
-    `Next:` line, with `digest`, the label-free digest Jev reads, or `None` when Jev
-    reads the result's text. The moves are those the frame's `rows` allow.
+    `Next:` line, for which Jev reads the result's text. The moves are those the frame's
+    `rows` allow.
 
     The moves are advice on a call that already succeeded, so a fault while building
     them gives no entry and one `NEXT_LINE_FAILED` warning, and the call answers as it
     would without one."""
     try:
-        return moves_meta(FrameFacts(frame_ref=frame_ref, rows=rows), digest=digest)
+        return moves_meta(FrameFacts(frame_ref=frame_ref, rows=rows))
     except Exception as exc:
         logger.warning(
             NEXT_LINE_FAILED,

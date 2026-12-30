@@ -26,8 +26,8 @@ presentation-mcp's mount before the parent, so the release is admitted by then, 
 tool list is complete before the first request is served. The catalogue's `chart` op,
 which `describe("op:chart")` and a `chart` step read, is built on the same schema.
 
-The `Next:` line offers a frame's moves as `run_steps` operations, complete calls as
-ready steps (`harness.public_mcp.tools.steps.next_projection`): after `get_data` through the
+The `Next:` line names the `run_steps` operations a frame allows
+(`harness.public_mcp.tools.steps.next_projection`): after `get_data` through the
 parent's `harness.public_mcp.server.next_line.NextLine`, and after `run_steps` once per
 returned frame.
 

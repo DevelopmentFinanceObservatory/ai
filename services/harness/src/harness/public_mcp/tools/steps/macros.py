@@ -75,13 +75,12 @@ logger = logging.getLogger(__name__)
 
 async def frame_state(frame: Mapping[str, str]) -> FrameState | None:
     """What the pair `frame` names, `None` for a frame an earlier step of the plan running
-    now made that holds no dataset version."""
+    now made for which no version was read."""
     spec_id, content_version = frame["spec_id"], frame["content_version"]
-    earlier_step = made_by_step(frame)
     if spec_id.startswith("spec_") and content_version.startswith("cv_"):
-        return await _spec_frame_state(spec_id, content_version, earlier_step=earlier_step)
+        return await _spec_frame_state(spec_id, content_version, earlier_step=made_by_step(frame))
     if spec_id.startswith("ops_") and content_version.startswith("ocv_"):
-        return None if earlier_step else VersionFrame()
+        return VersionFrame()
     return FrameNotHeld()
 
 

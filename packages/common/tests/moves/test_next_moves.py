@@ -39,7 +39,6 @@ from common.moves.jev import (
 from common.moves.rules import (
     GOAL_MAX_CHARS,
     NEXT_LINE_LOG,
-    NEXT_LINE_PREFIX,
     FrameFacts,
     Move,
     frame_moves,
@@ -50,50 +49,13 @@ from common.moves.rules import (
 )
 from common.service.call_limit import CallDeadline
 from common.service.logging import JSON_FIELDS
-from dfo_analysis_engine.vocabulary.place_type import TYPED_ROLES
 from testkit.stub_transport import StubTransport
 
 SPEC = FrameRef(
     spec_id="spec_9f2e41a7c03b58d2a4c1f6b2e8d35790",
     content_version="cv_f4a81c22d9075e3ba61c2ee98f83b405",
 )
-SPEC_JSON = (
-    '{"spec_id":"spec_9f2e41a7c03b58d2a4c1f6b2e8d35790",'
-    '"content_version":"cv_f4a81c22d9075e3ba61c2ee98f83b405"}'
-)
-DONORS = "financingProvider"
-
-
-def rank_call(role: str) -> Move:
-    """A complete `rank` of the members of `role` in 2022."""
-    arguments = {
-        "frame_ref": SPEC.model_dump(mode="json"),
-        "rank_by": [role],
-        "aggregation": "sum",
-        "window_start": "2022",
-        "window_end": "2022",
-        "limit": 10,
-    }
-    return Move("rank", arguments)
-
-
-def growth_call(*roles: str, change: str = "relative") -> Move:
-    """A complete `growth` from 2015 to 2022 for each member of `roles`."""
-    arguments = {
-        "frame_ref": SPEC.model_dump(mode="json"),
-        "window_start": "2015",
-        "window_end": "2022",
-        "entity_by": list(roles),
-        "change": change,
-    }
-    return Move("growth", arguments)
-
-
-NAMED = tuple(
-    Move(verb) for verb in ("aggregate", "compare", "share_of", "filter", "write_component")
-)
-# Two complete calls, then a move by name of every other verb.
-MOVES = (rank_call(DONORS), growth_call(DONORS), *NAMED)
+MOVES = valid_moves(FrameFacts(frame_ref=SPEC, rows=240))
 TIER_ONE = tier_one_line(MOVES)
 KEY = JevSettings(dfo_jev_api_key="test-key")
 NO_KEY = JevSettings(dfo_jev_api_key=None)
@@ -107,82 +69,21 @@ def test_valid_moves_are_those_the_rows_allow_by_name(rows: int, expected: list[
     moves = valid_moves(FrameFacts(frame_ref=SPEC, rows=rows))
 
     assert [move.verb for move in moves] == expected
-    assert not any(move.complete for move in moves)
-
-
-def test_each_complete_call_renders_its_arguments() -> None:
-    rendered = {m.verb: m.render() for m in MOVES}
-
-    assert rendered["rank"] == (
-        f'rank(frame_ref={SPEC_JSON}, rank_by=["financingProvider"], aggregation="sum", '
-        'window_start="2022", window_end="2022", limit=10)'
-    )
-    assert rendered["growth"] == (
-        f'growth(frame_ref={SPEC_JSON}, window_start="2015", window_end="2022", '
-        'entity_by=["financingProvider"], change="relative")'
-    )
-    assert rendered["write_component"] == "write_component"
-
-
-def test_a_complete_call_prints_scalar_arguments_as_json() -> None:
-    rank = Move("rank", {"per_period": True, "limit": 10, "note": "x"})
-
-    assert rank.render() == 'rank(per_period=true, limit=10, note="x")'
-
-
-def test_tier_one_line_names_write_component_after_the_calls() -> None:
-    line = tier_one_line(MOVES)
-
-    assert line is not None
-    assert "\n" not in line
-    assert line.startswith(NEXT_LINE_PREFIX)
-    parts = line.removeprefix(NEXT_LINE_PREFIX).split(" · ")
-    assert [p.split("(", 1)[0] for p in parts[:2]] == ["rank", "growth"]
-    assert parts[2:] == ["also: aggregate, compare, share_of, filter, write_component"]
+    assert [move.label for move in moves] == expected
 
 
 @pytest.mark.parametrize(
-    ("order", "line"),
+    ("moves", "line"),
     [
-        pytest.param(
-            ["aggregate", "rank", "compare"],
-            f"Next: aggregate · rank(frame_ref={SPEC_JSON}) · also: compare",
-            id="a-named-verb-ahead-of-the-call",
-        ),
-        pytest.param(
-            ["compare", "growth", "aggregate", "rank"],
-            f"Next: compare · growth(frame_ref={SPEC_JSON}) · aggregate · "
-            f"rank(frame_ref={SPEC_JSON})",
-            id="calls-and-names-interleaved",
-        ),
-        pytest.param(
-            ["e", "a", "b", "c", "d"],
-            f"Next: e · a(frame_ref={SPEC_JSON}) · b(frame_ref={SPEC_JSON}) · "
-            f"c(frame_ref={SPEC_JSON}) · also: d",
-            id="calls-past-the-third-follow-also",
-        ),
-        pytest.param(
-            ["a", "b", "c", "d", "e"],
-            f"Next: a(frame_ref={SPEC_JSON}) · b(frame_ref={SPEC_JSON}) · "
-            f"c(frame_ref={SPEC_JSON}) · also: d, e",
-            id="at-most-three-calls",
-        ),
+        ([Move("filter"), Move("write_component")], "Next: filter, write_component"),
+        ([Move("write_component"), Move("filter")], "Next: write_component, filter"),
+        ([Move("filter"), Move("write_component", name="chart")], "Next: filter, chart"),
+        ([Move("filter")], "Next: filter"),
     ],
+    ids=["tier-one", "reordered", "offered-as-another-name", "one-move"],
 )
-def test_tier_one_line_keeps_the_order_it_is_given(order: list[str], line: str) -> None:
-    complete = {"rank", "growth", "a", "b", "c", "d"}
-    moves = [
-        Move(verb, {"frame_ref": SPEC.model_dump()}) if verb in complete else Move(verb)
-        for verb in order
-    ]
-
+def test_the_line_names_the_moves_in_the_order_given(moves: list[Move], line: str) -> None:
     assert tier_one_line(moves) == line
-
-
-def test_tier_one_line_without_complete_calls_names_every_move() -> None:
-    moves = [Move(verb) for verb in ("compare", "filter", "write_component")]
-
-    assert tier_one_line(moves) == "Next: compare, filter, write_component"
 
 
 def test_tier_one_line_of_no_moves_is_none() -> None:
@@ -204,27 +105,13 @@ def test_the_meta_names_the_frame_and_each_operation() -> None:
     value = {
         "frame_ref": SPEC.model_dump(mode="json"),
         "moves": [
-            {"op": "filter", "arguments": None},
-            {"op": "write_component", "arguments": None},
+            {"op": "filter"},
+            {"op": "write_component"},
         ],
     }
 
     assert moves_meta(facts) == {MOVES_META_KEY: value}
     assert moves_meta(facts, digest="d") == {MOVES_META_KEY: {**value, "digest": "d"}}
-
-
-def test_a_complete_call_carried_in_meta_keeps_its_arguments() -> None:
-    entry = {
-        "frame_ref": SPEC.model_dump(mode="json"),
-        "moves": [
-            {"op": move.verb, "arguments": None if move.arguments is None else dict(move.arguments)}
-            for move in MOVES
-        ],
-    }
-    carried = frame_moves(json.loads(json.dumps({MOVES_META_KEY: entry})))
-
-    assert carried is not None
-    assert tier_one_line(carried.offered()) == TIER_ONE
 
 
 def test_a_result_without_moves_carries_none() -> None:
@@ -280,7 +167,7 @@ BODY = "Retrieved ODA from 30 donors to Kenya, 2015-2022."
 
 
 async def test_jev_order_replaces_tier_one(caplog: pytest.LogCaptureFixture) -> None:
-    jev = Jev(scored({"filter": 0.9, "growth": 0.8, "share_of": 0.7, "aggregate": 0.2}))
+    jev = Jev(scored({"filter": 0.2, "write_component": 0.9}))
     goal = "  How did US aid to Kenya change since 2015?  "
 
     with caplog.at_level(logging.INFO, logger="common.moves.jev"):
@@ -293,17 +180,7 @@ async def test_jev_order_replaces_tier_one(caplog: pytest.LogCaptureFixture) -> 
             settings=KEY,
         )
 
-    assert line is not None
-    # Jev's order whole: its top move first, though it is offered by name.
-    parts = line.removeprefix(NEXT_LINE_PREFIX).split(" · ")
-    assert [p.split("(", 1)[0] for p in parts] == [
-        "filter",
-        "growth",
-        "share_of",
-        "aggregate",
-        "rank",
-        "also: compare, write_component",
-    ]
+    assert line == "Next: write_component, filter"
     [request] = jev.requests
     assert request["state"] == {
         "user_question": "How did US aid to Kenya change since 2015?",
@@ -343,7 +220,7 @@ def _refused(request: httpx2.Request) -> httpx2.Response:
 
 
 def _missing_score(request: httpx2.Request) -> httpx2.Response:
-    return httpx2.Response(200, json={"answers": {"rank": {"noul": 0.9}}})
+    return httpx2.Response(200, json={"answers": {"filter": {"noul": 0.9}}})
 
 
 def _scoring(value: object) -> StubTransport:
@@ -835,27 +712,6 @@ def test_a_loop_closed_without_shutting_down_its_generators_lets_its_entry_go() 
 
 async def _started_client(_loop: asyncio.AbstractEventLoop) -> None:
     await jev_._shared_client()
-
-
-def test_the_longest_line_fits_the_budget() -> None:
-    # The longest role names render longest, and the growth states its `change` in full.
-    names = sorted(TYPED_ROLES, key=len, reverse=True)[:3]
-    lines = {
-        "measured": tier_one_line((rank_call(names[0]), growth_call(names[0]), *NAMED)) or "",
-        "shares": tier_one_line(
-            (rank_call(names[0]), growth_call(names[0], change="absolute"), *NAMED)
-        )
-        or "",
-    }
-
-    assert lines["measured"].endswith("also: aggregate, compare, share_of, filter, write_component")
-    assert 'change="relative"' in lines["measured"]
-    assert 'change="absolute"' in lines["shares"]
-    longest = max(len(line) for line in lines.values())
-    # The line is under 800 characters (two calls, every offered named verb). Each complete call
-    # repeats the frame ref so a caller can send it as written.
-    assert longest <= 800, f"the longest Next: line is {longest} characters: {lines}"
-    print(f"longest Next: line: {longest} characters")
 
 
 async def test_jev_ms_is_the_exchanges_own_length_not_when_the_caller_awaited(

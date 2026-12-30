@@ -46,7 +46,7 @@
         ],
         "goal": "How Kenya's GDP growth changed from 2015 to 2022"
       },
-      "note": "growth, since change_over refuses facts_unavailable on this frame and names growth as the fix."
+      "note": "growth called directly, the operation change_over runs."
     },
     {
       "id": "chart",

@@ -226,8 +226,8 @@ class VersionFrame:
 # record read, `FrameNotHeld` or `VersionFrame`.
 type FrameState = RecordVerdict | FrameNotHeld | VersionFrame
 
-# Reads it, `None` for a frame an earlier step of the plan made that holds no dataset
-# version. The macros read it through `harness.public_mcp.tools.steps.macros.frame_state`.
+# Reads it, `None` for a frame an earlier step of the plan made for which no version was
+# read. The macros read it through `harness.public_mcp.tools.steps.macros.frame_state`.
 type StateOf = Callable[[Mapping[str, str]], Awaitable[FrameState | None]]
 
 # The pair of each frame a step of the plan running now produced (`made_by_step`), `None`
