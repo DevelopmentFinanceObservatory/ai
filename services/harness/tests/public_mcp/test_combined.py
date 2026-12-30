@@ -169,7 +169,7 @@ from ..support.public_mcp.public_mcp_server import (
     TOKEN,
     StubPlatform,
     envelope_of,
-    minted_with_a_scalar_rank_by,
+    every_party_mint,
     recorded_release_platform,
 )
 from ..support.public_mcp.public_mcp_skills import (
@@ -704,21 +704,18 @@ async def _serving_every_tool(
     monkeypatch: pytest.MonkeyPatch, running_lifespan: Callable[..., Any], pg_database_url: str
 ) -> AsyncIterator[tuple[Any, dict[str, tuple[str, dict[str, Any]]]]]:
     """The harness app, under a running lifespan, on which each call it yields succeeds:
-    dfo-apis answers search, one stored version with its file link, and a snapshot,
+    dfo-apis answers search, one stored version with its file link,
     the analysis fixture frames are held, and the platform draws charts and holds
     components."""
-    manifest, _ = minted_with_a_scalar_rank_by()
+    manifest, _ = every_party_mint()
     spec_id = manifest["definition"]["spec_id"]
     ref = FrameRef.model_construct(spec_id=spec_id, content_version=manifest["content_version"])
-    snapshot = f"/api/datasets/{spec_id}/{manifest['content_version']}"
     digest = "sha256:" + "d" * 64
 
-    snapshot_entry = {"artifact_digest": digest, "move_facts": manifest["move_facts"]}
     # Each path's status and response arguments, built into a fresh response per request.
     answers: dict[str, tuple[int, dict[str, Any]]] = {
         "/v2/search/resolve": (200, {"json": _NO_MATCH}),
         _STORED_VERSIONS: (200, {"json": _STORED_FACTS}),
-        snapshot: (200, {"json": {"artifacts": [snapshot_entry]}}),
     }
 
     def handler(request: httpx2.Request) -> httpx2.Response:

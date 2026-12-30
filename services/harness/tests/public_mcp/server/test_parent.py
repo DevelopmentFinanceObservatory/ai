@@ -69,7 +69,7 @@ from ...support.public_mcp.public_mcp_server import (  # noqa: F401  # the autou
     TOKEN,
     StubPlatform,
     envelope_of,
-    minted_with_a_scalar_rank_by,
+    every_party_mint,
     serve_recorded_release,
 )
 from ...support.resolved_revision import resolved_revision
@@ -287,7 +287,7 @@ async def _stored_app(
     """The harness app with dfo-apis answering search with `_NO_MATCH` and holding one
     stored version of a dataset, whose Parquet file the rows route redirects to, under
     a running lifespan."""
-    manifest, kinds_frame = minted_with_a_scalar_rank_by()
+    manifest, kinds_frame = every_party_mint()
     frame = _canonical(kinds_frame)
     # Keep the canonical row order and the recorded party classifications. The
     # fixture has no place types, so both type columns contain empty cells.
@@ -410,8 +410,8 @@ async def test_a_search_and_a_get_data_run_through_mcp(
     assert stored.spec_id in fetched.content[0].text
     # Each answer is the digest, with no structured content.
     assert (searched.structured_content, fetched.structured_content) == (None, None)
-    # The line offers the moves the frame's rows allow, since a stored version states no
-    # move facts, as `run_steps` operations, and the moves are not passed on.
+    # The line offers the moves the frame's rows allow, as `run_steps` operations, and the
+    # moves are not passed on.
     assert fetched.content[0].text.rpartition("\n\n")[2] == "Next: filter, chart"
     assert MOVES_META_KEY not in (fetched.meta or {})
 

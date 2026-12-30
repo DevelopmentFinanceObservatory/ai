@@ -16,7 +16,7 @@ from harness.public_mcp.combined import CHILDREN
 from harness.public_mcp.ops.executor import OpResult, op_result
 from harness.public_mcp.server.middleware import public_tool
 from harness.public_mcp.tools.chart.readers import ReadOnce
-from harness.public_mcp.tools.steps.macros import stated_facts
+from harness.public_mcp.tools.steps.macros import frame_state
 from harness.public_mcp.tools.steps.validate import validate_plan
 
 pytestmark = pytest.mark.usefixtures("native_readers")
@@ -51,7 +51,7 @@ def unread_store() -> Iterator[None]:
 @pytest.mark.usefixtures("unread_store")
 async def test_a_frame_whose_record_went_unread_states_the_failed_read() -> None:
     """The macros refuse with it to be called again, and do not say the frame is not held."""
-    assert await stated_facts(_FRAME) == RecordVerdict(verdict=Verdict.RETRY, service="frame-store")
+    assert await frame_state(_FRAME) == RecordVerdict(verdict=Verdict.RETRY, service="frame-store")
 
 
 async def test_a_refused_describe_frame_is_asked_again_and_an_answer_is_kept() -> None:

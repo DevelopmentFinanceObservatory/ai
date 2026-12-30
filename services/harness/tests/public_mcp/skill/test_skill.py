@@ -168,7 +168,7 @@ async def _over_versions(frame: Mapping[str, str]) -> VersionFrame:
 async def _compiled(plan: Mapping[str, Any]) -> _Compiling:
     """The calculations of `plan` compiled in order, each over the results before it."""
     executor = _Compiling()
-    macros = macro_handlers(facts_of=_over_versions)
+    macros = macro_handlers(state_of=_over_versions)
     made: dict[str, Mapping[str, str]] = {}
     for step in plan["steps"]:
         if step["op"] == "chart":

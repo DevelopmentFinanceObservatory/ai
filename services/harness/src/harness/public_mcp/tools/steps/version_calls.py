@@ -1,7 +1,7 @@
 """The analysis calls `top_n`, `change_over` or `total_by` sends over a frame of a `/v2`
 dataset version.
 
-dfo-apis states no move facts over such a frame: it judges a calculation when it is asked
+dfo-apis judges a calculation over such a frame when it is asked
 for it, and refuses one whose values do not add up or whose periods hold too little data. So
 `version_calls` writes them from the frame's own dimensions (`describe_frame`) and the
 model's words, and decides nothing about the values.

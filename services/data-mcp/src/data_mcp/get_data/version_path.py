@@ -9,8 +9,8 @@ facts, which link its canonical Parquet file, and the rows route
 signed storage URL, whose GET is not a dfo-apis call. The facts carry the sentence,
 coverage, series figures, citation and warnings the digest names, so the call reads them
 in the same two calls and never asks route 8 for a `format=` redirect, which answers
-without them. The result carries the frame's moves as a mint's does (`frame_moves_meta`),
-read from its row count alone, since the facts state no move facts.
+without them. The result carries the moves the frame's row count allows
+(`frame_moves_meta`).
 
 A version request that outlasts its `Prefer: wait` answers 202 with a job, which this
 module follows through the job read (route 12) until it succeeds, fails, or reaches the
@@ -61,7 +61,6 @@ import pyarrow as pa
 import pyarrow.csv as pa_csv
 from common.apis import versions
 from common.apis.derive import BuildTimedOut, derivation_of
-from common.apis.move_facts import MoveFacts
 from common.apis.parsers import dataset_ref_id
 from common.materialisation.frame_name import frame_ref_for
 from common.materialisation.frame_ref import FrameRef
@@ -925,15 +924,7 @@ def version_result(
     )
     coverage = facts.get("coverage")
     rows = coverage.get("rows") if isinstance(coverage, Mapping) else None
-    # The facts state no move facts, so the moves are those the frame's rows allow.
-    # Jev reads the result's text, which no label read follows.
-    moves = frame_moves_meta(
-        frame.ref,
-        rows=rows if type(rows) is int else 0,
-        move_facts=None,
-        digest=None,
-        summarised=bool(listed_series(facts, cap=STATISTICS_SERIES_CAP)),
-    )
+    moves = frame_moves_meta(frame.ref, rows=rows if type(rows) is int else 0)
     return ToolResult(
         content=[TextContent(type="text", text=digest.text)],
         structured_content={
@@ -996,32 +987,17 @@ async def read_typed_version(
     )
 
 
-def frame_moves_meta(
-    frame_ref: FrameRef,
-    *,
-    rows: int,
-    move_facts: MoveFacts | None,
-    digest: str | None,
-    summarised: bool = False,
-) -> dict[str, Any] | None:
+def frame_moves_meta(frame_ref: FrameRef, *, rows: int) -> dict[str, Any] | None:
     """The `_meta` entry naming the moves of the registered frame held under `frame_ref`
     (`common.moves.rules.moves_meta`), which the combined server renders as the digest's
-    `Next:` line, with `digest`, the label-free digest Jev reads, or `None` when Jev
-    reads the result's text. The moves come from the frame's `rows` and `move_facts`,
-    the move facts dfo-apis states over it, `None` when it states none, which leaves the
-    moves the rows allow. `summarised` says the digest lists every series' figures
-    (`FrameFacts.summarised`).
+    `Next:` line, for which Jev reads the result's text. The moves are those the frame's
+    `rows` allow.
 
     The moves are advice on a call that already succeeded, so a fault while building
     them gives no entry and one `NEXT_LINE_FAILED` warning, and the call answers as it
     would without one."""
     try:
-        return moves_meta(
-            FrameFacts(
-                frame_ref=frame_ref, rows=rows, move_facts=move_facts, summarised=summarised
-            ),
-            digest=digest,
-        )
+        return moves_meta(FrameFacts(frame_ref=frame_ref, rows=rows))
     except Exception as exc:
         logger.warning(
             NEXT_LINE_FAILED,

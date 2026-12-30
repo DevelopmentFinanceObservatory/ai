@@ -860,7 +860,7 @@ _OP_MESSAGES: dict[str, tuple[str, tuple[str, ...]]] = {
 }
 
 
-# The verb a caller calls directly for the call each macro states, which the macro's
+# The verb a caller calls directly for the call each macro sends, which the macro's
 # refusal names in `fix.verb` (`harness.public_mcp.tools.steps.macros`).
 DIRECT_VERBS: Mapping[str, str] = MappingProxyType(
     {

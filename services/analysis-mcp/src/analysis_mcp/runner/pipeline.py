@@ -201,15 +201,7 @@ async def _run_on_versions(
     lists = _digest_lists()
     with stating_caveats(), listing(lists):
         unlabelled = answer.digest()
-    meta = moves_meta(
-        FrameFacts(
-            frame_ref=answer.ref,
-            rows=answer.result.rows,
-            move_facts=None,
-            kept_by_limit=answer.kept_by_limit,
-        ),
-        digest=unlabelled,
-    )
+    meta = moves_meta(FrameFacts(frame_ref=answer.ref, rows=answer.result.rows), digest=unlabelled)
     labels = await _read_labels(answer.cells)
     answer = answer.stating_one_year(labels)
     with stating_caveats() as caveats, listing(lists):

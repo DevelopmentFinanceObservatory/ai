@@ -130,10 +130,6 @@ class DerivedAnswer:
         rows = (cell for row in self.rows for cell in row.key)
         return [*one_year_cells(self.one_year_members), *named, *rows]
 
-    @property
-    def kept_by_limit(self) -> bool:
-        return isinstance(self.op_spec, RankOpSpec) and self.op_spec.limit is not None
-
     def read_version(self, dataset_id: str) -> str | None:
         """The version of `dataset_id` the result was built from, or the one the call read of a
         dataset whose steps the calculation holds."""

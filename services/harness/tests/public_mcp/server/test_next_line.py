@@ -15,7 +15,7 @@ import pytest
 from common.mcp.meta_keys import MOVES_META_KEY
 from common.moves import jev as jev_
 from common.moves.jev import JevSettings
-from common.moves.rules import NEXT_LINE_LOG, FrameMoves, Move, moves_taker
+from common.moves.rules import NEXT_LINE_LOG, FrameMoves, Move
 from common.service.call_limit import CallDeadline, use_call_deadline
 from common.service.logging import JSON_FIELDS
 from fastmcp import Client, FastMCP
@@ -23,7 +23,7 @@ from fastmcp.client.client import CallToolResult
 from fastmcp.server.middleware import CallNext, Middleware, MiddlewareContext
 from fastmcp.tools.base import ToolResult
 from harness.public_mcp.server import next_line
-from harness.public_mcp.server.next_line import NEXT_LINE_FAILED, NextLine, Offer, Projecting
+from harness.public_mcp.server.next_line import NEXT_LINE_FAILED, NextLine, Offer
 from mcp import types as mt
 from testkit.stub_transport import StubTransport
 
@@ -31,17 +31,10 @@ FRAME = {
     "spec_id": "spec_9f2e41a7c03b58d2a4c1f6b2e8d35790",
     "content_version": "cv_f4a81c22d9075e3ba61c2ee98f83b405",
 }
-FRAME_JSON = json.dumps(FRAME, separators=(",", ":"))
-RANK = {"frame_ref": FRAME, "rank_by": ["financingProvider"], "limit": 10}
-# The `_meta` entry a child writes (`common.moves.rules.moves_meta`): one complete rank and
-# two moves by name.
+# The `_meta` entry a child writes (`common.moves.rules.moves_meta`).
 MOVES = {
     "frame_ref": FRAME,
-    "moves": [
-        {"op": "rank", "arguments": RANK},
-        {"op": "compare", "arguments": None},
-        {"op": "filter", "arguments": None},
-    ],
+    "moves": [{"op": "filter"}, {"op": "write_component"}],
 }
 DIGEST = "Retrieved ODA from 30 donors to Kenya, 2015-2022."
 
@@ -52,13 +45,14 @@ async def _as_carried(carried: FrameMoves) -> Sequence[Move]:
 
 
 async def _renamed(carried: FrameMoves) -> Sequence[Move]:
-    """`rank` offered as `top_n`, `filter` as itself, and `compare` left out."""
-    names = {"rank": "top_n", "filter": "filter"}
-    return [
-        Move(move.verb, move.arguments, name=names[move.verb])
-        for move in carried.offered()
-        if move.verb in names
-    ]
+    """`filter` offered as itself and `write_component` as `chart`."""
+    names = {"filter": "filter", "write_component": "chart"}
+    return [Move(move.verb, name=names[move.verb]) for move in carried.offered()]
+
+
+async def _filter_alone(carried: FrameMoves) -> Sequence[Move]:
+    """`filter` offered, and every other move left out."""
+    return [move for move in carried.offered() if move.verb == "filter"]
 
 
 def _child(meta: Mapping[str, Any] | None = None, *, error: bool = False) -> FastMCP:
@@ -105,13 +99,17 @@ def _text(result: Any) -> str:
     return block.text
 
 
-async def test_the_line_offers_the_moves_its_offer_projects_and_drops_them_from_meta() -> None:
-    result = await _call(_parent(_child(), _renamed))
+@pytest.mark.parametrize(
+    ("offer", "line"),
+    [(_renamed, "Next: filter, chart"), (_filter_alone, "Next: filter")],
+    ids=["renamed", "one-left-out"],
+)
+async def test_the_line_offers_the_moves_its_offer_projects_and_drops_them_from_meta(
+    offer: Offer, line: str
+) -> None:
+    result = await _call(_parent(_child(), offer))
 
-    assert _text(result) == (
-        f"{DIGEST}\n\nNext: top_n(frame_ref={FRAME_JSON}, "
-        'rank_by=["financingProvider"], limit=10) · also: filter'
-    )
+    assert _text(result) == f"{DIGEST}\n\n{line}"
     assert _carried(result) == {"org.one.dfo/other": 1}
 
 
@@ -120,7 +118,7 @@ async def test_the_line_follows_jevs_order_and_logs_the_mcp_fields(
 ) -> None:
     def jev(request: httpx2.Request) -> httpx2.Response:
         questions = json.loads(request.content)["questions"]
-        scores = {"filter": 0.9, "rank": 0.4, "compare": 0.1}
+        scores = {"filter": 0.4, "write_component": 0.9}
         return httpx2.Response(
             200, json={"answers": {verb: {"noul": scores[verb]} for verb in questions}}
         )
@@ -129,13 +127,35 @@ async def test_the_line_follows_jevs_order_and_logs_the_mcp_fields(
     with caplog.at_level(logging.INFO, logger=jev_.logger.name):
         result = await _call(_parent(_child(), _renamed), goal="top donors")
 
-    assert _text(result).endswith(
-        f'Next: filter · top_n(frame_ref={FRAME_JSON}, rank_by=["financingProvider"], limit=10)'
-    )
+    assert _text(result) == f"{DIGEST}\n\nNext: chart, filter"
     [record] = [r for r in caplog.records if r.getMessage() == NEXT_LINE_LOG]
     fields = getattr(record, JSON_FIELDS)
     assert (fields["tool"], fields["tier"], fields["top_score"]) == ("frame", 2, 0.9)
     assert not {"surface", "offered", "scores"} & fields.keys()
+
+
+@pytest.mark.parametrize(
+    ("digest", "read"),
+    [({}, DIGEST), ({"digest": "label-free"}, "label-free")],
+    ids=["the-results-text", "the-digest-carried"],
+)
+async def test_jev_reads_the_digest_carried_beside_the_moves_else_the_results_text(
+    monkeypatch: pytest.MonkeyPatch, digest: dict[str, str], read: str
+) -> None:
+    sent: list[str] = []
+
+    def jev(request: httpx2.Request) -> httpx2.Response:
+        body = json.loads(request.content)
+        sent.append(body["state"]["frame_digest"])
+        return httpx2.Response(
+            200, json={"answers": {verb: {"noul": 0.5} for verb in body["questions"]}}
+        )
+
+    _asking_jev(monkeypatch, StubTransport(jev, apis=None))
+    result = await _call(_parent(_child({**MOVES, **digest})), goal="top donors")
+
+    assert sent == [read]
+    assert _text(result) == f"{DIGEST}\n\nNext: filter, write_component"
 
 
 def _asking_jev(monkeypatch: pytest.MonkeyPatch, transport: httpx2.MockTransport) -> None:
@@ -227,100 +247,3 @@ async def test_a_refusal_carrying_moves_gets_no_line_and_loses_them() -> None:
     assert result.is_error
     assert _text(result) == DIGEST
     assert _carried(result) == {"org.one.dfo/other": 1}
-
-
-async def test_only_a_call_entering_a_mounted_child_takes_its_moves_early(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """A child called through the parent's mount hands its moves over before it returns,
-    and Jev reads the digest it hands over. A child a parent's own tool calls, as
-    `run_steps` calls its steps, finds no taker, so it starts no line of that call."""
-    sent: list[str] = []
-
-    def jev(request: httpx2.Request) -> httpx2.Response:
-        body = json.loads(request.content)
-        sent.append(body["state"]["frame_digest"])
-        return httpx2.Response(
-            200, json={"answers": {verb: {"noul": 0.5} for verb in body["questions"]}}
-        )
-
-    _asking_jev(monkeypatch, StubTransport(jev, apis=None))
-    takers: list[bool] = []
-    child = FastMCP("child")
-
-    @child.tool
-    async def frame(goal: str | None = None) -> ToolResult:
-        carried = {MOVES_META_KEY: {**MOVES, "digest": "label-free"}}
-        taker = moves_taker()
-        takers.append(taker is not None)
-        if taker is not None:
-            await taker.take(carried)
-            # The exchange started before the child returns.
-            assert jev_._exchanges
-        return ToolResult(content=DIGEST, meta=carried)
-
-    parent = _parent(child)
-
-    @parent.tool
-    async def own(goal: str | None = None) -> ToolResult:
-        await child.call_tool("frame", {})
-        return ToolResult(content="Ran one step.")
-
-    async with Client(parent) as client:
-        mounted = await client.call_tool("frame", {"goal": "top donors"})
-        await client.call_tool("own", {"goal": "top donors"})
-
-    assert takers == [True, False]
-    assert sent == ["label-free"]
-    assert _text(mounted).startswith(f"{DIGEST}\n\nNext: ")
-
-
-class _Reading:
-    """A `Projecting` offer whose read waits for `release`: Jev's moves are the moves by
-    name, and the line's are the complete rank as `top_n` once the read ends."""
-
-    def __init__(self) -> None:
-        self.release = asyncio.Event()
-        self.read: asyncio.Task[Any] | None = None
-
-    async def offer(self, carried: FrameMoves) -> Projecting:
-        named = [Move(move.verb) for move in carried.offered()]
-
-        async def projected() -> list[Move]:
-            await self.release.wait()
-            return [Move("rank", {"by": "donor"}, name="top_n"), *named[1:]]
-
-        self.read = asyncio.create_task(projected())
-        return Projecting(asked=named, projected=self.read)
-
-
-@pytest.mark.parametrize("error", [False, True], ids=["answers", "errs"])
-async def test_a_reading_offer_starts_its_read_before_the_child_returns(error: bool) -> None:
-    """A child hands its moves over before it returns though no goal asks Jev, so the
-    offer's read runs while the child finishes. The line offers what
-    the read projects; a call that errs stops the read."""
-    reading = _Reading()
-    child = FastMCP("child")
-
-    @child.tool
-    async def frame() -> ToolResult:
-        carried = {MOVES_META_KEY: {**MOVES, "digest": "label-free"}}
-        taker = moves_taker()
-        assert taker is not None
-        await taker.take(carried)
-        assert reading.read is not None and not reading.read.done()
-        if not error:
-            reading.release.set()
-        return ToolResult(content=DIGEST, meta=carried, is_error=error)
-
-    parent = FastMCP("parent")
-    parent.mount(child)
-    parent.add_middleware(NextLine(offer=reading.offer))
-    result = await _call(parent)
-
-    assert reading.read is not None
-    if error:
-        assert result.is_error
-        assert reading.read.cancelled()
-    else:
-        assert _text(result) == (f'{DIGEST}\n\nNext: top_n(by="donor") · also: compare, filter')

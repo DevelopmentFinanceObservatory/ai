@@ -38,9 +38,8 @@ step starts after the call has ended.
 
 `render_plan` writes the answer: a block per returned step that ran, `[id]`, its
 digest, the frame it returned and the `Next:` line of that frame when the plan runs
-with a `StepLine` (one line, and one Jev exchange, per returned frame, the facts reads
-behind them shared and bounded by `plan_reads`). A plan that names no `return` also
-prints the whole digest of every step no other step reads (`answer_steps`), since such
+with a `StepLine` (one line, and one Jev exchange, per returned frame). A plan that names
+no `return` also prints the whole digest of every step no other step reads (`answer_steps`), since such
 a step's result reaches the caller through this text alone: a ranking the caller asked
 for is its ranking, not its first line. Only the last step's frame gets a `Next:`
 line, so the Jev exchanges stay one per plan. A step another step reads feeds that
@@ -93,11 +92,10 @@ import asyncio
 import logging
 from collections.abc import Awaitable, Callable, Collection, Coroutine, Mapping, Sequence
 from contextvars import ContextVar
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Any, Literal, override
 
 from analysis_mcp.digest.shared import LEAD_CHARS
-from common.apis.move_facts import MoveFacts
 from common.materialisation.records.record_verdict import RecordVerdict
 from common.mcp.frame_line import frame_line
 from common.mcp.meta_keys import COMPONENT_META_KEY, RESULT_CAVEATS_META_KEY, STEPS_META_KEY
@@ -220,79 +218,30 @@ class FrameNotHeld:
 
 @dataclass(frozen=True, slots=True)
 class VersionFrame:
-    """The frame holds a `/v2` dataset version, a derived dataset's included. dfo-apis states
-    no move facts over one and judges each calculation when it is asked for it."""
+    """The frame holds a `/v2` dataset version, a derived dataset's included. dfo-apis
+    judges each calculation when it is asked for it."""
 
 
-# What a read of the move facts over the frame a pair names finds: the facts, the verdict of a
-# `spec_` frame's record read that refuses before any facts are read, `FrameNotHeld` or
-# `VersionFrame`.
-type StatedFacts = MoveFacts | RecordVerdict | FrameNotHeld | VersionFrame
+# What the pair of a frame a macro reads names: the refusing verdict of a `spec_` frame's
+# record read, `FrameNotHeld` or `VersionFrame`.
+type FrameState = RecordVerdict | FrameNotHeld | VersionFrame
 
-# Reads them, `None` when unknown. The macros and `chart` both read them through
-# `harness.public_mcp.tools.steps.macros.stated_facts`.
-type FactsOf = Callable[[Mapping[str, str]], Awaitable[StatedFacts | None]]
+# Reads it, `None` for a frame an earlier step of the plan made for which no version was
+# read. The macros read it through `harness.public_mcp.tools.steps.macros.frame_state`.
+type StateOf = Callable[[Mapping[str, str]], Awaitable[FrameState | None]]
 
-# The move facts each step of the plan running now stated over the frame it produced,
-# by that frame's pair (`step_facts`), `None` outside a plan.
-_STEP_FACTS: ContextVar[dict[tuple[str, str], MoveFacts | None] | None] = ContextVar(
-    "run_steps_step_facts", default=None
+# The pair of each frame a step of the plan running now produced (`made_by_step`), `None`
+# outside a plan.
+_STEP_FRAMES: ContextVar[set[tuple[str, str]] | None] = ContextVar(
+    "run_steps_step_frames", default=None
 )
 
 
-@dataclass(frozen=True, slots=True)
-class HeldFacts:
-    """The move facts the step that produced a frame stated over it, `None` when it
-    stated none."""
-
-    facts: MoveFacts | None
-
-
-def step_facts(frame: Mapping[str, str]) -> HeldFacts | None:
-    """The move facts an earlier step of the plan running now stated over the frame
-    `frame` names (`OpResult.facts`), `None` outside a plan or for a frame no step of it
-    produced. A step's op reads them in place of asking dfo-apis, a step that stated
-    none included."""
-    held = _STEP_FACTS.get()
+def made_by_step(frame: Mapping[str, str]) -> bool:
+    """Whether a step of the plan running now produced the frame `frame` names."""
+    held = _STEP_FRAMES.get()
     pair = (frame.get("spec_id", ""), frame.get("content_version", ""))
-    if held is None or pair not in held:
-        return None
-    return HeldFacts(held[pair])
-
-
-@dataclass
-class _LineReads:
-    """The move-facts reads the `Next:` lines of one plan's returned frames share: one
-    per frame, at most `CONCURRENCY` at once, as the plan's admission allows."""
-
-    gate: asyncio.Semaphore = field(default_factory=lambda: asyncio.Semaphore(CONCURRENCY))
-    reads: dict[tuple[str, str], asyncio.Task[StatedFacts | None]] = field(default_factory=dict)
-
-
-# The reads of the plan whose `Next:` lines are being rendered (`next_lines`).
-_LINE_READS: ContextVar[_LineReads | None] = ContextVar("run_steps_line_reads", default=None)
-
-
-def plan_reads(facts_of: FactsOf) -> FactsOf:
-    """`facts_of`, read once per frame and at most `CONCURRENCY` at once while
-    `next_lines` renders one plan's lines, and as it is otherwise. A line that stops
-    waiting leaves the read to the others that wait on it."""
-
-    async def read(frame: Mapping[str, str]) -> StatedFacts | None:
-        shared = _LINE_READS.get()
-        if shared is None:
-            return await facts_of(frame)
-        pair = (frame.get("spec_id", ""), frame.get("content_version", ""))
-        if pair not in shared.reads:
-
-            async def bounded() -> StatedFacts | None:
-                async with shared.gate:
-                    return await facts_of(frame)
-
-            shared.reads[pair] = asyncio.ensure_future(bounded())
-        return await asyncio.shield(shared.reads[pair])
-
-    return read
+    return held is not None and pair in held
 
 
 type CatalogueSource = Callable[[], Awaitable[Catalogue]]
@@ -396,11 +345,10 @@ async def run_plan(
     """Run `plan`'s steps, each once every step it reads has ended, at most
     `concurrency` at once, until `deadline`. A step still waiting at the deadline, or
     still running then, ends `not_run`. A cancelled run cancels every step and waits
-    for them before the cancellation goes on. The move facts a step's result states over its
-    frame, `None` when it states none, are held for the later steps' ops
-    (`step_facts`)."""
+    for them before the cancellation goes on. The pair of each frame a step produces is
+    held for the later steps' ops (`made_by_step`)."""
     results = {s["id"]: StepResult(id=s["id"], op=s["op"]) for s in plan.steps}
-    held: dict[tuple[str, str], MoveFacts | None] = {}
+    held: set[tuple[str, str]] = set()
     ended = {s["id"]: asyncio.Event() for s in plan.steps}
     gate = asyncio.Semaphore(concurrency)
 
@@ -435,7 +383,7 @@ async def run_plan(
             result.state = "ok" if outcome.ok else "refused"
             if outcome.ok and outcome.frame_ref is not None:
                 frame = outcome.frame_ref
-                held[(frame["spec_id"], frame["content_version"])] = outcome.facts
+                held.add((frame["spec_id"], frame["content_version"]))
         except Exception:
             log_unexpected_error(logger, f"run_steps: step {result.id}")
             result.result = refused_op(
@@ -450,11 +398,11 @@ async def run_plan(
             ended[step["id"]].set()
 
     # Each step's task copies the context it is created in, so every step reads `held`.
-    token = _STEP_FACTS.set(held)
+    token = _STEP_FRAMES.set(held)
     try:
         pending = {asyncio.create_task(run_step(i)) for i in range(len(plan.steps))}
     finally:
-        _STEP_FACTS.reset(token)
+        _STEP_FRAMES.reset(token)
     try:
         while pending and (remaining := deadline.remaining()) > 0:
             _, pending = await asyncio.wait(
@@ -793,22 +741,12 @@ async def next_lines(
     plan: Plan, results: Sequence[StepResult], *, line: StepLine, goal: object
 ) -> dict[str, str]:
     """The `Next:` line of each returned step's frame, by step id, all rendered at
-    once, so Jev runs once per returned frame and the lines wait for it together. The
-    facts reads the lines make through `plan_reads` are shared and bounded for the
-    plan, and none outlives this call."""
-    shared = _LineReads()
-    token = _LINE_READS.set(shared)
-    try:
-        async with asyncio.TaskGroup() as group:
-            tasks = {
-                step: group.create_task(line(outcome.meta, goal, outcome.text))
-                for step, outcome in _returned(plan.returns, results)
-            }
-    finally:
-        _LINE_READS.reset(token)
-        for read in shared.reads.values():
-            read.cancel()
-        await asyncio.gather(*shared.reads.values(), return_exceptions=True)
+    once, so Jev runs once per returned frame and the lines wait for it together."""
+    async with asyncio.TaskGroup() as group:
+        tasks = {
+            step: group.create_task(line(outcome.meta, goal, outcome.text))
+            for step, outcome in _returned(plan.returns, results)
+        }
     return {step: rendered for step, task in tasks.items() if (rendered := task.result())}
 
 

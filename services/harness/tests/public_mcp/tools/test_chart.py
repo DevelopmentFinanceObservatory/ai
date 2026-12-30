@@ -451,7 +451,7 @@ class _CountedSnapshot:
         pass
 
 
-async def test_a_line_chart_reads_its_frames_verdict_and_no_move_facts() -> None:
+async def test_a_line_chart_reads_its_frames_verdict_and_no_snapshot() -> None:
     """A trend under its cap reads the frame's mint record for its verdict and no snapshot
     manifest."""
     store = InMemoryMaterialisationStore()
