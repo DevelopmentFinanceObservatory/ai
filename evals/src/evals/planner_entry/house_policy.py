@@ -35,11 +35,13 @@ source, so a choice on an axis it cannot read is never passed unseen.
 from __future__ import annotations
 
 import json
+import os
 import re
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
+from common.apis.auth import apis_auth_provider
 from common.apis.client import LiveApisClient
 from common.mcp.meta_keys import SEARCH_ANSWER_META_KEY
 from data_mcp.upstream.nodes import NodeOutcome
@@ -122,7 +124,11 @@ async def read_texts(texts: Sequence[str], *, base_url: str) -> Texts:
         common.apis.errors.LiveApisError: The reader refused the call or answered
             outside its contract.
     """
-    async with LiveApisClient(base_url=base_url) as client:
+    async with LiveApisClient(
+        base_url=base_url,
+        datasets_principal=os.environ.get("DATASETS_FIRST_PARTY_PRINCIPAL"),
+        auth=apis_auth_provider(base_url=base_url),
+    ) as client:
         readings = await client.read_stated_scopes(texts=list(texts))
     return Texts(
         words=tuple(_normal(text) for text in texts),

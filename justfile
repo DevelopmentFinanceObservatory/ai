@@ -170,8 +170,8 @@ env:
     resolve LANGFUSE_SECRET_KEY dfo-dev-langfuse-secret-key  optional
     resolve STUDIO_API_TOKEN    dfo-dev-studio-api-token     optional "studio auth stays open to any non-empty token until it is set"
     resolve MCP_API_TOKEN       dfo-dev-mcp-api-token        optional "the harness mints a per-process token and every external MCP client gets a 401"
-    resolve DATASETS_FIRST_PARTY_PRINCIPAL dfo-dev-datasets-first-party-principal optional "the harness refuses to start until it is set"
-    resolve LIVE_REFRESH_PRINCIPAL dfo-dev-live-refresh-principal optional "dfo-apis' /internal/ reads are refused until it is set"
+    resolve DATASETS_FIRST_PARTY_PRINCIPAL dfo-dev-datasets-first-party-principal optional "the harness refuses to start until it or APIS_SERVICE_ACCOUNT is set"
+    resolve LIVE_REFRESH_PRINCIPAL dfo-dev-live-refresh-principal optional "the harness refuses to start until it or APIS_SERVICE_ACCOUNT is set"
     echo ""
     echo "$TARGET is ready. Run 'just dev' to start the harness."
 
@@ -425,7 +425,7 @@ eval-planner-entry-validate *args:
 eval-planner-entry-calculations:
     uv run --package evals python -m evals.planner_entry.plan_calculations
 
-# Needs a v2 API at DFO_APIS_URL and LIVE_REFRESH_PRINCIPAL in the environment file.
+# Needs a v2 API at DFO_APIS_URL and LIVE_REFRESH_PRINCIPAL or APIS_SERVICE_ACCOUNT in the environment file.
 # Record search and skill answers for planner-entry tasks lacking a current recording
 eval-planner-entry-record *args: _check-env _check-apis
     DFO_APIS_URL={{DFO_APIS_URL}} uv run --env-file {{ENV_FILE}} --package evals \

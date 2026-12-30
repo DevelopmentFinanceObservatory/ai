@@ -12,6 +12,7 @@ from types import SimpleNamespace
 
 import httpx2
 import pytest
+import requests
 from common.apis.auth import (
     ACCESS_ID_HEADER,
     ACCESS_SECRET_HEADER,
@@ -273,7 +274,9 @@ async def test_off_cloud_run_a_named_account_is_impersonated(
 
 
 @pytest.mark.parametrize(
-    "answer", [RefreshError("not allowed"), "no jwt"], ids=["refused", "malformed"]
+    "answer",
+    [RefreshError("not allowed"), requests.ConnectionError("reset"), "no jwt"],
+    ids=["refused", "unreachable", "malformed"],
 )
 @pytest.mark.usefixtures("_off_cloud_run")
 async def test_an_account_that_cannot_be_impersonated_is_an_auth_error(

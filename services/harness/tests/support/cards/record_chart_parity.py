@@ -38,6 +38,8 @@ import sys
 import urllib.request
 from pathlib import Path
 
+from common.apis.auth import mints_tokens
+
 # The secrets the recorded requests carry (`chart_parity.PRINCIPALS`).
 _PRINCIPALS = ("LIVE_REFRESH_PRINCIPAL", "DFO_CALLER_PRINCIPAL")
 _TESTS = Path(__file__).resolve().parents[2]
@@ -75,7 +77,11 @@ def main() -> int:
     origin = args.origin.rstrip("/")
     if not origin:
         parser.error("--origin is empty; name the dfo-apis to record from and write to")
-    if missing := [name for name in _PRINCIPALS if not os.environ.get(name)]:
+    if missing := [
+        name
+        for name in _PRINCIPALS
+        if not os.environ.get(name) and not (name == "LIVE_REFRESH_PRINCIPAL" and mints_tokens())
+    ]:
         parser.error(f"set {' and '.join(missing)} to the values of the dfo-apis at {origin}")
     into = args.into.resolve()
     with urllib.request.urlopen(f"{origin}/docs", timeout=10) as answer:

@@ -335,18 +335,16 @@ class Surfaces:
 
 
 # The secrets the servers' requests carry, each read from the environment by a recording,
-# which refuses without one, and given a stand-in by a replay, which sends nothing.
+# which refuses without one it needs (`record_chart_parity`), and given a stand-in by a replay, which sends nothing.
 PRINCIPALS = ("LIVE_REFRESH_PRINCIPAL", "DFO_CALLER_PRINCIPAL")
 
 
 def deployed_environment(platform: Platform) -> dict[str, str]:
-    """The variables both surfaces' servers read as deployed: `PRINCIPALS`, the environment's own while `platform` records.
-
-    Raises:
-        KeyError: `platform` records and the environment lacks a principal.
-    """
+    """The variables both surfaces' servers read as deployed: `PRINCIPALS`, the environment's own while `platform` records."""
     return {
-        name: os.environ[name] if platform.record else f"test-{name.lower()}" for name in PRINCIPALS
+        # The servers read a blank one as unset, and refuse it unless a token stands in.
+        name: os.environ.get(name, "") if platform.record else f"test-{name.lower()}"
+        for name in PRINCIPALS
     }
 
 

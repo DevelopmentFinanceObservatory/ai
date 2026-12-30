@@ -45,6 +45,7 @@ from urllib.parse import urlsplit
 
 import google.auth
 import httpx2
+import requests
 from google.auth.exceptions import GoogleAuthError
 from google.auth.impersonated_credentials import Credentials, IDTokenCredentials
 from google.auth.transport.requests import Request
@@ -198,7 +199,9 @@ class ImpersonatedTokenProvider(IdTokenProvider):
     async def _mint(self) -> tuple[str, float]:
         try:
             token = await asyncio.to_thread(self._impersonated)
-        except GoogleAuthError as exc:
+        # google-auth leaves a failed connection, a timeout and a body that is no JSON
+        # as the exceptions of `requests`.
+        except (GoogleAuthError, requests.RequestException) as exc:
             logger.error("Minting an ID token of %s failed: %s", self._service_account, exc)
             raise ApisAuthError(
                 f"no ID token of the service account APIS_SERVICE_ACCOUNT names: "
@@ -330,9 +333,9 @@ def apis_auth_provider(*, base_url: str) -> AuthProvider:
             raise ValueError(
                 "APIS_SERVICE_ACCOUNT needs APIS_ID_TOKEN_AUDIENCE, dfo-apis' run.app origin"
             )
-        return ImpersonatedTokenProvider(
-            audience=_audience(base_url, public=False), service_account=account
-        )
+        audience = _audience(base_url, public=False)
+        logger.info("Calls to dfo-apis carry an ID token of %s for %s", account, audience)
+        return ImpersonatedTokenProvider(audience=audience, service_account=account)
     public = _public_address()
     minted = IdTokenProvider(audience=_audience(base_url, public=public))
     access = _access_headers(public=public)

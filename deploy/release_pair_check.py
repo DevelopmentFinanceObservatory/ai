@@ -701,10 +701,10 @@ def start_harness(
             f"{env_file} sets no DFO_CALLER_PRINCIPAL, which the harness needs to start; "
             "run `just env` to fill it from Secret Manager"
         )
-    if not env.get("LIVE_REFRESH_PRINCIPAL"):
+    if not (env.get("LIVE_REFRESH_PRINCIPAL") or env.get("APIS_SERVICE_ACCOUNT")):
         raise SetupError(
-            f"{env_file} sets no LIVE_REFRESH_PRINCIPAL, which the harness needs to start; "
-            "run `just env` to fill it from Secret Manager"
+            f"{env_file} sets neither LIVE_REFRESH_PRINCIPAL nor APIS_SERVICE_ACCOUNT, and the "
+            "harness needs one to start; run `just env` to fill the first from Secret Manager"
         )
     env |= {
         "PORT": str(port),

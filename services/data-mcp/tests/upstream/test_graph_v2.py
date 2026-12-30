@@ -219,7 +219,8 @@ async def test_a_typed_read_with_no_principal_is_refused_before_it_is_sent(
     assert "PRINCIPAL" not in refusal.message
 
 
-async def test_a_typed_read_carries_the_workloads_token_as_proof() -> None:
+@pytest.mark.parametrize("principal", [_PRINCIPAL, None])
+async def test_a_typed_read_carries_the_workloads_token_as_proof(principal: str | None) -> None:
     sent: list[httpx2.Request] = []
 
     async def auth() -> dict[str, str]:
@@ -234,14 +235,13 @@ async def test_a_typed_read_carries_the_workloads_token_as_proof() -> None:
     async with UpstreamClient(
         settings=_TYPED, auth=auth, transport=StubTransport(reply, apis=_TYPED.dfo_apis_url)
     ) as client:
+        client._live_refresh_principal = principal
         await client.request("GET", TYPED_NAMES, route=TYPED_NAMES, params={"name": "Kenya"})
         with pytest.raises(UpstreamError):
             await client.request("GET", NODE, route=NODE, params={"id": "country/KEN"})
     typed, public = sent[:2]
-    assert (typed.headers[SERVICE_TOKEN_HEADER], typed.headers["x-dfo-principal"]) == (
-        "a.b.c",
-        _PRINCIPAL,
-    )
+    assert typed.headers[SERVICE_TOKEN_HEADER] == "a.b.c"
+    assert typed.headers.get("x-dfo-principal") == principal
     assert SERVICE_TOKEN_HEADER not in public.headers
 
 

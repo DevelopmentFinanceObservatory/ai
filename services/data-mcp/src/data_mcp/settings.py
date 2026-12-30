@@ -111,8 +111,9 @@ class Settings(FrameServiceSettings):
     `live_refresh_principal` (`LIVE_REFRESH_PRINCIPAL`) is the Datasets principal proof
     holding the `refresh` grant, the one the harness process presents to apis' refresh and
     render routes. Every `/internal/` call carries it, the typed graph reads among them
-    (`common.apis.client.live_refresh_headers`). An unset or blank
-    value fails Settings construction, and so startup.
+    (`common.apis.client.live_refresh_headers`). Unset or blank,
+    Settings construction, and so startup, fails unless the process mints an ID token
+    (`common.apis.auth.mints_tokens`).
     """
 
     dfo_apis_url: str = "http://localhost:8083"
