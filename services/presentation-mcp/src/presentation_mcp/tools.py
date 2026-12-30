@@ -316,7 +316,7 @@ async def _component_reply(
     A successful reply's `resolved_payload` leaves the payload and rides in
     `_meta` under `RESOLVED_PAYLOAD_META_KEY`. A write reply's period members
     (`period_members`) ride in `_meta` under `PERIOD_META_KEY`; a read's body keeps
-    them. The rest of the payload, with a create's write token, rides in `_meta`
+    them. The rest of the payload, with a write token where the reply holds one, rides in `_meta`
     under `COMPONENT_REPLY_META_KEY` (`_write_result`). `content` is the projection
     `_projection` picks, when it picks one. An Apps client, one whose `views` is
     `DECLARED` or `UNKNOWN`, gets the envelope's Prefab shell in `_meta` under
@@ -581,9 +581,8 @@ async def write_component(
     """Write a component: one of the platform's six typed members, line_chart, stat_card, bar_chart, table, note_narration, or source_card.
 
     Omitting component_id creates a new component from a complete intent.
-    Passing component_id and write_token, which the component's create
-    returned, edits that component from intent as a patch holding only the
-    changed fields.
+    Passing component_id edits that component from intent as a patch
+    holding only the changed fields.
     An edit adds a revision. Earlier revisions stay stored, and
     describe_component reads one by its number.
 
@@ -593,12 +592,10 @@ async def write_component(
     whatever the intent sends.
 
     The component_id a reply returns is the only way back to that component.
-    A create's reply also returns a write_token, in its _meta beside the
-    component's stored intent and fact_summary. A revise needs the token,
-    and the component_id alone lets anyone read the component. Use the token
-    only in later tool calls and leave it out of replies to the user, since
-    anyone who sees it can revise the component. Mention the component_id
-    only when the user asks for it. Without the token, create a new
+    The component_id alone lets anyone read the component. Mention it only
+    when the user asks for it. Only a component with a legacy cmp_ id needs a
+    write_token to edit, the one its create returned: use it only in tool
+    calls and leave it out of replies to the user. Without it, create a new
     component; describe_component returns the old one's intent to start from.
 
     intent's frame_ref is the spec_id and content_version pair a data tool's

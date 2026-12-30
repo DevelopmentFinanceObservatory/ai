@@ -22,7 +22,6 @@ from common.apis.held_back import (
     HeldBack,
     ReportedShare,
     held_back_of,
-    reached_held_back,
     reaches_left_out,
 )
 from common.reading.periods import period_year
@@ -72,33 +71,6 @@ def pertinent(run: HeldBack, requested_window: object) -> bool:
     if first is None or last is None:
         return True
     return run.start_year <= last and run.end_year >= first
-
-
-def held_sentence(run: HeldBack) -> str:
-    """The one sentence a get_data reply says of `run`.
-
-    A drawn run reads as `served_note`. A left-out run states its years, the share of
-    the prior year a partial run holds so far, that it is left out, and how to
-    include it: a `scope.window` range ending in the run's last year plus an
-    `include` of its kind.
-    """
-    if run.served:
-        return served_note(run)
-    years = _years(run.start_year, run.end_year)
-    verb = "is" if run.start_year == run.end_year else "are"
-    if run.kind == "projected":
-        lead = (
-            f"{_capitalised(_source_name(run.source_name))} also publishes projections"
-            f" for {years}, which {verb} left out."
-        )
-    else:
-        share = run.reported_share
-        held = f": {_share_words(share)}" if share is not None else ""
-        lead = f"{years} {verb} partly reported{held}, and {verb} left out."
-    return (
-        f"{lead} To include it, set scope.window to a range ending {run.end_year}"
-        f' and add "include": ["{run.kind}"].'
-    )
 
 
 def served_note(run: HeldBack) -> str:
@@ -189,10 +161,9 @@ def held_back_fact(run: HeldBack) -> HeldFact:
     )
 
 
-def held_facts(manifest: Mapping[str, Any], *, every_run: bool = False) -> list[HeldFact]:
-    """One fact per run of a get_data `manifest`'s `coverage.held_back` that its window
-    reaches (`reached_held_back`, `held_back_fact`); with `every_run`, each run whatever
-    the window, for a card that decides reach against the window it draws (`reaches`).
+def _held_facts(manifest: Mapping[str, Any]) -> list[HeldFact]:
+    """One fact per run of a get_data `manifest`'s `coverage.held_back` (`held_back_fact`),
+    whatever its window: a card decides reach against the window it draws (`reaches`).
 
     A served run ends at the window's `end_year` where the window ends inside it
     (`_read_end`): a read of 2020 to 2027 serving IDS's 2026 to 2030 projections holds
@@ -202,12 +173,11 @@ def held_facts(manifest: Mapping[str, Any], *, every_run: bool = False) -> list[
     coverage = coverage if isinstance(coverage, Mapping) else {}
     definition = manifest.get("definition")
     label = definition.get("spec_id") if isinstance(definition, Mapping) else None
-    read = held_back_of if every_run else reached_held_back
     window = coverage.get("window")
     end = window.get("end_year") if isinstance(window, Mapping) else None
     return [
         held_back_fact(_read_end(run, end=end if isinstance(end, int) else None))
-        for run in read(coverage, label=str(label) if label else None)
+        for run in held_back_of(coverage, label=str(label) if label else None)
     ]
 
 
@@ -252,9 +222,7 @@ def held_runs(manifests: Iterable[Mapping[str, Any]]) -> list[HeldFact]:
     """Every partial or projected run the get_data `manifests` state, each once. A run
     keeps its own first year whatever window a card draws, a served run ends where its
     read ends, and a card decides which it reaches (`reaches`, `drawn_window`)."""
-    return merge_held(
-        fact for manifest in manifests for fact in held_facts(manifest, every_run=True)
-    )
+    return merge_held(fact for manifest in manifests for fact in _held_facts(manifest))
 
 
 def drawn_window(
@@ -353,36 +321,11 @@ def _period_share(period: Mapping[str, Any]) -> ReportedShare | None:
         return None
 
 
-def held_lines(manifests: Iterable[Mapping[str, Any]]) -> list[str]:
-    """One data line (`held_fact_line`) per run the `manifests` state that their windows
-    reach, each run once across them."""
-    facts = merge_held(fact for manifest in manifests for fact in held_facts(manifest))
-    return list(dict.fromkeys(fact.line for fact in facts))
-
-
 def holds_projections(manifest: Mapping[str, Any]) -> bool:
     """Whether a get_data `manifest` states a projected run, served or left out."""
     coverage = manifest.get("coverage")
     return isinstance(coverage, Mapping) and any(
         run.kind == "projected" for run in held_back_of(coverage)
-    )
-
-
-def include_hint(runs: Iterable[HeldBack]) -> str | None:
-    """The sentence telling a get_data caller how to be served the runs it was
-    not served, when the user's words license them. It asks for a
-    `scope.window` that is a range naming those years, with the `include`
-    member added, since a `latest` or open window cannot serve a partial or
-    projected year as the newest figure. `None` when every run was served or
-    there are none."""
-    kinds = sorted({run.kind for run in runs if not run.served})
-    if not kinds:
-        return None
-    listed = ", ".join(f'"{kind}"' for kind in kinds)
-    return (
-        "When the user names these years or asks about projections, get_data serves"
-        " them if its scope.window is a range naming those years and adds"
-        f' "include": [{listed}].'
     )
 
 

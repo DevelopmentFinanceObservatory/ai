@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import logging
 from collections.abc import Iterable, Mapping, Sequence
 from enum import StrEnum
 from typing import NamedTuple, cast
@@ -14,9 +13,6 @@ from pydantic import JsonValue
 
 from harness.plan.terms.parties import Party, flow_side, role_party
 from harness.plan.terms.workflow import OpenEntityAxis, ResolvedGroup, SelectedSource, nodes_held
-
-logger = logging.getLogger(__name__)
-
 
 ANSWER_ENTRY_KEY = "_answer_entry"
 """The block key `harness.plan.search.answer.entry_block` keeps the `/v2` part or
@@ -142,17 +138,6 @@ def block_wire_groups(
     )
 
 
-def readable_groups(block: Mapping[str, object]) -> tuple[ResolvedGroup, ...] | None:
-    """The named sets `block` states (`block_groups`), `None` with a warning logged
-    where they are not readable, as a set naming a class of party outside
-    `PartyClass`, for a caller that reads them and goes on without."""
-    try:
-        return block_groups(block)
-    except ValueError as exc:
-        logger.warning("named sets of %s are not readable: %s", block.get("spec_id"), exc)
-        return None
-
-
 # The role column a whole over every donor or recipient leaves open, by
 # `harness.plan.model.requirements.WholeOf.axis`. A part and its whole are checked for containment
 # on these columns alone (`parties_outside`).
@@ -172,7 +157,7 @@ class WholeSide(NamedTuple):
     `bound` are the parties it binds there, none where it leaves the column open.
     `group` is the named set Search states there (`ResolvedGroup`), `None` where it
     states none, and `readable` is false where it states one this release cannot
-    read (`readable_groups`).
+    read (`block_groups` raises).
     """
 
     bound: tuple[str, ...]

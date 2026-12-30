@@ -1,7 +1,7 @@
 """Run the ai commit prod serves against dev apis, and fail if any analysis call breaks.
 
     uv run --package harness python deploy/release_pair_check.py \
-        --expect-apis <apis release sha> [--ai-ref SHA] [--v2-presentation]
+        --expect-apis <apis release sha> [--ai-ref SHA]
 
 Run it before merging an apis release to main, once dev apis serves the release
 commit. Dev apis then serves the tree prod apis is about to get, and prod ai
@@ -17,8 +17,7 @@ The check:
    With `--ai-ref` the serving commits are printed beside it.
 2. Starts `gcloud run services proxy dfo-dev-apis` on a free port and prints
    the commit dev apis reports in the probe's `x-dfo-commit` header. The
-   probe uses `/api/presentation/release` by default and `/v2` with
-   `--v2-presentation`. It must return HTTP 200 with a full commit SHA. With
+   probe is `GET /v2`. It must return HTTP 200 with a full commit SHA. With
    `--expect-apis`, the commit must start with that sha.
 3. Runs a control: the same flow against the deployed dev ai service.
 4. Makes a detached worktree of the ai commit beside the other ai worktrees (a
@@ -118,8 +117,7 @@ PG_URL = "postgresql+asyncpg://postgres:postgres@127.0.0.1:{port}/{database}"
 
 CLIENT_NAME = "dfo-release-pair-check"
 # Readiness and build identity of the API behind the gcloud proxy.
-APIS_PROBE_PATH = "/api/presentation/release"
-V2_APIS_PROBE_PATH = "/v2"
+APIS_PROBE_PATH = "/v2"
 COMMIT_HEADER = "x-dfo-commit"
 _FULL_COMMIT = re.compile(r"[0-9a-f]{40}")
 PROXY_READY_S = 60.0
@@ -425,23 +423,23 @@ def start_server(
     return server
 
 
-def apis_build(apis_url: str, *, probe_path: str) -> str:
+def apis_build(apis_url: str) -> str:
     """Reads the full commit from the selected readiness probe."""
-    url = f"{apis_url}{probe_path}"
+    url = f"{apis_url}{APIS_PROBE_PATH}"
     try:
         response = httpx2.get(url, timeout=10.0, follow_redirects=False)
     except httpx2.HTTPError as exc:
         raise SetupError(
-            f"dev apis probe {probe_path} did not answer ({type(exc).__name__})"
+            f"dev apis probe {APIS_PROBE_PATH} did not answer ({type(exc).__name__})"
         ) from exc
     if response.status_code != 200:
-        raise SetupError(f"dev apis probe {probe_path} returned HTTP {response.status_code}")
+        raise SetupError(f"dev apis probe {APIS_PROBE_PATH} returned HTTP {response.status_code}")
     build = response.headers.get(COMMIT_HEADER)
     if build is None:
-        raise SetupError(f"dev apis probe {probe_path} is missing {COMMIT_HEADER}")
+        raise SetupError(f"dev apis probe {APIS_PROBE_PATH} is missing {COMMIT_HEADER}")
     if _FULL_COMMIT.fullmatch(build) is None:
         raise SetupError(
-            f"dev apis probe {probe_path} has invalid {COMMIT_HEADER} (expected a full SHA)"
+            f"dev apis probe {APIS_PROBE_PATH} has invalid {COMMIT_HEADER} (expected a full SHA)"
         )
     return build
 
@@ -478,9 +476,7 @@ def wait_ready(server: Server, url: str, *, timeout_s: float, ready: set[int]) -
     )
 
 
-def start_apis_proxy(
-    stack: contextlib.ExitStack, log_dir: Path, *, probe_path: str = APIS_PROBE_PATH
-) -> tuple[Server, str]:
+def start_apis_proxy(stack: contextlib.ExitStack, log_dir: Path) -> tuple[Server, str]:
     port = free_port()
     gcloud = shutil.which("gcloud")
     if gcloud is None:
@@ -502,7 +498,7 @@ def start_apis_proxy(
         env=dict(os.environ),
     )
     url = f"http://127.0.0.1:{port}"
-    wait_ready(server, f"{url}{probe_path}", timeout_s=PROXY_READY_S, ready={200})
+    wait_ready(server, f"{url}{APIS_PROBE_PATH}", timeout_s=PROXY_READY_S, ready={200})
     return server, url
 
 
@@ -694,23 +690,21 @@ def start_harness(
     database_url: str,
     token: str,
     log_dir: Path,
-    v2_presentation: bool = False,
 ) -> tuple[Server, str]:
     port = free_port()
     base = f"http://127.0.0.1:{port}"
     env = harness_env(env_file)
-    # The harness derives its chart write tokens from this secret and refuses to
-    # start without it, and apis refuses a principal it does not hold, so no
+    # The harness refuses to start without this secret, and apis refuses a principal it does not hold, so no
     # placeholder serves.
     if not env.get("DFO_CALLER_PRINCIPAL"):
         raise SetupError(
             f"{env_file} sets no DFO_CALLER_PRINCIPAL, which the harness needs to start; "
             "run `just env` to fill it from Secret Manager"
         )
-    if v2_presentation and not env.get("LIVE_REFRESH_PRINCIPAL"):
+    if not env.get("LIVE_REFRESH_PRINCIPAL"):
         raise SetupError(
-            f"{env_file} sets no LIVE_REFRESH_PRINCIPAL, which the harness needs to start "
-            "with --v2-presentation; run `just env` to fill it from Secret Manager"
+            f"{env_file} sets no LIVE_REFRESH_PRINCIPAL, which the harness needs to start; "
+            "run `just env` to fill it from Secret Manager"
         )
     env |= {
         "PORT": str(port),
@@ -719,9 +713,9 @@ def start_harness(
         "DATABASE_URL": database_url,
         "PRESENTATION_PUBLIC_URL": f"{base}/mcp/presentation",
         "MCP_API_TOKEN": token,
-        "V2_GRAPH_ENABLED": "true" if v2_presentation else "false",
-        "V2_PRESENTATION_ENABLED": "true" if v2_presentation else "false",
-        "V2_COMPONENTS_ENABLED": "true" if v2_presentation else "false",
+        "V2_GRAPH_ENABLED": "true",
+        "V2_PRESENTATION_ENABLED": "true",
+        "V2_COMPONENTS_ENABLED": "true",
     }
     # The harness refuses to start on a model it has no surface for, and the
     # .env names today's models. Public /mcp calls no model, so the commit's own
@@ -1116,12 +1110,6 @@ def _arguments() -> argparse.Namespace:
         metavar="SHA",
         help="the apis release commit; exit 2 unless dev apis reports a build starting with it",
     )
-    parser.add_argument(
-        "--v2-presentation",
-        action="store_true",
-        help="probe /v2 and enable v2 Presentation in the harness (requires the refresh grant); "
-        "an ai commit that reads /v2 alone needs it",
-    )
     return parser.parse_args()
 
 
@@ -1152,7 +1140,6 @@ def _pair_fault(
     proxy: Server,
     apis_url: str,
     forwarder: ApisForwarder,
-    probe_path: str = APIS_PROBE_PATH,
 ) -> Exception:
     """A pair-phase failure: exit 1, unless apis answered from another build or the
     proxy stopped answering."""
@@ -1160,7 +1147,7 @@ def _pair_fault(
         forwarder.check_faults()
     except SetupError as exc:
         return exc
-    if not _answers(f"{apis_url}{probe_path}"):
+    if not _answers(f"{apis_url}{APIS_PROBE_PATH}"):
         return SetupError(f"the dev apis proxy stopped answering; log tail:\n{proxy.tail()}")
     return PairBrokenError(message)
 
@@ -1199,10 +1186,9 @@ def check(arguments: argparse.Namespace) -> int:
     run_dir = Path(tempfile.mkdtemp(prefix="release-pair-check-"))
     _say(f"transcripts and logs: {run_dir}")
 
-    probe_path = V2_APIS_PROBE_PATH if arguments.v2_presentation else APIS_PROBE_PATH
     with contextlib.ExitStack() as stack:
-        proxy, apis_url = start_apis_proxy(stack, run_dir, probe_path=probe_path)
-        build = apis_build(apis_url, probe_path=probe_path)
+        proxy, apis_url = start_apis_proxy(stack, run_dir)
+        build = apis_build(apis_url)
         _say(f"dev apis build reached: {build}")
         _check_apis_build(build, arguments.expect_apis)
 
@@ -1241,7 +1227,6 @@ def check(arguments: argparse.Namespace) -> int:
                 database_url=database,
                 token=token,
                 log_dir=run_dir,
-                v2_presentation=arguments.v2_presentation,
             )
         except SetupError as exc:
             if "bucket" in str(exc).lower():
@@ -1253,7 +1238,6 @@ def check(arguments: argparse.Namespace) -> int:
                 proxy=proxy,
                 apis_url=apis_url,
                 forwarder=forwarder,
-                probe_path=probe_path,
             ) from exc
         try:
             pair = asyncio.run(
@@ -1273,7 +1257,6 @@ def check(arguments: argparse.Namespace) -> int:
                 proxy=proxy,
                 apis_url=apis_url,
                 forwarder=forwarder,
-                probe_path=probe_path,
             ) from exc
         if not pair.ok:
             print_table(pair)
@@ -1285,7 +1268,6 @@ def check(arguments: argparse.Namespace) -> int:
                 proxy=proxy,
                 apis_url=apis_url,
                 forwarder=forwarder,
-                probe_path=probe_path,
             )
         forwarder.verdict()
         routes = ", ".join(f"{route} x{n}" for route, n in sorted(forwarder.routes.items()))

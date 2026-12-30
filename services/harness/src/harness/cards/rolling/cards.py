@@ -10,9 +10,6 @@ periods and the window of its single source. The read uses recorded versions of 
 A locally stored rendering resolves first to the version its trace names, and the card
 keeps the original frame reference. Admission reads this proof afresh for each write.
 
-A card drawing other series has another latest period, so it is told to compute the frame
-anew.
-
 `RollingCards.admit` applies the rules to one `write_component` call.
 `harness.studio.clients.executor.McpExecutor` runs it on every write, the one
 call every card passes through: the orchestrator's `make_charts` and the Edit

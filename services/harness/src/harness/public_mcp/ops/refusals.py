@@ -1112,7 +1112,6 @@ def public_message(
 RESERVED = frozenset({"tool", "op", "accepted", "argument", "verb", "cause", "step", "problems"})
 _FRACTION = unit_reading(RELATIVE_CHANGE_UNIT)
 _TOKEN = re.compile(r"^[a-z][a-z0-9_]*$")
-# A platform limit's name, such as `MAX_TABLE_ROWS`.
 
 
 @dataclass(frozen=True, kw_only=True)

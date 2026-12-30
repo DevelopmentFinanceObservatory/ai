@@ -53,7 +53,7 @@ from harness.plan.search.envelope import ANSWER_ENTRY_KEY, source_from_spec_bloc
 from harness.plan.search.families import count
 from harness.plan.search.groups import (
     WHOLE_COLUMNS,
-    readable_groups,
+    block_groups,
 )
 from harness.plan.search.scope_choices import PLANNER_AXES_BLOCK_KEY, option_axis
 from harness.plan.state.plan_slots import (
@@ -906,14 +906,17 @@ def _set_label(block: Mapping[str, Any], column: str) -> str | None:
     """The label of the named set `block` binds on `column`: a version 1 block's own
     (`resolved.entity_groups`), read as it stands, since a set naming a class of party
     this release does not know is still posted by its label; else the sets a `/v2`
-    block states (`readable_groups`). `None` where it binds none there."""
+    block states (`block_groups`). `None` where it binds none there, or states one this
+    release cannot read."""
     if version_1.is_block(block):
         groups = (block.get("resolved") or {}).get("entity_groups") or {}
         label = (groups.get(column) or {}).get("label")
         return label if isinstance(label, str) else None
-    return next(
-        (group.label for group in readable_groups(block) or () if group.role == column), None
-    )
+    try:
+        groups = block_groups(block)
+    except ValueError:
+        return None
+    return next((group.label for group in groups if group.role == column), None)
 
 
 @asynccontextmanager

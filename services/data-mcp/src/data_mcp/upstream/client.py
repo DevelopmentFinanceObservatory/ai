@@ -138,9 +138,6 @@ _V2_RETRIED_STATUSES = frozenset({502, 503, 504})
 # Bounds what is kept on the error, not what is parsed.
 _ERROR_BODY_CAP_BYTES = 64 * 1024
 
-# The six fields `UpstreamError.__init__` already reads off a problem, plus
-# RFC 9457's other core members (`type`, `status`, `instance`), so nothing
-# from the problem document lands twice under two different names.
 # The probe runs after the retry loop, outside `upstream_retry_budget_s`, so
 # it carries a timeout of its own, clipped to a caller's deadline.
 _PROBE_TIMEOUT_S = 5.0

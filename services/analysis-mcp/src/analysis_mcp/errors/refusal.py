@@ -9,18 +9,10 @@ and a code or cause it does not know refuses `upstream_error` naming it in `upst
 The factories below are the refusals this service raises before a calculation is sent, or
 words in the terms of its tools.
 
-- `role_ambiguous` for a `place_level` whose column the call's keys did not settle:
-  `fix["available"]` lists the frame's `{role}_type` columns, and `fix["retry_without"]` the
-  argument to leave out, since sending it again repeats the refused step.
-- `cross_frame_unit_mismatch` for a share whose sides have two units: `fix["operation"]` is
-  `quotient`, the form that divides across units.
 - `frame_not_held` for a pair the store and dfo-apis hold nothing under, and
   `frame_ref_incomplete` for an id other than a `spec_` one given with no `content_version`.
 - `frame_integrity_failed` for a stored object that is not what was written. The same
   reference reaches the same object, so the fix is a fresh result.
-- `place_levels_mixed` for a frame whose places share no level of
-  `dfo_analysis_engine.vocabulary.place_type.PLACE_LEVELS`, or that pools a flow side's totals
-  with its members. `fix["place_level"]` names a level some of the places sit at.
 - `rolling_anchor_unresolved` for a relative year over data whose latest year is not
   established. It asks for fixed years.
 - `rendering_not_recorded` for a frame fetched with an option no calculation reads.

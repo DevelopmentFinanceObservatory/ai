@@ -185,7 +185,7 @@ class Settings(BaseServiceSettings):
     and the work queued on the event loop.
 
     `live_refresh_principal` (`LIVE_REFRESH_PRINCIPAL`) is the
-    principal this service presents to apis' frame refresh and `/internal/` routes. It
+    principal this service presents to apis' `/internal/` routes. It
     must differ from `studio_api_token`, which the frontend's proxy holds and which opens
     the studio routes alone.
 

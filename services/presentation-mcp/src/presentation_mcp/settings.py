@@ -64,8 +64,8 @@ def _is_browser_url(url: str) -> bool:
 class Settings(BaseServiceSettings):
     """presentation-mcp config: the shared base fields plus the apis presentation surface it wraps.
 
-    `dfo_apis_url` is the base URL of apis, which mounts
-    `/api/presentation/*` alongside its other surfaces on the same host.
+    `dfo_apis_url` is the base URL of apis, which serves `/v2/components` and
+    `/internal/presentation/*` on one host.
 
     The `upstream_*` fields bound `PlatformAssembler`'s retry loop, mirroring
     data-mcp's own `UpstreamClient` settings (see `data_mcp.settings.Settings`
@@ -89,11 +89,8 @@ class Settings(BaseServiceSettings):
 
     `frame_store_bucket` names the same GCS bucket `analysis_mcp.settings.Settings`'s
     own field of the same name points at, since this service
-    seeds no frame. It writes two kinds of mint record: a bare read's
-    (`common.materialisation.rendering.record_bare_read`) and the record of the pair a
-    frame refresh moved a frame to (`presentation_mcp.assembler.refusals._record_moved_pair`).
-    `None` (the default)
-    leaves this service relying on running alongside analysis-mcp in the
+    seeds no frame. It writes a bare read's mint record
+    (`common.materialisation.rendering.record_bare_read`). `None` (the default) leaves this service relying on running alongside analysis-mcp in the
     harness's process (`harness.server`, the only deployment topology this
     service ships with), or on the frame-store holder's lazy in-memory
     default when it is not.

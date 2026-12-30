@@ -110,7 +110,8 @@ def _checked_create_frame_ref(
 
 
 class PlatformAssembler:
-    """`Assembler` implementation calling apis' `/api/presentation/*` surface.
+    """`Assembler` implementation calling apis' `/v2/components` and
+    `/internal/presentation/*` routes.
 
     Use as an async context manager or call `aclose()` directly to release
     the connection pool.

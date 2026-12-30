@@ -366,10 +366,10 @@ async def test_a_v1_trace_naming_another_frame_cannot_select_legacy(
 
 _RENDERED_CV = "cv_" + "4" * 32
 _DATASET = FrameRef(spec_id=_SPEC, content_version=_FRAME_CV)
-# One record of each kind a caller writes, each over the dataset pair `_DATASET`: a bare
-# read's default rendering (`rendering.record_bare_read`), a Spec root a runner recipe
-# read (analysis-mcp `record_spec_reads`), and a lost record a refresh moved
-# (presentation-mcp `_record_moved_pair`), which keeps no stamp, digest or count.
+# One record of each kind a store holds, each over the dataset pair `_DATASET`: a bare
+# read's default rendering (`rendering.record_bare_read`), and the two earlier releases
+# wrote, for a Spec root a recipe read and for a lost record a refresh moved, which keeps
+# no stamp, digest or count.
 _CALLER_RECORDS = {
     "bare-read": MintRecord(frame=_DATASET, dataset=_DATASET, options=dict(DEFAULT_MINT_OPTIONS)),
     "spec-read": MintRecord(

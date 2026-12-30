@@ -297,10 +297,8 @@ class McpExecutor:
 
     Every `write_component` passes `harness.cards.rolling.cards.RollingCards.admit`
     before it is sent (`harness.cards.rolling.cards.RollingCards.written`), whoever asked for
-    it. A card whose period follows the latest data is written on the frame of the series it
-    draws, replayed through `rolling_cards` when that is another frame than the
-    one the intent names, and is refused with a harness refusal when its title
-    names a year or no such frame can be had. A `describe_frame` view of a
+    it. A card on a frame whose period follows the latest data is refused with a harness
+    refusal when its title names a year the card will move past. A `describe_frame` view of a
     frame that rolls carries `rolling: true`, so whoever reads the view to
     title a card knows.
 

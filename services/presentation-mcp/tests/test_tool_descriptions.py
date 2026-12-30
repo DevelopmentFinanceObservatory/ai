@@ -61,16 +61,16 @@ def test_write_component_docstring_states_the_id_is_the_only_way_back() -> None:
 
 def test_write_component_docstring_states_the_write_token_rule() -> None:
     doc = " ".join((write_component.__doc__ or "").split())
-    assert "Passing component_id and write_token" in doc
-    assert "the component_id alone lets anyone read the component" in doc
+    assert "Only a component with a legacy cmp_ id needs a write_token to edit" in doc
+    assert "The component_id alone lets anyone read the component" in doc
     assert "leave it out of replies to the user" in doc
-    assert "Without the token, create a new component" in doc
+    assert "Without it, create a new component" in doc
 
 
 def test_write_token_description_states_which_edit_requires_it() -> None:
     described = write_component_schema(release=RELEASE)["properties"]["write_token"]["description"]
     assert "required for an edit of a legacy cmp_ component" in described
-    assert "write_token" in _COMPONENT_ID_DESCRIPTION
+    assert "write_token" not in _COMPONENT_ID_DESCRIPTION
 
 
 def test_component_tool_docstrings_state_every_client_gets_the_same_summary() -> None:
