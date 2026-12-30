@@ -195,18 +195,13 @@ async def read_graph_nodes(dcids: list[str]) -> Sequence[Mapping[str, Any]]:
             empty one.
     """
     runner = runner_holder.get()
-    if runner.api_readers.native:
-        answer = await runner.get(
-            TYPED_NODES_PATH, params={"id": dcids}, timeout_s=NODES_READ_TIMEOUT_S
-        )
-    else:
-        answer = await runner.post(
-            "/api/graph/nodes", {"dcids": dcids}, timeout_s=NODES_READ_TIMEOUT_S
-        )
+    answer = await runner.get(
+        TYPED_NODES_PATH, params={"id": dcids}, timeout_s=NODES_READ_TIMEOUT_S
+    )
     if isinstance(answer, ToolRefusal) or not answer.is_success:
         raise _derived_unread(answer)
     body = _json(answer)
-    nodes = None if body is None else body.get("items" if runner.api_readers.native else "nodes")
+    nodes = None if body is None else body.get("items")
     if not isinstance(nodes, list):
         raise DerivedUnread(
             code=ToolErrorCode.UPSTREAM_ERROR.value,
@@ -214,8 +209,6 @@ async def read_graph_nodes(dcids: list[str]) -> Sequence[Mapping[str, Any]]:
             detail="dfo-apis graph nodes answer holds no nodes list",
         )
     entries = [node for node in nodes if isinstance(node, Mapping)]
-    if not runner.api_readers.native:
-        return entries
     return [
         detail
         for item in entries

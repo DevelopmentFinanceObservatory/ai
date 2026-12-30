@@ -33,12 +33,11 @@ from collections.abc import Awaitable, Callable, Generator, Mapping, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
-from typing import TYPE_CHECKING, Any, Literal
+from typing import Any, Literal
 
 import pyarrow as pa
 from analysis_mcp.frames.resolution import read_derived_marker
 from analysis_mcp.opspec.identity import OP_SPEC_HASH_PREFIX
-from analysis_mcp.runner.derived import DerivedUnread
 from common.apis.errors import ApisCallError, LiveApisError
 from common.apis.frame_reference import certified_saved_frame, read_saved_frame
 from common.materialisation.frame_ref import FrameRef
@@ -92,11 +91,6 @@ from harness.cards.charts.binding import (
 )
 from harness.cards.charts.cuts import RankedMembers
 from harness.cards.frames.ranking import Direction, PlanRanking, plan_ranking
-from harness.cards.frames.readers import derived_file
-
-if TYPE_CHECKING:
-    from harness.cards.frames.legacy.derived import DerivedFile
-
 
 logger = logging.getLogger(__name__)
 
@@ -153,9 +147,6 @@ _unread: ContextVar[set[tuple[str, str]] | None] = ContextVar("unread", default=
 # frame's file without asking dfo-apis again. The compressed Parquet bytes sit
 # outside the row budget, which counts decoded rows: a 250,000-row file is
 # about 3 MB.
-_derived_files: ContextVar[dict[tuple[str, str], DerivedFile] | None] = ContextVar(
-    "derived_files", default=None
-)
 
 # What `frame_ranking` answered inside one `frame_reads_once` block, by frame pair, an answer
 # a later read could mend left out, or no mapping outside a block.
@@ -185,7 +176,6 @@ def frame_reads_once() -> Generator[None]:
     """Inside the block, read each derived file and each plan's ranking from dfo-apis once,
     and each frame pair that fails for good once, or for a cause that may pass twice."""
     unread_token = _unread.set(set())
-    files_token = _derived_files.set({})
     retried_token = _derived_retried.set(set())
     rankings_token = _rankings.set({})
     try:
@@ -193,7 +183,6 @@ def frame_reads_once() -> Generator[None]:
     finally:
         _rankings.reset(rankings_token)
         _derived_retried.reset(retried_token)
-        _derived_files.reset(files_token)
         _unread.reset(unread_token)
 
 
@@ -261,7 +250,7 @@ async def read_frame[T](
     elif derived and native:
         claimed = await _read_archived_rows(pair, required_columns=required_columns)
     else:
-        find = _open_derived if derived else _open_stored
+        find = _open_stored
         claimed = await _read_span(ref, find, kind="derived" if derived else "stored")
         if native and isinstance(claimed, FrameUnread) and claimed.reason == "not_held":
             record = await frame_verdict(*pair, logger=logger, v2_enabled=True)
@@ -429,53 +418,6 @@ async def _open_stored(
         return columns, rank_positions
 
     return _Readable(num_rows=num_rows, load=load)
-
-
-async def _open_derived(ref: Mapping[str, Any]) -> _Readable | FrameUnread:
-    """The derived frame `ref` names as dfo-apis serves its file, read once
-    inside `frame_reads_once` (`_derived_files`), or why it could not be read.
-
-    dfo-apis alone decides whether the frame exists, as `read_frame` says. A
-    read that recurs (`DerivedUnread` not retryable, or a file that does not
-    decode) leaves the pair unread for the block; a timeout, a transport error
-    or a retryable refusal is asked once more on the next pass, and a second
-    failure leaves the pair unread for the block."""
-    pair, files = _pair(ref), _derived_files.get()
-    derived = None if files is None else files.get(pair)
-    if derived is None:
-        try:
-            derived = await derived_file(FrameRef(spec_id=pair[0], content_version=pair[1]))
-        except Exception as error:
-            # As an unread stored frame: the select stays as written. A refusal
-            # that recurs is kept for the block. A timeout, a transport error or
-            # a retryable refusal is asked again once, on the next pass.
-            unread, retried = _unread.get(), _derived_retried.get()
-            reason: UnreadReason = "failed"
-            passes = False
-            if isinstance(error, pa.ArrowException) and not isinstance(error, pa.ArrowMemoryError):
-                # `derived_file` reads the file's footer: a file that does not
-                # parse fails the same way again.
-                _undecoded(ref)
-                reason, recurs = "undecoded", True
-            else:
-                logger.warning("make_charts: could not read %s from dfo-apis", ref, exc_info=True)
-                if isinstance(error, DerivedUnread) and not error.retryable:
-                    recurs = True
-                else:
-                    recurs = retried is not None and pair in retried
-                    passes = True
-                    if retried is not None:
-                        retried.add(pair)
-            if unread is not None and recurs:
-                unread.add(pair)
-            return FrameUnread(reason=reason, passes=passes)
-        if files is not None:
-            files[pair] = derived
-
-    async def load() -> tuple[FrameColumns, bool]:
-        return await _decoded(lambda: FrameColumns(derived.frame())), derived.rank_positions
-
-    return _Readable(num_rows=derived.num_rows, load=load)
 
 
 def _undecoded(ref: Mapping[str, Any]) -> None:

@@ -191,22 +191,17 @@ async def _source_catalogue(*, deadline: CallDeadline | None = None) -> _Catalog
     `deadline` bounds the read, retries included."""
     client = get_client()
     try:
-        if client.api_readers.native:
-            sources = []
-            async for group in pages(
-                client, NODE, params={"kind": "source", "page_size": 500}, deadline=deadline
-            ):
-                entries = [Node.model_validate(item) for item in group]
-                for entry in entries:
-                    card = CatalogueEntry.model_validate(entry.catalogue)
-                    if card.source.ref != entry.id:
-                        raise ValueError("a catalogue entry names another publisher")
-                    sources.append(card)
-            return _Catalogue(sources=sources)
-        from data_mcp.legacy.sources import read_source_catalogue  # noqa: PLC0415 -- load the rollback reader on its own path
-
-        response = await read_source_catalogue(client, deadline=deadline)
-        return _Catalogue.model_validate(response.json())
+        sources = []
+        async for group in pages(
+            client, NODE, params={"kind": "source", "page_size": 500}, deadline=deadline
+        ):
+            entries = [Node.model_validate(item) for item in group]
+            for entry in entries:
+                card = CatalogueEntry.model_validate(entry.catalogue)
+                if card.source.ref != entry.id:
+                    raise ValueError("a catalogue entry names another publisher")
+                sources.append(card)
+        return _Catalogue(sources=sources)
     except UpstreamError as exc:
         return refusal_from_upstream(exc, None)
     except ValueError as exc:

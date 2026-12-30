@@ -616,10 +616,3 @@ async def calculate(calls: list[tools_calculate.VerbCall]) -> ToolResult:
 def _result_ref(index: int) -> FrameRef:
     """The pair the calls after the one at `index` name its result by. No frame has it."""
     return FrameRef(spec_id=f"spec_{index:032x}", content_version="cv_" + "0" * 32)
-
-
-async def resolve_anchor(populations: Any, roots: Any) -> ToolResult:
-    """Resolve an anchor for an older calculation."""
-    from analysis_mcp.runner.legacy.resolve_anchor import resolve_anchor_tool  # noqa: PLC0415 -- load the legacy reader only on its own path
-
-    return await resolve_anchor_tool(populations, roots)

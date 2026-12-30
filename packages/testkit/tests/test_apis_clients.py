@@ -96,12 +96,6 @@ _PLATFORMS = {
     },
 }
 _ALLOWED = {
-    "services/data-mcp/tests/upstream/test_legacy_nodes.py: UpstreamClient.request": (
-        "a spy that records the route the client names and calls the real method"
-    ),
-    "services/harness/tests/public_mcp/tools/test_legacy_macros.py: _Snapshot.request": (
-        "answers a version 1 snapshot route the contract does not describe"
-    ),
     **{
         f"{file}: {name}.{method}": _PLATFORM_RESULTS
         for file, classes in _PLATFORMS.items()

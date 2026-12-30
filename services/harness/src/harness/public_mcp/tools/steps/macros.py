@@ -114,11 +114,7 @@ async def stated_facts(frame: Mapping[str, str]) -> StatedFacts | None:
     if spec_id.startswith("ops_") and content_version.startswith("ocv_"):
         if held is not None:
             return None
-        if readers().native:
-            return VersionFrame()
-        from harness.public_mcp.tools.steps.legacy.frame_facts import read_derived_facts  # noqa: PLC0415 -- load the legacy reader only on its own path
-
-        return await read_derived_facts(spec_id, content_version)
+        return VersionFrame()
     return FrameNotHeld()
 
 
@@ -133,12 +129,7 @@ async def _read_spec_frame_facts(
         return None
     if read.verdict in REFUSING_VERDICTS and not (native and read.needs_saved_reference):
         return read
-    if native:
-        # The describing or calculating child verifies the saved pair before reading its rows.
-        return VersionFrame() if read.needs_saved_reference else FrameNotHeld()
-    from harness.public_mcp.tools.steps.legacy.frame_facts import read_spec_facts  # noqa: PLC0415 -- load the legacy reader only on its own path
-
-    return await read_spec_facts(spec_id, content_version, read)
+    return VersionFrame() if read.needs_saved_reference else FrameNotHeld()
 
 
 def macro_handlers(*, facts_of: FactsOf) -> dict[str, OpHandler]:

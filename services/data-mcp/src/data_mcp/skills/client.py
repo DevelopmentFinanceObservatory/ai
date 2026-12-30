@@ -17,7 +17,6 @@ from fastmcp.skills.models import MCPSkill
 from pydantic import BaseModel, ConfigDict, ValidationError, model_validator
 
 from data_mcp.refusals.refusal import ToolRefusal
-from data_mcp.settings import settings
 
 logger = logging.getLogger(__name__)
 
@@ -513,14 +512,10 @@ async def fetch_skill_list() -> Cacheable[SkillList]:
         SkillReadRefused: the Skills API refused, or its answer is not a list
             of skills whose manifests open with `SKILL.md`.
     """
-    if settings().use_bundled_skills:
-        return Cacheable(
-            value=SkillList(skills=[guide.entry for guide in _guide_bundle().values()]),
-            max_age_s=_BUNDLE_MAX_AGE_S,
-        )
-    from data_mcp.legacy.skills import fetch_legacy_skill_list  # noqa: PLC0415 -- load the rollback reader on its own path
-
-    return await fetch_legacy_skill_list()
+    return Cacheable(
+        value=SkillList(skills=[guide.entry for guide in _guide_bundle().values()]),
+        max_age_s=_BUNDLE_MAX_AGE_S,
+    )
 
 
 async def fetch_skill(skill_id: str) -> Cacheable[Skill]:
@@ -531,11 +526,7 @@ async def fetch_skill(skill_id: str) -> Cacheable[Skill]:
             answer is not a skill whose manifest opens with `SKILL.md`.
     """
     _raise_if_refused(check_skill_id(skill_id))
-    if settings().use_bundled_skills:
-        return Cacheable(value=_guide(skill_id).entry, max_age_s=_BUNDLE_MAX_AGE_S)
-    from data_mcp.legacy.skills import fetch_legacy_skill  # noqa: PLC0415 -- load the rollback reader on its own path
-
-    return await fetch_legacy_skill(skill_id)
+    return Cacheable(value=_guide(skill_id).entry, max_age_s=_BUNDLE_MAX_AGE_S)
 
 
 async def fetch_skill_file(skill_id: str, path: str) -> SkillFileContent:
@@ -546,16 +537,12 @@ async def fetch_skill_file(skill_id: str, path: str) -> SkillFileContent:
             or its answer is not a skill file.
     """
     _raise_if_refused(check_skill_id(skill_id) or check_path(path))
-    if settings().use_bundled_skills:
-        if (file := _guide(skill_id).files.get(path)) is None:
-            raise SkillReadRefused(
-                ToolRefusal.skill_resource_not_found(skill_id=skill_id, path=path),
-                upstream_code="skill_resource_not_found",
-            )
-        return file
-    from data_mcp.legacy.skills import fetch_legacy_skill_file  # noqa: PLC0415 -- load the rollback reader on its own path
-
-    return await fetch_legacy_skill_file(skill_id, path)
+    if (file := _guide(skill_id).files.get(path)) is None:
+        raise SkillReadRefused(
+            ToolRefusal.skill_resource_not_found(skill_id=skill_id, path=path),
+            upstream_code="skill_resource_not_found",
+        )
+    return file
 
 
 def page_of(text: str, offset: int) -> Page:

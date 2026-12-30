@@ -208,7 +208,6 @@ from common.service.lifecycle import LIFECYCLE
 from common.service.threads import ThreadCalls
 
 if TYPE_CHECKING:
-    from common.materialisation.records.legacy.anchor_record import AnchorRecord
     from common.materialisation.trace import StoredFrameTrace
 
 logger = logging.getLogger(__name__)
@@ -298,7 +297,6 @@ class _StorageClient(Protocol):
 _LAYOUT = "v5"
 _FRAMES_PREFIX = f"frames/{_LAYOUT}"
 _MINT_RECORD_PREFIX = f"mints/{_LAYOUT}"
-_ANCHOR_RECORD_PREFIX = f"anchors/{_LAYOUT}"
 
 
 def _with_party_kind_columns(frame: Frame) -> Frame:
@@ -334,10 +332,6 @@ def _frame_object_name(ref: FrameRef) -> str:
 
 def _mint_record_object_name(ref: FrameRef) -> str:
     return f"{_MINT_RECORD_PREFIX}/{ref.spec_id}/{ref.content_version}.json"
-
-
-def _anchor_record_object_name(anchor_key: str) -> str:
-    return f"{_ANCHOR_RECORD_PREFIX}/{anchor_key}.json"
 
 
 class GcsMaterialisationStore:
@@ -688,49 +682,6 @@ class GcsMaterialisationStore:
             ) from exc
         if record.frame != ref:
             raise FrameIntegrityError(ref, reason="stored mint record names a different reference")
-        return record
-
-    async def put_anchor_record(self, record: AnchorRecord) -> None:
-        await self._calls.run(self._put_anchor_record, record)
-
-    def _put_anchor_record(self, record: AnchorRecord) -> None:
-        from common.materialisation.records.legacy.anchor_record import encode_anchor_record  # noqa: PLC0415 -- load the legacy reader only on its own path
-
-        blob = self._client.bucket(self._bucket_name).blob(
-            _anchor_record_object_name(record.anchor_key)
-        )
-        # A record already under this name stands (see the module docstring).
-        with contextlib.suppress(PreconditionFailed):
-            blob.upload_from_string(
-                encode_anchor_record(record),
-                content_type=_RECORD_CONTENT_TYPE,
-                if_generation_match=0,
-            )
-
-    async def get_anchor_record(self, anchor_key: str) -> AnchorRecord | None:
-        return await self._calls.run(self._anchor_record_of, anchor_key)
-
-    def _anchor_record_of(self, anchor_key: str) -> AnchorRecord | None:
-        from common.materialisation.records.legacy.anchor_record import (  # noqa: PLC0415 -- load the legacy reader only on its own path
-            AnchorRecordIntegrityError,
-            decode_anchor_record,
-        )
-
-        blob = self._client.bucket(self._bucket_name).blob(_anchor_record_object_name(anchor_key))
-        try:
-            data = blob.download_as_bytes()
-        except NotFound:
-            return None
-        try:
-            record = decode_anchor_record(data)
-        except ValueError as exc:
-            raise AnchorRecordIntegrityError(
-                anchor_key, reason=f"stored anchor record does not decode: {exc}"
-            ) from exc
-        if record.anchor_key != anchor_key:
-            raise AnchorRecordIntegrityError(
-                anchor_key, reason="stored anchor record hashes to a different key"
-            )
         return record
 
     async def aclose(self) -> None:

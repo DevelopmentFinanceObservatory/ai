@@ -118,26 +118,8 @@ class Readers:
     native: bool
 
 
-class _ReaderSettings(BaseSettings):
-    model_config = SettingsConfigDict(env_file=".env", extra="ignore", hide_input_in_errors=True)
-    v2_graph_enabled: bool = False
-    v2_presentation_enabled: bool = False
-    v2_components_enabled: bool = False
-
-    @model_validator(mode="after")
-    def _consistent_readers(self) -> Self:
-        if not (
-            self.v2_graph_enabled == self.v2_presentation_enabled == self.v2_components_enabled
-        ):
-            raise ValueError(
-                "V2_GRAPH_ENABLED, V2_PRESENTATION_ENABLED and V2_COMPONENTS_ENABLED "
-                "must all be on or all be off so a chart reads one generation of frames."
-            )
-        return self
-
-
 def _readers() -> Readers:
-    return Readers(native=_ReaderSettings().v2_graph_enabled)
+    return Readers(native=True)
 
 
 readers = SettingsAccessor(_readers)

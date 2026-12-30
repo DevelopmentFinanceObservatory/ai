@@ -293,24 +293,19 @@ async def read_documentation(
     """One dataset's documentation, or the refusal for a read that failed."""
     client = get_client()
     try:
-        if client.api_readers.native:
-            response = await client.request(
-                "GET", DETAIL, route=DETAIL, params={"id": ref}, deadline=deadline
+        response = await client.request(
+            "GET", DETAIL, route=DETAIL, params={"id": ref}, deadline=deadline
+        )
+        body = response.json()
+        if isinstance(body, dict) and body.get("id") == ref and body.get("kind") == "source":
+            return _Documentation.model_validate(body.get("documentation"))
+        return to_tool_result(
+            ToolRefusal.request_invalid(
+                tool="sources",
+                pointer="/ref",
+                detail="The ref is not a dataset with documentation.",
             )
-            body = response.json()
-            if isinstance(body, dict) and body.get("id") == ref and body.get("kind") == "source":
-                return _Documentation.model_validate(body.get("documentation"))
-            return to_tool_result(
-                ToolRefusal.request_invalid(
-                    tool="sources",
-                    pointer="/ref",
-                    detail="The ref is not a dataset with documentation.",
-                )
-            )
-        from data_mcp.legacy.sources import read_source_documentation  # noqa: PLC0415 -- load the rollback reader on its own path
-
-        response = await read_source_documentation(client, ref, deadline=deadline)
-        return _Documentation.model_validate(response.json())
+        )
     except UpstreamError as exc:
         if exc.action is not None and exc.code == "not_found":
             # A `/v2` problem. The routing 404 of a deployment that mounts no `/v2` route

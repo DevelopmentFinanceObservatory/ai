@@ -1,1 +1,0 @@
-"""Rolling cards during rollback."""

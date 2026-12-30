@@ -9,7 +9,6 @@ from collections.abc import Mapping, Sequence
 from datetime import UTC, date, datetime
 from typing import Any
 
-from analysis_mcp.runner.derived import DerivedUnread
 from common.apis.derive import derivation_of
 from common.apis.errors import ApisCallError
 from common.apis.frame_reference import certified_saved_frame, read_saved_frame
@@ -31,7 +30,6 @@ from common.service.call_limit import CallDeadline, current_call_deadline
 from data_mcp.upstream.holder import get_client as data_client
 
 from harness.cards.frames.provenance import Lineage, lineage_retrieval_date
-from harness.cards.frames.readers import derived_warnings
 from harness.cards.rolling.cards import CardWithheld, WindowUnread, axis_window
 from harness.pipeline.contracts import (
     REFUSAL_ORIGIN_SERVICE,
@@ -547,42 +545,29 @@ async def calculated_frame(frame_ref: Mapping[str, Any]) -> CalculatedFrame:
         return _calculation_facts(derivation)
     ref = FrameRef(spec_id=spec_id, content_version=content_version)
     client = data_client()
-    if client.api_readers.native:
-        try:
-            canonical = certified_saved_frame(spec_id, content_version)
-            if canonical is None:
-                canonical = await read_saved_frame(client, ref)
-            derivation = await stored_derivation(
-                canonical.spec_id, canonical.content_version, logger=logger
-            )
-            if not derivation:
-                facts = await read_version(
-                    client,
-                    canonical.spec_id,
-                    canonical.content_version,
-                    deadline=current_call_deadline() or CallDeadline.after(client.read_timeout_s),
-                    allow_redirect=False,
-                )
-                derivation = derivation_of(facts) or {}
-            return _calculation_facts(derivation)
-        except (ApisCallError, VersionUnread) as exc:
-            logger.warning(
-                "the version facts for saved frame %s/%s were not read: %s",
-                spec_id,
-                content_version,
-                exc,
-            )
-            return CalculatedFrame()
     try:
-        return CalculatedFrame(warnings=await derived_warnings(ref))
-    except DerivedUnread as exc:
+        canonical = certified_saved_frame(spec_id, content_version)
+        if canonical is None:
+            canonical = await read_saved_frame(client, ref)
+        derivation = await stored_derivation(
+            canonical.spec_id, canonical.content_version, logger=logger
+        )
+        if not derivation:
+            facts = await read_version(
+                client,
+                canonical.spec_id,
+                canonical.content_version,
+                deadline=current_call_deadline() or CallDeadline.after(client.read_timeout_s),
+                allow_redirect=False,
+            )
+            derivation = derivation_of(facts) or {}
+        return _calculation_facts(derivation)
+    except (ApisCallError, VersionUnread) as exc:
         logger.warning(
-            "card over derived frame spec_id=%r content_version=%r states no frame "
-            "warnings: its derived manifest was not read (%s): %s",
+            "the version facts for saved frame %s/%s were not read: %s",
             spec_id,
             content_version,
-            exc.code,
-            exc.detail,
+            exc,
         )
         return CalculatedFrame()
 

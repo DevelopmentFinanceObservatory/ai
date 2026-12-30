@@ -78,10 +78,6 @@ NodeOutcome = HeldNode | NotHeldEntry
 
 
 async def _batch(client: UpstreamClient, dcids: list[str]) -> list[NodeOutcome]:
-    if not client.api_readers.native:
-        from data_mcp.legacy.graph import read_nodes  # noqa: PLC0415 -- load the rollback reader on its own path
-
-        return await read_nodes(client, dcids)
 
     response = await client.request("GET", TYPED_NODES, route=TYPED_NODES, params={"id": dcids})
     items = TypedNodeBatch.model_validate(response.json()).items
