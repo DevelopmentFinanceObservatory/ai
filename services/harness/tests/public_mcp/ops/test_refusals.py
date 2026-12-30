@@ -40,6 +40,9 @@ import pytest
 from analysis_mcp.errors.codes import ToolErrorCode as AnalysisCode
 from analysis_mcp.errors.refusal import ToolRefusal as AnalysisRefusal
 from analysis_mcp.errors.refusal import to_tool_result as analysis_result
+from common.materialisation.frame_ref import FrameRef
+from common.materialisation.stores.memory import InMemoryMaterialisationStore
+from common.materialisation.trace import MaterialisationTrace
 from common.mcp.meta_keys import REFUSAL_META_KEY, STEPS_META_KEY
 from common.mcp.refusal import RefusalEnvelope, RetryMode
 from common.mcp.refusal_result import refusal_result
@@ -48,6 +51,7 @@ from common.service.lifecycle import LIFECYCLE
 from data_mcp.refusals.codes import ToolErrorCode as DataCode
 from data_mcp.refusals.refusal import ToolRefusal
 from data_mcp.refusals.refusal import to_tool_result as data_result
+from dfo_frame_grammar import Frame
 from dfo_spec_kit.registry import REGISTRY
 from fastmcp import Client, FastMCP
 from fastmcp.tools.base import ToolResult
@@ -93,7 +97,7 @@ from harness.public_mcp.server.middleware import public_tool
 from harness.public_mcp.tools.chart.run import ChartTool, chart_handler
 from harness.public_mcp.tools.describe import DescribeTool, describe_ref
 from harness.public_mcp.tools.steps.macros import macro_handlers
-from harness.public_mcp.tools.steps.run import run_steps
+from harness.public_mcp.tools.steps.run import VersionFrame, run_steps
 from harness.public_mcp.tools.steps.validate import schema_problems
 from harness.settings import Settings
 from mcp.types import TextContent
@@ -102,7 +106,7 @@ from presentation_mcp.server import PUBLIC_SHAPES as PRESENTATION_SHAPES
 from testkit.v2_contract import contract, route_codes
 
 from ...support.public_mcp.presentation_refusal_codes import presentation_refusal_codes
-from ...support.public_mcp.public_mcp_macros import stated_move_facts
+from ...support.public_mcp.public_mcp_macros import state_source
 from ...support.public_mcp.public_mcp_server import recorded_release_platform
 from ...support.public_mcp.refusal_leaves import unstated
 
@@ -1211,6 +1215,8 @@ _PAIR = {"spec_id": "spec_" + "1" * 32, "content_version": "cv_" + "1" * 32}
 _RANKED = {"spec_id": "ops_" + "2" * 32, "content_version": "ocv_" + "2" * 32}
 _FILTERED = {"spec_id": "ops_" + "3" * 32, "content_version": "ocv_" + "3" * 32}
 _WHOLE = {"spec_id": "ops_" + "4" * 32, "content_version": "ocv_" + "4" * 32}
+# A frame whose rows the store holds (`marked_rows`), one of them a whole total.
+_MARKED = {"spec_id": "spec_" + "5" * 32, "content_version": "cv_" + "5" * 32}
 _PROVIDER = "financingProvider"
 _DONORS = [f"country/C{n:02d}" for n in range(30)]
 _COMPONENT = "cmp_01ABCDEFGHJKMNPQRSTVWXYZ00"
@@ -1314,14 +1320,9 @@ type _Serve = Callable[[OpExecutor, Catalogue], Awaitable[ToolResult]]
 
 def _steps(plan: Mapping[str, Any]) -> _Serve:
     async def serve(executor: OpExecutor, catalogue: Catalogue) -> ToolResult:
-        facts = _macro_facts()
-
-        async def facts_of(frame: Mapping[str, str]) -> Any:
-            return facts
-
         handlers = {
             **{verb: verb_handler(verb) for verb in VERBS},
-            **macro_handlers(facts_of=facts_of),
+            **macro_handlers(state_of=state_source(VersionFrame())),
             "chart": chart_handler(),
         }
         return await run_steps(plan, catalogue=catalogue, handlers=handlers, executor=executor)
@@ -1374,15 +1375,15 @@ _BOUNDARIES: dict[str, tuple[Sequence[tuple[str, ToolResult]], _Serve]] = {
         for verb in VERBS
     },
     "top_n step": (
-        (("rank", _verb_frame(_RANKED)),),
+        (("describe_frame", _frame_view(_DONORS)), ("rank", _verb_frame(_RANKED))),
         _step("top_n", {"frame_ref": _PAIR, "by": "donor"}),
     ),
     "change_over step": (
-        (("growth", _verb_frame(_RANKED)),),
+        (("describe_frame", _frame_view(_DONORS)), ("growth", _verb_frame(_RANKED))),
         _step("change_over", {"frame_ref": _PAIR}),
     ),
     "total_by step": (
-        (("aggregate", _verb_frame(_RANKED)),),
+        (("describe_frame", _frame_view(_DONORS)), ("aggregate", _verb_frame(_RANKED))),
         _step("total_by", {"frame_ref": _PAIR}),
     ),
     "share_of_total step over a marked whole": (
@@ -1390,13 +1391,16 @@ _BOUNDARIES: dict[str, tuple[Sequence[tuple[str, ToolResult]], _Serve]] = {
             ("describe_frame", _PART_VALUES),
             ("describe_frame", _WHOLE_MARKED),
             ("filter", _verb_frame(_FILTERED)),
-            ("describe_frame", _text({"dimension": _PROVIDER, "values": ["DAC"]})),
             ("share_of", _verb_frame(_RANKED)),
         ),
-        _step("share_of_total", _SHARE_ARGS),
+        _step("share_of_total", {**_SHARE_ARGS, "frame_ref": _MARKED}),
     ),
     "share_of_total step over a whole frame": (
-        (("describe_frame", _PART_VALUES), ("share_of", _verb_frame(_RANKED))),
+        (
+            ("describe_frame", _PART_VALUES),
+            ("describe_frame", _frame_view(_DONORS)),
+            ("share_of", _verb_frame(_RANKED)),
+        ),
         _step("share_of_total", {**_SHARE_ARGS, "whole_frame_ref": _WHOLE}),
     ),
     "chart tool create": (_CHART_CREATE, _chart_tool(_CREATE_ARGS)),
@@ -1416,10 +1420,6 @@ _BOUNDARIES: dict[str, tuple[Sequence[tuple[str, ToolResult]], _Serve]] = {
         )
     },
 }
-
-
-def _macro_facts() -> Any:
-    return stated_move_facts()
 
 
 def _row_data(tool: str, code: str) -> tuple[str, ...]:
@@ -1506,6 +1506,27 @@ async def child_only_names() -> str:
     return " ".join(sorted(await _child_only_tools()))
 
 
+@pytest.fixture
+async def marked_rows(catalogue: Catalogue, records: InMemoryMaterialisationStore) -> None:
+    """The store holds `_MARKED`'s rows, a donor's and the whole total of the donors. It is
+    set after `catalogue` has run the server's lifespan, which clears the store."""
+    kind, whole = f"{_PROVIDER}_party_kind", f"{_PROVIDER}_party_whole"
+    parties = (("country/USA", "party", "false"), ("DAC", "total", "true"))
+    row = {"stat_var": "dcid:sv", "time_period": "2022", "value": 1.0}
+    frame = Frame.build(
+        role_keys=[_PROVIDER, kind, whole],
+        rows=[{**row, _PROVIDER: name, kind: of, whole: mark} for name, of, mark in parties],
+    )
+    trace = MaterialisationTrace(
+        upstream_trace={},
+        dataset_content_version=_MARKED["content_version"],
+        v2_version=True,
+        **_MARKED,
+    )
+    await records.put(FrameRef(**_MARKED), frame=frame, trace=trace, writer="")
+
+
+@pytest.mark.usefixtures("marked_rows")
 @pytest.mark.parametrize("boundary", list(_BOUNDARIES))
 async def test_a_public_refusal_depends_only_on_the_childs_code_mode_and_row_data(
     boundary: str, catalogue: Catalogue, child_only_names: str

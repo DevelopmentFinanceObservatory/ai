@@ -39,10 +39,8 @@ from dataclasses import dataclass
 from typing import Any, Protocol
 
 from analysis_mcp.summary.result import IMPLEMENTATION_VERSIONS
-from common.apis.move_facts import MoveFacts
 from common.mcp.meta_keys import REFUSAL_META_KEY
 from common.mcp.refusal import RetryMode, log_unexpected_error
-from common.moves.rules import frame_moves
 from fastmcp import FastMCP
 from fastmcp.exceptions import ValidationError
 from fastmcp.tools.base import ToolResult
@@ -141,17 +139,6 @@ class OpResult:
         if self.child is not None:
             return self.child.code
         return None if self.refusal is None else self.refusal.get("code")
-
-    @property
-    def facts(self) -> MoveFacts | None:
-        """The move facts dfo-apis states over `frame_ref`, as the child's result carries
-        them beside its moves (`common.moves.rules.FrameMoves.facts`); `None` when it
-        carries none, or carries them in a shape outside the contract."""
-        try:
-            carried = frame_moves(self.meta)
-        except SchemaValidationError:
-            return None
-        return None if carried is None else carried.facts
 
     @property
     def text(self) -> str:

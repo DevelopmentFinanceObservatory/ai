@@ -29,7 +29,7 @@ which `describe("op:chart")` and a `chart` step read, is built on the same schem
 The `Next:` line offers a frame's moves as `run_steps` operations, complete calls as
 ready steps (`harness.public_mcp.tools.steps.next_projection`): after `get_data` through the
 parent's `harness.public_mcp.server.next_line.NextLine`, and after `run_steps` once per
-returned frame, each over the facts the macros read (`harness.public_mcp.tools.steps.macros.stated_facts`).
+returned frame.
 
 `search`, `get_data`, `get_methodology` and `download_data` are listed shorter than their
 children declare them (`PassthroughListing`): each description cut to its first
@@ -102,8 +102,8 @@ from harness.public_mcp.skill.serve import (
 )
 from harness.public_mcp.tools.chart.run import ChartTool, chart_handler
 from harness.public_mcp.tools.describe import DescribeTool
-from harness.public_mcp.tools.steps.macros import macro_handlers, rank_handler, stated_facts
-from harness.public_mcp.tools.steps.next_projection import fetched_offer, step_line
+from harness.public_mcp.tools.steps.macros import frame_state, macro_handlers, rank_handler
+from harness.public_mcp.tools.steps.next_projection import catalogue_offer, step_line
 from harness.public_mcp.tools.steps.run import RUN_STEPS_COST, RunStepsListing, RunStepsTool
 from harness.public_mcp.tools.steps.validate import RUN_STEPS
 from harness.settings import Settings
@@ -145,12 +145,12 @@ CHILDREN = (data_mcp, analysis_mcp, presentation_mcp)
 
 # The op each `run_steps` step can name, with the handler that runs it, but for `chart`,
 # whose handler holds the server's card rules and deadline and is built with them
-# (`build_combined_mcp`). A macro reads each frame's move facts through `stated_facts`,
+# (`build_combined_mcp`). A macro reads what each frame holds through `frame_state`,
 # and `rank` takes the role words `top_n` takes (`rank_handler`).
 HANDLERS: dict[str, OpHandler] = {
     **{verb: verb_handler(verb) for verb in VERBS},
     "rank": rank_handler(verb_handler("rank")),
-    **macro_handlers(facts_of=stated_facts),
+    **macro_handlers(state_of=frame_state),
 }
 
 # The most words a passthrough tool's listed description keeps.
@@ -271,7 +271,7 @@ def build_combined_mcp(
         limits=limits or PublicLimits.from_settings(settings),
         costs=PUBLIC_TOOLS,
         merged_names=_MERGED_NAMES,
-        next_line=NextLine(offer=fetched_offer(catalogue, facts_of=stated_facts)),
+        next_line=NextLine(offer=catalogue_offer(catalogue)),
         call_limit_s=call_limit_s,
         skills_extension=lambda guard: DfoSkillsExtension(skill=skill, guard=guard),
         lifespan=chart.lifespan,
@@ -284,7 +284,7 @@ def build_combined_mcp(
                 CHART: chart_handler(rolling=rolling, deadline_s=deadline_s),
             },
             executor=executor,
-            line=step_line(catalogue, facts_of=stated_facts),
+            line=step_line(catalogue),
             deadline_s=deadline_s,
         )
     )

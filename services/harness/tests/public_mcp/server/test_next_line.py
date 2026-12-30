@@ -23,7 +23,7 @@ from fastmcp.client.client import CallToolResult
 from fastmcp.server.middleware import CallNext, Middleware, MiddlewareContext
 from fastmcp.tools.base import ToolResult
 from harness.public_mcp.server import next_line
-from harness.public_mcp.server.next_line import NEXT_LINE_FAILED, NextLine, Offer, Projecting
+from harness.public_mcp.server.next_line import NEXT_LINE_FAILED, NextLine, Offer
 from mcp import types as mt
 from testkit.stub_transport import StubTransport
 
@@ -275,31 +275,18 @@ async def test_only_a_call_entering_a_mounted_child_takes_its_moves_early(
     assert _text(mounted).startswith(f"{DIGEST}\n\nNext: ")
 
 
-class _Reading:
-    """A `Projecting` offer whose read waits for `release`: Jev's moves are the moves by
-    name, and the line's are the complete rank as `top_n` once the read ends."""
-
-    def __init__(self) -> None:
-        self.release = asyncio.Event()
-        self.read: asyncio.Task[Any] | None = None
-
-    async def offer(self, carried: FrameMoves) -> Projecting:
-        named = [Move(move.verb) for move in carried.offered()]
-
-        async def projected() -> list[Move]:
-            await self.release.wait()
-            return [Move("rank", {"by": "donor"}, name="top_n"), *named[1:]]
-
-        self.read = asyncio.create_task(projected())
-        return Projecting(asked=named, projected=self.read)
-
-
 @pytest.mark.parametrize("error", [False, True], ids=["answers", "errs"])
-async def test_a_reading_offer_starts_its_read_before_the_child_returns(error: bool) -> None:
-    """A child hands its moves over before it returns though no goal asks Jev, so the
-    offer's read runs while the child finishes. The line offers what
-    the read projects; a call that errs stops the read."""
-    reading = _Reading()
+async def test_a_child_that_hands_its_moves_over_starts_its_line_before_it_returns(
+    error: bool,
+) -> None:
+    """The parent's offer is asked for the moves while the child finishes, though no goal
+    asks Jev, and not again once the child returns. A call that errs gets no line."""
+    offered: list[FrameMoves] = []
+
+    async def offer(carried: FrameMoves) -> Sequence[Move]:
+        offered.append(carried)
+        return await _renamed(carried)
+
     child = FastMCP("child")
 
     @child.tool
@@ -308,19 +295,14 @@ async def test_a_reading_offer_starts_its_read_before_the_child_returns(error: b
         taker = moves_taker()
         assert taker is not None
         await taker.take(carried)
-        assert reading.read is not None and not reading.read.done()
-        if not error:
-            reading.release.set()
+        assert len(offered) == 1
         return ToolResult(content=DIGEST, meta=carried, is_error=error)
 
-    parent = FastMCP("parent")
-    parent.mount(child)
-    parent.add_middleware(NextLine(offer=reading.offer))
-    result = await _call(parent)
+    result = await _call(_parent(child, offer))
 
-    assert reading.read is not None
+    assert len(offered) == 1
     if error:
         assert result.is_error
-        assert reading.read.cancelled()
+        assert _text(result) == DIGEST
     else:
-        assert _text(result) == (f'{DIGEST}\n\nNext: top_n(by="donor") · also: compare, filter')
+        assert _text(result).startswith(f"{DIGEST}\n\nNext: top_n(")
