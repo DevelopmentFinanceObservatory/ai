@@ -508,8 +508,8 @@ def _calculated(
     notes: Sequence[str],
     breakdown_note: str | None,
 ) -> ToolResult:
-    """The result of a calculation. The digest reads the sentence and the sources of its version,
-    and takes from the version of the base it was built from what only that one states: how many
+    """The result of a calculation. The digest reads the sentence, the sources and the warnings of
+    its version, which states those of its base that hold for the total, and takes from the version of the base it was built from what only that one states: how many
     members each role has, the years held back and the group totals left out. `derived.added_up`
     states the roles the total does not keep apart as the base's version does, since no row of
     the total names them."""
@@ -531,10 +531,6 @@ def _calculated(
             *(facts.get("party_totals_left_out") or ()),
         ],
         "coverage": {**coverage, "held_back": base_coverage.get("held_back")},
-        "warnings": [
-            *(made_from.get("warnings") or ()),
-            *(facts.get("warnings") or ()),
-        ],
     }
     return version_result(
         facts,
