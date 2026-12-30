@@ -1,5 +1,5 @@
 version = 1
-revision = 5
+revision = 3
 requires-python = ">=3.13"
 resolution-markers = [
     "python_full_version >= '3.15' and sys_platform == 'win32'",
@@ -626,6 +626,7 @@ dependencies = [
     { name = "dfo-analysis-engine" },
     { name = "dfo-spec-kit-frame-grammar" },
     { name = "fastmcp" },
+    { name = "google-auth", extra = ["requests"] },
     { name = "google-cloud-storage" },
     { name = "httpx2" },
     { name = "langfuse" },
@@ -644,6 +645,7 @@ requires-dist = [
     { name = "dfo-analysis-engine", git = "https://github.com/DevelopmentFinanceObservatory/apis.git?subdirectory=packages%2Fdfo-analysis-engine&rev=3c7462794744d391e65facc204b3e7628fb39ced" },
     { name = "dfo-spec-kit-frame-grammar", git = "https://github.com/DevelopmentFinanceObservatory/apis.git?subdirectory=packages%2Fframe-grammar&rev=3c7462794744d391e65facc204b3e7628fb39ced" },
     { name = "fastmcp", specifier = ">=4.2.6,<5" },
+    { name = "google-auth", extras = ["requests"], specifier = ">=2.56.0" },
     { name = "google-cloud-storage", specifier = ">=2.18" },
     { name = "httpx2", specifier = ">=2.13.0" },
     { name = "langfuse", specifier = ">=5.2,<6.0" },

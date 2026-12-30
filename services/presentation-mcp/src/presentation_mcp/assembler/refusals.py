@@ -31,10 +31,6 @@ COMPONENT_ID_PATTERN = re.compile(COMPONENT_ID_REGEX)
 _SPEC_ID_PATTERN = re.compile(SPEC_ID_REGEX)
 _CONTENT_VERSION_PATTERN = re.compile(CONTENT_VERSION_REGEX)
 
-# The service principal of a first-party read under `/internal/`
-# (`PlatformAssembler.request`).
-PRINCIPAL_HEADER = "x-dfo-principal"
-
 # The parsed door serves SSE or a buffered body from one route, chosen by
 # `Accept`. Every caller here wants the buffered body.
 DEFAULT_ACCEPT_HEADER = "application/json"

@@ -11,7 +11,6 @@ from common.apis.auth import (
     ApisAuthError,
     AuthProvider,
     apis_auth_provider,
-    service_token_headers,
 )
 from common.apis.client import live_refresh_headers
 from common.apis.errors import LiveApisNotConfigured
@@ -34,9 +33,9 @@ TYPED_NODES_PATH = "/internal/graph/nodes"
 
 class RunnerClient:
     """One HTTP client for dfo-apis' analysis routes. An `/internal/` call carries
-    `live_refresh_principal` (`common.apis.client.live_refresh_headers`) with the
-    workload's token as the service-token proof beside it, and is refused before it is sent
-    when that is unset, which no retry mends."""
+    the workload's token and `live_refresh_principal` where set
+    (`common.apis.client.live_refresh_headers`), and is refused before it is sent when
+    there is neither, which no retry mends."""
 
     def __init__(
         self,
@@ -81,7 +80,17 @@ class RunnerClient:
     async def _send(self, method: str, path: str, **request: Any) -> httpx2.Response | ToolRefusal:
         internal = path.startswith("/internal/")
         try:
-            principal = live_refresh_headers(self._live_refresh_principal) if internal else {}
+            auth = await self._auth()
+            headers = {
+                **vouched_caller_headers(self._caller_principal, path=path),
+                **auth,
+                **(
+                    live_refresh_headers(auth, principal=self._live_refresh_principal)
+                    if internal
+                    else {}
+                ),
+            }
+            return await self._client.request(method, path, headers=headers, **request)
         except LiveApisNotConfigured as exc:
             logger.error("dfo-apis call to %s was not sent: %s", path, exc)
             return ToolRefusal.upstream_error(
@@ -90,15 +99,6 @@ class RunnerClient:
                 retry_after_s=None,
                 service_failure=True,
             )
-        try:
-            auth = await self._auth()
-            headers = {
-                **vouched_caller_headers(self._caller_principal, path=path),
-                **principal,
-                **auth,
-                **(service_token_headers(auth) if internal else {}),
-            }
-            return await self._client.request(method, path, headers=headers, **request)
         except ApisAuthError as exc:
             detail = f"no dfo-apis credential: {exc}"
         except httpx2.TimeoutException:

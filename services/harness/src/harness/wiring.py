@@ -10,7 +10,7 @@ from __future__ import annotations
 import logging
 from typing import Any
 
-from common.apis.auth import apis_auth_provider
+from common.apis.auth import apis_auth_provider, mints_tokens
 from common.apis.client import LiveApisClient
 
 from harness.agents.host.adapter import PlannerAdapter
@@ -82,13 +82,14 @@ def build_stated_scope_reader(settings: Settings) -> ApisStatedScopeReader:
     (`DFO_APIS_URL`). Build it once for the process and close it at shutdown
     (`ApisStatedScopeReader.aclose`), since it holds a connection pool.
 
-    The first-party route needs `DATASETS_FIRST_PARTY_PRINCIPAL`; without it the
-    process refuses to start rather than failing each plan."""
+    The first-party route needs a Google ID token of this process's own or
+    `DATASETS_FIRST_PARTY_PRINCIPAL`; with neither the process refuses to start rather
+    than failing each plan."""
     principal = settings.datasets_first_party_principal
-    if not principal:
+    if not principal and not mints_tokens():
         raise RuntimeError(
-            "DATASETS_FIRST_PARTY_PRINCIPAL is unset: the planner's first-party "
-            "stated-scope read needs the publish principal"
+            "DATASETS_FIRST_PARTY_PRINCIPAL is unset and APIS_SERVICE_ACCOUNT names no "
+            "account: the planner's first-party stated-scope read needs one of them"
         )
     return apis_stated_scope_reader(
         base_url=settings.dfo_apis_url,
