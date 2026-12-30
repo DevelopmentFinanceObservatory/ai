@@ -4121,7 +4121,9 @@ async def test_a_cold_saved_frame_needs_measurements_to_cut_a_chart(
 
     monkeypatch.setattr(frame_rows, "read_saved_rows", version_rows)
     lookup = LiveApisClient(
-        base_url="http://apis.test", transport=StubTransport(reply, apis="http://apis.test")
+        live_refresh_principal="refresh",
+        base_url="http://apis.test",
+        transport=StubTransport(reply, apis="http://apis.test"),
     )
     async with record_lookup_swapped(lookup) as client:
         with lookups_for_call():

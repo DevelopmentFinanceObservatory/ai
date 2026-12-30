@@ -42,6 +42,8 @@ pytest_plugins = ["testkit.native", "testkit.postgres", "testkit.refusals_plugin
 # tools reads them (`presentation_mcp.settings.settings`). Set at import time, before
 # any test reads them.
 os.environ.setdefault("LIVE_REFRESH_PRINCIPAL", "deletion-check-refresh")
+# A developer's own service account would have the suites ask Google for tokens.
+os.environ.pop("APIS_SERVICE_ACCOUNT", None)
 os.environ.setdefault("PRESENTATION_PUBLIC_URL", "http://localhost:8080/mcp/presentation")
 
 # presentation-mcp's `PRESENTATION_RELEASE_REQUIRED` defaults to true, which

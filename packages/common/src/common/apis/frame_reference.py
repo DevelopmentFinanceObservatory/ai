@@ -62,16 +62,13 @@ class _Sender(Protocol):
         path: str,
         *,
         route: str,
-        headers: Mapping[str, str] | None = None,
         retry: bool = True,
     ) -> httpx2.Response: ...
 
 
-async def read_saved_frame(
-    sender: _Sender, frame: FrameRef, *, headers: Mapping[str, str] | None = None
-) -> FrameRef:
+async def read_saved_frame(sender: _Sender, frame: FrameRef) -> FrameRef:
     """Read the certified canonical pair for the exact saved pair, without redirects."""
-    answer = await _reference(sender, frame, headers=headers)
+    answer = await _reference(sender, frame)
     body = json_object(answer, "saved frame reference")
     if body.keys() != {"dataset", "version"}:
         raise invalid(answer, "saved frame reference")
@@ -175,7 +172,6 @@ async def _reference(
     sender: _Sender,
     frame: FrameRef,
     *,
-    headers: Mapping[str, str] | None = None,
     expand_timing: bool = False,
 ) -> httpx2.Response:
     dataset, version = frame.spec_id, frame.content_version
@@ -189,9 +185,7 @@ async def _reference(
     path = REFERENCE_ROUTE.format(dataset_id=dataset, version_id=version)
     if expand_timing:
         path += "?expand=timing"
-    return await _exact_read(
-        sender, path, route=REFERENCE_ROUTE, what="saved frame reference", headers=headers
-    )
+    return await _exact_read(sender, path, route=REFERENCE_ROUTE, what="saved frame reference")
 
 
 async def _exact_read(
@@ -200,10 +194,9 @@ async def _exact_read(
     *,
     route: str,
     what: str,
-    headers: Mapping[str, str] | None = None,
 ) -> httpx2.Response:
     try:
-        answer = await sender.request("GET", path, route=route, headers=headers, retry=False)
+        answer = await sender.request("GET", path, route=route, retry=False)
     except ApisCallError as exc:
         if exc.status is not None and 300 <= exc.status < 400:
             raise LiveApisError(

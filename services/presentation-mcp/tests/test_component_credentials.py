@@ -132,13 +132,15 @@ def _client(
     *,
     drawings: list[httpx2.Request] | None = None,
     site_origin: str | None = _SITE,
+    token: bool = True,
 ) -> PlatformAssembler:
     """An assembler over `handler`. A component drawing read is answered here with
     `_drawing` at the revision it asks for, after checking that it carries the live-refresh
-    principal and the workload's service-token proof, and is kept in `drawings`."""
+    principal and the workload's service-token proof, and is kept in `drawings`. The
+    workload has no token where `token` is false."""
 
     async def workload() -> dict[str, str]:
-        return {"X-Serverless-Authorization": f"Bearer {_WORKLOAD}"}
+        return {"X-Serverless-Authorization": f"Bearer {_WORKLOAD}"} if token else {}
 
     def checked(request: httpx2.Request) -> Any:
         if (request.method, request.url.path) == ("POST", "/v2/components"):
@@ -692,7 +694,7 @@ async def test_a_version_drawing_follows_one_redirect_to_the_kept_version(origin
         pytest.param(lambda client: client.release(), id="catalogue"),
     ],
 )
-async def test_a_first_party_read_with_no_live_principal_refuses_before_any_call(
+async def test_a_first_party_read_with_no_proof_refuses_before_any_call(
     read: Callable[[PlatformAssembler], Any],
 ) -> None:
     sent: list[httpx2.Request] = []
@@ -701,7 +703,7 @@ async def test_a_first_party_read_with_no_live_principal_refuses_before_any_call
         sent.append(request)
         return httpx2.Response(500)
 
-    client = _client(reply)
+    client = _client(reply, token=False)
     # Settings refuse this configuration at startup.
     client._live_refresh_principal = None
     async with client:
@@ -714,6 +716,23 @@ async def test_a_first_party_read_with_no_live_principal_refuses_before_any_call
     assert isinstance(answered, Refusal)
     assert (answered.error, answered.retry) == ("not_configured", RetryMode.DO_NOT_RETRY)
     assert "PRINCIPAL" not in answered.detail
+
+
+async def test_the_token_alone_proves_a_first_party_read() -> None:
+    sent: list[httpx2.Request] = []
+
+    def reply(request: httpx2.Request) -> httpx2.Response:
+        sent.append(request)
+        return problem_response("forbidden")
+
+    client = _client(reply)
+    client._live_refresh_principal = None
+    async with client:
+        with pytest.raises(PlatformError):
+            await client.release()
+
+    assert sent[0].headers["x-dfo-service-token"] == _WORKLOAD
+    assert "x-dfo-principal" not in sent[0].headers
 
 
 @pytest.mark.parametrize(

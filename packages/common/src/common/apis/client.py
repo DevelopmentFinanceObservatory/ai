@@ -6,10 +6,10 @@ under `common.apis.legacy` use the same transport.
 
 The datasets principal (`DATASETS_FIRST_PARTY_PRINCIPAL`) grants the first-party stated
 scope read. The live refresh principal (`LIVE_REFRESH_PRINCIPAL`) grants exact
-references and legacy refreshes. Both are sent in `PRINCIPAL_HEADER`.
-A call whose principal is unset or blank raises `LiveApisNotConfigured` before any
-request is made. Neither value appears in an exception message, an attribute or a
-`repr`.
+references and legacy refreshes. Both are sent in `PRINCIPAL_HEADER`, where set, beside
+the workload's own ID token, which proves an `/internal/` call by itself. Such a call with
+neither raises `LiveApisNotConfigured` before any request is made. Neither value appears
+in an exception message, an attribute or a `repr`.
 
 Every call also carries the headers of the `auth` hook, once per call: the Cloud
 Run ID token from `common.apis.auth.apis_auth_provider`, which Cloud Run IAM in
@@ -247,7 +247,7 @@ class LiveApisClient:
         """
         path = RECIPE_ROUTE.format(dataset_id="none", version_id="none")
         try:
-            await self.request("GET", path, route=RECIPE_ROUTE, headers=self._live_headers())
+            await self.request("GET", path, route=RECIPE_ROUTE)
         except LiveApisError as exc:
             if exc.code == "version_unknown":
                 return
@@ -264,13 +264,13 @@ class LiveApisClient:
             LiveApisError: A route is not served, refused the principal, or gave no answer.
             RuntimeError: A route answered a read it should refuse.
         """
-        reads: tuple[tuple[str, dict[str, Any], dict[str, str]], ...] = (
-            (_GRAPH_CODES_PATH, {}, self._live_headers()),
-            (COMPONENT_PATH, {"page_size": 0}, {}),
+        reads: tuple[tuple[str, dict[str, Any]], ...] = (
+            (_GRAPH_CODES_PATH, {}),
+            (COMPONENT_PATH, {"page_size": 0}),
         )
-        for path, params, headers in reads:
+        for path, params in reads:
             try:
-                await self.request("GET", path, route=path, params=params, headers=headers)
+                await self.request("GET", path, route=path, params=params)
             except LiveApisError as exc:
                 if exc.code != "request_invalid":
                     logger.error("dfo-apis did not refuse GET %s as a served route does", path)
@@ -280,7 +280,7 @@ class LiveApisClient:
 
     async def read_saved_frame(self, frame: FrameRef) -> FrameRef:
         """Resolve a saved frame through the refresh-granted exact-reference route."""
-        return await read_saved_frame(self, frame, headers=self._live_headers())
+        return await read_saved_frame(self, frame)
 
     # No credential.
 
@@ -560,18 +560,11 @@ class LiveApisClient:
         response = await self._send(
             "POST",
             _STATED_SCOPE_INTERNAL_PATH,
-            headers=self._datasets_headers(),
             json={"texts": list(texts)},
         )
         return parse_stated_scopes(response, count=len(texts))
 
     # Wire.
-
-    def _datasets_headers(self) -> dict[str, str]:
-        return _principal_headers(self._datasets_principal, "DATASETS_FIRST_PARTY_PRINCIPAL")
-
-    def _live_headers(self) -> dict[str, str]:
-        return live_refresh_headers(self._live_refresh_principal)
 
     async def _send(
         self,
@@ -599,11 +592,7 @@ class LiveApisClient:
         if v2:
             named = vouched_caller_headers(self._caller_principal, path=path)
             headers = {**named, **(headers or {})}
-        headers = await self._with_auth(
-            headers,
-            v2=v2,
-            internal=path.startswith("/internal/"),
-        )
+        headers = await self._with_auth(headers, path=path)
         attempt = 0
         while True:
             attempt += 1
@@ -640,28 +629,35 @@ class LiveApisClient:
             return pause_s
         return pause_s if pause_s < deadline.remaining() else None
 
-    async def _with_auth(
-        self, headers: Mapping[str, str] | None, *, v2: bool = False, internal: bool = False
-    ) -> dict[str, str]:
-        """`headers` plus the auth hook's, minted after the principal check has passed.
+    async def _with_auth(self, headers: Mapping[str, str] | None, *, path: str) -> dict[str, str]:
+        """`headers` plus the auth hook's.
 
-        The auth hook's headers win over a header of the same name in `headers`. On a `v2`
-        or `internal` path the hook's `Authorization` moves to `TOKEN_HEADER`, since
-        `Authorization` there is the visitor's. A call with a principal carries the
-        service-token proof, except on a `v2` path, where only a `first_party` client's does.
+        The auth hook's headers win over a header of the same name in `headers`. On a `/v2`
+        or `/internal/` path the hook's `Authorization` moves to `TOKEN_HEADER`, since
+        `Authorization` there is the visitor's. An `/internal/` call carries its proof
+        (`first_party_headers`). A `/v2` call carries the service-token proof only from a
+        `first_party` client.
 
         Raises:
             LiveApisTransportError: the hook could not mint a token.
+            LiveApisNotConfigured: an `/internal/` call has nothing to prove it.
         """
+        v2, internal = is_v2_path(path), path.startswith("/internal/")
         try:
             auth = dict(await self._auth()) if self._auth else {}
         except ApisAuthError as exc:
             raise LiveApisTransportError(detail=f"no dfo-apis ID token: {exc}") from exc
         if (v2 or internal) and "Authorization" in auth:
             auth.setdefault(TOKEN_HEADER, auth.pop("Authorization"))
-        principal = headers is not None and PRINCIPAL_HEADER in headers
-        proven = self._first_party if v2 else principal
-        proof = service_token_headers(auth) if proven else {}
+        proof: dict[str, str] = {}
+        if path == _STATED_SCOPE_INTERNAL_PATH:
+            proof = first_party_headers(
+                auth, principal=self._datasets_principal, setting="DATASETS_FIRST_PARTY_PRINCIPAL"
+            )
+        elif internal:
+            proof = live_refresh_headers(auth, principal=self._live_refresh_principal)
+        elif v2 and self._first_party:
+            proof = service_token_headers(auth)
         return {**(headers or {}), **auth, **proof}
 
     async def _attempt(
@@ -715,17 +711,27 @@ def parse_stated_scopes(response: httpx2.Response, *, count: int) -> tuple[State
     return tuple(reading for reading in read if reading is not None)
 
 
-def live_refresh_headers(principal: str | None) -> dict[str, str]:
-    """The headers presenting `principal`, `LIVE_REFRESH_PRINCIPAL`, as the Datasets
-    principal proof apis' refresh, render and `/internal/` routes take.
+def live_refresh_headers(auth: Mapping[str, str], *, principal: str | None) -> dict[str, str]:
+    """`first_party_headers` for the routes that take `LIVE_REFRESH_PRINCIPAL`: apis'
+    refresh, render and `/internal/` routes but the stated scope read."""
+    return first_party_headers(auth, principal=principal, setting="LIVE_REFRESH_PRINCIPAL")
+
+
+def first_party_headers(
+    auth: Mapping[str, str], *, principal: str | None, setting: str
+) -> dict[str, str]:
+    """The headers that prove a call this service's own: the ID token among `auth`, the
+    auth hook's headers, as the service token, and `principal`, the shared secret `setting`
+    holds, where it is set. dfo-apis takes either until it takes the token alone.
 
     Raises:
-        LiveApisNotConfigured: `principal` is unset or blank, so nothing can be sent.
+        LiveApisNotConfigured: there is neither, so dfo-apis would refuse the call.
     """
-    return _principal_headers(principal, "LIVE_REFRESH_PRINCIPAL")
-
-
-def _principal_headers(principal: str | None, setting: str) -> dict[str, str]:
-    if principal is None or not principal.strip():
-        raise LiveApisNotConfigured(f"{setting} is not set, so this dfo-apis call cannot be made")
-    return {PRINCIPAL_HEADER: principal}
+    token = service_token_headers(auth)
+    held = {PRINCIPAL_HEADER: principal} if principal and principal.strip() else {}
+    if not token and not held:
+        raise LiveApisNotConfigured(
+            f"{setting} is not set and this process mints no Google ID token, "
+            "so this dfo-apis call cannot be made"
+        )
+    return {**held, **token}

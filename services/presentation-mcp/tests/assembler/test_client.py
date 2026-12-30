@@ -6,10 +6,10 @@ from pathlib import Path
 
 import httpx2
 import pytest
+from common.apis.client import PRINCIPAL_HEADER
 from presentation_mcp.assembler import refusals
 from presentation_mcp.assembler.client import PlatformAssembler
 from presentation_mcp.assembler.errors import PlatformError
-from presentation_mcp.assembler.refusals import PRINCIPAL_HEADER
 from presentation_mcp.settings import Settings
 from testkit.net import no_network  # noqa: F401 -- imported for its autouse fixture
 from testkit.stub_transport import StubTransport, off_contract

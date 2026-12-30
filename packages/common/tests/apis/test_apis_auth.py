@@ -6,10 +6,13 @@ import asyncio
 import base64
 import json
 import logging
+import time
 from collections.abc import Callable, Mapping
+from types import SimpleNamespace
 
 import httpx2
 import pytest
+import requests
 from common.apis.auth import (
     ACCESS_ID_HEADER,
     ACCESS_SECRET_HEADER,
@@ -19,8 +22,11 @@ from common.apis.auth import (
     TOKEN_HEADER,
     ApisAuthError,
     IdTokenProvider,
+    ImpersonatedTokenProvider,
     apis_auth_provider,
+    mints_tokens,
 )
+from google.auth.exceptions import RefreshError
 from testkit.clock import FakeClock
 from testkit.stub_transport import StubTransport
 
@@ -206,11 +212,88 @@ async def test_one_failed_refresh_covers_the_callers_queued_behind_it() -> None:
 async def test_off_cloud_run_the_provider_adds_no_header(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("K_SERVICE", raising=False)
     monkeypatch.delenv("CLOUD_RUN_JOB", raising=False)
+    monkeypatch.delenv("APIS_SERVICE_ACCOUNT", raising=False)
 
     auth = apis_auth_provider(base_url=AUDIENCE)
 
     assert not isinstance(auth, IdTokenProvider)
     assert await auth() == {}
+    assert not mints_tokens()
+
+
+ACCOUNT = "dev-caller@example-project.iam.gserviceaccount.com"
+
+
+@pytest.fixture
+def _off_cloud_run(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("K_SERVICE", raising=False)
+    monkeypatch.delenv("CLOUD_RUN_JOB", raising=False)
+    monkeypatch.setenv("APIS_SERVICE_ACCOUNT", ACCOUNT)
+    monkeypatch.setenv("APIS_ID_TOKEN_AUDIENCE", AUDIENCE)
+
+
+class Google:
+    """Google's IAM Credentials API, answering `token` or raising."""
+
+    def __init__(self, monkeypatch: pytest.MonkeyPatch, answer: str | Exception) -> None:
+        self.asked: list[dict[str, object]] = []
+        monkeypatch.setattr("google.auth.default", lambda **_: (object(), None))
+        monkeypatch.setattr("common.apis.auth.Credentials", self._account)
+        monkeypatch.setattr("common.apis.auth.IDTokenCredentials", self._identity)
+        self._answer = answer
+
+    def _account(self, *, target_principal: str, **_: object) -> str:
+        return target_principal
+
+    def _identity(self, account: str, **options: object) -> SimpleNamespace:
+        self.asked.append({"account": account, **options})
+
+        def refresh(_: object) -> None:
+            if isinstance(self._answer, Exception):
+                raise self._answer
+
+        return SimpleNamespace(refresh=refresh, token=self._answer)
+
+
+@pytest.mark.usefixtures("_off_cloud_run")
+async def test_off_cloud_run_a_named_account_is_impersonated(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    token = jwt({"exp": int(time.time()) + 3600})
+    google = Google(monkeypatch, token)
+
+    auth = apis_auth_provider(base_url="http://localhost:8083")
+
+    assert isinstance(auth, ImpersonatedTokenProvider)
+    assert mints_tokens()
+    assert [await auth(), await auth()] == [{TOKEN_HEADER: f"Bearer {token}"}] * 2
+    # One mint: the second call sends the held token.
+    assert google.asked == [
+        {"account": ACCOUNT, "target_audience": AUDIENCE, "include_email": True}
+    ]
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [RefreshError("not allowed"), requests.ConnectionError("reset"), "no jwt"],
+    ids=["refused", "unreachable", "malformed"],
+)
+@pytest.mark.usefixtures("_off_cloud_run")
+async def test_an_account_that_cannot_be_impersonated_is_an_auth_error(
+    monkeypatch: pytest.MonkeyPatch, answer: str | Exception
+) -> None:
+    Google(monkeypatch, answer)
+
+    with pytest.raises(ApisAuthError):
+        await apis_auth_provider(base_url=AUDIENCE)()
+
+
+@pytest.mark.usefixtures("_off_cloud_run")
+def test_impersonation_needs_the_audience(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("APIS_ID_TOKEN_AUDIENCE")
+
+    with pytest.raises(ValueError, match="APIS_ID_TOKEN_AUDIENCE"):
+        apis_auth_provider(base_url="http://localhost:8083")
 
 
 @pytest.mark.parametrize(

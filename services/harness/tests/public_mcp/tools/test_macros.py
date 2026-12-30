@@ -939,9 +939,7 @@ async def test_saved_share_reads_the_certified_local_rows_without_legacy_file(
     class WithDrawing(RecordingExecutor):
         async def call(self, tool: str, arguments: Mapping[str, Any]) -> OpResult:
             if tool == "describe_frame":
-                await read_saved_frame(
-                    client, FrameRef(**WHOLE), headers={"x-dfo-principal": "refresh"}
-                )
+                await read_saved_frame(client, FrameRef(**WHOLE))
             return await super().call(tool, arguments)
 
     executor = WithDrawing(
@@ -955,7 +953,9 @@ async def test_saved_share_reads_the_certified_local_rows_without_legacy_file(
         }
     )
     async with LiveApisClient(
-        base_url="http://apis.test", transport=StubTransport(reply, apis="http://apis.test")
+        live_refresh_principal="refresh",
+        base_url="http://apis.test",
+        transport=StubTransport(reply, apis="http://apis.test"),
     ) as client:
         with lookups_for_call(), only_v2_apis_requests():
             result = await _run(

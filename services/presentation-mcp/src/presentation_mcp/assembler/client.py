@@ -22,9 +22,10 @@ from collections.abc import Mapping
 from typing import Any, Self
 
 import httpx2
-from common.apis.auth import TOKEN_HEADER, ApisAuthError, AuthProvider, service_token_headers
+from common.apis.auth import TOKEN_HEADER, ApisAuthError, AuthProvider
+from common.apis.client import live_refresh_headers
 from common.apis.components import COMPONENT_ID
-from common.apis.errors import LiveApisError
+from common.apis.errors import LiveApisError, LiveApisNotConfigured
 from common.apis.frame_reference import OPS_ID, read_saved_frame
 from common.apis.guard import native_request_guard
 from common.apis.parsers import transient_status
@@ -51,7 +52,6 @@ from presentation_mcp.assembler.native import (
 from presentation_mcp.assembler.refusals import (
     DEFAULT_ACCEPT_HEADER,
     FETCH_AGAIN_FIX,
-    PRINCIPAL_HEADER,
     VERSION_REFETCHED,
     Sent,
     SleepFn,
@@ -524,8 +524,8 @@ class PlatformAssembler:
             redirect: Return a 308 as it came, for the caller to validate.
 
         A path under `/internal/` is a first-party read, and this is the one place that
-        proves it: the call carries `LIVE_REFRESH_PRINCIPAL` in `PRINCIPAL_HEADER`, with
-        the workload's ID token as the service-token proof beside it. A visitor token in
+        proves it: the call carries the workload's ID token as the service-token proof, and
+        `LIVE_REFRESH_PRINCIPAL` where set (`live_refresh_headers`). A visitor token in
         `headers` travels with them, since a component drawing names its reader by it.
         On `/v2` and `/internal/` the auth hook's `Authorization` moves to `TOKEN_HEADER`,
         as `Authorization` there is the visitor's.
@@ -535,21 +535,11 @@ class PlatformAssembler:
 
         Raises:
             PlatformError: apis returned a non-2xx response, or `not_configured` before
-                any call for an `/internal/` path with no `LIVE_REFRESH_PRINCIPAL`.
+                any call for an `/internal/` path with neither to prove it.
             PlatformTransportError: no response was ever received, or the auth
                 provider could not mint a token and nothing was sent.
         """
         internal = path.startswith(_INTERNAL_PREFIX)
-        if internal:
-            if self._live_refresh_principal is None:
-                logger.error("LIVE_REFRESH_PRINCIPAL is not set, so %s cannot be read", route)
-                raise PlatformError(
-                    status=None,
-                    code="not_configured",
-                    retryable=False,
-                    detail="This deployment is not set up to read charts from DFO.",
-                )
-            headers = {**(headers or {}), PRINCIPAL_HEADER: self._live_refresh_principal}
         try:
             request_headers = dict(await self._auth()) if self._auth else {}
         except ApisAuthError as exc:
@@ -557,15 +547,20 @@ class PlatformAssembler:
         v2 = path == "/v2" or path.startswith("/v2/")
         if (v2 or internal) and "Authorization" in request_headers:
             request_headers.setdefault(TOKEN_HEADER, request_headers.pop("Authorization"))
-        proof = (
-            service_token_headers(request_headers)
-            if headers
-            and PRINCIPAL_HEADER in headers
-            and not v2
-            and path.startswith("/")
-            and not path.startswith("//")
-            else {}
-        )
+        try:
+            proof = (
+                live_refresh_headers(request_headers, principal=self._live_refresh_principal)
+                if internal
+                else {}
+            )
+        except LiveApisNotConfigured as exc:
+            logger.error("%s cannot be read: %s", route, exc)
+            raise PlatformError(
+                status=None,
+                code="not_configured",
+                retryable=False,
+                detail="This deployment is not set up to read charts from DFO.",
+            ) from exc
         request_headers.update(headers or {})
         request_headers.update(proof)
         call_budget_s = max(self._retry_budget_s, self._read_timeout_s)

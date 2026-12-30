@@ -36,9 +36,11 @@ Your gcloud account needs `roles/run.invoker` on that service. Every dataset, ve
 
 A chart is stored as a `/v2/components` component, which needs a visitor whom the website names, so a chart made in a local Studio is refused `unauthenticated`.
 
-`LIVE_REFRESH_PRINCIPAL` must equal the deployment's own value, since dfo-apis admits an `/internal/` read only with it. The harness refuses to start with the variable blank.
+`LIVE_REFRESH_PRINCIPAL` must equal the deployment's own value, since dfo-apis admits an `/internal/` read only with it or with a service account it knows. The harness refuses to start with neither.
 
-Every plan needs `DATASETS_FIRST_PARTY_PRINCIPAL`: the planner reads the scope words of the question through a route that admits only its holder. The harness refuses to start without a value, and with another deployment's value each plan ends on that read. `just env` fills in the dev deployment's. Leave `DFO_CALLER_PRINCIPAL` blank unless it equals the deployment's, since `/v2` answers a wrong one with `401 unauthenticated`. Without it your calls count against your own address.
+Every plan needs `DATASETS_FIRST_PARTY_PRINCIPAL`: the planner reads the scope words of the question through a route with the same rule. The harness refuses to start with neither it nor a service account, and with another deployment's value each plan ends on that read. `just env` fills in the dev deployment's. Leave `DFO_CALLER_PRINCIPAL` blank unless it equals the deployment's, since `/v2` answers a wrong one with `401 unauthenticated`. Without it your calls count against your own address.
+
+To use neither principal, call a deployment as one of its service accounts: set `APIS_SERVICE_ACCOUNT` to the account's email and `APIS_ID_TOKEN_AUDIENCE` to the deployment's `run.app` origin, `https://` included. Your gcloud account needs `roles/iam.serviceAccountTokenCreator` on that account, and `gcloud auth application-default login` must have run. The account needs `roles/run.invoker` on the service and must be one that the deployment admits to its `/internal/` routes. Both settings are read from the process environment: the `just` recipes load `.env` into it, and a bare command needs `uv run --env-file .env`.
 
 ## Configuration
 

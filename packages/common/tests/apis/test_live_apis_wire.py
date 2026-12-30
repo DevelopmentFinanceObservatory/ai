@@ -8,8 +8,8 @@ from typing import Any
 
 import httpx2
 import pytest
-from common.apis.auth import TOKEN_HEADER, ApisAuthError
-from common.apis.client import LiveApisClient
+from common.apis.auth import SERVICE_TOKEN_HEADER, TOKEN_HEADER, ApisAuthError
+from common.apis.client import PRINCIPAL_HEADER, LiveApisClient
 from common.apis.errors import (
     RESPONSE_INVALID,
     LiveApisError,
@@ -88,20 +88,47 @@ class CountingAuth:
     ],
     ids=["stated-scopes", "saved-frame", "refresh-grant", "mounted-routes"],
 )
-async def test_an_unset_principal_refuses_before_a_token_or_a_request(
+async def test_a_call_with_neither_a_principal_nor_a_token_is_refused_unsent(
     call: Call, setting: str, principal: str | None
 ) -> None:
     calls = Calls(ok({}))
-    auth = CountingAuth()
 
     async with make_client(
-        calls, datasets_principal=principal, live_refresh_principal=principal, auth=auth
+        calls, datasets_principal=principal, live_refresh_principal=principal
     ) as client:
         with pytest.raises(LiveApisNotConfigured, match=setting):
             await call(client)
 
     assert calls.requests == []
-    assert auth.calls == 0
+
+
+@pytest.mark.parametrize("principal", [None, "  "])
+@pytest.mark.parametrize(
+    "call",
+    [
+        _read_scopes,
+        _read_saved,
+        LiveApisClient.check_refresh_grant,
+        LiveApisClient.check_mounted_routes,
+    ],
+    ids=["stated-scopes", "saved-frame", "refresh-grant", "mounted-routes"],
+)
+async def test_the_token_alone_proves_an_internal_call(call: Call, principal: str | None) -> None:
+    calls = Calls(problem_response("forbidden"))
+
+    async with make_client(
+        calls,
+        datasets_principal=principal,
+        live_refresh_principal=principal,
+        auth=CountingAuth(),
+    ) as client:
+        with pytest.raises(LiveApisError):
+            await call(client)
+
+    first = calls.requests[0]
+    assert first.url.path.startswith("/internal/")
+    assert first.headers[TOKEN_HEADER] == f"Bearer {first.headers[SERVICE_TOKEN_HEADER]}"
+    assert PRINCIPAL_HEADER not in first.headers
 
 
 @pytest.mark.parametrize("call", [_read_scopes, _read_saved], ids=["stated-scopes", "saved-frame"])
