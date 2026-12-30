@@ -1,13 +1,9 @@
 """The `search` tool: the `/v2` answer route's body, its transport and refusals, and the
-digest it renders from generated `/v2` answers.
-
-The fixture manifest and equality register identify the packaged dfo-apis
-`/v2` contract by the hash of its exact bytes.
+digest it renders from the recorded `/v2` answers in `tests/fixtures-v2/`.
 """
 
 from __future__ import annotations
 
-import hashlib
 import json
 from importlib.resources import files
 from pathlib import Path
@@ -50,7 +46,7 @@ from fastmcp import Client
 from fastmcp.client.client import CallToolResult
 from jsonschema import Draft202012Validator
 from testkit.stub_transport import off_contract
-from testkit.v2_contract import problem, problem_response
+from testkit.v2_contract import check_reply, problem, problem_response
 
 from ..support.upstream_client import Handler, _client, _settings, text_of
 
@@ -105,11 +101,16 @@ def _answering(answer: dict[str, Any]) -> tuple[list[httpx2.Request], Handler]:
     return seen, handler
 
 
-def test_the_current_contract_and_fixture_validation_register_have_the_same_digest() -> None:
-    packaged = (_TESTS / "contract-v2" / "openapi.json").read_bytes()
-    register = json.loads((_FIXTURES / "equality.json").read_text())
-    assert hashlib.sha256(packaged).hexdigest() == _MANIFEST["contract_sha256"]
-    assert register["contract_sha256"] == _MANIFEST["contract_sha256"]
+def _recorded_answers() -> list[str]:
+    """Each file of the folder that is an answer: all but the three that describe them."""
+    described_by = {"manifest.json", "equality.json", "imports.json"}
+    return sorted({path.name for path in _FIXTURES.glob("*.json")} - described_by)
+
+
+@pytest.mark.parametrize("name", _recorded_answers())
+def test_a_recorded_answer_is_one_the_contract_admits(name: str) -> None:
+    answer = json.loads((_FIXTURES / name).read_text())
+    check_reply("POST", "/v2/search/resolve", httpx2.Response(200, json=answer))
 
 
 @pytest.mark.parametrize("name", _valid_answer_names())

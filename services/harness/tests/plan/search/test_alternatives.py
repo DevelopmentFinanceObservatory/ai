@@ -1,6 +1,6 @@
 """The reader of a `/v2` part's scope alternatives, the stated options it left out and
 whether its words named its measure, over route 4 answers dfo-apis' client scenarios
-record (`contract/client/scenarios-v2`, copied into `tests/fixtures/answers_v2`)."""
+record (`tests/fixtures/answers_v2`)."""
 
 from __future__ import annotations
 
@@ -8,6 +8,7 @@ import json
 from pathlib import Path
 from typing import Any
 
+import httpx2
 import pytest
 from harness.plan.search.alternatives import (
     answered_part,
@@ -16,6 +17,7 @@ from harness.plan.search.alternatives import (
     stated_drops,
 )
 from harness.plan.search.answer import entry_block
+from testkit.v2_contract import check_reply
 
 _ANSWERS = Path(__file__).parents[2] / "fixtures" / "answers_v2"
 
@@ -23,6 +25,12 @@ _ANSWERS = Path(__file__).parents[2] / "fixtures" / "answers_v2"
 def _part(name: str, index: int = 0) -> dict[str, Any]:
     answer = json.loads((_ANSWERS / f"{name}_response_json.json").read_text())
     return answer["parts"][index]
+
+
+@pytest.mark.parametrize("path", sorted(_ANSWERS.rglob("*.json")), ids=lambda path: path.stem)
+def test_a_recorded_answer_is_one_the_contract_admits(path: Path) -> None:
+    answer = json.loads(path.read_text())
+    check_reply("POST", "/v2/search/resolve", httpx2.Response(200, json=answer))
 
 
 def test_each_rule_axis_lists_its_options_with_the_active_one_and_its_edits() -> None:
