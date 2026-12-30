@@ -4044,7 +4044,7 @@ async def test_chart_placement_reuses_the_certified_version_for_rows(
             200, json={"dataset": canonical.spec_id, "version": canonical.content_version}
         )
 
-    # The deletion rehearsal removes this reader. Trap any surviving call in both builds.
+    # The version 1 file reader is gone. Trap any call that would bring it back.
     monkeypatch.setattr(frame_rows, "derived_file", no_legacy_file, raising=False)
     monkeypatch.setattr(frame_rows, "read_saved_rows", version_rows)
     settings = DataSettings(dfo_apis_url="http://apis.test", live_refresh_principal="refresh")

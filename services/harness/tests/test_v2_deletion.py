@@ -3,9 +3,7 @@
 from __future__ import annotations
 
 import json
-import os
 from contextlib import aclosing
-from importlib.util import find_spec
 from pathlib import Path
 from typing import Any
 
@@ -220,21 +218,6 @@ def _drawn_component(select: dict[str, Any]) -> dict[str, Any]:
 
 
 async def test_native_mcp_boots_and_calculates(monkeypatch: pytest.MonkeyPatch) -> None:
-    # The check removes version 1 from a copy and says so; the branch that commits the
-    # removal runs in ordinary CI, where only the tree says it.
-    deleted = (
-        os.environ.get("DFO_V1_DELETION_CHECK") == "1"
-        or find_spec("analysis_mcp.runner.legacy") is None
-    )
-    if deleted:
-        checkout = Path(__file__).resolve().parents[3]
-        entries = (checkout / "v1-folders.txt").read_text().splitlines()
-        assert entries
-        for path in entries:
-            assert not (checkout / path).exists(), path
-            module = path.split("/src/", 1)[1].replace("/", ".")
-            assert find_spec(module) is None, module
-
     monkeypatch.setenv("LIVE_REFRESH_PRINCIPAL", _REFRESH)
     monkeypatch.setenv("DATASETS_FIRST_PARTY_PRINCIPAL", _PUBLISH)
     monkeypatch.setenv("DFO_APIS_URL", _API_ORIGIN)
@@ -537,16 +520,6 @@ async def test_native_mcp_boots_and_calculates(monkeypatch: pytest.MonkeyPatch) 
             analysis = {
                 tool.name for tool in await analysis_server.mcp.list_tools(run_middleware=False)
             }
-            if not deleted:
-                anchor = await analysis_server.mcp.call_tool(
-                    "resolve_anchor",
-                    {
-                        "populations": [{"spec_id": AID_FRAME["spec_id"], "bindings": {}}],
-                        "roots": [AID_FRAME],
-                    },
-                )
-                assert anchor.is_error
-                assert (anchor.meta or {})[REFUSAL_META_KEY]["code"] == "op_spec_invalid"
             search = await client.call_tool(
                 "search", {"parts": [{"variable": question}]}, raise_on_error=False
             )
@@ -633,7 +606,7 @@ async def test_native_mcp_boots_and_calculates(monkeypatch: pytest.MonkeyPatch) 
     assert {"get_data", "describe", "chart", "run_steps"} <= tools
     assert {"describe_frame", "write_component"} <= presentation
     assert {"aggregate", "calculate"} <= analysis
-    assert ("resolve_anchor" in analysis) is not deleted
+    assert "resolve_anchor" not in analysis
     assert not result.is_error, result.content
     expected = recording("call_aggregate")
     [step] = (result.meta or {})[STEPS_META_KEY]

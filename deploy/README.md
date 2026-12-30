@@ -214,14 +214,6 @@ Keep `DEFINITION_STORE_BUCKET`, `DEFINITION_STORE_CACHE_MAX_ENTRIES` and the buc
 
 To return to a release that reads v1, restore the API first and verify the v1 routes before restoring the assistant and then the website. Switching the clients back first would send calls to missing routes.
 
-### Rehearsing removal
-
-Run `uv run --no-sync python .github/scripts/check_v1_deletion.py` from a synced workspace. It applies the removal to a temporary copy, checks types, imports the service modules, and runs shared tests. The native MCP journey and its negative controls must all pass.
-
-To prepare a draft in a clean, separate worktree, use the same command with `--write`. Review the changes to the reader selection points and the removals listed in `v1-folders.txt` and `v1-tests.txt`. Run the check again without `--write` to test the resulting tree. This process leaves stored plans, mint records, and migration jobs intact.
-
-CI also runs every retained test against the same deletion. Use `--suite shared` with the test database to run the non-browser suite or `--suite browser` with Chromium installed.
-
 ## Rolling back the v2 environment
 
 A deploy to `v2` replaces the Cloud Run service's image, so the previous
