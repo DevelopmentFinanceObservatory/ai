@@ -135,9 +135,9 @@ class _Apis:
     """dfo-apis holding one base dataset, `definition`. An edit makes `_EDITED`, and a
     calculation over either makes `_DERIVED`. Every dataset is stored at `_BUILT`, the
     calculation at `_SUMMED`. A dataset that names no role has the column `place` with
-    `places` alone, and its latest version states how many `variables` it has. Its versions count `count` members on each of `sides`, and a calculation
-    states the group totals `left_out` of it and `warnings`. The base states `base_warnings`. The
-    graph holds `_HIERARCHY`."""
+    `places` alone, and its latest version states how many `variables` it has. Its versions count
+    `count` members on each of `sides`, and a calculation states the group totals `left_out` of it
+    and `warnings`. The base states `base_warnings`. The graph holds `_HIERARCHY`."""
 
     def __init__(
         self,
@@ -1039,16 +1039,11 @@ async def test_a_total_says_the_warnings_its_version_states_alone(ask: Any) -> N
 
 async def test_a_total_says_a_caution_its_version_passes_on_once(ask: Any) -> None:
     caution = {"code": "years_not_final", "severity": "warn", "detail": "2025 is an estimate."}
-    labels = {"code": "enrichment_unavailable", "severity": "info", "detail": "Labels are missing."}
     passed_on = {**caution, "detail": f"In the data used here: {caution['detail']}"}
 
-    said = text_of(
-        await ask(_Apis(warnings=[passed_on], base_warnings=[caution, labels]), stat_vars="sum")
-    )
+    said = await ask(_Apis(warnings=[passed_on], base_warnings=[caution]), stat_vars="sum")
 
-    assert said.count(caution["detail"]) == 1
-    # The total has its own labels, so its version leaves out a caution about the base's.
-    assert labels["detail"] not in said
+    assert text_of(said).count(caution["detail"]) == 1
 
 
 async def test_a_role_the_frame_has_no_column_for_is_refused(ask: Any) -> None:

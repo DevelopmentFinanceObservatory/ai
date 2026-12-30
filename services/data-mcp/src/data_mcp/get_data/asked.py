@@ -509,10 +509,10 @@ def _calculated(
     breakdown_note: str | None,
 ) -> ToolResult:
     """The result of a calculation. The digest reads the sentence, the sources and the warnings of
-    its version, which states those of its base that hold for the total, and takes from the version of the base it was built from what only that one states: how many
-    members each role has, the years held back and the group totals left out. `derived.added_up`
-    states the roles the total does not keep apart as the base's version does, since no row of
-    the total names them."""
+    its version, which states those of its base that hold for the total. It takes from the version
+    of the base it was built from what only that one states: how many members each role has, the
+    years held back and the group totals left out. `derived.added_up` states the roles the total
+    does not keep apart as the base's version does, since no row of the total names them."""
     with refusing():
         version = derived_version(facts, inputs=calculation.posted.inputs, read=calculation.read)
     [source] = version.inputs
