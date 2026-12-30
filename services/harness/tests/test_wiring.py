@@ -182,6 +182,7 @@ def test_the_first_party_read_refuses_to_start_without_the_principal(
     [
         (None, None, [STATED_SCOPE, GRANT_CHECK]),
         (STATED_SCOPE, "not_found", [STATED_SCOPE]),
+        ("publish_grant", "forbidden", [STATED_SCOPE]),
         (GRANT_CHECK, "not_found", [STATED_SCOPE, GRANT_CHECK]),
         ("refresh_grant", "forbidden", [STATED_SCOPE, GRANT_CHECK]),
     ],

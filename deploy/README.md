@@ -204,7 +204,9 @@ Before the first real deploy, infra needs to set up, per environment:
 
 ## Switching the API readers
 
-Set `V2_GRAPH_ENABLED`, `V2_PRESENTATION_ENABLED`, and `V2_COMPONENTS_ENABLED` together. All three default to off. A mixed configuration fails at startup. With all three on, the harness makes two authenticated reads at startup, and does not start when either fails. It reads a stated scope with `DATASETS_FIRST_PARTY_PRINCIPAL` and a saved recipe that does not exist with `LIVE_REFRESH_PRINCIPAL`. Both credentials must match the API deployment.
+Set `V2_GRAPH_ENABLED`, `V2_PRESENTATION_ENABLED`, and `V2_COMPONENTS_ENABLED` together. All three default to off. A mixed configuration fails at startup. With all three on, the harness makes two authenticated reads at startup, and does not start when either fails. It reads a stated scope with `DATASETS_FIRST_PARTY_PRINCIPAL` and a saved recipe that does not exist with `LIVE_REFRESH_PRINCIPAL`. Before them, presentation-mcp reads the presentation catalogue with `LIVE_REFRESH_PRINCIPAL`, and fails startup too while `PRESENTATION_RELEASE_REQUIRED` is on. Both credentials must match the API deployment.
+
+Startup does not check the graph and component routes. Confirm that `DFO_V2_MOUNT_GRAPH` and `DFO_V2_MOUNT_COMPONENTS` are on at the API before switching.
 
 While both generations are available, roll back the website first, then the assistant, then the API. Check a search, a saved version, and a chart before moving to the next service. After deletion, restore the API first and verify the v1 routes before restoring the assistant and then the website. Switching the clients back first would send calls to missing routes.
 

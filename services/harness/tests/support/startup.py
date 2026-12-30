@@ -25,7 +25,8 @@ def startup_handler(
                 return problem_response("forbidden")
             return problem_response("version_unknown")
         assert request.url.path == STATED_SCOPE
-        assert request.headers[PRINCIPAL_HEADER] == publish
+        if missing == "publish_grant" or request.headers[PRINCIPAL_HEADER] != publish:
+            return problem_response("forbidden")
         return httpx2.Response(
             200,
             json={
