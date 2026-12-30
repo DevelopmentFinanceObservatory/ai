@@ -220,7 +220,12 @@ def _drawn_component(select: dict[str, Any]) -> dict[str, Any]:
 
 
 async def test_native_mcp_boots_and_calculates(monkeypatch: pytest.MonkeyPatch) -> None:
-    deleted = os.environ.get("DFO_V1_DELETION_CHECK") == "1"
+    # The check removes version 1 from a copy and says so; the branch that commits the
+    # removal runs in ordinary CI, where only the tree says it.
+    deleted = (
+        os.environ.get("DFO_V1_DELETION_CHECK") == "1"
+        or find_spec("analysis_mcp.runner.legacy") is None
+    )
     if deleted:
         checkout = Path(__file__).resolve().parents[3]
         entries = (checkout / "v1-folders.txt").read_text().splitlines()
