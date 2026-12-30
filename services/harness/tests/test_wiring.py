@@ -24,7 +24,7 @@ from harness.wiring import build_planner, build_stated_scope_reader, probe_reade
 from testkit.stub_transport import StubTransport
 from testkit.v2_contract import problem_response
 
-from .support.startup import GRANT_CHECK, startup_handler
+from .support.startup import GRANT_CHECK, STATED_SCOPE, startup_handler
 
 
 def test_threads_the_given_surface_into_the_planner_adapter(monkeypatch: Any) -> None:
@@ -178,18 +178,17 @@ def test_the_first_party_read_refuses_to_start_without_the_principal(
 
 
 @pytest.mark.parametrize(
-    "missing",
+    ("missing", "code", "reads"),
     [
-        None,
-        "refresh_grant",
-        "resolveTypedCodes",
-        "getSavedRecipe",
-        "getTypedNodes",
-        "readStatedScope",
-        "getComponentDrawing",
+        (None, None, [STATED_SCOPE, GRANT_CHECK]),
+        (STATED_SCOPE, "not_found", [STATED_SCOPE]),
+        (GRANT_CHECK, "not_found", [STATED_SCOPE, GRANT_CHECK]),
+        ("refresh_grant", "forbidden", [STATED_SCOPE, GRANT_CHECK]),
     ],
 )
-async def test_native_startup_requires_the_mounted_protected_readers(missing: str | None) -> None:
+async def test_native_startup_requires_both_service_grants_and_reads_no_route_list(
+    missing: str | None, code: str | None, reads: list[str]
+) -> None:
     seen: list[str] = []
     handler = startup_handler(
         seen, publish="publish-secret", refresh="refresh-secret", missing=missing
@@ -201,18 +200,10 @@ async def test_native_startup_requires_the_mounted_protected_readers(missing: st
         live_refresh_principal="refresh-secret",
         transport=StubTransport(handler, apis="http://apis.test"),
     ) as client:
-        if missing == "refresh_grant":
+        if code is None:
+            await probe_readers(client)
+        else:
             with pytest.raises(LiveApisError) as refused:
                 await probe_readers(client)
-            assert refused.value.code == "forbidden"
-        elif missing:
-            with pytest.raises(RuntimeError, match=missing):
-                await probe_readers(client)
-            assert seen == ["/v2/openapi.json"]
-        else:
-            await probe_readers(client)
-            assert seen == [
-                "/v2/openapi.json",
-                "/internal/search/stated-scope",
-                GRANT_CHECK,
-            ]
+            assert refused.value.code == code
+    assert seen == reads

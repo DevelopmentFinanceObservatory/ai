@@ -55,34 +55,10 @@ def build_planner(
     )
 
 
-_VERSION = "/internal/presentation/datasets/{id}/versions/{cv}"
-_REQUIRED_READS = {
-    "/internal/graph/nodes": "getTypedNodes",
-    "/internal/graph/names": "resolveTypedNames",
-    "/internal/graph/codes": "resolveTypedCodes",
-    "/internal/search/catalogue": "getSearchCatalogue",
-    "/internal/search/stated-scope": "readStatedScope",
-    "/internal/presentation/catalogue": "getPresentationCatalogue",
-    "/internal/presentation/components/{id}/drawing": "getComponentDrawing",
-    f"{_VERSION}/drawing": "getVersionDrawing",
-    f"{_VERSION}/reference": "getSavedFrameReference",
-    f"{_VERSION}/recipe": "getSavedRecipe",
-}
-
-
 async def probe_readers(client: LiveApisClient) -> None:
-    """Check the operations this deployment mounts, then exercise both service grants."""
-    path = "/v2/openapi.json"
-    document = (await client.request("GET", path, route=path)).json()
-    paths = document.get("paths") if isinstance(document, dict) else None
-    if not isinstance(paths, dict):
-        raise RuntimeError("The API returned no mounted routes at /v2/openapi.json")
-    for route, operation in _REQUIRED_READS.items():
-        method = "post" if operation == "readStatedScope" else "get"
-        item = paths.get(route)
-        offered = item.get(method) if isinstance(item, dict) else None
-        if not isinstance(offered, dict) or offered.get("operationId") != operation:
-            raise RuntimeError(f"The assistant needs {operation} at {method.upper()} {route}")
+    """Make one read under each of the two service grants, so an instance whose principal
+    dfo-apis refuses, or whose dfo-apis serves neither route, does not start. The reads name
+    their routes themselves: dfo-apis' public description need not list an internal one."""
     await client.read_stated_scopes(texts=["total ODA"])
     await client.check_refresh_grant()
 
