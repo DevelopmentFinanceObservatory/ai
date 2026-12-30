@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 
 import pytest
-from common.apis.held_back import held_back_of
+from common.apis.held_back import held_back_of, reaches_left_out
 
 _PARTIAL = {
     "kind": "partial",
@@ -59,3 +59,21 @@ def test_a_malformed_entry_is_dropped_with_a_warning_and_the_rest_kept(
 
     assert [(run.kind, run.start_year) for run in runs] == [("projected", 2026)]
     assert [record.args[:3] for record in caplog.records] == [("held_back", 0, "spec_crs")]
+
+
+@pytest.mark.parametrize(
+    ("start_year", "last_year", "reached"),
+    [
+        (2025, 2010, False),
+        (2026, 2010, False),
+        (2025, 2024, True),
+        (2026, 2025, True),
+        (2026, None, True),
+    ],
+)
+def test_a_window_reaches_a_left_out_run_from_the_year_before_it(
+    start_year: int, last_year: int | None, reached: bool
+) -> None:
+    """dfo-apis states every run its source holds whatever the window. A window ending at
+    or after the year before a run starts reaches it, and so does one stating no end."""
+    assert reaches_left_out(start_year, last_year=last_year) is reached

@@ -35,8 +35,7 @@ _INTENT_DESCRIPTION = (
 
 _COMPONENT_ID_DESCRIPTION = (
     "Omit to create a new component. Pass the id a previous write_component "
-    "reply returned, with its write_token, to edit that component. The id is "
-    "the only way back to a component: keep it, and reuse it to revise or "
+    "reply returned to edit that component. The id is the only way back to a component: keep it, and reuse it to revise or "
     "describe the component."
 )
 

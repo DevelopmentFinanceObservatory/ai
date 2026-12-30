@@ -44,8 +44,7 @@ class CoverageDimension(BaseModel):
     field. A plain string, so an axis this service has not seen still
     parses.
 
-    `noun` is what apis calls the role's members
-    (`common.reading.period_note` counts them by it). It is absent for `years`, for a
+    `noun` is what apis calls the role's members. It is absent for `years`, for a
     role apis words no noun for, and from an apis service that predates the
     field; a noun of any other shape reads as absent, so it fails no
     retrieval.

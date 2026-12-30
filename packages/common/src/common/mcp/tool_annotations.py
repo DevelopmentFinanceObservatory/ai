@@ -1,10 +1,7 @@
 """The MCP annotations DFO's catalogue tools declare, defined once.
 
 `READ_ONLY_CATALOGUE` labels a tool that reads DFO's own, bounded catalogue and
-leaves nothing a caller can see behind it. The
-analysis tools store the mint record of each Spec root they read
-(`analysis_mcp.runner.tree.record_spec_reads`); each record is keyed by a hash of
-its content and serves only as a cache. `download_data` writes nothing: it returns
+leaves nothing a caller can see behind it. `download_data` writes nothing: it returns
 the link to a file a dfo-apis dataset version already holds, and it never asks
 dfo-apis to build or pin one.
 

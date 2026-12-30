@@ -86,8 +86,7 @@ PNG after the text, from the `chart` tool; a `run_steps` step answers with text 
 
 A frame whose recipe states a period against the latest data (a rolling `ops_` frame) is
 drawn as Studio draws it. With a `harness.cards.rolling.cards.RollingCards` given, every write
-passes `RollingCards.admit` (`_Run.write`), which writes the card on the frame of the series it
-draws and refuses a title naming a period the card will move past. The window a card's frame was fetched with is
+passes `RollingCards.admit` (`_Run.write`), which refuses a title naming a period the card will move past. The window a card's frame was fetched with is
 read as Studio reads it (`RollingCards.window`), only where the closed-window rule judges the
 write, and a card stating a relative period on data defined to end at a stated year refuses.
 When no stored object states the window, the call fails closed, to correct by stating the

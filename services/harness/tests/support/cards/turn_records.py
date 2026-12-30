@@ -14,7 +14,6 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from common.apis.composite import manifest_components
 from harness.cards.records.plan import PlanRecord
 from harness.cards.records.text import SearchReading
 from harness.plan.model.plan import Plan
@@ -248,10 +247,13 @@ def stored_served(manifest: Mapping[str, Any]) -> ServedScope:
         None,
     )
     window = (manifest.get("coverage") or {}).get("window") or {}
-    listed = manifest_components(manifest.get("trace") or {})
+    listed = (manifest.get("trace") or {}).get("components") or ()
     components = (
         tuple(
-            ServedComponent(role=component.role, periods=tuple(component.periods) or None)
+            ServedComponent(
+                role=component["role"],
+                periods=tuple(tuple(span) for span in component.get("periods") or ()) or None,
+            )
             for component in listed
         )
         if listed
