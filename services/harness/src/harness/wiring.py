@@ -56,11 +56,10 @@ def build_planner(
 
 
 async def probe_readers(client: LiveApisClient) -> None:
-    """Make one read under each of the two service grants and one of each route group
-    dfo-apis can leave out, the graph and the components, so an instance whose principal
-    dfo-apis refuses, or whose dfo-apis lacks one of the routes, does not start. The reads
-    name their routes themselves: dfo-apis' public description need not list an internal
-    one."""
+    """Make one read under each of the two service grants, one of the graph routes and one
+    of the component routes, so an instance whose principal dfo-apis refuses, or whose
+    dfo-apis lacks one of the four, does not start. The reads name their routes themselves:
+    dfo-apis' public description need not list an internal one."""
     await client.read_stated_scopes(texts=["total ODA"])
     await client.check_refresh_grant()
     await client.check_mounted_routes()

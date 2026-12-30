@@ -280,6 +280,7 @@ class LiveApisClient:
                 await self.request("GET", path, route=path, params=params, headers=headers)
             except LiveApisError as exc:
                 if exc.code != "request_invalid":
+                    logger.error("dfo-apis did not refuse GET %s as a served route does", path)
                     raise
             else:
                 raise RuntimeError(f"GET {path} answered a read it should refuse")
