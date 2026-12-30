@@ -3,7 +3,6 @@
   "as_of": "2026-12-14",
   "catalogue_build": "20261012T084113Z-21663d22",
   "consumer": "ai",
-  "contract_sha256": "9b2d16caff9b1b032d783c12dceb5c54e3a61d03ccdb2fa53764cb3fc8eaabc4",
   "counts": {
     "valid": 230
   },
