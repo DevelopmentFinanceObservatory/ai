@@ -40,6 +40,7 @@ from harness.graph.answer import (
     _short_series_sentences,
     answer_notes,
     link_evidence_to_terminal_frames,
+    settled_steps,
 )
 from harness.graph.nodes.execute import _kept_asks
 from harness.graph.nodes.plan_done import plan_done_node
@@ -52,6 +53,7 @@ from harness.pipeline.execution.outcomes import (
     EvidenceRecord,
     RefusalKind,
     Refused,
+    StepEnding,
     StepRecord,
     SummedRead,
 )
@@ -473,6 +475,38 @@ async def test_a_sum_of_a_group_without_a_member_says_who_it_leaves_out(
     assert answer_notes(surface, outcome, plan=plan) == [
         "The figure for G7 without France adds up its other members' figures."
     ]
+
+
+async def test_an_answer_of_the_latest_year_notes_the_counts_of_the_years_around_it(
+    schemas: Mapping[str, ToolSchema],
+) -> None:
+    """The reply reads the line of each retrieval under an answer, and the retrieval's own
+    ending carries it for its Activity line."""
+    line = "years: 55 providers have data for 2025 (served), 64 for 2024"
+    source = _single("a", "aid").model_copy(update={"years_beside": line})
+    yearly, yearly_op = _yearly_total("oda", "oda_op")
+    plan = _compiled(
+        schemas,
+        [
+            _dataset("oda", [Entity(name="Kenya", role="recipient")], Period(start=2015, end=2024)),
+            yearly,
+        ],
+        [
+            RetrieveOperation(id="oda_op", requirement_id="oda", spec_id=source.spec_id),
+            yearly_op,
+        ],
+        terminal=["yearly_total"],
+        discovered={"oda": source},
+    )
+    surface, outcome = _run(plan, summed={}, role_keys={"yearly_total": ()})
+
+    assert answer_notes(surface, outcome, plan=plan) == [line]
+    assert answer_notes(surface, outcome, plan=plan, terminals=[]) == []
+    assert plan.workflow is not None
+    retrieval = next(s.id for s in plan.workflow.steps if s.tool.name == "get_data")
+    endings = [StepEnding(step_id=step.id, status="finished") for step in plan.workflow.steps]
+    settled = settled_steps(plan.workflow, endings, run_id=None)
+    assert {s.step_id: s.years_beside for s in settled if s.years_beside} == {retrieval: line}
 
 
 @pytest.mark.parametrize(

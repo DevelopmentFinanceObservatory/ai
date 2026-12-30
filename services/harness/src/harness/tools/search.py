@@ -190,7 +190,9 @@ def build_search(
         it resolved to in words, its
         warnings, its `departures` from what was asked when search states
         any, its `held` lines on partly reported or projected years the
-        window reaches, its `group_readings` when it reads a named group as the
+        window reaches, its `years_beside` line counting the members with
+        data in the latest year it serves and in the years around it, its
+        `group_readings` when it reads a named group as the
         group's published total, and the window it covers. A definite part
         whose count search chose among others states it as `counted_as`,
         with the other counts it offers under `alternatives`, each with its

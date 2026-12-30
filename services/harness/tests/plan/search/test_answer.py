@@ -23,11 +23,13 @@ from harness.plan.search.answer import (
     served_years,
     source_of_answer,
     words_unread,
+    years_beside,
 )
 from harness.plan.search.envelope import DiscoveryStatus
 from harness.plan.search.scope_choices import block_dataset
 from harness.plan.terms.records import ResolvedSourceMention
 from harness.plan.terms.workflow import OpenAxis, OpenEntityAxis, ResolvedEntity
+from harness.turn.slots.searches import store_search
 from testkit import identity_v2
 
 from ...support.cards.v2_units import CURRENT_USD, constant_usd, v2_block
@@ -608,3 +610,102 @@ def test_a_set_read_as_its_members_holds_each_party_of_its_column(
     (group,) = source.groups
     held = {one.ref for one in source.entities if one.role == group.role}
     assert (group.ref, len(group.members), set(group.members)) == (ref, count, held)
+
+
+_LATEST = identity_v2.made(window={"kind": "latest"})
+_NAMED = identity_v2.made(window={"kind": "range", "from": 2025, "to": 2025})
+
+
+def _counted(*years: dict[str, int], served: int = 2025) -> dict[str, Any]:
+    """The coverage of a part serving `served`, whose `recent_years` are `years`."""
+    return {"coverage": {"from": served, "to": served, "recent_years": list(years)}}
+
+
+@pytest.mark.parametrize(
+    ("part", "definition", "line"),
+    [
+        (
+            _counted(
+                {"year": 2025, "providers": 55},
+                {"year": 2024, "providers": 1064},
+                {"year": 2023, "providers": 61},
+            ),
+            _LATEST,
+            "years: 55 providers have data for 2025 (served), 1,064 for 2024, 61 for 2023",
+        ),
+        (
+            _counted(
+                {"year": 2025, "recipients": 9}, {"year": 2024, "recipients": 141}, served=2024
+            ),
+            _LATEST,
+            "years: 9 recipients have data for 2025, 141 for 2024 (served)",
+        ),
+        (
+            _counted({"year": 2025, "providers": 55}, {"year": 2024, "providers": 64}),
+            _NAMED,
+            None,
+        ),
+        (
+            _counted({"year": 2025, "providers": 39}, {"year": 2024, "providers": 39}),
+            _LATEST,
+            None,
+        ),
+        (
+            _counted(
+                {"year": 2025, "providers": 9, "recipients": 141},
+                {"year": 2024, "providers": 8, "recipients": 150},
+            ),
+            _LATEST,
+            None,
+        ),
+        (
+            _counted({"year": 2024, "providers": 55}, {"year": 2023, "providers": 64}),
+            _LATEST,
+            None,
+        ),
+        ({"coverage": {"from": 2025, "to": 2025}}, _LATEST, None),
+    ],
+    ids=[
+        "newest_served",
+        "earlier_served",
+        "year_named",
+        "same_counts",
+        "both_sides_open",
+        "served_year_not_counted",
+        "older_api",
+    ],
+)
+def test_a_latest_read_counts_the_members_of_the_years_around_it(
+    part: dict[str, Any], definition: dict[str, Any], line: str | None
+) -> None:
+    assert years_beside(part, definition) == line
+
+
+def test_the_counts_of_the_years_around_a_latest_read_reach_its_reading_and_its_source() -> None:
+    """The model reads them in its search answer, and the plan keeps them with the source."""
+    spec_id = "spec_" + "a" * 32
+    block = v2_block(spec_id=spec_id)
+    part = answered_part(block)
+    assert part is not None
+    counted = {
+        **part,
+        **_counted({"year": 2025, "providers": 55}, {"year": 2024, "providers": 64}),
+    }
+    line = "years: 55 providers have data for 2025 (served), 64 for 2024"
+    digest = {
+        "part_digests": [
+            {
+                "variable": "aid",
+                "status": "definite",
+                "spec_id": spec_id,
+                "spec_block": entry_block(counted),
+            }
+        ]
+    }
+
+    (read,) = store_search({}, {**digest, "definitions": {spec_id: _LATEST}})
+    (unread,) = store_search({}, digest)
+
+    assert read["years_beside"] == line
+    assert "years_beside" not in unread
+    assert source_of_answer(counted, definition=_LATEST).years_beside == line

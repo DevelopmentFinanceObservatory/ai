@@ -109,7 +109,8 @@ class StepSettled:
     (`harness.cards.plan_card.sentences.failure_sentence`). `duration_ms` is its last call's,
     `None` for an ending only the run's outcome states. Emitted once per step
     with an ending (`harness.pipeline.execution.outcomes.step_endings`) once the run is over.
-    `run_id` names the run, `None` for one no ledger holds."""
+    `run_id` names the run, `None` for one no ledger holds. `years_beside` is the line the step's
+    source states on the years around the one it serves (`SelectedSource.years_beside`)."""
 
     step_id: str
     tool: str
@@ -120,6 +121,7 @@ class StepSettled:
     result: ToolCallResult | None = None
     duration_ms: int | None = None
     run_id: str | None = None
+    years_beside: str | None = None
 
 
 @dataclass(frozen=True)

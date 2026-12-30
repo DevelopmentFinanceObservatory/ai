@@ -520,7 +520,8 @@ def answer_notes(
     """The notes on how an answer's figures were computed, over every
     answer frame (`answer_frames`) or only those of `terminals`: first one per
     change that rests on members with a figure in one of its two years alone
-    (`_headline_lines`), then one per named set a retrieval reads
+    (`_headline_lines`), one per retrieval of the latest year counting the members of the
+    years around it (`_years_beside_lines`), then one per named set a retrieval reads
     (`_group_reading_sentences`), one per entity a
     retrieval left out (`_left_out_entity_sentences`), one per window of the
     user's that a series misses part of and one per window a series misses
@@ -530,6 +531,7 @@ def answer_notes(
     note reads."""
     return [
         *_headline_lines(outcome, plan=plan, terminals=terminals),
+        *_years_beside_lines(outcome, plan=plan, terminals=terminals),
         *_group_reading_sentences(outcome, plan=plan, terminals=terminals),
         *_left_out_entity_sentences(outcome, plan=plan, terminals=terminals),
         *_short_series_sentences(outcome, plan=plan, terminals=terminals),
@@ -643,6 +645,27 @@ def _frame_warnings(
     )
     others = [warning for warning in record.warnings if warning.code != ONE_YEAR_MEMBERS]
     return [warning.model_dump(mode="json") for warning in (*stated, *others)]
+
+
+def _years_beside_lines(
+    outcome: RunOutcome, *, plan: PlannerPlan, terminals: Collection[str] | None = None
+) -> list[str]:
+    """The `years:` line (`SelectedSource.years_beside`) of each retrieval under an answer
+    frame, over every answer frame (`answer_frames`) or only those of `terminals`, in the
+    plan's step order."""
+    workflow = plan.workflow
+    if workflow is None:
+        return []
+    steps_by_id = {step.id: step for step in workflow.steps}
+    under = {
+        step_id
+        for terminal_id in answer_frames(outcome)
+        if terminals is None or terminal_id in terminals
+        for step_id in _upstream_steps(terminal_id, steps_by_id=steps_by_id)
+    }
+    sources = [workflow.source_of(step.id) for step in workflow.steps if step.id in under]
+    lines = [source.years_beside for source in sources if source is not None]
+    return list(dict.fromkeys(line for line in lines if line is not None))
 
 
 def _group_reading_sentences(
@@ -1556,6 +1579,7 @@ def settled_steps(
     tools = {step.id: step.tool.name for step in workflow.steps}
     verbs = step_verbs(workflow)
     order = {step_id: index for index, step_id in enumerate(tools)}
+    sources = {step_id: workflow.source_of(step_id) for step_id in tools}
     return [
         StepSettled(
             step_id=ending.step_id,
@@ -1567,6 +1591,7 @@ def settled_steps(
             result=ending.result,
             duration_ms=ending.duration_ms,
             run_id=run_id,
+            years_beside=source.years_beside if (source := sources.get(ending.step_id)) else None,
         )
         for ending in sorted(endings, key=lambda ending: order.get(ending.step_id, len(order)))
     ]

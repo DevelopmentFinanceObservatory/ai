@@ -424,6 +424,10 @@ class SelectedSource(StrictModel):
     `harness.pipeline.translation.discovery.log.DiscoveryLog.selectable` does not offer such a
     source to a requirement that states `across`.
 
+    `years_beside` is the line counting its open axis's members in the year a latest
+    read serves and in the years around it (`harness.plan.search.answer.years_beside`),
+    absent where there is none to state.
+
     `provider_counted` is the label of the provider option the source counts,
     the active option of its block's provider scope choice, `None` where the
     block states none; the plan card names it beside a provider whole
@@ -545,6 +549,9 @@ class SelectedSource(StrictModel):
         default=(), exclude_if=lambda codes: not codes
     )
     open_entity_axes: Annotated[tuple[OpenEntityAxis, ...] | None, HASHED_WHEN_SET] = None
+    years_beside: Annotated[str | None, HASHED_WHEN_SET] = Field(
+        default=None, exclude_if=lambda line: line is None
+    )
     # Left out of every dump while unset, so a source saved without it keeps its
     # serialised form.
     provider_counted: Annotated[str | None, HASHED_WHEN_SET] = Field(

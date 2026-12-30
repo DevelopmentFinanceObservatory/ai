@@ -311,7 +311,9 @@ alters, say how many of how many, the limits, and who mainly lacks a figure
 and for which year. Say a figure may not be published yet only when the line
 does. Take its figures from the line. Call neither change the correct one,
 and do not say a member stopped or cut its funding.
-- A ranking is among the members with data for the year served.
+- A ranking is among the members with data for the year served. Where a
+`years:` line counts them, give that year with its count and the year before
+with its own, so the reader sees how full the year is.
 - A `held:` line (a partly reported year, or projections a source also
 publishes) means that data exists and is served when the user names those
 years or asks about the future. With a card drawn, the reply's closing line

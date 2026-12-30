@@ -1628,6 +1628,20 @@ async def test_a_step_keeps_one_wire_id_from_its_first_report_to_its_final_frame
     assert {f.plan_version_id for f in (first, other, later, *final)} == {"plan_a"}
 
 
+async def test_a_retrieval_s_line_ends_with_the_counts_of_the_years_around_it() -> None:
+    """The reply states those counts, and the line shows the reader where they come from."""
+    translator, _ = _progress_translator()
+    beside = "55 providers have data for 2025 (served), 64 for 2024"
+    ending = replace(
+        _settled("debt", result=_step_answer("55 observations, 2025")),
+        years_beside=f"years: {beside}",
+    )
+
+    (line,) = await translated(translator, ending)
+
+    assert line.detail == f"55 observations, 2025 \u00b7 {beside}"
+
+
 @pytest.mark.parametrize(
     ("card_steps", "labels", "named"),
     [
