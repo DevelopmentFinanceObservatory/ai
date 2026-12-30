@@ -17,6 +17,7 @@ from typing import Any
 
 import pytest
 from dfo_spec_kit.identity import IdentityError
+from testkit import identity_v2
 from testkit.harness.data_mcp_definitions import IMPORTS_PATH, recorded_imports, v1_id
 
 _ROOT = IMPORTS_PATH.parents[4]
@@ -71,6 +72,13 @@ def test_the_manifest_sources_are_the_files_holding_definitions() -> None:
     assert vendored
     # A file re-recorded on `/v2` since the projection holds no definition any more.
     assert sorted(set(_MATCHED) - vendored - set(_MANIFEST["sources"])) == []
+
+
+def test_every_recorded_dataset_is_one_the_contract_admits() -> None:
+    datasets = recorded_imports()["datasets"]
+    assert datasets
+    for definition in datasets.values():
+        identity_v2.validate(definition)
 
 
 @pytest.mark.parametrize("source", sorted(_MATCHED))
