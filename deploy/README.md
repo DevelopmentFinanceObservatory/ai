@@ -162,6 +162,15 @@ Before the first real deploy, infra needs to set up, per environment:
   search until it's set. The value depends on the apis dev deployment
   existing. The Datasets surface additionally needs the apis service's
   `DFO_DATASETS_SURFACE` flag set, since that gates whether it mounts at all.
+- Where `DFO_APIS_URL` is dfo-apis' public address, `APIS_PUBLIC_ADDRESS=true` and
+  `APIS_ID_TOKEN_AUDIENCE`, the `run.app` origin that dfo-apis has as
+  `DATASETS_SERVICE_TOKEN_AUDIENCE`. An address behind Cloudflare Access also needs
+  `APIS_ACCESS_CLIENT_ID` and `APIS_ACCESS_CLIENT_SECRET`, as secrets. The harness refuses
+  to start on a missing or malformed one. Turn this on only once the dfo-apis release that
+  reads `DFO_PUBLIC_EDGE` serves. An earlier one counts every visitor's call as this
+  service's own, since each call then carries the service's token. The price decision key
+  rewrite job (`harness.db.price_key_rewrite`) calls dfo-apis too and reads the same
+  settings, so set them, and `DFO_APIS_URL`, on it as well.
 - `DFO_SITE_ORIGIN` on that service, set to the website's public origin
   (scheme and host, no path). The artifact download links data-mcp hands to
   models sit on it, since the website proxies `/api/datasets/*` to dfo-apis
@@ -696,7 +705,7 @@ A decision that several datasets shared moves to the new key of each. A key no s
 
 Run it as the plan rewrite job runs, with `--args=-m,harness.db.price_key_rewrite` and then `--args=-m,harness.db.price_key_rewrite,--apply`, once the release whose part keys it writes serves.
 
-Its calls to dfo-apis carry the job's own service account, `<namespace>-ai-run`, so dfo-apis counts them against the first-party allowance once `DATASETS_PRINCIPAL_SOURCE` there is `account` and `DATASETS_SERVICE_TOKEN_AUDIENCE` is the job's `DFO_APIS_URL`. With `secret`, or another audience, they count against the anonymous allowance of 20 imports a minute and 500 a day, so set `account` before the run. The job holds at most two imports, describes, and card reads in flight for each conversation it is converting, and at most two currency reads beside them. It waits up to 600 seconds from the start of a conversation's conversion for its currencies, since a conversation converted without them stays without them until a later turn reads the dataset.
+Its calls to dfo-apis carry the job's own service account, `<namespace>-ai-run`, so dfo-apis counts them against the first-party allowance once `DATASETS_PRINCIPAL_SOURCE` there is `account` and `DATASETS_SERVICE_TOKEN_AUDIENCE` is the origin the job's tokens are minted for: its `APIS_ID_TOKEN_AUDIENCE`, or the origin of its `DFO_APIS_URL` where that is unset. With `secret`, or another audience, they count against the anonymous allowance of 20 imports a minute and 500 a day, so set `account` before the run. The job holds at most two imports, describes, and card reads in flight for each conversation it is converting, and at most two currency reads beside them. It waits up to 600 seconds from the start of a conversation's conversion for its currencies, since a conversation converted without them stays without them until a later turn reads the dataset.
 
 The same job converts each conversation stored before Studio read `/v2` datasets, and it is the primary conversion path at the `/v2` turn-on: once the turn-on release serves, run it with `--apply` until it exits 0. A load converts a conversation the run has not stamped, holding at most eight dfo-apis calls in flight across the process and refusing the request `conversation_converting` past its 30 second budget, so a large history waits for the job.
 
