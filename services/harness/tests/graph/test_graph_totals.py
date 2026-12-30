@@ -40,6 +40,7 @@ from harness.graph.answer import (
     _short_series_sentences,
     answer_notes,
     link_evidence_to_terminal_frames,
+    settled_steps,
 )
 from harness.graph.nodes.execute import _kept_asks
 from harness.graph.nodes.plan_done import plan_done_node
@@ -52,6 +53,7 @@ from harness.pipeline.execution.outcomes import (
     EvidenceRecord,
     RefusalKind,
     Refused,
+    StepEnding,
     StepRecord,
     SummedRead,
 )
@@ -466,13 +468,79 @@ async def test_a_sum_of_a_group_without_a_member_says_who_it_leaves_out(
             yearly_op.model_copy(update={"without": without}),
         ],
         terminal=["yearly_total"],
-        discovered={"oda": source},
+        discovered={"oda": _beside(source)},
     )
-    surface, outcome = _run(plan, summed={}, role_keys={"yearly_total": ()})
+    surface, ran = _run(plan, summed={}, role_keys={"yearly_total": ()})
+    # The counts of the dataset, France's included, would mislead beside this total.
+    outcome = _serving(ran, 2024)
 
     assert answer_notes(surface, outcome, plan=plan) == [
         "The figure for G7 without France adds up its other members' figures."
     ]
+
+
+_BESIDE = "years: 55 providers have data for 2024 (served), 64 for 2023"
+
+
+def _beside(source: SelectedSource, line: str = _BESIDE) -> SelectedSource:
+    return source.model_copy(update={"years_beside": line})
+
+
+def _serving(outcome: Accepted, year: int) -> Accepted:
+    """`outcome` with each retrieval's evidence ending at `year`."""
+    held = tuple(
+        record.model_copy(update={"window": Period(start=year, end=year)})
+        for record in outcome.evidence
+    )
+    return outcome.model_copy(update={"evidence": held})
+
+
+@pytest.mark.parametrize(("year", "stated"), [(2024, True), (2025, False)], ids=["same", "moved"])
+async def test_an_answer_notes_the_counts_of_the_years_around_the_one_it_serves(
+    schemas: Mapping[str, ToolSchema], year: int, stated: bool
+) -> None:
+    """The reply reads the line of a retrieval under an answer, and the retrieval's own
+    ending carries it for its Activity line. A run that served a later year than the plan
+    read states neither, since the line counts the plan's."""
+    yearly, yearly_op = _yearly_total("oda", "oda_op")
+    source = _beside(_single("a", "aid"))
+    plan = _compiled(
+        schemas,
+        [_kenya("oda", "aid"), yearly],
+        [RetrieveOperation(id="oda_op", requirement_id="oda", spec_id=source.spec_id), yearly_op],
+        terminal=["yearly_total"],
+        discovered={"oda": source},
+    )
+    surface, ran = _run(plan, summed={}, role_keys={"yearly_total": ()})
+    outcome = _serving(ran, year)
+
+    assert answer_notes(surface, outcome, plan=plan) == ([_BESIDE] if stated else [])
+    assert answer_notes(surface, outcome, plan=plan, terminals=[]) == []
+    assert plan.workflow is not None
+    endings = [StepEnding(step_id=step.id, status="finished") for step in plan.workflow.steps]
+    settled = settled_steps(plan.workflow, endings, run_id=None, evidence=outcome.evidence)
+    assert {one.step_id: one.years_beside for one in settled if one.years_beside} == (
+        {"oda_op": _BESIDE} if stated else {}
+    )
+
+
+async def test_the_counts_of_two_datasets_name_the_step_that_fetched_each(
+    schemas: Mapping[str, ToolSchema],
+) -> None:
+    other = "years: 40 providers have data for 2024 (served), 52 for 2023"
+    plan = _two_sided(
+        schemas,
+        "compare",
+        _beside(_single("a", "grants")),
+        _beside(_single("b", "loans"), other),
+    )
+    surface, ran = _run(plan, summed={}, role_keys={"combined": ()})
+
+    first, second = answer_notes(surface, _serving(ran, 2024), plan=plan)
+
+    assert first.startswith("years: ") and first.endswith(_BESIDE.removeprefix("years: "))
+    assert second.startswith("years: ") and second.endswith(other.removeprefix("years: "))
+    assert "grants" in first and "loans" in second
 
 
 @pytest.mark.parametrize(

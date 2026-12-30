@@ -40,6 +40,7 @@ from harness.plan.search.answer import (
     source_of_answer,
     unit_in_force,
     whole,
+    years_beside,
 )
 from harness.plan.search.dataset_definition import CurrencyOption, HeldCurrencies
 from harness.plan.search.groups import mapping, sequence, sequence_of_any
@@ -201,6 +202,15 @@ def years_with_data(block: Mapping[str, Any] | None) -> tuple[int, int, list[int
     if not (whole(first) and whole(last)):
         return None
     return first, last, [year for year in sequence_of_any(held.get("gap_years")) if whole(year)]
+
+
+def block_years_beside(
+    block: Mapping[str, Any] | None, *, definition: Mapping[str, Any] | None
+) -> str | None:
+    """The line counting the members of the years around the one the part `block` keeps
+    serves (`harness.plan.search.answer.years_beside`), `None` where no `definition` was read."""
+    part = answered_part(block)
+    return years_beside(part, definition) if part is not None and definition is not None else None
 
 
 def asked_rows(

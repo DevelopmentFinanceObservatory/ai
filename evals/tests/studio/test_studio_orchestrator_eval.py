@@ -12,13 +12,15 @@ from __future__ import annotations
 import copy
 import json
 from collections import Counter
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from pathlib import Path
 from types import ModuleType
-from typing import Any
+from typing import Any, Literal
 
 import pytest
+from common.apis.held_back import HeldBack, ReportedShare
+from common.reading.held_note import NO_PROJECTIONS_NOTE, held_back_note, served_note
 from evals.studio import (
     case_checks,
     checks,
@@ -36,6 +38,9 @@ from harness.cards.plan_card.sentence_tables import (
     FailureClass,
 )
 from harness.cards.plan_card.sentences import failure_sentence
+from harness.cards.records.chips import basis_line
+from harness.cards.records.text import SearchReading
+from harness.plan.search.alternatives import part_alternatives
 from harness.studio.translate.details import _FACTS_DETAIL_CAP, sources_detail
 from harness.studio.translate.recording import RecordingExecutor
 from harness.studio.translate.translator import Translator
@@ -1286,6 +1291,435 @@ def test_a_card_note_grounds_the_count_and_year_it_states(reply: str, grounded: 
     assert _ungrounded([], reply) != []
 
 
+def _counted(*parts: tuple[str, list[str]]) -> str:
+    """The basis line of a turn that fetched `parts`, each a name and the label of the
+    option it is counted on, axis by axis."""
+    readings = []
+    for index, (variable, labels) in enumerate(parts):
+        options = [
+            {"relation": "scope", "axis": axis, "id": f"{axis}:a", "label": label, "active": True}
+            for axis, label in zip(("sector", "measure_basis", "provider"), labels, strict=False)
+        ]
+        part = {
+            "variable": variable,
+            "status": "definite",
+            "spec_id": f"spec_{index}",
+            "scope_options": part_alternatives({"alternatives": options}).model_dump(mode="json"),
+        }
+        reading = SearchReading.from_part(part).with_fetch({"summary": "30 observations"})
+        readings.append(reading.model_dump(mode="json"))
+    line = basis_line(readings, specs={}, plans=[])
+    assert line is not None
+    return line
+
+
+_COUNTED = _counted(
+    ("aid to health", ["health, CRS 120 alone", "gross disbursements, constant 2024 USD"]),
+    (
+        "aid to education",
+        ["education (CRS 110 + 130)", "net disbursements", "imputed multilateral, 2011-2022"],
+    ),
+)
+
+
+def _held(kind: Literal["partial", "projected"], first: int, last: int, **facts: Any) -> HeldBack:
+    return HeldBack(kind=kind, source="p", start_year=first, end_year=last, **facts)
+
+
+_HELD_RUNS = [
+    _held("projected", 2026, 2031),
+    _held("projected", 2027, 2027, source_name="IMF World Economic Outlook (WEO)"),
+    _held("projected", 2027, 2030, source_name="OECD DAC2A"),
+    _held("partial", 2024, 2025),
+    *(
+        _held("partial", 2025, 2025, reported_share=ReportedShare(**share, against=2024))
+        for share in (
+            {"basis": "value", "share": 0.0004},
+            {"basis": "series", "share": 0.034},
+            {"basis": "value", "share": 1.25},
+        )
+    ),
+]
+
+
+@pytest.mark.parametrize("note", [served_note, held_back_note])
+@pytest.mark.parametrize("run", _HELD_RUNS)
+def test_the_lines_the_harness_closes_a_reply_with_need_no_grounding(
+    note: Callable[[HeldBack], str], run: HeldBack
+) -> None:
+    """The lines are the harness's own functions' words, so a change of wording there that
+    `closing_lines` does not follow fails here."""
+    held = note(run)
+    assert "CRS 120 alone" in _COUNTED
+    assert "constant 2024 USD" in _COUNTED
+    assert "2011-2022" in _COUNTED
+
+    assert _ungrounded([], held) == []
+    assert _ungrounded([], f"Aid rose.\n\n{held}") == []
+    assert _ungrounded([], f"Aid rose.\n\n{_COUNTED}\n\n{held}") == []
+    several = f"{held} {held_back_note(_HELD_RUNS[1])} {NO_PROJECTIONS_NOTE}"
+    assert _ungrounded([], f"Aid rose.\n\n{_COUNTED}\n\n{several}") == []
+    # Beside words of the assistant's, or above them, the sentence is the assistant's.
+    (violation,) = _ungrounded([], f"Aid reached 17 projects. {held}")
+    assert str(run.start_year) in violation
+    assert _ungrounded([], f"{held} Aid rose.") != []
+    assert _ungrounded([], f"{held}\n\nAid rose.") != []
+
+
+_PROJECTED = served_note(_HELD_RUNS[0])
+
+
+@pytest.mark.parametrize(
+    ("reply", "ungrounded"),
+    [
+        (f"Aid rose.\n\n{_COUNTED}", []),
+        (f"Aid rose.\n\n{_COUNTED}\n\n{NO_PROJECTIONS_NOTE}", []),
+        # The same digits above the line, and a line that is not among the last.
+        (f"Aid reached 110 projects.\n\n{_COUNTED}", ["110"]),
+        ("Counted as: education, 110 projects.\n\nAid rose.", ["110"]),
+        ("Counted as: education, 110 projects.\nAid rose.", ["110"]),
+        ("Aid rose. Counted as: education, 110 projects.", ["110"]),
+        ("Aid to education (CRS 110) rose.", ["110"]),
+        # The two lines in the other order: the first is no closing line.
+        (f"{_PROJECTED}\n\nCounted as: education (CRS 110).", ["2026", "2031", "2025"]),
+        # Near the harness's sentences, with a number they do not hold.
+        ("Debt service peaks in 2026.", ["2026"]),
+        (
+            "2026 is partly reported: $345 million so far. The newest complete year is 2025.",
+            ["2026", "345 million", "2025"],
+        ),
+        (
+            "Aid fell by $345 million and IDS also publishes projections for 2026, "
+            "which these figures leave out.",
+            ["345 million", "2026,"],
+        ),
+        (
+            "Aid fell to USD345 million and IDS also publishes projections for 2026, "
+            "which these figures leave out.",
+            ["345 million", "2026,"],
+        ),
+        (
+            "Aid shrank by -345 million. IDS also publishes projections for 2026, "
+            "which these figures leave out.",
+            ["345 million", "2026,"],
+        ),
+    ],
+)
+def test_only_the_closing_lines_are_exempt(reply: str, ungrounded: list[str]) -> None:
+    violations = _ungrounded([], reply)
+
+    assert bool(violations) == bool(ungrounded)
+    assert all(str(ungrounded) in violation for violation in violations)
+
+
+@pytest.mark.parametrize(
+    ("text", "grounded"),
+    [
+        ("Youth unemployment (SL.UEM.1524.ZS) rose.", True),
+        ("Its series is SP.POP.1564.TO.", True),
+        ("Youth unemployment (SL.UEM.1524.ZS) reached 1524 thousand.", False),
+        ("Aid reached 1524.", False),
+        ("Aid from the US.1524 projects closed.", False),
+        ("Aid from the U.S.1524.5 is the total.", False),
+    ],
+)
+def test_the_digits_of_a_series_code_are_no_citation(text: str, grounded: bool) -> None:
+    assert (_ungrounded([], text) == []) == grounded
+
+
+@pytest.mark.parametrize(
+    ("unit", "text", "grounded"),
+    [
+        ("Relative change", "It grew by 2.04%.", True),
+        ("Relative change", "It grew by 2.04 per cent.", True),
+        ("Relative change", "It grew by 2.0392%.", True),
+        ("Relative change", "It grew by 2.05%.", False),
+        ("Relative change", "It grew by 2.0391%.", False),
+        ("Relative change", "It grew by 2.04 years.", False),
+        ("Relative change", "It grew by 100%.", False),
+        ("Relative change", "It grew by 8 per cent.", False),
+        ("Relative change", "It grew by 0.0204%.", False),
+        ("Relative change", "It was 2.04 percentage points higher.", True),
+        ("Relative change", "It fell by 2.04%.", False),
+        ("Relative change", "It changed by 2.04%.", True),
+        ("Relative change", "It grew by about 2.0%.", True),
+        # A hyphen of a range, a bullet and a group's name say no direction.
+        ("Relative change", "Over 2015-2022 the change was 2.04%.", True),
+        ("Relative change", "By country:\n- 2.04% in Kenya", True),
+        ("Relative change", "Across lower-income countries it changed 2.04%.", True),
+        ("Relative change", "It was down 2.04%.", False),
+        ("Relative change", "It slipped 2.04%.", False),
+        ("Relative change", "The change was -2.04%.", False),
+        ("Relative change", "Aid fell in 2015, then grew by 2.04%.", True),
+        ("Relative change", "Aid grew in 2015, then fell by 2.04%.", False),
+        ("Relative change", "It grew by 2.04 and 2.04 per cent.", True),
+        ("Relative change", "It grew by 2.05 and 2.04 per cent.", False),
+        ("Year", "It grew by 2.04%.", False),
+    ],
+)
+def test_a_relative_change_grounds_the_percentage_it_is(
+    unit: str, text: str, grounded: bool
+) -> None:
+    value = 0.020392106488543425
+    card = {
+        "event": "component.created",
+        "fact_summary": {"unit": unit, "series": [{"point_count": 1, "first": 0.0204}]},
+        "payload": {"component": {"type": "stat_card", "value": value, "period": "2015/2022"}},
+    }
+
+    assert (_ungrounded([card], text) == []) == grounded
+
+
+@pytest.mark.parametrize(
+    ("text", "grounded"),
+    [
+        ("The chart shows the remaining 22 donors.", True),
+        ("The other 23 are on the chart.", False),
+        ("It has 22 donors.", False),
+    ],
+)
+def test_the_count_left_after_a_cards_first_and_last_grounds(text: str, grounded: bool) -> None:
+    card = _card_frame({f"Donor {chr(65 + n)}": {"2025": n / 7} for n in range(24)})
+
+    assert (_ungrounded([card], text) == []) == grounded
+
+
+@pytest.mark.parametrize(
+    ("text", "percentages"),
+    [
+        ("Growth was 2.04 and 8.13%.", ["2.04", "8.13"]),
+        ("Growth was 2.04, 8.13 and 9.10%.", ["2.04", "8.13", "9.10"]),
+        # The per cent sign of an aside is no part of the numbers before its comma.
+        ("It went from 62.3 to 63.5, 2.04% more.", ["2.04"]),
+    ],
+)
+def test_one_per_cent_sign_serves_the_numbers_listed_before_it(
+    text: str, percentages: list[str]
+) -> None:
+    assert [one.written for _, one, _ in checks.cited(text) if one.percent] == percentages
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "It grew by 2.04% over 2015-2022.",
+        "Kenya, a lower-middle-income country, grew by 2.04%.",
+        "It was up 2.04%.",
+        "It jumped 2.04%.",
+        "It expanded 2.04%.",
+    ],
+)
+def test_a_fall_stated_as_a_rise_grounds_nothing(text: str) -> None:
+    card = {
+        "event": "component.created",
+        "fact_summary": {"unit": "Relative change"},
+        "payload": {"component": {"type": "stat_card", "value": -0.0204, "period": "2015/2022"}},
+    }
+
+    assert _ungrounded([card], text) != []
+    assert _ungrounded([card], "It fell by 2.04% over 2015-2022.") == []
+
+
+@pytest.mark.parametrize("approved", [True, False])
+def test_an_earlier_turns_plan_grounds_a_count_once_approved(approved: bool) -> None:
+    plan = {
+        "event": "plan.proposed",
+        "steps": [
+            {
+                "id": "r1",
+                "label": "Fetch debt service",
+                "description": "Debt service of 120 debtors to 94 creditors.",
+                "args": {"limit": 250},
+            }
+        ],
+        "decisions": [
+            {"chosen": "The 24 largest", "reason": "It reads best.", "alternatives": ["Top 50"]}
+        ],
+    }
+    approval = {"event": "plan.approved", "steps": [{"id": "r1", "label": "Fetch 120 debtors"}]}
+    turns = [
+        [plan, *([approval] if approved else []), {"event": "message.complete", "text": "Done."}],
+        [{"event": "message.complete", "text": "It sums 120 debtors and 94 creditors."}],
+    ]
+
+    assert (checks.check_grounding(turns) == []) == approved
+    for unread in ("It sums 121 debtors.", "It holds 250 rows.", "It shows the top 50."):
+        turns[1][0]["text"] = unread
+        assert checks.check_grounding(turns) != []
+
+
+def _version(*series: dict[str, float], total: int | None = None, rows: int = 99) -> dict[str, Any]:
+    """An input version's facts: each series' values by year, the first `rows` of them all
+    in its preview."""
+    points = [
+        [{"period": period, "value": value} for period, value in one.items()] for one in series
+    ]
+    return {
+        "series_total": len(series) if total is None else total,
+        "series": [{"first": one[0], "latest": one[-1]} for one in points],
+        "preview": [point for one in points for point in one][:rows],
+    }
+
+
+def _share_version(*rows: tuple[str, float, float], count: int | None = None) -> dict[str, Any]:
+    """A share version's facts, stating each period's two amounts for the first `rows` of
+    `count`."""
+    return {
+        **_version({period: 100 * part / whole for period, part, whole in rows}),
+        "amounts_unit": {"ref": "CurrencyUSD"},
+        "coverage": {"rows": len(rows) if count is None else count},
+        "preview": [
+            {
+                "period": period,
+                "value": 100 * part / whole,
+                "part_value": part,
+                "whole_value": whole,
+            }
+            for period, part, whole in rows
+        ],
+    }
+
+
+_RESULT = ("spec_result", "cv_1")
+_INPUT = ("spec_input", "cv_2")
+
+
+def _calculated_card(*steps: dict[str, Any]) -> dict[str, Any]:
+    """A card drawing `_RESULT`, made from `_INPUT` by `steps`. Its payload names a version
+    of the result that dfo-apis does not serve."""
+    (spec_id, version), (source, source_version) = _RESULT, _INPUT
+    unserved = {"spec_id": spec_id, "content_version": "cv_typed"}
+    return {
+        "event": "component.created",
+        "payload": {"provenance": {"inputs": [unserved]}},
+        "provenance": {"inputs": [{"spec_id": spec_id, "content_version": version}]},
+        "description": {
+            "steps": list(steps),
+            "cite": {"inputs": [{"id": source, "content_version": source_version}]},
+        },
+    }
+
+
+@pytest.fixture
+def stored(monkeypatch: pytest.MonkeyPatch) -> dict[tuple[str, str], dict[str, Any]]:
+    """The versions dfo-apis serves, by dataset and version. Reading any other fails."""
+    held: dict[tuple[str, str], dict[str, Any]] = {}
+
+    async def version_facts(versions: Any) -> list[dict[str, Any]]:
+        return [held[version] for version in versions]
+
+    monkeypatch.setattr(source_facts, "_version_facts", version_facts)
+    return held
+
+
+async def _ungrounded_beside(card: dict[str, Any], text: str) -> list[str]:
+    """What fails of a later turn's reply `text` once `card` is drawn and read again."""
+    facts = await source_facts.read_turn_facts([card])
+    years = {"event": "activity.step", "detail": "Years 2015, 2018, 2022, 2024 and 2025"}
+    turns = [[card], [years, {"event": "message.complete", "text": text}]]
+    return checks.check_grounding(turns, sources=[facts, source_facts.SourceFacts()])
+
+
+@pytest.mark.parametrize(
+    ("text", "grounded"),
+    [
+        ("That is $3.61 billion of $8.38 billion.", True),
+        ("In 2025 that is $3.61 billion of $8.38 billion.", True),
+        ("In 2024 that is $3.61 billion of $8.38 billion.", False),
+        ("That is of $8.39 billion.", False),
+        ("That is of $8.4 billion.", False),
+        ("Aid grew by 8.38 per cent.", False),
+    ],
+)
+async def test_the_amounts_of_a_drawn_share_ground_its_reply(
+    stored: dict[tuple[str, str], dict[str, Any]], text: str, grounded: bool
+) -> None:
+    stored[_RESULT] = _share_version(("2025", 3612791112, 8379586289))
+
+    violations = await _ungrounded_beside(_calculated_card({"op": "share"}), text)
+
+    assert (violations == []) == grounded
+
+
+async def test_a_share_of_a_sum_grounds_the_amounts_of_the_share(
+    stored: dict[tuple[str, str], dict[str, Any]],
+) -> None:
+    stored[_RESULT] = _share_version(("2025", 3612791112, 8379586289))
+    card = _calculated_card({"op": "aggregate"}, {"op": "share"})
+
+    assert await _ungrounded_beside(card, "That is $3.61 billion of $8.38 billion.") == []
+
+
+async def test_a_card_with_no_input_to_read_takes_nothing_in(
+    stored: dict[tuple[str, str], dict[str, Any]],
+) -> None:
+    """Nothing is read for a card that names no input, or one with no id, and a sum takes in
+    amounts a reply could give for the total, so it states none."""
+    card = _calculated_card({"op": "retrieve"})
+    for inputs in ([], [{"id": None, "content_version": "cv_2"}]):
+        plain = {**card, "description": {"cite": {"inputs": inputs}}}
+        assert await source_facts.read_turn_facts([plain]) == source_facts.SourceFacts()
+
+    stored[_RESULT] = _version({"2022": 126.0})
+    stored[_INPUT] = _version(_LIFE)
+    summed = _calculated_card({"op": "retrieve"}, {"op": "aggregate"})
+    assert await source_facts.read_turn_facts([summed]) == source_facts.SourceFacts()
+
+
+_LIFE = {"2010": 60.1, "2015": 62.279, "2018": 62.8, "2022": 63.549, "2023": 64.2}
+
+
+@pytest.mark.parametrize(
+    ("text", "grounded"),
+    [
+        ("It rose from 62.3 years in 2015 to 63.5 years in 2022.", True),
+        ("Between 2015 and 2022 it changed little. It went from 62.3 to 63.5 years.", True),
+        ("Life expectancy was 63.5 in 2015 and 62.3 in 2022.", False),
+        ("Life expectancy was 62.3 years in 2018.", False),
+        ("Life expectancy grew 62.3 per cent from 2015.", False),
+        ("It went from 62.3 to 63.5 years.", False),
+        ("From 2015 to 2022, life expectancy rose from 62.3 to 63.5 years.", True),
+        ("It rose from 62.3 to 63.5 years between 2015 and 2022.", True),
+        ("Life expectancy was 62.3 in 2015 at constant 2018 prices.", True),
+        ("In 2015 it was 63.5 years and 62.3 years in 2022.", False),
+        ("From 2015 it fell from 63.5 to 62.3 in 2022.", False),
+        ("Between 2015 and 2022 it changed. It went from 63.5 to 62.3 years.", False),
+        ("In 2015 it was 62.8 years in constant 2018 prices.", False),
+    ],
+)
+async def test_an_inputs_amount_grounds_beside_its_own_year(
+    stored: dict[tuple[str, str], dict[str, Any]], text: str, grounded: bool
+) -> None:
+    stored[_RESULT] = _version({"2015/2022": 0.0204})
+    stored[_INPUT] = _version(_LIFE)
+    card = _calculated_card({"op": "retrieve"}, {"op": "growth"})
+
+    violations = await _ungrounded_beside(card, text)
+
+    assert (violations == []) == grounded
+
+
+@pytest.mark.parametrize(
+    ("source", "periods"),
+    [
+        (_version(_LIFE), set(_LIFE)),
+        (_version(_LIFE, rows=2), {"2010", "2015", "2023"}),
+        (_version(_LIFE, rows=0), {"2010", "2023"}),
+        # Too many series for a number near one of their values to mean anything.
+        (_version(_LIFE, total=5), set()),
+    ],
+)
+async def test_an_inputs_amounts_are_those_its_version_states(
+    stored: dict[tuple[str, str], dict[str, Any]], source: dict[str, Any], periods: set[str]
+) -> None:
+    stored[_RESULT] = _version({"2015/2022": 0.0204})
+    stored[_INPUT] = source
+
+    read = await source_facts.read_turn_facts([_calculated_card({"op": "quotient"})])
+
+    assert read.operands == {source_facts.Operand(period, _LIFE[period]) for period in periods}
+
+
 async def test_a_turns_sources_calls_are_read_again_whole(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -1784,12 +2218,29 @@ SPAN = _card_frame(
         ("In 2024, life expectancy was 68.5 years in Uganda.", {"figure_missing"}),
         # Two figures state no value a reply rounds to three.
         ("In 2024 Uganda stood at about 69 years. Kenya stood at 63.8 years.", {"figure_missing"}),
+        # The year of a price base dates no figure.
+        ("In 2024 Uganda and Kenya were at 68.5 and 63.8 in constant 2023 US dollars.", set()),
+        (
+            "Uganda and Kenya were at 68.5 and 63.8 in constant 2024 US dollars.",
+            {"figure_without_period"},
+        ),
     ],
 )
 def test_a_reply_states_each_required_figure_beside_its_series_and_its_year(
     text: str, rules: set[str]
 ) -> None:
     assert _rules(text, [reply_check.reply_card(PAIR)], states=BOTH) == rules
+
+
+@pytest.mark.parametrize(
+    ("base", "rules"), [("2024", set()), ("2015", {"value_outside_reply_figures"})]
+)
+def test_a_figure_is_stated_in_the_prices_the_card_draws(base: str, rules: set[str]) -> None:
+    unit = "constant 2024 USD, donor prices"
+    card = reply_check.reply_card(_card_frame({"Uganda": {"2023": 68.52}}, unit=unit))
+    text = f"In 2023 Uganda stood at 68.5 in constant {base} US dollars."
+
+    assert _rules(text, [card]) == rules
 
 
 @pytest.mark.parametrize(
@@ -1984,6 +2435,40 @@ def test_values_exchanged_between_series_or_years_fail_and_pass_the_right_way_ro
 
     assert _rules(right, cards, states=states) == right_rules
     assert _rules(wrong, cards, states=states) == rules
+
+
+@pytest.mark.parametrize(
+    ("unit", "text", "rules"),
+    [
+        ("Relative change", "In 2022 growth in Kenya and Uganda was 2.04% and 8.13%.", set()),
+        (
+            "Relative change",
+            "In 2022 growth in Kenya and Uganda was 8.13% and 2.04%.",
+            {"value_outside_reply_figures", "figure_missing"},
+        ),
+        # The one value sits beside both years of its period, or beside one of another's.
+        ("Relative change", "Kenya grew 2.04% from 2015 to 2022.", set()),
+        ("Relative change", "Kenya grew 2.04 per cent from 2015 to 2022.", set()),
+        ("Relative change", "Kenya grew 2.04% from 2015 to 2020.", {"pairing_undecided"}),
+        # A fraction written with a per cent sign, and a percentage of another unit.
+        ("Relative change", "In 2022 growth in Kenya was 0.0204%.", {"figure_missing"}),
+        ("Years", "In 2022 growth in Kenya was 2.04%.", {"figure_missing"}),
+    ],
+)
+def test_a_percentage_states_the_relative_change_it_is(
+    unit: str, text: str, rules: set[str]
+) -> None:
+    frame = _card_frame(
+        {
+            "Kenya": {"2015/2022": 0.020392},
+            "Uganda": {"2015/2022": 0.081311, "2020/2022": 0.0513},
+        },
+        unit=unit,
+    )
+    cards = [reply_check.reply_card(frame, any_point=True)]
+    states = [{"series": "Kenya", "which": "last"}]
+
+    assert _rules(text, cards, states=states) == rules
 
 
 @pytest.mark.parametrize(
@@ -2479,6 +2964,25 @@ def _creditor_plan_frame(
             ],
             True,
             id="ranked-creditors",
+        ),
+        *(
+            pytest.param(
+                [
+                    _creditor_plan_frame(
+                        2,
+                        ("retrieve", _BY_CREDITOR_SOURCE),
+                        ("aggregate", f"The total of debt service, {groups}"),
+                    )
+                ],
+                kept,
+                id=name,
+            )
+            for name, groups, kept in (
+                ("grouped-by-creditor", "grouped by year and by creditor.", True),
+                ("grouped-and-numbered", "grouped by year and by creditor (2). A note.", True),
+                ("measure-says-grouped", "grouped by creditor, grouped by year.", False),
+                ("creditor-in-a-note-alone", "grouped by year. X is every creditor.", False),
+            )
         ),
         pytest.param(
             [_creditor_plan_frame(2, ("retrieve", _BY_CREDITOR_SOURCE))],

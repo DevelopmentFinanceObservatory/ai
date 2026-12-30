@@ -46,6 +46,7 @@ from harness.studio.translate.details import (
     STEP_DETAIL_CAP,
     result_detail,
     step_label,
+    with_counts,
 )
 from harness.studio.translate.fatal import failure_detail
 from harness.tools.charts import current_chart_entry
@@ -777,10 +778,12 @@ def refused_detail(record: ExecutorRecord) -> str:
 
 def settled_detail(event: StepSettled) -> str | None:
     """A complete plan step's detail: what its last call's answer states
-    (`result_detail`), or `None` when its ending carries no answer."""
+    (`result_detail`), then the counts of the years around the one it serves
+    (`StepSettled.years_beside`), or `None` when its ending carries no answer."""
     if event.result is None or event.called is None:
         return None
-    return result_detail(event.called, _surface_call_outcome(event.called, event.result))
+    stated = result_detail(event.called, _surface_call_outcome(event.called, event.result))
+    return with_counts(stated, [event.years_beside])
 
 
 def failed_detail(event: StepSettled) -> str:

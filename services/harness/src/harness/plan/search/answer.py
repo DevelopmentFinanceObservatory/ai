@@ -21,6 +21,7 @@ from collections.abc import Collection, Mapping, Sequence
 from typing import Any, TypeIs
 
 from common.apis.held_back import HeldBack, held_back_runs_of
+from common.apis.identity_view import identity_window
 from common.mcp.search_gap import Gap, part_gap
 from common.mcp.warning_audience import split_withheld
 from common.reading.lists import joined
@@ -112,6 +113,38 @@ def served_years(part: Mapping[str, object]) -> tuple[int, int] | None:
     coverage = mapping(part.get("coverage"))
     start, end = coverage.get("from"), coverage.get("to")
     return (start, end) if whole(start) and whole(end) else None
+
+
+def years_beside(part: Mapping[str, object], definition: Mapping[str, Any]) -> str | None:
+    """The data line counting the members with data in the year `part`, whose `definition`
+    asks for the latest year, serves and in the years around it, such as "years: 55
+    providers have data for 2025 (served), 64 for 2024, 61 for 2023".
+
+    The counts are the part's `coverage.recent_years`, newest first, on the one side it
+    leaves open. `None` for any other window, for a part leaving no side or both open, for
+    counts that do not differ or leave out the served year, and where the part states none,
+    as an answer of a dfo-apis that predates them does."""
+    if (identity_window(definition) or {}).get("kind") != "latest":
+        return None
+    served = served_years(part)
+    recent = sequence(mapping(part.get("coverage")).get("recent_years"))
+    sides = [side for side in ("providers", "recipients") if any(side in year for year in recent)]
+    if served is None or len(sides) != 1:
+        return None
+    (side,) = sides
+    counts = {
+        year["year"]: year[side]
+        for year in recent
+        if whole(year.get("year")) and whole(year.get(side))
+    }
+    if served[1] not in counts or len(set(counts.values())) < 2:
+        return None
+    (newest, count), *others = [
+        (f"{year} (served)" if year == served[1] else str(year), held)
+        for year, held in counts.items()
+    ]
+    stated = [f"{count:,} {side} have data for {newest}"]
+    return "years: " + ", ".join([*stated, *(f"{held:,} for {year}" for year, held in others)])
 
 
 def dataset_id(entry: Mapping[str, object]) -> str | None:
@@ -410,6 +443,7 @@ def source_of_answer(
             part, definition, bound={entity.role for entity in fields["entities"]}
         )
         fields["slot_codes"] = definition_slot_codes(definition, part)
+        fields["years_beside"] = years_beside(part, definition)
     return _selected_source(fields)
 
 

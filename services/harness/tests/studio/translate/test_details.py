@@ -9,7 +9,13 @@ from typing import Any
 import pytest
 from common.mcp.search_gap import GAPS
 from harness.pipeline.answer_digest import answer_digest
-from harness.studio.translate.details import search_detail, search_limits
+from harness.pipeline.contracts import SENTENCE_KEY
+from harness.studio.translate.details import (
+    STEP_DETAIL_CAP,
+    search_detail,
+    search_limits,
+    with_counts,
+)
 
 _CONTRACT = Path(__file__).parents[4] / "data-mcp" / "tests" / "contract-v2" / "openapi.json"
 
@@ -135,3 +141,26 @@ def test_only_a_part_search_read_in_full_is_absent_to_the_model(
     assert ("no_data" in stated) is (category == "absent")
     shown = category in ("absent", "unresolved") or code not in GAPS
     assert ("message" in summary) is shown
+
+
+def test_a_search_s_line_ends_with_the_counts_of_the_years_around_each_part() -> None:
+    """A reply can cite them without a plan. They are kept whole where the line is cut."""
+    beside = "1,055 providers have data for 2025 (served), 1,064 for 2024"
+    part = {"variable": "aid", "status": "definite", "years_beside": f"years: {beside}"}
+    said = [
+        search_detail(None, {"parts": [{**part, SENTENCE_KEY: sentence}]})
+        for sentence in ("Aid to Malawi", "aid " * 200)
+    ]
+
+    assert said[0] == f"Found Aid to Malawi \u00b7 {beside}"
+    assert said[1] is not None and said[1].endswith(f"\u2026 \u00b7 {beside}")
+    assert len(said[1]) <= STEP_DETAIL_CAP
+
+
+def test_counts_that_would_fill_half_the_line_are_left_out() -> None:
+    lines = [f"years: {n} providers have data for 2025 (served), 64 for 2024" for n in range(9)]
+    said = with_counts("Found aid", lines)
+
+    assert said is not None and len(said) <= STEP_DETAIL_CAP
+    assert said.startswith("Found aid \u00b7 0 providers") and said.endswith("64 for 2024")
+    assert with_counts(None, []) is None

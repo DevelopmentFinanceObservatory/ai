@@ -136,7 +136,8 @@ undecided sentences under `reply_undecided`. The rules:
 
 - `figure_missing`: a figure the turn's `reply.states` lists is not stated.
 - `value_outside_reply_figures`: the message states a value a card draws that is
-  not one of its figures, or states a figure beside another series' name.
+  not one of its figures, or states a figure beside another series' name or in the
+  prices of another base year ("constant 2015 US dollars" for a card in 2024 ones).
 - `figure_without_period`: a figure sits beside a year that is not its period's,
   or is stated nowhere with its period.
 - `series_outside_reply_figures`: the message names a series of a card of more
@@ -165,9 +166,36 @@ nothing else the catalogue holds does:
 - a whole date its documentation states, after its name and before the next name;
 - a year from 1900 to 2099 that a note on one of the turn's cards states, anywhere in
   the reply;
+- how many series a card of the turn draws besides two, after "remaining" or "other"
+  ("the remaining 22" of 24), once the reply has named the first and last;
 - a count such a note states, with the word that follows it there ("46 private donors").
   A scale word, "percent" or a word such as "of" names nothing counted, so "25 million"
   does not ground.
+
+A card of a calculation carries its result alone, so for each one a live run also reads,
+from the same dfo-apis, the versions the card names (`SourceFacts.operands`): the two
+amounts of each share, or the amounts of each input, as far as the version states them.
+One grounds a number of three significant figures or more beside its own year, and only
+where the dataset holds at most four series. As many amounts as years pair in order ("from
+2015 to 2022 it rose from 62.3 to 63.5"); otherwise an amount's year is the nearest on
+either side in the sentence. A sentence with no year pairs in order with the last one before
+it that has any, and otherwise takes any year the message states. The year of a price base
+("constant 2024 US dollars") dates nothing, here and in the pairing below.
+A percentage grounds only on an amount in per cent. A card that sums gives the amounts of
+its shares alone, since a part could pass for the total. A read that fails is a contract
+violation. A reply that swaps a share's part and whole passes.
+
+The harness writes the last lines of a reply in code: the "Counted as:" line, then the
+sentences on partial and projected years. `closing_lines.py` knows them by their place at
+the end of the reply and their wording, and their numbers need no grounding. An assistant
+that ends its own reply on a paragraph worded as one of them goes unchecked there.
+
+A percentage states a relative change when it is 100 times the value drawn: 0.0204 is
+"2.04%", and it is at both years of its period. One written to fewer than four figures
+states only a series' first or last. A sentence that says it went the other way fails
+("fell by 2.04%"): by a minus sign on the number, else by the nearest word of a list in
+`checks.py`. A verb outside the list says nothing, and passes. So fails the fraction written as a percentage ("0.0204%"). The digits in a source's
+series code ("SL.UEM.1524.ZS") are no number.
 
 A number states a figure when it writes the value whole or rounded to three
 significant figures. A series is recognised by its label. The check pairs a value
@@ -232,7 +260,8 @@ Which figures a card may be stated with depends on the turn's `expect`:
 
 - With a `reply` expectation, a card gives what `make_charts` gives a card none of
   whose series the model named: a lone series' latest value, the largest and
-  smallest of a card whose series share one period, and nothing for a card whose
+  smallest of a card whose series share one period (every one of five series or fewer),
+  and nothing for a card whose
   every series a card on the canvas drew as the turn began, as the last
   composition before it holds. The figures `reply.states` lists are added,
   and any other value a card draws fails.
@@ -279,8 +308,9 @@ must appear in it, and no `message_excludes` string may. `plan.operations_contai
 takes a list of strings, each of which the turn's highest-version plan card must
 say, case-insensitively, of an ask it answers and does not decline. Only the
 operations that ask lists in `answered_by` count, and of those only a retrieve's
-sentence, which is Search's account of what the source holds, and a rank's
-population after its colon. Every other sentence, the step labels included,
+sentence, which is Search's account of what the source holds, a rank's
+population after its colon, and the words after an aggregate's last "grouped by", which
+the harness writes from the plan's structure. Every other sentence, the step labels included,
 restates the planner's measure, which repeats the user's words whatever the plan
 keeps. A turn's `seed_spec` is sent
 as the request's seeds, the Search results a seeded turn starts from, and

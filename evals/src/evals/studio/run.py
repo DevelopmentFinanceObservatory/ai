@@ -41,6 +41,7 @@ import argparse
 import asyncio
 import json
 import os
+import re
 import sys
 import time
 import uuid
@@ -436,8 +437,8 @@ async def run_case(
     over every turn (`reply_check.reply_verdict`), `reply_rules` names each rule
     of `reply_check.REPLY_RULES` a closing message broke, and `reply_undecided`
     lists each statement the check could not decide, which fails nothing. `on_turn` is told each
-    message turn's number as it starts. `read_sources` reads what a turn's `sources` calls
-    answered, which the stream cuts short (`source_facts.read_turn_facts`)."""
+    message turn's number as it starts. `read_sources` reads what a turn read
+    and its stream does not carry whole (`source_facts.read_turn_facts`)."""
     conversation_id = conversation_id or f"eval_{uuid.uuid4().hex[:12]}"
     all_frames: list[dict[str, Any]] = []
     turn_frames: list[list[dict[str, Any]]] = []
@@ -480,7 +481,9 @@ async def run_case(
         try:
             facts = await read_sources(frames)
         except Exception as error:  # any failure fails the case, whose other checks still run
-            contract.append(f"turn {index}: what its sources calls answered went unread: {error!r}")
+            contract.append(
+                f"turn {index}: what it read of dfo-apis could not be read again: {error!r}"
+            )
             facts = SourceFacts()
         turn_sources.append(facts)
         faults, _, stated = _reply_faults(
@@ -843,12 +846,19 @@ def _operations_missing(
     ]
 
 
+# The groups an aggregate's sentence ends on, before its number among namesakes: ", grouped
+# by year and by creditor." The last such words are the harness's, any before them a measure's.
+_GROUPED_BY = re.compile(r".*, (grouped by [^,.()]+)(?: \(\d+\))?\.")
+
+
 def _party_words(operation: dict[str, Any]) -> str:
     """The words of `operation`'s sentence that name the parties it keeps.
 
     A retrieve's sentence is Search's account of what its source holds,
-    and a rank's names its population after its last colon
-    (`harness.cards.plan_card.populations`). Any other sentence, and a rank's opening,
+    a rank's names its population after its last colon
+    (`harness.cards.plan_card.populations`), and an aggregate's says after its measure
+    what it is grouped by, read from the plan's structure
+    (`harness.cards.plan_card.steps`). Any other sentence, and the opening of these two,
     restates the planner's `measure` and names no party.
     """
     sentence = operation.get("sentence") or ""
@@ -856,6 +866,9 @@ def _party_words(operation: dict[str, Any]) -> str:
         return sentence
     if operation.get("kind") == "rank":
         return sentence.rpartition(": ")[2]
+    if operation.get("kind") == "aggregate":
+        grouped = _GROUPED_BY.match(sentence)
+        return grouped[1] if grouped else ""
     return ""
 
 

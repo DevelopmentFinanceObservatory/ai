@@ -1,4 +1,5 @@
-"""The years, counts and dates a reply may quote from a dataset's own record.
+"""What a reply may quote that no frame carries: the years, counts and dates of a
+dataset's own record, and the values a drawn calculation took in.
 
 The stream shows a `sources` read as one line cut to a fixed length
 (`harness.studio.translate.details.sources_detail`), and leaves out the dates a dataset's
@@ -17,7 +18,14 @@ which numbers of the reply are facts of the dataset it was naming:
 the note states, anywhere in the reply, or a count followed by the word that follows
 it there.
 
-Each answers with positions in the message, so a year or date that is true of one
+A card of a calculation carries its result alone, and the reply can state the amounts
+behind it: the two a share was divided from, the two ends of a growth.
+`read_turn_facts` reads those too (`SourceFacts.operands`), from the versions of the
+datasets the card names, each amount with its period. `checks` grounds one only beside
+its own year. A sum took in amounts that a reply could give for the sum, so of a card with
+one only the amounts of its shares count, which come after the summing.
+
+`quoted` and `noted` answer with positions in the message, so a year or date that is true of one
 dataset grounds nowhere else.
 """
 
@@ -26,13 +34,19 @@ from __future__ import annotations
 import calendar
 import re
 from collections.abc import Iterable, Iterator, Mapping, Sequence
-from dataclasses import dataclass, field
-from typing import Any
+from dataclasses import dataclass, field, replace
+from typing import Any, NamedTuple
 
+from common.materialisation.records.record_lookup import record_lookup_client
+from common.reading.share_amounts import ShareAmounts, stated_amounts
 from data_mcp.server import mcp
 from fastmcp import Client
 
 SOURCES = "sources"
+
+# The most series a dataset may hold for its values to count as a calculation's operands.
+# Past it, some value would lie near any number a reply invents.
+_MAX_OPERAND_SERIES = 4
 
 # A dataset's line in the catalogue: `- label [ref] (years; cadence; licence) -- text`.
 _CATALOGUE_LINE = re.compile(
@@ -53,13 +67,19 @@ _DATE = re.compile(
 # (year, month, day), the day `None` for a month alone.
 type Day = tuple[int, int, int | None]
 
+# A sentence's end, and a line's, which ends one too.
+_SENTENCE_END = re.compile(r"(?<=[.!?])\s+|\n")
+
 # Four digits that are no amount: no currency sign before them, no decimals, per cent or
 # scale word after them. A hyphen before them joins a range ("1970-2033"), and is no minus.
-_YEAR = re.compile(
+YEAR = re.compile(
     r"(?<![\d.,$€£])(?<![$€£]\s)(?<!(?<!\w)-)\d{4}"
     r"(?!\d|[.,]\d|\s?%|\s?(?:per\s?cent|thousand|million|billion|trillion|mn|bn|tn)\b)",
     re.IGNORECASE,
 )
+# What makes the year after it that of a price base, "constant 2024 US dollars", which dates
+# no figure.
+PRICE_BASE_BEFORE = re.compile(r"\bconstant\s+$", re.IGNORECASE)
 # A count and the word after it, when that is no scale or function word, which would not
 # say what is counted.
 _COUNT = re.compile(
@@ -80,15 +100,25 @@ _BRACKETED = re.compile(r"(?P<bare>.+?) \((?P<inside>[^()]+)\)")
 _ACRONYM = re.compile(r"(?=(?:.*[A-Z]){2})[\w-]+")
 
 
+class Operand(NamedTuple):
+    """The magnitude of an amount a drawn calculation took in, the period it is of, and
+    whether its unit is a percentage."""
+
+    period: str
+    value: float
+    percent: bool = False
+
+
 @dataclass(frozen=True)
 class SourceFacts:
     """What the `sources` reads of one turn state, by dataset label. `unread` is what a
     documentation read shows of a dataset the catalogue does not list, whose dates are
-    then missing."""
+    then missing. `operands` are the amounts the calculations its cards draw took in."""
 
     years: Mapping[str, frozenset[int]] = field(default_factory=dict)
     dates: Mapping[str, frozenset[Day]] = field(default_factory=dict)
     unread: tuple[str, ...] = ()
+    operands: frozenset[Operand] = frozenset()
 
 
 def _dates(text: str) -> Iterator[tuple[re.Match[str], Day]]:
@@ -157,9 +187,112 @@ def _documented(detail: str) -> str | None:
     return label if coverage or not listed else None
 
 
+type _Version = tuple[str, str]  # a dataset's id and its version's
+
+
+class _Calculation(NamedTuple):
+    """The version a card draws, those it was calculated from, and whether it summed them."""
+
+    result: _Version
+    inputs: frozenset[_Version]
+    summed: bool
+
+
+def _calculations(turn: Iterable[Mapping[str, Any]]) -> set[_Calculation]:
+    """The calculations the cards of `turn` draw. A card that names no inputs draws none,
+    and an input with no id names no version.
+    The result is read from the frame's own provenance: the payload's may name a version
+    that dfo-apis does not serve."""
+    found: set[_Calculation] = set()
+    for frame in turn:
+        if frame.get("event") not in ("component.created", "component.revised"):
+            continue
+        description = frame.get("description") or {}
+        inputs = [
+            (one["id"], one["content_version"])
+            for one in (description.get("cite") or {}).get("inputs") or ()
+            if one["id"] is not None
+        ]
+        steps = {step["op"] for step in description.get("steps") or ()}
+        if not inputs:
+            continue
+        drawn = frame["provenance"]["inputs"][0]
+        found.add(
+            _Calculation(
+                result=(drawn["spec_id"], drawn["content_version"]),
+                inputs=frozenset(inputs),
+                summed="aggregate" in steps,
+            )
+        )
+    return found
+
+
+async def _version_facts(versions: Iterable[_Version]) -> list[dict[str, Any]]:
+    async with Client(mcp):
+        apis = record_lookup_client()
+        assert apis is not None  # data-mcp installs it while it serves
+        return [
+            await apis.read_dataset_version(dataset_id=dataset, content_version=version)
+            for dataset, version in versions
+        ]
+
+
+def _few_series(facts: Mapping[str, Any]) -> bool:
+    return 0 < facts.get("series_total", len(facts.get("series") or ())) <= _MAX_OPERAND_SERIES
+
+
+def share_operands(amounts: ShareAmounts) -> set[Operand]:
+    """The two amounts of each share `amounts` states."""
+    return {Operand(row.period, abs(value)) for row in amounts.rows for value in row.amounts or ()}
+
+
+def input_operands(facts: Mapping[str, Any]) -> set[Operand]:
+    """The amounts an input's `facts` state: the first rows, and each series' ends and
+    extremes. A row is a percentage where every series is."""
+    series = facts.get("series") or ()
+    percent = [re.search(r"%|per\s?cent", str(one.get("unit")), re.I) is not None for one in series]
+    points = [
+        *(
+            (one.get(end) or {}, of_percent)
+            for one, of_percent in zip(series, percent, strict=True)
+            for end in ("first", "latest", "highest", "lowest")
+        ),
+        *((row, bool(percent) and all(percent)) for row in facts.get("preview") or ()),
+    ]
+    return {
+        Operand(point["period"], abs(float(point["value"])), of_percent)
+        for point, of_percent in points
+        if point.get("value") is not None and point.get("period") is not None
+    }
+
+
+async def _operands(calculation: _Calculation) -> set[Operand]:
+    """The amounts `calculation` took in: of a sum, those of its shares alone. A version of
+    more than `_MAX_OPERAND_SERIES` series gives none."""
+    (result,) = await _version_facts([calculation.result])
+    if (amounts := stated_amounts(result)) is not None:
+        return share_operands(amounts) if _few_series(result) else set()
+    if calculation.summed:
+        return set()
+    return {
+        operand
+        for facts in await _version_facts(sorted(calculation.inputs))
+        if _few_series(facts)
+        for operand in input_operands(facts)
+    }
+
+
 async def read_turn_facts(turn: Sequence[Mapping[str, Any]]) -> SourceFacts:
-    """What the `sources` calls of `turn` answered, read again from the dfo-apis
-    at `DFO_APIS_URL`; empty for a turn that made none. A detail names a dataset by its
+    """What the `sources` calls of `turn` answered and what the calculations its cards draw
+    took in, read again from the dfo-apis at `DFO_APIS_URL`; empty for a turn with neither."""
+    operands: set[Operand] = set()
+    for calculation in _calculations(turn):
+        operands |= await _operands(calculation)
+    return replace(await _read_sources(turn), operands=frozenset(operands))
+
+
+async def _read_sources(turn: Sequence[Mapping[str, Any]]) -> SourceFacts:
+    """What the `sources` calls of `turn` answered. A detail names a dataset by its
     label, so the documentation of every dataset under that label is read."""
     details = _sources_details(turn)
     if not details:
@@ -241,7 +374,7 @@ def _stated_years(
         own = {label for at, _, label in names if start <= at < end}
         labels = above | own
         ends = {year for label in labels for year in years.get(label, ())}
-        for match in _YEAR.finditer(message, start, end):
+        for match in YEAR.finditer(message, start, end):
             if int(match.group()) in ends:
                 yield match.start()
         if entry:
@@ -273,6 +406,48 @@ def quoted(message: str, facts: SourceFacts) -> set[int]:
     return positions
 
 
+def sentence_at(message: str, at: int) -> tuple[int, int]:
+    """Where the sentence of `message` that holds `at` starts and ends."""
+    ends = list(_SENTENCE_END.finditer(message))
+    start = max((end.end() for end in ends if end.end() <= at), default=0)
+    return start, min((end.start() for end in ends if end.start() > at), default=len(message))
+
+
+def dated_years(message: str, start: int = 0, end: int | None = None) -> list[tuple[int, str]]:
+    """Where `message` writes each year between `start` and `end`, those of a price base left
+    out."""
+    return [
+        (match.start(), match.group())
+        for match in YEAR.finditer(message, start, len(message) if end is None else end)
+        if not PRICE_BASE_BEFORE.search(message, 0, match.start())
+    ]
+
+
+def beside_its_year(message: str, at: int, periods: Mapping[int, Iterable[str]]) -> bool:
+    """Whether the amount of `message` at `at` is stated of a year of one of its periods.
+    `periods` holds, by where it is written, each amount of the message and the periods it
+    may be of.
+
+    As many amounts as years, of no one year, pair in order: "from 2015 to 2022 it rose from
+    62.3 to 63.5", "62.3 in 2015 and 63.5 in 2022". A sentence with no year pairs so with the
+    last one before it that has any. Otherwise the year is the nearest before or after the
+    amount in its sentence, or, in a sentence with none, any the message states."""
+    held = {place: {y for one in of for y in YEAR.findall(one)} for place, of in periods.items()}
+    start, end = sentence_at(message, at)
+    amounts = [place for place in sorted(held) if start <= place < end]
+    own = dated_years(message, start, end)
+    years = own
+    if not own and (earlier := dated_years(message, 0, start)):
+        years = dated_years(message, sentence_at(message, earlier[-1][0])[0], start)
+    if len(years) == len(amounts) > 1 and not set.intersection(*(held[one] for one in amounts)):
+        return years[amounts.index(at)][1] in held[at]
+    if own:
+        before = [year for place, year in own if place < at][-1:]
+        after = [year for place, year in own if place > at][:1]
+        return not held[at].isdisjoint([*before, *after])
+    return not held[at].isdisjoint(year for _, year in dated_years(message))
+
+
 def _notes(turn: Iterable[Mapping[str, Any]]) -> str:
     """The notes the cards of `turn` carry."""
     return "\n".join(
@@ -296,8 +471,8 @@ def noted(message: str, turn: Iterable[Mapping[str, Any]]) -> set[int]:
     turn's cards states: a year of 1900 to 2099, wherever the reply writes it, or a count
     of the same thing ("46 private donors")."""
     notes = _notes(turn)
-    years = {year for year in _YEAR.findall(notes) if year.startswith(("19", "20"))}
+    years = {year for year in YEAR.findall(notes) if year.startswith(("19", "20"))}
     counts = set(_counts(notes).values())
-    return {match.start() for match in _YEAR.finditer(message) if match.group() in years} | {
+    return {match.start() for match in YEAR.finditer(message) if match.group() in years} | {
         start for start, count in _counts(message).items() if count in counts
     }

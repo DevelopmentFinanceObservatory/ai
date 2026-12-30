@@ -73,6 +73,7 @@ from harness.plan.search.groups import (
     total_reading,
 )
 from harness.plan.shapes.rules import PLACE_PHRASE, join_key_pairs
+from harness.plan.terms.operations import Operation, OperationKind
 from harness.plan.terms.parties import singular
 from harness.plan.terms.records import EvidenceIssueCode, Period, Reduction, SeriesEntity, Severity
 from harness.plan.terms.workflow import ResolvedGroup, SelectedSource, WorkflowStep
@@ -520,7 +521,8 @@ def answer_notes(
     """The notes on how an answer's figures were computed, over every
     answer frame (`answer_frames`) or only those of `terminals`: first one per
     change that rests on members with a figure in one of its two years alone
-    (`_headline_lines`), then one per named set a retrieval reads
+    (`_headline_lines`), one per retrieval of the latest year counting the members of the
+    years around it (`_years_beside_lines`), then one per named set a retrieval reads
     (`_group_reading_sentences`), one per entity a
     retrieval left out (`_left_out_entity_sentences`), one per window of the
     user's that a series misses part of and one per window a series misses
@@ -530,6 +532,7 @@ def answer_notes(
     note reads."""
     return [
         *_headline_lines(outcome, plan=plan, terminals=terminals),
+        *_years_beside_lines(outcome, plan=plan, terminals=terminals),
         *_group_reading_sentences(outcome, plan=plan, terminals=terminals),
         *_left_out_entity_sentences(outcome, plan=plan, terminals=terminals),
         *_short_series_sentences(outcome, plan=plan, terminals=terminals),
@@ -643,6 +646,63 @@ def _frame_warnings(
     )
     others = [warning for warning in record.warnings if warning.code != ONE_YEAR_MEMBERS]
     return [warning.model_dump(mode="json") for warning in (*stated, *others)]
+
+
+def _years_beside(
+    workflow: PlanWorkflow, step_id: str, evidence: Mapping[str, EvidenceRecord]
+) -> str | None:
+    """The line retrieval `step_id`'s source states on the years around the one it serves
+    (`SelectedSource.years_beside`), `None` where the run's `evidence`, by step, does not show
+    that it still serves that year: a dataset of the latest year moves on after planning."""
+    source, record = workflow.source_of(step_id), evidence.get(step_id)
+    if source is None or source.coverage_window is None or record is None or record.window is None:
+        return None
+    return source.years_beside if record.window.end == source.coverage_window.end else None
+
+
+def _narrows(operation: Operation) -> bool:
+    """Whether `operation` leaves out members its input holds."""
+    return operation.kind == OperationKind.FILTER or bool(getattr(operation, "without", ()))
+
+
+def _years_beside_lines(
+    outcome: RunOutcome, *, plan: PlannerPlan, terminals: Collection[str] | None = None
+) -> list[str]:
+    """The `years:` line (`_years_beside`) of each retrieval that an answer frame reads whole,
+    over every answer frame (`answer_frames`) or only those of `terminals`, in the plan's
+    step order. A step that leaves members out (`_narrows`) hides those beneath it, since the
+    counts are the dataset's. Where several retrievals state one, each names its step on the
+    plan card."""
+    workflow = plan.workflow
+    if workflow is None or plan.translation is None:
+        return []
+    operations = {operation.id: operation for operation in plan.translation.operations}
+    narrowed = {step_id for step_id, operation in operations.items() if _narrows(operation)}
+    steps_by_id = {
+        step.id: step.model_copy(update={"bindings": {}}) if step.id in narrowed else step
+        for step in workflow.steps
+    }
+    under = {
+        step_id
+        for terminal_id in answer_frames(outcome)
+        if terminals is None or terminal_id in terminals
+        for step_id in _upstream_steps(terminal_id, steps_by_id=steps_by_id)
+    }
+    evidence = {record.step_id: record for record in outcome.evidence}
+    found = {
+        step.id: line
+        for step in workflow.steps
+        if step.id in under and (line := _years_beside(workflow, step.id, evidence)) is not None
+    }
+    if len(found) < 2:
+        return list(found.values())
+    origins = plan_origins(plan)
+    lines = []
+    for step_id, line in found.items():
+        requirement_id = operations[step_id].requirement_id if step_id in operations else step_id
+        name = step_label(origins.get(requirement_id, requirement_id), plan)
+        lines.append(f"years: {name}: {line.removeprefix('years: ')}")
+    return lines
 
 
 def _group_reading_sentences(
@@ -1546,16 +1606,22 @@ def _unmatched_key_sentence(
 
 
 def settled_steps(
-    workflow: PlanWorkflow, endings: Iterable[StepEnding], *, run_id: str | None
+    workflow: PlanWorkflow,
+    endings: Iterable[StepEnding],
+    *,
+    run_id: str | None,
+    evidence: Iterable[EvidenceRecord] = (),
 ) -> list[StepSettled]:
     """A `StepSettled` for each of `endings` of run `run_id`, in `workflow`'s
     step order, each naming its step's tool and the verb it computes
-    (`step_verbs`), as the step's progress reports do. The `execute` node
+    (`step_verbs`), as the step's progress reports do, and a retrieval the counts of the years
+    around the one the run's `evidence` shows it serves (`_years_beside`). The `execute` node
     emits them once its run is over, and `harness.graph.nodes.resume` once it has
     carried a run on."""
     tools = {step.id: step.tool.name for step in workflow.steps}
     verbs = step_verbs(workflow)
     order = {step_id: index for index, step_id in enumerate(tools)}
+    held = {record.step_id: record for record in evidence}
     return [
         StepSettled(
             step_id=ending.step_id,
@@ -1567,6 +1633,7 @@ def settled_steps(
             result=ending.result,
             duration_ms=ending.duration_ms,
             run_id=run_id,
+            years_beside=_years_beside(workflow, ending.step_id, held),
         )
         for ending in sorted(endings, key=lambda ending: order.get(ending.step_id, len(order)))
     ]

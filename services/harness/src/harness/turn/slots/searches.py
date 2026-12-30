@@ -15,7 +15,7 @@ from harness.pipeline.contracts import (
 )
 from harness.plan.model.plan import Plan as PlannerPlan
 from harness.plan.model.plan import stored_plan
-from harness.plan.search.part_reads import measure_offers, served_measure
+from harness.plan.search.part_reads import block_years_beside, measure_offers, served_measure
 from harness.plan.state.plan_slots import scope_unread
 from harness.plan.state.slot import SessionState
 from harness.plan.state.standing import with_blocks
@@ -110,6 +110,10 @@ def store_search(
             facts = reading_facts(
                 part["spec_block"], definition=(definitions or {}).get(part["spec_id"])
             )
+            if beside := block_years_beside(
+                part["spec_block"], definition=(definitions or {}).get(part["spec_id"])
+            ):
+                reading["years_beside"] = beside
             if part["spec_id"] not in unit_settled(state) and (
                 prices := open_prices(
                     part["spec_block"], window=part.get("window"), currencies=currencies

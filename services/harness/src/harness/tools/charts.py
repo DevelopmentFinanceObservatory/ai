@@ -315,7 +315,8 @@ class Chart(BaseModel):
             "Left empty, a chart of one series returns its latest value in reply_figures. "
             "A chart of several series that share one period and one unit returns its "
             "largest and its smallest, each marked, and every series tying for either "
-            "carries the mark; any other chart of several returns none"
+            "carries the mark; with five series or fewer it returns them all; any other "
+            "chart of several returns none"
         ),
     )
     state_span: bool = Field(

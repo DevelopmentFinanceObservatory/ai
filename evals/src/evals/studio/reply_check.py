@@ -17,13 +17,14 @@ from harness.cards.charts.reply_figures import (
 )
 
 from evals.studio.checks import (
+    RELATIVE_CHANGE,
     REPLY_SIGNIFICANT_FIGURES,
     Citation,
     check_grounding,
     cited,
     round_significant,
 )
-from evals.studio.source_facts import SourceFacts
+from evals.studio.source_facts import PRICE_BASE_BEFORE, SourceFacts
 
 # The rules `check_reply` reports a fault under.
 REPLY_RULES = (
@@ -57,6 +58,8 @@ _YEAR = re.compile(r"(?<![0-9])[12][0-9]{3}(?![0-9])")
 _CURRENCY_BEFORE = re.compile(r"[$€£¥]\s?$")
 _NEXT_WORD = re.compile(r"\s+([A-Za-z]+)")
 _YEAR_WORD_BEFORE = re.compile(r"\b(?:in|for|since|from|to|between)\s+$", re.IGNORECASE)
+# The price base a drawn unit names: "constant 2024 USD, donor prices".
+_PRICE_BASE = re.compile(r"\bconstant\s+([0-9]{4})\b", re.IGNORECASE)
 _RANGE_BEFORE = re.compile(r"[12][0-9]{3}\s*(?:-|\u2013|\u2014|to)\s*$")
 _RANGE_AFTER = re.compile(r"\s*(?:-|\u2013|\u2014|to)\s*[12][0-9]{3}(?![0-9])")
 # The words that make the number they come before a bound, not a value.
@@ -127,8 +130,9 @@ def reply_card(
       them the model was given, so any may be stated;
     - what `harness.cards.charts.reply_figures.card_result` gives a card none of whose
       series the model named: the latest value of a lone series, the largest
-      and smallest of one period, and nothing for a card whose every series
-      is `on_canvas`, the ids drawn in earlier turns.
+      and smallest of one period, or every one of five series or fewer, and
+      nothing for a card whose every series is `on_canvas`, the ids drawn in
+      earlier turns.
 
     `held` marks a card the turn neither drew nor revised (`ReplyCard.held`).
     """
@@ -237,7 +241,10 @@ def _states_value(
 ) -> bool:
     """`_writes` on the magnitude of `value`, read as drawn and, under a unit
     of a magnitude ("millions"), at that scale too: 441.9 in millions is
-    "441.9 million"."""
+    "441.9 million". A percentage of a relative change states 100 times the
+    value: 0.0204 is "2.04%"."""
+    if citation.percent and unit == RELATIVE_CHANGE:
+        return _writes(citation, 100 * abs(value), figures=figures)
     scale = _magnitude(unit)
     return _writes(citation, abs(value), figures=figures) or (
         scale is not None and _writes(citation, abs(value) * scale, figures=figures)
@@ -283,7 +290,7 @@ def _is_year(
     amount written in four bare digits, such as 1500, or None where nothing
     decides.
 
-    A number written as a year is one unless its form makes it an amount: a
+    A number written as a year is one after "constant", and otherwise unless its form makes it an amount: a
     currency sign before it, a per cent sign or the first word of a drawn
     series' unit after it ("2500 tonnes"). Otherwise the cards decide: a
     number that is a year the cards draw a point at and no value they draw
@@ -294,6 +301,8 @@ def _is_year(
     written = citation.written.rstrip(",")
     if _YEAR.fullmatch(written) is None:
         return False
+    if PRICE_BASE_BEFORE.search(statement, 0, start):
+        return True
     after = statement[start + len(written) :]
     units = {
         str(one.unit).split()[0].casefold()
@@ -534,6 +543,13 @@ def _read(
         for year in _period_years(period)
     }
 
+    price_bases = {
+        base
+        for card in cards
+        for one in card.series
+        for base in _PRICE_BASE.findall(str(one.unit or ""))
+    }
+
     stated: dict[tuple[Any, ...], set[str]] = {}
     maybe_stated: set[tuple[Any, ...]] = set()
     points: list[Mapping[str, Any]] = []
@@ -548,7 +564,11 @@ def _read(
             (start, citation, _is_year(statement, start, citation, cards))
             for start, citation, _ in cited(statement)
         ]
-        years = [(start, int(citation.value)) for start, citation, year in read if year]
+        years = [
+            (start, int(citation.value))
+            for start, citation, year in read
+            if year and not PRICE_BASE_BEFORE.search(statement, 0, start)
+        ]
         unsure = [citation for _, citation, year in read if year is None]
         values = _stated(
             statement,
@@ -558,6 +578,15 @@ def _read(
             {start for start, _, year in read if year is not False},
         )
         by_start = {value.start: value for value in values}
+        other = set(_PRICE_BASE.findall(statement)) - price_bases
+        if values and price_bases and other:
+            faults.append(
+                ReplyFault(
+                    "value_outside_reply_figures",
+                    f"{statement!r} states a drawn value in constant {', '.join(sorted(other))} "
+                    f"prices, and the cards draw constant {', '.join(sorted(price_bases))}",
+                )
+            )
         starts = list(by_start)
         # What of the statement nothing decides: the number, and why.
         open_readings: list[str] = []
@@ -693,7 +722,9 @@ def _read(
                 for entry in own
                 if not (period := _period_years(entry[1].get("period"))) or period & near
             ]
-            if dated and len(near & drawn_years) > 1 and start not in year_of:
+            # A change's period holds both its years ("2015/2022"), and is at the two of them.
+            spanned = any(near & drawn_years <= _period_years(e[1].get("period")) for e in dated)
+            if dated and len(near & drawn_years) > 1 and start not in year_of and not spanned:
                 open_readings.append(
                     f"{value.citation.written} sits beside "
                     f"{', '.join(str(year) for year in sorted(near))}, and nothing says which"
@@ -793,7 +824,8 @@ def check_reply(
 
     - `figure_missing`: a figure of `states` the message does not state.
     - `value_outside_reply_figures`: a value a card draws that is no figure of
-      it, or a figure stated beside another series' name.
+      it, or a figure stated beside another series' name or in the prices of
+      another base year.
     - `figure_without_period`: a figure stated beside a year that is not its
       period's, or stated nowhere in the message with its period.
     - `pairing_undecided`, a finding and no fault: a sentence, quoted, with a
@@ -817,8 +849,8 @@ def check_reply(
       value between (`_beside`), or of the one series the cards draw. It is
       at the one year beside it, or, in a sentence that names no year, at
       the year of the last sentence before it that names one, as a list item
-      is under the line that introduces its list. A year no card draws a
-      point at dates no value.
+      is under the line that introduces its list. A change is at both years of
+      its period. A year no card draws a point at dates no value.
     - A sentence that names one series and states no value gives that name
       to the first value of the next sentence when that names none ("Uganda
       leads. It stood at 68.5 years.").

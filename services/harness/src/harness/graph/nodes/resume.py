@@ -230,6 +230,7 @@ def run_resumer(
                     endings, outcome, checks=answer_checks(submission.workflow, CAPABILITIES)
                 ),
                 run_id=run.run_id,
+                evidence=outcome.evidence,
             ):
                 ctx.emit(settled)
         except Exception:

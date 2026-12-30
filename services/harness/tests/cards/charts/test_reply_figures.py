@@ -107,7 +107,11 @@ def _stated(result: dict[str, Any]) -> list[tuple[Any, ...]]:
             RANKED,
             # Nigeria is new to the canvas, so the card is a new card.
             {"on_canvas": ["s_sen", "s_ken"]},
-            [("SEN", 68.7, "2023", "largest"), ("NGA", 54.5, "2023", "smallest")],
+            [
+                ("SEN", 68.7, "2023", "largest"),
+                ("KEN", 63.6, "2023"),
+                ("NGA", 54.5, "2023", "smallest"),
+            ],
             {},
             id="several_series_one_new_to_the_canvas",
         ),
@@ -140,9 +144,29 @@ def _stated(result: dict[str, Any]) -> list[tuple[Any, ...]]:
             "bar_chart",
             RANKED,
             {},
-            [("SEN", 68.7, "2023", "largest"), ("NGA", 54.5, "2023", "smallest")],
+            [
+                ("SEN", 68.7, "2023", "largest"),
+                ("KEN", 63.6, "2023"),
+                ("NGA", 54.5, "2023", "smallest"),
+            ],
             {},
-            id="largest_and_smallest_of_one_period",
+            id="every_member_of_a_short_ranking",
+        ),
+        pytest.param(
+            "bar_chart",
+            {f"country/C{number}": {"2024": float(number)} for number in range(6)},
+            {},
+            [("C5", 5.0, "2024", "largest"), ("C0", 0.0, "2024", "smallest")],
+            {},
+            id="largest_and_smallest_of_a_longer_ranking",
+        ),
+        pytest.param(
+            "bar_chart",
+            {"country/KEN": {"2024": 3.5}, "country/UGA": {"2024": 3.5}},
+            {},
+            [("KEN", 3.5, "2024"), ("UGA", 3.5, "2024")],
+            {},
+            id="every_member_of_a_short_card_of_one_value",
         ),
         pytest.param(
             "bar_chart",
@@ -233,6 +257,7 @@ def _stated(result: dict[str, Any]) -> list[tuple[Any, ...]]:
             [
                 ("BBB", 5.0, "2024", "largest"),
                 ("AAA", 5.0, "2024", "largest"),
+                ("CCC", 3.0, "2024"),
                 ("DDD", 1.0, "2024", "smallest"),
                 ("EEE", 1.0, "2024", "smallest"),
             ],

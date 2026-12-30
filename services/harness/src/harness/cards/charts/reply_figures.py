@@ -43,6 +43,8 @@ from harness.cards.charts.binding import FrameColumns, TopMembers, series_codes,
 
 # The dimensions of a table row that name no entity, which its label leaves out.
 _UNLABELLED_DIMENSIONS = frozenset({STAT_VAR_COLUMN, UNIT_COLUMN, *FACET_IDENTITY_COLUMNS})
+# The most members a card may compare for a reply to state every one, as a "top five" asks.
+_FEW_MEMBERS = 5
 # The frame columns that are not coordinates of a series.
 _NOT_COORDINATES = frozenset({TIME_PERIOD_COLUMN, VALUE_COLUMN, STATUS_COLUMN})
 
@@ -410,7 +412,8 @@ def card_result(
       its largest and smallest series, marked, with the members the mark
       was chosen among (`among`: the series drawn, and on a cut card the
       members with a value they were cut from). Every series tying for the
-      largest or for the smallest is given with that mark.
+      largest or for the smallest is given with that mark, and none is marked where
+      all hold one value. Of five series or fewer it gives every one, in drawn order.
     - A redraw gives only the series named. A card every series of which was
       on the canvas as the turn began (`on_canvas`, series ids) has nothing
       new to state, and a card drawing any other series, or one with no id,
@@ -446,8 +449,12 @@ def card_result(
             no_value.append(
                 {"series": one.label} | ({"period": state_period} if state_period else {})
             )
+    compared = [] if redrawn else _alike(series)
+    if len(compared) <= _FEW_MEMBERS:
+        members = [point_figure(one, one.points[0]) for one in compared]
+        figures += [figure for figure in members if figure not in figures]
     extremes = {} if redrawn else _extremes(series)
-    among = _among(len(_compared(series)), cut=cut)
+    among = _among(len(compared), cut=cut)
     for mark, tied in extremes.items():
         for one in tied:
             figure = point_figure(one, one.points[0])
@@ -574,9 +581,15 @@ def _shared_unit(series: Sequence[DrawnSeries]) -> Any:
 
 
 def _compared(series: Sequence[DrawnSeries]) -> list[DrawnSeries]:
+    """The series that rank against each other: those of `_alike`, when their values
+    differ; else none."""
+    alike = _alike(series)
+    return alike if len({one.points[0][1] for one in alike}) > 1 else []
+
+
+def _alike(series: Sequence[DrawnSeries]) -> list[DrawnSeries]:
     """The series holding a value, when a card of several series draws each
-    at one point, all at one period and in one unit, and their values differ;
-    else none. Only such values rank against each other, and values with no
+    at one point, all at one period and in one unit; else none. Values with no
     unit are not known to be of one kind."""
     valued = [one for one in series if one.points]
     periods = {period for one in valued for period, _ in one.points}
@@ -587,7 +600,6 @@ def _compared(series: Sequence[DrawnSeries]) -> list[DrawnSeries]:
         or len(periods) != 1
         or None in periods
         or any(unit is None or unit != units[0] for unit in units)
-        or len({one.points[0][1] for one in valued}) < 2
     ):
         return []
     return valued
