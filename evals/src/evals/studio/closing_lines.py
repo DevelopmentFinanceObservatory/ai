@@ -1,65 +1,46 @@
-"""The numbers of the lines the harness itself closes a reply with, checked by position.
+"""The numbers of the lines the harness itself closes a reply with.
 
-Below the agent's words a reply ends on up to two lines of the harness's own
-(`harness.studio.translate.closing`): how the figures were counted
-(`harness.cards.records.chips.basis_line`), which names CRS sectors by code, and the
-partial or projected years of the turn's cards (`common.reading.held_note`), which names
-years no card draws. A code is an identifier and no figure. A year is held to the
-sentence the turn's cards give.
+Below the agent's words a reply ends on up to two paragraphs that the harness writes in
+code (`harness.studio.translate.closing`): how the figures were counted
+(`harness.cards.records.chips.basis_line`), then the partial and projected years of the
+turn's cards (`harness.cards.records.text.held_back_line`), in the sentences of
+`common.reading.held_note`. Their numbers are no claims of the assistant's, so they are
+known by place and wording alone. The accepted gap is an assistant that ends its own reply
+on a paragraph worded as one of these, whose numbers then go unchecked.
 """
 
 from __future__ import annotations
 
 import re
-from collections.abc import Iterable, Mapping
-from itertools import chain
-from typing import Any
 
-from common.reading.held_note import held_period_notes
-from common.reading.periods import period_year
+from common.reading.held_note import NO_PROJECTIONS_NOTE
 from harness.cards.records.text import BASIS_LEAD
 
-# The basis line, which only the line on partial and projected years follows.
-_BASIS_LINE = re.compile(rf"(?:\A|\n\n)({re.escape(BASIS_LEAD)}[^\n]*\.)(?=(?:\n\n[^\n]*)?\Z)")
-# The sector codes a clause is counted on: "(CRS 110)", "(CRS 120 + 130)".
-_SECTOR_CODES = re.compile(r"\(CRS \d+(?: \+ \d+)*\)")
+_YEARS = r"\d{4}(?: to \d{4})?"
+# A source's name, in which a number can only follow a letter or a hyphen: "OECD DAC2A".
+_SOURCE = r"(?:(?!(?<!-)\b\d)[^\n])+?"
+_SHARE = r"(?:less than )?\d+(?:\.\d+)?% of \d{4}'s (?:value|series) so far"
+# What `held_note.served_note` and `held_note.held_back_note` write, each for a projected
+# and a partial run.
+_HELD_NOTES = "|".join(
+    (
+        rf"Figures for {_YEARS} are {_SOURCE} projections\. The latest reported year is \d{{4}}\.",
+        rf"{_YEARS} (?:is|are) partly reported(?:: {_SHARE})?\."
+        r" The newest complete year is \d{4}\.",
+        rf"{_SOURCE} also publishes projections for {_YEARS}, which these figures leave out\.",
+        rf"{_YEARS} (?:is|are) partly reported(?: \({_SHARE}\))? and (?:is|are) left out of"
+        r" these figures, which end in \d{4}\.",
+        re.escape(NO_PROJECTIONS_NOTE),
+    )
+)
+_HELD_LINE = rf"(?:{_HELD_NOTES})(?: (?:{_HELD_NOTES}))*"
+_BASIS_LINE = rf"{re.escape(BASIS_LEAD)}[^\n]*\."
+_CLOSING = re.compile(rf"(?:\A|\n\n)(?:{_BASIS_LINE}(?:\n\n{_HELD_LINE})?|{_HELD_LINE})\Z")
 
 
-def closing_numbers(message: str, turn: Iterable[Mapping[str, Any]]) -> set[int]:
-    """The positions in `message`, the reply of `turn`, of the sector codes its basis line
-    names in brackets, and of every number in a sentence that states a partial or
-    projected run of the turn's cards word for word."""
-    spans = []
-    if basis := _BASIS_LINE.search(message):
-        spans += [codes.span() for codes in _SECTOR_CODES.finditer(message, *basis.span(1))]
-    for note in _held_notes(turn):
-        spans += [said.span() for said in re.finditer(re.escape(note), message)]
-    numbers = re.compile(r"\d+")
-    return {
-        digits.start() for start, end in spans for digits in numbers.finditer(message, start, end)
-    }
-
-
-def _held_notes(turn: Iterable[Mapping[str, Any]]) -> set[str]:
-    """The sentences that state the runs of the turn's cards, of each card and of all
-    together, since the harness merges the runs several cards draw."""
-    cards = [
-        _held_runs((frame.get("provenance") or {}).get("freshness") or {})
-        for frame in turn
-        if frame.get("event") in ("component.created", "component.revised")
-    ]
-    return {note for runs in (*cards, [*chain(*cards)]) for note in held_period_notes(runs)}
-
-
-def _held_runs(freshness: Mapping[str, Any]) -> list[dict[str, Any]]:
-    """A card's runs, a drawn projected one from its own first year. The card cuts it to
-    the years it draws, and states the latest reported year beside it (`data_through`)."""
-    reported = period_year(freshness.get("data_through"))
-    runs = []
-    for held in freshness.get("held") or ():
-        run = {**held, "source": held.get("source_name")}
-        first = period_year(held.get("start"))
-        if held.get("served") and held.get("status") == "projected" and reported and first:
-            run["start"] = str(min(first, reported + 1))
-        runs.append(run)
-    return runs
+def closing_numbers(message: str) -> set[int]:
+    """The positions of every number in the lines the harness closes `message` with."""
+    closing = _CLOSING.search(message)
+    if closing is None:
+        return set()
+    return {digits.start() for digits in re.compile(r"\d+").finditer(message, closing.start())}

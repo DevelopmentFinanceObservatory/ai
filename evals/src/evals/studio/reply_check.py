@@ -17,6 +17,7 @@ from harness.cards.charts.reply_figures import (
 )
 
 from evals.studio.checks import (
+    RELATIVE_CHANGE,
     REPLY_SIGNIFICANT_FIGURES,
     Citation,
     check_grounding,
@@ -127,8 +128,9 @@ def reply_card(
       them the model was given, so any may be stated;
     - what `harness.cards.charts.reply_figures.card_result` gives a card none of whose
       series the model named: the latest value of a lone series, the largest
-      and smallest of one period, and nothing for a card whose every series
-      is `on_canvas`, the ids drawn in earlier turns.
+      and smallest of one period, or every one of five series or fewer, and
+      nothing for a card whose every series is `on_canvas`, the ids drawn in
+      earlier turns.
 
     `held` marks a card the turn neither drew nor revised (`ReplyCard.held`).
     """
@@ -237,7 +239,10 @@ def _states_value(
 ) -> bool:
     """`_writes` on the magnitude of `value`, read as drawn and, under a unit
     of a magnitude ("millions"), at that scale too: 441.9 in millions is
-    "441.9 million"."""
+    "441.9 million". A percentage of a relative change states 100 times the
+    value: 0.0204 is "2.04%"."""
+    if citation.percent and unit == RELATIVE_CHANGE:
+        return _writes(citation, 100 * abs(value), figures=figures)
     scale = _magnitude(unit)
     return _writes(citation, abs(value), figures=figures) or (
         scale is not None and _writes(citation, abs(value) * scale, figures=figures)
@@ -693,7 +698,9 @@ def _read(
                 for entry in own
                 if not (period := _period_years(entry[1].get("period"))) or period & near
             ]
-            if dated and len(near & drawn_years) > 1 and start not in year_of:
+            # A change's period holds both its years ("2015/2022"), and is at the two of them.
+            spanned = any(near & drawn_years <= _period_years(e[1].get("period")) for e in dated)
+            if dated and len(near & drawn_years) > 1 and start not in year_of and not spanned:
                 open_readings.append(
                     f"{value.citation.written} sits beside "
                     f"{', '.join(str(year) for year in sorted(near))}, and nothing says which"
@@ -817,8 +824,8 @@ def check_reply(
       value between (`_beside`), or of the one series the cards draw. It is
       at the one year beside it, or, in a sentence that names no year, at
       the year of the last sentence before it that names one, as a list item
-      is under the line that introduces its list. A year no card draws a
-      point at dates no value.
+      is under the line that introduces its list. A change is at both years of
+      its period. A year no card draws a point at dates no value.
     - A sentence that names one series and states no value gives that name
       to the first value of the next sentence when that names none ("Uganda
       leads. It stood at 68.5 years.").

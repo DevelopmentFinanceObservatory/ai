@@ -21,7 +21,9 @@ it there.
 A card of a calculation carries its result alone, and the reply can state the amounts
 behind it: the two a share was divided from, the two ends of a growth.
 `read_turn_facts` reads those too (`SourceFacts.operands`), from the versions of the
-datasets the card names.
+datasets the card names. An amount it cannot place at a period of the calculation grounds
+nothing: one of a share whose version states its first rows alone, or of a growth whose
+start or end is in neither the rows its input's version states nor its series' ends.
 
 `quoted` and `noted` answer with positions in the message, so a year or date that is true of one
 dataset grounds nowhere else.
@@ -31,12 +33,12 @@ from __future__ import annotations
 
 import calendar
 import re
-from collections.abc import Iterable, Iterator, Mapping, Sequence
+from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
-from typing import Any
+from typing import Any, NamedTuple
 
 from common.materialisation.records.record_lookup import record_lookup_client
-from common.reading.share_amounts import stated_amounts
+from common.reading.share_amounts import ShareAmounts, stated_amounts
 from data_mcp.server import mcp
 from fastmcp import Client
 
@@ -170,23 +172,47 @@ def _documented(detail: str) -> str | None:
     return label if coverage or not listed else None
 
 
-def _calculation_versions(turn: Iterable[Mapping[str, Any]]) -> set[tuple[str, str]]:
-    """The dataset and version ids of each calculation a card of `turn` draws, and of the
-    datasets it was made from. A card that names none draws no calculation."""
-    versions: set[tuple[str, str]] = set()
+type _Version = tuple[str, str]  # a dataset's id and its version's
+
+
+class _Calculation(NamedTuple):
+    """The version a card draws, those it was calculated from, and the first and last
+    period of each growth among its steps."""
+
+    result: _Version
+    inputs: frozenset[_Version]
+    growth_periods: frozenset[str]
+
+
+def _calculations(turn: Iterable[Mapping[str, Any]]) -> set[_Calculation]:
+    """The calculations the cards of `turn` draw. A card that names no inputs draws none.
+    The result is read from the frame's own provenance: the payload's may name a version
+    that dfo-apis does not serve."""
+    found: set[_Calculation] = set()
     for frame in turn:
         if frame.get("event") not in ("component.created", "component.revised"):
             continue
-        inputs = ((frame.get("description") or {}).get("cite") or {}).get("inputs")
+        description = frame.get("description") or {}
+        inputs = (description.get("cite") or {}).get("inputs")
         if not inputs:
             continue
-        drawn = ((frame.get("payload") or {}).get("provenance") or {}).get("inputs") or ()
-        versions |= {(one["id"], one["content_version"]) for one in inputs}
-        versions |= {(one["spec_id"], one["content_version"]) for one in drawn}
-    return versions
+        drawn = frame["provenance"]["inputs"][0]
+        found.add(
+            _Calculation(
+                result=(drawn["spec_id"], drawn["content_version"]),
+                inputs=frozenset((one["id"], one["content_version"]) for one in inputs),
+                growth_periods=frozenset(
+                    step["params"][end]
+                    for step in description.get("steps") or ()
+                    if step["op"] == "growth"
+                    for end in ("start", "end")
+                ),
+            )
+        )
+    return found
 
 
-async def _version_facts(versions: Iterable[tuple[str, str]]) -> list[dict[str, Any]]:
+async def _version_facts(versions: Iterable[_Version]) -> list[dict[str, Any]]:
     async with Client(mcp):
         apis = record_lookup_client()
         assert apis is not None  # data-mcp installs it while it serves
@@ -196,34 +222,53 @@ async def _version_facts(versions: Iterable[tuple[str, str]]) -> list[dict[str, 
         ]
 
 
-def operand_values(facts: Mapping[str, Any]) -> set[float]:
-    """The magnitudes a calculation took in, as one version's `facts` state them: the two
-    amounts of each share at the first and last period of a share, else the first and last
-    value of each series. Empty for a version of more than `_MAX_OPERAND_SERIES` series."""
-    series = facts.get("series") or ()
-    if not 0 < facts.get("series_total", len(series)) <= _MAX_OPERAND_SERIES:
+def _few_series(facts: Mapping[str, Any]) -> bool:
+    return 0 < facts.get("series_total", len(facts.get("series") or ())) <= _MAX_OPERAND_SERIES
+
+
+def share_operands(amounts: ShareAmounts) -> set[float]:
+    """The magnitudes of the two amounts of each share at its first and last period. Empty
+    where `amounts` are of the first rows alone, whose last is not the share's last."""
+    if not amounts.whole:
         return set()
-    if amounts := stated_amounts(facts):
-        periods = [row.period for row in amounts.rows]
-        ends = {min(periods, default=None), max(periods, default=None)}
-        return {
-            abs(value) for row in amounts.rows if row.period in ends for value in row.amounts or ()
-        }
+    periods = [row.period for row in amounts.rows]
+    ends = {min(periods, default=None), max(periods, default=None)}
+    return {abs(value) for row in amounts.rows if row.period in ends for value in row.amounts or ()}
+
+
+def input_operands(facts: Mapping[str, Any], *, periods: Collection[str] = ()) -> set[float]:
+    """The magnitudes an input's `facts` state at `periods`, among the first rows and the
+    ends of each series, or at the ends of each series where no period is given."""
+    ends = [one.get(end) or {} for one in facts.get("series") or () for end in ("first", "latest")]
+    points = [*ends, *(facts.get("preview") or ())] if periods else ends
     return {
-        abs(float(one[end]["value"]))
-        for one in series
-        for end in ("first", "latest")
-        if (one.get(end) or {}).get("value") is not None
+        abs(float(point["value"]))
+        for point in points
+        if point.get("value") is not None and (not periods or point.get("period") in periods)
+    }
+
+
+async def _operands(calculation: _Calculation) -> set[float]:
+    """The magnitudes `calculation` took in. A version of more than `_MAX_OPERAND_SERIES`
+    series gives none."""
+    (result,) = await _version_facts([calculation.result])
+    if (amounts := stated_amounts(result)) is not None:
+        return share_operands(amounts) if _few_series(result) else set()
+    return {
+        value
+        for facts in await _version_facts(sorted(calculation.inputs))
+        if _few_series(facts)
+        for value in input_operands(facts, periods=calculation.growth_periods)
     }
 
 
 async def read_turn_facts(turn: Sequence[Mapping[str, Any]]) -> SourceFacts:
     """What the `sources` calls of `turn` answered and what the calculations its cards draw
     took in, read again from the dfo-apis at `DFO_APIS_URL`; empty for a turn with neither."""
-    versions = _calculation_versions(turn)
-    read = await _version_facts(sorted(versions)) if versions else []
-    operands = frozenset(value for facts in read for value in operand_values(facts))
-    return replace(await _read_sources(turn), operands=operands)
+    operands: set[float] = set()
+    for calculation in _calculations(turn):
+        operands |= await _operands(calculation)
+    return replace(await _read_sources(turn), operands=frozenset(operands))
 
 
 async def _read_sources(turn: Sequence[Mapping[str, Any]]) -> SourceFacts:

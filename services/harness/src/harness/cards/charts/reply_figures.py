@@ -43,6 +43,8 @@ from harness.cards.charts.binding import FrameColumns, TopMembers, series_codes,
 
 # The dimensions of a table row that name no entity, which its label leaves out.
 _UNLABELLED_DIMENSIONS = frozenset({STAT_VAR_COLUMN, UNIT_COLUMN, *FACET_IDENTITY_COLUMNS})
+# The most members a card may compare for a reply to state every one, as a "top five" asks.
+_FEW_MEMBERS = 5
 # The frame columns that are not coordinates of a series.
 _NOT_COORDINATES = frozenset({TIME_PERIOD_COLUMN, VALUE_COLUMN, STATUS_COLUMN})
 
@@ -410,7 +412,8 @@ def card_result(
       its largest and smallest series, marked, with the members the mark
       was chosen among (`among`: the series drawn, and on a cut card the
       members with a value they were cut from). Every series tying for the
-      largest or for the smallest is given with that mark.
+      largest or for the smallest is given with that mark. Of five series or
+      fewer it gives every one, in drawn order.
     - A redraw gives only the series named. A card every series of which was
       on the canvas as the turn began (`on_canvas`, series ids) has nothing
       new to state, and a card drawing any other series, or one with no id,
@@ -446,8 +449,12 @@ def card_result(
             no_value.append(
                 {"series": one.label} | ({"period": state_period} if state_period else {})
             )
+    compared = [] if redrawn else _compared(series)
+    if len(compared) <= _FEW_MEMBERS:
+        members = [point_figure(one, one.points[0]) for one in compared]
+        figures += [figure for figure in members if figure not in figures]
     extremes = {} if redrawn else _extremes(series)
-    among = _among(len(_compared(series)), cut=cut)
+    among = _among(len(compared), cut=cut)
     for mark, tied in extremes.items():
         for one in tied:
             figure = point_figure(one, one.points[0])

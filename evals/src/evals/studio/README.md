@@ -171,13 +171,21 @@ nothing else the catalogue holds does:
 
 A card of a calculation carries its result alone, so for each one a live run also reads,
 from the same dfo-apis, the versions the card names (`SourceFacts.operands`): the two
-amounts a share was divided from, and the first and last value of each input. They ground
-a number of three significant figures or more, and only where the dataset holds at most
-four series. A read that fails is a contract violation.
+amounts a share was divided from at its first and last period, the values of a growth's
+inputs in its start and end year, and for any other calculation the first and last value
+of each input. They ground a number of three significant figures or more, and only where the
+dataset holds at most four series. A share whose version states only its first rows
+grounds neither amount, and a growth's value that its input's version states nowhere
+grounds nothing. A read that fails is a contract violation.
 
-The lines the harness closes a reply with are held by `closing_lines.py`: the sector
-codes in brackets in its "Counted as:" line are identifiers, and a sentence on partial or
-projected years grounds where a card of the turn gives that sentence word for word.
+The harness writes the last lines of a reply in code: the "Counted as:" line, then the
+sentences on partial and projected years. `closing_lines.py` knows them by their place at
+the end of the reply and their wording, and their numbers need no grounding. An assistant
+that ends its own reply on a paragraph worded as one of them goes unchecked there.
+
+A percentage states a relative change when it is 100 times the value drawn: 0.0204 is
+"2.04%", and it is at both years of its period. The digits in a source's
+series code ("SL.UEM.1524.ZS") are no number.
 
 A number states a figure when it writes the value whole or rounded to three
 significant figures. A series is recognised by its label. The check pairs a value

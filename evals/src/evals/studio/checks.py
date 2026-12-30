@@ -72,6 +72,9 @@ _PERCENT = re.compile(r"\s?(?:%|per\s?cent\b)", re.IGNORECASE)
 _SCALE_WORD = re.compile(r"\s*(thousand|million|billion|trillion)\b", re.IGNORECASE)
 _SCALES = {"thousand": 1e3, "million": 1e6, "billion": 1e9, "trillion": 1e12}
 
+# A source's own series code, whose digits are no number: "SL.UEM.1524.ZS".
+_SERIES_CODE = re.compile(r"\b[A-Z]{2}(?:\.[A-Z0-9]+)+\.[A-Z][A-Z0-9]*\b")
+
 # Small counts ("2 series", "3 steps") are derivable from structure; only
 # larger integers, years, and decimals must ground.
 _GROUNDING_INT_FLOOR = 12
@@ -215,9 +218,13 @@ def cited(text: str) -> Iterator[tuple[int, Citation, bool]]:
     structural count: a bare integer up to the grounding floor, which is no
     quantitative claim unless written as a percentage or with a scale word.
     "7.60 million" is value 7.6 at scale 1e6, written to 2 decimals and 3
-    significant figures. Known residual gaps, accepted: scientific notation,
+    significant figures. The digits of a source's series code are skipped. Known
+    residual gaps, accepted: scientific notation,
     and malformed thousands separators ("1,2" reads as 12)."""
+    codes = [code.span() for code in _SERIES_CODE.finditer(text)]
     for match in _NUMBER_TOKEN.finditer(text):
+        if any(start <= match.start() < end for start, end in codes):
+            continue
         token = match.group()
         digits = token.replace(",", "")
         try:
@@ -344,7 +351,7 @@ def _drawn_ends(frame: dict[str, Any]) -> set[float]:
 
 
 # The unit a card's fact summary names for a change as a fraction of the start.
-_RELATIVE_CHANGE = "Relative change"
+RELATIVE_CHANGE = "Relative change"
 
 
 @dataclass(frozen=True)
@@ -367,7 +374,7 @@ def _percentages(frame: dict[str, Any]) -> _Drawn:
     """The changes a component states as fractions, as the percentages a reply writes
     them as: 0.0204 is "2.04%". Empty for a component in any other unit."""
     summary = frame.get("fact_summary") or {}
-    if summary.get("unit") != _RELATIVE_CHANGE:
+    if summary.get("unit") != RELATIVE_CHANGE:
         return _Drawn()
     listed = {
         abs(float(series[end]))
@@ -495,8 +502,8 @@ def check_grounding(
     the cards' own do, in later turns too. What its `sources` calls answered,
     and the notes on its cards, ground a number only where the message states
     it of that dataset (`source_facts.quoted`, `source_facts.noted`). The
-    lines the harness closes a reply with ground by
-    `closing_lines.closing_numbers`."""
+    numbers of the lines the harness closes a reply with are not held
+    (`closing_lines.closing_numbers`)."""
     violations = []
     digest_corpus: set[float] = set()
     digest_drawn: set[float] = set()
@@ -520,7 +527,7 @@ def check_grounding(
             if frame.get("event") != "message.complete":
                 continue
             text = frame.get("text", "")
-            sourced = noted(text, turn) | closing_numbers(text, turn)
+            sourced = noted(text, turn) | closing_numbers(text)
             if number <= len(sources):
                 sourced |= quoted(text, sources[number - 1])
             ungrounded = [
