@@ -1149,17 +1149,26 @@ def test_a_refused_calculation_says_why_and_logs_no_gap(caplog: pytest.LogCaptur
         ("rank", _calculation_refused("rank", "several_periods")),
         ("growth", _calculation_refused("growth", "several_series", differing_columns=["origin"])),
         (
+            "sum_of",
+            _calculation_refused(
+                "sum_of", "several_series", differing_columns=["origin"], several_in="spec_a"
+            ),
+        ),
+        (
             "rank",
             _calculation_refused("rank", "column_unknown", columns=["origin"], spec_ids=["s"]),
         ),
     ]
 
     with caplog.at_level(logging.WARNING, logger="harness.public_mcp.ops"):
-        [years, series, column] = [public_refusal(r, name=n).refusal or {} for n, r in refusals]
+        [years, series, side, column] = [
+            public_refusal(r, name=n).refusal or {} for n, r in refusals
+        ]
 
     assert {years["code"], series["code"], column["code"]} == {"op_spec_invalid"}
     assert "window_start" in years["message"] and "aggregation" in years["message"]
     assert series["fix"] == {"differing_columns": ["origin"]} and "origin" in series["message"]
+    assert "spec_a" not in series["message"] and "spec_a" in side["message"]
     assert column["fix"] == {"columns": ["origin"], "spec_ids": ["s"]}
     assert caplog.records == []
 

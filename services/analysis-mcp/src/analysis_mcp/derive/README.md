@@ -52,6 +52,10 @@ A calculation past a bound is refused `calculation_too_long`, with the bound in 
 
 `column_unknown` names in `columns` a provider or a recipient that the frame of `dataset_id` lacks. `run.py` then reads the datasets under that frame (`sources.stated_by`), and the refusal names the base dataset to pass where one states the column. No other call reads them.
 
+`several_series` names in `differing_columns` the columns that tell the series of one side apart, by that side's own names, and in `several_in` the side's dataset where the call reads more than one.
+
+`pairing_incomplete` means that `denominator_by` of a `share_of` leaves out a column of `numerator_by`.
+
 `unit_pin` means that the verb picks a unit the frame is not known to hold alone. A derive has no step for a unit, because the unit belongs to the input dataset. Pass `unit` when the rows hold one. When they hold several, set `unit` or `facets.unit` on the dataset, and pass the frame of the dataset that gives.
 
 `several_periods` means that a rank names neither a year nor a way to reduce years, over a frame whose window can hold several. Name one.

@@ -926,6 +926,14 @@ REASON_ROWS: Mapping[str, Row] = MappingProxyType(
         "no_step": Row(
             template="{name} changes nothing in the frame it reads. Use that frame as it is."
         ),
+        "pairing_incomplete": Row(
+            template=(
+                "{name} pairs each column of numerator_by with one of the denominator's, and "
+                "denominator_by leaves one out. Name a partner for each there, or leave "
+                "denominator_by out to divide every group by one total."
+            ),
+            arguments=("denominator_by",),
+        ),
         "partition_every_key": Row(
             template=(
                 "{name} splits the frame by every column that tells its lines apart, which "
@@ -972,7 +980,7 @@ REASON_ROWS: Mapping[str, Row] = MappingProxyType(
                 "The frame holds several series for each group {name} reads. Filter it to one, "
                 "aggregate over them, or add to the group the columns that tell them apart."
             ),
-            data=("differing_columns",),
+            data=("differing_columns", "several_in"),
         ),
         "several_versions": Row(
             template=(
@@ -999,7 +1007,7 @@ REASON_ROWS: Mapping[str, Row] = MappingProxyType(
         "unit_pin": Row(
             template=(
                 "The frame's data is in another unit than the one {name} was given. Search "
-                "again for the data in that unit, and leave unit out of this call."
+                "again for the data in that unit, and name no unit in this call."
             ),
             arguments=("unit",),
         ),
@@ -1938,7 +1946,13 @@ _PHRASES: tuple[tuple[tuple[str, ...], _Writer], ...] = (
         lambda d, _: f" The frame holds these stat_var values: {_values(d['distinct_stat_vars'])}.",
     ),
     (("columns", "available", "retry_without"), _columns),
-    (("differing_columns",), lambda d, _: f" They differ in {_values(d['differing_columns'])}."),
+    (
+        ("differing_columns", "several_in"),
+        lambda d, _: (
+            f" They differ in {_values(d['differing_columns'])}"
+            + (f", in the frame of dataset {d['several_in']}." if d.get("several_in") else ".")
+        ),
+    ),
     (
         ("spec_ids",),
         lambda d, _: f" get_data on {_values(d['spec_ids'])} returns the figures by that column.",
