@@ -17,7 +17,7 @@ from typing import Any
 
 import httpx2
 import pytest
-from common.apis.auth import ApisAuthError
+from common.apis.auth import SERVICE_TOKEN_HEADER, TOKEN_HEADER, ApisAuthError, AuthProvider
 from common.apis.client import LiveApisClient
 from common.apis.derived_replay import DEFAULT_RETRY_AFTER_S
 from common.materialisation.frame_name import KIND_COLUMNS, frame_ref_for
@@ -195,13 +195,15 @@ def _assembler(
     *,
     settings: Settings | None = None,
     sleep: Callable[[float], Awaitable[None]] | None = None,
+    auth: AuthProvider | None = None,
 ) -> PlatformAssembler:
     settings = _settings() if settings is None else settings
     transport = httpx2.MockTransport(handler)
     if sleep is None:
-        return PlatformAssembler(settings=settings, transport=transport)
+        return PlatformAssembler(settings=settings, auth=auth, transport=transport)
     return PlatformAssembler(
         settings=settings,
+        auth=auth,
         sleep=sleep,
         transport=transport,
     )
@@ -539,6 +541,11 @@ _CALLER_PRINCIPAL = "website-secret"
 _ADDRESS_CALLER = "ip:" + "0123456789abcdef" * 2
 _ACCOUNT_CALLER = "user:" + "fedcba9876543210" * 2
 _MCP_USER_AGENT = "claude-user/1.0"
+_ID_TOKEN = "header.payload.signature"
+
+
+async def _cloud_run_auth() -> dict[str, str]:
+    return {TOKEN_HEADER: f"Bearer {_ID_TOKEN}"}
 
 
 @pytest.mark.parametrize(
@@ -549,7 +556,7 @@ _MCP_USER_AGENT = "claude-user/1.0"
             _PUBLISH_PRINCIPAL,
             _CALLER_PRINCIPAL,
             _ADDRESS_CALLER,
-            {PRINCIPAL_HEADER: _PUBLISH_PRINCIPAL},
+            {PRINCIPAL_HEADER: _PUBLISH_PRINCIPAL, SERVICE_TOKEN_HEADER: _ID_TOKEN},
             id="first-party-exempt",
         ),
         pytest.param(
@@ -628,7 +635,8 @@ async def test_a_component_write_names_whose_card_allowance_it_spends(
     sent: dict[str, str],
 ) -> None:
     """dfo-apis spends a per-caller card allowance on a create or revise and
-    exempts the publish principal. Only a first-party write carries it. An
+    exempts the publish principal. Only a first-party write carries it, with the
+    service token that proves the same account. An
     external write names the website's caller beside the caller principal, or
     nothing, so dfo-apis counts it against this service's address."""
     requests, handler = _counting_handler(httpx2.Response(200, json=WRITE_BODY))
@@ -641,7 +649,7 @@ async def test_a_component_write_names_whose_card_allowance_it_spends(
         set_http_request(mcp_request),
         supplied_caller(named) if named is not None else contextlib.nullcontext(),
     ):
-        async with _assembler(handler, settings=settings) as assembler:
+        async with _assembler(handler, settings=settings, auth=_cloud_run_auth) as assembler:
             if call == "create":
                 reply = await assembler.create_component(intent=INTENT, caller=caller)
             else:
@@ -655,6 +663,7 @@ async def test_a_component_write_names_whose_card_allowance_it_spends(
     assert isinstance(reply, WriteReply)
     allowance_headers = (
         PRINCIPAL_HEADER,
+        SERVICE_TOKEN_HEADER,
         CALLER_PRINCIPAL_HEADER,
         CALLER_HEADER,
         SURFACE_HEADER,
