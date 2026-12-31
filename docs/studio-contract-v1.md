@@ -306,6 +306,8 @@ when the earlier turn made no card. Context past either bound is served
 on demand by the agent's `recall` tool (three calls per turn, a
 mechanical store lookup: turn records, readings and fact summaries, never
 rows).
+Both digests and `recall` leave out the answers and cards that rest on a
+dataset version withdrawn since (`ConversationState.withdrawn`).
 Nothing about this appears on the wire: no new frames, no new request
 fields.
 

@@ -61,6 +61,7 @@ from harness.turn.conversation.store.standing import (
 from harness.turn.conversation.store.store import SEQ_BLOCK
 from harness.turn.conversation.store.writes import keep_turn_records, record_closed_turn
 from harness.turn.conversation.usage import TurnUsage
+from harness.turn.conversation.withdrawals import withdrawn_since
 from harness.turn.loop import abandon_on, stop_turn_on
 from harness.turn.segment import SegmentBusy, wire_id
 from harness.turn.store import Cursor, open_turn_on
@@ -378,6 +379,11 @@ def build_turn(studio: StudioRunner, *, settings: Settings) -> FunctionType:
                 body.component_ref is not None
                 and body.component_ref.intent is ComponentRefIntent.EDIT
             )
+            if not editing and work.turns and studio.is_withdrawn is not None:
+                cited = await studio.store.cited_versions(principal, body.conversation_id)
+                gone = await withdrawn_since(cited, studio.is_withdrawn, known=work.withdrawn)
+                for key, uses in gone.items():
+                    work.note_withdrawn(key, uses)
             opened: list[Cursor] = []
 
             async def begin_turn(conn: AsyncConnection, pk: int) -> None:

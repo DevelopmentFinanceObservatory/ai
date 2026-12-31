@@ -87,6 +87,7 @@ from harness.wiring import (
     build_place_options_reader,
     build_planner,
     build_stated_scope_reader,
+    build_withdrawals_reader,
     check_api_readers,
     handing_back_planner_failures,
 )
@@ -356,6 +357,10 @@ async def _lifespan(app: FastAPI) -> AsyncGenerator[None]:
         await app.state.place_options.aclose()
     except Exception:
         logger.exception("failed to close the place options reader during shutdown")
+    try:
+        await app.state.withdrawals.aclose()
+    except Exception:
+        logger.exception("failed to close the withdrawals reader during shutdown")
     # Disposes whatever `build_database` opened: the engine for the
     # plain-`DATABASE_URL` backend, and the engine plus the connector for the
     # Cloud SQL Connector path (`harness.db.engine.DatabaseHandle`). Guarded
@@ -550,6 +555,8 @@ def create_app(
     app.state.stated_scope = stated_scope
     place_options = build_place_options_reader(resolved_settings)
     app.state.place_options = place_options
+    withdrawals = build_withdrawals_reader(resolved_settings)
+    app.state.withdrawals = withdrawals
     logger.info("orchestrator thinking level: %s", resolved_settings.orchestrator_thinking_level)
     logger.info("edit card thinking level: %s", resolved_settings.edit_thinking_level)
 
@@ -656,6 +663,7 @@ def create_app(
         early_mints=early_mints,
         run_ledger=run_ledger,
         place_options=place_options,
+        is_withdrawn=withdrawals,
         history=history,
         model_name=model_name,
         write_title=write_title if title_models else None,

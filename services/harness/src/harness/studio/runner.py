@@ -47,6 +47,7 @@ from harness.turn.conversation.state import ConversationState
 from harness.turn.conversation.store.store import StudioStore
 from harness.turn.conversation.store.turn_lines import write_pause_line
 from harness.turn.conversation.store.writes import keep_turn_records, set_aside_question
+from harness.turn.conversation.withdrawals import IsWithdrawn
 from harness.turn.events import Paused, TurnEvent, TurnFailed, pause_state
 from harness.turn.executor import Executor
 from harness.turn.ledger import StudioRunLedger
@@ -102,6 +103,7 @@ class StudioRunner:
         heartbeat_seconds: float = HEARTBEAT_INTERVAL_S,
         run_ledger: StudioRunLedger | None = None,
         place_options: PlaceOptionsReader | None = None,
+        is_withdrawn: IsWithdrawn | None = None,
         history: HistorySettings,
         model_name: str,
         write_title: WriteTitle | None = None,
@@ -113,6 +115,9 @@ class StudioRunner:
         # What a drawn card reads the places its roles can change to through
         # (`harness.cards.units.place_options`); `None` offers no change of places.
         self.place_options = place_options
+        # What a follow-up asks whether data an earlier turn used was withdrawn
+        # (`harness.turn.conversation.withdrawals`); `None` asks nothing.
+        self.is_withdrawn = is_withdrawn
         # The bare surface a card's unit change re-reads its spec through
         # (`harness.studio.edit.change.change_events`), off the Activity feed.
         self.definition_surface = tool_surface

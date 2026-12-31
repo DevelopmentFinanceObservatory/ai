@@ -336,7 +336,7 @@ layers = [
     "store",
     "state",
     "draft | digest",
-    "approval | pending | usage",
+    "approval | pending | usage | withdrawals",
 ]
 exhaustive = true
 
