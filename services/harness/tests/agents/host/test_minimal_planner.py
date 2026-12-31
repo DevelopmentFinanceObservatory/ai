@@ -68,6 +68,7 @@ from harness.cards.plan_card.sentence_tables import (
     refusal_sentence,
 )
 from harness.cards.records.text import SearchReading, WindowReading
+from harness.db.version_1 import scope_names
 from harness.pipeline.results import ProblemCode
 from harness.pipeline.surface.context import (
     ModelCall,
@@ -154,7 +155,6 @@ from ...support.agents.route5_wholes import (
     route5_wholes,
 )
 from ...support.agents.stated_drop_answers import stated_drop_answer, stated_drop_part
-from ...support.plan.legacy_plans import served
 
 FIXTURES = Path(__file__).resolve().parents[2] / "fixtures"
 
@@ -1234,7 +1234,7 @@ def test_the_server_applies_only_a_pick_a_draft_carries(
     (`harness.agents.planner.draft.model.PICKED_FIXES`), so the plan it revises projects with the
     pick. A
     growth's kind of change is no such field: its pick is refused."""
-    plan = Plan.model_validate(served(_LEGACY_PLANS[plan_id]))
+    plan = Plan.model_validate(scope_names(_LEGACY_PLANS[plan_id]))
     pick = DecisionPick.on_card(plan, slot=slot, chosen=chosen)
 
     assert (picked_revision(plan, pick) is not None) is applied

@@ -243,14 +243,14 @@ NET_BILATERAL = {
             "origin": {"kind": "text", "text": "net", "start": 0, "end": 3},
         },
         {
-            "axis": "flow_scope",
-            "option_id": "flow_scope:bilateral",
+            "axis": "provider",
+            "option_id": "provider:bilateral",
             "origin": {"kind": "text", "text": "bilateral", "start": 4, "end": 13},
         },
     ],
     "total": False,
     "sums_providers": False,
-    "mentions": ["flow_scope:bilateral"],
+    "mentions": ["provider:bilateral"],
 }
 
 

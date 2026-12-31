@@ -17,9 +17,10 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Mapping
-from typing import Any, TypeIs
+from typing import Any, TypeIs, cast
 
 from common.apis.identity_view import is_version_2
+from common.apis.scope_names import VERSION_1_FLOW_SCOPE, scope_axis, scope_option
 from common.mcp.refusal import render_validation_errors_without_input
 from dfo_analysis_engine.vocabulary.place_type import FLOW_ROLE_COLUMNS, PartyClass
 from pydantic import TypeAdapter, ValidationError
@@ -49,39 +50,34 @@ from harness.plan.terms.workflow import (
 
 logger = logging.getLogger(__name__)
 
-# Version 1's name for the scope axis `/v2` calls `flow_scope`. A rank's or a share's `axis`
-# holds the same word for a role, so only a record with one of these members names a scope axis.
-_PROVIDER_AXIS = "provider"
+# A rank's or a share's `axis` holds version 1's name of the scope axis for a role, so only a
+# record with one of these members names a scope axis.
 _SCOPE_RECORD_MEMBERS = frozenset({"choice_id", "part", "requested"})
-_PROVIDER_OPTIONS = frozenset(
-    f"{_PROVIDER_AXIS}:{option}"
-    for option in ("bilateral", "inclusive", "contributions", "multilateral")
-)
 
 # The `coverage.kind` under which a version 1 block reports a real series window.
 _EXACT_COVERAGE = "exact"
-
-
-def scope_axis(axis: str) -> str:
-    """The `/v2` name of the scope axis version 1 calls `axis`."""
-    return "flow_scope" if axis == _PROVIDER_AXIS else axis
-
-
-def scope_option(text: str) -> str:
-    """The `/v2` id of the scope option `text` is the version 1 id of, else `text`."""
-    return text.replace(_PROVIDER_AXIS, "flow_scope", 1) if text in _PROVIDER_OPTIONS else text
 
 
 def scope_record(value: Mapping[str, Any]) -> Mapping[str, Any]:
     """`value` with the scope axes it names under their `/v2` names: the `axis` of a scope
     decision, a whole or a dropped choice, and a reading's `planner_axes`."""
     moved: dict[str, Any] = {}
-    if value.get("axis") == _PROVIDER_AXIS and _SCOPE_RECORD_MEMBERS & value.keys():
-        moved["axis"] = scope_axis(_PROVIDER_AXIS)
+    if value.get("axis") == VERSION_1_FLOW_SCOPE and _SCOPE_RECORD_MEMBERS & value.keys():
+        moved["axis"] = scope_axis(VERSION_1_FLOW_SCOPE)
     for key in ("planner_axes", PLANNER_AXES_BLOCK_KEY):
         if isinstance(axes := value.get(key), list):
             moved[key] = [scope_axis(axis) for axis in axes]
     return {**value, **moved} if moved else value
+
+
+def scope_names[T](value: T) -> T:
+    """`value`, a stored plan, submission or part of one, with every scope axis and option it
+    names under its `/v2` name."""
+    if isinstance(value, Mapping):
+        return cast("T", {key: scope_names(held) for key, held in scope_record(value).items()})
+    if isinstance(value, list):
+        return cast("T", [scope_names(held) for held in value])
+    return cast("T", scope_option(value)) if isinstance(value, str) else value
 
 
 def is_identity(value: object) -> TypeIs[Mapping[str, Any]]:
@@ -306,7 +302,7 @@ def _open_entity_axes(resolved: Mapping[str, object]) -> tuple[OpenEntityAxis, .
 def _provider_counted(resolved: Mapping[str, object]) -> str | None:
     """The label of the active option of `resolved`'s provider scope choice."""
     for choice in sequence(mapping(resolved.get("scope_choices")).get("choices")):
-        if choice.get("axis") != _PROVIDER_AXIS:
+        if choice.get("axis") != VERSION_1_FLOW_SCOPE:
             continue
         active = text(choice.get("active"))
         for option in sequence(choice.get("options")):

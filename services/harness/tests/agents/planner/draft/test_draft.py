@@ -6037,6 +6037,16 @@ def test_a_share_over_years_divides_the_totals_of_its_sides(
     assert again.evidence_requirements == lowered.evidence_requirements
 
 
+@pytest.mark.parametrize("over", ["provider", "flow_scope"])
+def test_a_share_of_the_whole_scope_names_its_axis_as_v2_does(over: str) -> None:
+    share = {"id": "share", "op": "share_of_total", "of": "kenya", "over": over, "ask": [0]}
+
+    lowered = lower(Draft.model_validate({"steps": [_AID_TO_KENYA, share]}), _kenya_and_total())
+
+    wholes = [r["whole_of"] for r in lowered.evidence_requirements if r.get("whole_of")]
+    assert wholes == [{"part": "kenya", "axis": "flow_scope"}]
+
+
 def _named_sides(part: tuple[Party, ...], whole: tuple[Party, ...]) -> Readings:
     """An ask across years, with `_PART` and `_ALL` naming the parties of each side."""
     return Readings(

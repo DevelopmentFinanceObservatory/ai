@@ -126,6 +126,7 @@ from typing import Any, Final, TypeGuard
 from common.apis.edit import DatasetEdit
 from common.apis.errors import LiveApisError
 from common.apis.identity_view import identity_window
+from common.apis.scope_names import scope_axis, scope_option
 from common.materialisation.records.record_lookup import record_lookup_client
 from common.mcp.refusal import render_validation_errors_without_input
 from pydantic import ValidationError
@@ -1080,10 +1081,10 @@ class _Moves:
         if (moved := self.aliases.get(text)) is not None:
             return moved
         head, sep, axis = text.rpartition(":")
-        axis = version_1.scope_axis(axis)
+        axis = scope_axis(axis)
         if sep and axis in _CHOICE_AXES and (dataset := self.aliases.get(head)) is not None:
             return f"{dataset}:{axis}"
-        return version_1.scope_option(text)
+        return scope_option(text)
 
     def _alias(self, spec_id: object) -> object:
         """`spec_id` moved to its `/v2` dataset where it names an imported one."""
@@ -1149,14 +1150,14 @@ def _stored_options(part: Mapping[str, Any], scope: Mapping[str, Any]) -> dict[s
     states every axis `held`, which no later search carries. `None` where the part
     lists no alternatives."""
     settled = {
-        version_1.scope_axis(str(choice["axis"])): how
+        scope_axis(str(choice["axis"])): how
         for choice in scope.get("choices") or ()
         if isinstance(choice, Mapping)
         and (how := _SETTLED_BY_PROVENANCE.get(str(choice.get("provenance")))) is not None
     }
     for step in scope.get("ledger") or ():
         if isinstance(step, Mapping) and isinstance(step.get("axis"), str):
-            settled[version_1.scope_axis(step["axis"])] = SWITCHED
+            settled[scope_axis(step["axis"])] = SWITCHED
     options = settled_alternatives({**spec_block_view(part), SETTLED_AXES_BLOCK_KEY: settled})
     return options.model_dump(mode="json", exclude_none=True) if options is not None else None
 
@@ -1230,8 +1231,8 @@ def canonical_choice(
         HistoryOnlyError: If either names a history stub.
     """
     head, sep, axis = choice_id.partition(":")
-    choice = f"{canonical_id(conversation, head)}{sep}{version_1.scope_axis(axis)}"
-    return choice, version_1.scope_option(canonical_id(conversation, option_id))
+    choice = f"{canonical_id(conversation, head)}{sep}{scope_axis(axis)}"
+    return choice, scope_option(canonical_id(conversation, option_id))
 
 
 class ConversionPendingError(Exception):
