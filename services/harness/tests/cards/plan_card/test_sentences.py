@@ -406,8 +406,21 @@ _FORBIDDEN = re.compile(r"spec_|dcid|scope\.|_component|trace|[{}]", re.IGNORECA
 _RETIRED_CODES = {
     "derived_dataset_unavailable",
     "derived_input_unrecoverable",
+    "frame_not_served",
+    "members_not_held",
+    "render_target_mismatch",
+    "replay_unavailable",
     "rolling_reanchor_unavailable",
+    "schema_invalid",
+    "snapshot_not_found",
     "spec_not_exportable",
+    "spec_not_found",
+    "unsupported_schema_version",
+    "verify_not_permitted",
+    "version_required",
+    "write_refused",
+    "write_token_invalid",
+    "write_token_required",
 }
 
 

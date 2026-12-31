@@ -72,12 +72,16 @@ def _runner_recipe(answer: dict[str, Any] | Exception | None) -> Any:
         ({"replay_key": REPLAY_KEY}, _PUBLISHED),
         (None, ("recipe_unbuildable", False)),
         (
-            DerivedUnread(code="snapshot_not_found", retryable=False, detail="no such frame"),
-            ("replay_unavailable", False),
+            DerivedUnread(code="version_unknown", retryable=False, detail="no such frame"),
+            ("version_unknown", False),
         ),
         (
-            DerivedUnread(code="artifact_expired", retryable=False, detail="gone"),
-            ("replay_unavailable", False),
+            DerivedUnread(code="version_expired", retryable=False, detail="gone"),
+            ("version_expired", False),
+        ),
+        (
+            DerivedUnread(code="version_withdrawn", retryable=False, detail="withdrawn"),
+            ("version_withdrawn", False),
         ),
         (
             DerivedUnread(code="upstream_error", retryable=True, detail="unreachable"),

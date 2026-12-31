@@ -80,7 +80,7 @@ def apis_definitions(
 ) -> LiveApisClient:
     """A dfo-apis client whose `GET /api/datasets/{spec_id}/{content_version}/definition`
     answers the recorded manifest's definition under that id stating `window` (none when `None`),
-    or refuses `snapshot_not_found` when `held` is false. Its `/v2` dataset route
+    or refuses `not_found` when `held` is false. Its `/v2` dataset route
     (`GET /v2/datasets/{id}`) refuses `dataset_unknown`: the ids are identity version 1
     ids its id map holds no dataset for. Its version route under a dataset
     (`.../versions/{cv}`) refuses `version_unknown`, the code that route lists. Each path asked is added to `asked`."""
@@ -93,7 +93,7 @@ def apis_definitions(
             return v2_contract.problem_response(code, detail="no dataset")
         _, _, _, spec_id, content_version, _ = request.url.path.split("/")
         if not held:
-            problem = {"code": "snapshot_not_found", "retryable": False, "detail": spec_id}
+            problem = {"code": "not_found", "retryable": False, "detail": spec_id}
             return httpx2.Response(404, json=problem)
         manifest = copy.deepcopy(_RECORDED_MANIFEST)
         manifest["content_version"] = content_version

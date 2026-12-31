@@ -1107,7 +1107,7 @@ _CLASS_CODES: Mapping[FailureClass, frozenset[str]] = {
             "not_found",
             HarnessCode.REDISCOVERY_NEEDED,
             HarnessCode.RESOLVED_REVISION_UNAVAILABLE,
-            HarnessCode.REPLAY_UNAVAILABLE,
+            "replay_unavailable",
         }
     ),
     FailureClass.UNVERIFIED: frozenset(

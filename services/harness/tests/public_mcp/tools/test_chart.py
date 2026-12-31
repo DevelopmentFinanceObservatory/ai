@@ -1395,7 +1395,7 @@ async def test_a_show_value_no_select_can_name_is_refused_before_writing(
     ("code", "mode", "wait", "sent"),
     [
         pytest.param(
-            "snapshot_not_found",
+            "unlisted_code",
             RetryMode.CORRECT_AND_RETRY,
             None,
             ("internal_error", "do_not_retry", None),

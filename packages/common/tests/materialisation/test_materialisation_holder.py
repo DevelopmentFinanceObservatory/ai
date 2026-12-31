@@ -111,7 +111,7 @@ async def test_a_frame_read_from_a_v2_version_is_never_looked_up_on_the_version_
 
     def lookup(request: httpx2.Request) -> httpx2.Response:
         asked.append(request)
-        return httpx2.Response(404, json={"code": "snapshot_not_found", "retryable": False})
+        return httpx2.Response(404, json={"code": "not_found", "retryable": False})
 
     set_store(store)
     set_record_lookup(
@@ -201,7 +201,7 @@ async def test_a_pair_the_store_lacks_is_asked_of_the_v2_version_route_first(
         asked.append(request.url.path)
         if request.url.path == _V2_VERSION:
             return version
-        return httpx2.Response(404, json={"code": "snapshot_not_found", "retryable": False})
+        return httpx2.Response(404, json={"code": "not_found", "retryable": False})
 
     set_store(InMemoryMaterialisationStore())
     set_record_lookup(
