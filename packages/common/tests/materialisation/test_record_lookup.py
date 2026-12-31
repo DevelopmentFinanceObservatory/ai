@@ -43,8 +43,9 @@ from common.service.call_limit import CallDeadline, use_call_deadline
 from common.service.caller import CALLER_HEADER, CALLER_PRINCIPAL_HEADER, supplied_caller
 from common.service.lifecycle import LIFECYCLE
 from common.service.settings import Readers, readers
+from testkit.identity_v2 import made
 from testkit.stub_transport import StubTransport
-from testkit.v2_contract import dataset_created, problem_response, version_facts
+from testkit.v2_contract import dataset, dataset_created, problem_response, version_facts
 
 _SPEC = "spec_" + "a" * 32
 _DATASET = FrameRef(spec_id=_SPEC, content_version="cv_" + "d" * 32)
@@ -236,6 +237,39 @@ async def test_a_call_with_too_little_time_left_asks_nothing(
         assert await _verdict() == _APIS_UNREAD
 
     assert apis.paths == []
+
+
+async def test_the_lookup_presents_the_live_refresh_principal_for_an_import_alone(
+    monkeypatch: pytest.MonkeyPatch, store: InMemoryMaterialisationStore
+) -> None:
+    requests: list[httpx2.Request] = []
+
+    def answer(request: httpx2.Request) -> httpx2.Response:
+        requests.append(request)
+        if request.url.path == "/v2/datasets":
+            return dataset_created(_SPEC, whole=_WHOLE)
+        return httpx2.Response(200, json=dataset(_SPEC, definition=made()))
+
+    transport = StubTransport(answer, apis="http://apis.test")
+    monkeypatch.setattr(
+        record_lookup, "LiveApisClient", functools.partial(LiveApisClient, transport=transport)
+    )
+    install_record_lookup(
+        base_url="http://apis.test",
+        names_frames=True,
+        caller_principal="vouching",
+        live_refresh_principal="live",
+    )
+    client = record_lookup_client()
+    assert client is not None
+
+    with supplied_caller(_CALLER):
+        await client.import_dataset(definition={"version": 1})
+        await client.post_dataset_whole(base=_SPEC, whole={"axis": "donor"})
+
+    assert [request.headers.get("x-dfo-principal") for request in requests] == ["live", None]
+    # Each is counted against the one it is made for.
+    assert [request.headers.get(CALLER_HEADER) for request in requests] == [_CALLER, _CALLER]
 
 
 async def test_the_lookup_closes_when_the_last_service_releases_it(

@@ -700,6 +700,8 @@ A decision that several datasets shared moves to the new key of each. A key no s
 
 Run it as the plan rewrite job runs, with `--args=-m,harness.db.price_key_rewrite` and then `--args=-m,harness.db.price_key_rewrite,--apply`, once the release whose part keys it writes serves.
 
+The job needs `LIVE_REFRESH_PRINCIPAL`, the secret the service mounts, since dfo-apis imports a version 1 dataset only for its holder. Without it the job exits 2 before it reads a conversation.
+
 Its calls to dfo-apis carry the job's own service account, `<namespace>-ai-run`, so dfo-apis counts them against the first-party allowance once `DATASETS_PRINCIPAL_SOURCE` there is `account` and `DATASETS_SERVICE_TOKEN_AUDIENCE` is the job's `DFO_APIS_URL`. With `secret`, or another audience, they count against the anonymous allowance of 20 imports a minute and 500 a day, so set `account` before the run. The job holds at most two imports, describes, and card reads in flight for each conversation it is converting, and at most two currency reads beside them. It waits up to 600 seconds from the start of a conversation's conversion for its currencies, since a conversation converted without them stays without them until a later turn reads the dataset.
 
 The same job converts each conversation stored before Studio read `/v2` datasets, and it is the primary conversion path at the `/v2` turn-on: once the turn-on release serves, run it with `--apply` until it exits 0. A load converts a conversation the run has not stamped, holding at most eight dfo-apis calls in flight across the process and refusing the request `conversation_converting` past its 30 second budget, so a large history waits for the job.

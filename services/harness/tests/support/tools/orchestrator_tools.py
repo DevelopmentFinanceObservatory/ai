@@ -30,6 +30,7 @@ from harness.turn.slots.frames import PlanStepRef
 from harness.turn.slots.keys import ORCHESTRATOR_PRIOR_LEDGER_KEY
 from testkit import identity_v2
 from testkit.harness.data_mcp_definitions import (
+    IMPORT_PRINCIPAL,
     DataMcpDefinitions,
     StubDataset,
     described_part,
@@ -488,6 +489,7 @@ class _UnitSearch(Route5Edits):
                 base_url="http://apis.test",
                 transport=StubTransport(self.search, apis="http://apis.test"),
                 max_attempts=1,
+                live_refresh_principal=IMPORT_PRINCIPAL,
             )
         )
         self.hold(oda_dataset(_US_TOTAL_ID, US_TOTAL_DEFINITION))

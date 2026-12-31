@@ -17,7 +17,9 @@ The public refusal is built from that value alone (`public_envelope`):
   every code each child tool behind a public tool can refuse with; a code outside it
   answers `UNMAPPED` and is logged. A macro or `chart` answers with the child's row
   only when it takes every argument that row names (`Row.arguments`), else with its own
-  (`OP_ROWS`, `row_of`);
+  (`OP_ROWS`, `row_of`). A calculation that forms no operation states why as a token in
+  its `fix.reason`, and the row of that reason (`REASON_ROWS`) answers in place of the
+  code's;
 - `fix` holds the child's values under the keys the row's `Row.data` names, each a list
   of ids, labels, numbers, units or columns a caller corrects a call with. `fix.argument`
   names the caller's own argument the refusal concerns: the public tool's, or the child's
@@ -881,6 +883,138 @@ _OP_MESSAGES: dict[str, tuple[str, tuple[str, ...]]] = {
 }
 
 
+# The row of each reason analysis-mcp states for a calculation that forms no operation
+# (`analysis_mcp.derive.compile.Reason`), in place of the row of `op_spec_invalid`, which
+# answers a reason with no row here and an op that lacks an argument the row names.
+REASON_ROWS: Mapping[str, Row] = MappingProxyType(
+    {
+        "aggregation_unknown": Row(
+            template="{name} knows no such aggregation. Use one that aggregation lists.",
+            arguments=("aggregation",),
+        ),
+        "column_ambiguous": Row(
+            template=(
+                "Two of the columns {name} names are one column of the data. Name one of them."
+            )
+        ),
+        "column_unknown": Row(
+            template=(
+                "A column {name} needs is not in the frame it reads. Name columns the frame "
+                "has, and for two frames columns that both have."
+            ),
+            data=("columns", "open_roles", "spec_ids"),
+        ),
+        "filter_type": Row(
+            template=(
+                "A condition of {name} does not fit its column. Compare value with a number, "
+                "time_period with a year, and any other column with the members to keep."
+            )
+        ),
+        "frame_unknown": Row(
+            template=(
+                "A frame passed to {name} is neither one get_data returned nor the result of "
+                "an earlier step. Pass one of those."
+            )
+        ),
+        "join_with_itself": Row(
+            template=(
+                "{name} matches two different frames, and this call names one frame twice. "
+                "Pass another as right_frame_ref."
+            ),
+            arguments=("right_frame_ref",),
+        ),
+        "no_step": Row(
+            template="{name} changes nothing in the frame it reads. Use that frame as it is."
+        ),
+        "pairing_incomplete": Row(
+            template=(
+                "{name} pairs each column of numerator_by with one of the denominator's, and "
+                "denominator_by leaves one out. Name a partner for each there, or leave "
+                "denominator_by out to divide every group by one total."
+            ),
+            arguments=("denominator_by",),
+        ),
+        "partition_every_key": Row(
+            template=(
+                "{name} splits the frame by every column that tells its lines apart, which "
+                "leaves nothing to rank. Leave one of them out of partition_by."
+            ),
+            arguments=("partition_by",),
+        ),
+        "party_attribute": Row(
+            template=(
+                "{name} cannot read the kind of a party or the type of a place. Use the column "
+                "of the places or parties themselves, filtered to the ones to keep."
+            )
+        ),
+        "period_not_year": Row(
+            template=(
+                "{name} reads calendar years only. Write each period as a year of four digits, "
+                "such as 2020."
+            )
+        ),
+        "rank_per_span": Row(
+            template=(
+                "Each line of the frame is one figure for a span of years, so {name} has no "
+                "single years to rank apart. Leave per_period out."
+            ),
+            arguments=("per_period",),
+        ),
+        "role_not_open": Row(
+            template=(
+                "The figures behind the frame are totals over a column {name} names. Search "
+                "again for the data broken down by it, and repeat the steps on that frame."
+            ),
+            data=("columns", "open_roles", "spec_ids"),
+        ),
+        "several_periods": Row(
+            template=(
+                "The frame may hold several years for each line, and {name} was given neither "
+                "one year nor a way to combine them. Set window_start and window_end to one "
+                "year, or set aggregation."
+            ),
+            arguments=("window_start", "window_end", "aggregation"),
+        ),
+        "several_series": Row(
+            template=(
+                "The frame holds several series for each group {name} reads. Filter it to one, "
+                "aggregate over them, or add to the group the columns that tell them apart."
+            ),
+            data=("differing_columns", "several_in"),
+        ),
+        "several_versions": Row(
+            template=(
+                "The frames passed to {name} come from two versions of the same data, and one "
+                f"calculation reads one. {_FETCH_AGAIN}"
+            )
+        ),
+        "span_periods": Row(
+            template=(
+                "Each line of the frame is one figure for a span of years, so {name} has no "
+                "year to read in it. Pass the frame it was made from, which holds the years."
+            )
+        ),
+        "stat_var": Row(
+            template=(
+                "{name} cannot read the stat_var column. Name the stat_var_ column of the "
+                "breakdown that tells the measures apart, or call get_data for one measure at "
+                "a time."
+            )
+        ),
+        "too_many_keys": Row(
+            template="{name} pairs its two sides by more columns than it takes. Name fewer."
+        ),
+        "unit_pin": Row(
+            template=(
+                "The frame's data is in another unit than the one {name} was given. Search "
+                "again for the data in that unit, and name no unit in this call."
+            ),
+            arguments=("unit",),
+        ),
+    }
+)
+
+
 # The verb a caller calls directly for the call each macro states, which the macro's
 # refusal names in `fix.verb` (`harness.public_mcp.tools.steps.macros`).
 DIRECT_VERBS: Mapping[str, str] = MappingProxyType(
@@ -1072,13 +1206,22 @@ if _missing := _missing_op_rows():
     raise RuntimeError(f"OP_ROWS lacks the own row of {_missing}")
 
 
-def row_of(child: str, code: str, *, name: str) -> Row | None:
+def reason_row(code: str, reason: str | None) -> Row | None:
+    """The row of `reason`, which a child states beside `op_spec_invalid` (`REASON_ROWS`)."""
+    return REASON_ROWS.get(reason) if code == "op_spec_invalid" and reason else None
+
+
+def row_of(child: str, code: str, *, name: str, reason: str | None = None) -> Row | None:
     """The row `name`, a public tool or op, answers the refusal `code` of the child tool
-    `child` with: the child's row, unless `name` is an op of `OP_ARGUMENTS` that does not
-    take every argument that row names (`Row.arguments`), when it is the op's own
-    (`OP_ROWS`), which the module checks exists for every such op and code."""
+    `child` with: the row of the `reason` the child states, else the child's row. An op of
+    `OP_ARGUMENTS` that does not take every argument a row names (`Row.arguments`) passes
+    over the reason's row, and answers with its own (`OP_ROWS`) in place of the child's,
+    which the module checks exists for every such op and code."""
     row = PUBLIC_REFUSALS.get((child, code))
     takes = OP_ARGUMENTS.get(name)
+    told = reason_row(code, reason)
+    if told is not None and (takes is None or takes.issuperset(told.arguments)):
+        return told
     if row is None or takes is None or takes.issuperset(row.arguments):
         return row
     return OP_ROWS[(name, code)]
@@ -1151,6 +1294,8 @@ class ChildRefusal:
             (`Row.data`).
         argument: The argument the child's `fix` names (`argument` or `parameter`),
             `None` when it names none as one string.
+        reason: The child's `fix.reason`, a token such as `several_periods` that picks the
+            row answering (`REASON_ROWS`), else `None`.
         limit_name: The limit a `resource_exhausted` refusal's `_meta` names, a token
             such as `MAX_LINE_CHART_SERIES`, which `chart` reads to cut a chart the
             platform refused; `None` when it names none. It is never shown.
@@ -1169,6 +1314,7 @@ class ChildRefusal:
     upstream_code: str | None
     data: Mapping[str, Any]
     argument: str | None
+    reason: str | None = None
     limit_name: str | None = None
     # Log-only, so two refusals that differ in it alone compare equal.
     diagnostics: Mapping[str, str] = field(default_factory=dict, compare=False)
@@ -1187,7 +1333,9 @@ def narrowed(
     with no `detail` there, the envelope's `fix.detail` is read. The envelope's own
     fields are read by `_child_fields`."""
     code, retry_mode, retry_after_s, fix = _child_fields(envelope)
-    row = PUBLIC_REFUSALS.get((tool, code))
+    reason = fix.get("reason")
+    reason = reason if isinstance(reason, str) and _TOKEN.match(reason) else None
+    row = reason_row(code, reason) or PUBLIC_REFUSALS.get((tool, code))
     keys = row.data if row is not None else ()
     argument = next(
         (fix[key] for key in ("argument", "parameter") if isinstance(fix.get(key), str)), None
@@ -1202,6 +1350,7 @@ def narrowed(
         else None,
         data=MappingProxyType({key: fix[key] for key in keys if key in fix}),
         argument=argument,
+        reason=reason,
         limit_name=limit_name if isinstance(limit_name, str) and _LIMIT.match(limit_name) else None,
         diagnostics=_diagnostics(fix, detail=detail),
     )
@@ -1281,7 +1430,7 @@ def public_envelope(
     a key of `sent`, whose argument then stands for an `argument` not given."""
     if argument is None and child.tool == name and name in VERBS:
         argument = child.argument
-    row = row_of(child.tool, child.code, name=name)
+    row = row_of(child.tool, child.code, name=name, reason=child.reason)
     if row is not None and row.minted is not None:
         root = pointer_root(child.diagnostics.get("pointer"))
         set_by = None if sent is None or root is None else sent.get(root)
@@ -1797,6 +1946,21 @@ _PHRASES: tuple[tuple[tuple[str, ...], _Writer], ...] = (
         lambda d, _: f" The frame holds these stat_var values: {_values(d['distinct_stat_vars'])}.",
     ),
     (("columns", "available", "retry_without"), _columns),
+    (
+        ("differing_columns", "several_in"),
+        lambda d, _: (
+            f" They differ in {_values(d['differing_columns'])}"
+            + (f", in the frame of dataset {d['several_in']}." if d.get("several_in") else ".")
+        ),
+    ),
+    (
+        ("spec_ids",),
+        lambda d, _: f" get_data on {_values(d['spec_ids'])} returns the figures by that column.",
+    ),
+    (
+        ("open_roles",),
+        lambda d, _: f" In the search, name {_values(d['open_roles'])} in open_roles.",
+    ),
     (("units", "pinned_unit"), _units),
     (("axis", "values"), _facet),
     (("realised_coverage_fraction", "floor", "skipped_cell_count"), _coverage),
@@ -1872,7 +2036,11 @@ def _unstated() -> list[tuple[str, str, str]]:
     phrased = {key for keys, _ in _PHRASES for key in keys}
     return sorted(
         (tool, code, key)
-        for (tool, code), row in {**PUBLIC_REFUSALS, **OP_ROWS}.items()
+        for (tool, code), row in {
+            **PUBLIC_REFUSALS,
+            **OP_ROWS,
+            **{("reason", reason): row for reason, row in REASON_ROWS.items()},
+        }.items()
         for key in row.data
         if key not in phrased
     )

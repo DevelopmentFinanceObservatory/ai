@@ -49,7 +49,8 @@ async def growth(
             default=(),
             description=(
                 "Column names identifying each entity whose own growth rate is computed. "
-                "Empty treats the whole frame as one entity's series."
+                "Name every column that tells the frame's series apart, since each entity takes "
+                "one series. Empty treats the whole frame as one entity's series."
             ),
         ),
     ] = (),

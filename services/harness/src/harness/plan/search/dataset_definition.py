@@ -5,7 +5,7 @@ definition is dfo-apis' own record of the dataset, read from its route 6
 (`GET /v2/datasets/{id}`) through the process's dfo-apis client
 (`common.materialisation.records.record_lookup.record_lookup_client`), the one other
 reads of dfo-apis by the process share. A version 1 dataset's definition is the one
-dfo-apis' import gives it (`import_definition`, route 5's `{"import": ...}`), and the
+dfo-apis' import gives it (`import_definition`), and the
 currencies a dataset converts to are route 7's `axis=currency` options
 (`read_currency_offer`).
 """
@@ -18,7 +18,7 @@ from collections.abc import Mapping, Sequence
 from types import MappingProxyType
 from typing import Any, Final
 
-from common.apis.errors import LiveApisError
+from common.apis.errors import LiveApisError, LiveApisNotConfigured
 from common.materialisation.records.record_lookup import record_lookup_client
 from common.mcp.refusal import fenced_detail
 from dfo_analysis_engine.vocabulary.place_type import IDENTITY_KEY_AXES
@@ -106,7 +106,7 @@ async def read_dataset_definition(dataset_id: str) -> dict[str, Any] | None:
 async def import_definition(spec_id: str, identity: Mapping[str, Any]) -> dict[str, Any] | None:
     """The link of the version 1 dataset `spec_id`, whose identity is `identity`, to the
     identity version 2 dataset dfo-apis imports it to (`LiveApisClient.import_dataset`):
-    the one its id map holds for it, else its cutover importer's, which route 5 stores.
+    the one its id map holds for it, else its cutover importer's, which it stores.
 
     The link is `{"dataset_id", "definition"}`, the imported dataset's id and
     definition, or `{"refused": code}` where the importer itself refused the definition
@@ -114,10 +114,10 @@ async def import_definition(spec_id: str, identity: Mapping[str, Any]) -> dict[s
     no more (`harness.turn.conversation.store.convert`).
 
     `None` when the process holds no dfo-apis client, or the import failed any other
-    way: no answer, a 5xx, or a 4xx naming the route or the call rather than the
-    definition (such as 404 `dataset_unknown`), or an answer outside the contract, so a
-    misconfiguration mends once fixed. Each failure is logged as a warning with the
-    problem.
+    way: no principal to present, no answer, a 5xx, a 4xx naming the route or the call
+    rather than the definition (such as 404 `dataset_unknown`), or an answer outside the
+    contract, so a misconfiguration mends once fixed. Each failure is logged as a
+    warning with the problem.
     """
     client = record_lookup_client()
     if client is None:
@@ -127,10 +127,13 @@ async def import_definition(spec_id: str, identity: Mapping[str, Any]) -> dict[s
     except LiveApisError as exc:
         logger.warning("dfo-apis did not import %s: %r", spec_id, exc)
         return {"refused": exc.code} if importer_refused(exc) and exc.code else None
+    except LiveApisNotConfigured as exc:
+        logger.warning("dfo-apis was not asked to import %s: %s", spec_id, exc)
+        return None
     return {"dataset_id": str(dataset["id"]), "definition": dataset["definition"]}
 
 
-# The codes route 5 refuses an import with for the definition itself, which no later
+# The codes dfo-apis refuses an import with for the definition itself, which no later
 # ask mends: its importer's reasons, answered 422.
 IMPORTER_REFUSALS = frozenset(
     {"no_family", "pinned_variable", "placement_error", "merge_unverified"}
@@ -138,7 +141,7 @@ IMPORTER_REFUSALS = frozenset(
 
 
 def importer_refused(exc: LiveApisError) -> bool:
-    """Whether `exc`, route 5's refusal of an import, refuses the definition itself: a
+    """Whether `exc`, dfo-apis' refusal of an import, refuses the definition itself: a
     422 with one of its importer's reasons (`IMPORTER_REFUSALS`), or a 400
     `request_invalid` pointing at `/import`, a definition the identity rules refuse."""
     if exc.status == 422 and exc.code in IMPORTER_REFUSALS:
