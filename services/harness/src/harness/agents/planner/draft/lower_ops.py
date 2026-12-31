@@ -85,8 +85,9 @@ class Lowering:
     # Why each share is keyed on no party, in the draft's words, by step id and then by the
     # role of the parties it leaves together.
     unkeyed: dict[str, dict[str, str]] = field(default_factory=dict)
-    # The side each division has to be made once for each member of, with those members, by step id.
-    divided: dict[str, tuple[str, tuple[str, ...]]] = field(default_factory=dict)
+    # The side each division has to be made once for each member of, the side of its whole that
+    # holds them, and those members, by step id.
+    divided: dict[str, tuple[str, str, tuple[str, ...]]] = field(default_factory=dict)
     # Each decision slot lowering wrote, with the step a card switch of it edits.
     sites: dict[str, Site] = field(default_factory=dict)
     # The fields of `Step.picked` lowering used, as (step id, field).

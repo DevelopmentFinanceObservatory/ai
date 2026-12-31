@@ -45,6 +45,7 @@ from harness.agents.planner.draft.lower import (
     lower,
     lowered,
     lowered_for,
+    shares_of_one_total,
     unexplained_declines,
 )
 from harness.agents.planner.draft.lower_ops import Lowering, Site, requirement_inputs
@@ -6317,6 +6318,80 @@ def test_a_total_by_donor_adds_up_the_members_of_the_one_group_a_filter_keeps() 
     lowered = lower(Draft.model_validate({"steps": [_PART, kept, total]}), readings)
 
     assert _requirement(lowered, "aggregate")["by"] == "donor"
+
+
+_PAIRS = (_US, _UK, _KENYA, _ETHIOPIA)
+_GHANA = Party(name="Ghana", role="recipient")
+_EIGHT = tuple(Party(name=f"Place {n}", role="recipient") for n in range(8))
+
+
+@pytest.mark.parametrize(
+    ("steps", "part", "whole"),
+    [
+        ([_DIVIDED], (_US, _UK, *_EIGHT), _EIGHT),
+        ([_DIVIDED | {"how": "share"}], _PAIRS, (_KENYA, _GHANA)),
+        ([_DIVIDED], _PAIRS, (_KENYA, _GHANA)),
+        ([_OF_ALL_DONORS], _PAIRS, _TWO_PLACES),
+        ([_DIVIDED | {"how": "share"}, _TOP_SHARE | {"by": "donor"}], _PAIRS, _PAIRS),
+    ],
+    ids=["too-many", "other-recipients", "ratio-of-others", "of-every-donor", "ranked-pairs"],
+)
+def test_a_division_that_would_mix_totals_is_refused_on_its_own_step(
+    steps: list[dict[str, Any]], part: tuple[Party, ...], whole: tuple[Party, ...]
+) -> None:
+    draft = Draft.model_validate({"steps": [_PART, _ALL, *steps[:-1], steps[-1] | {"ask": [0]}]})
+    readings = dataclasses.replace(_named_sides(part, whole), asks=(Ask(text="share"),))
+
+    with pytest.raises(DraftError) as raised:
+        lower(draft, readings)
+
+    assert ("share", "shares_not_summed") in [(p.step, p.code) for p in raised.value.problems]
+
+
+def test_a_share_totalled_over_an_open_side_is_not_divided_by_each_of_its_members() -> None:
+    named = _named_sides((_KENYA,), _TWO_OF_US[1:])
+    readings = dataclasses.replace(
+        named,
+        asks=(Ask(text="share", by=("donor",)),),
+        readings={
+            k: dataclasses.replace(r, across=("donor",), parties=r.parties[:2])
+            for k, r in named.readings.items()
+        },
+    )
+    share = _DIVIDED | {"how": "share", "over": "donor", "ask": [0]}
+    with pytest.raises(DraftError) as raised:
+        lower(Draft.model_validate({"steps": [_PART, _ALL, share]}), readings)
+    assert [(p.step, p.code) for p in raised.value.problems] == [("share", "side_read_whole")]
+
+
+def test_a_split_division_takes_its_members_from_a_filter_and_their_side_from_each_result() -> None:
+    kept = {
+        "id": "f",
+        "op": "filter",
+        "of": "part",
+        "keep": ["Kenya", "Ethiopia"],
+        "by": "recipient",
+    }
+    named = _named_sides((_US, _UK), (Party(name="Kenya", role="donor"), _KENYA, _ETHIOPIA))
+    part = dataclasses.replace(named.readings[_PART["spec"]], across=("recipient",))
+    readings = dataclasses.replace(
+        named,
+        asks=(Ask(text="share", by=("donor", "recipient")),),
+        readings=named.readings | {_PART["spec"]: part},
+    )
+    draft = Draft.model_validate({"steps": [_PART, _ALL, kept, _DIVIDED | {"of": "f", "ask": [0]}]})
+
+    made = lower(draft, readings).evidence_requirements
+
+    assert [r["axis"] for r in made if r["kind"] == "quotient_of"] == [["donor", "recipient"]] * 2
+    under = {r["denominator"]["input_id"] for r in made if r["kind"] == "quotient_of"}
+    filters = [r for r in made if r["id"] in under]
+    assert {p["role"] for r in filters for p in r["predicates"]} == {"recipient"}
+
+
+def test_a_ratio_split_by_the_server_is_told_by_the_draft_s_own_step() -> None:
+    ratio = _share_draft({"op": "share_of", "how": "ratio"}, per=True, totalled=(), over={})
+    assert shares_of_one_total(ratio, _named_sides(_PAIRS, _TWO_PLACES)) == {"share"}
 
 
 def test_a_refused_split_names_the_draft_s_own_step() -> None:

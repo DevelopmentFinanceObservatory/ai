@@ -84,7 +84,7 @@ from harness.agents.planner.draft.paired_years import (
 from harness.agents.planner.submit.chain import Proposal
 from harness.agents.planner.submit.pins import COMBINE_OPTION
 from harness.plan.checks.references import AnswerMode
-from harness.plan.model.requirements import UnsupportedOperation
+from harness.plan.model.requirements import MAX_PLAN_REQUIREMENTS, UnsupportedOperation
 from harness.plan.state.plan_slots import UNSTATED_REASON
 from harness.plan.terms.parties import BREAKDOWN_WORDS, on_side
 from harness.plan.terms.records import key_phrases
@@ -298,6 +298,17 @@ def _lowering(draft: Draft, readings: Readings) -> Lowering:
         state = _steps_lowered(draft, readings, copies | each)
         # A fix written for one member's division is none of the draft's step.
         state.problems = _said_once([replace(p, fix=()) for p in state.problems], each)
+        if len(state.requirements) > MAX_PLAN_REQUIREMENTS:
+            say = (
+                f"dividing each party by its own figure takes more than {MAX_PLAN_REQUIREMENTS} "
+                "steps here: read one party of the other side per division, or name fewer"
+            )
+            split = {
+                each[step.id] for step in draft.steps if step.op is Op.SHARE_OF and step.id in each
+            }
+            state.problems += [
+                Problem(step_id, "of", "shares_not_summed", say) for step_id in sorted(split)
+            ]
     state.problems += uncovered + unpaired
     return state
 
@@ -355,10 +366,10 @@ def _with_divisions(draft: Draft, state: Lowering) -> tuple[Draft, dict[str, str
         if step.id not in state.divided or step.of is None or step.per is None:
             steps.append(step)
             continue
-        side, members = state.divided[step.id]
-        by = None if side == PLACE_WORD else side
+        side, matched, members = state.divided[step.id]
+        by, other = (None if name == PLACE_WORD else name for name in (side, matched))
         for n, member in enumerate(members, start=1):
-            of, per = narrowed(step.of, n, member, by), narrowed(step.per, n, member, None)
+            of, per = narrowed(step.of, n, member, by), narrowed(step.per, n, member, other)
             added(step, step.id, n, of=of, per=per)
     read = {ref for step in steps for ref in inputs(step)}
     kept = [step for step in steps if step.ask or step.id in read]
@@ -483,7 +494,8 @@ def shares_of_one_total(draft: Draft, readings: Readings) -> frozenset[str]:
     of one total, which hold no picked share denominator (`scope_not_taken`); empty
     where the draft is malformed, whose problems lowering reports."""
     try:
-        return frozenset(_lowering(draft, readings).one_total)
+        state = _lowering(draft, readings)
+        return frozenset(state.copies.get(share, share) for share in state.one_total)
     except DraftError:
         return frozenset()
 
@@ -1241,7 +1253,8 @@ def _lower_share_of_total(state: Lowering, step: Step) -> None:
     if matched:
         kept = _less_lone(state, of, kept)
     if _mixed(step, kept):
-        state.problems.append(Problem(step.id, "of", "shares_not_summed", _MIXED))
+        say = f"{_MIXED}; share_of over a read of the whole can hold both"
+        state.problems.append(Problem(step.id, "of", "shares_not_summed", say))
         return
     _add_division(state, step, of, whole_id, kept)
     one_span_when_collapsed(state, step)
@@ -1264,6 +1277,11 @@ def _lower_share_of(state: Lowering, step: Step) -> None:
             state.problems.append(Problem(step.id, "of", "shares_not_summed", _MIXED))
             return
     matched = any(kept.values())
+    ranked = any(each.op is Op.TOP_N for each in read_before_change(state, step))
+    if matched and len(kept) > 1 and ranked:
+        why = "a ranking by one side would add up shares of different totals"
+        state.problems.append(Problem(step.id, "of", "shares_not_summed", why))
+        return
     tops, bottoms = _member_sides(state, part), _member_sides(state, whole)
     if _pools_years(state, step, part, whole):
         part = _years_total(state, step, part, ["entity"] if kept else [])
@@ -1278,7 +1296,7 @@ def _lower_share_of(state: Lowering, step: Step) -> None:
         _regroup(state, part)
     if matched:
         _regroup(state, whole)
-    if state.unkeyed.get(step.id) and _totals_years(state, part) and not kept:
+    if state.unkeyed.get(step.id) and (kept or _totals_years(state, part)):
         why = " and ".join(state.unkeyed[step.id].values())
         state.problems.append(Problem(step.id, "of", "shares_not_summed", why))
         return
@@ -1350,6 +1368,9 @@ def _sides_kept(state: Lowering, step: Step, part: str, whole: str) -> dict[str,
     kept: dict[str, str | None] = {}
     places = len(tops) == 1 and PLACE_WORD in (*tops, *bottoms)
     told = [side for side in tops if places or _told_apart(state, step, side, part)]
+    if step.how == "share":
+        # A share over a side adds that side up in its whole.
+        told = [side for side in told if side != step.over or side not in bottoms]
     for side in told:
         if not bottoms or side in bottoms:
             kept[side] = side if bottoms else None
@@ -1413,11 +1434,13 @@ def _divide_each(state: Lowering, step: Step, part: str, kept: Mapping[str, str 
     names = _named_parties(state, _under_total(state, part))
     [side, *others] = [side for side, other in kept.items() if other is not None]
     members = {named.name for named in names.get(side, ()) if not named.members}
-    if others or state.consumers.get(step.id) or len(members) != len(names.get(side, ())):
+    apart = members and len(members) == len(names.get(side, ()))
+    if others or state.consumers.get(step.id) or not apart:
         return False
-    parties = [p.name for read in state.reads_of(step.of or "") for p in state.parties[read.id]]
-    state.divided[step.id] = side, tuple(n for n in dict.fromkeys(parties) if n in members)
-    return bool(members)
+    parties = [p.name for ps in state.parties.values() for p in ps if p.name in members]
+    ordered = tuple(dict.fromkeys([*parties, *sorted(members)]))
+    state.divided[step.id] = side, kept[side] or side, ordered
+    return True
 
 
 def _put_together(state: Lowering, step: Step, *sides: str) -> str | None:
@@ -1520,9 +1543,13 @@ def _named_parties(state: Lowering, requirement_id: str) -> dict[str, frozenset[
             for predicate in requirement["predicates"]:
                 role = predicate.get("role") or PLACE_WORD
                 if predicate["kind"] == "member_in":
-                    for one in predicate["members"]:
-                        party = _Named(one["name"], members=False)
-                        held[one["role"]] = held.get(one["role"], frozenset()) | {party}
+                    kept = {
+                        (one["role"], _Named(one["name"], members=False))
+                        for one in predicate["members"]
+                    }
+                    for side in {side for side, _ in kept}:
+                        names = frozenset(party for on, party in kept if on == side)
+                        held[side] = held.get(side, names) & names
                 elif predicate["kind"] == "entity_in" and role in held:
                     kept = predicate["names"]
                     held[role] = frozenset(party for party in held[role] if party.name in kept)
