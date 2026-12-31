@@ -88,7 +88,7 @@
           "type": "array"
         },
         "place_level": {
-          "description": "Keep only the places at this level before the call, such as Country. A frame get_data returns, or one made from it, refuses this: filter it with a category_match that names the places to keep.",
+          "description": "Keep only the places at this level before the call, such as Country.",
           "enum": [
             "Country",
             "Continent",
@@ -5739,7 +5739,7 @@
           "type": "boolean"
         },
         "place_level": {
-          "description": "Keep only the places at this level before the call, such as Country. A frame get_data returns, or one made from it, refuses this: filter it with a category_match that names the places to keep.",
+          "description": "Keep only the places at this level before the call, such as Country.",
           "enum": [
             "Country",
             "Continent",
@@ -7035,7 +7035,7 @@
           "type": "string"
         },
         "place_level": {
-          "description": "Keep only the places at this level before the call, such as Country. A frame get_data returns, or one made from it, refuses this: filter it with a category_match that names the places to keep. The denominator is filtered too, so a denominator bound to a group entity such as the world is left out.",
+          "description": "Keep only the places at this level before the call, such as Country. The denominator is filtered too, so a denominator bound to a group entity such as the world is left out.",
           "enum": [
             "Country",
             "Continent",
