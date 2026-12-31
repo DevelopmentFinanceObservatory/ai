@@ -529,18 +529,18 @@ class OperationChecks(BuildBase):
         left: Side,
         right: Side,
         *,
-        keyed: tuple[str | None, str | None] = (None, None),
+        keyed: tuple[tuple[str, ...], tuple[str, ...]] = ((), ()),
         any_units: bool = False,
     ) -> None:
         """Check the two sides of `op_id` against each other.
 
-        `keyed` is the role phrase each side is keyed by (`keyed_axes`),
-        `None` for a side read whole. `any_units` is for a verb that pairs
+        `keyed` is the role phrases each side is keyed by (`keyed_axes`),
+        none for a side read whole. `any_units` is for a verb that pairs
         sides in any two units, which skips `_check_frame_units`.
 
         Two sides over the same rows set a series against itself, as do two
         retrievals of one series (`_side_series`) keeping the same names, unless
-        exactly one is keyed and its key holds other than one member
+        exactly one is keyed and a key of it holds other than one member
         (`_key_members`, empty for an open column): the keyed side then
         keeps each member apart and the other pools them. One side read both
         ways is each member's share of their total
@@ -552,11 +552,11 @@ class OperationChecks(BuildBase):
         right_req = left_req if left == right else self._check_side(op_id, right, keyed=keyed[1])
         left_identity, right_identity = (self._side_identity(side) for side in (left, right))
         keyed_sides = [
-            (side, axis)
-            for side, axis in zip((left, right), keyed, strict=True)
-            if axis is not None
+            [self._key_members(side, axis) for axis in axes]
+            for side, axes in zip((left, right), keyed, strict=True)
+            if axes
         ]
-        pools_apart = len(keyed_sides) == 1 and len(self._key_members(*keyed_sides[0])) != 1
+        pools_apart = len(keyed_sides) == 1 and any(len(held) != 1 for held in keyed_sides[0])
         series = self._side_series(left)
         one_series = (
             left_identity[0] != right_identity[0]

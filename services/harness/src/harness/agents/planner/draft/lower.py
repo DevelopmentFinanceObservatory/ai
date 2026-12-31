@@ -31,7 +31,6 @@ from harness.agents.planner.draft.lower_ops import (
     one_span_when_collapsed,
     open_upstream,
     own_read,
-    quotient_keys,
     requirement_inputs,
     rests_on_open_reads,
     same_years,
@@ -85,9 +84,10 @@ from harness.agents.planner.draft.paired_years import (
 from harness.agents.planner.submit.chain import Proposal
 from harness.agents.planner.submit.pins import COMBINE_OPTION
 from harness.plan.checks.references import AnswerMode
-from harness.plan.model.requirements import UnsupportedOperation
+from harness.plan.model.requirements import MAX_PLAN_REQUIREMENTS, UnsupportedOperation
 from harness.plan.state.plan_slots import UNSTATED_REASON
 from harness.plan.terms.parties import BREAKDOWN_WORDS, on_side
+from harness.plan.terms.records import key_phrases
 
 
 @dataclass(frozen=True)
@@ -292,6 +292,30 @@ def _lowering(draft: Draft, readings: Readings) -> Lowering:
     draft = with_latest_year_settled(draft, readings)
     draft, unpaired = with_paired_years(draft, readings)
     draft, copies = with_own_newest_years(draft, readings)
+    state = _steps_lowered(draft, readings, copies)
+    if state.divided:
+        draft, each = _with_divisions(draft, state)
+        state = _steps_lowered(draft, readings, copies | each)
+        # A fix written for one member's division is none of the draft's step.
+        state.problems = _said_once([replace(p, fix=()) for p in state.problems], each)
+        if len(state.requirements) > MAX_PLAN_REQUIREMENTS:
+            say = (
+                f"dividing each party by its own figure takes more than {MAX_PLAN_REQUIREMENTS} "
+                "steps here: read one party of the other side per division, or name fewer"
+            )
+            split = {
+                each[step.id] for step in draft.steps if step.op is Op.SHARE_OF and step.id in each
+            }
+            state.problems += [
+                Problem(step_id, "of", "shares_not_summed", say) for step_id in sorted(split)
+            ]
+    state.problems += uncovered + unpaired
+    return state
+
+
+def _steps_lowered(draft: Draft, readings: Readings, copies: Mapping[str, str]) -> Lowering:
+    """Every step of `draft` lowered on `readings`, `copies` the step of the program each step
+    the server added stands for."""
     state = Lowering.of(draft, readings)
     totals = _totals_beside(state)
     if totals:
@@ -301,17 +325,55 @@ def _lowering(draft: Draft, readings: Readings) -> Lowering:
         **copies,
         **{total: copies.get(step_id, step_id) for total, step_id in origins.items()},
     }
-    state.problems += uncovered + unpaired
     state.newest = newest_years(state)
     for step in state.draft.steps:
         _lower_step(state, step)
     for step in state.draft.steps:
         _sum_marked_years(state, step)
     _sums_read_by_member(state)
-    if totals:
-        found = [_in_draft_steps(each, origins) for each in state.problems]
-        state.problems = [each for i, each in enumerate(found) if each not in found[:i]]
+    state.problems = _said_once(state.problems, origins)
     return state
+
+
+def _said_once(problems: Sequence[Problem], origins: Mapping[str, str]) -> list[Problem]:
+    """`problems` in the draft's own steps, each once (`_in_draft_steps`)."""
+    found = [_in_draft_steps(each, origins) for each in problems]
+    return [each for i, each in enumerate(found) if each not in found[:i]]
+
+
+def _with_divisions(draft: Draft, state: Lowering) -> tuple[Draft, dict[str, str]]:
+    """`draft` with each division of `state.divided` made once for each member of its side, over
+    that member's rows of both sides, and the step each added step stands for. A total under a
+    division adds up the member's rows alone, so it is copied over them."""
+    copies: dict[str, str] = {}
+    steps: list[Step] = []
+
+    def added(step: Step, stands_for: str, n: int, **update: Any) -> str:
+        made = step.model_copy(
+            update={"id": free_id(state, f"{stands_for}_{n}", also=copies), **update}
+        )
+        copies[made.id] = stands_for
+        steps.append(made)
+        return made.id
+
+    def narrowed(ref: str, n: int, member: str, by: str | None) -> str:
+        step = state.steps[ref]
+        if step.op is Op.AGGREGATE and step.of is not None:
+            return added(step, ref, n, of=narrowed(step.of, n, member, by), ask=())
+        return added(Step(id=ref, op=Op.FILTER, of=ref, keep=(member,), by=by), ref, n)
+
+    for step in draft.steps:
+        if step.id not in state.divided or step.of is None or step.per is None:
+            steps.append(step)
+            continue
+        side, matched, members = state.divided[step.id]
+        by, other = (None if name == PLACE_WORD else name for name in (side, matched))
+        for n, member in enumerate(members, start=1):
+            of, per = narrowed(step.of, n, member, by), narrowed(step.per, n, member, other)
+            added(step, step.id, n, of=of, per=per)
+    read = {ref for step in steps for ref in inputs(step)}
+    kept = [step for step in steps if step.ask or step.id in read]
+    return draft.model_copy(update={"steps": tuple(kept)}), copies
 
 
 def _reads_feeding(state: Lowering) -> Draft:
@@ -432,7 +494,8 @@ def shares_of_one_total(draft: Draft, readings: Readings) -> frozenset[str]:
     of one total, which hold no picked share denominator (`scope_not_taken`); empty
     where the draft is malformed, whose problems lowering reports."""
     try:
-        return frozenset(_lowering(draft, readings).one_total)
+        state = _lowering(draft, readings)
+        return frozenset(state.copies.get(share, share) for share in state.one_total)
     except DraftError:
         return frozenset()
 
@@ -636,8 +699,7 @@ def _pools_years(state: Lowering, step: Step, *sides: str) -> bool:
     """Whether share `step` puts its years to one figure, by dividing the totals of its
     `sides`, as lowered, over the years: every ask it answers is marked across years, no step
     reads its yearly shares, and the user picked no average of them. A side held member by
-    member keeps its years, since a total sums the members away, and so do the sides of a
-    ratio that names several parties (`_several_named`)."""
+    member keeps its years, since a total sums the members away."""
     return (
         state.marked(step.ask)
         and not state.consumers.get(step.id)
@@ -645,33 +707,52 @@ def _pools_years(state: Lowering, step: Step, *sides: str) -> bool:
         and all((span := state.periods.get(side)) and span[0] != span[1] for side in sides)
         and not any(_member_sides(state, side) for side in sides)
         and divides_money(state, step)
-        and not (step.how == "ratio" and _several_named(state, step, *sides))
     )
 
 
-def _several_named(
-    state: Lowering, step: Step, part: str, whole: str | None = None
+def _apart(
+    state: Lowering, step: Step, part: str, whole: Mapping[str, frozenset[_Named]]
 ) -> dict[str, frozenset[_Named]]:
-    """The parties `part` names several of in one role, each with a share of its own in share
-    `step`, by role and read through a total over the years (`_under_total`). Parties are summed
-    instead where the draft states it: a total by no party (`NO_PARTY`) or over their role, or a
-    share_of over the role whose two sides name the same parties of it. So does a total that
-    leaves a member of their side out."""
-    whole_named = _named_parties(state, _under_total(state, whole)) if whole else {}
+    """The parties `part` names, by role and read through a total over the years
+    (`_under_total`), that share `step` gives a figure each, `whole` being those its whole names:
+    several in one role, a group's members told apart (`_told_apart`), or one an ask lists.
+    Parties are summed instead where the draft states it: a total by no party (`NO_PARTY`) or
+    over their role, one that leaves a member of their side out, or a share_of over the role
+    whose two sides name the same parties of it."""
     total = state.steps.get(part)
     if total is not None and total.op is Op.AGGREGATE and total.by == NO_PARTY:
         return {}
     summed = total.over if total is not None and total.op is Op.AGGREGATE else None
     lowered = next((r for r in state.requirements if r["id"] == part), {})
     gone = [one["role"] for one in lowered.get("without") or () if lowered.get("by") is None]
+
+    def told(role: str, names: frozenset[_Named]) -> bool:
+        if any(named.members for named in names) and len(names) == 1:
+            return _told_apart(state, step, role, part, *whole_id)
+        return len(names) > 1 or _listed(state, step, role)
+
+    whole_id = [input_id(state, step.per)] if step.per is not None else []
     return {
         role: names
         for role, names in _named_parties(state, _under_total(state, part)).items()
-        if len(names) > 1
+        if told(role, names)
         and role != summed
         and not any(on_side(role, side) for side in gone)
-        and not (step.op is Op.SHARE_OF and step.over == role and whole_named.get(role) == names)
+        and not (_several(names) and step.over == role and whole.get(role) == names)
     }
+
+
+def _several(names: Collection[_Named]) -> bool:
+    """Whether `names` are several figures: several parties, or a group read by member."""
+    return len(names) > 1 or any(named.members for named in names)
+
+
+def _averaged(state: Lowering, side: str) -> bool:
+    """Whether the rows of `side`, as lowered, are each party's average or peak."""
+    lowered = next((r for r in state.requirements if r["id"] == side), {})
+    if lowered.get("kind") == "filter":
+        return _averaged(state, lowered["input_id"])
+    return lowered.get("reduction", "sum") != "sum" and "entity" in lowered.get("group_by", ())
 
 
 def _under_total(state: Lowering, side: str) -> str:
@@ -682,37 +763,10 @@ def _under_total(state: Lowering, side: str) -> str:
     return requirement["input_id"]
 
 
-def _keep_apart(
-    state: Lowering, step: Step, part: str, whole: str | None = None
-) -> tuple[str, ...]:
-    """The roles whose named parties share `step` answers one by one (`_several_named`), with
-    each side that is one figure over the years, whoever totalled it, now totalled by party: the
-    part, and a whole naming the same parties. Every share over years takes its parties here."""
-    several = _several_named(state, step, part, whole)
-    apart = [part] if several else []
-    if whole is not None:
-        held = _several_named(state, step, whole, part)
-        apart += [whole] if any(names in several.values() for names in held.values()) else []
-    for requirement in state.requirements:
-        if (side := requirement["id"]) in apart and _under_total(state, side) != side:
-            requirement["group_by"] = ["entity"]
-    return tuple(sorted(several))
-
-
-def _one_key_short(state: Lowering, step: Step, several: Sequence[str], *, matched: bool) -> bool:
-    """Whether no one key holds apart the parties of share `step`, with the problem: it names
-    `several` roles' parties, or its whole names them in another role (not `matched`)."""
-    if len(several) < 2 and matched:
-        return False
-    say = (
-        f"the share names several parties as {' and as '.join(several)}, and one share keeps "
-        f"only one of these apart: keep one {several[0]} per share, each with its own reads"
-        if len(several) > 1
-        else "the two sides name the same places in different roles: read one place per share, "
-        "or divide place by place with how=ratio"
-    )
-    state.problems.append(Problem(step.id, "of", "shares_not_summed", say))
-    return True
+def _regroup(state: Lowering, side: str) -> None:
+    """Have `side`, where it is one figure over years and parties, total each party apart."""
+    if _under_total(state, side) != side:
+        next(r for r in state.requirements if r["id"] == side)["group_by"] = ["entity"]
 
 
 def _totals_years(state: Lowering, side: str) -> bool:
@@ -721,27 +775,6 @@ def _totals_years(state: Lowering, side: str) -> bool:
         r["id"] == side and r["kind"] == "aggregate" and "period" not in r["group_by"]
         for r in state.requirements
     )
-
-
-def _add_share_each(
-    state: Lowering, step: Step, numerator: str, denominator: str, *, axis: str, apart: bool
-) -> None:
-    """Add share `step` of two totals over the years with a share for each party of role `axis`
-    that the numerator names: of its own total where the denominator holds the parties
-    `apart`, else of the one total."""
-    if apart:
-        body = {
-            "kind": "share_of",
-            "numerator": {"input_id": numerator},
-            "denominator": {"input_id": denominator},
-            "axis": axis,
-            "denominator_scope": "per_axis",
-        }
-        add(state, step, body | (share_over(step) if step.op is Op.SHARE_OF else {}))
-    else:
-        over = share_over(step) if step.op is Op.SHARE_OF else None
-        add_pooled_share(state, step, numerator, denominator, axis=axis, over=over)
-    one_span(state, step.id)
 
 
 def _years_total(state: Lowering, step: Step, side: str, group_by: Sequence[str] = ()) -> str:
@@ -880,17 +913,17 @@ def _sum_marked_years(state: Lowering, step: Step) -> None:
     reduction = "mean" if rates else picked or "sum"
     if not rates:
         state.sites[slot] = Site("years", (step.id,))
-    state.decisions.append(
-        default_decision(
-            slot,
-            description="How the years are put to one figure.",
-            options=["mean"] if rates else ["sum", "mean"],
-            chosen=reduction,
-            picked=picked,
-            rationale="The ask puts several years to one figure and names no way.",
-            fixes=[PICKED_FIXES["years"]],
+        state.decisions.append(
+            default_decision(
+                slot,
+                description="How the years are put to one figure.",
+                options=["sum", "mean"],
+                chosen=reduction,
+                picked=picked,
+                rationale="The ask puts several years to one figure and names no way.",
+                fixes=[PICKED_FIXES["years"]],
+            )
         )
-    )
     add(
         state,
         step,
@@ -900,7 +933,7 @@ def _sum_marked_years(state: Lowering, step: Step) -> None:
             "reduction": reduction,
             "group_by": group_by,
             **(stated_side(state, step.id, step.by) if "entity" in group_by else {}),
-            "decision_ids": [slot],
+            **({} if rates else {"decision_ids": [slot]}),
         },
         id_=total,
     )
@@ -919,7 +952,7 @@ def _lower_compare(state: Lowering, step: Step) -> None:
     left_sides, right_sides = _member_sides(state, left_id), _member_sides(state, right_id)
     # Two sides holding the same places member by member cannot be paired member by
     # member, and their totals answer another question (`_member_sides`).
-    matched = left_sides == right_sides and _spans_places(left_sides)
+    matched = left_sides == right_sides and PLACE_WORD in left_sides
     _sides_read_whole(state, step, {"of": left_id, "with_": right_id}, pool=not matched)
     left = {"input_id": left_id}
     right = {"input_id": right_id}
@@ -1152,7 +1185,17 @@ def _lower_share_of_total(state: Lowering, step: Step) -> None:
         sides = _over_ranked_years(state, step, of, of, axis=step.over) or (of, of)
         add_pooled_share(state, step, *sides, axis=step.over)
         return
-    several = _keep_apart(state, step, of)
+    # The whole holds every side the part does but the one it totals across.
+    kept = {
+        side: side if side != step.over and _several(names) else None
+        for side, names in _apart(state, step, of, {}).items()
+    }
+    pools = _pools_years(state, step, of)
+    if kept and not pools and (why := _put_together(state, step, of)) is not None:
+        state.unkeyed[step.id], kept = dict.fromkeys(kept, why), {}
+    matched = any(kept.values())
+    if kept:
+        _regroup(state, of)
     # The read the whole is counted from, and the total of it that `of` may name.
     total = None
     if part.op is Op.AGGREGATE and part.of is not None and part.how in (None, "sum"):
@@ -1160,11 +1203,7 @@ def _lower_share_of_total(state: Lowering, step: Step) -> None:
         if (
             total is not None
             and "breakdown" not in total["group_by"]
-            and (
-                "entity" not in total["group_by"]
-                or _one_party_per_side(state, part.of)
-                or (several and _totals_years(state, of))
-            )
+            and ("entity" not in total["group_by"] or _one_party_per_side(state, part.of) or kept)
         ):
             part = state.steps[part.of]
     if part.op is not Op.READ:
@@ -1184,13 +1223,11 @@ def _lower_share_of_total(state: Lowering, step: Step) -> None:
     if lowered is None:
         # The read did not lower; its own problem says why.
         return
-    scope_not_taken(state, step)
     group_by = None if total is None else [c for c in total["group_by"] if c == "period"]
-    if total is None and _pools_years(state, step, of):
-        of, group_by = _years_total(state, step, of, ["entity"] if several else []), []
-    axis = several[0] if several and _totals_years(state, of) else None
-    if axis not in (None, step.over):
-        group_by = ["entity"]
+    if total is None and pools:
+        of, group_by = _years_total(state, step, of, ["entity"] if kept else []), []
+    if group_by is not None and matched:
+        group_by = ["entity", *group_by]
     whole_id = free_id(state, f"{part.id}_whole")
     add(
         state,
@@ -1213,149 +1250,197 @@ def _lower_share_of_total(state: Lowering, step: Step) -> None:
         whole_id = _years_total(state, step, whole_id, group_by)
         if span is not None:
             state.periods[whole_id] = span
-    if axis is not None:
-        if not _one_key_short(state, step, several, matched=True):
-            _add_share_each(state, step, of, whole_id, axis=axis, apart=axis != step.over)
+    if matched:
+        kept = _less_lone(state, of, kept)
+    if _mixed(step, kept):
+        say = f"{_MIXED}; share_of over a read of the whole can hold both"
+        state.problems.append(Problem(step.id, "of", "shares_not_summed", say))
         return
-    add(
-        state,
-        step,
-        {
-            "kind": "share_of",
-            "numerator": {"input_id": of},
-            "denominator": {"input_id": whole_id},
-        },
-    )
+    _add_division(state, step, of, whole_id, kept)
     one_span_when_collapsed(state, step)
 
 
 def _lower_share_of(state: Lowering, step: Step) -> None:
     assert step.of is not None and step.per is not None
-    if (
-        step.how == "share"
-        and by_sector(state.steps[step.of])
-        and state.reads_of(step.per) == state.reads_of(step.of)
-    ):
-        # Each sector's share of a total of the same reads: keyed on sector, every
-        # sector over the one total.
-        sides = input_id(state, step.of), input_id(state, step.per)
-        sides = _over_ranked_years(state, step, *sides, axis=SECTOR) or sides
-        add_pooled_share(state, step, *sides, axis=SECTOR, over=share_over(step))
-        return
-    numerator, denominator = same_years(
+    part, whole = same_years(
         state,
         step,
         bodies_totalled(state, input_id(state, step.of)),
         bodies_totalled(state, input_id(state, step.per)),
     )
-    if _pools_years(state, step, numerator, denominator):
-        # Parties both sides hold one by one keep a total each, for a share of their own.
-        shared = step.how == "share" and _shared_role(state, step, numerator, denominator)
-        group_by = ["entity"] if shared else []
-        numerator = _years_total(state, step, numerator, group_by)
-        denominator = _years_total(state, step, denominator, group_by)
-    several = _keep_apart(state, step, numerator, denominator)
-    if (
+    kept = _sides_kept(state, step, part, whole)
+    if _mixed(step, kept):
+        if _divide_each(state, step, part, kept):
+            return
+        kept = _less_lone(state, part, kept)
+        if _mixed(step, kept):
+            state.problems.append(Problem(step.id, "of", "shares_not_summed", _MIXED))
+            return
+    matched = any(kept.values())
+    ranked = any(each.op is Op.TOP_N for each in read_before_change(state, step))
+    if matched and len(kept) > 1 and ranked:
+        why = "a ranking by one side would add up shares of different totals"
+        state.problems.append(Problem(step.id, "of", "shares_not_summed", why))
+        return
+    tops, bottoms = _member_sides(state, part), _member_sides(state, whole)
+    if _pools_years(state, step, part, whole):
+        part = _years_total(state, step, part, ["entity"] if kept else [])
+        whole = _years_total(state, step, whole, ["entity"] if matched else [])
+    elif (
         step.how == "share"
-        and not feeds(state, step, Op.AGGREGATE)
-        and all(_totals_years(state, side) for side in (numerator, denominator))
-        and any(role in _named_parties(state, numerator) for role in several)
+        and not {*kept} <= {*tops, SECTOR}
+        and (why := _put_together(state, step, part, whole)) is not None
     ):
-        apart = _shared_role(state, step, numerator, denominator) is not None
-        named = _named_parties(state, numerator)
-        crossed = any(
-            len(names) > 1 and names in named.values() and role not in named
-            for role, names in _named_parties(state, denominator).items()
-        )
-        if not _one_key_short(state, step, several, matched=not crossed):
-            _add_share_each(state, step, numerator, denominator, axis=several[0], apart=apart)
+        state.unkeyed[step.id], kept, matched = dict.fromkeys(kept, why), {}, False
+    if kept:
+        _regroup(state, part)
+    if matched:
+        _regroup(state, whole)
+    if state.unkeyed.get(step.id) and (kept or _totals_years(state, part)):
+        why = " and ".join(state.unkeyed[step.id].values())
+        state.problems.append(Problem(step.id, "of", "shares_not_summed", why))
         return
-    top, bottom = _member_sides(state, numerator), _member_sides(state, denominator)
-    # A share of a read in itself, or of a result resting on that read, is each member's
-    # share of the read's one total.
-    whole = step.how == "share" and _rests_on(state, numerator, denominator)
-    side = totalled_side(state, numerator)
-    if (
-        step.how == "share"
-        and side is not None
-        and not sides_held(state, denominator)
-        and state.reads_of(step.per) == state.reads_of(step.of)
-    ):
-        # Each member's part of one total of the same reads, as a share by sector is.
-        sides = _over_ranked_years(state, step, numerator, denominator, axis=side)
-        add_pooled_share(
-            state, step, *(sides or (numerator, denominator)), axis=side, over=share_over(step)
-        )
-        one_span_when_collapsed(state, step)
-        return
-    key = _member_key(step, top, () if whole else bottom)
-    if key is not None and key.get("denominator_scope") == "pooled":
-        if whole and numerator != denominator:
-            # A result resting on the read, such as its ranking, over that read: each
-            # member's share of the read's total in each period.
-            denominator = _period_total(state, step, denominator)
-        sides = _over_ranked_years(state, step, numerator, denominator, axis=key["axis"])
-        # Each member's share of one total: the card states that total as a choice.
-        add_pooled_share(
-            state,
-            step,
-            *(sides or (numerator, denominator)),
-            axis=key["axis"],
-            over=share_over(step),
-        )
-        one_span_when_collapsed(state, step)
-        return
-    scope_not_taken(state, step)
-    if key is None:
-        # A numerator holding places member by member is answered per member or not at
-        # all: a total of it answers another question.
-        pool = not top or not _spans_places(top, bottom)
-        as_ratio = _member_key(step.model_copy(update={"how": "ratio"}), top, bottom)
+    if kept and not matched and _rests_on(state, part, whole) and part != whole:
+        # A result resting on a read, such as its ranking, over that read's total.
+        whole = _period_total(state, step, whole)
+    elif {*tops} - {*kept} or {*bottoms} - {*kept.values()} - ({*tops} if part == whole else {*()}):
+        scope_not_taken(state, step)
         _sides_read_whole(
             state,
             step,
-            {"of": numerator, "per": denominator},
-            pool=pool,
-            ratio=as_ratio is not None,
-            by=_shared_role(state, step, numerator, denominator) if step.how != "ratio" else None,
+            {"of": part, "per": whole},
+            # An answer per place is no total of them.
+            pool=not tops or PLACE_WORD not in (*tops, *bottoms),
+            ratio=len(tops) == 1 and bottoms == (PLACE_WORD,),
+            by=next((side for side, other in kept.items() if other == side), None),
         )
-        key = _named_key(state, step, numerator, denominator)
-    body: dict[str, Any] = {
-        "kind": "quotient_of" if step.how == "ratio" else "share_of",
-        "numerator": {"input_id": numerator},
-        "denominator": {"input_id": denominator},
-        **(key or {}),
-        **share_over(step),
-    }
-    if key is None and step.how == "ratio" and (keys := quotient_keys(state, step)) is not None:
-        body["axis"], body["denominator_axis"] = keys
-    add(state, step, body)
+    _add_division(state, step, part, whole, kept)
     one_span_when_collapsed(state, step)
 
 
-def _named_key(
-    state: Lowering, step: Step, numerator: str, denominator: str
-) -> dict[str, str] | None:
-    """The key a share answers each named party on: the role both its sides hold the same
-    parties of one by one (`_shared_role`), each party over its own total. `None` for a
-    quotient, whose keys are `quotient_keys`', where the sides share no such role, and
-    where the keyed shares would be put together (`_put_together`), which gives no share.
-    `Lowering.unkeyed` keeps why, for the refusal of an answer that loses the side."""
-    if step.how == "ratio":
-        return None
-    role = _shared_role(state, step, numerator, denominator)
-    if role is None:
-        one, other = _named_parties(state, numerator), _named_parties(state, denominator)
-        state.unkeyed[step.id] = {
-            each: f"its two sides do not hold the same {each} parties one by one"
-            for each in one
-            if one[each] and other.get(each) and one[each] != other[each]
-        }
-        return None
-    if (why := _put_together(state, step, numerator, denominator)) is not None:
-        state.unkeyed[step.id] = {role: why}
-        return None
-    return {"axis": role, "denominator_scope": "per_axis"}
+def _add_division(
+    state: Lowering, step: Step, part: str, whole: str, kept: Mapping[str, str | None]
+) -> None:
+    """Add `step`, `part` divided by `whole`, with a figure for each member of the sides `kept`:
+    each over its own of `whole` where the sides are matched, else over its one figure."""
+    matched = tuple(other for other in kept.values() if other is not None)
+    over = share_over(step) if step.op is Op.SHARE_OF else {}
+    if kept and not matched and step.how != "ratio":
+        [first, *others] = kept
+        sides = None if others else _over_ranked_years(state, step, part, whole, axis=first)
+        # The card states the one total as a choice.
+        add_pooled_share(state, step, *(sides or (part, whole)), axis=_key(kept), over=over)
+        return
+    scope_not_taken(state, step)
+    keys: dict[str, Any] = {"axis": _key(kept)} if kept else {}
+    if matched:
+        ratio = step.how == "ratio"
+        keys |= {"denominator_axis": _key(matched)} if ratio else {"denominator_scope": "per_axis"}
+    body = {
+        "kind": "quotient_of" if step.how == "ratio" else "share_of",
+        "numerator": {"input_id": part},
+        "denominator": {"input_id": whole},
+    }
+    add(state, step, body | keys | over)
+
+
+def _key(sides: Collection[str]) -> str | list[str]:
+    """`sides` as a plan states the key of a division (`KeyPhrases`)."""
+    return next(iter(sides)) if len(sides) == 1 else list(sides)
+
+
+def _sides_kept(state: Lowering, step: Step, part: str, whole: str) -> dict[str, str | None]:
+    """The sides division `step` answers member by member, each with the side of `whole` that
+    holds the same members, every member over its own, or `None` where `whole` is one figure.
+
+    A side of `part` is kept where it holds several members and the draft or the ask tells them
+    apart: several parties named one by one, unless the draft adds them up (`_apart`), and a
+    side open or read as a group's members where a total states it or an ask lists it
+    (`_told_apart`), or where it is the place. How many years the sides hold takes no part.
+    `Lowering.unkeyed` holds why a named side is not kept."""
+    sectors = by_sector(state.steps[step.of or ""])
+    same = state.reads_of(step.per or "") == state.reads_of(step.of or "")
+    if sectors and same and step.how == "share":
+        return {SECTOR: None}
+    one = _rests_on(state, part, whole) or (same and not sides_held(state, whole))
+    one = one and step.how == "share"
+    tops, bottoms = _member_sides(state, part), () if one else _member_sides(state, whole)
+    kept: dict[str, str | None] = {}
+    places = len(tops) == 1 and PLACE_WORD in (*tops, *bottoms)
+    told = [side for side in tops if places or _told_apart(state, step, side, part)]
+    if step.how == "share":
+        # A share over a side adds that side up in its whole.
+        told = [side for side in told if side != step.over or side not in bottoms]
+    for side in told:
+        if not bottoms or side in bottoms:
+            kept[side] = side if bottoms else None
+        elif step.how == "ratio" and PLACE_WORD in bottoms and len(told) == 1:
+            kept[side] = PLACE_WORD
+    named = _named_parties(state, _under_total(state, whole))
+    lost: dict[str, str] = {}
+    for side, names in _apart(state, step, part, named).items():
+        match = next(
+            (
+                other
+                for other, held in named.items()
+                if (names <= held if step.how == "ratio" else names == held)
+                and other not in kept.values()
+            ),
+            None,
+        )
+        if step.how == "share" and any(_averaged(state, each) for each in (part, whole)):
+            lost[side] = "an average is no part or whole of a share"
+        elif match is not None:
+            kept[side] = match if _several(named[match]) else None
+        elif (
+            one
+            or not _several(names)
+            or not (_several(named.get(side, ())) or any(names & held for held in named.values()))
+        ):
+            kept[side] = None
+        else:
+            lost[side] = f"its two sides do not hold the same {side} parties one by one"
+    if lost:
+        state.unkeyed[step.id] = lost
+    return kept
+
+
+_MIXED = (
+    "one division gives every party it keeps its own figure of per, or all of them one figure: "
+    "add up the parties of one side first, or read one party of it per division"
+)
+
+
+def _mixed(step: Step, kept: Mapping[str, str | None]) -> bool:
+    """Whether one division cannot hold the sides `kept`: some matched and some not, or a share
+    matching a side its two sides hold under different names."""
+    renamed = step.how == "share" and any(o not in (None, side) for side, o in kept.items())
+    return renamed or len({other is None for other in kept.values()}) > 1
+
+
+def _less_lone(state: Lowering, part: str, kept: Mapping[str, str | None]) -> dict[str, str | None]:
+    """`kept` without the unmatched sides of one party, whose figure the others' keys give."""
+    named = _named_parties(state, _under_total(state, part))
+    return {
+        side: other
+        for side, other in kept.items()
+        if other is not None or _several(named.get(side, ())) or side not in named
+    }
+
+
+def _divide_each(state: Lowering, step: Step, part: str, kept: Mapping[str, str | None]) -> bool:
+    """Have `step` lowered again as one division for each member of the one side it matches
+    (`_with_divisions`), where it can be: no step reads it, and its members are named."""
+    names = _named_parties(state, _under_total(state, part))
+    [side, *others] = [side for side, other in kept.items() if other is not None]
+    members = {named.name for named in names.get(side, ()) if not named.members}
+    apart = members and len(members) == len(names.get(side, ()))
+    if others or state.consumers.get(step.id) or not apart:
+        return False
+    parties = [p.name for ps in state.parties.values() for p in ps if p.name in members]
+    ordered = tuple(dict.fromkeys([*parties, *sorted(members)]))
+    state.divided[step.id] = side, kept[side] or side, ordered
+    return True
 
 
 def _put_together(state: Lowering, step: Step, *sides: str) -> str | None:
@@ -1392,37 +1477,17 @@ def _drafted_id(state: Lowering, step: Step) -> str:
     return state.copies.get(step.id, step.id)
 
 
-def _shared_role(state: Lowering, step: Step, left: str, right: str) -> str | None:
-    """The one role lowered requirements `left` and `right`, the two sides of share
-    `step`, both hold the same parties of, one by one (`_named_parties`): several
-    parties, or one group read by member that something splits (`_split`), or the open side
-    both are totalled by (`totalled_side`). `None` where no
-    role or several are such, and where the share's `over` totals across it."""
-    side = totalled_side(state, left)
-    if side is not None and side == totalled_side(state, right):
-        return side if step.over != side else None
-    one, other = _named_parties(state, left), _named_parties(state, right)
-    shared = [
-        role
-        for role, names in one.items()
-        if other.get(role) == names
-        and (
-            len(names) > 1
-            or (any(named.members for named in names) and _split(state, step, role, left, right))
-        )
-    ]
-    return shared[0] if len(shared) == 1 and step.over != shared[0] else None
+def _told_apart(state: Lowering, step: Step, role: str, *sides: str) -> bool:
+    """Whether something states that division `step` answers each member of `role`: an ask it
+    reaches, by listing it (`Ask.by`), or the program, by totalling each of `sides` by it."""
+    return _listed(state, step, role) or all(_totalled_by(state, side, role) for side in sides)
 
 
-def _split(state: Lowering, step: Step, role: str, *sides: str) -> bool:
-    """Whether something states that share `step` answers each member of the group both its
-    `sides` name in `role`: the program, by totalling both sides by that role, or an ask the
-    share reaches, by listing it (`Ask.by`). A share of the group is one figure otherwise."""
+def _listed(state: Lowering, step: Step, role: str) -> bool:
+    """Whether an ask `step` reaches lists each member of `role` (`Ask.by`)."""
     asks = state.readings.asks
-    listed = [word for n in state.asks_reached(step) if n < len(asks) for word in asks[n].by]
-    if any(on_side(role, word) for word in listed):
-        return True
-    return all(_totalled_by(state, side, role) for side in sides)
+    reached = [asks[n] for n in state.asks_reached(step) if n < len(asks)]
+    return any(on_side(role, word) for ask in reached for word in ask.by)
 
 
 def _totalled_by(state: Lowering, side: str, role: str) -> bool:
@@ -1449,8 +1514,8 @@ def _named_parties(state: Lowering, requirement_id: str) -> dict[str, frozenset[
     the role a read names them in, `PLACE_WORD` for a place in no role: a read's own, less
     those a filter leaves out, kept through an aggregate summing by `entity`. An aggregate
     sums away each side it leaves a member out of but the one it totals by, whose others it
-    keeps, and one without `entity` sums them all into one figure, an average or peak is no
-    part or whole of a share, and any other step holds none here."""
+    keeps, and one without `entity` sums them all into one figure. Any other step holds none
+    here."""
     requirement = next((r for r in state.requirements if r["id"] == requirement_id), None)
     if requirement is None:
         return {}
@@ -1461,9 +1526,7 @@ def _named_parties(state: Lowering, requirement_id: str) -> dict[str, frozenset[
                 role = party.role or PLACE_WORD
                 named[role] = named.get(role, frozenset()) | {_Named(party.name, party.members)}
             return named
-        case "aggregate" if (
-            "entity" in requirement["group_by"] and requirement["reduction"] == "sum"
-        ):
+        case "aggregate" if "entity" in requirement["group_by"]:
             held = _named_parties(state, requirement["input_id"])
             gone = requirement.get("without") or ()
             if (by := requirement.get("by")) is not None:
@@ -1480,9 +1543,13 @@ def _named_parties(state: Lowering, requirement_id: str) -> dict[str, frozenset[
             for predicate in requirement["predicates"]:
                 role = predicate.get("role") or PLACE_WORD
                 if predicate["kind"] == "member_in":
-                    for one in predicate["members"]:
-                        party = _Named(one["name"], members=False)
-                        held[one["role"]] = held.get(one["role"], frozenset()) | {party}
+                    kept = {
+                        (one["role"], _Named(one["name"], members=False))
+                        for one in predicate["members"]
+                    }
+                    for side in {side for side, _ in kept}:
+                        names = frozenset(party for on, party in kept if on == side)
+                        held[side] = held.get(side, names) & names
                 elif predicate["kind"] == "entity_in" and role in held:
                     kept = predicate["names"]
                     held[role] = frozenset(party for party in held[role] if party.name in kept)
@@ -1498,14 +1565,14 @@ def _member_sides(state: Lowering, requirement_id: str) -> tuple[str, ...]:
     one it states it totals by (`harness.plan.shapes.rules.sides_kept`), and any other
     step holds none.
 
-    A share or quotient answers per member only where one of these sides is the place
-    (`_member_key`). The kind of axis stands in for whether the question enumerates the
+    A share or quotient answers per member of one of these sides on its own only where it is
+    the place (`_sides_kept`). The kind of axis stands in for whether the question enumerates the
     side: a flow side is open whenever Search binds no party on it, so a question that
     never mentions donors reads every donor and means their total, while the place axis
     is open only when the question spans places. The draft holds no better signal, and
     a two-sided step over an open place axis is a shape admission refuses unkeyed, so
-    keying it changes no plan admission takes. A question about each donor's own share
-    is the case the rule reads as a total."""
+    keying it changes no plan admission takes. An ask that lists a flow side says it
+    enumerates it."""
     requirement = next((r for r in state.requirements if r["id"] == requirement_id), None)
     if requirement is None:
         return ()
@@ -1524,7 +1591,7 @@ def _member_sides(state: Lowering, requirement_id: str) -> tuple[str, ...]:
             sides = _member_sides(state, requirement["input_id"])
             return tuple(side for side in sides if side == requirement["by"])
         case "quotient_of" | "share_of" if requirement.get("axis") is not None:
-            return (requirement["axis"],)
+            return key_phrases(requirement["axis"])
     return ()
 
 
@@ -1628,30 +1695,3 @@ def _rests_on(state: Lowering, requirement_id: str, read_id: str) -> bool:
     if requirement is None or requirement["kind"] not in ("filter", "rank", "growth"):
         return False
     return _rests_on(state, requirement["input_id"], read_id)
-
-
-def _spans_places(*sides: tuple[str, ...]) -> bool:
-    """Whether any of `sides` (`_member_sides`) holds the place axis open."""
-    return any(PLACE_WORD in held for held in sides)
-
-
-def _member_key(step: Step, top: tuple[str, ...], bottom: tuple[str, ...]) -> dict[str, str] | None:
-    """The key a share or quotient answers per member on, from the sides its numerator
-    (`top`) and denominator (`bottom`) hold member by member (`_member_sides`), where
-    one of them is the place (`_spans_places`): the numerator's one side matched to the
-    denominator's one side, or, over a denominator holding none, each member over its
-    one figure. A quotient matches any numerator side to a denominator read across
-    `country` (`recipient`, `donor` or `country` over each country's figure); a share,
-    being part of its whole, only the same side. `None` where no side is the place, the
-    numerator holds no side or several, the denominator several, or a quotient's
-    denominator side is a flow side."""
-    if not _spans_places(top, bottom) or len(top) != 1 or len(bottom) > 1:
-        return None
-    (axis,) = top
-    if step.how == "ratio":
-        if not bottom:
-            return {"axis": axis}
-        return {"axis": axis, "denominator_axis": PLACE_WORD} if bottom == (PLACE_WORD,) else None
-    if not bottom:
-        return {"axis": axis, "denominator_scope": "pooled"}
-    return {"axis": axis, "denominator_scope": "per_axis"} if bottom == top else None

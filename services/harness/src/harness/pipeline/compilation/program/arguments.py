@@ -308,18 +308,18 @@ class ArgumentWriter(BuildBase):
         whole writes no `denominator_by`, so every key divides by its one
         total, the engine's own default.
         """
-        numerator_axis, denominator_axis = keyed_axes(operation)
-        if numerator_axis is None:
-            return {}
-        numerator_role = self._key_column(operation.numerator, numerator_axis)
-        if numerator_role is None:
+        sides = (operation.numerator, operation.denominator)
+        keys, paired = (
+            [self._key_column(side, axis) for axis in axes]
+            for side, axes in zip(sides, keyed_axes(operation), strict=True)
+        )
+        columns = [role.column for role in keys if role is not None]
+        paired_columns = [role.column for role in paired if role is not None]
+        if len(columns) < len(keys) or len(paired_columns) < len(paired):
             return None
-        keyed: dict[str, JsonValue] = {"numerator_by": [numerator_role.column]}
-        if denominator_axis is not None:
-            denominator_role = self._key_column(operation.denominator, denominator_axis)
-            if denominator_role is None:
-                return None
-            keyed["denominator_by"] = {numerator_role.column: denominator_role.column}
+        keyed: dict[str, JsonValue] = {"numerator_by": [*columns]} if columns else {}
+        if paired:
+            keyed["denominator_by"] = dict(zip(columns, paired_columns, strict=True))
         return keyed
 
     def _key_column(self, side: Side, axis: str) -> ResolvedRole | None:

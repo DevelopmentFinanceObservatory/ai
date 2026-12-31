@@ -717,7 +717,7 @@ def _years_compared(state: Lowering, step: Step) -> bool:
         and _nearest_to_marked(state, step)
         and feeds(state, step, Op.CHANGE_OVER)
         and not _rests_on_share(state, step)
-        and not (step.how in ("mean", "max") and feeds(state, step, *_SHARES))
+        and not (step.how in ("mean", "max", "min") and feeds(state, step, *_SHARES))
     )
 
 

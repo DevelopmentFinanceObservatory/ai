@@ -69,6 +69,7 @@ from harness.plan.terms.records import (
     GroupBy,
     GrowthChange,
     Identifier,
+    KeyPhrases,
     LeftOut,
     MemberIn,
     OpenPeriodFault,
@@ -94,6 +95,7 @@ from harness.plan.terms.records import (
     TitlelessEnum,
     Year,
     check_rolling_window,
+    key_phrases,
 )
 from harness.plan.terms.workflow import SelectedSource
 
@@ -810,12 +812,9 @@ class ShareOfRequirement(_ProviderAligned):
     )
     numerator: RequirementSide
     denominator: RequirementSide
-    # Role dimension to compute one share per entity on; unset gives one figure overall.
-    axis: str | None = Field(
-        default=None,
-        min_length=1,
-        max_length=MAX_ENTITY_ROLE_CHARS,
-    )
+    # Role dimensions to compute one share per entity, or per pair of them, on; unset gives one
+    # figure overall.
+    axis: KeyPhrases | None = None
     # 'per_axis' divides each entity by its own total; 'pooled' by one total summed across the
     # population.
     denominator_scope: DenominatorScope | None = Field(
@@ -872,19 +871,12 @@ class QuotientRequirement(_ProviderAligned):
     )
     numerator: RequirementSide
     denominator: RequirementSide
-    # Numerator role dimension to compute one quotient per entity on; alone, every entity divides by
-    # the denominator's one total.
-    axis: str | None = Field(
-        default=None,
-        min_length=1,
-        max_length=MAX_ENTITY_ROLE_CHARS,
-    )
-    # The denominator's name for the same entities, so each divides by its own counterpart.
-    denominator_axis: str | None = Field(
-        default=None,
-        min_length=1,
-        max_length=MAX_ENTITY_ROLE_CHARS,
-    )
+    # Numerator role dimensions to compute one quotient per entity, or per pair of them, on; alone,
+    # every entity divides by the denominator's one total.
+    axis: KeyPhrases | None = None
+    # The denominator's name for each of those dimensions, in order, so each entity divides by its
+    # own counterpart.
+    denominator_axis: KeyPhrases | None = None
     # The parties the denominator totals across, as `ShareOfRequirement.over` states them.
     over: Annotated[tuple[PartyRole, ...] | None, HASHED_WHEN_SET] = Field(
         default=None,
@@ -902,10 +894,11 @@ class QuotientRequirement(_ProviderAligned):
 
     @model_validator(mode="after")
     def _denominator_axis_needs_an_axis(self) -> QuotientRequirement:
-        if self.denominator_axis is not None and self.axis is None:
+        paired = len(key_phrases(self.denominator_axis))
+        if paired and paired != len(key_phrases(self.axis)):
             raise ValueError(
                 "denominator_axis names the denominator's role for the entities axis keys the "
-                "numerator by, so it is stated only with axis"
+                "numerator by, so it is stated only with axis and names one role for each of its own"
             )
         return self
 
@@ -1343,8 +1336,7 @@ def pools_across(requirement: ShareOfRequirement | QuotientRequirement, word: st
     return (
         isinstance(requirement, ShareOfRequirement)
         and requirement.denominator_scope is DenominatorScope.POOLED
-        and requirement.axis is not None
-        and same_party(requirement.axis, word)
+        and any(same_party(axis, word) for axis in key_phrases(requirement.axis))
     )
 
 
@@ -2852,14 +2844,14 @@ def _check_side_entity_is_named(
     side_shape: FrameShape,
     requirements_by_id: dict[str, EvidenceRequirement],
     *,
-    keyed: str | None = None,
+    keyed: Sequence[str] = (),
     one_figure: bool = False,
     keyable: bool = False,
 ) -> None:
     """Reject `side` narrowed to an entity none of its shape's role dimensions' requirements name,
     or read whole over a dimension nobody named.
 
-    A side naming no entity is one series on every dimension but the one
+    A side naming no entity is one series on every dimension but those
     `keyed` names, so an open dimension left on it is refused
     (`harness.plan.shapes.roles.open_on_whole_side`), as the compiler refuses it.
     `one_figure` is whether the reader takes one figure from each side, and
@@ -2909,27 +2901,40 @@ def _pools_one_member(
     requirement names on that dimension less any the side narrows to. One
     member is the whole of its own total, 100% every period.
     """
-    assert requirement.axis is not None
-    role = role_named(shape.roles, requirement.axis)
+    reasons = [
+        _holds_one_member(requirement, axis, shape, requirements_by_id)
+        for axis in key_phrases(requirement.axis)
+    ]
+    held = [reason for reason in reasons if reason is not None]
+    if len(held) < len(reasons):
+        return None
+    return (
+        f"{requirement.id!r} reads one side as both numerator and denominator, and that side "
+        f"{' and '.join(held)}, so the share divides the member by itself; for a named member's "
+        "share, divide that member's series by every member's total per period"
+    )
+
+
+def _holds_one_member(
+    requirement: ShareOfRequirement,
+    axis: str,
+    shape: FrameShape,
+    requirements_by_id: dict[str, EvidenceRequirement],
+) -> str | None:
+    """How the numerator of `requirement` holds one member of the dimension `axis` names, or
+    `None` when it holds several."""
+    role = role_named(shape.roles, axis)
     if role is None or role.open:
         return None
     dataset = requirements_by_id[role.requirement_id]
     assert isinstance(dataset, DatasetRequirement)
     members = [entity.name for entity in dataset.entities if entity.role == role.role]
     if requirement.numerator.entity in members:
-        held = f"narrows to {requirement.numerator.entity!r} on {requirement.axis!r}"
-    elif not members and not role.single:
+        return f"narrows to {requirement.numerator.entity!r} on {axis!r}"
+    if not members and not role.single:
         # A filter kept several members of a side no entity names (`MemberIn`).
         return None
-    elif len(members) < 2:
-        held = f"names {members!r} alone on {requirement.axis!r}"
-    else:
-        return None
-    return (
-        f"{requirement.id!r} reads one side as both numerator and denominator, and that side "
-        f"{held}, so the share divides the member by itself; for a named member's share, "
-        "divide that member's series by every member's total per period"
-    )
+    return f"names {members!r} alone on {axis!r}" if len(members) < 2 else None
 
 
 def share_of_shape(
@@ -2951,7 +2956,7 @@ def share_of_shape(
         requirement.numerator,
         numerator_shape,
         requirements_by_id,
-        keyed=requirement.axis,
+        keyed=key_phrases(requirement.axis),
         one_figure=one_figure,
         keyable=one_figure,
     )
@@ -2961,7 +2966,7 @@ def share_of_shape(
         requirement.denominator,
         denominator_shape,
         requirements_by_id,
-        keyed=requirement.axis if keys_denominator else None,
+        keyed=key_phrases(requirement.axis) if keys_denominator else (),
         one_figure=one_figure,
     )
     if requirement.pools_its_own_axis:
@@ -3014,7 +3019,7 @@ def quotient_of_shape(
         requirement.numerator,
         numerator_shape,
         requirements_by_id,
-        keyed=requirement.axis,
+        keyed=key_phrases(requirement.axis),
         one_figure=one_figure,
         keyable=one_figure,
     )
@@ -3024,7 +3029,7 @@ def quotient_of_shape(
         requirement.denominator,
         denominator_shape,
         requirements_by_id,
-        keyed=requirement.denominator_axis,
+        keyed=key_phrases(requirement.denominator_axis),
         one_figure=one_figure,
     )
     # As for a share_of, the denominator's own *in* rule is checked with no
@@ -3432,10 +3437,9 @@ def operand_roles(
         if requirement.by is not None:
             selected.extend(roles_named(shapes_by_id[requirement.input_id].roles, requirement.by))
     elif isinstance(requirement, ShareOfRequirement | QuotientRequirement):
-        if requirement.axis is not None:
-            selected.extend(
-                roles_named(shapes_by_id[requirement.numerator.input_id].roles, requirement.axis)
-            )
+        roles = shapes_by_id[requirement.numerator.input_id].roles
+        for axis in key_phrases(requirement.axis):
+            selected.extend(roles_named(roles, axis))
     elif isinstance(requirement, FilterRequirement):
         roles = shapes_by_id[requirement.input_id].roles
         for predicate in requirement.predicates:

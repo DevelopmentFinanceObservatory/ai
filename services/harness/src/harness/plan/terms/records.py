@@ -68,6 +68,19 @@ MAX_ENTITY_NAME_CHARS = 200
 MAX_ENTITY_ROLE_CHARS = 100
 MAX_ENTITIES = 50
 
+# What a division gives a figure for each of: the members of one role dimension, named by its
+# phrase, or of two, a flow's giver and receiver, as the pair of their phrases.
+RolePhrase = Annotated[str, Field(min_length=1, max_length=MAX_ENTITY_ROLE_CHARS)]
+KeyPhrases = RolePhrase | tuple[RolePhrase, RolePhrase]
+
+
+def key_phrases(axis: str | Sequence[str] | None) -> tuple[str, ...]:
+    """The phrases a division's `axis` or `denominator_axis` states, none where it is unset."""
+    if axis is None:
+        return ()
+    return (axis,) if isinstance(axis, str) else tuple(axis)
+
+
 # A calendar year, as a requirement states its period.
 Year = Annotated[int, Field(ge=1900, le=2100)]
 

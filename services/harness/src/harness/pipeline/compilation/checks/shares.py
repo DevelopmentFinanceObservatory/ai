@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Collection
+from collections.abc import Collection, Sequence
 from typing import TYPE_CHECKING, NamedTuple
 
 from common.reading.lists import listed_first
@@ -25,7 +25,7 @@ from harness.plan.search.groups import (
     source_whole_side,
 )
 from harness.plan.shapes.roles import open_on_whole_side, open_whole_side_reason, pooling_remedy
-from harness.plan.shapes.rules import role_named
+from harness.plan.shapes.rules import roles_keyed
 from harness.plan.terms.operations import (
     AggregateOperation,
     FilterOperation,
@@ -115,16 +115,16 @@ class ShareChecks(BuildBase):
                 operation.id,
             )
             return
-        keyed_axis = keyed_axes(operation)[1]
-        keyed = (
-            self._key_column(operation.denominator, keyed_axis) if keyed_axis is not None else None
-        )
-        if keyed_axis is not None and keyed is None:
+        keyed = {
+            axis: self._key_column(operation.denominator, axis) for axis in keyed_axes(operation)[1]
+        }
+        keyed_columns = {role.column for role in keyed.values() if role is not None}
+        if None in keyed.values():
             logger.info(
-                "share %r: the denominator's key column %r does not resolve, so its "
+                "share %r: a key column of the denominator, of %r, does not resolve, so its "
                 "numerator's parties are not checked",
                 operation.id,
-                keyed_axis,
+                list(keyed),
             )
             return
         narrowed = {
@@ -147,7 +147,7 @@ class ShareChecks(BuildBase):
         # Each party found outside, in words, with the column it is found on.
         outside: dict[str, str] = {}
         for axis, column in WHOLE_COLUMNS.items():
-            if keyed is not None and keyed.column == column:
+            if column in keyed_columns:
                 continue
             held = [
                 side
@@ -509,7 +509,7 @@ class ShareChecks(BuildBase):
         )
 
     def _check_side(
-        self: Build, op_id: str, side: Side, *, keyed: str | None = None
+        self: Build, op_id: str, side: Side, *, keyed: Sequence[str] = ()
     ) -> DatasetRequirement | None:
         """Check what `side` reads, and return the one dataset requirement it rests on, if one."""
         if side.entity is None:
@@ -518,11 +518,11 @@ class ShareChecks(BuildBase):
             self._check_names_known(op_id, side.input, [side.entity])
         return self._requirement_upstream(side.input)
 
-    def _check_whole_side(self: Build, op_id: str, side: Side, *, keyed: str | None) -> None:
+    def _check_whole_side(self: Build, op_id: str, side: Side, *, keyed: Sequence[str]) -> None:
         """Report `ENTITY_REQUIRED` when a side naming no entity still holds several series.
 
-        A side keyed by an axis (`keyed_axes`) reads one series per member
-        of the column `keyed` names, so that column is left out and every
+        A side keyed by axes (`keyed_axes`) reads one series per member
+        of each column `keyed` names, so those columns are left out and every
         other column is held to the rule.
 
         Reads the side's own resolved shape, the frame at `side.input`, as
@@ -546,12 +546,12 @@ class ShareChecks(BuildBase):
         resolved = self.shapes.get(side.input)
         if resolved is None:
             return
-        key = role_named(resolved.columns, keyed) if keyed is not None else None
+        keys = roles_keyed(resolved.columns, keyed)
         columns = [
             (column, upstream)
             for column in resolved.columns
             if not column.breakdown
-            and column is not key
+            and all(column is not key for key in keys)
             and (upstream := self._role_upstream(column)) is not None
         ]
         held = [
@@ -576,7 +576,7 @@ class ShareChecks(BuildBase):
             if len(members := self._kept_members(side.input, column) or ()) > 1
         ]
         # `columns` already leaves out the key and the breakdown.
-        open_column = open_on_whole_side(list(upstreams), keyed=None)
+        open_column = open_on_whole_side(list(upstreams))
         # Only an un-keyed share or quotient takes one figure on each side,
         # and `axis` would key its numerator.
         reader = self.operations.get(op_id)

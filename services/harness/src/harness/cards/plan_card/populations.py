@@ -30,7 +30,13 @@ from harness.plan.model.requirements import (
 from harness.plan.shapes.rules import FrameShape, ValueKind
 from harness.plan.state.plan_slots import dataset_of
 from harness.plan.terms.parties import flow_side, role_party
-from harness.plan.terms.records import DenominatorScope, PeriodIn, PeriodThreshold, Reduction
+from harness.plan.terms.records import (
+    DenominatorScope,
+    PeriodIn,
+    PeriodThreshold,
+    Reduction,
+    key_phrases,
+)
 from harness.plan.terms.workflow import SelectedSource
 
 
@@ -149,10 +155,10 @@ def _divided_whole(requirement: ShareOfRequirement, plan: Plan) -> str | None:
         if requirement.pools_its_own_axis
         else _side_populations(requirement.numerator, plan) or {}
     )
-    axis = None if requirement.axis is None else role_party(requirement.axis)
+    axes = {role_party(axis) for axis in key_phrases(requirement.axis)}
     clauses: list[str] = []
     for column, population in denominator.items():
-        on_axis = axis is not None and _column_party(column) == axis
+        on_axis = _column_party(column) in axes
         if on_axis and requirement.denominator_scope is DenominatorScope.PER_AXIS:
             continue
         held = numerator.get(column)

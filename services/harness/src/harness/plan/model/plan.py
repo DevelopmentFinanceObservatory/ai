@@ -230,6 +230,7 @@ from harness.plan.terms.records import (
     RollingPlanError,
     StatVarReading,
     StrictModel,
+    key_phrases,
     warn_left_out,
 )
 from harness.plan.terms.workflow import SelectedSource, Workflow
@@ -571,15 +572,14 @@ def _states_its_whole(
 
 
 def _pooled_axis(requirement: ShareOfRequirement | QuotientRequirement) -> tuple[str, ...]:
-    """The axis of a share keyed by it and pooled across it, the party its whole totals
+    """The axes of a share keyed by them and pooled across them, the parties its whole totals
     across; none for any other share or quotient. A per-axis share divides each member by
-    its own total, so its axis holds one member on both sides by design."""
+    its own total, so its axes hold one member on both sides by design."""
     if (
         isinstance(requirement, ShareOfRequirement)
-        and requirement.axis is not None
         and requirement.denominator_scope is DenominatorScope.POOLED
     ):
-        return (requirement.axis,)
+        return key_phrases(requirement.axis)
     return ()
 
 

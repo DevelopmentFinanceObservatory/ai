@@ -43,8 +43,8 @@ PLAN_DESCRIPTION = """\
 Record the program. Returns ok, or every problem with its fix.
 read(spec, last?, from?, to?): a reading, by its id
 read(measure, who?, across?, last?, from?, to?, unit?, code?, source?): where no reading fits
-aggregate(of, by?, how=sum, without?): total or average per period, by at most one side; for one share \
-of named parties "together" or "combined", total them first with by=none
+aggregate(of, by?, how=sum|mean|max|min, without?): per period, by at most one side; for one share of \
+named parties "together" or "combined", total them first with by=none
   without: names a sum leaves out, a group by its own name, of a side read member by member; with by of
   that side, it lists the others; use it, not a total minus another
 top_n(of, by, n=10, how=largest, per_period?, last?, from?, to?): n=0 keeps the whole ranking
@@ -52,7 +52,7 @@ share_of_total(of, over): the read's share of the whole of one side
 share_of(of, per, how, over: side|none): how=share when of is part of per, a percentage; ratio for two measures
 change_over(of, from?, to?, change=relative)
 compare(of, with, how=difference): difference or sum of two results
-join(of, with)
+join(of, with): two measures
 filter(of, keep): named members, a place level, or a threshold
 last=5, alone, is the latest five years. A period is "2019" or "latest"; in change_over \
 also "5 years before latest"."""

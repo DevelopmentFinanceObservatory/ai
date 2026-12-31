@@ -14,10 +14,12 @@ from harness.plan.terms.records import (
     DenominatorScope,
     GrowthChange,
     Identifier,
+    KeyPhrases,
     Period,
     RankAmong,
     Reduction,
     RollingWindow,
+    key_phrases,
 )
 
 
@@ -488,6 +490,13 @@ def role_named[R: NamedRole](roles: Sequence[R], phrase: str) -> R | None:
     return named[0] if len(named) == 1 else None
 
 
+def roles_keyed[R: NamedRole](roles: Sequence[R], phrases: Sequence[str]) -> tuple[R, ...]:
+    """The one dimension of `roles` each of `phrases` names (`role_named`), less a phrase naming
+    none or several."""
+    named = (role_named(roles, phrase) for phrase in phrases)
+    return tuple(role for role in named if role is not None)
+
+
 def axis_phrases(roles: Sequence[NamedRole]) -> list[str]:
     """The phrases that name each of `roles`, for a refusal to list: its role, or the place word."""
     return sorted({PLACE_PHRASE if role.role is None else role.role for role in roles})
@@ -512,6 +521,15 @@ def _names_no_role(
         f"{field} {phrase!r} names more than one dimension {side} carries, {held}; name "
         "that side's places one way, all with no role or all in `across`"
     )
+
+
+def _keys_no_role(
+    field: str, axis: KeyPhrases | None, side: str, roles: Sequence[RoleDimension]
+) -> str | None:
+    """Why a phrase of `axis`, stated as `field`, selects no one dimension of `side`'s `roles`
+    (`_names_no_role`), or `None`."""
+    reasons = (_names_no_role(field, phrase, side, roles) for phrase in key_phrases(axis))
+    return next((reason for reason in reasons if reason is not None), None)
 
 
 def select_role(roles: Sequence[RoleDimension], axis: str | None) -> RoleDimension | None:
@@ -1713,7 +1731,11 @@ def _rejects_one_sided_rate(verb: str, shape: FrameShape, other: FrameShape | No
 
 @named_rule
 def _rejects_pooled_rate(
-    shape: FrameShape, *, axis: str | None, scope: DenominatorScope | None, other: FrameShape
+    shape: FrameShape,
+    *,
+    axis: KeyPhrases | None,
+    scope: DenominatorScope | None,
+    other: FrameShape,
 ) -> str | None:
     """Why a share_of adds per-unit figures on one of its sides, or `None` when it adds none.
 
@@ -1734,9 +1756,11 @@ def _rejects_pooled_rate(
     for side, side_shape, keyed in sides:
         if not side_shape.composed_unit:
             continue
-        key = role_named(side_shape.roles, keyed) if keyed is not None else None
+        keys = roles_keyed(side_shape.roles, key_phrases(keyed))
         summed = [
-            role for role in side_shape.roles if role is not key and (role.open or role.breakdown)
+            role
+            for role in side_shape.roles
+            if all(role is not key for key in keys) and (role.open or role.breakdown)
         ]
         if summed:
             return (
@@ -1751,14 +1775,16 @@ def _rejects_pooled_rate(
 
 @named_rule
 def _rejects_share_of_axis(
-    shape: FrameShape, *, axis: str | None, scope: DenominatorScope | None, other: FrameShape | None
+    shape: FrameShape,
+    *,
+    axis: KeyPhrases | None,
+    scope: DenominatorScope | None,
+    other: FrameShape | None,
 ) -> str | None:
     """Return why `axis` cannot key a share_of reading `shape` (paired with `other`), or `None`."""
-    if axis is None:
-        return None
-    reason = _names_no_role("axis", axis, "this side", shape.roles)
+    reason = _keys_no_role("axis", axis, "this side", shape.roles)
     if reason is None and scope is DenominatorScope.PER_AXIS and other is not None:
-        reason = _names_no_role("axis", axis, "the other side", other.roles)
+        reason = _keys_no_role("axis", axis, "the other side", other.roles)
         if reason is not None:
             return f"{reason}, so a per-axis share has no counterpart to divide by"
     return reason
@@ -1792,7 +1818,7 @@ def _rejects_picked_share(shape: FrameShape, other: FrameShape | None) -> str | 
 def _rejects_share_of(
     shape: FrameShape,
     *,
-    axis: str | None,
+    axis: KeyPhrases | None,
     scope: DenominatorScope | None = None,
     other: FrameShape | None = None,
     entity: str | None = None,
@@ -1876,7 +1902,11 @@ def _no_quotient_part(shape: FrameShape) -> str | None:
 
 @named_rule
 def _rejects_quotient_of_axis(
-    shape: FrameShape, *, axis: str | None, denominator_axis: str | None, other: FrameShape | None
+    shape: FrameShape,
+    *,
+    axis: KeyPhrases | None,
+    denominator_axis: KeyPhrases | None,
+    other: FrameShape | None,
 ) -> str | None:
     """Return why a quotient_of's keys name no role of its sides, or `None` when they do.
 
@@ -1885,13 +1915,9 @@ def _rejects_quotient_of_axis(
     same entities. With `axis` alone every key divides by the denominator's
     one total, and the denominator's roles are not read.
     """
-    if axis is None:
-        return None
-    reason = _names_no_role("axis", axis, "the numerator", shape.roles)
-    if reason is None and denominator_axis is not None and other is not None:
-        reason = _names_no_role(
-            "denominator_axis", denominator_axis, "the denominator", other.roles
-        )
+    reason = _keys_no_role("axis", axis, "the numerator", shape.roles)
+    if reason is None and other is not None:
+        reason = _keys_no_role("denominator_axis", denominator_axis, "the denominator", other.roles)
         if reason is not None:
             return f"{reason}, so no key has a counterpart to divide by"
     return reason
@@ -1901,8 +1927,8 @@ def _rejects_quotient_of_axis(
 def _rejects_quotient_of(
     shape: FrameShape,
     *,
-    axis: str | None = None,
-    denominator_axis: str | None = None,
+    axis: KeyPhrases | None = None,
+    denominator_axis: KeyPhrases | None = None,
     other: FrameShape | None = None,
 ) -> str | None:
     reason = (
