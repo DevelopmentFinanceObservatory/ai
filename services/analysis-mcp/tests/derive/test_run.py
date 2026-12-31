@@ -1664,6 +1664,26 @@ async def test_a_wrong_figure_says_which_amounts_and_what_to_change(
     assert f"«{fault['detail']}»" in refusal["message"]
 
 
+async def test_a_share_of_itself_names_the_argument_to_leave_out(
+    apis: RecordedDerives, store: InMemoryMaterialisationStore
+) -> None:
+    apis.answer_next(
+        "POST",
+        _VERSIONS,
+        problem_response(
+            "derive_step_invalid",
+            cause="share_of_itself",
+            detail="in2 has the amounts of in1, so each is divided by itself.",
+            pointer="/derive/steps/1/of",
+        ),
+    )
+
+    refusal = _refused(await verbs.share_of(**_SHARE))
+
+    assert refusal["code"] == "share_of_itself"
+    assert "Leave out denominator_by" in refusal["message"]
+
+
 async def test_too_sparse_a_side_is_refused_with_the_filter_that_mends_it(
     apis: RecordedDerives, store: InMemoryMaterialisationStore
 ) -> None:

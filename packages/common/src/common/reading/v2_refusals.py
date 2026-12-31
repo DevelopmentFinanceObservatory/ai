@@ -248,8 +248,8 @@ _CAUSES: Mapping[str, _Cause] = {
     "share_of_itself": _Cause(
         calculation=Words(
             reason="The calculation divides each amount by itself.",
-            edit="Pass as {denominator} a total of the parts, or name in the share the columns "
-            "that total adds up, then call again.",
+            edit="Leave out {partners} to divide every line by one total, then call again. With "
+            "no {parts}, name there the columns to add up, or pass as {denominator} a total of them.",
         )
     ),
     "share_part_outside": _Cause(

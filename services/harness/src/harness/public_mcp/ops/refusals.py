@@ -551,7 +551,7 @@ _ANALYSIS_MESSAGES: dict[str, str | Row] = {
     ),
     "share_of_itself": _wrong_figure(
         "{name} divides each amount by itself, so every share would be the whole. Pass a whole "
-        "that adds up the parts."
+        "that adds up the parts, with no column of the parts mapped to it."
     ),
     "share_part_outside": _wrong_figure(
         "The whole {name} divides by does not include the part, so the result would be no "

@@ -319,6 +319,8 @@ _NAMES: Mapping[str, str] = {
     "by": "on",
     "share_by": "numerator_by and denominator_by",
     "denominator": "denominator_frame_ref",
+    "parts": "numerator_by",
+    "partners": "denominator_by",
     "start": "window_start",
     "end": "window_end",
 }
