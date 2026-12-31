@@ -255,15 +255,21 @@ async def test_the_lookup_presents_the_live_refresh_principal_for_an_import_alon
         record_lookup, "LiveApisClient", functools.partial(LiveApisClient, transport=transport)
     )
     install_record_lookup(
-        base_url="http://apis.test", names_frames=True, live_refresh_principal="live"
+        base_url="http://apis.test",
+        names_frames=True,
+        caller_principal="vouching",
+        live_refresh_principal="live",
     )
     client = record_lookup_client()
     assert client is not None
 
-    await client.import_dataset(definition={"version": 1})
-    await client.post_dataset_whole(base=_SPEC, whole={"axis": "donor"})
+    with supplied_caller(_CALLER):
+        await client.import_dataset(definition={"version": 1})
+        await client.post_dataset_whole(base=_SPEC, whole={"axis": "donor"})
 
     assert [request.headers.get("x-dfo-principal") for request in requests] == ["live", None]
+    # Each is counted against the one it is made for.
+    assert [request.headers.get(CALLER_HEADER) for request in requests] == [_CALLER, _CALLER]
 
 
 async def test_the_lookup_closes_when_the_last_service_releases_it(

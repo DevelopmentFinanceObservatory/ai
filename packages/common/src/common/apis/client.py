@@ -380,7 +380,12 @@ class LiveApisClient:
         response = await self._send(
             "POST",
             _IMPORTS_PATH,
-            headers=self._live_headers(),
+            headers={
+                **vouched_caller_headers(
+                    self._caller_principal, path=_IMPORTS_PATH, caller_required=True
+                ),
+                **self._live_headers(),
+            },
             json={"import": dict(definition)},
         )
         dataset = json_object(response, "dataset")

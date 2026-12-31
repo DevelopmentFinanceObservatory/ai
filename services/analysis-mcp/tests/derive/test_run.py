@@ -1107,7 +1107,9 @@ async def test_a_change_states_its_one_year_members_first_beside_what_a_sum_leav
             "members": [{"id": "country/DEU", "label": "Germany", "lacks": "2022"}],
         },
     }
-    stated = facts | {"warnings": [same, warning], "one_year_members": [members]}
+    # The same caution of an input that is a calculation, which names other members.
+    of_input = {**same, "detail": "In the data used here, Japan reports once.", "inputs": ["in0"]}
+    stated = facts | {"warnings": [same, warning, of_input], "one_year_members": [members]}
     apis.answer_next("POST", _VERSIONS, _facts_reply(stated))
     apis.answer_next(
         "POST", _VERSIONS, _facts_reply(facts | {"warnings": [], "one_year_members": None})
@@ -1116,12 +1118,13 @@ async def test_a_change_states_its_one_year_members_first_beside_what_a_sum_leav
     result = await verbs.growth(**_GROWTH)
     unknown = _answered(await verbs.growth(**_GROWTH))
 
-    own, left_out = _answered(result)["warnings"]
+    own, left_out, passed_on = _answered(result)["warnings"]
     assert (own["code"], left_out["code"]) == ("one_year_members", "leave_out_notes")
     [change] = own["changes"]
     assert (change["frame"], change["unpublished"]) == (_TOTALS_FRAME, True)
     assert result.meta is not None
-    assert result.meta[RESULT_CAVEATS_META_KEY] == [own["message"], note]
+    assert passed_on["message"] == of_input["detail"]
+    assert result.meta[RESULT_CAVEATS_META_KEY] == [own["message"], note, of_input["detail"]]
     assert unknown["warnings"] == []
 
 
