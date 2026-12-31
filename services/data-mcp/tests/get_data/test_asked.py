@@ -806,6 +806,38 @@ async def test_a_scope_edits_a_dataset_that_states_no_definition(
     assert apis.posted("base") == [{"base": _BASE, **edit}]
 
 
+@pytest.mark.parametrize(
+    ("entities", "edit"),
+    [
+        (
+            {"provider": [_FRANCE], "recipient": [_GHANA]},
+            {
+                "set": {"roles": {"provider": [_FRANCE], "recipient": [_GHANA]}},
+                "clear": ["open_roles.provider"],
+            },
+        ),
+        (
+            {"recipient": [_GHANA]},
+            {
+                "set": {"roles": {"recipient": [_GHANA]}, "open_roles": ["provider"]},
+                "clear": ["roles.provider"],
+            },
+        ),
+    ],
+    ids=["both-sides", "one-side"],
+)
+async def test_a_side_that_may_be_open_is_closed_when_named_and_is_not_called_left_out(
+    ask: Any, entities: dict[str, Any], edit: dict[str, Any]
+) -> None:
+    open_side = _aid(roles={"recipient": ["country/KEN"]}, open_roles=["provider"])
+    apis = _Apis(open_side, public=False)
+
+    result = await ask(apis, scope={"entities": entities})
+
+    assert apis.posted("base") == [{"base": _BASE, **edit}]
+    assert "the providers the dataset named" not in text_of(result)
+
+
 async def test_the_places_of_a_dataset_that_states_nothing_of_them_are_not_replaced(
     ask: Any,
 ) -> None:

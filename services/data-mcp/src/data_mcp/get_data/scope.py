@@ -203,19 +203,21 @@ def _dataset_id(document: Mapping[str, Any]) -> str:
 def _definition(document: Mapping[str, Any]) -> Mapping[str, Any]:
     """The definition of the dataset `document`. dfo-apis states none for one of identity version
     1, which reads here as binding each role its `as_input` names and every facet: to clear what
-    is unstated changes nothing. A role is `None` where it may hold every member already."""
+    is unstated changes nothing. A role of several members may hold every one already: it is `None`,
+    and a party is also open."""
     if "definition" not in document:
-        columns = (document.get("as_input") or {}).get("columns") or ()
+        roles = {
+            column["name"]: () if column["state"] == "single" or column.get("one_member") else None
+            for column in (document.get("as_input") or {}).get("columns") or ()
+            if column["name"] in ROLE_WORDS.values() and column["state"] in ("key", "single")
+        }
         return {
-            "roles": {
-                column["name"]: ()
-                if column["name"] != ROLE_WORDS["place"]
-                or column["state"] == "single"
-                or column.get("one_member")
-                else None
-                for column in columns
-                if column["name"] in ROLE_WORDS.values() and column["state"] in ("key", "single")
-            },
+            "roles": roles,
+            "open_roles": [
+                role
+                for role, bound in roles.items()
+                if bound is None and role != ROLE_WORDS["place"]
+            ],
             "facets": dict.fromkeys(_FACET_AXES.values()),
         }
     if not isinstance(definition := document["definition"], dict):
@@ -280,7 +282,8 @@ def _bind_roles(
     clear += [f"open_roles.{role}" for role in was_open if role in places]
     opened = [role for role in dropped if axis_of(role) not in (None, "place")]
     if opened:
-        members["open_roles"] = [*(role for role in was_open if role not in places), *opened]
+        still_open = (role for role in was_open if role not in places)
+        members["open_roles"] = list(dict.fromkeys([*still_open, *opened]))
     return tuple(role for role in dropped if roles[role] is not None)
 
 
