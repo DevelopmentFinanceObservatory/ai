@@ -42,7 +42,7 @@ def apis() -> Any:
             requested.append(request.url.path)
             if request.url.path in answers:
                 return httpx2.Response(200, json=answers[request.url.path])
-            return httpx2.Response(404, json={"code": "snapshot_not_found"})
+            return httpx2.Response(404, json={"code": "not_found"})
 
         client_holder.set_client(
             UpstreamClient(

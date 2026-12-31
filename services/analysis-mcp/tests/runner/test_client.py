@@ -217,9 +217,7 @@ async def test_a_frame_the_store_lacks_that_dfo_apis_serves_as_a_v2_version_is_d
     reaches no version 1 route: neither the renderings lookup nor the runner. Its definition and
     its facts are read at once."""
     facts = version_facts(_SPEC, _CV)
-    paths = _naming_apis(
-        _apis_problem(404, "snapshot_not_found"), version=httpx2.Response(200, json=facts)
-    )
+    paths = _naming_apis(_apis_problem(404, "not_found"), version=httpx2.Response(200, json=facts))
     runner = _install()
 
     derived = _refusing_derives()
@@ -237,7 +235,7 @@ async def test_a_v2_version_lookup_failure_never_runs_legacy_analysis(
     store: InMemoryMaterialisationStore,
 ) -> None:
     paths = _naming_apis(
-        _apis_problem(404, "snapshot_not_found"),
+        _apis_problem(404, "not_found"),
         version=off_contract(
             httpx2.Response(403), reason="The gateway refused the service credentials."
         ),

@@ -64,7 +64,6 @@ from harness.cards.charts.reply_figures import (
 from harness.cards.charts.revise import (
     change_refused,
     new_headline_change,
-    pointer_root,
     same_select,
 )
 from harness.cards.charts.rows import (
@@ -1134,7 +1133,7 @@ def build_charts(ctx: ToolContext) -> tuple[FunctionType, FunctionType]:
                     and unchanged is not None
                     and change_refused(
                         code=refusal.get("code"),
-                        pointer_root=pointer_root(refusal.get("pointer")),
+                        pointer=refusal.get("pointer"),
                         window=intent.get("window"),
                     )
                 ):

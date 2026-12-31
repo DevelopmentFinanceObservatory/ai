@@ -152,9 +152,8 @@ class HarnessCode(StrEnum):
     RUN_RECORD_UNREADABLE = "run_record_unreadable"
     RESUME_FAILED = "resume_failed"
     # `harness.studio.clients.executor.McpExecutor.publish_result`: why a derived frame was
-    # not published. dfo-apis holds no recipe for the frame, or no such frame.
+    # not published. dfo-apis holds no recipe for the frame.
     RECIPE_UNBUILDABLE = "recipe_unbuildable"
-    REPLAY_UNAVAILABLE = "replay_unavailable"
 
 
 # The retry mode of a harness code whose refusal can be acted on. Every other

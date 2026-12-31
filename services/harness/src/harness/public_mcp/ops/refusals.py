@@ -170,7 +170,6 @@ _UNHELD_DEFINITION = Row(
     template=_DEFINITION, sends="definition_not_held", retry_mode=RetryMode.CORRECT_AND_RETRY
 )
 _LOST = f"The data behind a frame passed to {{name}} is no longer held. {_FETCH_AGAIN}"
-_UNHELD_FRAME = Row(template=_LOST, sends="frame_not_held", retry_mode=RetryMode.CORRECT_AND_RETRY)
 # dfo-apis no longer serves the dataset version a frame was read from.
 _GONE_VERSIONS: dict[str, str | Row] = {
     "version_expired": (
@@ -545,10 +544,8 @@ _ANALYSIS_MESSAGES: dict[str, str | Row] = {
         "window's years."
     ),
     "artifact_expired": _LOST,
-    "snapshot_not_found": _UNHELD_FRAME,
     "snapshot_revoked": _LOST,
     "recipe_not_found": _LOST,
-    "spec_not_found": _UNHELD_FRAME,
     "recipe_frozen": f"A result passed to {{name}} can never be computed again. {_FETCH_AGAIN}",
     "recipe_not_migrated": ("A result passed to {name} cannot be computed again yet. {retry}"),
     "breakdown_label_ambiguous": Row(
@@ -583,18 +580,12 @@ _ANALYSIS_MESSAGES: dict[str, str | Row] = {
         "A frame passed to {name} names a dataset of several readings. Fetch one reading with "
         "get_data and pass that frame."
     ),
-    "verify_not_permitted": Row(
-        template="{name} cannot run this check for this caller.",
-        sends="forbidden",
-        retry_mode=RetryMode.DO_NOT_RETRY,
-    ),
     "collection_probe_ceiling": _DEFINITION,
     "definition_not_reproducible": _DEFINITION,
     "excluded_by_registry": _UNSERVABLE,
     "facet_binding_unsupported": _DEFINITION,
     "identity_collision": _DEFINITION,
     "identity_quarantined": _DEFINITION,
-    "members_not_held": _UNSERVABLE,
     "rate_coverage_gap": _DEFINITION,
     "recipe_not_declared": _DEFINITION,
     "role_signature_incompatible": _DEFINITION,
@@ -958,38 +949,8 @@ _CHART_WRITE_ROWS: dict[tuple[str, str], Row] = {
 # rows `presentation-mcp`'s `write_component` states for the same codes keep their words.
 CHART_WINDOW = "chart_window"
 
-# The codes dfo-apis states for a derived frame it does not serve and that trying again does
-# not mend, which `chart_window` words.
-WINDOW_UNREAD_CODES = frozenset(
-    {
-        "artifact_expired",
-        "snapshot_not_found",
-        "snapshot_revoked",
-        "spec_not_found",
-        "recipe_frozen",
-    }
-)
-
-# The codes of those that say the frame is not held, which go out as `frame_not_held`. No
-# search returns the id of the derived frame `chart_window` reads, so
-# `definition_not_held`, which sends a caller to one, does not hold.
-_WINDOW_UNHELD = frozenset({"snapshot_not_found", "spec_not_found"})
-
-# The rows of those refusals, each corrected by stating the window's years.
+# The rows of `chart_window`, each corrected by stating the window's years.
 _CHART_WINDOW_ROWS: dict[tuple[str, str], Row] = {
-    **{
-        (CHART_WINDOW, code): Row(
-            template=(
-                "The data behind the result passed to {name} is no longer held, so the period it was "
-                "fetched for cannot be read. Name the window's years in place of a period "
-                "counted back from the latest data. Otherwise run the steps again on a new "
-                "get_data frame and pass the frame that returns."
-            ),
-            sends="frame_not_held" if code in _WINDOW_UNHELD else None,
-            retry_mode=RetryMode.CORRECT_AND_RETRY if code in _WINDOW_UNHELD else None,
-        )
-        for code in sorted(WINDOW_UNREAD_CODES)
-    },
     (CHART_WINDOW, "frame_unavailable"): Row(
         template=(
             "A frame passed to {name} is not held, or nothing stored says what period it was "
@@ -1004,14 +965,6 @@ _CHART_WINDOW_ROWS: dict[tuple[str, str], Row] = {
             "integrity check. Name the window's years in place of a period counted back from "
             "the latest data. Otherwise call get_data again for the same data, repeat the "
             "steps that made the frame, and pass the frame that returns."
-        )
-    ),
-    (CHART_WINDOW, "recipe_not_found"): Row(
-        template=(
-            "Nothing stored says how the result passed to {name} was made, so the period its data "
-            "was fetched for cannot be read. Name the window's years in place of a period counted "
-            "back from the latest data. Otherwise run the steps again on a new get_data frame "
-            "and pass the frame that returns."
         )
     ),
 }

@@ -186,21 +186,14 @@ def _drawn_periods(outcome: dict[str, Any]) -> DrawnPeriods | None:
     )
 
 
-# The codes of a derived frame dfo-apis does not hold, or holds no rows of any more.
-_UNHELD_DERIVED_CODES = frozenset({"snapshot_not_found", "snapshot_revoked", "artifact_expired"})
-
-
 async def _runner_publication(frame: FrameRef) -> FramePublished | PublishFault:
     """`frame` as dfo-apis' analysis runner published it, with the recipe it
     stored beside it (`harness.cards.frames.readers.derived_recipe`), or why it holds
-    none: no such frame (`replay_unavailable`), a frame stored without a recipe
-    (`recipe_unbuildable`), and any other failed read under its own code,
-    retryable when dfo-apis says so."""
+    none: a frame stored without a recipe (`recipe_unbuildable`), or a failed read under
+    its own code, such as `version_withdrawn`, retryable when dfo-apis says so."""
     try:
         recipe = await derived_recipe(frame)
     except DerivedUnread as exc:
-        if exc.code in _UNHELD_DERIVED_CODES:
-            return _replay_unavailable(frame, f"dfo-apis holds no such frame ({exc.code})")
         return PublishFault(code=exc.code, reason=exc.detail, retryable=exc.retryable)
     if recipe is None:
         return PublishFault(
@@ -240,14 +233,6 @@ def _retrieved_outcome(
         "warnings": [dict(warning) for warning in retrieved.version.warnings],
         **({"breakdown_note": note} if (note := retrieved.breakdown_note) is not None else {}),
     }
-
-
-def _replay_unavailable(frame: FrameRef, why: str) -> PublishFault:
-    return PublishFault(
-        code=HarnessCode.REPLAY_UNAVAILABLE.value,
-        reason=f"frame {frame.spec_id}/{frame.content_version} cannot be replayed: {why}",
-        retryable=False,
-    )
 
 
 @dataclasses.dataclass(frozen=True)

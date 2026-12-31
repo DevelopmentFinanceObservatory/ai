@@ -691,7 +691,7 @@ async def test_a_runs_hand_back_carries_its_code_and_the_ledger_its_reason(
     ledger and the log."""
     run = await _run_to(ledger, RunStatus.PUBLISHING)
     reason = f"frame {DERIVED.spec_id}/{DERIVED.content_version} cannot be replayed"
-    fault = PublishFault(code="replay_unavailable", reason=reason, retryable=retryable)
+    fault = PublishFault(code="version_expired", reason=reason, retryable=retryable)
 
     async def publisher(frame: FrameRef) -> PublishFault:
         return fault
@@ -705,7 +705,7 @@ async def test_a_runs_hand_back_carries_its_code_and_the_ledger_its_reason(
     assert hand_back == {
         "run_id": run.run_id,
         "status": stood.status.value,
-        "code": "replay_unavailable",
+        "code": "version_expired",
     }
     assert DERIVED.spec_id not in json.dumps(hand_back)
     if retryable:

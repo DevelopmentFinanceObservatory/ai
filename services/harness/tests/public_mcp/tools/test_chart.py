@@ -1395,7 +1395,7 @@ async def test_a_show_value_no_select_can_name_is_refused_before_writing(
     ("code", "mode", "wait", "sent"),
     [
         pytest.param(
-            "snapshot_not_found",
+            "unlisted_code",
             RetryMode.CORRECT_AND_RETRY,
             None,
             ("internal_error", "do_not_retry", None),
@@ -1692,16 +1692,17 @@ async def test_a_schema_invalid_write_is_the_callers_only_where_its_arguments_se
 @pytest.mark.parametrize(
     ("error", "pointer", "retried"),
     [
-        pytest.param("constraint_violation", "/change/basis", True, id="basis-unobserved"),
-        pytest.param("binding_invalid", "/change/basis", True, id="basis-outside-frame"),
-        pytest.param("binding_invalid", "/select/financingProvider", False, id="select"),
+        pytest.param("binding_invalid", "/select/intent", True, id="intent"),
+        pytest.param("binding_invalid", "/select", False, id="selection-draws-nothing"),
+        pytest.param("select_limit_exceeded", "/select/intent", False, id="over-the-limit"),
     ],
 )
 async def test_a_headline_whose_change_the_platform_refuses_is_written_without_it(
     held: Hold, caplog: pytest.LogCaptureFixture, error: str, pointer: str, retried: bool
 ) -> None:
-    """A headline create refused at its change, the default DFO asked for, is sent once
-    more with no change, with a warning, and draws, as Studio's `make_charts` draws it.
+    """`/v2` names no part of an intent it cannot draw, so a headline refused there with the
+    change DFO asked for by default is sent once more with no change, with a warning, and
+    draws, as Studio's `make_charts` draws it.
     A refusal pointing elsewhere stands with no second write."""
     await held(DEU, _growing(_MEMBERS[:4], [str(year) for year in range(2015, 2024)]))
     refused = _refusal_result(

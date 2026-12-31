@@ -304,26 +304,17 @@ class WindowUnread(CardWithheld):
     """No stored object states the window of a card's frame, or it could not be read, so
     a card stating a relative period cannot be judged (`RollingCards.window`). `code` is
     `service_unavailable` for a read that may pass if repeated after `WINDOW_RETRY_S`;
-    otherwise `frame_unavailable`, `frame_integrity_failed`, `recipe_not_found`, or the
-    code dfo-apis gave for a derived frame it does not serve. `frame` is the frame pair whose read failed, when the reader had it. The
-    `message` is the log's; each surface words the refusal its own way."""
+    otherwise `frame_unavailable` or `frame_integrity_failed`. The `message` is the log's;
+    each surface words the refusal its own way."""
 
-    def __init__(
-        self,
-        code: str,
-        detail: str,
-        *,
-        frame: Mapping[str, Any] | None = None,
-        refusal: dict[str, Any] | None = None,
-    ) -> None:
+    def __init__(self, code: str, detail: str) -> None:
         retryable = code == _UNAVAILABLE
         mode = RetryMode.RETRY_AFTER_DELAY if retryable else RetryMode.CORRECT_AND_RETRY
         super().__init__(
-            refusal or harness_refusal(code=code, message=detail, retry_mode=mode),
+            harness_refusal(code=code, message=detail, retry_mode=mode),
             held_for_s=WINDOW_RETRY_S if retryable else 0.0,
         )
         self.code = code
-        self.frame = dict(frame) if frame is not None else None
         logger.warning("a card stating a relative period was not checked (%s): %s", code, detail)
 
 

@@ -8,8 +8,7 @@ constructors where it does not:
 - data-mcp's `describe`, `get_skill` and `sources`, which `describe` calls: its
   `ToolErrorCode`;
 - analysis-mcp's verbs, which `run_steps` runs and the macros and `chart` call: its
-  `ToolErrorCode`, and `RUNNER_CODES`, the codes the platform code registry maps to the
-  analysis runner, which a verb passes through;
+  `ToolErrorCode`;
 - presentation-mcp's `describe_frame`, `describe_component` and `write_component`, which
   `chart` and `describe` call: every `Refusal(error=...)` its source builds, and the
   registry's codes for the platform routes it calls, which it passes through;
@@ -31,7 +30,7 @@ import json
 import logging
 import re
 from collections import Counter
-from collections.abc import Awaitable, Callable, Collection, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from pathlib import Path
 from types import MappingProxyType
 from typing import Any
@@ -176,11 +175,11 @@ def _presentation_codes() -> set[str]:
     )
 
 
-def _emitted(runner_codes: Collection[str] = ()) -> dict[str, set[str]]:
+def _emitted() -> dict[str, set[str]]:
     """Every code each child tool behind a public tool can refuse with."""
     executor = _executor_codes()
     data = {str(code) for code in DataCode} | executor
-    analysis = {str(code) for code in AnalysisCode} | set(runner_codes) | executor
+    analysis = {str(code) for code in AnalysisCode} | executor
     presentation = _presentation_codes() | executor
     return {
         **dict.fromkeys(DATA_TOOLS, data),
@@ -284,9 +283,9 @@ def test_the_enumeration_reads_every_source() -> None:
     emitted = _emitted()
 
     assert {"capability_unavailable", "request_invalid", "internal_error"} <= emitted["rank"]
-    assert {"write_refused", "transient_unavailable", "frame_ref_incomplete"} <= emitted[
-        "write_component"
-    ]
+    # One code that only each source gives: presentation-mcp's own refusals, the registry's
+    # for every platform route, and the contract of the `/v2` routes it calls.
+    assert {"frame_ref_incomplete", "timeout", "binding_invalid"} <= emitted["write_component"]
     assert "skill_not_found" in emitted["get_skill"]
 
 
@@ -976,7 +975,6 @@ _REPLACED = {
     ("write_component", "precondition_required"): ("internal_error", _FOR_GOOD),
     ("write_component", "write_refused"): ("forbidden", _FOR_GOOD),
     ("write_component", "subject_inactive"): ("forbidden", _FOR_GOOD),
-    ("rank", "verify_not_permitted"): ("forbidden", _FOR_GOOD),
     ("rank", "version_replaced"): ("snapshot_revoked", _CALLERS),
     ("write_component", "version_replaced"): ("snapshot_revoked", _CALLERS),
     ("write_component", "unsupported_schema_version"): ("release_mismatch", _CALLERS),
@@ -991,11 +989,6 @@ _REPLACED = {
     ("rank", "share_part_outside"): ("op_spec_invalid", _CALLERS),
     ("rank", "calculation_too_long"): ("op_spec_invalid", _CALLERS),
     ("rank", "excluded_by_registry"): ("definition_not_servable", _CALLERS),
-    ("rank", "members_not_held"): ("definition_not_servable", _CALLERS),
-    ("rank", "snapshot_not_found"): ("frame_not_held", _CALLERS),
-    ("rank", "spec_not_found"): ("frame_not_held", _CALLERS),
-    ("chart_window", "snapshot_not_found"): ("frame_not_held", _CALLERS),
-    ("chart_window", "spec_not_found"): ("frame_not_held", _CALLERS),
 }
 
 

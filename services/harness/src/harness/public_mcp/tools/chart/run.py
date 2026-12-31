@@ -91,11 +91,8 @@ read as Studio reads it (`RollingCards.window`), only where the closed-window ru
 write, and a card stating a relative period on data defined to end at a stated year refuses.
 When no stored object states the window, the call fails closed, to correct by stating the
 window's years or by fetching the data again (`_window_unread`): `frame_unavailable` when
-nothing was found, `frame_integrity_failed` when an object failed its check,
-`recipe_not_found` for a derived frame dfo-apis holds no recipe of, and dfo-apis' own code
-for one it did not serve (`artifact_expired`, `snapshot_not_found`, `snapshot_revoked`,
-`spec_not_found`, `recipe_frozen`), which its row can replace (`Row.sends`), with
-`internal_error` for any other code. An unreachable store or a slow read refuses
+nothing was found, and `frame_integrity_failed` when an object failed its check. An
+unreachable store or a slow read refuses
 `service_unavailable` to repeat, and the read goes on so the retry finds its answer. The
 differences from Studio are two, both in placement: a headline a chart draws asks for its
 change, which a stat card Studio's `make_charts` draws does not, and `/mcp` reads a frame's recipe
@@ -189,7 +186,6 @@ from harness.cards.charts.revise import (
     BAR_ORDER,
     change_refused,
     new_headline_change,
-    pointer_root,
     stored_compare,
 )
 from harness.cards.charts.rows import (
@@ -237,7 +233,6 @@ from harness.public_mcp.ops.executor import OpExecutor, OpHandler, OpResult, OpW
 from harness.public_mcp.ops.refusals import (
     CHART_WINDOW,
     LISTED_MOST,
-    WINDOW_UNREAD_CODES,
     ChildRefusal,
     narrowed,
 )
@@ -555,11 +550,10 @@ class _RecordRefusedError(Exception):
 def _window_unread(unread: WindowUnread) -> Exception:
     """The refusal of a write whose frame's window is unknown or unread
     (`RollingCards.window`). `service_unavailable` repeats after `WINDOW_RETRY_S`.
-    Every other code is corrected the way that always works, by stating the window's
+    The other codes are corrected the way that always works, by stating the window's
     years (`fix.argument` is `window`), which needs no stored object, under
-    `chart_window`'s rows; a code dfo-apis gave outside `WINDOW_UNREAD_CODES` refuses
-    `internal_error`, since the same call fails the same way."""
-    code, frame = unread.code, frame_pair(unread.frame)
+    `chart_window`'s rows."""
+    code = unread.code
     if code == "service_unavailable":
         envelope = {
             "code": code,
@@ -568,18 +562,6 @@ def _window_unread(unread: WindowUnread) -> Exception:
             "fix": {},
         }
         child = narrowed(WRITE, envelope, upstream_code=None)
-        return ChildRefusedError(OpResult(op=WRITE, content=[], child=child))
-    if code not in WINDOW_UNREAD_CODES | {
-        "frame_unavailable",
-        "frame_integrity_failed",
-        "recipe_not_found",
-    }:
-        logger.error("dfo-apis did not serve %s: unknown code %r", frame, code)
-        child = narrowed(
-            WRITE,
-            {"code": "internal_error", "retry_mode": RetryMode.DO_NOT_RETRY.value, "fix": {}},
-            upstream_code=None,
-        )
         return ChildRefusedError(OpResult(op=WRITE, content=[], child=child))
     envelope = {"code": code, "retry_mode": RetryMode.CORRECT_AND_RETRY.value, "fix": {}}
     child = narrowed(CHART_WINDOW, envelope, upstream_code=None)
@@ -902,7 +884,7 @@ def _refuses_change(drawn: Drawn, refusal: ChildRefusal | None) -> bool:
         and drawn.unchanged_intent is not None
         and change_refused(
             code=refusal.code,
-            pointer_root=pointer_root(refusal.diagnostics.get("pointer")),
+            pointer=refusal.diagnostics.get("pointer"),
             window=drawn.intent.get("window"),
         )
     )
