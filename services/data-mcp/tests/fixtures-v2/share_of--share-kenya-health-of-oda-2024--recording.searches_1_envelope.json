@@ -409,10 +409,12 @@
       "warnings": [
         {
           "code": "sums_components",
+          "detail": "Each figure adds up several published series.",
           "severity": "info"
         },
         {
           "code": "loose_match",
+          "detail": "The question matches net disbursements (bilateral flows) only loosely. Check it is the one meant.",
           "params": {
             "label": "net disbursements (bilateral flows)"
           },

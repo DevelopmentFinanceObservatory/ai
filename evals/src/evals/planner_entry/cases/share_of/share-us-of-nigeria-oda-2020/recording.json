@@ -8,8 +8,8 @@
     "41f4a42766ed094c",
     "561f2051447b3575",
     "6922582e4e0b892e",
-    "b0ab0fc86c8b0231",
     "cf7642d12c369b54",
+    "d3b31aa566cbd4ad",
     "fd11d8d792c5a251"
   ],
   "dfo_apis_url": "http://127.0.0.1:58090",
@@ -163,8 +163,8 @@
               {
                 "active": true,
                 "available": true,
-                "axis": "provider",
-                "id": "provider:bilateral",
+                "axis": "flow_scope",
+                "id": "flow_scope:bilateral",
                 "label": "bilateral flows to countries and regions, without core contributions to multilateral agencies",
                 "relation": "scope",
                 "settled_by": "assumed"
@@ -172,22 +172,22 @@
               {
                 "active": false,
                 "available": true,
-                "axis": "provider",
+                "axis": "flow_scope",
                 "edit": {
                   "base": "spec_9c37e048caae4dac4e3255c1221d177a",
                   "options": [
-                    "provider:inclusive"
+                    "flow_scope:inclusive"
                   ]
                 },
-                "id": "provider:inclusive",
+                "id": "flow_scope:inclusive",
                 "label": "net bilateral plus imputed multilateral as published, by convention",
                 "relation": "scope"
               },
               {
                 "active": false,
                 "available": false,
-                "axis": "provider",
-                "id": "provider:contributions",
+                "axis": "flow_scope",
+                "id": "flow_scope:contributions",
                 "label": "total ODA, including core contributions to multilateral agencies",
                 "params": {
                   "why": "destination_bilateral"
@@ -17051,8 +17051,8 @@
   "task": "share-us-of-nigeria-oda-2020",
   "translation": {
     "answers": [
-      "e0818216270e95df",
-      "f60f5a0de39ebf4d"
+      "7c1a1e257d2ef38d",
+      "e0818216270e95df"
     ],
     "resolved": {}
   }

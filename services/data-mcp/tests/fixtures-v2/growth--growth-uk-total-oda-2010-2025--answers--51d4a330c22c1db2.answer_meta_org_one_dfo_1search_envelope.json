@@ -336,6 +336,7 @@
       "warnings": [
         {
           "code": "splices_components",
+          "detail": "The figures join several published series, each for years of its own.",
           "severity": "info"
         }
       ]

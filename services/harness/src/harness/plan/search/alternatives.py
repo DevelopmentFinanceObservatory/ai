@@ -1,7 +1,7 @@
 """Reads a `/v2` part's scope alternatives: how the part was counted on each rule axis.
 
 A route 4 part lists every option of each rule axis it offers (sector, region, measure
-basis, provider, donor, recipient) as an `AlternativeScope` alternative: the option's
+basis, flow_scope, donor, recipient) as an `AlternativeScope` alternative: the option's
 `id`, its `label`, whether it is `active`, and on the active one what settled it
 (`settled_by`) and the `concept` an entry made for one settled it for. An option that
 cannot serve has `available` false with its `reason` and the reason's `params`; a
@@ -32,6 +32,7 @@ from pydantic import Field
 from harness.plan.search.answer import ANSWER_ENTRY_KEY
 from harness.plan.search.groups import mapping, sequence, text
 from harness.plan.search.scope_choices import (
+    PROVIDER_AXIS,
     ProviderScope,
     StatedDrop,
     WholeAxis,
@@ -41,7 +42,7 @@ from harness.plan.search.scope_choices import (
 from harness.plan.terms.records import OptionStatus, StrictModel
 
 # The axes whose options a part lists whole, each option under an id the same on every part.
-RULE_AXES = ("sector", "region", "measure_basis", "provider", "donor", "recipient")
+RULE_AXES = ("sector", "region", "measure_basis", "flow_scope", "donor", "recipient")
 
 # What settled the active option of a rule axis: the question's words or a switch
 # (`asked`), an entry carried from an earlier turn (`carried`), the axis's default rule
@@ -82,10 +83,10 @@ class ScopeAlternative(StrictModel):
     @property
     def provider_scope(self) -> ProviderScope | None:
         """Whose spending the option counts, the scope its id names on the provider
-        axis (`provider:inclusive`); `None` off that axis or for a scope this release
+        axis (`flow_scope:inclusive`); `None` off that axis or for a scope this release
         does not read."""
         axis, _, value = self.id.partition(":")
-        if axis != "provider":
+        if axis != PROVIDER_AXIS:
             return None
         return next((scope for scope in get_args(ProviderScope) if scope == value), None)
 

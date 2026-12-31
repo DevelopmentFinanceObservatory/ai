@@ -4,8 +4,8 @@
   "Show G7 aid to Africa as a share of G7 aid to all developing countries each year from 1970 to 2024, including imputed multilateral aid.": {
    "entries": [
     {
-     "axis": "provider",
-     "option_id": "provider:inclusive",
+     "axis": "flow_scope",
+     "option_id": "flow_scope:inclusive",
      "origin": {
       "kind": "text",
       "text": "including imputed multilateral",
@@ -16,15 +16,15 @@
    ],
    "total": false,
    "mentions": [
-    "provider:inclusive"
+    "flow_scope:inclusive"
    ],
    "sums_providers": false
   },
   "Show G7 aid to Africa as a share of G7 aid to all developing countries each year from 1970 to 2024, including imputed multilateral aid.\n(then: Start in 1980.)": {
    "entries": [
     {
-     "axis": "provider",
-     "option_id": "provider:inclusive",
+     "axis": "flow_scope",
+     "option_id": "flow_scope:inclusive",
      "origin": {
       "kind": "text",
       "text": "including imputed multilateral",
@@ -35,15 +35,15 @@
    ],
    "total": false,
    "mentions": [
-    "provider:inclusive"
+    "flow_scope:inclusive"
    ],
    "sums_providers": false
   },
   "What share of G7 ODA is bilateral?": {
    "entries": [
     {
-     "axis": "provider",
-     "option_id": "provider:bilateral",
+     "axis": "flow_scope",
+     "option_id": "flow_scope:bilateral",
      "origin": {
       "kind": "text",
       "text": "bilateral",
@@ -54,15 +54,15 @@
    ],
    "total": false,
    "mentions": [
-    "provider:bilateral"
+    "flow_scope:bilateral"
    ],
    "sums_providers": false
   },
   "US bilateral aid to Kenya as a share of total US ODA": {
    "entries": [
     {
-     "axis": "provider",
-     "option_id": "provider:bilateral",
+     "axis": "flow_scope",
+     "option_id": "flow_scope:bilateral",
      "origin": {
       "kind": "text",
       "text": "bilateral",
@@ -73,15 +73,15 @@
    ],
    "total": true,
    "mentions": [
-    "provider:bilateral"
+    "flow_scope:bilateral"
    ],
    "sums_providers": false
   },
   "How much bilateral aid does France give to Mali, and what is France's total ODA?": {
    "entries": [
     {
-     "axis": "provider",
-     "option_id": "provider:bilateral",
+     "axis": "flow_scope",
+     "option_id": "flow_scope:bilateral",
      "origin": {
       "kind": "text",
       "text": "bilateral",
@@ -92,15 +92,15 @@
    ],
    "total": true,
    "mentions": [
-    "provider:bilateral"
+    "flow_scope:bilateral"
    ],
    "sums_providers": false
   },
   "What share of US ODA goes to multilaterals?": {
    "entries": [
     {
-     "axis": "provider",
-     "option_id": "provider:multilateral",
+     "axis": "flow_scope",
+     "option_id": "flow_scope:multilateral",
      "origin": {
       "kind": "text",
       "text": "to multilaterals",
@@ -111,15 +111,15 @@
    ],
    "total": false,
    "mentions": [
-    "provider:multilateral"
+    "flow_scope:multilateral"
    ],
    "sums_providers": false
   },
   "Germany's bilateral ODA as a share of its GNI": {
    "entries": [
     {
-     "axis": "provider",
-     "option_id": "provider:bilateral",
+     "axis": "flow_scope",
+     "option_id": "flow_scope:bilateral",
      "origin": {
       "kind": "text",
       "text": "bilateral",
@@ -130,7 +130,7 @@
    ],
    "total": false,
    "mentions": [
-    "provider:bilateral"
+    "flow_scope:bilateral"
    ],
    "sums_providers": false
   },
@@ -138,8 +138,8 @@
    "entries": [],
    "total": false,
    "mentions": [
-    "provider:bilateral",
-    "provider:inclusive"
+    "flow_scope:bilateral",
+    "flow_scope:inclusive"
    ],
    "sums_providers": false
   },
@@ -147,8 +147,8 @@
    "entries": [],
    "total": true,
    "mentions": [
-    "provider:bilateral",
-    "provider:inclusive"
+    "flow_scope:bilateral",
+    "flow_scope:inclusive"
    ],
    "sums_providers": false
   },
@@ -161,8 +161,8 @@
   "How much do African countries owe to bilateral creditors?": {
    "entries": [
     {
-     "axis": "provider",
-     "option_id": "provider:bilateral",
+     "axis": "flow_scope",
+     "option_id": "flow_scope:bilateral",
      "origin": {
       "kind": "text",
       "text": "bilateral",
@@ -173,7 +173,7 @@
    ],
    "total": false,
    "mentions": [
-    "provider:bilateral"
+    "flow_scope:bilateral"
    ],
    "sums_providers": false
   },
@@ -231,8 +231,8 @@
      }
     },
     {
-     "axis": "provider",
-     "option_id": "provider:inclusive",
+     "axis": "flow_scope",
+     "option_id": "flow_scope:inclusive",
      "origin": {
       "kind": "text",
       "text": "including imputed multilateral",
@@ -243,15 +243,15 @@
    ],
    "total": false,
    "mentions": [
-    "provider:inclusive"
+    "flow_scope:inclusive"
    ],
    "sums_providers": false
   },
   "official development assistance including imputed multilateral aid": {
    "entries": [
     {
-     "axis": "provider",
-     "option_id": "provider:inclusive",
+     "axis": "flow_scope",
+     "option_id": "flow_scope:inclusive",
      "origin": {
       "kind": "text",
       "text": "including imputed multilateral",
@@ -262,15 +262,15 @@
    ],
    "total": false,
    "mentions": [
-    "provider:inclusive"
+    "flow_scope:inclusive"
    ],
    "sums_providers": false
   },
   "total aid including imputed multilateral aid": {
    "entries": [
     {
-     "axis": "provider",
-     "option_id": "provider:inclusive",
+     "axis": "flow_scope",
+     "option_id": "flow_scope:inclusive",
      "origin": {
       "kind": "text",
       "text": "including imputed multilateral",
@@ -281,15 +281,15 @@
    ],
    "total": true,
    "mentions": [
-    "provider:inclusive"
+    "flow_scope:inclusive"
    ],
    "sums_providers": false
   },
   "bilateral ODA": {
    "entries": [
     {
-     "axis": "provider",
-     "option_id": "provider:bilateral",
+     "axis": "flow_scope",
+     "option_id": "flow_scope:bilateral",
      "origin": {
       "kind": "text",
       "text": "bilateral",
@@ -300,15 +300,15 @@
    ],
    "total": false,
    "mentions": [
-    "provider:bilateral"
+    "flow_scope:bilateral"
    ],
    "sums_providers": false
   },
   "bilateral aid": {
    "entries": [
     {
-     "axis": "provider",
-     "option_id": "provider:bilateral",
+     "axis": "flow_scope",
+     "option_id": "flow_scope:bilateral",
      "origin": {
       "kind": "text",
       "text": "bilateral",
@@ -319,7 +319,7 @@
    ],
    "total": false,
    "mentions": [
-    "provider:bilateral"
+    "flow_scope:bilateral"
    ],
    "sums_providers": false
   },
@@ -344,8 +344,8 @@
   "multilateral ODA": {
    "entries": [
     {
-     "axis": "provider",
-     "option_id": "provider:multilateral",
+     "axis": "flow_scope",
+     "option_id": "flow_scope:multilateral",
      "origin": {
       "kind": "text",
       "text": "multilateral ODA",
@@ -356,7 +356,7 @@
    ],
    "total": false,
    "mentions": [
-    "provider:multilateral"
+    "flow_scope:multilateral"
    ],
    "sums_providers": false
   },
@@ -375,8 +375,8 @@
   "US bilateral aid to Kenya as a share of US ODA": {
    "entries": [
     {
-     "axis": "provider",
-     "option_id": "provider:bilateral",
+     "axis": "flow_scope",
+     "option_id": "flow_scope:bilateral",
      "origin": {
       "kind": "text",
       "text": "bilateral",
@@ -387,7 +387,7 @@
    ],
    "total": false,
    "mentions": [
-    "provider:bilateral"
+    "flow_scope:bilateral"
    ],
    "sums_providers": false
   },
@@ -400,8 +400,8 @@
   "US bilateral plus multilateral ODA": {
    "entries": [
     {
-     "axis": "provider",
-     "option_id": "provider:inclusive",
+     "axis": "flow_scope",
+     "option_id": "flow_scope:inclusive",
      "origin": {
       "kind": "text",
       "text": "bilateral plus multilateral",
@@ -412,15 +412,15 @@
    ],
    "total": false,
    "mentions": [
-    "provider:inclusive"
+    "flow_scope:inclusive"
    ],
    "sums_providers": true
   },
   "What share of G7 total ODA, including imputed multilateral aid, goes to Africa?": {
    "entries": [
     {
-     "axis": "provider",
-     "option_id": "provider:inclusive",
+     "axis": "flow_scope",
+     "option_id": "flow_scope:inclusive",
      "origin": {
       "kind": "text",
       "text": "including imputed multilateral",
@@ -431,7 +431,7 @@
    ],
    "total": true,
    "mentions": [
-    "provider:inclusive"
+    "flow_scope:inclusive"
    ],
    "sums_providers": false
   },
@@ -444,8 +444,8 @@
   "ODA to Africa including imputed multilateral aid": {
    "entries": [
     {
-     "axis": "provider",
-     "option_id": "provider:inclusive",
+     "axis": "flow_scope",
+     "option_id": "flow_scope:inclusive",
      "origin": {
       "kind": "text",
       "text": "including imputed multilateral",
@@ -456,7 +456,7 @@
    ],
    "total": false,
    "mentions": [
-    "provider:inclusive"
+    "flow_scope:inclusive"
    ],
    "sums_providers": false
   },
@@ -493,8 +493,8 @@
   "Actually, count it including imputed multilateral aid": {
    "entries": [
     {
-     "axis": "provider",
-     "option_id": "provider:inclusive",
+     "axis": "flow_scope",
+     "option_id": "flow_scope:inclusive",
      "origin": {
       "kind": "text",
       "text": "including imputed multilateral",
@@ -505,7 +505,7 @@
    ],
    "total": false,
    "mentions": [
-    "provider:inclusive"
+    "flow_scope:inclusive"
    ],
    "sums_providers": false
   },
@@ -513,8 +513,8 @@
    "entries": [],
    "total": false,
    "mentions": [
-    "provider:inclusive",
-    "provider:bilateral"
+    "flow_scope:inclusive",
+    "flow_scope:bilateral"
    ],
    "sums_providers": false
   },
@@ -539,8 +539,8 @@
    ],
    "total": false,
    "mentions": [
-    "provider:bilateral",
-    "provider:inclusive"
+    "flow_scope:bilateral",
+    "flow_scope:inclusive"
    ],
    "sums_providers": false
   },
@@ -548,16 +548,16 @@
    "entries": [],
    "total": false,
    "mentions": [
-    "provider:bilateral",
-    "provider:multilateral"
+    "flow_scope:bilateral",
+    "flow_scope:multilateral"
    ],
    "sums_providers": false
   },
   "G7 bilateral plus multilateral ODA": {
    "entries": [
     {
-     "axis": "provider",
-     "option_id": "provider:inclusive",
+     "axis": "flow_scope",
+     "option_id": "flow_scope:inclusive",
      "origin": {
       "kind": "text",
       "text": "bilateral plus multilateral",
@@ -568,7 +568,7 @@
    ],
    "total": false,
    "mentions": [
-    "provider:inclusive"
+    "flow_scope:inclusive"
    ],
    "sums_providers": true
   }

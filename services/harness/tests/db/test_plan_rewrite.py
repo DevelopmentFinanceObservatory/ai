@@ -36,6 +36,7 @@ from harness.db.plan_rewrite import (
     Mode,
     Targets,
 )
+from harness.db.version_1 import scope_names
 from harness.graph.nodes.execute import REAPPROVE_NOTE, _not_run
 from harness.pipeline.execution.ledger import (
     idempotency_key,
@@ -184,6 +185,36 @@ async def test_at_this_release_nothing_moves_and_every_byte_stays(
         assert summary["runs_without_submission"] == 1
         assert summary["legacy_shapes"]["run_plans.plan"] > 0
     assert await plan_snapshot(pg_engine) == before
+
+
+async def test_a_plan_naming_the_version_1_scope_axis_is_read_and_left_as_stored(
+    pg_engine: AsyncEngine, clock: StoreClock
+) -> None:
+    seeded = await seed(pg_engine, clock, "conversation-1")
+    stored = [entry["plan"] for entry in CORPUS if scope_names(entry["plan"]) != entry["plan"]]
+    assert stored
+    async with pg_engine.begin() as conn:
+        for plan in stored:
+            await store_plan_on(conn, seeded.pk, legacy_revision(plan), json.dumps(plan))
+        record = (await conn.execute(text("SELECT record FROM runs"))).scalar_one()
+    before = await plan_snapshot(pg_engine)
+
+    status, summary, _ = await run_rewrite(pg_engine, Mode.APPLY)
+
+    counts = ("unreadable", "model_drift", "revisions_moving")
+    assert (status, *(summary[name] for name in counts)) == (0, 0, 0, 0)
+    assert await plan_snapshot(pg_engine) == before
+    for plan in stored:
+        submission = {
+            "revision": legacy_revision(plan),
+            "workflow": plan["workflow"],
+            "requirements": [r for r in plan["evidence_requirements"] if r["kind"] == "dataset"],
+        }
+        found = plan_rewrite.Analysis()
+        read = plan_rewrite.read_run(found, (1,), record, submission, request=False)
+        assert read is not None, found.details
+        _, (stored_digest, live_digest), _ = read
+        assert stored_digest == live_digest
 
 
 async def test_a_plan_the_live_model_hashes_otherwise_is_drift_and_left_whole(

@@ -2882,7 +2882,7 @@ def _user_settled_rewrites(
 # Why the planner moved an input's choice on each axis it aligns (`aligned_bases`).
 _ALIGNED_REASONS: dict[str, str] = {
     "measure_basis": "so that every input of the calculation is on one basis",
-    "provider": "so that every input of the calculation counts the same spending",
+    "flow_scope": "so that every input of the calculation counts the same spending",
 }
 
 # The rationale of a scope decision Search's default settled. The planner
@@ -2896,7 +2896,7 @@ _SCOPE_QUESTIONS: dict[str, str] = {
     "sector": "Which sector codes the figures count.",
     "region": "Which places the region's figures count.",
     "measure_basis": "Which basis the figures are measured on.",
-    "provider": "Whose spending the figures count.",
+    "flow_scope": "Whose spending the figures count.",
 }
 
 
@@ -3709,7 +3709,7 @@ def _whole_decisions(
 # What a whole and its part can count alike, by the axis the whole widens
 # (`DatasetWhole.axis`), besides the providers (`_whole_shares`).
 _WHOLE_ALIKE: Mapping[str, tuple[str, ...]] = {
-    "provider": ("donors", "recipients", "sectors", "measure basis"),
+    "flow_scope": ("donors", "recipients", "sectors", "measure basis"),
     "donor": ("recipients", "sectors", "measure basis"),
     "recipient": ("donors", "sectors", "measure basis"),
 }

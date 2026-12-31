@@ -115,29 +115,29 @@
             "limit": null
           },
           "scope": {
-            "choice_id": "spec_4f3df621f84d9af58b0563b36c16c6e3:provider",
-            "axis": "provider",
+            "choice_id": "spec_4f3df621f84d9af58b0563b36c16c6e3:flow_scope",
+            "axis": "flow_scope",
             "options": [
               {
-                "option_id": "provider:bilateral",
+                "option_id": "flow_scope:bilateral",
                 "status": "available",
                 "years": null,
                 "code": null
               },
               {
-                "option_id": "provider:inclusive",
+                "option_id": "flow_scope:inclusive",
                 "status": "unavailable",
                 "years": null,
                 "code": "contributions_counted"
               },
               {
-                "option_id": "provider:contributions",
+                "option_id": "flow_scope:contributions",
                 "status": "available",
                 "years": null,
                 "code": null
               },
               {
-                "option_id": "provider:multilateral",
+                "option_id": "flow_scope:multilateral",
                 "status": "available",
                 "years": null,
                 "code": null
@@ -245,29 +245,29 @@
             "limit": null
           },
           "scope": {
-            "choice_id": "spec_66666666666666666666666666666666:provider",
-            "axis": "provider",
+            "choice_id": "spec_66666666666666666666666666666666:flow_scope",
+            "axis": "flow_scope",
             "options": [
               {
-                "option_id": "provider:bilateral",
+                "option_id": "flow_scope:bilateral",
                 "status": "available",
                 "years": null,
                 "code": null
               },
               {
-                "option_id": "provider:inclusive",
+                "option_id": "flow_scope:inclusive",
                 "status": "unavailable",
                 "years": null,
                 "code": "contributions_counted"
               },
               {
-                "option_id": "provider:contributions",
+                "option_id": "flow_scope:contributions",
                 "status": "available",
                 "years": null,
                 "code": null
               },
               {
-                "option_id": "provider:multilateral",
+                "option_id": "flow_scope:multilateral",
                 "status": "available",
                 "years": null,
                 "code": null
@@ -382,7 +382,7 @@
       {
         "origin": "spec_88775d27aa3a36534fa154230512daba",
         "option_ids": [
-          "provider:multilateral"
+          "flow_scope:multilateral"
         ],
         "spec_id": "spec_67beb4daa2a4eacbd5f8d29ace026064",
         "digest": {},
@@ -390,5 +390,5 @@
       }
     ]
   },
-  "revision": "82b13efa2c45a5d53eac3dd1f27c8d54d637dd8bca7ce47adf5ca6c019847eb4"
+  "revision": "66e1629928ad8588075e563cb15e8da28c2e1cf340463b030f646e6d9597c952"
 }

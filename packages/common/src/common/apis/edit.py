@@ -57,12 +57,12 @@ type ClearPath = (
     | Annotated[str, StringConstraints(pattern=_ROLE_CLEAR)]
 )
 
-# A scope option id route 4 offers, such as `provider:inclusive`.
+# A scope option id route 4 offers, such as `flow_scope:inclusive`.
 type ScopeOption = Annotated[
     str,
     StringConstraints(
         max_length=128,
-        pattern=r"^(sector|region|measure_basis|provider|donor|recipient):[A-Za-z0-9_+]+$",
+        pattern=r"^(sector|region|measure_basis|flow_scope|donor|recipient):[A-Za-z0-9_+]+$",
     ),
 ]
 

@@ -302,18 +302,15 @@ class Route5Wholes:
         definition = self._definition_of(base)
         if part is None or definition is None:
             return _problem("dataset_unknown")
-        # Search names the axis of the streams a figure counts `provider`.
-        wire_axis = whole["axis"]
-        axis = "provider" if wire_axis == "flow_scope" else wire_axis
         arguments: dict[str, Any] = {
             "spec_id": base,
             "definition": definition,
             "options": active_options(part),
-            "whole": {**whole, "axis": axis},
+            "whole": dict(whole),
         }
         answer = await self.surface.call_tool(op="resolve_definition", arguments=arguments)
         if answer.is_error:
-            return _refused(base, wire_axis, answer.structured_content or {})
+            return _refused(base, whole["axis"], answer.structured_content or {})
         parts = ((answer.meta or {}).get(WHOLE_ANSWER_META_KEY) or {}).get("parts") or []
         if len(parts) != 1:
             # Search answering no one part says nothing of whether the part has a whole.
@@ -330,7 +327,7 @@ class Route5Wholes:
         held = self._known().get(base) or {}
         self.wholes[spec["spec_id"]] = _with_provider(spec, held, derived)
         return v2_contract.dataset_created(
-            spec["spec_id"], whole={**minted(spec, derived), "axis": wire_axis}
+            spec["spec_id"], whole={**minted(spec, derived), "axis": whole["axis"]}
         )
 
 
@@ -415,10 +412,10 @@ def _with_provider(
     provider = (derived.get("whole") or {}).get("provider")
     scope = (copied.get("resolved") or {}).get("scope_choices")
     choices = (scope or {}).get("choices") or []
-    if not isinstance(provider, str) or any(c["axis"] == "provider" for c in choices):
+    if not isinstance(provider, str) or any(c["axis"] == "flow_scope" for c in choices):
         return copied
     stated = ((part.get("resolved") or {}).get("scope_choices") or {}).get("choices") or ()
-    held = next((c for c in stated if c["axis"] == "provider"), None)
+    held = next((c for c in stated if c["axis"] == "flow_scope"), None)
     if held is None or scope is None:
         return copied
     scope["choices"] = [*choices, {**held, "active": provider, "provenance": "default"}]
@@ -432,7 +429,7 @@ def minted(block: Mapping[str, Any], derived: Mapping[str, Any]) -> dict[str, An
     side, and the side option a provider whole moved beside it."""
     axis = derived["axis"]
     option_id = derived["whole"]["option_id"]
-    if axis == "provider":
+    if axis == "flow_scope":
         label = _option_label(block, option_id) or option_id
     else:
         label = _set_label(block, WHOLE_COLUMNS[axis]) or f"every {axis}"
@@ -1074,7 +1071,7 @@ class Route5Edits:
                     400,
                     "request_invalid",
                     "fix",
-                    "An option id is <axis>:<value>, such as provider:inclusive.",
+                    "An option id is <axis>:<value>, such as flow_scope:inclusive.",
                     pointer=f"/options/{index}",
                 )
             alternative = offered.get(option)

@@ -1,7 +1,7 @@
 {
-  "approved_list_sha256": "7fc7705fa645a8aa3be703de883f6aa7a510923ec4a85b85482a74cf893c0993",
+  "approved_list_sha256": "39250d9dccec5e14397990e76affe1e4b7348b78cc95fbda961e1ea73b523902",
   "consumer": "ai",
-  "contract_sha256": "8f72a9930097474eaeb9afd33b4cec708f162c05d241e28509f588c831d4f9f8",
+  "contract_sha256": "d173431a1d78a425128590986c61da34067380d420081960b9118900d71e867e",
   "differences": {
     "aggregate--aggregate-average-gdp-ghana--recording.searches_0_envelope.json": [
       {
@@ -399,6 +399,11 @@
         "entry": "part_sentence_closes_with_its_clauses",
         "name": "ResolvedSpec.rendered_sentence",
         "part": 0
+      },
+      {
+        "entry": "undeclared_warnings_left_out",
+        "name": "Warning.message",
+        "part": 0
       }
     ],
     "aggregate--aggregate-peak-year-oda-kenya--answers--6151c715dd78c63e.answer_meta_org_one_dfo_1search_envelope.json": [
@@ -644,6 +649,11 @@
         "entry": "tokens_per_part",
         "name": "SentenceToken.text",
         "part": null
+      },
+      {
+        "entry": "undeclared_warnings_left_out",
+        "name": "Warning.message",
+        "part": 1
       }
     ],
     "comparison--comparison-debt-stock-gdp-ghana--answers--b200ce2423803781.answer_meta_org_one_dfo_1search_envelope.json": [
@@ -662,6 +672,11 @@
       {
         "entry": "part_sentence_closes_with_its_clauses",
         "name": "ResolvedSpec.rendered_sentence",
+        "part": 0
+      },
+      {
+        "entry": "undeclared_warnings_left_out",
+        "name": "Warning.message",
         "part": 0
       }
     ],
@@ -685,6 +700,11 @@
         "entry": "tokens_per_part",
         "name": "SentenceToken.text",
         "part": null
+      },
+      {
+        "entry": "undeclared_warnings_left_out",
+        "name": "Warning.message",
+        "part": 0
       }
     ],
     "comparison--comparison-oda-kenya-uganda--recording.searches_0_envelope.json": [
@@ -737,6 +757,11 @@
       {
         "entry": "part_sentence_closes_with_its_clauses",
         "name": "ResolvedSpec.rendered_sentence",
+        "part": 0
+      },
+      {
+        "entry": "undeclared_warnings_left_out",
+        "name": "Warning.message",
         "part": 0
       }
     ],
@@ -882,6 +907,11 @@
         "entry": "part_sentence_closes_with_its_clauses",
         "name": "ResolvedSpec.rendered_sentence",
         "part": 0
+      },
+      {
+        "entry": "undeclared_warnings_left_out",
+        "name": "Warning.message",
+        "part": 0
       }
     ],
     "growth--growth-absolute-debt-zambia--recording.searches_0_envelope.json": [
@@ -893,6 +923,11 @@
       {
         "entry": "part_sentence_closes_with_its_clauses",
         "name": "ResolvedSpec.rendered_sentence",
+        "part": 0
+      },
+      {
+        "entry": "undeclared_warnings_left_out",
+        "name": "Warning.message",
         "part": 0
       }
     ],
@@ -940,6 +975,11 @@
         "entry": "scope_active_on_digest",
         "name": "ScopeChoice.active",
         "part": 0
+      },
+      {
+        "entry": "scope_axis_public_name",
+        "name": "ScopeChoice.axis",
+        "part": 0
       }
     ],
     "growth--growth-dac-countries-cut-oda-2020-2024--recording.searches_1_envelope.json": [
@@ -986,12 +1026,22 @@
         "entry": "scope_active_on_digest",
         "name": "ScopeChoice.active",
         "part": 0
+      },
+      {
+        "entry": "scope_axis_public_name",
+        "name": "ScopeChoice.axis",
+        "part": 0
       }
     ],
     "growth--growth-dac-countries-cut-oda-2024-2025--recording.searches_1_envelope.json": [
       {
         "entry": "places_counts_recipients_or_places",
         "name": "BreadthDim.label",
+        "part": 0
+      },
+      {
+        "entry": "undeclared_warnings_left_out",
+        "name": "Warning.message",
         "part": 0
       }
     ],
@@ -1106,6 +1156,16 @@
         "entry": "scope_active_on_digest",
         "name": "ScopeChoice.active",
         "part": 0
+      },
+      {
+        "entry": "scope_axis_public_name",
+        "name": "ScopeChoice.axis",
+        "part": 0
+      },
+      {
+        "entry": "undeclared_warnings_left_out",
+        "name": "Warning.message",
+        "part": 0
       }
     ],
     "join--join-gdp-debt-service-ghana--answers--57d03ff61f8b85b4.answer_meta_org_one_dfo_1search_envelope.json": [
@@ -1198,6 +1258,11 @@
         "entry": "tokens_per_part",
         "name": "SentenceToken.text",
         "part": null
+      },
+      {
+        "entry": "undeclared_warnings_left_out",
+        "name": "Warning.message",
+        "part": 0
       }
     ],
     "join--join-malaria-domestic-and-aid-kenya--recording.searches_1_envelope.json": [
@@ -1209,6 +1274,11 @@
       {
         "entry": "part_sentence_closes_with_its_clauses",
         "name": "ResolvedSpec.rendered_sentence",
+        "part": 0
+      },
+      {
+        "entry": "undeclared_warnings_left_out",
+        "name": "Warning.message",
         "part": 0
       }
     ],
@@ -1709,6 +1779,11 @@
         "entry": "whole_total_names_the_edit",
         "name": "SentenceToken.text",
         "part": null
+      },
+      {
+        "entry": "undeclared_warnings_left_out",
+        "name": "Warning.message",
+        "part": 0
       }
     ],
     "quotient_of--quotient-oda-per-person-france--answers--3ab04eea619b4a39.answer_meta_org_one_dfo_1search_envelope.json": [
@@ -1882,6 +1957,16 @@
         "entry": "scope_active_on_digest",
         "name": "ScopeChoice.active",
         "part": 0
+      },
+      {
+        "entry": "scope_axis_public_name",
+        "name": "ScopeChoice.axis",
+        "part": 0
+      },
+      {
+        "entry": "undeclared_warnings_left_out",
+        "name": "Warning.message",
+        "part": 0
       }
     ],
     "rank--rank-dac-humanitarian-2023--answers--8cd5b2112e84af2c.answer_meta_org_one_dfo_1search_envelope.json": [
@@ -1940,6 +2025,16 @@
       {
         "entry": "scope_active_on_digest",
         "name": "ScopeChoice.active",
+        "part": 0
+      },
+      {
+        "entry": "scope_axis_public_name",
+        "name": "ScopeChoice.axis",
+        "part": 0
+      },
+      {
+        "entry": "undeclared_warnings_left_out",
+        "name": "Warning.message",
         "part": 0
       }
     ],
@@ -2035,6 +2130,11 @@
         "entry": "scope_active_on_digest",
         "name": "ScopeChoice.active",
         "part": 0
+      },
+      {
+        "entry": "scope_axis_public_name",
+        "name": "ScopeChoice.axis",
+        "part": 0
       }
     ],
     "rank--rank-france-oda-by-sector-2024--recording.searches_2_envelope.json": [
@@ -2061,6 +2161,11 @@
       {
         "entry": "scope_active_on_digest",
         "name": "ScopeChoice.active",
+        "part": 0
+      },
+      {
+        "entry": "scope_axis_public_name",
+        "name": "ScopeChoice.axis",
         "part": 0
       }
     ],
@@ -2113,6 +2218,11 @@
         "entry": "part_sentence_closes_with_its_clauses",
         "name": "ResolvedSpec.rendered_sentence",
         "part": 0
+      },
+      {
+        "entry": "undeclared_warnings_left_out",
+        "name": "Warning.message",
+        "part": 0
       }
     ],
     "rank--rank-top-donors-afghanistan-somalia-haiti-2020--recording.searches_0_envelope.json": [
@@ -2139,6 +2249,11 @@
       {
         "entry": "scope_active_on_digest",
         "name": "ScopeChoice.active",
+        "part": 0
+      },
+      {
+        "entry": "undeclared_warnings_left_out",
+        "name": "Warning.message",
         "part": 0
       }
     ],
@@ -2263,6 +2378,11 @@
         "entry": "scope_active_on_digest",
         "name": "ScopeChoice.active",
         "part": 0
+      },
+      {
+        "entry": "undeclared_warnings_left_out",
+        "name": "Warning.message",
+        "part": 0
       }
     ],
     "rank--rank-top-gdp-2022--answers--91218cbcb621c836.answer_meta_org_one_dfo_1search_envelope.json": [
@@ -2309,6 +2429,11 @@
         "entry": "scope_active_on_digest",
         "name": "ScopeChoice.active",
         "part": 0
+      },
+      {
+        "entry": "undeclared_warnings_left_out",
+        "name": "Warning.message",
+        "part": 0
       }
     ],
     "rank--rank-us-top-recipients-2023--recording.searches_0_envelope.json": [
@@ -2330,6 +2455,16 @@
       {
         "entry": "scope_active_on_digest",
         "name": "ScopeChoice.active",
+        "part": 0
+      },
+      {
+        "entry": "scope_axis_public_name",
+        "name": "ScopeChoice.axis",
+        "part": 0
+      },
+      {
+        "entry": "undeclared_warnings_left_out",
+        "name": "Warning.message",
         "part": 0
       }
     ],
@@ -2491,6 +2626,16 @@
         "part": 1
       },
       {
+        "entry": "scope_axis_public_name",
+        "name": "ScopeChoice.axis",
+        "part": 0
+      },
+      {
+        "entry": "scope_axis_public_name",
+        "name": "ScopeChoice.axis",
+        "part": 1
+      },
+      {
         "entry": "tokens_per_part",
         "name": "SentenceToken.text",
         "part": null
@@ -2521,6 +2666,16 @@
         "entry": "scope_active_on_digest",
         "name": "ScopeChoice.active",
         "part": 0
+      },
+      {
+        "entry": "scope_axis_public_name",
+        "name": "ScopeChoice.axis",
+        "part": 0
+      },
+      {
+        "entry": "undeclared_warnings_left_out",
+        "name": "Warning.message",
+        "part": 0
       }
     ],
     "share_of--share-g7-africa-of-g7-developing-inclusive--answers--cdf85e2bab0737f3.answer_meta_org_one_dfo_1search_envelope.json": [
@@ -2547,6 +2702,11 @@
       {
         "entry": "scope_active_on_digest",
         "name": "ScopeChoice.active",
+        "part": 0
+      },
+      {
+        "entry": "scope_axis_public_name",
+        "name": "ScopeChoice.axis",
         "part": 0
       }
     ],
@@ -2624,9 +2784,29 @@
         "part": 2
       },
       {
+        "entry": "scope_axis_public_name",
+        "name": "ScopeChoice.axis",
+        "part": 0
+      },
+      {
+        "entry": "scope_axis_public_name",
+        "name": "ScopeChoice.axis",
+        "part": 2
+      },
+      {
         "entry": "tokens_per_part",
         "name": "SentenceToken.text",
         "part": null
+      },
+      {
+        "entry": "undeclared_warnings_left_out",
+        "name": "Warning.message",
+        "part": 0
+      },
+      {
+        "entry": "undeclared_warnings_left_out",
+        "name": "Warning.message",
+        "part": 2
       }
     ],
     "share_of--share-g7-africa-of-g7-developing-inclusive--recording.searches_2_envelope.json": [
@@ -2646,9 +2826,19 @@
         "part": 0
       },
       {
+        "entry": "scope_axis_public_name",
+        "name": "ScopeChoice.axis",
+        "part": 0
+      },
+      {
         "entry": "tokens_per_part",
         "name": "SentenceToken.text",
         "part": null
+      },
+      {
+        "entry": "undeclared_warnings_left_out",
+        "name": "Warning.message",
+        "part": 0
       }
     ],
     "share_of--share-g7-africa-of-g7-developing-inclusive--recording.searches_3_envelope.json": [
@@ -2660,6 +2850,16 @@
       {
         "entry": "scope_active_on_digest",
         "name": "ScopeChoice.active",
+        "part": 0
+      },
+      {
+        "entry": "scope_axis_public_name",
+        "name": "ScopeChoice.axis",
+        "part": 0
+      },
+      {
+        "entry": "undeclared_warnings_left_out",
+        "name": "Warning.message",
         "part": 0
       }
     ],
@@ -2687,6 +2887,16 @@
       {
         "entry": "scope_active_on_digest",
         "name": "ScopeChoice.active",
+        "part": 2
+      },
+      {
+        "entry": "scope_axis_public_name",
+        "name": "ScopeChoice.axis",
+        "part": 0
+      },
+      {
+        "entry": "scope_axis_public_name",
+        "name": "ScopeChoice.axis",
         "part": 2
       },
       {
@@ -2727,9 +2937,19 @@
         "part": 0
       },
       {
+        "entry": "scope_axis_public_name",
+        "name": "ScopeChoice.axis",
+        "part": 0
+      },
+      {
         "entry": "tokens_per_part",
         "name": "SentenceToken.text",
         "part": null
+      },
+      {
+        "entry": "undeclared_warnings_left_out",
+        "name": "Warning.message",
+        "part": 0
       }
     ],
     "share_of--share-g7-africa-of-g7-developing-inclusive--recording.searches_6_envelope.json": [
@@ -2741,6 +2961,11 @@
       {
         "entry": "scope_active_on_digest",
         "name": "ScopeChoice.active",
+        "part": 0
+      },
+      {
+        "entry": "scope_axis_public_name",
+        "name": "ScopeChoice.axis",
         "part": 0
       }
     ],
@@ -2791,6 +3016,11 @@
         "entry": "scope_active_on_digest",
         "name": "ScopeChoice.active",
         "part": 0
+      },
+      {
+        "entry": "scope_axis_public_name",
+        "name": "ScopeChoice.axis",
+        "part": 0
       }
     ],
     "share_of--share-g7-africa-of-g7-total-aid--answers--967f28ddf2b8dd63.answer_meta_org_one_dfo_1search_envelope.json": [
@@ -2839,6 +3069,16 @@
       {
         "entry": "scope_active_on_digest",
         "name": "ScopeChoice.active",
+        "part": 0
+      },
+      {
+        "entry": "scope_axis_public_name",
+        "name": "ScopeChoice.axis",
+        "part": 0
+      },
+      {
+        "entry": "undeclared_warnings_left_out",
+        "name": "Warning.message",
         "part": 0
       }
     ],
@@ -2999,6 +3239,16 @@
         "entry": "scope_active_on_digest",
         "name": "ScopeChoice.active",
         "part": 0
+      },
+      {
+        "entry": "scope_axis_public_name",
+        "name": "ScopeChoice.axis",
+        "part": 0
+      },
+      {
+        "entry": "undeclared_warnings_left_out",
+        "name": "Warning.message",
+        "part": 0
       }
     ],
     "share_of--share-kenya-health-of-oda-2024--recording.searches_1_envelope.json": [
@@ -3068,6 +3318,11 @@
         "entry": "scope_active_on_digest",
         "name": "ScopeChoice.active",
         "part": 0
+      },
+      {
+        "entry": "scope_axis_public_name",
+        "name": "ScopeChoice.axis",
+        "part": 0
       }
     ],
     "share_of--share-nigeria-education-health-of-total-aid--answers--13e85799a5849097.answer_meta_org_one_dfo_1search_envelope.json": [
@@ -3079,6 +3334,11 @@
       {
         "entry": "scope_active_on_digest",
         "name": "ScopeChoice.active",
+        "part": 0
+      },
+      {
+        "entry": "scope_axis_public_name",
+        "name": "ScopeChoice.axis",
         "part": 0
       }
     ],
@@ -3107,6 +3367,11 @@
         "entry": "scope_active_on_digest",
         "name": "ScopeChoice.active",
         "part": 0
+      },
+      {
+        "entry": "undeclared_warnings_left_out",
+        "name": "Warning.message",
+        "part": 0
       }
     ],
     "share_of--share-nigeria-education-health-of-total-aid--answers--c17073dc5a915eea.answer_meta_org_one_dfo_1search_envelope.json": [
@@ -3128,6 +3393,16 @@
       {
         "entry": "scope_active_on_digest",
         "name": "ScopeChoice.active",
+        "part": 0
+      },
+      {
+        "entry": "scope_axis_public_name",
+        "name": "ScopeChoice.axis",
+        "part": 0
+      },
+      {
+        "entry": "undeclared_warnings_left_out",
+        "name": "Warning.message",
         "part": 0
       }
     ],
@@ -3218,9 +3493,29 @@
         "part": 2
       },
       {
+        "entry": "scope_axis_public_name",
+        "name": "ScopeChoice.axis",
+        "part": 0
+      },
+      {
+        "entry": "scope_axis_public_name",
+        "name": "ScopeChoice.axis",
+        "part": 1
+      },
+      {
         "entry": "whole_total_names_the_edit",
         "name": "SentenceToken.text",
         "part": null
+      },
+      {
+        "entry": "undeclared_warnings_left_out",
+        "name": "Warning.message",
+        "part": 0
+      },
+      {
+        "entry": "undeclared_warnings_left_out",
+        "name": "Warning.message",
+        "part": 2
       }
     ],
     "share_of--share-nigeria-education-health-of-total-aid--recording.searches_1_envelope.json": [
@@ -3232,6 +3527,11 @@
       {
         "entry": "scope_active_on_digest",
         "name": "ScopeChoice.active",
+        "part": 0
+      },
+      {
+        "entry": "scope_axis_public_name",
+        "name": "ScopeChoice.axis",
         "part": 0
       }
     ],
@@ -3254,6 +3554,16 @@
       {
         "entry": "scope_active_on_digest",
         "name": "ScopeChoice.active",
+        "part": 0
+      },
+      {
+        "entry": "scope_axis_public_name",
+        "name": "ScopeChoice.axis",
+        "part": 0
+      },
+      {
+        "entry": "undeclared_warnings_left_out",
+        "name": "Warning.message",
         "part": 0
       }
     ],
@@ -3281,6 +3591,11 @@
       {
         "entry": "scope_active_on_digest",
         "name": "ScopeChoice.active",
+        "part": 0
+      },
+      {
+        "entry": "undeclared_warnings_left_out",
+        "name": "Warning.message",
         "part": 0
       }
     ],
@@ -3377,6 +3692,11 @@
       {
         "entry": "scope_active_on_digest",
         "name": "ScopeChoice.active",
+        "part": 0
+      },
+      {
+        "entry": "scope_axis_public_name",
+        "name": "ScopeChoice.axis",
         "part": 0
       }
     ],
@@ -3543,9 +3863,34 @@
         "part": 2
       },
       {
+        "entry": "scope_axis_public_name",
+        "name": "ScopeChoice.axis",
+        "part": 0
+      },
+      {
+        "entry": "scope_axis_public_name",
+        "name": "ScopeChoice.axis",
+        "part": 1
+      },
+      {
         "entry": "whole_total_names_the_edit",
         "name": "SentenceToken.text",
         "part": null
+      },
+      {
+        "entry": "undeclared_warnings_left_out",
+        "name": "Warning.message",
+        "part": 0
+      },
+      {
+        "entry": "undeclared_warnings_left_out",
+        "name": "Warning.message",
+        "part": 1
+      },
+      {
+        "entry": "undeclared_warnings_left_out",
+        "name": "Warning.message",
+        "part": 2
       }
     ],
     "share_of--share-two-donors-of-kenya-oda--answers--446bf851eef31c1c.answer_meta_org_one_dfo_1search_envelope.json": [
@@ -3623,6 +3968,11 @@
         "entry": "scope_active_on_digest",
         "name": "ScopeChoice.active",
         "part": 0
+      },
+      {
+        "entry": "scope_axis_public_name",
+        "name": "ScopeChoice.axis",
+        "part": 0
       }
     ],
     "share_of--share-uk-of-dac-total-oda-over-time--answers--9021d58f8bdbd47f.answer_meta_org_one_dfo_1search_envelope.json": [
@@ -3634,6 +3984,11 @@
       {
         "entry": "scope_active_on_digest",
         "name": "ScopeChoice.active",
+        "part": 0
+      },
+      {
+        "entry": "scope_axis_public_name",
+        "name": "ScopeChoice.axis",
         "part": 0
       }
     ],
@@ -3679,6 +4034,16 @@
         "entry": "scope_active_on_digest",
         "name": "ScopeChoice.active",
         "part": 0
+      },
+      {
+        "entry": "scope_axis_public_name",
+        "name": "ScopeChoice.axis",
+        "part": 0
+      },
+      {
+        "entry": "undeclared_warnings_left_out",
+        "name": "Warning.message",
+        "part": 0
       }
     ],
     "share_of--share-uk-of-dac-total-oda-over-time--recording.searches_1_envelope.json": [
@@ -3690,6 +4055,11 @@
       {
         "entry": "scope_active_on_digest",
         "name": "ScopeChoice.active",
+        "part": 0
+      },
+      {
+        "entry": "scope_axis_public_name",
+        "name": "ScopeChoice.axis",
         "part": 0
       }
     ],
@@ -3708,6 +4078,11 @@
         "entry": "scope_active_on_digest",
         "name": "ScopeChoice.active",
         "part": 0
+      },
+      {
+        "entry": "scope_axis_public_name",
+        "name": "ScopeChoice.axis",
+        "part": 0
       }
     ],
     "share_of--share-us-bilateral-of-us-oda-kenya-yearly-and-cumulative--answers--9d84be11d7ce8e86.answer_meta_org_one_dfo_1search_envelope.json": [
@@ -3715,12 +4090,32 @@
         "entry": "scope_active_on_digest",
         "name": "ScopeChoice.active",
         "part": 0
+      },
+      {
+        "entry": "scope_axis_public_name",
+        "name": "ScopeChoice.axis",
+        "part": 0
+      },
+      {
+        "entry": "undeclared_warnings_left_out",
+        "name": "Warning.message",
+        "part": 0
       }
     ],
     "share_of--share-us-bilateral-of-us-oda-kenya-yearly-and-cumulative--answers--fa21feeca4a498cb.answer_meta_org_one_dfo_1search_envelope.json": [
       {
         "entry": "scope_active_on_digest",
         "name": "ScopeChoice.active",
+        "part": 0
+      },
+      {
+        "entry": "scope_axis_public_name",
+        "name": "ScopeChoice.axis",
+        "part": 0
+      },
+      {
+        "entry": "undeclared_warnings_left_out",
+        "name": "Warning.message",
         "part": 0
       }
     ],
@@ -3766,9 +4161,29 @@
         "part": 1
       },
       {
+        "entry": "scope_axis_public_name",
+        "name": "ScopeChoice.axis",
+        "part": 0
+      },
+      {
+        "entry": "scope_axis_public_name",
+        "name": "ScopeChoice.axis",
+        "part": 1
+      },
+      {
         "entry": "tokens_per_part",
         "name": "SentenceToken.text",
         "part": null
+      },
+      {
+        "entry": "undeclared_warnings_left_out",
+        "name": "Warning.message",
+        "part": 0
+      },
+      {
+        "entry": "undeclared_warnings_left_out",
+        "name": "Warning.message",
+        "part": 1
       }
     ],
     "share_of--share-us-of-kenya-oda-scoped-pin--answers--058b0da7fadbe1f3.answer_meta_org_one_dfo_1search_envelope.json": [
@@ -3795,6 +4210,11 @@
       {
         "entry": "scope_active_on_digest",
         "name": "ScopeChoice.active",
+        "part": 0
+      },
+      {
+        "entry": "undeclared_warnings_left_out",
+        "name": "Warning.message",
         "part": 0
       }
     ],
@@ -3823,6 +4243,11 @@
         "entry": "scope_active_on_digest",
         "name": "ScopeChoice.active",
         "part": 0
+      },
+      {
+        "entry": "undeclared_warnings_left_out",
+        "name": "Warning.message",
+        "part": 0
       }
     ],
     "share_of--share-us-of-kenya-oda-scoped-pin--recording.searches_0_envelope.json": [
@@ -3844,6 +4269,11 @@
       {
         "entry": "scope_active_on_digest",
         "name": "ScopeChoice.active",
+        "part": 0
+      },
+      {
+        "entry": "scope_axis_public_name",
+        "name": "ScopeChoice.axis",
         "part": 0
       }
     ],
@@ -3914,6 +4344,11 @@
         "entry": "scope_active_on_digest",
         "name": "ScopeChoice.active",
         "part": 0
+      },
+      {
+        "entry": "scope_axis_public_name",
+        "name": "ScopeChoice.axis",
+        "part": 0
       }
     ],
     "share_of--share-us-of-nigeria-oda-2020--recording.searches_1_envelope.json": [
@@ -3940,6 +4375,11 @@
       {
         "entry": "scope_active_on_digest",
         "name": "ScopeChoice.active",
+        "part": 0
+      },
+      {
+        "entry": "undeclared_warnings_left_out",
+        "name": "Warning.message",
         "part": 0
       }
     ],
@@ -4225,12 +4665,13 @@
     "part_sentence_closes_with_its_clauses": "A definite part's sentence is its Spec's sentence, its heading, byline and coverage tokens, followed by the part's own departures and assumptions.",
     "places_counts_recipients_or_places": "coverage.places counts the recipients or places of the rows where the question names one, and is absent elsewhere; the breadth dimensions, counted per role, are route 7's.",
     "scope_active_on_digest": "The active scope choice is the active scope alternative on its axis, by label.",
+    "scope_axis_public_name": "v1's provider scope axis is flow_scope in v2, where provider is a role of a dataset.",
     "served_years_without_window": "v1 states served years only for a window the question asks; v2 states the years of every exact coverage.",
     "source_token_is_served_provenance": "Where the question names no source, the part's source tokens name the served facet's provenance alone; the upstream source is route 14's read.",
     "sources_at_the_cap": "Source options stop at the contract's six per axis: v1's first six, in v1's order.",
     "time_text_stated_where_v1_states": "The parsed time text is in the part's tokens where v1's sentence states it.",
     "tokens_per_part": "Tokens are per part, each part's heading and byline a stretch of the v1 sentence plan, a definite part closing with its own departures and assumptions, which a folded v1 plan states once, and a no_data part names its elected reading; the folded sentence is answer.sentence.",
-    "undeclared_warnings_left_out": "A v2 answer serves the warning codes the contract declares; served_warnings.DROPPED names each engine code it leaves out, with the reason.",
+    "undeclared_warnings_left_out": "A v2 answer serves the warning codes the contract declares; served_warnings.DROPPED names each engine code it leaves out, with the reason, and a warning of v2's own has a sentence v1 lacks.",
     "undeclared_warnings_on_surfaces": "A warning whose code the v2 contract does not declare appears only in v1.",
     "whole_total_names_the_edit": "A whole_total_read departure names the edit offered with it as the way to list each party, where v1 names open_roles, a member of the /api request."
   },
@@ -5025,14 +5466,7 @@
       }
     ],
     "share_of--share-g7-africa-of-g7-developing-inclusive--recording.searches_4_envelope.json": [
-      {
-        "digest": {
-          "v1_only": {},
-          "v2_only": {
-            "departure:carried_choice_not_applied": "gap_departures"
-          }
-        }
-      },
+      {},
       {
         "digest": {
           "v1_only": {
@@ -5041,37 +5475,18 @@
           "v2_only": {}
         }
       },
-      {
-        "digest": {
-          "v1_only": {},
-          "v2_only": {
-            "departure:carried_choice_not_applied": "gap_departures"
-          }
-        }
-      }
+      {}
     ],
     "share_of--share-g7-africa-of-g7-developing-inclusive--recording.searches_5_envelope.json": [
       {
         "digest": {
           "v1_only": {},
           "v2_only": {
-            "departure:carried_choice_not_applied": "gap_departures",
             "warning:sums_components": "component_flags_as_warnings"
           }
         }
       },
       {}
-    ],
-    "share_of--share-g7-africa-of-g7-developing-inclusive--recording.searches_6_envelope.json": [
-      {
-        "digest": {
-          "v1_only": {},
-          "v2_only": {
-            "departure:carried_choice_not_applied": "gap_departures",
-            "departure:stated_choice_not_applied": "gap_departures"
-          }
-        }
-      }
     ],
     "share_of--share-g7-africa-of-g7-total-aid--answers--05925eba4a89ade6.answer_meta_org_one_dfo_1search_envelope.json": [
       {

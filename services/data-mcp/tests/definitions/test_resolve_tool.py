@@ -77,7 +77,7 @@ async def _call(handler: Handler, arguments: dict[str, Any]) -> CallToolResult:
 @pytest.mark.parametrize(
     "edit",
     [
-        pytest.param({"scope_options": ["provider:inclusive"]}, id="options"),
+        pytest.param({"scope_options": ["flow_scope:inclusive"]}, id="options"),
         pytest.param(
             {"clear": ["open_roles.debt-creditor", "roles.counterpart.area", "roles.dc/Côte"]},
             id="role-nouns",
@@ -140,7 +140,7 @@ async def test_an_option_dfo_apis_cannot_apply_refuses_under_its_code_and_is_not
         {
             "relation": "edit",
             "label": "official donors only",
-            "edit": {"base": _BASE, "options": ["provider:official"]},
+            "edit": {"base": _BASE, "options": ["flow_scope:official"]},
         }
     ]
     apis = _Apis(
@@ -152,7 +152,7 @@ async def test_an_option_dfo_apis_cannot_apply_refuses_under_its_code_and_is_not
         )
     )
 
-    result = await _call(apis, {"spec_id": _BASE, "scope_options": ["provider:inclusive"]})
+    result = await _call(apis, {"spec_id": _BASE, "scope_options": ["flow_scope:inclusive"]})
 
     assert result.is_error is True
     refusal = result.structured_content

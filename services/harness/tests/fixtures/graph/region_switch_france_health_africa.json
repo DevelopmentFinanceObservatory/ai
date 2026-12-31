@@ -746,24 +746,24 @@
      },
      {
       "relation": "scope",
-      "axis": "provider",
+      "axis": "flow_scope",
       "label": "bilateral flows only",
-      "id": "provider:bilateral",
+      "id": "flow_scope:bilateral",
       "active": true,
       "settled_by": "assumed",
       "available": true
      },
      {
       "relation": "scope",
-      "axis": "provider",
+      "axis": "flow_scope",
       "label": "bilateral plus imputed multilateral",
-      "id": "provider:inclusive",
+      "id": "flow_scope:inclusive",
       "active": false,
       "available": true,
       "edit": {
        "base": "spec_5b104417cdf7e197c0b21bc904c09e30",
        "options": [
-        "provider:inclusive"
+        "flow_scope:inclusive"
        ]
       }
      },
@@ -1658,24 +1658,24 @@
      },
      {
       "relation": "scope",
-      "axis": "provider",
+      "axis": "flow_scope",
       "label": "bilateral flows only",
-      "id": "provider:bilateral",
+      "id": "flow_scope:bilateral",
       "active": true,
       "settled_by": "held",
       "available": true
      },
      {
       "relation": "scope",
-      "axis": "provider",
+      "axis": "flow_scope",
       "label": "bilateral plus imputed multilateral",
-      "id": "provider:inclusive",
+      "id": "flow_scope:inclusive",
       "active": false,
       "available": true,
       "edit": {
        "base": "spec_f8e09a5cc1882581a93535d1a8c85c28",
        "options": [
-        "provider:inclusive"
+        "flow_scope:inclusive"
        ]
       }
      },

@@ -1,16 +1,16 @@
 {
   "answers": [
+    "0ae2e7ea108cf0bc",
     "0e6a2d146bdf3137",
     "0f7d4d42249c24d6",
     "1b41b09bf1c33bf0",
     "2a2b9387d8078e6f",
+    "2f8a14fc5d37e8f0",
+    "3091ed17d1b8d4d0",
     "41f4a42766ed094c",
-    "5330c8877e57f10e",
     "5b3b8c5fc05e36c7",
-    "a2603e9213401b0d",
     "ba109cf98014e550",
     "bac205dcafda3c6d",
-    "cf8078ad8f015965",
     "fd11d8d792c5a251",
     "fe038eb6525bdca1",
     "ff125f2017902019"
@@ -118,8 +118,8 @@
               {
                 "active": true,
                 "available": true,
-                "axis": "provider",
-                "id": "provider:bilateral",
+                "axis": "flow_scope",
+                "id": "flow_scope:bilateral",
                 "label": "bilateral flows to countries and regions, without core contributions to multilateral agencies",
                 "relation": "scope",
                 "settled_by": "assumed"
@@ -127,14 +127,14 @@
               {
                 "active": false,
                 "available": true,
-                "axis": "provider",
+                "axis": "flow_scope",
                 "edit": {
                   "base": "spec_1aead9e30ac73d358af8215e461af34b",
                   "options": [
-                    "provider:inclusive"
+                    "flow_scope:inclusive"
                   ]
                 },
-                "id": "provider:inclusive",
+                "id": "flow_scope:inclusive",
                 "label": "net bilateral plus imputed multilateral as published, by convention, 1975 to 2025",
                 "reason": "imputed_coverage",
                 "relation": "scope",
@@ -148,8 +148,8 @@
               {
                 "active": false,
                 "available": false,
-                "axis": "provider",
-                "id": "provider:contributions",
+                "axis": "flow_scope",
+                "id": "flow_scope:contributions",
                 "label": "total ODA, including core contributions to multilateral agencies",
                 "params": {
                   "why": "destination_bilateral"
@@ -10115,7 +10115,7 @@
   "task": "share-g7-africa-of-g7-total-aid",
   "translation": {
     "answers": [
-      "c273d8c5b56fb202"
+      "7afab73370d29b06"
     ],
     "resolved": {}
   }

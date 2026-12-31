@@ -1,6 +1,7 @@
 {
   "answers": [
     "05d24e6ddcd48a83",
+    "0a637865df558108",
     "16a1cc6f4a180975",
     "1b41b09bf1c33bf0",
     "1c647bd63a8afd77",
@@ -13,7 +14,6 @@
     "75abe6b9e928f332",
     "ca74675273dbddf5",
     "f780a99f25da9533",
-    "f8dfee115b66e396",
     "fd11d8d792c5a251"
   ],
   "dfo_apis_url": "http://127.0.0.1:58090",
@@ -125,8 +125,8 @@
               {
                 "active": true,
                 "available": true,
-                "axis": "provider",
-                "id": "provider:contributions",
+                "axis": "flow_scope",
+                "id": "flow_scope:contributions",
                 "label": "bilateral plus core contributions to multilaterals",
                 "relation": "scope",
                 "settled_by": "assumed"
@@ -134,22 +134,22 @@
               {
                 "active": false,
                 "available": true,
-                "axis": "provider",
+                "axis": "flow_scope",
                 "edit": {
                   "base": "spec_069d6eac0b6cee6c07c5d7db5fcf5052",
                   "options": [
-                    "provider:bilateral"
+                    "flow_scope:bilateral"
                   ]
                 },
-                "id": "provider:bilateral",
+                "id": "flow_scope:bilateral",
                 "label": "bilateral flows only",
                 "relation": "scope"
               },
               {
                 "active": false,
                 "available": false,
-                "axis": "provider",
-                "id": "provider:inclusive",
+                "axis": "flow_scope",
+                "id": "flow_scope:inclusive",
                 "label": "bilateral plus imputed multilateral",
                 "params": {
                   "dataset": "provenance/OECDDAC1"
@@ -160,14 +160,14 @@
               {
                 "active": false,
                 "available": true,
-                "axis": "provider",
+                "axis": "flow_scope",
                 "edit": {
                   "base": "spec_069d6eac0b6cee6c07c5d7db5fcf5052",
                   "options": [
-                    "provider:multilateral"
+                    "flow_scope:multilateral"
                   ]
                 },
-                "id": "provider:multilateral",
+                "id": "flow_scope:multilateral",
                 "label": "core contributions to multilaterals",
                 "relation": "scope"
               },
@@ -17212,7 +17212,7 @@
   "task": "growth-dac-countries-cut-oda-2024-2025",
   "translation": {
     "answers": [
-      "8272d83fdc1d8a26",
+      "8a0867f51167e745",
       "a805f76085e4b2d9"
     ],
     "resolved": {}

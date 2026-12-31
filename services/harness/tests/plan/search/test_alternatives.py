@@ -30,15 +30,15 @@ def test_each_rule_axis_lists_its_options_with_the_active_one_and_its_edits() ->
 
     alternatives = part_alternatives(part)
 
-    assert [axis.axis for axis in alternatives.axes] == ["measure_basis", "provider"]
-    provider = alternatives.axis("provider")
+    assert [axis.axis for axis in alternatives.axes] == ["measure_basis", "flow_scope"]
+    provider = alternatives.axis("flow_scope")
     assert provider is not None and provider.active is not None
-    assert (provider.active.id, provider.active.settled_by) == ("provider:bilateral", "assumed")
-    inclusive = alternatives.option("provider:inclusive")
+    assert (provider.active.id, provider.active.settled_by) == ("flow_scope:bilateral", "assumed")
+    inclusive = alternatives.option("flow_scope:inclusive")
     assert inclusive is not None
-    assert inclusive.edit == {"base": part["dataset"]["id"], "options": ["provider:inclusive"]}
+    assert inclusive.edit == {"base": part["dataset"]["id"], "options": ["flow_scope:inclusive"]}
     assert inclusive.provider_scope == "inclusive"
-    contributions = alternatives.option("provider:contributions")
+    contributions = alternatives.option("flow_scope:contributions")
     assert contributions is not None
     assert (contributions.status, contributions.reason, contributions.params) == (
         "unavailable",
@@ -50,9 +50,9 @@ def test_each_rule_axis_lists_its_options_with_the_active_one_and_its_edits() ->
 
 def test_a_partial_option_reads_its_years() -> None:
     part = _part("answer-definite-fetch.exchanges_0")
-    (raw,) = [a for a in part["alternatives"] if a.get("id") == "provider:inclusive"]
+    (raw,) = [a for a in part["alternatives"] if a.get("id") == "flow_scope:inclusive"]
 
-    inclusive = part_alternatives(part).option("provider:inclusive")
+    inclusive = part_alternatives(part).option("flow_scope:inclusive")
 
     assert inclusive is not None
     assert inclusive.status == "partial"

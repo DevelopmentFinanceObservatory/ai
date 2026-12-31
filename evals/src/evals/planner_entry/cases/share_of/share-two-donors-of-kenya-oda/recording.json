@@ -5,10 +5,10 @@
     "2843d2de72388e98",
     "2a2b9387d8078e6f",
     "41f4a42766ed094c",
+    "4bcee8cf7ac900fe",
     "4f0828bd190a57e8",
     "8c0502268191feb1",
     "bcca1859d0cc92a5",
-    "cd9d80b1cc32a3dc",
     "dc2e2dac10d87b11",
     "e57a3fafccaa9ade",
     "fd11d8d792c5a251"
@@ -164,8 +164,8 @@
               {
                 "active": true,
                 "available": true,
-                "axis": "provider",
-                "id": "provider:bilateral",
+                "axis": "flow_scope",
+                "id": "flow_scope:bilateral",
                 "label": "bilateral flows to countries and regions, without core contributions to multilateral agencies",
                 "relation": "scope",
                 "settled_by": "assumed"
@@ -173,22 +173,22 @@
               {
                 "active": false,
                 "available": true,
-                "axis": "provider",
+                "axis": "flow_scope",
                 "edit": {
                   "base": "spec_9935452f0a3bba0dadb492986e417200",
                   "options": [
-                    "provider:inclusive"
+                    "flow_scope:inclusive"
                   ]
                 },
-                "id": "provider:inclusive",
+                "id": "flow_scope:inclusive",
                 "label": "net bilateral plus imputed multilateral as published, by convention",
                 "relation": "scope"
               },
               {
                 "active": false,
                 "available": false,
-                "axis": "provider",
-                "id": "provider:contributions",
+                "axis": "flow_scope",
+                "id": "flow_scope:contributions",
                 "label": "total ODA, including core contributions to multilateral agencies",
                 "params": {
                   "why": "destination_bilateral"
@@ -17330,12 +17330,12 @@
   "task": "share-two-donors-of-kenya-oda",
   "translation": {
     "answers": [
-      "9ba4101489f0b8f3",
-      "a18a2e9e1d5fc86b",
-      "b069999609a5ae3b",
+      "010a54c13e5c6d92",
+      "0578fd668300197d",
+      "7c7b29aeb04c4cb6",
       "d59c54957af642b5",
       "dbba3fcbb233215d",
-      "dd30cebcc4f42858"
+      "efdddeb88bea96d4"
     ],
     "resolved": {}
   }

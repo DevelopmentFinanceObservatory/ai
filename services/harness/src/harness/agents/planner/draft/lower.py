@@ -7,6 +7,8 @@ from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Any, NamedTuple
 
+from common.apis.scope_names import scope_axis
+
 from harness.agents.planner.draft.lower_ops import (
     Lowering,
     Site,
@@ -1237,7 +1239,7 @@ def _lower_share_of_total(state: Lowering, step: Step) -> None:
             "measure": lowered["measure"],
             "period": dict(lowered["period"]),
             **({"period_end_open": True} if lowered.get("period_end_open") else {}),
-            "whole_of": {"part": part.id, "axis": step.over},
+            "whole_of": {"part": part.id, "axis": scope_axis(step.over)},
         },
         id_=whole_id,
     )
