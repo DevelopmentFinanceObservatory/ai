@@ -72,7 +72,7 @@ from common.mcp.warning_audience import for_model
 from common.moves.rules import FrameFacts, moves_meta
 from common.reading.lists import joined
 from common.reading.share_amounts import stated_amounts
-from common.reading.version_notes import listed_series, series_lines
+from common.reading.version_notes import listed_series, series_lines, version_heading
 from common.service.call_limit import CallDeadline
 from common.service.caller import current_writer
 from common.service.logging import JSON_FIELDS
@@ -555,13 +555,13 @@ def _digest(
     facts: Mapping[str, Any], *, ref: FrameRef, stat_var_count: int, notes: Sequence[str] = ()
 ) -> GetDataDigest:
     """The digest of a version read from its facts, in the order the mint digest
-    (`compose_get_data_digest`) prints the same parts: the sentence, the coverage, the
+    (`compose_get_data_digest`) prints the same parts: the sentence and the title, the coverage, the
     warnings that qualify it, one line per series of a version within
     `STATISTICS_SERIES_CAP` series (`_series_lines`) or what a wider one is split by
     (`split_line`), the source, the years held back, the group totals left out, and the
     other warnings a model reads, all within `budgeted_notes`' budgets. `notes`, on what the
     call itself changed, follow the sentence."""
-    lines = [str(facts.get("sentence") or f"Retrieved dataset {ref.spec_id}."), *notes]
+    lines = [*(version_heading(facts) or [f"Retrieved dataset {ref.spec_id}."]), *notes]
     coverage = facts.get("coverage")
     coverage = coverage if isinstance(coverage, Mapping) else {}
     if (coverage_text := _coverage_line(coverage)) is not None:

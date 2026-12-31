@@ -19,7 +19,12 @@ from common.mcp.warning_audience import ONE_YEAR_MEMBERS, for_model
 from common.reading.breakdown_labels import NO_LABELS, Cell, CellLabels
 from common.reading.figures import UnitReading
 from common.reading.share_amounts import AMOUNT_COLUMNS, Amounts, ShareAmounts, amounts_of
-from common.reading.version_notes import moved_note, series_lines, unstated_side_note
+from common.reading.version_notes import (
+    moved_note,
+    series_lines,
+    unstated_side_note,
+    version_heading,
+)
 from dfo_analysis_engine.definition.lines import FLOW_PARTIES, column_word
 from dfo_analysis_engine.definition.values import Values
 from dfo_analysis_engine.run.artifact import Interval, Observation, Time
@@ -196,8 +201,8 @@ class DerivedAnswer:
         return DerivedDigest(text, runs if len(runs) > 1 else ())
 
     def _heading(self) -> str:
-        if isinstance(sentence := self.version.facts.get("sentence"), str) and sentence:
-            return sentence
+        if heading := version_heading(self.version.facts):
+            return "\n\n".join(heading)
         size = counted(self.result.rows, ("row", "rows"))
         years = "" if self.periods is None else f", {span_text(*self.periods)}"
         return f"The result has {size}{years}."
