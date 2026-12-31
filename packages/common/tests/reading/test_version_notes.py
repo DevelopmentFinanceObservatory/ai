@@ -13,7 +13,7 @@ from common.reading.version_notes import version_heading
     [
         (
             {"title": "Aid to Kenya", "sentence": "Aid to Kenya, 2023."},
-            ["Aid to Kenya", "Aid to Kenya, 2023."],
+            ["Aid to Kenya, 2023.", "Title: Aid to Kenya"],
         ),
         ({"title": "Aid to Kenya", "sentence": "Aid to Kenya."}, ["Aid to Kenya."]),
         ({"sentence": "Aid to Kenya, 2023."}, ["Aid to Kenya, 2023."]),
@@ -22,7 +22,7 @@ from common.reading.version_notes import version_heading
     ],
     ids=["both", "alike", "no-title", "no-sentence", "neither"],
 )
-def test_a_version_is_headed_by_its_title_then_its_sentence(
+def test_a_version_is_headed_by_its_sentence_then_its_title(
     facts: dict[str, Any], heading: list[str]
 ) -> None:
     assert version_heading(facts) == heading

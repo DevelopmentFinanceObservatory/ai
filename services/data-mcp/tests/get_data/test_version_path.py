@@ -1219,7 +1219,9 @@ async def _version_digest(facts: dict[str, Any]) -> tuple[str, dict[str, Any]]:
     return text_of(result), dict(result.meta or {})
 
 
-def test_a_version_digest_opens_with_the_title_and_marks_the_series_lines_after_it() -> None:
+def test_a_version_digest_gives_the_title_after_the_sentence_and_marks_the_series_lines_after_it() -> (
+    None
+):
     facts = _facts(series=[_series(place, "US dollars", 1.0, 3.0) for place in ("Kenya", "Uganda")])
     ref = FrameRef(spec_id=_DATASET, content_version=_CV)
 
@@ -1227,7 +1229,7 @@ def test_a_version_digest_opens_with_the_title_and_marks_the_series_lines_after_
         {**facts, "title": "Aid to Kenya and Uganda"}, ref=ref, stat_var_count=1
     )
 
-    opening = "Aid to Kenya and Uganda\n\nAid to Kenya and Uganda in 2023.\n\nCoverage: "
+    opening = "Aid to Kenya and Uganda in 2023.\n\nTitle: Aid to Kenya and Uganda\n\nCoverage: "
     assert digest.text.startswith(opening)
     lines = digest.text.splitlines()
     assert [lines[start].split(":")[0] for start, _ in digest.list_lines] == ["Kenya", "Uganda"]

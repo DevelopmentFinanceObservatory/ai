@@ -555,7 +555,7 @@ def _digest(
     facts: Mapping[str, Any], *, ref: FrameRef, stat_var_count: int, notes: Sequence[str] = ()
 ) -> GetDataDigest:
     """The digest of a version read from its facts, in the order the mint digest
-    (`compose_get_data_digest`) prints the same parts: the title and the sentence, the coverage, the
+    (`compose_get_data_digest`) prints the same parts: the sentence and the title, the coverage, the
     warnings that qualify it, one line per series of a version within
     `STATISTICS_SERIES_CAP` series (`_series_lines`) or what a wider one is split by
     (`split_line`), the source, the years held back, the group totals left out, and the
