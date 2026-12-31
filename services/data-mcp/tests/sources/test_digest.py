@@ -203,7 +203,12 @@ async def test_a_catalogue_of_the_wrong_shape_refuses_upstream_response_unusable
     catalogue = _catalogue()
     catalogue["sources"][0]["datasets"] = [{"nope": True}]
 
-    result = await _call_sources(_serving(_source_page(catalogue)))
+    def malformed(_request: httpx2.Request) -> httpx2.Response:
+        return off_contract(
+            httpx2.Response(200, json=_source_page(catalogue)), reason="a dataset with no fields"
+        )
+
+    result = await _call_sources(malformed)
 
     assert result.is_error is True
     assert result.structured_content is not None

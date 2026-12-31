@@ -51,6 +51,7 @@ from common.apis.auth import TOKEN_HEADER, ApisAuthError, AuthProvider, service_
 from common.apis.components import COMPONENT_PATH
 from common.apis.edit import DatasetEdit
 from common.apis.errors import (
+    RESPONSE_INVALID,
     WITHDRAWAL_CHECK_FAILED,
     ApisRouteGroupAbsent,
     LiveApisError,
@@ -297,7 +298,8 @@ class LiveApisClient:
     ) -> dict[str, Any]:
         """The dataset `dataset_id`, read from its `/v2` route (`GET /v2/datasets/{id}`,
         route 6), with its `definition`: a base definition or a derived one, each stating
-        `"identity_version": 2`. An identity version 1 id the id map holds answers 308
+        `"identity_version": 2`. A dataset registered under a version 1 identity that no id
+        map moves has none. An identity version 1 id the id map holds answers 308
         to its version 2 dataset, which the call follows. A bare `ops_` id must redirect
         to a canonical `spec_` id. The route reads the stored dataset alone, so the call
         starts no work on apis.
@@ -336,8 +338,17 @@ class LiveApisClient:
         return rolling_definition(response)
 
     async def read_dataset_definition(self, *, dataset_id: str) -> dict[str, Any]:
-        """The stored definition of the dataset `dataset_id`. Raises as `read_dataset` does."""
-        return (await self.read_dataset(dataset_id=dataset_id))["definition"]
+        """The stored definition of the dataset `dataset_id`. Raises as `read_dataset` does,
+        and `response_invalid` for a dataset with no public definition."""
+        definition = (await self.read_dataset(dataset_id=dataset_id)).get("definition")
+        if definition is None:
+            raise LiveApisError(
+                status=httpx2.codes.OK,
+                code=RESPONSE_INVALID,
+                retryable=False,
+                detail=f"{dataset_id} has no public definition",
+            )
+        return definition
 
     async def read_dataset_version(
         self, *, dataset_id: str, content_version: str
@@ -549,9 +560,7 @@ class LiveApisClient:
         nothing else, which answers the dataset with its `id` and the `whole` it
         minted (`axis`, `kind`, `option`, and `rebind` where another side moved): 201
         when stored now, 200 when already stored. `whole` is `{axis}`, or
-        `{axis, option}` as a refusal's alternative edit names it. Plans call the axis of
-        the streams a figure counts `provider`, and route 5 calls it `flow_scope`: the
-        answer and a refusal's alternatives name it as plans do. It makes no model call
+        `{axis, option}` as a refusal's alternative edit names it. It makes no model call
         on apis.
 
         Raises:
@@ -561,17 +570,13 @@ class LiveApisClient:
                 outside the contract (`response_invalid`): one with no `id` or no
                 `whole`.
         """
-        sent = _with_axis(whole, _WIRE_AXES)
-        try:
-            response = await self._send("POST", _DATASETS_PATH, json={"base": base, "whole": sent})
-        except LiveApisError as exc:
-            exc.alternatives = tuple(_plan_alternative(each) for each in exc.alternatives)
-            raise
+        response = await self._send(
+            "POST", _DATASETS_PATH, json={"base": base, "whole": dict(whole)}
+        )
         dataset = json_object(response, "dataset")
-        minted = dataset.get("whole")
-        if text(dataset.get("id")) is None or not isinstance(minted, dict):
+        if text(dataset.get("id")) is None or not isinstance(dataset.get("whole"), dict):
             raise invalid(response, "dataset")
-        return {**dataset, "whole": _with_axis(minted, _PLAN_AXES)}
+        return dataset
 
     async def describe_dataset(self, *, dataset_id: str) -> dict[str, Any]:
         """The one-part answer describing the dataset `dataset_id`, read from `/v2`
@@ -752,24 +757,6 @@ def parse_stated_scopes(response: httpx2.Response, *, count: int) -> tuple[State
     if any(reading is None for reading in read):
         raise invalid(response, "stated scope answer")
     return tuple(reading for reading in read if reading is not None)
-
-
-_WIRE_AXES = {"provider": "flow_scope"}
-_PLAN_AXES = {"flow_scope": "provider"}
-
-
-def _with_axis(whole: Mapping[str, Any], names: Mapping[str, str]) -> dict[str, Any]:
-    """`whole` with its `axis` by its name in `names`, where that has one."""
-    axis = whole.get("axis")
-    return {**whole, "axis": names.get(axis, axis)} if isinstance(axis, str) else dict(whole)
-
-
-def _plan_alternative(alternative: Mapping[str, Any]) -> dict[str, Any]:
-    """`alternative`, an edit a refused whole offers, with its axis named as plans name it."""
-    edit = alternative.get("edit")
-    if not isinstance(edit, Mapping) or not isinstance(whole := edit.get("whole"), Mapping):
-        return dict(alternative)
-    return {**alternative, "edit": {**edit, "whole": _with_axis(whole, _PLAN_AXES)}}
 
 
 def live_refresh_headers(principal: str | None) -> dict[str, str]:

@@ -118,7 +118,7 @@ def basis_line(
 # names the same axis (`harness.cards.plan_card.display.count_choice_id`).
 COUNT_AXIS = plan_display.COUNT_AXIS
 # The order chips take by axis, and how many an answer offers.
-_CHIP_AXES: tuple[str, ...] = (COUNT_AXIS, "sector", "region", "provider", "measure_basis")
+_CHIP_AXES: tuple[str, ...] = (COUNT_AXIS, "sector", "region", "flow_scope", "measure_basis")
 MAX_SCOPE_CHIPS = 4
 
 

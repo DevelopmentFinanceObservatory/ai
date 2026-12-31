@@ -109,7 +109,7 @@
         "frequency": "annual",
         "source": "OECD DAC2a",
         "scope_options": [
-          "provider:bilateral"
+          "flow_scope:bilateral"
         ],
         "measure": "bilateral ODA"
       },
@@ -131,7 +131,7 @@
           }
         ],
         "scope_options": [
-          "provider:contributions"
+          "flow_scope:contributions"
         ],
         "source_spec_id": "spec_6022cd4a95c31a9f0ebde4d159718171",
         "source": "OECD DAC1",

@@ -713,14 +713,14 @@
               ]
             },
             {
-              "id": "spec_b0aaab8a459bac00041b9681016cdbdc:provider",
-              "axis": "provider",
+              "id": "spec_b0aaab8a459bac00041b9681016cdbdc:flow_scope",
+              "axis": "flow_scope",
               "rule": "bilateral_flows",
               "provenance": "default",
-              "active": "provider:bilateral",
+              "active": "flow_scope:bilateral",
               "options": [
                 {
-                  "option_id": "provider:bilateral",
+                  "option_id": "flow_scope:bilateral",
                   "label": "bilateral flows only",
                   "binding": {
                     "kind": "provider",
@@ -732,7 +732,7 @@
                   }
                 },
                 {
-                  "option_id": "provider:inclusive",
+                  "option_id": "flow_scope:inclusive",
                   "label": "bilateral plus imputed multilateral",
                   "binding": {
                     "kind": "provider",

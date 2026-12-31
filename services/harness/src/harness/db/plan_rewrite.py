@@ -184,6 +184,7 @@ from harness.db.legacy_steps import (
     legacy_revision_content,
 )
 from harness.db.migrate import MIGRATION_CALL_TIMEOUT_S, bound_and_lock
+from harness.db.version_1 import scope_names
 from harness.pipeline.execution.ledger import RunRecord, stored_run, submission_digest
 from harness.pipeline.execution.records import Submission
 from harness.pipeline.surface.context import ledger_conversation_id
@@ -919,7 +920,9 @@ def map_plans(found: Analysis, rows: Sequence[Row], values: _Values, targets: Ta
                 old = legacy_revision(plan)
                 target = targets.plan(plan)
                 new = legacy_revision(target)
-                live_plan = Plan.model_validate_json(json.dumps(target))
+                named = scope_names(target)
+                read_back = legacy_revision(named)
+                live_plan = Plan.model_validate_json(json.dumps(named))
                 live = plan_revision(live_plan)
             except _READ_ERRORS as exc:
                 found.refuse(
@@ -935,12 +938,17 @@ def map_plans(found: Analysis, rows: Sequence[Row], values: _Values, targets: Ta
             approved = plan.get("approved_revision")
             if approved is not None and approved != old:
                 found.refuse(Reason.VERIFY_FAILED, (table, key, column), found_at=route)
-            if new != live:
+            if read_back != live:
                 found.refuse(
                     Reason.MODEL_DRIFT,
                     (table, key, column),
                     found_at=route,
-                    **_drift("plan_revision", new, live, fields=_drifted_fields(target, live_plan)),
+                    **_drift(
+                        "plan_revision",
+                        read_back,
+                        live,
+                        fields=_drifted_fields(named, live_plan),
+                    ),
                 )
             elif new != old:
                 _move(found, old, new, (table, key, column))
@@ -1143,7 +1151,7 @@ def _check_runs(
         read = read_run(found, row.key, record, submission, request=request)
         if read is None:
             continue
-        digest, live, graph = read
+        digest, (read_back, live), graph = read
         try:
             key = legacy_key(record, principal=principal, conversation_id=ledger_id)
         except _READ_ERRORS as exc:
@@ -1160,11 +1168,11 @@ def _check_runs(
             found.refuse(Reason.VERIFY_FAILED, ("runs", row.key, "record"))
         elif not keyed_by_its_workflow:
             found.refuse(Reason.VERIFY_FAILED, ("runs", row.key, "submission"))
-        elif live != digest:
+        elif live != read_back:
             found.refuse(
                 Reason.MODEL_DRIFT,
                 ("runs", row.key, "submission"),
-                **_drift("submission_digest", digest, live),
+                **_drift("submission_digest", read_back, live),
             )
         else:
             runs.append(_Run(row.key, record, request))
@@ -1178,28 +1186,30 @@ def read_run(
     submission: Json,
     *,
     request: bool,
-) -> tuple[str, str, str | None] | None:
-    """A run's frozen digest, its live digest and, for a request run, its
-    workflow digest, or `None`, counted as `unreadable` against the column that
-    failed: the record, the submission, or both when the frozen digest reads
-    them together."""
+) -> tuple[str, tuple[str, str], str | None] | None:
+    """A run's frozen digest, the frozen and the live digest of its submission with its
+    scope axes under their `/v2` names and, for a request run, its workflow digest, or
+    `None`, counted as `unreadable` against the column that failed: the record, the
+    submission, or both when the frozen digest reads them together."""
     try:
         source_policy = stored_run(record).authorisation.source_policy
     except _READ_ERRORS as exc:
         found.refuse(Reason.UNREADABLE, ("runs", key, "record"), **_unreadable(exc))
         return None
     try:
-        held = Submission.model_validate(submission)
+        named = scope_names(submission)
+        held = Submission.model_validate(named)
         graph = legacy_graph_digest(submission.get("workflow")) if request else None
     except _READ_ERRORS as exc:
         found.refuse(Reason.UNREADABLE, ("runs", key, "submission"), **_unreadable(exc))
         return None
     try:
-        digest = legacy_digest(record, submission)
+        digest, read_back = legacy_digest(record, submission), legacy_digest(record, named)
     except _READ_ERRORS as exc:
         found.refuse(Reason.UNREADABLE, ("runs", key, None), **_unreadable(exc))
         return None
-    return digest, submission_digest(submission=held, source_policy=source_policy), graph
+    live = submission_digest(submission=held, source_policy=source_policy)
+    return digest, (read_back, live), graph
 
 
 def _check_specs(found: Analysis, rows: Sequence[Row]) -> None:
@@ -1390,12 +1400,12 @@ def _redigested(
     read = read_run(found, run.key, record, submission, request=run.request)
     if read is None:
         return False
-    digest, live, graph = read
-    if live != digest:
+    digest, (read_back, live), graph = read
+    if live != read_back:
         found.refuse(
             Reason.MODEL_DRIFT,
             ("runs", run.key, "submission"),
-            **_drift("submission_digest", digest, live),
+            **_drift("submission_digest", read_back, live),
         )
         return False
     if run.request and not (

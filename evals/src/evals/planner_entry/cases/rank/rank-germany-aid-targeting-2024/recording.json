@@ -6,6 +6,7 @@
     "1c647bd63a8afd77",
     "20c9c2018223b8cc",
     "2135067304e8c66f",
+    "244c4b8430e046a7",
     "2805b62a85c5a3b8",
     "2a2b9387d8078e6f",
     "35ac4713001f0723",
@@ -14,10 +15,9 @@
     "4cfdc00e97a4a16a",
     "4e52bbcc275638bb",
     "64754655469454aa",
-    "6b5eee45e8674e7e",
+    "668d4e1e5991c73a",
     "75abe6b9e928f332",
-    "9e73febdc7b8952e",
-    "d863dd915bedd511",
+    "c56fa737a4b7bafa",
     "f780a99f25da9533",
     "fd11d8d792c5a251"
   ],
@@ -175,8 +175,8 @@
               {
                 "active": true,
                 "available": true,
-                "axis": "provider",
-                "id": "provider:bilateral",
+                "axis": "flow_scope",
+                "id": "flow_scope:bilateral",
                 "label": "bilateral flows to countries and regions, without core contributions to multilateral agencies",
                 "relation": "scope",
                 "settled_by": "assumed"
@@ -184,28 +184,28 @@
               {
                 "active": false,
                 "available": true,
-                "axis": "provider",
+                "axis": "flow_scope",
                 "edit": {
                   "base": "spec_ef7f1cc9ca7ad414dcc4359b9076f86d",
                   "options": [
-                    "provider:inclusive"
+                    "flow_scope:inclusive"
                   ]
                 },
-                "id": "provider:inclusive",
+                "id": "flow_scope:inclusive",
                 "label": "net bilateral plus imputed multilateral as published, by convention, 2025",
                 "relation": "scope"
               },
               {
                 "active": false,
                 "available": true,
-                "axis": "provider",
+                "axis": "flow_scope",
                 "edit": {
                   "base": "spec_ef7f1cc9ca7ad414dcc4359b9076f86d",
                   "options": [
-                    "provider:contributions"
+                    "flow_scope:contributions"
                   ]
                 },
-                "id": "provider:contributions",
+                "id": "flow_scope:contributions",
                 "label": "total ODA, including core contributions to multilateral agencies",
                 "relation": "scope"
               },
@@ -638,8 +638,8 @@
               {
                 "active": true,
                 "available": true,
-                "axis": "provider",
-                "id": "provider:contributions",
+                "axis": "flow_scope",
+                "id": "flow_scope:contributions",
                 "label": "bilateral plus core contributions to multilaterals",
                 "relation": "scope",
                 "settled_by": "assumed"
@@ -647,22 +647,22 @@
               {
                 "active": false,
                 "available": true,
-                "axis": "provider",
+                "axis": "flow_scope",
                 "edit": {
                   "base": "spec_190b8bd39d6998543dad02199d7280f8",
                   "options": [
-                    "provider:bilateral"
+                    "flow_scope:bilateral"
                   ]
                 },
-                "id": "provider:bilateral",
+                "id": "flow_scope:bilateral",
                 "label": "bilateral flows only",
                 "relation": "scope"
               },
               {
                 "active": false,
                 "available": false,
-                "axis": "provider",
-                "id": "provider:inclusive",
+                "axis": "flow_scope",
+                "id": "flow_scope:inclusive",
                 "label": "bilateral plus imputed multilateral",
                 "params": {
                   "dataset": "provenance/OECDDAC1"
@@ -673,14 +673,14 @@
               {
                 "active": false,
                 "available": true,
-                "axis": "provider",
+                "axis": "flow_scope",
                 "edit": {
                   "base": "spec_190b8bd39d6998543dad02199d7280f8",
                   "options": [
-                    "provider:multilateral"
+                    "flow_scope:multilateral"
                   ]
                 },
-                "id": "provider:multilateral",
+                "id": "flow_scope:multilateral",
                 "label": "core contributions to multilaterals",
                 "relation": "scope"
               },
@@ -16844,8 +16844,8 @@
   "task": "rank-germany-aid-targeting-2024",
   "translation": {
     "answers": [
-      "c1ea7c148f3acefa",
-      "e53c3d64f372a94f"
+      "16d5066d4d1c8a46",
+      "e2ba4155401eae73"
     ],
     "resolved": {}
   }

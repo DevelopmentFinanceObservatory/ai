@@ -848,8 +848,8 @@ def test_a_plan_offered_again_after_a_failed_switch_names_the_option_and_why() -
         "from health aid."
     )
     failed = {
-        "choice_id": "spec_" + "e" * 32 + ":provider",
-        "option_id": "provider:inclusive",
+        "choice_id": "spec_" + "e" * 32 + ":flow_scope",
+        "option_id": "flow_scope:inclusive",
         "code": "operation_unsupported",
         "reason": note,
         "retryable": False,
@@ -3347,7 +3347,7 @@ async def test_a_checked_plan_listing_a_whole_first_is_named_by_its_part() -> No
         decision_ids=part.decision_ids,
         measure="total life expectancy",
         period=part.period,
-        whole_of=WholeOf(part=part.id, axis="provider"),
+        whole_of=WholeOf(part=part.id, axis="flow_scope"),
     )
     share = ShareOfRequirement(
         id="share",

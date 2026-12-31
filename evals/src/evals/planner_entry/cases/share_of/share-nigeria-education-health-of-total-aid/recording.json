@@ -7,16 +7,16 @@
     "2a2b9387d8078e6f",
     "2ad4d4574e6336e6",
     "41f4a42766ed094c",
-    "6089af7bddd27329",
     "a621abd2fb1787df",
     "af7f11141efb7ab3",
     "b85f8be251675fac",
     "b895062ddd81c099",
     "bb5d800e7ce7e015",
+    "bc789b2cbbbe9fdc",
+    "bcfd64bca254f51c",
     "cb347a30bce3c3c8",
     "e11e63ace4c44a52",
     "e35b20957d0342ba",
-    "f5a8fe43b0a3a710",
     "fd11d8d792c5a251"
   ],
   "dfo_apis_url": "http://127.0.0.1:58090",
@@ -201,8 +201,8 @@
               {
                 "active": true,
                 "available": true,
-                "axis": "provider",
-                "id": "provider:bilateral",
+                "axis": "flow_scope",
+                "id": "flow_scope:bilateral",
                 "label": "bilateral flows only",
                 "relation": "scope",
                 "settled_by": "assumed"
@@ -210,8 +210,8 @@
               {
                 "active": false,
                 "available": false,
-                "axis": "provider",
-                "id": "provider:inclusive",
+                "axis": "flow_scope",
+                "id": "flow_scope:inclusive",
                 "label": "bilateral plus imputed multilateral",
                 "params": {
                   "why": "all_providers"
@@ -886,8 +886,8 @@
               {
                 "active": true,
                 "available": true,
-                "axis": "provider",
-                "id": "provider:bilateral",
+                "axis": "flow_scope",
+                "id": "flow_scope:bilateral",
                 "label": "bilateral flows only",
                 "relation": "scope",
                 "settled_by": "assumed"
@@ -895,8 +895,8 @@
               {
                 "active": false,
                 "available": false,
-                "axis": "provider",
-                "id": "provider:inclusive",
+                "axis": "flow_scope",
+                "id": "flow_scope:inclusive",
                 "label": "bilateral plus imputed multilateral",
                 "params": {
                   "why": "all_providers"
@@ -28953,8 +28953,8 @@
               {
                 "active": true,
                 "available": true,
-                "axis": "provider",
-                "id": "provider:bilateral",
+                "axis": "flow_scope",
+                "id": "flow_scope:bilateral",
                 "label": "bilateral flows only",
                 "relation": "scope",
                 "settled_by": "assumed"
@@ -28962,8 +28962,8 @@
               {
                 "active": false,
                 "available": false,
-                "axis": "provider",
-                "id": "provider:inclusive",
+                "axis": "flow_scope",
+                "id": "flow_scope:inclusive",
                 "label": "bilateral plus imputed multilateral",
                 "params": {
                   "why": "all_providers"
@@ -37869,8 +37869,8 @@
               {
                 "active": true,
                 "available": true,
-                "axis": "provider",
-                "id": "provider:bilateral",
+                "axis": "flow_scope",
+                "id": "flow_scope:bilateral",
                 "label": "bilateral flows only",
                 "relation": "scope",
                 "settled_by": "assumed"
@@ -37878,8 +37878,8 @@
               {
                 "active": false,
                 "available": false,
-                "axis": "provider",
-                "id": "provider:inclusive",
+                "axis": "flow_scope",
+                "id": "flow_scope:inclusive",
                 "label": "bilateral plus imputed multilateral",
                 "params": {
                   "why": "all_providers"
@@ -55363,15 +55363,15 @@
   "task": "share-nigeria-education-health-of-total-aid",
   "translation": {
     "answers": [
-      "04c4d494c54fcad9",
-      "05aabf59ee766cc4",
-      "4f9731b9ba18c3cc",
+      "12c6dc9d448eba9b",
+      "7680f83fcfb29dab",
       "8a9e645097455229",
-      "99a3aceb9ef0d839",
-      "ae4f70d0dc58e30b",
+      "be29924c0570a387",
       "c33eea0d6f5b982c",
+      "c432b13326d2afcb",
+      "cbcd2e6552fd7935",
       "cd3770758be01004",
-      "e7e0ff96f6eb9259"
+      "ef1931531e971baf"
     ],
     "resolved": {}
   }

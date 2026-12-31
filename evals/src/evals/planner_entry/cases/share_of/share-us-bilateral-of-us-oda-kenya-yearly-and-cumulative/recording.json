@@ -1,19 +1,19 @@
 {
   "answers": [
     "0194d1d371053785",
-    "0f1123c27396c534",
     "1b41b09bf1c33bf0",
-    "22647486deeff17c",
     "2a2b9387d8078e6f",
     "35ac4713001f0723",
-    "3cd93e6422a4f70f",
+    "3ac78e21e3069327",
     "41f4a42766ed094c",
     "425c4ad7759208d3",
     "43afb29385056070",
     "75abe6b9e928f332",
     "7b3b97b73db6e16f",
     "8ccda33873256dbd",
+    "91ea697760cb0bbd",
     "dc8284edb42108d5",
+    "e32a4ffa90a0a021",
     "eb4a6d93558a6af6",
     "fbdf10c1a9945a14",
     "fd11d8d792c5a251"
@@ -170,8 +170,8 @@
               {
                 "active": true,
                 "available": true,
-                "axis": "provider",
-                "id": "provider:bilateral",
+                "axis": "flow_scope",
+                "id": "flow_scope:bilateral",
                 "label": "bilateral flows to countries and regions, without core contributions to multilateral agencies",
                 "relation": "scope",
                 "settled_by": "asked"
@@ -179,22 +179,22 @@
               {
                 "active": false,
                 "available": true,
-                "axis": "provider",
+                "axis": "flow_scope",
                 "edit": {
                   "base": "spec_099b134ac11331be64bfa960f05ee50d",
                   "options": [
-                    "provider:inclusive"
+                    "flow_scope:inclusive"
                   ]
                 },
-                "id": "provider:inclusive",
+                "id": "flow_scope:inclusive",
                 "label": "net bilateral plus imputed multilateral as published, by convention",
                 "relation": "scope"
               },
               {
                 "active": false,
                 "available": false,
-                "axis": "provider",
-                "id": "provider:contributions",
+                "axis": "flow_scope",
+                "id": "flow_scope:contributions",
                 "label": "total ODA, including core contributions to multilateral agencies",
                 "params": {
                   "why": "destination_bilateral"
@@ -565,8 +565,8 @@
               {
                 "active": true,
                 "available": true,
-                "axis": "provider",
-                "id": "provider:contributions",
+                "axis": "flow_scope",
+                "id": "flow_scope:contributions",
                 "label": "bilateral plus core contributions to multilaterals",
                 "relation": "scope",
                 "settled_by": "assumed"
@@ -574,22 +574,22 @@
               {
                 "active": false,
                 "available": true,
-                "axis": "provider",
+                "axis": "flow_scope",
                 "edit": {
                   "base": "spec_6022cd4a95c31a9f0ebde4d159718171",
                   "options": [
-                    "provider:bilateral"
+                    "flow_scope:bilateral"
                   ]
                 },
-                "id": "provider:bilateral",
+                "id": "flow_scope:bilateral",
                 "label": "bilateral flows only",
                 "relation": "scope"
               },
               {
                 "active": false,
                 "available": false,
-                "axis": "provider",
-                "id": "provider:inclusive",
+                "axis": "flow_scope",
+                "id": "flow_scope:inclusive",
                 "label": "bilateral plus imputed multilateral",
                 "params": {
                   "dataset": "provenance/OECDDAC1"
@@ -600,14 +600,14 @@
               {
                 "active": false,
                 "available": true,
-                "axis": "provider",
+                "axis": "flow_scope",
                 "edit": {
                   "base": "spec_6022cd4a95c31a9f0ebde4d159718171",
                   "options": [
-                    "provider:multilateral"
+                    "flow_scope:multilateral"
                   ]
                 },
-                "id": "provider:multilateral",
+                "id": "flow_scope:multilateral",
                 "label": "core contributions to multilaterals",
                 "relation": "scope"
               },
@@ -17277,12 +17277,12 @@
   "task": "share-us-bilateral-of-us-oda-kenya-yearly-and-cumulative",
   "translation": {
     "answers": [
-      "07cc841ace21f585",
-      "1859d7c680813c14",
-      "87b59af2a1d2c05b",
-      "a9d6779a82d70f17",
-      "b774fa2cbe86607c",
-      "de5f9e14b07d2696"
+      "011dc4cf21c2ade2",
+      "188f0d2a09c0d8fb",
+      "1d76b1fe4497062b",
+      "3cbce94c304f16fa",
+      "4eb5ba9df10a8108",
+      "877b209286704af0"
     ],
     "resolved": {
       "United States": {

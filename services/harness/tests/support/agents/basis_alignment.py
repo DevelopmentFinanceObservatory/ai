@@ -172,14 +172,14 @@ class BasisCompiles:
 TOTAL_BILATERAL = f"spec_{'5' * 32}"
 
 _PROVIDER_LABELS = {
-    "provider:bilateral": "bilateral aid only",
-    "provider:inclusive": "bilateral plus imputed multilateral aid",
+    "flow_scope:bilateral": "bilateral aid only",
+    "flow_scope:inclusive": "bilateral plus imputed multilateral aid",
 }
 # The labels of the scopes a published DAC1 total holds, offered beside
 # `_PROVIDER_LABELS` on a block holding one active.
 _PUBLISHED_PROVIDER_LABELS = {
-    "provider:contributions": "bilateral plus core contributions to multilaterals",
-    "provider:multilateral": "core contributions to multilaterals",
+    "flow_scope:contributions": "bilateral plus core contributions to multilaterals",
+    "flow_scope:multilateral": "core contributions to multilaterals",
 }
 
 
@@ -204,8 +204,8 @@ def provider_block(
     scope = block["resolved"]["scope_choices"]
     scope["choices"].append(
         {
-            "id": f"{scope['id']}:provider",
-            "axis": "provider",
+            "id": f"{scope['id']}:flow_scope",
+            "axis": "flow_scope",
             "rule": "provider_scope",
             "provenance": provenance,
             "active": active,
@@ -216,7 +216,7 @@ def provider_block(
                     "binding": {"kind": "provider", "scope": option_id.split(":")[1]},
                     "availability": (
                         {"status": "unavailable", "code": "provider_not_offered", "detail": {}}
-                        if option_id == "provider:bilateral" and bilateral == "unavailable"
+                        if option_id == "flow_scope:bilateral" and bilateral == "unavailable"
                         else {"status": "available", "detail": {}}
                     ),
                 }
@@ -228,7 +228,7 @@ def provider_block(
         scope["entries"] = [
             *scope["entries"],
             {
-                "axis": "provider",
+                "axis": "flow_scope",
                 "option_id": active,
                 "provenance": "explicit",
                 "origin": {"kind": "text", "text": "aid", "start": 0, "end": 3},
@@ -265,8 +265,8 @@ class ProviderCompiles:
         assert op == "resolve_definition", op
         self.calls.append(arguments)
         options = arguments["scope_options"]
-        (provider,) = [o for o in options if option_axis(o) == "provider"]
-        assert provider == "provider:bilateral", provider
+        (provider,) = [o for o in options if option_axis(o) == "flow_scope"]
+        assert provider == "flow_scope:bilateral", provider
         basis = [o for o in options if option_axis(o) == "measure_basis"]
         assert basis in ([], ["measure_basis:gross"]), basis
         spec_id = TOTAL_GROSS_BILATERAL if basis else TOTAL_BILATERAL
@@ -304,14 +304,14 @@ def dac1_with_contributions() -> dict[str, Any]:
     available = {"status": "available", "detail": {}}
     scope["choices"].append(
         {
-            "id": f"{scope['id']}:provider",
-            "axis": "provider",
+            "id": f"{scope['id']}:flow_scope",
+            "axis": "flow_scope",
             "rule": "contribution_total",
             "provenance": "default",
-            "active": "provider:contributions",
+            "active": "flow_scope:contributions",
             "options": [
                 {
-                    "option_id": "provider:bilateral",
+                    "option_id": "flow_scope:bilateral",
                     "label": "bilateral flows only",
                     "binding": {
                         "kind": "slot",
@@ -322,7 +322,7 @@ def dac1_with_contributions() -> dict[str, Any]:
                     "availability": available,
                 },
                 {
-                    "option_id": "provider:inclusive",
+                    "option_id": "flow_scope:inclusive",
                     "label": "bilateral plus imputed multilateral",
                     "binding": {"kind": "provider", "scope": "inclusive"},
                     "availability": {
@@ -332,7 +332,7 @@ def dac1_with_contributions() -> dict[str, Any]:
                     },
                 },
                 {
-                    "option_id": "provider:contributions",
+                    "option_id": "flow_scope:contributions",
                     "label": "bilateral plus core contributions to multilaterals",
                     "binding": {"kind": "provider", "scope": "contributions"},
                     "availability": available,
@@ -350,10 +350,10 @@ def dac1_multilateral() -> dict[str, Any]:
     block = dac1_with_contributions()
     choice = block["resolved"]["scope_choices"]["choices"][-1]
     choice["rule"] = "multilateral_total"
-    choice["active"] = "provider:multilateral"
+    choice["active"] = "flow_scope:multilateral"
     choice["options"].append(
         {
-            "option_id": "provider:multilateral",
+            "option_id": "flow_scope:multilateral",
             "label": "core contributions to multilaterals",
             "binding": {
                 "kind": "slot",
@@ -429,8 +429,8 @@ class WholeCompiles:
         assert op == "resolve_definition", op
         if "whole" not in arguments:
             # A compile of the health part on a provider option, as alignment posts it.
-            (provider,) = [o for o in arguments["scope_options"] if option_axis(o) == "provider"]
-            name = {"provider:bilateral": "health", "provider:inclusive": "health_inclusive"}
+            (provider,) = [o for o in arguments["scope_options"] if option_axis(o) == "flow_scope"]
+            name = {"flow_scope:bilateral": "health", "flow_scope:inclusive": "health_inclusive"}
             return compiled_answer(
                 us_2023_block(name[provider]),
                 self.definitions,
@@ -442,18 +442,18 @@ class WholeCompiles:
         # The provider option the posted dataset counts on; the health part takes
         # bilateral flows by default.
         provider = next(
-            (o for o in arguments["options"] if option_axis(o) == "provider"),
-            "provider:bilateral",
+            (o for o in arguments["options"] if option_axis(o) == "flow_scope"),
+            "flow_scope:bilateral",
         )
-        if axis != "provider":
+        if axis != "flow_scope":
             # A donor or recipient whole: the part on the option posted, and its whole.
-            name = {"provider:bilateral": "health", "provider:inclusive": "health_inclusive"}
+            name = {"flow_scope:bilateral": "health", "flow_scope:inclusive": "health_inclusive"}
             whole = derived_answer(
                 us_2023_block(name[provider]),
                 us_2023_block(_WHOLE_OF[name[provider]]),
                 axis=axis,
             )
-        elif provider != "provider:bilateral":
+        elif provider != "flow_scope:bilateral":
             return ToolCallResult(is_error=True, structured_content=dict(PART_IS_WHOLE))
         else:
             whole = derived_answer(
@@ -481,7 +481,7 @@ def derived_answer(
     part: Mapping[str, Any],
     whole: Mapping[str, Any],
     *,
-    axis: str = "provider",
+    axis: str = "flow_scope",
     kind: str | None = None,
 ) -> dict[str, Any]:
     """A copy of `whole`, the spec block of the whole of the spec block `part` on
@@ -495,7 +495,7 @@ def derived_answer(
         opened = open_side_column(block_open_axes(whole["resolved"]), axis)
         kind = (
             "option"
-            if axis == "provider"
+            if axis == "flow_scope"
             else "sum_of_members"
             if opened is not None
             else "published_total"
@@ -503,11 +503,11 @@ def derived_answer(
 
     def side(block: Mapping[str, Any], option: str) -> dict[str, Any]:
         scope = (block["resolved"].get("scope_choices") or {}).get("choices") or ()
-        provider = next((c["active"] for c in scope if c["axis"] == "provider"), None)
+        provider = next((c["active"] for c in scope if c["axis"] == "flow_scope"), None)
         entities = block["definition"]["identity"].get("entities") or {}
         return {
             "spec_id": block["spec_id"],
-            "option_id": provider if axis == "provider" else f"{axis}:{option}",
+            "option_id": provider if axis == "flow_scope" else f"{axis}:{option}",
             **({"provider": provider} if provider is not None else {}),
             "populations": {role: list(refs) for role, refs in entities.items()},
         }

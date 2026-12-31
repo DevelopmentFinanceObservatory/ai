@@ -496,7 +496,7 @@ class _ProviderResubmits:
         self.definitions: dict[str, dict[str, Any]] = {}
 
     def compile(self, base: str, options: tuple[str, ...]) -> dict[str, Any] | None:
-        provider = [o for o in options if option_axis(o) == "provider"]
+        provider = [o for o in options if option_axis(o) == "flow_scope"]
         if len(provider) != 1:
             return None
         health = base == HEALTH
@@ -541,9 +541,9 @@ def _held_block(state: SessionState, spec_id: str) -> dict[str, Any] | None:
 # The dataset route 5 stores for an edit chain from `TOTAL`, by the provider and the
 # basis it counts once every edit is applied (`_ProviderEdits`).
 _TOTAL_EDITED = {
-    ("provider:bilateral", "measure_basis:grant_equivalent"): TOTAL_BILATERAL,
-    ("provider:inclusive", "measure_basis:gross"): TOTAL_GROSS,
-    ("provider:bilateral", "measure_basis:gross"): TOTAL_GROSS_BILATERAL,
+    ("flow_scope:bilateral", "measure_basis:grant_equivalent"): TOTAL_BILATERAL,
+    ("flow_scope:inclusive", "measure_basis:gross"): TOTAL_GROSS,
+    ("flow_scope:bilateral", "measure_basis:gross"): TOTAL_GROSS_BILATERAL,
 }
 
 
@@ -561,7 +561,7 @@ class _ProviderEdits:
         self.definitions: dict[str, dict[str, Any]] = {}
         self._counted: dict[str, dict[str, str]] = {
             TOTAL: {
-                "provider": "provider:inclusive",
+                "flow_scope": "flow_scope:inclusive",
                 "measure_basis": "measure_basis:grant_equivalent",
             }
         }
@@ -582,10 +582,10 @@ class _ProviderEdits:
         for option in arguments["scope_options"]:
             counted[option_axis(option)] = option
             posted.add(option_axis(option))
-        spec_id = _TOTAL_EDITED[(counted["provider"], counted["measure_basis"])]
+        spec_id = _TOTAL_EDITED[(counted["flow_scope"], counted["measure_basis"])]
         self._counted[spec_id], self._posted[spec_id] = counted, posted
         block = provider_block(
-            spec_id, narrow=False, active=counted["provider"], basis=counted["measure_basis"]
+            spec_id, narrow=False, active=counted["flow_scope"], basis=counted["measure_basis"]
         )
         for choice in block["resolved"]["scope_choices"]["choices"]:
             if choice["axis"] in posted:
@@ -612,9 +612,11 @@ async def _bilateral_share(ctx: _FakeToolContext, decision: DecisionFactory) -> 
     bilateral with one route 5 edit per option (`TOTAL_GROSS_BILATERAL`, through
     `_ProviderEdits`). The turn's searches are
     the two shown sources."""
-    health = provider_block(HEALTH, narrow=True, active="provider:bilateral", provenance="explicit")
+    health = provider_block(
+        HEALTH, narrow=True, active="flow_scope:bilateral", provenance="explicit"
+    )
     total = provider_block(
-        TOTAL, narrow=False, active="provider:inclusive", basis="measure_basis:grant_equivalent"
+        TOTAL, narrow=False, active="flow_scope:inclusive", basis="measure_basis:grant_equivalent"
     )
     _show_parts(ctx, health, total)
     question = "What share of US bilateral aid goes to health?"
@@ -653,7 +655,7 @@ def _provider_row(plan: Plan, requirement_id: str) -> Decision:
         for d in plan.decisions
         if d.slot in plan.requirement(requirement_id).decision_ids
         and d.scope is not None
-        and d.scope.axis == "provider"
+        and d.scope.axis == "flow_scope"
     ]
     return row
 
@@ -670,7 +672,7 @@ async def _switch_provider(
                 node_ctx(state=ctx.state),
                 plan,
                 choice_id=choice_id(plan, row),
-                option_id="provider:inclusive",
+                option_id="flow_scope:inclusive",
                 planner=cast(Any, planner),
                 surface=cast(ToolSurface, surface),
             )
@@ -702,7 +704,7 @@ async def test_a_switch_of_one_axis_a_compile_moved_leaves_the_other_the_planner
     }
     assert by_axis == {
         "measure_basis": ResolvedBy.PLANNER_DEFAULT,
-        "provider": ResolvedBy.USER,
+        "flow_scope": ResolvedBy.USER,
     }
 
 
@@ -779,7 +781,7 @@ async def test_a_compile_two_requirements_pin_switches_only_under_words_they_sha
             node_ctx(state=ctx.state),
             plan,
             choice_id=choice_id(plan, _provider_row(plan, "bilateral")),
-            option_id="provider:inclusive",
+            option_id="flow_scope:inclusive",
             planner=cast(Any, planner),
             surface=cast(ToolSurface, surface),
         )
@@ -829,14 +831,14 @@ async def test_a_switch_of_a_row_of_a_compile_pinned_directly_posts_from_the_com
             node_ctx(state=ctx.state),
             plan,
             choice_id=choice_id(plan, _provider_row(plan, "bilateral")),
-            option_id="provider:inclusive",
+            option_id="flow_scope:inclusive",
             planner=cast(Any, planner),
             surface=cast(ToolSurface, surface),
         )
 
     assert sorted(route5.edits, key=lambda edit: edit["base"]) == [
-        {"base": HEALTH, "options": ["provider:inclusive"]},
-        {"base": TOTAL_GROSS_BILATERAL, "options": ["provider:inclusive"]},
+        {"base": HEALTH, "options": ["flow_scope:inclusive"]},
+        {"base": TOTAL_GROSS_BILATERAL, "options": ["flow_scope:inclusive"]},
     ]
     (revision,) = planner.revisions
     assert {r["id"]: r["source_spec_id"] for r in revision["evidence_requirements"]} == {
@@ -999,10 +1001,13 @@ def _closed_share(kind: str) -> _ClosedShare:
         total = basis_block(TOTAL, narrow=False, active="measure_basis:grant_equivalent")
     else:
         health = provider_block(
-            HEALTH, narrow=True, active="provider:bilateral", provenance="explicit"
+            HEALTH, narrow=True, active="flow_scope:bilateral", provenance="explicit"
         )
         total = provider_block(
-            TOTAL, narrow=False, active="provider:inclusive", basis="measure_basis:grant_equivalent"
+            TOTAL,
+            narrow=False,
+            active="flow_scope:inclusive",
+            basis="measure_basis:grant_equivalent",
         )
     _over_latest(health, total)
     searched = kind == "searched-total"
@@ -1106,7 +1111,7 @@ async def test_an_aligned_input_keeps_the_requirements_period_when_the_search_wa
         gross = {"base": TOTAL, "options": ["measure_basis:gross"]}
         surface = cast(_Resolves, share.surface)
         compiled = _counted_block(surface.blocks[TOTAL], {"measure_basis": "measure_basis:gross"})
-        bilateral = {"base": compiled["spec_id"], "options": ["provider:bilateral"]}
+        bilateral = {"base": compiled["spec_id"], "options": ["flow_scope:bilateral"]}
         assert share.surface.calls == (
             [gross, bilateral] if kind == "provider-and-basis" else [gross]
         )
@@ -1350,7 +1355,7 @@ async def test_a_compile_stored_before_its_warnings_were_recorded_is_judged_by_i
 @pytest.mark.parametrize(
     ("kind", "requirement_id", "stated", "row", "option_id"),
     [
-        ("provider-and-basis", "health", HEALTH, "provider", "provider:inclusive"),
+        ("provider-and-basis", "health", HEALTH, "flow_scope", "flow_scope:inclusive"),
         ("basis", "total", TOTAL, "measure_basis", "measure_basis:net"),
     ],
     ids=["switched", "switched-compile"],
@@ -1393,7 +1398,7 @@ async def test_a_switch_of_a_pin_from_a_warned_search_part_is_honoured(
                 choice_id=choice_id(
                     plan,
                     _provider_row(plan, requirement_id)
-                    if row == "provider"
+                    if row == "flow_scope"
                     else _basis_row(plan, requirement_id),
                 ),
                 option_id=option_id,
@@ -1461,13 +1466,13 @@ async def test_a_switch_on_a_closed_share_moves_both_inputs_to_copies_over_its_p
                 node_ctx(state=share.ctx.state),
                 plan,
                 choice_id=choice_id(plan, _provider_row(plan, "health")),
-                option_id="provider:inclusive",
+                option_id="flow_scope:inclusive",
                 planner=cast(Any, planner),
                 surface=cast(ToolSurface, surface),
             )
 
     assert surface.calls[2:] == [
-        {"base": HEALTH, "options": ["provider:inclusive"]},
+        {"base": HEALTH, "options": ["flow_scope:inclusive"]},
         {"base": TOTAL, "options": ["measure_basis:gross"]},
     ]
     (admitted,) = planner.admitted

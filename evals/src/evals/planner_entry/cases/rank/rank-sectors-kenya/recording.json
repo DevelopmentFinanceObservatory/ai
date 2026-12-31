@@ -3,8 +3,8 @@
     "109f8777e471875e",
     "15375848c191ea59",
     "1b41b09bf1c33bf0",
+    "425d6b969ad045c4",
     "a20a7781d0079954",
-    "d75be21e060d9803",
     "fd11d8d792c5a251"
   ],
   "dfo_apis_url": "http://127.0.0.1:58090",
@@ -162,8 +162,8 @@
               {
                 "active": true,
                 "available": true,
-                "axis": "provider",
-                "id": "provider:bilateral",
+                "axis": "flow_scope",
+                "id": "flow_scope:bilateral",
                 "label": "bilateral flows only",
                 "relation": "scope",
                 "settled_by": "assumed"
@@ -171,8 +171,8 @@
               {
                 "active": false,
                 "available": false,
-                "axis": "provider",
-                "id": "provider:inclusive",
+                "axis": "flow_scope",
+                "id": "flow_scope:inclusive",
                 "label": "bilateral plus imputed multilateral",
                 "params": {
                   "why": "all_providers"
@@ -8797,7 +8797,7 @@
   "task": "rank-sectors-kenya",
   "translation": {
     "answers": [
-      "37670853ebb9efa2"
+      "6b00982158fd98d6"
     ],
     "resolved": {}
   }

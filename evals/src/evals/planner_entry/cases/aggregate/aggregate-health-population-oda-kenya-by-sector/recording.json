@@ -1,13 +1,13 @@
 {
   "answers": [
-    "0c81153fa6f425ce",
     "109f8777e471875e",
     "15375848c191ea59",
     "1b41b09bf1c33bf0",
     "383e3dc12149b8b8",
+    "5b68e524425895fe",
     "6d8496f3358abd0e",
     "92ec4a1a58976344",
-    "d234b9647402fff1",
+    "d2aed5ac52baa3b2",
     "fd11d8d792c5a251"
   ],
   "dfo_apis_url": "http://127.0.0.1:58090",
@@ -202,8 +202,8 @@
               {
                 "active": true,
                 "available": true,
-                "axis": "provider",
-                "id": "provider:bilateral",
+                "axis": "flow_scope",
+                "id": "flow_scope:bilateral",
                 "label": "bilateral flows only",
                 "relation": "scope",
                 "settled_by": "assumed"
@@ -211,8 +211,8 @@
               {
                 "active": false,
                 "available": false,
-                "axis": "provider",
-                "id": "provider:inclusive",
+                "axis": "flow_scope",
+                "id": "flow_scope:inclusive",
                 "label": "bilateral plus imputed multilateral",
                 "params": {
                   "why": "all_providers"
@@ -9060,8 +9060,8 @@
               {
                 "active": true,
                 "available": true,
-                "axis": "provider",
-                "id": "provider:bilateral",
+                "axis": "flow_scope",
+                "id": "flow_scope:bilateral",
                 "label": "bilateral flows only",
                 "relation": "scope",
                 "settled_by": "assumed"
@@ -9069,8 +9069,8 @@
               {
                 "active": false,
                 "available": false,
-                "axis": "provider",
-                "id": "provider:inclusive",
+                "axis": "flow_scope",
+                "id": "flow_scope:inclusive",
                 "label": "bilateral plus imputed multilateral",
                 "params": {
                   "why": "all_providers"
@@ -17673,9 +17673,9 @@
   "task": "aggregate-health-population-oda-kenya-by-sector",
   "translation": {
     "answers": [
-      "252dd4b6048998b3",
-      "3fbcefe8636228f9",
-      "c1288feacfc30944"
+      "4ea95433cc9e0db8",
+      "58688caec091065d",
+      "b767c2730aa217a5"
     ],
     "nodes": {
       "CRSPurposeCode100": {

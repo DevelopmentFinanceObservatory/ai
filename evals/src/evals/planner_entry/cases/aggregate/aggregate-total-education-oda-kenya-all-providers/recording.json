@@ -5,8 +5,8 @@
     "1b41b09bf1c33bf0",
     "2befefde45f4ad1a",
     "77d3f977c5f36509",
+    "a0c13ddfdf544a89",
     "ace59c0855dae9cb",
-    "ada7196b482e5a02",
     "d684480fbf72279b",
     "fd11d8d792c5a251"
   ],
@@ -174,8 +174,8 @@
               {
                 "active": true,
                 "available": true,
-                "axis": "provider",
-                "id": "provider:bilateral",
+                "axis": "flow_scope",
+                "id": "flow_scope:bilateral",
                 "label": "bilateral flows only",
                 "relation": "scope",
                 "settled_by": "assumed"
@@ -183,8 +183,8 @@
               {
                 "active": false,
                 "available": false,
-                "axis": "provider",
-                "id": "provider:inclusive",
+                "axis": "flow_scope",
+                "id": "flow_scope:inclusive",
                 "label": "bilateral plus imputed multilateral",
                 "params": {
                   "why": "basis"
@@ -9307,8 +9307,8 @@
   "task": "aggregate-total-education-oda-kenya-all-providers",
   "translation": {
     "answers": [
-      "6bb4ba29cd2e25ed",
-      "87dee2d82397c5e5"
+      "c2b45e76ca50214d",
+      "e14463019dfc42a4"
     ],
     "resolved": {}
   }

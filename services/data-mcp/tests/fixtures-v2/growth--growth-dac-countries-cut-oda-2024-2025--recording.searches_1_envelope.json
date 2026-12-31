@@ -66,7 +66,13 @@
           },
           "label": "OECD Creditor Reporting System (CRS)",
           "node": "provenance/OECDCreditorReportingSystem",
-          "relation": "scope"
+          "relation": "scope",
+          "years": [
+            [
+              2024,
+              2024
+            ]
+          ]
         },
         {
           "about": "gross disbursements (bilateral flows)",
@@ -79,7 +85,13 @@
           },
           "label": "OECD DAC2a",
           "node": "provenance/OECDDAC2A",
-          "relation": "scope"
+          "relation": "scope",
+          "years": [
+            [
+              2024,
+              2024
+            ]
+          ]
         },
         {
           "active": false,
@@ -283,6 +295,7 @@
         },
         {
           "code": "loose_match",
+          "detail": "The question matches grant equivalents only loosely. Check it is the one meant.",
           "params": {
             "label": "grant equivalents"
           },

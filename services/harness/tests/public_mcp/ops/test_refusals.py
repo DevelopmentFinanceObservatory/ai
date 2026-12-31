@@ -979,6 +979,7 @@ _REPLACED = {
     ("rank", "period_ends_before_it_starts"): ("op_spec_invalid", _CALLERS),
     ("rank", "series_counted_twice"): ("op_spec_invalid", _CALLERS),
     ("rank", "stock_added_over_years"): ("op_spec_invalid", _CALLERS),
+    ("rank", "share_of_itself"): ("op_spec_invalid", _CALLERS),
     ("rank", "share_part_outside"): ("op_spec_invalid", _CALLERS),
     ("rank", "calculation_too_long"): ("op_spec_invalid", _CALLERS),
     ("rank", "excluded_by_registry"): ("definition_not_servable", _CALLERS),

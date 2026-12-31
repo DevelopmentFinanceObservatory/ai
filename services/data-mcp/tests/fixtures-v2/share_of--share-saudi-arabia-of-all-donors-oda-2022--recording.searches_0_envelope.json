@@ -351,6 +351,7 @@
       "warnings": [
         {
           "code": "loose_match",
+          "detail": "The question matches grant equivalents only loosely. Check it is the one meant.",
           "params": {
             "label": "grant equivalents"
           },

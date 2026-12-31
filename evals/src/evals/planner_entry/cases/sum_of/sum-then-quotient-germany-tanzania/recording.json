@@ -1,13 +1,13 @@
 {
   "answers": [
     "05d24e6ddcd48a83",
+    "16745c21b3557e8b",
     "1b41b09bf1c33bf0",
     "22f12ac3c391f3e3",
     "2a2b9387d8078e6f",
     "2ee54b6f22ef0a50",
     "37dc7471e1096c3c",
     "41f4a42766ed094c",
-    "42cb78f00c269929",
     "43244b826909c4ee",
     "67316bef772cdd60",
     "67aa358a2fd12b60",
@@ -220,8 +220,8 @@
               {
                 "active": true,
                 "available": true,
-                "axis": "provider",
-                "id": "provider:bilateral",
+                "axis": "flow_scope",
+                "id": "flow_scope:bilateral",
                 "label": "bilateral flows to countries and regions, without core contributions to multilateral agencies",
                 "relation": "scope",
                 "settled_by": "asked"
@@ -229,22 +229,22 @@
               {
                 "active": false,
                 "available": true,
-                "axis": "provider",
+                "axis": "flow_scope",
                 "edit": {
                   "base": "spec_4bf14b7f5a4c8fdf3dab723c99f984d9",
                   "options": [
-                    "provider:inclusive"
+                    "flow_scope:inclusive"
                   ]
                 },
-                "id": "provider:inclusive",
+                "id": "flow_scope:inclusive",
                 "label": "net bilateral plus imputed multilateral as published, by convention",
                 "relation": "scope"
               },
               {
                 "active": false,
                 "available": false,
-                "axis": "provider",
-                "id": "provider:contributions",
+                "axis": "flow_scope",
+                "id": "flow_scope:contributions",
                 "label": "total ODA, including core contributions to multilateral agencies",
                 "params": {
                   "why": "destination_bilateral"
@@ -17681,8 +17681,8 @@
               {
                 "active": true,
                 "available": true,
-                "axis": "provider",
-                "id": "provider:bilateral",
+                "axis": "flow_scope",
+                "id": "flow_scope:bilateral",
                 "label": "bilateral flows to countries and regions, without core contributions to multilateral agencies",
                 "relation": "scope",
                 "settled_by": "carried"
@@ -17690,22 +17690,22 @@
               {
                 "active": false,
                 "available": true,
-                "axis": "provider",
+                "axis": "flow_scope",
                 "edit": {
                   "base": "spec_4bf14b7f5a4c8fdf3dab723c99f984d9",
                   "options": [
-                    "provider:inclusive"
+                    "flow_scope:inclusive"
                   ]
                 },
-                "id": "provider:inclusive",
+                "id": "flow_scope:inclusive",
                 "label": "net bilateral plus imputed multilateral as published, by convention",
                 "relation": "scope"
               },
               {
                 "active": false,
                 "available": false,
-                "axis": "provider",
-                "id": "provider:contributions",
+                "axis": "flow_scope",
+                "id": "flow_scope:contributions",
                 "label": "total ODA, including core contributions to multilateral agencies",
                 "params": {
                   "why": "destination_bilateral"
@@ -18037,10 +18037,10 @@
       "context": {
         "carried_entries": [
           {
-            "axis": "provider",
-            "option_id": "provider:bilateral",
+            "axis": "flow_scope",
+            "option_id": "flow_scope:bilateral",
             "origin": {
-              "choice_id": "spec_4bf14b7f5a4c8fdf3dab723c99f984d9:provider",
+              "choice_id": "spec_4bf14b7f5a4c8fdf3dab723c99f984d9:flow_scope",
               "kind": "choice"
             },
             "provenance": "carried"
@@ -18072,7 +18072,7 @@
   "translation": {
     "answers": [
       "53eb295755ef935f",
-      "c8ed8d9230a4addf"
+      "c267add4d1ad2427"
     ],
     "resolved": {}
   }

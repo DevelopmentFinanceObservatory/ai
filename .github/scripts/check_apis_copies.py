@@ -2,8 +2,8 @@
 
     uv run python .github/scripts/check_apis_copies.py
 
-Both OpenAPI snapshots use the exact API revision in `contract-v2/SOURCE`.
-The identity schemas, vectors, counts, and scenario answers use the engine revision from
+Both OpenAPI snapshots and the scenario answers use the exact API revision in
+`contract-v2/SOURCE`. The identity schemas, vectors, and counts use the engine revision from
 `uv.lock`. The count vectors' `copied_from` note is excluded from the comparison.
 Pass `--apis-checkout` to read the pinned commits from a local API checkout. By default,
 read from the official repository. A missing file or commit fails the check.
@@ -25,9 +25,13 @@ _ROOT = Path(__file__).resolve().parents[2]
 _ANSWERS = "services/harness/tests/fixtures/answers_v2"
 _IDENTITY = "packages/testkit/src/testkit/identity_v2"
 _OPENAPI = "services/data-mcp/tests/contract-v2"
-_OPENAPI_COPIES = {
+_CONTRACT_COPIES = {
     f"{_OPENAPI}/openapi.strict.json": "contract/v2/openapi.strict.json",
     f"{_OPENAPI}/openapi.json": "src/dfo_apis/v2/openapi.json",
+    **{
+        str(answer.relative_to(_ROOT)): f"contract/client/scenarios-v2/{answer.name}"
+        for answer in sorted((_ROOT / _ANSWERS).rglob("*.json"))
+    },
 }
 _COUNT_VECTORS = "services/harness/tests/fixtures/chart_count_vectors.json"
 _ENGINE_COPIES = {
@@ -35,10 +39,6 @@ _ENGINE_COPIES = {
     **{
         f"{_IDENTITY}/{name}": f"contract/identity-v2/{name}"
         for name in ("definition.schema.json", "derived.schema.json", "vectors.json")
-    },
-    **{
-        str(answer.relative_to(_ROOT)): f"contract/client/scenarios-v2/{answer.name}"
-        for answer in sorted((_ROOT / _ANSWERS).rglob("*.json"))
     },
 }
 _RAW = "https://raw.githubusercontent.com/DevelopmentFinanceObservatory/apis/{rev}/{path}"
@@ -123,7 +123,7 @@ def main() -> int:
     snapshot_rev = (_ROOT / _OPENAPI / "SOURCE").read_text().strip()
     if not re.fullmatch(r"[0-9a-f]{40}", snapshot_rev):
         parser.error("The OpenAPI snapshot must name one full API commit SHA")
-    pins = ((_OPENAPI_COPIES, snapshot_rev), (_ENGINE_COPIES, pinned_rev(_ROOT / "uv.lock")))
+    pins = ((_CONTRACT_COPIES, snapshot_rev), (_ENGINE_COPIES, pinned_rev(_ROOT / "uv.lock")))
     return max(
         check(rev, source, copy, checkout=args.apis_checkout)
         for copies, rev in pins

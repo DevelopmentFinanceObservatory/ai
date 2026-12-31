@@ -135,17 +135,17 @@
             "limit": null
           },
           "scope": {
-            "choice_id": "spec_cef2d255f2f875a72522d3b5b04081b7:provider",
-            "axis": "provider",
+            "choice_id": "spec_cef2d255f2f875a72522d3b5b04081b7:flow_scope",
+            "axis": "flow_scope",
             "options": [
               {
-                "option_id": "provider:bilateral",
+                "option_id": "flow_scope:bilateral",
                 "status": "available",
                 "years": null,
                 "code": null
               },
               {
-                "option_id": "provider:inclusive",
+                "option_id": "flow_scope:inclusive",
                 "status": "available",
                 "years": null,
                 "code": null

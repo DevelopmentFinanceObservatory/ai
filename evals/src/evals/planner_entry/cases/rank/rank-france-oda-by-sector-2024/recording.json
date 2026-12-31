@@ -7,17 +7,17 @@
     "1b41b09bf1c33bf0",
     "1c647bd63a8afd77",
     "20c9c2018223b8cc",
-    "2c5a57c7cd885767",
     "35ac4713001f0723",
     "43244b826909c4ee",
     "64754655469454aa",
     "743d0746e93219dd",
     "75abe6b9e928f332",
     "9989f5e5f4386b5a",
+    "abb2ec9b285844a1",
     "bce74d5f4bf5e558",
-    "c2ff7c0293a5152a",
     "cbc836ffa50eb528",
-    "ef40e98c3b968a1b",
+    "dfd221fae9270a72",
+    "f65e12ce8d73bdb4",
     "f780a99f25da9533",
     "fd11d8d792c5a251"
   ],
@@ -178,8 +178,8 @@
               {
                 "active": true,
                 "available": true,
-                "axis": "provider",
-                "id": "provider:contributions",
+                "axis": "flow_scope",
+                "id": "flow_scope:contributions",
                 "label": "bilateral plus core contributions to multilaterals",
                 "relation": "scope",
                 "settled_by": "assumed"
@@ -187,22 +187,22 @@
               {
                 "active": false,
                 "available": true,
-                "axis": "provider",
+                "axis": "flow_scope",
                 "edit": {
                   "base": "spec_11e8ac9984e5a563d098073316a11ce9",
                   "options": [
-                    "provider:bilateral"
+                    "flow_scope:bilateral"
                   ]
                 },
-                "id": "provider:bilateral",
+                "id": "flow_scope:bilateral",
                 "label": "bilateral flows only",
                 "relation": "scope"
               },
               {
                 "active": false,
                 "available": false,
-                "axis": "provider",
-                "id": "provider:inclusive",
+                "axis": "flow_scope",
+                "id": "flow_scope:inclusive",
                 "label": "bilateral plus imputed multilateral",
                 "params": {
                   "dataset": "provenance/OECDDAC1"
@@ -213,14 +213,14 @@
               {
                 "active": false,
                 "available": true,
-                "axis": "provider",
+                "axis": "flow_scope",
                 "edit": {
                   "base": "spec_11e8ac9984e5a563d098073316a11ce9",
                   "options": [
-                    "provider:multilateral"
+                    "flow_scope:multilateral"
                   ]
                 },
-                "id": "provider:multilateral",
+                "id": "flow_scope:multilateral",
                 "label": "core contributions to multilaterals",
                 "relation": "scope"
               },
@@ -8591,8 +8591,8 @@
               {
                 "active": true,
                 "available": true,
-                "axis": "provider",
-                "id": "provider:bilateral",
+                "axis": "flow_scope",
+                "id": "flow_scope:bilateral",
                 "label": "bilateral flows only",
                 "relation": "scope",
                 "settled_by": "assumed"
@@ -8600,14 +8600,14 @@
               {
                 "active": false,
                 "available": true,
-                "axis": "provider",
+                "axis": "flow_scope",
                 "edit": {
                   "base": "spec_cef2d255f2f875a72522d3b5b04081b7",
                   "options": [
-                    "provider:inclusive"
+                    "flow_scope:inclusive"
                   ]
                 },
-                "id": "provider:inclusive",
+                "id": "flow_scope:inclusive",
                 "label": "bilateral plus imputed multilateral, 2025",
                 "relation": "scope"
               },
@@ -17131,8 +17131,8 @@
               {
                 "active": true,
                 "available": true,
-                "axis": "provider",
-                "id": "provider:bilateral",
+                "axis": "flow_scope",
+                "id": "flow_scope:bilateral",
                 "label": "bilateral flows only",
                 "relation": "scope",
                 "settled_by": "assumed"
@@ -17140,14 +17140,14 @@
               {
                 "active": false,
                 "available": true,
-                "axis": "provider",
+                "axis": "flow_scope",
                 "edit": {
                   "base": "spec_cef2d255f2f875a72522d3b5b04081b7",
                   "options": [
-                    "provider:inclusive"
+                    "flow_scope:inclusive"
                   ]
                 },
-                "id": "provider:inclusive",
+                "id": "flow_scope:inclusive",
                 "label": "bilateral plus imputed multilateral, 2025",
                 "relation": "scope"
               },
@@ -17657,8 +17657,8 @@
   "task": "rank-france-oda-by-sector-2024",
   "translation": {
     "answers": [
-      "82309b4765ed8184",
-      "9f4e1a59333237a3"
+      "2e7df59ef17372cf",
+      "b10f5c5cb284d015"
     ],
     "resolved": {}
   }
