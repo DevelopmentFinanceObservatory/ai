@@ -170,7 +170,8 @@
     "step",
     "input",
     "count",
-    "periods_without_rows"
+    "periods_without_rows",
+    "role"
    ],
    "x-members": "The members of the group the answer left out. On a derived dataset, the group totals that the read of an input or one of its steps left out, the unallocated amounts a step left out, or the first 20 members a step left out of its input, wholly or in some years, for the reason kind states. Absent where the step reads several columns and each member it left out of some rows is in others, which combinations then names, and where the step has one line, so that it left out rows alone.",
    "x-combinations": "The first 20 combinations of members left out of a step that reads several columns, each one member of every column it reads, where kind is neither total nor residual.",
@@ -179,7 +180,8 @@
    "x-input": "The input or step name the members come from, where kind is neither total nor residual. Where kind is total, the input that was read without them, with no step. Where kind is unmatched, some_periods_unmatched or unit_missing it can be the step's of, and otherwise it is the step's input.",
    "x-count": "How many members were left out, wholly or in some years, where kind is neither total nor residual. A step that reads several columns counts each combination of their members once.",
    "x-step": "The as of the step that left them out. Absent where more than one step runs the same operation, and where the read of an input left them out.",
-   "x-periods_without_rows": "The periods in which the input lists only group totals for some or all of its series, so that the read of the input left no row of those series there. Present only where kind is total and there is such a period."
+   "x-periods_without_rows": "The periods in which the input lists only group totals for some or all of its series, so that the read of the input left no row of those series there. Present only where kind is total and there is such a period.",
+   "x-role": "On a base dataset whose role lists the members of a group, that role. members are then what the published total of the group also counts and the dataset does not have."
   },
   "leave_out_notes": {
    "severity": "info",
@@ -11458,7 +11460,7 @@
      "status": {
       "type": "string",
       "const": "definite",
-      "description": "The part names one dataset. A warning may withhold its data (observations_withdrawn or withdrawal_check_failed), and the part then states no figure."
+      "description": "The part names one dataset. It can differ from what the question asked, such as other years, and departures lists the differences. A warning may withhold its data (observations_withdrawn or withdrawal_check_failed), and the part then states no figure."
      }
     },
     "additionalProperties": false
@@ -12655,7 +12657,7 @@
        ]
       },
       "then": {
-       "description": "A derived dataset states what one step left out of its rows.",
+       "description": "A derived dataset states what one step left out of its rows, and a base dataset the members that the published total of its group also counts.",
        "required": [
         "params"
        ],
@@ -12730,6 +12732,9 @@
           "count": {
            "type": "integer",
            "minimum": 1
+          },
+          "role": {
+           "type": "string"
           },
           "periods_without_rows": {
            "type": "array",
@@ -13857,7 +13862,7 @@
      },
      "about": {
       "type": "string",
-      "description": "The measure the option would serve when it differs from the part's."
+      "description": "What sets the figures of the option apart from the part's: the measure where it is another, and on a source, what of a provider's aid it counts where that is not what the part counts, such as bilateral flows only."
      },
      "caveats": {
       "type": "array",
@@ -14733,9 +14738,13 @@
        "derived"
       ]
      },
+     "title": {
+      "type": "string",
+      "description": "The title of the latest version of a base dataset. A derived dataset has none here, and each of its versions states its own title."
+     },
      "sentence": {
       "type": "string",
-      "description": "The title of the latest version of a base dataset. A derived dataset has none here, and each of its versions states its own sentence."
+      "description": "The sentence of the latest version of a base dataset. A derived dataset has none here, and each of its versions states its own sentence."
      },
      "definition": {
       "$ref": "#/components/schemas/StoredDefinitionV2"
@@ -17528,9 +17537,13 @@
      "release": {
       "$ref": "#/components/schemas/ReleaseId"
      },
+     "title": {
+      "type": "string",
+      "description": "A short name for the version, for a heading, a list or a file. It names the measure and the parties, and two versions can have the same one. Use sentence to tell versions apart. Of a derived version, what its last step does and to what, such as Ranked recipients by gross ODA, keeping the top 10. Absent where the build could not write it, and on a version built before versions had a title, whose sentence is its short name."
+     },
      "sentence": {
       "type": "string",
-      "description": "What the version holds. Of a base version, its title. Of a derived version, what its last step does and to what, such as Ranked recipients by gross ODA, keeping the top 10. or, where the build chose the periods of a growth, the name of the result. The build of a derived version writes it once, and every read of the version gives the same. Absent where the build could not write it."
+      "description": "What the version holds, complete enough that two datasets with different rows read differently. Of a base version, its title, the years, the unit, the sources, what of a provider's aid the figures count, and what the title leaves out, such as the members of a long list. Of a derived version, its last step with every choice it makes, the years, the unit, the steps before it and the sentence of each dataset it reads. The build writes it once, and every read of the version gives the same. Absent where the build could not write it."
      },
      "rows_sha256": {
       "type": "string",
@@ -24234,9 +24247,13 @@
      "release": {
       "$ref": "#/components/schemas/ReleaseId"
      },
+     "title": {
+      "type": "string",
+      "description": "A short name for the version, for a heading, a list or a file. It names the measure and the parties, and two versions can have the same one. Use sentence to tell versions apart. Of a derived version, what its last step does and to what, such as Ranked recipients by gross ODA, keeping the top 10. Absent where the build could not write it, and on a version built before versions had a title, whose sentence is its short name."
+     },
      "sentence": {
       "type": "string",
-      "description": "What the version holds. Of a base version, its title. Of a derived version, what its last step does and to what, such as Ranked recipients by gross ODA, keeping the top 10. or, where the build chose the periods of a growth, the name of the result. The build of a derived version writes it once, and every read of the version gives the same. Absent where the build could not write it."
+      "description": "What the version holds, complete enough that two datasets with different rows read differently. Of a base version, its title, the years, the unit, the sources, what of a provider's aid the figures count, and what the title leaves out, such as the members of a long list. Of a derived version, its last step with every choice it makes, the years, the unit, the steps before it and the sentence of each dataset it reads. The build writes it once, and every read of the version gives the same. Absent where the build could not write it."
      },
      "rows_sha256": {
       "type": "string",

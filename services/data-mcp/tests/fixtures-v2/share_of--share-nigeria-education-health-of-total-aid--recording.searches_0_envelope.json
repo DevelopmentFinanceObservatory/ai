@@ -1598,7 +1598,7 @@
           "about": "when:",
           "kind": "period",
           "label": "1960 to 2024",
-          "origin": "asked"
+          "origin": "assumed"
         },
         {
           "about": "unit:",
@@ -1672,7 +1672,7 @@
         {
           "about": "when:",
           "kind": "period",
-          "origin": "asked",
+          "origin": "assumed",
           "segment": "heading",
           "text": "1960 to 2024"
         },
