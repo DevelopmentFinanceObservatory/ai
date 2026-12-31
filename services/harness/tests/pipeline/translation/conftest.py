@@ -54,7 +54,7 @@ SPEC_THIRD = "spec_" + "c" * 32
 WARNING_PHRASES: dict[str, str] = {
     "dropped role": "role_text_not_recognised",
     "dropped time": "time_text_not_parsed",
-    "undeclared default": "default_not_declared",
+    "undeclared default": "facet_binding_unsupported",
 }
 
 

@@ -53,6 +53,7 @@ from dfo_analysis_engine.definition.lines import (
     PARTY_WORDS,
     VALUE,
     Lines,
+    barred,
     column_word,
     expanded_nodes,
     output_lines,
@@ -671,13 +672,13 @@ class _Compiler:
     def usable(self, step: Mapping[str, Any]) -> None:
         """Refuse a `step` that does with the values it reads what they may not be used for, by
         the rule and under the cause dfo-apis refuses it by."""
-        sides = [self.lines[step[side]] for side in ("input", "of") if side in step]
-        if any(lines.ordinal and lines.barred(step) for lines in sides):
+        uses = {side: barred(step, side, self.lines) for side in ("input", "of") if side in step}
+        if any(uses[side] and self.lines[step[side]].ordinal for side in uses):
             self.refuse(Reason.POSITIONS, cause="derived_input_ordinal")
-        barred = frozenset[Use]().union(*(lines.barred(step) for lines in sides))
-        if Use.DIVIDE in barred:
+        misused = frozenset[Use]().union(*uses.values())
+        if Use.DIVIDE in misused:
             self.refuse(Reason.RATE_DIVIDED, cause="quotient_of_side_unit_unsupported")
-        if barred:
+        if misused:
             self.refuse(Reason.RATE_SUM, cause="composed_unit_sum_unsupported")
 
     # --- The verbs ---------------------------------------------------------------------
@@ -1068,7 +1069,8 @@ def _of_one_row(node: _Node, **step: Any) -> str:
     """The operation by which `step` gives the value of each single row of `node`: a sum, or a
     mean over values that have no sum. Where the definition does not say what the values are, the
     unit does: the build adds up none of one measure per another, a single one included."""
-    no_sum = node.lines.barred({**step, "operation": "sum"})
+    asked = {**step, "input": node.name, "operation": "sum"}
+    no_sum = barred(asked, "input", {node.name: node.lines})
     return "mean" if no_sum or isinstance(node.rows.unit, ComposedUnit) else "sum"
 
 

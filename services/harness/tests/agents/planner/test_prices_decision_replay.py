@@ -993,7 +993,7 @@ def test_a_shown_candidate_reads_the_scope_of_a_block_that_says_more_and_keeps_i
     better = _definite_found(**{PLANNER_AXES_BLOCK_KEY: ["measure_basis"]})
     state = _FakeToolContext().state
     PIN_SOURCES_SLOT.write(
-        state, {FOUND: PinSource(block=shown, warnings=("default_not_declared",))}
+        state, {FOUND: PinSource(block=shown, warnings=("facet_binding_unsupported",))}
     )
     if rival == "found":
         save_found_sources(state, {FOUND: better})
@@ -1011,7 +1011,7 @@ def test_a_shown_candidate_reads_the_scope_of_a_block_that_says_more_and_keeps_i
     assert held.block is not None
     assert answered_part(held.block) == answered_part(better)
     assert SCOPE_UNREAD_BLOCK_KEY not in held.block
-    assert (held.warnings, held.block["_bound_refs"]) == (("default_not_declared",), [])
+    assert (held.warnings, held.block["_bound_refs"]) == (("facet_binding_unsupported",), [])
     assert held.block.get(PLANNER_AXES_BLOCK_KEY) == marks
 
 
@@ -1057,7 +1057,7 @@ def test_a_later_search_offering_a_settled_series_as_a_candidate_leaves_it_as_se
     _stored_search(state, _translated())
     settled = dict(ORCHESTRATOR_SPECS_SLOT.read(state)[FOUND])
     candidates = as_candidates()
-    warning = {"code": "default_not_declared", "severity": "warn", "detail": "fell back"}
+    warning = {"code": "facet_binding_unsupported", "severity": "warn", "detail": "fell back"}
     candidates["parts"][0]["warnings"] = [warning]
     _stored_search(state, candidates)
 

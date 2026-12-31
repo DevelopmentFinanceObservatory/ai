@@ -10,8 +10,10 @@ them there.
 
 A code the table lacks, or a warning with no code, shows to the model and logs
 once per code per process, so a caveat dfo-apis adds is never hidden before it
-is classified. Severity plays no part. The model reads dfo-apis's own message;
-the table holds no wording.
+is classified. The table also keeps codes that dfo-apis no longer states, since
+the warnings of a stored turn are filtered again when a model rereads it.
+Severity plays no part. The model reads dfo-apis's own message; the table holds
+no wording.
 
 On a Search part that refused (`refused=True`), only the codes marked
 `on_refusal` show, since each states something about the caller's own input,
@@ -208,12 +210,10 @@ WARNING_AUDIENCE: Mapping[str, Rule] = MappingProxyType(
             "processing_level_undeclared",
             "observation_attributes_in_notes",
             "revision_unavailable",
-            # Registered, with no stage that emits them.
             "near_neighbor_ambiguous",
             "near_neighbor_pool_widened",
             "redundant_binding_dropped",
             "part_restated",
-            # Retired in the registry.
             "child_places_clamped",
             "conjunction_cross_shape",
             "conjunction_part_ambiguous",
@@ -223,22 +223,6 @@ WARNING_AUDIENCE: Mapping[str, Rule] = MappingProxyType(
             "standard_probe_places_clamped",
             "starved_axis_binding_restored",
             "members_deduplicated",
-            # The skills API's index build issues, which no tool result carries.
-            "skill_attachment_kind_unconfirmed",
-            "skill_attachment_rejected",
-            "skill_breadth_high",
-            "skill_build_unconfirmed",
-            "skill_content_absent",
-            "skill_content_too_large",
-            "skill_content_undecodable",
-            "skill_frontmatter_invalid",
-            "skill_reach_read_truncated",
-            "skill_reach_too_deep",
-            "skill_reach_too_large",
-            "skill_resource_rejected",
-            "skills_corpus_budget_exhausted",
-            "skills_roster_entry_unaddressable",
-            "skills_roster_truncated",
         ),
     }
 )

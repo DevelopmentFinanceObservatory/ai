@@ -157,15 +157,6 @@ def new_headline_change(asked: Named[Mapping[str, Any]]) -> dict[str, Any] | Non
     return dict(asked) if isinstance(asked, Mapping) else dict(HEADLINE_CHANGE)
 
 
-def pointer_root(pointer: str | None) -> str | None:
-    """The first segment of the RFC 6901 JSON Pointer `pointer`, unescaped; `None` for no
-    pointer, for `""`, which names the whole document, and for `"/"`, which names the
-    member `""` no payload's top level holds."""
-    if not pointer or not pointer.startswith("/") or pointer == "/":
-        return None
-    return pointer[1:].split("/", 1)[0].replace("~1", "/").replace("~0", "~")
-
-
 # Where `POST /v2/components` points when it cannot draw a chart's intent. It names no part of the
 # intent.
 _INTENT_POINTER = "/select/intent"

@@ -3193,7 +3193,7 @@ async def test_a_presentation_refusal_records_its_code_with_or_without_a_view(
         ("definition_not_held", "WARNING"),
         ("member_not_resolvable", "WARNING"),
         ("binding_invalid", "WARNING"),
-        ("write_refused", "WARNING"),
+        ("forbidden", "WARNING"),
     ],
 )
 def test_a_refusals_code_sets_its_level(code: str | None, level: str) -> None:

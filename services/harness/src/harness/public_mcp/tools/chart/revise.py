@@ -353,14 +353,6 @@ def component_reply(result: OpResult) -> dict[str, Any]:
     return dict(reply) if result.ok and isinstance(reply, Mapping) else {}
 
 
-def stored_pair(value: Any) -> dict[str, str] | None:
-    """The `{spec_id, content_version}` pair a stored intent's `frame_ref` names, `None`
-    when it names none."""
-    if not isinstance(value, Mapping):
-        return None
-    return frame_pair({key: value.get(key) for key in ("spec_id", "content_version")})
-
-
 def checked_pair(value: Any, *, argument: str = "frame_ref") -> dict[str, str]:
     """`value` as the `{spec_id, content_version}` pair a result returned.
 

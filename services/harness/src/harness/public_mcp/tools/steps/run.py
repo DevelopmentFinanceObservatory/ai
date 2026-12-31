@@ -160,7 +160,7 @@ CONCURRENCY = 2
 # `response_invalid`) and a read's (`not_found`, `component_withdrawn`). Each is a check of the
 # executor (`request_invalid`, `capability_unavailable`), presentation-mcp's own check
 # before it calls the platform (`frame_ref_incomplete`, `rendering_not_recorded`,
-# `schema_invalid`, `method_not_allowed`, `not_configured`), or a refusal the dfo-apis components door
+# `method_not_allowed`, `not_configured`), or a refusal the dfo-apis components door
 # answers from `assembler.pipeline.write.write_component` or its allowance before the
 # write's transaction commits, which stores nothing. A write that is stored and could not be
 # read back answers `component_stored_unread`, which is not listed here.
@@ -170,7 +170,6 @@ PRE_WRITE_CODES = frozenset(
         "capability_unavailable",
         "frame_ref_incomplete",
         "rendering_not_recorded",
-        "schema_invalid",
         "method_not_allowed",
         "not_configured",
         "frame_unavailable",
@@ -179,8 +178,6 @@ PRE_WRITE_CODES = frozenset(
         "constraint_violation",
         "resource_exhausted",
         "release_mismatch",
-        "unsupported_schema_version",
-        "write_refused",
         "edit_conflict",
         "version_expired",
         "version_replaced",

@@ -128,13 +128,9 @@ refuses `show_over_cap`, each before the write.
 
 A refusal of a child call is the chart's own (`harness.public_mcp.ops.answers.public_refusal`):
 it names `chart`, the tool or the `run_steps` op, and its arguments, with `fix.argument`
-the chart argument whose value the child refused, where one did. A write the platform
-refuses `schema_invalid` is read against the intent it sent (`_Run.sent`): a pointer
-at a value the call's arguments set refuses `request_invalid`, names that argument
-(`_sent`), and keeps the platform's retry mode. Any other pointer, at a value DFO derived
-or into the card the platform built, refuses `internal_error`, not to retry, as DFO's
-fault. The `chart` tool's refusal says when the write it sent was stored or may have been,
-and what a repeated call does then (`_Run.stored_note`).
+the chart argument whose value the child refused, where one did. The `chart` tool's
+refusal says when the write it sent was stored or may have been, and what a repeated call
+does then (`_Run.stored_note`).
 """
 
 from __future__ import annotations
@@ -142,7 +138,7 @@ from __future__ import annotations
 import dataclasses
 import functools
 import logging
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, override
 
@@ -262,7 +258,6 @@ from harness.public_mcp.tools.chart.revise import (
     one_series,
     placed_or_fault,
     require_resolved,
-    stored_pair,
     without_write_token,
 )
 from harness.public_mcp.tools.chart.words import (
@@ -290,32 +285,6 @@ DEFAULT_RECIPE = "trend"
 # The most characters of a component's own warning `chart` states. The sentence names the
 # places it concerns before it says what is wrong with them, so a shorter cap can cut that.
 _COMPONENT_DETAIL_CHARS = 500
-# The chart argument that can set each top-level key of a `write_component` intent, and
-# whether the value a write sends is the one that argument, as the call gave it, set
-# (`_sent`). `order` and `change` are DFO's alone.
-_SET_BY: dict[str, tuple[str, Callable[[Any, Any], bool]]] = {
-    "type": ("recipe", lambda sent, given: MEMBER.get(given) == sent),
-    "frame_ref": ("frame_ref", lambda sent, given: frame_pair(given) == stored_pair(sent)),
-    "select": ("show", lambda sent, given: True),
-    "window": ("window", lambda sent, given: True),
-    "title": ("title", lambda sent, given: True),
-}
-
-
-def _sent(intent: Mapping[str, Any], arguments: Mapping[str, Any]) -> dict[str, str]:
-    """The keys of `intent`, as a write sends it, whose value the call's `arguments` set,
-    each with the argument that set it (`_SET_BY`). A key DFO set, such as a select it
-    picked with no `show` or a derived `order`, is left out."""
-    sent = {}
-    for key, value in intent.items():
-        argument, set_by = _SET_BY.get(key, (None, None))
-        if argument is None or set_by is None:
-            continue
-        given = arguments.get(argument)
-        if given is not None and set_by(value, given):
-            sent[key] = argument
-    return sent
-
 
 # The child calls that bind a chart, which its expansion leaves out.
 _READS = frozenset({"describe_frame"})
@@ -393,11 +362,6 @@ class _Run:
 
     # The rules for a card whose period follows the latest data, `None` to write as sent.
     rolling: RollingCards | None = None
-    # The call's own arguments, which `_sent` reads each write's intent against.
-    arguments: Mapping[str, Any] = dataclasses.field(default_factory=dict)
-    # The keys of the intent the last write sent whose value the call's arguments set,
-    # each with that argument (`_sent`), `None` before any write.
-    sent: dict[str, str] | None = None
     # The reply to the last write sent, `None` before any write.
     written: OpResult | None = None
     # How the labels of a dimension's values are read, for a `show` naming one by label.
@@ -406,8 +370,6 @@ class _Run:
     async def call(self, tool: str, arguments: Mapping[str, Any]) -> OpResult:
         if tool not in _READS:
             self.expansion.append(tool)
-        if tool == WRITE:
-            self.sent = _sent(arguments.get("intent") or {}, self.arguments)
         result = await self.executor.call(tool, arguments)
         if tool == WRITE:
             self.written = result
@@ -516,11 +478,8 @@ class _Run:
 
     def child_refused(self, result: OpResult, *, argument: str | None = None) -> OpResult:
         """`result`, a child call's refusal, as the chart's own, concerning its
-        `argument` when one is named. A write's refusal is read against the intent it
-        sent (`sent`), so one pointing into that intent names the argument that set it."""
-        child = result.child
-        sent = self.sent if child is not None and child.tool == WRITE else None
-        refused = public_refusal(result, name=CHART, argument=argument, sent=sent)
+        `argument` when one is named."""
+        refused = public_refusal(result, name=CHART, argument=argument)
         return dataclasses.replace(refused, expansion=tuple(self.expansion))
 
     def refused(self, refusal: ChartRefusalError) -> OpResult:
@@ -617,7 +576,6 @@ async def run_chart(
         executor=executor if rolling is None else ReadOnce(executor),
         step=step,
         rolling=rolling,
-        arguments=arguments,
         read_labels=read_labels,
     )
     # The call's deadline starts here, before the reads, so every await a card makes

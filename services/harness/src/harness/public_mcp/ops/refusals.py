@@ -34,10 +34,7 @@ A row marked `Row.prevalidated` holds a code the public tool's own validation is
 to refuse before any child call. When one arrives from a child,
 `harness.public_mcp.ops.answers.public_refusal` logs it as a public seam gap. A row whose fault
 no corrected call mends, or whose message calls for another mode than its child can state,
-states its own (`Row.retry_mode`) in place of the child's. A row with a `Row.minted`
-answers a child pointing at a value of the payload the caller's arguments set with itself,
-naming that argument, and a child pointing anywhere else, at a value DFO derived or into
-what the platform built, with `Row.minted`.
+states its own (`Row.retry_mode`) in place of the child's.
 
 A public refusal states only a code the code registry defines for a caller of a tool
 (`harness.public_mcp.codes.PublicCode`). A child's code whose definition speaks of
@@ -65,7 +62,6 @@ from common.reading.waits import wait_words
 from dfo_analysis_engine.vocabulary.place_type import PLACE_ROLE, UNTYPED, levels_of, type_column
 from dfo_analysis_engine.vocabulary.unit_refs import RELATIVE_CHANGE_UNIT
 
-from harness.cards.charts.revise import pointer_root
 from harness.public_mcp.catalogue import (
     DATA_TOOLS,
     MACROS,
@@ -127,10 +123,6 @@ class Row:
             fault no corrected call mends, and for a code whose child can state another
             mode than the one the message and the code sent call for; `None` keeps the
             child's.
-        minted: The row answering instead when the child's pointer
-            (`ChildRefusal.diagnostics`) is not at a value of the payload the caller's
-            arguments set (`public_envelope`'s `sent`): a fault in a value DFO derived or
-            in what the platform built, which no corrected call mends.
     """
 
     template: str
@@ -139,7 +131,6 @@ class Row:
     arguments: tuple[str, ...] = ()
     sends: PublicCode | None = None
     retry_mode: RetryMode | None = None
-    minted: Row | None = None
 
     def worded(self, *, name: str, mode: RetryMode | None = None, wait: float | None = None) -> str:
         """The message `name` answers with, every placeholder filled."""
@@ -626,8 +617,8 @@ _PRESENTATION_MESSAGES: dict[str, str | Row] = {
         "The chart would break a rule of its type, such as mixing units across series. "
         "Narrow what it draws."
     ),
-    # `edit_conflict` and `write_refused` answer a patch, which a public chart never
-    # sends; the rows cover every code `write_component` emits.
+    # `edit_conflict` answers a patch, which a public chart never sends; the rows cover
+    # every code `write_component` emits.
     "edit_conflict": _EDITED,
     "release_mismatch": (
         "The chart was stored under a release this deployment does not read. Create it again."
@@ -635,38 +626,6 @@ _PRESENTATION_MESSAGES: dict[str, str | Row] = {
     "resource_exhausted": (
         "The chart would draw more values, series or points than one chart holds. "
         "Narrow show, or filter the frame first."
-    ),
-    # The platform states `correct_and_retry`. A pointer into the intent `chart` sent
-    # names a value the call's arguments set, which the caller corrects. A pointer
-    # anywhere else names the payload the platform minted from that intent, such as a
-    # card's `/description/gaps`: the fault is DFO's, no corrected call mends it, and the
-    # same call meets it again, so `do_not_retry`.
-    "schema_invalid": Row(
-        template=(
-            "The chart service refused a value {name} drew from this call's arguments. "
-            "Correct the argument, or change the call, and repeat it."
-        ),
-        prevalidated=True,
-        sends="request_invalid",
-        minted=Row(
-            template=(
-                "The chart service could not store what {name} drew. The fault is on DFO's "
-                "side, not in the call's arguments, so the same call meets it again."
-            ),
-            prevalidated=True,
-            sends="internal_error",
-            retry_mode=RetryMode.DO_NOT_RETRY,
-        ),
-    ),
-    "unsupported_schema_version": Row(
-        template="The chart was stored in a form this deployment does not read. Create it again.",
-        sends="release_mismatch",
-        retry_mode=RetryMode.CORRECT_AND_RETRY,
-    ),
-    "write_refused": Row(
-        template="The chart service refused to store this chart.",
-        sends="forbidden",
-        retry_mode=RetryMode.DO_NOT_RETRY,
     ),
     # The `/v2` component and version routes: each code their contract lists, and the codes presentation-mcp states for them itself.
     **_GONE_VERSIONS,
@@ -1192,27 +1151,14 @@ def public_envelope(
     *,
     name: str,
     argument: str | None = None,
-    sent: Mapping[str, str] | None = None,
 ) -> dict[str, Any]:
     """The refusal envelope `name`, a public tool or op, answers `child` with:
     `{code, retry_mode, retry_after_s?, message, fix}`, its code and mode `sent_code`'s,
     `fix` holding the row's data and `argument`. A caller-given `argument` wins; the
-    child's is used only when the child is the verb `name` names.
-
-    `sent` holds the top-level keys of the payload `name` sent the child whose value the
-    caller's arguments set, each with the argument that set it; `None` when no payload is
-    known. A row with a `Row.minted` answers with it unless the child's pointer starts at
-    a key of `sent`, whose argument then stands for an `argument` not given."""
+    child's is used only when the child is the verb `name` names."""
     if argument is None and child.tool == name and name in VERBS:
         argument = child.argument
     row = row_of(child.tool, child.code, name=name)
-    if row is not None and row.minted is not None:
-        root = pointer_root(child.diagnostics.get("pointer"))
-        set_by = None if sent is None or root is None else sent.get(root)
-        if set_by is None:
-            row = row.minted
-        elif argument is None:
-            argument = set_by
     code, mode = sent_code(child.tool, child.code, row=row, mode=child.retry_mode)
     envelope: dict[str, Any] = {"code": code, "retry_mode": mode.value}
     # A wait means something only to a caller told to wait and repeat: under any other

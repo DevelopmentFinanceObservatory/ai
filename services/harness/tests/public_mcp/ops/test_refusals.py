@@ -110,9 +110,7 @@ from ...support.public_mcp.public_mcp_server import recorded_release_platform
 from ...support.public_mcp.refusal_leaves import unstated
 
 # The platform routes presentation-mcp calls, as the code registry names them.
-_PRESENTATION_ENDPOINTS = frozenset(
-    {"presentation.write", "presentation.component_read", "presentation.frames", "platform.any"}
-)
+_PRESENTATION_ENDPOINTS = frozenset({"platform.any"})
 # What `/mcp` lists: its tools, and the ops of a `run_steps` step.
 _CALLABLE = frozenset((*TOOL_ORDER, *OPS))
 
@@ -637,7 +635,7 @@ def test_a_refusal_drawn_as_a_view_is_read_from_its_envelope() -> None:
 @pytest.mark.parametrize(
     ("code", "mode", "retry_after_s"),
     [
-        pytest.param("schema_invalid", "do_not_retry", None, id="row-states-another-mode"),
+        pytest.param("method_not_allowed", "do_not_retry", None, id="row-states-another-mode"),
         pytest.param("upstream_error", "retry_after_delay", 5.0, id="no-row-mode"),
     ],
 )
@@ -970,14 +968,11 @@ _REPLACED = {
     ("write_component", "unauthenticated"): ("internal_error", _FOR_GOOD),
     ("write_component", "unsupported_media_type"): ("internal_error", _FOR_GOOD),
     ("write_component", "method_not_allowed"): ("internal_error", _FOR_GOOD),
-    ("write_component", "schema_invalid"): ("internal_error", _FOR_GOOD),
     ("write_component", "edit_conflict"): ("internal_error", _FOR_GOOD),
     ("write_component", "precondition_required"): ("internal_error", _FOR_GOOD),
-    ("write_component", "write_refused"): ("forbidden", _FOR_GOOD),
     ("write_component", "subject_inactive"): ("forbidden", _FOR_GOOD),
     ("rank", "version_replaced"): ("snapshot_revoked", _CALLERS),
     ("write_component", "version_replaced"): ("snapshot_revoked", _CALLERS),
-    ("write_component", "unsupported_schema_version"): ("release_mismatch", _CALLERS),
     ("write_component", "idempotency_key_reused"): ("chart_call_conflict", _CALLERS),
     ("write_component", "payload_too_large"): ("chart_too_large", _CALLERS),
     ("write_component", "dataset_unknown"): ("definition_not_held", _CALLERS),
@@ -1023,12 +1018,7 @@ def test_every_row_sends_a_code_registered_for_tools() -> None:
     """A row either replaces its child's code or sends one the registry defines for a
     caller of a tool, and the codes replaced are the ones `_REPLACED` lists."""
     rows = {**PUBLIC_REFUSALS, **OP_ROWS}
-    answering = [
-        (code, one)
-        for (_, code), row in rows.items()
-        for one in (row, row.minted)
-        if one is not None
-    ]
+    answering = [(code, row) for (_, code), row in rows.items()]
 
     assert {code for code, row in answering if (row.sends or code) not in PUBLIC_CODES} == set()
     assert {code for code, row in answering if row.sends is not None} == {

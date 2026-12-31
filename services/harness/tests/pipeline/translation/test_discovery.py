@@ -732,10 +732,10 @@ async def test_an_advisory_warning_rides_out_with_the_answer(
 
     assert result["outcome"] == "ok"
     assert result["status"] == "definite"
-    assert [w["code"] for w in result["warnings"]] == ["default_not_declared"]
+    assert [w["code"] for w in result["warnings"]] == ["facet_binding_unsupported"]
     log = load_log(context.state)
     (record,) = log.records
-    assert [w.code for w in record.warnings] == ["default_not_declared"]
+    assert [w.code for w in record.warnings] == ["facet_binding_unsupported"]
     assert record.blocked_by == ()
     keys = _requirement_keys(context, "annual_debt_service")
     assert list(log.selectable(requirement_keys=keys, pinned={})) == ["annual_debt_service"]

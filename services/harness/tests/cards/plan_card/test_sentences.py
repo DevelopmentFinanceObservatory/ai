@@ -3,14 +3,11 @@ sentence."""
 
 from __future__ import annotations
 
-import json
 import re
 from collections.abc import Collection, Mapping
 from enum import StrEnum
-from pathlib import Path
 from typing import get_args
 
-import dfo_spec_kit
 import pytest
 from analysis_mcp.errors.codes import ToolErrorCode as AnalysisCode
 from common.mcp.refusal import SERIES_COUNTED_TWICE, RetryMode
@@ -362,17 +359,6 @@ def test_the_question_fixed_refusal_is_stated_as_asking_the_other_question_separ
     assert "budget" not in text
 
 
-def _spec_kit_presentation_codes() -> set[str]:
-    """The refusals the packaged registry maps to a `presentation.*` endpoint."""
-    path = Path(dfo_spec_kit.__file__).parent / "registry" / "codes.json"
-    return {
-        entry["code"]
-        for entry in json.loads(path.read_text())["entries"]
-        if entry["classification"] == "refusal"
-        and any(mapping["endpoint"].startswith("presentation.") for mapping in entry["mappings"])
-    }
-
-
 # Every vocabulary a failed step's code can come from.
 _FAILURE_SOURCES: tuple[Collection[str], ...] = (
     DataCode,
@@ -389,8 +375,7 @@ _FAILURE_SOURCES: tuple[Collection[str], ...] = (
     TRANSIENT_CODES,
     COMPILER_PROVABLE_CODES,
     STOP_CODES,
-    _spec_kit_presentation_codes(),
-    # What presentation-mcp answers from `/v2`: the registry's refusals, and its own.
+    # What presentation-mcp answers from `/v2`: its contract's refusals, and its own.
     problem_codes(),
     presentation_refusal_codes(),
     # The codes a refused plan's step is worded from.
@@ -406,8 +391,10 @@ _FORBIDDEN = re.compile(r"spec_|dcid|scope\.|_component|trace|[{}]", re.IGNORECA
 _RETIRED_CODES = {
     "derived_dataset_unavailable",
     "derived_input_unrecoverable",
+    "frame_expired",
     "frame_not_served",
     "members_not_held",
+    "release_mismatch",
     "render_target_mismatch",
     "replay_unavailable",
     "rolling_reanchor_unavailable",

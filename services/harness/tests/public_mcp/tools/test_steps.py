@@ -812,7 +812,6 @@ _UNRESOLVED = refused_op(
             (_write_refused("allowance_exhausted"), False, None, "allowance_exhausted", []),
             # A code no row answers says nothing of whether the chart was stored.
             (_write_refused("new_platform_code"), False, True, "service_unavailable", []),
-            (_write_refused("write_refused"), False, None, "forbidden", []),
             (_UNRESOLVED, False, True, "resolved_revision_unavailable", []),
             # What the native components route refuses for good, each before its write.
             *(

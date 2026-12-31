@@ -22,9 +22,8 @@ from harness.plan.state.plan_slots import (
 
 # The `search` warning codes under which part of the ask was dropped rather
 # than refused: the phrase is absent from what was searched, so the answer
-# is to a narrower ask than the requirement states. Every other code --
-# `facet_binding_unsupported`, `default_not_declared` -- is advisory and
-# rides out with the answer.
+# is to a narrower ask than the requirement states. Every other code, such as
+# `facet_binding_unsupported`, is advisory and rides out with the answer.
 BLOCKING_WARNING_CODES = frozenset({"role_text_not_recognised", "time_text_not_parsed"})
 
 # Of `BLOCKING_WARNING_CODES`, the ones under which Search dropped only the
