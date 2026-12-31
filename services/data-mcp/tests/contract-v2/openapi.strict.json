@@ -39,7 +39,7 @@
   "body_kib": 64
  },
  "x-limits": {
-  "description": "Limits and cost. The values are published in GET /v2. A guest is anonymous and is counted by address as well as by subject. Anonymous addresses are keyed by an HMAC, IPv6 by its /56. The daily answer count adds one per part. A version request counts against the read-heavy limit by minute alone and adds nothing to the daily read-heavy count. The build limits, by minute and by day, count one for each build a version request starts, a rebuild included, so a stored version, a joined build and a refused request use none, and a caller at either limit still gets the first two. X-RateLimit headers on a version request show the minute's read-heavy count, whether or not it starts a build, and on a 429 from a build limit the count of that limit.",
+  "description": "Limits and cost. The values are published in GET /v2. A guest is anonymous and is counted by address as well as by subject. Anonymous addresses are keyed by an HMAC, IPv6 by its /56. The daily answer count adds one per part. A version request counts against the read-heavy limit by minute alone and adds nothing to the daily read-heavy count. The build limits, by minute and by day, count one for each build a version request starts, a rebuild included, so a stored version, a joined build and a refused request use none, and a caller at either limit still gets the first two. X-RateLimit headers on a version request show the minute's read-heavy count, whether or not it starts a build, and on a 429 from a build limit the count of that limit. call counts every request made with an API key that one of the other limits meters, by minute and by day for the whole account, beside that limit. Requests with a website token do not count toward it, and a DELETE of a component or a patch of published false alone on a published component counts toward it by minute alone. An account can have limits of its own. A higher call limit raises the account's other limits in proportion for requests made with its API keys, a higher daily one counts those requests apart from its website token's, and a lower one refuses first. A key can have a daily cap below its account's call limit, and a key at its cap answers 429 allowance_exhausted while the account's other keys work.",
   "anonymous": {
    "answer": {
     "minute": 20,
@@ -90,6 +90,10 @@
    },
    "cite": {
     "day": 50
+   },
+   "call": {
+    "minute": 600,
+    "day": 10000
    },
    "largest_build": {
     "rows": 2000000,
@@ -10996,9 +11000,10 @@
        "read-heavy",
        "file_redirects",
        "component_writes",
-       "cite"
+       "cite",
+       "call"
       ],
-      "description": "On allowance_exhausted, the daily allowance that is spent, by its name in the limits of GET /v2. answer counts the parts of answers. build counts the builds that version requests start. write counts the datasets sent to POST /v2/datasets. read-heavy counts the reads that search or draw, such as the options of a dataset and the reads of components. file_redirects counts the links to files. component_writes counts the components made, changed and fixed. cite counts the citations made."
+      "description": "On allowance_exhausted, the daily allowance that is spent, by its name in the limits of GET /v2. answer counts the parts of answers. build counts the builds that version requests start. write counts the datasets sent to POST /v2/datasets. read-heavy counts the reads that search or draw, such as the options of a dataset and the reads of components. file_redirects counts the links to files. component_writes counts the components made, changed and fixed. cite counts the citations made. call counts the metered requests made with an account's API keys, or with one key that has a daily cap."
      },
      "rows_estimated": {
       "type": "integer",
@@ -12396,6 +12401,33 @@
        }
       },
       "additionalProperties": false
+     },
+     "recent_years": {
+      "type": "array",
+      "maxItems": 3,
+      "description": "How many members of each side the question left open hold data in each of up to three calendar years, newest first, so that a latest answer can say what the years beside its own cover. A newest year with far fewer providers than the one before it may still be reported. A year counts the members the part's variables have at its places, also one with no data in the years the part names, and a year beside the part's own in which the dataset has any other member there, or may have one, is left out. Where the question names a unit or a method, the dataset is its data in them. A member whose rows a unit conversion leaves out in a year, for want of a price deflator or a currency of its own, does not count there. Each year is counted as entity_axes counts members, without the group totals a source publishes beside them. A side with nothing but totals in a year counts the totals. For a part that names years they end at the newest of those with data. A year with no known member is left out, so no count is 0, and so is one in which a unit conversion has no exchange rate for a member or the preview found other data than the coverage the counts are read from. The list is absent where the question names every side, where the measure has none, where the check of its places did not finish, where a table of a combined dataset has members that are not known, where the question names a unit or a method of a combined dataset, where the effect of a unit conversion on the rows is not known, where the part's figures are withheld, and on a version.",
+      "items": {
+       "type": "object",
+       "required": [
+        "year"
+       ],
+       "properties": {
+        "year": {
+         "type": "integer"
+        },
+        "providers": {
+         "type": "integer",
+         "minimum": 1,
+         "description": "The providers with data in the year. Absent where the question names them, and where none is known in the year."
+        },
+        "recipients": {
+         "type": "integer",
+         "minimum": 1,
+         "description": "The recipients with data in the year. Absent where the question names them, and where none is known in the year."
+        }
+       },
+       "additionalProperties": false
+      }
      }
     },
     "additionalProperties": false
@@ -23942,9 +23974,10 @@
        "read-heavy",
        "file_redirects",
        "component_writes",
-       "cite"
+       "cite",
+       "call"
       ],
-      "description": "On allowance_exhausted, the daily allowance that is spent, by its name in the limits of GET /v2. answer counts the parts of answers. build counts the builds that version requests start. write counts the datasets sent to POST /v2/datasets. read-heavy counts the reads that search or draw, such as the options of a dataset and the reads of components. file_redirects counts the links to files. component_writes counts the components made, changed and fixed. cite counts the citations made."
+      "description": "On allowance_exhausted, the daily allowance that is spent, by its name in the limits of GET /v2. answer counts the parts of answers. build counts the builds that version requests start. write counts the datasets sent to POST /v2/datasets. read-heavy counts the reads that search or draw, such as the options of a dataset and the reads of components. file_redirects counts the links to files. component_writes counts the components made, changed and fixed. cite counts the citations made. call counts the metered requests made with an account's API keys, or with one key that has a daily cap."
      },
      "rows_estimated": {
       "type": "integer",
