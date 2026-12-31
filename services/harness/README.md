@@ -55,6 +55,7 @@ Seven conversation routes under `/api/studio` (see the contract doc for the full
 - `POST /api/studio/composition`: canvas mutations (add / reorder / remove / pin / unpin / set_layout_hints / set_card_meta), applied transactionally.
 - `POST /api/studio/cancel`: aborts the conversation's in-flight segment (the Stop button).
 - `POST /api/studio/resume`: carries on a running turn whose client left, from where it stopped, on a NEW stream.
+- `POST /api/studio/erase`: erases conversations for good, for the website's server (`docs/studio-contract-v1.md`, "Erasing conversations").
 - `GET /api/studio/state`: the conversation as stored (turn status and lease, closed turns after `since` and how many there are, the open pause and its frames, the manifest), read with no lease. The read and `/resume` act on one standing of the turn (`harness.turn.conversation.store.standing.turn_standing`), so every status the read gives has one `/resume` answer.
 - `GET /api/studio/places`: the places one role of a card can change to, read from Search's options door when asked (`harness.cards.units.place_options`), with no lease. A `turn.request` carrying `apply_change` changes a card's years or places on `/turn`.
 

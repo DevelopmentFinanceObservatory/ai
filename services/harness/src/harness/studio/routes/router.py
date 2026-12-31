@@ -10,6 +10,8 @@ The routes (`docs/studio-contract-v1.md`):
 * `POST /api/studio/cancel`: stops the conversation's turn.
 * `POST /api/studio/composition`: applies canvas mutations and returns the
   new manifest as plain JSON.
+* `POST /api/studio/erase`: erases conversations for good, for the website's
+  server and never a browser.
 * `GET /api/studio/state`: the conversation as stored, read with no lease.
 * `GET /api/studio/places`: the places one role of a card can change to,
   read from route 7 (`harness.cards.units.place_options`), with no lease.
@@ -64,6 +66,7 @@ from starlette.types import Receive, Scope, Send
 from harness.settings import Settings
 from harness.studio.routes.cancel import build_cancel
 from harness.studio.routes.composition import build_composition
+from harness.studio.routes.erase import build_erase
 from harness.studio.routes.interrupt import build_interrupt
 from harness.studio.routes.reads import build_places, build_state
 from harness.studio.routes.resume import build_resume
@@ -75,6 +78,7 @@ from harness.wire.base import ErrorCode, ToolError
 from harness.wire.requests import (
     MAX_CANCEL_REQUEST_BYTES,
     MAX_COMPOSITION_REQUEST_BYTES,
+    MAX_ERASE_REQUEST_BYTES,
     MAX_INTERRUPT_REQUEST_BYTES,
     MAX_RESUME_REQUEST_BYTES,
     MAX_TURN_REQUEST_BYTES,
@@ -233,6 +237,12 @@ class _BoundedCompositionRoute(_BoundedRoute):
     max_body_bytes = MAX_COMPOSITION_REQUEST_BYTES
 
 
+class _BoundedEraseRoute(_BoundedRoute):
+    """The `/erase` route, bounded at `MAX_ERASE_REQUEST_BYTES`."""
+
+    max_body_bytes = MAX_ERASE_REQUEST_BYTES
+
+
 def create_studio_router(studio: StudioRunner, *, settings: Settings) -> APIRouter:
     router = APIRouter(prefix="/api/studio", route_class=_StudioRoute)
     turn = build_turn(studio, settings=settings)
@@ -256,6 +266,12 @@ def create_studio_router(studio: StudioRunner, *, settings: Settings) -> APIRout
     )
     router.add_api_route(
         "/composition", composition, methods=["POST"], route_class_override=_BoundedCompositionRoute
+    )
+    router.add_api_route(
+        "/erase",
+        build_erase(studio, settings=settings),
+        methods=["POST"],
+        route_class_override=_BoundedEraseRoute,
     )
 
     return router
