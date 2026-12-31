@@ -1219,20 +1219,18 @@ async def _version_digest(facts: dict[str, Any]) -> tuple[str, dict[str, Any]]:
     return text_of(result), dict(result.meta or {})
 
 
-def test_a_version_digest_gives_the_title_after_the_sentence_and_marks_the_series_lines_after_it() -> (
-    None
-):
+async def test_a_version_digest_gives_the_title_after_the_sentence(
+    frame_store: InMemoryMaterialisationStore,
+) -> None:
     facts = _facts(series=[_series(place, "US dollars", 1.0, 3.0) for place in ("Kenya", "Uganda")])
-    ref = FrameRef(spec_id=_DATASET, content_version=_CV)
 
-    digest = version_path._digest(
-        {**facts, "title": "Aid to Kenya and Uganda"}, ref=ref, stat_var_count=1
-    )
+    text, meta = await _version_digest({**facts, "title": "Aid to Kenya and Uganda"})
 
     opening = "Aid to Kenya and Uganda in 2023.\n\nTitle: Aid to Kenya and Uganda\n\nCoverage: "
-    assert digest.text.startswith(opening)
-    lines = digest.text.splitlines()
-    assert [lines[start].split(":")[0] for start, _ in digest.list_lines] == ["Kenya", "Uganda"]
+    assert text.startswith(opening)
+    lines = text.splitlines()
+    starts = [start for start, _ in meta[DIGEST_LIST_LINES_META_KEY]]
+    assert [lines[start].split(":")[0] for start in starts] == ["Kenya", "Uganda"]
 
 
 async def test_a_version_digest_states_the_series_source_and_warnings_its_facts_carry(
