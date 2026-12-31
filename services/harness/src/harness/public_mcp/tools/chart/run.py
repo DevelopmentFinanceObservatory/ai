@@ -186,7 +186,6 @@ from harness.cards.charts.revise import (
     BAR_ORDER,
     change_refused,
     new_headline_change,
-    pointer_root,
     stored_compare,
 )
 from harness.cards.charts.rows import (
@@ -885,7 +884,7 @@ def _refuses_change(drawn: Drawn, refusal: ChildRefusal | None) -> bool:
         and drawn.unchanged_intent is not None
         and change_refused(
             code=refusal.code,
-            pointer_root=pointer_root(refusal.diagnostics.get("pointer")),
+            pointer=refusal.diagnostics.get("pointer"),
             window=drawn.intent.get("window"),
         )
     )

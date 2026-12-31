@@ -166,20 +166,25 @@ def pointer_root(pointer: str | None) -> str | None:
     return pointer[1:].split("/", 1)[0].replace("~1", "/").replace("~0", "~")
 
 
+# Where `POST /v2/components` points when it cannot draw a chart's intent. It names no part of the
+# intent.
+_INTENT_POINTER = "/select/intent"
+
+
 def change_refused(
-    *, code: str | None, pointer_root: str | None, window: Mapping[str, Any] | None
+    *, code: str | None, pointer: str | None, window: Mapping[str, Any] | None
 ) -> bool:
-    """Whether the platform's refusal of a headline written with a change, its `code`
-    and the root of its pointer into the intent (`pointer_root`), is a verdict on that
-    change, so the headline is written once more without it. It is when the pointer's
-    root is `change`, as for `stat_change_basis_observed` at `/change/basis`, and for
-    `relative_period_on_closed_window` when the card's `window` holds no end counted
-    from the latest, which leaves the change's basis the only one. With such a window
-    the second write is refused the same way. Any other refusal stands: a change the
-    schema refuses (`schema_invalid`), which is DFO's own fault, and a window the
-    platform could not read just now."""
-    if pointer_root == "change":
-        return code != ErrorCode.SCHEMA_INVALID
+    """Whether the platform's refusal of a headline written with a change, by its `code` and
+    its `pointer` into the body sent, can be a verdict on that change, so the headline is
+    written once more without it.
+
+    It can for `binding_invalid` at the intent as a whole, the one answer to every intent the
+    platform cannot draw, such as a change from a year the frame lacks. Where something
+    else was at fault, the second write is refused the same way. It is one for
+    `relative_period_on_closed_window` when the card's `window` holds no end counted from
+    the latest, which leaves the change's basis the only one. Any other refusal stands."""
+    if pointer == _INTENT_POINTER:
+        return code == ErrorCode.BINDING_INVALID
     relative = any(isinstance(end, Mapping) for end in (window or {}).values())
     return code == HarnessCode.RELATIVE_PERIOD_ON_CLOSED_WINDOW and not relative
 

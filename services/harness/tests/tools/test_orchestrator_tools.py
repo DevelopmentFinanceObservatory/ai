@@ -4540,28 +4540,22 @@ _CLOSED_WINDOW = {
     ("refusal", "chart", "retried"),
     [
         pytest.param(
-            _platform_refused("constraint_violation", "/change/basis"),
+            _platform_refused("binding_invalid", "/select/intent"),
             {},
             True,
-            id="basis-unobserved",
+            id="intent",
         ),
         pytest.param(
-            _platform_refused("binding_invalid", "/change/basis"),
-            {},
-            True,
-            id="basis-outside-frame",
-        ),
-        pytest.param(
-            _platform_refused("binding_invalid", "/select/financingProvider"),
+            _platform_refused("binding_invalid", "/select"),
             {},
             False,
-            id="select",
+            id="selection-draws-nothing",
         ),
         pytest.param(
-            _platform_refused("schema_invalid", "/change/derivation"),
+            _platform_refused("select_limit_exceeded", "/select/intent"),
             {},
             False,
-            id="schema-invalid",
+            id="over-the-limit",
         ),
         pytest.param(_CLOSED_WINDOW, {}, True, id="closed-window"),
         pytest.param(
@@ -4582,7 +4576,7 @@ async def test_a_stat_card_whose_change_the_platform_refuses_is_written_without_
     chart: dict[str, Any],
     retried: bool,
 ) -> None:
-    """A write refused at the change, or for a relative period on a closed window
+    """A write refused at the intent as a whole, or for a relative period on a closed window
     where the card's window counts nothing from the latest, is sent once more with
     no change, with a warning, and lands. Any other refusal stands with no second
     write. The retried card asked for again is read from the canvas."""
@@ -4610,12 +4604,12 @@ async def test_a_stat_card_whose_change_the_platform_refuses_is_written_without_
     ("refusal", "statuses"),
     [
         pytest.param(
-            _platform_refused("constraint_violation", "/change/basis"),
+            _platform_refused("binding_invalid", "/select/intent"),
             [StepStatus.COMPLETE],
             id="retried",
         ),
         pytest.param(
-            _platform_refused("binding_invalid", "/select/financingProvider"),
+            _platform_refused("binding_invalid", "/select"),
             [StepStatus.FAILED],
             id="refused",
         ),
