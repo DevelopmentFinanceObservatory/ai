@@ -41,6 +41,7 @@ from harness.turn.conversation.store.live import (
     make_remove_cards,
 )
 from harness.turn.conversation.store.store import StudioStore
+from harness.turn.conversation.withdrawals import IsWithdrawn
 from harness.turn.ledger import StudioRunLedger
 from harness.turn.slots.frames import frame_id_for, frame_store_keys
 from harness.turn.store import FrameLineage, TurnStore
@@ -136,6 +137,7 @@ def orchestrator_app(
     history: HistorySettings | None = None,
     model_name: str = MODEL,
     write_title: WriteTitle | None = None,
+    is_withdrawn: IsWithdrawn | None = None,
 ) -> tuple[FastAPI, ScriptLlm]:
     """The studio routes on the turn graph, and the agent's model client.
 
@@ -167,7 +169,8 @@ def orchestrator_app(
     and admission, none by default. Every turn begins under `history`, read
     from the environment as the app is built by default, as the server reads
     it at startup. The orchestrator runs the model `model_name`, `MODEL` by
-    default. `write_title` writes the session's title, none by default.
+    default. `write_title` writes the session's title, none by default. `is_withdrawn`
+    answers whether data an earlier turn used was withdrawn, asked nothing by default.
     """
     if store is None:
         if engine is None:
@@ -233,6 +236,7 @@ def orchestrator_app(
         history=history if history is not None else HistorySettings(),
         model_name=model_name,
         write_title=write_title,
+        is_withdrawn=is_withdrawn,
     )
     app = FastAPI(telemetry={"tracing": False})
     app.state.studio = studio

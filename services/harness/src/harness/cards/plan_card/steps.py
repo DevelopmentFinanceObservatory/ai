@@ -63,6 +63,7 @@ from harness.plan.shapes.rules import FrameShape, RoleDimension, TimeLabel
 from harness.plan.terms.parties import COUNTRY, across_party, flow_side, role_party, singular
 from harness.plan.terms.records import (
     Breakdown,
+    DenominatorScope,
     EntityIn,
     EvidenceIssue,
     GroupBy,
@@ -79,6 +80,7 @@ from harness.plan.terms.records import (
     RollingWindow,
     StatVarReading,
     ValueThreshold,
+    key_phrases,
 )
 from harness.plan.terms.workflow import ReadingSetBy, SelectedSource, Workflow, WorkflowStep
 
@@ -1049,19 +1051,18 @@ def _label_rank(requirement: RankRequirement, plan: Plan) -> str:
     return f"Rank {ranked} by {_ranked_value(requirement, plan)}"
 
 
+def _per_axis(requirement: ShareOfRequirement | QuotientRequirement) -> str:
+    sides = key_phrases(requirement.axis)
+    return f" per {joined(sides)}" if sides else ""
+
+
 def _label_share_of(requirement: ShareOfRequirement, plan: Plan) -> str:
-    label = f"Share of {_side_measure(requirement.numerator, plan)}"
-    if requirement.axis is not None:
-        label += f" per {requirement.axis}"
-    return label
+    return f"Share of {_side_measure(requirement.numerator, plan)}{_per_axis(requirement)}"
 
 
 def _label_quotient_of(requirement: QuotientRequirement, plan: Plan) -> str:
     numerator = _side_measure(requirement.numerator, plan)
-    label = f"Divide {numerator} by {_side_measure(requirement.denominator, plan)}"
-    if requirement.axis is not None:
-        label += f" per {requirement.axis}"
-    return label
+    return f"Divide {numerator} by {_side_measure(requirement.denominator, plan)}{_per_axis(requirement)}"
 
 
 def _label_join(requirement: JoinRequirement, plan: Plan) -> str:
@@ -1428,7 +1429,7 @@ def _share_words(requirement: ShareOfRequirement, plan: Plan) -> str:
             narrowed_by=None if narrowing is None else _label(narrowing, plan),
             entity=requirement.denominator.entity,
         )
-        return f"Share of {measure} per {requirement.axis}, {scope_text}."
+        return f"Share of {measure}{_per_axis(requirement)}, {scope_text}."
     divisor = measure_of(denominator, plan)
     # An un-keyed share holds no role dimension, so its shape is per year or one figure.
     per_year = "year" in kept_words(frame_shapes(plan)[requirement.id], plan)
@@ -1466,6 +1467,20 @@ def _share_words(requirement: ShareOfRequirement, plan: Plan) -> str:
     return f"Share of {measure} {shape}, divided by {whole}{held}{left_out}."
 
 
+def divided_by_named(requirement: ShareOfRequirement | QuotientRequirement, plan: Plan) -> str:
+    """The parties whose one total every key of `requirement` divides by, where a filter names
+    them, as the words after what it divides by."""
+    narrowing = narrowing_step(plan.requirement(requirement.denominator.input_id), plan)
+    if isinstance(requirement, ShareOfRequirement):
+        matched = requirement.denominator_scope is not DenominatorScope.POOLED
+    else:
+        matched = requirement.denominator_axis is not None
+    if matched or not isinstance(narrowing, FilterRequirement):
+        return ""
+    names = [n for p in narrowing.predicates if isinstance(p, EntityIn) for n in p.names]
+    return f" of {joined(names)}" if names else ""
+
+
 def _sentence_quotient_of(requirement: QuotientRequirement, plan: Plan) -> str:
     """The quotient in words, naming each side by its measure.
 
@@ -1477,10 +1492,10 @@ def _sentence_quotient_of(requirement: QuotientRequirement, plan: Plan) -> str:
     denominator = measure_of(plan.requirement(requirement.denominator.input_id), plan)
     if requirement.axis is None:
         sentence = f"{numerator} divided by {denominator}"
-    elif requirement.denominator_axis is not None:
-        sentence = f"{numerator} per {requirement.axis}, each divided by its own {denominator}"
     else:
-        sentence = f"{numerator} per {requirement.axis}, each divided by {denominator}"
+        own = "its own " if requirement.denominator_axis is not None else ""
+        sentence = f"{numerator}{_per_axis(requirement)}, each divided by {own}{denominator}"
+        sentence += divided_by_named(requirement, plan)
     # `str.capitalize` would lower the rest of an acronym such as "GDP".
     return f"{sentence[0].upper()}{sentence[1:]}, at each period both report."
 

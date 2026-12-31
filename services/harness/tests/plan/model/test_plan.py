@@ -4509,7 +4509,7 @@ def test_one_more_than_a_limit_is_refused_naming_the_field(
     at_the_field = [
         error
         for error in refused.value.errors()
-        if tuple(step for step in error["loc"] if step not in _UNION_TAGS) == path
+        if tuple(step for step in error["loc"] if step not in _UNION_TAGS)[: len(path)] == path
     ]
     assert [error["type"] for error in at_the_field if "too_long" in error["type"]], (
         f"{label}: {limit + 1} was refused, but not as a length error at {path}: "

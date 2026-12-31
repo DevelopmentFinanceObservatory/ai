@@ -38,7 +38,15 @@ from enum import StrEnum
 from typing import Any, Final, Literal, cast
 
 from common.apis.identity_view import engine_view, identity_window
-from pydantic import AliasChoices, BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import (
+    AliasChoices,
+    BaseModel,
+    ConfigDict,
+    Field,
+    ValidationInfo,
+    field_validator,
+    model_validator,
+)
 
 from harness.agents.planner.call import (
     CallSession,
@@ -247,13 +255,25 @@ class Step(_Model):
 
     @field_validator("how", mode="before")
     @classmethod
-    def _how_in_plain_words(cls, value: Any) -> Any:
-        """`average`, `total` and `smallest` as the values they name."""
-        return _HOW_WORDS.get(value, value) if isinstance(value, str) else value
+    def _how_in_plain_words(cls, value: Any, info: ValidationInfo) -> Any:
+        """`average`, `total` and the like as the values they name on the step's op."""
+        words = _HOW_WORDS.get(info.data.get("op"), {})
+        return words.get(value, value) if isinstance(value, str) else value
 
 
 # Plain words for a reduction, as an op's `how` takes them.
-_HOW_WORDS = {"average": "mean", "total": "sum", "smallest": "lowest"}
+_HOW_WORDS: Mapping[Op | None, Mapping[str, str]] = {
+    Op.AGGREGATE: {
+        "average": "mean",
+        "total": "sum",
+        "highest": "max",
+        "largest": "max",
+        "lowest": "min",
+        "smallest": "min",
+    },
+    Op.COMPARE: {"total": "sum"},
+    Op.TOP_N: {"highest": "largest", "smallest": "lowest"},
+}
 
 
 # The read fields a reading supplies, so a read naming a spec states none of them.
@@ -886,7 +906,7 @@ _REQUIRED: dict[Op, tuple[str, ...]] = {
     Op.FILTER: ("of", "keep"),
 }
 _HOW: dict[Op, tuple[str, ...]] = {
-    Op.AGGREGATE: ("sum", "mean", "max"),
+    Op.AGGREGATE: ("sum", "mean", "max", "min"),
     Op.TOP_N: ("largest", "lowest"),
     Op.SHARE_OF: ("share", "ratio"),
     Op.COMPARE: ("difference", "sum"),

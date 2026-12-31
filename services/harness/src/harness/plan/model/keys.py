@@ -13,7 +13,7 @@ from harness.plan.model.requirements import (
     QuotientRequirement,
     ShareOfRequirement,
 )
-from harness.plan.shapes.rules import SideRole, join_key_pairs, role_named
+from harness.plan.shapes.rules import SideRole, join_key_pairs, roles_keyed
 from harness.plan.terms.operations import (
     FilterOperation,
     JoinOperation,
@@ -22,19 +22,19 @@ from harness.plan.terms.operations import (
     RetrieveOperation,
     ShareOfOperation,
 )
-from harness.plan.terms.records import DenominatorScope
+from harness.plan.terms.records import DenominatorScope, key_phrases
 
 
 def keyed_axes(
     step: ShareOfOperation | QuotientOfOperation | ShareOfRequirement | QuotientRequirement,
-) -> tuple[str | None, str | None]:
-    """The role phrase each side of a dividing verb is keyed by: the numerator's, then the denominator's.
+) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    """The role phrases each side of a dividing verb is keyed by: the numerator's, then the denominator's.
 
-    A keyed side holds one series per member of the column its phrase names
-    and divides member by member, so it reads every member of that column and
+    A keyed side holds one series per member of each column its phrases name
+    and divides member by member, so it reads every member of those columns and
     pools none of them: several named entities there, an open axis, or
     members the requirement does not name are each one row of the result. On
-    every other column the side is a whole side like any other. `None` is a
+    every other column the side is a whole side like any other. No phrase is a
     side read whole on every column, which has to be one series.
 
     Both verbs key the numerator by `axis`. A quotient keys its denominator
@@ -44,9 +44,10 @@ def keyed_axes(
     `pooled` share divides every key by one total.
     """
     if isinstance(step, QuotientOfOperation | QuotientRequirement):
-        return step.axis, step.denominator_axis
+        return key_phrases(step.axis), key_phrases(step.denominator_axis)
     per_axis = step.denominator_scope is DenominatorScope.PER_AXIS
-    return step.axis, step.axis if per_axis else None
+    axes = key_phrases(step.axis)
+    return axes, axes if per_axis else ()
 
 
 def roles_apart[R: SideRole](
@@ -71,7 +72,6 @@ def roles_apart[R: SideRole](
     if isinstance(
         step, ShareOfRequirement | QuotientRequirement | ShareOfOperation | QuotientOfOperation
     ):
-        _, axis = keyed_axes(step)
-        divisor = role_named(inputs[1], axis) if axis is not None else None
-        return (*output, divisor) if divisor is not None else tuple(output)
+        _, axes = keyed_axes(step)
+        return (*output, *roles_keyed(inputs[1], axes))
     return tuple(output)

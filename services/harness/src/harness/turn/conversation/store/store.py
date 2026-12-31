@@ -172,6 +172,7 @@ from harness.turn.conversation.store.writes import (
     CONVERSATION_COLUMNS,
     ITEM_TABLES,
     SELECT_CARD_LINEAGE,
+    SELECT_CITED_VERSIONS,
     CanvasWrite,
     Written,
     card_lineage_row,
@@ -183,6 +184,7 @@ from harness.turn.conversation.store.writes import (
     row_segment,
     write_delta,
 )
+from harness.turn.conversation.withdrawals import CitedVersion
 from harness.turn.run_tables import end_unfinished
 from harness.turn.segment import (
     SEGMENT_TTL_S,
@@ -192,6 +194,7 @@ from harness.turn.segment import (
     SegmentLost,
     wire_id,
 )
+from harness.turn.slots.keys import ORCHESTRATOR_FRAMES_KEY
 from harness.turn.store import (
     CLOSED,
     Cursor,
@@ -2204,6 +2207,18 @@ class StudioStore:
             requested=requested if requested != (None, None) else None,
             warnings=warnings_from_json(row.warnings),
         )
+
+    async def cited_versions(self, principal: str, conversation_id: str) -> list[CitedVersion]:
+        """Every dataset version the turns and cards of the conversation this instance loaded
+        name (`SELECT_CITED_VERSIONS`)."""
+        entry = self._runtime.get((principal, conversation_id))
+        if entry is None or entry.pk is None:
+            raise LookupError(f"conversation {conversation_id!r} is not loaded here")
+        async with self._engine.connect() as conn:
+            rows = await conn.execute(
+                SELECT_CITED_VERSIONS, {"pk": entry.pk, "frames": ORCHESTRATOR_FRAMES_KEY}
+            )
+            return [CitedVersion(**row) for row in rows.mappings()]
 
     async def run_statuses(
         self, principal: str, conversation_id: str, *, conversation: ConversationState

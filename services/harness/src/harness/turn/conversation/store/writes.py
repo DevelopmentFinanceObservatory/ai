@@ -350,6 +350,39 @@ _INSERT_CARD_LINEAGE = text(
     "ON CONFLICT (conversation, component_id) DO NOTHING"
 )
 
+# The `/v2` versions a conversation's turns and cards name: the frames each turn fetched or built
+# (`harness.turn.slots.frames.frame_store_keys`), which a closed turn keeps, what the runs of its
+# plans read, and each card's frame, the one its write named and its retrievals'. Newest first.
+# A name with no `cv_` is from before stored versions.
+SELECT_CITED_VERSIONS = text(
+    "SELECT DISTINCT turn, component_id, dataset_id, content_version FROM ("
+    "SELECT t.turn_index AS turn, NULL AS component_id, named.ref ->> 'spec_id' AS dataset_id, "
+    "named.ref ->> 'content_version' AS content_version "
+    "FROM turn_cursors t "
+    "CROSS JOIN LATERAL json_each(CASE json_typeof(t.state -> CAST(:frames AS text)) "
+    "WHEN 'object' THEN t.state -> CAST(:frames AS text) ELSE '{}' END) entry "
+    "CROSS JOIN LATERAL (VALUES (entry.value -> 'ref'), (entry.value -> 'store_ref')) named(ref) "
+    "WHERE t.conversation = :pk "
+    "UNION ALL "
+    "SELECT t.position + 1, NULL, entry ->> 'spec_id', entry ->> 'content_version' "
+    "FROM conversation_turns t "
+    "CROSS JOIN LATERAL jsonb_array_elements(COALESCE(t.record -> 'plans', '[]')) plan "
+    "JOIN runs r ON r.conversation = t.conversation AND r.run_id = plan ->> 'run_id' "
+    "CROSS JOIN LATERAL jsonb_array_elements("
+    "COALESCE(r.record #> '{manifest,entries}', '[]')) entry "
+    "WHERE t.conversation = :pk "
+    "UNION ALL "
+    "SELECT NULL, c.component_id, named.dataset_id, named.content_version "
+    "FROM conversation_card_lineage c "
+    "CROSS JOIN LATERAL (VALUES (c.spec_id, c.content_version), "
+    "(c.requested_spec_id, c.requested_content_version) "
+    "UNION ALL SELECT member ->> 'spec_id', member ->> 'content_version' "
+    "FROM json_array_elements(c.members) member) named(dataset_id, content_version) "
+    "WHERE c.conversation = :pk) cited "
+    "WHERE dataset_id IS NOT NULL AND starts_with(content_version, 'cv_') "
+    "ORDER BY turn DESC NULLS LAST, component_id, dataset_id, content_version"
+)
+
 # A card's stored lineage in conversation `:pk`: the row of card
 # `:component_id`, else one drawn from the frame `:spec_id`/`:content_version`,
 # else one whose write named that frame, the latest written first among equals,
