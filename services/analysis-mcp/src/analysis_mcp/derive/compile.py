@@ -129,6 +129,7 @@ class Reason(StrEnum):
     FRAME_UNKNOWN = "frame_unknown"
     JOIN_WITH_ITSELF = "join_with_itself"
     NO_STEP = "no_step"
+    PAIRING_INCOMPLETE = "pairing_incomplete"
     POSITIONS = "positions"
     RATE_DIVIDED = "rate_divided"
     RATE_SUM = "rate_sum"
@@ -245,8 +246,8 @@ class DeriveRefusal:
     it, `None` for a bound the whole derive passes. Under `ROLE_NOT_OPEN`, `columns` names the
     roles to open, `dataset_id` the dataset to open them on, and `not_opened` why dfo-apis did
     not. Under `COLUMN_UNKNOWN`, `columns` names each provider or recipient that the frame of
-    `dataset_id` lacks. They are empty otherwise. `called` is the frame column the call names
-    each word by."""
+    `dataset_id` lacks. They are empty otherwise. Under `SEVERAL_SERIES`, `several_in` is the
+    dataset of the side that has them. `called` is the frame column the call names each word by."""
 
     reason: Reason
     detail: str = ""
@@ -255,6 +256,7 @@ class DeriveRefusal:
     columns: tuple[str, ...] = ()
     dataset_id: str | None = None
     not_opened: str | None = None
+    several_in: str | None = None
     called: Mapping[str, str] = field(default_factory=dict)
 
 
@@ -390,6 +392,7 @@ class _Compiler:
         cause: str | None = None,
         columns: Collection[str] = (),
         dataset_id: str | None = None,
+        several_in: str | None = None,
     ) -> NoReturn:
         if detail is None and cause is None:
             gap, edit = API_GAPS[reason]
@@ -403,6 +406,7 @@ class _Compiler:
                 step=step,
                 columns=tuple(sorted(columns)),
                 dataset_id=dataset_id,
+                several_in=several_in,
                 called=self.called,
             )
         )
@@ -532,7 +536,7 @@ class _Compiler:
         """`node`, which has one row for each group of `words` and period, with no key outside
         `words`."""
         self.known(words, node)
-        self.one_series_each(node.lines, words)
+        self.one_series_each(node, words)
         if node.lines.keys <= set(words):
             return node
         operation = _of_one_row(node, op="aggregate")
@@ -648,14 +652,16 @@ class _Compiler:
             dataset_id=self.ends[self.origin(node)],
         )
 
-    def one_series_each(self, lines: Lines, words: Collection[str]) -> None:
-        """Refuse a verb that takes one row for each group of `words` and period over lines
-        that differ in another key."""
+    def one_series_each(self, node: _Node, words: Collection[str]) -> None:
+        """Refuse a verb that takes one row for each group of `words` and period over a node
+        whose lines differ in another key."""
+        lines = node.lines
         if others := lines.keys - lines.one_member - set(words):
             self.refuse(
                 Reason.SEVERAL_SERIES,
                 f"The frame has several series for each group, which differ in "
                 f"{_columns(others)}. Aggregate them or name one first.",
+                several_in=self.ends[self.origin(node)],
             )
 
     def in_unit(self, node: _Node, pin: UnitCell | None) -> None:
@@ -833,7 +839,7 @@ class _Compiler:
         ):
             return self.reduced(node, words, operation=op_spec.aggregation, allow_sparse=True)
         self.known(words, node)
-        self.one_series_each(node.lines, words)
+        self.one_series_each(node, words)
         return node
 
     def refuse_span(self, verb: str) -> NoReturn:
@@ -848,7 +854,7 @@ class _Compiler:
         self.in_unit(node, op_spec.unit)
         words = self.words(op_spec.entity_by)
         self.known(words, node)
-        self.one_series_each(node.lines, words)
+        self.one_series_each(node, words)
         if node.lines.spans:
             self.refuse_span("growth")
         operation = "relative" if op_spec.change == "relative" else "difference"
@@ -861,7 +867,7 @@ class _Compiler:
         columns, partners = op_spec.numerator_by, op_spec.denominator_by
         if partners and (missing := set(columns) - set(partners)):
             self.refuse(
-                Reason.COLUMN_UNKNOWN,
+                Reason.PAIRING_INCOMPLETE,
                 f"The share pairs {_listed(missing)} with no column of its other side. Name one "
                 "for it in denominator_by.",
             )

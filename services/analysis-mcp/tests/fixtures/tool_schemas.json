@@ -3194,7 +3194,7 @@
         },
         "entity_by": {
           "default": [],
-          "description": "Column names identifying each entity whose own growth rate is computed. Empty treats the whole frame as one entity's series.",
+          "description": "Column names identifying each entity whose own growth rate is computed. Name every column that tells the frame's series apart, since each entity takes one series. Empty treats the whole frame as one entity's series.",
           "items": {
             "type": "string"
           },
@@ -5685,7 +5685,7 @@
       "additionalProperties": false,
       "properties": {
         "aggregation": {
-          "description": "The reduction function to apply to each entity's own rows before ranking. Closed vocabulary: ['sum', 'mean', 'max', 'min']. Left None, each entity must already carry exactly one row within the window.",
+          "description": "The reduction function to apply to each entity's own rows before ranking. Closed vocabulary: ['sum', 'mean', 'max', 'min']. Left None, each entity must already carry exactly one row within the window, so over several years name one year in window_start and window_end, or set this.",
           "type": "string"
         },
         "allow_sparse_breakdowns": {
