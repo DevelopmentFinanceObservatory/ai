@@ -791,7 +791,8 @@ class PlacementQuery:
     the latest, which dfo-apis anchors at the selected series. Each count
     then states the periods it draws (`SeriesCount.periods`, `window_periods`
     over the frame's periods and the select's anchor, `selection_anchor`),
-    which size a table's rows and its cut.
+    which size a table's rows and its cut. `title_only` says the rows only word the periods
+    the card's title states, so it is drawn without them where they are not read.
     """
 
     type: str
@@ -810,6 +811,7 @@ class PlacementQuery:
     table_periods: int | None = None
     kept_window: dict[str, Any] | None = None
     recount: dict[str, Any] | None = None
+    title_only: bool = False
 
 
 @dataclass(frozen=True, kw_only=True)

@@ -231,8 +231,12 @@ def _named(entry: Mapping[str, Any], *, cap: int | None = None) -> dict[str, Any
         return {}
     held = entry["entities"] if isinstance(entry["entities"], list) else [entry["entities"]]
     summary = entry.get("fact_summary")
+    listed = _entity_names(summary)
     platform_cut = summary.get("series_truncated") if isinstance(summary, dict) else None
-    total = max(len(held), len(set(_entity_names(summary))), (platform_cut or {}).get("total", 0))
+    total = max(len(held), len(set(listed)))
+    # The platform counts series, which are as many as the names only where no two share one.
+    if platform_cut and len(set(listed)) == len(listed):
+        total = max(total, platform_cut.get("total", 0))
     shown = held[:cap]
     if len(shown) == total:
         return {"entities": shown}

@@ -243,11 +243,13 @@ class CardRecord:
     `title` stating its cut, None for a card whose title states none, the order its
     user chose (`chosen_order`), None where the user chose none and DFO or the plan behind
     its frame orders it, and who its values leave out (`left_out`), as its title says it,
-    None for a card leaving nobody out."""
+    None for a card leaving nobody out. `period` is the period DFO wrote in the title
+    ("2015 to 2023"), empty where it wrote none, and None for a card stored without it."""
 
     title: CutTitle | None = None
     chosen_order: ChosenOrder | None = None
     left_out: str | None = None
+    period: str | None = None
 
     def as_json(self) -> dict[str, Any]:
         stored: dict[str, Any] = {}
@@ -267,6 +269,8 @@ class CardRecord:
             stored["chosen_order"] = self.chosen_order
         if self.left_out is not None:
             stored["left_out"] = self.left_out
+        if self.period is not None:
+            stored["period"] = self.period
         return stored
 
     @classmethod
@@ -292,6 +296,7 @@ class CardRecord:
             title=title,
             chosen_order=chosen if chosen in get_args(ChosenOrder.__value__) else None,
             left_out=stored.get("left_out"),
+            period=stored.get("period"),
         )
 
 

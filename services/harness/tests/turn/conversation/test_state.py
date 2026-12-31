@@ -1361,6 +1361,24 @@ def test_recall_says_how_many_a_card_draws_past_the_names_its_entry_holds(stored
     }
 
 
+def test_a_card_of_places_under_several_measures_names_every_place_and_no_more():
+    """The platform counts series. Three places under five measures repeat their labels, so
+    its count of fifteen is none of names."""
+    names = ["Kenya", "Uganda", "Ghana"]
+    component = _two_entity_component()
+    component["fact_summary"] |= {
+        "series": [{"id": str(n), "label": names[n % 3], "coordinates": {}} for n in range(12)],
+        "series_truncated": {"showing": 12, "total": 15},
+    }
+
+    served = _canvas({"cmp_01": digest_entry(component)}).recall_part(
+        part="canvas", component_id="cmp_01"
+    )
+
+    assert served["entities"] == names
+    assert "entities_truncated" not in served
+
+
 def test_recall_serves_the_uncut_canvas_entries():
     title, summary = "t" * BIG, {"series": ["x" * BIG]}
     state = _canvas({"cmp_01": _entry(title, summary)})

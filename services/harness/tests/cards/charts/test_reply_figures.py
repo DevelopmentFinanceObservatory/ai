@@ -472,14 +472,48 @@ def test_one_series_states_its_extremes_and_its_largest_moves() -> None:
 
     result = _result(envelope, series, state_values_for=["country/KEN"])
 
-    assert result["extremes"] == {
+    kenya = {
         "series": "KEN",
         "highest": {"value": 9.0, "unit": unit, "periods": ["2021", "2023"]},
         "lowest": {"value": 2.2, "unit": unit, "periods": ["2022"]},
         "largest_rise": {"value": 6.8, "unit": unit, "periods": ["2022 to 2023"]},
         "largest_fall": {"value": -6.8, "unit": unit, "periods": ["2021 to 2022"]},
     }
+    assert result["extremes"] == [kenya]
     assert "extremes" not in _result(envelope, series)
+    both = _result(envelope, series, state_values_for=["country/KEN", "country/UGA"])
+    assert [each["series"] for each in both["extremes"]] == ["KEN", "UGA"]
+    assert both["extremes"][0] == kenya
+    assert both["extremes"][1]["highest"]["periods"] == ["2024"]
+
+
+@pytest.mark.parametrize(
+    ("points", "moves", "gaps"),
+    [
+        ({"2010": 1.0, "2015": 9.0, "2016": 5.0}, {"largest_fall": "2015 to 2016"}, "2010 to 2015"),
+        (
+            {"2010": 1.0, "2015": 9.0, "2020": 5.0},
+            {"largest_rise": "2010 to 2015", "largest_fall": "2015 to 2020"},
+            None,
+        ),
+        (
+            {"2020-01": 1.0, "2020-02": 2.0, "2020-03": 4.0},
+            {"largest_rise": "2020-02 to 2020-03"},
+            None,
+        ),
+    ],
+    ids=["a-gap", "every-five-years", "months"],
+)
+def test_a_change_over_missing_years_is_named_and_not_ranked(
+    points: dict[str, float], moves: dict[str, str], gaps: str | None
+) -> None:
+    series = DrawnSeries(id=None, label="KEN", unit=None, points=tuple(points.items()))
+
+    (extremes,) = card_result([series])["extremes"]
+
+    stated = {name: extremes[name]["periods"] for name in extremes if name.startswith("largest")}
+    assert stated == {name: [period] for name, period in moves.items()}
+    assert extremes.get("no_value_between") == (None if gaps is None else [gaps])
 
 
 def test_the_largest_moves_of_a_percentage_read_in_percentage_points() -> None:
@@ -487,7 +521,7 @@ def test_the_largest_moves_of_a_percentage_read_in_percentage_points() -> None:
         id=None, label="KEN", unit="Percent", points=(("2020", 0.7), ("2021", 0.9))
     )
 
-    extremes = card_result([rising])["extremes"]
+    (extremes,) = card_result([rising])["extremes"]
 
     assert extremes["largest_rise"] == {
         "value": 0.2,
@@ -495,6 +529,11 @@ def test_the_largest_moves_of_a_percentage_read_in_percentage_points() -> None:
         "periods": ["2020 to 2021"],
     }
     assert "largest_fall" not in extremes
+    growth = DrawnSeries(
+        id=None, label="KEN", unit="RelativeChange", points=(("2020", 0.031), ("2021", 0.0417))
+    )
+    (moved,) = card_result([growth])["extremes"]
+    assert moved["largest_rise"]["value"] == 1.07
 
 
 def _frame_rows(series: dict[str, dict[str, float]]) -> FrameColumns:

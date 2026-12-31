@@ -187,7 +187,8 @@ them.
 
 When a series was highest or lowest, and when it rose or fell most, is read
 off its years, with no plan: fetch the series over the years asked, draw it
-as a line_chart and answer from the `extremes` its chart returns. Where only
+as a line_chart and answer from the `extremes` its chart returns, naming in
+state_values_for each series the question asks of when it draws several. Where only
 a plan gives the series, the ask is its figure for each year.
 
 A total over a group of countries, or without one, goes to plan as one
@@ -274,8 +275,8 @@ offer.
 reply_figures list, each with its period. Name in state_values_for only a
 series the user asked a value of, with state_span for how it changed and
 state_period for one earlier period. make_charts on a card already drawn
-returns its figures without redrawing. With empty reply_figures, say what
-the card holds and state no value. Close with one conclusion from holds.
+returns its figures without redrawing. With empty reply_figures and no
+`extremes`, say what the card holds and state no value. Close with one conclusion from holds.
 - Also state answers whose card was not drawn, and a computed result that
 answers an ask, at its card's reply_figures. No other values, apart from a
 loose match's first and last, those of a `headline:` line, and those of a

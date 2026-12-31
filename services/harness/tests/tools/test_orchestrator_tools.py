@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import copy
 import dataclasses
 import inspect
@@ -10,11 +11,11 @@ import json
 import logging
 import re
 import threading
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any, Literal, cast, override
+from typing import Any, Literal, override
 
 import httpx2
 import pyarrow as pa
@@ -52,10 +53,10 @@ from harness.cards.charts import limits as model_facing_limits
 from harness.cards.charts import read_protocol
 from harness.cards.charts import rows as frame_rows
 from harness.cards.charts.binding import empty_select_refusal
-from harness.cards.charts.cuts import Cut, CutTitle, Ranking
+from harness.cards.charts.cuts import NO_RECORD, CardRecord, Cut, CutTitle, Ranking
 from harness.cards.charts.facts import ChartIntent, ChartRefusal, Reads, latest_window
 from harness.cards.charts.reply_figures import card_result, drawn_series
-from harness.cards.charts.rows import VERSION_TYPES_TOOL, KindAsk
+from harness.cards.charts.rows import VERSION_TYPES_TOOL, KindAsk, PlacementQuery
 from harness.cards.frames.provenance import CardLineage, ProvenanceInput
 from harness.cards.records.plan import RecordedIdentity
 from harness.cards.records.text import SearchReading, loose_match_notes, render_readings
@@ -75,7 +76,6 @@ from harness.pipeline.contracts import (
     reading_facts,
 )
 from harness.pipeline.evidence.check import check_evidence
-from harness.pipeline.evidence.chosen_prices import NO_PRICES, prices_chosen
 from harness.pipeline.evidence.series import evidence_from_source
 from harness.pipeline.results import ProblemCode
 from harness.pipeline.stated_scope import (
@@ -149,7 +149,12 @@ from harness.turn.slots.asks import (
     unit_asks,
 )
 from harness.turn.slots.budgets import BUDGETS, pending_action
-from harness.turn.slots.frames import PlanStepRef, frame_id_for, register_frames
+from harness.turn.slots.frames import (
+    PlanStepRef,
+    as_named_to_model,
+    frame_id_for,
+    register_frames,
+)
 from harness.turn.slots.keys import (
     APPLY_CHOICE_STATE_KEY,
     ORCHESTRATOR_CALLS_KEY,
@@ -2610,7 +2615,8 @@ async def test_make_charts_returns_what_a_card_holds_and_the_figures_a_reply_may
     (card,) = drawn["charts"]
     assert set(card) == {"title", "holds", "reply_figures", "extremes"}
     assert (card["holds"]["series_count"], card["holds"]["series"]) == (1, ["NGA"])
-    assert card["extremes"]["highest"]["periods"] == ["2024"]
+    (extremes,) = card["extremes"]
+    assert extremes["highest"]["periods"] == ["2024"]
     assert (card["holds"]["first_period"], card["holds"]["last_period"]) == ("2000", "2024")
     assert _figures(card) == figures
 
@@ -4836,6 +4842,117 @@ class _NoCalls:
         raise AssertionError(f"the edit called {tool}({args})")
 
 
+async def _edited(
+    stored: dict[str, Any], record: CardRecord, change: dict[str, Any], *, view: dict[str, Any]
+) -> tuple[dict[str, Any], CardRecord]:
+    """The intent and the record Studio's edit `change` writes of the `stored` card, one
+    naming a type as a recreate."""
+    draft = {**stored, **change} if "type" in change else change
+    recreate = draft if "type" in change else None
+    studio = await decide.decided_edit(
+        _NoCalls(),  # ty: ignore[invalid-argument-type] -- an edit that makes no call
+        component_id="cmp_1",
+        stored=stored,
+        edit=decide.drafted_edit(
+            stored, patch=None if recreate else draft, recreate=recreate, record=record
+        ),
+        drafted=draft,
+        recreate=recreate is not None,
+        viewed={"outcome": "ok", "view": copy.deepcopy(view)},
+        write_deadline_s=60.0,
+        record=record,
+    )
+    assert isinstance(studio, decide.EditDecided), studio
+    return studio.written, studio.record
+
+
+_APART = {
+    "A": {str(year): 1.0 for year in range(2008, 2018)},
+    "B": {str(year): 2.0 for year in range(2018, 2026)},
+    "C": {str(year): 3.0 for year in range(2010, 2026)},
+}
+_APART_VIEW: dict[str, Any] = {**WIDE_VIEW, "coverage": ["2008", "2025"]}
+
+
+@pytest.mark.parametrize(
+    ("title", "kept", "edited"),
+    [
+        (None, True, "Aid to Kenya, 2018 to 2025"),
+        ("Aid to Kenya, 2008 to 2025", False, "Aid to Kenya, 2018 to 2025"),
+        (
+            "Pledges since the Paris Agreement, 2015",
+            True,
+            "Pledges since the Paris Agreement, 2015",
+        ),
+        ("SDG progress, 2000-2015", True, "SDG progress, 2000-2015"),
+    ],
+    ids=["written-by-dfo", "stored-with-no-record", "a-year-of-the-users", "a-range-of-the-users"],
+)
+async def test_an_edit_restates_the_years_dfo_wrote_and_keeps_those_the_user_wrote(
+    monkeypatch: pytest.MonkeyPatch, title: str | None, kept: bool, edited: str
+) -> None:
+    """Members A and B hold different years. A card of A edited to B states B's years where
+    DFO wrote A's, or for a card stored before its record, the frame's; a year the user
+    wrote is theirs, whether the edit cuts the card or not."""
+    admit(monkeypatch, dataclasses.replace(LIMITS, line_chart_series=2))
+    monkeypatch.setattr(
+        frame_rows, "get_frame_store", lambda: RowFrames(_APART, wide=WIDE_REF, carried=True)
+    )
+    executor = WideFrameExecutor(providers=3, view=copy.deepcopy(_APART_VIEW))
+    tools, ctx = _tools(executor=executor)
+    planned = HandBack(executor)
+    await planned.describe(WIDE_REF, tool="aggregate", store_ref=WIDE_REF)
+    planned.listing(ctx.state, None)
+    await tools["make_charts"]([_wide_chart(type="line_chart", select_json=_ten_select("A"))], ctx)
+    (drawn,) = _intents(executor)
+    record = next(iter(card_records(ctx.state).values()), NO_RECORD)
+    assert drawn["title"] == "Aid to Kenya, 2008 to 2017"
+    if title is not None:
+        drawn = {**drawn, "title": title}
+    record = record if kept else NO_RECORD
+    other = {"select": json.loads(_ten_select("B"))}
+
+    shown, after = await _edited(drawn, record, other, view=_APART_VIEW)
+
+    assert shown["title"] == edited
+    # A second edit reads the period the first one kept.
+    back, _ = await _edited(
+        shown, after, {"select": json.loads(_ten_select("A"))}, view=_APART_VIEW
+    )
+    assert back["title"] == edited.replace("2018 to 2025", "2008 to 2017")
+    every, _ = await _edited(
+        drawn, record, {"select": {"financingRecipient": "country/KEN"}}, view=_APART_VIEW
+    )
+    subject = edited.removesuffix(", 2018 to 2025")
+    assert every["title"].startswith(f"{subject}{', 20' if subject != edited else ' ('}")
+    assert every["title"].endswith("(2 largest of 2 in 2025)")
+
+
+@pytest.mark.parametrize("fault", ["raises", "slow"])
+async def test_a_chart_is_drawn_where_the_rows_that_word_its_title_are_not_read(
+    monkeypatch: pytest.MonkeyPatch, fault: str
+) -> None:
+    """A line chart of one member reads its rows for its title alone. Where that read fails, or
+    outlasts the turn, the chart is drawn under the years its frame covers."""
+
+    async def unread(*_: Any) -> Any:
+        if fault == "raises":
+            raise RuntimeError("frame read failed")
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr(charts_, "placement_facts", unread)
+    monkeypatch.setattr(charts_, "turn_time_left", lambda: 0.05)
+
+    async with asyncio.timeout(5):
+        executor, result = await _draw_wide(
+            monkeypatch, HeldFrames(), type="line_chart", select_json=_ten_select("donor/01")
+        )
+
+    (intent,) = _intents(executor)
+    assert intent["title"] == "Aid to Kenya, 2023 to 2024"
+    assert "error" not in result["charts"][0]
+
+
 async def test_a_cut_card_of_a_total_without_a_member_says_so_once_through_studios_edits(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -4865,26 +4982,7 @@ async def test_a_cut_card_of_a_total_without_a_member_says_so_once_through_studi
 
     async def edited(change: dict[str, Any]) -> str:
         nonlocal drawn, record
-        draft = {**drawn, **change} if "type" in change else change
-        recreate = draft if "type" in change else None
-        studio = await decide.decided_edit(
-            _NoCalls(),  # ty: ignore[invalid-argument-type] -- an edit that makes no call
-            component_id="cmp_1",
-            stored=drawn,
-            edit=decide.drafted_edit(
-                drawn,
-                patch=None if recreate else draft,
-                recreate=recreate,
-                record=record,
-            ),
-            drafted=draft,
-            recreate=recreate is not None,
-            viewed={"outcome": "ok", "view": copy.deepcopy(TEN_VIEW)},
-            write_deadline_s=60.0,
-            record=record,
-        )
-        assert isinstance(studio, decide.EditDecided), studio
-        drawn, record = studio.written, studio.record
+        drawn, record = await _edited(drawn, record, change, view=TEN_VIEW)
         return drawn["title"]
 
     # An edit of the title alone is written as drafted.
@@ -6279,7 +6377,7 @@ async def test_a_decision_asking_past_its_reads_refuses_that_chart_and_logs(
     answered: list[Any] = []
 
     def asks_again(*_: Any, **__: Any) -> Reads:
-        return Reads(query=cast(Any, None))
+        return Reads(query=PlacementQuery(type="line_chart", select={}, view={}))
 
     async def answer(ref: Any, query: Any) -> frame_rows.PlacementFacts:
         answered.append(query)
@@ -10093,29 +10191,72 @@ class _SummedFrames(HeldFrames):
 async def test_a_chart_of_a_defaulted_sum_draws_by_the_variable_its_view_names(
     monkeypatch: pytest.MonkeyPatch, bound: bool
 ) -> None:
-    """A fetch served in constant prices by default shows the frame's variable under the
-    part's name, while its rows hold the served dataset's. A select of the name shown,
-    and an empty one, draw the variable the rows hold, and the answer names the part's."""
+    """A fetch served in constant prices by default holds one variable, named in its rows for
+    the served dataset. The view shows a number for it, and a select of that number, an empty
+    one, and one that names it wrongly all draw it; no answer names the served dataset."""
     search = _UnitSearch()
     executor = _SummedExecutor(providers=3)
     monkeypatch.setattr(frame_rows, "get_frame_store", lambda: _SummedFrames(executor))
     tools, ctx, _ = await _searched_parts(search, _US_TOTAL_ID, executor=executor)
     found = await tools["fetch"](_US_TOTAL_ID, ctx, edit=_edit(_TREND))
     (shown,) = found["frames"][0]["view"]["dimensions"][0]["values"]
-    assert shown == f"dcid:{_US_TOTAL_ID}" != executor.variable
+    assert shown == "variable 1"
     select = {"stat_var": shown, "financingRecipient": "country/KEN"} if bound else {}
 
     result = await tools["make_charts"](
-        [_wide_chart(select_json=json.dumps(select)), _wide_chart(select_json='{"stat_var": "x"}')],
+        [
+            _wide_chart(select_json=json.dumps(select)),
+            _wide_chart(select_json=json.dumps(select | {"stat_var": f"dcid:{_US_TOTAL_ID}"})),
+        ],
         ctx,
     )
 
-    (intent, *_) = _intents(executor)
-    drawn, refused = result["charts"]
-    assert "error" not in drawn
-    assert intent["select"]["stat_var"] == executor.variable
-    assert "error" in refused
+    assert not [chart for chart in result["charts"] if "error" in chart], result
+    assert {intent["select"]["stat_var"] for intent in _intents(executor)} == {executor.variable}
     assert executor.variable not in json.dumps(result)
+
+
+async def test_a_chart_names_one_of_several_variables_by_its_number() -> None:
+    """A view numbers the variables it lists, each with its label, whether a fetch or a plan
+    gave the frame. A chart by number is written with the variable's own id, and the
+    platform's answer about it is given back by number."""
+    grants = "dcid:Amount_Grant"
+    # One variable's id starts another's.
+    loans = f"{grants}_Loan"
+    view = {
+        **WIDE_VIEW,
+        "dimensions": [
+            {"name": "stat_var", "values": [grants, loans], "plural": True, "total_count": 2},
+            *WIDE_VIEW["dimensions"][1:],
+        ],
+        "labels": {grants: "Grants", loans: "Loans", "country/KEN": "Kenya"},
+    }
+    executor = WideFrameExecutor(providers=1, view=copy.deepcopy(view))
+    tools, ctx = _tools(executor=executor)
+    fetched = (await tools["fetch"](SPEC_LIFE, ctx))["frames"][0]["view"]
+    planned = HandBack(executor)
+    await planned.describe(WIDE_REF, tool="aggregate", store_ref=None)
+    (given,) = planned.listing(ctx.state, None)["frames"]
+
+    for shown in (fetched, given["view"]):
+        assert shown["dimensions"][0]["values"] == ["variable 1", "variable 2"]
+        assert shown["labels"] == {
+            "variable 1": "Grants",
+            "variable 2": "Loans",
+            "country/KEN": "Kenya",
+        }
+
+    select = {"stat_var": "variable 2", "financingRecipient": "country/KEN"}
+    await tools["make_charts"](
+        [_wide_chart(type="line_chart", select_json=json.dumps(select))], ctx
+    )
+
+    (intent, *_) = _intents(executor)
+    assert intent["select"]["stat_var"] == loans
+    entry = ctx.state[ORCHESTRATOR_FRAMES_KEY][frame_id_for(WIDE_REF)]
+    assert as_named_to_model({"advice": f"{loans}, {grants}"}, entry) == {
+        "advice": "variable 2, variable 1"
+    }
 
 
 async def test_a_replayed_refusal_names_the_unit_of_the_fetch_replaying_it() -> None:
@@ -10307,11 +10448,21 @@ async def test_a_fetch_its_constant_prices_do_not_reach_is_read_in_current_ones_
         assert other["unit_served"]["reason"] and other["prices_note"]
 
 
+@contextlib.contextmanager
+def _user_says(words: str) -> Iterator[None]:
+    token = current_user_message.set(words)
+    try:
+        yield
+    finally:
+        current_user_message.reset(token)
+
+
 @pytest.mark.parametrize(
     ("facets", "switch"),
     [
         ({"unit": {"ref": "CurrencyUSD"}}, "in current US dollars"),
         ({"unit": {"ref": "ConstantUSD_2020"}}, "in constant 2020 US dollars"),
+        ({"unit": {"ref": "CurrencyEUR"}}, None),
         ({"unit": {"ref": "Percent"}}, None),
     ],
 )
@@ -10320,20 +10471,41 @@ async def test_a_default_part_fetched_over_a_scope_that_states_its_unit_is_refus
 ) -> None:
     """US total ODA was served in constant 2024 US dollars by default. A
     later fetch whose scope names another unit is refused, typed, and nothing is
-    fetched as searched. Where the data is offered in that unit, the refusal quotes
-    words that switch the conversation to it."""
+    fetched as searched. Where the user can ask for that unit in words, the refusal quotes
+    them, and the same fetch is served once the user sends them. The prices a user names are
+    read in the currency of the search, so euros, which the data offers, come by the menu alone."""
     search = _UnitSearch()
     tools, ctx, executor = await _searched_us_total(search)
+    dataset = search.search.datasets[_US_TOTAL_ID]
+    (usd,) = dataset.currencies
+    (euros,) = json.loads(json.dumps([usd]).replace("USD", "EUR").replace("US dollars", "euros"))
+    ctx.state[ORCHESTRATOR_CURRENCIES_KEY] = {_US_TOTAL_ID: [usd, euros]}
     await tools["fetch"](_US_TOTAL_ID, ctx, edit=_edit(_TREND))
+    asked = _edit({**_TREND, "facets": facets})
 
-    other = await tools["fetch"](_US_TOTAL_ID, ctx, edit=_edit({**_TREND, "facets": facets}))
+    other = await tools["fetch"](_US_TOTAL_ID, ctx, edit=asked)
 
     assert (other["spec_id"], other["code"]) == (_US_TOTAL_ID, HarnessCode.UNIT_NOT_SERVED.value)
     assert "frames" not in other
     quoted = re.findall(r'"([^"]*)"', other["refusal"])
     assert quoted == ([switch] if switch else [])
-    assert all(prices_chosen(words) != NO_PRICES for words in quoted)
     assert _US_TOTAL_ID not in _fetched_ids(executor, search)
+    for words in quoted:
+        with _user_says(words):
+            assert (await tools["fetch"](_US_TOTAL_ID, ctx, edit=asked)).get("frames")
+
+
+async def test_prices_named_in_another_currency_leave_a_default_as_it_is() -> None:
+    """US total ODA was served in constant US dollars nobody chose, and the prices a user
+    names are read in the currency of the search, so "in current euros" is no choice of
+    current US dollars."""
+    tools, ctx, _ = await _searched_us_total(_UnitSearch())
+    await tools["fetch"](_US_TOTAL_ID, ctx, edit=_edit(_TREND))
+
+    with _user_says("show it in current euros"):
+        shown = await tools["fetch"](_US_TOTAL_ID, ctx, edit=_edit(_TREND))
+
+    assert shown["unit_served"]["unit"]["prices"] == "constant"
 
 
 @pytest.mark.parametrize("facets", [{}, {"unit": {"ref": "CurrencyUSD"}}], ids=["none", "stated"])
@@ -10346,11 +10518,8 @@ async def test_the_prices_a_message_names_replace_a_default_an_earlier_turn_serv
     tools, ctx, executor = await _searched_us_total(search)
     await tools["fetch"](_US_TOTAL_ID, ctx, edit=_edit(_TREND))
 
-    token = current_user_message.set("show it as current dollars")
-    try:
+    with _user_says("show it as current dollars"):
         shown = await tools["fetch"](_US_TOTAL_ID, ctx, edit=_edit({**_TREND, "facets": facets}))
-    finally:
-        current_user_message.reset(token)
 
     assert shown["frames"], shown
     assert _fetched_ids(executor, search)[-1] == _US_TOTAL_ID

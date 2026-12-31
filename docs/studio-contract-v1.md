@@ -261,7 +261,9 @@ know are surfaced as `transient_unavailable` with the real reason in
 `/interrupt` and `/composition` on a `conversation_id` the store does not
 hold answer 404 `not_found`, `do_not_retry`, `pointer: "/conversation_id"`.
 So does `/turn` when its body carries `component_ref` (there is no card to
-edit or follow up on). A plain `/turn` on an unknown `conversation_id`
+edit or follow up on), save that with `authored` beside it, which opens a
+session with a recap, the `pointer` is `"/component_ref/component_id"`: the
+same message without the card is answered. A plain `/turn` on an unknown `conversation_id`
 carries no such signal on the wire, and the server starts a new
 conversation. `/cancel` on an unknown or idle conversation is a no-op
 204, and a second `/turn` while one is already claimed on that

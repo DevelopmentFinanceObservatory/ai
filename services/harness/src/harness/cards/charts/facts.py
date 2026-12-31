@@ -150,7 +150,7 @@ class ChartFacts:
     (`ChartRequest.stated_direction`) keeps and orders its members by the one ranking of
     the plan behind the frame, which `decide` asks for (`ReadsRanking`).
     `titles_periods` says the surface writes the card's periods in its title, so they are
-    read from the rows wherever the view alone could name others (`reads_period`)."""
+    read from the rows wherever the view alone could name others (`titles_period`)."""
 
     rolls: bool | None = None
     reads_kinds: bool | None = True
@@ -417,6 +417,14 @@ def _stated_text(request: ChartRequest, view: Mapping[str, Any]) -> str | None:
     return _latest_text(1 - offset, view) if offset <= 0 else None
 
 
+def period_unread(request: ChartRequest, view: Mapping[str, Any]) -> str | None:
+    """The period the title of a card drawing `request` states where its frame's rows are not
+    read: that of its window, or else the frame's."""
+    if request.window is not None:
+        return _stated_text(request, view)
+    return (_covered_range(view, rolls=bool(view.get("rolling"))) or (None,))[0]
+
+
 def stated_period(
     request: ChartRequest,
     *,
@@ -495,19 +503,26 @@ def card_period(
 def reads_period(
     request: ChartRequest, select: Mapping[str, Any], view: Mapping[str, Any], *, facts: Known
 ) -> bool:
-    """Whether an uncut card drawing `select` states periods only its frame's rows give
-    (`card_period`), or a headline's change is checked against them (`headline_change`):
-    a card drawn at one period, and in a title one inside a window or drawing part of the
-    frame's series, which can start later or end earlier than the frame."""
-    part = any(
+    """Whether an uncut card drawing `select` states the period read from its
+    frame's rows (`card_period`), or a headline's change is checked against
+    them (`headline_change`)."""
+    return drawn_at_one(request.type, select) and reads_periods(request, view, facts=facts)
+
+
+def titles_period(
+    request: ChartRequest, select: Mapping[str, Any], view: Mapping[str, Any], *, facts: Known
+) -> bool:
+    """Whether only the rows of its frame give the periods a title states of a card drawing
+    `select` over several periods: one inside a window or drawing part of the frame's series,
+    which can start later or end earlier than the frame. The card is drawn the same without
+    them."""
+    if not facts.titles_periods or not reads_periods(request, view, facts=facts):
+        return False
+    return request.window is not None or any(
         isinstance(dim, Mapping)
         and (bound := select.get(str(dim.get("name")))) is not None
         and dimension_count(dim) > (distinct_count(bound) if isinstance(bound, list) else 1)
         for dim in view.get("dimensions") or []
-    )
-    titled = facts.titles_periods and (part or request.window is not None)
-    return (titled or drawn_at_one(request.type, select)) and reads_periods(
-        request, view, facts=facts
     )
 
 

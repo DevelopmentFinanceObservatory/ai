@@ -185,7 +185,7 @@ def test_the_instruction_has_a_reply_state_only_the_figures_a_drawn_card_returns
         "state only the values its reply_figures list, each with its period",
         "Name in state_values_for only a series the user asked a value of",
         "make_charts on a card already drawn returns its figures without redrawing",
-        "With empty reply_figures, say what the card holds and state no value",
+        "With empty reply_figures and no `extremes`, say what the card holds and state no value",
         "Close with one conclusion from holds",
         "Compute nothing yourself",
     ]

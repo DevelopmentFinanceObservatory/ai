@@ -116,6 +116,20 @@ def _base(year: int) -> PricesSaid:
         pytest.param(
             NO_PRICES,
             [
+                "the same as current prices?",
+                "Would this be the same as current prices?",
+                "Do these numbers look the same as current prices?",
+                "Aid looks the same as current prices",
+                "I thought it was the same as current dollars",
+                "Can I treat these figures as current prices?",
+                "Which year was aid highest as well as current prices?",
+                "Do ODA figures grow as much as constant prices?",
+            ],
+            id="a-comparison-with-prices",
+        ),
+        pytest.param(
+            NO_PRICES,
+            [
                 "Don't use constant 2015 dollars",
                 "Don't include refugee costs in constant prices",
                 "Can't you use constant prices?",

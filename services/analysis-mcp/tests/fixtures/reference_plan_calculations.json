@@ -938,18 +938,17 @@
   },
   "plan": "aggregate-peak-year-oda-kenya",
   "results": [
-   "peak"
+   "yearly"
   ],
   "steps": [
    {
     "arguments": {
-     "aggregation": "max",
+     "aggregation": "sum",
      "group_by": [
-      "destination",
-      "origin"
+      "time_period"
      ]
     },
-    "id": "peak",
+    "id": "yearly",
     "reads": {
      "frame_ref": "oda"
     },

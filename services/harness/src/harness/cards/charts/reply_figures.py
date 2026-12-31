@@ -20,9 +20,11 @@ the cell value (`common.reading.breakdown_labels`).
 
 from __future__ import annotations
 
+from calendar import monthrange
 from collections import Counter
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
+from datetime import date
 from decimal import Decimal
 from itertools import pairwise
 from typing import Any
@@ -427,7 +429,7 @@ def card_result(
     series with no value at `state_period`, or with no value to give at all,
     is listed under `no_value`, with the period asked of it.
 
-    `extremes` are those of the one series the card draws or the call names
+    `extremes` lists those of each series named, or of the one series the card draws
     (`series_extremes`).
     """
     result: dict[str, Any] = {"holds": card_holds(series, cut=cut)}
@@ -463,9 +465,13 @@ def card_result(
                 figures.append(figure)
             figure.update(mark=mark, among=among)
     result["reply_figures"] = figures
-    sole = chosen if len(chosen) == 1 else series
-    if len(sole) == 1 and (over_time := series_extremes(sole[0])):
-        result["extremes"] = {"series": sole[0].label, **over_time}
+    over_time = [
+        {"series": one.label, **found}
+        for one in chosen or (series if len(series) == 1 else ())
+        if (found := series_extremes(one))
+    ]
+    if over_time:
+        result["extremes"] = over_time
     if unmatched:
         placed = all(one.coordinates is not None for one in series)
         result["not_in_card" if placed else "not_matched"] = unmatched
@@ -527,20 +533,24 @@ def _direction(
     }
 
 
-def series_extremes(series: DrawnSeries) -> dict[str, dict[str, Any]]:
+def series_extremes(series: DrawnSeries) -> dict[str, Any]:
     """The highest and the lowest value of `series`, and its largest rise and largest
-    fall from one value to the next, each with the unit it reads in and every period
+    fall from one period to the next, each with the unit it reads in and every period
     it falls in, a change as `2015 to 2016`. A series that never rises or never falls
-    has no such change. Empty for a series of fewer than two values, or whose periods
-    do not order (`_period_key`)."""
+    has no such change. A change over periods with no value is of another length, so it is
+    not ranked and `no_value_between` names it (`_gaps`). Empty for a series of fewer than
+    two values, or whose periods do not order (`_period_key`)."""
     values = dict(series.points)
     keys = {period: _period_key(period) for period in values}
     if len(values) < 2 or len(values) < len(series.points) or None in keys.values():
         return {}
     ordered = sorted(values, key=lambda period: keys[period] or ("", ""))
     levels = {str(period): Decimal(str(values[period])) for period in ordered}
+    gaps = _gaps(list(levels))
     steps = {
-        f"{before} to {after}": levels[after] - levels[before] for before, after in pairwise(levels)
+        f"{before} to {after}": levels[after] - levels[before]
+        for before, after in pairwise(levels)
+        if (before, after) not in gaps
     }
     reading = unit_reading(series.unit)
     moved, factor = change_reading(reading)
@@ -553,14 +563,34 @@ def series_extremes(series: DrawnSeries) -> dict[str, dict[str, Any]]:
         found["largest_rise"] = (steps, rise, step_unit)
     if (fall := min(steps.values())) < 0:
         found["largest_fall"] = (steps, fall, step_unit)
-    return {
+    extremes: dict[str, Any] = {
         name: {
-            "value": float(extreme) * (factor if held is steps else 1),
+            "value": float(extreme * Decimal(str(factor)) if held is steps else extreme),
             **({"unit": unit} if unit is not None else {}),
             "periods": [period for period, value in held.items() if value == extreme],
         }
         for name, (held, extreme, unit) in found.items()
     }
+    if gaps:
+        extremes["no_value_between"] = [f"{before} to {after}" for before, after in gaps]
+    return extremes
+
+
+def _gaps(periods: Sequence[str]) -> list[tuple[str, str]]:
+    """The neighbours of `periods`, in time order, with periods of the series' own spacing
+    missing between them. The spacing is the shortest from the end of one period to the end
+    of the next, so data published every five years has none missing."""
+    ends = {period: _last_day(period) for period in periods}
+    apart = {(one, other): (ends[other] - ends[one]).days for one, other in pairwise(periods)}
+    # Months, quarters and years differ in length by less than half.
+    longest = 1.5 * min(apart.values())
+    return [pair for pair, days in apart.items() if days > longest]
+
+
+def _last_day(period: str) -> date:
+    """The last day of `period`, a label `_period_key` orders."""
+    year, month, day = map(int, (_period_key(period) or ("", ""))[0].split("-"))
+    return date(year, month, min(day, monthrange(year, month)[1]))
 
 
 def _named(
