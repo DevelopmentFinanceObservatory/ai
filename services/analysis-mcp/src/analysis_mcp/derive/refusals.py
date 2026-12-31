@@ -459,6 +459,10 @@ def refusal_of_compile(
                 f"{detail.rstrip('.')}. Call get_data on {' or '.join(read)} and pass that "
                 f"frame_ref, or repeat the earlier calculation with {kept} kept as a column."
             )
+    elif refused.reason is Reason.SEVERAL_SERIES:
+        # The columns the detail names are the ones the series differ in.
+        again = None
+        fix |= {"differing_columns": [columns.get(w, w) for w in named.get_identifiers()]}
     elif refused.reason is Reason.UNIT_PIN:
         again = "with unit naming that unit, and leave the unit out of this call"
     else:
