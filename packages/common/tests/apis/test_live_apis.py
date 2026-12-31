@@ -118,7 +118,7 @@ V2_PART = V2_ANSWER["parts"][0]
 V2_EDIT = next(
     alternative["edit"]
     for alternative in V2_PART["alternatives"]
-    if alternative.get("id") == "provider:inclusive"
+    if alternative.get("id") == "flow_scope:inclusive"
 )
 V2_DATASET_EDIT = DatasetEdit.model_validate(V2_EDIT)
 
@@ -182,30 +182,6 @@ async def test_post_dataset_whole_posts_the_base_and_axis_alone() -> None:
     assert (request.method, request.url.path) == ("POST", "/v2/datasets")
     assert body_of(request) == {"base": V2_PART["dataset"]["id"], "whole": _V2_WHOLE}
     assert dataset == created.json()
-
-
-async def test_a_whole_names_the_flow_scope_axis_provider_to_its_caller() -> None:
-    option = {"id": "provider:inclusive", "label": "bilateral and multilateral"}
-    minted = {"axis": "flow_scope", "kind": "published_total", "option": option}
-    offered = {"axis": "flow_scope", "option": "provider:bilateral"}
-    refused = problem_response(
-        "requested_option_unavailable",
-        cause="part_is_whole",
-        alternatives=[
-            {"relation": "edit", "label": "bilateral", "edit": {"base": SPEC, "whole": offered}}
-        ],
-    )
-    calls = Calls(v2_contract.dataset_created(SPEC, whole=minted), refused)
-
-    async with make_client(calls) as client:
-        dataset = await client.post_dataset_whole(base=SPEC, whole={"axis": "provider"})
-        with pytest.raises(LiveApisError) as raised:
-            await client.post_dataset_whole(base=SPEC, whole={"axis": "provider"})
-
-    assert [body_of(request)["whole"] for request in calls.requests] == [{"axis": "flow_scope"}] * 2
-    assert dataset["whole"] == {**minted, "axis": "provider"}
-    (alternative,) = raised.value.alternatives
-    assert alternative["edit"] == {"base": SPEC, "whole": {**offered, "axis": "provider"}}
 
 
 async def test_import_dataset_presents_the_live_refresh_principal() -> None:

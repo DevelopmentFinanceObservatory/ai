@@ -243,14 +243,14 @@ NET_BILATERAL = {
             "origin": {"kind": "text", "text": "net", "start": 0, "end": 3},
         },
         {
-            "axis": "provider",
-            "option_id": "provider:bilateral",
+            "axis": "flow_scope",
+            "option_id": "flow_scope:bilateral",
             "origin": {"kind": "text", "text": "bilateral", "start": 4, "end": 13},
         },
     ],
     "total": False,
     "sums_providers": False,
-    "mentions": ["provider:bilateral"],
+    "mentions": ["flow_scope:bilateral"],
 }
 
 
@@ -272,12 +272,12 @@ async def test_read_stated_scopes_reads_each_text_in_order_with_no_principal() -
             entries=(
                 StatedScopeEntry(axis="measure_basis", option_id="measure_basis:net", words="net"),
                 StatedScopeEntry(
-                    axis="provider", option_id="provider:bilateral", words="bilateral"
+                    axis="flow_scope", option_id="flow_scope:bilateral", words="bilateral"
                 ),
             ),
             total=False,
             sums_providers=False,
-            mentions=("provider:bilateral",),
+            mentions=("flow_scope:bilateral",),
         ),
         StatedScopeReading(entries=(), total=True, sums_providers=False, mentions=()),
     )
@@ -356,7 +356,7 @@ async def test_read_stated_scopes_first_party_refusals_raise_the_apis_error(
             id="sums-providers",
         ),
         pytest.param(
-            {"readings": [{**NET_BILATERAL, "entries": [{"axis": "provider"}]}, TOTAL_ODA]},
+            {"readings": [{**NET_BILATERAL, "entries": [{"axis": "flow_scope"}]}, TOTAL_ODA]},
             id="entry",
         ),
         pytest.param({"read": []}, id="no-readings"),

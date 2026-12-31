@@ -464,7 +464,7 @@ async def test_a_turn_two_restatement_of_the_comparison_moves_the_total_again(
     assert moved.identity["window"] == dataset_window(period_window(year))
     (compile_call,) = surface.calls
     assert compile_call["spec_id"] == _TOTAL
-    assert list(compile_call["scope_options"])[-1:] == ["provider:multilateral"]
+    assert list(compile_call["scope_options"])[-1:] == ["flow_scope:multilateral"]
     assert plan.translation is not None and plan.workflow is not None
     assert [r for r in caplog.records if r.levelno >= logging.ERROR] == []
     provider = [
@@ -472,9 +472,9 @@ async def test_a_turn_two_restatement_of_the_comparison_moves_the_total_again(
         for d in plan.decisions
         if d.slot in plan.requirement("second").decision_ids
         and d.scope is not None
-        and d.scope.axis == "provider"
+        and d.scope.axis == "flow_scope"
     ]
-    assert provider == [("scope_provider_of_second", ResolvedBy.PLANNER_DEFAULT)]
+    assert provider == [("scope_flow_scope_of_second", ResolvedBy.PLANNER_DEFAULT)]
 
 
 async def test_a_declared_wholes_dataset_reaches_a_later_turn_under_the_wholes_own_words(

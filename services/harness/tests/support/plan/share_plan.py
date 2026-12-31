@@ -209,7 +209,7 @@ def bilateral_share_of_its_provider_whole(
             decision_ids=["measure"],
             measure=whole_measure,
             period=period,
-            whole_of=WholeOf(part="us", axis="provider"),
+            whole_of=WholeOf(part="us", axis="flow_scope"),
         ),
         group_by=None,
         sources=sources,

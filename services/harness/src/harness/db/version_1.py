@@ -34,6 +34,7 @@ from harness.plan.search.groups import (
     strings,
     text,
 )
+from harness.plan.search.scope_choices import PLANNER_AXES_BLOCK_KEY
 from harness.plan.terms.records import Period, ResolvedSourceMention
 from harness.plan.terms.workflow import (
     BoundEntity,
@@ -48,8 +49,39 @@ from harness.plan.terms.workflow import (
 
 logger = logging.getLogger(__name__)
 
+# Version 1's name for the scope axis `/v2` calls `flow_scope`. A rank's or a share's `axis`
+# holds the same word for a role, so only a record with one of these members names a scope axis.
+_PROVIDER_AXIS = "provider"
+_SCOPE_RECORD_MEMBERS = frozenset({"choice_id", "part", "requested"})
+_PROVIDER_OPTIONS = frozenset(
+    f"{_PROVIDER_AXIS}:{option}"
+    for option in ("bilateral", "inclusive", "contributions", "multilateral")
+)
+
 # The `coverage.kind` under which a version 1 block reports a real series window.
 _EXACT_COVERAGE = "exact"
+
+
+def scope_axis(axis: str) -> str:
+    """The `/v2` name of the scope axis version 1 calls `axis`."""
+    return "flow_scope" if axis == _PROVIDER_AXIS else axis
+
+
+def scope_option(text: str) -> str:
+    """The `/v2` id of the scope option `text` is the version 1 id of, else `text`."""
+    return text.replace(_PROVIDER_AXIS, "flow_scope", 1) if text in _PROVIDER_OPTIONS else text
+
+
+def scope_record(value: Mapping[str, Any]) -> Mapping[str, Any]:
+    """`value` with the scope axes it names under their `/v2` names: the `axis` of a scope
+    decision, a whole or a dropped choice, and a reading's `planner_axes`."""
+    moved: dict[str, Any] = {}
+    if value.get("axis") == _PROVIDER_AXIS and _SCOPE_RECORD_MEMBERS & value.keys():
+        moved["axis"] = scope_axis(_PROVIDER_AXIS)
+    for key in ("planner_axes", PLANNER_AXES_BLOCK_KEY):
+        if isinstance(axes := value.get(key), list):
+            moved[key] = [scope_axis(axis) for axis in axes]
+    return {**value, **moved} if moved else value
 
 
 def is_identity(value: object) -> TypeIs[Mapping[str, Any]]:
@@ -274,7 +306,7 @@ def _open_entity_axes(resolved: Mapping[str, object]) -> tuple[OpenEntityAxis, .
 def _provider_counted(resolved: Mapping[str, object]) -> str | None:
     """The label of the active option of `resolved`'s provider scope choice."""
     for choice in sequence(mapping(resolved.get("scope_choices")).get("choices")):
-        if choice.get("axis") != "provider":
+        if choice.get("axis") != _PROVIDER_AXIS:
             continue
         active = text(choice.get("active"))
         for option in sequence(choice.get("options")):

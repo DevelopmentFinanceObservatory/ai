@@ -71,6 +71,8 @@ from harness.plan.model.requirements import DatasetRequirement
 from pydantic import BaseModel
 from pydantic_core import to_jsonable_python
 
+from ..support.plan.legacy_plans import served
+
 _CORPUS: list[dict[str, Any]] = json.loads(
     (Path(__file__).parents[1] / "fixtures" / "plan" / "legacy_compiled_plans.json").read_text()
 )
@@ -130,7 +132,7 @@ def _requirement_of(kind: str) -> tuple[dict[str, Any], int] | None:
 
 def _compiled(entry: dict[str, Any]) -> CompileResult:
     """What today's compiler makes of `entry`'s plan over the sources it stored."""
-    plan = Plan.model_validate(entry["plan"])
+    plan = Plan.model_validate(served(entry["plan"]))
     stored = plan.workflow
     assert stored is not None and plan.translation is not None
     discovered = {}
@@ -232,7 +234,7 @@ def test_a_stored_plan_submits_the_requirements_it_was_approved_with() -> None:
     constant prices stays the work its run was admitted as."""
     moved = []
     for entry in _CORPUS:
-        plan = Plan.model_validate(entry["plan"])
+        plan = Plan.model_validate(served(entry["plan"]))
         approved = plan.approve(at=datetime(2026, 11, 30, tzinfo=UTC))
         work = approved_work(approved, approver=_PRINCIPAL, conversation_id=_CONVERSATION)
         assert isinstance(work, ApprovedWork)
@@ -269,7 +271,8 @@ def test_a_stored_plan_accepting_a_provider_difference_keeps_the_revision_it_was
     accepting["evidence_requirements"][index]["accept_provider_difference"] = True
     # The content its writer hashed: the flag held only once set.
     content = revision_content(
-        Plan.model_validate(entry["plan"]), exclude={"status", "approved_revision", "approved_at"}
+        Plan.model_validate(served(entry["plan"])),
+        exclude={"status", "approved_revision", "approved_at"},
     )
     content["evidence_requirements"][index]["accept_provider_difference"] = True
 
@@ -476,7 +479,9 @@ def _stored_run(
 ) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:
     """The plan, submission and run record a run of `entry`'s plan stores under ledger
     conversation id `conversation_id`, as JSON."""
-    approved = Plan.model_validate(entry["plan"]).approve(at=datetime(2026, 11, 30, tzinfo=UTC))
+    approved = Plan.model_validate(served(entry["plan"])).approve(
+        at=datetime(2026, 11, 30, tzinfo=UTC)
+    )
     work = approved_work(approved, approver=_PRINCIPAL, conversation_id=conversation_id)
     assert isinstance(work, ApprovedWork)
     record = run_candidate(

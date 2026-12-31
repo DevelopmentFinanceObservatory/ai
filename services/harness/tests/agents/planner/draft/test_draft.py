@@ -2614,11 +2614,11 @@ def test_a_growth_between_latest_bounds_rolls(to: str, rolling: dict[str, Any] |
 
 
 _CHOICE = ProviderChoice(
-    active="provider:inclusive",
+    active="flow_scope:inclusive",
     options=(
-        ProviderOption("provider:bilateral", "bilateral"),
-        ProviderOption("provider:inclusive", "inclusive"),
-        ProviderOption("provider:contributions", "contributions", available=False),
+        ProviderOption("flow_scope:bilateral", "bilateral"),
+        ProviderOption("flow_scope:inclusive", "inclusive"),
+        ProviderOption("flow_scope:contributions", "contributions", available=False),
     ),
 )
 
@@ -2628,12 +2628,12 @@ _CHOICE = ProviderChoice(
     [
         (None, None, None),
         (
-            StatedOption(option_id="provider:bilateral", words="bilateral"),
-            "provider:bilateral",
+            StatedOption(option_id="flow_scope:bilateral", words="bilateral"),
+            "flow_scope:bilateral",
             None,
         ),
         (
-            StatedOption(option_id="provider:contributions", words="core"),
+            StatedOption(option_id="flow_scope:contributions", words="core"),
             None,
             "stated_provider_dropped",
         ),
@@ -2658,7 +2658,7 @@ def test_a_pinned_read_declares_the_provider_the_words_state(
             lower(draft, readings)
         [found] = raised.value.problems
         assert found.code == problem
-        assert found.fix == ({"offered": ["provider:bilateral", "provider:inclusive"]},)
+        assert found.fix == ({"offered": ["flow_scope:bilateral", "flow_scope:inclusive"]},)
         return
     requirement = lower(draft, readings).evidence_requirements[0]
     assert requirement.get("scope_options") == (None if declared is None else [declared])

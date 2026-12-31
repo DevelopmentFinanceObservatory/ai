@@ -28,6 +28,7 @@ from harness.plan.model.decisions import Decision
 from harness.plan.model.phrasing import entities_phrase
 from harness.plan.model.plan import Plan as PlannerPlan
 from harness.plan.model.requirements import DatasetRequirement
+from harness.plan.search.scope_choices import PROVIDER_AXIS
 from harness.studio.translate.fatal import failure_detail
 from harness.turn.conversation.pending import PendingChoice, PendingOption
 from harness.wire.frames import (
@@ -302,6 +303,10 @@ def choice_members(
     }
 
 
+# Studio's word for the axis, which its saved cards hold.
+_AXIS_KINDS = {PROVIDER_AXIS: "provider"}
+
+
 def decision_kind(
     decision: Decision | None, plan: PlannerPlan, unit_offers: Mapping[str, UnitOffer]
 ) -> str | None:
@@ -316,7 +321,10 @@ def decision_kind(
     kinds = (
         (decision.slot in unit_offers, "unit"),
         (plan_display.count_choice_id(plan, decision) is not None, "count"),
-        (decision.scope is not None, decision.scope.axis if decision.scope else None),
+        (
+            decision.scope is not None,
+            _AXIS_KINDS.get(decision.scope.axis, decision.scope.axis) if decision.scope else None,
+        ),
         (fixes is not None and (fixes.unit is not None or fixes.prices is not None), "unit"),
         (
             fixes is not None

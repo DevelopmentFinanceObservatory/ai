@@ -943,6 +943,7 @@ class _Moves:
             return moved
         if not isinstance(value, Mapping):
             return value
+        value = version_1.scope_record(value)
         if _is_v1_scope(value.get(_V1_SCOPE)):
             value = self._scope_moved(value)
         spec_id = value.get("spec_id")
@@ -1075,13 +1076,14 @@ class _Moves:
     def _alias_id(self, text: str) -> str:
         """`text` moved: an imported dataset's id becomes its `/v2` id, and so does the
         dataset a choice id (`"<dataset>:<axis>"`) names, as a chip or an applied
-        choice holds one."""
+        choice holds one. A scope option's id takes the `/v2` name of its axis."""
         if (moved := self.aliases.get(text)) is not None:
             return moved
         head, sep, axis = text.rpartition(":")
+        axis = version_1.scope_axis(axis)
         if sep and axis in _CHOICE_AXES and (dataset := self.aliases.get(head)) is not None:
             return f"{dataset}:{axis}"
-        return text
+        return version_1.scope_option(text)
 
     def _alias(self, spec_id: object) -> object:
         """`spec_id` moved to its `/v2` dataset where it names an imported one."""
@@ -1098,7 +1100,8 @@ class _Moves:
         """The block of the part `spec_id` was imported to, keeping `block`'s record of
         the search that served it."""
         view = spec_block_view(self.imported[spec_id].described())
-        kept = {key: self.value(block[key]) for key in SHOWING_KEYS if key in block}
+        shown = version_1.scope_record(block)
+        kept = {key: self.value(shown[key]) for key in SHOWING_KEYS if key in shown}
         return {**view, **kept}
 
 
@@ -1146,14 +1149,14 @@ def _stored_options(part: Mapping[str, Any], scope: Mapping[str, Any]) -> dict[s
     states every axis `held`, which no later search carries. `None` where the part
     lists no alternatives."""
     settled = {
-        str(choice["axis"]): how
+        version_1.scope_axis(str(choice["axis"])): how
         for choice in scope.get("choices") or ()
         if isinstance(choice, Mapping)
         and (how := _SETTLED_BY_PROVENANCE.get(str(choice.get("provenance")))) is not None
     }
     for step in scope.get("ledger") or ():
         if isinstance(step, Mapping) and isinstance(step.get("axis"), str):
-            settled[step["axis"]] = SWITCHED
+            settled[version_1.scope_axis(step["axis"])] = SWITCHED
     options = settled_alternatives({**spec_block_view(part), SETTLED_AXES_BLOCK_KEY: settled})
     return options.model_dump(mode="json", exclude_none=True) if options is not None else None
 
@@ -1215,6 +1218,20 @@ def canonical_id(conversation: ConversationState, spec_id: str) -> str:
         HistoryOnlyError: If `spec_id` names a history stub.
     """
     return canonical_in(conversation_ids(conversation) or {}, spec_id)
+
+
+def canonical_choice(
+    conversation: ConversationState, choice_id: str, option_id: str
+) -> tuple[str, str]:
+    """The choice and option a chip names, as `conversation` holds them: a chip offered before
+    the conversion names a version 1 dataset, axis and option.
+
+    Raises:
+        HistoryOnlyError: If either names a history stub.
+    """
+    head, sep, axis = choice_id.partition(":")
+    choice = f"{canonical_id(conversation, head)}{sep}{version_1.scope_axis(axis)}"
+    return choice, version_1.scope_option(canonical_id(conversation, option_id))
 
 
 class ConversionPendingError(Exception):

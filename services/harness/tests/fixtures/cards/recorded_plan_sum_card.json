@@ -6005,10 +6005,10 @@
             "provenance": "explicit"
           },
           {
-            "id": "spec_abcf830079bc78a8dd62faaefa71087d:provider",
-            "axis": "provider",
+            "id": "spec_abcf830079bc78a8dd62faaefa71087d:flow_scope",
+            "axis": "flow_scope",
             "rule": "bilateral_flows",
-            "active": "provider:bilateral",
+            "active": "flow_scope:bilateral",
             "options": [
               {
                 "label": "bilateral flows only",
@@ -6016,7 +6016,7 @@
                   "kind": "provider",
                   "scope": "bilateral"
                 },
-                "option_id": "provider:bilateral",
+                "option_id": "flow_scope:bilateral",
                 "availability": {
                   "detail": {},
                   "status": "available"
@@ -6028,7 +6028,7 @@
                   "kind": "provider",
                   "scope": "inclusive"
                 },
-                "option_id": "provider:inclusive",
+                "option_id": "flow_scope:inclusive",
                 "availability": {
                   "code": "provider_not_offered",
                   "detail": {

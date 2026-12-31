@@ -155,9 +155,9 @@ _SEPARATELY = (
 _DEBT = "How much do African countries owe to bilateral creditors?"
 _LATER = "Extend it to 2025."
 
-_INCLUSIVE = "provider:inclusive"
-_BILATERAL = "provider:bilateral"
-_CONTRIBUTIONS = "provider:contributions"
+_INCLUSIVE = "flow_scope:inclusive"
+_BILATERAL = "flow_scope:bilateral"
+_CONTRIBUTIONS = "flow_scope:contributions"
 
 
 def _block(name: str) -> dict[str, Any]:
@@ -234,7 +234,7 @@ def _native_scope(monkeypatch: pytest.MonkeyPatch) -> None:
     service_readers.set(Readers(native=True))
 
 
-# Search's compile of a recorded DAC2a bilateral part on provider:inclusive, by the
+# Search's compile of a recorded DAC2a bilateral part on flow_scope:inclusive, by the
 # part's name.
 _RECORDED_COMPILES = {"africa_bilateral": "africa_inclusive", "g7_bilateral": "g7_inclusive"}
 
@@ -261,7 +261,7 @@ def _switched(origin: Mapping[str, Any], option_id: str, options: Sequence[str])
         for option in options
     ]
     for choice in scope["choices"]:
-        if choice["axis"] == "provider":
+        if choice["axis"] == "flow_scope":
             choice["active"], choice["provenance"] = option_id, "explicit"
     return block
 
@@ -269,7 +269,7 @@ def _switched(origin: Mapping[str, Any], option_id: str, options: Sequence[str])
 class _Search:
     """A tool surface whose `resolve_definition` compiles a pin of `blocks` on the
     scope options posted (`{spec_id, scope_options}`, route 5's edit), its provider
-    option the one the compile counts: a recorded DAC2a part on provider:inclusive as dev Search
+    option the one the compile counts: a recorded DAC2a part on flow_scope:inclusive as dev Search
     did (`_RECORDED_COMPILES`), any other as `_switched` makes it. With `refusal`, it
     refuses every compile, or, with `refusing` too, each compile posting that option.
     With `then`, every compile after the first answers that refusal instead, and with
@@ -314,7 +314,7 @@ class _Search:
             return compiled_answer(copy.deepcopy(held), self.definitions)
         if self.refusal is not None and (self.refusing is None or self.refusing in posted):
             return ToolCallResult(is_error=True, structured_content=dict(self.refusal))
-        (option_id,) = [option for option in posted if option.startswith("provider:")]
+        (option_id,) = [option for option in posted if option.startswith("flow_scope:")]
         (origin,) = [block for block in self.blocks if block["spec_id"] == arguments["spec_id"]]
         name = next((n for n in _RECORDED_COMPILES if _spec(n) == origin["spec_id"]), None)
         compiled = (
@@ -338,7 +338,7 @@ def _show_switched(ctx: _Context, block: Mapping[str, Any]) -> None:
     the dataset its edit stored."""
     held = held_part(block)
     assert held.block is not None
-    view = {**held.block, SETTLED_AXES_BLOCK_KEY: {"provider": SWITCHED}}
+    view = {**held.block, SETTLED_AXES_BLOCK_KEY: {"flow_scope": SWITCHED}}
     PIN_SOURCES_SLOT.write(ctx.state, {block["spec_id"]: held.model_copy(update={"block": view})})
 
 
@@ -675,7 +675,7 @@ def _dac1_row(spec_id: str, active: str) -> dict[str, Any]:
     block["spec_id"] = spec_id
     scope = block["resolved"]["scope_choices"]
     scope["compiled"]["spec_id"] = spec_id
-    (choice,) = [c for c in scope["choices"] if c["axis"] == "provider"]
+    (choice,) = [c for c in scope["choices"] if c["axis"] == "flow_scope"]
     choice["active"] = active
     (option,) = [o for o in choice["options"] if o["option_id"] == active]
     if option["binding"].get("kind") == "slot":
@@ -694,8 +694,8 @@ async def test_core_contributions_over_their_total_stay_two_rows() -> None:
     the numerator's own dataset, as dfo-apis' ids are content-addressed, which is how
     alignment learns the share would read one series."""
     ctx = _Context()
-    multilateral = _dac1_row(f"spec_{'8' * 32}", "provider:multilateral")
-    total = _dac1_row(f"spec_{'9' * 32}", "provider:contributions")
+    multilateral = _dac1_row(f"spec_{'8' * 32}", "flow_scope:multilateral")
+    total = _dac1_row(f"spec_{'9' * 32}", "flow_scope:contributions")
     _show(ctx, multilateral, total)
     surface = _Search(multilateral, total)
     requirements = [
@@ -709,7 +709,7 @@ async def test_core_contributions_over_their_total_stay_two_rows() -> None:
     assert result["outcome"] == Outcome.OK.value, result
     assert _pins(ctx) == {"multilateral": multilateral["spec_id"], "total": total["spec_id"]}
     assert surface.calls == [
-        {"spec_id": total["spec_id"], "scope_options": ["provider:multilateral"]}
+        {"spec_id": total["spec_id"], "scope_options": ["flow_scope:multilateral"]}
     ]
     assert _notes(ctx) == {}
 
@@ -1346,7 +1346,7 @@ async def test_a_plan_declaring_nothing_reads_the_words_on_each_provider_row() -
     by_slot = {decision.slot: decision for decision in plan.decisions}
     for requirement_id, line in notes.items():
         pin = plan.requirement(requirement_id).source_spec_id  # type: ignore[union-attr]
-        row = by_slot[scope_choice_slot(pin, "provider")]
+        row = by_slot[scope_choice_slot(pin, "flow_scope")]
         assert row.rationale == line
         assert row.slot in plan.requirement(requirement_id).decision_ids
 
@@ -1377,7 +1377,7 @@ async def test_a_row_reading_a_line_switches_on_the_plan_card() -> None:
         for d in plan.decisions
         if d.slot in plan.requirement("africa").decision_ids
         and d.scope is not None
-        and d.scope.axis == "provider"
+        and d.scope.axis == "flow_scope"
     ]
     assert row.rationale == _notes(ctx)["africa"]
     surface = _Search(*blocks)
@@ -1940,7 +1940,7 @@ async def test_a_pin_with_no_provider_row_records_no_line() -> None:
     ctx = _Context()
     africa = _block("africa_bilateral")
     for choice in africa["resolved"]["scope_choices"]["choices"]:
-        for option in choice["options"] if choice["axis"] == "provider" else ():
+        for option in choice["options"] if choice["axis"] == "flow_scope" else ():
             if option["option_id"] != _BILATERAL:
                 option["availability"] = {"status": "unavailable", "code": "provider_not_offered"}
     _show(ctx, africa)
@@ -1953,7 +1953,7 @@ async def test_a_pin_with_no_provider_row_records_no_line() -> None:
     assert result["outcome"] == Outcome.OK.value, result
     plan = load_plan(ctx.state)
     assert plan is not None
-    assert not [d for d in plan.decisions if d.scope is not None and d.scope.axis == "provider"]
+    assert not [d for d in plan.decisions if d.scope is not None and d.scope.axis == "flow_scope"]
     assert _notes(ctx) == {}
 
 
@@ -1985,7 +1985,7 @@ def test_every_provider_option_the_harness_reads_can_be_declared() -> None:
     (`harness.plan.search.scope_choices.ProviderScope`), so `scope_options` admits exactly one id
     per scope and every option `half_declared`'s repair names is declarable."""
     assert set(get_args(ProviderOptionId)) == {
-        f"provider:{scope}" for scope in get_args(ProviderScope)
+        f"flow_scope:{scope}" for scope in get_args(ProviderScope)
     }
 
 
@@ -2028,7 +2028,7 @@ def _provider_row(ctx: _Context, requirement_id: str) -> Any:
         for d in plan.decisions
         if d.slot in plan.requirement(requirement_id).decision_ids
         and d.scope is not None
-        and d.scope.axis == "provider"
+        and d.scope.axis == "flow_scope"
     ]
     return row
 
@@ -2185,7 +2185,7 @@ async def test_a_declaration_with_no_words_read_keeps_the_planners_sentence() ->
     assert row.resolved_by is ResolvedBy.PLANNER_DEFAULT
     assert not row.scope.line
     # No calculation reads it, so no alignment reason applies.
-    assert _ALIGNED_REASONS["provider"] not in row.rationale
+    assert _ALIGNED_REASONS["flow_scope"] not in row.rationale
     assert _notes(ctx) == {}
 
 
@@ -2201,7 +2201,7 @@ async def test_words_naming_an_option_the_dataset_does_not_publish_read_so(
     ctx = _Context()
     africa = _block("africa_bilateral")
     for choice in africa["resolved"]["scope_choices"]["choices"]:
-        for option in choice["options"] if choice["axis"] == "provider" else ():
+        for option in choice["options"] if choice["axis"] == "flow_scope" else ():
             if option["option_id"] == _INCLUSIVE:
                 option["availability"] = {"status": "unavailable", "code": "provider_not_offered"}
             if option["option_id"] == _CONTRIBUTIONS:
@@ -2233,7 +2233,7 @@ async def test_words_naming_an_option_blocked_by_another_choice_offer_it() -> No
     ctx = _Context()
     africa = _block("africa_bilateral")
     for choice in africa["resolved"]["scope_choices"]["choices"]:
-        for option in choice["options"] if choice["axis"] == "provider" else ():
+        for option in choice["options"] if choice["axis"] == "flow_scope" else ():
             if option["option_id"] == _INCLUSIVE:
                 option["availability"] = {"status": "unavailable", "code": "conflicts_with"}
     _show(ctx, africa)
@@ -2255,7 +2255,7 @@ async def test_a_planner_draft_on_the_unpublished_caveats_slot_gives_way_to_code
     ctx = _Context()
     africa = _block("africa_bilateral")
     for choice in africa["resolved"]["scope_choices"]["choices"]:
-        for option in choice["options"] if choice["axis"] == "provider" else ():
+        for option in choice["options"] if choice["axis"] == "flow_scope" else ():
             if option["option_id"] == _INCLUSIVE:
                 option["availability"] = {"status": "unavailable", "code": "provider_not_offered"}
             if option["option_id"] == _CONTRIBUTIONS:
@@ -2354,7 +2354,7 @@ def _provider_share(
             "id": "total",
             "measure": "total ODA",
             "period": {"start": period[0], "end": period[1]},
-            "whole_of": {"part": "part", "axis": "provider"},
+            "whole_of": {"part": "part", "axis": "flow_scope"},
         },
         _share("part", "total"),
     ]
@@ -2390,12 +2390,12 @@ async def test_a_provider_whole_is_the_whole_search_derives_from_its_part(
     assert result["outcome"] == Outcome.OK.value, result
     (call,) = surface.calls
     assert call["spec_id"] == recorded["part"]["spec_id"]
-    assert call["whole"] == {"axis": "provider"}
+    assert call["whole"] == {"axis": "flow_scope"}
     assert _pins(ctx) == {
         "part": recorded["part"]["spec_id"],
         "total": recorded["whole"]["spec_id"],
     }
-    (held,) = [pin for pin in aligned_pins(ctx.state) if pin.whole_axis == "provider"]
+    (held,) = [pin for pin in aligned_pins(ctx.state) if pin.whole_axis == "flow_scope"]
     assert held.origin == recorded["part"]["spec_id"]
     plan = load_plan(ctx.state)
     assert plan is not None
@@ -2521,7 +2521,7 @@ async def test_a_donor_whole_holds_the_parts_provider_option_as_search_derives_i
     [
         # US total ODA already counts every provider: an older Search refuses, stating
         # no cause, so the refusal carries none and quotes Search's words.
-        pytest.param("us_total", "provider", (), None, id="no-cause"),
+        pytest.param("us_total", "flow_scope", (), None, id="no-cause"),
         # Saudi Arabia is no DAC member, so DAC countries' total cannot hold it: Search
         # states the cause.
         pytest.param("saudi_oda", "donor", (), "part_outside_whole", id="cause"),
@@ -2872,7 +2872,7 @@ async def test_a_whole_search_answers_for_no_whole_of_the_pinned_part_is_refused
 
     assert result["code"] == ProblemCode.SHARE_WHOLE_UNDERIVABLE.value, result
     assert result["detail"]["whole"]["cause"] == cause
-    assert not [pin for pin in aligned_pins(ctx.state) if pin.whole_axis == "provider"]
+    assert not [pin for pin in aligned_pins(ctx.state) if pin.whole_axis == "flow_scope"]
     # The harness's reading of Search's answer, not Search's refusal: no decline.
     assert UnsupportedOperation.UNSUPPORTED_ASK not in OPTIONAL_DECLINES_SLOT.read(ctx.state)
 
@@ -2880,7 +2880,7 @@ async def test_a_whole_search_answers_for_no_whole_of_the_pinned_part_is_refused
 # --- a stated choice Search drops -------------------------------------------------
 
 # dev Search's answer to G7 aid to Africa as "net ODA including imputed multilateral
-# aid" in constant 2024 USD: the bilateral series, with the stated provider:inclusive
+# aid" in constant 2024 USD: the bilateral series, with the stated flow_scope:inclusive
 # dropped (`provider_not_offered`, why `constant_prices`).
 _CONSTANT_ENVELOPE: dict[str, Any] = json.loads(
     (_FIXTURES / "agents" / "g7_africa_constant_stated_drop.json").read_text()
@@ -2892,12 +2892,12 @@ _STATED_DROP = ProblemCode.STATED_CHOICE_NOT_APPLIED.value
 
 def _dropped_in_constant_prices(block: Mapping[str, Any]) -> dict[str, Any]:
     """A recorded DAC2a bilateral part as Search answers it asked in constant prices
-    in words stating provider:inclusive: inclusive unavailable (`provider_not_offered`,
+    in words stating flow_scope:inclusive: inclusive unavailable (`provider_not_offered`,
     why `constant_prices`, as the live answer holds it) and the stated entry dropped,
     copied from the live answer."""
     probe = copy.deepcopy(dict(block))
     scope = probe["resolved"]["scope_choices"]
-    (provider,) = [choice for choice in scope["choices"] if choice["axis"] == "provider"]
+    (provider,) = [choice for choice in scope["choices"] if choice["axis"] == "flow_scope"]
     for option in provider["options"]:
         if option["option_id"] == _INCLUSIVE:
             option["availability"] = {
@@ -2944,7 +2944,7 @@ class _Searching(_Search):
 
 
 def _unpinned(requirement_id: str, recipient: str, **fields: Any) -> dict[str, Any]:
-    """G7 aid to `recipient` in the words stating provider:inclusive, pinning no dataset."""
+    """G7 aid to `recipient` in the words stating flow_scope:inclusive, pinning no dataset."""
     requirement = _dataset(
         requirement_id, "", _INCLUSIVE_WORDS, recipient=recipient, period=(1975, 2024), **fields
     )
@@ -2958,7 +2958,7 @@ async def test_a_share_whose_searched_input_dropped_the_stated_scope_is_refused_
 ) -> None:
     """G7 aid to Africa in constant prices over G7 aid to developing countries, the
     denominator pinning no dataset. Search answers it with the bilateral series, the
-    words' provider:inclusive dropped as the numerator's is, so alignment would see
+    words' flow_scope:inclusive dropped as the numerator's is, so alignment would see
     two bilateral inputs and admit them. The held search is refused for the drop on
     every proposal, with the readings that may serve. With nothing dropped, the same
     share is admitted on that search's pin."""
@@ -3013,7 +3013,7 @@ async def test_a_share_whose_searched_input_dropped_the_stated_scope_is_refused_
     assert again["detail"] == first["detail"]
 
     # The user accepts the drop: the held search's pin is taken.
-    ctx.state[ACCEPTED_DROPS_STATE_KEY] = [["provider", _INCLUSIVE, _BILATERAL]]
+    ctx.state[ACCEPTED_DROPS_STATE_KEY] = [["flow_scope", _INCLUSIVE, _BILATERAL]]
     accepted = await _propose(
         ctx, requirements, words=None, surface=surface, answer_mode="computed"
     )
@@ -3024,7 +3024,7 @@ async def test_a_share_whose_searched_input_dropped_the_stated_scope_is_refused_
 
 
 def _g7_africa_read(**fields: Any) -> dict[str, Any]:
-    """G7 aid to Africa in the words stating provider:inclusive, in constant 2024 USD
+    """G7 aid to Africa in the words stating flow_scope:inclusive, in constant 2024 USD
     unless `fields` state another unit, pinning what `fields` pin."""
     requirement = {
         **_unpinned("aid", "Africa"),
@@ -3034,7 +3034,7 @@ def _g7_africa_read(**fields: Any) -> dict[str, Any]:
 
 
 def _g7_total_read(**fields: Any) -> dict[str, Any]:
-    """G7 total ODA in words stating provider:bilateral, pinning what `fields` pin."""
+    """G7 total ODA in words stating flow_scope:bilateral, pinning what `fields` pin."""
     requirement = _dataset("aid", "", "bilateral ODA", period=(1970, 2024))
     del requirement["source_spec_id"]
     return {**requirement, **fields}
@@ -3042,14 +3042,14 @@ def _g7_total_read(**fields: Any) -> dict[str, Any]:
 
 def _by_prices(part: Mapping[str, Any]) -> Mapping[str, Any]:
     """Search's answer by the unit a part asks for: the live constant-price answer, or,
-    in current prices, the recorded answer applying the stated provider:inclusive."""
+    in current prices, the recorded answer applying the stated flow_scope:inclusive."""
     if str(part.get("unit", "")).startswith("constant"):
         return _CONSTANT_BLOCK
     return _block("africa_inclusive_stated")
 
 
 def _bilateral_not_served(_: Mapping[str, Any]) -> Mapping[str, Any]:
-    """The recorded DAC1 total, its stated drop one of provider:bilateral, which the
+    """The recorded DAC1 total, its stated drop one of flow_scope:bilateral, which the
     part offers and Search reports `not_served`."""
     block = _block("dac1")
     (dropped,) = block["resolved"]["scope_choices"]["dropped_entries"]

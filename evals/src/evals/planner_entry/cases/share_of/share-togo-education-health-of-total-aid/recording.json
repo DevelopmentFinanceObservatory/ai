@@ -10,17 +10,17 @@
     "1f65850539690a3f",
     "2a2b9387d8078e6f",
     "2c7a7f99c3b47de8",
+    "3413312761639d3f",
     "41f4a42766ed094c",
     "45678dc20ff40fd7",
     "683b9158f9c13e0c",
     "6bd363b6e51139a7",
+    "7efdc97e6223280b",
+    "8fe01eaa9e4c80d2",
     "a3092d856e80ad3c",
-    "a43d6fe1c6750848",
-    "b0e12c54aa296d80",
-    "bd53f161d4d240fc",
+    "a86a5d093e40cda8",
     "d6d4aefd634ca36b",
     "d7f5e215b58238e9",
-    "e0327b6f76aad7ba",
     "f2d8e19f30fe19c7",
     "fa42b2f5cb0af76b",
     "fd11d8d792c5a251"
@@ -190,8 +190,8 @@
               {
                 "active": true,
                 "available": true,
-                "axis": "provider",
-                "id": "provider:bilateral",
+                "axis": "flow_scope",
+                "id": "flow_scope:bilateral",
                 "label": "bilateral flows only",
                 "relation": "scope",
                 "settled_by": "assumed"
@@ -199,8 +199,8 @@
               {
                 "active": false,
                 "available": false,
-                "axis": "provider",
-                "id": "provider:inclusive",
+                "axis": "flow_scope",
+                "id": "flow_scope:inclusive",
                 "label": "bilateral plus imputed multilateral",
                 "params": {
                   "why": "all_providers"
@@ -862,8 +862,8 @@
               {
                 "active": true,
                 "available": true,
-                "axis": "provider",
-                "id": "provider:bilateral",
+                "axis": "flow_scope",
+                "id": "flow_scope:bilateral",
                 "label": "bilateral flows only",
                 "relation": "scope",
                 "settled_by": "assumed"
@@ -871,8 +871,8 @@
               {
                 "active": false,
                 "available": false,
-                "axis": "provider",
-                "id": "provider:inclusive",
+                "axis": "flow_scope",
+                "id": "flow_scope:inclusive",
                 "label": "bilateral plus imputed multilateral",
                 "params": {
                   "why": "all_providers"
@@ -26611,9 +26611,9 @@
   "task": "share-togo-education-health-of-total-aid",
   "translation": {
     "answers": [
-      "36713186e023eb94",
+      "22a60530c8766130",
       "71612c693f28ea8b",
-      "fd06a496dac94142"
+      "b8c8b7c81156a607"
     ],
     "resolved": {}
   }

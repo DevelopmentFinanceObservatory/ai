@@ -52,6 +52,7 @@ from pydantic_ai.usage import RequestUsage
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
+from ..plan.legacy_plans import served
 from ..studio.store_clock import StoreClock
 
 CORPUS = json.loads(
@@ -79,11 +80,13 @@ type Json = dict[str, Any]
 
 
 def entry_naming(tool: str, skip: int = 0) -> Json:
-    return [
-        entry
-        for entry in CORPUS
-        if any(step["tool"]["name"] == tool for step in entry["plan"]["workflow"]["steps"])
-    ][skip]
+    return served(
+        [
+            entry
+            for entry in CORPUS
+            if any(step["tool"]["name"] == tool for step in entry["plan"]["workflow"]["steps"])
+        ][skip]
+    )
 
 
 def first_spec(value: Mapping[str, Any]) -> str:

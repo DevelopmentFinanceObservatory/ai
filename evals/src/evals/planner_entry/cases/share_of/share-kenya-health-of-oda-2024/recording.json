@@ -2,15 +2,15 @@
   "answers": [
     "093a60dd2f0fcbe2",
     "109f8777e471875e",
+    "148709f399255f6e",
     "15375848c191ea59",
     "1b41b09bf1c33bf0",
     "2a2b9387d8078e6f",
-    "38e809a5873ebb04",
+    "398d73318227b740",
+    "4125699f2c34e5ab",
     "41f4a42766ed094c",
     "8e2b04194e06eb92",
-    "9515e221eb20ee56",
     "96d5bfe012796a86",
-    "9d78a8fbb5ba2e13",
     "cc44c44917434cb3",
     "d51e433474c5e30b",
     "e32ec023f2a80cd3",
@@ -208,8 +208,8 @@
               {
                 "active": true,
                 "available": true,
-                "axis": "provider",
-                "id": "provider:bilateral",
+                "axis": "flow_scope",
+                "id": "flow_scope:bilateral",
                 "label": "bilateral flows only",
                 "relation": "scope",
                 "settled_by": "assumed"
@@ -217,8 +217,8 @@
               {
                 "active": false,
                 "available": false,
-                "axis": "provider",
-                "id": "provider:inclusive",
+                "axis": "flow_scope",
+                "id": "flow_scope:inclusive",
                 "label": "bilateral plus imputed multilateral",
                 "params": {
                   "why": "all_providers"
@@ -17231,8 +17231,8 @@
               {
                 "active": true,
                 "available": true,
-                "axis": "provider",
-                "id": "provider:bilateral",
+                "axis": "flow_scope",
+                "id": "flow_scope:bilateral",
                 "label": "bilateral flows only",
                 "relation": "scope",
                 "settled_by": "assumed"
@@ -17240,8 +17240,8 @@
               {
                 "active": false,
                 "available": false,
-                "axis": "provider",
-                "id": "provider:inclusive",
+                "axis": "flow_scope",
+                "id": "flow_scope:inclusive",
                 "label": "bilateral plus imputed multilateral",
                 "params": {
                   "why": "all_providers"
@@ -25639,8 +25639,8 @@
   "task": "share-kenya-health-of-oda-2024",
   "translation": {
     "answers": [
-      "6322432a5f20b0f2",
-      "98d52cb3e2628283",
+      "23ec91de37a1efee",
+      "7cb452319aed7e19",
       "9ec5d95c1a826b3c"
     ],
     "resolved": {}

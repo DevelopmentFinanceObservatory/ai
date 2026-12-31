@@ -444,7 +444,7 @@ def _carried_names(namings: Mapping[str, _Naming], shown: Plan) -> _CardNames:
 
 # The scope axes whose options tell apart retrievals otherwise named alike
 # (`_concepts`), in the order their options are added to a name.
-_NAMING_AXES = ("provider", "measure_basis")
+_NAMING_AXES = ("flow_scope", "measure_basis")
 
 
 class _Naming(typing.NamedTuple):

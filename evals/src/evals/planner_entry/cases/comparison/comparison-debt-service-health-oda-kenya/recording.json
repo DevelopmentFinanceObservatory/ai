@@ -3,6 +3,7 @@
     "109f8777e471875e",
     "15375848c191ea59",
     "1b41b09bf1c33bf0",
+    "218502a5fb0e6b1d",
     "542b5cbb56371ab0",
     "5e06e1db1cfacaf3",
     "645f3a9681b3aa1a",
@@ -16,7 +17,6 @@
     "ad277905676a5798",
     "c781cb2fa01c5bbd",
     "cbc83e9e6149021e",
-    "d2c2a0ac2fd61e57",
     "e19d69e56b2eae03",
     "f0f84ee44d180516",
     "f7e85a692b2e5d81",
@@ -531,8 +531,8 @@
               {
                 "active": true,
                 "available": true,
-                "axis": "provider",
-                "id": "provider:bilateral",
+                "axis": "flow_scope",
+                "id": "flow_scope:bilateral",
                 "label": "bilateral flows only",
                 "relation": "scope",
                 "settled_by": "assumed"
@@ -540,8 +540,8 @@
               {
                 "active": false,
                 "available": false,
-                "axis": "provider",
-                "id": "provider:inclusive",
+                "axis": "flow_scope",
+                "id": "flow_scope:inclusive",
                 "label": "bilateral plus imputed multilateral",
                 "params": {
                   "why": "all_providers"
@@ -17350,10 +17350,10 @@
   "task": "comparison-debt-service-health-oda-kenya",
   "translation": {
     "answers": [
-      "2612d224d56a62fd",
-      "4a3c56bd18c03895",
       "7aef25a8e17bf8c8",
-      "c6a13b7cb6832fa3",
+      "7e6e90984f564085",
+      "b697ad2c121ad921",
+      "dbd833fd7ddbfaea",
       "eef202b6dbe0d077"
     ],
     "resolved": {}

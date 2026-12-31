@@ -5,12 +5,12 @@
     "1b41b09bf1c33bf0",
     "312ea6a26b75dd64",
     "352f564eb9feb3ba",
+    "40ff1d5ff421f5fc",
     "5a3e52acbc9b23ea",
     "8bdace4a2f955542",
-    "b23a4d8ebbfc8c96",
+    "dc321b7ed1448192",
     "f35f4f67ebf8c858",
     "f3e16ab4d2bd4adc",
-    "fb217534e7826521",
     "fd11d8d792c5a251"
   ],
   "dfo_apis_url": "http://127.0.0.1:58090",
@@ -205,8 +205,8 @@
               {
                 "active": true,
                 "available": true,
-                "axis": "provider",
-                "id": "provider:bilateral",
+                "axis": "flow_scope",
+                "id": "flow_scope:bilateral",
                 "label": "bilateral flows only",
                 "relation": "scope",
                 "settled_by": "assumed"
@@ -214,8 +214,8 @@
               {
                 "active": false,
                 "available": false,
-                "axis": "provider",
-                "id": "provider:inclusive",
+                "axis": "flow_scope",
+                "id": "flow_scope:inclusive",
                 "label": "bilateral plus imputed multilateral",
                 "params": {
                   "why": "all_providers"
@@ -886,8 +886,8 @@
               {
                 "active": true,
                 "available": true,
-                "axis": "provider",
-                "id": "provider:bilateral",
+                "axis": "flow_scope",
+                "id": "flow_scope:bilateral",
                 "label": "bilateral flows only",
                 "relation": "scope",
                 "settled_by": "assumed"
@@ -895,8 +895,8 @@
               {
                 "active": false,
                 "available": false,
-                "axis": "provider",
-                "id": "provider:inclusive",
+                "axis": "flow_scope",
+                "id": "flow_scope:inclusive",
                 "label": "bilateral plus imputed multilateral",
                 "params": {
                   "why": "all_providers"
@@ -17918,12 +17918,12 @@
   "task": "comparison-uganda-health-education-aid",
   "translation": {
     "answers": [
-      "5e54e0d9b3918334",
-      "66447c2e8f025239",
-      "7237b6b19a9bba6a",
-      "abcd0daf9a1a2499",
-      "cec177843726bff3",
-      "db7eef4ec792cbd7"
+      "37bc387ebecf000a",
+      "4c67d0fdbdc0eced",
+      "55a5b254dfe4d4ce",
+      "60b844face9dbcdc",
+      "88d20cfab2603968",
+      "b9a1c07496e9c80e"
     ],
     "resolved": {}
   }

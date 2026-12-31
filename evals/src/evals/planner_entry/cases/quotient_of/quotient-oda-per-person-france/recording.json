@@ -1,9 +1,9 @@
 {
   "answers": [
     "020505719d53c57f",
+    "029e3459834f5221",
     "1b41b09bf1c33bf0",
     "35ac4713001f0723",
-    "3c39da24a715a3ac",
     "75abe6b9e928f332",
     "95ea2494b72564e5",
     "b19698adf25bf603",
@@ -264,8 +264,8 @@
               {
                 "active": true,
                 "available": true,
-                "axis": "provider",
-                "id": "provider:contributions",
+                "axis": "flow_scope",
+                "id": "flow_scope:contributions",
                 "label": "bilateral plus core contributions to multilaterals",
                 "relation": "scope",
                 "settled_by": "assumed"
@@ -273,22 +273,22 @@
               {
                 "active": false,
                 "available": true,
-                "axis": "provider",
+                "axis": "flow_scope",
                 "edit": {
                   "base": "spec_4d3b0d74fb81d3b0057392619c182a22",
                   "options": [
-                    "provider:bilateral"
+                    "flow_scope:bilateral"
                   ]
                 },
-                "id": "provider:bilateral",
+                "id": "flow_scope:bilateral",
                 "label": "bilateral flows only",
                 "relation": "scope"
               },
               {
                 "active": false,
                 "available": false,
-                "axis": "provider",
-                "id": "provider:inclusive",
+                "axis": "flow_scope",
+                "id": "flow_scope:inclusive",
                 "label": "bilateral plus imputed multilateral",
                 "params": {
                   "dataset": "provenance/OECDDAC1"
@@ -299,14 +299,14 @@
               {
                 "active": false,
                 "available": true,
-                "axis": "provider",
+                "axis": "flow_scope",
                 "edit": {
                   "base": "spec_4d3b0d74fb81d3b0057392619c182a22",
                   "options": [
-                    "provider:multilateral"
+                    "flow_scope:multilateral"
                   ]
                 },
-                "id": "provider:multilateral",
+                "id": "flow_scope:multilateral",
                 "label": "core contributions to multilaterals",
                 "relation": "scope"
               },
@@ -10546,8 +10546,8 @@
   "task": "quotient-oda-per-person-france",
   "translation": {
     "answers": [
-      "3ecaa41aef66d17f",
-      "855678f8b88e03fe"
+      "8d18a3f85b2ab1f4",
+      "b238ac475f704cfa"
     ],
     "resolved": {}
   }

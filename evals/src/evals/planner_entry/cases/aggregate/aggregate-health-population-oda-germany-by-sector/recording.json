@@ -3,12 +3,12 @@
     "109f8777e471875e",
     "15375848c191ea59",
     "1b41b09bf1c33bf0",
+    "2a6693d348dcfb7b",
     "3edffecf443b0862",
+    "6831ade8abeda878",
     "7845b0b12fa25f31",
     "78b78a052f4488fa",
-    "a19fc59ebab76234",
     "d897a82076177d8e",
-    "e64e56a8dd905d57",
     "f83771d6adb9fe1d",
     "fd11d8d792c5a251"
   ],
@@ -571,8 +571,8 @@
               {
                 "active": true,
                 "available": true,
-                "axis": "provider",
-                "id": "provider:bilateral",
+                "axis": "flow_scope",
+                "id": "flow_scope:bilateral",
                 "label": "bilateral flows only",
                 "relation": "scope",
                 "settled_by": "assumed"
@@ -580,14 +580,14 @@
               {
                 "active": false,
                 "available": true,
-                "axis": "provider",
+                "axis": "flow_scope",
                 "edit": {
                   "base": "spec_ade8f5be5bc8c529297628578d57490f",
                   "options": [
-                    "provider:inclusive"
+                    "flow_scope:inclusive"
                   ]
                 },
-                "id": "provider:inclusive",
+                "id": "flow_scope:inclusive",
                 "label": "bilateral plus imputed multilateral",
                 "relation": "scope"
               },
@@ -9493,8 +9493,8 @@
               {
                 "active": true,
                 "available": true,
-                "axis": "provider",
-                "id": "provider:bilateral",
+                "axis": "flow_scope",
+                "id": "flow_scope:bilateral",
                 "label": "bilateral flows only",
                 "relation": "scope",
                 "settled_by": "assumed"
@@ -9502,14 +9502,14 @@
               {
                 "active": false,
                 "available": true,
-                "axis": "provider",
+                "axis": "flow_scope",
                 "edit": {
                   "base": "spec_ade8f5be5bc8c529297628578d57490f",
                   "options": [
-                    "provider:inclusive"
+                    "flow_scope:inclusive"
                   ]
                 },
-                "id": "provider:inclusive",
+                "id": "flow_scope:inclusive",
                 "label": "bilateral plus imputed multilateral",
                 "relation": "scope"
               },
@@ -10286,8 +10286,8 @@
               {
                 "active": true,
                 "available": true,
-                "axis": "provider",
-                "id": "provider:bilateral",
+                "axis": "flow_scope",
+                "id": "flow_scope:bilateral",
                 "label": "bilateral flows only",
                 "relation": "scope",
                 "settled_by": "assumed"
@@ -10295,14 +10295,14 @@
               {
                 "active": false,
                 "available": true,
-                "axis": "provider",
+                "axis": "flow_scope",
                 "edit": {
                   "base": "spec_2467203802e31b1ff0b93f1a7bb0cc11",
                   "options": [
-                    "provider:inclusive"
+                    "flow_scope:inclusive"
                   ]
                 },
-                "id": "provider:inclusive",
+                "id": "flow_scope:inclusive",
                 "label": "bilateral plus imputed multilateral",
                 "relation": "scope"
               },
@@ -18908,9 +18908,9 @@
   "task": "aggregate-health-population-oda-germany-by-sector",
   "translation": {
     "answers": [
-      "6acb88c1019a530e",
-      "86a023bdb7cad461",
-      "d0f1e43b2cddd022"
+      "6e186ab08c7a8031",
+      "a5113bde23393c4f",
+      "df27a0f8a8464f2e"
     ],
     "nodes": {
       "CRSPurposeCode100": {

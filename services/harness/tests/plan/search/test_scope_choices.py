@@ -33,7 +33,7 @@ def _answer(*, settled_by: str) -> dict[str, Any]:
         }
         for axis, option, label in (
             ("measure_basis", "measure_basis:net", "net disbursements"),
-            ("provider", "provider:bilateral", "bilateral flows only"),
+            ("flow_scope", "flow_scope:bilateral", "bilateral flows only"),
         )
     ]
     part = {
@@ -52,7 +52,7 @@ def _answer(*, settled_by: str) -> dict[str, Any]:
     ("settled_by", "marked"),
     [
         pytest.param("assumed", None, id="settled-by-default"),
-        pytest.param("asked", ["measure_basis", "provider"], id="settled-by-the-words"),
+        pytest.param("asked", ["flow_scope", "measure_basis"], id="settled-by-the-words"),
     ],
 )
 async def test_both_searches_mark_the_same_axes_for_the_same_part(

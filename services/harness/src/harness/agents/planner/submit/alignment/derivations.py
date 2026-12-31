@@ -82,6 +82,7 @@ from harness.plan.search.scope_choices import (
     ProviderStream,
     block_dataset,
     holds_streams,
+    in_compile_order,
     option_axis,
     scope_money,
 )
@@ -1015,7 +1016,7 @@ def _conflicts_uncompiled(
         }
         for target, step_id in sorted(moves.items()):
             counted = {**others, axis: target}
-            moved = tuple(sorted(o for a, o in counted.items() if o != actives.get(a)))
+            moved = in_compile_order(o for a, o in counted.items() if o != actives.get(a))
             if moved and (basis.pin, moved) not in compiles:
                 realign.append(Realignment(basis.pin, moved, requirement_id, step_id))
     return realign
@@ -1130,7 +1131,7 @@ def _sides_one_series(
         )
         for option in sorted(options_read):
             options = {**others, axis: option}
-            moved = tuple(sorted(o for held, o in options.items() if o != actives[held]))
+            moved = in_compile_order(o for held, o in options.items() if o != actives[held])
             series = compiles.get((basis.pin, moved)) if moved else basis.held.series
             reading = _LeafReading(
                 reads=basis.reads,
@@ -1533,7 +1534,7 @@ def _shared_money(first: InputBasis, other: InputBasis) -> frozenset[ProviderMon
     other: IDA's outflows beside the US's imputed share of them. US bilateral aid
     beside IDA's, both counting bilateral flows alone, share none, whatever IDA is,
     and neither do two inputs on an option that counts no reporter's own flows
-    (`provider:multilateral`, core contributions alone)."""
+    (`flow_scope:multilateral`, core contributions alone)."""
     scope = _active_scope(first)
     if first.active != other.active or scope is None:
         return _money(first) & _money(other)
