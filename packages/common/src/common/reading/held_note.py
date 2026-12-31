@@ -22,8 +22,9 @@ from common.apis.held_back import (
     HeldBack,
     ReportedShare,
     held_back_of,
-    reached_held_back,
     reaches_left_out,
+    read_end,
+    within_read,
 )
 from common.reading.periods import period_year
 
@@ -191,40 +192,34 @@ def held_back_fact(run: HeldBack) -> HeldFact:
 
 def held_facts(manifest: Mapping[str, Any], *, every_run: bool = False) -> list[HeldFact]:
     """One fact per run of a get_data `manifest`'s `coverage.held_back` that its window
-    reaches (`reached_held_back`, `held_back_fact`); with `every_run`, each run whatever
+    reaches (`within_read`, `held_back_fact`); with `every_run`, each run whatever
     the window, for a card that decides reach against the window it draws (`reaches`).
 
     A served run ends at the window's `end_year` where the window ends inside it
-    (`_read_end`): a read of 2020 to 2027 serving IDS's 2026 to 2030 projections holds
+    (`read_end`): a read of 2020 to 2027 serving IDS's 2026 to 2030 projections holds
     2026 to 2027. Its first year stays whole, since the year before is the latest
     reported one."""
     coverage = manifest.get("coverage")
     coverage = coverage if isinstance(coverage, Mapping) else {}
     definition = manifest.get("definition")
     label = definition.get("spec_id") if isinstance(definition, Mapping) else None
-    read = held_back_of if every_run else reached_held_back
-    window = coverage.get("window")
-    end = window.get("end_year") if isinstance(window, Mapping) else None
-    return [
-        held_back_fact(_read_end(run, end=end if isinstance(end, int) else None))
-        for run in read(coverage, label=str(label) if label else None)
-    ]
+    runs = held_back_of(coverage, label=str(label) if label else None)
+    last = _last_year(coverage)
+    if every_run:
+        return [held_back_fact(read_end(run, last_year=last)) for run in runs]
+    return [held_back_fact(run) for run in within_read(runs, last_year=last)]
 
 
 def reached_runs(coverage: Mapping[str, Any]) -> tuple[HeldBack, ...]:
     """The runs of a Search part's or a read's `coverage` its window reaches, each served
     run ending where the window ends inside it, as `held_facts` words them."""
+    return within_read(held_back_of(coverage), last_year=_last_year(coverage))
+
+
+def _last_year(coverage: Mapping[str, Any]) -> int | None:
     window = coverage.get("window")
     end = window.get("end_year") if isinstance(window, Mapping) else None
-    end = end if isinstance(end, int) else None
-    return tuple(_read_end(run, end=end) for run in reached_held_back(coverage))
-
-
-def _read_end(run: HeldBack, *, end: int | None) -> HeldBack:
-    """`run` with a served run's last year cut to `end` where `end` falls inside it."""
-    if not run.served or end is None or not run.start_year <= end < run.end_year:
-        return run
-    return run.model_copy(update={"end_year": end})
+    return end if isinstance(end, int) else None
 
 
 def merge_held(facts: Iterable[HeldFact]) -> list[HeldFact]:

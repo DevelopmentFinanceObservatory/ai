@@ -37,7 +37,7 @@ from data_mcp.definitions.protocol import DefinitionStore
 from data_mcp.definitions.resolve_tool import resolve_definition
 from data_mcp.describe.tool import describe
 from data_mcp.export.tool import download_data
-from data_mcp.get_data.tool import TYPE_COLUMNS, get_data
+from data_mcp.get_data.tool import STORES, TYPE_COLUMNS, get_data
 from data_mcp.get_data.version_types_tool import read_version_types
 from data_mcp.refusals.result_bound import ResultBoundMiddleware
 from data_mcp.search import tool as search_tool
@@ -219,7 +219,7 @@ PUBLIC_SHAPES: Mapping[str, PublicShape] = {
             "Get the data for a question about one measure in one call: send `question`, with "
             "no search first. For a dataset a result named, send its `spec_id`."
         ),
-        paragraphs=(TYPE_COLUMNS,),
+        paragraphs=(TYPE_COLUMNS, STORES),
         hidden=frozenset({"place_types"}),
         forced={"place_types": True},
         fields={

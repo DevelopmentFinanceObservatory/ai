@@ -64,9 +64,9 @@ WINDOWS = (
 class BaseDataset:
     """The base dataset a call reads or calculates over. `bound` holds the caller's name of
     each role its `scope.entities` binds, by the definition's, and `opened` the roles it left
-    out, which now list every member. `as_input` is what dfo-apis says a calculation over the
-    dataset reads, `None` where none can read it, and `variables` how many variables its latest
-    version has, `None` where no version says."""
+    out, which now list every member. `definition` is `_definition`'s. `as_input` is what
+    dfo-apis says a calculation over the dataset reads, `None` where none can read it, and
+    `variables` how many variables its latest version has, `None` where no version says."""
 
     dataset_id: str
     definition: Mapping[str, Any]
@@ -109,6 +109,12 @@ async def base_dataset(
         members: dict[str, Any] = {}
         clear: list[str] = []
         if scope.entities is not None:
+            if "definition" not in document and "as_input" not in document:
+                raise invalid(
+                    "/scope/entities",
+                    "DFO does not state which places this dataset names, so other places cannot "
+                    "replace them. Search again naming the places you want",
+                )
             bound = _roles_named(definition, scope.entities)
             places, labels = await _resolved(scope.entities)
             opened = _bind_roles(
@@ -195,8 +201,25 @@ def _dataset_id(document: Mapping[str, Any]) -> str:
 
 
 def _definition(document: Mapping[str, Any]) -> Mapping[str, Any]:
-    if not isinstance(definition := document.get("definition"), dict):
-        raise _unusable("the dataset states no definition")
+    """The definition of the dataset `document`. dfo-apis states none for one of identity version
+    1, which reads here as binding each role its `as_input` names and every facet: to clear what
+    is unstated changes nothing. A role is `None` where it may hold every member already."""
+    if "definition" not in document:
+        columns = (document.get("as_input") or {}).get("columns") or ()
+        return {
+            "roles": {
+                column["name"]: ()
+                if column["name"] != ROLE_WORDS["place"]
+                or column["state"] == "single"
+                or column.get("one_member")
+                else None
+                for column in columns
+                if column["name"] in ROLE_WORDS.values() and column["state"] in ("key", "single")
+            },
+            "facets": dict.fromkeys(_FACET_AXES.values()),
+        }
+    if not isinstance(definition := document["definition"], dict):
+        raise _unusable("the dataset's definition is no object")
     return definition
 
 
@@ -251,13 +274,14 @@ def _bind_roles(
     if places:
         members["roles"] = dict(places)
     was_open = list(definition.get("open_roles") or ())
-    dropped = [role for role in definition.get("roles") or {} if role not in places]
+    roles = definition.get("roles") or {}
+    dropped = [role for role in roles if role not in places]
     clear += [f"roles.{role}" for role in dropped]
     clear += [f"open_roles.{role}" for role in was_open if role in places]
     opened = [role for role in dropped if axis_of(role) not in (None, "place")]
     if opened:
         members["open_roles"] = [*(role for role in was_open if role not in places), *opened]
-    return tuple(dropped)
+    return tuple(role for role in dropped if roles[role] is not None)
 
 
 def _window(stated: Mapping[str, Any]) -> EditWindow:

@@ -54,7 +54,7 @@ import re
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from common.apis.held_back import HeldBack, reaches_left_out
+from common.apis.held_back import HeldBack, within_read
 from common.mcp.search_gap import part_gap
 from common.mcp.warning_audience import WITHHELD_CODES, for_model, split_withheld, warning_code
 
@@ -359,8 +359,7 @@ def _definite(part: Mapping[str, Any], *, years_asked: bool) -> DefiniteEntry:
 
 def _held_back(part: Mapping[str, Any], *, years_asked: bool) -> tuple[HeldBack, ...]:
     """The runs of `coverage.held_back_runs` the digest states, as v1 states its coverage's
-    `held_back`: every served run, ending where the served years end inside it, and each
-    left-out run the served years reach (`reaches_left_out`). Beside a closed range of years
+    `held_back`: those the served years reach (`within_read`). Beside a closed range of years
     the part served as asked, only the runs within that range. A run that states no
     source name takes the label of the part's `source` name for its node; the answer states no
     reported share."""
@@ -383,12 +382,8 @@ def _held_back(part: Mapping[str, Any], *, years_asked: bool) -> tuple[HeldBack,
     for run in coverage.get("held_back_runs") or []:
         served = run.get("served") is True
         start, end = int(run["start_year"]), int(run["end_year"])
-        if not served and not reaches_left_out(start, last_year=last):
-            continue
         if asked is not None and not (start <= asked[1] and end >= asked[0]):
             continue
-        if served and last is not None and start <= last < end:
-            end = last
         source = str(run["source"])
         runs.append(
             HeldBack(
@@ -400,7 +395,7 @@ def _held_back(part: Mapping[str, Any], *, years_asked: bool) -> tuple[HeldBack,
                 end_year=end,
             )
         )
-    return tuple(runs)
+    return within_read(runs, last_year=last)
 
 
 def _scope_choices(alternatives: Sequence[Mapping[str, Any]]) -> tuple[ScopeChoiceEntry, ...]:

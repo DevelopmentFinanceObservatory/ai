@@ -1234,14 +1234,15 @@ async def test_a_version_digest_states_the_series_source_and_warnings_its_facts_
             "series": 2,
             "rows": 2,
             "held_back": [
-                "2023 (partial, served)",
+                "2023 to 2025 (partial, served)",
                 "2024 (projected)",
+                "2026 to 2030 (projected)",
                 "2015 to 2021 (latest year of 4 series)",
             ],
             "held_back_runs": [
                 {
                     "start_year": 2023,
-                    "end_year": 2023,
+                    "end_year": 2025,
                     "partial": True,
                     "served": True,
                     "source": "dfo/dac2a",
@@ -1249,6 +1250,13 @@ async def test_a_version_digest_states_the_series_source_and_warnings_its_facts_
                 {
                     "start_year": 2024,
                     "end_year": 2024,
+                    "partial": False,
+                    "served": False,
+                    "source": "dfo/ids",
+                },
+                {
+                    "start_year": 2026,
+                    "end_year": 2030,
                     "partial": False,
                     "served": False,
                     "source": "dfo/ids",

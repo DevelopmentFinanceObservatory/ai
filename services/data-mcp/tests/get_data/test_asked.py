@@ -137,7 +137,8 @@ class _Apis:
     calculation at `_SUMMED`. A dataset that names no role has the column `place` with
     `places` alone, and its latest version states how many `variables` it has. Its versions count
     `count` members on each of `sides`, and a calculation states the group totals `left_out` of it
-    and `warnings`. The base states `base_warnings`. The graph holds `_HIERARCHY`."""
+    and `warnings`. The base states `base_warnings`. The graph holds `_HIERARCHY`.
+    Without `public` the base states no definition, as one of identity version 1."""
 
     def __init__(
         self,
@@ -153,6 +154,7 @@ class _Apis:
         warnings: Sequence[dict[str, Any]] = (),
         base_warnings: Sequence[dict[str, Any]] = (),
         variables: int | None = None,
+        public: bool = True,
     ) -> None:
         self.definition = definition or _aid()
         self.latest = latest
@@ -167,6 +169,7 @@ class _Apis:
         self.as_input = base_as_input(self.definition, places=places)
         self.dimensions = dimensions
         self.stated = {} if variables is None else {"variables": variables}
+        self.public = public
         self.sides = sides
         self.left_out = left_out
         self.warnings = warnings
@@ -276,7 +279,7 @@ class _Apis:
             200,
             json=dataset(
                 dataset_id,
-                definition=self.definition,
+                **({"definition": self.definition} if self.public else {}),
                 as_input=self.as_input,
                 latest_version=latest,
                 **self.stated,
@@ -743,6 +746,77 @@ async def test_a_dataset_no_calculation_can_read_has_no_total(
     assert content["code"] == "request_invalid"
     assert content["fix"]["problems"][0].startswith("spec_id: ")
     assert apis.posted("derive") == []
+
+
+@pytest.mark.parametrize(
+    ("arguments", "by"),
+    [
+        ({"stat_vars": "sum"}, _BY_PARTIES),
+        (
+            {"breakdown": {"code_system": "crsPurpose", "level": 0}},
+            [*_BY_PARTIES, {"role": "crsPurpose", "level": 0}],
+        ),
+    ],
+    ids=["sum", "breakdown"],
+)
+async def test_a_dataset_that_states_no_definition_is_added_up_by_what_a_calculation_reads(
+    ask: Any, arguments: dict[str, Any], by: list[Any]
+) -> None:
+    apis = _Apis(variables=2, public=False)
+
+    result = await ask(apis, **arguments)
+
+    assert _content(result)["frame_ref"]["spec_id"] == _DERIVED
+    [posted] = apis.posted("derive")
+    assert posted["derive"]["steps"][0]["by"] == by
+
+
+@pytest.mark.parametrize(
+    ("scope", "edit"),
+    [
+        (
+            {"window": {"kind": "latest"}},
+            {"set": {"window": {"kind": "latest"}}},
+        ),
+        (
+            {"entities": {"recipient": [_GHANA]}},
+            {
+                "set": {"roles": {"recipient": [_GHANA]}, "open_roles": ["provider"]},
+                "clear": ["roles.provider"],
+            },
+        ),
+        (
+            {"facets": {"measurementMethod": {"ref": "OECD"}}},
+            {
+                "set": {"facets": {"measurement_method": "OECD"}},
+                "clear": ["facets.provenance", "facets.unit"],
+            },
+        ),
+    ],
+    ids=["window", "entities", "facets"],
+)
+async def test_a_scope_edits_a_dataset_that_states_no_definition(
+    ask: Any, scope: dict[str, Any], edit: dict[str, Any]
+) -> None:
+    apis = _Apis(public=False)
+
+    result = await ask(apis, scope=scope)
+
+    assert _content(result)["frame_ref"]["spec_id"] == _EDITED
+    assert apis.posted("base") == [{"base": _BASE, **edit}]
+
+
+async def test_the_places_of_a_dataset_that_states_nothing_of_them_are_not_replaced(
+    ask: Any,
+) -> None:
+    apis = _Apis()
+    apis.replies["dataset"] = httpx2.Response(200, json=dataset(_BASE))
+
+    content = _content(await ask(apis, scope={"entities": {"recipient": [_GHANA]}}))
+
+    assert content["code"] == "request_invalid"
+    assert content["fix"]["problems"][0].startswith("scope.entities: ")
+    assert apis.posted("base") == []
 
 
 async def test_a_calculation_with_a_scope_is_over_the_edited_dataset(ask: Any) -> None:
