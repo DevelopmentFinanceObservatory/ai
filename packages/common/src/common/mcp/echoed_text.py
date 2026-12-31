@@ -69,3 +69,10 @@ def fenced_value(value: str, *, limit: int = MAX_LABEL_CHARS) -> str:
         and not any(part in _FENCE_CHARS for part in unicodedata.normalize("NFKC", char))
     )
     return f"«{truncate_value(content, limit=limit)}»"
+
+
+def capped_text(value: str, *, limit: int = MAX_LABEL_CHARS) -> str:
+    """`value` capped to `limit` characters (`truncate_value`). A value that is one fence
+    (`fenced_value`) is capped inside it, so the fence still closes."""
+    fenced = value.startswith("«") and value.endswith("»")
+    return fenced_value(value, limit=limit) if fenced else truncate_value(value, limit=limit)

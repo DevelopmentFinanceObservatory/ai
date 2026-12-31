@@ -68,6 +68,7 @@ from common.materialisation.trace import MaterialisationTrace
 from common.mcp.meta_keys import DIGEST_LIST_LINES_META_KEY, FRAME_REF_META_KEY
 from common.mcp.refusal import shape_mismatch_detail
 from common.mcp.warning_audience import for_model
+from common.mcp.warning_text import model_detail
 from common.moves.rules import FrameFacts, moves_meta
 from common.reading.lists import joined
 from common.reading.share_amounts import stated_amounts
@@ -610,7 +611,7 @@ def _coverage_line(coverage: Mapping[str, Any]) -> str | None:
 
 
 def _warnings(facts: Mapping[str, Any]) -> list[WarningModel]:
-    """The facts' warnings that state a `detail`, as the mint digest reads a manifest's."""
+    """The facts' warnings that state a `detail`, each as a model reads it (`model_detail`)."""
     stated = facts.get("warnings")
     entries = stated if isinstance(stated, list) else []
     return [
@@ -618,8 +619,7 @@ def _warnings(facts: Mapping[str, Any]) -> list[WarningModel]:
         for entry in entries
         if isinstance(entry, Mapping)
         and isinstance(entry.get("code"), str)
-        and isinstance(detail := entry.get("detail"), str)
-        and detail
+        and (detail := model_detail(entry)) is not None
     ]
 
 

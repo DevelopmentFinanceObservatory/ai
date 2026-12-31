@@ -156,11 +156,12 @@ from common.materialisation.records.record_verdict import (
     frame_verdict,
     lookups_for_call,
 )
-from common.mcp.echoed_text import truncate_value
+from common.mcp.echoed_text import capped_text, truncate_value
 from common.mcp.meta_keys import COMPONENT_REPLY_META_KEY, RESOLVED_PAYLOAD_META_KEY
 from common.mcp.refusal import RetryMode
 from common.mcp.tool_annotations import STORES_NEW_PUBLIC_COPIES
 from common.mcp.warning_audience import for_model, stated_warnings, warning_code
+from common.mcp.warning_text import model_detail
 from common.reading.lists import joined
 from common.reading.role_nouns import role_nouns
 from common.service.call_limit import CallDeadline, current_call_deadline, use_call_deadline
@@ -731,8 +732,9 @@ def component_warnings(meta: Mapping[str, Any] | None) -> tuple[OpWarning, ...]:
         said = detail if isinstance(detail, str) and detail else None
         if code and code != "not_kept" and (code, said) not in stated:
             stated |= {(code, said), (code, None)}
-            text = None if said is None else truncate_value(said, limit=_COMPONENT_DETAIL_CHARS)
-            warnings.append(OpWarning(code=code, detail=text))
+            text = model_detail(warning)
+            capped = None if text is None else capped_text(text, limit=_COMPONENT_DETAIL_CHARS)
+            warnings.append(OpWarning(code=code, detail=capped))
     return tuple(warnings)
 
 
