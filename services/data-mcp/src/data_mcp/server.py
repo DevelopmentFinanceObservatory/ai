@@ -21,7 +21,7 @@ from common.materialisation.stores.holder import aclose_store as aclose_frame_st
 from common.mcp.bootstrap import add_healthz, install_middleware, serve, start_process
 from common.mcp.declaration import declared_tool
 from common.mcp.public_shape import PublicShape
-from common.mcp.tool_annotations import READ_ONLY_CATALOGUE, STORES_PUBLIC_COPIES
+from common.mcp.tool_annotations import READ_ONLY_CATALOGUE
 from common.moves.jev import aclose_jev_client
 from common.service.auth import BearerTokenVerifier
 from common.service.lifecycle import LIFECYCLE
@@ -166,7 +166,7 @@ def _add_declared(
 _add_declared(
     search_tool.search, title="Search DFO data", description=search_tool.search_description()
 )
-_add_declared(get_data, title="Get data", annotations=STORES_PUBLIC_COPIES)
+_add_declared(get_data, title="Get data")
 _add_declared(describe, title="Explain a data identifier")
 _add_declared(get_skill, title="Get a DFO guide")
 _add_declared(sources, title="List data sources")
