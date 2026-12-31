@@ -154,10 +154,13 @@ class DerivedAnswer:
             cell_label.reset(token)
         if own is None:
             return replace(self, one_year_members=())
+        # dfo-apis words the same members in a warning of its own.
+        said = {each.message for each in self.result.warnings if each.code == own.code}
+        others = (each for each in self.result.warnings if each.code != own.code)
         return replace(
             self,
-            result=self.result.model_copy(update={"warnings": (own, *self.result.warnings)}),
-            caveats=(own.message, *self.caveats),
+            result=self.result.model_copy(update={"warnings": (own, *others)}),
+            caveats=(own.message, *(each for each in self.caveats if each not in said)),
             one_year_members=(),
         )
 

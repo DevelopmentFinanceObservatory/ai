@@ -1094,7 +1094,20 @@ async def test_a_change_states_its_one_year_members_first_beside_what_a_sum_leav
     }
     held = recording("call_growth")
     facts = _facts("call_growth", f"/v2/datasets/{held.dataset_id}/versions")
-    stated = facts | {"warnings": [warning], "one_year_members": [members]}
+    # dfo-apis' own warning of the same members, which the service's replaces.
+    same = {
+        "code": "one_year_members",
+        "severity": "warn",
+        "detail": "Some members report in one of the two years alone.",
+        "params": {
+            "step": "in0",
+            "from": "2019",
+            "to": "2022",
+            "changes": 1,
+            "members": [{"id": "country/DEU", "label": "Germany", "lacks": "2022"}],
+        },
+    }
+    stated = facts | {"warnings": [same, warning], "one_year_members": [members]}
     apis.answer_next("POST", _VERSIONS, _facts_reply(stated))
     apis.answer_next(
         "POST", _VERSIONS, _facts_reply(facts | {"warnings": [], "one_year_members": None})
