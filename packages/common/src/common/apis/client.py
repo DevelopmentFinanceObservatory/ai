@@ -51,6 +51,7 @@ from common.apis.auth import TOKEN_HEADER, ApisAuthError, AuthProvider, service_
 from common.apis.components import COMPONENT_PATH
 from common.apis.edit import DatasetEdit
 from common.apis.errors import (
+    RESPONSE_INVALID,
     WITHDRAWAL_CHECK_FAILED,
     ApisRouteGroupAbsent,
     LiveApisError,
@@ -296,7 +297,8 @@ class LiveApisClient:
     ) -> dict[str, Any]:
         """The dataset `dataset_id`, read from its `/v2` route (`GET /v2/datasets/{id}`,
         route 6), with its `definition`: a base definition or a derived one, each stating
-        `"identity_version": 2`. An identity version 1 id the id map holds answers 308
+        `"identity_version": 2`. A dataset registered under a version 1 identity that no id
+        map moves has none. An identity version 1 id the id map holds answers 308
         to its version 2 dataset, which the call follows. A bare `ops_` id must redirect
         to a canonical `spec_` id. The route reads the stored dataset alone, so the call
         starts no work on apis.
@@ -335,8 +337,17 @@ class LiveApisClient:
         return rolling_definition(response)
 
     async def read_dataset_definition(self, *, dataset_id: str) -> dict[str, Any]:
-        """The stored definition of the dataset `dataset_id`. Raises as `read_dataset` does."""
-        return (await self.read_dataset(dataset_id=dataset_id))["definition"]
+        """The stored definition of the dataset `dataset_id`. Raises as `read_dataset` does,
+        and `response_invalid` for a dataset with no public definition."""
+        definition = (await self.read_dataset(dataset_id=dataset_id)).get("definition")
+        if definition is None:
+            raise LiveApisError(
+                status=httpx2.codes.OK,
+                code=RESPONSE_INVALID,
+                retryable=False,
+                detail=f"{dataset_id} has no public definition",
+            )
+        return definition
 
     async def read_dataset_version(
         self, *, dataset_id: str, content_version: str
