@@ -1674,7 +1674,7 @@ async def test_a_share_of_itself_names_the_argument_to_leave_out(
             "derive_step_invalid",
             cause="share_of_itself",
             detail="in2 has the amounts of in1, so each is divided by itself.",
-            pointer="/derive/steps/1/of",
+            pointer="/derive/steps/2/of",
         ),
     )
 
