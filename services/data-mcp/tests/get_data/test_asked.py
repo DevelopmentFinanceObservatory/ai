@@ -1038,7 +1038,12 @@ async def test_a_total_says_the_warnings_its_version_states_alone(ask: Any) -> N
 
 
 async def test_a_total_says_a_caution_its_version_passes_on_once(ask: Any) -> None:
-    caution = {"code": "years_not_final", "severity": "warn", "detail": "2025 is an estimate."}
+    caution = {
+        "code": "years_not_final",
+        "severity": "warn",
+        "detail": "2025 is an estimate.",
+        "params": {"projected_years": [2025]},
+    }
     passed_on = {**caution, "detail": f"In the data used here: {caution['detail']}"}
 
     said = await ask(_Apis(warnings=[passed_on], base_warnings=[caution]), stat_vars="sum")
