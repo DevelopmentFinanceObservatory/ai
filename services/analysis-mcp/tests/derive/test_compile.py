@@ -32,7 +32,8 @@ from analysis_mcp.derive.compile import (
     compile_derive,
 )
 from analysis_mcp.derive.lines import RowFacts, dataset_rows
-from analysis_mcp.derive.sources import definition_at
+from analysis_mcp.derive.refusals import refusal_of_compile
+from analysis_mcp.derive.sources import Source, definition_at
 from analysis_mcp.opspec.models import OpSpec
 from analysis_mcp.runner.verbs import op_spec_of
 from common.materialisation.frame_ref import FrameRef
@@ -1095,6 +1096,19 @@ _MANY = {f"key{index}": f"key{index}" for index in range(9)}
             Reason.AGGREGATION_UNKNOWN,
         ),
         ([_ranked(rank_by=["sector"], **_YEAR)], Reason.COLUMN_UNKNOWN),
+        (
+            [
+                (
+                    "share_of",
+                    {
+                        "frame_ref": _AID,
+                        "numerator_by": ["origin", "destination"],
+                        "denominator_by": {"origin": "origin"},
+                    },
+                )
+            ],
+            Reason.PAIRING_INCOMPLETE,
+        ),
         ([_where(column="value", kind="category_match", values=["1"])], Reason.FILTER_TYPE),
         (
             [_where(column="time_period", kind="ordered_threshold", op="gte", value="2020-06")],
@@ -1510,6 +1524,27 @@ def test_the_recorded_calls_compile_or_are_refused_by_name() -> None:
         # A filter with no predicate.
         Reason.NO_STEP: 1,
     }
+
+
+def test_several_series_are_named_by_the_columns_of_the_side_that_has_them() -> None:
+    call: Call = ("sum_of", {"frame_ref": _AID, "right_frame_ref": _DEBT})
+    refused = _compiled(call)
+    assert isinstance(refused, DeriveRefusal)
+    named = {
+        "a": {"provider": "financingProvider", "recipient": "financingRecipient"},
+        "d": {"provider": "origin", "recipient": "destination"},
+    }
+
+    refusal = refusal_of_compile(
+        refused,
+        op_spec=op_spec_of(*call),
+        sources={d: Source(frame=_frame(d), columns=columns) for d, columns in named.items()},
+        behind={},
+    )
+
+    assert "financingProvider" in refusal.fix["differing_columns"]
+    assert "origin" not in refusal.fix["differing_columns"]
+    assert refusal.fix["several_in"] == _AID["spec_id"]
 
 
 # --- Lines ---------------------------------------------------------------------------------

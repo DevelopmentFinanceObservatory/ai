@@ -30,6 +30,7 @@ from harness.public_mcp.ops.refusals import (
     PUBLIC_REFUSALS,
     ChildRefusal,
     public_envelope,
+    reason_row,
     retry_sentence,
     stamped,
 )
@@ -50,7 +51,8 @@ def public_refusal(
     argument it concerns, when given, and `sent`, the keys of the payload `name` sent the
     child that the caller's arguments set, with the argument that set each, when known.
     A code whose row the public tool's validation was meant to refuse first
-    (`Row.prevalidated`) is logged as a public seam gap, with the argument and the
+    (`Row.prevalidated`), and whose child states no reason `REASON_ROWS` answers, is logged
+    as a public seam gap, with the argument and the
     diagnostics (`ChildRefusal.diagnostics`) the child states.
 
     The child's own code stays in `OpResult.child_code`. Where the public refusal states
@@ -60,7 +62,7 @@ def public_refusal(
     if child is None:
         return result
     row = PUBLIC_REFUSALS.get((child.tool, child.code))
-    if row is not None and row.prevalidated:
+    if row is not None and row.prevalidated and reason_row(child.code, child.reason) is None:
         logger.warning(
             "public seam gap tool=%s code=%s caller=%s%s",
             child.tool,

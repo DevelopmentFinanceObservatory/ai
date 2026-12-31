@@ -417,7 +417,9 @@ def refusal_of_compile(
     """The refusal of a call that has no derived definition, with what gives the role or the
     unit it lacks: the dataset that states the role, else a search that opens it. `behind` is
     what `stated_by` reads of the dataset the refusal names."""
-    columns = {**refused.called, **columns_of(sources.values())}
+    # Two frames can name one word by different columns, so a side's own names come last.
+    side = [s for s in sources.values() if s.frame.dataset_id == refused.several_in]
+    columns = {**refused.called, **columns_of([*sources.values(), *side])}
     told = cause_words(refused.cause, names=_NAMES)
     if refused.cause is not None and refused.reason in _MISUSED_VALUES:
         # Under the code of dfo-apis' own refusal, which says to a reader what to do next.
@@ -459,6 +461,12 @@ def refusal_of_compile(
                 f"{detail.rstrip('.')}. Call get_data on {' or '.join(read)} and pass that "
                 f"frame_ref, or repeat the earlier calculation with {kept} kept as a column."
             )
+    elif refused.reason is Reason.SEVERAL_SERIES:
+        # The columns the detail names are the ones the series differ in.
+        again = None
+        if len({source.frame.dataset_id for source in sources.values()}) > 1:
+            fix |= {"several_in": refused.several_in}
+        fix |= {"differing_columns": [columns.get(w, w) for w in named.get_identifiers()]}
     elif refused.reason is Reason.UNIT_PIN:
         again = "with unit naming that unit, and leave the unit out of this call"
     else:

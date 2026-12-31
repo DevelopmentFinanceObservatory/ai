@@ -589,6 +589,18 @@ async def test_a_calculation_past_the_bounds_is_refused_as_too_long(
     assert refused["fix"]["reason"] == "too_many_steps"
 
 
+async def test_series_the_group_leaves_together_are_named_by_the_column_that_differs(
+    apis: RecordedDerives, store: InMemoryMaterialisationStore
+) -> None:
+    refused = _refused(
+        await verbs.growth(**{**_GROWTH, "frame_ref": _AID_FRAME, "entity_by": [_RECIPIENT]})
+    )
+
+    assert refused["fix"]["reason"] == "several_series"
+    assert refused["fix"]["differing_columns"] == [_PROVIDER]
+    assert _PROVIDER in refused["message"]
+
+
 async def test_a_dataset_no_calculation_can_read_is_refused(
     apis: RecordedDerives, store: InMemoryMaterialisationStore
 ) -> None:
