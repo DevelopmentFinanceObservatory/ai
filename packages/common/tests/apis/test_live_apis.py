@@ -21,6 +21,7 @@ from common.apis.errors import (
     WITHDRAWAL_CHECK_FAILED,
     ApisRouteGroupAbsent,
     LiveApisError,
+    LiveApisNotConfigured,
 )
 from common.apis.models import (
     FramePair,
@@ -29,6 +30,7 @@ from common.apis.models import (
 from common.service.call_limit import CallDeadline, use_call_deadline
 from common.service.settings import Readers, readers
 from testkit import v2_contract
+from testkit.identity_v2 import made
 from testkit.stub_transport import StubTransport, off_contract
 from testkit.v2_contract import problem_response
 
@@ -180,6 +182,47 @@ async def test_post_dataset_whole_posts_the_base_and_axis_alone() -> None:
     assert (request.method, request.url.path) == ("POST", "/v2/datasets")
     assert body_of(request) == {"base": V2_PART["dataset"]["id"], "whole": _V2_WHOLE}
     assert dataset == created.json()
+
+
+async def test_a_whole_names_the_flow_scope_axis_provider_to_its_caller() -> None:
+    option = {"id": "provider:inclusive", "label": "bilateral and multilateral"}
+    minted = {"axis": "flow_scope", "kind": "published_total", "option": option}
+    offered = {"axis": "flow_scope", "option": "provider:bilateral"}
+    refused = problem_response(
+        "requested_option_unavailable",
+        cause="part_is_whole",
+        alternatives=[
+            {"relation": "edit", "label": "bilateral", "edit": {"base": SPEC, "whole": offered}}
+        ],
+    )
+    calls = Calls(v2_contract.dataset_created(SPEC, whole=minted), refused)
+
+    async with make_client(calls) as client:
+        dataset = await client.post_dataset_whole(base=SPEC, whole={"axis": "provider"})
+        with pytest.raises(LiveApisError) as raised:
+            await client.post_dataset_whole(base=SPEC, whole={"axis": "provider"})
+
+    assert [body_of(request)["whole"] for request in calls.requests] == [{"axis": "flow_scope"}] * 2
+    assert dataset["whole"] == {**minted, "axis": "provider"}
+    (alternative,) = raised.value.alternatives
+    assert alternative["edit"] == {"base": SPEC, "whole": {**offered, "axis": "provider"}}
+
+
+async def test_import_dataset_presents_the_live_refresh_principal() -> None:
+    held = ok(v2_contract.dataset(SPEC, definition=made()))
+    calls = Calls(held)
+
+    async with make_client(calls) as client:
+        dataset = await client.import_dataset(definition={"version": 1})
+    async with make_client(calls, live_refresh_principal=None) as client:
+        with pytest.raises(LiveApisNotConfigured):
+            await client.import_dataset(definition={"version": 1})
+
+    (request,) = calls.requests
+    assert (request.method, request.url.path) == ("POST", "/internal/datasets/imports")
+    assert request.headers[PRINCIPAL_HEADER] == LIVE_PRINCIPAL
+    assert body_of(request) == {"import": {"version": 1}}
+    assert dataset == held.json()
 
 
 @pytest.mark.parametrize(

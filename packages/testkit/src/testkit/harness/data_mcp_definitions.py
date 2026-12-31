@@ -46,13 +46,16 @@ from testkit.stub_transport import Handler, StubTransport, off_contract
 from testkit.v2_contract import RELEASE, check_body, dataset, dataset_created, search_answer
 
 _RECORDED = Path(__file__).parent / "recorded_v2"
-# dfo-apis' route 5 answer to `{"import": definition}` for every version 1 definition the
+# dfo-apis' answer to the import `{"import": definition}` for every version 1 definition the
 # repo's JSON fixtures hold, as its consumer fixtures project them
 # (`scripts/project_consumer_fixtures.py --consumer ai` in dfo-apis).
 IMPORTS_PATH = Path(__file__).parents[5] / "services/data-mcp/tests/fixtures-v2/imports.json"
 
 ANSWER_PATH = "/v2/search/resolve"
 DATASETS_PATH = "/v2/datasets"
+IMPORT_PATH = "/internal/datasets/imports"
+# The live refresh principal a client importing through `SearchStub` presents.
+IMPORT_PRINCIPAL = "live-refresh-principal"
 
 
 def recorded_answer(name: str) -> dict[str, Any]:
@@ -71,13 +74,13 @@ def recorded_part(name: str, dataset_id: str) -> dict[str, Any]:
 
 @cache
 def recorded_imports() -> Mapping[str, Any]:
-    """`IMPORTS_PATH` as read: `imports`, route 5's answer by version 1 id, and `datasets`,
+    """`IMPORTS_PATH` as read: `imports`, dfo-apis' answer by version 1 id, and `datasets`,
     each imported dataset's definition by its id."""
     return json.loads(IMPORTS_PATH.read_text())
 
 
 def v1_id(definition: Mapping[str, Any]) -> str:
-    """The version 1 id route 5 computes for the version 1 `definition` an import posts
+    """The version 1 id dfo-apis computes for the version 1 `definition` an import posts
     (`dfo_spec_kit.identity.spec_id_from_value`, as dfo-apis' `v2.definitions.v1_id`).
 
     Raises:
@@ -87,7 +90,7 @@ def v1_id(definition: Mapping[str, Any]) -> str:
 
 
 def recorded_import(definition: Mapping[str, Any]) -> StubDataset | dict[str, Any] | None:
-    """dfo-apis' recorded answer to route 5's `{"import": definition}`
+    """dfo-apis' recorded answer to the import `{"import": definition}`
     (`recorded_imports`): the dataset it imports `definition` to, described by its
     id, or the problem body it refuses the definition with. `None` where no answer is
     recorded for the definition's version 1 id."""
@@ -221,8 +224,9 @@ class SearchStub:
     `datasets` is made by with that dataset's id, 201, and any other edit of a held base
     with the 422 `requested_option_unavailable`, unless `edits` answers it: with a dataset,
     which the stub then holds as made by that edit, or with a problem body, which refuses
-    the edit at its `status`. `POST /v2/datasets` with `{"import": definition}` answers
-    as dfo-apis does for the version 1 id route 5 computes for `definition` (`v1_id`):
+    the edit at its `status`. `POST /internal/datasets/imports`, from a holder of
+    `IMPORT_PRINCIPAL`, answers `{"import": definition}` as dfo-apis does for the version 1
+    id it computes for `definition` (`v1_id`):
     with the dataset `imports` holds there, else the one dfo-apis' recorded answer
     imports it to (`recorded_import`), which the stub then holds, 201, or 200 where it
     holds it already; or with the problem body `imports` or the recorded answer holds
@@ -305,9 +309,10 @@ class SearchStub:
             return await self._describe(str(body["base"]))
         if path == ANSWER_PATH:
             return self._question()
-        assert path == DATASETS_PATH, path
-        if set(body) == {"import"}:
+        if path == IMPORT_PATH:
+            assert request.headers.get("x-dfo-principal") == IMPORT_PRINCIPAL
             return self._import(body["import"])
+        assert path == DATASETS_PATH, path
         return self._edit(body)
 
     def _read(self, path: str, params: httpx2.QueryParams) -> httpx2.Response:
@@ -490,6 +495,7 @@ async def serving_apis[Apis: Handler](search: Apis) -> AsyncGenerator[Apis]:
             base_url="http://apis.test",
             transport=StubTransport(search, apis="http://apis.test"),
             max_attempts=1,
+            live_refresh_principal=IMPORT_PRINCIPAL,
         )
     )
     try:

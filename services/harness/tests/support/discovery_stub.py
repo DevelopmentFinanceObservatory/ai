@@ -58,7 +58,12 @@ from harness.agents.host.surface import child_executor
 from harness.pipeline.surface.parent import ParentSurface
 from harness.pipeline.surface.tool_surface import ToolCallResult, ToolSchema
 from testkit import identity_v2
-from testkit.harness.data_mcp_definitions import SearchStub, StubDataset, described_part
+from testkit.harness.data_mcp_definitions import (
+    IMPORT_PRINCIPAL,
+    SearchStub,
+    StubDataset,
+    described_part,
+)
 from testkit.stub_transport import StubTransport
 from testkit.v2_contract import search_answer
 
@@ -499,6 +504,7 @@ class EvalSurface:
                 base_url="http://apis.test",
                 transport=StubTransport(SearchStub(STORED), apis="http://apis.test"),
                 max_attempts=1,
+                live_refresh_principal=IMPORT_PRINCIPAL,
             )
         )
 

@@ -84,6 +84,7 @@ async def served() -> AsyncIterator[Callable[..., list[httpx2.Request]]]:
                 base_url="http://apis.test",
                 transport=StubTransport(handler, apis="http://apis.test"),
                 max_attempts=1,
+                live_refresh_principal="live-refresh-principal",
             )
         )
         return requests
