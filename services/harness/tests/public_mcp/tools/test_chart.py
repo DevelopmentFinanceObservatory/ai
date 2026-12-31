@@ -4362,6 +4362,11 @@ async def test_a_drawn_chart_states_the_component_warnings_a_model_reads(
         {"code": "not_kept", "detail": "Not kept.", "params": expires},
         {"code": "revision_unavailable", "detail": "Harness only."},
         {"code": "members_left_out"},
+        {
+            "code": "leave_out_notes",
+            "detail": f"Left out: {'y' * 600}.",
+            "params": {"members": [{"id": "y" * 600, "label": "y" * 600}]},
+        },
     ]
     meta = {
         RESOLVED_PAYLOAD_META_KEY: envelope,
@@ -4388,6 +4393,8 @@ async def test_a_drawn_chart_states_the_component_warnings_a_model_reads(
         ("sums_components", "x" * 500 + "...(truncated)"),
         ("date_coverage_partial", "Partial again."),
         ("members_left_out", None),
+        # A member that no source labels is worded by its id, which any caller can write.
+        ("leave_out_notes", "«Left out: " + "y" * 490 + "...(truncated)»"),
     ]
     lines = drawn.text.splitlines()
     for stated in (overlap, "Partial again.", "members_left_out"):

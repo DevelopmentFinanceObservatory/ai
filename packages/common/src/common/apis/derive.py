@@ -59,6 +59,7 @@ from common.apis.versions import (
 )
 from common.http import default_sleep
 from common.materialisation.frame_codec import frame_from_verified_parquet_bytes
+from common.mcp.warning_text import model_detail
 from common.reading.share_amounts import (
     AMOUNT_COLUMNS,
     ShareAmounts,
@@ -125,10 +126,11 @@ class InputVersion:
 
 @dataclass(frozen=True, kw_only=True)
 class DerivedWarning:
-    """A warning of the version. `params` holds the values it names. `inputs` names the inputs
-    of the calculation that carry the warning, which it passes on: the step and the input in
-    `params` are then names in the definition of that input. Empty for a warning of the
-    calculation's own build."""
+    """A warning of the version, its `detail` as a model reads it
+    (`common.mcp.warning_text.model_detail`). `params` holds the values it names. `inputs`
+    names the inputs of the calculation that carry the warning, which it passes on: the step
+    and the input in `params` are then names in the definition of that input. Empty for a
+    warning of the calculation's own build."""
 
     code: str
     severity: str | None
@@ -405,7 +407,7 @@ def _version(
         DerivedWarning(
             code=str(entry["code"]),
             severity=text(entry.get("severity")),
-            detail=text(entry.get("detail")),
+            detail=model_detail(entry),
             params=entry.get("params") or {},
             inputs=tuple(map(str, entry.get("inputs") or ())),
         )

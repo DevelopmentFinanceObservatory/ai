@@ -90,7 +90,8 @@ WARNING_AUDIENCE: Mapping[str, Rule] = MappingProxyType(
             "unit_per_series",
         ),
         # Figures that are not what they seem: in another unit than the one stated, in a
-        # currency a place did not use yet, or known to differ from their publisher's own.
+        # currency a place did not use yet, known to differ from their publisher's own, or for
+        # years reported only in part or projected.
         **_rows(
             _MODEL,
             "unit_not_as_stated",
@@ -98,6 +99,7 @@ WARNING_AUDIENCE: Mapping[str, Rule] = MappingProxyType(
             "unit_conversion_unavailable",
             "currency_not_yet_shared",
             "figures_differ_from_source",
+            "years_not_final",
         ),
         # Which currencies an exchange rate's question means, and which way the source
         # publishes the rate, so what each value is an amount of.

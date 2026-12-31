@@ -23,7 +23,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from typing import Literal
 
-from common.mcp.echoed_text import MAX_LABEL_CHARS, truncate_value
+from common.mcp.echoed_text import MAX_LABEL_CHARS, capped_text, truncate_value
 from common.reading.breakdown_labels import NO_LABELS
 from common.reading.figures import (
     UnitReading,
@@ -100,8 +100,8 @@ _stated_caveats: ContextVar[list[str] | None] = ContextVar("stated_caveats", def
 def result_warnings_block(warnings: Sequence[str], *, limit: int = MAX_LABEL_CHARS) -> str:
     """The section of a digest listing `warnings`, the caveats a verb's result states,
     such as a facet `compare` chose on its own, each on one line, capped at `limit`
-    characters (`truncate_value`). Inside `stating_caveats` the lines it lists are its caveats."""
-    lines = [truncate_value(warning, limit=limit) for warning in warnings]
+    characters (`capped_text`). Inside `stating_caveats` the lines it lists are its caveats."""
+    lines = [capped_text(warning, limit=limit) for warning in warnings]
     if (stated := _stated_caveats.get()) is not None:
         stated[:] = lines
     return "\n".join(
