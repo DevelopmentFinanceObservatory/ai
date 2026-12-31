@@ -47,6 +47,7 @@ from harness.plan.model.requirements import (
     inputs_of,
 )
 from harness.plan.terms.parties import flow_side
+from harness.plan.terms.records import key_phrases
 from harness.plan.terms.workflow import SelectedSource
 
 
@@ -263,8 +264,9 @@ def _canonical(proposal: Proposal, readings: Readings) -> _Canonical:
             if name in requirement:
                 requirement[name] = sorted(requirement[name])
         for name in _AXIS_FIELDS:
-            if isinstance(word := requirement.get(name), str) and (side := flow_side(word)):
-                requirement[name] = f"side:{side}"
+            if name in requirement:
+                words = key_phrases(requirement[name])
+                requirement[name] = [flow_side(word) or word for word in words]
         out.append(renamed(requirement))
     answered = sorted(
         (int(a["ask"]), sorted(names.get(o, o) for o in a["outputs"])) for a in proposal.answered
@@ -976,9 +978,10 @@ def _share_step(
             raise InexpressibleError(f"{step_id}: divides by the whole of another part")
         return Step(id=step_id, op=Op.SHARE_OF_TOTAL, of=ref(numerator), over=whole["axis"])
     if numerator == denominator:
-        if requirement.get("denominator_scope") is None or requirement.get("axis") is None:
+        sides = key_phrases(requirement.get("axis"))
+        if requirement.get("denominator_scope") is None or len(sides) != 1:
             raise InexpressibleError(f"{step_id}: a share of itself over no side")
-        return Step(id=step_id, op=Op.SHARE_OF_TOTAL, of=ref(numerator), over=requirement["axis"])
+        return Step(id=step_id, op=Op.SHARE_OF_TOTAL, of=ref(numerator), over=sides[0])
     # A keyed share is the share step: lowering keys it by the sides its inputs hold
     # member by member, or by sector (`_lower_share_of`), and `_same_plan` judges
     # whether that is the key the plan states, as for a keyed quotient.
@@ -1015,15 +1018,15 @@ def _group_side(by_id: Mapping[str, dict[str, Any]], step_id: str) -> str | None
         return [ref]
 
     for share in by_id.values():
-        if share["kind"] != "share_of" or share.get("axis") is None:
+        if share["kind"] != "share_of":
             continue
+        sides = key_phrases(share.get("axis"))
         for side in ("numerator", "denominator"):
             path = under(str(share[side].get("input_id")))
-            if step_id in path and any(
-                entity.get("members") and (entity.get("role") or "country") == share["axis"]
-                for entity in by_id.get(path[-1], {}).get("entities") or ()
-            ):
-                return str(share["axis"])
+            for entity in by_id.get(path[-1], {}).get("entities") or ():
+                role = entity.get("role") or "country"
+                if step_id in path and entity.get("members") and role in sides:
+                    return role
     return None
 
 

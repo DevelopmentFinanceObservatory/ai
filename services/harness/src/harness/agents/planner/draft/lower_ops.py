@@ -43,7 +43,7 @@ from harness.plan.terms.parties import (
     on_side,
     same_party,
 )
-from harness.plan.terms.records import BreakdownDimension, EntityKey
+from harness.plan.terms.records import BreakdownDimension, EntityKey, key_phrases
 
 
 @dataclass
@@ -85,6 +85,8 @@ class Lowering:
     # Why each share is keyed on no party, in the draft's words, by step id and then by the
     # role of the parties it leaves together.
     unkeyed: dict[str, dict[str, str]] = field(default_factory=dict)
+    # The side each division has to be made once for each member of, with those members, by step id.
+    divided: dict[str, tuple[str, tuple[str, ...]]] = field(default_factory=dict)
     # Each decision slot lowering wrote, with the step a card switch of it edits.
     sites: dict[str, Site] = field(default_factory=dict)
     # The fields of `Step.picked` lowering used, as (step id, field).
@@ -475,7 +477,13 @@ def sides_held(state: Lowering, requirement_id: str) -> dict[str, Held]:
     sides = sides_held(state, rows["input_id"])
     for predicate in requirement.get("predicates") or ():
         sides |= {one["role"]: Held.KEPT for one in predicate.get("members") or ()}
-    return {side: how for side, how in sides.items() if axis is None or _one_side(side, axis)}
+        if predicate["kind"] == "entity_in" and len(predicate["names"]) == 1:
+            role = predicate.get("role") or COUNTRY
+            groups = {p.name for read in state.parties.values() for p in read if p.members}
+            if role in sides and predicate["names"][0] not in groups:
+                sides[role] = Held.ONE
+    keys = key_phrases(axis)
+    return {s: how for s, how in sides.items() if not keys or any(_one_side(s, k) for k in keys)}
 
 
 def _sides_totalled(state: Lowering, requirement: Mapping[str, Any]) -> dict[str, Held]:
@@ -887,7 +895,7 @@ def add_pooled_share(
     numerator: str,
     denominator: str,
     *,
-    axis: str,
+    axis: str | list[str],
     over: Mapping[str, list[str]] | None = None,
 ) -> None:
     """A share of each member of side `axis` in the total over every member, with
@@ -988,25 +996,6 @@ def _per_unit(state: Lowering, requirement_id: str) -> bool:
         case "rank" if requirement.get("limit") is not None or not requirement.get("per_period"):
             return _per_unit(state, requirement["input_id"])
     return False
-
-
-def quotient_keys(state: Lowering, step: Step) -> tuple[str, str] | None:
-    """The role a per-entity quotient matches its numerator's entities by, and the
-    denominator's: when the numerator names several entities of one role, and the
-    denominator names the same places by no role, the quotient divides entity by entity."""
-    assert step.of is not None and step.per is not None
-    top = state.reads_of(step.of)
-    bottom = state.reads_of(step.per)
-    if len(top) != 1 or len(bottom) != 1:
-        return None
-    named = [party for party in state.parties.get(top[0].id, ()) if party.role is not None]
-    roles = {party.role for party in named if party.role is not None}
-    places = {party.name for party in state.parties.get(bottom[0].id, ()) if party.role is None}
-    for role in sorted(roles):
-        members = {party.name for party in named if party.role == role}
-        if len(members) > 1 and members <= places:
-            return role, "country"
-    return None
 
 
 def lower_filter(state: Lowering, step: Step) -> None:

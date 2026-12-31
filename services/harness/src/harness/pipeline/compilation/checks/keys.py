@@ -76,11 +76,13 @@ class KeyChecks(BuildBase):
             return
         self._check_keys_overlap(operation)
         sides = (("numerator", operation.numerator), ("denominator", operation.denominator))
-        for (name, side), axis in zip(sides, keyed_axes(operation), strict=True):
+        for (name, side), axis in (
+            (side, axis)
+            for side, axes in zip(sides, keyed_axes(operation), strict=True)
+            for axis in axes
+        ):
             resolved = self.shapes.get(side.input)
-            if axis is None or resolved is None:
-                continue
-            if role_named(resolved.columns, axis) is not None:
+            if resolved is None or role_named(resolved.columns, axis) is not None:
                 continue
             roles = axis_phrases(resolved.columns)
             self._issue(
@@ -102,21 +104,19 @@ class KeyChecks(BuildBase):
         reach the side (`_key_members`). A side whose key column is open, or
         whose members cannot be read, is left to analysis-mcp.
         """
-        numerator_axis, denominator_axis = keyed_axes(operation)
-        if numerator_axis is None or denominator_axis is None:
-            return
-        numerator = self._key_members(operation.numerator, numerator_axis)
-        denominator = self._key_members(operation.denominator, denominator_axis)
-        if not numerator or not denominator or numerator.keys() & denominator.keys():
-            return
-        self._issue(
-            CompileIssueCode.KEYS_DISJOINT,
-            f"operation {operation.id!r} divides key by key, and its numerator holds "
-            f"{sorted(numerator.values())!r} under {numerator_axis!r} while its denominator "
-            f"holds {sorted(denominator.values())!r} under {denominator_axis!r}: no entity is "
-            "on both sides, so nothing would be divided",
-            operation_id=operation.id,
-        )
+        for numerator_axis, denominator_axis in zip(*keyed_axes(operation), strict=False):
+            numerator = self._key_members(operation.numerator, numerator_axis)
+            denominator = self._key_members(operation.denominator, denominator_axis)
+            if not numerator or not denominator or numerator.keys() & denominator.keys():
+                continue
+            self._issue(
+                CompileIssueCode.KEYS_DISJOINT,
+                f"operation {operation.id!r} divides key by key, and its numerator holds "
+                f"{sorted(numerator.values())!r} under {numerator_axis!r} while its denominator "
+                f"holds {sorted(denominator.values())!r} under {denominator_axis!r}: no entity is "
+                "on both sides, so nothing would be divided",
+                operation_id=operation.id,
+            )
 
     def _key_members(self: Build, side: Side, axis: str) -> dict[str, str]:
         """The label of each entity `side` holds under the column `axis` keys it by, by ref.

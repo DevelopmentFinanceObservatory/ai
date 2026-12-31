@@ -45,6 +45,7 @@ read(spec, last?, from?, to?): a reading, by its id
 read(measure, who?, across?, last?, from?, to?, unit?, code?, source?): where no reading fits
 aggregate(of, by?, how=sum, without?): total or average per period, by at most one side; for one share \
 of named parties "together" or "combined", total them first with by=none
+  how: also mean, or max or min for the highest or lowest, which names its year
   without: names a sum leaves out, a group by its own name, of a side read member by member; with by of
   that side, it lists the others; use it, not a total minus another
 top_n(of, by, n=10, how=largest, per_period?, last?, from?, to?): n=0 keeps the whole ranking
