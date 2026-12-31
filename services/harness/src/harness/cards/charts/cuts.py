@@ -58,12 +58,18 @@ ANOTHER_MEASURE = "ranked by another measure"
 _SUBJECT_CHARS = 30
 
 # The period `harness.tools.charts._card_title` ends a title on: ", 2015 to 2023",
-# ", 2023", ", 2015/16", ", latest year", ", last 5 years", and the dashed
-# range a model writes, ", 1960-2024" or with an en dash.
+# ", 2023", ", 2015/16", ", 2019-04 to 2021-10", ", latest year", ", last 5 years", and the
+# dashed range a model writes, ", 1960-2024" or with an en dash.
+_PERIOD = r"\d{4}(?:/\d{2,4}|-Q[1-4]|(?:-\d{2}){1,2})?"
 PERIOD_TAIL = re.compile(
-    r",\s+(?:\d{4}(?:/\d{2,4})?(?:(?:\s+to\s+|\s*[-\u2013]\s*)\d{4}(?:/\d{2,4})?)?"
-    r"|latest \w+|last \d+ \w+)$"
+    rf",\s+(?:{_PERIOD}(?:(?:\s+to\s+|\s*[-\u2013]\s*){_PERIOD})?|latest \w+|last \d+ \w+)$"
 )
+
+
+def period_tail(title: str) -> str:
+    """The period `title` ends on with the comma before it, empty for none."""
+    tail = PERIOD_TAIL.search(title)
+    return "" if tail is None else tail.group(0)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -168,8 +174,7 @@ def naming_left_out(title: str, left_out: str | None, *, cut: Cut | None = None)
         return title
     words = cut.words if cut is not None and title.endswith(cut.words) else ""
     lead = title.removesuffix(words)
-    tail = PERIOD_TAIL.search(lead)
-    ending = ("" if tail is None else tail.group(0)) + words
+    ending = period_tail(lead) + words
     subject = title.removesuffix(ending)
     return fitted_title(subject, left_out_clause(subject, left_out, ending=ending) + ending)
 

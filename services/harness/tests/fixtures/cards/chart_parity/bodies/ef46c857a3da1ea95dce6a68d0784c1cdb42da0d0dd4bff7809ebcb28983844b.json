@@ -2359,7 +2359,7 @@
           ],
           "title": {
             "authorship": "model",
-            "text": "Aid by donor, 1965 to 2025 (8 largest of 49 in 2025)"
+            "text": "Aid by donor, 1966 to 2025 (8 largest of 49 in 2025)"
           },
           "type": "line_chart",
           "x_axis": {
@@ -2441,7 +2441,7 @@
           ],
           "stat_var": "dcid:Amount_FinancialObligation_Commitment_DAC1AidType1010_Nominal"
         },
-        "title": "Aid by donor, 1965 to 2025 (8 largest of 49 in 2025)",
+        "title": "Aid by donor, 1966 to 2025 (8 largest of 49 in 2025)",
         "type": "line_chart"
       }
     },
@@ -12482,7 +12482,7 @@
     },
     "version": "cv_a99d01db155d474af2b1603fab7f55b3"
   },
-  "title": "Aid by donor, 1965 to 2025 (8 largest of 49 in 2025)",
+  "title": "Aid by donor, 1966 to 2025 (8 largest of 49 in 2025)",
   "warnings": [
     {
       "code": "not_kept",

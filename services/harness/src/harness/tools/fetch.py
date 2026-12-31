@@ -920,8 +920,8 @@ def build_fetch(ctx: ToolContext) -> FunctionType:
         it gave them. The code `capability_unavailable` means this deployment
         cannot do what the call asked; `empty_result` means the data holds no
         observations for the places and period asked; `unit_not_served` means
-        the data is served in one unit in this conversation and could not be
-        fetched in it under this edit; `choice_is_the_users` means the user has
+        this conversation keeps the data in one unit, and the edit names another
+        or the data could not be fetched in it, as the reason says; `choice_is_the_users` means the user has
         to say which of the `candidates` they mean. A fetch of the same data
         as an earlier fetch this turn returns that fetch's result, with
         `same_data_as` naming its spec_id.

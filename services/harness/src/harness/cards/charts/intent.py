@@ -433,11 +433,14 @@ def _intent(
     ranked: RankedMembers | None,
 ) -> ChartIntent:
     drawn = None if read is None else read.period_at(select)
+    span = None if read is None else read.span_at(select)
     if request.window is not None:
-        period, window = stated_period(request, view=view, select=select, drawn=drawn, cut=cut)
+        period, window = stated_period(
+            request, view=view, select=select, drawn=drawn, span=span, cut=cut
+        )
     else:
         period, window = card_period(
-            request, view=view, facts=facts, select=select, cut=cut, drawn=drawn
+            request, view=view, facts=facts, select=select, cut=cut, drawn=drawn, span=span
         )
     asked = asked_change(request, basis, view, select, read)
     change, changed_window, dropped = headline_change(asked, basis, select, read, window)
@@ -701,6 +704,7 @@ def decide(
         ),
         known_rolls=facts.rolls if facts.rolls is not None else placement.rolls,
         follows_plan=facts.follows_plan,
+        titles_periods=facts.titles_periods,
     )
     try:
         decided = _decide(request, view, known, placement, limits=limits)

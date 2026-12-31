@@ -869,7 +869,7 @@
             },
             "across_years": {
               "default": false,
-              "description": "True for one figure across years the user named; false per year or for a change.",
+              "description": "True to add up or average years; false per year, for a peak, or for a change.",
               "title": "Across Years",
               "type": "boolean"
             }
@@ -1015,7 +1015,7 @@
     }
   },
   "recall": {
-    "description": "Read back in full an earlier turn's plan records or search readings, or the conversation's canvas cards.",
+    "description": "Read back an earlier turn's plan records or search readings, or the conversation's canvas cards.",
     "name": "recall",
     "parameters_json_schema": {
       "$defs": {

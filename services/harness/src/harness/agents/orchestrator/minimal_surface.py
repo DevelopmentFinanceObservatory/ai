@@ -46,7 +46,7 @@ MINIMAL_TOOL_DESCRIPTIONS: dict[str, str] = {
         "A name it lacks may still be held."
     ),
     "recall": (
-        "Read back in full an earlier turn's plan records or search readings, "
+        "Read back an earlier turn's plan records or search readings, "
         "or the conversation's canvas cards."
     ),
     "remove_cards": (
@@ -120,7 +120,7 @@ MINIMAL_PARAM_DESCRIPTIONS: dict[str, dict[str, str]] = {
         "asks.text": "The output in the user's terms, one line.",
         "asks.by": "Listed one by one; 'country' where no flow; [] for a total; not in over.",
         "asks.over": "Parties totalled across, e.g. ['donor']; a share's whole totals its open side.",
-        "asks.across_years": "True for one figure across years the user named; false per year or for a change.",
+        "asks.across_years": "True to add up or average years; false per year, for a peak, or for a change.",
         "left_out": "Each part of the user's question no ask covers, as with no data; else [].",
         "left_out.text": "The part in the user's words, one line.",
         "left_out.why": "Why, as a short clause the user reads.",

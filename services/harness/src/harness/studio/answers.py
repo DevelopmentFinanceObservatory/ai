@@ -564,6 +564,22 @@ def canonical_request(
     return body.model_copy(update=updates) if updates else body
 
 
+def absent_card_response() -> JSONResponse:
+    """The 404 for a turn about a card its conversation does not hold."""
+    return tool_error_response(
+        ToolError(
+            error=ErrorCode.NOT_FOUND,
+            retry=RetryMode.DO_NOT_RETRY,
+            detail=(
+                "This card is not part of this conversation, so the agent "
+                "cannot answer about it. Ask again without the card."
+            ),
+            pointer="/component_ref/component_id",
+        ),
+        status_code=404,
+    )
+
+
 def turn_refusal_or_chip(
     conversation: ConversationState, body: TurnRequest
 ) -> JSONResponse | str | None:
@@ -577,18 +593,7 @@ def turn_refusal_or_chip(
         and ref.intent is ComponentRefIntent.FOLLOW_UP
         and ref.component_id not in conversation.components
     ):
-        return tool_error_response(
-            ToolError(
-                error=ErrorCode.NOT_FOUND,
-                retry=RetryMode.DO_NOT_RETRY,
-                detail=(
-                    "This card is not part of this conversation, so the agent "
-                    "cannot answer about it. Ask again without the card."
-                ),
-                pointer="/component_ref/component_id",
-            ),
-            status_code=404,
-        )
+        return absent_card_response()
     if body.apply_choice is None:
         return None
     return _chip_label(conversation, body.apply_choice)

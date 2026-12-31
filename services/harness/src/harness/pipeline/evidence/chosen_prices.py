@@ -82,7 +82,7 @@ _NO_MEASURE: Final = re.compile(
 _FILL: Final = (
     r"(?:(?:the|both|their|its|local|terms of|(?:thousand|million|billion)s? of)\s+)*[\"'\u201c(]?"
 )
-_IN: Final = r"(?:in|at|using|with)"
+_IN: Final = r"(?:in|as|at|using|with)"
 # Money is measured in the prices that stand beside a measure, a year or a mark.
 _BESIDE: Final = (
     rf"(?:[,(:\u2013\u2014-]|\b{YEAR}|\b(?:aid|oda|gdp|gni|debt|flows|disbursements|commitments"
@@ -101,7 +101,7 @@ _VERB: Final = (
 )
 _REQUESTS: Final = re.compile(
     rf"\b(?:{_VERB}(?:ing)?|asked for|wanted|said|meant)"
-    rf"(?: (?:me|us|it|back|over|with|to|into|for|in|please|only|just|{_THESE}))*\s*{_FILL}$",
+    rf"(?: (?:me|us|it|back|over|to|into|for|{_IN}|please|only|just|{_THESE}))*\s*{_FILL}$",
     _I,
 )
 _ALONE: Final = re.compile(

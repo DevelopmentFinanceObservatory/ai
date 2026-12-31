@@ -84,7 +84,7 @@ from harness.turn.conversation.digest import (
     digest_entry,
     history_turn,
     keep_card_record,
-    model_entry,
+    recalled_entry,
     turn_component_entry,
     turn_identities,
     validated,
@@ -799,13 +799,13 @@ class ConversationState:
         component_id: str | None = None,
         runs: Mapping[str, RunStatus] | None = None,
     ) -> dict[str, Any]:
-        """One earlier part of this conversation, in full: the plan records
+        """One earlier part of this conversation: the plan records
         (`plan`) or search readings (`readings`) of turn number `turn`
         (1-based; the newest turn that has any when `turn` is None), each
         rendered to at most `_RECALL_TEXT_BUDGET` characters, a plan record's
         status read from its run in `runs`, the run ledger's statuses by run
         id (`PlanRecord.with_run_status`), or the stored
-        entry of the canvas component `component_id`, or, with no
+        entry of the canvas component `component_id` (`recalled_entry`), or, with no
         `component_id`, the canvas listing (`canvas_listing_state`). Raises
         `RecallRefusedError` naming the legal values when the target does not
         exist."""
@@ -825,7 +825,7 @@ class ConversationState:
                 "part": part,
                 "component_id": component_id,
                 "on_canvas": composed,
-                **model_entry(entry),
+                **recalled_entry(entry),
             }
         key = "plans" if part == "plan" else "readings"
         holding = [number for number, t in enumerate(self.turns, start=1) if t.get(key)]

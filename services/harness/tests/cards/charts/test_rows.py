@@ -289,6 +289,26 @@ def test_a_window_of_years_or_quarters_holds_every_period_of_its_ends(
     assert sorted(cut.select[_PROVIDER]) == [f"donor/{number:02d}" for number in range(2, 10)]
 
 
+@pytest.mark.parametrize(
+    ("within", "span"),
+    [
+        (None, ("2008", "2017")),
+        (("2010", "2025"), ("2010", "2017")),
+        (("2018", "2025"), None),
+    ],
+)
+def test_a_series_spans_the_periods_it_holds_inside_the_window(
+    within: tuple[str, str] | None, span: tuple[str, str] | None
+) -> None:
+    values = {
+        "donor/01": {str(year): 1.0 for year in range(2008, 2018)},
+        "donor/02": {str(year): 1.0 for year in range(2018, 2026)},
+    }
+    held = FrameRows(frame=FrameColumns(_by_period(values)), rank_positions=False)
+
+    assert frame_rows.drawn_span(held, select={_PROVIDER: "donor/01"}, within=within) == span
+
+
 def test_a_series_value_beside_a_row_holding_none_at_its_period_is_read() -> None:
     """A row with no value at a period, beside the series' valued row there, leaves the
     series' values whole: only two valued rows at one period give no series."""

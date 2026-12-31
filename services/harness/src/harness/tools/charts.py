@@ -552,13 +552,16 @@ def _chart_request(
 
 def _chart_facts(frame: Mapping[str, Any]) -> ChartFacts:
     """What the registered `frame` states of itself: whether its view says it
-    rolls, that its charts follow its plan's ranking, and whether its members' kinds can
+    rolls, that its charts follow its plan's ranking and state their periods, and whether its members' kinds can
     be read where no mint record says
     (`harness.cards.charts.rows.kinds_known`); else `decide` asks for that when a rule needs
     it (`_FrameReader.reads_kinds`)."""
     reads = True if names_no_record(frame) else kinds_known(frame["ref"], frame["view"])
     return ChartFacts(
-        rolls=bool(frame["view"].get("rolling")), reads_kinds=reads, follows_plan=True
+        rolls=bool(frame["view"].get("rolling")),
+        reads_kinds=reads,
+        follows_plan=True,
+        titles_periods=True,
     )
 
 
@@ -1325,7 +1328,8 @@ def build_charts(ctx: ToolContext) -> tuple[FunctionType, FunctionType]:
     async def make_charts(charts: list[Chart], call: OrchestratorCall) -> dict[str, Any]:
         """Draw charts on the user's canvas.
 
-        Returns for each chart drawn what it holds and its reply_figures, or
+        Returns for each chart drawn what it holds, its reply_figures and, for one
+        series, its `extremes` (its highest, lowest, largest rise and largest fall), or
         why it could not be drawn and, when the platform names them, the
         values it would accept. A chart refused for a select written in place
         of yours (a cut to the members that rank first or the select

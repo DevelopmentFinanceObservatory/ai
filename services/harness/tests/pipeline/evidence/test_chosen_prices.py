@@ -47,6 +47,8 @@ def _base(year: int) -> PricesSaid:
                 "That's in constant prices, I asked for current dollars",
                 "These are constant prices but I want current prices",
                 "The chart is in constant 2015 dollars and I need it in current dollars",
+                "show it as current dollars",
+                "Can you show it as current dollars?",
             ],
             id="current",
         ),

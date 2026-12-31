@@ -4516,18 +4516,33 @@ async def test_an_unknown_conversation_is_a_404_on_interrupt() -> None:
     assert body["pointer"] == "/conversation_id"
 
 
-async def test_an_unknown_conversation_is_a_404_on_turn_with_a_component_ref() -> None:
+@pytest.mark.parametrize(
+    ("opening", "pointer"),
+    [
+        ({}, "/conversation_id"),
+        (
+            {"authored": {"message": "What about 2023?", "earlier": ["Aid to Kenya"]}},
+            "/component_ref/component_id",
+        ),
+    ],
+    ids=["lost-conversation", "new-session-with-a-recap"],
+)
+async def test_an_unknown_conversation_is_a_404_on_turn_with_a_component_ref(
+    opening: dict[str, Any], pointer: str
+) -> None:
     """A `/turn` naming a `component_ref` on a conversation the store never
     held refers to state the server never had -- refused rather than
-    silently starting a new, empty conversation under it."""
+    silently starting a new, empty conversation under it. A new session that opens with a
+    recap of a lost conversation is told of its card: the page would otherwise begin another
+    session with the same card, and be refused again."""
     async with app_client(build_app()) as client:
-        body = studio_turn_body()
+        body = studio_turn_body() | opening
         body["component_ref"] = {"intent": "follow_up", "component_id": "cmp_ghost", "revision": 1}
         response = await client.post("/api/studio/turn", json=body, headers=AUTH)
     assert response.status_code == 404
     payload = response.json()
     assert payload["error"] == "not_found"
-    assert payload["pointer"] == "/conversation_id"
+    assert payload["pointer"] == pointer
 
 
 async def test_a_follow_up_on_a_card_the_conversation_never_held_is_a_404() -> None:

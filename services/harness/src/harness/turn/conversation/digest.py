@@ -61,7 +61,7 @@ _CUT_MARKER = "[cut]"
 # holds for any input except a revision of more than ten digits.
 BLOCK_ID_BYTES = 64
 BLOCK_TYPE_BYTES = 32
-# What a block shows (`_digest_shows`): up to `DIGEST_SHOW_CAP` entity names
+# What a block shows (`_named`): up to `DIGEST_SHOW_CAP` entity names
 # (`line_chart`, the widest select a component admits, takes 8 values), each cut
 # to `DIGEST_NAME_BYTE_CAP`, and a time span cut to `DIGEST_TIME_BYTE_CAP`.
 # `_BLOCK_SHOWS_BYTES` covers the list with its key, brackets and separators,
@@ -195,10 +195,9 @@ def _bounded_fact_summary(summary: Any) -> Any:
 
 def digest_block(component_id: str, entry: dict[str, Any]) -> dict[str, Any]:
     """One card of a canvas view in full: the stored entry with its id, type,
-    title, fact summary and what it shows bounded. An `entities` list
-    shorter than the names the card draws carries an `entities_truncated`
-    label. The stored entry stays whole for `recall_part`
-    and the composition "add" op. The keys `model_entry` drops are left out."""
+    title, fact summary and what it shows bounded (`_named`). The stored entry stays
+    whole for `recalled_entry` and the composition "add" op. The keys `model_entry`
+    drops are left out."""
     block: dict[str, Any] = {
         "component_id": cut_text(component_id, BLOCK_ID_BYTES),
         **model_entry(entry),
@@ -209,18 +208,38 @@ def digest_block(component_id: str, entry: dict[str, Any]) -> dict[str, Any]:
         block["title"] = cut_text(str(block["title"]), TITLE_BYTE_CAP)
     if "fact_summary" in block:
         block["fact_summary"] = _bounded_fact_summary(block["fact_summary"])
+    block |= _named(entry, cap=DIGEST_SHOW_CAP)
     if "entities" in block:
-        drawn = _entity_names(entry.get("fact_summary"))
-        names = block["entities"] if isinstance(block["entities"], list) else [block["entities"]]
         block["entities"] = [
-            cut_text(str(name), DIGEST_NAME_BYTE_CAP) for name in names[:DIGEST_SHOW_CAP]
+            cut_text(str(name), DIGEST_NAME_BYTE_CAP) for name in block["entities"]
         ]
-        total = max(len(names), len(set(drawn)))
-        if total > len(block["entities"]):
-            block["entities_truncated"] = _subset_label(showing=len(block["entities"]), total=total)
     if "time" in block:
         block["time"] = cut_text(str(block["time"]), DIGEST_TIME_BYTE_CAP)
     return block
+
+
+def recalled_entry(entry: dict[str, Any]) -> dict[str, Any]:
+    """A stored entry as `recall` gives one card: every name and fact it holds."""
+    return {**model_entry(entry), **_named(entry)}
+
+
+def _named(entry: Mapping[str, Any], *, cap: int | None = None) -> dict[str, Any]:
+    """The names a stored `entry` holds, at most `cap` of them, and under
+    `entities_truncated` how many the card draws when they are only some: the platform's
+    fact summary lists a card's leading series and counts the rest."""
+    if "entities" not in entry:
+        return {}
+    held = entry["entities"] if isinstance(entry["entities"], list) else [entry["entities"]]
+    summary = entry.get("fact_summary")
+    platform_cut = summary.get("series_truncated") if isinstance(summary, dict) else None
+    total = max(len(held), len(set(_entity_names(summary))), (platform_cut or {}).get("total", 0))
+    shown = held[:cap]
+    if len(shown) == total:
+        return {"entities": shown}
+    return {
+        "entities": shown,
+        "entities_truncated": _subset_label(showing=len(shown), total=total),
+    }
 
 
 def history_turn(
@@ -599,16 +618,14 @@ def _digest_shows(component: dict[str, Any]) -> dict[str, Any]:
     """The `entities` / `time` keys of a digest entry, from the component's
     wire fact summary: each series carries the entity's label and `window`
     the resolved span. The summary is decoded for its names only, and a key
-    the summary cannot answer is left out. The list is capped at
-    `DIGEST_SHOW_CAP`, keeping the entry's size bounded however many series
-    the underlying frame holds.
-    """
+    the summary cannot answer is left out. The platform's summary lists few series
+    however many the frame holds, so the list is kept whole."""
     summary = component.get("fact_summary") or {}
     names = _entity_names(summary)
 
     shows: dict[str, Any] = {}
     if names:
-        shows["entities"] = _bounded_names(names)
+        shows["entities"] = list(dict.fromkeys(names))
     window = summary.get("window") or {}
     start = window.get("start") if isinstance(window, dict) else None
     end = window.get("end") if isinstance(window, dict) else None
@@ -627,16 +644,6 @@ def _entity_names(summary: Any) -> list[str]:
         for series in summary.get("series") or []
         if isinstance(series, dict) and series.get("label")
     ]
-
-
-def _bounded_names(names: list[str]) -> list[str]:
-    """Names in first-seen order, deduplicated and capped at
-    `DIGEST_SHOW_CAP`, so a stored entry's size does not follow the frame's
-    series count. Deduplication runs on the full name, so two distinct labels
-    that share a long prefix both survive; `digest_block` cuts each name to
-    its byte cap."""
-    unique = list(dict.fromkeys(names))
-    return unique[:DIGEST_SHOW_CAP]
 
 
 def block_title(component: dict[str, Any]) -> str:

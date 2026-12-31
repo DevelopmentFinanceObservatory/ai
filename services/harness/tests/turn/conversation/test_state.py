@@ -397,9 +397,9 @@ def test_digest_entry_takes_nothing_but_the_title_from_the_resolved_revision() -
     assert "time" not in entry
 
 
-def test_digest_entry_stays_bounded_however_many_series_the_frame_holds() -> None:
-    """The digest is model context: an entry's size stays capped no matter
-    how many series the frame holds."""
+def test_a_block_stays_bounded_however_many_names_its_entry_holds() -> None:
+    """The digest is model context: a block names a few of the entities its entry
+    holds, each cut, and says out of how many."""
     component = _two_entity_component()
     many = [
         {
@@ -414,7 +414,7 @@ def test_digest_entry_stays_bounded_however_many_series_the_frame_holds() -> Non
 
     entry = digest_entry(component)
 
-    assert len(entry["entities"]) == digest_.DIGEST_SHOW_CAP
+    assert len(entry["entities"]) == 200
     state = _canvas({"cmp_two": entry})
     digest = state.canvas_listing_state()
     assert digest is not None
@@ -1336,6 +1336,29 @@ def test_a_component_id_a_type_and_a_title_of_any_size_are_cut_to_their_caps():
 
 def test_every_component_type_fits_the_type_cap_so_a_real_type_is_never_cut():
     assert all(_serialised(kind.value) <= digest_.BLOCK_TYPE_BYTES for kind in ComponentType)
+
+
+@pytest.mark.parametrize("stored_names", [12, 8], ids=["whole", "cut-when-stored"])
+def test_recall_says_how_many_a_card_draws_past_the_names_its_entry_holds(stored_names: int):
+    """The platform's fact summary lists twelve of a card's twenty series. Recall names
+    every one of them and says out of how many, for an entry stored with fewer too."""
+    names = [f"Donor {number}" for number in range(12)]
+    component = _two_entity_component()
+    component["fact_summary"] |= {
+        "series": [{"id": name, "label": name, "coordinates": {}} for name in names],
+        "series_truncated": {"showing": 12, "total": 20},
+    }
+    entry = digest_entry(component)
+    entry["entities"] = entry["entities"][:stored_names]
+
+    served = _canvas({"cmp_01": entry}).recall_part(part="canvas", component_id="cmp_01")
+
+    assert served["entities"] == names[:stored_names]
+    assert served["entities_truncated"] == {
+        "showing": stored_names,
+        "total": 20,
+        "rule": "display order",
+    }
 
 
 def test_recall_serves_the_uncut_canvas_entries():

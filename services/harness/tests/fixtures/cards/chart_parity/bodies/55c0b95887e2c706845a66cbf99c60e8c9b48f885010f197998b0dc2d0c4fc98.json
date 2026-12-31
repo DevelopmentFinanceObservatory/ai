@@ -1548,7 +1548,7 @@
           ],
           "title": {
             "authorship": "model",
-            "text": "Aid by donor, 1990 to 2024 (8 largest of 681 in 2021)"
+            "text": "Aid by donor, 1991 to 2023 (8 largest of 681 in 2021)"
           },
           "type": "line_chart",
           "x_axis": {
@@ -1636,7 +1636,7 @@
           ],
           "stat_var": "dcid:LifeExpectancy_Person"
         },
-        "title": "Aid by donor, 1990 to 2024 (8 largest of 681 in 2021)",
+        "title": "Aid by donor, 1991 to 2023 (8 largest of 681 in 2021)",
         "type": "line_chart"
       }
     },
@@ -6055,7 +6055,7 @@
     },
     "version": "cv_68c9c196d7e43cf2f61fe1fe0df78348"
   },
-  "title": "Aid by donor, 1990 to 2024 (8 largest of 681 in 2021)",
+  "title": "Aid by donor, 1991 to 2023 (8 largest of 681 in 2021)",
   "warnings": [
     {
       "code": "withheld_by_registry",

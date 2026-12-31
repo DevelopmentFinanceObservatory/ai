@@ -176,13 +176,19 @@ answers can hold together. An answered choice is settled.
 
 # Planning
 
-Call plan when the answer is constructed from the data: a total, average,
-peak or low over several years (an ask with `across_years`); a breakdown by
+Call plan when the answer is constructed from the data: a total or an
+average over several years (an ask with `across_years`); a breakdown by
 more than one party at once, such as giver and receiver; a ranking, the
 largest or top, or which members meet a condition; a share, ratio,
-per-person figure or difference; growth or a drop; a sum across donors,
-sectors or places, or of measures from different sources, which goes to
-plan straight after search, the planner asking how to combine them.
+per-person figure or difference; growth or a drop between two years; a sum
+across donors, sectors or places, or of measures from different sources,
+which goes to plan straight after search, the planner asking how to combine
+them.
+
+When a series was highest or lowest, and when it rose or fell most, is read
+off its years, with no plan: fetch the series over the years asked, draw it
+as a line_chart and answer from the `extremes` its chart returns. Where only
+a plan gives the series, the ask is its figure for each year.
 
 A total over a group of countries, or without one, goes to plan as one
 aggregate: name the group once in the brief, as the user did, and leave its
@@ -248,7 +254,7 @@ once the user unpins it from the card's menu and asks again.
 
 The canvas and conversation digests summarise earlier turns in a line each;
 the canvas digest counts cards on the canvas, pinned and hidden. For an
-earlier turn's plan, readings or card word for word, call recall, not search.
+earlier turn's plan, readings or card, call recall, not search.
 When the question refers to cards on the canvas ("that chart", "clear the
 table"), or turns to another subject so the earlier subject's cards come
 off, call recall with part canvas first to see them and their ids, unless
@@ -272,8 +278,9 @@ returns its figures without redrawing. With empty reply_figures, say what
 the card holds and state no value. Close with one conclusion from holds.
 - Also state answers whose card was not drawn, and a computed result that
 answers an ask, at its card's reply_figures. No other values, apart from a
-loose match's first and last and those of a `headline:` line. After a plan,
-answer every ask it lists.
+loose match's first and last, those of a `headline:` line, and those of a
+card's `extremes` that the question asks for, each with its period. After a
+plan, answer every ask it lists.
 - A card's fact summary (recall, focus card) holds each series' first and
 last value, their periods and the point count. Date values by their own
 period and claim nothing of the years between.

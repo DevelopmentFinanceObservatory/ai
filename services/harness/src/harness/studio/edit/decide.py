@@ -27,6 +27,7 @@ from harness.cards.charts.cuts import (
     cut_title,
     fitted_title,
     naming_left_out,
+    period_tail,
 )
 from harness.cards.charts.facts import (
     UNORDERED,
@@ -37,7 +38,6 @@ from harness.cards.charts.facts import (
     ChartRequest,
     Order,
     Placement,
-    cut_range,
     series_unit,
     stated_change,
 )
@@ -62,6 +62,7 @@ from harness.cards.charts.rows import (
     KindsUnread,
     PlacementFacts,
     PlacementQuery,
+    drawn_at_one,
     frame_ranking,
     frame_reads_once,
     kinds_known,
@@ -593,18 +594,18 @@ def edited_record(record: CardRecord, edit: Edit) -> CardRecord:
 
 
 def _unrecorded_title(
-    stored: Mapping[str, Any], cut: TopMembers, *, clause: str, view: Mapping[str, Any]
+    stored: Mapping[str, Any], cut: TopMembers, *, view: Mapping[str, Any]
 ) -> CutTitle | None:
     """What the title of the `stored` card ends in if it states a cut its record does not
-    hold: its `clause`, then the members it lists, the largest at the period it is held at,
-    of the count that holds a value there. The new `cut` knows that count at its own period
-    alone, so None for a card held at another, and for one that lists no members."""
+    hold: the members it lists, the largest at the period it is held at, of the count that
+    holds a value there. The new `cut` knows that count at its own period alone, so None for
+    a card held at another, and for one that lists no members."""
     members = (stored.get("select") or {}).get(stored_compare(stored, view))
     at = (stored.get("order") or {}).get("period") or (stored.get("window") or {}).get("start")
     if not isinstance(members, list) or at != cut.period:
         return None
     drawn = replace(cut.cut, drawn=len(members), ranking=Ranking.LARGEST, by_own_value=True)
-    return CutTitle(subject="", clause=clause, cut=drawn)
+    return CutTitle(subject="", cut=drawn)
 
 
 def _recut_title(
@@ -617,29 +618,21 @@ def _recut_title(
     view: Mapping[str, Any],
 ) -> CutTitle:
     """`title`, the stored card's or the one its edit drafts, stating the `cut` and the
-    periods of `card` in place of those the stored card states: its record's (`held`), or
-    for a card that keeps none, those its own members state (`_unrecorded_title`). A title
-    that ends in neither gains the cut, so a reader is told of every one."""
-    select = dict(stored.get("select") or {})
-    before = ChartRequest(
-        type=stored["type"], select=select, window=window_of(stored.get("window"))
-    )
-    rolls = bool(view.get("rolling"))
-    period = cut_range(before, view=view, select=select, rolls=rolls)
-    shown = "" if period is None else f", {period}"
-    if held is None:
-        held = _unrecorded_title(stored, cut, clause=shown, view=view)
-        if held is None or held.parts(title) is None:
-            if not shown or not title.endswith(shown):
-                return cut_title(title, cut.cut, held=None)
-            # The periods an uncut card states are its title's clause.
-            held = CutTitle(subject="", clause=shown, cut=cut.cut)
-            title += cut.cut.words
-    recut = cut_title(title, cut.cut, held=held)
-    if not recut.clause.endswith(shown):
+    periods of `card` in place of those it ends in: the ones its record states (`held`),
+    or for a card that keeps none, the cut its own members state (`_unrecorded_title`)
+    and the period before it (`period_tail`). A title that ends in neither gains the cut, so
+    a reader is told of every one, and one the user wrote without its periods gains none."""
+    recut = cut_title(title, cut.cut, held=held or _unrecorded_title(stored, cut, view=view))
+    if held is None or recut.subject == title:
+        tail = period_tail(recut.subject)
+        if recut.subject == title and not tail:
+            return recut
+        recut = replace(recut, subject=recut.subject.removesuffix(tail), clause=tail)
+    tail = period_tail(recut.clause)
+    if not tail and not drawn_at_one(stored["type"], stored.get("select") or {}):
         return recut
     now = "" if card.period is None else f", {card.period}"
-    return replace(recut, clause=recut.clause.removesuffix(shown) + now)
+    return replace(recut, clause=recut.clause.removesuffix(tail) + now)
 
 
 def titled_draft(draft: Mapping[str, Any], record: CardRecord) -> dict[str, Any]:

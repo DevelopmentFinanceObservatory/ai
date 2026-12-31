@@ -75,6 +75,7 @@ from harness.pipeline.contracts import (
     reading_facts,
 )
 from harness.pipeline.evidence.check import check_evidence
+from harness.pipeline.evidence.chosen_prices import NO_PRICES, prices_chosen
 from harness.pipeline.evidence.series import evidence_from_source
 from harness.pipeline.results import ProblemCode
 from harness.pipeline.stated_scope import (
@@ -261,7 +262,7 @@ _ROW_FORM_CHECKED = frozenset(
         "test_make_charts_refuses_a_cut_whose_members_share_no_period",
         "test_make_charts_binds_an_empty_select_only_to_a_dimension_naming_every_series",
         "test_make_charts_reads_a_frames_kinds_once_a_turn",
-        "test_make_charts_orders_by_value_without_reading_the_frame",
+        "test_make_charts_orders_by_value_without_ranking_the_frame",
     }
 )
 
@@ -482,7 +483,7 @@ def test_the_figure_fields_name_what_a_card_returns_for_them():
     marks = {figure["mark"] for figure in compared["reply_figures"]}
     assert marks == {"largest", "smallest"}
     assert marks <= _word_runs(properties["state_values_for"]["description"], 1)
-    (listed,) = set(unheld) - {"holds", "reply_figures"}
+    (listed,) = set(unheld) - {"holds", "reply_figures", "extremes"}
     assert listed in _word_runs(properties["state_period"]["description"], 1)
 
 
@@ -2607,8 +2608,9 @@ async def test_make_charts_returns_what_a_card_holds_and_the_figures_a_reply_may
     drawn = await tools["make_charts"]([_one_chart(frame_id_for(REF))[0] | asked], ctx)
 
     (card,) = drawn["charts"]
-    assert set(card) == {"title", "holds", "reply_figures"}
+    assert set(card) == {"title", "holds", "reply_figures", "extremes"}
     assert (card["holds"]["series_count"], card["holds"]["series"]) == (1, ["NGA"])
+    assert card["extremes"]["highest"]["periods"] == ["2024"]
     assert (card["holds"]["first_period"], card["holds"]["last_period"]) == ("2000", "2024")
     assert _figures(card) == figures
 
@@ -3935,8 +3937,8 @@ async def test_make_charts_cuts_a_select_over_the_cap_at_one_period(
 
     (intent,) = _intents(executor)
     covered, drawn, holding, period = _CUT_TITLE.match(intent["title"]).groups()
-    # A cut line chart or table draws every year its frame covers, and says so.
-    assert covered == (None if type_ == "bar_chart" else ", 1900 to 2024")
+    # A cut line chart or table draws the years its series hold, and says so.
+    assert covered == (None if type_ == "bar_chart" else ", 2023 to 2024")
     members = intent["select"]["financingProvider"]
     assert (period, int(holding)) == ("2024", 20)
     assert len(members) == int(drawn) == kept
@@ -4850,7 +4852,7 @@ async def test_a_cut_card_of_a_total_without_a_member_says_so_once_through_studi
         WIDE_REF, tool="aggregate", store_ref=WIDE_REF, left_out="without France"
     )
     hand_back.listing(ctx.state, None)
-    title = "Aid to Kenya, without France, 2023 to 2025 (2 largest of 10 in 2023)"
+    title = "Aid to Kenya, without France, 2023 to 2024 (2 largest of 10 in 2023)"
 
     await tools["make_charts"]([_wide_chart(type="line_chart")], ctx)
     # The fake platform gives every card one id, so the first card's record is read here.
@@ -4910,7 +4912,7 @@ async def test_a_cut_card_of_a_total_without_a_member_says_so_once_through_studi
         await edited(two | {"title": "Aid to Kenya, without France"}),
     ] == [
         f"{said}, 2023 to 2024 (2 largest of 10 in 2023)",
-        f"{said}, 2023 to 2024 (2 smallest of 10 in 2023)",
+        f"{said}, 2023 (2 smallest of 10 in 2023)",
         f"{said} (2 smallest of 10 in 2023)",
         "Aid, without France (2 smallest of 10 in 2023)",
         "Aid without France (2 smallest of 10 in 2023)",
@@ -4918,6 +4920,40 @@ async def test_a_cut_card_of_a_total_without_a_member_says_so_once_through_studi
         "Aid, without France, 2023 to 2024",
         said,
     ]
+
+
+@pytest.mark.parametrize(
+    ("member", "stated"),
+    [
+        ("A", "2008 to 2017"),
+        ("B", "2018 to 2025"),
+        (["A", "B"], "2008 to 2025"),
+    ],
+)
+async def test_a_card_states_the_years_its_series_hold(
+    monkeypatch: pytest.MonkeyPatch,
+    member: str | list[str],
+    stated: str,
+) -> None:
+    """Two series of one frame hold different years, and a card of either states its own,
+    whatever its view covers."""
+    values = {
+        "A": {str(year): 1.0 for year in range(2008, 2018)},
+        "B": {str(year): 2.0 for year in range(2018, 2026)},
+    }
+    select = {"financingRecipient": "country/KEN", "financingProvider": member}
+
+    executor, _ = await _draw_wide(
+        monkeypatch,
+        RowFrames(values),
+        providers=2,
+        view={**WIDE_VIEW, "coverage": ["2008", "2025"]},
+        type="line_chart",
+        select_json=json.dumps(select),
+    )
+
+    (intent,) = _intents(executor)
+    assert intent["title"] == f"Aid to Kenya, {stated}"
 
 
 async def test_a_card_whose_frame_is_unread_names_no_period(
@@ -5853,7 +5889,7 @@ _LISTED = {
         ),
     ],
 )
-async def test_make_charts_orders_by_value_without_reading_the_frame(
+async def test_make_charts_orders_by_value_without_ranking_the_frame(
     monkeypatch: pytest.MonkeyPatch,
     type_: str,
     select: dict[str, Any],
@@ -5861,8 +5897,8 @@ async def test_make_charts_orders_by_value_without_reading_the_frame(
     order: dict[str, str] | None,
 ) -> None:
     """A chart naming an `order` is written with the select as the model listed it and an
-    `order` in that direction with no period, which the platform ranks at, and
-    reads no frame to rank it."""
+    `order` in that direction with no period, which the platform ranks at. Its one read of
+    the frame is for the period its title states."""
     store = CountedFrames(providers=5, carried=True)
 
     executor, _ = await _draw_wide(
@@ -5877,8 +5913,7 @@ async def test_make_charts_orders_by_value_without_reading_the_frame(
     (intent,) = _intents(executor)
     assert intent["select"] == select
     assert intent.get("order") == order
-    # Only a bar chart or a stat card reads the frame, for the period it draws.
-    assert store.opens == (1 if type_ in {"bar_chart", "stat_card"} else 0)
+    assert store.opens == 1
 
 
 async def test_make_charts_keeps_a_table_under_the_platforms_row_cap(
@@ -8761,10 +8796,15 @@ async def test_a_fault_placing_one_chart_leaves_the_others_drawn(
     to cut it before its write, refuses that chart `chart_not_drawn` and draws
     the table after it."""
 
-    async def fails(*_: Any) -> Any:
-        raise RuntimeError("frame read failed")
+    placed = charts_.placement_facts
+    faults = iter([RuntimeError("frame read failed")])
 
-    monkeypatch.setattr(charts_, "placement_facts", fails)
+    async def fails_once(*args: Any) -> Any:
+        for fault in faults:
+            raise fault
+        return await placed(*args)
+
+    monkeypatch.setattr(charts_, "placement_facts", fails_once)
 
     faulted, table = await _draw_beside_a_table(monkeypatch, providers=30, view=WIDE_VIEW)
 
@@ -8987,8 +9027,8 @@ async def test_a_refusal_the_cut_cannot_change_is_written_once(
 ) -> None:
     """A line chart already listing eight providers, in any order, with repeats,
     or with the weakest swapped for another, refused over its lines, or a table
-    listing five, refused over its rows, is within the view's bound, so the frame
-    is not read: it is written once, and the platform's refusal is relayed."""
+    listing five, refused over its rows, is within the view's bound: it is
+    written once, and the platform's refusal is relayed."""
     store = CountedFrames(providers=20, carried=True)
     executor, result = await _draw_scripted(
         monkeypatch,
@@ -9004,7 +9044,6 @@ async def test_a_refusal_the_cut_cannot_change_is_written_once(
     assert written["select"] == once
     (entry,) = result["charts"]
     assert entry == _relayed(refusal)
-    assert store.opens == 0
 
 
 @pytest.mark.parametrize("select_json", ["[1, 2]", '"country/KEN"', "null"])
@@ -10269,14 +10308,20 @@ async def test_a_fetch_its_constant_prices_do_not_reach_is_read_in_current_ones_
 
 
 @pytest.mark.parametrize(
-    "facets", [{"unit": {"ref": "CurrencyUSD"}}, {"unit": {"ref": "ConstantUSD_2020"}}]
+    ("facets", "switch"),
+    [
+        ({"unit": {"ref": "CurrencyUSD"}}, "in current US dollars"),
+        ({"unit": {"ref": "ConstantUSD_2020"}}, "in constant 2020 US dollars"),
+        ({"unit": {"ref": "Percent"}}, None),
+    ],
 )
 async def test_a_default_part_fetched_over_a_scope_that_states_its_unit_is_refused(
-    facets: dict[str, Any],
+    facets: dict[str, Any], switch: str | None
 ) -> None:
     """US total ODA was served in constant 2024 US dollars by default. A
-    later fetch whose scope names another unit cannot be served in that
-    unit: it is refused, typed, and nothing is fetched as searched."""
+    later fetch whose scope names another unit is refused, typed, and nothing is
+    fetched as searched. Where the data is offered in that unit, the refusal quotes
+    words that switch the conversation to it."""
     search = _UnitSearch()
     tools, ctx, executor = await _searched_us_total(search)
     await tools["fetch"](_US_TOTAL_ID, ctx, edit=_edit(_TREND))
@@ -10285,7 +10330,30 @@ async def test_a_default_part_fetched_over_a_scope_that_states_its_unit_is_refus
 
     assert (other["spec_id"], other["code"]) == (_US_TOTAL_ID, HarnessCode.UNIT_NOT_SERVED.value)
     assert "frames" not in other
+    quoted = re.findall(r'"([^"]*)"', other["refusal"])
+    assert quoted == ([switch] if switch else [])
+    assert all(prices_chosen(words) != NO_PRICES for words in quoted)
     assert _US_TOTAL_ID not in _fetched_ids(executor, search)
+
+
+@pytest.mark.parametrize("facets", [{}, {"unit": {"ref": "CurrencyUSD"}}], ids=["none", "stated"])
+async def test_the_prices_a_message_names_replace_a_default_an_earlier_turn_served(
+    facets: dict[str, Any],
+) -> None:
+    """US total ODA was served in constant prices nobody chose. The next message asks for
+    current dollars, and a fetch reads it in them, whether or not its scope states the unit."""
+    search = _UnitSearch()
+    tools, ctx, executor = await _searched_us_total(search)
+    await tools["fetch"](_US_TOTAL_ID, ctx, edit=_edit(_TREND))
+
+    token = current_user_message.set("show it as current dollars")
+    try:
+        shown = await tools["fetch"](_US_TOTAL_ID, ctx, edit=_edit({**_TREND, "facets": facets}))
+    finally:
+        current_user_message.reset(token)
+
+    assert shown["frames"], shown
+    assert _fetched_ids(executor, search)[-1] == _US_TOTAL_ID
 
 
 def _hold_other_provenance(search: _UnitSearch) -> str:

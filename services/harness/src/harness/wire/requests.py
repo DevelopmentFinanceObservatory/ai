@@ -175,7 +175,7 @@ class TurnRequest(WireModel):
     a session that continues an earlier conversation. The session's title is
     written from it, reading the newest ten questions of `earlier`
     (`harness.studio.session_title`), and the rest of the turn reads `message`. It
-    cannot come with a chip.
+    cannot come with a chip, and a new session holds no card for a `component_ref`.
 
     `client_features` names the question forms the client renders, and whether it
     shows the session's title (`ClientFeature`); a value the harness does not know
