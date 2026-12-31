@@ -33,6 +33,7 @@ breaking structural change bumps the version and ships a migration note.
 | POST   | `/api/studio/composition` | the new composition manifest, as a JSON body                |
 | GET    | `/api/studio/state`       | the conversation as stored, as a JSON body; takes no lease  |
 | GET    | `/api/studio/places`      | the places a card's role can change to, as a JSON body      |
+| POST   | `/api/studio/erase`       | what was erased, as a JSON body; for the website's server   |
 
 The Studio's other routes (`/api/sources`, `/api/datasets/{spec_id}`,
 gallery, published views) are website/platform reads served outside the
@@ -822,6 +823,23 @@ After the user answers a unit question, the plan card states the unit in one row
   "unit": { "currency": "USD", "prices": "constant", "base_year": 2015 }
 }
 ```
+
+## Erasing conversations
+
+`POST /api/studio/erase` erases every copy the harness stores of the conversations it names, for good. The website's server sends it for a conversation whose account or whose saved copy was deleted. The website's proxy forwards no browser call to it, since the bearer token is shared by every user.
+
+```json
+{
+  "kind": "conversations.erase",
+  "schema_version": 1,
+  "conversation_ids": ["conv_01J9ZC3AB4YT9Q6WGX0S6H2K9E"],
+  "dry_run": true
+}
+```
+
+A request names 1 to 100 conversations. The answer is `{"dry_run", "erased", "absent", "busy"}`, each conversation in one of the three lists: `erased`, `absent` when nothing is stored under the id, or `busy` when a turn is running, which leaves the conversation whole for a later request. With `dry_run` true nothing is erased, and `erased` lists what a request would erase. Repeating a request is safe. A server with no `STUDIO_API_TOKEN` refuses with 403.
+
+The conversation's cards stay in dfo-apis, where a share or a page can still show them, and so do its traces in Langfuse.
 
 ## A Stop that names its turn, and a stored card's unit and slot
 

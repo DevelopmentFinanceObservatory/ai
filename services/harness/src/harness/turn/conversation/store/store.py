@@ -90,7 +90,7 @@ import math
 import time
 import uuid
 from collections.abc import AsyncGenerator, Awaitable, Callable, Collection, Iterable, Mapping
-from contextlib import AbstractAsyncContextManager, asynccontextmanager
+from contextlib import AbstractAsyncContextManager, asynccontextmanager, nullcontext
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
@@ -127,6 +127,7 @@ from harness.pipeline.surface.tool_surface import transient
 from harness.turn.conversation.draft import PROCESS_LOCAL, TurnDraft
 from harness.turn.conversation.state import ConversationState
 from harness.turn.conversation.store.convert import ConversionPendingError, converted
+from harness.turn.conversation.store.erase import Erasure, erase_rows
 from harness.turn.conversation.store.serialize import (
     COMPONENT_ITEM_PREFIX,
     KEY_CONVERTED,
@@ -1930,6 +1931,23 @@ class StudioStore:
         entry.draft = None
         entry.baseline = {}
         entry.held = None
+
+    async def erase(self, principal: str, conversation_id: str, *, dry_run: bool) -> Erasure:
+        """Erase every stored copy of the conversation (`erase_rows`) and what this
+        instance holds of it, unless a turn is running or a request here holds its lock.
+        `principal` names the live state alone."""
+        entry = self._runtime.get((principal, conversation_id))
+        if entry is not None and entry.lock.locked():
+            return Erasure.BUSY
+        async with entry.lock if entry is not None else nullcontext():
+            async with self._transaction() as conn:
+                outcome = await erase_rows(
+                    conn, conversation_id, time_sql=self._time_sql, dry_run=dry_run
+                )
+            # With no entry at the start, one found here is a later request's own.
+            if entry is not None and not dry_run and outcome is not Erasure.BUSY:
+                self.evict(principal, conversation_id)
+        return outcome
 
     async def drop_lease(
         self, principal: str, conversation_id: str, segment_id: str, *, timeout: float = 5.0
