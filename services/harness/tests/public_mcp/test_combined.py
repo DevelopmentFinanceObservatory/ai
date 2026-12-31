@@ -154,6 +154,8 @@ from testkit.clock import until
 from testkit.env import clean_env
 from testkit.harness.chart_limits import admit
 from testkit.harness.data_mcp_definitions import (
+    IMPORT_PATH,
+    IMPORT_PRINCIPAL,
     SearchStub,
     StubDataset,
     problem,
@@ -1981,6 +1983,7 @@ async def _bare_call_client(
             base_url="http://apis.test",
             transport=StubTransport(search or SearchStub(), apis="http://apis.test"),
             max_attempts=1,
+            live_refresh_principal=IMPORT_PRINCIPAL,
         )
         async with record_lookup_swapped(apis):
             yield client
@@ -2003,7 +2006,7 @@ def _names(request: httpx2.Request) -> str:
 async def test_a_bare_version_1_spec_runs_on_the_v2_dataset_dfo_apis_imports_it_to(
     name: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A `spec_` id fresh from `search` is a version 1 id; route 5 imports its stored
+    """A `spec_` id fresh from `search` is a version 1 id; dfo-apis imports its stored
     definition, and the call reads the `/v2` dataset."""
     arguments, path = _BARE_CALLS[name]
     if readers().native:
@@ -2021,7 +2024,7 @@ async def test_a_bare_version_1_spec_runs_on_the_v2_dataset_dfo_apis_imports_it_
     imported = recorded_import(_SEARCHED_IDENTITY)
     assert isinstance(imported, StubDataset)
     assert search.imported == [_SEARCHED_SPEC]
-    assert search.edited() == [{"import": _SEARCHED_IDENTITY}]
+    assert (IMPORT_PATH, {"import": _SEARCHED_IDENTITY}) in search.posted
     called, *_ = requests
     assert called.url.path.startswith(path)
     assert imported.id in _names(called)
@@ -2107,9 +2110,9 @@ async def test_mcps_own_tools_check_a_bare_spec_before_any_import(
     assert (requests, search.imported, search.edited()) == ([], [], [])
 
 
-@pytest.mark.parametrize("installed", [True, False], ids=["5xx", "no-client"])
+@pytest.mark.parametrize("state", ["5xx", "no-client", "no-principal"])
 async def test_an_import_dfo_apis_did_not_answer_refuses_the_call_to_retry(
-    installed: bool, monkeypatch: pytest.MonkeyPatch
+    state: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The version 1 id runs nowhere: the call is refused `service_unavailable`, to retry."""
     requests: list[httpx2.Request] = []
@@ -2123,8 +2126,15 @@ async def test_an_import_dfo_apis_did_not_answer_refuses_the_call_to_retry(
     )
     arguments, _ = _BARE_CALLS["aggregate"]
     async with _bare_call_client(handler, monkeypatch, search) as client:
-        if not installed:
+        if state == "no-client":
             set_record_lookup(None)
+        elif state == "no-principal":
+            set_record_lookup(
+                LiveApisClient(
+                    base_url="http://apis.test",
+                    transport=StubTransport(search, apis="http://apis.test"),
+                )
+            )
         result = await _call_public(client, "aggregate", arguments)
 
     envelope = envelope_of(result)

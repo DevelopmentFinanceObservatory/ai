@@ -205,6 +205,7 @@
           "relation": "scope"
         },
         {
+          "about": "bilateral flows only",
           "active": false,
           "available": true,
           "axis": "source",

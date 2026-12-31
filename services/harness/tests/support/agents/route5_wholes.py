@@ -302,16 +302,18 @@ class Route5Wholes:
         definition = self._definition_of(base)
         if part is None or definition is None:
             return _problem("dataset_unknown")
-        axis = whole["axis"]
+        # Search names the axis of the streams a figure counts `provider`.
+        wire_axis = whole["axis"]
+        axis = "provider" if wire_axis == "flow_scope" else wire_axis
         arguments: dict[str, Any] = {
             "spec_id": base,
             "definition": definition,
             "options": active_options(part),
-            "whole": dict(whole),
+            "whole": {**whole, "axis": axis},
         }
         answer = await self.surface.call_tool(op="resolve_definition", arguments=arguments)
         if answer.is_error:
-            return _refused(base, axis, answer.structured_content or {})
+            return _refused(base, wire_axis, answer.structured_content or {})
         parts = ((answer.meta or {}).get(WHOLE_ANSWER_META_KEY) or {}).get("parts") or []
         if len(parts) != 1:
             # Search answering no one part says nothing of whether the part has a whole.
@@ -327,7 +329,9 @@ class Route5Wholes:
             return v2_contract.dataset_created(spec["spec_id"])
         held = self._known().get(base) or {}
         self.wholes[spec["spec_id"]] = _with_provider(spec, held, derived)
-        return v2_contract.dataset_created(spec["spec_id"], whole=minted(spec, derived))
+        return v2_contract.dataset_created(
+            spec["spec_id"], whole={**minted(spec, derived), "axis": wire_axis}
+        )
 
 
 def described_answer(part: Mapping[str, Any]) -> dict[str, Any]:

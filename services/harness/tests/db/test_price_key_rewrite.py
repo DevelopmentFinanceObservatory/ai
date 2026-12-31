@@ -707,6 +707,17 @@ def test_the_command_line_refuses_without_a_database(monkeypatch: pytest.MonkeyP
     assert price_key_rewrite.main([]) == 2
 
 
+def test_the_command_line_refuses_without_the_principal_an_import_needs(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(price_key_rewrite, "wired_new_key", lambda: _new)
+    monkeypatch.setenv("DATABASE_URL", "postgresql+asyncpg://nobody@127.0.0.1:1/none")
+    monkeypatch.delenv("LIVE_REFRESH_PRINCIPAL", raising=False)
+
+    assert price_key_rewrite.main([]) == 2
+    assert "LIVE_REFRESH_PRINCIPAL" in capsys.readouterr().err
+
+
 def test_the_maps_are_where_the_live_writers_store_decisions() -> None:
     assert price_key_rewrite._MAPS == {
         "conversations": ((KEY_TURN_PRICE_DECISIONS,),),

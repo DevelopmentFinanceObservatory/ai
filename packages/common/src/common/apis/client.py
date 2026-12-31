@@ -96,6 +96,7 @@ PRINCIPAL_HEADER = "x-dfo-principal"
 
 _DATASET_PATH = "/v2/datasets/{dataset_id}"
 _DATASETS_PATH = "/v2/datasets"
+_IMPORTS_PATH = "/internal/datasets/imports"
 _DATASET_OPTIONS_PATH = "/v2/datasets/{dataset_id}/options"
 _DATASET_VERSION_PATH = "/v2/datasets/{dataset_id}/versions/{content_version}"
 # The most options route 7 lists a page.
@@ -364,18 +365,29 @@ class LiveApisClient:
 
     async def import_dataset(self, *, definition: Mapping[str, Any]) -> dict[str, Any]:
         """The identity version 2 dataset dfo-apis imports the identity version 1
-        `definition` to, posted to `/v2` route 5 as `{"import": definition}`, which answers
-        the dataset with its `id` and its `definition`, stating `"identity_version": 2`:
+        `definition` to, posted to the first-party `/internal/datasets/imports` as
+        `{"import": definition}` with the refresh principal, which answers the dataset with its `id` and its `definition`, stating `"identity_version": 2`:
         200 for a version 1 id its id map holds, and for one already imported, else 201.
         The import runs dfo-apis' cutover importer and makes no model call.
 
         Raises:
+            LiveApisNotConfigured: the client holds no live refresh principal.
             LiveApisError: apis refused the import, a 422 `no_family`, `placement_error`,
                 `pinned_variable` or `merge_unverified` for a definition its importer
                 holds included, or answered a body outside the contract
                 (`response_invalid`).
         """
-        response = await self._send("POST", _DATASETS_PATH, json={"import": dict(definition)})
+        response = await self._send(
+            "POST",
+            _IMPORTS_PATH,
+            headers={
+                **vouched_caller_headers(
+                    self._caller_principal, path=_IMPORTS_PATH, caller_required=True
+                ),
+                **self._live_headers(),
+            },
+            json={"import": dict(definition)},
+        )
         dataset = json_object(response, "dataset")
         imported = dataset.get("definition")
         if (
@@ -537,8 +549,10 @@ class LiveApisClient:
         nothing else, which answers the dataset with its `id` and the `whole` it
         minted (`axis`, `kind`, `option`, and `rebind` where another side moved): 201
         when stored now, 200 when already stored. `whole` is `{axis}`, or
-        `{axis, option}` as a refusal's alternative edit names it. It makes no model
-        call on apis.
+        `{axis, option}` as a refusal's alternative edit names it. Plans call the axis of
+        the streams a figure counts `provider`, and route 5 calls it `flow_scope`: the
+        answer and a refusal's alternatives name it as plans do. It makes no model call
+        on apis.
 
         Raises:
             LiveApisError: apis refused the whole, a 422 `requested_option_unavailable`
@@ -547,13 +561,17 @@ class LiveApisClient:
                 outside the contract (`response_invalid`): one with no `id` or no
                 `whole`.
         """
-        response = await self._send(
-            "POST", _DATASETS_PATH, json={"base": base, "whole": dict(whole)}
-        )
+        sent = _with_axis(whole, _WIRE_AXES)
+        try:
+            response = await self._send("POST", _DATASETS_PATH, json={"base": base, "whole": sent})
+        except LiveApisError as exc:
+            exc.alternatives = tuple(_plan_alternative(each) for each in exc.alternatives)
+            raise
         dataset = json_object(response, "dataset")
-        if text(dataset.get("id")) is None or not isinstance(dataset.get("whole"), dict):
+        minted = dataset.get("whole")
+        if text(dataset.get("id")) is None or not isinstance(minted, dict):
             raise invalid(response, "dataset")
-        return dataset
+        return {**dataset, "whole": _with_axis(minted, _PLAN_AXES)}
 
     async def describe_dataset(self, *, dataset_id: str) -> dict[str, Any]:
         """The one-part answer describing the dataset `dataset_id`, read from `/v2`
@@ -734,6 +752,24 @@ def parse_stated_scopes(response: httpx2.Response, *, count: int) -> tuple[State
     if any(reading is None for reading in read):
         raise invalid(response, "stated scope answer")
     return tuple(reading for reading in read if reading is not None)
+
+
+_WIRE_AXES = {"provider": "flow_scope"}
+_PLAN_AXES = {"flow_scope": "provider"}
+
+
+def _with_axis(whole: Mapping[str, Any], names: Mapping[str, str]) -> dict[str, Any]:
+    """`whole` with its `axis` by its name in `names`, where that has one."""
+    axis = whole.get("axis")
+    return {**whole, "axis": names.get(axis, axis)} if isinstance(axis, str) else dict(whole)
+
+
+def _plan_alternative(alternative: Mapping[str, Any]) -> dict[str, Any]:
+    """`alternative`, an edit a refused whole offers, with its axis named as plans name it."""
+    edit = alternative.get("edit")
+    if not isinstance(edit, Mapping) or not isinstance(whole := edit.get("whole"), Mapping):
+        return dict(alternative)
+    return {**alternative, "edit": {**edit, "whole": _with_axis(whole, _PLAN_AXES)}}
 
 
 def live_refresh_headers(principal: str | None) -> dict[str, str]:

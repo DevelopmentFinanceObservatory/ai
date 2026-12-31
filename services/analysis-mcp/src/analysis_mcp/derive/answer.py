@@ -154,10 +154,18 @@ class DerivedAnswer:
             cell_label.reset(token)
         if own is None:
             return replace(self, one_year_members=())
+        # dfo-apis words the same members in a warning of the calculation's own build. One that
+        # an input passes on is about other members.
+        said = {
+            each.detail
+            for each in self.version.warnings
+            if each.code == own.code and not each.inputs
+        }
+        others = (each for each in self.result.warnings if each.message not in said)
         return replace(
             self,
-            result=self.result.model_copy(update={"warnings": (own, *self.result.warnings)}),
-            caveats=(own.message, *self.caveats),
+            result=self.result.model_copy(update={"warnings": (own, *others)}),
+            caveats=(own.message, *(each for each in self.caveats if each not in said)),
             one_year_members=(),
         )
 
