@@ -196,3 +196,17 @@ async def test_an_erase_needs_a_token_the_server_checks(
             headers=headers,
         )
     assert response.status_code == status
+
+
+async def test_nothing_is_erased_while_adks_tables_are_restored(pg_engine: AsyncEngine) -> None:
+    async with pg_engine.begin() as conn:
+        for statement in ADK_V1_DDL:
+            await conn.execute(text(statement))
+    app, _ = orchestrator_app(engine=pg_engine, settings=SETTINGS)
+    async with studio_client(app) as client:
+        response = await client.post(
+            "/api/studio/erase",
+            json={"kind": "conversations.erase", "schema_version": 1, "conversation_ids": [GONE]},
+            headers=AUTH,
+        )
+    assert response.status_code == 503
