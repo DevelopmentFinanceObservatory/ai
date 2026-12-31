@@ -129,7 +129,6 @@ from ...support.agents.minimal_planner import (
     _ASK,
     FRANCE,
     FRANCE_SECTOR_SHARES,
-    FRANCE_SHARES,
     UNKNOWN_READ,
     ZAMBIA,
     ZAMBIA_DEBT,
@@ -1147,21 +1146,16 @@ async def test_an_amendment_is_noted_once_across_its_entrys_resume() -> None:
     assert len(amendments) == 1
 
 
-@pytest.mark.parametrize(
-    "program", [FRANCE_SHARES, FRANCE_SECTOR_SHARES], ids=["over-the-whole", "over-each-sector"]
-)
-async def test_a_per_axis_switch_of_a_pooled_share_is_refused_under_its_row(
-    program: dict[str, Any],
-) -> None:
-    """Each sector's share divides by the total across the sectors, which no sector
-    keys, or by a by-sector total of the same read, which divides each sector by
-    itself (`harness.pipeline.compilation.issues.CompileIssueCode.DEGENERATE_SIDES`). The card
+async def test_a_per_axis_switch_of_a_pooled_share_is_refused_under_its_row() -> None:
+    """Each sector's share divides by a by-sector total of the same read, whose own figure
+    for each sector divides it by itself
+    (`harness.pipeline.compilation.issues.CompileIssueCode.DEGENERATE_SIDES`). The card
     lists the
     pooled decision's other option, and a switch to it is the server's revision,
     which the compiler refuses: the refusal shows under the row, the plan kept, with
     no model call."""
     turn = await _Turn.open(FRANCE)
-    await turn.script([[("plan", program)]])
+    await turn.script([[("plan", FRANCE_SECTOR_SHARES)]])
     drafted = await turn.run()
     assert isinstance(drafted, Next) and drafted.label == "ok"
     plan = Plan.model_validate_json(turn.state["plan"])

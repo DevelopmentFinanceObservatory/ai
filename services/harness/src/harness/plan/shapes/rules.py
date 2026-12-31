@@ -1849,9 +1849,12 @@ def _rejects_share_of(
         )
     # Only a numerator descending from the same limited frame is sure to hold
     # nothing the limit dropped, and it would divide each entity's value by
-    # itself, so every per-axis share over a limited denominator is refused.
-    # analysis-mcp leaves out each numerator entity the limit dropped.
-    if scope is DenominatorScope.PER_AXIS and other is not None and other.limited:
+    # itself, so a per-axis share over a limited denominator is refused.
+    # analysis-mcp leaves out each numerator entity the limit dropped. A denominator with its
+    # own axis, as aid over the largest economies' GDP, keeps the members asked for, as
+    # `quotient_of` does.
+    per_axis = scope is DenominatorScope.PER_AXIS
+    if per_axis and denominator_axis is None and other is not None and other.limited:
         return (
             "a per-axis share_of divides each entity by its own denominator group, and a rank "
             "limit kept only some entities on the denominator side, so analysis-mcp leaves out "
