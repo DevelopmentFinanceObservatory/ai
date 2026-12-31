@@ -1043,6 +1043,7 @@ _CLASS_CODES: Mapping[FailureClass, frozenset[str]] = {
             "rollup_not_summable",
             "series_counted_twice",
             "stock_added_over_years",
+            "share_of_itself",
             "share_part_outside",
             "mixed_time_grain",
             "rolling_grain_unsupported",
@@ -1372,6 +1373,9 @@ CODE_SENTENCES: Mapping[str, FailureText] = {
     "composed_unit_sum_unsupported": FailureText(
         "The percentages or rates of several years do not add up to one",
         "so ask for their average, or one figure for the whole period",
+    ),
+    "share_of_itself": FailureText(
+        "That share divides each amount by itself", "so ask for a share of a total"
     ),
     # The words of the compiler's own check, `SHARE_PART_OUTSIDE_WHOLE`, which has no names.
     "share_part_outside": FailureText(

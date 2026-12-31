@@ -224,7 +224,13 @@
           },
           "label": "IATI",
           "node": "dataset/InternationalAidTransparencyInitiative",
-          "relation": "scope"
+          "relation": "scope",
+          "years": [
+            [
+              2021,
+              2025
+            ]
+          ]
         }
       ],
       "alternatives_truncated": false,
@@ -343,6 +349,7 @@
             "partial": true,
             "served": true,
             "source": "provenance/OECDCreditorReportingSystem",
+            "source_name": "OECD Creditor Reporting System (CRS)",
             "start_year": 2025
           }
         ],
@@ -868,7 +875,13 @@
           },
           "label": "IATI",
           "node": "dataset/InternationalAidTransparencyInitiative",
-          "relation": "scope"
+          "relation": "scope",
+          "years": [
+            [
+              2021,
+              2025
+            ]
+          ]
         }
       ],
       "alternatives_truncated": false,
@@ -1451,7 +1464,13 @@
           },
           "label": "OECD Creditor Reporting System (CRS)",
           "node": "provenance/OECDCreditorReportingSystem",
-          "relation": "scope"
+          "relation": "scope",
+          "years": [
+            [
+              2016,
+              2024
+            ]
+          ]
         },
         {
           "active": false,
@@ -1485,7 +1504,13 @@
           },
           "label": "IATI",
           "node": "dataset/InternationalAidTransparencyInitiative",
-          "relation": "scope"
+          "relation": "scope",
+          "years": [
+            [
+              2021,
+              2025
+            ]
+          ]
         }
       ],
       "alternatives_truncated": false,

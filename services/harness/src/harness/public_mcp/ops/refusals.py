@@ -549,6 +549,10 @@ _ANALYSIS_MESSAGES: dict[str, str | Row] = {
         "adding years counts the same money again. Read one year, or call growth for the "
         f"change between two. {_ASK_WHICH}"
     ),
+    "share_of_itself": _wrong_figure(
+        "{name} divides each amount by itself, so every share would be the whole. Pass a whole "
+        "that adds up the parts."
+    ),
     "share_part_outside": _wrong_figure(
         "The whole {name} divides by does not include the part, so the result would be no "
         "share. Pass a whole that includes the part, or ask share_of for the ratio of the two "

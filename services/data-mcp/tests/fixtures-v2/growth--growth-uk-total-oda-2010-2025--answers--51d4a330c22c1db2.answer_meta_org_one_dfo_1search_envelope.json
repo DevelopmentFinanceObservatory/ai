@@ -134,7 +134,13 @@
           },
           "label": "OECD Creditor Reporting System (CRS)",
           "node": "provenance/OECDCreditorReportingSystem",
-          "relation": "scope"
+          "relation": "scope",
+          "years": [
+            [
+              2010,
+              2024
+            ]
+          ]
         },
         {
           "about": "bilateral flows only",
@@ -147,7 +153,13 @@
           },
           "label": "OECD DAC2a",
           "node": "provenance/OECDDAC2A",
-          "relation": "scope"
+          "relation": "scope",
+          "years": [
+            [
+              2010,
+              2024
+            ]
+          ]
         },
         {
           "active": false,
