@@ -52,6 +52,6 @@ dev = [
 [tool.uv.sources]
 testkit = { workspace = true }
 common = { workspace = true }
-dfo-analysis-engine = { git = "https://github.com/DevelopmentFinanceObservatory/apis.git", rev = "c51352fca5e9a6ee4bf77af934ba9b18776a6d52", subdirectory = "packages/dfo-analysis-engine" }
-dfo-spec-kit = { git = "https://github.com/DevelopmentFinanceObservatory/apis.git", rev = "c51352fca5e9a6ee4bf77af934ba9b18776a6d52", subdirectory = "packages/spec-kit" }
-dfo-spec-kit-frame-grammar = { git = "https://github.com/DevelopmentFinanceObservatory/apis.git", rev = "c51352fca5e9a6ee4bf77af934ba9b18776a6d52", subdirectory = "packages/frame-grammar" }
+dfo-analysis-engine = { git = "https://github.com/DevelopmentFinanceObservatory/apis.git", rev = "10a7ef93bf926d119f5a644cd7784aa8c80b4014", subdirectory = "packages/dfo-analysis-engine" }
+dfo-spec-kit = { git = "https://github.com/DevelopmentFinanceObservatory/apis.git", rev = "10a7ef93bf926d119f5a644cd7784aa8c80b4014", subdirectory = "packages/spec-kit" }
+dfo-spec-kit-frame-grammar = { git = "https://github.com/DevelopmentFinanceObservatory/apis.git", rev = "10a7ef93bf926d119f5a644cd7784aa8c80b4014", subdirectory = "packages/frame-grammar" }
