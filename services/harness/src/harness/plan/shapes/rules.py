@@ -20,6 +20,7 @@ from harness.plan.terms.records import (
     Reduction,
     RollingWindow,
     key_phrases,
+    share_denominator_axis,
 )
 
 
@@ -1734,13 +1735,13 @@ def _rejects_pooled_rate(
     shape: FrameShape,
     *,
     axis: KeyPhrases | None,
-    scope: DenominatorScope | None,
+    denominator_axis: KeyPhrases | None,
     other: FrameShape,
 ) -> str | None:
     """Why a share_of adds per-unit figures on one of its sides, or `None` when it adds none.
 
     `shape` is the numerator, keyed by `axis`, and `other` the denominator,
-    keyed by `axis` too when `scope` divides per axis. analysis-mcp sums
+    keyed by `denominator_axis` when it divides per axis. analysis-mcp sums
     each side's rows per key and period and refuses a side in a composed
     unit whose sum reads more than one row
     (`composed_unit_sum_unsupported`). A side reads one row where it is
@@ -1751,7 +1752,7 @@ def _rejects_pooled_rate(
     """
     sides = (
         ("numerator", shape, axis),
-        ("denominator", other, axis if scope is DenominatorScope.PER_AXIS else None),
+        ("denominator", other, denominator_axis),
     )
     for side, side_shape, keyed in sides:
         if not side_shape.composed_unit:
@@ -1771,23 +1772,6 @@ def _rejects_pooled_rate(
                 "across them total each measure first and divide the two totals"
             )
     return None
-
-
-@named_rule
-def _rejects_share_of_axis(
-    shape: FrameShape,
-    *,
-    axis: KeyPhrases | None,
-    scope: DenominatorScope | None,
-    other: FrameShape | None,
-) -> str | None:
-    """Return why `axis` cannot key a share_of reading `shape` (paired with `other`), or `None`."""
-    reason = _keys_no_role("axis", axis, "this side", shape.roles)
-    if reason is None and scope is DenominatorScope.PER_AXIS and other is not None:
-        reason = _keys_no_role("axis", axis, "the other side", other.roles)
-        if reason is not None:
-            return f"{reason}, so a per-axis share has no counterpart to divide by"
-    return reason
 
 
 @named_rule
@@ -1819,6 +1803,7 @@ def _rejects_share_of(
     shape: FrameShape,
     *,
     axis: KeyPhrases | None,
+    denominator_axis: KeyPhrases | None = None,
     scope: DenominatorScope | None = None,
     other: FrameShape | None = None,
     entity: str | None = None,
@@ -1864,18 +1849,22 @@ def _rejects_share_of(
         )
     # Only a numerator descending from the same limited frame is sure to hold
     # nothing the limit dropped, and it would divide each entity's value by
-    # itself, so every per-axis share over a limited denominator is refused.
-    # analysis-mcp leaves out each numerator entity the limit dropped.
-    if scope is DenominatorScope.PER_AXIS and other is not None and other.limited:
+    # itself, so a per-axis share over a limited denominator is refused.
+    # analysis-mcp leaves out each numerator entity the limit dropped. A denominator with its
+    # own axis, as aid over the largest economies' GDP, keeps the members asked for, as
+    # `quotient_of` does.
+    per_axis = scope is DenominatorScope.PER_AXIS
+    if per_axis and denominator_axis is None and other is not None and other.limited:
         return (
             "a per-axis share_of divides each entity by its own denominator group, and a rank "
             "limit kept only some entities on the denominator side, so analysis-mcp leaves out "
             "every numerator entity the limit dropped; compute the share_of over the unlimited "
             f"denominator, then rank the shares with the limit{by_share}"
         )
-    reason = _rejects_share_of_axis(shape, axis=axis, scope=scope, other=other)
+    keyed = share_denominator_axis(axis, denominator_axis, scope)
+    reason = _rejects_key_axes(shape, axis=axis, denominator_axis=keyed, other=other)
     if reason is None and other is not None:
-        reason = _rejects_pooled_rate(shape, axis=axis, scope=scope, other=other)
+        reason = _rejects_pooled_rate(shape, axis=axis, denominator_axis=keyed, other=other)
     return reason
 
 
@@ -1901,14 +1890,14 @@ def _no_quotient_part(shape: FrameShape) -> str | None:
 
 
 @named_rule
-def _rejects_quotient_of_axis(
+def _rejects_key_axes(
     shape: FrameShape,
     *,
     axis: KeyPhrases | None,
     denominator_axis: KeyPhrases | None,
     other: FrameShape | None,
 ) -> str | None:
-    """Return why a quotient_of's keys name no role of its sides, or `None` when they do.
+    """Return why a share_of's or quotient_of's keys name no role of its sides, or `None` when they do.
 
     `shape` is the numerator, looked up under `axis`, and `other` the
     denominator, looked up under `denominator_axis`, its own phrase for the
@@ -1943,9 +1932,7 @@ def _rejects_quotient_of(
             "quotient_of divides one measured value by another, and this side holds "
             f"{held}; divide the measured series it was computed from"
         )
-    return _rejects_quotient_of_axis(
-        shape, axis=axis, denominator_axis=denominator_axis, other=other
-    )
+    return _rejects_key_axes(shape, axis=axis, denominator_axis=denominator_axis, other=other)
 
 
 @named_rule
@@ -2066,7 +2053,7 @@ def rejects(verb: ShapeVerb, shape: FrameShape, **options: object) -> str | None
         options: The verb's own options -- see each rule function for which
             it reads (`by_entity`/`by_period`/`by_breakdown`/`by`/`reduction` for aggregate,
             `change`/`window` for growth, `axis`/`among`/`window`/`rolling`/`per_period`/`reduction` for rank,
-            `axis`/`scope`/`other`/`entity` for share_of, where `entity` is
+            `axis`/`denominator_axis`/`scope`/`other`/`entity` for share_of, where `entity` is
             the one entity the side passed as `shape` narrows to,
             `axis`/`denominator_axis`/`other` for quotient_of, and
             `other` for compare, sum_of and join), and `place_level`,

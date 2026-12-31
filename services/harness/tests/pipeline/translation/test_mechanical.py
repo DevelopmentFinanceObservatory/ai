@@ -232,6 +232,7 @@ def test_build_translation_matches_a_retrieve_and_aggregate_pair(draft: DraftFac
                 "b",
                 axis="debtor",
                 denominator_scope=DenominatorScope.PER_AXIS,
+                denominator_axis="country",
             ),
             ShareOfOperation(
                 id="share",
@@ -240,6 +241,7 @@ def test_build_translation_matches_a_retrieve_and_aggregate_pair(draft: DraftFac
                 denominator=Side(input="b"),
                 axis="debtor",
                 denominator_scope=DenominatorScope.PER_AXIS,
+                denominator_axis="country",
             ),
             id="share_of",
         ),

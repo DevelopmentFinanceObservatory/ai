@@ -969,18 +969,16 @@ def shared(
     period it shares with its denominator. It drops a key the denominator
     has no group for, or one sharing no period with its group, and says so
     in its result, as `quotiented` describes for `run_quotient_of`, which
-    does not make the output `limited`: a pooled denominator divides every
-    entity by one total per period, and `rejects` refuses a per-axis share
-    over a limited denominator. So the output is `limited` exactly when the
-    numerator is, and it holds one row per entity whenever the numerator
+    does not make the output `limited`: only a rank `limit` upstream does, on
+    the numerator, or on a denominator holding each member's own figure
+    (`scope`), and it holds one row per entity whenever the numerator
     does: a share of each
     entity's total over 2018-2022 is one ratio per entity, which a rank
     reads with no reduction. It can also hold one row per entity when only
     the denominator does, such as a yearly series over a denominator
     filtered to one year; `one_row_per_entity` reads the numerator alone,
     and `period`, the years both sides hold (`paired_years`), then names
-    the one year. `scope` takes no part in this shape. It is accepted for
-    symmetry with `rejects`, which does read it.
+    the one year.
     """
     roles = _without_level_filterability(roles_keyed(numerator.roles, key_phrases(axis)))
     period, drift = paired_years(numerator, denominator)
@@ -992,7 +990,7 @@ def shared(
         period=period,
         one_row_per_entity=numerator.one_row_per_entity,
         cut_per_period=False,
-        limited=numerator.limited,
+        limited=numerator.limited or (scope is DenominatorScope.PER_AXIS and denominator.limited),
         roots=_merged_roots(numerator.roots, denominator.roots),
         drift=drift,
         span_of=_merged_span_of(numerator, denominator),

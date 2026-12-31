@@ -899,31 +899,33 @@ def add_pooled_share(
     axis: str | list[str],
     over: Mapping[str, list[str]] | None = None,
 ) -> None:
-    """A share of each member of side `axis` in the total over every member, with
-    the pooled denominator on the card as the planner's default, which admission
-    needs a decision to state (`harness.plan.model.decisions`' check of a pooled
-    share over entities nobody named). The per-axis option the decision lists would divide by a
-    total with no `axis` side, or by one resting on the numerator's own rows; a
-    switch to it is the server's revision, whose refusal shows under the row. The
-    option the user picked on the card (`Step.picked`) is theirs. `over` is the
-    share's own `over` where the step states one (`share_over`)."""
+    """A share of each member of side `axis` in the total over every member. Where the
+    denominator holds several of each `axis` side, a figure for each member could divide it instead, so
+    the card states the pooled one as the planner's default, a choice the user can switch
+    (`harness.plan.model.decisions.check_population_claims_are_cited`). The option the user
+    picked on the card (`Step.picked`) is theirs. `over` is the share's own `over` where the
+    step states one (`share_over`)."""
     slot = f"{step.id}_total"
     picked = step.picked.scope if step.picked is not None else None
     if picked is not None:
         state.used.add((step.id, "scope"))
-    state.sites[slot] = Site("scope", (step.id,))
     chosen = picked or "pooled"
-    state.decisions.append(
-        default_decision(
-            slot,
-            description="What each share is a share of.",
-            options=["pooled", "per_axis"],
-            chosen=chosen,
-            picked=picked,
-            rationale="A share of the whole is a share of the total across every member.",
-            fixes=[PICKED_FIXES["scope"]],
+    sides = sides_held(state, denominator)
+    each = [sides.get(side, Held.ONE) for side in key_phrases(axis)]
+    own = numerator != denominator and Held.ONE not in each
+    if own or picked is not None:
+        state.sites[slot] = Site("scope", (step.id,))
+        state.decisions.append(
+            default_decision(
+                slot,
+                description="What each share is a share of.",
+                options=["pooled", "per_axis"],
+                chosen=chosen,
+                picked=picked,
+                rationale="A share of the whole is a share of the total across every member.",
+                fixes=[PICKED_FIXES["scope"]],
+            )
         )
-    )
     add(
         state,
         step,
@@ -933,7 +935,7 @@ def add_pooled_share(
             "denominator": {"input_id": denominator},
             "axis": axis,
             "denominator_scope": chosen,
-            "decision_ids": [slot],
+            **({"decision_ids": [slot]} if own or picked is not None else {}),
             **(over or {}),
         },
     )

@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections import Counter
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field, replace
+from types import MappingProxyType
 from typing import Any, NamedTuple
 
 from harness.agents.planner.draft.lower_ops import (
@@ -988,8 +989,7 @@ def _sides_read_whole(
     inputs: Mapping[str, str],
     *,
     pool: bool = True,
-    ratio: bool = False,
-    by: str | None = None,
+    by: Mapping[str, Sequence[str]] = MappingProxyType({}),
 ) -> None:
     """A `side_read_whole` problem for a step over two results that takes a read holding
     every member of a side nobody named as one of them, `inputs` each side's field and
@@ -997,10 +997,10 @@ def _sides_read_whole(
     party (`same_years`). The side cannot say which member it takes, so admission
     refuses it (`harness.plan.shapes.roles.open_on_whole_side`). With `pool`, the fix totals each
     such read per period, once however many sides take it, and points the step at the
-    total, keeping apart the parties of role `by`, which a share answers one by one.
+    total, keeping apart the one side `by` gives for that field, which a share answers one by
+    one, and offers no fix where it gives several, which no one total keeps.
     Without it, a total answers another question than the step asks, so the
-    problem names the members to read instead and offers no fix, and with `ratio`, a
-    share of another side that a ratio answers member by member, it names that ratio."""
+    problem names the members to read instead and offers no fix."""
     lowered = {r["id"]: r for r in state.requirements}
     whole: dict[str, str] = {}
     for name, lowered_id in inputs.items():
@@ -1027,18 +1027,18 @@ def _sides_read_whole(
                 step.id,
                 next(iter(whole)).rstrip("_"),
                 "side_read_whole",
-                f"{said}, so {step.id} cannot pair their members; "
-                + ("write how=ratio to divide member by member, " if ratio else "")
-                + "name the members the answer needs in each read, or keep one side open "
-                "on one read only",
+                f"{said}, so {step.id} cannot pair their members; name the members the answer "
+                "needs in each read, or keep one side open on one read only",
             )
         )
         return
+    kept = {ref: by.get(name, ()) for name, ref in whole.items()}
     totals: dict[str, str] = {}
     for ref in dict.fromkeys(whole.values()):
         totals[ref] = free_id(state, f"{ref}_total", also=totals.values())
     fix = [
-        {"id": total, "op": Op.AGGREGATE.value, "of": ref} | ({"by": by} if by else {})
+        {"id": total, "op": Op.AGGREGATE.value, "of": ref}
+        | ({"by": kept[ref][0]} if kept[ref] else {})
         for ref, total in totals.items()
     ]
     fix.append(
@@ -1055,7 +1055,7 @@ def _sides_read_whole(
             next(iter(whole)).rstrip("_"),
             "side_read_whole",
             f"{said}, so {step.id} cannot say which it takes; total it per period first",
-            fix=tuple(fix),
+            fix=tuple(fix) if all(len(sides) < 2 for sides in kept.values()) else (),
         )
     )
 
@@ -1252,7 +1252,7 @@ def _lower_share_of_total(state: Lowering, step: Step) -> None:
             state.periods[whole_id] = span
     if matched:
         kept = _less_lone(state, of, kept)
-    if _mixed(step, kept):
+    if _mixed(kept):
         say = f"{_MIXED}; share_of over a read of the whole can hold both"
         state.problems.append(Problem(step.id, "of", "shares_not_summed", say))
         return
@@ -1268,12 +1268,16 @@ def _lower_share_of(state: Lowering, step: Step) -> None:
         bodies_totalled(state, input_id(state, step.of)),
         bodies_totalled(state, input_id(state, step.per)),
     )
-    kept = _sides_kept(state, step, part, whole)
-    if _mixed(step, kept):
+    within = _part_of_whole(state, step)
+    kept, lost = _sides_kept(state, step, part, whole, within=within)
+    if lost:
+        state.problems.append(Problem(step.id, "of", "shares_not_summed", "; ".join(lost)))
+        return
+    if _mixed(kept):
         if _divide_each(state, step, part, kept):
             return
         kept = _less_lone(state, part, kept)
-        if _mixed(step, kept):
+        if _mixed(kept):
             state.problems.append(Problem(step.id, "of", "shares_not_summed", _MIXED))
             return
     matched = any(kept.values())
@@ -1287,7 +1291,7 @@ def _lower_share_of(state: Lowering, step: Step) -> None:
         part = _years_total(state, step, part, ["entity"] if kept else [])
         whole = _years_total(state, step, whole, ["entity"] if matched else [])
     elif (
-        step.how == "share"
+        within
         and not {*kept} <= {*tops, SECTOR}
         and (why := _put_together(state, step, part, whole)) is not None
     ):
@@ -1311,8 +1315,7 @@ def _lower_share_of(state: Lowering, step: Step) -> None:
             {"of": part, "per": whole},
             # An answer per place is no total of them.
             pool=not tops or PLACE_WORD not in (*tops, *bottoms),
-            ratio=len(tops) == 1 and bottoms == (PLACE_WORD,),
-            by=next((side for side, other in kept.items() if other == side), None),
+            by={"of": [*kept], "per": [other for other in kept.values() if other]},
         )
     _add_division(state, step, part, whole, kept)
     one_span_when_collapsed(state, step)
@@ -1334,8 +1337,11 @@ def _add_division(
     scope_not_taken(state, step)
     keys: dict[str, Any] = {"axis": _key(kept)} if kept else {}
     if matched:
-        ratio = step.how == "ratio"
-        keys |= {"denominator_axis": _key(matched)} if ratio else {"denominator_scope": "per_axis"}
+        share = step.how != "ratio"
+        keys |= {"denominator_scope": "per_axis"} if share else {}
+        # A share's `axis` names the side of both results where they name it alike.
+        if not share or matched != tuple(kept):
+            keys["denominator_axis"] = _key(matched)
     body = {
         "kind": "quotient_of" if step.how == "ratio" else "share_of",
         "numerator": {"input_id": part},
@@ -1349,60 +1355,162 @@ def _key(sides: Collection[str]) -> str | list[str]:
     return next(iter(sides)) if len(sides) == 1 else list(sides)
 
 
-def _sides_kept(state: Lowering, step: Step, part: str, whole: str) -> dict[str, str | None]:
-    """The sides division `step` answers member by member, each with the side of `whole` that
-    holds the same members, every member over its own, or `None` where `whole` is one figure.
+def _reads_places(state: Lowering, ref: str | None) -> bool | None:
+    """Whether the reads under step `ref` are of places in no role, as GDP is, and not of the
+    parties of a flow; `None` where they are of both or say neither."""
+    reads = state.reads_of(ref or "")
+    sides = {party.role or PLACE_WORD for r in reads for party in state.parties.get(r.id, ())}
+    sides |= {side for r in reads for side in state.across.get(r.id, ()) if side != SECTOR}
+    kinds = {side == PLACE_WORD for side in sides}
+    return kinds.pop() if len(kinds) == 1 else None
+
+
+def _part_of_whole(state: Lowering, step: Step) -> bool:
+    """Whether division `step` may be a part over the whole that holds it: a percentage, unless
+    one side is read of places and the other of a flow, as aid over GDP is, whose percentage is
+    a ratio in another unit."""
+    kinds = {_reads_places(state, step.of), _reads_places(state, step.per)}
+    return step.how != "ratio" and kinds != {True, False}
+
+
+def _sides_kept(
+    state: Lowering, step: Step, part: str, whole: str, *, within: bool
+) -> tuple[dict[str, str | None], list[str]]:
+    """The sides division `step` answers member by member, each with the side of `whole` its
+    members divide by their own figure on, or `None` where `whole` is one figure; and why the
+    two results cannot be divided, where they hold parties no pair is sure for (`_paired`).
 
     A side of `part` is kept where it holds several members and the draft or the ask tells them
     apart: several parties named one by one, unless the draft adds them up (`_apart`), and a
     side open or read as a group's members where a total states it or an ask lists it
-    (`_told_apart`), or where it is the place. How many years the sides hold takes no part.
-    `Lowering.unkeyed` holds why a named side is not kept."""
+    (`_told_apart`), or where it is the place or is paired with it. How many years the sides
+    hold takes no part."""
     sectors = by_sector(state.steps[step.of or ""])
     same = state.reads_of(step.per or "") == state.reads_of(step.of or "")
-    if sectors and same and step.how == "share":
-        return {SECTOR: None}
+    if sectors and same and within:
+        return {SECTOR: None}, []
     one = _rests_on(state, part, whole) or (same and not sides_held(state, whole))
-    one = one and step.how == "share"
+    one = one and within
     tops, bottoms = _member_sides(state, part), () if one else _member_sides(state, whole)
-    kept: dict[str, str | None] = {}
-    places = len(tops) == 1 and PLACE_WORD in (*tops, *bottoms)
-    told = [side for side in tops if places or _told_apart(state, step, side, part)]
-    if step.how == "share":
-        # A share over a side adds that side up in its whole.
-        told = [side for side in told if side != step.over or side not in bottoms]
-    for side in told:
-        if not bottoms or side in bottoms:
-            kept[side] = side if bottoms else None
-        elif step.how == "ratio" and PLACE_WORD in bottoms and len(told) == 1:
-            kept[side] = PLACE_WORD
     named = _named_parties(state, _under_total(state, whole))
-    lost: dict[str, str] = {}
-    for side, names in _apart(state, step, part, named).items():
-        match = next(
-            (
-                other
-                for other, held in named.items()
-                if (names <= held if step.how == "ratio" else names == held)
-                and other not in kept.values()
-            ),
-            None,
-        )
-        if step.how == "share" and any(_averaged(state, each) for each in (part, whole)):
-            lost[side] = "an average is no part or whole of a share"
-        elif match is not None:
-            kept[side] = match if _several(named[match]) else None
-        elif (
-            one
-            or not _several(names)
-            or not (_several(named.get(side, ())) or any(names & held for held in named.values()))
-        ):
-            kept[side] = None
+    apart = _apart(state, step, part, named)
+    held = _named_parties(state, _under_total(state, part))
+    if not held and not tops:
+        held = _parties_read(state, step.of)
+    parts = held | dict.fromkeys(side for side in tops if side not in held)
+    listed = [side for side in parts if _listed(state, step, side)]
+    pairs: dict[str, str] = {}
+    lost: list[str] = []
+    for other, names in (named | dict.fromkeys(bottoms)).items():
+        # The whole adds up the side it is stated over, and each side of a read `part` is of.
+        if other == step.over or (one and other in held and held[other] < (names or set())):
+            continue
+        side, why = _paired(parts, other, names, step=step, listed=listed)
+        if side is not None:
+            pairs[side] = other
+        if why is not None:
+            lost.append(why)
+    if within and apart and any(_averaged(state, each) for each in (part, whole)):
+        lost.append("an average is no part or whole of a share")
+    kept: dict[str, str | None] = {}
+    lone = len(tops) == 1
+    for side in dict.fromkeys([*tops, *apart, *pairs]):
+        other = pairs.get(side)
+        placed = other is not None and other != side
+        if side in tops:
+            told = placed or (side == PLACE_WORD and lone) or _told_apart(state, step, side, part)
+            told = told and (other is not None or not bottoms)
         else:
-            lost[side] = f"its two sides do not hold the same {side} parties one by one"
-    if lost:
-        state.unkeyed[step.id] = lost
-    return kept
+            told = side in apart or (placed and not _several(held[side]))
+        if told and (other is None or other in bottoms or _several(named[other])):
+            kept[side] = other
+        elif side in apart:
+            kept[side] = None
+        elif other is not None and other in named and held.get(side) != named[other]:
+            lost.append(f"{step.per} holds more places than {step.of} adds up; read the same ones")
+        if placed and side == step.over:
+            lost.append(f"over={side} adds up what each {side} is divided by; leave over out")
+    return kept, lost
+
+
+def _parties_read(state: Lowering, ref: str | None) -> dict[str, frozenset[_Named]]:
+    """The parties the reads under step `ref` name, by role, whatever is added up after them."""
+    found: dict[str, frozenset[_Named]] = {}
+    for read in state.reads_of(ref or ""):
+        for side, names in _named_parties(state, input_id(state, read.id)).items():
+            found[side] = found.get(side, frozenset()) | names
+    return found
+
+
+def _paired(
+    parts: Mapping[str, frozenset[_Named] | None],
+    other: str,
+    names: frozenset[_Named] | None,
+    *,
+    step: Step,
+    listed: Collection[str],
+) -> tuple[str | None, str | None]:
+    """The one of `parts`, the sides the part of division `step` holds, whose members each have
+    their own figure on side `other` of its whole, or why it is not sure which figure divides
+    them. `None` for a side's parties is every member of it, and neither answer is one figure
+    or a total to state. An ask lists each member of the sides `listed`.
+
+    A side pairs with the same side where both hold the same parties, and with the places of a
+    result in no role, as GDP is, where those hold each of its parties: a figure of another
+    country is no part of a country's."""
+    if other not in parts:
+        return _placed(parts, other, names, step=step, listed=listed)
+    ours = parts[other]
+    if ours == names:
+        return other, None
+    if names is None:
+        # Every party of a flow side adds up to a whole; every country's figure does not.
+        why = f"{step.per} reads every {other}; filter it to the {other} parties {step.of} names"
+        return None, why if other == PLACE_WORD else None
+    if not _several(names) and not names & (ours or frozenset()):
+        return None, None
+    return None, (
+        f"{step.of} and {step.per} do not hold the same {other} parties: read the same ones in "
+        f"both, or set over={other} or total {step.per} where its parties are added up"
+    )
+
+
+def _placed(
+    parts: Mapping[str, frozenset[_Named] | None],
+    other: str,
+    names: frozenset[_Named] | None,
+    *,
+    step: Step,
+    listed: Collection[str],
+) -> tuple[str | None, str | None]:
+    """`_paired` for the parties of a flow beside places in no role. Every country pairs with
+    every party of the one side the part holds, or of the receiving side an ask lists: a donor
+    listed beside a named recipient leaves open whose figure is meant."""
+    sides = [side for side in parts if (side == PLACE_WORD) != (other == PLACE_WORD)]
+    if names is None and other == PLACE_WORD:
+        for side in sides:
+            receives = side in listed and on_side(side, "recipient")
+            if parts[side] is None and (len(sides) == 1 or receives):
+                return side, None
+        return None, (
+            f"{step.per} reads every country, and {step.of} does not say whose figure divides "
+            f"it: filter {step.per} to the countries meant, or total {step.of} by the one side "
+            f"they are, as by={next(iter(sides), 'recipient')}"
+        )
+    names = names or frozenset()
+    fits = [side for side in sides if (parts[side] or frozenset()) & names]
+    if len(fits) == 1 and (parts[fits[0]] or frozenset()) <= names:
+        return fits[0], None
+    if other != PLACE_WORD or not (fits or _several(names)):
+        return None, None
+    if len(fits) > 1:
+        return None, (
+            f"{step.per} holds places on the {' and '.join(fits)} sides of {step.of}: filter "
+            f"{step.per} to the one side whose figure divides it"
+        )
+    return None, (
+        f"{step.of} and {step.per} are not of the same places: read or filter both to the same ones"
+    )
 
 
 _MIXED = (
@@ -1411,11 +1519,9 @@ _MIXED = (
 )
 
 
-def _mixed(step: Step, kept: Mapping[str, str | None]) -> bool:
-    """Whether one division cannot hold the sides `kept`: some matched and some not, or a share
-    matching a side its two sides hold under different names."""
-    renamed = step.how == "share" and any(o not in (None, side) for side, o in kept.items())
-    return renamed or len({other is None for other in kept.values()}) > 1
+def _mixed(kept: Mapping[str, str | None]) -> bool:
+    """Whether one division cannot hold the sides `kept`, some matched and some not."""
+    return len({other is None for other in kept.values()}) > 1
 
 
 def _less_lone(state: Lowering, part: str, kept: Mapping[str, str | None]) -> dict[str, str | None]:
@@ -1538,9 +1644,9 @@ def _named_parties(state: Lowering, requirement_id: str) -> dict[str, frozenset[
                 for role, parties in held.items()
                 if not any(on_side(role, one["role"]) for one in gone)
             }
-        case "filter":
+        case "filter" | "rank":
             held = _named_parties(state, requirement["input_id"])
-            for predicate in requirement["predicates"]:
+            for predicate in requirement.get("predicates") or ():
                 role = predicate.get("role") or PLACE_WORD
                 if predicate["kind"] == "member_in":
                     kept = {

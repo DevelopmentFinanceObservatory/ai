@@ -81,6 +81,28 @@ def key_phrases(axis: str | Sequence[str] | None) -> tuple[str, ...]:
     return (axis,) if isinstance(axis, str) else tuple(axis)
 
 
+def share_denominator_axis(
+    axis: KeyPhrases | None, denominator_axis: KeyPhrases | None, scope: DenominatorScope | None
+) -> KeyPhrases | None:
+    """What a share keys its denominator by: its `denominator_axis`, else its `axis`, where it
+    divides `per_axis`, and `None` where every key divides by one total."""
+    return (denominator_axis or axis) if scope is DenominatorScope.PER_AXIS else None
+
+
+def check_denominator_axis(
+    axis: KeyPhrases | None, denominator_axis: KeyPhrases | None, *, matched: bool = True
+) -> None:
+    """Raise `ValueError` for a division whose `denominator_axis` is stated and pairs with no
+    `axis`, or whose keys divide by one total (`matched` false)."""
+    paired = len(key_phrases(denominator_axis))
+    if paired and (paired != len(key_phrases(axis)) or not matched):
+        raise ValueError(
+            "denominator_axis names the denominator's role for the entities axis keys the "
+            "numerator by, so it is stated only with axis and names one role for each of its "
+            "own, and by a share only with denominator_scope 'per_axis'"
+        )
+
+
 # A calendar year, as a requirement states its period.
 Year = Annotated[int, Field(ge=1900, le=2100)]
 

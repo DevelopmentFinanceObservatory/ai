@@ -8062,13 +8062,16 @@ def test_a_keyed_side_names_an_entity_on_a_column_it_is_not_keyed_by(
     ]
 
 
-def test_a_keyed_quotient_over_an_open_axis_on_both_sides_divides_member_by_member(
+@pytest.mark.parametrize("share", [False, True], ids=["quotient", "share"])
+def test_a_keyed_division_over_an_open_axis_on_both_sides_divides_member_by_member(
     build: Callable[..., CompileResult],
     decision: DecisionFactory,
     place_scope_block: dict[str, Any],
     source: SourceFactory,
+    share: bool,
 ) -> None:
-    # United States aid to every recipient over every country's population:
+    # United States aid to every recipient over every country's population, or as a
+    # percentage of its GDP:
     # neither side names a member of its key, and the two sides hold them
     # under different columns. The population keeps its countries first, as
     # any reader of an open place axis does.
@@ -8086,7 +8089,9 @@ def test_a_keyed_quotient_over_an_open_axis_on_both_sides_divides_member_by_memb
         "population", reads="fetch_population", filter_id="peoples"
     )
     fields: dict[str, Any] = {"axis": "recipient", "denominator_axis": "country"}
-    per_head = QuotientRequirement(
+    if share:
+        fields["denominator_scope"] = DenominatorScope.PER_AXIS
+    per_head = (ShareOfRequirement if share else QuotientRequirement)(
         id="per_head",
         decision_ids=["measure"],
         numerator=RequirementSide(input_id="aid"),
@@ -8102,7 +8107,7 @@ def test_a_keyed_quotient_over_an_open_axis_on_both_sides_divides_member_by_memb
                 id="fetch_population", requirement_id="population", spec_id=SPEC_OTHER
             ),
             peoples,
-            QuotientOfOperation(
+            (ShareOfOperation if share else QuotientOfOperation)(
                 id="per_head",
                 requirement_id="per_head",
                 numerator=Side(input="fetch"),
@@ -8121,7 +8126,7 @@ def test_a_keyed_quotient_over_an_open_axis_on_both_sides_divides_member_by_memb
                 spec_id=SPEC_OTHER,
                 entities=(),
                 open_entity_axes=open_place.open_entity_axes,
-                unit_ref=None,
+                unit_ref="USDollar" if share else None,
             ),
         },
     )
@@ -8129,11 +8134,11 @@ def test_a_keyed_quotient_over_an_open_axis_on_both_sides_divides_member_by_memb
     assert result.ok, result.issues
     assert result.workflow is not None
     step = result.workflow.steps[-1]
-    assert step.tool.name == "quotient_of"
+    assert step.tool.name == ("share_of" if share else "quotient_of")
     assert step.args == {
         "numerator_by": ["destination"],
         "denominator_by": {"destination": "observationAbout"},
-        "numerator_unit": "USDollar",
+        **({} if share else {"numerator_unit": "USDollar"}),
     }
     assert step.expected_role_keys == _frame_role_columns(["destination"])
 

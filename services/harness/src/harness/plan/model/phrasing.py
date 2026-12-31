@@ -286,6 +286,7 @@ def denominator_scope_phrase(
     step: str,
     narrowed_by: str | None,
     entity: str | None,
+    own: str = "total",
 ) -> str:
     """What a keyed share_of's `denominator_scope` claims, in words.
 
@@ -298,7 +299,8 @@ def denominator_scope_phrase(
     names the measure and never the axis. When a step drops rows, the phrase
     names that step, whose own card line states the filter or limit. When the
     denominator side narrows to one `entity`, it names the entity and the
-    denominator step.
+    denominator step. `own` is what each member's own figure is where the share divides per
+    axis: a total of the measure, or another measure, as GDP.
 
     `ShareOfRequirement._denominator_scope_needs_an_axis` guarantees a keyed
     share carries a `denominator_scope`, but that guarantee lives on the
@@ -316,7 +318,7 @@ def denominator_scope_phrase(
             "ShareOfRequirement._denominator_scope_needs_an_axis should have rejected this plan"
         )
     if scope is DenominatorScope.PER_AXIS:
-        return "each divided by its own total"
+        return f"each divided by its own {own}"
     if entity is not None:
         return f"each divided by the total for {entity} in {quoted_value(step, cap=False)}"
     if narrowed_by is not None:

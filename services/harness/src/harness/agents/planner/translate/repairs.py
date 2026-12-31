@@ -334,16 +334,15 @@ _PERMITTED_REPAIRS: Mapping[CompileIssueCode, str] = {
         "state the same unit on both sides' requirements, or on neither"
     ),
     CompileIssueCode.SHARE_UNITS_DIFFER: (
-        "for one measure per unit of another, replace the share with a `quotient_of`, which "
-        "divides the two and states the result in a composed unit; for a part of its whole, "
-        "state the same unit on both sides' requirements"
+        "state the same unit on both sides' requirements; for one measure per unit of another "
+        "that shares none, as aid per person, replace the share with a `quotient_of`"
     ),
     CompileIssueCode.SHARE_PART_OUTSIDE_WHOLE: (
         "where the share is a part of its whole, make the denominator a dataset requirement "
         "stating `whole_of` with the numerator's requirement as its `part` and the side it "
         "leaves open as its `axis`, which is counted from the part's own dataset; where it "
-        "is one measure set against another that does not hold it, replace the share with a "
-        "`quotient_of`; otherwise give the denominator entities that hold every party the "
+        "is one figure set against another that does not hold it, as one donor's aid over "
+        "another's, replace the share with a `quotient_of`; otherwise give the denominator entities that hold every party the "
         "numerator names"
     ),
     CompileIssueCode.WHOLE_SUM_UNMATCHED: (

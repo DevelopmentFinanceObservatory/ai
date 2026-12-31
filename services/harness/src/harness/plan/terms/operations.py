@@ -39,8 +39,8 @@ from harness.plan.terms.records import (
     StrictModel,
     TaggedModel,
     Year,
+    check_denominator_axis,
     check_rolling_window,
-    key_phrases,
 )
 
 
@@ -324,6 +324,13 @@ class ShareOfOperation(TaggedModel):
             "total, 'pooled' divides every entity by one total summed across the population."
         ),
     )
+    denominator_axis: Annotated[KeyPhrases | None, HASHED_WHEN_SET] = Field(
+        default=None,
+        description=(
+            "The role the denominator's frame carries the entities of each `axis` under, in "
+            "order, where it is not `axis`."
+        ),
+    )
 
     @model_validator(mode="after")
     def _sides_differ(self) -> ShareOfOperation:
@@ -347,6 +354,11 @@ class ShareOfOperation(TaggedModel):
                 "denominator_scope is stated exactly when axis is: an un-keyed share has one "
                 "denominator value and the question does not arise, a keyed share must state it"
             )
+        check_denominator_axis(
+            self.axis,
+            self.denominator_axis,
+            matched=self.denominator_scope is DenominatorScope.PER_AXIS,
+        )
         return self
 
 
@@ -389,12 +401,7 @@ class QuotientOfOperation(TaggedModel):
 
     @model_validator(mode="after")
     def _denominator_axis_needs_an_axis(self) -> QuotientOfOperation:
-        paired = len(key_phrases(self.denominator_axis))
-        if paired and paired != len(key_phrases(self.axis)):
-            raise ValueError(
-                "denominator_axis names the denominator's role for the entities axis keys the "
-                "numerator by, so it is stated only with axis and names one role for each of its own"
-            )
+        check_denominator_axis(self.axis, self.denominator_axis)
         return self
 
 
