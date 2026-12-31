@@ -361,8 +361,9 @@ def _held_back(part: Mapping[str, Any], *, years_asked: bool) -> tuple[HeldBack,
     """The runs of `coverage.held_back_runs` the digest states, as v1 states its coverage's
     `held_back`: every served run, ending where the served years end inside it, and each
     left-out run the served years reach (`reaches_left_out`). Beside a closed range of years
-    the part served as asked, only the runs within that range. A run's source name is the
-    label of the part's `source` name for its node; the answer states no reported share."""
+    the part served as asked, only the runs within that range. A run that states no
+    source name takes the label of the part's `source` name for its node; the answer states no
+    reported share."""
     coverage = part.get("coverage") or {}
     first, last = coverage.get("from"), coverage.get("to")
     last = last if isinstance(last, int) else None
@@ -394,7 +395,7 @@ def _held_back(part: Mapping[str, Any], *, years_asked: bool) -> tuple[HeldBack,
                 kind="partial" if run.get("partial") else "projected",
                 served=served,
                 source=source,
-                source_name=labels.get(source),
+                source_name=run.get("source_name") or labels.get(source),
                 start_year=start,
                 end_year=end,
             )

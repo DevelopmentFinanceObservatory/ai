@@ -61,6 +61,7 @@ import pyarrow as pa
 import pyarrow.csv as pa_csv
 from common.apis import versions
 from common.apis.derive import BuildTimedOut, derivation_of
+from common.apis.held_back import held_back_runs_of
 from common.apis.move_facts import MoveFacts
 from common.apis.parsers import dataset_ref_id
 from common.materialisation.frame_name import frame_ref_for
@@ -70,6 +71,7 @@ from common.mcp.meta_keys import DIGEST_LIST_LINES_META_KEY, FRAME_REF_META_KEY
 from common.mcp.refusal import shape_mismatch_detail
 from common.mcp.warning_audience import for_model
 from common.moves.rules import FrameFacts, moves_meta
+from common.reading.held_note import held_fact_line
 from common.reading.lists import joined
 from common.reading.share_amounts import stated_amounts
 from common.reading.version_notes import listed_series, series_lines
@@ -583,9 +585,7 @@ def _digest(
         lines.append(split)
     if (source := source_line(facts)) is not None:
         lines.append(source)
-    held_back = coverage.get("held_back")
-    if isinstance(held_back, list) and held_back:
-        lines.append(f"Held back from the frame: {joined([str(run) for run in held_back])}.")
+    lines.extend(_held_lines(coverage))
     if (left_out := _left_out_line(facts)) is not None:
         lines.append(left_out)
     lines.extend(budgeted.other)
@@ -594,6 +594,18 @@ def _digest(
     return GetDataDigest(
         text=SECTION_BREAK.join(lines), list_lines=series_runs(lines, series_at, series)
     )
+
+
+def _held_lines(coverage: Mapping[str, Any]) -> list[str]:
+    """One line for each run of partial or projected years (`held_fact_line`), then the other
+    counts of `held_back`, which states the runs first and in words of its own."""
+    runs = coverage.get("held_back_runs")
+    stated = coverage.get("held_back")
+    others = (stated if isinstance(stated, list) else [])[len(runs) if runs else 0 :]
+    lines = [held_fact_line(run) for run in held_back_runs_of(coverage)]
+    if others:
+        lines.append(f"Held back from the frame: {joined([str(each) for each in others])}.")
+    return lines
 
 
 def _coverage_line(coverage: Mapping[str, Any]) -> str | None:

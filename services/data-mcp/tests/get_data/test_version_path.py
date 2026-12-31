@@ -1233,7 +1233,27 @@ async def test_a_version_digest_states_the_series_source_and_warnings_its_facts_
             "to": 2023,
             "series": 2,
             "rows": 2,
-            "held_back": ["2024 (projected)"],
+            "held_back": [
+                "2023 (partial, served)",
+                "2024 (projected)",
+                "2015 to 2021 (latest year of 4 series)",
+            ],
+            "held_back_runs": [
+                {
+                    "start_year": 2023,
+                    "end_year": 2023,
+                    "partial": True,
+                    "served": True,
+                    "source": "dfo/dac2a",
+                },
+                {
+                    "start_year": 2024,
+                    "end_year": 2024,
+                    "partial": False,
+                    "served": False,
+                    "source": "dfo/ids",
+                },
+            ],
         },
         warnings=[
             {"code": "coverage_below_scope", "severity": "warn", "detail": "Two years are thin."},
@@ -1257,7 +1277,9 @@ async def test_a_version_digest_states_the_series_source_and_warnings_its_facts_
     assert "(2015)" in series[0] and "(2023)" in series[0]
     assert lines[5:] == [
         "Source: OECD DAC2a.",
-        "Held back from the frame: 2024 (projected).",
+        "held: 2023 partial, served",
+        "held: 2024 projected, left out",
+        "Held back from the frame: 2015 to 2021 (latest year of 4 series).",
         "Left out of the frame: 1 group total (DAC donors).",
         "The measure matched loosely.",
     ]
