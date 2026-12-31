@@ -61,8 +61,7 @@
     "day": 1000
    },
    "component_writes": {
-    "day": 500,
-    "mcp_without_token_day": 50
+    "day": 500
    },
    "largest_build": {
     "rows": 300000,
@@ -22573,6 +22572,103 @@
         }
        }
       }
+     },
+     "catalogue": {
+      "type": "object",
+      "description": "What search holds, and questions to ask it. Left out where the deployment serves no search, or has no catalogue loaded.",
+      "required": [
+       "version",
+       "counts",
+       "examples"
+      ],
+      "properties": {
+       "version": {
+        "type": "string",
+        "description": "The published catalogue the counts and examples come from."
+       },
+       "counts": {
+        "type": "object",
+        "required": [
+         "indicators",
+         "datasets",
+         "publishers",
+         "countries",
+         "donors",
+         "recipients"
+        ],
+        "properties": {
+         "indicators": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "The statistical variables search can serve."
+         },
+         "datasets": {
+          "type": "integer",
+          "minimum": 0
+         },
+         "publishers": {
+          "type": "integer",
+          "minimum": 0
+         },
+         "countries": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "The countries with data."
+         },
+         "donors": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "The donors with aid data. A total of several donors is not counted."
+         },
+         "recipients": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "The recipients with aid data. A total of several recipients is not counted."
+         },
+         "aid_years": {
+          "type": "object",
+          "description": "The first and last year with aid data. Left out when there is none.",
+          "required": [
+           "from",
+           "to"
+          ],
+          "properties": {
+           "from": {
+            "type": "integer"
+           },
+           "to": {
+            "type": "integer"
+           }
+          },
+          "additionalProperties": false
+         }
+        },
+        "additionalProperties": false
+       },
+       "examples": {
+        "type": "array",
+        "description": "Questions that have an answer, each about one country.",
+        "items": {
+         "type": "object",
+         "required": [
+          "question",
+          "place"
+         ],
+         "properties": {
+          "question": {
+           "type": "string",
+           "description": "The words to send to POST /v2/search/resolve."
+          },
+          "place": {
+           "type": "string",
+           "description": "The country the question is about."
+          }
+         },
+         "additionalProperties": false
+        }
+       }
+      },
+      "additionalProperties": false
      },
      "deprecations": {
       "type": "array",
