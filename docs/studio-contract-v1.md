@@ -826,7 +826,7 @@ After the user answers a unit question, the plan card states the unit in one row
 
 ## Erasing conversations
 
-`POST /api/studio/erase` erases every stored copy of the conversations it names, for good. The website's server sends it for a conversation whose account or whose saved copy was deleted. The website's proxy forwards no browser call to it, since the bearer token is shared by every user.
+`POST /api/studio/erase` erases every copy the harness stores of the conversations it names, for good. The website's server sends it for a conversation whose account or whose saved copy was deleted. The website's proxy forwards no browser call to it, since the bearer token is shared by every user.
 
 ```json
 {
@@ -837,7 +837,9 @@ After the user answers a unit question, the plan card states the unit in one row
 }
 ```
 
-A request names 1 to 100 conversations. The answer is `{"dry_run", "erased", "absent", "busy"}`, each conversation in one of the three lists: `erased`, `absent` when nothing is stored under the id, or `busy` when a turn is running, which leaves the conversation whole for a later request. With `dry_run` true nothing is erased, and `erased` lists what a request would erase. Repeating a request is safe. Traces in Langfuse are not touched.
+A request names 1 to 100 conversations. The answer is `{"dry_run", "erased", "absent", "busy"}`, each conversation in one of the three lists: `erased`, `absent` when nothing is stored under the id, or `busy` when a turn is running, which leaves the conversation whole for a later request. With `dry_run` true nothing is erased, and `erased` lists what a request would erase. Repeating a request is safe. A server with no `STUDIO_API_TOKEN` refuses with 403.
+
+The conversation's cards stay in dfo-apis, where a share or a page can still show them, and so do its traces in Langfuse.
 
 ## A Stop that names its turn, and a stored card's unit and slot
 

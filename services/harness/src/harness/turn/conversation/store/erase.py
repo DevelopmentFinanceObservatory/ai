@@ -22,13 +22,19 @@ class Erasure(StrEnum):
 
 # The tables that name a conversation with no foreign key to it, so the delete of its
 # row leaves them. A maintenance job can drop each one (`plan_rewrite --drop-backup`,
-# `adk_archive drop-archive`).
-_BY_KEY = (BACKUP_TABLE, CONVERSATIONS_TABLE, MAP_TABLE)
-# ADK kept a session for the conversation and one for each turn, `<id>#t<turn>`.
-_ADK_SESSION = "({0} = :id OR starts_with({0}, :id || '#t'))"
+# `adk_archive drop-archive`). The record tables come in the order their other writers
+# lock them (`plan_rewrite._RECORD_TABLES`), so waits cannot cross.
+_RECORDS = (CONVERSATIONS_TABLE, MAP_TABLE, BACKUP_TABLE)
+_SESSIONS = f"{PREFIX}sessions"
+# ADK kept a session for the conversation and one for each turn, `<id>#t<turn>`. Events
+# are found through their session, on the index of their foreign key.
+_OF_CONVERSATION = "(s.id = :id OR starts_with(s.id, :id || '#t'))"
 _ARCHIVED = {
-    f"{PREFIX}events": _ADK_SESSION.format("session_id"),
-    f"{PREFIX}sessions": _ADK_SESSION.format("id"),
+    f"{PREFIX}events": (
+        f"(app_name, user_id, session_id) IN (SELECT s.app_name, s.user_id, s.id "
+        f"FROM {_SESSIONS} s WHERE {_OF_CONVERSATION})"
+    ),
+    _SESSIONS: _OF_CONVERSATION,
     f"{PREFIX}adk_ledger_imports": "conversation_id = :id",
 }
 
@@ -60,23 +66,23 @@ async def erase_rows(
             text(
                 "SELECT name FROM unnest(CAST(:names AS text[])) name WHERE to_regclass(name) IS NOT NULL"
             ),
-            {"names": [*_BY_KEY, *_ARCHIVED]},
+            {"names": [*_RECORDS, *_ARCHIVED]},
         )
     )
     keys = [row.id for row in held]
     targets: list[tuple[str, str, dict[str, Any]]] = [
         *((table, where, {"id": conversation_id}) for table, where in _ARCHIVED.items()),
-        *((table, "conversation = ANY(:keys)", {"keys": keys}) for table in _BY_KEY if keys),
+        *((table, "conversation = ANY(:keys)", {"keys": keys}) for table in _RECORDS if keys),
     ]
     found = bool(keys)
     for table, where, values in targets:
         if table not in present:
             continue
         if dry_run:
-            query = f"SELECT EXISTS (SELECT FROM {table} WHERE {where})"
+            query = f"SELECT EXISTS (SELECT FROM {table} s WHERE {where})"
             found = bool(await conn.scalar(text(query), values)) or found
         else:
-            deleted = await conn.execute(text(f"DELETE FROM {table} WHERE {where}"), values)
+            deleted = await conn.execute(text(f"DELETE FROM {table} s WHERE {where}"), values)
             found = deleted.rowcount > 0 or found
     if keys and not dry_run:
         await conn.execute(text("DELETE FROM conversations WHERE id = ANY(:keys)"), {"keys": keys})

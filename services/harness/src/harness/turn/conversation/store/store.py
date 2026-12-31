@@ -1944,7 +1944,8 @@ class StudioStore:
                 outcome = await erase_rows(
                     conn, conversation_id, time_sql=self._time_sql, dry_run=dry_run
                 )
-            if not dry_run and outcome is not Erasure.BUSY:
+            # With no entry at the start, one found here is a later request's own.
+            if entry is not None and not dry_run and outcome is not Erasure.BUSY:
                 self.evict(principal, conversation_id)
         return outcome
 

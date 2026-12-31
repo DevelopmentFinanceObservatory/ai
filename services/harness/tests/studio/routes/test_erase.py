@@ -9,6 +9,7 @@ import httpx2
 import pytest
 from harness.db.adk_archive import PREFIX
 from harness.db.plan_rewrite import BACKUP_TABLE, CONVERSATIONS_TABLE, MAP_TABLE
+from harness.settings import Settings
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 from testkit.harness.scripted_tools import CannedSearch, plan_call, search_call
@@ -19,6 +20,7 @@ from ...support.studio.studio_resume import DEADLINE_S, post_then_leave
 
 GONE = "conv-gone"
 KEPT = "conv-kept"
+SETTINGS = Settings(studio_api_token="test-token")
 
 
 async def _erase(client: httpx2.AsyncClient, *ids: str, **body: Any) -> dict[str, Any]:
@@ -113,6 +115,7 @@ async def test_an_erased_conversation_is_in_no_table(archived_engine: AsyncEngin
         plan_call("okapi"),
         resolver=CannedSearch({}, {}),
         engine=engine,
+        settings=SETTINGS,
     )
     async with studio_client(app) as client:
         for conversation_id, words in ((GONE, "zebra"), (KEPT, "okapi")):
@@ -153,9 +156,11 @@ async def test_a_running_turn_keeps_its_conversation_until_it_ends(pg_engine: As
             entered.set()
             return await asyncio.Future()
 
-    app, _ = orchestrator_app(search_call("zebra"), resolver=Hanging(), engine=pg_engine)
+    app, _ = orchestrator_app(
+        search_call("zebra"), resolver=Hanging(), engine=pg_engine, settings=SETTINGS
+    )
     # A second instance, which holds no lock of the conversation and reads its lease.
-    other, _ = orchestrator_app(engine=pg_engine)
+    other, _ = orchestrator_app(engine=pg_engine, settings=SETTINGS)
     leave = asyncio.Event()
     posting = asyncio.ensure_future(
         post_then_leave(app, "/api/studio/turn", turn_body("zebra", conversation_id=GONE), leave)
@@ -176,11 +181,18 @@ async def test_a_running_turn_keeps_its_conversation_until_it_ends(pg_engine: As
     assert ended["erased"] == [GONE]
 
 
-async def test_an_erase_without_the_token_is_refused(pg_engine: AsyncEngine) -> None:
-    app, _ = orchestrator_app(engine=pg_engine)
+@pytest.mark.parametrize(
+    ("token", "headers", "status"), [("test-token", {}, 401), (None, AUTH, 403)]
+)
+async def test_an_erase_needs_a_token_the_server_checks(
+    pg_engine: AsyncEngine, token: str | None, headers: dict[str, str], status: int
+) -> None:
+    settings = SETTINGS.model_copy(update={"studio_api_token": token})
+    app, _ = orchestrator_app(engine=pg_engine, settings=settings)
     async with studio_client(app) as client:
         response = await client.post(
             "/api/studio/erase",
             json={"kind": "conversations.erase", "schema_version": 1, "conversation_ids": [GONE]},
+            headers=headers,
         )
-    assert response.status_code == 401
+    assert response.status_code == status

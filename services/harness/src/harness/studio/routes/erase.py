@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 from types import FunctionType
 
-from fastapi import Header
+from fastapi import Header, HTTPException
 
 from harness.settings import Settings
 from harness.studio.auth import principal_for
@@ -23,8 +23,11 @@ def build_erase(studio: StudioRunner, *, settings: Settings) -> FunctionType:
         body: EraseRequest, authorization: str | None = Header(default=None)
     ) -> EraseResult:
         """Erase each conversation `body` names, each in its own transaction, so a request
-        that fails part way is sent again whole."""
+        that fails part way is sent again whole. A server with no `STUDIO_API_TOKEN`
+        admits any bearer, so it refuses to erase."""
         principal = principal_for(authorization, settings=settings)
+        if settings.studio_api_token is None:
+            raise HTTPException(status_code=403, detail="set STUDIO_API_TOKEN to erase")
         found: dict[Erasure, list[str]] = {outcome: [] for outcome in Erasure}
         for conversation_id in dict.fromkeys(body.conversation_ids):
             outcome = await studio.store.erase(principal, conversation_id, dry_run=body.dry_run)
