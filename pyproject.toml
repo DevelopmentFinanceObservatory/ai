@@ -386,7 +386,7 @@ containers = ["harness.studio.routes"]
 exhaustive = true
 layers = [
     "router",
-    "turn | interrupt | resume | cancel | composition",
+    "turn | interrupt | resume | cancel | composition | erase",
     "segment | approvals | reads",
     "claim",
 ]
