@@ -101,11 +101,7 @@ type Refine = Callable[[Arguments, ToolRefusal], ToolRefusal]
 
 _FRAME_ARGUMENTS = ("frame_ref", "right_frame_ref", "denominator_frame_ref")
 
-_PLACE_LEVEL_DESCRIPTION = (
-    "Keep only the places at this level before the call, such as Country. A frame "
-    "get_data returns, or one made from it, refuses this: filter it with a category_match that "
-    "names the places to keep."
-)
+_PLACE_LEVEL_DESCRIPTION = "Keep only the places at this level before the call, such as Country."
 # `share_of` filters its denominator too.
 _SHARE_PLACE_LEVEL_DESCRIPTION = (
     f"{_PLACE_LEVEL_DESCRIPTION} The denominator is filtered too, so a denominator bound to a "

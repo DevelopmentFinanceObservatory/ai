@@ -299,7 +299,7 @@ async def _assert_chart_repeat_window(*, native: bool) -> None:
         assert ("24 hours" in text) is native
     hints = {name: tool.annotations.idempotent_hint for name, tool in tools.items()}
     assert (hints["chart"], hints["run_steps"]) == (not native, not native)
-    assert hints["get_data"] is True
+    assert hints["get_data"] is None
 
 
 def test_the_description_fits_a_digest_and_heads_skill_md(bundle: SkillBundle) -> None:
