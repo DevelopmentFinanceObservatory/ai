@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from typing import Any, override
 
 from analysis_mcp.server import PUBLIC_SHAPES as ANALYSIS_PUBLIC_SHAPES
-from common.apis.errors import LiveApisError
+from common.apis.errors import LiveApisError, LiveApisNotConfigured
 from common.materialisation.records.record_lookup import record_lookup_client
 from common.mcp.echoed_text import truncate_value
 from common.mcp.frame_line import frame_line
@@ -198,7 +198,7 @@ async def import_bare_specs(name: str, arguments: Mapping[str, Any]) -> dict[str
     imports it to (`v2_dataset_id`), every other argument as sent.
 
     A version 1 id fresh from `search` names a definition data-mcp's definition store
-    holds, and dfo-apis' `/v2` route 5 imports it (`{"import": definition}`), so the
+    holds, and dfo-apis imports it (`{"import": definition}`), so the
     call runs on the `/v2` dataset. An id the store does not hold, a `/v2` dataset id
     among them, passes as sent. Returns the refusal, in `name`'s name, of the first id
     that cannot be imported in place of the arguments. Studio goes through `get_data`,
@@ -221,13 +221,13 @@ _STORE_READ_LIMIT_S = 2.0
 # How long a caller waits before retrying an import dfo-apis did not answer.
 _IMPORT_RETRY_AFTER_S = 2.0
 # The `/v2` dataset each version 1 id this process imported moved to, oldest first.
-# Route 5 answers an id it imported before with the same dataset.
+# dfo-apis answers an id it imported before with the same dataset.
 _IMPORTED_LIMIT = 10_000
 _imported: dict[str, str] = {}
 
 
 async def v2_dataset_id(spec_id: str, *, tool: str) -> str | ToolResult:
-    """The id tool `tool` reads `spec_id` under: the `/v2` dataset dfo-apis' route 5
+    """The id tool `tool` reads `spec_id` under: the `/v2` dataset dfo-apis
     imports it to when data-mcp's definition store holds it as a version 1 definition,
     else `spec_id` itself, logged when the store could not answer.
 
@@ -247,15 +247,19 @@ async def v2_dataset_id(spec_id: str, *, tool: str) -> str | ToolResult:
         return _import_unavailable(tool, detail=None)
     try:
         dataset = await client.import_dataset(definition=definition)
-    except LiveApisError as exc:
+    except (LiveApisError, LiveApisNotConfigured) as exc:
         logger.warning("dfo-apis did not import %s: %r", spec_id, exc)
-        if importer_refused(exc):
+        if isinstance(exc, LiveApisNotConfigured):
+            code = None
+        elif importer_refused(exc):
             return to_tool_result(
                 ToolRefusal.spec_not_registered(
                     tool=tool, spec_id=spec_id, upstream_code=exc.code, detail=exc.detail
                 )
             )
-        return _import_unavailable(tool, detail=exc.code)
+        else:
+            code = exc.code
+        return _import_unavailable(tool, detail=code)
     dataset_id = str(dataset["id"])
     _imported[spec_id] = dataset_id
     while len(_imported) > _IMPORTED_LIMIT:

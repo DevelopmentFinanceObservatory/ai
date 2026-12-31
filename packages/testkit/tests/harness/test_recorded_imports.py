@@ -1,4 +1,4 @@
-"""The recorded route 5 imports cover every version 1 definition the repo's JSON fixtures hold.
+"""The recorded imports cover every version 1 definition the repo's JSON fixtures hold.
 
 `testkit.harness.data_mcp_definitions.SearchStub` answers `{"import": definition}` from
 `imports.json` (`recorded_import`), which dfo-apis' consumer fixtures project for the files

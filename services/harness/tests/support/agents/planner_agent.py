@@ -78,7 +78,12 @@ from harness.turn.slots.units import (
 )
 from harness.turn.store import AgentRecord
 from harness.wire.units import UnitChoice
-from testkit.harness.data_mcp_definitions import StubDataset, serving_apis
+from testkit.harness.data_mcp_definitions import (
+    IMPORT_PATH,
+    IMPORT_PRINCIPAL,
+    StubDataset,
+    serving_apis,
+)
 
 from ..pipeline.converted_blocks import open_axis
 from .basis_alignment import (
@@ -1008,10 +1013,13 @@ def import_shown(ctx: _FakeToolContext, edits: Route5Edits) -> dict[str, str]:
 
 
 def import_dataset(edits: Route5Edits, block: Mapping[str, Any]) -> str:
-    """Post route 5's import of `block`'s version 1 definition to `edits`, answered from
+    """Post the import of `block`'s version 1 definition to `edits`, answered from
     dfo-apis' recorded imports: the id of the dataset it imports to, which `edits` holds."""
     request = httpx2.Request(
-        "POST", "/v2/datasets", json={"import": block["definition"]["identity"]}
+        "POST",
+        IMPORT_PATH,
+        headers={"x-dfo-principal": IMPORT_PRINCIPAL},
+        json={"import": block["definition"]["identity"]},
     )
     response = asyncio.run(edits.search(request))
     assert response.status_code in (200, 201), response.json()

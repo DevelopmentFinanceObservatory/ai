@@ -354,11 +354,11 @@ async def resolve_seed(surface: ToolSurface, taken: TakenSeed) -> SeedAnswer:
 
 
 async def _imported_id(seed: HeldSeed) -> str:
-    """The id of the `/v2` dataset route 5 imports the version 1 seed `seed` to.
+    """The id of the `/v2` dataset dfo-apis imports the version 1 seed `seed` to.
 
     Raises:
         DefinitionNotResolvedError: Retryable where the import failed for a reason a
-            later ask can mend; not where route 5's importer refused the definition.
+            later ask can mend; not where its importer refused the definition.
     """
     assert seed.version_1 is not None
     link = await import_definition(seed.version_1.spec_id, seed.version_1.identity)

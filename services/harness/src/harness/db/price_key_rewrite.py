@@ -94,7 +94,7 @@ nothing is left over, conversions with refusals included, 1 when a conversation 
 refused or errs, or the database refused, 3 when only `busy` or `transient` conversations
 remain, or when an apply over every conversation counts any the database holds unstamped
 at its end (`unconverted` in the summary), 2 on a usage error or with no database
-configured.
+or no `LIVE_REFRESH_PRINCIPAL` configured, which dfo-apis asks of every import.
 
 The key `new_key` gives is the harness's own (`NEW_KEY_FUNCTION`), read by name
 in `wired_new_key` alone, and so is the conversion (`CONVERT_FUNCTION`,
@@ -1409,7 +1409,17 @@ def main(argv: Sequence[str] | None = None) -> int:
     convert = wired_convert(arguments.at_once)
 
     async def work(engine: AsyncEngine) -> int:
-        install_record_lookup(base_url=Settings().dfo_apis_url, names_frames=True, for_job=True)
+        settings = Settings()
+        if settings.live_refresh_principal is None:
+            # Without it every version 1 dataset would stay unconverted.
+            print(f"{TARGETS_NAME}: set LIVE_REFRESH_PRINCIPAL", file=sys.stderr)
+            return 2
+        install_record_lookup(
+            base_url=settings.dfo_apis_url,
+            names_frames=True,
+            live_refresh_principal=settings.live_refresh_principal,
+            for_job=True,
+        )
         try:
             return await run(
                 engine,
