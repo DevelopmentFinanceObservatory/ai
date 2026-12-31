@@ -254,6 +254,19 @@ def test_a_quotient_of_states_a_denominator_axis_only_with_an_axis() -> None:
         )
 
 
+def test_a_share_of_one_total_states_no_denominator_axis() -> None:
+    with pytest.raises(ValidationError, match="denominator_axis"):
+        ShareOfOperation(
+            id="share",
+            requirement_id="share",
+            numerator=Side(input="debt"),
+            denominator=Side(input="gdp"),
+            axis="recipient",
+            denominator_scope=DenominatorScope.POOLED,
+            denominator_axis="country",
+        )
+
+
 def test_a_join_sides_must_differ() -> None:
     with pytest.raises(ValidationError, match="left and right must differ"):
         JoinOperation(id="joined", requirement_id="joined", left="debt", right="debt")
@@ -491,6 +504,9 @@ def test_mismatches_checks_a_share_ofs_sides() -> None:
         update={"denominator": Side(input="debt", entity="Kenya")}
     )
     assert mismatches(requirement, wrong_denominator, SATISFIED_BY) == ["denominator"]
+
+    of_another_place = matching.model_copy(update={"denominator_axis": "country"})
+    assert mismatches(requirement, of_another_place, SATISFIED_BY) == ["denominator_axis"]
 
 
 @pytest.mark.parametrize(

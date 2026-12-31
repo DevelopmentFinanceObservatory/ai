@@ -94,6 +94,7 @@ from harness.plan.terms.records import (
     TaggedModel,
     TitlelessEnum,
     Year,
+    check_denominator_axis,
     check_rolling_window,
     key_phrases,
 )
@@ -820,6 +821,9 @@ class ShareOfRequirement(_ProviderAligned):
     denominator_scope: DenominatorScope | None = Field(
         default=None,
     )
+    # The denominator's name for each of those dimensions, in order, where it is not `axis`, as
+    # `country` for the `recipient` of aid over GDP.
+    denominator_axis: Annotated[KeyPhrases | None, HASHED_WHEN_SET] = None
     # The parties the denominator's whole totals across, as donor for the United States' share of
     # ODA to Kenya; empty for a share by measure, as health ODA within all ODA to Kenya. Unset
     # states nothing, which admission refuses where the ask it answers totals across no party
@@ -853,6 +857,11 @@ class ShareOfRequirement(_ProviderAligned):
                 "denominator_scope is stated exactly when axis is: an un-keyed share has one "
                 "denominator value and the question does not arise, a keyed share must state it"
             )
+        check_denominator_axis(
+            self.axis,
+            self.denominator_axis,
+            matched=self.denominator_scope is DenominatorScope.PER_AXIS,
+        )
         return self
 
 
@@ -894,12 +903,7 @@ class QuotientRequirement(_ProviderAligned):
 
     @model_validator(mode="after")
     def _denominator_axis_needs_an_axis(self) -> QuotientRequirement:
-        paired = len(key_phrases(self.denominator_axis))
-        if paired and paired != len(key_phrases(self.axis)):
-            raise ValueError(
-                "denominator_axis names the denominator's role for the entities axis keys the "
-                "numerator by, so it is stated only with axis and names one role for each of its own"
-            )
+        check_denominator_axis(self.axis, self.denominator_axis)
         return self
 
 
@@ -2966,7 +2970,9 @@ def share_of_shape(
         requirement.denominator,
         denominator_shape,
         requirements_by_id,
-        keyed=key_phrases(requirement.axis) if keys_denominator else (),
+        keyed=key_phrases(requirement.denominator_axis or requirement.axis)
+        if keys_denominator
+        else (),
         one_figure=one_figure,
     )
     if requirement.pools_its_own_axis:
@@ -2991,6 +2997,7 @@ def share_of_shape(
         ShapeVerb.SHARE_OF,
         numerator_shape,
         axis=requirement.axis,
+        denominator_axis=requirement.denominator_axis,
         scope=requirement.denominator_scope,
         other=denominator_shape,
         entity=requirement.numerator.entity,
