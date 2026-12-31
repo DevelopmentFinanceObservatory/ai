@@ -1,5 +1,6 @@
-"""What a reader of a `/v2` version is told of it, whichever tool read it: a side its dataset
-leaves unstated, data that moved since it was read, and one line for each of its series."""
+"""What a reader of a `/v2` version is told of it, whichever tool read it: its short name and full
+description, a side its dataset leaves unstated, data that moved since it was read, and one line for
+each of its series."""
 
 from __future__ import annotations
 
@@ -13,6 +14,17 @@ from common.reading.share_amounts import ShareAmounts
 type Points = tuple[SeriesPoint, SeriesPoint, SeriesPoint, SeriesPoint]
 
 _NO_UNIT = UnitReading(kind="none", label="")
+
+
+def version_heading(facts: Mapping[str, Any]) -> list[str]:
+    """The short `title` of a version, then the `sentence` that tells it from every other one. One
+    that says no more than the other is left out, and a version can state neither."""
+    title, sentence = (
+        text if isinstance(text := facts.get(name), str) else "" for name in ("title", "sentence")
+    )
+    if title == sentence.removesuffix("."):
+        title = ""
+    return [text for text in (title, sentence) if text]
 
 
 def unstated_side_note(
