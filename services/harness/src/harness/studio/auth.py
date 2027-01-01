@@ -3,7 +3,7 @@
 The bearer token is opaque: presence is required on every studio request,
 and when the `STUDIO_API_TOKEN` setting is set the token must equal it (the
 dev-time shared secret). `principal_for` is the only place a token is read,
-so a stronger check (JWT validation) replaces it without touching a route.
+so a stronger check of the calling service replaces it without touching a route.
 
 The returned principal is a stable derivation of the token, which must not be
 stored itself. A conversation is stored under the principal that created it
@@ -59,8 +59,9 @@ async def conversation_principal(
 ) -> str:
     """Admit the request (`principal_for`) and name the principal `conversation_id` is
     stored under, or the request's own for one not stored yet. `STUDIO_API_TOKEN` is one
-    service's secret, so a request it admits may open any conversation by its id. With
-    none set, each bearer opens only its own."""
+    service's secret and names no reader, so a request it admits may open any
+    conversation by its id. A token that named a reader would have to be checked against
+    the stored principal here. With none set, each bearer opens only its own."""
     principal = principal_for(authorization, settings=settings)
     if settings.studio_api_token is None:
         return principal

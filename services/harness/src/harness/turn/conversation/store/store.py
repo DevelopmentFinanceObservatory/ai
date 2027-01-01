@@ -487,13 +487,16 @@ class StudioStore:
 
     async def stored_principal(self, conversation_id: str) -> str | None:
         """The principal `conversation_id` is stored under, None when it is not stored.
-        An id stored under two, by a turn sent after the first was hidden by a new
-        token, is the later one's: the client went on with that conversation."""
+        An image that looks for the current token's principal alone can have stored an
+        id twice. The row with the latest turn is then the one the client went on with,
+        and a row a refused claim left with no turn comes last."""
         async with self._engine.connect() as conn:
             return await conn.scalar(
                 text(
-                    "SELECT principal FROM conversations WHERE conversation_id = :id "
-                    "ORDER BY id DESC LIMIT 1"
+                    "SELECT principal FROM conversations c WHERE conversation_id = :id ORDER BY "
+                    "(SELECT max(id) FROM turn_cursors WHERE conversation = c.id) DESC NULLS LAST, "
+                    "EXISTS (SELECT FROM conversation_turns WHERE conversation = c.id) DESC, "
+                    "id DESC LIMIT 1"
                 ),
                 {"id": conversation_id},
             )

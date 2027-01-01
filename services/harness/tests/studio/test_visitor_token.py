@@ -9,6 +9,7 @@ import logging
 import time
 from types import SimpleNamespace
 from typing import cast
+from unittest.mock import AsyncMock
 
 import harness.studio.routes.turn as turn_route
 import httpx2
@@ -35,6 +36,10 @@ from presentation_mcp.settings import Settings as PresentationSettings
 from pydantic import SecretStr
 from testkit.stub_transport import StubTransport
 from testkit.v2_contract import component
+
+
+def _no_conversation() -> SimpleNamespace:
+    return SimpleNamespace(stored_principal=AsyncMock(return_value=None))
 
 
 def _created() -> httpx2.Response:
@@ -94,7 +99,7 @@ async def test_studio_keeps_a_visitor_token_only_on_v2_with_time_left(
 
     monkeypatch.setattr(turn_route, "acquire_or_conflict", probe)
     settings = Settings(studio_api_token="internal" if enforced else None)
-    studio = cast("StudioRunner", SimpleNamespace(store=object()))
+    studio = cast("StudioRunner", SimpleNamespace(store=_no_conversation()))
     app = FastAPI()
     app.include_router(create_studio_router(studio, settings=settings))
     token = _token(ttl, tier)
@@ -219,7 +224,7 @@ async def test_studio_component_uses_address_only_for_a_visitor_with_no_sign_in(
 
     monkeypatch.setattr(turn_route, "acquire_or_conflict", probe)
     settings = Settings(studio_api_token="internal" if enforced else None)
-    studio = cast("StudioRunner", SimpleNamespace(store=object()))
+    studio = cast("StudioRunner", SimpleNamespace(store=_no_conversation()))
     app = FastAPI()
     app.include_router(create_studio_router(studio, settings=settings))
     headers = [

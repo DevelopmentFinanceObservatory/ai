@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
+import pytest
 from harness.settings import Settings
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
@@ -73,12 +74,23 @@ async def test_a_new_token_opens_what_the_old_one_stored(pg_engine: AsyncEngine)
     assert await _rows(pg_engine) == [OLD]
 
 
-async def test_an_id_stored_under_two_principals_opens_the_later(pg_engine: AsyncEngine) -> None:
-    """As an image that looks for the new token's principal alone leaves it."""
-    async with studio_client(_app(pg_engine)) as client:
+@pytest.mark.parametrize(
+    ("current_has_turn", "opened"),
+    [(True, "second"), (False, "first")],
+    ids=["a_later_turn", "a_refused_claim"],
+)
+async def test_an_id_stored_twice_opens_where_the_client_went_on(
+    pg_engine: AsyncEngine, current_has_turn: bool, opened: str
+) -> None:
+    """An image that looks for the current token's principal alone stores the id again."""
+    app = _app(pg_engine)
+    async with studio_client(app) as client:
         await stream(client, "/api/studio/turn", turn_body("first"))
         await _store_under_old_token(pg_engine)
-        await stream(client, "/api/studio/turn", turn_body("second", conversation_id="later"))
+        if current_has_turn:
+            await stream(client, "/api/studio/turn", turn_body("second", conversation_id="later"))
+        else:
+            await app.state.studio.store.create("u_current", "later")
         async with pg_engine.begin() as conn:
             await conn.execute(
                 text("UPDATE conversations SET conversation_id = :id WHERE principal != :old"),
@@ -102,7 +114,7 @@ async def test_an_id_stored_under_two_principals_opens_the_later(pg_engine: Asyn
         )
 
     assert len(stored) == 2
-    assert [turn["user_message"] for turn in read.json()["closed_since"]] == ["second"]
+    assert [turn["user_message"] for turn in read.json()["closed_since"]] == [opened]
     assert erased.json()["erased"] == [CONVERSATION]
     assert await _rows(pg_engine) == []
 
