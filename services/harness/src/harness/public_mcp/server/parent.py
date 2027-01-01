@@ -35,7 +35,8 @@ adds it outermost first:
 - `InFlightLimit` refuses a tool call whose slots do not fit beside the calls already
   running on this instance, and a resource read or resource listing while
   `Settings.combined_mcp_max_in_flight` calls run.
-- `ToolCallRateLimit` draws each tool call's tokens from one token bucket.
+- `ToolCallRateLimit` draws each tool call's tokens from one token bucket, of which one
+  named caller gets at most half.
 - `CallLimit` cancels a tool call or resource read still running at
   `EXTERNAL_CALL_LIMIT_S`, 45 s, and a resource listing, which reads the
   skill catalogue upstream (`data_mcp.skills.resources`), at

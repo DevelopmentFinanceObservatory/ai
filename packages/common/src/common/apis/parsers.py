@@ -160,20 +160,6 @@ def _with_definition(response: httpx2.Response, dataset: dict[str, Any]) -> dict
     return dataset
 
 
-_BASE_FIELDS = {
-    "id": str,
-    "kind": str,
-    "links": dict,
-    "as_input": dict,
-    "sentence": str,
-    "checked_at": str,
-    "expires_at": str,
-    "whole": dict,
-    "variables": int,
-    "latest_version": (dict, type(None)),
-}
-
-
 def rolling_definition(response: httpx2.Response) -> dict[str, Any] | None:
     """Only a registered base can be known to be fixed without its public definition."""
     dataset = json_object(response, "dataset")
@@ -186,14 +172,6 @@ def rolling_definition(response: httpx2.Response) -> dict[str, Any] | None:
     if (
         dataset.get("kind") != "base"
         or not DATASET_ID.fullmatch(dataset_id)
-        or any(
-            key not in _BASE_FIELDS or not isinstance(value, _BASE_FIELDS[key])
-            for key, value in dataset.items()
-        )
-        or (
-            "variables" in dataset
-            and (type(dataset["variables"]) is not int or dataset["variables"] < 0)
-        )
         or not isinstance(links, dict)
         or links.get("versions") != f"/v2/datasets/{dataset_id}/versions"
         or "latest_version" not in dataset

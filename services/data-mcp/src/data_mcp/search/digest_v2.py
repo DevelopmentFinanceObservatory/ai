@@ -130,11 +130,9 @@ _ENTITY_KINDS = frozenset({"provider", "recipient", "place"})
 _SIDES = {"provider": "origin", "recipient": "destination"}
 # The role word an ambiguous entity prints under: the preposition the ask puts before the end.
 _ROLE_WORDS = {"provider": "from", "recipient": "to"}
-# Warnings v2 adds for v1 members the digest prints elsewhere: the confidence grade, the
-# axis that varies by series, and the members of a group.
-_NOT_LISTED = frozenset(
-    {_LOOSE_MATCH, "unit_per_series", "members_left_out", "group_total_differs"}
-)
+# Warnings the digest prints in words of its own: the confidence grade, and the axis that
+# varies by series.
+_NOT_LISTED = frozenset({_LOOSE_MATCH, "unit_per_series"})
 
 
 def collect_v2(

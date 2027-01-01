@@ -1233,6 +1233,22 @@ async def _version_digest(facts: dict[str, Any]) -> tuple[str, dict[str, Any]]:
     return text_of(result), dict(result.meta or {})
 
 
+async def test_a_stored_change_has_no_percentage(
+    frame_store: InMemoryMaterialisationStore,
+) -> None:
+    """The values can be differences themselves, whose relative change misreads."""
+    facts = _facts(
+        series=[_series(place, "US dollars", 1e7, -5e6) for place in ("Kenya", "Uganda")]
+    )
+
+    text, _ = await _version_digest(
+        {**facts, "unit": {"ref": "CurrencyUSD", "label": "US dollars"}}
+    )
+
+    assert "change -US$15.00 million" in text
+    assert "%" not in text
+
+
 async def test_a_version_digest_gives_the_title_after_the_sentence(
     frame_store: InMemoryMaterialisationStore,
 ) -> None:

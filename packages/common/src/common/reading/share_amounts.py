@@ -84,7 +84,7 @@ def stated_amounts(facts: Mapping[str, Any]) -> ShareAmounts | None:
         for row in preview
     )
     count = (facts.get("coverage") or {}).get("rows")
-    return ShareAmounts(unit=_unit(facts[_AMOUNTS_UNIT]), rows=rows, whole=count == len(rows))
+    return ShareAmounts(unit=stated_unit(facts[_AMOUNTS_UNIT]), rows=rows, whole=count == len(rows))
 
 
 def amounts_of(cells: Sequence[float | None]) -> Amounts | None:
@@ -93,7 +93,8 @@ def amounts_of(cells: Sequence[float | None]) -> Amounts | None:
     return None if part is None or whole is None else (float(part), float(whole))
 
 
-def _unit(stated: Mapping[str, Any] | None) -> UnitReading | None:
+def stated_unit(stated: Mapping[str, Any] | None) -> UnitReading | None:
+    """How the unit a version's facts state prints, `None` where they state none."""
     if not stated:
         return None
     if isinstance(ref := stated.get("ref"), str):

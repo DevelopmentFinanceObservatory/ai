@@ -68,6 +68,7 @@ def unlicensed(
         if (unit := eq.unit_axis_offered(v1, v2, index)) is not None:
             # v2 states the part's unit axis, which v1 did not offer.
             b = b - {f"scope:unit:{unit}"}
+        b = b - eq.GROUP_MEMBER_WARNINGS
         for side, keys in (("v1_only", a - b), ("v2_only", b - a)):
             allowed = licence.get(side) or {}
             out += [f"part {index} {side} {key}" for key in sorted(keys) if key not in allowed]
