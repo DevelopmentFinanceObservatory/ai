@@ -14,8 +14,15 @@ from typing import Any
 
 from dfo_analysis_engine.definition.lines import Lines, column_word
 from dfo_analysis_engine.definition.values import Makes, makes
+from dfo_analysis_engine.vocabulary.place_type import ATTRIBUTE_HEADERS
 from dfo_analysis_engine.vocabulary.unit_refs import PERCENT_UNIT, RELATIVE_CHANGE_UNIT
 from dfo_frame_grammar.grammar import UnitCell
+
+
+def step_word(column: str) -> str:
+    """The word a step names the frame column `column` by: `provider` for `financingProvider`, and
+    `provider_party_class` for its `financingProvider_party_class`."""
+    return ATTRIBUTE_HEADERS.get(column) or column_word(column)
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -50,7 +57,7 @@ def input_facts(dataset: Mapping[str, Any]) -> Mapping[str, Any]:
 def dataset_rows(lines: Lines, *, columns: Iterable[str], unit: UnitCell | None) -> RowFacts:
     """The facts of the rows of a dataset with `lines`, from the role `columns` of its frame and
     the one `unit` of its values."""
-    return RowFacts(unbound=frozenset(map(column_word, columns)) - lines.names, unit=unit)
+    return RowFacts(unbound=frozenset(map(step_word, columns)) - lines.names, unit=unit)
 
 
 def step_rows(step: Mapping[str, Any], inputs: Mapping[str, RowFacts]) -> RowFacts:

@@ -187,7 +187,8 @@ Four workspace dependencies come from the dfo-apis repository at one commit: `df
         $H/public_mcp/tools/test_macros.py \
         $H/pipeline/execution/test_recording_surface.py \
         $H/studio/clients/test_executor.py \
-        $H/pipeline/surface/test_parent.py
+        $H/pipeline/surface/test_parent.py \
+        $(git ls-files "$H/test_legacy_*.py" "$H/**/test_legacy_*.py" | sort -u)
     cp $C/services/harness/tests/fixtures/runner_replies.json $W/services/harness/tests/fixtures/
     ```
 

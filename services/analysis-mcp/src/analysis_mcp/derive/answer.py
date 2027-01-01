@@ -26,7 +26,7 @@ from common.reading.version_notes import (
     unstated_side_note,
     version_heading,
 )
-from dfo_analysis_engine.definition.lines import FLOW_PARTIES, column_word
+from dfo_analysis_engine.definition.lines import FLOW_PARTIES
 from dfo_analysis_engine.definition.values import Values
 from dfo_analysis_engine.run.artifact import Interval, Observation, Time
 from dfo_client_contract.analysis_summary import LIST_CAP
@@ -40,6 +40,7 @@ from dfo_frame_grammar.grammar import (
 )
 from pydantic import ValidationError
 
+from analysis_mcp.derive.lines import step_word
 from analysis_mcp.derive.positions import Member
 from analysis_mcp.derive.refusals import SIDES, CallWords, frame_arguments
 from analysis_mcp.digest.one_year import one_year_cells, one_year_warning
@@ -394,7 +395,7 @@ def answer_of(
         places=moves_places(words),
         moves=moves or {},
         amounts=amounts,
-        carried=tuple(column for column in rows.keys if column_word(column) in lines.held_to_one),
+        carried=tuple(column for column in rows.keys if step_word(column) in lines.held_to_one),
         read={
             source.frame.dataset_id: source.frame.version_id for source in words.sources.values()
         },

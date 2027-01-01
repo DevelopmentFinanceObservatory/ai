@@ -946,6 +946,14 @@ REASON_ROWS: Mapping[str, Row] = MappingProxyType(
             ),
             arguments=("denominator_by",),
         ),
+        "leave_out_attribute": Row(
+            template=(
+                "leave_out of {name} names parties or places, and not a class or type of them. "
+                "Keep the other classes or types with a filter first, a category_match on that "
+                "column, and aggregate its result."
+            ),
+            arguments=("leave_out",),
+        ),
         "partition_every_key": Row(
             template=(
                 "{name} splits the frame by every column that tells its lines apart, which "
@@ -955,8 +963,8 @@ REASON_ROWS: Mapping[str, Row] = MappingProxyType(
         ),
         "party_attribute": Row(
             template=(
-                "{name} cannot read the kind of a party or the type of a place. Use the column "
-                "of the places or parties themselves, filtered to the ones to keep."
+                "{name} cannot read whether a party is a total or a whole group. Leave that "
+                "column out: a sum leaves out each group total that it would count twice."
             )
         ),
         "period_not_year": Row(

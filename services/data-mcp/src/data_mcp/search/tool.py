@@ -227,8 +227,7 @@ class SearchPart(BaseModel):
                 "data. On other measures 'all donors' covers official and private donors, and "
                 "where they list private donors search refuses 'official donors' "
                 "(`entity_role_not_admitted`): open the donor side and keep the rows whose "
-                "`financingProvider_party_kind` is `party` and `financingProvider_party_class` "
-                "is `official`. For a named population, "
+                "`financingProvider_party_class` is `official`. For a named population, "
                 "search binds the source's published total. Where the source publishes none, "
                 "search says so and returns the members, whose sum is "
                 "the total"
@@ -333,9 +332,8 @@ async def search(
     ODA gets no data. On other measures "all donors" covers official and
     private donors, and where they list private donors search refuses
     "official donors" (`entity_role_not_admitted`): open the donor side, read
-    it with get_data, and keep the rows whose `financingProvider_party_kind`
-    is `party` and `financingProvider_party_class` is `official`. For a named
-    population, search binds the source's published total. Where the source
+    it with get_data, and keep the rows whose `financingProvider_party_class`
+    is `official`. For a named population, search binds the source's published total. Where the source
     publishes none, search says so and returns the members, whose sum is the
     total. A party whose members several reporting organisations file comes
     back as those members; sum them from `get_data`.

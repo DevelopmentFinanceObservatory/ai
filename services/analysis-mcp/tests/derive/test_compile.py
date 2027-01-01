@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import json
 from collections import Counter
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -31,15 +31,22 @@ from analysis_mcp.derive.compile import (
     VerbStep,
     compile_derive,
 )
-from analysis_mcp.derive.lines import RowFacts, dataset_rows
+from analysis_mcp.derive.lines import RowFacts, dataset_rows, step_word
 from analysis_mcp.derive.refusals import refusal_of_compile
 from analysis_mcp.derive.sources import Source, definition_at
 from analysis_mcp.opspec.models import OpSpec
 from analysis_mcp.runner.verbs import op_spec_of
 from common.materialisation.frame_ref import FrameRef
 from dfo_analysis_engine.definition.as_input import read_as_input
-from dfo_analysis_engine.definition.lines import Lines, column_word, step_lines
+from dfo_analysis_engine.definition.lines import Lines, step_lines
 from dfo_analysis_engine.definition.values import Values
+from dfo_analysis_engine.kernel.memberships import Memberships
+from dfo_analysis_engine.paired_verbs.share_of import run_share_of
+from dfo_analysis_engine.spec.op_spec import OrderedThresholdPredicate
+from dfo_analysis_engine.verbs.aggregate import run_aggregate
+from dfo_analysis_engine.verbs.filter import run_filter
+from dfo_analysis_engine.verbs.rank import run_rank
+from dfo_frame_grammar import Frame
 from dfo_frame_grammar.grammar import ComposedUnit, StatVarPart, UnitRequest
 from dfo_spec_kit.identity import canonicalize
 from pydantic import TypeAdapter
@@ -770,6 +777,76 @@ def _level(name: str, source: str, column: str, **members: Any) -> dict[str, Any
             ],
             id="rank",
         ),
+        # The level is of a party the call names, whatever class or type stands before it, and then
+        # of the party of a type.
+        pytest.param(
+            (
+                "aggregate",
+                {
+                    "frame_ref": _AID,
+                    "aggregation": "sum",
+                    "group_by": ["financingProvider_party_class", "destination", "time_period"],
+                    "place_level": "Country",
+                },
+            ),
+            [
+                _level("step0", "in0", "recipient"),
+                _aggregate("step1", "step0", "provider_party_class", "recipient"),
+            ],
+            id="class-before-a-party",
+        ),
+        pytest.param(
+            (
+                "aggregate",
+                {
+                    "frame_ref": _AID,
+                    "aggregation": "sum",
+                    "group_by": ["financingProvider_type", "destination", "time_period"],
+                    "place_level": "Country",
+                },
+            ),
+            [
+                _level("step0", "in0", "recipient"),
+                _aggregate("step1", "step0", "provider_type", "recipient"),
+            ],
+            id="type-before-a-party",
+        ),
+        pytest.param(
+            (
+                "aggregate",
+                {
+                    "frame_ref": _AID,
+                    "aggregation": "sum",
+                    "group_by": [
+                        "financingProvider_party_class",
+                        "financingRecipient_type",
+                        "time_period",
+                    ],
+                    "place_level": "Country",
+                },
+            ),
+            [
+                _level("step0", "in0", "recipient"),
+                _aggregate("step1", "step0", "provider_party_class", "recipient_type"),
+            ],
+            id="class-before-a-type",
+        ),
+        pytest.param(
+            _ranked(
+                place_level="Country",
+                rank_by=["financingProvider_party_class"],
+                partition_by=["destination"],
+                aggregation="sum",
+                **_YEAR,
+            ),
+            [
+                _level("step0", "in0", "recipient"),
+                _where_step("step1", "step0", column="period", comparison="=", value=2022),
+                _added("step2", "step1", "provider_party_class", "recipient"),
+                _rank("step3", "step2", 2022, "all", partition_by=["recipient"]),
+            ],
+            id="rank-of-a-class-within-a-party",
+        ),
         # A keyed total has the level of its own column, and a pooled one that of its places.
         pytest.param(
             (
@@ -889,6 +966,276 @@ def test_a_calculation_and_its_mapped_recipe_have_one_definition(case: dict[str,
     assert canonicalize(derive.body["derive"]) == canonicalize(mapped)
 
 
+# --- The class and the type of a party ---------------------------------------------------------
+
+_CLASS, _TYPE = "financingProvider_party_class", "financingProvider_type"
+_OFFICIAL = {"kind": "category_match", "column": _CLASS, "values": ["official"]}
+_BY_CLASS: Call = (
+    "aggregate",
+    {"frame_ref": _AID, "aggregation": "sum", "group_by": [_CLASS, "time_period"]},
+)
+_CLASS_2022 = _added("step1", "step0", "provider_party_class")
+
+
+@pytest.mark.parametrize(
+    ("calls", "steps"),
+    [
+        pytest.param([_BY_CLASS], [_aggregate("step0", "in0", "provider_party_class")], id="sum"),
+        pytest.param(
+            [
+                (
+                    "aggregate",
+                    {
+                        "frame_ref": _PEOPLE,
+                        "aggregation": "sum",
+                        "group_by": ["observationAbout_type", "time_period"],
+                    },
+                )
+            ],
+            [_aggregate("step0", "in0", "place_type")],
+            id="sum-by-type-of-place",
+        ),
+        pytest.param(
+            [_where(**_OFFICIAL)],
+            [_filter("step0", "in0", "provider_party_class", "official")],
+            id="filter",
+        ),
+        # A rank reads a class from the sum by it, so that no total counts in one.
+        pytest.param(
+            [_ranked(rank_by=[_CLASS], aggregation="sum", **_YEAR)],
+            [_LINES_2022, _CLASS_2022, _rank("step2", "step1", 2022, "all")],
+            id="rank",
+        ),
+        pytest.param(
+            [_ranked(partition_by=[_CLASS], limit=1, **_YEAR)],
+            [
+                _aggregate("step0", "in0", "provider", "provider_party_class", "recipient"),
+                _rank("step1", "step0", 2022, 1, partition_by=["provider_party_class"]),
+            ],
+            id="rank-within-a-class",
+        ),
+        pytest.param(
+            [("share_of", {"frame_ref": _AID, "numerator_by": [_CLASS]})],
+            [
+                _added("step0", "in0", "provider_party_class"),
+                _share("step1", "step0", "in0", by="provider_party_class", match="pooled"),
+            ],
+            id="share",
+        ),
+        pytest.param(
+            [
+                (
+                    "share_of",
+                    {"frame_ref": _AID, "numerator_entity": {_TYPE: "Country"}},
+                )
+            ],
+            [
+                _filter("step0", "in0", "provider_type", "Country"),
+                _share("step1", "step0", "in0"),
+            ],
+            id="share-of-one-type",
+        ),
+        pytest.param(
+            [
+                _BY_CLASS,
+                (
+                    "compare",
+                    {
+                        "frame_ref": _result(0),
+                        "left_entity": {_CLASS: "official"},
+                        "right_entity": {_CLASS: "private"},
+                        "on": {},
+                    },
+                ),
+            ],
+            [
+                _aggregate("step0", "in0", "provider_party_class"),
+                _filter("step1", "step0", "provider_party_class", "private"),
+                _aggregate("step2", "step1"),
+                _filter("step3", "step0", "provider_party_class", "official"),
+                _aggregate("step4", "step3"),
+                _pair("step5", "compare", "step2", "step4", operation="difference"),
+            ],
+            id="compare-two-classes",
+        ),
+        pytest.param(
+            [
+                _BY_CLASS,
+                ("growth", {"frame_ref": _result(0), "entity_by": [_CLASS], **_WINDOW}),
+            ],
+            [
+                _aggregate("step0", "in0", "provider_party_class"),
+                {
+                    "as": "step1",
+                    "op": "growth",
+                    "input": "step0",
+                    "operation": "relative",
+                    "period": _SPAN,
+                },
+            ],
+            id="growth",
+        ),
+        pytest.param(
+            [
+                _BY_CLASS,
+                ("share_of", {"frame_ref": _AID, "numerator_by": [_CLASS]}),
+                (
+                    "join",
+                    {
+                        "frame_ref": _result(0),
+                        "right_frame_ref": _result(1),
+                        "join_keys": [_CLASS],
+                    },
+                ),
+            ],
+            [
+                _aggregate("step0", "in0", "provider_party_class"),
+                _added("step1", "in0", "provider_party_class"),
+                _share("step2", "step1", "in0", by="provider_party_class", match="pooled"),
+                _pair("step3", "join", "step0", "step2", by="provider_party_class"),
+            ],
+            id="join",
+        ),
+    ],
+)
+def test_a_class_or_type_is_read_by_a_sum_or_a_filter_before_any_other_step(
+    calls: list[Call], steps: list[dict[str, Any]]
+) -> None:
+    derive = _compiled(*calls)
+
+    assert isinstance(derive, Derive), derive
+    assert derive.body["derive"]["steps"] == steps
+
+
+# Two official donors, a private one, and a total of official ones whose members are not known, so
+# a sum that reads no class counts it beside them.
+_DONOR, _WORD = "financingProvider", "provider_party_class"
+_GIVEN = Frame.build(
+    role_keys=[_DONOR, f"{_DONOR}_party_kind", _WORD],
+    rows=[
+        {
+            "stat_var": "dcid:ODA",
+            _DONOR: donor,
+            f"{_DONOR}_party_kind": kind,
+            _WORD: of_class,
+            "time_period": year,
+            "unit": "dcid:USDollar",
+            "value": value * times,
+        }
+        for donor, kind, of_class, value in (
+            ("country/DEU", "party", "official", 100.0),
+            ("country/FRA", "party", "official", 200.0),
+            ("Arcadia", "party", "private", 50.0),
+            ("DACOfficialDonors", "total", "official", 300.0),
+        )
+        for year, times in (("2021", 1), ("2022", 3))
+    ],
+)
+_MEMBERS_UNKNOWN = Memberships(
+    parties=lambda total: None,
+    places=lambda role, one, other, period: None,
+    party=lambda party: None,
+    series=None,
+    single=lambda role, member: False,
+    inside=lambda *parties: False,
+)
+
+
+def _summed(frame: Frame, *by: str) -> Frame:
+    return run_aggregate(
+        frame, group_by=[*by, "time_period"], aggregation="sum", memberships=_MEMBERS_UNKNOWN
+    ).frame
+
+
+def _ranks(frame: Frame, *by: str, **within: Any) -> Frame:
+    return run_rank(
+        frame,
+        rank_by=by,
+        aggregation=None,
+        window_start="2022",
+        window_end="2022",
+        ascending=False,
+        memberships=_MEMBERS_UNKNOWN,
+        **within,
+    ).frame
+
+
+def _shares(frame: Frame, whole: Frame, *by: str) -> Frame:
+    return run_share_of(
+        frame,
+        whole,
+        stat_var="dcid:Share",
+        numerator_entity={},
+        denominator_entity={},
+        numerator_by=by,
+        memberships=_MEMBERS_UNKNOWN,
+    ).frame
+
+
+def _computed(steps: Sequence[Mapping[str, Any]]) -> Frame:
+    """What the engine gives for `steps` over `_GIVEN`."""
+    frames = {"in0": _GIVEN}
+    for step in steps:
+        source, by = frames[step["input"]], step.get("by", ())
+        by = [_DONOR if word == "provider" else word for word in ([by] if by == _WORD else by)]
+        match step["op"]:
+            case "filter":
+                year = str(step["where"]["value"])
+                kept = OrderedThresholdPredicate(column="time_period", op="eq", value=year)
+                made = run_filter(source, predicates=[kept]).frame
+            case "aggregate":
+                made = _summed(source, *by)
+            case "rank":
+                within = step.get("partition_by", [])
+                made = _ranks(
+                    source,
+                    *({_DONOR, _WORD}.intersection(source.columns) - {*within}),
+                    partition_by=within,
+                    limit=None if step["limit"] == "all" else step["limit"],
+                )
+            case op:
+                assert op == "share"
+                made = _shares(source, frames[step["of"]], *by)
+        frames[step["as"]] = made
+    return frames[steps[-1]["as"]]
+
+
+@pytest.mark.parametrize(
+    ("call", "direct"),
+    [
+        (_BY_CLASS, lambda: _summed(_GIVEN, _WORD)),
+        # The engine's own rank by a class adds the total to its members. The API refuses it.
+        (
+            _ranked(rank_by=[_CLASS], aggregation="sum", **_YEAR),
+            lambda: _ranks(_summed(_GIVEN, _WORD), _WORD),
+        ),
+        (
+            _ranked(rank_by=["origin"], partition_by=[_CLASS], limit=1, **_YEAR),
+            lambda: _ranks(_GIVEN, _DONOR, partition_by=[_WORD], limit=1),
+        ),
+        (
+            ("share_of", {"frame_ref": _AID, "numerator_by": [_CLASS]}),
+            lambda: _shares(_GIVEN, _GIVEN, _WORD),
+        ),
+    ],
+    ids=["sum", "rank", "rank-within-a-class", "share"],
+)
+def test_a_class_has_the_figures_the_engine_gives_for_the_same_call(
+    call: Call, direct: Callable[[], Frame]
+) -> None:
+    derive = _compiled(call, frames=_frames(a=_frame("a", _lines("provider"))))
+    assert isinstance(derive, Derive), derive
+
+    def rows(frame: Frame) -> list[tuple[Any, ...]]:
+        columns = (_WORD, "time_period", "value")
+        return sorted(tuple(row[name] for name in columns) for row in frame.table.to_pylist())
+
+    found = rows(_computed(derive.steps))
+
+    assert found == rows(direct())
+    assert {row[0] for row in found} == {"official", "private"}
+
+
 # --- Refusals ----------------------------------------------------------------------------
 
 
@@ -929,22 +1276,7 @@ _MANY = {f"key{index}": f"key{index}" for index in range(9)}
             Reason.PARTITION_EVERY_KEY,
         ),
         (
-            [
-                _BY_RECIPIENT,
-                (
-                    "filter",
-                    {
-                        "frame_ref": _result(0),
-                        "predicates": [
-                            {
-                                "column": "financingRecipient_party_class",
-                                "kind": "category_match",
-                                "values": ["official"],
-                            }
-                        ],
-                    },
-                ),
-            ],
+            [_where(**{**_OFFICIAL, "column": "financingProvider_party_kind"})],
             Reason.PARTY_ATTRIBUTE,
         ),
         (
@@ -961,7 +1293,46 @@ _MANY = {f"key{index}": f"key{index}" for index in range(9)}
             [("aggregate", {"frame_ref": _AID, "aggregation": "sum", "place_level": "Country"})],
             Reason.COLUMN_UNKNOWN,
         ),
-        ([_ranked(rank_by=["financingProvider_party_class"], **_YEAR)], Reason.PARTY_ATTRIBUTE),
+        ([_ranked(rank_by=["financingProvider_party_whole"], **_YEAR)], Reason.PARTY_ATTRIBUTE),
+        # A class has a line for each of its donors until a sum adds them.
+        ([_ranked(rank_by=[_CLASS], **_YEAR)], Reason.SEVERAL_SERIES),
+        # The class of a party a sum dropped.
+        (
+            [_BY_RECIPIENT, ("filter", {"frame_ref": _result(0), "predicates": [_OFFICIAL]})],
+            Reason.COLUMN_UNKNOWN,
+        ),
+        # The class of a party the dataset left out is read once the dataset opens it.
+        (
+            [("aggregate", {"frame_ref": _SECTOR, "aggregation": "sum", "group_by": [_CLASS]})],
+            Reason.ROLE_NOT_OPEN,
+        ),
+        # A join by a class matches one line for each of them, and a side here has its donors too.
+        (
+            [
+                _BY_CLASS,
+                (
+                    "join",
+                    {"frame_ref": _result(0), "right_frame_ref": _AID, "join_keys": [_CLASS]},
+                ),
+            ],
+            Reason.SEVERAL_SERIES,
+        ),
+        # A class says no party to keep at a level, and the frame has no place.
+        ([_ranked(rank_by=[_CLASS], place_level="Country", **_YEAR)], Reason.COLUMN_UNKNOWN),
+        # A sum leaves out parties, and no class of them.
+        (
+            [
+                (
+                    "aggregate",
+                    {
+                        "frame_ref": _AID,
+                        "aggregation": "sum",
+                        "leave_out": [{"column": _CLASS, "values": ["official"]}],
+                    },
+                )
+            ],
+            Reason.LEAVE_OUT_ATTRIBUTE,
+        ),
         (
             [
                 ("growth", {"frame_ref": _DEBT, **_WINDOW}),
@@ -1483,15 +1854,14 @@ def _recorded(call: dict[str, Any]) -> str:
     sides = zip((first, second), _named_columns(op_spec), (left_unit, right_unit), strict=True)
     for ref, columns, unit in sides:
         pair = (ref.spec_id, ref.content_version)
-        roles = {column for column in columns if not column.endswith("_party_class")}
-        keys.setdefault(pair, set()).update(roles)
+        keys.setdefault(pair, set()).update(columns)
         units[pair] = units.get(pair) or unit
     frames = {
         pair: SourceFrame(
             dataset_id=pair[0],
             version_id=pair[1],
             lines=_lines(
-                *map(column_word, columns),
+                *map(step_word, columns),
                 values=None if isinstance(units[pair], ComposedUnit) else Values.AMOUNTS,
                 one_period=one_period,
             ),
@@ -1512,10 +1882,8 @@ def test_the_recorded_calls_compile_or_are_refused_by_name() -> None:
     outcomes = Counter(map(_recorded, _CALLS))
 
     assert outcomes == {
-        "compiled": 154,
+        "compiled": 155,
         "no op-spec": 43,
-        # The form here that `/v2` has no step for: a rank by the class of a provider.
-        Reason.PARTY_ATTRIBUTE: 1,
         # Joins that name no key, over frames whose columns the recording does not hold.
         Reason.COLUMN_UNKNOWN: 5,
         # A frame paired with itself by two of its own columns.

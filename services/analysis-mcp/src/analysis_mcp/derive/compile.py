@@ -31,6 +31,11 @@ One verb is one step, except where `/v2` reads a verb's input another way:
 - `compare` pairs two sides on all their keys, so a side with a key the call does not pair on
   takes an `aggregate`. It holds one row for each group there, so it changes no value, and
   dfo-apis holds it to no floor.
+- The class or type of a party or place is a column only of an `aggregate` by it. A `rank`,
+  `growth`, `share` or `compare` that names one reads an `aggregate` by it and by the columns that
+  tell the lines apart, and a `share` the sum by its own columns. A `join` by one matches two sides
+  with one line for each group, such as two sums by class. dfo-apis then leaves out the group
+  totals that the lines of that `aggregate` may overlap.
 - A rank position within one year is a `filter` to that year under a `rank` of each year.
 
 Derived datasets nest to a depth of `MAX_DEPTH`. A frame at that depth is no input of another
@@ -53,14 +58,21 @@ from dfo_analysis_engine.definition.lines import (
     PARTY_WORDS,
     VALUE,
     Lines,
-    column_word,
+    barred,
     expanded_nodes,
     output_lines,
     step_lines,
 )
 from dfo_analysis_engine.definition.periods import PERIOD
 from dfo_analysis_engine.definition.values import Use
-from dfo_analysis_engine.vocabulary.place_type import TYPED_ROLES, PlaceLevel, enrichment_role
+from dfo_analysis_engine.vocabulary.place_type import (
+    ATTRIBUTE_HEADERS,
+    ATTRIBUTE_WORDS,
+    TYPE_WORDS,
+    TYPED_ROLES,
+    PlaceLevel,
+    enrichment_role,
+)
 from dfo_frame_grammar.grammar import (
     STAT_VAR_COLUMN,
     TIME_PERIOD_COLUMN,
@@ -71,7 +83,7 @@ from dfo_frame_grammar.grammar import (
 )
 from dfo_spec_kit.identity import canonicalize
 
-from analysis_mcp.derive.lines import RowFacts, step_rows
+from analysis_mcp.derive.lines import RowFacts, step_rows, step_word
 from analysis_mcp.opspec.identity import OpSpecVariant
 from analysis_mcp.opspec.models import (
     AggregateOpSpec,
@@ -116,6 +128,7 @@ class Reason(StrEnum):
     """Why a unit has no derived definition."""
 
     # Forms `/v2` has no step for (`API_GAPS`).
+    LEAVE_OUT_ATTRIBUTE = "leave_out_attribute"
     PARTITION_EVERY_KEY = "partition_every_key"
     PARTY_ATTRIBUTE = "party_attribute"
     PERIOD_NOT_YEAR = "period_not_year"
@@ -149,14 +162,19 @@ class Reason(StrEnum):
 
 # For each unsupported operation, give the edit that a v2 calculation can use.
 API_GAPS: Mapping[Reason, tuple[str, str]] = {
+    Reason.LEAVE_OUT_ATTRIBUTE: (
+        "leaves out a class or type, and leave_out names parties or places themselves",
+        "Keep the other classes or types with a filter first, a category_match on that column, "
+        "and aggregate its result.",
+    ),
     Reason.PARTITION_EVERY_KEY: (
         "ranks within groups of every key column, which leaves no line to rank",
         "Leave one of the columns out of partition_by.",
     ),
     Reason.PARTY_ATTRIBUTE: (
-        "reads the kind or class of a party, or the type of a place",
-        "Use the column of the places or parties themselves, and name the ones to keep in a "
-        "filter with a category_match on it.",
+        "reads whether a party is a total or a whole group, the _party_kind and _party_whole "
+        "columns",
+        "Leave the column out: a sum leaves out each group total that it would count twice.",
     ),
     Reason.PERIOD_NOT_YEAR: (
         "reads a period that is not a calendar year",
@@ -514,7 +532,7 @@ class _Compiler:
     ) -> _Node:
         """An `aggregate` of `node` by `words`, and by period unless `options` state
         `period: "all"`."""
-        self.known(words, node)
+        self.known(words, node, described=True)
         by = sorted(words)
         if not by and "period" not in options:
             by = [PERIOD]
@@ -535,13 +553,23 @@ class _Compiler:
     def keyed_by(self, node: _Node, words: Collection[str]) -> _Node:
         """`node`, which has one row for each group of `words` and period, with no key outside
         `words`."""
-        self.known(words, node)
+        self.known(words, node, described=True)
         self.one_series_each(node, words)
-        if node.lines.keys <= set(words):
+        if node.lines.keys <= set(words) <= node.lines.names:
             return node
-        operation = _of_one_row(node, op="aggregate")
+        operation = _of_one_row(node, op="aggregate", by=sorted(words))
         # Each group has one row, and dfo-apis holds only a step that adds rows to a coverage floor.
         return self.aggregated(node, words, operation=operation)
+
+    def with_columns(self, node: _Node, words: Collection[str]) -> _Node:
+        """`node` with each class and type among `words` as a column of its lines, each of which
+        keeps its value."""
+        self.known(words, node, described=True)
+        if node.lines.names.issuperset(words):
+            return node
+        if node.rows.unbound:
+            self.refuse_unbound(node.rows.unbound, node)
+        return self.keyed_by(node, node.lines.keys.union(words))
 
     def windowed(self, node: _Node, start: object, end: object) -> _Node:
         """`node` filtered to the periods from `start` to `end`."""
@@ -552,7 +580,7 @@ class _Compiler:
 
     def cut(self, node: _Node, word: str, codes: Iterable[str]) -> _Node:
         """`node` filtered to `codes` of the column `word`."""
-        self.known([word], node)
+        self.known([word], node, described=True)
         return self.kept(node, column=word, **{"in": sorted(set(codes))})
 
     def kept(self, node: _Node, **where: Any) -> _Node:
@@ -561,13 +589,15 @@ class _Compiler:
 
     def at_level(self, node: _Node, columns: Sequence[str]) -> _Node:
         """`node` cut to the verb's own `place_level`, when it states one. The level is of the
-        first of `columns` that holds a place or a party, and of the place when none does."""
+        first of `columns` that holds a place or a party, else of the one that the first type among
+        them describes, and of the place when there is neither."""
         assert self.at is not None
         if (level := self.at.place_level) is None:
             return node
-        words = map(column_word, columns)
-        word = next((word for word in words if word in PARTY_WORDS), "place")
-        return self.level_kept(node, word, level)
+        words = [step_word(column) for column in columns]
+        named = [word for word in words if word in PARTY_WORDS]
+        typed = [TYPE_WORDS[word] for word in words if word in TYPE_WORDS]
+        return self.level_kept(node, next(iter([*named, *typed]), "place"), level)
 
     def level_kept(
         self, node: _Node, word: str, level: PlaceLevel, *, strict: bool = False
@@ -594,9 +624,10 @@ class _Compiler:
     def word(self, column: str) -> str:
         if column == STAT_VAR_COLUMN:
             self.refuse(Reason.STAT_VAR)
-        if enrichment_role(column, roles=TYPED_ROLES) is not None:
+        described = enrichment_role(column, roles=TYPED_ROLES) is not None
+        if described and column not in ATTRIBUTE_HEADERS:
             self.refuse(Reason.PARTY_ATTRIBUTE)
-        word = column_word(column)
+        word = step_word(column)
         if word != PERIOD:
             self.called[word] = column
         return word
@@ -613,10 +644,13 @@ class _Compiler:
 
     # --- Checks ------------------------------------------------------------------------
 
-    def known(self, words: Iterable[str], node: _Node) -> None:
-        """Refuse a word that names no column a step over `node` may name."""
+    def known(self, words: Iterable[str], node: _Node, *, described: bool = False) -> None:
+        """Refuse a word that names no column a step over `node` may name. With `described` it may
+        name the class or type of a party or place of `node`."""
         missing = set(words) - node.lines.names
-        if unbound := missing & node.rows.unbound:
+        if described:
+            missing -= node.lines.attributes
+        if unbound := _parties(missing) & node.rows.unbound:
             self.refuse_unbound(unbound, node)
         if missing:
             self.refuse_unknown(missing, node)
@@ -625,7 +659,7 @@ class _Compiler:
         origin = self.origin(node)
         held = self.node(origin)
         # A party the frame has is one an earlier step of the call added up.
-        lacking = FLOW_PARTIES.intersection(words) - held.lines.names - held.rows.unbound
+        lacking = FLOW_PARTIES.intersection(_parties(words)) - held.lines.names - held.rows.unbound
         self.refuse(
             Reason.COLUMN_UNKNOWN,
             f"The frame has no role column {_columns(words)}. Its role columns: "
@@ -677,13 +711,13 @@ class _Compiler:
     def usable(self, step: Mapping[str, Any]) -> None:
         """Refuse a `step` that does with the values it reads what they may not be used for, by
         the rule and under the cause dfo-apis refuses it by."""
-        sides = [self.lines[step[side]] for side in ("input", "of") if side in step]
-        if any(lines.ordinal and lines.barred(step) for lines in sides):
+        found = {side: barred(step, side, self.lines) for side in ("input", "of") if side in step}
+        if any(uses and self.lines[step[side]].ordinal for side, uses in found.items()):
             self.refuse(Reason.POSITIONS, cause="derived_input_ordinal")
-        barred = frozenset[Use]().union(*(lines.barred(step) for lines in sides))
-        if Use.DIVIDE in barred:
+        uses = frozenset[Use]().union(*found.values())
+        if Use.DIVIDE in uses:
             self.refuse(Reason.RATE_DIVIDED, cause="quotient_of_side_unit_unsupported")
-        if barred:
+        if uses:
             self.refuse(Reason.RATE_SUM, cause="composed_unit_sum_unsupported")
 
     # --- The verbs ---------------------------------------------------------------------
@@ -725,6 +759,8 @@ class _Compiler:
         members: dict[str, set[str]] = {}
         for entry in entries:
             members.setdefault(self.word(entry.column), set()).update(entry.values)
+        if not ATTRIBUTE_WORDS.keys().isdisjoint(members):
+            self.refuse(Reason.LEAVE_OUT_ATTRIBUTE)
         self.known(members, node)
         return [{"column": word, "values": sorted(members[word])} for word in sorted(members)]
 
@@ -838,9 +874,9 @@ class _Compiler:
             op_spec.aggregation not in AGGREGATIONS or self.reduces(node, op_spec, words)
         ):
             return self.reduced(node, words, operation=op_spec.aggregation, allow_sparse=True)
-        self.known(words, node)
+        self.known(words, node, described=True)
         self.one_series_each(node, words)
-        return node
+        return self.with_columns(node, words)
 
     def refuse_span(self, verb: str) -> NoReturn:
         self.refuse(
@@ -853,10 +889,11 @@ class _Compiler:
         node = self.source(op_spec.frame_ref, index)
         self.in_unit(node, op_spec.unit)
         words = self.words(op_spec.entity_by)
-        self.known(words, node)
+        self.known(words, node, described=True)
         self.one_series_each(node, words)
         if node.lines.spans:
             self.refuse_span("growth")
+        node = self.with_columns(node, words)
         operation = "relative" if op_spec.change == "relative" else "difference"
         step = {"op": "growth", "input": node.name, "operation": operation}
         self.usable(step)
@@ -886,9 +923,9 @@ class _Compiler:
             index,
             keys=[partners[column] for column in columns] if partners else (),
         )
-        self.known(pairs, node)
+        node = self.summed_by(node, pairs)
         if partners:
-            self.known(pairs.values(), of)
+            of = self.summed_by(of, pairs.values())
         # Stated, since dfo-apis reads a share with no `match` from the other side's columns.
         step = {"by": _by(pairs), "match": "keyed" if partners else "pooled"} if pairs else {}
         return self.write(
@@ -898,6 +935,16 @@ class _Compiler:
             operation="quotient" if isinstance(op_spec, QuotientOfOpSpec) else "share",
             **step,
         )
+
+    def summed_by(self, node: _Node, words: Collection[str]) -> _Node:
+        """A side of a share by `words`, which adds up its rows by them itself, but for a class or
+        type."""
+        self.known(words, node, described=True)
+        if node.lines.names.issuperset(words):
+            return node
+        if node.rows.unbound or node.lines.keys - node.lines.one_member - set(words):
+            return self.reduced(node, words, operation="sum", allow_sparse=True)
+        return self.with_columns(node, words)
 
     def compare(self, op_spec: CompareOpSpec | SumOfOpSpec, index: int) -> _Node:
         left = (op_spec.frame_ref, op_spec.left_entity, op_spec.left_unit)
@@ -940,8 +987,12 @@ class _Compiler:
         )
         if not pairs:
             self.refuse(Reason.COLUMN_UNKNOWN, cause="join_no_common_key_columns")
-        self.known(pairs, node)
-        self.known(pairs.values(), of)
+        sides = (node, pairs.keys()), (of, pairs.values())
+        if not ATTRIBUTE_WORDS.keys().isdisjoint([*pairs, *pairs.values()]):
+            for side, words in sides:
+                self.known(words, side, described=True)
+                self.one_series_each(side, words)
+        node, of = (self.with_columns(side, words) for side, words in sides)
         return self.write(op="join", input=node.name, of=of.name, by=_by(pairs))
 
     def side(
@@ -976,7 +1027,7 @@ class _Compiler:
     def where(self, node: _Node, predicate: Predicate) -> _Node:
         match predicate:
             case PlaceLevelPredicate(column=column, level=level, strict=strict):
-                word = column_word(column.removesuffix("_type"))
+                word = step_word(column.removesuffix("_type"))
                 if word not in PARTY_WORDS:
                     self.refuse(
                         Reason.FILTER_TYPE,
@@ -1005,7 +1056,7 @@ class _Compiler:
         if column == VALUE_COLUMN and isinstance(value, int | float):
             return {"column": VALUE, "comparison": comparison, "value": value}
         if column not in (TIME_PERIOD_COLUMN, VALUE_COLUMN):
-            self.known([self.word(column)], node)
+            self.known([self.word(column)], node, described=True)
         self.refuse(
             Reason.FILTER_TYPE,
             "A comparison reads the value against a number, or the period against a year.",
@@ -1051,6 +1102,11 @@ def _listed(words: Iterable[str]) -> str:
     return ", ".join(sorted(words))
 
 
+def _parties(words: Iterable[str]) -> frozenset[str]:
+    """`words`, with the party or place that each class or type among them is of."""
+    return frozenset(ATTRIBUTE_WORDS.get(word, word) for word in words)
+
+
 def _columns(words: Iterable[str]) -> str:
     """`words` as the fields of a refusal's `detail` that stand for the frame's columns."""
     return ", ".join(f"${{{word}}}" for word in sorted(words))
@@ -1074,7 +1130,8 @@ def _of_one_row(node: _Node, **step: Any) -> str:
     """The operation by which `step` gives the value of each single row of `node`: a sum, or a
     mean over values that have no sum. Where the definition does not say what the values are, the
     unit does: the build adds up none of one measure per another, a single one included."""
-    no_sum = node.lines.barred({**step, "operation": "sum"})
+    step = {**step, "input": node.name, "operation": "sum"}
+    no_sum = barred(step, "input", {node.name: node.lines})
     return "mean" if no_sum or isinstance(node.rows.unit, ComposedUnit) else "sum"
 
 

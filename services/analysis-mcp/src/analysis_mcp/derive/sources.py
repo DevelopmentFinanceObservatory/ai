@@ -34,7 +34,7 @@ from common.apis.versions import (
 from common.service.call_limit import CallDeadline
 from common.service.holder import Holder
 from dfo_analysis_engine.definition.as_input import read_as_input
-from dfo_analysis_engine.definition.lines import FLOW_PARTIES, column_word
+from dfo_analysis_engine.definition.lines import FLOW_PARTIES
 from dfo_frame_grammar.grammar import (
     ComposedUnit,
     StatVarPart,
@@ -44,7 +44,7 @@ from dfo_frame_grammar.grammar import (
 )
 
 from analysis_mcp.derive.compile import MAX_DEPTH, Definition, SourceFrame
-from analysis_mcp.derive.lines import NotAnInputError, dataset_rows, input_facts
+from analysis_mcp.derive.lines import NotAnInputError, dataset_rows, input_facts, step_word
 from analysis_mcp.settings import Settings
 
 # The most sources a process keeps, the ones read last.
@@ -388,4 +388,4 @@ def _dataset_of(bound: object) -> str:
 
 def columns_by_word(columns: tuple[str, ...]) -> dict[str, str]:
     """The frame column each word of a definition stands for."""
-    return {column_word(column): column for column in columns}
+    return {step_word(column): column for column in columns}
