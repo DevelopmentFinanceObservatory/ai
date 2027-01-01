@@ -19,6 +19,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass
 
+from common.mcp.warning_audience import gravity
 from common.reading.figures import SERIES_LINE_CAP
 from common.reading.lists import joined
 from common.reading.role_nouns import role_nouns
@@ -158,32 +159,40 @@ def budgeted_notes(
     and `NOTE_CHAR_BUDGET` characters together, and the rest counted.
 
     A warning apis repeats word for word, once for each member or entity it raised it
-    on, states one fact, so it prints once. Notes are taken
-    in the order the digest prints them, coverage warnings, caveats, the summed warning,
-    then the rest, each printing in full until the next would pass either budget. Every
-    note from there on is counted, warnings apart from caveats, in the line `rest`:
-    "And 14 more warnings." So the digest
-    states each note in full or counts it, and never a sample of them.
+    on, states one fact, so it prints once. The notes that print are the gravest
+    (`common.mcp.warning_audience.gravity`, a caveat ranking as a `warn`), and of one
+    severity the first in the order the digest prints them: coverage warnings, caveats,
+    the summed warning, then the rest. One that would pass either budget is counted,
+    warnings apart from caveats, in the line `rest`: "And 14 more warnings." So the digest
+    states each note in full or counts it, and never cuts one.
     """
     sections = [
-        [(warning.code, text) for warning, text in _distinct(coverage)],
-        [(None, caveat.strip()) for caveat in caveats],
-        [(warning.code, text) for warning, text in _distinct(summed)],
-        [(warning.code, text) for warning, text in _distinct(other)],
+        [(warning.code, warning.severity, text) for warning, text in _distinct(coverage)],
+        [(None, None, caveat.strip()) for caveat in caveats],
+        [(warning.code, warning.severity, text) for warning, text in _distinct(summed)],
+        [(warning.code, warning.severity, text) for warning, text in _distinct(other)],
     ]
-    shown: list[list[str]] = [[] for _ in sections]
+    notes = [(at, *note) for at, section in enumerate(sections) for note in section]
+    shown: set[int] = set()
     past: list[str | None] = []
-    items = chars = 0
-    for section, notes in zip(shown, sections, strict=True):
-        for code, text in notes:
-            if past or items + 1 > NOTE_ITEM_BUDGET or chars + len(text) > NOTE_CHAR_BUDGET:
-                past.append(code)
-                continue
-            section.append(text)
-            items += 1
-            chars += len(text)
+    chars = 0
+    for index in sorted(range(len(notes)), key=lambda index: gravity(notes[index][2])):
+        _, code, _, text = notes[index]
+        if len(shown) == NOTE_ITEM_BUDGET or chars + len(text) > NOTE_CHAR_BUDGET:
+            past.append(code)
+            continue
+        shown.add(index)
+        chars += len(text)
+    printed: list[list[str]] = [[] for _ in sections]
+    for index in sorted(shown):
+        at, _, _, text = notes[index]
+        printed[at].append(text)
     return Notes(
-        coverage=shown[0], caveats=shown[1], summed=shown[2], other=shown[3], rest=_rest_line(past)
+        coverage=printed[0],
+        caveats=printed[1],
+        summed=printed[2],
+        other=printed[3],
+        rest=_rest_line(past),
     )
 
 
