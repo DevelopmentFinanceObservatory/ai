@@ -28,7 +28,7 @@ from harness.studio.answers import (
     resume_answer,
     switch_answer,
 )
-from harness.studio.auth import principal_for
+from harness.studio.auth import conversation_principal
 from harness.studio.routes.approvals import approval_admission, taken_approval
 from harness.studio.routes.claim import (
     acquire_or_conflict,
@@ -114,7 +114,9 @@ def build_interrupt(studio: StudioRunner, *, settings: Settings) -> FunctionType
         x_dfo_visitor_token: Annotated[list[str] | None, Header()] = None,
         x_dfo_studio_address: Annotated[list[str] | None, Header()] = None,
     ) -> Response:
-        principal = principal_for(authorization, settings=settings)
+        principal = await conversation_principal(
+            studio.store, authorization, body.conversation_id, settings=settings
+        )
         name_visitor(x_dfo_visitor_token, x_dfo_studio_address, settings=settings)
         account, visitor = studio_identity(
             account=x_dfo_account, caller=x_dfo_caller, settings=settings

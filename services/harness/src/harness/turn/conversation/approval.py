@@ -1,9 +1,10 @@
 """The typed record of a user's answer to a plan revision: the act, whatever the graph then does
 with it.
 
-`approver` identifies a bearer token and no person, since it is a hash of the token. With
-`STUDIO_API_TOKEN` unset any non-empty token is accepted, so `auth_enforced` records whether the
-gate was closed when the record was written.
+`approver` is the principal the conversation is stored under
+(`harness.studio.auth.conversation_principal`), which names no person. With `STUDIO_API_TOKEN`
+unset any non-empty token is accepted, so `auth_enforced` records whether the gate was closed when
+the record was written.
 """
 
 from __future__ import annotations

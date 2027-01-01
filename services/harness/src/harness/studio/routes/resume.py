@@ -19,7 +19,7 @@ from harness.pipeline.surface.context import (
     ledger_conversation_id,
 )
 from harness.settings import Settings
-from harness.studio.auth import principal_for
+from harness.studio.auth import conversation_principal
 from harness.studio.routes.approvals import taken_approval, turn_approvals
 from harness.studio.routes.claim import (
     acquire_or_conflict,
@@ -191,7 +191,9 @@ def build_resume(
         `_replay_pause` marks one, so the stream's closing write drops it on
         every ending but another client that leaves, which keeps it for the
         next resume."""
-        principal = principal_for(authorization, settings=settings)
+        principal = await conversation_principal(
+            studio.store, authorization, body.conversation_id, settings=settings
+        )
         name_visitor(x_dfo_visitor_token, x_dfo_studio_address, settings=settings)
         account, visitor = studio_identity(
             account=x_dfo_account, caller=x_dfo_caller, settings=settings

@@ -30,7 +30,7 @@ from harness.studio.answers import (
     turn_opening,
     turn_refusal_or_chip,
 )
-from harness.studio.auth import principal_for
+from harness.studio.auth import conversation_principal
 from harness.studio.edit.change import change_events
 from harness.studio.edit.swap import edit_events
 from harness.studio.routes.claim import (
@@ -115,7 +115,9 @@ def build_turn(studio: StudioRunner, *, settings: Settings) -> FunctionType:
         x_dfo_visitor_token: Annotated[list[str] | None, Header()] = None,
         x_dfo_studio_address: Annotated[list[str] | None, Header()] = None,
     ) -> Response:
-        principal = principal_for(authorization, settings=settings)
+        principal = await conversation_principal(
+            studio.store, authorization, body.conversation_id, settings=settings
+        )
         name_visitor(x_dfo_visitor_token, x_dfo_studio_address, settings=settings)
         account, visitor = studio_identity(
             account=x_dfo_account, caller=x_dfo_caller, settings=settings
