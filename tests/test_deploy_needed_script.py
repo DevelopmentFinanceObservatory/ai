@@ -1,14 +1,16 @@
-"""`.github/scripts/deploy_needed.sh`, run with `gcloud` stubbed on PATH against a temporary git
-repository.
+"""`.github/scripts/deploy_needed.sh`, run with `gcloud` and `docker` stubbed on PATH against a
+temporary git repository.
 """
 
 from __future__ import annotations
 
+import json
 import os
 import subprocess
 from pathlib import Path
 
 import pytest
+import yaml
 
 _SCRIPT = Path(__file__).resolve().parents[1] / ".github" / "scripts" / "deploy_needed.sh"
 
@@ -24,6 +26,7 @@ done
 if [ "$1 $2 $3" = "run services describe" ]; then
   case "$format" in
     'value(status.latestReadyRevisionName)') cat "$STUB_DIR/latest_ready" 2>/dev/null ;;
+    'value(status.latestCreatedRevisionName)') cat "$STUB_DIR/latest_created" 2>/dev/null ;;
     'value(spec.template.spec.containers[0].image)') cat "$STUB_DIR/template_image" 2>/dev/null ;;
   esac
   exit 0
@@ -37,6 +40,15 @@ if [ "$1 $2 $3" = "run revisions describe" ]; then
 fi
 exit 1
 """
+
+# Prints the config the registry holds for an image, and fails for an image it lacks.
+_DOCKER = """#!/usr/bin/env bash
+[ "$1 $2 $3" = "buildx imagetools inspect" ] || exit 1
+[ "$5 $6" = "--format {{json .Image}}" ] || exit 1
+cat "$STUB_DIR/registry/${4##*:}"
+"""
+
+_DIGEST = "5c" * 32
 
 _REGISTRY = "northamerica-northeast1-docker.pkg.dev/dev-fin-observatory/ai/dfo-ai"
 
@@ -63,6 +75,7 @@ def _git(repo: Path, *args: str) -> str:
 
 
 def _commit(repo: Path, *paths: str) -> str:
+    """Commit a change to each of `paths` and return the new commit."""
     for path in paths:
         file = repo / path
         file.parent.mkdir(parents=True, exist_ok=True)
@@ -82,14 +95,23 @@ def repo(tmp_path: Path) -> Path:
     return repo
 
 
-def _serve(stub: Path, image: str | None, *, template: str | None = None) -> None:
-    """Make `ai-00001` the latest ready revision, serving `image` (no ready revision when `None`),
-    with the service template naming `template`.
+def _serve(
+    stub: Path, commit: str | None, *, index: bool = True, template: str | None = None
+) -> None:
+    """Make `ai-00001` the latest ready revision, with the service template naming `template`. It
+    names its image by digest, as Cloud Run does, and the registry holds that image's config,
+    labelled with `commit`, under its platform for an `index`.
     """
     (stub / "revisions").mkdir(parents=True, exist_ok=True)
-    if image is not None:
-        (stub / "latest_ready").write_text("ai-00001\n")
-        (stub / "revisions" / "ai-00001").write_text(image + "\n")
+    (stub / "registry").mkdir(exist_ok=True)
+    (stub / "latest_ready").write_text("ai-00001\n")
+    (stub / "latest_created").write_text("ai-00001\n")
+    (stub / "revisions" / "ai-00001").write_text(f"{_REGISTRY}@sha256:{_DIGEST}\n")
+    labels = None if commit is None else {"org.opencontainers.image.revision": commit}
+    config = {"os": "linux", "config": {"Env": ["PORT=8080"], "Labels": labels}}
+    (stub / "registry" / _DIGEST).write_text(
+        json.dumps({"linux/amd64": config} if index else config)
+    )
     if template is not None:
         (stub / "template_image").write_text(template + "\n")
 
@@ -100,9 +122,9 @@ def _run(repo: Path, stub: Path, sha: str, *, event: str = "push") -> tuple[int,
     """
     bin_dir = stub / "bin"
     bin_dir.mkdir(parents=True, exist_ok=True)
-    gcloud = bin_dir / "gcloud"
-    gcloud.write_text(_GCLOUD)
-    gcloud.chmod(0o755)
+    for name, script in (("gcloud", _GCLOUD), ("docker", _DOCKER)):
+        (bin_dir / name).write_text(script)
+        (bin_dir / name).chmod(0o755)
     log = stub / "gcloud.log"
     log.write_text("")
     output = stub / "github_output"
@@ -121,6 +143,7 @@ def _run(repo: Path, stub: Path, sha: str, *, event: str = "push") -> tuple[int,
             "PROJECT_ID": "dev-fin-observatory",
             "GITHUB_SHA": sha,
             "GITHUB_OUTPUT": str(output),
+            "RETRY_SECONDS": "0",
         },
         capture_output=True,
         text=True,
@@ -139,19 +162,20 @@ def _run(repo: Path, stub: Path, sha: str, *, event: str = "push") -> tuple[int,
 
 def test_a_dispatch_deploys_without_reading_the_service(repo: Path, tmp_path: Path):
     head = _git(repo, "rev-parse", "HEAD")
-    _serve(tmp_path / "stub", f"{_REGISTRY}:{head}")
+    _serve(tmp_path / "stub", head)
 
     assert _run(repo, tmp_path / "stub", head, event="workflow_dispatch") == (0, "true", 0)
 
 
+@pytest.mark.parametrize("index", [True, False], ids=["index", "manifest"])
 @pytest.mark.parametrize("serving_ahead", [True, False], ids=["serving-newer", "serving-same"])
 def test_a_serving_commit_that_contains_this_one_skips(
-    repo: Path, tmp_path: Path, serving_ahead: bool
+    repo: Path, tmp_path: Path, serving_ahead: bool, index: bool
 ):
     """A re-run of an older run cannot roll the service back."""
     this = _commit(repo, "services/harness/src/harness/app.py")
     serving = _commit(repo, "services/harness/src/harness/app.py") if serving_ahead else this
-    _serve(tmp_path / "stub", f"{_REGISTRY}:{serving}")
+    _serve(tmp_path / "stub", serving, index=index)
 
     assert _run(repo, tmp_path / "stub", this)[:2] == (0, "false")
 
@@ -185,7 +209,7 @@ def test_an_older_serving_commit_deploys_only_for_an_image_or_deploy_change(
     """
     serving = _git(repo, "rev-parse", "HEAD")
     this = _commit(repo, path)
-    _serve(tmp_path / "stub", f"{_REGISTRY}:{serving}")
+    _serve(tmp_path / "stub", serving)
 
     assert _run(repo, tmp_path / "stub", this)[:2] == (0, deploy)
 
@@ -199,7 +223,7 @@ def test_a_test_only_push_that_replaced_a_pending_image_change_deploys_it(
     a0 = _git(repo, "rev-parse", "HEAD")
     _commit(repo, "packages/common/src/common/core.py")
     b = _commit(repo, "packages/common/tests/test_core.py")
-    _serve(tmp_path / "stub", f"{_REGISTRY}:{a0}")
+    _serve(tmp_path / "stub", a0)
 
     assert _run(repo, tmp_path / "stub", b)[:2] == (0, "true")
 
@@ -209,7 +233,7 @@ def test_a_diverged_serving_commit_with_an_image_difference_deploys(repo: Path, 
     serving = _commit(repo, "services/harness/src/harness/app.py")
     _git(repo, "checkout", "-q", "-b", "other", base)
     this = _commit(repo, "services/harness/tests/test_app.py")
-    _serve(tmp_path / "stub", f"{_REGISTRY}:{serving}")
+    _serve(tmp_path / "stub", serving)
 
     assert _run(repo, tmp_path / "stub", this)[:2] == (0, "true")
 
@@ -221,26 +245,63 @@ def test_the_latest_ready_revision_decides_and_the_template_is_ignored(repo: Pat
     serving = _git(repo, "rev-parse", "HEAD")
     this = _commit(repo, "packages/common/src/common/core.py")
     failed = _commit(repo, "packages/common/src/common/core.py")
-    _serve(tmp_path / "stub", f"{_REGISTRY}:{serving}", template=f"{_REGISTRY}:{failed}")
+    _serve(tmp_path / "stub", serving, template=f"{_REGISTRY}:{failed}")
 
     assert _run(repo, tmp_path / "stub", this)[:2] == (0, "true")
 
 
-@pytest.mark.parametrize(
-    "image",
-    [pytest.param(f"{_REGISTRY}:latest", id="non-sha-tag"), pytest.param(None, id="no-ready")],
-)
-def test_a_serving_image_that_names_no_commit_deploys(
-    repo: Path, tmp_path: Path, image: str | None
-):
+def test_reverting_a_deploy_whose_revision_did_not_start_deploys(repo: Path, tmp_path: Path):
+    """The failed deploy left the jobs and the template on its image, which only a deploy moves
+    back. A re-run of the serving commit's own run still skips."""
+    serving = _git(repo, "rev-parse", "HEAD")
+    _commit(repo, "packages/common/src/common/core.py")
+    _git(repo, "revert", "--no-edit", "HEAD")
+    this = _git(repo, "rev-parse", "HEAD")
+    _serve(tmp_path / "stub", serving)
+    (tmp_path / "stub" / "latest_created").write_text("ai-00002\n")
+
+    assert _run(repo, tmp_path / "stub", this)[:2] == (0, "true")
+    assert _run(repo, tmp_path / "stub", serving)[:2] == (0, "false")
+
+
+def test_a_serving_image_that_names_no_commit_deploys(repo: Path, tmp_path: Path):
     head = _git(repo, "rev-parse", "HEAD")
-    _serve(tmp_path / "stub", image)
+    _serve(tmp_path / "stub", None)
 
     assert _run(repo, tmp_path / "stub", head)[:2] == (0, "true")
 
 
-def test_a_serving_commit_the_repository_lacks_fails(repo: Path, tmp_path: Path):
+def test_a_service_with_no_ready_revision_deploys(repo: Path, tmp_path: Path):
     head = _git(repo, "rev-parse", "HEAD")
-    _serve(tmp_path / "stub", f"{_REGISTRY}:{'ab' * 20}")
+
+    assert _run(repo, tmp_path / "stub", head)[:2] == (0, "true")
+
+
+def test_a_serving_image_the_registry_does_not_give_fails(repo: Path, tmp_path: Path):
+    """The run cannot tell which commit is newer, so it neither deploys nor passes."""
+    head = _git(repo, "rev-parse", "HEAD")
+    _serve(tmp_path / "stub", head)
+    (tmp_path / "stub" / "registry" / _DIGEST).unlink()
 
     assert _run(repo, tmp_path / "stub", head)[:2] == (1, None)
+
+
+def test_a_serving_commit_the_repository_lacks_fails(repo: Path, tmp_path: Path):
+    head = _git(repo, "rev-parse", "HEAD")
+    _serve(tmp_path / "stub", "ab" * 20)
+
+    assert _run(repo, tmp_path / "stub", head)[:2] == (1, None)
+
+
+def test_the_build_sets_the_label_before_a_later_run_reads_it():
+    """The label the script reads is the one `build-deploy.yml` sets, and the registry login
+    comes before the script."""
+    workflow = yaml.safe_load((_SCRIPT.parents[1] / "workflows" / "build-deploy.yml").read_text())
+    steps = workflow["jobs"]["deploy"]["steps"]
+    uses = [step.get("uses", "").split("@")[0] for step in steps]
+    decide = next(i for i, step in enumerate(steps) if step.get("id") == "order")
+    label, _, value = steps[uses.index("docker/build-push-action")]["with"]["labels"].partition("=")
+
+    assert f'.Labels["{label}"]' in _SCRIPT.read_text()
+    assert value == "${{ github.sha }}"
+    assert uses.index("docker/login-action") < decide

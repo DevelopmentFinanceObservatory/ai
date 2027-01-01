@@ -6,10 +6,13 @@
 # waiting run deploys that run's change too. A serving commit that contains this one skips,
 # so a re-run of an old run cannot roll the service back.
 #
-# The serving commit is the image tag of the latest ready revision. The service template is
-# not read, since it names the image of a newer revision that failed to start.
+# The serving commit is the revision label that build-deploy.yml puts on the image of the
+# latest ready revision. It is read from the registry, since Cloud Run names a revision's
+# image by digest, without the tag. The service template is not read, since it names the image
+# of a newer revision that failed to start. Equal trees still deploy after such a failure,
+# since the failed deploy moved the jobs and the template to its image.
 #
-# Needs a checkout with the full history.
+# Needs a checkout with the full history, and docker logged in to the registry.
 
 set -euo pipefail
 
@@ -52,6 +55,13 @@ EXCLUDED=(
   ':(exclude,glob).github/pull_request_template.md'
 )
 
+# An image index maps each platform to a config. A single manifest is one config.
+label_commit() {
+  docker buildx imagetools inspect "$1" --format '{{json .Image}}' |
+    jq -r '(if has("config") then . else .["linux/amd64"] // {} end)
+      | .config.Labels["org.opencontainers.image.revision"] // ""'
+}
+
 decide() {
   echo "deploy=$1" >>"$GITHUB_OUTPUT"
   exit 0
@@ -73,9 +83,12 @@ fi
 image="$(gcloud run revisions describe "$revision" \
   --region="$REGION" --project="$PROJECT_ID" \
   --format='value(spec.containers[0].image)')"
-commit="${image##*:}"
+if ! commit="$(label_commit "$image" || { sleep "${RETRY_SECONDS:-10}"; label_commit "$image"; })"; then
+  echo "::error::Could not read $image, which revision $revision serves, from the registry, so the run cannot tell whether $GITHUB_SHA is newer. Run it again. If the image is gone, dispatch the workflow, or on v2, which has no dispatch, point the service at a newer image by hand."
+  exit 1
+fi
 if ! [[ "$commit" =~ ^[0-9a-f]{40}$ ]]; then
-  echo "::notice::Revision $revision serves $image, whose tag names no commit, so this run deploys."
+  echo "::notice::Revision $revision serves $image, whose label names no commit, so this run deploys."
   decide true
 fi
 
@@ -100,6 +113,13 @@ fi
 rc=0
 git diff --quiet "$commit" "$GITHUB_SHA" -- . "${EXCLUDED[@]}" || rc=$?
 if [ "$rc" -eq 0 ]; then
+  created="$(gcloud run services describe "$SERVICE_AI" \
+    --region="$REGION" --project="$PROJECT_ID" \
+    --format='value(status.latestCreatedRevisionName)')"
+  if [ "$created" != "$revision" ]; then
+    echo "::notice::Revision $created is newer than $revision and did not start, so this run deploys."
+    decide true
+  fi
   echo "::notice::Revision $revision serves $commit, and nothing the image or the deploy steps use changed between it and $GITHUB_SHA, so this run does not deploy."
   decide false
 fi
