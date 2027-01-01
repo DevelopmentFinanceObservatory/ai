@@ -833,7 +833,8 @@ def _alignment_targets(
     total ODA is, the total already holding the bilateral flows.
 
     Each input of `claims` is counted on the provider option it declares
-    (`declared_claims`), named as its own step, before any calculation claims it.
+    (`declared_claims`), named as its own step, before any calculation claims it, save a
+    whole whose part the option names (`_wholes_claimed`).
 
     An input a sum adds to a side reading a dataset with no provider choice
     keeps its own provider scope (`summed_beside_unchosen`): moving it would
@@ -854,7 +855,20 @@ def _alignment_targets(
         if option_id != basis.active and beside is not None:
             raise Unservable(_stated_summed(basis, option_id, *beside))
         targets[(requirement_id, PROVIDER_AXIS)] = (option_id, requirement_id)
-    for axis, bases in by_axis.items():
+    for axis, held_bases in by_axis.items():
+        bases = held_bases
+        if axis == PROVIDER_AXIS:
+            released = _wholes_claimed(
+                steps, input_groups, bases, reads, targets, claims, compiles=compiles
+            )
+            for requirement_id in released:
+                del targets[(requirement_id, axis)]
+            bases = {
+                requirement_id: replace(basis, wanted=None, stated=basis.held.stated(axis))
+                if requirement_id in released
+                else basis
+                for requirement_id, basis in bases.items()
+            }
         candidates: list[_Aligning] = []
         for step in steps:
             if not reads_on(step, axis):
@@ -959,6 +973,39 @@ def _alignment_targets(
                 proposer=proposer,
             )
     return targets
+
+
+def _wholes_claimed(
+    steps: Sequence[EvidenceRequirement],
+    input_groups: Mapping[str, Sequence[InputGroup]],
+    bases: Mapping[str, InputBasis],
+    reads: Mapping[str, tuple[str, Reads]],
+    targets: Mapping[tuple[str, str], tuple[str, str]],
+    claims: Mapping[str, str],
+    *,
+    compiles: Mapping[tuple[str, tuple[str, ...]], str],
+) -> frozenset[str]:
+    """The inputs of `claims` whose declared option names the other side of their
+    calculation: a side is counted on it already, and counting this one there too would
+    put both on one series (`_sides_one_series`).
+
+    The user's words state one option for the question, and each read that offers it
+    declares it. "What share of US ODA goes to multilaterals" states the multilateral
+    option of its part, and the total it is a share of offers that option as well."""
+    unclaimed = {
+        requirement_id: replace(basis, wanted=None) for requirement_id, basis in bases.items()
+    }
+    counted = {requirement_id: {option} for requirement_id, option in claims.items()}
+    return frozenset(
+        requirement_id
+        for step in steps
+        if reads_on(step, PROVIDER_AXIS)
+        for group in input_groups[step.id]
+        for requirement_id, option in _sides_one_series(
+            group, unclaimed, reads, PROVIDER_AXIS, targets, counted, compiles=compiles
+        )
+        if any(bases[held].active == option for held in group.members & bases.keys())
+    )
 
 
 def _conflicts_uncompiled(

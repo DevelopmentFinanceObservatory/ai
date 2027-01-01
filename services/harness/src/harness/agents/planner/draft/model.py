@@ -526,7 +526,7 @@ def standing_picks_of(state: Mapping[str, Any]) -> tuple[str, ...]:
     """The ids the user picked answering an ask and has not taken back, in the order they
     picked them, read as admission reads them (`harness.agents.planner.call.standing_picks`)
     off the steps `state` holds."""
-    return standing_picks(cast(PlannerCall, _SessionCall(session_steps(state), state)))
+    return tuple(standing_picks(cast(PlannerCall, _SessionCall(session_steps(state), state))))
 
 
 def user_units(state: Mapping[str, Any], plan: Plan | None = None) -> dict[str, dict[str, Any]]:

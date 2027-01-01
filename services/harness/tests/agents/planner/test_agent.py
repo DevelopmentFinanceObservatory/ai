@@ -331,6 +331,7 @@ from ...support.agents.basis_alignment import (
     TOTAL_BILATERAL,
     TOTAL_GROSS,
     TOTAL_GROSS_BILATERAL,
+    TOTAL_NET,
     BasisCompiles,
     Overlapping,
     ProviderCompiles,
@@ -4774,22 +4775,37 @@ def _share_of_health(
     )
 
 
-async def test_a_dataset_the_user_picked_keeps_its_basis_and_the_other_input_moves_to_it(
-    decision: DecisionFactory,
+@pytest.mark.parametrize(
+    ("beside", "both", "read"),
+    [
+        ("measure_basis:grant_equivalent", False, (HEALTH_GROSS, TOTAL)),
+        ("measure_basis:gross", False, (HEALTH, TOTAL_NET)),
+        ("measure_basis:grant_equivalent", True, (HEALTH, TOTAL)),
+    ],
+    ids=["a-basis-picked", "a-source-picked", "two-bases-picked"],
+)
+async def test_a_pick_among_bases_keeps_its_basis_and_the_other_input_moves_to_it(
+    decision: DecisionFactory, beside: str, both: bool, read: tuple[str, str]
 ) -> None:
     """US health aid counted net over the US total counted gross, which the user picked
-    when asked. Health aid, the narrower part, moves to gross, and the total stays as
-    picked."""
+    over a total counted as `beside`. Where the two differ in basis the pick is of a
+    basis: health aid, the narrower part, moves to it. Where they do not, as a question of
+    the source asks, the pick settles no basis and the total moves to the narrower part's.
+    With health aid picked net over gross too (`both`), each stays as picked and the card
+    says the bases differ, as for two bases the user's words state."""
     surface = BasisCompiles()
     ctx = _FakeToolContext()
-    other = f"spec_{'7' * 32}"
+    other, other_health = f"spec_{'7' * 32}", f"spec_{'8' * 32}"
     show_parts(
         ctx,
         basis_block(HEALTH, narrow=True, active="measure_basis:net"),
         basis_block(TOTAL, narrow=False, active="measure_basis:gross"),
-        basis_block(other, narrow=False, active="measure_basis:grant_equivalent"),
+        basis_block(other, narrow=False, active=beside),
+        *([basis_block(other_health, narrow=True, active="measure_basis:gross")] if both else []),
     )
     ctx.records = _measure_ask_events(TOTAL, offered=(other, TOTAL))
+    if both:
+        ctx.records += _measure_ask_events(HEALTH, offered=(other_health, HEALTH))
 
     result = await _share_of_health(
         functools.partial(call_planner_tool, planner_tools(surface=surface)["propose_plan"]),
@@ -4804,7 +4820,8 @@ async def test_a_dataset_the_user_picked_keeps_its_basis_and_the_other_input_mov
         (r.id, _read_from(ctx, r.source_spec_id))
         for r in plan.evidence_requirements
         if isinstance(r, DatasetRequirement)
-    ] == [("health", HEALTH_GROSS), ("total", TOTAL)]
+    ] == [("health", read[0]), ("total", read[1])]
+    assert any(d.slot.startswith("bases_differ_") for d in plan.decisions) is both
 
 
 async def test_a_share_of_a_donor_total_counts_the_total_on_the_narrower_parts_basis(

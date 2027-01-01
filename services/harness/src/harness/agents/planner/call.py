@@ -597,23 +597,26 @@ def steps_since_released(steps: Iterable[Step]) -> list[Step]:
     return kept
 
 
-def standing_picks(call: PlannerCall) -> tuple[str, ...]:
-    """The spec_ids the user picked and has not taken back, in the order the answers came in.
+def standing_picks(call: PlannerCall) -> dict[str, frozenset[str]]:
+    """The spec_ids the user picked and has not taken back, in the order the answers came
+    in, each with every id the question it answers offered, itself included.
 
     An answered ask, picked or in the user's own words, replaces every earlier pick among
     the ids it offered, so the latest answer about a reading stands and a free-text answer
     releases it to the planner. `steps_since_released` says what releases them all. Each
     answer pairs with the ask it answers as `elected_spec_ids` pairs them, and an id the ask
     did not offer is not picked."""
-    standing: list[str] = []
+    standing: dict[str, frozenset[str]] = {}
     for step in steps_since_released(call.steps()):
         if step.kind != "answer" or step.args is None or not _is_answer(step.body):
             continue
         asked = _offered_candidates(step.args)
         offered = {spec_id for ids in asked.values() for spec_id in ids}
         picks = _picks(step.body.get("result"), asked)
-        standing = [*(pick for pick in standing if pick not in offered), *picks]
-    return tuple(standing)
+        standing = {pick: among for pick, among in standing.items() if pick not in offered}
+        for pick in picks:
+            standing[pick] = next(ids for ids in asked.values() if pick in ids)
+    return standing
 
 
 def answers_since_referral(call: PlannerCall) -> ReferralAnswers:

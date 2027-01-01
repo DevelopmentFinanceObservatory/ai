@@ -686,8 +686,12 @@ def _dac1_row(spec_id: str, active: str) -> dict[str, Any]:
     return block
 
 
-async def test_core_contributions_over_their_total_stay_two_rows() -> None:
-    """ "What share of US ODA goes to multilaterals?": declaring nothing, the
+@pytest.mark.parametrize(
+    "declares", [None, "flow_scope:multilateral"], ids=["bare", "the-words-option-on-both"]
+)
+async def test_core_contributions_over_their_total_stay_two_rows(declares: str | None) -> None:
+    """ "What share of US ODA goes to multilaterals?": declaring nothing, or both reads
+    the option the words state as a draft lowers them, the
     numerator on DAC1's multilateral row, as the words name it, and the total on total
     ODA stay two rows, since alignment would divide one row by itself, and neither
     row reads a line. Route 5's compile of the total on the multilateral row answers
@@ -699,8 +703,14 @@ async def test_core_contributions_over_their_total_stay_two_rows() -> None:
     _show(ctx, multilateral, total)
     surface = _Search(multilateral, total)
     requirements = [
-        _dataset("multilateral", multilateral["spec_id"], "multilateral ODA", donor="US"),
-        _dataset("total", total["spec_id"], "ODA", donor="US"),
+        _dataset(
+            "multilateral",
+            multilateral["spec_id"],
+            "multilateral ODA",
+            donor="US",
+            declares=declares,
+        ),
+        _dataset("total", total["spec_id"], "ODA", donor="US", declares=declares),
         _share("multilateral", "total"),
     ]
 

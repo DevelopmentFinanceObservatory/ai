@@ -117,13 +117,14 @@ class ReferralAnswers(NamedTuple):
     `picked_ever` holds the user's standing picks from asks raised under any
     referral of the session, which a later referral does not clear: a later
     answer to an ask offering the same ids replaces them, and a message the
-    user typed or an amendment of the approval card releases them all.
+    user typed or an amendment of the approval card releases them all. Each
+    comes with the ids its question offered, itself included.
     """
 
     answered: bool
     picked: tuple[str, ...]
     unanswered: frozenset[str]
-    picked_ever: tuple[str, ...]
+    picked_ever: Mapping[str, frozenset[str]]
 
 
 class SessionView(Protocol):
@@ -576,8 +577,9 @@ class _Origin:
     (`_definition_rank`), `flows` where the part's flows lie (`_Flows`) and
     `own_flows` the money its reporters' own flows count, read on first use, since
     only the provider axis reads it. `series` is the series its dataset holds
-    (`SourceReadings.series`) and `actives` the option each of its axes holds. `picked`
-    says the user picked the dataset answering an ask, which settles what it measures.
+    (`SourceReadings.series`) and `actives` the option each of its axes holds.
+    `basis_picked` says the user picked the dataset among ones counted on different
+    measure bases, which states the basis it is counted on (`_basis_picked`).
     """
 
     pin: str
@@ -586,7 +588,7 @@ class _Origin:
     held: HeldScope
     answer: Mapping[str, Any] | None = None
     definition: Mapping[str, Any] | None = None
-    picked: bool = False
+    basis_picked: bool = False
 
     @functools.cached_property
     def axes(self) -> dict[str, AxisAlternatives]:
@@ -622,9 +624,9 @@ class _Origin:
         """Whether the user stated the option `axis` holds (`InputBasis.stated`): what
         settled it is the question's words, a switch or an earlier choice, on an axis
         the block does not mark as the planner's, or the provider option the words
-        Search searched picked (settled as `asked`). A dataset the user picked states the
-        measure basis it is counted on."""
-        if axis == BASIS_AXIS and self.picked:
+        Search searched picked (settled as `asked`), or a pick among datasets on
+        different measure bases (`basis_picked`)."""
+        if axis == BASIS_AXIS and self.basis_picked:
             return True
         how = self.settled(axis)
         if how in (None, "assumed", "held"):
@@ -661,12 +663,13 @@ def read_inputs(
     requirements: Sequence[EvidenceRequirement],
     *,
     sources: SourceReadings,
-    picked: Collection[str] = (),
+    picked: Mapping[str, frozenset[str]] | None = None,
 ) -> dict[str, _Input]:
     """Each pinned dataset requirement among `requirements`, its pin as
     `input_bases` reads it on every axis, by requirement id. Each pin is parsed
     once, its block and source read off `sources`. `picked` are the datasets the user
-    picked answering an ask (`ReferralAnswers.picked_ever`)."""
+    picked answering an ask, each with those offered (`ReferralAnswers.picked_ever`)."""
+    picked = picked or {}
     held: dict[str, _Origin | None] = {}
     inputs: dict[str, _Input] = {}
     for requirement in requirements:
@@ -675,7 +678,9 @@ def read_inputs(
         pin = requirement.source_spec_id
         if pin not in held:
             origin = origin_of(pin, sources)
-            held[pin] = origin and replace(origin, picked=pin in picked)
+            held[pin] = origin and replace(
+                origin, basis_picked=_basis_picked(picked.get(pin, frozenset()), sources)
+            )
         inputs[requirement.id] = _Input(
             pin=pin,
             series=sources.series(pin),
@@ -683,6 +688,18 @@ def read_inputs(
             reads=Reads.of(requirement, sources.get(pin)),
         )
     return inputs
+
+
+def _basis_picked(offered: frozenset[str], sources: SourceReadings) -> bool:
+    """Whether the datasets a question `offered` are counted on different measure bases,
+    so that picking one of them picks a basis. A question of the source or the party
+    offers one basis, or datasets with no choice of basis, and leaves it to alignment."""
+    bases = {
+        dict(origin.actives).get(BASIS_AXIS)
+        for spec_id in offered
+        if (origin := origin_of(spec_id, sources)) is not None
+    }
+    return len(bases - {None}) > 1
 
 
 def held_origin(pin: str, sources: SourceReadings) -> _Origin | None:
@@ -1190,13 +1207,13 @@ class ProviderRecord:
     requirement's provider row takes this record: the row's words (`_provider_line`)
     and the caveat the reply states (`_unpublished_caveat`).
 
-    `basis` is the requirement's provider choice before alignment, `declared` the
-    option it declares (`DatasetRequirement.scope_options`), `counted` the option it
-    is counted on once alignment has moved it. `settled` says who settled `counted`: the
+    `basis` is the requirement's provider choice before alignment, `counted` the option it
+    is counted on once alignment has moved it, and `declared` the option it declares
+    (`DatasetRequirement.scope_options`) where it is counted on that. `settled` says who settled `counted`: the
     user's switch on the plan card or earlier choice (`_Origin.chosen_earlier`), while
     the figure is counted on it, the planner's declaration, alignment beside the
-    calculation's other inputs, or Search, by default or from the words it was sent. `words` says how the user's words (`Plan.scope_words`) stand to
-    `counted`: they name it, name other options and not it, or were never read.
+    calculation's other inputs, or Search, by default or from the words it was sent.
+    `words` says how the user's words (`Plan.scope_words`) stand to `counted`: they name it, name other options and not it, or were never read.
     `offered` are the options the words name that no figure of the plan is counted
     on and the card can switch to (`_reachable`), and `unpublished` those the pin
     offers only as unavailable, which it cannot. `combined` says a calculation reads
@@ -1292,7 +1309,10 @@ def provider_records(
     for requirement in dataset:
         basis = bases[requirement.id]
         counted_on = own[requirement.id]
-        declared = requirement.provider_option
+        # An option alignment left to the other side of a calculation (`_wholes_claimed`)
+        # says nothing of this figure, and a switch says more.
+        option = requirement.provider_option
+        declared = option if option == counted_on else None
         unmoved = counted_on == basis.active
         if unmoved and _switched_by_user(basis):
             settled: _Settled = "switched"
