@@ -226,8 +226,8 @@ def _keeps_word(dimension: RoleDimension, word: BreakdownWord) -> bool:
 def roles_not_kept(
     plan: Plan, *, read_whole: Mapping[int, Collection[BreakdownWord]] = MappingProxyType({})
 ) -> dict[int, tuple[BreakdownWord, ...]]:
-    """Each ask whose answer drops a party it breaks down by, with those parties. An ask `answered`
-    does not answer is left out.
+    """Each ask whose answer drops a party it breaks down by, with those parties: all of them for
+    an ask `answered` does not answer.
 
     One output must keep every party at once, since an output per party has none of the pairs.
     Otherwise the parties dropped are those the output keeping the most of them lacks. `read_whole`
@@ -782,9 +782,9 @@ def repinned(
 ) -> DatasetRequirement:
     """`requirement` pinned to `spec_id`, a dataset code chose in place of the one it named.
 
-    The stated source goes with the old pin, unless `exact_codes` has its `source_code`. Discovery
-    searches again when a pin and a stated source differ, which would bring back the dataset just
-    replaced.
+    The stated source goes with the old pin, apart from a `source_code` in `exact_codes`, the codes
+    `spec_id` is exactly. Discovery searches again when a pin and a stated source differ, which
+    would bring back the dataset just replaced.
     """
     update: dict[str, Any] = {
         "source_spec_id": spec_id,
@@ -1721,8 +1721,8 @@ def without_share_copies(plan: Plan) -> Plan:
 
 def share_ids(plan: Plan) -> frozenset[str]:
     """The shares and ratios of `plan` that follow the rule of a share, current prices. A share of a
-    change over time is in the prices of that change. One that a plan of an earlier release
-    records in `money_shares` keeps the prices it was approved in.
+    change over time is left out, being in the prices of that change, unless `money_shares` records
+    it, as on a plan of an earlier release, where it keeps the prices it was approved in.
     """
     by_id = {requirement.id: requirement for requirement in plan.evidence_requirements}
     return frozenset(
@@ -2574,7 +2574,7 @@ def pick_of(raw: object) -> DecisionPick | None:
     """The pick stored as `raw`, `None` when none is.
 
     Raises:
-        UnreadablePickError: If `raw` is anything else this release does not read.
+        UnreadablePickError: If `raw` is neither `None` nor a pick this release reads.
     """
     if raw is None:
         return None

@@ -122,9 +122,9 @@ class StepBuilder(BuildBase):
         issue already explains.
 
         A refused step whose arguments form no op-spec ends the walk of its terminal's tree, and the
-        group's other trees are still walked, so their faults are reported. Any other failure of the
-        walk is the compiler's fault, which no revision of the plan repairs, and is reported as
-        `ROLLING_STEPS_REFUSED`.
+        group's other trees are still walked, so their faults are reported. A retrieval the walk
+        cannot use is `ROLLING_POPULATION_UNUSABLE`. Any other failure is the compiler's fault,
+        which no revision of the plan repairs, and is `ROLLING_STEPS_REFUSED`.
         """
         if set(written) != set(self.order):
             return {}

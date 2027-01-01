@@ -340,7 +340,7 @@ def _card_order(
 
     A cut line chart or table ranks at the cut's period, since the platform's choice among the drawn
     members can fall on another. A bar chart takes no period, as its window pins it. On a frame of
-    one span any period in an order is refused, so it is dropped.
+    one span the platform ranks at the span and refuses any other period, so an order's is dropped.
     """
     if request.type == "stat_card":
         return None
@@ -609,8 +609,8 @@ def _decide(  # noqa: PLR0911 -- one return per refusal or read, in the order th
         return asked
     request = asked
     own = request.select
-    # Where the view's bound leaves it more than one series, it is refused only once its rows count
-    # one.
+    # A bar chart listing no dimension on a one-span frame, which is refused for drawing one series.
+    # Where the view's bound allows it more, that waits for its rows to count one.
     span_bar = _one_span_bar(request, own, view)
     candidates = None
     if own == {} and view.get("dimensions"):
@@ -964,8 +964,8 @@ def _count_refused(
 def _one_span_bar(
     request: ChartRequest, select: Mapping[str, Any], view: Mapping[str, Any]
 ) -> bool:
-    """On a one-span frame dfo-apis refuses such a chart with one series
-    (`_check_period_bar_chart`).
+    """Whether this is a bar chart listing no dimension on a one-span frame, which dfo-apis refuses
+    when it has one series (`_check_period_bar_chart`).
     """
     return (
         request.type == "bar_chart"

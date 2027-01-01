@@ -215,7 +215,7 @@ def _ceiling_kind(fix: Mapping[str, JsonValue]) -> object:
 class ExecutorCode(StrEnum):
     """The `code` of a refusal the executor mints itself."""
 
-    # In none of the five sets, but it stops the run whatever mode the broken payload named.
+    # In none of the five sets, so it stops the run whatever mode the broken payload named.
     MALFORMED_REFUSAL = "malformed_refusal"
     # A retrieval asked to sum its family of `StatVar`s returned them unsummed. This and the next
     # three travel with `do_not_retry`, since the same plan meets them again.

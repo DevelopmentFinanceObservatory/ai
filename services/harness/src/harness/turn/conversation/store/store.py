@@ -825,6 +825,8 @@ class StudioStore:
 
         `alongside` runs in the save's transaction after its checks, also when no field changed.
         What it raises rolls the save back. It may change the saved state except its segment.
+        The save that opens a turn on a lease from `claim_turn_lease`, which reserves no frame
+        numbers, must pass `seq_reserved`.
 
         Raises `ConversationStale` when the version moved or another segment has a live lease, since
         a renewal does not move the version, and `StopPending` when a claim meets a live Stop,

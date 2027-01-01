@@ -45,7 +45,7 @@ To add a setting:
 1. Add the field to `BaseServiceSettings` (`packages/common`) if every service reads it, or else to the service's own `Settings`.
 1. For a secret, create `dfo-dev-<name>` in Secret Manager and add a `resolve` line to the `env` recipe in the `justfile`.
 
-`STUDIO_HISTORY` decides how a follow-up turn reads the earlier ones. The default, `split`, gives each conversation one of two arms for a comparison. Setting it to `digest` on the service stops the `full` arm for new turns.
+`STUDIO_HISTORY` decides how a follow-up turn reads the earlier ones. The default, `split`, gives each conversation one of two arms for a comparison. Setting it to `digest` on the service stops the `full` arm for new turns. `just studio-live` runs `digest` unless the shell or `.env` names another.
 
 ## Committed baselines
 
@@ -104,7 +104,7 @@ The workspace installs `dfo-analysis-engine` and three `dfo-spec-kit` packages f
    rm $A/tests/apis/v2/test_ai_graph_capture.py
    ```
 
-1. Record the planner's cases and the calculations against a deployment that serves the pinned contract. A pin whose contract no deployment serves waits for one. These commands store datasets and cards there, so name the deployment on purpose.
+1. Record the planner's cases and the calculations against a deployment that serves the pinned contract. A pin whose contract no deployment serves waits for one. These commands store datasets and cards there, so name the deployment on purpose. The chart parity recorder reads that deployment's `LIVE_REFRESH_PRINCIPAL` and `DFO_CALLER_PRINCIPAL` from the shell, which `just` does not fill from `.env`.
 
    ```sh
    just eval-planner-entry-record                # see evals/src/evals/planner_entry/README.md

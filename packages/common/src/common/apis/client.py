@@ -1,7 +1,7 @@
 """One async client for the apis routes live Studio shares use.
 
-An `/internal/` call is proved by its principal or by the workload's ID token. Neither value appears
-in an exception message, an attribute or a `repr`.
+An `/internal/` call is proved by its principal or by the workload's ID token. No principal
+appears in an exception message, an attribute or a `repr`.
 
 Every call returns the same answer on a repeat, so transport failures and `retryable` 5xx, 408 and
 429 answers are retried. A `/v2` problem that names a wait is repeated no sooner, and not at all

@@ -231,7 +231,7 @@ def _record_search_arguments(span: RequestSpan, arguments: Any) -> None:
         logger.debug("failed to record a search call's argument names -- continuing", exc_info=True)
 
 
-# Also the most mime types a line lists.
+# The longest client-supplied string a log line has, and the most mime types it lists.
 _CLIENT_TEXT_LIMIT = MCP_CLIENT_NAME_LIMIT
 _MIME_TYPES_LIMIT = 8
 _TOOL_NAME = re.compile(rf"[A-Za-z0-9_.\-]{{1,{_CLIENT_TEXT_LIMIT}}}")

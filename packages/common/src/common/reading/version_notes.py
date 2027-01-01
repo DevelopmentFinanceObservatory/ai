@@ -56,7 +56,7 @@ def moved_note(datasets: Sequence[str] = ()) -> str:
 
 
 def listed_series(facts: Mapping[str, Any], *, cap: int) -> list[tuple[Mapping[str, Any], Points]]:
-    """None when the version has more than `cap` series, or one's points are not stated."""
+    """Empty when the version has more than `cap` series, or one's points are not stated."""
     series = facts.get("series")
     if not isinstance(series, list) or not 0 < len(series) <= cap:
         return []

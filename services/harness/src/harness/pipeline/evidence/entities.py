@@ -178,8 +178,8 @@ def bound_refs_of(entity: Entity, source: SelectedSource | RetrievalEvidence) ->
     """The refs Search bound for the entity rows `entity` names, or none when it names no row.
 
     An entity with a `dcid` names the rows pinning that node first, so two written "Congo" and
-    pinned apart each name their own. Otherwise a row's identity comes before its text, and a row
-    whose role fits before one whose role does not. A row bound on the other side is still returned
+    pinned apart each name their own. Otherwise rows whose role fits come before the rest, and among
+    each, a match on identity before one on text. A row bound on the other side is still returned
     when none fits, so it is reported against the role asked.
     """
     if pinned := _pinned_refs(entity, source):

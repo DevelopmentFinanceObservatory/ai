@@ -665,7 +665,7 @@ def _untotalled_problem(
 def _side_whole_problem(
     named: Mapping[str, Any], code: str, arguments: Mapping[str, Any], ids: Sequence[str]
 ) -> dict[str, Any] | None:
-    """A side refused to be read whole, as the read with no total, or `None`."""
+    """The refusal to read a side whole, as the problem of a read with no total, or `None`."""
     lowered = _lowered(arguments)
     [refused, *_] = named["requirement_ids"]
     step, dataset = draft_step(refused, ids), named["dataset_requirement_id"]
@@ -737,8 +737,9 @@ def _dropped_side_problems(
     """An `ask_role_dropped` refusal: for each ask, the side it loses and the step to change.
 
     The fix has the ask answered by the steps that keep the side, beside a comparison, which keeps
-    no side whatever it compares, or in place of a total. `held` names the sides admission finds a
-    read can keep, which it lets no decline cover, except where the read names no party there.
+    no side whatever it compares, or in place of a total. `held` names the sides a read can keep,
+    which no decline covers. With none, and no read stating a side, the ask keeps its step and
+    declines the breakdown.
     """
     drafted = {step.id: step for step in steps}
     reads = {step.id: inputs(step) for step in steps}

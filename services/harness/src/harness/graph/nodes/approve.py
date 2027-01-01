@@ -97,8 +97,8 @@ def decide(
 
     An answer approves only when it names the plan's revision, a content hash that changes with
     every amendment, and says under `at` when the user gave it. The approval's lifetime runs from
-    that time, so a retry of the same answer approves as of the same moment. Any other answer routes
-    `amend`.
+    that time, so a retry of the same answer approves as of the same moment. Any other answer
+    routes `amend`, except a switch the `switch` node makes in code.
 
     `run_id` is the run the studio admitted with the approval, kept for `execute`. Approving a plan
     that no longer awaits approval raises `ValueError`. Recording the approval waits for the commit,

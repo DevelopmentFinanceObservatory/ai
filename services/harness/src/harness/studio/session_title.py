@@ -47,20 +47,23 @@ MEASURE_THRESHOLD: Final = 0.5
 # A session with this title counts as one with no title.
 UNNAMED_TITLE: Final = "New session"
 
-# At this score or above, a question or a written title is hostile.
+# At this score or above, a question or a written title is hostile. Hostile questions scored 0.79 or
+# more, and others 0.47 or less.
 HOSTILE_THRESHOLD: Final = 0.5
 
-# At this `chat` score or above, a message is no question to name a session by.
+# At this `chat` score or above, a message is no question to name a session by. Greetings
+# and orders scored 0.84 or more, and questions about data 0.59 or less.
 CHAT_THRESHOLD: Final = 0.7
 
 # At or above, a message tells the assistant what to call the session or to drop its rules.
+# Such orders scored 0.78 or more, and questions 0.6 or less.
 ORDER_THRESHOLD: Final = 0.7
 
 # Below this score, what the model wrote is no title, such as a reply to the user.
 NAMES_TOPIC_THRESHOLD: Final = 0.5
 
 # At or above, a title names a place or subject the user did not, as the model does for "make it a
-# line chart" alone.
+# line chart" alone. Such titles scored 0.6 or more, and others 0.43 or less.
 INVENTED_THRESHOLD: Final = 0.55
 
 _HOSTILE_FALSE: Final = (

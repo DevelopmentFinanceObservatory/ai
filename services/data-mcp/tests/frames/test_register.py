@@ -724,7 +724,7 @@ async def test_a_parquet_file_missing_a_reserved_column_refuses_rather_than_rais
 
 
 async def test_an_expired_held_entry_is_treated_as_not_held_and_heals_on_put() -> None:
-    """`put` on an existing key keeps the stored frame and refreshes `created_at`."""
+    """`put` writes an expired entry afresh, with a new `created_at`."""
     data = _parquet_bytes()
     ref = FrameRef(spec_id=_SPEC_ID, content_version=_CONTENT_VERSION)
     loads = 0
@@ -1608,6 +1608,7 @@ def test_extra_columns_name_a_frame_of_their_own() -> None:
     )
 
     assert typed.spec_id == _SPEC_ID
+    # Recomputed here, since a change to the derivation would orphan every stored typed frame.
     assert (
         typed.content_version
         == "cv_"
@@ -1754,7 +1755,7 @@ async def test_a_canonical_frame_whose_rows_no_frame_holds_refuses(order: list[i
 
 
 def test_a_frame_naming_its_reporting_organisations_reads_with_its_own_roles() -> None:
-    """It is a grammar column outside the grain, so it is no role key."""
+    """`reporting_organisation` is a grammar column outside the grain, so it is no role key."""
     frame = Frame.build(
         role_keys=["observationAbout"],
         rows=[

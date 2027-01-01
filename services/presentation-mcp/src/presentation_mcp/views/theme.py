@@ -330,7 +330,8 @@ def _origin(url: str) -> str:
 
 def renderer_csp(base_url: str) -> dict[str, list[str]]:
     """The renderer resource's CSP, which admits only the origin of `base_url`.
-    `fastmcp.apps.ResourceCSP` takes it as keyword arguments.
+    `fastmcp.apps.ResourceCSP` takes it as keyword arguments. Prefab loads Pyodide from jsDelivr only
+    for a tool input with a `code` argument, which no DFO tool has.
     """
     return {"resource_domains": [_origin(base_url)]}
 

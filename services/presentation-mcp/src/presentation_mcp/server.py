@@ -1,7 +1,8 @@
 """The tool surface: three pass-through tools over the assembler, and the startup that admits the
 platform's release before it mounts them.
 
-A success has no `structuredContent`, since some clients send it to the model in place of the text.
+A write_component or describe_component success has no `structuredContent`, since some clients send
+it to the model in place of the text.
 The model reads the text projection. The view's shell, its data and the platform's revision go in
 `_meta`. A client that declared nothing about the MCP Apps extension gets a chart as an image.
 
@@ -299,8 +300,8 @@ async def _platform_lifespan() -> AsyncGenerator[None]:
     """Admit the platform's release and mount the tools before the server answers a request, so that
     no `tools/list` comes from a half-started server.
 
-    Unless `presentation_release_required` is unset, for local development and tests, any failure
-    fails startup. Otherwise the server comes up with no tools and `/healthz` reports `degraded`.
+    Any failure fails startup. With `presentation_release_required` unset, for local development and
+    tests, the server comes up with no tools instead and `/healthz` reports `degraded`.
 
     The process lifecycle closes first, so that every kept task ends while the release it read is
     admitted and before a client closes. This service never closes a frame store it did not install.

@@ -347,8 +347,8 @@ class Reading:
     parties: tuple[Party, ...] = ()
     across: tuple[str, ...] = ()
     providers: ProviderChoice | None = None
-    # The sectors its block lists, possibly not every one, since a block may cut the list.
     sector: bool = False
+    # The sectors its block lists, possibly not every one, since a block may cut the list.
     sectors: tuple[str, ...] = ()
     # Resolves a read's party names to graph refs and states the entity axes it leaves open.
     source: SelectedSource | None = None

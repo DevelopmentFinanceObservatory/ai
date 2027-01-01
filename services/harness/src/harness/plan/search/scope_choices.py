@@ -53,8 +53,9 @@ def holds_streams(scope: ProviderScope, other: ProviderScope) -> bool:
     return PROVIDER_STREAMS[other] <= PROVIDER_STREAMS[scope]
 
 
-# Where the reporters may be multilateral organisations it can be either, since their outflows spend
-# the core contributions their funders paid them.
+# The money a figure of reporters' own flows counts. It is bilateral, or either kind where the
+# reporters may be multilateral organisations, since their outflows spend the core contributions
+# their funders paid them.
 BILATERAL_REPORTERS: frozenset[ProviderMoney] = frozenset({"bilateral"})
 ANY_REPORTERS: frozenset[ProviderMoney] = frozenset(get_args(ProviderMoney))
 

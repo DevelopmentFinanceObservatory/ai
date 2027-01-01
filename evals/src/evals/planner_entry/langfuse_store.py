@@ -201,7 +201,7 @@ def task_run(task_id: str, numbered: Mapping[int, Mapping[str, Any]]) -> dict[st
 
 
 def _item_runs(client: Langfuse, name: str) -> Iterable[Any]:
-    """None when `DATASET` does not exist."""
+    """Yields nothing when `DATASET` does not exist."""
     try:
         dataset = client.api.datasets.get(dataset_name=DATASET)
     except NotFoundError:

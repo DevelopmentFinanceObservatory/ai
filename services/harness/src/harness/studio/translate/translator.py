@@ -368,7 +368,8 @@ class Translator:
                     elif answer.name == PLAN_NAME and place == runs:
                         response = answer.response or {}
                         frames.extend(
-                            # No rework follows a `plan` call answered after the run ended.
+                            # No rework follows a `plan` call that did not run, or one that failed as
+                            # the run ended.
                             self._close_status()
                             if response.get("outcome") == NOT_RUN
                             or (ended and response.get("outcome") != Outcome.OK.value)
@@ -1074,7 +1075,9 @@ class Translator:
         ]
 
     def _unshown(self, record: ExecutorRecord) -> bool:
-        """A refused write sent once more, or a call an agent tool's line already stands for."""
+        """A refused write sent once more, or a call that was not refused and that an agent tool's
+        line already stands for.
+        """
         if record.superseded:
             return True
         return (

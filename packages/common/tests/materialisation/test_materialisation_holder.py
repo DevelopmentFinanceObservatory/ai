@@ -303,7 +303,9 @@ async def test_a_current_trace_says_whether_its_frame_is_a_v2_version_without_df
     expected: object,
     paths: list[str],
 ) -> None:
-    """A legacy-format trace cannot say, so dfo-apis' version route is asked."""
+    """A stored record decides. Without one, a legacy-format trace cannot say, so dfo-apis' version
+    route is asked.
+    """
     store = InMemoryMaterialisationStore()
     if recorded:
         await store.put_mint_record(_RECORD)

@@ -657,7 +657,7 @@ async def _run_all(
 
 
 def stored_baseline(args: argparse.Namespace, client: Langfuse | None) -> list[dict[str, Any]]:
-    """None when the baseline runs now."""
+    """Empty when the baseline runs now."""
     if args.baseline_records is not None:
         source = str(args.baseline_records)
         records = read_records([args.baseline_records])

@@ -56,7 +56,9 @@ def held_prices(view: SessionView, previous: Plan | None) -> Mapping[str, Prices
 
 
 def held_units(view: SessionView, previous: Plan | None) -> dict[str, Unit]:
-    """The unit each read must be pinned in, by spec id. None where no series serves its prices."""
+    """The unit a read of each part must be pinned in, by the part's spec id. A part that does not
+    itself serve the prices chosen for it is left out.
+    """
     chosen = held_prices(view, previous)
     if not chosen:
         return {}

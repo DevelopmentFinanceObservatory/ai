@@ -306,7 +306,7 @@ def _task(task_id: str) -> Any:
 async def test_only_an_alternative_under_the_task_s_asks_counts_toward_its_kinds(
     own_asks: bool,
 ) -> None:
-    # Under the task's asks its rank is a kind the task does not accept.
+    # The combined reading ranks. Under the task's asks that is a kind the task does not accept.
     entry.quiet_logs()
     dump = _task("share-each-donor-of-uganda-oda").model_dump()
     if not own_asks:
@@ -510,6 +510,8 @@ def native_recorder(monkeypatch: pytest.MonkeyPatch) -> None:
         (_refused_for_now, 60.0, "refused for now"),
         (_cut, 60.0, "ToolSurfaceUnavailableError: search timed out"),
         (_broken, 60.0, "RuntimeError: connection reset"),
+        # Only the stalled answer meets a short wall. On a loaded machine the others could reach one
+        # and report it in place of their refusal.
         (_stalled, 0.5, "ran past 0.5 s"),
     ],
 )

@@ -42,8 +42,9 @@ from analysis_mcp.summary.one_year import OneYearGroup, OneYearMembers
 from analysis_mcp.summary.result import AnalysisWarning
 
 SHARE_OF_CHANGE = 0.10
-"""The net amount must also be `SHARE_OF_START` of the start total, so a small gap beside a change
-near zero is not stated.
+"""A gap is stated when what the end-only members add less what the start-only members add is at
+least this share of the change, and at least `SHARE_OF_START` of the start total, so a small gap
+beside a change near zero is not.
 """
 
 SHARE_OF_START = 0.01

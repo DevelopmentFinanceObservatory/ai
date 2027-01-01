@@ -621,7 +621,8 @@ def outcome_from_answer(
     """Read a single-part `/v2` answer into a `DiscoveryOutcome`.
 
     Raises:
-        ValueError: The answer does not have one part of a documented status, or a `definite` part names no dataset.
+        ValueError: The answer does not have one part of a documented status, or a `definite` part
+            names no dataset.
     """
     parts = sequence(answer.get("parts"))
     if len(parts) != 1:

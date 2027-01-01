@@ -313,8 +313,8 @@ def _switched_set(
 ) -> ResolvedGroup:
     """`group`, a set `origin` states, as `switched` binds it.
 
-    Over other parties it drops its members and total. Its label may count those parties ("the 54
-    countries in Africa"), so the words of the row naming it replace it.
+    Over other parties, its members or total are the parties `switched` binds. Its label may count
+    the old ones ("the 54 countries in Africa"), so the words of the row naming it replace it.
     """
     before = _own_parties(group, origin, beside=origin)
     now = _own_parties(group, switched, beside=origin)

@@ -192,7 +192,7 @@ def _ceiling_text(code: str, fix: Mapping[str, object] | None) -> FailureText | 
 
 
 def _with_tail(text: FailureText, tail: str, code: str, fix: Mapping[str, object] | None) -> str:
-    """`tail` is added only where the sentence then fits the Activity log."""
+    """The cause is filled from `fix` only where the sentence with `tail` fits the Activity log."""
     match _fills(code, fix):
         case [fill] if text.filled:
             cause = text.filled.format(fill=fill)

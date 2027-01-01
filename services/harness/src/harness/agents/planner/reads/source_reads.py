@@ -207,7 +207,7 @@ def _first_year_unreadable(
 
 
 # A read of a source, made. Applied to the session state, it makes the read's writes and answers the
-# refusal the proposal is given, or `None`, so a read after a refused one writes nothing.
+# refusal the proposal is given, or `None`. Reads are applied in order, and none after a refused one.
 type SourceRead = Callable[[SessionState], dict[str, object] | None]
 
 

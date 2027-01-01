@@ -385,7 +385,7 @@ def _fixed_held(fixes: DecisionFixes, field: str) -> object:
 
 
 class _Words(typing.NamedTuple):
-    """`fallback` is true in every plan, and `build` is `None` where the plan cannot say more."""
+    """`fallback` is true in every plan. `build` returns `None` where the plan cannot say more."""
 
     fallback: str
     build: Callable[[Plan, Decision], str | None] | None = None

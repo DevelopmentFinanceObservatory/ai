@@ -244,8 +244,8 @@ def _refused_frame() -> CardWithheld:
 
 
 def recipe_pending(cause: object) -> CardWithheld:
-    """The refusal, to be repeated, of a card when whether its frame rolls could not be read in
-    time.
+    """The refusal of a card whose frame could not be read in time to tell whether it rolls. The
+    caller repeats the call.
     """
     logger.warning("whether %s rolls was not known in time", cause)
     refusal = harness_refusal(code=HarnessCode.ROLLING_REPLAY_PENDING, message=_PENDING_MESSAGE)

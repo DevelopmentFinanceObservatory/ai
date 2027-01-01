@@ -60,7 +60,7 @@ uv run --package harness python deploy/release_pair_check.py --expect-apis <apis
 
 It runs production's assistant on your machine against dev's API, and checks that search, `get_data` and each analysis verb still answer with figures.
 
-You need `gcloud` access to both projects, Docker for `just pg-up`, and a `.env` with dev's `DFO_CALLER_PRINCIPAL`, which you copy by hand from the secret `dfo-dev-caller-principal`. It also needs `LIVE_REFRESH_PRINCIPAL`, or `APIS_SERVICE_ACCOUNT` with `APIS_ID_TOKEN_AUDIENCE`, which an API that takes the service token alone requires. The run stores datasets in dev's API.
+You need `gcloud` access to both projects, Docker for `just pg-up`, and a `.env` with dev's `DFO_CALLER_PRINCIPAL`, which you copy by hand from the secret `dfo-dev-caller-principal`. It also needs `LIVE_REFRESH_PRINCIPAL`, or `APIS_SERVICE_ACCOUNT` with `APIS_ID_TOKEN_AUDIENCE`, which an API that takes the service token alone requires. The run stores datasets in dev's API. Stop it with Ctrl-C and wait for the cleanup, since `kill -9` leaves its servers running and its `pair_*` database behind.
 
 | Exit | Meaning                                                                                                                                                                                                                                                                     |
 | ---- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -313,9 +313,9 @@ Read the printed summary before you use the part. The assembler refuses each of 
 
 ## Langfuse export
 
-`python -m harness.langfuse_export` runs every hour in production as the job in `JOB_LANGFUSE_EXPORT`, and copies the ids, times, tokens and cost of Langfuse observations into the BigQuery table `observations`. It never requests prompts or answers. Each run replaces yesterday's and today's partitions, and every day whose count differs from Langfuse's.
+`python -m harness.langfuse_export` runs every hour in production as the job in `JOB_LANGFUSE_EXPORT`, and copies the ids, times, tokens and cost of Langfuse observations into the BigQuery table `observations`. It never requests prompts or answers. Each run replaces the partitions from the day before the latest loaded day through today, and every other day whose count differs from Langfuse's.
 
-It exits 2 naming a setting that is unset.
+It needs `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY`, `LANGFUSE_BASE_URL`, `LANGFUSE_EXPORT_ENVIRONMENT`, `EXPORT_BQ_PROJECT` and `EXPORT_BQ_DATASET`, and exits 2 naming one that is unset.
 
 | A run exits 1 and says                       | What to do                                                                                                                                                                                                                                                        |
 | -------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -407,7 +407,9 @@ The cases of `DFA05`:
 - **Live tables with `adk_ledger_imports` and no archive, as after `restore --apply`.** Run the import job's `import --apply`, `import --verify`, `gate` and `close-open-turns --apply`. Then run `archive --apply` and restart.
 - **Any other mix.** Put every table back under one kind of name, and follow the matching case.
 
-The import job, `harness.adk_import`, is not in this image. The last commit that has it is the parent of `0a1aec553`, whose `deploy/README.md` gives its commands. Build that commit if the registry has deleted its image.
+The import job, `harness.adk_import`, is not in this image. Run it from commit `117fa9eec` on `main`, and build that commit if the registry has deleted its image. That commit's `deploy/README.md` ("Conversation import" and "Cutover") gives its commands and the job to create for them.
+
+`import --apply` lists the conversations that it refuses and those that changed on both sides. For each one, `import --apply --prefer-adk PRINCIPAL/CONVERSATION_ID` takes ADK's copy and loses what the harness wrote since, and `--keep-tables` in its place keeps the harness's copy and gives up ADK's. `DFA02` is clear when `gate` exits 0. Run `close-open-turns --apply` once every revision that reads ADK's tables is deleted and its streams have ended, and again until it exits 0.
 
 These queries list the conversations that `DFA02` and `DFA07` count. Run them only where the output is not kept, since each row has a public id. Without an `adk_ledger_imports` table, leave the `NOT EXISTS` out of the first.
 

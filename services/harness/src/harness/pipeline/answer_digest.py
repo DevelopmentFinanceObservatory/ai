@@ -1,7 +1,7 @@
 """The `search` tool's digest of a `/v2` answer.
 
-Each part's blocks keep the rows of the question's words the part bound under `_bound_refs`, so a
-block compiled from one later keeps the rows that still name its places.
+Each part's blocks keep, under `_bound_refs`, the rows of the question's words that the part bound,
+so a block compiled from one later keeps the rows that still name its places.
 """
 
 from __future__ import annotations

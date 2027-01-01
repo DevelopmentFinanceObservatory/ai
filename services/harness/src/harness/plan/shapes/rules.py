@@ -804,7 +804,7 @@ def _rejects_growth_time(shape: FrameShape) -> str | None:
 def _rejects_growth_window(shape: FrameShape, window: Period | None) -> str | None:
     """Why `window` leaves a growth no endpoint, or `None` when it keeps both.
 
-    `run_growth` leaves out an entity missing either end year, so a removed end year leaves out
+    `growth` leaves out an entity missing either end year, so a removed end year leaves out
     every one.
     """
     if window is None:
@@ -1437,6 +1437,8 @@ def _rejects_share_of(
             f"{_CUT_PER_PERIOD}, so its shares would cover only the periods it made the cut; "
             f"{order}"
         )
+    # A limited denominator with its own axis, as aid over the largest economies' GDP, is allowed,
+    # since it keeps the members asked for.
     per_axis = scope is DenominatorScope.PER_AXIS
     if per_axis and denominator_axis is None and other is not None and other.limited:
         return (

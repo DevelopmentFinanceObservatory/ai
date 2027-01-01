@@ -189,8 +189,8 @@ _NO_PAIR = frozenset(
 )
 _GET_DATA = ToolId(server="data-mcp", name="get_data")
 
-# How long a call to any other tool runs before its step says it is still computing, and between two
-# such reports.
+# How long a call to any tool but `get_data`, which reports its own progress, runs before its step
+# says it is still computing, and between two such reports.
 STILL_COMPUTING_EVERY_S = 5.0
 
 _YEARS_PAST_THRESHOLD = {"gte": 0, "eq": 0, "gt": 1}

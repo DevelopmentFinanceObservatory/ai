@@ -664,8 +664,8 @@ def _refusal_sentence(refused: ChartRefusal, *, type_: str) -> str | None:  # no
     """What the user reads for an edit `decide` refused, since the turn's sentences are written for
     a model that corrects its call.
 
-    `None` for a rule that reads its code's sentence. An edit refused `rows_unread` is written as
-    drafted, and Studio sends no `compare` or `show`, so those rules have none.
+    `None` for a rule that reads its code's sentence, such as `ranking_unread`, and for
+    `rows_unread`, whose edit is written as drafted.
     """
     fix = refused.refusal.get("fix") or {}
     kind = type_.replace("_", " ")

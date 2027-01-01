@@ -1,4 +1,4 @@
-"""A derived frame's recipe as dfo-apis stores it, and the replay key apis indexes a replay by.
+"""A derived frame's recipe as dfo-apis stores it, and where it stands in apis' recipe migration.
 
 Only version 2 recipes, which apis' recipe write path and its migration sweep produce, are replayed.
 A version 1 row with the member `frozen` is one whose owner accepted that the migration cannot

@@ -254,8 +254,8 @@ def group_populations(
     refused: Collection[str] = (),
 ) -> GroupPopulation:
     """The population the rolling steps `members` of one group take, walked over the trees of the
-    terminals that read a member. Two-sided verbs matter, since `compare` takes its output's
-    columns from `right_frame_ref`.
+    terminals that read a member. `verbs` names each step's verb, since a two-sided one takes its
+    output's columns from one side: `compare` from `right_frame_ref`.
 
     A step of `refused` whose arguments form no op-spec ends the walk of its terminal's tree alone,
     and the result names it as `skipped`.

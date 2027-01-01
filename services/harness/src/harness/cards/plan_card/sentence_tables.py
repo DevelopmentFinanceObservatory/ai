@@ -294,7 +294,7 @@ _NOT_DRAFTED_CODES = frozenset(
         ProblemCode.WINDOW_UNMINTED,
     }
 )
-# It judges the draft and not the question.
+# A refusal under these codes judges the draft and not the question.
 _DRAFT_REFUSED = "the plan drafted{at} did not pass the checks made before a calculation"
 _DRAFT_REFUSED_CODES = frozenset(
     {

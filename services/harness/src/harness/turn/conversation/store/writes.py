@@ -411,8 +411,8 @@ async def insert_card_lineage(conn: AsyncConnection, pk: int, row: Mapping[str, 
 
 def keep_turn_records(conversation: ConversationState, state: Mapping[str, Any]) -> None:
     """Keep what a turn's `state` records, for `ConversationState.close_turn` to store with the
-    turn. The latest write of a key replaces the earlier one, except that a user's pick replaces
-    a price decision and the defaulted series only grow.
+    turn. The latest write of a key replaces the earlier one, except that price
+    decisions are merged, a user's pick replacing any other, and the defaulted series only grow.
     """
     if LICENCE_STATE_KEY in state:
         conversation.licence = dict(LICENCE_SLOT.read(state) or {}) or None

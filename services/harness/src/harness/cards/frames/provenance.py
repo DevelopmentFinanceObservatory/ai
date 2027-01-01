@@ -250,8 +250,8 @@ class ProvenanceStore:
         manifest: dict[str, Any],
         requested_spec_id: str | None = None,
     ) -> dict[str, str | None]:
-        """Stored under two keys where they differ: the pair later steps name the frame by, which is
-        returned, and the pair apis serves it under, where its card reads the lineage.
+        """Stored under two keys where they differ: the pair later steps name the frame by, and the
+        pair apis serves it under, where its card reads the lineage. Returns the served pair.
         """
         frame = retrieval_frame_ref(manifest)
         retrieval = ProvenanceInput(

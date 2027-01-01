@@ -193,6 +193,8 @@ def _cut_off(op: str, time_left: float) -> ToolSurfaceUnavailableError:
     )
 
 
+# Each part Search answered a `resolve_definition` call of the turn with, keyed by this prefix and the
+# sha256 of the call's arguments. A plan card switch that fails keeps the parts.
 RESOLVED_STATE_PREFIX = "translator:resolved:"
 # When the call answering a part was made, under the same sha256. A part stored with no time reads
 # as answered at no known time.

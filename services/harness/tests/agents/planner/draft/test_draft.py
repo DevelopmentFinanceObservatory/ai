@@ -1946,7 +1946,7 @@ def test_a_change_over_counted_years_takes_them(
 
 
 class RoundTripWarning(UserWarning):
-    """A reading of the pinned `spec_id`."""
+    """A payload pinned as inexpressible round-trips."""
 
 
 def test_the_pins_name_seventeen_payloads_of_the_corpus() -> None:

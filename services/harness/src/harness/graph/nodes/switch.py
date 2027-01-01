@@ -1,9 +1,9 @@
 """The `switch` node: a scope, count or unit choice on the plan card moved to another option, in
 code, or with no plan for a chip under an answer.
 
-The switch posts the ready edit its source's `/v2` part lists, so the harness builds no identity,
-entry or group. A re-pinned requirement drops the source it stated, or discovery, compile and the
-evidence check would judge the new dataset against the old one's name.
+A scope switch posts the ready edit its source's `/v2` part lists, so the harness builds no
+identity, entry or group. A re-pinned requirement drops the source it stated, or discovery, compile
+and the evidence check would judge the new dataset against the old one's name.
 
 A switch that fails or is stopped offers the unchanged plan with `switch_failed`, and puts back the
 plan, the planner's drafting state and the turn's readings.

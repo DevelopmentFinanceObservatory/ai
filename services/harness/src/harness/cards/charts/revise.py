@@ -130,7 +130,8 @@ def change_refused(
     *, code: str | None, pointer: str | None, window: Mapping[str, Any] | None
 ) -> bool:
     """`binding_invalid` at the whole intent is the answer to every intent that cannot be drawn.
-    Where something other than the change was at fault, the second write is refused the same way.
+    Where something other than the change was at fault, the second write is refused the same way. A
+    relative period is the change's basis only where no end of the card's `window` is relative.
     """
     if pointer == _INTENT_POINTER:
         return code == ErrorCode.BINDING_INVALID

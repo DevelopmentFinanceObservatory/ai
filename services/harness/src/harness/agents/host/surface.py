@@ -13,7 +13,8 @@ from harness.pipeline.surface.parent import CallDeadlines, ParentSurface
 from harness.pipeline.surface.vouched import vouched_executor
 from harness.settings import Settings
 
-# Data-mcp's `search` then reads the `/v2` answer route, as an outside client's call does.
+# With this executor data-mcp's `search` reads the `/v2` answer route, as an outside client's call
+# does.
 child_executor = vouched_executor
 
 

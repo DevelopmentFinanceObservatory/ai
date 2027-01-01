@@ -101,7 +101,9 @@ class _UndecodablePairError(ValueError):
 
 
 def _pair(spec_id: object, content_version: object) -> Pair | None:
-    """`None` when both are null. Raises `_UndecodablePairError` when one is, or is not text."""
+    """`None` when both are null. Raises `_UndecodablePairError` when one alone is null, or either
+    is not text.
+    """
     if spec_id is None and content_version is None:
         return None
     if not isinstance(spec_id, str) or not isinstance(content_version, str):

@@ -522,7 +522,9 @@ async def test_verify_content_version_on_read_refuses_a_changed_root_frame_whose
 async def test_verify_content_version_on_read_serves_a_rendering_minted_with_the_check_off(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """Its rows can be checked against nothing, so it is served and logged."""
+    """A rendering whose trace records no rendered `content_version` has nothing to check its rows
+    against, so it is served and logged.
+    """
     client = _FakeStorageClient()
     dataset_cv = "cv_" + "c" * 32
     ref = frame_ref_for_options(spec_id=_ref().spec_id, content_version=dataset_cv, options=_TYPED)

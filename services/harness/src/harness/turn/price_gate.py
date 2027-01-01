@@ -605,8 +605,8 @@ class _KeyUnit:
 @dataclass(frozen=True)
 class UnitNotServed:
     """A retrieval that cannot be read in one unit with the rest of its part's reads. `not_issued`
-    means no time was left to call the planner. `told` is what a decline tells the reader, for a
-    refusal that asking again does not settle.
+    means the planner entry had no time left to call Search or data-mcp. `told` is what a decline
+    tells the reader, for a refusal that asking again does not settle.
     """
 
     requirement_id: str
@@ -1737,8 +1737,9 @@ def _fixed_apart(groups: Sequence[_Members], keyed: Mapping[str, _KeyUnit]) -> U
 
 @dataclass(frozen=True)
 class _Why:
-    """Why a read is moved to another series, which its refusal names. `form` is for a read already
-    in the unit, whose source does not state it whole.
+    """Why a read is moved to another series, which its refusal names. The `unit` value
+    `form` is for a read already in the unit, whose source does not state it whole. The field `form`
+    names the member of its operations whose form it takes.
     """
 
     unit: Literal["stated", "decided", "paired", "stated_elsewhere", "plan", "share", "form"] = (

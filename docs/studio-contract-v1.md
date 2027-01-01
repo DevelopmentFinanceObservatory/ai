@@ -313,7 +313,7 @@ Pass `payload` to the renderer as it is. It is the platform's resolved revision,
 
 A `component.revised` without `payload` changes only presentation. Keep the payload the page has and apply `changed`.
 
-To offer the data behind a card, take `spec_id` and `content_version` from `payload.provenance.inputs[0]` and read `/api/datasets/{spec_id}/{content_version}` in apis. Resolve `artifacts[0].url` against the apis origin, and follow its redirect at once, since the signed link lasts five minutes. It is a Parquet file, and can have more rows than the card draws. A `spec_id` that starts with `ops_` is a calculation and answers 404 there.
+To offer the data behind a card, take `spec_id` and `content_version` from `payload.provenance.inputs[0]` and read `/v2/datasets/{spec_id}/versions/{content_version}/data?format=parquet` in apis. A note has no input. Follow the redirect at once, since the signed link lasts five minutes. The file can have more rows than the card draws. On an older card, an id that starts with `ops_` is a calculation. It answers 308 to its `/v2` dataset, which names a latest version to read, or 404 when it has none.
 
 ### A card that replaces another
 

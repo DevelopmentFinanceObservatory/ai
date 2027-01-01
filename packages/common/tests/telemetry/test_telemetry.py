@@ -195,7 +195,7 @@ def test_a_client_that_cannot_be_created_leaves_telemetry_off(langfuse_env, monk
 def test_langfuse_env_that_makes_the_sdk_export_nothing_resolves_to_off(
     langfuse_env, monkeypatch, caplog, var, value, reason
 ):
-    """The SDK uses a no-op tracer for the first and samples nothing at rate 0."""
+    """The SDK uses a no-op tracer when tracing is disabled and samples nothing at rate 0."""
     monkeypatch.setenv(var, value)
 
     def _unexpected(**kwargs):

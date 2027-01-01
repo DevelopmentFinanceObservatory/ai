@@ -699,7 +699,7 @@ OpSpec = Annotated[
 
 def turn_on(on: Mapping[str, str]) -> dict[str, str]:
     """`CompareOpSpec.on` pairs right-side columns with left-side ones, and the `compare` tool's
-    `on` runs left side first. The turn is its inverse.
+    `on` runs left side first. Turning twice gives `on` back.
 
     Raises:
         PairingInvalidError: `on` pairs two columns with one column.

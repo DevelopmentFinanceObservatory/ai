@@ -865,6 +865,7 @@ async def test_two_terminal_steps_both_come_back_to_the_agent(
             ),
             "growth": ToolCallResult(
                 is_error=False,
+                # The growth step's frame must differ from the totals' frame.
                 structured_content=_analysis_result(spec_id="ops_" + "4" * 32),
                 text="computed",
             ),

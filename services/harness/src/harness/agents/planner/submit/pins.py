@@ -1398,7 +1398,7 @@ def _role_expansion(
 
 def _result_scope_unstated(plan: Plan, previous: Plan | None) -> dict[str, object] | None:
     """A result an aggregate lists by a party its ask totals across can be settled only by summing
-    the party away. An ask `previous` answered the same way has no such entry.
+    the party away. An ask `previous` answered the same way is not refused.
     """
     gaps = unstated_result_scopes(plan, previous=previous)
     if not gaps:

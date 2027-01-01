@@ -186,7 +186,7 @@ def refusal_class(proposal: Mapping[str, Any]) -> str:
 
 
 def _result_matched(record: Mapping[str, Any]) -> bool | None:
-    """A plan that did not run fails. `None` when a plan ran on a task with no reference."""
+    """A plan that did not run fails. `None` when no scorer ran or the task has no reference."""
     match = record.get("result_match")
     if match is None or match["verdict"] == Verdict.NO_REFERENCE:
         return None

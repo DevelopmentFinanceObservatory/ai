@@ -151,8 +151,8 @@ def _refusal_result(
 
 
 def _request_invalid_fix(refusal: Refusal, *, tool: str) -> dict[str, Any]:
-    """The fix of a `request_invalid` refusal. It names a field only when the pointer starts at one
-    of `tool`'s arguments: a pointer may lead into a publish body the caller never wrote.
+    """The fix of a `request_invalid` refusal. A pointer names a field only when it starts at
+    one of `tool`'s arguments, since it may lead into a publish body the caller never wrote.
     """
     accepted = accepted_arguments.get(tool, ())
     argument = _argument(refusal)

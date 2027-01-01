@@ -75,10 +75,12 @@ def reply_text(
     """The chart's answer as text.
 
     Args:
-        envelope: The resolved revision, `None` when the reply has none, which leaves the first line alone.
+        envelope: The resolved revision, `None` when the reply has none, which leaves the first
+            line alone.
         notes: Sentences on how the values were chosen, each on its own line.
         step: Whether the chart ran as a `run_steps` step.
-        frame_note: presentation-mcp's sentence on a frame version it drew in place of the one asked for.
+        frame_note: presentation-mcp's sentence on a frame version it drew in place of the one
+            asked for.
     """
     noted = [frame_note] if frame_note else []
     if step:

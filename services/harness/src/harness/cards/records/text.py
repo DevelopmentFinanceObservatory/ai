@@ -656,7 +656,9 @@ def aligned_bases(
     read: Collection[str | None],
     drawn: Collection[str] | None = None,
 ) -> list[AlignedBasis]:
-    """The newest plan's basis of each. A windowed copy of a compile is that compile."""
+    """The newest plan's basis of each compile that inputs were moved onto, less those `read` names.
+    A windowed copy of a compile is that compile.
+    """
     bases: dict[str, AlignedBasis] = {}
     for plan in plans:
         for source in plan.get("sources") or ():

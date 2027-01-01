@@ -103,7 +103,8 @@ async def described_answer(
     """The stored dataset `dataset` described, with its definition read beside it unless given.
 
     Raises:
-        EditNotAppliedError: If the describe failed or answered no `definite` part, or route 6 did not serve the definition just now (`retryable`).
+        EditNotAppliedError: If the describe failed or answered no `definite` part, or route 6
+            did not serve the definition just now (`retryable`).
     """
     if definition is not None:
         return DescribedAnswer(await _described(dataset), dict(definition))

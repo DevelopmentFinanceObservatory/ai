@@ -362,8 +362,8 @@ def admit(  # noqa: PLR0911 -- one return per stage of the chain that can refuse
     """The plan to record, or the refusal that stops the chain.
 
     `across_years` counts only in an entry the user's amendment opened, the one place the planner
-    reads the user's words. Besides the reads' answers, only an `unsupported` answer and the asks of
-    a `PERIOD_REDUCTION_UNSTATED` refusal are written.
+    reads the user's words. It writes only an `unsupported` answer, an optional decline, and the
+    asks of a `PERIOD_REDUCTION_UNSTATED` refusal.
     """
     try:
         # The lists are raw dicts, or no list at all. Validating here turns a fault into a problem

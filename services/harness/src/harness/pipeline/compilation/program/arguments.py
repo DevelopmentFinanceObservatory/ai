@@ -75,8 +75,8 @@ class ArgumentWriter(BuildBase):
         return writers[type(operation)](operation)
 
     def _retrieve_arguments(self, operation: RetrieveOperation) -> Arguments | None:
-        """Write `spec_id`, `stat_vars` and the rendering options. None of them is part of the
-        definition's identity, so none re-mints it.
+        """Write `spec_id`, `stat_vars` and the rendering options. `stat_vars` and the options are
+        outside the definition's identity, so they do not re-mint it.
 
         `place_types` is written where a filter keeps one level of place or a sum leaves a place
         out, since that column is how dfo-apis tells a place from the regions whose figures include
@@ -467,7 +467,7 @@ class ArgumentWriter(BuildBase):
         resolves on that result's key column.
 
         Returns the issue that stops it, for the caller to report once. `None` when no requirement
-        states `name` or the requirements cannot be read, which `_check_names_known` reports.
+        states `name`, which `_check_names_known` reports, or the requirements cannot be read.
         """
         resolved = self.shapes.get(input_id)
         found: dict[tuple[tuple[str, str], ...], tuple[ResolvedEntity, ...]] = {}

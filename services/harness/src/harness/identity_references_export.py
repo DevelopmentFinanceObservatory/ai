@@ -73,8 +73,8 @@ _IS_COLLECTION: Final = re.compile(r"col_[0-9a-zA-Z_]{1,64}")
 _IS_OPTION: Final = re.compile(r"o[1-9][0-9]*")
 _FIND_ID: Final = re.compile(ID_IN_TEXT)
 # What a text states between an id and its version, in every form dfo-apis' `IN_TEXT` takes:
-# `<id>/<version>`, `<id>/versions/<version>`, `<id>?version=<version>`, `` `<id>` at `<version>`
-# ``, or `<id>, <version>`.
+# `<id>/<version>`, `<id>/versions/<version>`, `<id>?version=<version>`, `<id>, <version>`, or
+# `` `<id>` at `<version>` ``.
 _BETWEEN: Final = "(?:/versions/|[?&](?:v|version|content_version)=|`?(?:[/:@|]|, ?| at )`?)"
 # The version straight after an id, or in the next member of a pair written as JSON inside a
 # sentence.

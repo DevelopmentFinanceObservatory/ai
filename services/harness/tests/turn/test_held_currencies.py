@@ -228,7 +228,7 @@ _MOST_ADDED = 100
 def test_a_part_naming_constant_prices_states_the_base_years_on_offer(
     items: list[dict[str, Any]] | None, words: str | None, served: dict[str, Any], node: str
 ) -> None:
-    """It states nothing where its currency has none or the list could not be read, though the part
+    """The part states none where its currency has none or the list could not be read, though it
     lists one base year itself.
     """
     part = v2_block(constant_usd(2022), served=served, node=node)[ANSWER_ENTRY_KEY]

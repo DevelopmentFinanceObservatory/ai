@@ -172,7 +172,7 @@ def growth_endpoint_leaves(
 ) -> str | None:
     """Why newer data takes a growth window's first or last year out of `shape`, or `None`.
 
-    `run_growth` leaves out an entity missing either year, so each has to stay a year the input has.
+    `growth` leaves out an entity missing either year, so each has to stay a year the input has.
     """
     first, last = first_year(shape.drift), last_year(shape.drift)
     for name, year, relative in (

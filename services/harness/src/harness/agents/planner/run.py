@@ -5,8 +5,8 @@ translates and compiles. The first that compiles ends the run with no further mo
 declines an ask for a reason no code states, which the model is asked about once. Every problem of a
 stage is answered at once, and the server applies a fix that is the one legal value.
 
-On an amendment or a refused run, the plan the user changed stays the one on record. A program that
-declines an ask that plan answered is refused.
+An amendment that ends asked or refused leaves the plan the user changed on record. A program that
+declines an ask that plan answered ends the run refused.
 """
 
 from __future__ import annotations

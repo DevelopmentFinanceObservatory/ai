@@ -62,7 +62,9 @@ _tracer = trace.get_tracer("harness.title")
 
 
 def title_content(question: str, earlier: Sequence[str], title: str | None) -> str:
-    """What the model reads. The `title` is first: it has places and a measure asked about."""
+    """What the model reads. The `title` is first, since it has places and a measure asked about
+    before the `earlier` questions.
+    """
     parts = []
     if title is not None:
         parts.append(f"Current title:\n{title}")
@@ -136,6 +138,7 @@ class TitleWriter:
         return await self._written(contents, model_name=last)
 
     async def aclose(self) -> None:
+        """No call may be running."""
         if self._client is None:
             return
         [client] = await asyncio.gather(self._client, return_exceptions=True)

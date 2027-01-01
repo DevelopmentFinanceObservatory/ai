@@ -39,7 +39,7 @@ RETRY_AFTER_S = 5.0
 # The longest `Prefer: wait` the version request and the job read take.
 _MAX_WAIT_S = 60
 
-# So a hold never outlasts the read's timeout.
+# Added to the `Prefer: wait` for the read's timeout, so a hold never outlasts it.
 _ANSWER_MARGIN_S = 5.0
 
 # The least `Prefer: wait` a guest's build starts for.

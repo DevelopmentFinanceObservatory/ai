@@ -40,7 +40,9 @@ async def test_a_call_failing_after_the_close_gave_up_is_logged_once_by_whoever_
     lines: list[str],
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """Nobody is left to take the result. A caller still waiting gets it, and nothing is logged."""
+    """The failure is logged when nobody is left to take it. A caller still waiting gets it, and
+    nothing is logged.
+    """
     loop = asyncio.get_running_loop()
     reported: list[str] = []
     loop.set_exception_handler(lambda _loop, context: reported.append(context["message"]))

@@ -69,8 +69,6 @@ from harness.plan.model.requirements import (
 from harness.plan.search.envelope import DiscoveryStatus
 from harness.plan.state.held_plan import load_plan, save_plan
 from harness.plan.state.plan_slots import PIN_SOURCES_SLOT, PinSource
-
-# The key set and walker that define the model-facing boundary.
 from harness.plan.terms.operations import (
     FilterOperation,
     JoinOperation,
@@ -118,7 +116,7 @@ SPEC_THIRD = "spec_" + "c" * 32
 
 @pytest.fixture
 async def combined_surface(data_server: FastMCP) -> ParentSurface:
-    """The real tools are there for their schemas: others report `capability_schema_drift`."""
+    """The real tools are there for their schemas: stand-ins' report `capability_schema_drift`."""
     data_server.local_provider.remove_tool("get_data")
     data_server.add_tool(await real_data_mcp.get_tool("get_data"))
     data_server.add_tool(await real_data_mcp.get_tool("resolve_definition"))

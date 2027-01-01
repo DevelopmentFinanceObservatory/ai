@@ -68,7 +68,8 @@ class Row:
         template: The message, read through `worded`, which fills `{name}` and `{retry}`.
         data: The keys of the child's `fix` the public refusal keeps.
         prevalidated: Whether the public tool should refuse this call itself, so its arrival is a gap.
-        arguments: The child's arguments the row names. An op answers with the row only if it takes all.
+        arguments: The child's arguments the row names. An op answers with the row only if it takes
+            all of them.
         sends: The code stated in place of a child's that does not hold for a caller of a tool.
         retry_mode: The mode stated whatever the child's, such as for a fault no corrected call mends.
     """
@@ -1656,7 +1657,8 @@ def _matches(d: Mapping[str, Any], _: str) -> str:
 
 
 # The sentence each data key is stated in. A writer runs when any of its keys is given and not yet
-# stated, or, for `_FIRST_KEY_ONLY`, when its first key is. A later entry states a key that leaves.
+# stated, or, for `_FIRST_KEY_ONLY`, when its first key is. A later
+# entry states a key such an entry leaves.
 _PHRASES: tuple[tuple[tuple[str, ...], _Writer], ...] = (
     (("left_members", "left_member_count"), _members("left")),
     (("right_members", "right_member_count"), _members("right")),
@@ -1748,7 +1750,8 @@ _PHRASES: tuple[tuple[tuple[str, ...], _Writer], ...] = (
 )
 
 
-# Written only when given: their other key, the column, is also a place-level column.
+# First keys without which their entry is not written, since the entry's `column` is also given
+# alone, as a place-level column.
 _FIRST_KEY_ONLY = frozenset({"value", "member"})
 
 

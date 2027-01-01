@@ -191,7 +191,8 @@ def build_turn(studio: StudioRunner, *, settings: Settings) -> FunctionType:
             if moved is not None:
                 user_message = change_request_line(moved)
             # The graph's in-process dfo-apis calls run outside any MCP request, so they name the
-            # conversation and turn through the supplied clients.
+            # conversation and turn through `set_supplied_caller` and
+            # `set_supplied_turn`.
             usage = TurnUsage(
                 caller=current_conversation_caller(),
                 account=account,

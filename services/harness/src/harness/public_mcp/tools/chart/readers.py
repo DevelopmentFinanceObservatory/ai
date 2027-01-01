@@ -97,7 +97,8 @@ async def in_time[T](read: Awaitable[T], *, late: Callable[[], Exception] | None
     The read is shielded, so it goes on to its end and a retry finds it going or done.
 
     Raises:
-        ChartRefusalError: `service_unavailable` for a read still running then, unless `late` gives another refusal, or for one the process's shutdown ended.
+        ChartRefusalError: `service_unavailable` for a read still running then, unless
+            `late` gives another refusal, or for one the process's shutdown ended.
     """
     current = current_call_deadline()
     left = None if current is None else current.reserving(WRITE_RESERVE_S).remaining()

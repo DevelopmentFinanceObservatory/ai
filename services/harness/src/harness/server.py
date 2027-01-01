@@ -104,8 +104,8 @@ def _stylesheet_app() -> Starlette:
     return Starlette(routes=asset_routes())
 
 
-# A runtime identity's IAM grant can take minutes to propagate. Cloud Run's startup probe window is
-# 240 s.
+# A runtime identity's IAM grant can take minutes to propagate. Must leave the rest of startup room
+# inside Cloud Run's 240 s startup probe window.
 _STARTUP_DB_RETRY_BUDGET_S = 120.0
 _STARTUP_INITIAL_BACKOFF_S = 1.0
 _STARTUP_MAX_BACKOFF_S = 30.0

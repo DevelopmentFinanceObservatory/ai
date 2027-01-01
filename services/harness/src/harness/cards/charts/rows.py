@@ -129,6 +129,8 @@ class _Undecoded(Exception):  # noqa: N818 -- named for the outcome, as `Derived
     """A frame read whole whose columns do not decode."""
 
 
+# The derived pairs whose read failed once for a cause that may pass. The next pass asks dfo-apis
+# once more, and a second failure leaves the pair unread for the block.
 _derived_retried: ContextVar[set[tuple[str, str]] | None] = ContextVar(
     "derived_retried", default=None
 )

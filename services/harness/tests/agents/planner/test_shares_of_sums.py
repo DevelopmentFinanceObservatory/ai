@@ -1,7 +1,7 @@
 """Shares of a sum of two datasets, over the parts dfo-apis answered for aid to Nepal by sector.
 
-Germany's nine health series differ on purpose alone. The other three parts state the cooperation
-modality too.
+Germany's nine health series differ only in the purpose they bind. The other three parts state the
+cooperation modality too.
 """
 
 from __future__ import annotations
