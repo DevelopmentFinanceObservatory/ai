@@ -584,6 +584,38 @@ def answered_since_referral(call: PlannerCall) -> bool:
     return answers_since_referral(call).answered
 
 
+def steps_since_released(steps: Iterable[Step]) -> list[Step]:
+    """`steps` after the last one that releases the user's earlier picks to the planner: a
+    message they typed (a `message` step) or an amendment of the approval card
+    (`_is_amendment`)."""
+    kept: list[Step] = []
+    for step in steps:
+        if step.kind == "message" or (step.kind == "answer" and _is_amendment(step.body)):
+            kept.clear()
+        else:
+            kept.append(step)
+    return kept
+
+
+def standing_picks(call: PlannerCall) -> tuple[str, ...]:
+    """The spec_ids the user picked and has not taken back, in the order the answers came in.
+
+    An answered ask, picked or in the user's own words, replaces every earlier pick among
+    the ids it offered, so the latest answer about a reading stands and a free-text answer
+    releases it to the planner. `steps_since_released` says what releases them all. Each
+    answer pairs with the ask it answers as `elected_spec_ids` pairs them, and an id the ask
+    did not offer is not picked."""
+    standing: list[str] = []
+    for step in steps_since_released(call.steps()):
+        if step.kind != "answer" or step.args is None or not _is_answer(step.body):
+            continue
+        asked = _offered_candidates(step.args)
+        offered = {spec_id for ids in asked.values() for spec_id in ids}
+        picks = _picks(step.body.get("result"), asked)
+        standing = [*(pick for pick in standing if pick not in offered), *picks]
+    return tuple(standing)
+
+
 def answers_since_referral(call: PlannerCall) -> ReferralAnswers:
     """Whether the user has answered an ask the planner raised after seeing the
     translator's referral, the spec_ids they picked answering those asks, and the
@@ -617,29 +649,19 @@ def answers_since_referral(call: PlannerCall) -> ReferralAnswers:
     one the tool refused, never reached the user, so it offered nothing. A
     pending ask has no response and stays unanswered.
 
-    `picked_ever` holds the user's standing picks since the first referral,
-    which a later translation does not clear. An answered ask, picked or in
-    the user's own words, replaces every earlier pick among the ids it
-    offered, so the latest answer about a reading stands and a free-text
-    answer releases it to the planner. A message the user typed
-    (a `message` step) or an amendment of the approval card (`_is_amendment`)
-    releases them all.
+    `picked_ever` holds the user's standing picks (`standing_picks`), which a
+    later translation does not clear.
     """
     answered = False
     referral: tuple[object, object] | None = None
     asks: dict[str, dict[str, frozenset[str]]] = {}
     replied: set[str] = set()
     picked: list[str] = []
-    picked_ever: list[str] = []
     for step in call.steps():
-        if step.kind == "message":
-            picked_ever.clear()
-        elif step.kind == "call":
+        if step.kind == "call":
             if referral is not None:
                 asks[str(step.call_id)] = _offered_candidates(step.args or {})
         elif step.kind == "answer":
-            if _is_amendment(step.body):
-                picked_ever.clear()
             call_id = step.call_id
             if call_id is None or call_id not in asks:
                 continue
@@ -650,11 +672,7 @@ def answers_since_referral(call: PlannerCall) -> ReferralAnswers:
                 continue
             answered = True
             replied.add(call_id)
-            offered = {spec_id for ids in asks[call_id].values() for spec_id in ids}
-            picks = _picks(step.body.get("result"), asks[call_id])
-            picked.extend(picks)
-            picked_ever = [pick for pick in picked_ever if pick not in offered]
-            picked_ever.extend(picks)
+            picked.extend(_picks(step.body.get("result"), asks[call_id]))
         elif "translation" in step.body:
             translation = step.body["translation"]
             referral = (
@@ -677,7 +695,7 @@ def answers_since_referral(call: PlannerCall) -> ReferralAnswers:
         answered=answered,
         picked=tuple(picked),
         unanswered=unanswered,
-        picked_ever=tuple(picked_ever),
+        picked_ever=standing_picks(call),
     )
 
 

@@ -94,6 +94,9 @@ class ProblemCode(StrEnum):
     # `harness.agents.planner.submit.alignment.derivations.aligned_bases`).
     STATED_CHOICE_NOT_APPLIED = "stated_choice_not_applied"
     SOURCE_NOT_OFFERED = "source_not_offered"
+    # A plan reading a dataset an earlier run of the turn refused, which no later search
+    # lifted (`harness.agents.planner.submit.chain.refused_in_force`).
+    SOURCE_REFUSED = "source_refused"
     COMBINATION_UNASKED = "combination_unasked"
     OPERATION_UNSUPPORTED = "operation_unsupported"
     DECLINE_MISSING = "decline_missing"

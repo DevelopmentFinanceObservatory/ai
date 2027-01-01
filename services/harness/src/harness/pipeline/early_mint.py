@@ -10,7 +10,7 @@ draft.
 
 Each call is sent once, marked background
 (`harness.studio.clients.executor.McpExecutor.get_data_in_background`). data-mcp
-sends the dataset's version request with `Prefer: wait=0`
+sends the dataset's version request and waits for no build
 (`data_mcp.get_data.version_path.request_in_background`) and answers `minted` when
 dfo-apis stores the latest version or `queued` when a job builds it, which is what this
 module logs. dfo-apis runs the job whether or not the card is approved. A call that

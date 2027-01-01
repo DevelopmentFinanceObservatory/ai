@@ -6190,7 +6190,7 @@ async def test_a_share_whose_unpinned_input_search_settles_on_a_refused_spec_is_
     if admitted:
         assert result["outcome"] == Outcome.OK.value, result
         return
-    assert result["code"] == ProblemCode.SOURCE_NOT_OFFERED.value, result
+    assert result["code"] == ProblemCode.SOURCE_REFUSED.value, result
     assert result["detail"] == {"requirement_id": "total", "retrieved": refused}
     assert "'total' states no pin" in str(result["message"])
     assert load_plan(ctx.state) is None
@@ -7329,11 +7329,11 @@ async def test_a_declared_whole_follows_its_part_when_another_calculation_realig
     )
 
     if refused == "whole_inclusive" and not admitted:
-        assert result["code"] == ProblemCode.SOURCE_NOT_OFFERED.value, result
+        assert result["code"] == ProblemCode.SOURCE_REFUSED.value, result
         assert result["detail"]["retrieved"] == us_2023_block(refused)["spec_id"]
         return
     if not admitted:
-        assert result["code"] == ProblemCode.SOURCE_NOT_OFFERED.value, result
+        assert result["code"] == ProblemCode.SOURCE_REFUSED.value, result
         assert result["detail"] == {
             "requirement_id": _PART,
             "spec_id": us_2023_block("health")["spec_id"],
@@ -20547,7 +20547,7 @@ def test_a_carried_pin_the_executor_refused_is_refused(
     )
 
     if detail is not None:
-        assert replan["code"] == ProblemCode.SOURCE_NOT_OFFERED.value, replan
+        assert replan["code"] == ProblemCode.SOURCE_REFUSED.value, replan
         assert replan["detail"] == {"requirement_id": dataset.id, **detail}
     else:
         assert replan["outcome"] == Outcome.OK.value, replan

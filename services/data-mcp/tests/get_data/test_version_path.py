@@ -655,6 +655,20 @@ _FAILED_JOB = {
             id="dataset_unknown",
         ),
         pytest.param(
+            {("POST", _VERSIONS): [_problem("version_withdrawn")]},
+            "version_withdrawn",
+            "do_not_retry",
+            {"next_step": "search"},
+            id="withdrawn",
+        ),
+        pytest.param(
+            {("POST", _VERSIONS): [_problem("version_replaced")]},
+            "snapshot_revoked",
+            "correct_and_retry",
+            {"next_step": "search"},
+            id="replaced",
+        ),
+        pytest.param(
             {("POST", _VERSIONS): [_problem("version_unknown")]},
             "definition_not_held",
             "correct_and_retry",
@@ -1395,6 +1409,24 @@ async def test_a_background_call_sends_the_version_request_alone_and_answers_at_
     assert json.loads(apis.calls[0].content) == {}
     assert background_outcome(result.structured_content) == outcome
     assert await frame_store.list_frames() == []
+
+
+@pytest.mark.parametrize("admission", ["background", "background_load"])
+async def test_a_guests_early_build_asks_for_the_shortest_wait_dfo_apis_builds_for(
+    frame_store: InMemoryMaterialisationStore, admission: str
+) -> None:
+    """dfo-apis refuses a guest a build at background priority or with no wait."""
+    apis = _apis({("POST", _VERSIONS): [_accepted(_job("queued"))]})
+
+    with _as_the_harness(account=False):
+        result = await _call_get_data(
+            apis, _StubStore(None), {"spec_id": _DATASET}, meta={MINT_ADMISSION_META_KEY: admission}
+        )
+
+    assert background_outcome(result.structured_content) in ("queued", "operation_still_processing")
+    assert apis.routes() == [f"POST {_VERSIONS}"]
+    assert apis.calls[0].headers["Prefer"] == "wait=1"
+    assert json.loads(apis.calls[0].content) == {}
 
 
 async def test_a_background_call_refused_by_dfo_apis_answers_the_refusal() -> None:

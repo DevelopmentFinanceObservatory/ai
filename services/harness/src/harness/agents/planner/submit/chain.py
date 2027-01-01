@@ -1663,7 +1663,7 @@ def refused_in_force(
 def _refused_spec_pinned(
     requirements: Sequence[EvidenceRequirement], refused: frozenset[str]
 ) -> dict[str, object] | None:
-    """Return the `SOURCE_NOT_OFFERED` refusal of a requirement pinning a spec_id the executor refused, or `None`.
+    """Return the `SOURCE_REFUSED` refusal of a requirement pinning a spec_id the executor refused, or `None`.
 
     `requirements` are those the plan states once the patch lands, carried
     ones included, with each pin as the planner states it. The executor's
@@ -1678,7 +1678,7 @@ def _refused_spec_pinned(
             and requirement.source_spec_id in refused
         ):
             return problem(
-                ProblemCode.SOURCE_NOT_OFFERED,
+                ProblemCode.SOURCE_REFUSED,
                 f"{requirement.id!r} pins {requirement.source_spec_id!r}, which the executor "
                 "refused on an earlier run of this plan. Pin another source the readings "
                 "show, or unpin the requirement and change what it asks for.",
@@ -1694,7 +1694,7 @@ def _refused_spec_pinned(
 def _refused_spec_retrieved(
     plan: Plan, written: Sequence[EvidenceRequirement], refused: frozenset[str]
 ) -> dict[str, object] | None:
-    """Return the `SOURCE_NOT_OFFERED` refusal of a pin `plan` retrieves as a spec_id the executor refused, or `None`.
+    """Return the `SOURCE_REFUSED` refusal of a pin `plan` retrieves as a spec_id the executor refused, or `None`.
 
     `plan` is the plan as it would be recorded. A pin moves there to its
     windowed copy over the requirement's period (`_window_pins`) or to the
@@ -1725,7 +1725,7 @@ def _refused_spec_retrieved(
         pin = own.source_spec_id if isinstance(own, DatasetRequirement) else None
         if pin is None:
             return problem(
-                ProblemCode.SOURCE_NOT_OFFERED,
+                ProblemCode.SOURCE_REFUSED,
                 f"{requirement_id!r} states no pin, and Search settles it on a source this "
                 f"plan retrieves as {retrieved!r}, which the executor refused on an earlier "
                 "run of this plan. Pin another source the readings show, or change what it "
@@ -1734,7 +1734,7 @@ def _refused_spec_retrieved(
                 detail={"requirement_id": requirement_id, "retrieved": retrieved},
             )
         return problem(
-            ProblemCode.SOURCE_NOT_OFFERED,
+            ProblemCode.SOURCE_REFUSED,
             f"{requirement_id!r} pins {pin!r}, which this plan retrieves over the "
             f"requirement's period and alignment as {retrieved!r}, and the executor refused "
             f"{retrieved!r} on an earlier run of this plan. Change the requirement's period "

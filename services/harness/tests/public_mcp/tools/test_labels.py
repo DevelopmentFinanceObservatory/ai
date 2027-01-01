@@ -30,8 +30,10 @@ from harness.public_mcp.tools.steps.labels import (
     resolve_labels,
 )
 from mcp.types import TextContent
+from presentation_mcp.assembler.contract import Refusal
+from presentation_mcp.tools import _refusal_result
 from testkit.stub_transport import StubTransport
-from testkit.v2_contract import problem_response
+from testkit.v2_contract import problem, problem_response
 
 _FRAME = {"spec_id": "ops_" + "1" * 32, "content_version": "ocv_" + "1" * 32}
 _RIGHT = {"spec_id": "ops_" + "2" * 32, "content_version": "ocv_" + "2" * 32}
@@ -53,14 +55,17 @@ def _no_cached_labels() -> Iterator[None]:
     assert dict(labels_module._LABEL_READS) == {}
 
 
-# describe_frame's refusal of a dimension the frame does not declare.
-_UNDECLARED = refused_op(
-    "describe_frame",
-    code="binding_invalid",
-    retry_mode=RetryMode.CORRECT_AND_RETRY,
-    message="No such dimension.",
-    fix={},
-)
+def _undeclared() -> OpResult:
+    """`describe_frame`'s refusal of a dimension the frame does not declare, as
+    presentation-mcp renders dfo-apis' problem."""
+    stated = problem("request_invalid", parameter="dimension")
+    refusal = Refusal(
+        error=stated["code"],
+        retry=RetryMode.CORRECT_AND_RETRY,
+        detail=stated["detail"],
+        parameter=stated["parameter"],
+    )
+    return op_result("describe_frame", _refusal_result(refusal, tool="describe_frame"))
 
 
 class _Described:
@@ -88,7 +93,7 @@ class _Described:
         if self.refusal is not None:
             return self.refusal
         if self.columns is not None and arguments["dimension"] not in self.columns:
-            return _UNDECLARED
+            return _undeclared()
         view = {
             "dimension": arguments["dimension"],
             "values": list(self.values[spec_id]),

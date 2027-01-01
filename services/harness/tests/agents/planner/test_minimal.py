@@ -15,6 +15,7 @@ import json
 import logging
 from collections import Counter
 from collections.abc import Awaitable, Callable, Mapping, Sequence
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -88,6 +89,7 @@ from harness.cards.plan_card.sentence_tables import (
 from harness.cards.records.text import SearchReading
 from harness.pipeline.compilation.checks import coverage
 from harness.pipeline.compilation.issues import CompileIssueCode
+from harness.pipeline.execution.classify import RECOVERABLE_SPEC_CODES
 from harness.pipeline.results import Outcome, ProblemCode
 from harness.pipeline.surface.context import current_user_message
 from harness.pipeline.surface.tool_surface import ToolCallResult, ToolSurfaceUnavailableError
@@ -104,7 +106,9 @@ from harness.plan.state.plan_slots import (
     UNITS_APART_REASON,
     UNSPLIT_SECTOR_REASON,
     YEARS_APART_REASON,
+    RefusedSpec,
     current_earlier_blocks,
+    save_refused_specs,
 )
 from harness.plan.terms.records import RollingIssue
 from harness.public_mcp.catalogue import compact_json
@@ -1932,6 +1936,41 @@ def test_a_candidate_is_offered_for_ask_user_and_a_read_of_one_is_told_to_ask() 
     ) in brief.text
     ((step, code, say),) = [(p.step, p.code, p.say) for p in raised.value.problems]
     assert (step, code) == ("oda", "unknown_spec") and "ask_user" in say
+
+
+def test_a_dataset_the_run_refused_is_named_as_refused_and_is_no_candidate() -> None:
+    """A search after a refusal a refreshed definition recovers from lifts it."""
+    at = datetime(2026, 1, 2, tzinfo=UTC)
+    readings = [
+        SearchReading(text="aid", status="definite", spec_id="spec_a", observed_at=at),
+        SearchReading(
+            text="grants",
+            status="candidates",
+            candidates=(
+                {"spec_id": "spec_b", "label": "ODA"},
+                {"spec_id": "spec_c", "label": "OOF"},
+            ),
+        ),
+        SearchReading(text="debt", status="definite", spec_id="spec_d", observed_at=at),
+    ]
+    state = {
+        ORCHESTRATOR_BRIEF_KEY: "q",
+        ORCHESTRATOR_SEARCHES_KEY: [each.model_dump(mode="json") for each in readings],
+    }
+    lifted = next(iter(RECOVERABLE_SPEC_CODES))
+    save_refused_specs(
+        state,
+        [
+            RefusedSpec(spec_id="spec_a", code="unit_unverified", refused_at=at),
+            RefusedSpec(spec_id="spec_b", code="unit_unverified", refused_at=at),
+            RefusedSpec(spec_id="spec_d", code=lifted, refused_at=at - timedelta(days=1)),
+        ],
+    )
+
+    lines = render_brief(state, skill_descriptions={}).text.splitlines()[-3:]
+
+    assert ["refused" in line for line in lines] == [True, False, False]
+    assert "spec_b" not in lines[1] and "spec_c (OOF)" in lines[1]
 
 
 async def test_the_brief_lists_sector_among_a_crs_readings_open_sides() -> None:

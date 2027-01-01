@@ -977,6 +977,30 @@ class ToolRefusal:
         )
 
     @classmethod
+    def version_withdrawn(
+        cls,
+        *,
+        replaced: bool,
+        trace_id: str | None = None,
+        capability_version: str | None = None,
+    ) -> Self:
+        """The data the call reads were withdrawn, so the same call never answers.
+        `replaced` says that a corrected version stands in their place."""
+        return cls(
+            code=ToolErrorCode.SNAPSHOT_REVOKED if replaced else ToolErrorCode.VERSION_WITHDRAWN,
+            message=(
+                "The data behind this dataset was withdrawn and replaced with a corrected "
+                "version. Search again to find it."
+                if replaced
+                else "The data behind this dataset was withdrawn, so it cannot be used. Search "
+                "again for another source of the data."
+            ),
+            fix={"next_step": "search"},
+            trace_id=trace_id,
+            capability_version=capability_version,
+        )
+
+    @classmethod
     def frame_not_held(cls, *, spec_id: str, content_version: str) -> Self:
         """No stored file holds the frame `{spec_id, content_version}`: an `ops_` frame
         is a computed result, which DFO keeps no file of, and a `spec_` pair is one no
@@ -1368,6 +1392,12 @@ def _map_known_upstream_code(
             detail=exc.detail,
             trace_id=exc.trace_id,
             capability_version=exc.capability_version,
+        ),
+        ToolErrorCode.VERSION_WITHDRAWN: lambda: ToolRefusal.version_withdrawn(
+            replaced=False, trace_id=exc.trace_id, capability_version=exc.capability_version
+        ),
+        ToolErrorCode.SNAPSHOT_REVOKED: lambda: ToolRefusal.version_withdrawn(
+            replaced=True, trace_id=exc.trace_id, capability_version=exc.capability_version
         ),
     }
     factory = factories.get(tool_code) if tool_code is not None else None
