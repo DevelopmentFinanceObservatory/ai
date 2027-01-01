@@ -23,6 +23,7 @@ from common.apis.held_back import (
     ReportedShare,
     held_back_of,
     reaches_left_out,
+    read_end,
 )
 from common.reading.periods import period_year
 
@@ -166,7 +167,7 @@ def _held_facts(manifest: Mapping[str, Any]) -> list[HeldFact]:
     whatever its window: a card decides reach against the window it draws (`reaches`).
 
     A served run ends at the window's `end_year` where the window ends inside it
-    (`_read_end`): a read of 2020 to 2027 serving IDS's 2026 to 2030 projections holds
+    (`read_end`): a read of 2020 to 2027 serving IDS's 2026 to 2030 projections holds
     2026 to 2027. Its first year stays whole, since the year before is the latest
     reported one."""
     coverage = manifest.get("coverage")
@@ -175,17 +176,11 @@ def _held_facts(manifest: Mapping[str, Any]) -> list[HeldFact]:
     label = definition.get("spec_id") if isinstance(definition, Mapping) else None
     window = coverage.get("window")
     end = window.get("end_year") if isinstance(window, Mapping) else None
+    last = end if isinstance(end, int) else None
     return [
-        held_back_fact(_read_end(run, end=end if isinstance(end, int) else None))
+        held_back_fact(read_end(run, last_year=last))
         for run in held_back_of(coverage, label=str(label) if label else None)
     ]
-
-
-def _read_end(run: HeldBack, *, end: int | None) -> HeldBack:
-    """`run` with a served run's last year cut to `end` where `end` falls inside it."""
-    if not run.served or end is None or not run.start_year <= end < run.end_year:
-        return run
-    return run.model_copy(update={"end_year": end})
 
 
 def merge_held(facts: Iterable[HeldFact]) -> list[HeldFact]:

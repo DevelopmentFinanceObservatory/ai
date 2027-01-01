@@ -19,7 +19,7 @@ from common.materialisation.stores.holder import aclose_store as aclose_frame_st
 from common.mcp.bootstrap import add_healthz, install_middleware, serve, start_process
 from common.mcp.declaration import declared_tool
 from common.mcp.public_shape import PublicShape
-from common.mcp.tool_annotations import READ_ONLY_CATALOGUE, STORES_PUBLIC_COPIES
+from common.mcp.tool_annotations import READ_ONLY_CATALOGUE
 from common.moves.jev import aclose_jev_client
 from common.service.auth import BearerTokenVerifier
 from common.service.lifecycle import LIFECYCLE
@@ -30,7 +30,7 @@ from mcp.types import ToolAnnotations
 from data_mcp.definitions.resolve_tool import resolve_definition
 from data_mcp.describe.tool import describe
 from data_mcp.export.tool import download_data
-from data_mcp.get_data.tool import TYPE_COLUMNS, get_data
+from data_mcp.get_data.tool import STORES, TYPE_COLUMNS, get_data
 from data_mcp.get_data.version_types_tool import read_version_types
 from data_mcp.refusals.result_bound import ResultBoundMiddleware
 from data_mcp.search import tool as search_tool
@@ -78,11 +78,12 @@ async def _lifespan(_server: FastMCP) -> AsyncGenerator[None]:
             bucket_name=config.frame_store_bucket,
             verify_content_version_on_read=config.frame_store_verify_content_version,
         )
-    principal = config.dfo_caller_principal
+    principal, live = config.dfo_caller_principal, config.live_refresh_principal
     install_record_lookup(
         base_url=config.dfo_apis_url,
         names_frames=config.frame_store_bucket is not None,
         caller_principal=None if principal is None else principal.get_secret_value(),
+        live_refresh_principal=None if live is None else live.get_secret_value(),
     )
     # Callbacks run last-in first, so each close runs even when an earlier one raises.
     async with AsyncExitStack() as closers:
@@ -128,7 +129,7 @@ def _add_declared(
 _add_declared(
     search_tool.search, title="Search DFO data", description=search_tool.search_description()
 )
-_add_declared(get_data, title="Get data", annotations=STORES_PUBLIC_COPIES)
+_add_declared(get_data, title="Get data")
 _add_declared(describe, title="Explain a data identifier")
 _add_declared(get_skill, title="Get a DFO guide")
 _add_declared(sources, title="List data sources")
@@ -181,7 +182,7 @@ PUBLIC_SHAPES: Mapping[str, PublicShape] = {
             "Get the data for a question about one measure in one call: send `question`, with "
             "no search first. For a dataset a result named, send its `spec_id`."
         ),
-        paragraphs=(TYPE_COLUMNS,),
+        paragraphs=(TYPE_COLUMNS, STORES),
         hidden=frozenset({"place_types"}),
         forced={"place_types": True},
         fields={

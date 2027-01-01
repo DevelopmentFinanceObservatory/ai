@@ -189,9 +189,9 @@ def test_a_v2_pin_states_a_scope_decision_per_rule_axis_with_other_options() -> 
     decisions = scope_choice_decisions({spec_id: PinSource(answer=part, settled=True)})
 
     by_axis = {d.scope.axis: d for d in decisions[spec_id] if d.scope is not None}
-    assert set(by_axis) == {"measure_basis", "provider"}
-    provider = by_axis["provider"]
-    listed = [a for a in part["alternatives"] if a.get("axis") == "provider"]
+    assert set(by_axis) == {"measure_basis", "flow_scope"}
+    provider = by_axis["flow_scope"]
+    listed = [a for a in part["alternatives"] if a.get("axis") == "flow_scope"]
     assert provider.scope is not None
     assert [o.option_id for o in provider.scope.options] == [a["id"] for a in listed]
     assert [o.status for o in provider.scope.options] == ["available", "available", "unavailable"]
@@ -204,11 +204,11 @@ def test_a_v2_pin_states_a_scope_decision_per_rule_axis_with_other_options() -> 
 def test_an_axis_a_switch_moved_is_the_users_choice_on_the_plan() -> None:
     part = _scenario_part("choose-part-by-mention.exchanges_1")
     spec_id = part["dataset"]["id"]
-    block = {**entry_block(part), SETTLED_AXES_BLOCK_KEY: {"provider": SWITCHED}}
+    block = {**entry_block(part), SETTLED_AXES_BLOCK_KEY: {"flow_scope": SWITCHED}}
 
     decisions = scope_choice_decisions({spec_id: PinSource(block=block, settled=True)})
 
-    (provider,) = [d for d in decisions[spec_id] if d.scope and d.scope.axis == "provider"]
+    (provider,) = [d for d in decisions[spec_id] if d.scope and d.scope.axis == "flow_scope"]
     assert provider.resolved_by is ResolvedBy.USER
     assert provider.rationale.endswith("on the plan.")
 

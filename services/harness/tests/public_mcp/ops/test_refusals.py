@@ -36,6 +36,8 @@ from types import MappingProxyType
 from typing import Any
 
 import pytest
+from analysis_mcp.derive.compile import Reason
+from analysis_mcp.derive.refusals import _MISUSED_VALUES, _TOO_LONG
 from analysis_mcp.errors.codes import ToolErrorCode as AnalysisCode
 from analysis_mcp.errors.refusal import ToolRefusal as AnalysisRefusal
 from analysis_mcp.errors.refusal import to_tool_result as analysis_result
@@ -83,6 +85,7 @@ from harness.public_mcp.ops.refusals import (
     DIRECT_VERBS,
     OP_ROWS,
     PUBLIC_REFUSALS,
+    REASON_ROWS,
     RESERVED,
     UNMAPPED,
     ChildRefusal,
@@ -981,6 +984,7 @@ _REPLACED = {
     ("rank", "period_ends_before_it_starts"): ("op_spec_invalid", _CALLERS),
     ("rank", "series_counted_twice"): ("op_spec_invalid", _CALLERS),
     ("rank", "stock_added_over_years"): ("op_spec_invalid", _CALLERS),
+    ("rank", "share_of_itself"): ("op_spec_invalid", _CALLERS),
     ("rank", "share_part_outside"): ("op_spec_invalid", _CALLERS),
     ("rank", "calculation_too_long"): ("op_spec_invalid", _CALLERS),
     ("rank", "excluded_by_registry"): ("definition_not_servable", _CALLERS),
@@ -1115,6 +1119,62 @@ def test_a_message_that_defers_to_the_retry_mode_states_it_in_words(
     )
 
     assert public_envelope(child, name="rank")["message"] == said
+
+
+def _calculation_refused(verb: str, reason: str, **fix: Any) -> OpResult:
+    """`verb`'s refusal of a calculation that forms no operation, for `reason`."""
+    return op_result(
+        verb,
+        refusal_result(
+            RefusalEnvelope(
+                code="op_spec_invalid",
+                retry_mode=RetryMode.CORRECT_AND_RETRY,
+                message="The op-spec was invalid.",
+                fix={"detail": "The op-spec was invalid.", "reason": reason, **fix},
+            )
+        ),
+    )
+
+
+def test_each_reason_a_calculation_forms_no_operation_has_a_row() -> None:
+    assert set(REASON_ROWS) == set(Reason) - _MISUSED_VALUES - _TOO_LONG
+
+
+def test_a_refused_calculation_says_why_and_logs_no_gap(caplog: pytest.LogCaptureFixture) -> None:
+    refusals = [
+        ("rank", _calculation_refused("rank", "several_periods")),
+        ("growth", _calculation_refused("growth", "several_series", differing_columns=["origin"])),
+        (
+            "sum_of",
+            _calculation_refused(
+                "sum_of", "several_series", differing_columns=["origin"], several_in="spec_a"
+            ),
+        ),
+        (
+            "rank",
+            _calculation_refused("rank", "column_unknown", columns=["origin"], spec_ids=["s"]),
+        ),
+    ]
+
+    with caplog.at_level(logging.WARNING, logger="harness.public_mcp.ops"):
+        [years, series, side, column] = [
+            public_refusal(r, name=n).refusal or {} for n, r in refusals
+        ]
+
+    assert {years["code"], series["code"], column["code"]} == {"op_spec_invalid"}
+    assert "window_start" in years["message"] and "aggregation" in years["message"]
+    assert series["fix"] == {"differing_columns": ["origin"]} and "origin" in series["message"]
+    assert "spec_a" not in series["message"] and "spec_a" in side["message"]
+    assert column["fix"] == {"columns": ["origin"], "spec_ids": ["s"]}
+    assert caplog.records == []
+
+
+def test_a_reason_that_names_an_argument_the_op_lacks_gives_way_to_the_codes_row() -> None:
+    """`chart` ranks for its caller, who sets no `aggregation`."""
+    refusal = public_refusal(_calculation_refused("rank", "several_periods"), name=CHART).refusal
+
+    assert refusal is not None
+    assert "aggregation" not in refusal["message"]
 
 
 @pytest.mark.parametrize(("code", "logged"), [("request_invalid", True), ("frame_not_held", False)])

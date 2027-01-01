@@ -531,7 +531,7 @@ def _own_source_fields(
                 text(alternative.get("label"))
                 for alternative in sequence(part.get("alternatives"))
                 if alternative.get("relation") == "scope"
-                and alternative.get("axis") == "provider"
+                and alternative.get("axis") == "flow_scope"
                 and alternative.get("active") is True
             ),
             None,

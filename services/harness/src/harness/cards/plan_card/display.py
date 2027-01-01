@@ -48,11 +48,14 @@ from collections import Counter, defaultdict
 from collections.abc import Collection, Mapping, Sequence
 from types import MappingProxyType
 
+from common.reading.lists import joined
+
 from harness.cards.plan_card.sentence_tables import PlanWords
 from harness.cards.plan_card.steps import (
     ask_rows,
     axis_word,
     card_order,
+    divided_by_named,
     following,
     for_clause,
     governing,
@@ -110,6 +113,7 @@ from harness.plan.terms.records import (
     Period,
     PeriodIn,
     PlaceLevel,
+    key_phrases,
 )
 from harness.plan.terms.workflow import SelectedSource
 
@@ -444,7 +448,7 @@ def _carried_names(namings: Mapping[str, _Naming], shown: Plan) -> _CardNames:
 
 # The scope axes whose options tell apart retrievals otherwise named alike
 # (`_concepts`), in the order their options are added to a name.
-_NAMING_AXES = ("provider", "measure_basis")
+_NAMING_AXES = ("flow_scope", "measure_basis")
 
 
 class _Naming(typing.NamedTuple):
@@ -658,7 +662,8 @@ def _card_label(
         case ShareOfRequirement() | QuotientRequirement():
             label = _concept_of(requirement, plan, concepts)
             if requirement.axis is not None:
-                label += f" per {requirement.axis}"
+                named = divided_by_named(requirement, plan)
+                label += f"{named} per {joined(key_phrases(requirement.axis))}"
         case JoinRequirement():
             label = f"Join {of(requirement.left_id)} with {of(requirement.right_id)}"
         case FilterRequirement():

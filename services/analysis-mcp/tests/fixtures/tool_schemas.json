@@ -88,7 +88,7 @@
           "type": "array"
         },
         "place_level": {
-          "description": "Keep only the places at this level before the call, such as Country. A frame get_data returns, or one made from it, refuses this: filter it with a category_match that names the places to keep.",
+          "description": "Keep only the places at this level before the call, such as Country.",
           "enum": [
             "Country",
             "Continent",
@@ -3194,7 +3194,7 @@
         },
         "entity_by": {
           "default": [],
-          "description": "Column names identifying each entity whose own growth rate is computed. Empty treats the whole frame as one entity's series.",
+          "description": "Column names identifying each entity whose own growth rate is computed. Name every column that tells the frame's series apart, since each entity takes one series. Empty treats the whole frame as one entity's series.",
           "items": {
             "type": "string"
           },
@@ -5685,7 +5685,7 @@
       "additionalProperties": false,
       "properties": {
         "aggregation": {
-          "description": "The reduction function to apply to each entity's own rows before ranking. Closed vocabulary: ['sum', 'mean', 'max', 'min']. Left None, each entity must already carry exactly one row within the window.",
+          "description": "The reduction function to apply to each entity's own rows before ranking. Closed vocabulary: ['sum', 'mean', 'max', 'min']. Left None, each entity must already carry exactly one row within the window, so over several years name one year in window_start and window_end, or set this.",
           "type": "string"
         },
         "allow_sparse_breakdowns": {
@@ -5739,7 +5739,7 @@
           "type": "boolean"
         },
         "place_level": {
-          "description": "Keep only the places at this level before the call, such as Country. A frame get_data returns, or one made from it, refuses this: filter it with a category_match that names the places to keep.",
+          "description": "Keep only the places at this level before the call, such as Country.",
           "enum": [
             "Country",
             "Continent",
@@ -6821,7 +6821,7 @@
           "type": "string"
         },
         "place_level": {
-          "description": "Keep only the places at this level before the call, such as Country. A frame get_data returns, or one made from it, refuses this: filter it with a category_match that names the places to keep. The denominator is filtered too, so a denominator bound to a group entity such as the world is left out.",
+          "description": "Keep only the places at this level before the call, such as Country. The denominator is filtered too, so a denominator bound to a group entity such as the world is left out.",
           "enum": [
             "Country",
             "Continent",

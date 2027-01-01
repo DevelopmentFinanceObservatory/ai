@@ -2,6 +2,7 @@ import asyncio
 import contextlib
 import json
 import logging
+import re
 import socket
 import struct
 from collections.abc import AsyncIterator, Iterator, Mapping
@@ -247,6 +248,8 @@ async def test_default_accept_header_requests_the_buffered_body() -> None:
         await client.request("GET", _DATASET, route=_DATASET)
 
     assert requests[0].headers["accept"] == DEFAULT_ACCEPT_HEADER == "application/json"
+    # dfo-apis logs a client of this form alone, and the usage counts match the name.
+    assert re.fullmatch(r"dfo-data-mcp/[^\s()]+", requests[0].headers["x-dfo-client"])
 
 
 async def test_call_span_carries_the_status_when_the_call_fails(
@@ -422,7 +425,6 @@ _IDENTITY_HEADERS = (
     SURFACE_HEADER,
     USER_AGENT_HEADER,
     MCP_CLIENT_HEADER,
-    "x-dfo-client",
 )
 
 

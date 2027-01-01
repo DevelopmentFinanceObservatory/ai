@@ -1479,8 +1479,8 @@ def test_a_pick_asks_no_citation_of_a_scope_choice_admission_writes(pin: str) ->
     ctx = _FakeToolContext()
     show_parts(
         ctx,
-        provider_block(HEALTH, narrow=True, active="provider:bilateral", provenance="explicit"),
-        provider_block(TOTAL, narrow=False, active="provider:inclusive"),
+        provider_block(HEALTH, narrow=True, active="flow_scope:bilateral", provenance="explicit"),
+        provider_block(TOTAL, narrow=False, active="flow_scope:inclusive"),
     )
     propose = functools.partial(call_planner_tool, planner_tools()["propose_plan"])
     card = propose(
@@ -2200,7 +2200,7 @@ def test_no_pick_is_built_for_a_scope_choice_admission_writes() -> None:
     ctx = _FakeToolContext()
     show_parts(
         ctx,
-        provider_block(HEALTH, narrow=True, active="provider:bilateral", provenance="explicit"),
+        provider_block(HEALTH, narrow=True, active="flow_scope:bilateral", provenance="explicit"),
     )
     card = call_planner_tool(
         planner_tools()["propose_plan"],

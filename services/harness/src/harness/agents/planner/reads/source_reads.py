@@ -110,6 +110,7 @@ from harness.plan.search.groups import (
     text,
 )
 from harness.plan.search.scope_choices import (
+    in_compile_order,
     mark_planner_axes,
     option_axis,
     planner_axes,
@@ -1347,7 +1348,7 @@ def _alignment_key(
 
     A request for the pin's whole on `whole_axis` is keyed by that axis.
 
-    The options are sorted and deduplicated, so one compile naming the same
+    The options are in one order and deduplicated, so one compile naming the same
     options in another order is the same work.
     """
-    return spec_id, tuple(sorted(set(option_ids))), whole_axis
+    return spec_id, in_compile_order(set(option_ids)), whole_axis

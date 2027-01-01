@@ -109,6 +109,7 @@ def install_record_lookup(
     base_url: str,
     names_frames: bool,
     caller_principal: str | None = None,
+    live_refresh_principal: str | None = None,
     for_job: bool = False,
 ) -> None:
     """Hold the process's dfo-apis client at `base_url`, with the Cloud Run ID token
@@ -125,6 +126,9 @@ def install_record_lookup(
     `caller_principal` is `DFO_CALLER_PRINCIPAL`, with which the client names the visitor
     each `/v2` call serves. Without it dfo-apis counts the calls of every visitor against
     one allowance, this service's address.
+
+    `live_refresh_principal` is `LIVE_REFRESH_PRINCIPAL`, which the import of a version 1
+    dataset needs (`LiveApisClient.import_dataset`). No other call of the lookup sends it.
 
     `for_job` is whether the process is a job, whose calls serve no visitor: the client
     makes them first-party (`LiveApisClient`) and repeats them for longer. A job shares its
@@ -145,6 +149,7 @@ def install_record_lookup(
         _installed.client = LiveApisClient(
             base_url=base_url,
             caller_principal=caller_principal,
+            live_refresh_principal=live_refresh_principal,
             first_party=for_job,
             auth=apis_auth_provider(base_url=base_url),
             connect_timeout_s=_CONNECT_TIMEOUT_S,

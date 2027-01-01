@@ -468,11 +468,12 @@ async def _platform_lifespan() -> AsyncGenerator[None]:
                     yield
                     return
             try:
-                principal = config.dfo_caller_principal
+                principal, live = config.dfo_caller_principal, config.live_refresh_principal
                 install_record_lookup(
                     base_url=config.dfo_apis_url,
                     names_frames=config.frame_store_bucket is not None,
                     caller_principal=None if principal is None else principal.get_secret_value(),
+                    live_refresh_principal=None if live is None else live.get_secret_value(),
                 )
             except Exception as exc:
                 logger.exception("could not install the dfo-apis record lookup at startup")

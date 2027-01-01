@@ -156,8 +156,8 @@
   },
   "picks": [
     {
-      "axis": "provider",
-      "option_id": "provider:bilateral",
+      "axis": "flow_scope",
+      "option_id": "flow_scope:bilateral",
       "words": "bilateral"
     }
   ]

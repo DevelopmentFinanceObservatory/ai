@@ -28302,9 +28302,9 @@
                 "rule": "measure_basis_convention"
               },
               {
-                "active": "provider:bilateral",
-                "axis": "provider",
-                "id": "spec_449f4bc485d3613d7314397e8e546330:provider",
+                "active": "flow_scope:bilateral",
+                "axis": "flow_scope",
+                "id": "spec_449f4bc485d3613d7314397e8e546330:flow_scope",
                 "options": [
                   {
                     "availability": {
@@ -28316,7 +28316,7 @@
                       "scope": "bilateral"
                     },
                     "label": "bilateral flows only",
-                    "option_id": "provider:bilateral"
+                    "option_id": "flow_scope:bilateral"
                   },
                   {
                     "availability": {
@@ -28329,7 +28329,7 @@
                       "scope": "inclusive"
                     },
                     "label": "bilateral plus imputed multilateral",
-                    "option_id": "provider:inclusive"
+                    "option_id": "flow_scope:inclusive"
                   }
                 ],
                 "provenance": "default",
@@ -35657,9 +35657,9 @@
                 "rule": "measure_basis_convention"
               },
               {
-                "active": "provider:bilateral",
-                "axis": "provider",
-                "id": "spec_a0bae43fbff80e08f0a6982e2bb88ce5:provider",
+                "active": "flow_scope:bilateral",
+                "axis": "flow_scope",
+                "id": "spec_a0bae43fbff80e08f0a6982e2bb88ce5:flow_scope",
                 "options": [
                   {
                     "availability": {
@@ -35671,7 +35671,7 @@
                       "scope": "bilateral"
                     },
                     "label": "bilateral flows only",
-                    "option_id": "provider:bilateral"
+                    "option_id": "flow_scope:bilateral"
                   },
                   {
                     "availability": {
@@ -35684,7 +35684,7 @@
                       "scope": "inclusive"
                     },
                     "label": "bilateral plus imputed multilateral",
-                    "option_id": "provider:inclusive"
+                    "option_id": "flow_scope:inclusive"
                   }
                 ],
                 "provenance": "default",
@@ -40850,9 +40850,9 @@
                 "rule": "measure_basis_convention"
               },
               {
-                "active": "provider:bilateral",
-                "axis": "provider",
-                "id": "spec_cf69a55d977709b4bea355de387289f1:provider",
+                "active": "flow_scope:bilateral",
+                "axis": "flow_scope",
+                "id": "spec_cf69a55d977709b4bea355de387289f1:flow_scope",
                 "options": [
                   {
                     "availability": {
@@ -40865,7 +40865,7 @@
                       "scope": "bilateral"
                     },
                     "label": "bilateral flows to countries and regions, without core contributions to multilateral agencies",
-                    "option_id": "provider:bilateral"
+                    "option_id": "flow_scope:bilateral"
                   },
                   {
                     "availability": {
@@ -40889,7 +40889,7 @@
                       ]
                     },
                     "label": "net bilateral plus imputed multilateral as published, by convention, 1975 to 2024",
-                    "option_id": "provider:inclusive"
+                    "option_id": "flow_scope:inclusive"
                   },
                   {
                     "availability": {
@@ -40904,7 +40904,7 @@
                       "scope": "contributions"
                     },
                     "label": "total ODA, including core contributions to multilateral agencies",
-                    "option_id": "provider:contributions"
+                    "option_id": "flow_scope:contributions"
                   }
                 ],
                 "provenance": "default",
@@ -44918,9 +44918,9 @@
                 "rule": "measure_basis_convention"
               },
               {
-                "active": "provider:bilateral",
-                "axis": "provider",
-                "id": "spec_2a634c06dc3937cc8692b41d25268397:provider",
+                "active": "flow_scope:bilateral",
+                "axis": "flow_scope",
+                "id": "spec_2a634c06dc3937cc8692b41d25268397:flow_scope",
                 "options": [
                   {
                     "availability": {
@@ -44933,7 +44933,7 @@
                       "scope": "bilateral"
                     },
                     "label": "bilateral flows to countries and regions, without core contributions to multilateral agencies",
-                    "option_id": "provider:bilateral"
+                    "option_id": "flow_scope:bilateral"
                   },
                   {
                     "availability": {
@@ -44957,7 +44957,7 @@
                       ]
                     },
                     "label": "net bilateral plus imputed multilateral as published, by convention, 1975 to 2024",
-                    "option_id": "provider:inclusive"
+                    "option_id": "flow_scope:inclusive"
                   },
                   {
                     "availability": {
@@ -44972,7 +44972,7 @@
                       "scope": "contributions"
                     },
                     "label": "total ODA, including core contributions to multilateral agencies",
-                    "option_id": "provider:contributions"
+                    "option_id": "flow_scope:contributions"
                   }
                 ],
                 "provenance": "default",

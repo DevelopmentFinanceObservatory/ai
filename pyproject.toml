@@ -185,8 +185,10 @@ forbidden_modules = ["harness.db.version_1"]
 ignore_imports = [
     "harness.cited_frames_export -> harness.db.version_1",
     "harness.db.conversion -> harness.db.version_1",
+    "harness.db.plan_rewrite -> harness.db.version_1",
     "harness.db.price_key_rewrite -> harness.db.version_1",
     "harness.turn.conversation.store.convert -> harness.db.version_1",
+    "harness.turn.ledger -> harness.db.version_1",
 ]
 
 [[tool.importlinter.contracts]]
@@ -331,7 +333,7 @@ layers = [
     "store",
     "state",
     "draft | digest",
-    "approval | pending | usage",
+    "approval | pending | usage | withdrawals",
 ]
 exhaustive = true
 
@@ -381,7 +383,7 @@ containers = ["harness.studio.routes"]
 exhaustive = true
 layers = [
     "router",
-    "turn | interrupt | resume | cancel | composition",
+    "turn | interrupt | resume | cancel | composition | erase",
     "segment | approvals | reads",
     "claim",
 ]

@@ -210,7 +210,7 @@ async def resolve_definition_at(
     """The route 4 part describing the dataset `spec_id` under the edit asked, through
     data-mcp's `resolve_definition`, and the time that call was made.
 
-    With `scope_options` (scope option ids such as `provider:inclusive`), `set` (definition
+    With `scope_options` (scope option ids such as `flow_scope:inclusive`), `set` (definition
     members to replace, such as `{"window": ...}`) or `clear` (paths to return to
     unstated), data-mcp posts that edit to dfo-apis' route 5, with `spec_id` as its base,
     and describes the dataset the edit stores; with none, it describes `spec_id` as it

@@ -3,8 +3,8 @@
     "109f8777e471875e",
     "15375848c191ea59",
     "1b41b09bf1c33bf0",
-    "3137a808f3091bf8",
     "a8ef5d4dbe8319a7",
+    "dc32eedec5bb82df",
     "ee4e23daf4325c0c",
     "fd11d8d792c5a251"
   ],
@@ -124,8 +124,8 @@
               {
                 "active": true,
                 "available": true,
-                "axis": "provider",
-                "id": "provider:bilateral",
+                "axis": "flow_scope",
+                "id": "flow_scope:bilateral",
                 "label": "bilateral flows only",
                 "relation": "scope",
                 "settled_by": "assumed"
@@ -133,8 +133,8 @@
               {
                 "active": false,
                 "available": false,
-                "axis": "provider",
-                "id": "provider:inclusive",
+                "axis": "flow_scope",
+                "id": "flow_scope:inclusive",
                 "label": "bilateral plus imputed multilateral",
                 "params": {
                   "why": "all_providers"
@@ -8870,8 +8870,8 @@
   "task": "aggregate-malaria-oda-all-recipients",
   "translation": {
     "answers": [
-      "5947488398826330",
-      "6bae457ac99c67ed"
+      "e4fb896b1c4eafc8",
+      "e7a79b22b4bc05f7"
     ],
     "resolved": {}
   }

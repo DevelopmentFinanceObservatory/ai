@@ -5,7 +5,8 @@ from __future__ import annotations
 import logging
 
 import pytest
-from common.apis.held_back import held_back_of, reaches_left_out
+from common.apis.held_back import held_back_of, held_back_runs_of, reaches_left_out
+from common.reading.held_note import held_back_note
 
 _PARTIAL = {
     "kind": "partial",
@@ -39,6 +40,31 @@ def test_a_search_coverage_block_with_both_kinds_parses_to_values() -> None:
         2030,
         None,
     )
+
+
+def test_the_runs_of_a_version_are_spoken_with_their_share_and_source() -> None:
+    partial = {
+        "start_year": 2025,
+        "end_year": 2025,
+        "partial": True,
+        "served": False,
+        "source": "dfo/crs",
+        "source_name": "OECD CRS",
+        "reported_share": {"basis": "value", "share": 0.12, "against": 2024},
+    }
+    projected = {
+        "start_year": 2026,
+        "end_year": 2030,
+        "partial": False,
+        "served": False,
+        "source": "dfo/ids",
+        "source_name": "World Bank IDS",
+    }
+
+    runs = held_back_runs_of({"held_back_runs": [partial, projected]})
+
+    assert "12% of 2024's value" in held_back_note(runs[0])
+    assert held_back_note(runs[1]).startswith("World Bank IDS ")
 
 
 def test_a_coverage_block_without_held_back_reads_empty() -> None:

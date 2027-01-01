@@ -164,6 +164,7 @@
             "partial": true,
             "served": false,
             "source": "provenance/OECDDAC2A",
+            "source_name": "OECD DAC2A",
             "start_year": 2025
           }
         ],
@@ -407,6 +408,7 @@
         },
         {
           "code": "sums_components",
+          "detail": "Each figure adds up several published series.",
           "severity": "info"
         }
       ]

@@ -564,7 +564,7 @@ STOP_REASONS: Mapping[StopCode | ProblemCode, str] = {
 # then do beside the calculation's other inputs, by the axis of those options.
 _REALIGNED: Mapping[str | None, str] = {
     "measure_basis": "be counted on a different measure basis from",
-    "provider": "count different providers' spending from",
+    "flow_scope": "count different providers' spending from",
     None: "be counted on a different measure basis or provider scope from",
 }
 
@@ -573,7 +573,7 @@ _REALIGNED: Mapping[str | None, str] = {
 # (`detail.basis`), by the axis of the options it was wanted on.
 _UNALIGNED: Mapping[str | None, str] = {
     "measure_basis": "its figures would be counted on different measure bases",
-    "provider": "its figures would count different providers' spending",
+    "flow_scope": "its figures would count different providers' spending",
     None: "its figures would be counted on different measure bases or provider scopes",
 }
 
@@ -623,7 +623,7 @@ class PlanWords:
     """How the requirements of the plan a refusal is about read
     (`harness.cards.plan_card.display.plan_words`): `names`, each one's name on the plan
     card, `inputs`, the ids each one reads, and `options`, the scope axes
-    ("provider", "measure_basis") whose option a retrieval's name states, by
+    ("flow_scope", "measure_basis") whose option a retrieval's name states, by
     requirement id. A requirement with no name is left unnamed, and its id
     reaches no reader."""
 
@@ -1043,6 +1043,7 @@ _CLASS_CODES: Mapping[FailureClass, frozenset[str]] = {
             "rollup_not_summable",
             "series_counted_twice",
             "stock_added_over_years",
+            "share_of_itself",
             "share_part_outside",
             "mixed_time_grain",
             "rolling_grain_unsupported",
@@ -1366,6 +1367,9 @@ CODE_SENTENCES: Mapping[str, FailureText] = {
     "composed_unit_sum_unsupported": FailureText(
         "The percentages or rates of several years do not add up to one",
         "so ask for their average, or one figure for the whole period",
+    ),
+    "share_of_itself": FailureText(
+        "That share divides each amount by itself", "so ask for a share of a total"
     ),
     # The words of the compiler's own check, `SHARE_PART_OUTSIDE_WHOLE`, which has no names.
     "share_part_outside": FailureText(

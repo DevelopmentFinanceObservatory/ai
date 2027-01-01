@@ -139,7 +139,10 @@ _REPAIRS: Mapping[CompileIssueCode, str] = {
         "read the part and the whole apart; where they are the same parties, the part is the "
         "whole, so decline the share"
     ),
-    CompileIssueCode.KEYS_DISJOINT: "read the same members on both sides",
+    CompileIssueCode.KEYS_DISJOINT: (
+        "read the same members on both sides; results of different parties need no join, so let "
+        "each answer the ask"
+    ),
     CompileIssueCode.MEMBERS_NOT_READ: (
         "name the members the question needs in the read's who; where the name stands for "
         "every member of a side, as World does for countries, name no party there and list "

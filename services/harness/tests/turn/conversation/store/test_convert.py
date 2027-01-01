@@ -33,6 +33,7 @@ from harness.cards.units.moves import UnitMove
 from harness.db.conversion import ConversionOutcome, StoredValues
 from harness.db.migrate import _ADVISORY_LOCK_KEY as _MIGRATIONS_LOCK_KEY
 from harness.db.price_key_rewrite import Outcome, convert_conversation
+from harness.db.version_1 import scope_record
 from harness.pipeline.surface.retrieved import parse_retrieved
 from harness.plan.search.dataset_definition import CURRENCY_OFFER_UNREAD
 from harness.plan.search.dataset_edit import DescribedAnswer
@@ -254,12 +255,42 @@ async def test_a_version_1_scope_record_becomes_the_imported_parts_alternatives(
         if axis.active is not None
     } == {
         "measure_basis": ("measure_basis:net", "assumed"),
-        "provider": ("provider:inclusive", "asked"),
+        "flow_scope": ("flow_scope:inclusive", "asked"),
     }
     (source,) = record["plans"][0]["sources"]
     (basis,) = aligned_bases(record["plans"], read=())
     assert "scope" not in source["aligned_basis"]
     assert basis.scope_options == reading.scope_options
+
+
+@pytest.mark.parametrize(
+    ("stored", "converted"),
+    [
+        pytest.param(
+            {"choice_id": "c", "axis": "provider"},
+            {"choice_id": "c", "axis": "flow_scope"},
+            id="decision",
+        ),
+        pytest.param(
+            {"part": "aid", "axis": "provider"}, {"part": "aid", "axis": "flow_scope"}, id="whole"
+        ),
+        pytest.param(
+            {"requested": "x", "axis": "provider"},
+            {"requested": "x", "axis": "flow_scope"},
+            id="dropped-choice",
+        ),
+        pytest.param(
+            {"planner_axes": ["measure_basis", "provider"]},
+            {"planner_axes": ["measure_basis", "flow_scope"]},
+            id="planner-axes",
+        ),
+        pytest.param({"by": "x", "axis": "provider"}, {"by": "x", "axis": "provider"}, id="role"),
+    ],
+)
+def test_a_version_1_record_takes_the_new_name_only_on_a_scope_axis(
+    stored: dict[str, Any], converted: dict[str, Any]
+) -> None:
+    assert scope_record(stored) == converted
 
 
 async def test_a_converted_reading_takes_the_options_of_its_own_dataset() -> None:
@@ -282,7 +313,7 @@ async def test_a_converted_reading_takes_the_options_of_its_own_dataset() -> Non
     base_id = "spec_" + "b" * 32
     bilateral = StubDataset(
         part=scoped_part(
-            described_part(base_id, "Bilateral aid"), {"provider": "provider:bilateral"}
+            described_part(base_id, "Bilateral aid"), {"flow_scope": "flow_scope:bilateral"}
         ),
         definition={**imported.definition, "family": "bilateral"},
     )
@@ -299,7 +330,7 @@ async def test_a_converted_reading_takes_the_options_of_its_own_dataset() -> Non
         for axis in reading.scope_options.axes
         if axis.active is not None
     }
-    assert active["provider"] == ("provider:inclusive", "asked")
+    assert active["flow_scope"] == ("flow_scope:inclusive", "asked")
 
 
 async def test_a_chip_offered_before_the_conversion_applies_to_the_converted_reading() -> None:

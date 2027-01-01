@@ -270,6 +270,7 @@ STOP_CODES = frozenset(
         # part. Each way past it is a different plan, and none is a candidate in `fix`.
         "series_counted_twice",
         "stock_added_over_years",
+        "share_of_itself",
         # The plan reads no unit of a series a search finds for it at submission. dfo-apis
         # refuses to add one in a composed unit, such as dollars per person, and adds one in
         # per cent. The mean of its years is a different plan.

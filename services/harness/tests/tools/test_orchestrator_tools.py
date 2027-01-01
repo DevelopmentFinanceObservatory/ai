@@ -1001,7 +1001,7 @@ async def test_a_parsed_search_carries_the_choices_a_route_4_reading_settled():
 
 async def test_a_search_after_a_conversion_carries_the_scope_choice_the_conversation_stored():
     """A conversation stored with a version 1 reading whose provider the user's words
-    chose (`provider:inclusive`) and whose measure basis a default settled. Once
+    chose (`flow_scope:inclusive`) and whose measure basis a default settled. Once
     converted, a later search carries the provider choice under the imported
     dataset's choice id, and not the default."""
     search = scope_search()
@@ -1025,10 +1025,10 @@ async def test_a_search_after_a_conversion_carries_the_scope_choice_the_conversa
         for entry in parsed["context"].carried_entries
     ] == [
         {
-            "axis": "provider",
-            "option_id": "provider:inclusive",
+            "axis": "flow_scope",
+            "option_id": "flow_scope:inclusive",
             "provenance": "carried",
-            "origin": {"kind": "choice", "choice_id": f"{dataset}:provider"},
+            "origin": {"kind": "choice", "choice_id": f"{dataset}:flow_scope"},
         }
     ]
 
@@ -9657,8 +9657,8 @@ def _shown(search: _UnitSearch, how: str) -> tuple[str, ...]:
         held = search.search.datasets[_US_TOTAL_ID]
         provider = {
             "relation": "scope",
-            "axis": "provider",
-            "id": "provider:bilateral",
+            "axis": "flow_scope",
+            "id": "flow_scope:bilateral",
             "label": "bilateral",
             "active": True,
             "available": True,

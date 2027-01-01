@@ -68,6 +68,7 @@ from harness.cards.plan_card.sentence_tables import (
     refusal_sentence,
 )
 from harness.cards.records.text import SearchReading, WindowReading
+from harness.db.version_1 import scope_names
 from harness.pipeline.results import ProblemCode
 from harness.pipeline.surface.context import (
     ModelCall,
@@ -1233,7 +1234,7 @@ def test_the_server_applies_only_a_pick_a_draft_carries(
     (`harness.agents.planner.draft.model.PICKED_FIXES`), so the plan it revises projects with the
     pick. A
     growth's kind of change is no such field: its pick is refused."""
-    plan = Plan.model_validate(_LEGACY_PLANS[plan_id])
+    plan = Plan.model_validate(scope_names(_LEGACY_PLANS[plan_id]))
     pick = DecisionPick.on_card(plan, slot=slot, chosen=chosen)
 
     assert (picked_revision(plan, pick) is not None) is applied
@@ -2190,7 +2191,7 @@ async def test_an_entry_opens_and_closes_around_its_run(
 # --- a stated choice Search left out ----------------------------------------------
 
 # dev Search's answer to G7 aid to Africa as "net ODA including imputed multilateral
-# aid" in constant 2024 USD: the bilateral series, the stated provider:inclusive dropped
+# aid" in constant 2024 USD: the bilateral series, the stated flow_scope:inclusive dropped
 # (`provider_not_offered`, why `constant_prices`).
 _CONSTANT_ENVELOPE: dict[str, Any] = json.loads(
     (FIXTURES / "agents" / "g7_africa_constant_stated_drop.json").read_text()
@@ -2208,7 +2209,7 @@ _CONSTANT_2024 = {"currency": "USD", "prices": "constant", "base_year": 2024}
 
 
 def _g7_read(step_id: str = "aid", recipient: str = "Africa", **fields: Any) -> dict[str, Any]:
-    """G7 aid to `recipient` in words stating provider:inclusive, 1975 to 2024, in
+    """G7 aid to `recipient` in words stating flow_scope:inclusive, 1975 to 2024, in
     constant 2024 USD unless `fields` state another unit, pinning no dataset."""
     return {
         "id": step_id,
@@ -2227,7 +2228,7 @@ def _g7_read(step_id: str = "aid", recipient: str = "Africa", **fields: Any) -> 
 
 def _by_prices(part: Mapping[str, Any]) -> Mapping[str, Any]:
     """Search's answer by the unit a part asks for: the live constant-price answer, or,
-    in current prices, the recorded answer applying the stated provider:inclusive."""
+    in current prices, the recorded answer applying the stated flow_scope:inclusive."""
     if str(part.get("unit", "")).startswith("constant"):
         return _CONSTANT_BLOCK
     return _G7_BLOCKS["africa_inclusive_stated"]
@@ -2249,17 +2250,17 @@ def _two_drops(_: Mapping[str, Any]) -> Mapping[str, Any]:
 
 def _bilateral_not_served(_: Mapping[str, Any]) -> Mapping[str, Any]:
     """Hand-built, as no recording holds one: the recorded DAC1 total, its stated drop
-    one of provider:bilateral, which the part offers and Search reports `not_served`."""
+    one of flow_scope:bilateral, which the part offers and Search reports `not_served`."""
     block = copy.deepcopy(_G7_BLOCKS["dac1"])
     (dropped,) = block["resolved"]["scope_choices"]["dropped_entries"]
-    dropped["entry"]["option_id"] = "provider:bilateral"
+    dropped["entry"]["option_id"] = "flow_scope:bilateral"
     dropped["cause"] = "not_served"
     return block
 
 
 def _dropped_in_constant_prices(block: Mapping[str, Any]) -> dict[str, Any]:
     """A recorded DAC2a bilateral part as Search answers it asked in constant prices in
-    words stating provider:inclusive: inclusive unavailable, as the live answer holds
+    words stating flow_scope:inclusive: inclusive unavailable, as the live answer holds
     it, served in the live answer's unit, constant 2024 USD, and the live answer's
     stated entry dropped."""
     probe = copy.deepcopy(dict(block))
@@ -2267,11 +2268,11 @@ def _dropped_in_constant_prices(block: Mapping[str, Any]) -> dict[str, Any]:
         _CONSTANT_BLOCK["definition"]["identity"]["facets"]["unit"]
     )
     scope = probe["resolved"]["scope_choices"]
-    (provider,) = [choice for choice in scope["choices"] if choice["axis"] == "provider"]
+    (provider,) = [choice for choice in scope["choices"] if choice["axis"] == "flow_scope"]
     (live,) = [
         choice
         for choice in _CONSTANT_BLOCK["resolved"]["scope_choices"]["choices"]
-        if choice["axis"] == "provider"
+        if choice["axis"] == "flow_scope"
     ]
     provider["options"] = copy.deepcopy(live["options"])
     scope["dropped_entries"] = copy.deepcopy(
@@ -2482,7 +2483,7 @@ async def test_a_pick_of_the_served_reading_lands_the_unchanged_read_on_it() -> 
     assert [source.spec_id for source in plan.workflow.sources] == [_CONSTANT_BLOCK["spec_id"]]
     assert len(surface.searched) == 2
     state = await harness.state()
-    assert accepted_drops(state) == {("provider", "provider:inclusive", "provider:bilateral")}
+    assert accepted_drops(state) == {("flow_scope", "flow_scope:inclusive", "flow_scope:bilateral")}
 
 
 @pytest.mark.parametrize("unit", ["unchanged", "current"])
@@ -2544,7 +2545,7 @@ def _searched(block: Mapping[str, Any]) -> dict[str, Any]:
 async def test_a_share_whose_searched_input_left_out_its_stated_choice_asks_the_same() -> None:
     """G7 aid to Africa, read from the turn's reading, as a share of G7 aid to
     developing countries, which pins no dataset. Search answers the denominator in the
-    planner's words with the bilateral series, the stated provider:inclusive dropped:
+    planner's words with the bilateral series, the stated flow_scope:inclusive dropped:
     the entry asks as a read's drop does, offering the served reading alone, since the
     numerator pins a constant-price dataset. A pick of it admits the unchanged draft on
     the held search's dataset, which joins the conversation's readings."""

@@ -4,10 +4,10 @@
     "1febd6d6d61376e1",
     "2a2b9387d8078e6f",
     "41f4a42766ed094c",
-    "4facfa252aed6779",
     "7a673bfde95ba2f7",
     "87ad810806e76f83",
     "8ee4e7685a940569",
+    "c8cba23cd17d96ba",
     "fd11d8d792c5a251"
   ],
   "dfo_apis_url": "http://127.0.0.1:58090",
@@ -178,8 +178,8 @@
               {
                 "active": true,
                 "available": true,
-                "axis": "provider",
-                "id": "provider:bilateral",
+                "axis": "flow_scope",
+                "id": "flow_scope:bilateral",
                 "label": "bilateral flows to countries and regions, without core contributions to multilateral agencies",
                 "relation": "scope",
                 "settled_by": "assumed"
@@ -187,14 +187,14 @@
               {
                 "active": false,
                 "available": true,
-                "axis": "provider",
+                "axis": "flow_scope",
                 "edit": {
                   "base": "spec_0caa662b5124e6afc2747579a3375dea",
                   "options": [
-                    "provider:inclusive"
+                    "flow_scope:inclusive"
                   ]
                 },
-                "id": "provider:inclusive",
+                "id": "flow_scope:inclusive",
                 "label": "net bilateral plus imputed multilateral as published, by convention, 1975 to 2025",
                 "reason": "imputed_coverage",
                 "relation": "scope",
@@ -208,8 +208,8 @@
               {
                 "active": false,
                 "available": false,
-                "axis": "provider",
-                "id": "provider:contributions",
+                "axis": "flow_scope",
+                "id": "flow_scope:contributions",
                 "label": "total ODA, including core contributions to multilateral agencies",
                 "params": {
                   "why": "destination_bilateral"
@@ -10180,8 +10180,8 @@
   "task": "series-france-oda-africa",
   "translation": {
     "answers": [
-      "af403a5054c91826",
-      "b67e965bc074b9c5"
+      "201533fc897f271d",
+      "90a10fa4a6ad4e33"
     ],
     "resolved": {}
   }

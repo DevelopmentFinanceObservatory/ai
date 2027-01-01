@@ -707,14 +707,14 @@
               ]
             },
             {
-              "id": "spec_ef8b90ff78c51037e12b75f2565edbcd:provider",
-              "axis": "provider",
+              "id": "spec_ef8b90ff78c51037e12b75f2565edbcd:flow_scope",
+              "axis": "flow_scope",
               "rule": "contribution_total",
               "provenance": "default",
-              "active": "provider:contributions",
+              "active": "flow_scope:contributions",
               "options": [
                 {
-                  "option_id": "provider:bilateral",
+                  "option_id": "flow_scope:bilateral",
                   "label": "bilateral flows only",
                   "binding": {
                     "kind": "slot",
@@ -730,7 +730,7 @@
                   }
                 },
                 {
-                  "option_id": "provider:inclusive",
+                  "option_id": "flow_scope:inclusive",
                   "label": "bilateral plus imputed multilateral",
                   "binding": {
                     "kind": "provider",
@@ -745,7 +745,7 @@
                   }
                 },
                 {
-                  "option_id": "provider:contributions",
+                  "option_id": "flow_scope:contributions",
                   "label": "bilateral plus core contributions to multilaterals",
                   "binding": {
                     "kind": "provider",
@@ -757,7 +757,7 @@
                   }
                 },
                 {
-                  "option_id": "provider:multilateral",
+                  "option_id": "flow_scope:multilateral",
                   "label": "core contributions to multilaterals",
                   "binding": {
                     "kind": "slot",
@@ -904,12 +904,12 @@
           }
         },
         {
-          "axis": "provider",
-          "option_id": "provider:contributions",
+          "axis": "flow_scope",
+          "option_id": "flow_scope:contributions",
           "provenance": "carried",
           "origin": {
             "kind": "choice",
-            "choice_id": "spec_ef8b90ff78c51037e12b75f2565edbcd:provider"
+            "choice_id": "spec_ef8b90ff78c51037e12b75f2565edbcd:flow_scope"
           }
         }
       ]
@@ -1592,12 +1592,12 @@
               }
             },
             {
-              "axis": "provider",
-              "option_id": "provider:contributions",
+              "axis": "flow_scope",
+              "option_id": "flow_scope:contributions",
               "provenance": "carried",
               "origin": {
                 "kind": "choice",
-                "choice_id": "spec_ef8b90ff78c51037e12b75f2565edbcd:provider"
+                "choice_id": "spec_ef8b90ff78c51037e12b75f2565edbcd:flow_scope"
               }
             }
           ],
@@ -1666,14 +1666,14 @@
               ]
             },
             {
-              "id": "spec_4f3df621f84d9af58b0563b36c16c6e3:provider",
-              "axis": "provider",
+              "id": "spec_4f3df621f84d9af58b0563b36c16c6e3:flow_scope",
+              "axis": "flow_scope",
               "rule": "contribution_total",
               "provenance": "carried",
-              "active": "provider:contributions",
+              "active": "flow_scope:contributions",
               "options": [
                 {
-                  "option_id": "provider:bilateral",
+                  "option_id": "flow_scope:bilateral",
                   "label": "bilateral flows only",
                   "binding": {
                     "kind": "slot",
@@ -1689,7 +1689,7 @@
                   }
                 },
                 {
-                  "option_id": "provider:inclusive",
+                  "option_id": "flow_scope:inclusive",
                   "label": "bilateral plus imputed multilateral",
                   "binding": {
                     "kind": "provider",
@@ -1704,7 +1704,7 @@
                   }
                 },
                 {
-                  "option_id": "provider:contributions",
+                  "option_id": "flow_scope:contributions",
                   "label": "bilateral plus core contributions to multilaterals",
                   "binding": {
                     "kind": "provider",
@@ -1716,7 +1716,7 @@
                   }
                 },
                 {
-                  "option_id": "provider:multilateral",
+                  "option_id": "flow_scope:multilateral",
                   "label": "core contributions to multilaterals",
                   "binding": {
                     "kind": "slot",
@@ -2527,14 +2527,14 @@
               ]
             },
             {
-              "id": "spec_17fb924989de821d6138f32fa41d9faf:provider",
-              "axis": "provider",
+              "id": "spec_17fb924989de821d6138f32fa41d9faf:flow_scope",
+              "axis": "flow_scope",
               "rule": "contribution_total",
               "provenance": "default",
-              "active": "provider:contributions",
+              "active": "flow_scope:contributions",
               "options": [
                 {
-                  "option_id": "provider:bilateral",
+                  "option_id": "flow_scope:bilateral",
                   "label": "bilateral flows only",
                   "binding": {
                     "kind": "slot",
@@ -2550,7 +2550,7 @@
                   }
                 },
                 {
-                  "option_id": "provider:inclusive",
+                  "option_id": "flow_scope:inclusive",
                   "label": "bilateral plus imputed multilateral",
                   "binding": {
                     "kind": "provider",
@@ -2565,7 +2565,7 @@
                   }
                 },
                 {
-                  "option_id": "provider:contributions",
+                  "option_id": "flow_scope:contributions",
                   "label": "bilateral plus core contributions to multilaterals",
                   "binding": {
                     "kind": "provider",
@@ -2577,7 +2577,7 @@
                   }
                 },
                 {
-                  "option_id": "provider:multilateral",
+                  "option_id": "flow_scope:multilateral",
                   "label": "core contributions to multilaterals",
                   "binding": {
                     "kind": "slot",
@@ -2724,12 +2724,12 @@
           }
         },
         {
-          "axis": "provider",
-          "option_id": "provider:contributions",
+          "axis": "flow_scope",
+          "option_id": "flow_scope:contributions",
           "provenance": "carried",
           "origin": {
             "kind": "choice",
-            "choice_id": "spec_17fb924989de821d6138f32fa41d9faf:provider"
+            "choice_id": "spec_17fb924989de821d6138f32fa41d9faf:flow_scope"
           }
         }
       ]
@@ -3412,12 +3412,12 @@
               }
             },
             {
-              "axis": "provider",
-              "option_id": "provider:contributions",
+              "axis": "flow_scope",
+              "option_id": "flow_scope:contributions",
               "provenance": "carried",
               "origin": {
                 "kind": "choice",
-                "choice_id": "spec_17fb924989de821d6138f32fa41d9faf:provider"
+                "choice_id": "spec_17fb924989de821d6138f32fa41d9faf:flow_scope"
               }
             }
           ],
@@ -3486,14 +3486,14 @@
               ]
             },
             {
-              "id": "spec_4f3df621f84d9af58b0563b36c16c6e3:provider",
-              "axis": "provider",
+              "id": "spec_4f3df621f84d9af58b0563b36c16c6e3:flow_scope",
+              "axis": "flow_scope",
               "rule": "contribution_total",
               "provenance": "carried",
-              "active": "provider:contributions",
+              "active": "flow_scope:contributions",
               "options": [
                 {
-                  "option_id": "provider:bilateral",
+                  "option_id": "flow_scope:bilateral",
                   "label": "bilateral flows only",
                   "binding": {
                     "kind": "slot",
@@ -3509,7 +3509,7 @@
                   }
                 },
                 {
-                  "option_id": "provider:inclusive",
+                  "option_id": "flow_scope:inclusive",
                   "label": "bilateral plus imputed multilateral",
                   "binding": {
                     "kind": "provider",
@@ -3524,7 +3524,7 @@
                   }
                 },
                 {
-                  "option_id": "provider:contributions",
+                  "option_id": "flow_scope:contributions",
                   "label": "bilateral plus core contributions to multilaterals",
                   "binding": {
                     "kind": "provider",
@@ -3536,7 +3536,7 @@
                   }
                 },
                 {
-                  "option_id": "provider:multilateral",
+                  "option_id": "flow_scope:multilateral",
                   "label": "core contributions to multilaterals",
                   "binding": {
                     "kind": "slot",
@@ -4275,12 +4275,12 @@
           "rule_version": "scope1:7e3840869db43d1aa704e53f55ff21de",
           "entries": [
             {
-              "axis": "provider",
-              "option_id": "provider:bilateral",
+              "axis": "flow_scope",
+              "option_id": "flow_scope:bilateral",
               "provenance": "explicit",
               "origin": {
                 "kind": "choice",
-                "choice_id": "spec_ef8b90ff78c51037e12b75f2565edbcd:provider"
+                "choice_id": "spec_ef8b90ff78c51037e12b75f2565edbcd:flow_scope"
               }
             }
           ],
@@ -4349,14 +4349,14 @@
               ]
             },
             {
-              "id": "spec_ef8b90ff78c51037e12b75f2565edbcd:provider",
-              "axis": "provider",
+              "id": "spec_ef8b90ff78c51037e12b75f2565edbcd:flow_scope",
+              "axis": "flow_scope",
               "rule": "bilateral_total",
               "provenance": "explicit",
-              "active": "provider:bilateral",
+              "active": "flow_scope:bilateral",
               "options": [
                 {
-                  "option_id": "provider:bilateral",
+                  "option_id": "flow_scope:bilateral",
                   "label": "bilateral flows only",
                   "binding": {
                     "kind": "slot",
@@ -4372,7 +4372,7 @@
                   }
                 },
                 {
-                  "option_id": "provider:inclusive",
+                  "option_id": "flow_scope:inclusive",
                   "label": "bilateral plus imputed multilateral",
                   "binding": {
                     "kind": "provider",
@@ -4387,7 +4387,7 @@
                   }
                 },
                 {
-                  "option_id": "provider:contributions",
+                  "option_id": "flow_scope:contributions",
                   "label": "bilateral plus core contributions to multilaterals",
                   "binding": {
                     "kind": "provider",
@@ -4399,7 +4399,7 @@
                   }
                 },
                 {
-                  "option_id": "provider:multilateral",
+                  "option_id": "flow_scope:multilateral",
                   "label": "core contributions to multilaterals",
                   "binding": {
                     "kind": "slot",
@@ -4546,12 +4546,12 @@
           }
         },
         {
-          "axis": "provider",
-          "option_id": "provider:bilateral",
+          "axis": "flow_scope",
+          "option_id": "flow_scope:bilateral",
           "provenance": "carried",
           "origin": {
             "kind": "choice",
-            "choice_id": "spec_ef8b90ff78c51037e12b75f2565edbcd:provider"
+            "choice_id": "spec_ef8b90ff78c51037e12b75f2565edbcd:flow_scope"
           }
         }
       ]
@@ -5282,12 +5282,12 @@
           "dropped_entries": [
             {
               "entry": {
-                "axis": "provider",
-                "option_id": "provider:bilateral",
+                "axis": "flow_scope",
+                "option_id": "flow_scope:bilateral",
                 "provenance": "carried",
                 "origin": {
                   "kind": "choice",
-                  "choice_id": "spec_ef8b90ff78c51037e12b75f2565edbcd:provider"
+                  "choice_id": "spec_ef8b90ff78c51037e12b75f2565edbcd:flow_scope"
                 }
               },
               "code": "carried_choice_not_applied",
@@ -5358,14 +5358,14 @@
               ]
             },
             {
-              "id": "spec_4f3df621f84d9af58b0563b36c16c6e3:provider",
-              "axis": "provider",
+              "id": "spec_4f3df621f84d9af58b0563b36c16c6e3:flow_scope",
+              "axis": "flow_scope",
               "rule": "contribution_total",
               "provenance": "default",
-              "active": "provider:contributions",
+              "active": "flow_scope:contributions",
               "options": [
                 {
-                  "option_id": "provider:bilateral",
+                  "option_id": "flow_scope:bilateral",
                   "label": "bilateral flows only",
                   "binding": {
                     "kind": "slot",
@@ -5382,7 +5382,7 @@
                   }
                 },
                 {
-                  "option_id": "provider:inclusive",
+                  "option_id": "flow_scope:inclusive",
                   "label": "bilateral plus imputed multilateral",
                   "binding": {
                     "kind": "provider",
@@ -5397,7 +5397,7 @@
                   }
                 },
                 {
-                  "option_id": "provider:contributions",
+                  "option_id": "flow_scope:contributions",
                   "label": "bilateral plus core contributions to multilaterals",
                   "binding": {
                     "kind": "provider",
@@ -5409,7 +5409,7 @@
                   }
                 },
                 {
-                  "option_id": "provider:multilateral",
+                  "option_id": "flow_scope:multilateral",
                   "label": "core contributions to multilaterals",
                   "binding": {
                     "kind": "slot",
@@ -6539,14 +6539,14 @@
               ]
             },
             {
-              "id": "spec_7a2165a665089f4d25a96fd5ba21a0d7:provider",
-              "axis": "provider",
+              "id": "spec_7a2165a665089f4d25a96fd5ba21a0d7:flow_scope",
+              "axis": "flow_scope",
               "rule": "bilateral_recipient_total",
               "provenance": "default",
-              "active": "provider:bilateral",
+              "active": "flow_scope:bilateral",
               "options": [
                 {
-                  "option_id": "provider:bilateral",
+                  "option_id": "flow_scope:bilateral",
                   "label": "bilateral flows only",
                   "binding": {
                     "kind": "provider",
@@ -6558,7 +6558,7 @@
                   }
                 },
                 {
-                  "option_id": "provider:inclusive",
+                  "option_id": "flow_scope:inclusive",
                   "label": "bilateral plus imputed multilateral",
                   "binding": {
                     "kind": "provider",
@@ -6752,12 +6752,12 @@
           }
         },
         {
-          "axis": "provider",
-          "option_id": "provider:bilateral",
+          "axis": "flow_scope",
+          "option_id": "flow_scope:bilateral",
           "provenance": "carried",
           "origin": {
             "kind": "choice",
-            "choice_id": "spec_7a2165a665089f4d25a96fd5ba21a0d7:provider"
+            "choice_id": "spec_7a2165a665089f4d25a96fd5ba21a0d7:flow_scope"
           }
         }
       ]
@@ -7715,12 +7715,12 @@
           "dropped_entries": [
             {
               "entry": {
-                "axis": "provider",
-                "option_id": "provider:bilateral",
+                "axis": "flow_scope",
+                "option_id": "flow_scope:bilateral",
                 "provenance": "carried",
                 "origin": {
                   "kind": "choice",
-                  "choice_id": "spec_7a2165a665089f4d25a96fd5ba21a0d7:provider"
+                  "choice_id": "spec_7a2165a665089f4d25a96fd5ba21a0d7:flow_scope"
                 }
               },
               "code": "carried_choice_not_applied",

@@ -1298,7 +1298,7 @@ def _counted(*parts: tuple[str, list[str]]) -> str:
     for index, (variable, labels) in enumerate(parts):
         options = [
             {"relation": "scope", "axis": axis, "id": f"{axis}:a", "label": label, "active": True}
-            for axis, label in zip(("sector", "measure_basis", "provider"), labels, strict=False)
+            for axis, label in zip(("sector", "measure_basis", "flow_scope"), labels, strict=False)
         ]
         part = {
             "variable": variable,

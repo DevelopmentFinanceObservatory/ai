@@ -75,7 +75,14 @@ from harness.plan.search.groups import (
 from harness.plan.shapes.rules import PLACE_PHRASE, join_key_pairs
 from harness.plan.terms.operations import Operation, OperationKind
 from harness.plan.terms.parties import singular
-from harness.plan.terms.records import EvidenceIssueCode, Period, Reduction, SeriesEntity, Severity
+from harness.plan.terms.records import (
+    EvidenceIssueCode,
+    Period,
+    Reduction,
+    SeriesEntity,
+    Severity,
+    key_phrases,
+)
 from harness.plan.terms.workflow import ResolvedGroup, SelectedSource, WorkflowStep
 from harness.plan.terms.workflow import Workflow as PlanWorkflow
 
@@ -1493,7 +1500,7 @@ def _step_dropped_key_sentences(record: StepRecord, plan: PlannerPlan) -> list[s
     if not record.dropped_key_count:
         return []
     if isinstance(requirement, QuotientRequirement | ShareOfRequirement):
-        axis = requirement.axis
+        axis = joined(key_phrases(requirement.axis))
         divisor = _measure_under(requirement.denominator.input_id, requirements)
     else:
         axis = divisor = None

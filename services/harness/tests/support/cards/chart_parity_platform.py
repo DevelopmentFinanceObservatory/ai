@@ -190,7 +190,8 @@ def request_key(request: httpx2.Request) -> str:
     headers = sorted(
         f"{name}=<set>" if name in _SECRET_HEADERS else f"{name}={_CALLER.sub(r'\1\2<set>', value)}"
         for name, value in request.headers.items()
-        if name.startswith("x-dfo-")
+        # dfo-apis only logs the client.
+        if name.startswith("x-dfo-") and name != "x-dfo-client"
     )
     return " ".join([request.method, where, ",".join(headers), body])
 

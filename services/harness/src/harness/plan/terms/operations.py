@@ -27,6 +27,7 @@ from harness.plan.terms.records import (
     GroupBy,
     GrowthChange,
     Identifier,
+    KeyPhrases,
     LeftOut,
     Predicate,
     RankAmong,
@@ -39,6 +40,7 @@ from harness.plan.terms.records import (
     TaggedModel,
     Year,
     check_rolling_window,
+    key_phrases,
 )
 
 
@@ -309,10 +311,11 @@ class ShareOfOperation(TaggedModel):
     requirement_id: Identifier = Field(description="The requirement this operation carries out.")
     numerator: Side = Field(description="The side this share is a share of.")
     denominator: Side = Field(description="The side `numerator` is divided by.")
-    axis: str | None = Field(
+    axis: KeyPhrases | None = Field(
         default=None,
-        min_length=1,
-        description="The role dimension to compute one share per entity on, rather than one figure overall.",
+        description=(
+            "The role dimensions to compute one share per entity on, rather than one figure overall."
+        ),
     )
     denominator_scope: DenominatorScope | None = Field(
         default=None,
@@ -359,21 +362,19 @@ class QuotientOfOperation(TaggedModel):
     requirement_id: Identifier = Field(description="The requirement this operation carries out.")
     numerator: Side = Field(description="The side that is divided.")
     denominator: Side = Field(description="The side `numerator` is divided by.")
-    axis: str | None = Field(
+    axis: KeyPhrases | None = Field(
         default=None,
-        min_length=1,
         description=(
-            "The numerator's role dimension to compute one quotient per entity on, rather "
+            "The numerator's role dimensions to compute one quotient per entity on, rather "
             "than one figure overall. Alone, every entity divides by the denominator's one "
             "total."
         ),
     )
-    denominator_axis: str | None = Field(
+    denominator_axis: KeyPhrases | None = Field(
         default=None,
-        min_length=1,
         description=(
-            "The role the denominator's frame carries the same entities under, so each "
-            "divides by its own counterpart."
+            "The role the denominator's frame carries the entities of each `axis` under, in "
+            "order, so each divides by its own counterpart."
         ),
     )
 
@@ -388,10 +389,11 @@ class QuotientOfOperation(TaggedModel):
 
     @model_validator(mode="after")
     def _denominator_axis_needs_an_axis(self) -> QuotientOfOperation:
-        if self.denominator_axis is not None and self.axis is None:
+        paired = len(key_phrases(self.denominator_axis))
+        if paired and paired != len(key_phrases(self.axis)):
             raise ValueError(
                 "denominator_axis names the denominator's role for the entities axis keys the "
-                "numerator by, so it is stated only with axis"
+                "numerator by, so it is stated only with axis and names one role for each of its own"
             )
         return self
 

@@ -63,6 +63,7 @@ DERIVE_CAUSES = frozenset(
         "series_counted_twice",
         "several_members",
         "share_of_grain_mismatch",
+        "share_of_itself",
         "share_of_key_unknown",
         "share_of_key_unmatched",
         "share_of_zero_denominator",

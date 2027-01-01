@@ -92,8 +92,8 @@ WARNING_AUDIENCE: Mapping[str, Rule] = MappingProxyType(
             "unit_per_series",
         ),
         # Figures that are not what they seem: in another unit than the one stated, in a
-        # currency a place did not use yet, known to differ from their publisher's own, or for
-        # years reported only in part or projected.
+        # currency a place did not use yet, known to differ from their publisher's own, or
+        # of years a source has reported in part or projects.
         **_rows(
             _MODEL,
             "unit_not_as_stated",

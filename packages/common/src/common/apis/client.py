@@ -50,6 +50,7 @@ from common.apis.auth import TOKEN_HEADER, ApisAuthError, AuthProvider, service_
 from common.apis.components import COMPONENT_PATH
 from common.apis.edit import DatasetEdit
 from common.apis.errors import (
+    RESPONSE_INVALID,
     WITHDRAWAL_CHECK_FAILED,
     ApisRouteGroupAbsent,
     LiveApisError,
@@ -93,6 +94,7 @@ PRINCIPAL_HEADER = "x-dfo-principal"
 
 _DATASET_PATH = "/v2/datasets/{dataset_id}"
 _DATASETS_PATH = "/v2/datasets"
+_IMPORTS_PATH = "/internal/datasets/imports"
 _DATASET_OPTIONS_PATH = "/v2/datasets/{dataset_id}/options"
 _DATASET_VERSION_PATH = "/v2/datasets/{dataset_id}/versions/{content_version}"
 # The most options route 7 lists a page.
@@ -289,7 +291,8 @@ class LiveApisClient:
     ) -> dict[str, Any]:
         """The dataset `dataset_id`, read from its `/v2` route (`GET /v2/datasets/{id}`,
         route 6), with its `definition`: a base definition or a derived one, each stating
-        `"identity_version": 2`. An identity version 1 id the id map holds answers 308
+        `"identity_version": 2`. A dataset registered under a version 1 identity that no id
+        map moves has none. An identity version 1 id the id map holds answers 308
         to its version 2 dataset, which the call follows. A bare `ops_` id must redirect
         to a canonical `spec_` id. The route reads the stored dataset alone, so the call
         starts no work on apis.
@@ -318,8 +321,17 @@ class LiveApisClient:
         return dataset
 
     async def read_dataset_definition(self, *, dataset_id: str) -> dict[str, Any]:
-        """The stored definition of the dataset `dataset_id`. Raises as `read_dataset` does."""
-        return (await self.read_dataset(dataset_id=dataset_id))["definition"]
+        """The stored definition of the dataset `dataset_id`. Raises as `read_dataset` does,
+        and `response_invalid` for a dataset with no public definition."""
+        definition = (await self.read_dataset(dataset_id=dataset_id)).get("definition")
+        if definition is None:
+            raise LiveApisError(
+                status=httpx2.codes.OK,
+                code=RESPONSE_INVALID,
+                retryable=False,
+                detail=f"{dataset_id} has no public definition",
+            )
+        return definition
 
     async def read_dataset_version(
         self, *, dataset_id: str, content_version: str
@@ -347,18 +359,27 @@ class LiveApisClient:
 
     async def import_dataset(self, *, definition: Mapping[str, Any]) -> dict[str, Any]:
         """The identity version 2 dataset dfo-apis imports the identity version 1
-        `definition` to, posted to `/v2` route 5 as `{"import": definition}`, which answers
-        the dataset with its `id` and its `definition`, stating `"identity_version": 2`:
+        `definition` to, posted to the first-party `/internal/datasets/imports` as
+        `{"import": definition}`, which answers the dataset with its `id` and its
+        `definition`, stating `"identity_version": 2`:
         200 for a version 1 id its id map holds, and for one already imported, else 201.
         The import runs dfo-apis' cutover importer and makes no model call.
 
         Raises:
+            LiveApisNotConfigured: the call has nothing to prove it first-party.
             LiveApisError: apis refused the import, a 422 `no_family`, `placement_error`,
                 `pinned_variable` or `merge_unverified` for a definition its importer
                 holds included, or answered a body outside the contract
                 (`response_invalid`).
         """
-        response = await self._send("POST", _DATASETS_PATH, json={"import": dict(definition)})
+        response = await self._send(
+            "POST",
+            _IMPORTS_PATH,
+            headers=vouched_caller_headers(
+                self._caller_principal, path=_IMPORTS_PATH, caller_required=True
+            ),
+            json={"import": dict(definition)},
+        )
         dataset = json_object(response, "dataset")
         imported = dataset.get("definition")
         if (
@@ -520,8 +541,8 @@ class LiveApisClient:
         nothing else, which answers the dataset with its `id` and the `whole` it
         minted (`axis`, `kind`, `option`, and `rebind` where another side moved): 201
         when stored now, 200 when already stored. `whole` is `{axis}`, or
-        `{axis, option}` as a refusal's alternative edit names it. It makes no model
-        call on apis.
+        `{axis, option}` as a refusal's alternative edit names it. It makes no model call
+        on apis.
 
         Raises:
             LiveApisError: apis refused the whole, a 422 `requested_option_unavailable`

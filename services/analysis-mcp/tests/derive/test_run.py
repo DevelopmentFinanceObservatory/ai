@@ -589,6 +589,18 @@ async def test_a_calculation_past_the_bounds_is_refused_as_too_long(
     assert refused["fix"]["reason"] == "too_many_steps"
 
 
+async def test_series_the_group_leaves_together_are_named_by_the_column_that_differs(
+    apis: RecordedDerives, store: InMemoryMaterialisationStore
+) -> None:
+    refused = _refused(
+        await verbs.growth(**{**_GROWTH, "frame_ref": _AID_FRAME, "entity_by": [_RECIPIENT]})
+    )
+
+    assert refused["fix"]["reason"] == "several_series"
+    assert refused["fix"]["differing_columns"] == [_PROVIDER]
+    assert _PROVIDER in refused["message"]
+
+
 async def test_a_dataset_no_calculation_can_read_is_refused(
     apis: RecordedDerives, store: InMemoryMaterialisationStore
 ) -> None:
@@ -653,9 +665,9 @@ async def test_a_stored_calculation_answers_a_pin_of_the_unit_its_version_states
 _CLOSED = {"spec_id": "spec_" + "9" * 32, "content_version": _READ[_AID]}
 
 
-async def _leaving_recipient_out(apis: RecordedDerives) -> dict[str, Any]:
+async def _leaving_recipient_out(apis: RecordedDerives, *, public: bool = True) -> dict[str, Any]:
     """Serve once and store `_CLOSED`, a dataset with the rows of `_AID` whose definition says
-    nothing of the recipient."""
+    nothing of the recipient, and is not served unless `public`."""
     replies = {
         exchange["path"]: exchange["reply"]["body"]
         for exchange in recording("sources").exchanges
@@ -666,6 +678,8 @@ async def _leaving_recipient_out(apis: RecordedDerives) -> dict[str, Any]:
     closed = dataset(_CLOSED["spec_id"], definition={**stated, "roles": roles})
     facts = replies[f"/v2/datasets/{_AID}/versions/{_READ[_AID]}"]
     named = {"id": closed["id"], "href": f"/v2/datasets/{closed['id']}"}
+    if not public:
+        closed = _undefined(closed)
     apis.answer_next("GET", _DATASET, httpx2.Response(200, json=closed))
     apis.answer_next("GET", _VERSION, httpx2.Response(200, json={**facts, "dataset": named}))
     held = InMemoryMaterialisationStore()
@@ -695,6 +709,36 @@ async def test_a_role_the_dataset_leaves_unstated_is_opened_for_the_step_that_na
     # The edited dataset is an input of the calculation, and has no build of its own.
     built = [call.url.path for call in apis.calls if call.url.path.endswith("/versions")]
     assert built == [f"/v2/datasets/{answer['spec_id']}/versions"]
+
+
+def _undefined(stated: Mapping[str, Any]) -> dict[str, Any]:
+    """`stated` as dfo-apis serves a dataset that has no public definition."""
+    return {name: value for name, value in stated.items() if name != "definition"}
+
+
+async def test_a_dataset_with_no_public_definition_is_calculated_from(
+    apis: RecordedDerives, store: InMemoryMaterialisationStore
+) -> None:
+    stated = _undefined(_facts("sources", f"/v2/datasets/{_AID}"))
+    apis.answer_next("GET", _DATASET, httpx2.Response(200, json=stated))
+
+    answer = _answered(await verbs.aggregate(**_AGGREGATE))
+
+    assert answer["spec_id"] == recording("call_aggregate").dataset_id
+
+
+async def test_a_role_unstated_where_no_definition_is_public_is_searched_for(
+    apis: RecordedDerives,
+) -> None:
+    closed = await _leaving_recipient_out(apis, public=False)
+    apis.answer_next("GET", _DATASET, httpx2.Response(200, json=closed))
+
+    refused = _refused(await verbs.aggregate(**{**_AGGREGATE, "frame_ref": _CLOSED}))
+
+    assert refused["fix"]["reason"] == "role_not_open"
+    assert refused["fix"]["open_roles"] == ["recipient"]
+    assert "Search for the data again with open_roles naming recipient" in refused["message"]
+    assert not [call for call in apis.calls if call.method == "POST"]
 
 
 async def test_a_certified_source_does_not_open_a_role_on_a_new_dataset(
@@ -1117,7 +1161,22 @@ async def test_a_change_states_its_one_year_members_first_beside_what_a_sum_leav
     }
     held = recording("call_growth")
     facts = _facts("call_growth", f"/v2/datasets/{held.dataset_id}/versions")
-    stated = facts | {"warnings": [warning], "one_year_members": [members]}
+    # dfo-apis' own warning of the same members, which the service's replaces.
+    same = {
+        "code": "one_year_members",
+        "severity": "warn",
+        "detail": "Some members report in one of the two years alone.",
+        "params": {
+            "step": "in0",
+            "from": "2019",
+            "to": "2022",
+            "changes": 1,
+            "members": [{"id": "country/DEU", "label": "Germany", "lacks": "2022"}],
+        },
+    }
+    # The same caution of an input that is a calculation, which names other members.
+    of_input = {**same, "detail": "In the data used here, Japan reports once.", "inputs": ["in0"]}
+    stated = facts | {"warnings": [same, warning, of_input], "one_year_members": [members]}
     apis.answer_next("POST", _VERSIONS, _facts_reply(stated))
     apis.answer_next(
         "POST", _VERSIONS, _facts_reply(facts | {"warnings": [], "one_year_members": None})
@@ -1126,12 +1185,13 @@ async def test_a_change_states_its_one_year_members_first_beside_what_a_sum_leav
     result = await verbs.growth(**_GROWTH)
     unknown = _answered(await verbs.growth(**_GROWTH))
 
-    own, left_out = _answered(result)["warnings"]
+    own, left_out, passed_on = _answered(result)["warnings"]
     assert (own["code"], left_out["code"]) == ("one_year_members", "leave_out_notes")
     [change] = own["changes"]
     assert (change["frame"], change["unpublished"]) == (_TOTALS_FRAME, True)
     assert result.meta is not None
-    assert result.meta[RESULT_CAVEATS_META_KEY] == [own["message"], note]
+    assert passed_on["message"] == of_input["detail"]
+    assert result.meta[RESULT_CAVEATS_META_KEY] == [own["message"], note, of_input["detail"]]
     assert unknown["warnings"] == []
 
 
@@ -1625,6 +1685,26 @@ async def test_a_wrong_figure_says_which_amounts_and_what_to_change(
     assert all(each in refusal["message"] for each in told), refusal["message"]
     assert not any(each in refusal["message"] for each in untold), refusal["message"]
     assert f"«{fault['detail']}»" in refusal["message"]
+
+
+async def test_a_share_of_itself_names_the_argument_to_leave_out(
+    apis: RecordedDerives, store: InMemoryMaterialisationStore
+) -> None:
+    apis.answer_next(
+        "POST",
+        _VERSIONS,
+        problem_response(
+            "derive_step_invalid",
+            cause="share_of_itself",
+            detail="in2 has the amounts of in1, so each is divided by itself.",
+            pointer="/derive/steps/2/of",
+        ),
+    )
+
+    refusal = _refused(await verbs.share_of(**_SHARE))
+
+    assert refusal["code"] == "share_of_itself"
+    assert "Leave out denominator_by" in refusal["message"]
 
 
 async def test_too_sparse_a_side_is_refused_with_the_filter_that_mends_it(

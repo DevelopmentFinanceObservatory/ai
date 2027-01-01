@@ -71,7 +71,7 @@ from pydantic import BaseModel, ConfigDict
 # The provider option the policy leaves open on a restricted total (a part binding a
 # sector): Search's default there counts imputed multilateral aid, which dfo-skills'
 # `crs-named-donor-total` rule leaves out. References follow Search and are tagged.
-INCLUSIVE = "provider:inclusive"
+INCLUSIVE = "flow_scope:inclusive"
 INCLUSIVE_ON_RESTRICTED = "inclusive_on_restricted_total"
 
 
@@ -460,12 +460,12 @@ def axis_rows(
 def _tags(alternatives: PartAlternatives, settled: Mapping[str, str]) -> tuple[str, ...]:
     """The open policy questions a part counted as `alternatives`, each axis settled as
     `settled` says, meets."""
-    provider = alternatives.axis("provider")
+    provider = alternatives.axis("flow_scope")
     active = provider.active if provider is not None else None
     if (
         active is not None
         and active.id == INCLUSIVE
-        and settled.get("provider") == "assumed"
+        and settled.get("flow_scope") == "assumed"
         and alternatives.axis("sector") is not None
     ):
         return (INCLUSIVE_ON_RESTRICTED,)

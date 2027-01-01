@@ -293,7 +293,7 @@ async def test_the_chart_tool_and_the_skill_say_how_long_a_repeat_returns_one_ch
         assert "24 hours" in text
     hints = {name: tool.annotations.idempotent_hint for name, tool in tools.items()}
     assert (hints["chart"], hints["run_steps"]) == (False, False)
-    assert hints["get_data"] is True
+    assert hints["get_data"] is None
 
 
 def test_the_description_fits_a_digest_and_heads_skill_md(bundle: SkillBundle) -> None:

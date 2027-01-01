@@ -1458,7 +1458,7 @@ async def test_a_provider_wholes_retrieval_reads_its_donor_through_its_part(
         decision_ids=["measure"],
         measure="total ODA",
         period=period,
-        whole_of=WholeOf(part="us_bilateral", axis="provider"),
+        whole_of=WholeOf(part="us_bilateral", axis="flow_scope"),
     )
     share = share_of("share", "us_bilateral", "us_total")
     part_source = source(

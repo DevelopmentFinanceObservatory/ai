@@ -1205,6 +1205,20 @@ async def _version_digest(facts: dict[str, Any]) -> tuple[str, dict[str, Any]]:
     return text_of(result), dict(result.meta or {})
 
 
+async def test_a_version_digest_gives_the_title_after_the_sentence(
+    frame_store: InMemoryMaterialisationStore,
+) -> None:
+    facts = _facts(series=[_series(place, "US dollars", 1.0, 3.0) for place in ("Kenya", "Uganda")])
+
+    text, meta = await _version_digest({**facts, "title": "Aid to Kenya and Uganda"})
+
+    opening = "Aid to Kenya and Uganda in 2023.\n\nTitle: Aid to Kenya and Uganda\n\nCoverage: "
+    assert text.startswith(opening)
+    lines = text.splitlines()
+    starts = [start for start, _ in meta[DIGEST_LIST_LINES_META_KEY]]
+    assert [lines[start].split(":")[0] for start in starts] == ["Kenya", "Uganda"]
+
+
 async def test_a_version_digest_states_the_series_source_and_warnings_its_facts_carry(
     frame_store: InMemoryMaterialisationStore,
 ) -> None:
@@ -1219,7 +1233,35 @@ async def test_a_version_digest_states_the_series_source_and_warnings_its_facts_
             "to": 2023,
             "series": 2,
             "rows": 2,
-            "held_back": ["2024 (projected)"],
+            "held_back": [
+                "2023 to 2025 (partial, served)",
+                "2024 (projected)",
+                "2026 to 2030 (projected)",
+                "2015 to 2021 (latest year of 4 series)",
+            ],
+            "held_back_runs": [
+                {
+                    "start_year": 2023,
+                    "end_year": 2025,
+                    "partial": True,
+                    "served": True,
+                    "source": "dfo/dac2a",
+                },
+                {
+                    "start_year": 2024,
+                    "end_year": 2024,
+                    "partial": False,
+                    "served": False,
+                    "source": "dfo/ids",
+                },
+                {
+                    "start_year": 2026,
+                    "end_year": 2030,
+                    "partial": False,
+                    "served": False,
+                    "source": "dfo/ids",
+                },
+            ],
         },
         warnings=[
             {"code": "coverage_below_scope", "severity": "warn", "detail": "Two years are thin."},
@@ -1243,7 +1285,9 @@ async def test_a_version_digest_states_the_series_source_and_warnings_its_facts_
     assert "(2015)" in series[0] and "(2023)" in series[0]
     assert lines[5:] == [
         "Source: OECD DAC2a.",
-        "Held back from the frame: 2024 (projected).",
+        "held: 2023 partial, served",
+        "held: 2024 projected, left out",
+        "Held back from the frame: 2015 to 2021 (latest year of 4 series).",
         "Left out of the frame: 1 group total (DAC donors).",
         "The measure matched loosely.",
     ]

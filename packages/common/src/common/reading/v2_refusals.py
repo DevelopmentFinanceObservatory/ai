@@ -245,6 +245,13 @@ _CAUSES: Mapping[str, _Cause] = {
             f"To set two of them against each other, call compare. {_ASK_WHICH}"
         )
     ),
+    "share_of_itself": _Cause(
+        calculation=Words(
+            reason="The calculation divides each amount by itself.",
+            edit="Leave out {partners} to divide every line by one total, then call again. With "
+            "no {parts}, name there the columns to add up, or pass as {denominator} a total of them.",
+        )
+    ),
     "share_part_outside": _Cause(
         calculation=Words(
             edit="Pass as {denominator} data that includes the numerator, for the same places and "

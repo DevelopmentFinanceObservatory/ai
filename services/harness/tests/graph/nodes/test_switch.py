@@ -1021,7 +1021,7 @@ async def test_a_switch_on_a_pin_an_earlier_plan_declared_a_whole_is_applied(
     )
     search = SearchStub(switch_datasets(scope))
     part = "spec_" + "4" * 32
-    whole = AlignedPin(origin=part, option_ids=(), spec_id="", digest={}, whole_axis="provider")
+    whole = AlignedPin(origin=part, option_ids=(), spec_id="", digest={}, whole_axis="flow_scope")
 
     switched = await _switch(
         pg_engine,
@@ -1952,8 +1952,8 @@ def _dac2a_provider_blocks() -> tuple[dict[str, Any], dict[str, Any]]:
     }
     for choice in shown_scope["choices"]:
         choice["id"] = f"{base['spec_id']}:{choice['axis']}"
-        if choice["axis"] == "provider":
-            choice["active"] = "provider:bilateral"
+        if choice["axis"] == "flow_scope":
+            choice["active"] = "flow_scope:bilateral"
     switched_scope = inclusive["resolved"]["scope_choices"]
     switched_scope |= {
         "id": base["spec_id"],
@@ -2047,7 +2047,7 @@ async def _provider_switched(real_schemas: list[ToolSchema]) -> _ProviderSwitche
     # dfo-apis holds the bilateral dataset, whose part lists the inclusive provider with
     # its ready edit, and the inclusive dataset that edit stores.
     held = StubDataset(part=shown, definition=definition_of(bilateral))
-    edit = {"base": pin, "options": ["provider:inclusive"]}
+    edit = {"base": pin, "options": ["flow_scope:inclusive"]}
     # The mint adds the lines of the two StatVars it serves (`sums_components`).
     inclusive_part = {
         **described(inclusive),
@@ -2070,14 +2070,14 @@ async def _provider_switched(real_schemas: list[ToolSchema]) -> _ProviderSwitche
             )
         },
     )
-    (row,) = [d for d in plan.decisions if d.scope is not None and d.scope.axis == "provider"]
+    (row,) = [d for d in plan.decisions if d.scope is not None and d.scope.axis == "flow_scope"]
 
     async with serving_apis(search):
         await switch_module._switched_plan(
             ctx,
             plan,
             choice_id=choice_id(plan, row),
-            option_id="provider:inclusive",
+            option_id="flow_scope:inclusive",
             planner=cast(Any, planner),
             surface=planner.surface,
         )
@@ -2148,15 +2148,15 @@ async def test_a_search_after_a_provider_switch_posts_the_switched_provider_to_s
         client_holder.set_client(None)
 
     (body,) = posted
-    provider = [e for e in body["context"]["carried_entries"] if e["axis"] == "provider"]
+    provider = [e for e in body["context"]["carried_entries"] if e["axis"] == "flow_scope"]
     # A `/v2` part's choice ids name the dataset it describes: the one the switch stored.
     base = inclusive["spec_id"]
     assert provider == [
         {
-            "axis": "provider",
-            "option_id": "provider:inclusive",
+            "axis": "flow_scope",
+            "option_id": "flow_scope:inclusive",
             "provenance": "carried",
-            "origin": {"kind": "choice", "choice_id": f"{base}:provider"},
+            "origin": {"kind": "choice", "choice_id": f"{base}:flow_scope"},
         }
     ]
 

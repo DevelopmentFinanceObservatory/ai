@@ -102,8 +102,8 @@
         {
           "active": true,
           "available": true,
-          "axis": "provider",
-          "id": "provider:contributions",
+          "axis": "flow_scope",
+          "id": "flow_scope:contributions",
           "label": "bilateral plus core contributions to multilaterals",
           "relation": "scope",
           "settled_by": "assumed"
@@ -111,22 +111,22 @@
         {
           "active": false,
           "available": true,
-          "axis": "provider",
+          "axis": "flow_scope",
           "edit": {
             "base": "spec_655ba7e5f4a4780661347a726ef01cef",
             "options": [
-              "provider:bilateral"
+              "flow_scope:bilateral"
             ]
           },
-          "id": "provider:bilateral",
+          "id": "flow_scope:bilateral",
           "label": "bilateral flows only",
           "relation": "scope"
         },
         {
           "active": false,
           "available": false,
-          "axis": "provider",
-          "id": "provider:inclusive",
+          "axis": "flow_scope",
+          "id": "flow_scope:inclusive",
           "label": "bilateral plus imputed multilateral",
           "params": {
             "dataset": "provenance/OECDDAC1"
@@ -137,14 +137,14 @@
         {
           "active": false,
           "available": true,
-          "axis": "provider",
+          "axis": "flow_scope",
           "edit": {
             "base": "spec_655ba7e5f4a4780661347a726ef01cef",
             "options": [
-              "provider:multilateral"
+              "flow_scope:multilateral"
             ]
           },
-          "id": "provider:multilateral",
+          "id": "flow_scope:multilateral",
           "label": "core contributions to multilaterals",
           "relation": "scope"
         },
@@ -157,6 +157,7 @@
           "relation": "scope"
         },
         {
+          "about": "bilateral flows only",
           "active": false,
           "available": true,
           "axis": "source",
@@ -166,7 +167,13 @@
           },
           "label": "OECD Creditor Reporting System (CRS)",
           "node": "provenance/OECDCreditorReportingSystem",
-          "relation": "scope"
+          "relation": "scope",
+          "years": [
+            [
+              2024,
+              2024
+            ]
+          ]
         },
         {
           "about": "gross disbursements (bilateral flows)",
@@ -179,7 +186,13 @@
           },
           "label": "OECD DAC2a",
           "node": "provenance/OECDDAC2A",
-          "relation": "scope"
+          "relation": "scope",
+          "years": [
+            [
+              2024,
+              2024
+            ]
+          ]
         },
         {
           "active": false,
@@ -620,6 +633,7 @@
       "warnings": [
         {
           "code": "group_total_differs",
+          "detail": "The figures of this group's members do not add up to its published total.",
           "params": {
             "members": [
               {
@@ -756,6 +770,7 @@
         },
         {
           "code": "loose_match",
+          "detail": "The question matches grant equivalents only loosely. Check it is the one meant.",
           "params": {
             "label": "grant equivalents"
           },

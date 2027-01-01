@@ -489,15 +489,15 @@ def test_a_part_states_its_served_series_open_axes_open_roles_members_and_provid
         "alternatives": [
             {
                 "relation": "scope",
-                "axis": "provider",
-                "id": "provider:bilateral",
+                "axis": "flow_scope",
+                "id": "flow_scope:bilateral",
                 "label": "Bilateral aid only",
                 "active": True,
             },
             {
                 "relation": "scope",
-                "axis": "provider",
-                "id": "provider:inclusive",
+                "axis": "flow_scope",
+                "id": "flow_scope:inclusive",
                 "label": "With imputed multilateral aid",
             },
         ],

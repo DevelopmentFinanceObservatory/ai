@@ -73,7 +73,9 @@ def _filtering(*, lines: Lines, columns: Mapping[str, str], unit: str | None = N
 
 
 @pytest.mark.parametrize("listed", [True, False], ids=["rows", "series"])
-def test_a_digest_opens_with_the_versions_sentence_and_prints_each_unit(listed: bool) -> None:
+def test_a_digest_opens_with_the_versions_sentence_and_title_and_prints_each_unit(
+    listed: bool,
+) -> None:
     years = ["2020"] if listed else [str(year) for year in range(1960, 2020)]
     units = {"country/KEN": "CurrencyKES", "country/GHA": "SomeLocalUnit"}
     frame = Frame.build(
@@ -101,7 +103,10 @@ def test_a_digest_opens_with_the_versions_sentence_and_prints_each_unit(listed: 
 
     answer = answer_of(
         _version(
-            sentence=_SENTENCE, series=[series(*pair) for pair in units.items()], series_total=2
+            title="Recipients above 1",
+            sentence=_SENTENCE,
+            series=[series(*pair) for pair in units.items()],
+            series_total=2,
         ),
         DerivedRows(
             frame=frame,
@@ -115,7 +120,7 @@ def test_a_digest_opens_with_the_versions_sentence_and_prints_each_unit(listed: 
     lines_of = {
         code: line for line in answer.digest().splitlines() for code in units if code in line
     }
-    assert answer.digest().startswith(_SENTENCE)
+    assert answer.digest().startswith(f"{_SENTENCE}\n\nTitle: Recipients above 1\n\n")
     assert "SomeLocalUnit" in lines_of["country/GHA"]
     assert "SomeLocalUnit" not in lines_of["country/KEN"]
 

@@ -4942,7 +4942,7 @@ def _realign(spec_id: str, option_id: str, requirement_id: str) -> dict[str, Any
     ("option_id", "answered", "calls"),
     [
         ("measure_basis:gross", {"outcome": Outcome.OK.value}, ["resolve_definition"]),
-        ("provider:bilateral", {"requirement_id": "total"}, []),
+        ("flow_scope:bilateral", {"requirement_id": "total"}, []),
     ],
     ids=["compiled-once", "refusal-names-the-first"],
 )
@@ -5008,7 +5008,7 @@ async def test_a_compile_after_a_refused_one_records_nothing() -> None:
         "detail": {
             "realign": [
                 _realign(TOTAL, "measure_basis:gross", "total"),
-                _realign(TOTAL, "provider:bilateral", "total_bilateral"),
+                _realign(TOTAL, "flow_scope:bilateral", "total_bilateral"),
             ]
         },
     }
@@ -5232,15 +5232,15 @@ def _difference_of_health(
     ("health", "total", "realign"),
     [
         pytest.param(
-            ("provider:bilateral", "default"),
-            ("provider:inclusive", "default"),
-            [(TOTAL, ["provider:bilateral"], "total")],
+            ("flow_scope:bilateral", "default"),
+            ("flow_scope:inclusive", "default"),
+            [(TOTAL, ["flow_scope:bilateral"], "total")],
             id="narrowest-wins",
         ),
         pytest.param(
-            ("provider:bilateral", "default"),
-            ("provider:inclusive", "explicit"),
-            [(HEALTH, ["provider:inclusive"], "health")],
+            ("flow_scope:bilateral", "default"),
+            ("flow_scope:inclusive", "explicit"),
+            [(HEALTH, ["flow_scope:inclusive"], "health")],
             id="stated-wins",
         ),
     ],
@@ -5314,8 +5314,8 @@ def test_inputs_the_user_stated_on_different_provider_scopes_are_shared_and_neve
     ctx = _FakeToolContext()
     show_parts(
         ctx,
-        provider_block(HEALTH, narrow=True, active="provider:bilateral", provenance="explicit"),
-        provider_block(TOTAL, narrow=False, active="provider:inclusive", provenance="explicit"),
+        provider_block(HEALTH, narrow=True, active="flow_scope:bilateral", provenance="explicit"),
+        provider_block(TOTAL, narrow=False, active="flow_scope:inclusive", provenance="explicit"),
     )
 
     result = calculation(
@@ -5331,7 +5331,7 @@ def test_inputs_the_user_stated_on_different_provider_scopes_are_shared_and_neve
     if code == ProblemCode.OPERATION_UNSUPPORTED.value:
         assert result["detail"]["basis"] == {
             "spec_id": TOTAL,
-            "option_ids": ["provider:bilateral"],
+            "option_ids": ["flow_scope:bilateral"],
             "requirement_id": "total",
             "step_id": "sum",
         }
@@ -5390,10 +5390,10 @@ def test_a_sum_whose_inputs_declare_their_own_options_is_still_refused_where_it_
     show_parts(
         ctx,
         _from_donors(
-            provider_block(HEALTH, narrow=True, active=f"provider:{scopes[0]}"), donors[0]
+            provider_block(HEALTH, narrow=True, active=f"flow_scope:{scopes[0]}"), donors[0]
         ),
         _from_donors(
-            provider_block(TOTAL, narrow=False, active=f"provider:{scopes[1]}"), donors[1]
+            provider_block(TOTAL, narrow=False, active=f"flow_scope:{scopes[1]}"), donors[1]
         ),
     )
 
@@ -5401,7 +5401,7 @@ def test_a_sum_whose_inputs_declare_their_own_options_is_still_refused_where_it_
         functools.partial(call_planner_tool, planner_tools()["propose_plan"]),
         ctx,
         decision(),
-        declares=(f"provider:{scopes[0]}", f"provider:{scopes[1]}"),
+        declares=(f"flow_scope:{scopes[0]}", f"flow_scope:{scopes[1]}"),
     )
 
     assert result.get("outcome") == code or result.get("code") == code, result
@@ -5473,10 +5473,10 @@ def test_a_sum_on_one_provider_scope_is_refused_where_its_reporters_count_one_mo
     provider scope says nothing of whether their flows overlap."""
     ctx = _FakeToolContext()
     health = _from_donors(
-        provider_block(HEALTH, narrow=True, active=f"provider:{scope}"), [health_donor]
+        provider_block(HEALTH, narrow=True, active=f"flow_scope:{scope}"), [health_donor]
     )
     total = _from_donors(
-        provider_block(TOTAL, narrow=False, active=f"provider:{scope}"), [total_donor]
+        provider_block(TOTAL, narrow=False, active=f"flow_scope:{scope}"), [total_donor]
     )
     for block in (health, total):
         (donor,) = block["resolved"]["entities"]
@@ -5488,7 +5488,7 @@ def test_a_sum_on_one_provider_scope_is_refused_where_its_reporters_count_one_mo
         functools.partial(call_planner_tool, planner_tools()["propose_plan"]),
         ctx,
         decision(),
-        declares=(f"provider:{scope}", f"provider:{scope}") if accept else None,
+        declares=(f"flow_scope:{scope}", f"flow_scope:{scope}") if accept else None,
     )
 
     assert result.get("outcome") == code or result.get("code") == code, result
@@ -5497,7 +5497,7 @@ def test_a_sum_on_one_provider_scope_is_refused_where_its_reporters_count_one_mo
         return
     assert result["detail"]["basis"] == {
         "spec_id": TOTAL,
-        "option_ids": [f"provider:{scope}"],
+        "option_ids": [f"flow_scope:{scope}"],
         "requirement_id": "total",
         "step_id": "sum",
     }
@@ -5532,7 +5532,7 @@ def test_a_donor_search_states_no_graph_type_for_reads_as_a_country_by_its_ref(
     the refusal says nothing of the US being a multilateral organisation."""
     ctx = _FakeToolContext()
     blocks = [
-        _from_donors(provider_block(spec_id, narrow=narrow, active="provider:inclusive"), donors)
+        _from_donors(provider_block(spec_id, narrow=narrow, active="flow_scope:inclusive"), donors)
         for spec_id, narrow, donors in ((HEALTH, True, health_donors), (TOTAL, False, total_donors))
     ]
     for block in blocks:
@@ -5544,7 +5544,7 @@ def test_a_donor_search_states_no_graph_type_for_reads_as_a_country_by_its_ref(
         functools.partial(call_planner_tool, planner_tools()["propose_plan"]),
         ctx,
         decision(),
-        declares=("provider:inclusive", "provider:inclusive"),
+        declares=("flow_scope:inclusive", "flow_scope:inclusive"),
     )
 
     assert result.get("outcome") == code or result.get("code") == code, result
@@ -5596,7 +5596,7 @@ def test_a_sum_on_one_provider_scope_counts_twice_only_where_its_donors_may_diff
     grants, other = (
         _to_recipients(
             _from_donors(
-                provider_block(spec_id, narrow=False, active="provider:inclusive"),
+                provider_block(spec_id, narrow=False, active="flow_scope:inclusive"),
                 [donor] if donor is not None else [],
             ),
             ["country/KEN"],
@@ -5612,7 +5612,7 @@ def test_a_sum_on_one_provider_scope_counts_twice_only_where_its_donors_may_diff
         functools.partial(call_planner_tool, planner_tools()["propose_plan"]),
         ctx,
         decision(),
-        declares=("provider:inclusive", "provider:inclusive") if accept else None,
+        declares=("flow_scope:inclusive", "flow_scope:inclusive") if accept else None,
     )
 
     if donors is None:
@@ -5670,7 +5670,9 @@ def test_a_sum_on_one_provider_scope_counts_one_donor_population_by_the_same_str
     ctx = _FakeToolContext()
     kenya, africa = (
         _to_recipients(
-            _from_donors(provider_block(spec_id, narrow=False, active="provider:inclusive"), bound),
+            _from_donors(
+                provider_block(spec_id, narrow=False, active="flow_scope:inclusive"), bound
+            ),
             [recipient],
         )
         for spec_id, bound, recipient in zip(
@@ -5691,7 +5693,7 @@ def test_a_sum_on_one_provider_scope_counts_one_donor_population_by_the_same_str
         functools.partial(call_planner_tool, planner_tools()["propose_plan"]),
         ctx,
         decision(),
-        declares=("provider:inclusive", "provider:inclusive") if accept else None,
+        declares=("flow_scope:inclusive", "flow_scope:inclusive") if accept else None,
     )
 
     assert result.get("outcome") == code or result.get("code") == code, result
@@ -5745,11 +5747,11 @@ def test_a_sum_over_different_stated_provider_scopes_is_refused_only_where_donor
     show_parts(
         ctx,
         _from_donors(
-            provider_block(HEALTH, narrow=False, active="provider:bilateral", provenance=left[1]),
+            provider_block(HEALTH, narrow=False, active="flow_scope:bilateral", provenance=left[1]),
             left[0],
         ),
         _from_donors(
-            provider_block(TOTAL, narrow=False, active="provider:inclusive", provenance=right[1]),
+            provider_block(TOTAL, narrow=False, active="flow_scope:inclusive", provenance=right[1]),
             right[0],
         ),
     )
@@ -5783,10 +5785,12 @@ class _CompilesInTurn:
         self.calls.append(arguments)
         edit = (arguments["spec_id"], tuple(arguments["scope_options"]))
         if edit == (TOTAL, ("measure_basis:gross",)):
-            block = provider_block(TOTAL_GROSS, narrow=False, active="provider:inclusive")
+            block = provider_block(TOTAL_GROSS, narrow=False, active="flow_scope:inclusive")
         else:
-            assert edit == (TOTAL_GROSS, ("provider:bilateral",)), edit
-            block = provider_block(TOTAL_GROSS_BILATERAL, narrow=False, active="provider:bilateral")
+            assert edit == (TOTAL_GROSS, ("flow_scope:bilateral",)), edit
+            block = provider_block(
+                TOTAL_GROSS_BILATERAL, narrow=False, active="flow_scope:bilateral"
+            )
         for choice in block["resolved"]["scope_choices"]["choices"]:
             choice["provenance"] = "explicit"
         return compiled_answer(block, self.definitions, options=arguments["scope_options"])
@@ -5804,11 +5808,11 @@ async def test_an_input_moving_on_basis_and_provider_scope_is_compiled_once_on_b
     ctx = _FakeToolContext()
     show_parts(
         ctx,
-        provider_block(HEALTH, narrow=True, active="provider:bilateral"),
+        provider_block(HEALTH, narrow=True, active="flow_scope:bilateral"),
         provider_block(
             TOTAL,
             narrow=False,
-            active="provider:inclusive",
+            active="flow_scope:inclusive",
             basis="measure_basis:grant_equivalent",
         ),
     )
@@ -5849,7 +5853,7 @@ async def test_an_input_moving_on_basis_and_provider_scope_is_compiled_once_on_b
     assert result["outcome"] == Outcome.OK.value, result
     assert surface.calls == [
         {"spec_id": TOTAL, "scope_options": ["measure_basis:gross"]},
-        {"spec_id": TOTAL_GROSS, "scope_options": ["provider:bilateral"]},
+        {"spec_id": TOTAL_GROSS, "scope_options": ["flow_scope:bilateral"]},
     ]
     plan = load_plan(ctx.state)
     assert plan is not None
@@ -5874,8 +5878,8 @@ async def test_a_total_compiled_on_the_bilateral_scope_is_pinned_with_the_planne
     ctx = _FakeToolContext()
     show_parts(
         ctx,
-        provider_block(HEALTH, narrow=True, active="provider:bilateral"),
-        provider_block(TOTAL, narrow=False, active="provider:inclusive"),
+        provider_block(HEALTH, narrow=True, active="flow_scope:bilateral"),
+        provider_block(TOTAL, narrow=False, active="flow_scope:inclusive"),
     )
 
     result = await _sum_of_health(
@@ -5886,13 +5890,13 @@ async def test_a_total_compiled_on_the_bilateral_scope_is_pinned_with_the_planne
 
     assert result["outcome"] == Outcome.OK.value, result
     (call,) = surface.calls
-    assert call["scope_options"][-1] == "provider:bilateral"
+    assert call["scope_options"][-1] == "flow_scope:bilateral"
     plan = load_plan(ctx.state)
     assert plan is not None
     assert _read_from(ctx, plan.requirement("total").source_spec_id) == TOTAL_BILATERAL  # type: ignore[union-attr]
-    (aligned,) = [d for d in plan.decisions if d.slot == "scope_provider_of_total"]
+    (aligned,) = [d for d in plan.decisions if d.slot == "scope_flow_scope_of_total"]
     assert aligned.resolved_by is ResolvedBy.PLANNER_DEFAULT
-    assert aligned.active_option_id == "provider:bilateral"
+    assert aligned.active_option_id == "flow_scope:bilateral"
     assert aligned.slot in plan.requirement("total").decision_ids
 
 
@@ -6369,7 +6373,7 @@ async def test_a_search_for_an_unpinned_input_takes_only_the_time_the_entry_has_
     ("two_axes", "option_ids"),
     [
         (False, ["measure_basis:gross"]),
-        (True, ["measure_basis:gross", "provider:bilateral"]),
+        (True, ["measure_basis:gross", "flow_scope:bilateral"]),
     ],
     ids=["basis", "basis-and-provider"],
 )
@@ -6391,18 +6395,18 @@ def test_nested_calculations_put_every_input_they_reach_on_one_basis(
     ctx = _FakeToolContext()
     show_parts(
         ctx,
-        block(HEALTH, narrow=True, basis="measure_basis:gross", provider="provider:bilateral"),
+        block(HEALTH, narrow=True, basis="measure_basis:gross", provider="flow_scope:bilateral"),
         block(
             TOTAL,
             narrow=False,
             basis="measure_basis:grant_equivalent",
-            provider="provider:inclusive",
+            provider="flow_scope:inclusive",
         ),
         block(
             other_total,
             narrow=False,
             basis="measure_basis:grant_equivalent",
-            provider="provider:inclusive",
+            provider="flow_scope:inclusive",
         ),
     )
 
@@ -6774,12 +6778,12 @@ def _stated_provider(block: dict[str, Any]) -> dict[str, Any]:
     explicit entry. `block` is often `US_2023`'s own, which later tests read."""
     block = json.loads(json.dumps(block))
     scope = block["resolved"]["scope_choices"]
-    choice = next(c for c in scope["choices"] if c["axis"] == "provider")
+    choice = next(c for c in scope["choices"] if c["axis"] == "flow_scope")
     choice["provenance"] = "explicit"
     scope["entries"] = [
         *scope["entries"],
         {
-            "axis": "provider",
+            "axis": "flow_scope",
             "option_id": choice["active"],
             "provenance": "explicit",
             "origin": {"kind": "text", "text": "aid", "start": 0, "end": 3},
@@ -6812,17 +6816,17 @@ def _french_health_compared(stated: Mapping[str, Any]) -> list[EvidenceRequireme
     ("part", "whole", "axis", "compiled"),
     [
         pytest.param(
-            "health", "dac1_total_gross", "provider", "health_inclusive", id="bilateral-over-dac1"
+            "health", "dac1_total_gross", "flow_scope", "health_inclusive", id="bilateral-over-dac1"
         ),
         pytest.param(
             "health",
             "dac1_contributions",
-            "provider",
+            "flow_scope",
             "health_inclusive",
             id="bilateral-over-dac1-with-provider",
         ),
         pytest.param(
-            "health", None, "provider", "health_inclusive", id="bilateral-over-an-unpinned-total"
+            "health", None, "flow_scope", "health_inclusive", id="bilateral-over-an-unpinned-total"
         ),
         pytest.param(
             "health_inclusive",
@@ -6902,7 +6906,7 @@ async def test_a_declared_whole_is_counted_from_its_parts_own_dataset(
     whole_requirement = plan.requirement(_WHOLE)
     assert isinstance(whole_requirement, DatasetRequirement)
     assert stated.slot in whole_requirement.decision_ids
-    if axis != "provider":
+    if axis != "flow_scope":
         return
     title = us_2023_block("health")["resolved"]["facets"]["provenance"]["label"]
     assert stated.chosen == f"the {title} total counting bilateral plus imputed multilateral"
@@ -7064,7 +7068,7 @@ def test_a_declared_whole_is_stated_whatever_its_parts_dataset_title(
         option_ids=(),
         spec_id=answered["spec_id"],
         digest={"spec_block": held_part(answered).block},
-        whole_axis="provider",
+        whole_axis="flow_scope",
         whole=route5_whole(answered),
     )
 
@@ -7116,7 +7120,7 @@ async def test_two_wholes_compiled_to_one_pin_each_state_their_own_part(
                 decision_ids=["measure"],
                 measure="US total ODA",
                 period=Period(start=2023, end=2023),
-                whole_of=WholeOf(part="narrow_part", axis="provider"),
+                whole_of=WholeOf(part="narrow_part", axis="flow_scope"),
             ),
             ShareOfRequirement(
                 id="narrow_share",
@@ -7306,7 +7310,7 @@ async def test_a_declared_whole_follows_its_part_when_another_calculation_realig
         ctx.state,
         AlignedPin(
             origin=us_2023_block("health")["spec_id"],
-            option_ids=("provider:inclusive",),
+            option_ids=("flow_scope:inclusive",),
             spec_id=inclusive["spec_id"],
             digest={},
         ),
@@ -7340,7 +7344,9 @@ async def test_a_declared_whole_follows_its_part_when_another_calculation_realig
     (call,) = surface.calls
     assert call["whole"] == {"axis": "donor"}
     assert call["spec_id"] == inclusive["spec_id"]
-    assert [o for o in call["options"] if option_axis(o) == "provider"] == ["provider:inclusive"]
+    assert [o for o in call["options"] if option_axis(o) == "flow_scope"] == [
+        "flow_scope:inclusive"
+    ]
     assert dict(_pins(ctx))[_PART] == inclusive["spec_id"]
     assert dict(_pins(ctx))[_WHOLE] == us_2023_block("whole_inclusive")["spec_id"]
 
@@ -7362,7 +7368,7 @@ async def test_a_provider_whole_of_a_part_alignment_moves_to_the_inclusive_scope
         ctx.state,
         AlignedPin(
             origin=us_2023_block("health")["spec_id"],
-            option_ids=("provider:inclusive",),
+            option_ids=("flow_scope:inclusive",),
             spec_id=inclusive["spec_id"],
             digest={},
         ),
@@ -7383,7 +7389,9 @@ async def test_a_provider_whole_of_a_part_alignment_moves_to_the_inclusive_scope
     assert result["detail"]["whole"]["part_spec_id"] == inclusive["spec_id"]
     (call,) = surface.calls
     assert call["spec_id"] == inclusive["spec_id"]
-    assert [o for o in call["options"] if option_axis(o) == "provider"] == ["provider:inclusive"]
+    assert [o for o in call["options"] if option_axis(o) == "flow_scope"] == [
+        "flow_scope:inclusive"
+    ]
 
 
 async def test_a_quotient_over_a_declared_whole_divides_by_the_parts_own_total(
@@ -7430,7 +7438,7 @@ async def test_wholes_declaring_one_part_and_axis_share_one_compile(
         decision_ids=["measure"],
         measure="US total ODA",
         period=Period(start=2023, end=2023),
-        whole_of=WholeOf(part=_PART, axis="provider"),
+        whole_of=WholeOf(part=_PART, axis="flow_scope"),
     )
     second_share = ShareOfRequirement(
         id=_TOTAL,
@@ -7553,7 +7561,7 @@ async def test_a_declared_whole_replaces_the_planners_decision_on_its_source(
                     update={
                         "source_spec_id": None,
                         "entities": (),
-                        "whole_of": WholeOf(part=_PART, axis="provider"),
+                        "whole_of": WholeOf(part=_PART, axis="flow_scope"),
                     }
                 )
             ],
@@ -7751,7 +7759,7 @@ async def test_a_calculation_over_a_total_counting_other_providers_is_served_onl
             "step_id": step_id,
             "requirement_id": _WHOLE,
             "spec_id": us_2023_block("dac1_total_gross")["spec_id"],
-            "option_id": "provider:bilateral",
+            "option_id": "flow_scope:bilateral",
         }
         _names_the_requirement(result, _WHOLE)
         assert load_plan(ctx.state) is None
@@ -8129,9 +8137,9 @@ async def test_a_provider_difference_names_namesake_inputs_by_the_scope_each_cou
     ctx = _FakeToolContext()
     inclusive = _another_part(_us_block("whole"))
     provider = next(
-        c for c in inclusive["resolved"]["scope_choices"]["choices"] if c["axis"] == "provider"
+        c for c in inclusive["resolved"]["scope_choices"]["choices"] if c["axis"] == "flow_scope"
     )
-    provider["active"] = "provider:inclusive"
+    provider["active"] = "flow_scope:inclusive"
     blocks = {_WHOLE: inclusive, _PART: _us_block("whole")}
     show_parts(ctx, *blocks.values())
     datasets = [
@@ -8184,7 +8192,7 @@ async def test_a_provider_difference_names_namesake_inputs_by_the_scope_each_cou
     names = plan_words(plan, pinned=pinned).names
     for requirement_id, block in blocks.items():
         (choice,) = [
-            c for c in block["resolved"]["scope_choices"]["choices"] if c["axis"] == "provider"
+            c for c in block["resolved"]["scope_choices"]["choices"] if c["axis"] == "flow_scope"
         ]
         (label,) = [o["label"] for o in choice["options"] if o["option_id"] == choice["active"]]
         name = names[requirement_id]
@@ -8385,7 +8393,7 @@ def test_a_provider_difference_over_four_inputs_is_stated_within_the_rationale_l
         block = provider_block(
             spec_id,
             narrow=False,
-            active="provider:bilateral" if index < 2 else "provider:inclusive",
+            active="flow_scope:bilateral" if index < 2 else "flow_scope:inclusive",
         )
         block["resolved"]["facets"] = {"provenance": {"ref": "dataset", "label": title}}
         # A part offering no other measure names none, so the planner's words name it.
@@ -8435,8 +8443,8 @@ def test_a_provider_difference_over_four_inputs_is_stated_within_the_rationale_l
 @pytest.mark.parametrize(
     ("b_counts", "differs"),
     [
-        pytest.param("provider:inclusive", True, id="set-apart"),
-        pytest.param("provider:bilateral", False, id="one-scope"),
+        pytest.param("flow_scope:inclusive", True, id="set-apart"),
+        pytest.param("flow_scope:bilateral", False, id="one-scope"),
     ],
 )
 def test_a_sum_states_the_provider_difference_of_its_inputs_beside_one_with_no_record(
@@ -8447,7 +8455,7 @@ def test_a_sum_states_the_provider_difference_of_its_inputs_beside_one_with_no_r
     count different providers, the outer sum states so as the inner one does; c's
     missing record does not hide it. Where a and b match, c alone states nothing."""
     a = provider_block(
-        f"spec_{'a' * 32}", narrow=False, active="provider:bilateral", provenance="explicit"
+        f"spec_{'a' * 32}", narrow=False, active="flow_scope:bilateral", provenance="explicit"
     )
     b = provider_block(f"spec_{'b' * 32}", narrow=False, active=b_counts, provenance="explicit")
     c = us_2023_block("dac1_total_gross")
@@ -8493,10 +8501,10 @@ def test_a_calculations_difference_reads_its_input_groups_without_their_sides(
 
     monkeypatch.setattr(derivations, "_side_derivations", derived)
     a = provider_block(
-        f"spec_{'a' * 32}", narrow=False, active="provider:bilateral", provenance="explicit"
+        f"spec_{'a' * 32}", narrow=False, active="flow_scope:bilateral", provenance="explicit"
     )
     b = provider_block(
-        f"spec_{'b' * 32}", narrow=False, active="provider:inclusive", provenance="explicit"
+        f"spec_{'b' * 32}", narrow=False, active="flow_scope:inclusive", provenance="explicit"
     )
     requirements: list[EvidenceRequirement] = [
         DatasetRequirement(
@@ -8527,7 +8535,7 @@ def test_a_share_over_the_dac1_total_moves_it_to_bilateral_oda(decision: Decisio
     multilaterals and offers bilateral flows as DAC1 bilateral ODA, an option binding
     its aid-type slot in place of a provider scope. That option counts bilateral
     flows, so the share puts the total on it: the total is named for compiling on
-    `provider:bilateral`."""
+    `flow_scope:bilateral`."""
     ctx = _FakeToolContext()
     show_parts(ctx, us_2023_block("health"), dac1_with_contributions())
 
@@ -8542,7 +8550,7 @@ def test_a_share_over_the_dac1_total_moves_it_to_bilateral_oda(decision: Decisio
     assert refused["code"] == ProblemCode.BASES_UNALIGNED.value, refused
     assert [
         (r["spec_id"], r["option_ids"], r["requirement_id"]) for r in refused["detail"]["realign"]
-    ] == [(us_2023_block("dac1_total_gross")["spec_id"], ["provider:bilateral"], _WHOLE)]
+    ] == [(us_2023_block("dac1_total_gross")["spec_id"], ["flow_scope:bilateral"], _WHOLE)]
 
 
 async def test_a_comparison_with_a_total_stating_no_provider_scope_keeps_both_datasets(
@@ -8668,11 +8676,11 @@ def _unreadable_scope(block: dict[str, Any]) -> dict[str, Any]:
 @pytest.mark.parametrize(
     ("whole_of", "entities", "across"),
     [
-        pytest.param(WholeOf(part=_SHARE, axis="provider"), (), (), id="part-is-a-calculation"),
-        pytest.param(WholeOf(part=_WHOLE, axis="provider"), (), (), id="part-is-itself"),
+        pytest.param(WholeOf(part=_SHARE, axis="flow_scope"), (), (), id="part-is-a-calculation"),
+        pytest.param(WholeOf(part=_WHOLE, axis="flow_scope"), (), (), id="part-is-itself"),
         # A whole covers its part's parties, so it states none of its own.
         pytest.param(
-            WholeOf(part=_PART, axis="provider"),
+            WholeOf(part=_PART, axis="flow_scope"),
             [Entity(name="France", role="donor")],
             (),
             id="states-entities",
@@ -8893,14 +8901,14 @@ class _OpenedWholeCompiles:
                 "provenance": "explicit" if choice["axis"] in posted else choice["provenance"],
             }
             for choice in scope["choices"]
-            if choice["axis"] in posted or choice["axis"] in ("sector", "provider")
+            if choice["axis"] in posted or choice["axis"] in ("sector", "flow_scope")
         ]
         summed = self.groups is None and self.bound is None
         provider = next(
             (
-                {"provider": choice["active"]}
+                {"flow_scope": choice["active"]}
                 for choice in self.part["resolved"]["scope_choices"]["choices"]
-                if choice["axis"] == "provider"
+                if choice["axis"] == "flow_scope"
             ),
             {},
         )
@@ -9465,7 +9473,7 @@ def test_a_whole_one_side_of_which_states_no_provider_claims_no_difference(
         scope["choices"] = [
             choice
             for choice in scope["choices"]
-            if choice["axis"] == "provider" and name != unstated
+            if choice["axis"] == "flow_scope" and name != unstated
         ]
     answered = derived_answer(part, blocks["whole"], axis="donor", kind="sum_of_members")
     whole = AlignedPin(
@@ -9500,10 +9508,10 @@ _OTHER_DROPPED: list[dict[str, Any]] = [
     },
     {
         "entry": {
-            "axis": "provider",
-            "option_id": "provider:inclusive",
+            "axis": "flow_scope",
+            "option_id": "flow_scope:inclusive",
             "provenance": "carried",
-            "origin": {"kind": "choice", "choice_id": f"spec_{'f' * 32}:provider"},
+            "origin": {"kind": "choice", "choice_id": f"spec_{'f' * 32}:flow_scope"},
         },
         "code": "carried_choice_not_applied",
         "cause": "option_unavailable",
@@ -9526,10 +9534,10 @@ class _NoInclusiveWithoutDonor(_OpenedWholeCompiles):
     ) -> ToolCallResult:
         entries = arguments["scope_entries"]
         position, provider = next(
-            (n, entry) for n, entry in enumerate(entries) if entry["axis"] == "provider"
+            (n, entry) for n, entry in enumerate(entries) if entry["axis"] == "flow_scope"
         )
         if "origin" in arguments["identity"]["entities"] or provider["option_id"] != (
-            "provider:inclusive"
+            "flow_scope:inclusive"
         ):
             return await super().call_tool(op=op, arguments=arguments)
         if provider["provenance"] == "explicit":
@@ -9557,9 +9565,9 @@ class _NoInclusiveWithoutDonor(_OpenedWholeCompiles):
             *_OTHER_DROPPED,
         ]
         for choice in scope["choices"]:
-            if choice["axis"] == "provider":
+            if choice["axis"] == "flow_scope":
                 choice.update(
-                    active="provider:bilateral", provenance="default", rule="bilateral_flows"
+                    active="flow_scope:bilateral", provenance="default", rule="bilateral_flows"
                 )
         return answer
 
@@ -9902,7 +9910,7 @@ async def test_a_provider_whole_reads_its_parts_names_by_the_party_each_resolved
     if route == "bound-row":
         block["_bound_refs"] = [{"identity": donor, "text": donor, "refs": refs}]
     proposed = await _share_over_every(
-        cast(Any, surface), ctx, block, "provider", decision, years=years, donor=donor
+        cast(Any, surface), ctx, block, "flow_scope", decision, years=years, donor=donor
     )
     assert proposed["outcome"] == Outcome.OK.value, proposed
 
@@ -10050,7 +10058,7 @@ def test_a_whole_reads_its_parts_names_on_the_view_of_its_source(
     part_source, whole_source = _fixture_sources("us_bilateral", part_rows=rows)
     part_source = part_source.model_copy(update={"entity_refs": graph})
     part = _dataset_named(Entity(name="United States", role="donor"))
-    whole = _whole_read(part, "provider", whole_source, part_source)
+    whole = _whole_read(part, "flow_scope", whole_source, part_source)
     view = named_by_part(whole_source, part_source, opened=None)
 
     assert not errors(check_evidence(whole, evidence_from_source(view)))
@@ -10068,7 +10076,7 @@ def test_a_whole_reads_the_words_of_the_part_it_is_paired_with() -> None:
     part_named, _ = _fixture_sources("us_bilateral", part_rows=[("United States", ["country/USA"])])
     assert part_us.spec_id == part_named.spec_id
     part = _dataset_named(Entity(name="United States", role="donor"))
-    whole = _whole_read(part, "provider", whole_source, part_named)
+    whole = _whole_read(part, "flow_scope", whole_source, part_named)
 
     def missing(part_source: SelectedSource) -> list[EvidenceIssueCode]:
         view = named_by_part(whole_source, part_source, opened=None)
@@ -10318,7 +10326,7 @@ def _unmarked(block: dict[str, Any]) -> dict[str, Any]:
             "dac_countries_multilateral",
             "ida_health_to_kenya",
             None,
-            "provider:multilateral",
+            "flow_scope:multilateral",
             id="multilateral-oda-and-ida",
         ),
         # Total ODA counts them too, beside the DAC countries' bilateral flows.
@@ -10326,7 +10334,7 @@ def _unmarked(block: dict[str, Any]) -> dict[str, Any]:
             "dac_countries_contributions",
             "ida_health_to_kenya",
             None,
-            "provider:contributions",
+            "flow_scope:contributions",
             id="total-oda-and-ida",
         ),
         # Bilateral ODA counts the DAC countries' own flows alone, and IDA's spending is
@@ -10343,7 +10351,7 @@ def _unmarked(block: dict[str, Any]) -> dict[str, Any]:
             "dac_countries_multilateral",
             "ida_health_to_kenya",
             _PART,
-            "provider:multilateral",
+            "flow_scope:multilateral",
             id="multilateral-oda-and-unmarked-ida",
         ),
         # DAC countries' total stating nothing of what it holds: its bilateral ODA may
@@ -10355,7 +10363,7 @@ def _unmarked(block: dict[str, Any]) -> dict[str, Any]:
             "dac_countries_bilateral",
             "dac_countries_multilateral",
             _TOTAL,
-            "provider:bilateral",
+            "flow_scope:bilateral",
             id="unmarked-bilateral-oda-and-multilateral-oda",
         ),
         # DAC countries' total marked as holding no multilateral, bound beside IDA. The
@@ -10365,7 +10373,7 @@ def _unmarked(block: dict[str, Any]) -> dict[str, Any]:
             "dac_countries_and_ida_bilateral",
             "dac_countries_multilateral",
             None,
-            "provider:bilateral",
+            "flow_scope:bilateral",
             id="bilateral-oda-of-dac-countries-and-ida-and-multilateral-oda",
         ),
         # The same, the DAC countries' set naming neither its total nor its members.
@@ -10375,7 +10383,7 @@ def _unmarked(block: dict[str, Any]) -> dict[str, Any]:
             "dac_countries_unnamed_and_ida_bilateral",
             "dac_countries_multilateral",
             None,
-            "provider:bilateral",
+            "flow_scope:bilateral",
             id="bilateral-oda-of-an-unnamed-set-and-ida-and-multilateral-oda",
         ),
         # Multilateral ODA twice on one option, the second's donors stated nothing of, so
@@ -10494,7 +10502,7 @@ _UNMARKED_DAC_DONORS = pytest.mark.xfail(
         # One part, so the total keeps its scope, which already holds the bilateral
         # flows, and the sum is refused (`refused`, the option the first input is on).
         pytest.param(
-            "dac_countries_contributions", False, "provider:bilateral", id="total-by-default"
+            "dac_countries_contributions", False, "flow_scope:bilateral", id="total-by-default"
         ),
     ],
 )
@@ -10661,7 +10669,7 @@ async def test_a_search_against_a_server_that_is_down_is_asked_again() -> None:
         # to the first input's scope.
         pytest.param(
             False,
-            "provider:bilateral",
+            "flow_scope:bilateral",
             id="rows-the-planner-compiled",
             marks=_UNMARKED_DAC_DONORS,
         ),
@@ -10846,7 +10854,7 @@ def _added(left: str, right: str) -> SumOfRequirement:
                 "second": _US_TOTAL,
             },
             [_share("first", "second")],
-            [("second", "provider:bilateral")],
+            [("second", "flow_scope:bilateral")],
             [],
             id="health-over-total",
         ),
@@ -11052,7 +11060,7 @@ async def test_a_share_of_one_series_over_itself_is_refused(
     provider = next(
         choice
         for choice in _US_TOTAL["resolved"]["scope_choices"]["choices"]
-        if choice["axis"] == "provider"
+        if choice["axis"] == "flow_scope"
     )
     others = [o for o in provider["options"] if o["option_id"] != provider["active"]]
     assert not [o for o in others if o["option_id"] in result["message"]]
@@ -14715,7 +14723,7 @@ async def test_a_part_alignment_moves_is_held_to_the_user_s_prices(
         ctx.state,
         AlignedPin(
             origin=health["spec_id"],
-            option_ids=("provider:inclusive",),
+            option_ids=("flow_scope:inclusive",),
             spec_id=inclusive["spec_id"],
             digest={},
         ),
@@ -14756,7 +14764,7 @@ def test_a_whole_declared_from_a_priced_part_is_held_to_the_user_s_prices(
         id="total",
         source_spec_id="spec_" + "2" * 32,
         unit=None,
-        whole_of=WholeOf(part="part", axis="provider"),
+        whole_of=WholeOf(part="part", axis="flow_scope"),
     )
 
     refused = prices_decisions(
@@ -20069,8 +20077,8 @@ async def test_comparing_two_shares_keeps_each_shares_declared_options(
         for call in surface.calls
         if "whole" not in call
         for option in call["scope_options"]
-        if option_axis(option) == "provider"
-    ] == (["provider:bilateral"] if compiled else [])
+        if option_axis(option) == "flow_scope"
+    ] == (["flow_scope:bilateral"] if compiled else [])
     plan = load_plan(ctx.state)
     assert plan is not None
     assert not [

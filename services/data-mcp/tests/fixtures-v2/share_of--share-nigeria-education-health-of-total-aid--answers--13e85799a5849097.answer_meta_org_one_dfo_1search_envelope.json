@@ -157,8 +157,8 @@
         {
           "active": true,
           "available": true,
-          "axis": "provider",
-          "id": "provider:bilateral",
+          "axis": "flow_scope",
+          "id": "flow_scope:bilateral",
           "label": "bilateral flows only",
           "relation": "scope",
           "settled_by": "assumed"
@@ -166,8 +166,8 @@
         {
           "active": false,
           "available": false,
-          "axis": "provider",
-          "id": "provider:inclusive",
+          "axis": "flow_scope",
+          "id": "flow_scope:inclusive",
           "label": "bilateral plus imputed multilateral",
           "params": {
             "why": "all_providers"
@@ -223,7 +223,13 @@
           },
           "label": "IATI",
           "node": "dataset/InternationalAidTransparencyInitiative",
-          "relation": "scope"
+          "relation": "scope",
+          "years": [
+            [
+              2021,
+              2024
+            ]
+          ]
         }
       ],
       "alternatives_truncated": false,
@@ -331,6 +337,7 @@
             "partial": true,
             "served": false,
             "source": "provenance/OECDCreditorReportingSystem",
+            "source_name": "OECD Creditor Reporting System (CRS)",
             "start_year": 2025
           }
         ],

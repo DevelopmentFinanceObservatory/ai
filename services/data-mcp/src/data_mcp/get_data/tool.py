@@ -55,6 +55,11 @@ TYPE_COLUMNS = (
     "financingRecipient_party_kind (party, residual or total) on a flow."
 )
 
+STORES = (
+    "A sum, breakdown or scope can store a shared derived dataset, and a build counts towards "
+    "the daily allowance."
+)
+
 
 async def get_data(
     spec_id: Annotated[
@@ -160,7 +165,8 @@ async def get_data(
     a frame reference -- `{spec_id, content_version}` -- that identifies this exact
     retrieval for downstream tools to use. A `scope`, a "sum" or a `breakdown` reads
     another dataset made from this one, so the returned spec_id then differs from the
-    one you passed in; the returned id names the data served.
+    one you passed in; the returned id names the data served. A sum, breakdown or scope
+    can store a shared derived dataset, and a build counts towards the daily allowance.
 
     `scope` narrows or widens WHO and WHEN, never WHAT is measured -- a change to the
     variable itself belongs to `search`. Each top-level member you supply (`entities`,

@@ -190,6 +190,7 @@
         },
         {
           "code": "loose_match",
+          "detail": "The question matches Outstanding external debt only loosely. Check it is the one meant.",
           "params": {
             "label": "Outstanding external debt"
           },

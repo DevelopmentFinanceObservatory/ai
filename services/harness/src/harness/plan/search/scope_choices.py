@@ -28,17 +28,17 @@ from harness.plan.search.groups import ANSWER_ENTRY_KEY
 from harness.plan.terms.records import StrictModel
 
 # The scope axis of whose spending a part counts.
-PROVIDER_AXIS = "provider"
+PROVIDER_AXIS = "flow_scope"
 
 # The words the plan card's provider rows name each provider option in
 # (`harness.agents.planner.submit.chain._provider_line`), and the question about a stated choice
 # Search left out names it in (`harness.pipeline.translation.stated_drop`). An option missing here is
 # named by the label its provider choice gives it.
 PROVIDER_OPTION_LABELS: Mapping[str, str] = {
-    "provider:bilateral": "bilateral aid only",
-    "provider:multilateral": "core contributions to multilateral agencies",
-    "provider:inclusive": "bilateral aid plus imputed multilateral aid",
-    "provider:contributions": "bilateral aid plus core contributions to multilateral agencies",
+    "flow_scope:bilateral": "bilateral aid only",
+    "flow_scope:multilateral": "core contributions to multilateral agencies",
+    "flow_scope:inclusive": "bilateral aid plus imputed multilateral aid",
+    "flow_scope:contributions": "bilateral aid plus core contributions to multilateral agencies",
 }
 
 # Whose spending a provider option counts: bilateral flows alone, with imputed
@@ -137,8 +137,14 @@ def block_dataset(block: Mapping[str, Any] | None) -> BlockDataset:
 
 
 def option_axis(option_id: str) -> str:
-    """The axis an `OptionId` names, the part before its colon (`provider` of `provider:inclusive`)."""
+    """The axis an `OptionId` names, the part before its colon (`flow_scope` of `flow_scope:inclusive`)."""
     return option_id.split(":", 1)[0]
+
+
+def in_compile_order(option_ids: Iterable[str]) -> tuple[str, ...]:
+    """`option_ids` in the order one compile moves a dataset onto them: whose spending it
+    counts last, over the measure basis the calculation reads."""
+    return tuple(sorted(option_ids, key=lambda o: (option_axis(o) == PROVIDER_AXIS, o)))
 
 
 AXIS_ABSENT = "axis_absent"
@@ -173,7 +179,7 @@ class StatedDrop(NamedTuple):
 
 # The axes a share's whole can open, as Search's `whole` request names them: whose
 # spending it counts, or the donor or recipient side of the flow.
-WholeAxis = Literal["provider", "donor", "recipient"]
+WholeAxis = Literal["flow_scope", "donor", "recipient"]
 
 
 # The key a spec block carries naming the scope axes whose entries the

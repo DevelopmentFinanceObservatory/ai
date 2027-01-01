@@ -860,8 +860,8 @@ async def test_every_listed_tool_has_a_title_and_explicit_annotations(
         tools = await client.list_tools()
 
     # Every tool states readOnly, destructive and openWorld as booleans, as the
-    # directories require. `get_data`, `run_steps` and `chart` store copies of public
-    # data, keyed by the call, so each is a non-destructive, idempotent write. The rest
+    # directories require. `chart`, and `run_steps` by a chart step, store a component
+    # the caller can share, so each is a non-destructive, idempotent write. The rest
     # are read-only, so idempotentHint, which means something only on a tool that
     # writes, is left unset.
     hints = {}
@@ -875,12 +875,9 @@ async def test_every_listed_tool_has_a_title_and_explicit_annotations(
             tool.annotations.open_world_hint,
             tool.annotations.idempotent_hint,
         )
-    stores = {"get_data", "run_steps", "chart"}
-    replayed = {"get_data"}
+    stores = {"run_steps", "chart"}
     assert hints == {
-        name: (False, False, False, name in replayed)
-        if name in stores
-        else (True, False, False, None)
+        name: (False, False, False, False) if name in stores else (True, False, False, None)
         for name in PUBLIC_TOOLS
     }
     # data-mcp's `get_skill` is listed under the name and title of what it reads here.

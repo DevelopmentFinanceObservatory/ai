@@ -90,7 +90,7 @@ import math
 import time
 import uuid
 from collections.abc import AsyncGenerator, Awaitable, Callable, Collection, Iterable, Mapping
-from contextlib import AbstractAsyncContextManager, asynccontextmanager
+from contextlib import AbstractAsyncContextManager, asynccontextmanager, nullcontext
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
@@ -127,6 +127,7 @@ from harness.pipeline.surface.tool_surface import transient
 from harness.turn.conversation.draft import PROCESS_LOCAL, TurnDraft
 from harness.turn.conversation.state import ConversationState
 from harness.turn.conversation.store.convert import ConversionPendingError, converted
+from harness.turn.conversation.store.erase import Erasure, erase_rows
 from harness.turn.conversation.store.serialize import (
     COMPONENT_ITEM_PREFIX,
     KEY_CONVERTED,
@@ -171,6 +172,7 @@ from harness.turn.conversation.store.writes import (
     CONVERSATION_COLUMNS,
     ITEM_TABLES,
     SELECT_CARD_LINEAGE,
+    SELECT_CITED_VERSIONS,
     CanvasWrite,
     Written,
     card_lineage_row,
@@ -182,6 +184,7 @@ from harness.turn.conversation.store.writes import (
     row_segment,
     write_delta,
 )
+from harness.turn.conversation.withdrawals import CitedVersion
 from harness.turn.run_tables import end_unfinished
 from harness.turn.segment import (
     SEGMENT_TTL_S,
@@ -191,6 +194,7 @@ from harness.turn.segment import (
     SegmentLost,
     wire_id,
 )
+from harness.turn.slots.keys import ORCHESTRATOR_FRAMES_KEY
 from harness.turn.store import (
     CLOSED,
     Cursor,
@@ -1931,6 +1935,23 @@ class StudioStore:
         entry.baseline = {}
         entry.held = None
 
+    async def erase(self, principal: str, conversation_id: str, *, dry_run: bool) -> Erasure:
+        """Erase every stored copy of the conversation (`erase_rows`) and what this
+        instance holds of it, unless a turn is running or a request here holds its lock.
+        `principal` names the live state alone."""
+        entry = self._runtime.get((principal, conversation_id))
+        if entry is not None and entry.lock.locked():
+            return Erasure.BUSY
+        async with entry.lock if entry is not None else nullcontext():
+            async with self._transaction() as conn:
+                outcome = await erase_rows(
+                    conn, conversation_id, time_sql=self._time_sql, dry_run=dry_run
+                )
+            # With no entry at the start, one found here is a later request's own.
+            if entry is not None and not dry_run and outcome is not Erasure.BUSY:
+                self.evict(principal, conversation_id)
+        return outcome
+
     async def drop_lease(
         self, principal: str, conversation_id: str, segment_id: str, *, timeout: float = 5.0
     ) -> None:
@@ -2186,6 +2207,18 @@ class StudioStore:
             requested=requested if requested != (None, None) else None,
             warnings=warnings_from_json(row.warnings),
         )
+
+    async def cited_versions(self, principal: str, conversation_id: str) -> list[CitedVersion]:
+        """Every dataset version the turns and cards of the conversation this instance loaded
+        name (`SELECT_CITED_VERSIONS`)."""
+        entry = self._runtime.get((principal, conversation_id))
+        if entry is None or entry.pk is None:
+            raise LookupError(f"conversation {conversation_id!r} is not loaded here")
+        async with self._engine.connect() as conn:
+            rows = await conn.execute(
+                SELECT_CITED_VERSIONS, {"pk": entry.pk, "frames": ORCHESTRATOR_FRAMES_KEY}
+            )
+            return [CitedVersion(**row) for row in rows.mappings()]
 
     async def run_statuses(
         self, principal: str, conversation_id: str, *, conversation: ConversationState

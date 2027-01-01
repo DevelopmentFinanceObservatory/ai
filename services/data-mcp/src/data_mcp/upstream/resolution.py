@@ -54,7 +54,7 @@ class ResolvedEntity:
 
 @dataclass(frozen=True, kw_only=True)
 class RegionMember:
-    """One member of a resolved group or region, under the default `countries` projection."""
+    """One member of a resolved group or region, under the `countries` projection."""
 
     dcid: str
     name: str

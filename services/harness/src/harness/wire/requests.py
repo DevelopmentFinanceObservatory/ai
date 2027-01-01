@@ -570,6 +570,36 @@ class ResumeRequest(WireModel):
     hold_removals: bool = Field(default=False, strict=True)
 
 
+# The most conversations one `/api/studio/erase` names, and the largest body it reads:
+# 100 ids of 256 characters, the website's own cap, with room for JSON escapes.
+MAX_ERASED_CONVERSATIONS = 100
+MAX_ERASE_REQUEST_BYTES = 262_144
+
+
+class EraseRequest(WireModel):
+    """POST /api/studio/erase -- erase for good every stored copy of the conversations
+    named. The website's server sends it for conversations whose account or whose saved
+    copy was deleted. Its proxy forwards no browser call here. `dry_run` answers what a
+    request would erase and erases nothing."""
+
+    kind: Literal["conversations.erase"]
+    schema_version: Literal[1]
+    conversation_ids: list[str] = Field(min_length=1, max_length=MAX_ERASED_CONVERSATIONS)
+    dry_run: bool = Field(default=False, strict=True)
+
+
+class EraseResult(WireModel):
+    """POST /api/studio/erase's answer. Each conversation named is in one list: `erased`,
+    `absent` when nothing is stored under its id, or `busy` when a turn is running, which
+    leaves it whole for a later request. With `dry_run`, `erased` lists what a request
+    would erase."""
+
+    dry_run: bool
+    erased: list[str]
+    absent: list[str]
+    busy: list[str]
+
+
 StudioRequest = Annotated[
     TurnRequest | InterruptResponse | CompositionMutation | CancelRequest | ResumeRequest,
     Field(discriminator="kind"),

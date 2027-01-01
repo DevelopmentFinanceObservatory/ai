@@ -2060,7 +2060,7 @@ def _us_kenya(active: str, *, settled_by: str = "assumed", **extra: Any) -> dict
                 active == "measure_basis:gross",
                 settled_by,
             ),
-            option("provider", "provider:bilateral", "bilateral", True, "assumed"),
+            option("flow_scope", "flow_scope:bilateral", "bilateral", True, "assumed"),
             option("unit", "unit:usd", "Current US dollars", True, "assumed"),
         ],
         **extra,
@@ -2143,7 +2143,7 @@ def test_a_stated_option_pins_the_part_route_4_shows() -> None:
         for r in pin.axes
     ] == [
         ("measure_basis", "measure_basis:net", "measure_basis:gross", SWITCHED, True),
-        ("provider", "provider:bilateral", "provider:bilateral", "assumed", False),
+        ("flow_scope", "flow_scope:bilateral", "flow_scope:bilateral", "assumed", False),
     ]
 
 
@@ -2249,7 +2249,7 @@ def test_a_realigned_input_follows_the_source_it_was_aligned_to(
     # on, whose /v2 label the words do not hold whole.
     texts = house_policy.Texts(
         words=("us bilateral aid to kenya",),
-        stated=frozenset({("provider", "provider:bilateral")}),
+        stated=frozenset({("flow_scope", "flow_scope:bilateral")}),
     )
 
     found = house_policy.departures(

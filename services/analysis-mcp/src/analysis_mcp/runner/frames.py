@@ -143,20 +143,17 @@ def _dataset_answer(spec_id: str, answer: httpx2.Response) -> Mapping[str, Any] 
             dataset = stored_dataset(answer)
             if dataset["id"] != spec_id or OPS_ID.fullmatch(spec_id):
                 raise invalid(answer, "dataset")
-            return dataset
         except ApisCallError as unusable:
-            document = problem_json(answer) or {}
-            if (
-                document.get("id") == spec_id
-                and spec_id.startswith("spec_")
-                and document.get("kind") == "base"
-                and "latest_version" in document
-                and document["latest_version"] is None
-                and "definition" not in document
-                and document.get("links") == {"versions": f"/v2/datasets/{spec_id}/versions"}
-            ):
-                return ToolRefusal.bare_frames_lost(spec_ids=(spec_id,))
             return refusal_of_failure(unusable)
+        if (
+            dataset.get("kind") == "base"
+            and "definition" not in dataset
+            and "latest_version" in dataset
+            and dataset["latest_version"] is None
+            and dataset.get("links") == {"versions": f"/v2/datasets/{spec_id}/versions"}
+        ):
+            return ToolRefusal.bare_frames_lost(spec_ids=(spec_id,))
+        return dataset
     problem = read_v2_problem(
         answer.content, status=status, retry_after=answer.headers.get("Retry-After")
     )

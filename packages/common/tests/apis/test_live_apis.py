@@ -21,6 +21,7 @@ from common.apis.errors import (
     WITHDRAWAL_CHECK_FAILED,
     ApisRouteGroupAbsent,
     LiveApisError,
+    LiveApisNotConfigured,
 )
 from common.apis.models import (
     FramePair,
@@ -28,6 +29,7 @@ from common.apis.models import (
 )
 from common.service.call_limit import CallDeadline, use_call_deadline
 from testkit import v2_contract
+from testkit.identity_v2 import made
 from testkit.stub_transport import StubTransport, off_contract
 from testkit.v2_contract import problem_response
 
@@ -106,7 +108,7 @@ V2_PART = V2_ANSWER["parts"][0]
 V2_EDIT = next(
     alternative["edit"]
     for alternative in V2_PART["alternatives"]
-    if alternative.get("id") == "provider:inclusive"
+    if alternative.get("id") == "flow_scope:inclusive"
 )
 V2_DATASET_EDIT = DatasetEdit.model_validate(V2_EDIT)
 
@@ -170,6 +172,23 @@ async def test_post_dataset_whole_posts_the_base_and_axis_alone() -> None:
     assert (request.method, request.url.path) == ("POST", "/v2/datasets")
     assert body_of(request) == {"base": V2_PART["dataset"]["id"], "whole": _V2_WHOLE}
     assert dataset == created.json()
+
+
+async def test_import_dataset_presents_the_live_refresh_principal() -> None:
+    held = ok(v2_contract.dataset(SPEC, definition=made()))
+    calls = Calls(held)
+
+    async with make_client(calls) as client:
+        dataset = await client.import_dataset(definition={"version": 1})
+    async with make_client(calls, live_refresh_principal=None) as client:
+        with pytest.raises(LiveApisNotConfigured):
+            await client.import_dataset(definition={"version": 1})
+
+    (request,) = calls.requests
+    assert (request.method, request.url.path) == ("POST", "/internal/datasets/imports")
+    assert request.headers[PRINCIPAL_HEADER] == LIVE_PRINCIPAL
+    assert body_of(request) == {"import": {"version": 1}}
+    assert dataset == held.json()
 
 
 @pytest.mark.parametrize(

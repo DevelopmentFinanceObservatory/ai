@@ -51,6 +51,7 @@
           "relation": "scope"
         },
         {
+          "about": "bilateral flows only",
           "active": false,
           "available": true,
           "axis": "source",
@@ -60,7 +61,13 @@
           },
           "label": "OECD Creditor Reporting System (CRS)",
           "node": "provenance/OECDCreditorReportingSystem",
-          "relation": "scope"
+          "relation": "scope",
+          "years": [
+            [
+              2024,
+              2024
+            ]
+          ]
         },
         {
           "active": false,

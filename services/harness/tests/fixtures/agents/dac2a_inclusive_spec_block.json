@@ -361,9 +361,9 @@
           "rule": "measure_basis_convention"
         },
         {
-          "active": "provider:inclusive",
-          "axis": "provider",
-          "id": "spec_7ec0e14ad910d5ca9322b98d58557cb3:provider",
+          "active": "flow_scope:inclusive",
+          "axis": "flow_scope",
+          "id": "spec_7ec0e14ad910d5ca9322b98d58557cb3:flow_scope",
           "options": [
             {
               "availability": {
@@ -375,7 +375,7 @@
                 "scope": "bilateral"
               },
               "label": "bilateral flows only",
-              "option_id": "provider:bilateral"
+              "option_id": "flow_scope:bilateral"
             },
             {
               "availability": {
@@ -388,7 +388,7 @@
                 "scope": "inclusive"
               },
               "label": "net bilateral plus imputed multilateral as published, by convention",
-              "option_id": "provider:inclusive"
+              "option_id": "flow_scope:inclusive"
             }
           ],
           "provenance": "explicit",
@@ -593,8 +593,8 @@
       "dropped_entries": [],
       "entries": [
         {
-          "axis": "provider",
-          "option_id": "provider:inclusive",
+          "axis": "flow_scope",
+          "option_id": "flow_scope:inclusive",
           "origin": {
             "end": 74,
             "kind": "text",

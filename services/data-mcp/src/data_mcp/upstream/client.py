@@ -149,6 +149,10 @@ _PROBE_TIMEOUT_S = 5.0
 # needs SSE can still override it.
 DEFAULT_ACCEPT_HEADER = "application/json"
 
+CLIENT_LABEL = "dfo-data-mcp/2"
+"""The `X-DFO-Client` of every call. dfo-apis logs it on each delivery line, where the usage
+counts tell a `get_data` from a `run_steps` that asks for a version of the same dataset."""
+
 SleepFn = Callable[[float], Awaitable[None]]
 
 
@@ -243,7 +247,7 @@ class UpstreamClient:
                 settings.upstream_connect_timeout_s, read=settings.upstream_read_timeout_s
             ),
             transport=transport,
-            headers={"Accept": DEFAULT_ACCEPT_HEADER},
+            headers={"Accept": DEFAULT_ACCEPT_HEADER, "X-DFO-Client": CLIENT_LABEL},
             event_hooks={"request": [self._guard_request]},
         )
         # Prefix -> whether apis has that surface unmounted. Absent means

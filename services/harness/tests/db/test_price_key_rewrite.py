@@ -102,8 +102,8 @@ def test_the_old_key_gives_the_keys_the_stored_decisions_hold() -> None:
         if name in pinned and _digest(block) == pinned[name]["block_sha256"]
     }
     # The v1 envelopes beside data-mcp's `/v2` projections keep most version 1
-    # blocks (277 of the 292 pinned match).
-    assert len(matched) > 250
+    # blocks (234 of the 292 pinned match).
+    assert len(matched) > 200
 
     assert {
         name: key
@@ -705,6 +705,17 @@ def test_the_command_line_refuses_without_a_database(monkeypatch: pytest.MonkeyP
     monkeypatch.setattr(price_key_rewrite, "wired_new_key", lambda: _new)
     monkeypatch.delenv("DATABASE_URL", raising=False)
     assert price_key_rewrite.main([]) == 2
+
+
+def test_the_command_line_refuses_without_the_principal_an_import_needs(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(price_key_rewrite, "wired_new_key", lambda: _new)
+    monkeypatch.setenv("DATABASE_URL", "postgresql+asyncpg://nobody@127.0.0.1:1/none")
+    monkeypatch.delenv("LIVE_REFRESH_PRINCIPAL", raising=False)
+
+    assert price_key_rewrite.main([]) == 2
+    assert "LIVE_REFRESH_PRINCIPAL" in capsys.readouterr().err
 
 
 def test_the_maps_are_where_the_live_writers_store_decisions() -> None:

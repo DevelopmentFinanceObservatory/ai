@@ -25,6 +25,7 @@ from harness.pipeline.stated_scope import (
 )
 from harness.pipeline.surface.tool_surface import ToolSurface
 from harness.settings import Settings
+from harness.turn.conversation.withdrawals import ApisWithdrawals
 
 logger = logging.getLogger(__name__)
 
@@ -103,6 +104,13 @@ def build_place_options_reader(settings: Settings) -> ApisPlaceOptions:
     process and close it at shutdown (`ApisPlaceOptions.aclose`), since it holds a
     connection pool."""
     return ApisPlaceOptions(base_url=settings.dfo_apis_url)
+
+
+def build_withdrawals_reader(settings: Settings) -> ApisWithdrawals:
+    """What a Studio follow-up asks dfo-apis at `settings.dfo_apis_url` (`DFO_APIS_URL`)
+    whether data an earlier turn used was withdrawn. Build it once for the process and close it
+    at shutdown (`ApisWithdrawals.aclose`), since it holds a connection pool."""
+    return ApisWithdrawals(base_url=settings.dfo_apis_url)
 
 
 def handing_back_planner_failures(planner: PlannerModel) -> PlannerModel:

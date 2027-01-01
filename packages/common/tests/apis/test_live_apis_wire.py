@@ -297,14 +297,14 @@ _NET_BILATERAL = {
             "origin": {"kind": "text", "text": "net", "start": 0, "end": 3},
         },
         {
-            "axis": "provider",
-            "option_id": "provider:bilateral",
+            "axis": "flow_scope",
+            "option_id": "flow_scope:bilateral",
             "origin": {"kind": "text", "text": "bilateral", "start": 4, "end": 13},
         },
     ],
     "total": False,
     "sums_providers": False,
-    "mentions": ["provider:bilateral"],
+    "mentions": ["flow_scope:bilateral"],
     "named_years": [2025, 2030],
     "projection": True,
 }
@@ -331,12 +331,12 @@ async def test_stated_scopes_are_read_for_each_text_in_order() -> None:
             entries=(
                 StatedScopeEntry(axis="measure_basis", option_id="measure_basis:net", words="net"),
                 StatedScopeEntry(
-                    axis="provider", option_id="provider:bilateral", words="bilateral"
+                    axis="flow_scope", option_id="flow_scope:bilateral", words="bilateral"
                 ),
             ),
             total=False,
             sums_providers=False,
-            mentions=("provider:bilateral",),
+            mentions=("flow_scope:bilateral",),
             named_years=(2025, 2030),
             projection=True,
         ),
@@ -357,7 +357,7 @@ async def test_stated_scopes_are_read_for_each_text_in_order() -> None:
                 "total": {"total": "yes"},
                 "mention": {"mentions": [1]},
                 "sums-providers": {"sums_providers": None},
-                "entry": {"entries": [{"axis": "provider"}]},
+                "entry": {"entries": [{"axis": "flow_scope"}]},
             }.items()
         ),
     ],

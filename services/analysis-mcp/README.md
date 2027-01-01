@@ -59,6 +59,7 @@ A refusal dfo-apis gives reaches the caller under its `cause` (`analysis_mcp.der
 | `period_ends_before_it_starts`       | `correct_and_retry` | `growth`, `rank`                                                                      |
 | `series_counted_twice`               | `correct_and_retry` | every verb but `growth`, `join` and `filter`                                          |
 | `stock_added_over_years`             | `correct_and_retry` | `aggregate`, `rank`                                                                   |
+| `share_of_itself`                    | `correct_and_retry` | `share_of`                                                                            |
 | `share_part_outside`                 | `correct_and_retry` | `share_of`                                                                            |
 | `cross_frame_unit_mismatch`          | `correct_and_retry` | `compare`, `share_of`, `sum_of`                                                       |
 | `cross_frame_unit_unbound`           | `correct_and_retry` | `compare`, `share_of`, `sum_of`                                                       |

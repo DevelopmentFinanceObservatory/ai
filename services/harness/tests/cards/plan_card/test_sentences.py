@@ -284,7 +284,7 @@ def test_a_reason_for_an_input_off_its_calculations_provider_scope_names_both_si
                 "basis": {
                     "requirement_id": "total",
                     "step_id": "share",
-                    "option_ids": ["provider:inclusive"],
+                    "option_ids": ["flow_scope:inclusive"],
                 },
             },
         },
@@ -304,7 +304,7 @@ def test_a_reason_for_an_input_off_its_calculations_provider_scope_names_both_si
     ("detail", "reason"),
     [
         (
-            {"operation": "unsupported_ask", "basis": {"option_ids": ["provider:inclusive"]}},
+            {"operation": "unsupported_ask", "basis": {"option_ids": ["flow_scope:inclusive"]}},
             "count different providers' spending",
         ),
         (
