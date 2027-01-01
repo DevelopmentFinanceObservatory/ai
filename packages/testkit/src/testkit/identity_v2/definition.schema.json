@@ -53,7 +53,7 @@
     },
     "roles": {"type": "object", "propertyNames": {"$ref": "#/$defs/roleName"}, "maxProperties": 16, "additionalProperties": {"$ref": "#/$defs/nodes"}},
     "open_roles": {"type": "array", "maxItems": 16, "items": {"$ref": "#/$defs/roleName"}},
-    "party_totals": {"enum": ["left_out", "kept"]},
+    "party_totals": {"enum": ["left_out", "kept"], "description": "Whether the rows have the group totals, such as DAC countries, of each party in open_roles, left_out by default. A definition that names a variable opens no party, so there it is of each party that roles does not name, kept by default, and stored only as left_out. Dropped where neither holds."},
     "window": {
       "type": "object",
       "required": ["kind"],

@@ -54,14 +54,7 @@ from urllib.parse import parse_qsl
 
 from dfo_analysis_engine.run.calls import CarriedFacts
 from dfo_analysis_engine.run.move_facts import period_facts
-from dfo_apis.datasets.analysis.derived import (
-    DerivedReads,
-    locate_derived_frame,
-    manifest_body,
-    read_derived_manifest,
-    render_derived_file,
-    root_rendering,
-)
+from dfo_apis.datasets.analysis.derived import root_rendering
 from dfo_apis.datasets.analysis.recipes.root_options import DatasetRoot, RootRendering, mint_options
 from dfo_apis.datasets.analysis.roots.frame_refs import frame_ref_for
 from dfo_apis.datasets.analysis.runner.answers import run_analysis
@@ -78,7 +71,6 @@ from dfo_apis.datasets.analysis.runner.requests import (
     RootSource,
     SpecRoot,
 )
-from dfo_apis.datasets.analysis.runner.verification import AnchorRequest, run_anchor
 from dfo_apis.datasets.doors.computed.analysis import (
     _REFUSED,
     AnalysisReady,
@@ -87,7 +79,15 @@ from dfo_apis.datasets.doors.computed.analysis import (
     pending_response,
     refused_response,
 )
+from dfo_apis.datasets.doors.computed.anchor import AnchorRequest, run_anchor
 from dfo_apis.datasets.doors.computed.derived import DerivedManifest
+from dfo_apis.datasets.doors.computed.derived_reads import (
+    DerivedReads,
+    locate_derived_frame,
+    manifest_body,
+    read_derived_manifest,
+    render_derived_file,
+)
 from dfo_apis.datasets.doors.computed.recipe import _read_recipe, _read_replay
 from dfo_apis.datasets.doors.stored.files import selector_options
 from dfo_apis.datasets.frames.default_enrichment import with_default_enrichment

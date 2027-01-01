@@ -62,6 +62,6 @@ A calculation past a bound is refused `calculation_too_long`, with the bound in 
 
 dfo-apis refuses `coverage_insufficient` where an `aggregate` that adds rows has a value in under half of its groups and years, unless the step states `allow_sparse`. The `aggregate` a call asks for states it only when the call sets `allow_sparse_breakdowns`. One the compiler adds under a `rank` always does: the figures are the same, and the version warns `combinations_missing` with the counts. A side that `compare` or `sum_of` narrows to its paired columns adds no rows, so no floor applies to it.
 
-`positions`, `rate_sum` and `rate_divided` mean that a step adds, divides or ranks values that may not be used so. `Lines.barred` says it of each step the compiler writes, as it does of a posted one in dfo-apis, and the refusal has the code dfo-apis gives as its `cause`.
+`positions`, `rate_sum` and `rate_divided` mean that a step adds, divides or ranks values that may not be used so. The engine's `barred` says it of each step the compiler writes, as it does of a posted one in dfo-apis, and the refusal has the code dfo-apis gives as its `cause`.
 
-`API_GAPS` lists the forms `/v2` has no step for.
+`API_GAPS` lists the forms `/v2` has no step for. A party's class and type are read by an `aggregate` and a `filter` alone, so a rank, a share, a comparison or a growth by one reads the sum by it. A join by one takes two sides with one line for each group, such as two sums by class, and refuses `several_series` otherwise. `leave_out` names parties or places, so a class or type is left out with a `filter` that keeps the others (`leave_out_attribute`).
