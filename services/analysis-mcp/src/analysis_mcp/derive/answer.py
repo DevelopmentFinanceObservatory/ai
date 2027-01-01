@@ -20,6 +20,7 @@ from common.reading.breakdown_labels import NO_LABELS, Cell, CellLabels
 from common.reading.figures import UnitReading, unit_reading
 from common.reading.share_amounts import AMOUNT_COLUMNS, Amounts, ShareAmounts, amounts_of
 from common.reading.version_notes import (
+    citation_note,
     moved_note,
     series_lines,
     unstated_side_note,
@@ -189,8 +190,7 @@ class DerivedAnswer:
                 sections.append(result_warnings_block(self.caveats, limit=self._caution_chars))
         finally:
             cell_label.reset(token)
-        if isinstance(cited := self.version.facts.get("cite_as"), str):
-            sections.append(f"Cite this result as {cited}")
+        sections.append(citation_note(self.version.facts))
         text = "\n\n".join(section for section in sections if section)
         start = len("".join(f"{section}\n\n" for section in head).splitlines())
         runs = tuple((start + at, start + at + 1) for at in range(len(lines)))

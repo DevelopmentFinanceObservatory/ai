@@ -313,13 +313,24 @@ async def test_a_legacy_trace_exports_the_version_dfo_apis_serves_under_its_pair
     assert structured["exported_frame_ref"] == {"spec_id": DATASET, "content_version": VERSION}
 
 
-@pytest.mark.parametrize("code", ["version_expired", "version_unknown", "not_found"])
-async def test_a_frame_whose_version_dfo_apis_no_longer_serves_refuses_frame_unavailable(
-    store: InMemoryMaterialisationStore, monkeypatch: pytest.MonkeyPatch, code: str
+@pytest.mark.parametrize(
+    ("code", "refused"),
+    [
+        ("version_expired", ("frame_unavailable", "version_expired")),
+        ("version_unknown", ("frame_unavailable", "version_unknown")),
+        ("not_found", ("frame_unavailable", "not_found")),
+        ("version_withdrawn", ("version_withdrawn", None)),
+    ],
+)
+async def test_a_frame_whose_version_dfo_apis_no_longer_serves_refuses_by_why(
+    store: InMemoryMaterialisationStore,
+    monkeypatch: pytest.MonkeyPatch,
+    code: str,
+    refused: tuple[str, str | None],
 ) -> None:
     """A frame the store names a version for, which dfo-apis answers as gone or
-    unknown, refuses `frame_unavailable` with dfo-apis' code, and no version 1 door is
-    asked."""
+    unknown, refuses `frame_unavailable` with dfo-apis' code, and a withdrawn one, which
+    `get_data` cannot read again, as that. No version 1 door is asked."""
     _holds(store, monkeypatch, rendering=RENDERING)
     requests: list[httpx2.Request] = []
 
@@ -331,8 +342,8 @@ async def test_a_frame_whose_version_dfo_apis_no_longer_serves_refuses_frame_una
 
     assert result.is_error
     assert result.structured_content is not None
-    assert result.structured_content["code"] == "frame_unavailable"
-    assert result.structured_content["upstream_code"] == code
+    stated = result.structured_content
+    assert (stated["code"], stated.get("upstream_code")) == refused
     assert [r.url.path for r in requests] == [VERSION_PATH]
 
 

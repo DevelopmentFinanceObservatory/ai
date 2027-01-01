@@ -536,8 +536,11 @@ async def test_a_declared_wholes_dataset_reaches_a_later_turn_under_the_wholes_o
     assert "US aid to health" not in line
 
 
-# The France block `fixtures/graph/aligned_total_plan_stored.json` was recorded against.
-_STORED_FRANCE = _another_part(_US_MULTILATERAL)
+# The second input of `fixtures/graph/aligned_total_plan_stored.json`, whose plan names the
+# DAC countries on both sides: another of their DAC1 rows, so a series of its own.
+_STORED_OTHER = json.loads(
+    json.dumps(_another_part(_US_MULTILATERAL)).replace("DAC1AidType2000", "DAC1AidType2102")
+)
 
 
 async def test_a_paused_plan_stored_before_the_change_approves_on_its_revision(
@@ -562,7 +565,7 @@ async def test_a_paused_plan_stored_before_the_change_approves_on_its_revision(
     assert plan_revision(plan) == recorded["revision"]
     paused = await _compiled(
         plan,
-        {_MULTILATERAL: _US_MULTILATERAL, _STORED_FRANCE["spec_id"]: _STORED_FRANCE},
+        {_MULTILATERAL: _US_MULTILATERAL, _STORED_OTHER["spec_id"]: _STORED_OTHER},
     )
     planner = _Planner([{"plan": paused.model_dump(mode="json"), "summary": {}}])
     surface = _Unreachable()

@@ -683,8 +683,12 @@ def _dac1_row(spec_id: str, active: str) -> dict[str, Any]:
     return block
 
 
-async def test_core_contributions_over_their_total_stay_two_rows() -> None:
-    """ "What share of US ODA goes to multilaterals?": declaring nothing, the
+@pytest.mark.parametrize(
+    "declares", [None, "flow_scope:multilateral"], ids=["bare", "the-words-option-on-both"]
+)
+async def test_core_contributions_over_their_total_stay_two_rows(declares: str | None) -> None:
+    """ "What share of US ODA goes to multilaterals?": declaring nothing, or both reads
+    the option the words state as a draft lowers them, the
     numerator on DAC1's multilateral row, as the words name it, and the total on total
     ODA stay two rows, since alignment would divide one row by itself, and neither
     row reads a line. Route 5's compile of the total on the multilateral row answers
@@ -696,8 +700,14 @@ async def test_core_contributions_over_their_total_stay_two_rows() -> None:
     _show(ctx, multilateral, total)
     surface = _Search(multilateral, total)
     requirements = [
-        _dataset("multilateral", multilateral["spec_id"], "multilateral ODA", donor="US"),
-        _dataset("total", total["spec_id"], "ODA", donor="US"),
+        _dataset(
+            "multilateral",
+            multilateral["spec_id"],
+            "multilateral ODA",
+            donor="US",
+            declares=declares,
+        ),
+        _dataset("total", total["spec_id"], "ODA", donor="US", declares=declares),
         _share("multilateral", "total"),
     ]
 
@@ -709,6 +719,71 @@ async def test_core_contributions_over_their_total_stay_two_rows() -> None:
         {"spec_id": total["spec_id"], "scope_options": ["flow_scope:multilateral"]}
     ]
     assert _notes(ctx) == {}
+
+
+def _searched_from(block: dict[str, Any], start: int) -> dict[str, Any]:
+    """`block` as a search for the years `start` to 2024 found it."""
+    block = copy.deepcopy(block)
+    scope = block["resolved"]["scope_choices"]
+    window = {"kind": "range", "start_year": start, "end_year": 2024}
+    for stated in (block["definition"], scope["base"], scope["compiled"]):
+        stated["identity"]["requested_window"] = dict(window)
+    return block
+
+
+@pytest.mark.parametrize("start", [1970, 2000], ids=["one-window", "two-windows"])
+async def test_two_rows_stay_two_whatever_years_each_search_covered(start: int) -> None:
+    """Multilateral ODA found over 1970 to 2024 beside total ODA found over the same
+    years or from 2000, both read over 2010 to 2020. The share keeps two rows, and the
+    total over its own copy is a share of itself."""
+    ctx = _Context()
+    multilateral = _searched_from(_dac1_row(f"spec_{'8' * 32}", "flow_scope:multilateral"), 1970)
+    total = _searched_from(_dac1_row(f"spec_{'9' * 32}", "flow_scope:contributions"), start)
+    copied = _searched_from(_dac1_row(f"spec_{'7' * 32}", "flow_scope:contributions"), 1970)
+    _show(ctx, multilateral, total, copied)
+    surface = _Search(multilateral, total, copied)
+    period = (2010, 2020)
+    whole = _dataset("total", total["spec_id"], "ODA", donor="US", period=period)
+
+    apart = await _propose(
+        ctx,
+        [
+            _dataset(
+                "multilateral",
+                multilateral["spec_id"],
+                "multilateral ODA",
+                donor="US",
+                period=period,
+            ),
+            whole,
+            _share("multilateral", "total"),
+        ],
+        words=_MULTILATERALS,
+        surface=surface,
+    )
+
+    assert apart["outcome"] == Outcome.OK.value, apart
+    assert len(set(_pins(ctx).values())) == 2
+
+    itself = await _propose(
+        _shown(multilateral, total, copied),
+        [
+            _dataset("part", copied["spec_id"], "ODA", donor="US", period=period),
+            whole,
+            _share("part", "total"),
+        ],
+        words=_US_NO_SCOPE,
+        surface=surface,
+    )
+
+    assert itself["code"] == ProblemCode.SHARE_OF_ITSELF.value, itself
+
+
+def _shown(*blocks: dict[str, Any]) -> _Context:
+    """A new session shown `blocks`."""
+    ctx = _Context()
+    _show(ctx, *blocks)
+    return ctx
 
 
 async def test_bilateral_and_imputed_aid_shown_separately_are_served() -> None:
@@ -860,17 +935,21 @@ async def test_bilateral_plus_imputed_aid_is_refused_toward_the_inclusive_datase
     assert load_plan(ctx.state) is None
 
 
-async def test_two_sides_stating_one_scope_on_one_series_are_refused() -> None:
-    """A share both of whose inputs declare bilateral, over DAC1 total ODA read the
-    same way on both sides: counted as declared, both read DAC1's bilateral row, and
-    the share would answer 100%."""
+@pytest.mark.parametrize("whole", [_CONTRIBUTIONS, _BILATERAL], ids=["one-row", "swapped"])
+async def test_two_sides_stating_one_scope_on_one_series_are_refused(whole: str) -> None:
+    """A share both of whose inputs declare bilateral, its part pinned to DAC1 total ODA
+    and its whole to the same total or to the bilateral row: counted as declared, both
+    read DAC1's bilateral row, and the share would answer 100%. The part of the swapped
+    one is not left on the total, whose share of its own part is above 100%."""
     ctx = _Context()
-    dac1 = _block("dac1")
-    _show(ctx, dac1)
-    surface = _Search(dac1)
+    total = _dac1_row(f"spec_{'9' * 32}", _CONTRIBUTIONS)
+    bilateral = _dac1_row(f"spec_{'8' * 32}", _BILATERAL)
+    _show(ctx, total, bilateral)
+    surface = _Search(bilateral, total)
+    pin = (total if whole == _CONTRIBUTIONS else bilateral)["spec_id"]
     requirements = [
-        _dataset("bilateral", DAC1, "bilateral ODA", declares=_BILATERAL),
-        _dataset("total", DAC1, "bilateral ODA", declares=_BILATERAL),
+        _dataset("bilateral", total["spec_id"], "bilateral ODA", donor="US", declares=_BILATERAL),
+        _dataset("total", pin, "bilateral ODA", donor="US", declares=_BILATERAL),
         _share("bilateral", "total"),
     ]
 
@@ -3129,3 +3208,92 @@ async def test_each_reading_a_stated_drop_lists_is_admitted_and_found(
         discovered = await _discovered(ctx, surface)
         assert discovered["outcome"] == Outcome.OK.value, (reading, discovered)
         assert discovered["selected"] == expected, reading
+
+
+_TWO_NAMED = next(
+    words
+    for words in _READINGS
+    if words.startswith("US bilateral aid to Kenya as a share") and "imputed multilateral" in words
+)
+
+
+@pytest.mark.parametrize("provenance", ["default", "explicit"])
+async def test_a_count_the_words_name_and_no_figure_holds_reads_a_line(provenance: str) -> None:
+    """The words name bilateral aid and aid with imputed multilateral flows, and the one
+    figure is counted as bilateral, by Search's default or by the words the assistant sent
+    it. The row says that the other count is used nowhere, either way."""
+    ctx = _Context()
+    _show(ctx, provider_block(HEALTH, narrow=True, active=_BILATERAL, provenance=provenance))
+
+    result = await _propose(ctx, [_kenya()], words=_TWO_NAMED)
+
+    assert result["outcome"] == Outcome.OK.value, result
+    assert "no figure in this plan is counted that way" in _notes(ctx)["aid"]
+
+
+@pytest.mark.parametrize(
+    ("words", "reason", "line"),
+    [
+        ("bilateral aid", "The user's question asked for", False),
+        (_INCLUSIVE_WORDS, "which your words do not name; the planner chose it", True),
+    ],
+    ids=["named", "not-named"],
+)
+async def test_a_figure_moved_off_the_users_earlier_choice_says_why(
+    words: str, reason: str, line: bool
+) -> None:
+    """The user chose aid with imputed multilateral flows earlier, and the plan's one
+    figure declares bilateral. Nothing is beside it to align with, so its row gives the
+    words as the reason, or that the planner chose it where they do not name it."""
+    ctx = _Context()
+    earlier = provider_block(HEALTH, narrow=True, active=_INCLUSIVE, provenance="carried")
+    _show(ctx, earlier)
+
+    result = await _propose(
+        ctx, [_kenya(declares=_BILATERAL)], words=words, surface=_Search(earlier)
+    )
+
+    assert result["outcome"] == Outcome.OK.value, result
+    plan = load_plan(ctx.state)
+    assert plan is not None
+    (row,) = [d for d in plan.decisions if d.scope is not None and d.scope.axis == "flow_scope"]
+    assert reason in row.rationale
+    assert row.scope is not None
+    assert row.scope.line is line
+
+
+def _kenya(declares: str | None = None) -> dict[str, Any]:
+    """US aid to Kenya pinned to `HEALTH`, declaring `declares`."""
+    return _dataset(
+        "aid", HEALTH, "aid", donor="United States", recipient="Kenya", declares=declares
+    )
+
+
+async def test_an_input_admission_searched_for_declares_the_option_beside_it() -> None:
+    """ "What share of G7 bilateral aid went to Africa?": the Africa figure is pinned and
+    declares bilateral, and the total is searched for by admission. Once found, it
+    declares the same option, as it would have had its dataset been known."""
+    ctx = _Context()
+    africa, total = _block("africa_bilateral"), _block("g7_bilateral")
+    _show(ctx, africa)
+    surface = _Searching(lambda _: total, africa, total)
+    whole = _dataset("developing", total["spec_id"], "aid", recipient="developing countries")
+    del whole["source_spec_id"]
+
+    result = await _propose(
+        ctx,
+        [
+            _dataset("africa", africa["spec_id"], "aid", recipient="Africa", declares=_BILATERAL),
+            whole,
+            _share("africa", "developing"),
+        ],
+        words=_G7_BILATERAL,
+        surface=surface,
+    )
+
+    assert result["outcome"] == Outcome.OK.value, result
+    plan = load_plan(ctx.state)
+    assert plan is not None
+    found = plan.requirement("developing")
+    assert isinstance(found, DatasetRequirement)
+    assert found.scope_options == (_BILATERAL,)

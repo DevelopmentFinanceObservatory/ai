@@ -951,6 +951,7 @@ _DATA_STOP_REMEDY: dict[str, Remedy] = {
     "frame_not_held": Remedy.REPLAN,
     "version_expired": Remedy.REPLAN,
     "version_replaced": Remedy.REPLAN,
+    "snapshot_revoked": Remedy.REPLAN,
     "version_withdrawn": Remedy.REPLAN,
     "mixed_time_grain": Remedy.REPLAN,
     "filter_unit_conversion_unsupported": Remedy.REPLAN,

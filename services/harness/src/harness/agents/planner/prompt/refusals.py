@@ -22,6 +22,8 @@ Refusals with a shape of their own carry their own text:
 - a refusal whose `detail` lists validation errors gives one problem per error,
   with the draft step, the field path and admission's own message, whole for a plan
   rule's;
+- a refusal of a year a source holds back gives one problem per step, naming the newest
+  complete year and the years to state (`_held_back_problems`);
 - a refusal of rolling years says what the draft can change for the rule it names
   (`ROLLING_WORDS`), whole, with none of admission's message;
 - a `requirement_unmeetable` translation offers each candidate as a read, or, where a
@@ -233,6 +235,10 @@ _ADMISSION_WORDS: Mapping[ProblemCode, str] = {
     ProblemCode.STATED_CHOICE_NOT_APPLIED: _STATED_NOT_APPLIED,
     ProblemCode.SOURCE_NOT_OFFERED: (
         "A read names a reading no search offered. Read a spec id the readings list."
+    ),
+    ProblemCode.SOURCE_REFUSED: (
+        "The run refused the dataset this read takes, and would refuse the same read again. "
+        "Read another listed reading, or change what it reads."
     ),
     ProblemCode.COMBINATION_UNASKED: (
         "A compare with how=sum adds two datasets, and whether they add up without "
@@ -568,6 +574,8 @@ def admission_problems(  # noqa: PLR0911 -- one return per kind of refusal
         [step, *_] = _steps_named(detail, ids) or [""]
         why = str(answer.get("message") or "")
         return [problem(step, "", code, "", remedy=words, cause=why)]
+    if code in _HELD_BACK and (held := _held_back_problems(detail, code, ids)):
+        return held
     if detail.get("party") and (whole := _side_whole_problem(detail, code, arguments, ids)):
         return [whole]
     message = str(answer.get("message") or "") if code == ProblemCode.INVALID_PLAN else ""
@@ -577,6 +585,33 @@ def admission_problems(  # noqa: PLR0911 -- one return per kind of refusal
         problem(step, "", code, _said(code), remedy=listed, cause=message, asks=asks)
         for step in _steps_named(detail, ids) or [""]
     ]
+
+
+# The refusals of a year a source holds back (`pins._held_back_years_read`).
+_HELD_BACK = frozenset(
+    {ProblemCode.PERIOD_PARTIAL_UNNAMED.value, ProblemCode.PERIOD_PROJECTED_UNASKED.value}
+)
+
+
+def _held_back_problems(
+    detail: Mapping[str, Any], code: str, ids: Sequence[str]
+) -> list[dict[str, Any]]:
+    """A refusal of years a source holds back, one problem per draft step, each ending with the
+    newest complete year and the years the step can read instead."""
+    found: dict[str, dict[str, Any]] = {}
+    for gap in map(_mapping, detail.get("gaps") or ()):
+        change = _mapping(gap.get("change"))
+        years = _mapping(change.get("period")) or {
+            "start": change.get("window_start"),
+            "end": change.get("window_end"),
+        }
+        remedy = (
+            f"The newest complete year is {gap['newest_complete']}: state from as "
+            f"{years['start']} and to as {years['end']}."
+        )
+        step = draft_step(str(gap["requirement_id"]), ids)
+        found.setdefault(step, problem(step, "to", code, _said(code), remedy=remedy))
+    return list(found.values())
 
 
 def _steps_named(detail: Mapping[str, Any], ids: Sequence[str]) -> list[str]:

@@ -295,6 +295,14 @@ _DATA_MESSAGES: dict[str, str | Row] = {
         "default_facet_undefined",
     ),
     "frame_not_held": f"A frame passed to {{name}} is not held. {_FETCH_AGAIN}",
+    "snapshot_revoked": (
+        "The data behind this call was withdrawn and a corrected version stands in its "
+        "place. Search again and pass a spec_id the new search returns."
+    ),
+    "version_withdrawn": (
+        "The data behind this call was withdrawn, so it cannot be used. Search again for "
+        "another source of the data."
+    ),
     "entity_not_found": "A name {name} was given matches no entity DFO holds.",
     "entity_ambiguous": Row(
         template=(
@@ -413,7 +421,10 @@ _ANALYSIS_MESSAGES: dict[str, str | Row] = {
         "The frame mixes period grains, such as years and months, so no "
         "operation can read its periods."
     ),
-    "comparison_periods_disjoint": "The two frames passed to {name} share no period.",
+    "comparison_periods_disjoint": (
+        "The two frames passed to {name} have no matching period. A figure over several years "
+        "matches only a figure over the same years."
+    ),
     "growth_gap_year": Row(
         template=(
             "No entity has a value at both ends of the window. Set "
@@ -441,7 +452,8 @@ _ANALYSIS_MESSAGES: dict[str, str | Row] = {
         "The two frames passed to {name} read one StatVar under different facet values."
     ),
     "share_of_grain_mismatch": (
-        "The part and the whole share no period, so {name} has nothing to divide."
+        "The part and the whole of {name} have no matching period. A figure over several years "
+        "matches only a figure over the same years."
     ),
     "filter_predicate_type_mismatch": (
         "A predicate of {name} does not fit the column it applies to."

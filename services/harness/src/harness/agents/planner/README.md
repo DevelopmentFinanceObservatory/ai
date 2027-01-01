@@ -252,7 +252,7 @@ refuses the requirement unpinned with its `entities` and `across` unchanged
 (`source_not_offered`): the translator's fresh search would settle on a
 withheld source. The planner makes the referral's `repair` or asks the user.
 
-`propose_plan` refuses as `source_not_offered` a plan that retrieves a
+`propose_plan` refuses as `source_refused` a plan that retrieves a
 spec_id the executor refused since the session's last first draft
 (`harness.plan.state.plan_slots.REFUSED_SPECS_STATE_KEY`), unless the refusal's code is one
 a refreshed or re-registered definition recovers from

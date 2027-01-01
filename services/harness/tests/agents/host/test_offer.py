@@ -22,7 +22,7 @@ from harness.agents.planner.offer import (
     STOP,
     left_out_words,
 )
-from harness.agents.planner.prompt.choices import choice_question, unasked, with_picks
+from harness.agents.planner.prompt.choices import choice_question, choices, unasked, with_picks
 from harness.agents.planner.run import note_answer
 from harness.agents.planner.tools import AcceptedAsk
 from harness.cards.plan_card.sentence_tables import referral_reason
@@ -715,6 +715,44 @@ def test_each_referral_that_lists_options_is_a_choice_and_its_pick_is_stated_on_
     assert unasked(state, referral) is None
     stated = {"steps": [{"id": "aid", "op": "read", **(read or {})}]}
     assert with_picks(draft, state, referral) == Draft.model_validate(stated)
+
+
+@pytest.mark.parametrize(
+    ("turns", "read", "asks_again"),
+    [
+        (["spec_a"], "spec_a", False),
+        (["spec_a", "spec_b"], "spec_b", False),
+        (["spec_a", None], None, True),
+        (["spec_a", None, "spec_b"], "spec_b", False),
+    ],
+    ids=["picked", "picked-again", "amended", "picked-after-the-amendment"],
+)
+def test_only_a_pick_the_user_has_not_taken_back_is_read(
+    turns: list[str | None], read: str | None, asks_again: bool
+) -> None:
+    """`turns` are the user's picks of the two datasets and, as `None`, an amendment."""
+    referral = {
+        "kind": "source_ambiguous",
+        "requirement_id": "aid",
+        "candidates": [
+            {"spec_id": spec, "sentence": spec, "searched_as": "aid"}
+            for spec in ("spec_a", "spec_b")
+        ],
+    }
+    draft = Draft.model_validate({"steps": [{"id": "aid", "op": "read", "measure": "aid"}]})
+    state: dict[str, Any] = {}
+    [choice] = choices(referral)
+    for pick in turns:
+        if pick is None:
+            amended = {"result": {"amendment": "No, use the other dataset"}}
+            note_step(state, SessionStep(kind="answer", body=amended))
+            continue
+        note_step(state, SessionStep(kind="call", call_id=pick, args=choice_question(choice)))
+        note_answer(state, "", reply=_pick(pick)["answers"]["q1"])
+
+    [step] = with_picks(draft, state, referral).steps
+    assert step.spec == read
+    assert (unasked(state, referral) is not None) is asks_again
 
 
 def test_asks_left_out_for_one_reason_share_a_sentence_and_a_sound_one_is_not_said_to_fail() -> (

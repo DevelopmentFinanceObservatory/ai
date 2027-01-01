@@ -21,6 +21,7 @@ from common.mcp.meta_keys import (
 )
 from common.mcp.public_shape import PublicShape
 from common.mcp.refusal import RetryMode, internal_error_message, log_unexpected_error
+from common.reading.version_notes import citation_note
 from data_mcp.get_data.question import unread_answer_text
 from data_mcp.search.tool import render_answer_digest
 from data_mcp.server import PUBLIC_SHAPES as DATA_PUBLIC_SHAPES
@@ -83,7 +84,8 @@ def shape_result(result: ToolResult, *, tool: Tool | None) -> ToolResult:
     (`common.mcp.meta_keys.HOST_KEYS`) and the moves `NextLine` reads, a refusal with its envelope in `_meta`
     (`envelope_in_meta`), `search`'s digest rendered again from its
     `/v2` answer for the parent's own calls (`PUBLIC_SOURCES_POINTER`), and `get_data`'s
-    digest ending with its frame line (`frame_reference_line`).
+    digest ending with the link that cites its version (`citation_note`) and its frame line
+    (`frame_reference_line`).
 
     The digest in `content` is the surface built for a model. A tool whose
     `tools/list` entry declares `_meta.ui.resourceUri` is an MCP App tool: its result
@@ -97,7 +99,9 @@ def shape_result(result: ToolResult, *, tool: Tool | None) -> ToolResult:
     rendered again from those. `get_data`
     names its frame in `_meta` (`FRAME_REF_META_KEY`), and the line a model copies the
     pair from is written here, last in the digest, before the `Next:` line
-    `NextLine` appends.
+    `NextLine` appends. The pair names the frame this server holds, a rendering of the stored
+    version with the places' types (`PublicShape.forced`), which dfo-apis serves under no id,
+    so the version's link stands beside it.
     """
     if result.is_error:
         shaped = envelope_in_meta(result)
@@ -121,8 +125,10 @@ def shape_result(result: ToolResult, *, tool: Tool | None) -> ToolResult:
     pair = (result.meta or {}).get(FRAME_REF_META_KEY)
     first = content[0] if content else None
     if isinstance(pair, Mapping) and isinstance(first, TextContent):
-        line = frame_reference_line(pair)
-        content[0] = first.model_copy(update={"text": f"{first.text}\n\n{line}"})
+        version = (result.structured_content or {}).get("version")
+        cited = citation_note(version) if isinstance(version, Mapping) else None
+        lines = [line for line in (first.text, cited, frame_reference_line(pair)) if line]
+        content[0] = first.model_copy(update={"text": "\n\n".join(lines)})
     return ToolResult(content=content, meta=meta)
 
 

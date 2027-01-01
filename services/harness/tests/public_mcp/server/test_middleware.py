@@ -12,6 +12,7 @@ from typing import Any
 
 import httpx2
 import pytest
+from common.materialisation.frame_ref import FrameRef
 from common.materialisation.stores.holder import set_store
 from common.materialisation.stores.memory import InMemoryMaterialisationStore
 from common.mcp.frame_line import frame_line
@@ -26,6 +27,7 @@ from common.mcp.meta_keys import (
 )
 from data_mcp.export.tool import download_data
 from data_mcp.get_data.question import unread_answer
+from data_mcp.get_data.version_path import RegisteredFrame, version_result
 from data_mcp.search.answer_route import answer_result
 from data_mcp.search.digest import SOURCES_POINTER, render
 from data_mcp.search.digest_v2 import collect_v2
@@ -212,6 +214,29 @@ def _exports_door() -> Iterator[None]:
     yield
     client_holder.set_client(None)
     set_store(None)
+
+
+async def test_a_reading_names_its_frame_beside_the_link_to_its_stored_version() -> None:
+    """The frame is a rendering only this server holds, so its id opens nothing at dfo-apis."""
+    facts = version_facts(_RESOLVED["spec_id"], "cv_" + "9" * 32)
+    child = version_result(
+        facts,
+        RegisteredFrame(
+            ref=FrameRef(**_RESOLVED),
+            columns=(),
+            role_keys=(),
+            stat_var_count=1,
+            units=(),
+            alone={},
+        ),
+    )
+
+    shaped = shape_result(child, tool=await data_mcp.get_tool("get_data"))
+
+    (block,) = shaped.content
+    assert isinstance(block, TextContent)
+    assert facts["cite_as"] in block.text
+    assert block.text.endswith(frame_line(**_RESOLVED))
 
 
 @pytest.mark.usefixtures("_exports_door")

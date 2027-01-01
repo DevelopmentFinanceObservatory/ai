@@ -305,6 +305,24 @@ def current_surface() -> str | None:
 
 def visitor_credential(path: str | None) -> str | None:
     """The website-issued bearer for an API v2 request with time to complete."""
+    found = _visitor_token(path)
+    return None if found is None else found[0]
+
+
+def signed_in(path: str) -> bool:
+    """Whether dfo-apis reads the current caller of the `/v2` route `path` as an account
+    (`dfo_apis.v2.callers.TRUST_RULES`), as `vouched_caller_headers` names it there. For a
+    Studio conversation that is the tier of its visitor token, and with none whom it serves."""
+    caller = current_caller()
+    if caller is not None and CONVERSATION_CALLER.fullmatch(caller):
+        if (found := _visitor_token(path)) is not None:
+            return found[1] == "user"
+        caller = current_end_caller()
+    return caller is not None and caller.startswith("user:")
+
+
+def _visitor_token(path: str | None) -> tuple[str, str] | None:
+    """The website-issued bearer for a request to `path` and the tier it states."""
     target = urlsplit(path or "").path
     if not (path and path.startswith("/") and (target == "/v2" or target.startswith("/v2/"))):
         return None
@@ -318,11 +336,11 @@ def visitor_credential(path: str | None) -> str | None:
         claims = json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))
     except ValueError:
         return None
-    if not isinstance(claims, dict) or claims.get("tier") not in ("user", "guest"):
+    if not isinstance(claims, dict) or (tier := claims.get("tier")) not in ("user", "guest"):
         return None
     expiry = claims.get("exp")
     valid = type(expiry) is int and expiry > time.time() + _VISITOR_TOKEN_MIN_TTL
-    return token if valid else None
+    return (token, tier) if valid else None
 
 
 def is_v2_path(path: str | None) -> bool:

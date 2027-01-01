@@ -488,8 +488,8 @@ class McpExecutor:
         """One `get_data` call with `args`, marked background, and the outcome as a
         word (`data_mcp.get_data.admission.background_outcome`): data-mcp's `"minted"`
         when dfo-apis stores the dataset's latest version, `"queued"` when a job builds
-        it, or a refusal's code. data-mcp sends the version request with
-        `Prefer: wait=0` and answers once dfo-apis has answered it
+        it, or a refusal's code. data-mcp sends the version request, waits for
+        no build and answers once dfo-apis has answered it
         (`data_mcp.get_data.version_path.request_in_background`).
 
         The mark rides the request `_meta` (`data_mcp.get_data.admission`). Sent

@@ -9,6 +9,7 @@ from typing import Any
 
 import httpx2
 import pytest
+from common.apis import versions
 from common.apis.auth import AuthProvider
 from common.mcp.meta_keys import MINT_ADMISSION_META_KEY
 from data_mcp.get_data import admission as mint_admission
@@ -124,11 +125,12 @@ _BACKGROUND_META = {MINT_ADMISSION_META_KEY: "background"}
 
 
 @contextmanager
-def _as_the_harness(*, harness: bool = True) -> Iterator[None]:
+def _as_the_harness(*, harness: bool = True, account: bool = True) -> Iterator[None]:
     """Make the in-memory client's calls read as the harness's in-process calls
     (`common.service.supplied_call.in_process_call`) when `harness`, their `_meta` the
-    request's, or as an outside client's otherwise."""
+    request's, or as an outside client's otherwise. They serve an `account`, or a guest."""
 
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(mint_admission, "in_process_call", lambda: harness)
+        patch.setattr(versions, "signed_in", lambda _path: account)
         yield

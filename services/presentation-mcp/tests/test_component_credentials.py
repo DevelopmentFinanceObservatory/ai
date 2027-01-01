@@ -760,6 +760,7 @@ async def test_a_drawing_fault_naming_a_query_parameter_names_that_argument(
     envelope = _refusal_result(refused, tool="describe_frame").structured_content
     assert envelope is not None
     assert envelope["fix"]["problems"] == [f"{named}: «Not readable.»"]
+    assert envelope["fix"]["parameter"] == named
 
 
 @pytest.mark.parametrize(

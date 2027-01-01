@@ -722,6 +722,28 @@ class ToolRefusal:
         )
 
     @classmethod
+    def version_withdrawn(
+        cls,
+        *,
+        replaced: bool,
+        trace_id: str | None = None,
+    ) -> Self:
+        """The data the call reads were withdrawn, so the same call never answers.
+        `replaced` says that a corrected version stands in their place."""
+        return cls(
+            code=ToolErrorCode.SNAPSHOT_REVOKED if replaced else ToolErrorCode.VERSION_WITHDRAWN,
+            message=(
+                "The data behind this dataset was withdrawn and replaced with a corrected "
+                "version. Search again to find it."
+                if replaced
+                else "The data behind this dataset was withdrawn, so it cannot be used. Search "
+                "again for another source of the data."
+            ),
+            fix={"next_step": "search"},
+            trace_id=trace_id,
+        )
+
+    @classmethod
     def frame_not_held(cls, *, spec_id: str, content_version: str) -> Self:
         """No stored file holds the frame `{spec_id, content_version}`: an `ops_` frame
         is a computed result, which DFO keeps no file of, and a `spec_` pair is one no
@@ -1008,21 +1030,28 @@ def _refusal_by_code(exc: UpstreamError, *, tool: str) -> ToolRefusal | None:
         )
     if exc.code is not None and (told := _PROBLEMS.get(exc.code)) is not None:
         return _problem_refusal(exc, told, tool=tool)
-    if exc.code == "upstream_version_changed":
-        return ToolRefusal.upstream_version_changed(
-            trace_id=exc.trace_id, retry_after_s=_derive_retry_after_s(exc)
-        )
-    if exc.code == "service_unavailable":
-        return ToolRefusal.service_unavailable(
-            service="a dfo-apis dependency",
-            retry_after_s=_derive_retry_after_s(exc),
-            detail=exc.detail,
-            trace_id=exc.trace_id,
-        )
-    if exc.code == "allowance_exhausted":
-        return ToolRefusal.allowance_exhausted(
-            allowance=allowance_named(exc.extensions.get("params")),
-            wait_s=exc.retry_after_s,
-            trace_id=exc.trace_id,
-        )
-    return None
+    match exc.code:
+        case "version_withdrawn" | "version_replaced":
+            refusal = ToolRefusal.version_withdrawn(
+                replaced=exc.code == "version_replaced", trace_id=exc.trace_id
+            )
+        case "upstream_version_changed":
+            refusal = ToolRefusal.upstream_version_changed(
+                trace_id=exc.trace_id, retry_after_s=_derive_retry_after_s(exc)
+            )
+        case "service_unavailable":
+            refusal = ToolRefusal.service_unavailable(
+                service="a dfo-apis dependency",
+                retry_after_s=_derive_retry_after_s(exc),
+                detail=exc.detail,
+                trace_id=exc.trace_id,
+            )
+        case "allowance_exhausted":
+            refusal = ToolRefusal.allowance_exhausted(
+                allowance=allowance_named(exc.extensions.get("params")),
+                wait_s=exc.retry_after_s,
+                trace_id=exc.trace_id,
+            )
+        case _:
+            refusal = None
+    return refusal

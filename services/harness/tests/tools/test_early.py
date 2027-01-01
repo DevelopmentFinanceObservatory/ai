@@ -14,6 +14,11 @@ from typing import Any
 
 import harness.pipeline.surface.tool_surface as surface_module
 import pytest
+from common.service.caller import (
+    conversation_caller,
+    set_supplied_caller,
+    set_supplied_end_caller,
+)
 from fastmcp import FastMCP
 from fastmcp.tools import ToolResult
 from harness.agents.models.gemini_agent import RecordingState
@@ -271,6 +276,8 @@ def _without_times(value: Any) -> Any:
 
 @pytest.fixture(autouse=True)
 async def _segment(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[None]:
+    set_supplied_caller(conversation_caller(_CONVERSATION))
+    set_supplied_end_caller("user:" + "a" * 32)
     # A successful description certifies the exact version the child returned.
     async with _timing_for_writes(monkeypatch):
         tokens = [
@@ -422,6 +429,17 @@ async def test_a_turn_with_two_settled_parts_is_the_same_and_loads_nothing(
     before = _Turn(monkeypatch, _SERIES, _OTHER, early=False)
     today = await _searched_and_fetched(before)
     after = _Turn(monkeypatch, _SERIES, _OTHER, early=True)
+
+    assert await _searched_and_fetched(after) == today
+    assert after.data.calls == before.data.calls
+
+
+async def test_a_guests_search_loads_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A build of the guest's goes to what the model asks for."""
+    set_supplied_end_caller("ip:" + "a" * 32)
+    before = _Turn(monkeypatch, _PLAIN, early=False)
+    today = await _searched_and_fetched(before)
+    after = _Turn(monkeypatch, _PLAIN, early=True)
 
     assert await _searched_and_fetched(after) == today
     assert after.data.calls == before.data.calls

@@ -500,14 +500,22 @@ def _us_block(name: str) -> dict[str, Any]:
 
 def _malaria_block() -> dict[str, Any]:
     """`US_2023`'s health part bound to CRS 12262, malaria control, in every identity it
-    states, a part of its own under a spec_id of its own."""
+    states and in its definition, a part of its own under a spec_id of its own."""
     health = us_2023_block("health")
     block = json.loads(json.dumps(health).replace(health["spec_id"], f"spec_{'7' * 32}"))
     scope = block["resolved"]["scope_choices"]
-    for identity in (scope["base"]["identity"], scope["compiled"]["identity"]):
+    identities = (
+        block["definition"]["identity"],
+        scope["base"]["identity"],
+        scope["compiled"]["identity"],
+    )
+    for identity in identities:
         for slot in identity["slots"]:
             if slot["property"] == "crsPurpose":
-                slot["binding"] = {"state": "value", "value": "dcid:CRS/12262"}
+                slot["binding"] = {"state": "value", "ref": "CRSPurposeCode12262"}
+    sector = next(choice for choice in scope["choices"] if choice["axis"] == "sector")
+    counted = next(o for o in sector["options"] if o["option_id"] == sector["active"])
+    counted["binding"] = {**counted["binding"], "state": "value", "refs": ["CRSPurposeCode12262"]}
     return block
 
 

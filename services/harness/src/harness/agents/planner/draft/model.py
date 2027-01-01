@@ -53,6 +53,7 @@ from harness.agents.planner.call import (
     PlannerCall,
     combination_picks,
     elected_spec_ids,
+    standing_picks,
 )
 from harness.agents.planner.call import Step as SessionStep
 from harness.agents.planner.reads.reading_pins import HeldReadings, pin_sources
@@ -110,6 +111,7 @@ __all__ = [
     "asks_served",
     "picked_candidates",
     "raw_steps",
+    "standing_picks_of",
     "wire_form",
 ]
 
@@ -518,6 +520,13 @@ def picked_candidates(state: Mapping[str, Any]) -> dict[str, str]:
     }
     elected = elected_spec_ids(cast(PlannerCall, _SessionCall(steps, state)))
     return {spec_id: labels.get(spec_id, spec_id) for spec_id in sorted(elected)}
+
+
+def standing_picks_of(state: Mapping[str, Any]) -> tuple[str, ...]:
+    """The ids the user picked answering an ask and has not taken back, in the order they
+    picked them, read as admission reads them (`harness.agents.planner.call.standing_picks`)
+    off the steps `state` holds."""
+    return tuple(standing_picks(cast(PlannerCall, _SessionCall(session_steps(state), state))))
 
 
 def user_units(state: Mapping[str, Any], plan: Plan | None = None) -> dict[str, dict[str, Any]]:

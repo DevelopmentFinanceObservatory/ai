@@ -592,6 +592,7 @@ _FIX_SAMPLES: dict[str, tuple[str, dict[str, Any]]] = {
     ),
     "frame_not_held": ("download_data", {"spec_id": _SPEC, "content_version": "cv_1"}),
     "frame_unavailable": ("download_data", {"spec_id": _SPEC, "upstream_code": "artifact_expired"}),
+    "version_withdrawn": ("get_data", {"replaced": False}),
     "skill_not_found": ("get_skill", {"skill_id": "oda-concepts"}),
     "skill_resource_not_found": (
         "get_skill",
@@ -608,14 +609,17 @@ _FIX_SAMPLES: dict[str, tuple[str, dict[str, Any]]] = {
     ),
 }
 _UPSTREAM_FIX_SAMPLES: dict[str, tuple[str, UpstreamError]] = {
-    code: ("get_data", UpstreamError(status=422, code=code, detail="the upstream detail"))
-    for code in (
-        "facet_not_available",
-        "default_facet_undefined",
-        "too_many_rows",
-        "open_role_unavailable",
-        "member_not_resolvable",
-    )
+    "snapshot_revoked": ("get_data", UpstreamError(status=410, code="version_replaced")),
+    **{
+        code: ("get_data", UpstreamError(status=422, code=code, detail="the upstream detail"))
+        for code in (
+            "facet_not_available",
+            "default_facet_undefined",
+            "too_many_rows",
+            "open_role_unavailable",
+            "member_not_resolvable",
+        )
+    },
 }
 
 # The fix keys whose value names an argument of the tool.

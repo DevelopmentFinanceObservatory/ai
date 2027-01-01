@@ -25,7 +25,8 @@ is read as a version pair. The facts, retention included, are the version read
 
 `version_export` answers `None` for an id that is no `spec_` id and for a pair dfo-apis
 holds no `/v2` version under, which the tool refuses. A pair the store holds under a
-version dfo-apis no longer serves refuses `frame_unavailable` with dfo-apis' code.
+version dfo-apis no longer serves refuses `frame_unavailable` with dfo-apis' code, save a
+withdrawn one, which refuses `version_withdrawn`.
 """
 
 from __future__ import annotations
@@ -69,8 +70,9 @@ _FORMAT_NAMES = {"csv": "CSV", "xlsx": "Excel (xlsx)", "parquet": "Parquet"}
 # The problem codes the version route (route 10) says it holds no version under the pair
 # with.
 _NOT_HELD_CODES = frozenset({"not_found", "version_unknown", "dataset_not_carried_over"})
-# The problem codes of a version dfo-apis held and no longer serves.
-_GONE_CODES = frozenset({"version_expired", "version_replaced", "version_withdrawn"})
+# The problem codes of a version dfo-apis held and no longer serves, whose dataset
+# `get_data` reads again. One withdrawn with nothing in its place refuses as that.
+_GONE_CODES = frozenset({"version_expired", "version_replaced"})
 
 
 class _NotAVersion(Exception):  # noqa: N818 -- a branch to the tool's refusal, not an error
@@ -84,8 +86,8 @@ def _problem_code(exc: UpstreamError) -> str | None:
 
 def _refusal(exc: UpstreamError, *, spec_id: str) -> ToolRefusal:
     """The refusal of a `/v2` read dfo-apis refused or failed: `frame_unavailable` for a
-    version it does not hold or no longer serves, else the refusal the problem's code
-    maps to (`v2_problem.refusal_for_v2_error`)."""
+    version it does not hold or whose dataset `get_data` reads again, else the refusal
+    the problem's code maps to (`v2_problem.refusal_for_v2_error`)."""
     code = _problem_code(exc)
     if code in _NOT_HELD_CODES | _GONE_CODES:
         return ToolRefusal.frame_unavailable(spec_id=spec_id, upstream_code=code)

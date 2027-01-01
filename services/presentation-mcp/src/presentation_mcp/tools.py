@@ -140,7 +140,7 @@ def _refusal_result(
     followed by `refusal.fix` when that is display text. `fix` holds only
     what a corrected call can use. For `request_invalid` that is `tool`, one
     `field: problem` line and the arguments `tool` accepts, as the combined
-    server's validation refusal does. Otherwise it is `refusal.fix` when that
+    server's validation refusal does, with the `parameter` the refusal names. Otherwise it is `refusal.fix` when that
     is a mapping, and `{}`, with `pointer` or `parameter` beside it when the refusal
     names one, a parameter as the tool argument it carries (`ARGUMENT_OF_PARAMETER`).
 
@@ -179,7 +179,7 @@ def _refusal_result(
 
 def _request_invalid_fix(refusal: Refusal, *, tool: str) -> dict[str, Any]:
     """The fix of a `request_invalid` refusal, holding `tool`, its accepted
-    arguments, and one problem.
+    arguments, one problem, and as `parameter` the argument `refusal.parameter` carries.
 
     The problem names the field `refusal.pointer` points at when the pointer
     starts at one of `tool`'s arguments. With no pointer it names the argument the query
@@ -195,7 +195,8 @@ def _request_invalid_fix(refusal: Refusal, *, tool: str) -> dict[str, Any]:
         problem = f"{'.'.join(segments)}: {refusal.detail}"
     else:
         problem = refusal.detail
-    return {"tool": tool, "problems": [problem], "accepted": list(accepted)}
+    fix: dict[str, Any] = {"tool": tool, "problems": [problem], "accepted": list(accepted)}
+    return fix if argument is None else {**fix, "parameter": argument}
 
 
 def _argument(refusal: Refusal) -> str | None:

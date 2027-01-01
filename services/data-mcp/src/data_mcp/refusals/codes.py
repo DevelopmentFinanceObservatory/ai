@@ -35,6 +35,8 @@ class ToolErrorCode(StrEnum):
     FRAME_REF_INCOMPLETE = "frame_ref_incomplete"
     FRAME_UNAVAILABLE = "frame_unavailable"
     FRAME_NOT_HELD = "frame_not_held"
+    VERSION_WITHDRAWN = "version_withdrawn"
+    SNAPSHOT_REVOKED = "snapshot_revoked"
 
 
 # Locked table: two upstream `retryable: false` codes land on different modes
@@ -70,6 +72,10 @@ RETRY_MODE_BY_CODE: dict[ToolErrorCode, RetryMode] = {
     # The caller corrects the frame: a pair `get_data` returns now, or the datasets a
     # computed result was made from.
     ToolErrorCode.FRAME_NOT_HELD: RetryMode.CORRECT_AND_RETRY,
+    ToolErrorCode.VERSION_WITHDRAWN: RetryMode.DO_NOT_RETRY,
+    # A corrected version stands, which a new search finds. dfo-apis' `version_replaced`,
+    # under the code its registry defines for a caller of a tool.
+    ToolErrorCode.SNAPSHOT_REVOKED: RetryMode.CORRECT_AND_RETRY,
 }
 if set(RETRY_MODE_BY_CODE) != set(ToolErrorCode):
     # A plain `raise` rather than `assert` — `python -O` strips asserts, and

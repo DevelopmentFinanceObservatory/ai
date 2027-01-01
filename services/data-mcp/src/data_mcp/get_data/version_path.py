@@ -736,9 +736,9 @@ async def _read_frame(
     places' types when `place_types` is set. The version request and the job read wait
     until the call's post-mint reserve (`CallBudget.post_mint_reserve_s`), which the
     version read, the file read, the parse and the store write share. With
-    `background` the version request asks for a background build and sends
-    `Prefer: wait=0`. `beside` is what the caller reads with the facts while the frame is read
-    and stored; its failure is raised once the frame is stored.
+    `background` the version request starts a build and waits for none
+    (`versions.start_version`). `beside` is what the caller reads with the facts while
+    the frame is read and stored; its failure is raised once the frame is stored.
 
     Raises:
         Refused: The read refused.
@@ -754,13 +754,17 @@ async def _read_frame(
     else:
         try:
             with refusing():
-                response = await versions.post_version_request(
-                    client,
-                    dataset_id,
-                    wait=0 if background else versions.wait_s(waits_until),
-                    deadline=waits_until,
-                    background=background,
-                )
+                if background:
+                    response = await versions.start_version(
+                        client, dataset_id, deadline=waits_until, background=True
+                    )
+                else:
+                    response = await versions.post_version_request(
+                        client,
+                        dataset_id,
+                        wait=versions.wait_s(waits_until),
+                        deadline=waits_until,
+                    )
         except UpstreamError as exc:
             _refuse_not_held(exc, dataset_id=dataset_id)
             raise
@@ -847,10 +851,9 @@ async def read_registered(
     facts while the frame is read (`_read_frame`).
 
     The version request and the job read wait as `_read_frame` says. With `background`
-    neither waits: dfo-apis queues the build of a version it does not store as a
-    background job, and the call refuses `operation_still_processing` at once, which
-    leaves the next request for the dataset to join that job. `Prefer: wait=0` keeps the
-    request from waiting on a build it joins.
+    neither waits: dfo-apis starts the build of a version it does not store
+    (`versions.start_version`), and the call refuses `operation_still_processing` at
+    once, which leaves the next request for the dataset to join that job.
 
     Raises:
         Refused: The read refused.
@@ -1032,18 +1035,17 @@ def frame_moves_meta(frame_ref: FrameRef, *, rows: int) -> dict[str, Any] | None
 async def request_in_background(
     *, client: UpstreamClient, dataset_id: str, deadline: CallDeadline
 ) -> ToolResult:
-    """A background call's answer: the version request for `dataset_id` sent with
-    `Prefer: wait=0`, so dfo-apis starts building a version it does not store and
-    answers at once. Outcome `"minted"` when it stores the latest version (200 or 201),
+    """A background call's answer: the version request for `dataset_id`
+    (`versions.start_version`), so dfo-apis starts building a version it does not store
+    and answers without waiting for it to end. Outcome `"minted"` when it stores the
+    latest version (200 or 201),
     `"queued"` when a job builds it (202), a refusal otherwise. dfo-apis runs the job
     whether or not anyone waits on it, and answers a later request for the same dataset
     from that job or the version it built. Reads no file and registers no frame."""
     try:
         try:
             with refusing():
-                response = await versions.post_version_request(
-                    client, dataset_id, wait=0, deadline=deadline
-                )
+                response = await versions.start_version(client, dataset_id, deadline=deadline)
         except UpstreamError as exc:
             _refuse_not_held(exc, dataset_id=dataset_id)
             raise
