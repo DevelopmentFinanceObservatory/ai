@@ -942,6 +942,7 @@ def _share_of_resolved(
         ShapeVerb.SHARE_OF,
         numerator.shape,
         axis=operation.axis,
+        denominator_axis=operation.denominator_axis,
         scope=operation.denominator_scope,
         other=denominator.shape,
         entity=operation.numerator.entity,

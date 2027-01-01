@@ -12,6 +12,7 @@ from typing import Any
 from common.materialisation.records.record_verdict import lookups_for_call
 from common.mcp.refusal import RetryMode, internal_error_message
 from common.reading.lists import joined
+from common.reading.periods import span_words
 from common.service.flight import wait_within
 from common.service.lifecycle import LIFECYCLE
 from mcp import MCPError
@@ -37,7 +38,7 @@ from harness.cards.charts.facts import (
     ChartRequest,
     Order,
     Placement,
-    cut_range,
+    period_unread,
     series_unit,
     stated_change,
 )
@@ -62,6 +63,7 @@ from harness.cards.charts.rows import (
     KindsUnread,
     PlacementFacts,
     PlacementQuery,
+    drawn_at_one,
     frame_ranking,
     frame_reads_once,
     kinds_known,
@@ -593,18 +595,18 @@ def edited_record(record: CardRecord, edit: Edit) -> CardRecord:
 
 
 def _unrecorded_title(
-    stored: Mapping[str, Any], cut: TopMembers, *, clause: str, view: Mapping[str, Any]
+    stored: Mapping[str, Any], cut: TopMembers, *, view: Mapping[str, Any]
 ) -> CutTitle | None:
     """What the title of the `stored` card ends in if it states a cut its record does not
-    hold: its `clause`, then the members it lists, the largest at the period it is held at,
-    of the count that holds a value there. The new `cut` knows that count at its own period
-    alone, so None for a card held at another, and for one that lists no members."""
+    hold: the members it lists, the largest at the period it is held at, of the count that
+    holds a value there. The new `cut` knows that count at its own period alone, so None for
+    a card held at another, and for one that lists no members."""
     members = (stored.get("select") or {}).get(stored_compare(stored, view))
     at = (stored.get("order") or {}).get("period") or (stored.get("window") or {}).get("start")
     if not isinstance(members, list) or at != cut.period:
         return None
     drawn = replace(cut.cut, drawn=len(members), ranking=Ranking.LARGEST, by_own_value=True)
-    return CutTitle(subject="", clause=clause, cut=drawn)
+    return CutTitle(subject="", cut=drawn)
 
 
 def _recut_title(
@@ -614,32 +616,32 @@ def _recut_title(
     *,
     stored: Mapping[str, Any],
     held: CutTitle | None,
+    period: str | None,
     view: Mapping[str, Any],
 ) -> CutTitle:
     """`title`, the stored card's or the one its edit drafts, stating the `cut` and the
-    periods of `card` in place of those the stored card states: its record's (`held`), or
-    for a card that keeps none, those its own members state (`_unrecorded_title`). A title
-    that ends in neither gains the cut, so a reader is told of every one."""
-    select = dict(stored.get("select") or {})
-    before = ChartRequest(
-        type=stored["type"], select=select, window=window_of(stored.get("window"))
-    )
-    rolls = bool(view.get("rolling"))
-    period = cut_range(before, view=view, select=select, rolls=rolls)
-    shown = "" if period is None else f", {period}"
-    if held is None:
-        held = _unrecorded_title(stored, cut, clause=shown, view=view)
-        if held is None or held.parts(title) is None:
-            if not shown or not title.endswith(shown):
-                return cut_title(title, cut.cut, held=None)
-            # The periods an uncut card states are its title's clause.
-            held = CutTitle(subject="", clause=shown, cut=cut.cut)
-            title += cut.cut.words
-    recut = cut_title(title, cut.cut, held=held)
-    if not recut.clause.endswith(shown):
-        return recut
-    now = "" if card.period is None else f", {card.period}"
-    return replace(recut, clause=recut.clause.removesuffix(shown) + now)
+    periods of `card` in place of those it ends in: the cut its record states (`held`), or
+    for a card that keeps none the one its own members state (`_unrecorded_title`), and the
+    `period` DFO wrote in it (`_redated`). A title that ends in neither gains the cut, so
+    a reader is told of every one, and one the user wrote without its periods gains none."""
+    recut = cut_title(title, cut.cut, held=held or _unrecorded_title(stored, cut, view=view))
+    clause = _redated(recut.clause, period, card.period)
+    if clause is not None:
+        return replace(recut, clause=clause)
+    subject = _redated(recut.subject, period, None)
+    # A card drawn at one period states it in its cut alone, so one drawn over several gains them.
+    at_one = recut.subject != title and drawn_at_one(stored["type"], stored.get("select") or {})
+    if (subject is None and not at_one) or card.period is None:
+        return recut if subject is None else replace(recut, subject=subject)
+    return replace(recut, subject=subject or recut.subject, clause=f"{recut.clause}, {card.period}")
+
+
+def _redated(text: str, period: str | None, now: str | None) -> str | None:
+    """`text`, which ends on the `period` DFO wrote in it, ending on `now` in its place,
+    None for none; None for a text that does not, whose words are the user's."""
+    if not period or not text.endswith(f", {period}"):
+        return None
+    return text.removesuffix(f", {period}") + ("" if now is None else f", {now}")
 
 
 def titled_draft(draft: Mapping[str, Any], record: CardRecord) -> dict[str, Any]:
@@ -667,6 +669,7 @@ def _written_edit(
     view: Mapping[str, Any],
     record: CardRecord,
     periods_moved: bool = False,
+    dated: str | None = None,
 ) -> tuple[dict[str, Any], dict[str, Any], CardRecord]:
     """The revise patch, the written intent and the record of `card`, the card `decide`
     gave for `drafted`, an edit of the `stored` intent, on `frame_ref`, which `view`
@@ -684,20 +687,40 @@ def _written_edit(
     recreate all write the same card. The title of an edit that cuts the card states
     that cut, and the periods the card shows, in place of those it stated
     (`_recut_title`). An edit that draws other members with no cut takes the words of the
-    cut the card's `record` keeps off the title. Every title says who the card's values
-    leave out (`CardRecord.left_out`)."""
+    cut the card's `record` keeps off the title. One that draws other members, periods or
+    another type states the periods it shows in place of the one DFO wrote in the title: the
+    `record`'s, or `dated`, the one a card's change wrote in the title it drafted. Every
+    title says who the card's values leave out (`CardRecord.left_out`)."""
     carried = dict(drafted) if recreate else {**stored, **drafted}
     after = edited_record(record, edit)
+    select = dict(stored.get("select") or {})
+    before = ChartRequest(
+        type=stored["type"], select=select, window=window_of(stored.get("window"))
+    )
+    period = dated or (period_unread(before, view) if record.period is None else record.period)
     if card.cut is not None:
         after = replace(after, title=None)
         if title := carried.get("title"):
-            recut = _recut_title(title, card, card.cut, stored=stored, held=record.title, view=view)
-            recut = recut.naming(record.left_out)
+            recut = _recut_title(
+                title, card, card.cut, stored=stored, held=record.title, period=period, view=view
+            ).naming(record.left_out)
             after, carried["title"] = replace(after, title=recut), recut.text
-    elif record.title is not None and not same_select(stored.get("select") or {}, card.select):
-        after = replace(after, title=None)
-        if parts := record.title.parts(carried.get("title") or ""):
-            carried["title"] = "".join(parts)
+    else:
+        other_members = not same_select(select, card.select)
+        if record.title is not None and other_members:
+            after = replace(after, title=None)
+            if parts := record.title.parts(carried.get("title") or ""):
+                carried["title"] = "".join(parts)
+        moved = other_members or card.window != before.window
+        redrawn = moved or edit.new_frame or request.type != before.type
+        # Rows that went unread give no period, and the one of other members or years is false.
+        dates = redrawn if card.period is not None else moved and not dated
+        redated = _redated(carried.get("title") or "", period, card.period) if dates else None
+        if redated is not None:
+            carried["title"] = redated
+    stated = (carried.get("title") or "") if after.title is None else after.title.clause
+    ends = (each for each in (card.period, period) if each and stated.endswith(f", {each}"))
+    after = replace(after, period=next(ends, None if record.period is None else ""))
     carried = titled_draft(carried, after)
     intent = _decided_intent(card, type_=request.type, frame_ref=frame_ref, carried=carried)
     patch = revise_patch(
@@ -937,13 +960,15 @@ async def _decided_on(
     record: CardRecord,
     periods_moved: bool = False,
     worded: Callable[[ChartRefusal], bool] | None = None,
+    dated: str | None = None,
 ) -> EditDecided | dict[str, Any] | None:
     """The card `request` draws, `edit` of the `stored` intent drafted as `drafted`,
     decided by `decide_with_reads` over `frame_ref`, which `view` describes and whose
     rows the store holds under `pair` (`_EditReader`); the result whose refusal stops
     the edit before any write; or None when the select needs rows that went unread
     (`rows_unread`), for the caller to write as drafted. `periods_moved` says the frame
-    may not hold the periods the stored card states (`_written_edit`). A refused rule
+    may not hold the periods the stored card states, and `dated` the period the drafted
+    title states (`_written_edit`). A refused rule
     reads `_refusal_sentence`'s words when `worded` holds for it, or for any rule when
     `worded` is None. Otherwise, on a card change, it reads its code's sentence, the
     cause alone for a code whose sentence advises asking again
@@ -959,7 +984,10 @@ async def _decided_on(
         write_deadline_s=write_deadline_s,
     )
     facts = ChartFacts(
-        rolls=bool(view.get("rolling")), reads_kinds=kinds_known(pair, view), follows_plan=True
+        rolls=bool(view.get("rolling")),
+        reads_kinds=kinds_known(pair, view),
+        follows_plan=True,
+        titles_periods=True,
     )
     try:
         with frame_reads_once(), lookups_for_call():
@@ -1013,6 +1041,7 @@ async def _decided_on(
         frame_ref=frame_ref,
         record=record,
         periods_moved=periods_moved,
+        dated=dated,
         view=view,
     )
     sentences = []
@@ -1162,6 +1191,11 @@ async def redrawn(
         record=record,
         periods_moved=change_moved,
         worded=_change_sentence,
+        dated=(
+            span_words(move.change.start_year, move.change.end_year)
+            if isinstance(move, ChangeMove) and isinstance(move.change, WindowChange)
+            else None
+        ),
     )
     if isinstance(decided, EditDecided) and unheld:
         return replace(decided, sentence=" ".join(filter(None, (decided.sentence, unheld))))

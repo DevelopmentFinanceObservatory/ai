@@ -1422,12 +1422,14 @@ def _share_words(requirement: ShareOfRequirement, plan: Plan) -> str:
     denominator = plan.requirement(requirement.denominator.input_id)
     if requirement.axis is not None:
         narrowing = narrowing_step(denominator, plan)
+        divisor = measure_of(denominator, plan)
         scope_text = denominator_scope_phrase(
             requirement.denominator_scope,
-            measure=measure_of(denominator, plan),
+            measure=divisor,
             step=_label(denominator, plan),
             narrowed_by=None if narrowing is None else _label(narrowing, plan),
             entity=requirement.denominator.entity,
+            own="total" if divisor == measure else divisor,
         )
         return f"Share of {measure}{_per_axis(requirement)}, {scope_text}."
     divisor = measure_of(denominator, plan)

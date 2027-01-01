@@ -84,12 +84,12 @@ class AskedOutput(BaseModel):
     across_years: bool = Field(
         default=False,
         description=(
-            "true when the user asked for this output as one figure, or one ranking, taken "
-            'across several years: a total, an average, a peak or a low over them ("the '
-            'total between 2015 and 2022", "in total, over all years", "the year aid '
-            'peaked"). It permits the plan to combine the years and requires nothing. Leave '
-            "it false for a change, growth or drop between two years, even beside each year's "
-            "figure, for a figure for each year and for one year, and for a total or a "
+            "true when the user asked for this output as one figure, or one ranking, that "
+            'adds up or averages several years ("the total between 2015 and 2022", "in '
+            'total, over all years"). It permits the plan to combine the years and requires '
+            "nothing. Leave it false for the year a figure was highest or lowest, which its "
+            "yearly figures show, for a change, growth or drop between two years, even beside "
+            "each year's figure, for a figure for each year and for one year, and for a total or a "
             "ranking when the user named no years: the years a source holds are not a span "
             "the user asked for"
         ),

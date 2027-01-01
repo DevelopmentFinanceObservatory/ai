@@ -65,7 +65,8 @@ class ShareChecks(BuildBase):
         """Report `SHARE_PART_OUTSIDE_WHOLE` for a share whose denominator shows it
         does not hold a party its numerator keeps.
 
-        A share is a part over its whole, so on each donor or recipient side
+        A share is a part over its whole, or a percentage of another measure, as aid of GDP,
+        whose places are no donor or recipient column. On each donor or recipient side
         (`harness.plan.search.groups.WHOLE_COLUMNS`) the denominator holds every party the
         numerator keeps there, by `harness.plan.search.groups.parties_outside`, read against
         every source the denominator rests on together. Each operand keeps the

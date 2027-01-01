@@ -49,7 +49,7 @@ named parties "together" or "combined", total them first with by=none
   that side, it lists the others; use it, not a total minus another
 top_n(of, by, n=10, how=largest, per_period?, last?, from?, to?): n=0 keeps the whole ranking
 share_of_total(of, over): the read's share of the whole of one side
-share_of(of, per, how, over: side|none): how=share when of is part of per, a percentage; ratio for two measures
+share_of(of, per, how, over: side|none): how=share for a percentage of per; ratio for of per unit of per
 change_over(of, from?, to?, change=relative)
 compare(of, with, how=difference): difference or sum of two results
 join(of, with): two measures

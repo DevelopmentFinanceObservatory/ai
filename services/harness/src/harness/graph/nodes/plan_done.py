@@ -54,7 +54,13 @@ from harness.plan.state.slot import SessionState
 from harness.turn.executor import Executor
 from harness.turn.node import Next, Node, NodeCtx
 from harness.turn.price_gate import plan_money
-from harness.turn.slots.frames import PlanStepRef, frame_id_for, plan_step_ref, register_frames
+from harness.turn.slots.frames import (
+    PlanStepRef,
+    frame_id_for,
+    plan_step_ref,
+    register_frames,
+    variables_numbered,
+)
 from harness.turn.slots.keys import (
     ORCHESTRATOR_AMENDMENTS_SLOT,
     ORCHESTRATOR_CALLS_SLOT,
@@ -921,6 +927,8 @@ class HandBack:
     reads: list[bool] = field(default_factory=list)
     wholes: dict[str, str] = field(default_factory=dict)
     left_out: dict[str, str] = field(default_factory=dict)
+    # Frame id -> its variables by the names its view gives them (`variables_numbered`).
+    held_values: dict[str, dict[str, str]] = field(default_factory=dict)
     # Frame id -> the plan step that gave it, None for a frame two steps gave
     # or one described with no step. A card drawn on it names no step.
     plan_steps: dict[str, PlanStepRef | None] = field(default_factory=dict)
@@ -967,8 +975,10 @@ class HandBack:
         view = await self.executor(tool="describe_frame", args={"frame_ref": ref})
         self.reads.append(frame_read(view))
         if view.get("outcome") == "ok":
-            self.described.append((ref, view.get("view") or {}, store_ref))
+            numbered, variables = variables_numbered(view.get("view") or {})
+            self.described.append((ref, numbered, store_ref))
             frame_id = frame_id_for(ref)
+            self.held_values[frame_id] = variables
             if whole is not None:
                 self.wholes[frame_id] = whole
             if left_out is not None:
@@ -997,6 +1007,7 @@ class HandBack:
                 self.described,
                 wholes=self.wholes,
                 left_out=self.left_out,
+                held_values=self.held_values,
                 changes={
                     frame_id: self.step_frames[step]
                     for frame_id, step in self.change_steps.items()

@@ -158,6 +158,9 @@ class _Turn:
 
 @pytest.fixture(autouse=True)
 async def _segment(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[None]:
+    # FastMCP draws a failed tool's traceback on the event loop, which can hold it for longer
+    # than a wait here allows. `caplog` still records the failure.
+    monkeypatch.setattr(logging.getLogger("fastmcp"), "handlers", [])
     tokens = [
         (current_conversation_id, current_conversation_id.set("principal/conversation")),
         (current_early_loads, current_early_loads.set(None)),

@@ -58,6 +58,7 @@ from harness.turn.slots.frames import (
     frame_id_for,
     named_as,
     register_frames,
+    variables_numbered,
 )
 from harness.turn.slots.keys import (
     CONVERSATION_IDS_SLOT,
@@ -267,21 +268,6 @@ def _copies_named(value: Any, copies: Mapping[str, str]) -> Any:
     for copied, origin in copies.items():
         value = named_as(value, copied, origin)
     return value
-
-
-def _held_values(view: Mapping[str, Any], shown: Mapping[str, Any]) -> dict[str, str]:
-    """Each dimension value of `view`, a frame's as described, that `shown`, the view the
-    model reads, names by another dataset (`named_as`): the value shown, and the value
-    the frame's rows hold. A summed indicator is one, a value naming its dataset."""
-    return {
-        str(named): str(held)
-        for before, after in zip(
-            view.get("dimensions") or (), shown.get("dimensions") or (), strict=True
-        )
-        if isinstance(before, Mapping)
-        for held, named in zip(before.get("values") or (), after.get("values") or (), strict=True)
-        if named != held
-    }
 
 
 def _unresolved_refusal(
@@ -845,13 +831,13 @@ def build_fetch(ctx: ToolContext) -> FunctionType:
         for ref, store_ref in stated_frames(data):
             view = await executor(tool="describe_frame", args={"frame_ref": ref})
             if view.get("outcome") == "ok":
-                # The view the turn keeps names the part the model fetched,
+                # The view the turn keeps names each variable by number, and the part fetched,
                 # as the result does (`fetch`).
-                as_held = view.get("view") or {}
-                shown = _copies_named(as_held, copies)
+                numbered, variables = variables_numbered(view.get("view") or {})
+                shown = _copies_named(numbered, copies)
                 shown = named_as(shown, named, spec_id) if named else shown
                 described.append((ref, shown, store_ref))
-                held_values[frame_id_for(ref)] = _held_values(as_held, shown)
+                held_values[frame_id_for(ref)] = variables
             else:
                 unavailable.append((view.get("refusal") or {}).get("message") or "not described")
         found: dict[str, Any] = {
@@ -920,8 +906,8 @@ def build_fetch(ctx: ToolContext) -> FunctionType:
         it gave them. The code `capability_unavailable` means this deployment
         cannot do what the call asked; `empty_result` means the data holds no
         observations for the places and period asked; `unit_not_served` means
-        the data is served in one unit in this conversation and could not be
-        fetched in it under this edit; `choice_is_the_users` means the user has
+        this conversation keeps the data in one unit, and the edit names another
+        or the data could not be fetched in it, as the reason says; `choice_is_the_users` means the user has
         to say which of the `candidates` they mean. A fetch of the same data
         as an earlier fetch this turn returns that fetch's result, with
         `same_data_as` naming its spec_id.

@@ -29,7 +29,6 @@ from harness.cards.charts.binding import (
     period_days,
 )
 from harness.cards.charts.cuts import (
-    NO_RECORD,
     TITLE_CHARS,
     CardRecord,
     Cut,
@@ -107,6 +106,7 @@ from harness.turn.slots.frames import (
     frame_as_held,
     frame_plan_ref,
     frame_store_ref,
+    select_as_held,
     value_as_held,
 )
 from harness.turn.slots.keys import ORCHESTRATOR_CHARTED_SLOT, ORCHESTRATOR_FRAMES_SLOT
@@ -130,9 +130,8 @@ _CANVAS_SERIES_KEY = "orchestrator:canvas_series"
 _CANVAS_SERIES_SLOT: Final[Slot[Mapping[str, Any]]] = Slot(_CANVAS_SERIES_KEY, load=view_of_dict)
 # The cards `make_charts` drew this turn that are still on the canvas:
 # {"turn", "drawn"}, `drawn` mapping `_card_identity` to the card's
-# {"component_id", "revision"}, the revision it was drawn as; a card cut to
-# some of its members, drawn in an order its call stated, or whose values leave members
-# out also holds "record", its `CardRecord`, and a card the harness could not read back
+# {"component_id", "revision", "record"}, the revision it was drawn as and
+# its `CardRecord`; a card the harness could not read back
 # holds "unreadable": True and is not on the canvas.
 # `remove_cards` drops the cards it takes off.
 _DRAWN_CARDS_KEY = "orchestrator:drawn_cards"
@@ -165,8 +164,7 @@ def left_out_cards(state: Mapping[str, Any]) -> dict[str, str]:
 
 
 def card_records(state: Mapping[str, Any] | SessionState) -> dict[str, CardRecord]:
-    """The record of each card `make_charts` drew cut, in an order its call stated, or on
-    values that leave members out (`_DRAWN_CARDS_KEY`), by component id. The years of a card
+    """The record of each card `make_charts` drew (`_DRAWN_CARDS_KEY`), by component id. The years of a card
     whose record states a cut (`CardRecord.title`) cannot change."""
     held = _DRAWN_CARDS_SLOT.read(state)
     return {
@@ -552,13 +550,16 @@ def _chart_request(
 
 def _chart_facts(frame: Mapping[str, Any]) -> ChartFacts:
     """What the registered `frame` states of itself: whether its view says it
-    rolls, that its charts follow its plan's ranking, and whether its members' kinds can
+    rolls, that its charts follow its plan's ranking and state their periods, and whether its members' kinds can
     be read where no mint record says
     (`harness.cards.charts.rows.kinds_known`); else `decide` asks for that when a rule needs
     it (`_FrameReader.reads_kinds`)."""
     reads = True if names_no_record(frame) else kinds_known(frame["ref"], frame["view"])
     return ChartFacts(
-        rolls=bool(frame["view"].get("rolling")), reads_kinds=reads, follows_plan=True
+        rolls=bool(frame["view"].get("rolling")),
+        reads_kinds=reads,
+        follows_plan=True,
+        titles_periods=True,
     )
 
 
@@ -623,6 +624,11 @@ def _turn_time_spent() -> ChartRefusal:
     return ChartRefusal(refusal=refusal, rule="turn_time_spent")
 
 
+# The longest a chart waits for rows that only word its title: a frame just fetched is held
+# locally, and one that is not is titled by the periods its view covers.
+_TITLE_READ_S = 5.0
+
+
 @dataclass(frozen=True, kw_only=True)
 class _FrameReader:
     """Studio's reads of a chart's frame for `decide_with_reads`: its stored rows
@@ -637,7 +643,20 @@ class _FrameReader:
     executor: Executor
 
     async def rows(self, query: PlacementQuery) -> PlacementFacts | None:
-        facts = await placement_facts(frame_store_ref(self.frame), query)
+        read = placement_facts(frame_store_ref(self.frame), query)
+        if not query.title_only:
+            facts = await read
+        else:
+            left = turn_time_left()
+            try:
+                facts = await within(
+                    read, _TITLE_READ_S if left is None else min(_TITLE_READ_S, left)
+                )
+            except Exception:
+                logger.warning(
+                    "make_charts: %s went unread for its title", self.frame["ref"], exc_info=True
+                )
+                return None
         return None if isinstance(facts, FrameUnread) else facts
 
     async def kinds(self) -> Mapping[str, Mapping[str, str]] | None:
@@ -1202,6 +1221,7 @@ def build_charts(ctx: ToolContext) -> tuple[FunctionType, FunctionType]:
             landed = True
             record = CardRecord(
                 title=stated,
+                period=period or "",
                 chosen_order=chosen if intent.get("order") else None,
                 left_out=left_out,
             )
@@ -1222,7 +1242,7 @@ def build_charts(ctx: ToolContext) -> tuple[FunctionType, FunctionType]:
                 {
                     "component_id": component["component_id"],
                     "revision": component["revision"],
-                    **({} if record == NO_RECORD else {"record": record.as_json()}),
+                    "record": record.as_json(),
                 },
             )
             return entry, False
@@ -1251,7 +1271,7 @@ def build_charts(ctx: ToolContext) -> tuple[FunctionType, FunctionType]:
                 chart = chart.model_copy(
                     update={"state_values_for": value_as_held(chart.state_values_for, frame)}
                 )
-                frame = frame_as_held(frame)
+                named, frame = frame, frame_as_held(frame)
                 # A title the model copied from a card already cut loses its
                 # period and cut, and one copied from a card of shares, or of a total
                 # leaving someone out, everything from that clause on, its period
@@ -1278,7 +1298,7 @@ def build_charts(ctx: ToolContext) -> tuple[FunctionType, FunctionType]:
                 if (unfit := _period_refusal(chart, frame["view"])) is not None:
                     drawn.append(_not_drawn(chart, unfit, code=HarnessCode.TOOL_ARGUMENTS_INVALID))
                     continue
-                own = select = value_as_held(select, frame)
+                own = select = select_as_held(select, frame["view"], named)
                 request = _chart_request(chart, own, latest_years=frame.get("latest_years"))
                 try:
                     decided = await _decided(chart, request, frame, call.state, executor)
@@ -1325,7 +1345,9 @@ def build_charts(ctx: ToolContext) -> tuple[FunctionType, FunctionType]:
     async def make_charts(charts: list[Chart], call: OrchestratorCall) -> dict[str, Any]:
         """Draw charts on the user's canvas.
 
-        Returns for each chart drawn what it holds and its reply_figures, or
+        Returns for each chart drawn what it holds, its reply_figures and `extremes` (the
+        highest, lowest, largest rise and largest fall of its one series, or of each named
+        in state_values_for), or
         why it could not be drawn and, when the platform names them, the
         values it would accept. A chart refused for a select written in place
         of yours (a cut to the members that rank first or the select

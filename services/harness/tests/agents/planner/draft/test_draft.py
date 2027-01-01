@@ -121,7 +121,7 @@ from harness.pipeline.translation.referral import ENTITY_CHOICE_REPAIR, Referral
 from harness.plan.checks.references import AnswerMode, AskRoleDroppedError
 from harness.plan.model.asks import AskBreakdown
 from harness.plan.model.decisions import DecisionDraft, settle_decisions
-from harness.plan.model.plan import Plan, roles_not_kept, unstated_result_scopes
+from harness.plan.model.plan import Plan, frame_shapes, roles_not_kept, unstated_result_scopes
 from harness.plan.model.requirements import (
     AggregateRequirement,
     AskAnswer,
@@ -154,6 +154,7 @@ from harness.plan.terms.records import (
     Period,
     Reduction,
     entity_pick,
+    key_phrases,
 )
 from harness.plan.terms.workflow import (
     LeftOutNode,
@@ -3311,7 +3312,7 @@ def test_a_narrowed_side_drops_or_is_inexpressible(
     )
     readings = Readings(question="q", asks=(Ask(text="share"),))
     if steps is None:
-        with pytest.raises(InexpressibleError, match="another plan: share "):
+        with pytest.raises(InexpressibleError, match="shares_not_summed"):
             project(proposal, readings)
         return
     assert [step.id for step in project(proposal, readings).steps] == steps
@@ -4310,34 +4311,8 @@ _TWO_PLACES = (Party(name="Kenya"), Party(name="Ethiopia"))
             "donor",
             None,
         ),
-        # The two sides hold other parties, as read or as filtered.
-        (
-            (_US, _KENYA, _ETHIOPIA),
-            (_KENYA, _ETHIOPIA, _GHANA),
-            [],
-            ("part", "all"),
-            "donor",
-            None,
-        ),
-        (
-            (_US, _KENYA, _ETHIOPIA),
-            (_KENYA, _ETHIOPIA),
-            [{"id": "kept", "op": "filter", "of": "all", "keep": ["Kenya"]}],
-            ("part", "kept"),
-            "donor",
-            None,
-        ),
         # The ask lists each recipient, one among them.
         ((_US, _KENYA), (_KENYA,), [], ("part", "all"), "donor", ("recipient", "pooled")),
-        # An average is no whole a share can be of.
-        (
-            (_US, _KENYA, _ETHIOPIA),
-            (_KENYA, _ETHIOPIA),
-            [{"id": "mean", "op": "aggregate", "of": "all", "by": "recipient", "how": "mean"}],
-            ("part", "mean"),
-            "donor",
-            None,
-        ),
         # The share totals its denominator across the side both name.
         ((_US, _KENYA, _ETHIOPIA), (_KENYA, _ETHIOPIA), [], ("part", "all"), "recipient", None),
         # Two sides both name: one share for each pair.
@@ -4354,22 +4329,17 @@ _TWO_PLACES = (Party(name="Kenya"), Party(name="Ethiopia"))
         # One total of the group is one figure.
         ((_US, _AFRICA), (_AFRICA,), [], ("part", "all"), "donor", ("recipient", "pooled")),
         ((_US, _AFRICANS), (_AFRICA,), [], ("part", "all"), "donor", ("recipient", "pooled")),
-        ((_US, _AFRICANS), (_ASIANS,), [], ("part", "all"), "donor", None),
     ],
     ids=[
         "same-parties",
         "denominator-totalled",
         "numerator-totalled",
-        "other-parties",
-        "filtered-to-one",
         "one-party",
-        "of-an-average",
         "totalled-across-it",
         "two-sides",
         "same-group-by-member",
         "group-as-one-total",
         "group-by-member-on-one-side",
-        "other-groups",
     ],
 )
 def test_a_share_is_keyed_by_every_side_its_part_holds_apart(
@@ -4381,8 +4351,8 @@ def test_a_share_is_keyed_by_every_side_its_part_holds_apart(
     key: tuple[str | list[str], str] | None,
 ) -> None:
     """A share answers each party on every side its part holds several of or the ask lists:
-    over its own whole where the two inputs hold the same ones, over the one figure of a whole
-    that is one, and is one share where they hold others."""
+    over its own whole where the two inputs hold the same ones, and over the one figure of a
+    whole that is one."""
     readings = Readings(
         question="q",
         asks=(Ask(text="share", by=("recipient",)),),
@@ -4583,14 +4553,6 @@ _SHARE_CHANGE |= {"ask": [0]}
             None,
         ),
         (
-            [*_BY_RECIPIENT, _EACH_SHARE, _SHARE_CHANGE],
-            _ASIANS,
-            ("recipient",),
-            "share",
-            "do not hold the same recipient parties",
-            None,
-        ),
-        (
             [
                 {"id": "total", "op": "aggregate", "of": "part"},
                 {"id": "change", "op": "change_over", "of": "total", "ask": [0]},
@@ -4651,7 +4613,6 @@ _SHARE_CHANGE |= {"ask": [0]}
     ],
     ids=[
         "averaged",
-        "other-parties",
         "total-by-none",
         "total-by-none-of-an-open-side",
         "open-side",
@@ -5053,6 +5014,9 @@ def _place_readings(*, oda_across: tuple[str, ...] = ("donor",)) -> Readings:
     )
 
 
+_ODA_BY_DONOR = {"id": "each", "op": "aggregate", "of": "oda", "by": "donor"}
+
+
 def _requirement(proposal: Proposal, kind: str) -> dict[str, Any]:
     (found,) = (r for r in proposal.evidence_requirements if r["kind"] == kind)
     return found
@@ -5084,12 +5048,18 @@ def _requirement(proposal: Proposal, kind: str) -> dict[str, Any]:
             "share_of",
             {"axis": "country", "denominator_scope": "pooled"},
         ),
-        # Each donor's ODA over each country's GDP.
+        # Each donor's ODA over its own GDP, the total by donor saying whose figure divides it.
         (
-            [_GDP],
-            {"id": "part", "op": "share_of", "of": "oda", "per": "gdp", "how": "ratio"},
+            [_GDP, _ODA_BY_DONOR],
+            {"id": "part", "op": "share_of", "of": "each", "per": "gdp", "how": "ratio"},
             "quotient_of",
             {"axis": "donor", "denominator_axis": "country"},
+        ),
+        (
+            [_GDP, _ODA_BY_DONOR],
+            {"id": "part", "op": "share_of", "of": "each", "per": "gdp", "how": "share"},
+            "share_of",
+            {"axis": "donor", "denominator_scope": "per_axis", "denominator_axis": "country"},
         ),
         (
             [_GDP, _GDP_2],
@@ -5116,6 +5086,7 @@ def _requirement(proposal: Proposal, kind: str) -> dict[str, Any]:
         "share-one-read",
         "share-of-its-top-n",
         "donor-over-country",
+        "donor-as-percentage-of-country",
         "country-over-country",
         "quotient-over-one-figure",
         "share-of-one-figure",
@@ -5126,8 +5097,8 @@ def test_a_step_over_every_country_answers_per_member(
 ) -> None:
     """A share or quotient whose numerator reads every country, or whose denominator
     does, answers member by member: on the numerator's side, matched to the
-    denominator's or over its one figure. A share over every member's total states
-    that total as the card's choice. Admission takes each plan."""
+    denominator's or over its one figure. A share over one total states no choice where its
+    denominator holds no figure of each member's own. Admission takes each plan."""
     draft = Draft.model_validate({"steps": [_ODA, *before, {**step, "ask": [0]}]})
 
     proposal = lower(draft, _place_readings())
@@ -5135,15 +5106,12 @@ def test_a_step_over_every_country_answers_per_member(
     found = _requirement(proposal, kind)
     keyed = ("axis", "denominator_axis", "denominator_scope")
     assert {field: found[field] for field in keyed if field in found} == keys
-    if keys.get("denominator_scope") == "pooled":
-        (decision,) = proposal.decisions
-        assert found["decision_ids"] == [decision["slot"]]
-        assert decision["chosen"] == "pooled"
+    assert not proposal.decisions
     _admitted(proposal, "q")
 
 
 @pytest.mark.parametrize(
-    ("before", "step", "oda_across", "ratio"),
+    ("before", "step", "oda_across"),
     [
         # Two reads of every country cannot be paired member by member, and their
         # totals answer another question.
@@ -5151,38 +5119,21 @@ def test_a_step_over_every_country_answers_per_member(
             [_GDP, _GDP_2],
             {"id": "gap", "op": "compare", "of": "gdp", "with": "gdp_2", "how": "difference"},
             ("donor",),
-            False,
-        ),
-        # A part is a share of a whole on its own side; a ratio divides member by member.
-        (
-            [_GDP],
-            {"id": "part", "op": "share_of", "of": "oda", "per": "gdp", "how": "share"},
-            ("donor",),
-            True,
-        ),
-        # A numerator open on two sides names no one side to answer on.
-        (
-            [_GDP],
-            {"id": "part", "op": "share_of", "of": "oda", "per": "gdp", "how": "ratio"},
-            ("donor", "recipient"),
-            False,
         ),
         # A quotient divides by each member of the place side, never of a flow side.
         (
             [_GDP],
             {"id": "part", "op": "share_of", "of": "gdp", "per": "oda", "how": "ratio"},
             ("donor",),
-            False,
         ),
     ],
-    ids=["compare-two-reads", "share-of-another-side", "two-open-sides", "country-over-donor"],
+    ids=["compare-two-reads", "country-over-donor"],
 )
 def test_a_step_over_every_country_it_cannot_key_is_a_problem_with_no_fix(
-    before: list[dict[str, Any]], step: dict[str, Any], oda_across: tuple[str, ...], ratio: bool
+    before: list[dict[str, Any]], step: dict[str, Any], oda_across: tuple[str, ...]
 ) -> None:
     """A two-sided step over every country that cannot answer per member is refused
-    with no fix: totalling its sides would answer another question. A share a ratio
-    answers member by member names that ratio."""
+    with no fix: totalling its sides would answer another question."""
     draft = Draft.model_validate({"steps": [_ODA, *before, {**step, "ask": [0]}]})
 
     with pytest.raises(DraftError) as raised:
@@ -5190,7 +5141,6 @@ def test_a_step_over_every_country_it_cannot_key_is_a_problem_with_no_fix(
 
     (found,) = raised.value.problems
     assert (found.step, found.code, found.fix) == (step["id"], "side_read_whole", ())
-    assert ("how=ratio" in found.say) is ratio
 
 
 def test_a_total_of_every_country_over_one_figure_stays_one_figure() -> None:
@@ -6236,6 +6186,57 @@ def test_a_division_keeps_the_sides_asked_for_whatever_its_years(
     assert again.evidence_requirements == lowered.evidence_requirements
 
 
+@pytest.mark.parametrize("window", [(2015, 2022), (2022, 2022)], ids=["years", "one-year"])
+@pytest.mark.parametrize("how", ["share", "ratio"])
+@pytest.mark.parametrize(
+    ("part", "whole", "key"),
+    [
+        ((_US, _KENYA), _TWO_PLACES[:1], ()),
+        ((_US, _UK, _KENYA), _TWO_PLACES[:1], (("donor", None),)),
+        ((_US, _KENYA, _ETHIOPIA), _TWO_PLACES, (("recipient", "country"),)),
+        (
+            (_US, _KENYA, _ETHIOPIA),
+            (*_TWO_PLACES, Party(name="Ghana")),
+            (("recipient", "country"),),
+        ),
+        (_TWO_PLACES, _TWO_PLACES, (("country", "country"),)),
+    ],
+    ids=["one-donor", "two-donors", "two-recipients", "of-three-countries", "of-the-same-places"],
+)
+def test_a_percentage_of_another_measure_pairs_its_parties_as_a_ratio_does(
+    part: tuple[Party, ...],
+    whole: tuple[Party, ...],
+    key: tuple[tuple[str, str | None], ...],
+    how: str,
+    window: tuple[int, int],
+) -> None:
+    """Aid as a percentage of GDP and aid per dollar of it differ in unit alone: each party
+    over its own GDP, whoever else the GDP is read for."""
+    named = _named_sides(part, whole)
+    readings = dataclasses.replace(
+        named,
+        asks=(Ask(text="share"),),
+        readings={
+            spec: dataclasses.replace(reading, window=window)
+            for spec, reading in named.readings.items()
+        },
+    )
+    draft = _share_draft({"op": "share_of", "how": how}, per=True, totalled=(), over={})
+
+    proposal = lower(draft, readings)
+
+    made = proposal.evidence_requirements[-1]
+    axes = [key_phrases(made.get(name)) for name in ("axis", "denominator_axis")]
+    if how == "share" and key and key[0][1] is not None:
+        assert made["denominator_scope"] == "per_axis"
+        axes[1] = axes[1] or axes[0]
+    assert made["kind"] == ("share_of" if how == "share" else "quotient_of")
+    assert axes == [tuple(s for s, _ in key), tuple(o for _, o in key if o is not None)]
+    _admitted(proposal, "q")
+    again = lower(project(proposal, readings), readings)
+    assert again.evidence_requirements == proposal.evidence_requirements
+
+
 _ONLY_US = {"id": "us", "op": "filter", "of": "part", "keep": ["United States"], "by": "donor"}
 _DIVIDED = {"id": "share", "op": "share_of", "of": "part", "per": "all", "how": "ratio"}
 _OF_ALL_DONORS = {"id": "share", "op": "share_of_total", "of": "part", "over": "donor"}
@@ -6263,6 +6264,13 @@ _TOP_SHARE = {"id": "top", "op": "top_n", "of": "share", "by": "recipient", "n":
         (
             [_DIVIDED | {"how": "share"}],
             (_US, _KENYA),
+            _TWO_PLACES,
+            ("recipient",),
+            ("recipient", "per_axis", "country"),
+        ),
+        (
+            [_DIVIDED | {"how": "share", "over": "donor"}],
+            (_US, _KENYA),
             (_US, _UK, _KENYA),
             ("donor",),
             ("donor", "pooled", None),
@@ -6280,6 +6288,7 @@ _TOP_SHARE = {"id": "top", "op": "top_n", "of": "share", "by": "recipient", "n":
         "of-its-own-read",
         "one-donor-of-every-donor",
         "one-of-the-whole-s-parties",
+        "one-of-the-whole-s-parties-as-percentage",
         "one-of-the-donors-added-up",
         "one-donor-ranked",
         "two-donors-ranked",
@@ -6358,6 +6367,542 @@ def test_a_division_that_would_mix_totals_is_refused_on_its_own_step(
     assert ("share", "shares_not_summed") in [(p.step, p.code) for p in raised.value.problems]
 
 
+_HEALTH_LABEL, _AID_LABEL, _GDP_LABEL, _DEBT_LABEL = (
+    "gross disbursements (health, official development assistance)",
+    "gross disbursements (official development assistance)",
+    "Nominal gross domestic product",
+    "External debt stocks, total",
+)
+_FLOW = {"measure": "amount", "population_type": "FinancialFlow", "stat_type": "measuredValue"}
+# The shape of the definition each label's reads are served by, as `/v2` states it.
+_SHAPES: dict[str, dict[str, Any]] = {
+    _HEALTH_LABEL: _FLOW
+    | {"slots": {"crsPurpose": "CRSPurposeCode120", "financialFlowType": "Disbursement"}},
+    _AID_LABEL: _FLOW
+    | {"slots": {"dac2aAidType": "DAC2aAidType206", "financialFlowType": "Disbursement"}},
+    _GDP_LABEL: _FLOW
+    | {"measurement_qualifier": "Nominal", "population_type": "EconomicActivity"}
+    | {"slots": {"activitySource": "GrossDomesticProduction"}},
+    _DEBT_LABEL: _FLOW | {"population_type": "Debt"},
+}
+# The nodes each party is read at, a group read by member at its members'.
+_NODES = {
+    "United States": ("country/USA",),
+    "United Kingdom": ("country/GBR",),
+    "France": ("country/FRA",),
+    "Kenya": ("country/KEN",),
+    "Ethiopia": ("country/ETH",),
+    "Uganda": ("country/UGA",),
+    "Ghana": ("country/GHA",),
+    "World": ("Earth",),
+    "Africa": ("country/ETH", "country/KEN", "country/UGA"),
+    "DAC": ("country/FRA", "country/GBR", "country/USA"),
+}
+# A side as a definition names it, and as a source's entities do, by a draft's word for it.
+_ROLES = {"donor": "provider", "recipient": "recipient", "country": "place"}
+_COLUMNS = {"donor": "origin", "recipient": "destination", "country": "observationAbout"}
+_FRENCH = Party(name="France", role="donor")
+_PLACES = tuple(Party(name=name) for name in ("Kenya", "Ethiopia", "Uganda"))
+_PER_RECIPIENT = (("recipient", "country"),)
+
+
+def _source(label: str, parties: tuple[Party, ...], opened: tuple[str, ...]) -> SelectedSource:
+    """The source of a read of `label` for `parties`, with the sides `opened` left open."""
+    nodes = [(party.role or "country", node) for party in parties for node in _NODES[party.name]]
+    roles: dict[str, list[str]] = {}
+    for side, node in nodes:
+        roles.setdefault(_ROLES[side], []).append(node)
+    labels = {nodes[0]: name for name, nodes in _NODES.items() if len(nodes) == 1}
+    open_roles = {"open_roles": [_ROLES[side] for side in opened], "party_totals": "left_out"}
+    return SelectedSource.model_construct(
+        measure_label=label,
+        entities=tuple(
+            ResolvedEntity(role=_COLUMNS[side], ref=node, label=labels[node])
+            for side, node in nodes
+        ),
+        identity=identity_v2.made(
+            shape=_SHAPES[label],
+            window={"kind": "range", "from": 2018, "to": 2022},
+            **({"roles": roles} if roles else {}),
+            **(open_roles if opened else {}),
+        ),
+    )
+
+
+def _measured(
+    part: tuple[str, tuple[Party, ...], tuple[str, ...]],
+    whole: tuple[str, tuple[Party, ...], tuple[str, ...]],
+    by: tuple[BreakdownWord, ...] = (),
+) -> Readings:
+    """`_named_sides` with the source and the open sides of each side's measure."""
+    named = _named_sides(part[1], whole[1])
+    return dataclasses.replace(
+        named,
+        asks=(Ask(text="share", by=by),),
+        readings={
+            read["spec"]: dataclasses.replace(
+                named.readings[read["spec"]], across=side[2], source=_source(*side)
+            )
+            for read, side in ((_PART, part), (_ALL, whole))
+        },
+    )
+
+
+@pytest.mark.parametrize("how", ["share", "ratio"])
+@pytest.mark.parametrize(
+    ("part", "whole", "by", "said"),
+    [
+        ((_AID_LABEL, _TWO_OF_US, ()), (_GDP_LABEL, (), ("country",)), (), "filter"),
+        ((_AID_LABEL, _TWO_OF_US, ()), (_GDP_LABEL, (), ("country",)), ("recipient",), "filter"),
+        ((_AID_LABEL, (_US, _AFRICANS), ()), (_GDP_LABEL, (), ("country",)), (), "group"),
+        ((_AID_LABEL, _TWO_OF_US, ()), (_GDP_LABEL, _PLACES[:1], ()), (), "same places"),
+        (
+            (_AID_LABEL, _TWO_OF_US, ()),
+            (_GDP_LABEL, (_PLACES[0], Party(name="Ghana")), ()),
+            (),
+            "same places",
+        ),
+        (
+            (_AID_LABEL, (_US,), ("recipient",)),
+            (_GDP_LABEL, _PLACES[:2], ()),
+            ("recipient",),
+            "same places",
+        ),
+        ((_AID_LABEL, (_KENYA,), ("donor",)), (_GDP_LABEL, (), ("country",)), (), "whose figure"),
+        (
+            (_AID_LABEL, (_KENYA,), ("donor",)),
+            (_GDP_LABEL, (), ("country",)),
+            ("donor",),
+            "whose figure",
+        ),
+        (
+            (_AID_LABEL, (_US, _UK, _KENYA), ()),
+            (_GDP_LABEL, tuple(Party(name=p.name) for p in (_US, _UK, _KENYA)), ()),
+            (),
+            "donor and recipient sides",
+        ),
+    ],
+    ids=[
+        "recipients-over-every-country",
+        "listed-recipients-over-every-country",
+        "group-over-every-country",
+        "recipients-over-one-of-them",
+        "recipients-over-one-of-them-and-another",
+        "every-recipient-over-two-places",
+        "every-donor-over-every-country",
+        "listed-donors-over-every-country",
+        "places-on-both-sides",
+    ],
+)
+def test_a_division_not_sure_whose_figure_divides_is_refused_with_no_total(
+    part: tuple[str, tuple[Party, ...], tuple[str, ...]],
+    whole: tuple[str, tuple[Party, ...], tuple[str, ...]],
+    by: tuple[BreakdownWord, ...],
+    said: str,
+    how: str,
+) -> None:
+    """Two sides pair where one holds the parties of the other. Any other pair is refused, never
+    guessed or pooled, whatever the measures are called, for a share as for a ratio."""
+    draft = Draft.model_validate({"steps": [_PART, _ALL, _DIVIDED | {"how": how, "ask": [0]}]})
+
+    with pytest.raises(DraftError) as raised:
+        lower(draft, _measured(part, whole, by))
+
+    (found,) = raised.value.problems
+    assert (found.step, found.code, found.fix) == ("share", "shares_not_summed", ())
+    assert said in found.say
+
+
+_EVERY = ("country",)
+_KENYAN, _THREE = _PLACES[:1], _PLACES
+_MEMBERS = (Party(name="Africa", members=True),)
+_DAC = (Party(name="DAC", role="donor", members=True),)
+_DONORS = (_US, _UK, _FRENCH)
+
+# What divides each party of the part: `own`, its own figure of the whole; `one`, the whole's one
+# party; `total`, the whole added up; or `None`, which is refused. The first is for a whole that
+# counts what the part does, as GDP over GDP, and the second for another measure, as debt over GDP
+# or a donor's health aid over its aid.
+_DIVIDES: dict[str, tuple[tuple[Party, ...], tuple[Party, ...], str | None, str | None]] = {
+    "one/itself": (_KENYAN, _KENYAN, "own", "own"),
+    "several/one-of-them": (_THREE, _KENYAN, "one", None),
+    "group/one": (_MEMBERS, _KENYAN, "one", None),
+    "every/one": ((), _KENYAN, "one", None),
+    "every/world": ((), (Party(name="World"),), "one", "one"),
+    "one/list": (_KENYAN, _THREE, "total", None),
+    "several/list": (_THREE[:2], _THREE, "total", None),
+    "several/list-of-others": (_THREE[:2], _THREE[1:], None, None),
+    "group/list": (_MEMBERS, _THREE, None, None),
+    "every/list": ((), _THREE, None, None),
+    "one/group": (_KENYAN, _MEMBERS, "total", None),
+    "several/group": (_THREE[:2], _MEMBERS, "total", None),
+    "group/itself": (_MEMBERS, _MEMBERS, "own", "own"),
+    "every/group": ((), _MEMBERS, "total", None),
+    "one/every": (_KENYAN, (), "total", None),
+    "several/every": (_THREE[:2], (), "total", None),
+    "group/every": (_MEMBERS, (), "total", None),
+    "every/every": ((), (), "own", "own"),
+    "donors/one-of-them": (_DONORS, (_US,), "one", None),
+    "donors-group/one": (_DAC, (_US,), "one", None),
+    "several/another": (_THREE[:2], _THREE[2:], "one", "one"),
+    "donor/list": ((_US,), _DONORS, "total", None),
+    "donors/list": (_DONORS[:2], _DONORS, "total", None),
+    "donor/group": ((_US,), _DAC, "total", None),
+    "donors/group": (_DONORS[:2], _DAC, "total", None),
+}
+
+
+@pytest.mark.parametrize("how", ["share", "ratio"])
+@pytest.mark.parametrize("by", [(), ("donor", "country")], ids=["unlisted", "listed"])
+@pytest.mark.parametrize("same", [True, False], ids=["same-measure", "other-measure"])
+@pytest.mark.parametrize("shape", _DIVIDES)
+def test_what_divides_each_party_of_a_part(
+    shape: str, same: bool, by: tuple[BreakdownWord, ...], how: str
+) -> None:
+    """Every shape of two results on one side, for a share as for a ratio. A refusal says what the
+    draft can do, the total first, and a total of every country is its ready fix."""
+    part, whole, *divides = _DIVIDES[shape]
+    expected = divides[0 if same else 1]
+    side = (*part, *whole, Party(name="any"))[0].role or "country"
+    # An ask lists no one country by itself.
+    by = tuple(word for word in by if word == side and part != _KENYAN)
+    counted, other = (_AID_LABEL, _HEALTH_LABEL) if side == "donor" else (_GDP_LABEL, _DEBT_LABEL)
+    readings = _measured(
+        (counted if same else other, part, () if part else _EVERY),
+        (counted, whole, () if whole else _EVERY),
+        by,
+    )
+    steps = [_PART, _ALL, _DIVIDED | {"how": how, "ask": [0]}]
+    if expected is None or (expected == "total" and not whole):
+        with pytest.raises(DraftError) as raised:
+            lower(Draft.model_validate({"steps": steps}), readings)
+        (found,) = raised.value.problems
+        if expected is None:
+            assert (found.code, found.fix) == ("shares_not_summed", ())
+            first = "read both" if len(whole) == 1 and not whole[0].members else "total all first"
+            assert found.say.partition(": ")[2].startswith(first)
+            return
+        fixed = {step["id"] for step in found.fix}
+        steps = [*(step for step in steps if step["id"] not in fixed), *found.fix]
+
+    proposal = lower(Draft.model_validate({"steps": steps}), readings)
+
+    made = proposal.evidence_requirements[-1]
+    apart = len(part) != 1 or bool(by)
+    matched = made.get("denominator_scope") == "per_axis" or "denominator_axis" in made
+    assert key_phrases(made.get("axis")) == ((side,) if apart else ())
+    assert matched is (expected == "own" and apart)
+    _admitted(proposal, "q", by=by)
+
+
+_US_ALONE, _UK_ALONE = ({"id": f"{who}_gdp", "op": "share_of", "of": who} for who in ("us", "uk"))
+
+
+@pytest.mark.parametrize(
+    ("across_years", "reads", "steps", "by", "outcome"),
+    [
+        (False, ("us", "uk", "gdp"), [_US_ALONE, _UK_ALONE], ("donor",), {"us_gdp", "uk_gdp"}),
+        (
+            False,
+            ("us", "uk", "gdp"),
+            [_US_ALONE, _UK_ALONE, {"id": "both", "op": "join", "of": "us_gdp", "with": "uk_gdp"}],
+            ("donor",),
+            {"both"},
+        ),
+        (
+            False,
+            ("aid", "people"),
+            [{"id": "each", "op": "share_of", "of": "aid", "per": "people", "over": "none"}],
+            ("donor", "recipient"),
+            {"each_1", "each_2"},
+        ),
+        (
+            False,
+            ("aid", "people"),
+            [{"id": "each", "op": "share_of", "of": "aid", "per": "people", "over": "donor"}],
+            ("donor", "recipient"),
+            {"each_1", "each_2"},
+        ),
+        (
+            False,
+            ("french",),
+            [{"id": "low", "op": "top_n", "of": "french", "by": "year"}],
+            (),
+            None,
+        ),
+        (
+            True,
+            ("french",),
+            [{"id": "low", "op": "top_n", "of": "french", "by": "period"}],
+            (),
+            None,
+        ),
+        (False, ("gdp",), [{"id": "low", "op": "top_n", "of": "gdp", "by": "year"}], (), None),
+        (
+            False,
+            ("people",),
+            [{"id": "low", "op": "top_n", "of": "people", "by": "year"}],
+            (),
+            None,
+        ),
+        (
+            False,
+            ("africa",),
+            [{"id": "low", "op": "top_n", "of": "africa", "by": "years"}],
+            (),
+            None,
+        ),
+        (
+            False,
+            ("people",),
+            [
+                {"id": "part", "op": "share_of_total", "of": "people", "over": "country"},
+                {"id": "low", "op": "top_n", "of": "part", "by": "Period"},
+            ],
+            (),
+            None,
+        ),
+        (False, ("french",), [], (), {"french"}),
+    ],
+    ids=[
+        "share-per-donor",
+        "shares-joined",
+        "per-person",
+        "per-person-over-donor",
+        "lowest-by-year",
+        "lowest-by-period",
+        "one-country-by-year",
+        "countries-by-year",
+        "group-by-year",
+        "share-by-year",
+        "each-year",
+    ],
+)
+def test_the_drafts_of_recorded_questions(
+    across_years: bool,
+    reads: tuple[str, ...],
+    steps: list[dict[str, Any]],
+    by: tuple[BreakdownWord, ...],
+    outcome: set[str] | None,
+) -> None:
+    """Drafts the planner sent for "US aid and UK aid as a share of Kenya's GDP, by donor", "aid per
+    person from the US and the UK to Kenya and Ethiopia" and "in which year was French aid to Kenya
+    lowest": each is admitted as sent, or is told to answer with each year's figure."""
+    held = {
+        "us": (_US, _KENYA),
+        "uk": (_UK, _KENYA),
+        "gdp": (Party(name="Kenya"),),
+        "aid": (_US, _UK, _KENYA, _ETHIOPIA),
+        "people": (Party(name="Kenya"), Party(name="Ethiopia")),
+        "africa": (Party(name="Africa", members=True),),
+        "french": (Party(name="France", role="donor"), _KENYA),
+    }
+    specs = {name: f"spec_{number:032x}" for number, name in enumerate(held)}
+    window = (2010, 2022) if len(reads) == 1 else (2022, 2022)
+    readings = Readings(
+        question="q",
+        asks=(Ask(text="q", across_years=across_years, by=by),),
+        readings={
+            specs[name]: Reading(spec_id=specs[name], text=name, window=window, parties=held[name])
+            for name in reads
+        },
+    )
+    sent: list[dict[str, Any]] = [
+        {"id": name, "op": "read", "spec": specs[name]} for name in reads
+    ] + [
+        step | ({"how": "ratio", "per": "gdp"} | step if step["op"] == "share_of" else {})
+        for step in steps
+    ]
+    answering = [
+        step for step in sent if not any(step["id"] in s.values() for s in sent if s != step)
+    ]
+    for step in answering:
+        step["ask"] = [0]
+    draft = Draft.model_validate({"steps": sent})
+
+    if outcome is None:
+        with pytest.raises(DraftError) as raised:
+            lower(draft, readings)
+        (found,) = raised.value.problems
+        assert (found.step, found.field, found.code) == ("low", "by", "bad_value")
+        assert f"give {steps[-1]['of']} its ask" in found.say
+        return
+    proposal = lower(draft, readings)
+    [answered] = proposal.answered
+    assert set(answered["outputs"]) == outcome
+    _admitted(proposal, "q", by=by)
+
+
+@pytest.mark.parametrize("how", ["share", "ratio"])
+@pytest.mark.parametrize(
+    ("part", "across", "said", "steps", "key"),
+    [
+        (
+            (_US,),
+            ("recipient",),
+            "total part by=recipient for each recipient's own, or filter all to the donor parties",
+            [{"id": "of", "op": "aggregate", "of": "part", "by": "recipient"}],
+            ("recipient", "country"),
+        ),
+        (
+            (_KENYA,),
+            ("donor",),
+            "filter all to the recipient parties of part, or total part by=donor",
+            [
+                {"id": "of", "op": "aggregate", "of": "part"},
+                {"id": "per", "op": "filter", "of": "all", "keep": ["Kenya"], "by": "country"},
+            ],
+            None,
+        ),
+        (
+            _TWO_OF_US,
+            (),
+            "filter all to the recipient parties of part, or filter all to the donor parties",
+            [
+                {"id": "per", "op": "filter", "of": "all", "by": "country"}
+                | {"keep": ["Kenya", "Ethiopia"]}
+            ],
+            ("recipient", "country"),
+        ),
+    ],
+    ids=["every-recipient", "every-donor", "named-on-both-sides"],
+)
+def test_each_way_a_refusal_names_to_say_whose_figure_divides_is_planned(
+    part: tuple[Party, ...],
+    across: tuple[str, ...],
+    said: str,
+    steps: list[dict[str, Any]],
+    key: tuple[str, str] | None,
+    how: str,
+) -> None:
+    """The receiving side comes first, and a draft that follows it is planned at once."""
+    readings = _measured((_AID_LABEL, part, across), (_GDP_LABEL, (), ("country",)))
+    share = _DIVIDED | {"how": how, "ask": [0]}
+    with pytest.raises(DraftError) as raised:
+        lower(Draft.model_validate({"steps": [_PART, _ALL, share]}), readings)
+    (found,) = raised.value.problems
+    assert said in found.say
+
+    share |= {step["id"]: f"new_{step['id']}" for step in steps}
+    steps = [step | {"id": f"new_{step['id']}"} for step in steps]
+    proposal = lower(Draft.model_validate({"steps": [_PART, _ALL, *steps, share]}), readings)
+
+    made = proposal.evidence_requirements[-1]
+    assert (made.get("axis"), made.get("denominator_axis")) == (key or (None, None))
+    _admitted(proposal, "q")
+
+
+@pytest.mark.parametrize("how", ["share", "ratio"])
+@pytest.mark.parametrize(
+    ("steps", "share", "part", "whole", "key"),
+    [
+        (
+            [],
+            {},
+            (_HEALTH_LABEL, (_US, _UK), ()),
+            (_AID_LABEL, (_US, _UK), ()),
+            (("donor", "donor"),),
+        ),
+        (
+            [
+                {"id": "gdps", "op": "filter", "of": "all", "by": "country"}
+                | {"keep": ["Kenya", "Ethiopia"]}
+            ],
+            {"per": "gdps"},
+            (_AID_LABEL, _TWO_OF_US, ()),
+            (_GDP_LABEL, (), ("country",)),
+            _PER_RECIPIENT,
+        ),
+        (
+            [{"id": "each", "op": "aggregate", "of": "part", "by": "donor"}],
+            {"of": "each"},
+            (_AID_LABEL, (_KENYA,), ("donor",)),
+            (_GDP_LABEL, (), ("country",)),
+            (("donor", "country"),),
+        ),
+        (
+            [{"id": "ten", "op": "top_n", "of": "all", "by": "country", "n": 10}],
+            {"per": "ten"},
+            (_AID_LABEL, (), ("recipient",)),
+            (_GDP_LABEL, (), ("country",)),
+            _PER_RECIPIENT,
+        ),
+    ],
+    ids=["of-their-own", "filtered", "totalled-by-donor", "of-the-largest"],
+)
+def test_a_division_the_draft_says_the_pairs_of_is_planned(
+    steps: list[dict[str, Any]],
+    share: dict[str, Any],
+    part: tuple[str, tuple[Party, ...], tuple[str, ...]],
+    whole: tuple[str, tuple[Party, ...], tuple[str, ...]],
+    key: tuple[tuple[str, str], ...],
+    how: str,
+) -> None:
+    divided = _DIVIDED | {"how": how, "ask": [0]} | share
+    readings = _measured(part, whole)
+    if "ten" in [step["id"] for step in steps]:
+        years = dataclasses.replace(readings.readings[_ALL["spec"]], window=(2022, 2022))
+        first = dataclasses.replace(readings.readings[_PART["spec"]], window=(2022, 2022))
+        readings = dataclasses.replace(
+            readings, readings={_ALL["spec"]: years, _PART["spec"]: first}
+        )
+
+    proposal = lower(Draft.model_validate({"steps": [_PART, _ALL, *steps, divided]}), readings)
+
+    made = next(r for r in proposal.evidence_requirements if r["id"] == "share")
+    axes = [key_phrases(made.get(name)) for name in ("axis", "denominator_axis")]
+    assert (axes[0], axes[1] or axes[0]) == (tuple(s for s, _ in key), tuple(o for _, o in key))
+    assert not proposal.decisions
+    shapes = frame_shapes(_admitted(proposal, "q"))
+    assert shapes["share"].limited is (share.get("per") == "ten")
+
+
+@pytest.mark.parametrize("how", ["share", "ratio"])
+def test_the_fix_of_an_open_donor_side_keeps_each_recipient(how: str) -> None:
+    """Aid to two countries, from every donor, over the GDP of those two: the total the refusal
+    offers keeps each recipient apart, whose own GDP divides it."""
+    readings = _measured(
+        (_AID_LABEL, (_KENYA, _ETHIOPIA), ("donor",)), (_GDP_LABEL, _PLACES[:2], ())
+    )
+    steps = [_PART, _ALL, _DIVIDED | {"how": how, "ask": [0]}]
+    with pytest.raises(DraftError) as raised:
+        lower(Draft.model_validate({"steps": steps}), readings)
+    (found,) = raised.value.problems
+    assert found.code == "side_read_whole"
+    fixed = {step["id"]: step for step in found.fix}
+
+    proposal = lower(Draft.model_validate({"steps": [_PART, _ALL, *fixed.values()]}), readings)
+
+    made = proposal.evidence_requirements[-1]
+    assert (made["axis"], made["denominator_axis"]) == ("recipient", "country")
+    _admitted(proposal, "q")
+
+
+@pytest.mark.parametrize(
+    ("part", "whole", "options"),
+    [
+        ((_US, _UK, _KENYA), _PLACES[:1], []),
+        (_TWO_OF_US, (Party(name="United States"),), []),
+        ((_US, _UK), (_US, _UK, _FRENCH), [["pooled", "per_axis"]]),
+    ],
+    ids=["donors-over-one-gdp", "recipients-over-one-gdp", "donors-over-their-total"],
+)
+def test_a_share_of_one_total_offers_its_members_own_figure_only_where_it_holds_one(
+    part: tuple[Party, ...], whole: tuple[Party, ...], options: list[list[str]]
+) -> None:
+    """Each choice the card offers can be planned: a donor has no GDP among one recipient's."""
+    readings = _measured((_HEALTH_LABEL, part, ()), (_AID_LABEL, whole, ()))
+    share = _DIVIDED | {"how": "share", "ask": [0]} | ({"over": "donor"} if options else {})
+
+    for picked in (None, *(options[0] if options else ())):
+        step = share | ({"picked": {"scope": picked}} if picked else {})
+        proposal = lower(Draft.model_validate({"steps": [_PART, _ALL, step]}), readings)
+
+        assert [d["options"] for d in proposal.decisions] == options
+        assert proposal.evidence_requirements[-1]["denominator_scope"] == (picked or "pooled")
+        _admitted(proposal, "q")
+
+
 def test_a_share_totalled_over_an_open_side_is_not_divided_by_each_of_its_members() -> None:
     named = _named_sides((_KENYA,), _TWO_OF_US[1:])
     readings = dataclasses.replace(
@@ -6368,9 +6913,10 @@ def test_a_share_totalled_over_an_open_side_is_not_divided_by_each_of_its_member
             for k, r in named.readings.items()
         },
     )
-    share = _DIVIDED | {"how": "share", "over": "donor", "ask": [0]}
+    total = {"id": "total", "op": "aggregate", "of": "all", "by": "donor"}
+    share = _DIVIDED | {"per": "total", "how": "share", "over": "donor", "ask": [0]}
     with pytest.raises(DraftError) as raised:
-        lower(Draft.model_validate({"steps": [_PART, _ALL, share]}), readings)
+        lower(Draft.model_validate({"steps": [_PART, _ALL, total, share]}), readings)
     assert [(p.step, p.code) for p in raised.value.problems] == [("share", "side_read_whole")]
 
 

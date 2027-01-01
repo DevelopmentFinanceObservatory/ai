@@ -508,6 +508,21 @@ def drawn_period(
     return frame_latest_shared_period(held.frame, select=select, columns=columns, within=within)
 
 
+def drawn_span(
+    held: FrameRows, *, select: dict[str, Any], within: Within | None = None
+) -> tuple[str, str] | None:
+    """The first and the last period inside `within` at which any row of a stored frame
+    that `select` matches holds a value, None when no such row does. Periods of one frame
+    share a grain, so text order is period order (`frame_latest_shared_period`)."""
+    valued = array_kernel("is_valid", held.frame.column(VALUE_COLUMN))
+    rows = array_kernel("indices_nonzero", array_kernel("and", valued, held.frame.matching(select)))
+    periods = held.frame.periods()
+    codes = array_kernel("unique", array_kernel("take", periods.codes, rows)).to_pylist()
+    labels = [str(periods.cells[code]) for code in codes]
+    inside = [label for label in labels if period_inside(label, within)]
+    return (min(inside), max(inside)) if inside else None
+
+
 def series_values(held: FrameRows, *, select: dict[str, Any]) -> dict[str, float]:
     """The value at each period of the one series of a stored frame `select`
     names, for a card drawing one series. Rows with no value are left out.
@@ -753,7 +768,8 @@ class PlacementQuery:
     each typed role's member cells from a kind read, for a cut of a role whose rows carry
     none. `periods` asks for the period a card states of each select it may
     write uncut and draws at one period (`drawn_at_one`): the select placed and
-    the select of a cut that lists every member (`PlacementFacts.periods`).
+    the select of a cut that lists every member (`PlacementFacts.periods`), and for the
+    periods any other chart draws (`PlacementFacts.spans`).
     `window` keeps the cut and those periods to the periods a stated window
     draws. `values` asks, beside each such period, for the values of the one
     series a stat card draws (`PlacementFacts.values`). `compare` is the
@@ -775,7 +791,8 @@ class PlacementQuery:
     the latest, which dfo-apis anchors at the selected series. Each count
     then states the periods it draws (`SeriesCount.periods`, `window_periods`
     over the frame's periods and the select's anchor, `selection_anchor`),
-    which size a table's rows and its cut.
+    which size a table's rows and its cut. `title_only` says the rows only word the periods
+    the card's title states, so it is drawn without them where they are not read.
     """
 
     type: str
@@ -794,6 +811,7 @@ class PlacementQuery:
     table_periods: int | None = None
     kept_window: dict[str, Any] | None = None
     recount: dict[str, Any] | None = None
+    title_only: bool = False
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -813,7 +831,8 @@ class PlacementFacts:
     otherwise; a cut states the period it ranked at. `observed` holds the
     frame's periods when the query asks for a `recount`, and is empty otherwise.
     `periods` holds, for each select the query's `periods` names, the latest
-    period every series of it holds (`drawn_period`), and
+    period every series of it holds (`drawn_period`), or in `spans`, for a chart
+    drawing several periods, the first and the last it draws (`drawn_span`), and
     `values`, when the query asks, the value of its one series at each period
     (`series_values`), and `units` the unit the valued rows of a stat card's
     select hold (`series_unit_ref`), read with any rows.
@@ -823,6 +842,7 @@ class PlacementFacts:
     dimension: tuple[str, int] | None = None
     cut: Narrowed | Unranked | None = None
     periods: Mapping[str, str | None] = field(default_factory=dict)
+    spans: Mapping[str, tuple[str, str] | None] = field(default_factory=dict)
     values: Mapping[str, Mapping[str, float]] = field(default_factory=dict)
     units: Mapping[str, HeldUnit] = field(default_factory=dict)
     counts: Mapping[str, SeriesCount] = field(default_factory=dict)
@@ -831,6 +851,10 @@ class PlacementFacts:
     def period_at(self, select: Mapping[str, Any]) -> str | None:
         """The period `periods` holds for `select`, None when it holds none."""
         return self.periods.get(_select_key(select))
+
+    def span_at(self, select: Mapping[str, Any]) -> tuple[str, str] | None:
+        """The first and the last period `spans` holds for `select`, None when it holds none."""
+        return self.spans.get(_select_key(select))
 
     def values_at(self, select: Mapping[str, Any]) -> Mapping[str, float]:
         """The values `values` holds for `select`, empty when it holds none."""
@@ -1070,12 +1094,16 @@ def _placement(held: FrameRows, *, query: PlacementQuery) -> PlacementFacts:
                 held, select=cut.select, query=query, observed=observed
             )
     periods: dict[str, str | None] = {}
+    spans: dict[str, tuple[str, str] | None] = {}
     values: dict[str, dict[str, float]] = {}
     units: dict[str, HeldUnit] = {}
     if query.periods:
         uncut = [select]
         if isinstance(cut, Narrowed) and cut.cut is None:
             uncut.append(cut.select)
+        for one in [*uncut, cut.select] if isinstance(cut, Narrowed) else uncut:
+            if not drawn_at_one(query.type, one):
+                spans[_select_key(one)] = drawn_span(held, select=one, within=window)
         for one in uncut:
             key = _select_key(one)
             if key not in periods and drawn_at_one(query.type, one):
@@ -1091,6 +1119,7 @@ def _placement(held: FrameRows, *, query: PlacementQuery) -> PlacementFacts:
         dimension=dimension,
         cut=cut,
         periods=periods,
+        spans=spans,
         values=values,
         units=units,
         counts=counts,

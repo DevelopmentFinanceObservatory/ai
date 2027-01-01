@@ -298,7 +298,7 @@
   ],
   "GET /internal/presentation/components/comp_01MARJD8NAGWGMZP08BXJ21ZFA/drawing?revision=1 x-dfo-caller-principal=<set>,x-dfo-caller=conversation:<set>,x-dfo-end-caller=ip:<set>,x-dfo-principal=<set>,x-dfo-turn=tr_<set> ": [
     {
-      "body": "01fffc5912dee2445f0acb027e8599e6c21df6488a65827aaa140be47b5efd61.json",
+      "body": "ef46c857a3da1ea95dce6a68d0784c1cdb42da0d0dd4bff7809ebcb28983844b.json",
       "headers": {
         "content-type": "application/json"
       },
@@ -370,7 +370,7 @@
   ],
   "GET /internal/presentation/components/comp_01MARJKN55GY0T8K91697BTJ61/drawing?revision=1 x-dfo-caller-principal=<set>,x-dfo-caller=conversation:<set>,x-dfo-end-caller=ip:<set>,x-dfo-principal=<set>,x-dfo-turn=tr_<set> ": [
     {
-      "body": "ce8ccb02d0d6a27317d89fc8394ea8f54ae96a3b159e889a4f2a4aee0ab22b21.json",
+      "body": "55c0b95887e2c706845a66cbf99c60e8c9b48f885010f197998b0dc2d0c4fc98.json",
       "headers": {
         "content-type": "application/json"
       },
@@ -1599,9 +1599,9 @@
       "status": 201
     }
   ],
-  "POST /v2/components x-dfo-caller-principal=<set>,x-dfo-caller=conversation:<set>,x-dfo-end-caller=ip:<set>,x-dfo-turn=tr_<set> {\"kind\":\"line\",\"select\":{\"intent\":{\"order\":{\"by\":\"value\",\"direction\":\"descending\",\"period\":\"2021\"},\"select\":{\"observationAbout\":[\"nuts/CH013\",\"nuts/CH070\",\"nuts/ES415\",\"nuts/CH032\",\"nuts/ES300\",\"nuts/ES412\",\"nuts/CH064\",\"nuts/ES211\"],\"stat_var\":\"dcid:LifeExpectancy_Person\"}}},\"source\":{\"dataset\":\"spec_999860e798252a3368e08288150a61bc\",\"version\":\"cv_68c9c196d7e43cf2f61fe1fe0df78348\"},\"title\":\"Aid by donor, 1990 to 2024 (8 largest of 681 in 2021)\"}": [
+  "POST /v2/components x-dfo-caller-principal=<set>,x-dfo-caller=conversation:<set>,x-dfo-end-caller=ip:<set>,x-dfo-turn=tr_<set> {\"kind\":\"line\",\"select\":{\"intent\":{\"order\":{\"by\":\"value\",\"direction\":\"descending\",\"period\":\"2021\"},\"select\":{\"observationAbout\":[\"nuts/CH013\",\"nuts/CH070\",\"nuts/ES415\",\"nuts/CH032\",\"nuts/ES300\",\"nuts/ES412\",\"nuts/CH064\",\"nuts/ES211\"],\"stat_var\":\"dcid:LifeExpectancy_Person\"}}},\"source\":{\"dataset\":\"spec_999860e798252a3368e08288150a61bc\",\"version\":\"cv_68c9c196d7e43cf2f61fe1fe0df78348\"},\"title\":\"Aid by donor, 1991 to 2023 (8 largest of 681 in 2021)\"}": [
     {
-      "body": "88a58dcd382e2c34370824fe35c8fbbf1501eda42b9053adf0c379f5de23d33c.json",
+      "body": "aa84bae02fff5945328a731f041e3c30b9f63eba60ffeb00bb2f54ba9c48d681.json",
       "headers": {
         "content-type": "application/json",
         "etag": "\"c1c71bda30da92e3\"",
@@ -1610,9 +1610,9 @@
       "status": 201
     }
   ],
-  "POST /v2/components x-dfo-caller-principal=<set>,x-dfo-caller=conversation:<set>,x-dfo-end-caller=ip:<set>,x-dfo-turn=tr_<set> {\"kind\":\"line\",\"select\":{\"intent\":{\"order\":{\"by\":\"value\",\"direction\":\"descending\",\"period\":\"2025\"},\"select\":{\"financingProvider\":[\"EuropeanUnionInstitutions\",\"country/DEU\",\"country/USA\",\"country/JPN\",\"country/FRA\",\"country/GBR\",\"country/ITA\",\"country/CAN\"],\"stat_var\":\"dcid:Amount_FinancialObligation_Commitment_DAC1AidType1010_Nominal\"}}},\"source\":{\"dataset\":\"spec_5f1973deba513a335a36788de1c166ae\",\"version\":\"cv_a99d01db155d474af2b1603fab7f55b3\"},\"title\":\"Aid by donor, 1965 to 2025 (8 largest of 49 in 2025)\"}": [
+  "POST /v2/components x-dfo-caller-principal=<set>,x-dfo-caller=conversation:<set>,x-dfo-end-caller=ip:<set>,x-dfo-turn=tr_<set> {\"kind\":\"line\",\"select\":{\"intent\":{\"order\":{\"by\":\"value\",\"direction\":\"descending\",\"period\":\"2025\"},\"select\":{\"financingProvider\":[\"EuropeanUnionInstitutions\",\"country/DEU\",\"country/USA\",\"country/JPN\",\"country/FRA\",\"country/GBR\",\"country/ITA\",\"country/CAN\"],\"stat_var\":\"dcid:Amount_FinancialObligation_Commitment_DAC1AidType1010_Nominal\"}}},\"source\":{\"dataset\":\"spec_5f1973deba513a335a36788de1c166ae\",\"version\":\"cv_a99d01db155d474af2b1603fab7f55b3\"},\"title\":\"Aid by donor, 1966 to 2025 (8 largest of 49 in 2025)\"}": [
     {
-      "body": "9c38dd1d62850df35e4ef9d2fd0607a4d160a9d2a61a4e34c6554b60e4570f30.json",
+      "body": "2d0dc5ecbabe12b0894caf01f840f622799a39f695a39d53fa6ee33ef86c14dd.json",
       "headers": {
         "content-type": "application/json",
         "etag": "\"4fef9fd7aa43d8c4\"",

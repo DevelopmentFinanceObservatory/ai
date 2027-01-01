@@ -101,7 +101,7 @@ _VERB: Final = (
 )
 _REQUESTS: Final = re.compile(
     rf"\b(?:{_VERB}(?:ing)?|asked for|wanted|said|meant)"
-    rf"(?: (?:me|us|it|back|over|with|to|into|for|in|please|only|just|{_THESE}))*\s*{_FILL}$",
+    rf"(?: (?:me|us|it|back|over|to|into|for|as|{_IN}|please|only|just|{_THESE}))*\s*{_FILL}$",
     _I,
 )
 _ALONE: Final = re.compile(
