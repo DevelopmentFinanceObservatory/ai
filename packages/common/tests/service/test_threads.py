@@ -50,15 +50,12 @@ async def test_a_call_failing_after_the_close_gave_up_is_logged_once_by_whoever_
     reported: list[str] = []
     loop.set_exception_handler(lambda _loop, context: reported.append(context["message"]))
     calls = ThreadCalls(name="test store", logger=_LOGGER)
-    entered, release, ended = threading.Event(), threading.Event(), threading.Event()
+    entered, release = threading.Event(), threading.Event()
 
     def download() -> bytes:
         entered.set()
         release.wait()
-        try:
-            raise OSError("connection reset mid-download")
-        finally:
-            ended.set()
+        raise OSError("connection reset mid-download")
 
     caller: Any = asyncio.ensure_future(call(calls, download))
     await asyncio.to_thread(entered.wait)
@@ -69,7 +66,8 @@ async def test_a_call_failing_after_the_close_gave_up_is_logged_once_by_whoever_
     with caplog.at_level(logging.WARNING):
         left = await calls.close(until=loop.time())
         release.set()
-        await asyncio.to_thread(ended.wait)
+        # The worker thread gives the loop its result before it exits.
+        await asyncio.to_thread(calls._executor.shutdown)
         for _ in range(5):
             await asyncio.sleep(0)
         (outcome,) = await asyncio.gather(caller, return_exceptions=True)
