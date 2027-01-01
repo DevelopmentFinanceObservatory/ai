@@ -89,6 +89,7 @@ from harness.agents.planner.submit.pins import COMBINE_OPTION
 from harness.pipeline.prices import measure_of
 from harness.plan.checks.references import AnswerMode
 from harness.plan.model.requirements import MAX_PLAN_REQUIREMENTS, UnsupportedOperation
+from harness.plan.search.groups import is_country
 from harness.plan.state.plan_slots import UNSTATED_REASON
 from harness.plan.terms.parties import BREAKDOWN_WORDS, on_side
 from harness.plan.terms.records import key_phrases
@@ -1426,7 +1427,15 @@ def _sides_kept(
         # The whole adds up the side it is stated over, and each side of a read `part` is of.
         if other == step.over or (one and other in held and held[other] < (names or set())):
             continue
-        side, why = _paired(parts, other, names, step=step, listed=listed, one_measure=one_measure)
+        side, why = _paired(
+            parts,
+            other,
+            names,
+            step=step,
+            listed=listed,
+            one_measure=one_measure,
+            country=_is_one_country(state, step.per, names),
+        )
         if side is not None:
             pairs[side] = other
         if why is not None:
@@ -1463,6 +1472,17 @@ def _parties_read(state: Lowering, ref: str | None) -> dict[str, frozenset[_Name
     return found
 
 
+def _is_one_country(state: Lowering, ref: str | None, names: frozenset[_Named] | None) -> bool:
+    """Whether `names` is one party that the reads under step `ref` resolve to a country."""
+    if names is None or len(names) != 1:
+        return False
+    [party] = names
+    readings = [state.readings.readings.get(str(read.spec)) for read in state.reads_of(ref or "")]
+    sources = [reading.source for reading in readings if reading and reading.source]
+    refs = {e.ref for source in sources for e in source.entities if e.label == party.name}
+    return bool(refs) and all(is_country(ref) for ref in refs)
+
+
 def _paired(
     parts: Mapping[str, frozenset[_Named] | None],
     other: str,
@@ -1471,11 +1491,13 @@ def _paired(
     step: Step,
     listed: Collection[str],
     one_measure: bool,
+    country: bool,
 ) -> tuple[str | None, str | None]:
     """The one of `parts`, the sides the part of division `step` holds, whose members each have
     their own figure on side `other` of its whole, or why it is not sure which figure divides
     them. `None` for a side's parties is every member of it, and neither answer is one figure
-    or a total to state. An ask lists each member of the sides `listed`.
+    or a total to state. An ask lists each member of the sides `listed`, and `country` says
+    `names` is known to be one country and no set's total.
 
     A side pairs with the same side where both hold the same parties, and with the places of a
     result in no role, as GDP is, where those hold each of its parties: a figure of another
@@ -1493,13 +1515,15 @@ def _paired(
     group = any(named.members for named in names or ())
     if one_measure and (lone or around or group):
         return None, None
-    # Every party of a flow side adds up to a whole, and a lone other party is one figure,
-    # whatever they count.
-    if (names is None and other != PLACE_WORD) or (lone and not (names or set()) & (ours or set())):
+    # Every party of a flow side adds up to a whole, and a lone party `part` does not hold is one
+    # figure, whatever they count. A group or every party may hold a country, and never a total.
+    unlisted = ours is None or any(named.members for named in ours)
+    among = bool((names or set()) & (ours or set())) or (unlisted and country)
+    if (names is None and other != PLACE_WORD) or (lone and not among):
         return None, None
     each = f"read both for the same {other} parties for each one's own figure"
     if lone:
-        return None, f"{step.per} holds one of the {other} parties of {step.of}: {each}"
+        return None, f"{step.per} holds one {other} party alone: {each}"
     return None, (
         f"{step.per} holds other {other} parties than {step.of}: total {step.per} first to divide "
         f"by them all together, or, where it is another measure, {each}"

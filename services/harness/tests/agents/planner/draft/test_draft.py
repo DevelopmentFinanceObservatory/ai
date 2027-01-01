@@ -6397,6 +6397,15 @@ def _measured(
                 across=sides[spec][2],
                 source=SelectedSource.model_construct(
                     measure_label=sides[spec][0],
+                    entities=tuple(
+                        ResolvedEntity(
+                            role=party.role or "observationAbout",
+                            ref="Earth" if party.name == "World" else f"country/{party.name}",
+                            label=party.name,
+                        )
+                        for party in sides[spec][1]
+                        if not party.members
+                    ),
                     identity={
                         "identity_version": 2,
                         "shape": {"measure": sides[spec][0]},
@@ -6488,8 +6497,9 @@ _DONORS = (_US, _UK, _FRENCH)
 _DIVIDES: dict[str, tuple[tuple[Party, ...], tuple[Party, ...], str | None, str | None]] = {
     "one/itself": (_KENYAN, _KENYAN, "own", "own"),
     "several/one-of-them": (_THREE, _KENYAN, "one", None),
-    "group/one": (_MEMBERS, _KENYAN, "one", "one"),
-    "every/one": ((), _KENYAN, "one", "one"),
+    "group/one": (_MEMBERS, _KENYAN, "one", None),
+    "every/one": ((), _KENYAN, "one", None),
+    "every/world": ((), (Party(name="World"),), "one", "one"),
     "one/list": (_KENYAN, _THREE, "total", None),
     "several/list": (_THREE[:2], _THREE, "total", None),
     "several/list-of-others": (_THREE[:2], _THREE[1:], None, None),
@@ -6504,6 +6514,8 @@ _DIVIDES: dict[str, tuple[tuple[Party, ...], tuple[Party, ...], str | None, str 
     "group/every": (_MEMBERS, (), "total", None),
     "every/every": ((), (), "own", "own"),
     "donors/one-of-them": (_DONORS, (_US,), "one", None),
+    "donors-group/one": (_DAC, (_US,), "one", None),
+    "several/another": (_THREE[:2], _THREE[2:], "one", "one"),
     "donor/list": ((_US,), _DONORS, "total", None),
     "donors/list": (_DONORS[:2], _DONORS, "total", None),
     "donor/group": ((_US,), _DAC, "total", None),
@@ -6596,6 +6608,30 @@ _US_ALONE, _UK_ALONE = ({"id": f"{who}_gdp", "op": "share_of", "of": who} for wh
             None,
         ),
         (False, ("gdp",), [{"id": "low", "op": "top_n", "of": "gdp", "by": "year"}], (), None),
+        (
+            False,
+            ("people",),
+            [{"id": "low", "op": "top_n", "of": "people", "by": "year"}],
+            (),
+            None,
+        ),
+        (
+            False,
+            ("africa",),
+            [{"id": "low", "op": "top_n", "of": "africa", "by": "years"}],
+            (),
+            None,
+        ),
+        (
+            False,
+            ("people",),
+            [
+                {"id": "part", "op": "share_of_total", "of": "people", "over": "country"},
+                {"id": "low", "op": "top_n", "of": "part", "by": "Period"},
+            ],
+            (),
+            None,
+        ),
         (False, ("french",), [], (), {"french"}),
     ],
     ids=[
@@ -6606,6 +6642,9 @@ _US_ALONE, _UK_ALONE = ({"id": f"{who}_gdp", "op": "share_of", "of": who} for wh
         "lowest-by-year",
         "lowest-by-period",
         "one-country-by-year",
+        "countries-by-year",
+        "group-by-year",
+        "share-by-year",
         "each-year",
     ],
 )
@@ -6625,6 +6664,7 @@ def test_the_drafts_of_recorded_questions(
         "gdp": (Party(name="Kenya"),),
         "aid": (_US, _UK, _KENYA, _ETHIOPIA),
         "people": (Party(name="Kenya"), Party(name="Ethiopia")),
+        "africa": (Party(name="Africa", members=True),),
         "french": (Party(name="France", role="donor"), _KENYA),
     }
     specs = {name: f"spec_{number:032x}" for number, name in enumerate(held)}
@@ -6655,7 +6695,7 @@ def test_the_drafts_of_recorded_questions(
             lower(draft, readings)
         (found,) = raised.value.problems
         assert (found.step, found.field, found.code) == ("low", "by", "bad_value")
-        assert f"give {reads[0]} its ask" in found.say
+        assert f"give {steps[-1]['of']} its ask" in found.say
         return
     proposal = lower(draft, readings)
     [answered] = proposal.answered

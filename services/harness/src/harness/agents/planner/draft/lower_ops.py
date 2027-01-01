@@ -21,6 +21,7 @@ from harness.agents.planner.draft.model import (
     THRESHOLD,
     TOP_N_OPTIONS,
     VALUE_OPS,
+    YEARS,
     Draft,
     Op,
     Party,
@@ -42,8 +43,9 @@ from harness.plan.terms.parties import (
     across_party,
     on_side,
     same_party,
+    singular,
 )
-from harness.plan.terms.records import BreakdownDimension, EntityKey, key_phrases
+from harness.plan.terms.records import BreakdownDimension, EntityKey, GroupBy, key_phrases
 
 
 @dataclass
@@ -703,11 +705,16 @@ def lower_top_n(state: Lowering, step: Step) -> None:
             one_span(state, step.id)
 
 
+# What the draft and the plan call the time axis, each in the singular.
+_TIME_WORDS = frozenset({singular(YEARS), GroupBy.PERIOD.value})
+
+
 def _rank_axis(state: Lowering, step_id: str, by: str) -> tuple[str | None, tuple[str, ...]]:
     """The side a ranking over `step_id` runs on, beside the sides the reads under it carry:
     `by`, or, where no side has that name and there is exactly one, that one, as a party read
-    member by member or a place takes no word of its own in the draft. `None` where `by` names
-    a side of no flow, as `year` does, and no one side of several members can stand for it."""
+    member by member or a place takes no word of its own in the draft. `None` where `by` is the
+    time axis (`_TIME_WORDS`), or names no side and no one side of several members can stand
+    for it."""
     names: dict[str, set[str]] = {}
     several: set[str] = set()
     for read in state.reads_of(step_id):
@@ -722,7 +729,9 @@ def _rank_axis(state: Lowering, step_id: str, by: str) -> tuple[str | None, tupl
     if not sides or by in sides:
         return by, sides
     is_side = by == SECTOR or across_party(by) is not None
-    if len(sides) == 1 and (is_side or sides[0] in several or len(names[sides[0]]) > 1):
+    timed = singular(by.strip().casefold()) in _TIME_WORDS
+    alone = len(sides) == 1 and (sides[0] in several or len(names[sides[0]]) > 1)
+    if len(sides) == 1 and (is_side or (alone and not timed)):
         return sides[0], sides
     return by if is_side else None, sides
 
