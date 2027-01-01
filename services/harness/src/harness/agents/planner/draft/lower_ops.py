@@ -622,7 +622,16 @@ def lower_top_n(state: Lowering, step: Step) -> None:
     }
     marked = state.marked(step.ask)
     if step.by is not None:
-        body["axis"] = _rank_axis(state, step.of, step.by)
+        axis, sides = _rank_axis(state, step.of, step.by)
+        if axis is None:
+            say = (
+                f"by takes a side of {step.of}, {joined(sides, conjunction='or')}. The highest or "
+                f"lowest year is read off {step.of}'s figure for each year: leave {step.id} out "
+                f"and give {step.of} its ask"
+            )
+            state.problems.append(Problem(step.id, "by", "bad_value", say))
+            return
+        body["axis"] = axis
     if step.by is not None or source.op is Op.AGGREGATE or marked:
         # Per-unit figures add up to no figure in their unit: a ranking of a quotient
         # takes each member's mean (`harness.plan.shapes.rules._rejects_summed_rate`).
@@ -694,19 +703,28 @@ def lower_top_n(state: Lowering, step: Step) -> None:
             one_span(state, step.id)
 
 
-def _rank_axis(state: Lowering, step_id: str, by: str) -> str:
-    """The side a ranking over `step_id` runs on: `by`, or, where the reads under it
-    carry no side of that name and exactly one side at all, that one, as a party
-    read member by member or a place takes no word of its own in the draft."""
-    sides: set[str] = set()
+def _rank_axis(state: Lowering, step_id: str, by: str) -> tuple[str | None, tuple[str, ...]]:
+    """The side a ranking over `step_id` runs on, beside the sides the reads under it carry:
+    `by`, or, where no side has that name and there is exactly one, that one, as a party read
+    member by member or a place takes no word of its own in the draft. `None` where `by` names
+    a side of no flow, as `year` does, and no one side of several members can stand for it."""
+    names: dict[str, set[str]] = {}
+    several: set[str] = set()
     for read in state.reads_of(step_id):
-        sides |= {party.role or "country" for party in state.parties.get(read.id, ())}
-        sides |= set(state.across.get(read.id, ()))
+        several |= {*state.across.get(read.id, ())}
         if derived_breakdown(state, read) is not None:
-            sides.add(SECTOR)
-    if by in sides or len(sides) != 1:
-        return by
-    return sides.pop()
+            several.add(SECTOR)
+        for party in state.parties.get(read.id, ()):
+            side = party.role or "country"
+            names.setdefault(side, set()).add(party.name)
+            several |= {side} if party.members else set()
+    sides = tuple(dict.fromkeys((*names, *sorted(several))))
+    if not sides or by in sides:
+        return by, sides
+    is_side = by == SECTOR or across_party(by) is not None
+    if len(sides) == 1 and (is_side or sides[0] in several or len(names[sides[0]]) > 1):
+        return sides[0], sides
+    return by if is_side else None, sides
 
 
 def rests_on_open_reads(state: Lowering, step_id: str) -> bool:

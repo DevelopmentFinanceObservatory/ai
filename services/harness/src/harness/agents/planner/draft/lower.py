@@ -1479,27 +1479,31 @@ def _paired(
 
     A side pairs with the same side where both hold the same parties, and with the places of a
     result in no role, as GDP is, where those hold each of its parties: a figure of another
-    country is no part of a country's. A whole that holds the parties of the part among others
-    is added up where it counts what the part does (`_one_measure`), since each party's own
-    figure of it is the part itself."""
+    country is no part of a country's. A whole of other parties that counts what the part does
+    (`_one_measure`) is one figure, each party's own being the part itself: the one party it
+    holds, or the total of the parties around the part's, of a group or of every country. Any
+    other is refused, since it may be meant as that total or as each party's own."""
     if other not in parts:
         return _placed(parts, other, names, step=step, listed=listed)
     ours = parts[other]
     if ours == names:
         return other, None
-    held = ours is not None and (names is None or ours < names)
-    # Every party of a flow side adds up to a whole, whatever it counts.
-    if held and (one_measure or (names is None and other != PLACE_WORD)):
+    lone = names is not None and not _several(names)
+    around = ours is not None and (names is None or ours < names)
+    group = any(named.members for named in names or ())
+    if one_measure and (lone or around or group):
         return None, None
-    if names is not None and not _several(names) and not names & (ours or frozenset()):
+    # Every party of a flow side adds up to a whole, and a lone other party is one figure,
+    # whatever they count.
+    if (names is None and other != PLACE_WORD) or (lone and not (names or set()) & (ours or set())):
         return None, None
-    if held:
-        return None, (
-            f"{step.per} holds more {other} parties than {step.of}: total {step.per} first for a "
-            f"share of them all together, or, where it is another measure, read both for the "
-            f"same {other} parties for a share of each one's own figure"
-        )
-    return None, f"{step.per} leaves out {other} parties {step.of} holds: read it for those too"
+    each = f"read both for the same {other} parties for each one's own figure"
+    if lone:
+        return None, f"{step.per} holds one of the {other} parties of {step.of}: {each}"
+    return None, (
+        f"{step.per} holds other {other} parties than {step.of}: total {step.per} first to divide "
+        f"by them all together, or, where it is another measure, {each}"
+    )
 
 
 def _placed(
