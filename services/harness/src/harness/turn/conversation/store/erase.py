@@ -45,8 +45,8 @@ async def erase_rows(
     """Delete the rows of `conversation_id` in `conn`'s transaction, unless a live lease
     holds it. `dry_run` answers what a delete would find and writes nothing.
 
-    The id alone names the conversation. Its principal is derived from the shared token,
-    so one stored before the token was rotated sits under another principal.
+    The id alone names the conversation: a new token can have left it stored under two
+    principals (`StudioStore.stored_principal`).
     """
     held = (
         await conn.execute(

@@ -485,6 +485,19 @@ class StudioStore:
             {"pk": pk, "composition": jsonb(composition)},
         )
 
+    async def stored_principal(self, conversation_id: str) -> str | None:
+        """The principal `conversation_id` is stored under, None when it is not stored.
+        An id stored under two, by a turn sent after the first was hidden by a new
+        token, is the later one's: the client went on with that conversation."""
+        async with self._engine.connect() as conn:
+            return await conn.scalar(
+                text(
+                    "SELECT principal FROM conversations WHERE conversation_id = :id "
+                    "ORDER BY id DESC LIMIT 1"
+                ),
+                {"id": conversation_id},
+            )
+
     async def create(self, principal: str, conversation_id: str) -> ConversationState:
         """Insert `conversation_id`'s row. This is the only path that creates
         one (`/turn` on a conversation absent from `load`). Raises

@@ -11,9 +11,8 @@ every `ApprovalRecord` a conversation accumulates to its
 `conversation_approvals` table, so it survives a restart and reaches
 whichever instance next loads the conversation.
 
-`approver` identifies a bearer token, not a person. It is the return value
-of `harness.studio.auth.principal_for`, `"u_" + sha256(token)[:16]`. Two
-requests bearing the same token produce the same `approver`. When
+`approver` is the principal the conversation is stored under
+(`harness.studio.auth.conversation_principal`), which names no person. When
 `STUDIO_API_TOKEN` is unconfigured any non-empty token is accepted, so
 `approver` then identifies whichever token the caller chose to send.
 `auth_enforced` records which case applied: it is

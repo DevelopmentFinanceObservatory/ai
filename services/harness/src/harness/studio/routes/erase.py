@@ -35,7 +35,10 @@ def build_erase(studio: StudioRunner, *, settings: Settings) -> FunctionType:
             raise HTTPException(status_code=503, detail="ADK's tables are restored")
         found: dict[Erasure, list[str]] = {outcome: [] for outcome in Erasure}
         for conversation_id in dict.fromkeys(body.conversation_ids):
-            outcome = await studio.store.erase(principal, conversation_id, dry_run=body.dry_run)
+            stored_under = await studio.store.stored_principal(conversation_id)
+            outcome = await studio.store.erase(
+                stored_under or principal, conversation_id, dry_run=body.dry_run
+            )
             found[outcome].append(conversation_id)
         logger.info(
             "studio erase: %d erased, %d absent, %d busy, dry_run=%s",
