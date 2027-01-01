@@ -6,7 +6,8 @@ background call (`requested_admission`). Its tool-call span carries
 `BACKGROUND_MINT_SPAN_ATTRIBUTE`. The two values differ in what the call waits for.
 
 A `BACKGROUND_ADMISSION` call asks dfo-apis to build the dataset's latest version ahead of
-the run: it sends the version request with `Prefer: wait=0` and answers at once
+the run: it sends the version request of a build nobody waits for
+(`common.apis.versions.start_version`) and answers at once
 (`data_mcp.get_data.version_path.request_in_background`), outcome `"minted"` when
 dfo-apis stores the version and `"queued"` when a job builds it (`background_result`).
 dfo-apis runs the job whether or not anyone waits on it, so the run's own call later
@@ -16,7 +17,7 @@ harness sends it for a card's retrievals before the user approves the card
 
 A `BACKGROUND_LOAD` call reads the frame of a version dfo-apis stores, as a foreground
 call does, and answers with the digest. It waits for no build: its version request
-asks for `priority: "background"` with `Prefer: wait=0`, and where a job builds the
+is the same one, at background priority for an account, and where a job builds the
 version the call refuses `operation_still_processing` at once
 (`data_mcp.get_data.version_path.read_stored_version`). The harness sends it for a
 dataset a search settled before the model asks for it

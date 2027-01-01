@@ -6,7 +6,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
-from typing import Any, NamedTuple, get_args
+from typing import NamedTuple, get_args
 
 import rfc8785
 from pydantic import JsonValue
@@ -18,7 +18,6 @@ from harness.agents.planner.submit.alignment.bases import (
     Proposer,
     ProviderRecord,
     Reads,
-    Series,
     SessionView,
     SourceReadings,
     Unservable,
@@ -27,6 +26,7 @@ from harness.agents.planner.submit.alignment.bases import (
     basis_unservable_for_view,
     declared_claims,
     declared_wholes,
+    declaring_option,
     half_declared,
     input_bases,
     origin_of,
@@ -38,6 +38,7 @@ from harness.agents.planner.submit.alignment.bases import (
     realigned_pins,
     scope_unread,
     scope_unread_problem,
+    searched_declarations,
     stated_drops_refused,
     summed_beside_unchosen,
     whole_parts,
@@ -72,7 +73,7 @@ from harness.plan.model.requirements import (
     predicate_key,
     reached,
 )
-from harness.plan.search.alternatives import AxisAlternatives, answered_part
+from harness.plan.search.alternatives import AxisAlternatives
 from harness.plan.search.scope_choices import (
     ANY_REPORTERS,
     PROVIDER_AXIS,
@@ -151,16 +152,16 @@ def aligned_bases(
     Otherwise its dataset inputs with a choice on the axis are counted on
     one option, except a calculation's whose two sides would then read one
     series, which keep their own (`_sides_one_series`). Only a comparison, share, quotient or sum aligns the
-    provider scope; a join keeps each input's own (`_aligns`). Calculations sharing an input, such as a sum read by a
-    share, form one group and take one option for every input any of them
+    provider scope; a join keeps each input's own (`_aligns`). Calculations sharing
+    an input, such as a sum read by a share, form one group and take one option for every input any of them
     combines (`_shared_basis`): the one the user stated on any of them, else
     the one the narrowest part is counted on (`_part_rank`), the first such
     input in plan order on a tie. A group whose inputs the user stated on
     different options has no one option, and each of its calculations takes
     its own. A sum whose inputs the user stated on different provider
-    scopes is refused where two of them can count one flow
-    (`_Flows.meet`: no donor, recipient, summable slot or year keeps them apart),
-    where they count one money (`_shared_money`), since an inclusive figure
+    scopes is refused where two of them can count one flow (`_Flows.meet`: no donor,
+    recipient or summable slot keeps them apart) in a year both read
+    (`Reads.years_meet`), where they count one money (`_shared_money`), since an inclusive figure
     already holds the bilateral one and the sum would count it twice. An
     organisation's own outflows may count multilateral money
     (`_Origin.own_flows`), since a multilateral's spend the core contributions its
@@ -266,7 +267,9 @@ def aligned_bases(
     # final pin below.
     whole_ids = {whole.id for whole, _, _ in declared}
     aligning = [requirement for requirement in requirements if requirement.id not in whole_ids]
-    inputs = read_inputs(aligning, sources=sources)
+    inputs = read_inputs(
+        aligning, sources=sources, picked=view.answers_since_referral().picked_ever
+    )
     by_axis = {axis: input_bases(inputs, axis=axis) for axis in ALIGNED_AXES}
     steps = [step for step in requirements if len(inputs_of(step)) >= 2]
     groups = input_groups(requirements, source_of=sources.get)
@@ -297,6 +300,11 @@ def aligned_bases(
         if unread:
             raise Unservable(scope_unread_problem(unread, proposer))
         providers = by_axis[PROVIDER_AXIS]
+        declaring = searched_declarations(aligning, providers, searched=found.keys())
+        requirements, evidence_requirements, aligning = (
+            [declaring_option(requirement, declaring) for requirement in listed]
+            for listed in (requirements, evidence_requirements, aligning)
+        )
         claims = declared_claims(
             aligning,
             providers,
@@ -320,8 +328,10 @@ def aligned_bases(
             by_axis,
             requirements=requirements,
             claims=claims,
-            reads={requirement_id: read.reads for requirement_id, read in inputs.items()},
-            compiles=_compiled_series(compiled),
+            reads={
+                requirement_id: (read.series, read.reads) for requirement_id, read in inputs.items()
+            },
+            compiles={key: sources.series(pin.spec_id) for key, pin in compiled.items()},
             view=view,
             proposer=proposer,
         )
@@ -365,9 +375,8 @@ def _share_of_itself(
     Two sides read one series where their derivations (`_side_derivations`) hold
     one shape and each pair of leaves at one position reads one series over the
     same reads (`Reads`: one period, one set of entities, one frame): the
-    series each leaf's final pin compiles to (`Series`), the compile alignment
-    moves it to (`moved`) or else the pin it states, read through `sources`, or
-    the pin's spec_id where its block states no scope record. So two requirements
+    series each leaf's final pin holds (`SourceReadings.series`), the compile alignment
+    moves it to (`moved`) or else the pin it states. So two requirements
     pinning the DAC1 total over the same years are refused however the planner
     wrote them, as is a share alignment would have put on one series, while one
     series over other years, a part over its whole on another row, and two
@@ -430,10 +439,8 @@ def _share_of_itself(
             searched = requirement_revision(requirement.model_copy(update={"entities": listed}))
             return searched, Reads.of(requirement, None)
         held = moved.get(requirement_id)
-        spec_id, block = (
-            (held.spec_id, held.block) if held is not None else (pin, sources.block(pin))
-        )
-        return _series_of(spec_id, block), Reads.of(requirement, sources.get(pin))
+        final = held.spec_id if held is not None else pin
+        return sources.series(final), Reads.of(requirement, sources.get(pin))
 
     for step in requirements:
         if isinstance(step, ShareOfRequirement):
@@ -501,25 +508,6 @@ def _share_of_itself_problem(
         outcome=Outcome.INVALID_INPUT,
         detail={"requirement_id": step.id, "numerator": numerator, "denominator": denominator},
     )
-
-
-def _compiled_series(
-    compiled: Mapping[tuple[str, tuple[str, ...]], AlignedPin],
-) -> dict[tuple[str, tuple[str, ...]], Series]:
-    """The series each pin of `compiled` compiles to, under the pin it was compiled
-    from and its options (`_series_of`), leaving out a pin whose block keeps no `/v2`
-    part."""
-    return {
-        key: series
-        for key, pin in compiled.items()
-        if isinstance(series := _series_of(pin.spec_id, pin.block), Series)
-    }
-
-
-def _series_of(spec_id: str, block: Mapping[str, Any] | None) -> Series | str:
-    """The series `spec_id`, its spec block `block`, reads: a `/v2` dataset's own
-    (`Series.of_dataset`), else `spec_id` itself where the block keeps no part."""
-    return Series.of_dataset(spec_id) if answered_part(block) is not None else spec_id
 
 
 # The fields through which a derived requirement names a requirement it reads
@@ -810,8 +798,8 @@ def _alignment_targets(
     *,
     requirements: Sequence[EvidenceRequirement],
     claims: Mapping[str, str],
-    reads: Mapping[str, Reads],
-    compiles: Mapping[tuple[str, tuple[str, ...]], Series],
+    reads: Mapping[str, tuple[str, Reads]],
+    compiles: Mapping[tuple[str, tuple[str, ...]], str],
     view: SessionView,
     proposer: Proposer,
 ) -> dict[tuple[str, str], tuple[str, str]]:
@@ -827,8 +815,8 @@ def _alignment_targets(
     different series, whichever calculation moves them. Once an axis's options
     are chosen, a calculation whose two sides alignment has put on one series,
     each computed alike from inputs read as one series (`_sides_one_series`,
-    each input read as `reads` holds it, by requirement id, and each pin compiled
-    so far read as `compiles` holds it), has every group that moved one of those
+    each input read as `reads` holds it, its series and what it reads of it, by
+    requirement id, and each pin compiled so far as the series `compiles` holds), has every group that moved one of those
     inputs left unaligned on that axis, and the options are chosen again until no
     group changes. The axis is what the calculation
     contrasts, as "what share of US ODA goes to multilaterals" reads US
@@ -845,7 +833,8 @@ def _alignment_targets(
     total ODA is, the total already holding the bilateral flows.
 
     Each input of `claims` is counted on the provider option it declares
-    (`declared_claims`), named as its own step, before any calculation claims it.
+    (`declared_claims`), named as its own step, before any calculation claims it, save a
+    whole whose part the option names (`_wholes_claimed`).
 
     An input a sum adds to a side reading a dataset with no provider choice
     keeps its own provider scope (`summed_beside_unchosen`): moving it would
@@ -866,7 +855,20 @@ def _alignment_targets(
         if option_id != basis.active and beside is not None:
             raise Unservable(_stated_summed(basis, option_id, *beside))
         targets[(requirement_id, PROVIDER_AXIS)] = (option_id, requirement_id)
-    for axis, bases in by_axis.items():
+    for axis, held_bases in by_axis.items():
+        bases = held_bases
+        if axis == PROVIDER_AXIS:
+            released = _wholes_claimed(
+                steps, input_groups, bases, reads, targets, claims, compiles=compiles
+            )
+            for requirement_id in released:
+                del targets[(requirement_id, axis)]
+            bases = {
+                requirement_id: replace(basis, wanted=None, stated=basis.held.stated(axis))
+                if requirement_id in released
+                else basis
+                for requirement_id, basis in bases.items()
+            }
         candidates: list[_Aligning] = []
         for step in steps:
             if not reads_on(step, axis):
@@ -973,12 +975,52 @@ def _alignment_targets(
     return targets
 
 
+def _wholes_claimed(
+    steps: Sequence[EvidenceRequirement],
+    input_groups: Mapping[str, Sequence[InputGroup]],
+    bases: Mapping[str, InputBasis],
+    reads: Mapping[str, tuple[str, Reads]],
+    targets: Mapping[tuple[str, str], tuple[str, str]],
+    claims: Mapping[str, str],
+    *,
+    compiles: Mapping[tuple[str, tuple[str, ...]], str],
+) -> frozenset[str]:
+    """The inputs of `claims` whose declared option names the other side of their
+    calculation: a side is counted on it already, and counting this one there too would
+    put both on one series (`_sides_one_series`).
+
+    The user's words state one option for the question, and each read that offers it
+    declares it. "What share of US ODA goes to multilaterals" states the multilateral
+    option of its part, and the total it is a share of offers that option as well. Of a
+    share only the denominator is released: a numerator released would be the whole over
+    its part, above 100%."""
+    unclaimed = {
+        requirement_id: replace(basis, wanted=None) for requirement_id, basis in bases.items()
+    }
+    counted = {requirement_id: {option} for requirement_id, option in claims.items()}
+    return frozenset(
+        requirement_id
+        for step in steps
+        if reads_on(step, PROVIDER_AXIS)
+        for group in input_groups[step.id]
+        for requirement_id, option in _sides_one_series(
+            group, unclaimed, reads, PROVIDER_AXIS, targets, counted, compiles=compiles
+        )
+        if any(bases[held].active == option for held in group.members & bases.keys())
+        and not (
+            isinstance(step, ShareOfRequirement)
+            and group.sides is not None
+            and requirement_id in {leaf for leaf, _ in group.sides[0].leaves}
+        )
+    )
+
+
 def _conflicts_uncompiled(
     aligning: Sequence[tuple[_Aligning, str]],
     axis: str,
     targets: Mapping[tuple[str, str], tuple[str, str]],
     *,
-    compiles: Mapping[tuple[str, tuple[str, ...]], Series],
+    compiles: Mapping[tuple[str, tuple[str, ...]], str],
 ) -> list[Realignment]:
     """The compiles to ask for before an input two calculations want on different
     options of `axis` is refused (`_claim`): each move of such an input, by a
@@ -1066,12 +1108,12 @@ def _chosen_options(
 def _sides_one_series(
     group: InputGroup,
     bases: Mapping[str, InputBasis],
-    reads: Mapping[str, Reads],
+    reads: Mapping[str, tuple[str, Reads]],
     axis: str,
     targets: Mapping[tuple[str, str], tuple[str, str]],
     counted: Mapping[str, Collection[str]],
     *,
-    compiles: Mapping[tuple[str, tuple[str, ...]], Series],
+    compiles: Mapping[tuple[str, tuple[str, ...]], str],
 ) -> frozenset[tuple[str, str]]:
     """The moves alignment on `axis` makes that put the two sides of `group`, a
     comparison's, sum's, share's or quotient's, on one series: each input moved
@@ -1086,8 +1128,8 @@ def _sides_one_series(
     counted on, compile to one series (`_LeafReading`). Those options are, on
     `axis`, an option `counted` gives or the input's own, on an earlier axis
     the one in `targets`, and on any other its own (`_Origin.actives`). Where
-    neither has a choice on `axis`, two leaves read one series where both pin
-    one spec_id and read it alike (`reads`, by requirement id), or, where
+    neither has a choice on `axis`, two leaves read one series where their pins hold
+    one and they read it alike (`reads`, by requirement id), or, where
     `reads` holds nothing for either, as a declared whole, are one
     requirement. `counted` holds every option any aligning group counts an
     input on, so a pair is caught on whichever group moves it, in any step
@@ -1110,12 +1152,12 @@ def _sides_one_series(
 
     def readings(leaf: tuple[str, str | None]) -> list[tuple[str | None, object]]:
         """Each option `leaf` can be counted on along `axis`, with the series it reads there."""
-        requirement_id, pin = leaf
+        requirement_id, _ = leaf
         basis = bases.get(requirement_id)
         if basis is None:
             read = reads.get(requirement_id)
             # A leaf with nothing read of it, as a declared whole, is only itself.
-            return [(None, (pin, read) if read is not None else requirement_id)]
+            return [(None, read if read is not None else requirement_id)]
         actives = dict(basis.held.actives)
         others = {
             held: targets.get((requirement_id, held), (active, ""))[0]
@@ -1135,7 +1177,7 @@ def _sides_one_series(
             series = compiles.get((basis.pin, moved)) if moved else basis.held.series
             reading = _LeafReading(
                 reads=basis.reads,
-                part=basis.held.part,
+                origin=basis.held.series,
                 options=frozenset(options.items()),
                 series=series,
             )
@@ -1176,21 +1218,21 @@ def _sides_one_series(
 class _LeafReading:
     """One leaf of a calculation's side with a choice on the aligned axis, as it reads
     on the `options` it is counted on, by axis (`_sides_one_series`): what it
-    reads of its pin (`reads`), its pin's `part`, and the series those options
-    compile to (`series`), `None` where no pin compiled on them is held."""
+    reads of its pin (`reads`), the series its pin holds (`origin`), and the series those
+    options compile to (`series`), `None` where no pin compiled on them is held."""
 
     reads: Reads
-    part: str
+    origin: str
     options: frozenset[tuple[str, str]]
-    series: Series | None
+    series: str | None
 
     def one_series(self, other: _LeafReading) -> bool:
-        """Whether `other` reads this series: read alike, and, of one part, on one set
-        of options, which is what a part compiles from, or, of two parts, compiled to
-        one series (`Series`)."""
+        """Whether `other` reads this series: read alike, and, of one origin, on one set
+        of options, which is what an origin compiles from, or, of two, compiled to one
+        series."""
         if self.reads != other.reads:
             return False
-        if self.part == other.part:
+        if self.origin == other.origin:
             return self.options == other.options
         return self.series is not None and self.series == other.series
 
@@ -1224,7 +1266,8 @@ def _refuse_double_count(
 
     Raises:
         Unservable: When two such inputs, on scopes counting one money
-            (`_shared_money`), can count one flow (`_Flows.meet`).
+            (`_shared_money`), can count one flow (`_Flows.meet`) in a year both
+            read (`Reads.years_meet`).
     """
     if axis != PROVIDER_AXIS or not isinstance(step, SumOfRequirement):
         return
@@ -1461,7 +1504,8 @@ def _providers_unaligned(
 def _double_counted(kept: Sequence[InputBasis]) -> tuple[InputBasis, InputBasis] | None:
     """The first two inputs of `kept`, the inputs of a sum each on the option it is
     counted on, whose options count one money (`_shared_money`) by different
-    streams and can count one flow (`_Flows.meet`); `None` when none can.
+    streams and can count one flow, over the years both read (`Reads.years_meet`) in the
+    parts both hold (`_Flows.meet`); `None` when none can.
 
     Two inputs count a money by different streams where they hold different
     options. On one option they do only where their reporters differ: Search
@@ -1488,6 +1532,7 @@ def _double_counted(kept: Sequence[InputBasis]) -> tuple[InputBasis, InputBasis]
                 or (first.held.own_flows == ANY_REPORTERS and not _same_donors(first, other))
             )
             and _shared_money(first, other)
+            and first.reads.years_meet(other.reads)
             and first.held.flows.meet(other.held.flows)
         ),
         None,

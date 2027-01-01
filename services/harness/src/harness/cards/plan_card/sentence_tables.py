@@ -329,6 +329,7 @@ _DRAFT_REFUSED_CODES = frozenset(
         ProblemCode.INVALID_ARGUMENTS,
         ProblemCode.COMPILE_FAILED,
         ProblemCode.SOURCE_NOT_OFFERED,
+        ProblemCode.SOURCE_REFUSED,
         ProblemCode.COMBINATION_UNASKED,
         ProblemCode.DECLINE_MISSING,
         ProblemCode.DECLINE_UNEARNED,

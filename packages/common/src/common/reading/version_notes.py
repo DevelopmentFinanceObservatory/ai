@@ -28,6 +28,13 @@ def version_heading(facts: Mapping[str, Any]) -> list[str]:
     return [sentence, f"Title: {title}"] if sentence else [title]
 
 
+def citation_note(facts: Mapping[str, Any]) -> str | None:
+    """The permanent link to the stored version `facts` state (`cite_as`), which anyone can open
+    to check a figure read from it, `None` where they state none."""
+    cited = facts.get("cite_as")
+    return f"Cite this result as {cited}" if isinstance(cited, str) else None
+
+
 def unstated_side_note(
     word: str, *, does: Literal["covers", "adds up"] = "covers", one_side: bool = False
 ) -> str:

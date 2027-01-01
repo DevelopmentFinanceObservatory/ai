@@ -61,6 +61,7 @@ HEALTH = f"spec_{'1' * 32}"
 TOTAL = f"spec_{'2' * 32}"
 TOTAL_GROSS = f"spec_{'3' * 32}"
 TOTAL_NET = f"spec_{'4' * 32}"
+HEALTH_GROSS = f"spec_{'a' * 32}"
 
 # The spec_id Search answers the US donor total under, by the basis posted.
 _COMPILED = {"measure_basis:gross": TOTAL_GROSS, "measure_basis:net": TOTAL_NET}
@@ -83,6 +84,8 @@ def basis_block(
     base = f"{spec_id}_base"
     scope["id"] = scope["base"]["spec_id"] = base
     scope["compiled"]["spec_id"] = spec_id
+    for record in ("base", "compiled"):
+        scope[record]["identity"]["shape"]["population_type"] = "FinancialFlow"
     if not narrow:
         identity = scope["base"]["identity"]
         identity["slots"] = [s for s in identity["slots"] if s["property"] != "crsPurpose"]
@@ -117,6 +120,10 @@ def basis_block(
     return {
         **_FRANCE_KENYA,
         "spec_id": spec_id,
+        "definition": {
+            **_FRANCE_KENYA["definition"],
+            "identity": scope["compiled"]["identity"],
+        },
         "resolved": {**_FRANCE_KENYA["resolved"], "scope_choices": scope},
     }
 
@@ -124,7 +131,8 @@ def basis_block(
 class BasisCompiles:
     """A tool surface whose `resolve_definition` compiles the US donor total on the
     measure basis option posted (route 5's `{base, options}`), gross disbursements as
-    `TOTAL_GROSS` and net as `TOTAL_NET`, answering the route 4 part describing it
+    `TOTAL_GROSS` and net as `TOTAL_NET`, or US health aid (`HEALTH`) as `HEALTH_GROSS`,
+    answering the route 4 part describing it
     with its stored definition in `definitions` (`compiled_answer`), and whose
     `search` answers `searched` (`searched_answer`), by default the US donor total as
     `TOTAL`, counted as grant equivalents by default, or refuses with `search_refusal`
@@ -161,7 +169,9 @@ class BasisCompiles:
             return searched_answer(self.searched, self.definitions)
         assert op == "resolve_definition", op
         (basis,) = [o for o in arguments["scope_options"] if option_axis(o) == "measure_basis"]
-        block = basis_block(_COMPILED[basis], narrow=False, active=basis)
+        narrow = arguments["spec_id"] == HEALTH
+        compiled = HEALTH_GROSS if narrow else _COMPILED[basis]
+        block = basis_block(compiled, narrow=narrow, active=basis)
         for choice in block["resolved"]["scope_choices"]["choices"]:
             choice["provenance"] = "explicit"
         return compiled_answer(block, self.definitions, options=arguments["scope_options"])

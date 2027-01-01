@@ -3,7 +3,10 @@
 
 from __future__ import annotations
 
+import base64
 import hashlib
+import json
+import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from contextvars import copy_context
@@ -30,11 +33,13 @@ from common.service.caller import (
     current_surface,
     current_turn,
     current_user_agent,
+    current_visitor_token,
     current_writer,
     set_supplied_caller,
     set_supplied_end_caller,
     set_supplied_turn,
     shared_work_context,
+    signed_in,
     supplied_caller,
     vouched_caller_headers,
 )
@@ -435,6 +440,34 @@ def test_a_conversation_names_the_caller_it_serves(
 
     assert headers[CALLER_HEADER] == caller
     assert headers.get(END_CALLER_HEADER) == sent
+
+
+@pytest.mark.parametrize(
+    ("caller", "end_caller", "tier", "account"),
+    [
+        (_CONVERSATION, _ACCOUNT, None, True),
+        (_CONVERSATION, _ADDRESS, None, False),
+        (_CONVERSATION, None, None, False),
+        (_CONVERSATION, _ACCOUNT, "guest", False),
+        (_CONVERSATION, _ADDRESS, "user", True),
+        (_ACCOUNT, None, None, True),
+        (_ADDRESS, _ACCOUNT, None, False),
+        (None, None, None, False),
+    ],
+)
+def test_an_account_is_told_from_a_guest_as_dfo_apis_tells_them(
+    caller: str | None, end_caller: str | None, tier: str | None, account: bool
+) -> None:
+    def read() -> bool:
+        set_supplied_caller(caller)
+        set_supplied_end_caller(end_caller)
+        if tier is not None:
+            claims = json.dumps({"tier": tier, "exp": int(time.time()) + 120}).encode()
+            payload = base64.urlsafe_b64encode(claims).decode().rstrip("=")
+            current_visitor_token.set(f"header.{payload}.signature")
+        return signed_in("/v2/datasets/{id}/versions")
+
+    assert copy_context().run(read) is account
 
 
 def test_shared_work_names_no_end_caller() -> None:

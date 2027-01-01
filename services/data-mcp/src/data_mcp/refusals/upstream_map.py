@@ -102,6 +102,10 @@ UPSTREAM_CODE_MAP: dict[str, ToolErrorCode] = {
     # dfo-apis' answer and dataset routes (422, `search`, `resolve_definition`): the
     # definition holds open a role the elected StatVars do not declare.
     "open_role_unavailable": ToolErrorCode.OPEN_ROLE_UNAVAILABLE,
+    # A 410 of every `/v2` route that reads a version: its data were withdrawn, with no
+    # version in its place or a corrected one. No service failed.
+    "version_withdrawn": ToolErrorCode.VERSION_WITHDRAWN,
+    "version_replaced": ToolErrorCode.SNAPSHOT_REVOKED,
 }
 
 

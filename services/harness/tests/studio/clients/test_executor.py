@@ -28,6 +28,7 @@ import harness.pipeline.surface.tool_surface as surface_module
 import httpx2
 import mcp.types as mt
 import pytest
+from common.apis import versions
 from common.materialisation.frame_ref import FrameRef
 from common.materialisation.stores.holder import set_store as set_frame_store
 from common.materialisation.stores.memory import InMemoryMaterialisationStore
@@ -2336,12 +2337,12 @@ async def test_the_executor_hands_a_get_data_steps_progress_to_on_progress(
     ],
     ids=["queued", "unavailable"],
 )
-async def test_a_background_get_data_asks_for_the_version_without_waiting_once(
+async def test_a_background_get_data_starts_the_build_once_and_waits_for_none(
     monkeypatch: pytest.MonkeyPatch, answer: httpx2.Response, outcome: str
 ) -> None:
     """Through the real data-mcp to a fake apis: the background call sends the version
-    request once with `Prefer: wait=0`, and a run's own `get_data` call sends the same
-    request and waits for the version."""
+    request once, in the form dfo-apis starts a guest's build on, and a run's own
+    `get_data` call sends the same request and waits for the version."""
     prefers: list[str | None] = []
     paths: list[str] = []
 
@@ -2368,14 +2369,14 @@ async def test_a_background_get_data_asks_for_the_version_without_waiting_once(
     executor = McpExecutor(settings=Settings(), sleep=_no_sleep)
     try:
         background = await executor.get_data_in_background({"spec_id": "spec_" + "1" * 32})
-        assert prefers == ["wait=0"]
+        assert prefers == [f"wait={versions.GUEST_START_WAIT_S}"]
         await executor(tool="get_data", args={"spec_id": "spec_" + "1" * 32})
     finally:
         client_holder.set_client(None)
 
     assert background == outcome
     assert paths[:2] == [f"/v2/datasets/spec_{'1' * 32}/versions"] * 2
-    assert prefers[1] != "wait=0"
+    assert prefers[1] != prefers[0]
 
 
 async def _no_sleep(_seconds: float) -> None:

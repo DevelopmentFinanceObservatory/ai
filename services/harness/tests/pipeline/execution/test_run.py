@@ -1476,7 +1476,7 @@ async def test_a_provider_wholes_retrieval_reads_its_donor_through_its_part(
     whole_source = source(
         spec_id=SPEC_POPULATION,
         entities=(usa.model_copy(update={"label": "United States of America"}),),
-        identity=identity,
+        identity={**identity, "stat_var": "ODATotal"},
     )
     draft = Plan(
         question="What share of US ODA was bilateral?",

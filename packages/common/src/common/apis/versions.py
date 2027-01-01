@@ -34,6 +34,7 @@ from common.apis.v2_problem import V2Problem, v2_problem
 from common.http import default_sleep, stated_wait_s
 from common.mcp.refusal import unparsed_detail
 from common.service.call_limit import CallDeadline
+from common.service.caller import signed_in
 
 VERSIONS_ROUTE = "/v2/datasets/{id}/versions"
 VERSION_ROUTE = "/v2/datasets/{id}/versions/{cv}"
@@ -52,6 +53,9 @@ _MAX_WAIT_S = 60
 # Seconds a read that asked dfo-apis to hold it `wait` seconds waits for the answer past
 # that wait, so the hold never outlasts the read's own timeout (`_answer_timeout_s`).
 _ANSWER_MARGIN_S = 5.0
+
+# The least `Prefer: wait` a guest's build starts for (`start_version`).
+GUEST_START_WAIT_S = 1
 
 # Seconds the storage GET may take at most, within what the call's deadline leaves.
 _STORAGE_GET_TIMEOUT_S = 30.0
@@ -212,6 +216,23 @@ async def post_version_request(
             return response
         raise AnswerUnusable(f"the version request answered {response.status_code}")
     raise AnswerUnusable("the version request redirected twice")
+
+
+async def start_version(
+    sender: ApisSender, dataset_id: str, *, deadline: CallDeadline, background: bool = False
+) -> httpx2.Response:
+    """The version request for `dataset_id` whose build nobody waits for, answered as
+    `post_version_request` answers it. An account's asks for `Prefer: wait=0`, and with
+    `background` for that priority. dfo-apis refuses a guest both and builds for one only
+    where its request waits, going on once the wait has ended, so a guest's asks for
+    `GUEST_START_WAIT_S`."""
+    if signed_in(VERSIONS_ROUTE):
+        return await post_version_request(
+            sender, dataset_id, wait=0, deadline=deadline, background=background
+        )
+    return await post_version_request(
+        sender, dataset_id, wait=GUEST_START_WAIT_S, deadline=deadline
+    )
 
 
 async def version_answered(

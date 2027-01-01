@@ -78,6 +78,9 @@ _PUBLIC_ROLE = {"origin": "provider", "destination": "recipient", "observationAb
 # Answers a dfo-apis request `Route5Wholes` does not serve itself; `None` where it holds none.
 type Fallback = Callable[[httpx2.Request], Awaitable[httpx2.Response | None]]
 
+# The provenance a part counted on the inclusive provider scope binds.
+_INCLUSIVE_PROVENANCE = "provenance/ONEBilateralAndImputedMultilateral"
+
 # The dfo-apis origin the installed client calls.
 _APIS = "http://apis.test"
 
@@ -818,6 +821,8 @@ def stored_definition(block: Mapping[str, Any]) -> dict[str, Any]:
         )
         if isinstance(value, str)
     } or {"measure": "amount"}
+    for binding in _active_bindings(block, "shape"):
+        shape["measure"] = binding["measured_property"]
     if slots := definition_slots(block):
         shape["slots"] = slots
     definition: dict[str, Any] = identity_v2.made(
@@ -843,17 +848,33 @@ def stored_definition(block: Mapping[str, Any]) -> dict[str, Any]:
         and isinstance(public := _public_binding(binding), str | dict)
         and not (isinstance(public, dict) and "set" not in public)
     }
+    if any(binding["scope"] == "inclusive" for binding in _active_bindings(block, "provider")):
+        bound["provenance"] = _INCLUSIVE_PROVENANCE
     if bound:
         definition["facets"] = bound
     return definition
+
+
+def _active_bindings(block: Mapping[str, Any], kind: str) -> list[Mapping[str, Any]]:
+    """What each scope option `block` is counted on binds in its definition, of the
+    options binding a `kind`: a slot, a shape (a measured property and netting basis) or
+    a provider scope."""
+    choices = ((block.get("resolved") or {}).get("scope_choices") or {}).get("choices") or ()
+    return [
+        binding
+        for choice in choices
+        for option in choice.get("options") or ()
+        if option.get("option_id") == choice.get("active")
+        and (binding := option.get("binding") or {}).get("kind") == kind
+    ]
 
 
 def definition_slots(block: Mapping[str, Any]) -> dict[str, Any]:
     """The slots the definition of `block`'s dataset binds, by property, in a `/v2`
     definition's `shape.slots` form, as dfo-apis' `public_definition` writes them: each
     slot its version 1 identity binds, the slot each scope option it is counted on
-    binds (an option binding a slot, as DAC1's multilateral row binds `dac1AidType`)
-    in place of the identity's. A node is a value binding, `{"set": [...]}` a set and
+    binds (an option binding a slot, as DAC1's multilateral row binds `dac1AidType`, or a
+    netting basis) in place of the identity's. A node is a value binding, `{"set": [...]}` a set and
     `{"exact": node}` an exact one; an unbound slot is left out."""
     identity = (block.get("definition") or {}).get("identity") or {}
     slots: dict[str, Any] = {}
@@ -861,17 +882,17 @@ def definition_slots(block: Mapping[str, Any]) -> dict[str, Any]:
         prop, binding = slot.get("property"), slot.get("binding") or {}
         if isinstance(prop, str) and (public := _public_binding(binding)) is not None:
             slots[prop] = public
-    choices = ((block.get("resolved") or {}).get("scope_choices") or {}).get("choices") or ()
-    for choice in choices:
-        for option in choice.get("options") or ():
-            binding = option.get("binding") or {}
-            if option.get("option_id") != choice.get("active") or binding.get("kind") != "slot":
-                continue
-            refs = list(binding.get("refs") or ())
-            if binding.get("state") == "set":
-                slots[binding["slot"]] = {"set": refs}
-            elif refs:
-                slots[binding["slot"]] = refs[0]
+    for binding in _active_bindings(block, "slot"):
+        refs = list(binding.get("refs") or ())
+        if binding.get("state") == "set":
+            slots[binding["slot"]] = {"set": refs}
+        elif refs:
+            slots[binding["slot"]] = refs[0]
+    for binding in _active_bindings(block, "shape"):
+        if netting := binding.get("netting_basis"):
+            slots["nettingBasis"] = netting
+        else:
+            slots.pop("nettingBasis", None)
     return slots
 
 

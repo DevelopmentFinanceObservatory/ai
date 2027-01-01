@@ -18,6 +18,7 @@ from typing import Any, cast
 
 import pytest
 from data_mcp.definitions.identity import canonicalize, spec_id_for
+from harness.agents.planner.prompt.refusals import admission_problems
 from harness.cards.records.plan import RecordedIdentity
 from harness.pipeline.results import Outcome, ProblemCode
 from harness.pipeline.stated_scope import (
@@ -243,6 +244,12 @@ def _refused(result: dict[str, Any], code: ProblemCode, *gaps: dict[str, Any]) -
     assert result["outcome"] == Outcome.INVALID_INPUT.value, result
     assert result["code"] == code.value, result
     assert result["detail"] == {"gaps": list(gaps)}
+    told = admission_problems(result, {}, [gap["requirement_id"] for gap in gaps])
+    assert [(each["step"], each["code"]) for each in told] == [
+        (gap["requirement_id"], code.value) for gap in gaps
+    ]
+    for each, gap in zip(told, gaps, strict=True):
+        assert str(gap["newest_complete"]) in each["say"]
 
 
 def _growth(start: int, end: int) -> GrowthRequirement:

@@ -9,7 +9,9 @@ that `fetch` to take (`harness.studio.clients.early_load`). The copy and the res
 dropped, the decision on the part's prices included.
 
 A spec_id whose data the turn holds (`harness.tools.fetch.fetched_spec_ids`) starts
-nothing, and neither does a fault while starting.
+nothing, and neither does a fault while starting. Nor does a guest's search: a version
+dfo-apis has yet to build would take one of the guest's few builds for data the model may
+never ask for, which the builds of an approved card then lack.
 """
 
 from __future__ import annotations
@@ -18,6 +20,9 @@ import logging
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any
+
+from common.apis.versions import VERSIONS_ROUTE
+from common.service.caller import signed_in
 
 from harness.pipeline.surface.tool_surface import ToolSurface
 from harness.tools.call import OrchestratorCall
@@ -66,6 +71,8 @@ def early_load(ctx: ToolContext, early: EarlyFetch) -> StartEarlyLoad:
 
     def start(call: OrchestratorCall, parts: Sequence[Mapping[str, Any]]) -> None:
         try:
+            if not signed_in(VERSIONS_ROUTE):
+                return
             spec_id = _settled_spec(parts)
             if spec_id is None or spec_id in fetched_spec_ids(call.state):
                 return

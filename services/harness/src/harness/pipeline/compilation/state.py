@@ -26,6 +26,7 @@ from harness.plan.model.requirements import (
 from harness.plan.search.breakdowns import breakdown_system
 from harness.plan.search.groups import named_by_part
 from harness.plan.shapes.rules import role_named
+from harness.plan.state.plan_slots import series_key
 from harness.plan.terms.operations import (
     AggregateOperation,
     FilterOperation,
@@ -303,9 +304,9 @@ class BuildBase:
         filter, whose names `_kept_names` reads, or a sum grouped by period
         over a frame of one series (every role holding one value, one
         measure), each year of which is one row its sum is. Two retrievals
-        read one series where discovery selected one dataset definition for
-        both (`SelectedSource.spec_id`), read its StatVars one way and their
-        requirements ask for one unit and one breakdown, however differently
+        read one series where discovery selected one dataset for both, whatever years its
+        searches covered (`series_key`), read its StatVars one way and their
+        requirements ask for one period, one unit and one breakdown, however differently
         those requirements word their measures: "ODA gross disbursements" and
         "total ODA gross disbursements" that Search resolves to one definition
         are one series.
@@ -335,7 +336,9 @@ class BuildBase:
         if source is None or not isinstance(requirement, DatasetRequirement):
             return None
         return (
-            source.spec_id,
+            series_key(source.identity, dataset=source.spec_id),
+            requirement.period,
+            requirement.period_end_open,
             source.stat_var_reading,
             None if requirement.unit is None else requirement.unit.model_dump_json(),
             None if requirement.breakdown is None else requirement.breakdown.model_dump_json(),

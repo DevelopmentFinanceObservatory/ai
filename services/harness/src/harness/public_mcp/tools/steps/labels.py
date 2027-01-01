@@ -25,7 +25,7 @@ retry after a delay, since a correct label may be among those it could not read.
 
 A binding's key may be a role word, as `share_of_total`'s `part` is (`donor`), which
 the op resolves to a column itself. A key the frame declares no dimension for
-(`binding_invalid`) is read as the first of its role word's columns
+(`_undeclared`) is read as the first of its role word's columns
 (`harness.public_mcp.ops.roles.ROLE_WORDS`) the frame declares, as the op picks it;
 the binding keeps its key. A key that names no column either way, or a column whose
 read lists part of its values (`truncated`) or names none, sends the value as given,
@@ -86,8 +86,6 @@ _MAPPINGS: Mapping[str, tuple[str, ...]] = {
     "part": ("frame_ref",),
 }
 
-# The code describe_frame refuses a dimension the frame does not declare with.
-_NOT_A_COLUMN = "binding_invalid"
 # The code of a value that is neither one of the column's values nor any one's label.
 UNMATCHED = "entity_value_unmatched"
 
@@ -97,6 +95,14 @@ class _NotAColumn:
 
 
 _UNDECLARED = _NotAColumn()
+
+
+def _undeclared(result: OpResult) -> bool:
+    """Whether `describe_frame` refused its `dimension` as none the frame declares, which
+    dfo-apis answers as `request_invalid` naming that parameter."""
+    child = result.child
+    return child is not None and child.code == "request_invalid" and child.argument == "dimension"
+
 
 type _Read = tuple[str, ...] | OpResult | _NotAColumn | None
 type _Key = tuple[str, str, str]
@@ -255,7 +261,7 @@ class LabelResolver:
             )
             if result.ok:
                 self._values[key] = _whole_values(result.structured_content)
-            elif result.code == _NOT_A_COLUMN:
+            elif _undeclared(result):
                 self._values[key] = _UNDECLARED
             else:
                 self._values[key] = result

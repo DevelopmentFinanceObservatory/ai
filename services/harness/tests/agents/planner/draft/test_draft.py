@@ -3642,12 +3642,13 @@ def _asked_which_congo(*answers: str) -> tuple[Plan, Referral, dict[str, Any]]:
     offered = [{"spec_id": one.pick, "label": one.label} for one in reading.candidates]
     for number, answer in enumerate(answers):
         call_id = f"a{number}"
-        note_step(
-            state, SessionStep(kind="call", call_id=call_id, args={"candidates": offered}, body={})
-        )
+        args = {"candidates": offered}
+        note_step(state, SessionStep(kind="call", call_id=call_id, args=args, body={}))
         said = {"spec_id": entity_pick("rest", key, answer), "label": answer}
         result = {"answers": {"q1": {"kind": "option", **said}}}
-        note_step(state, SessionStep(kind="answer", call_id=call_id, body={"result": result}))
+        note_step(
+            state, SessionStep(kind="answer", call_id=call_id, args=args, body={"result": result})
+        )
     return plan, referral, state
 
 
@@ -6374,6 +6375,7 @@ _HEALTH_LABEL, _AID_LABEL, _GDP_LABEL, _DEBT_LABEL = (
     "External debt stocks, total",
 )
 _FLOW = {"measure": "amount", "population_type": "FinancialFlow", "stat_type": "measuredValue"}
+_PER_PERSON_LABEL = "Nominal gross domestic product per capita"
 # The shape of the definition each label's reads are served by, as `/v2` states it.
 _SHAPES: dict[str, dict[str, Any]] = {
     _HEALTH_LABEL: _FLOW
@@ -6385,6 +6387,7 @@ _SHAPES: dict[str, dict[str, Any]] = {
     | {"slots": {"activitySource": "GrossDomesticProduction"}},
     _DEBT_LABEL: _FLOW | {"population_type": "Debt"},
 }
+_SHAPES[_PER_PERSON_LABEL] = _SHAPES[_GDP_LABEL] | {"measurement_denominator": {"unresolved": True}}
 # The nodes each party is read at, a group read by member at its members'.
 _NODES = {
     "United States": ("country/USA",),
@@ -6593,6 +6596,17 @@ def test_what_divides_each_party_of_a_part(
     assert key_phrases(made.get("axis")) == ((side,) if apart else ())
     assert matched is (expected == "own" and apart)
     _admitted(proposal, "q", by=by)
+
+
+def test_gdp_per_person_and_gdp_are_two_measures() -> None:
+    """dfo-apis serves GDP per capita under GDP's own shape but for a denominator it states as
+    unresolved, so that member alone tells the two apart."""
+    readings = _measured((_PER_PERSON_LABEL, _THREE, ()), (_GDP_LABEL, _KENYAN, ()))
+
+    with pytest.raises(DraftError) as raised:
+        lower(Draft.model_validate({"steps": [_PART, _ALL, _DIVIDED | {"ask": [0]}]}), readings)
+
+    assert [found.code for found in raised.value.problems] == ["shares_not_summed"]
 
 
 _US_ALONE, _UK_ALONE = ({"id": f"{who}_gdp", "op": "share_of", "of": who} for who in ("us", "uk"))

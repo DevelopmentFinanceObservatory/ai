@@ -9,6 +9,7 @@ from contextvars import ContextVar
 from datetime import datetime
 from typing import Any, Final, NamedTuple, Protocol
 
+import rfc8785
 from common.apis.identity_view import (
     definition_window,
     engine_view,
@@ -1153,6 +1154,19 @@ def compiled_pin(state: SessionState, entry: AlignedInput) -> AlignedPin | None:
 def dataset_of(identity: Mapping[str, Any]) -> dict[str, Any]:
     """`identity` without its years: what a dataset and every copy of it over another window share."""
     return without_window(identity)
+
+
+def series_key(identity: Mapping[str, Any] | None, *, dataset: str) -> str:
+    """The series of the dataset `dataset`, whose stored definition is `identity`, as one
+    comparable key: the definition without its years (`dataset_of`), or `dataset` where no
+    definition is on record.
+
+    An id is the hash of the whole definition, so what two searches over different years
+    found of one series has two ids. A reader that tells years apart compares the years
+    its requirements read beside this key."""
+    if identity is None:
+        return dataset
+    return rfc8785.dumps(dataset_of(identity)).decode()
 
 
 def clear_plan(state: MutableMapping[str, Any]) -> None:

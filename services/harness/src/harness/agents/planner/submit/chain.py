@@ -1663,7 +1663,7 @@ def refused_in_force(
 def _refused_spec_pinned(
     requirements: Sequence[EvidenceRequirement], refused: frozenset[str]
 ) -> dict[str, object] | None:
-    """Return the `SOURCE_NOT_OFFERED` refusal of a requirement pinning a spec_id the executor refused, or `None`.
+    """Return the `SOURCE_REFUSED` refusal of a requirement pinning a spec_id the executor refused, or `None`.
 
     `requirements` are those the plan states once the patch lands, carried
     ones included, with each pin as the planner states it. The executor's
@@ -1678,7 +1678,7 @@ def _refused_spec_pinned(
             and requirement.source_spec_id in refused
         ):
             return problem(
-                ProblemCode.SOURCE_NOT_OFFERED,
+                ProblemCode.SOURCE_REFUSED,
                 f"{requirement.id!r} pins {requirement.source_spec_id!r}, which the executor "
                 "refused on an earlier run of this plan. Pin another source the readings "
                 "show, or unpin the requirement and change what it asks for.",
@@ -1694,7 +1694,7 @@ def _refused_spec_pinned(
 def _refused_spec_retrieved(
     plan: Plan, written: Sequence[EvidenceRequirement], refused: frozenset[str]
 ) -> dict[str, object] | None:
-    """Return the `SOURCE_NOT_OFFERED` refusal of a pin `plan` retrieves as a spec_id the executor refused, or `None`.
+    """Return the `SOURCE_REFUSED` refusal of a pin `plan` retrieves as a spec_id the executor refused, or `None`.
 
     `plan` is the plan as it would be recorded. A pin moves there to its
     windowed copy over the requirement's period (`_window_pins`) or to the
@@ -1725,7 +1725,7 @@ def _refused_spec_retrieved(
         pin = own.source_spec_id if isinstance(own, DatasetRequirement) else None
         if pin is None:
             return problem(
-                ProblemCode.SOURCE_NOT_OFFERED,
+                ProblemCode.SOURCE_REFUSED,
                 f"{requirement_id!r} states no pin, and Search settles it on a source this "
                 f"plan retrieves as {retrieved!r}, which the executor refused on an earlier "
                 "run of this plan. Pin another source the readings show, or change what it "
@@ -1734,7 +1734,7 @@ def _refused_spec_retrieved(
                 detail={"requirement_id": requirement_id, "retrieved": retrieved},
             )
         return problem(
-            ProblemCode.SOURCE_NOT_OFFERED,
+            ProblemCode.SOURCE_REFUSED,
             f"{requirement_id!r} pins {pin!r}, which this plan retrieves over the "
             f"requirement's period and alignment as {retrieved!r}, and the executor refused "
             f"{retrieved!r} on an earlier run of this plan. Change the requirement's period "
@@ -3224,11 +3224,7 @@ def _scope_decisions(
             continue
         lined.add(pin)
         scopes[pin] = tuple(
-            _worded(d, line)
-            if d.scope is not None
-            and d.scope.axis == PROVIDER_AXIS
-            and d.resolved_by is ResolvedBy.PLANNER_DEFAULT
-            else d
+            _worded(d, line) if d.scope is not None and d.scope.axis == PROVIDER_AXIS else d
             for d in scopes.get(pin, ())
         )
 
@@ -3381,7 +3377,7 @@ def _provider_line(record: ProviderRecord) -> _RowWords | None:
     calculation the one alignment gives, and a lone figure that the plan's wording
     asked for the option, since no other input is aligned with it.
     """
-    if record.settled in ("switched", "stated"):
+    if record.settled in ("switched", "chosen"):
         return None
     basis = record.basis
     counted = _option_label(basis, record.counted)
@@ -3421,7 +3417,7 @@ def _unpublished_caveat(record: ProviderRecord) -> Decision | None:
     option `record`'s dataset does not publish (`ProviderRecord.unpublished`), so the
     reply says the figure is counted otherwise; `None` where they name none, or the
     user settled the row."""
-    if not record.unpublished or record.settled in ("switched", "stated"):
+    if not record.unpublished or record.settled in ("switched", "chosen"):
         return None
     basis = record.basis
     named = _option_label(basis, record.unpublished[0])
