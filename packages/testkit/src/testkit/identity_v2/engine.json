@@ -445,7 +445,76 @@
         "slots": []
       },
       "name": "unresolved-denominator"
+    },
+    {
+      "engine": {
+        "entities": {
+          "destination": [
+            "country/KEN"
+          ]
+        },
+        "facets": {},
+        "identity_version": 2,
+        "open_roles": [],
+        "party_totals": "left_out",
+        "requested_window": {
+          "kind": "all"
+        },
+        "shape": {
+          "id": "TestFlowAmount",
+          "kind": "stat_var"
+        },
+        "slots": []
+      },
+      "name": "variable-party-totals-left-out"
+    },
+    {
+      "engine": {
+        "entities": {
+          "destination": [
+            "country/KEN"
+          ]
+        },
+        "facets": {},
+        "identity_version": 2,
+        "open_roles": [],
+        "party_totals": "kept",
+        "requested_window": {
+          "kind": "all"
+        },
+        "shape": {
+          "id": "TestFlowAmount",
+          "kind": "stat_var"
+        },
+        "slots": []
+      },
+      "name": "variable-party-totals-kept"
+    },
+    {
+      "engine": {
+        "entities": {
+          "destination": [
+            "country/KEN"
+          ],
+          "origin": [
+            "country/FRA"
+          ]
+        },
+        "facets": {},
+        "identity_version": 2,
+        "open_roles": [],
+        "party_totals": "left_out",
+        "requested_window": {
+          "kind": "all"
+        },
+        "shape": {
+          "id": "TestFlowAmount",
+          "kind": "stat_var"
+        },
+        "slots": []
+      },
+      "name": "variable-without-unstated-party"
     }
   ],
-  "source_rev": "9f7bdca00233fafbacb8fc9cffc73b1ff738c367"
+  "source_rev": "09c3e6ca7b75e5c2acc7775f3b239b5bc38cdb83"
 }

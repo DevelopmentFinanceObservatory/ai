@@ -1583,7 +1583,7 @@
     "window_start": null
   },
   "recorded_with": {
-    "dfo_apis": "3c7462794744d391e65facc204b3e7628fb39ced"
+    "dfo_apis": "09c3e6ca7b75e5c2acc7775f3b239b5bc38cdb83"
   },
   "share_of {\"arguments\":{\"denominator_entity\":{},\"numerator_by\":[\"financingProvider\"],\"numerator_entity\":{},\"stat_var\":\"dcid:share\"},\"frames\":[\"9bfa10d0ddb97dc693864666810975523482217b74a540f3cbcf5431e4b44ec3\",\"9bfa10d0ddb97dc693864666810975523482217b74a540f3cbcf5431e4b44ec3\"]}": {
     "coverage": {

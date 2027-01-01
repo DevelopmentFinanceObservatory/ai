@@ -175,5 +175,68 @@
     },
     "canonical": "{\"identity_version\":2,\"inputs\":{\"base\":\"spec_f4373f718b995841abf8dad2fb50ce97\"},\"steps\":[{\"as\":\"total\",\"by\":[{\"level\":1,\"role\":\"sector\"}],\"input\":\"base\",\"op\":\"aggregate\",\"operation\":\"sum\"}]}",
     "id": "spec_eb128979dbdaaf502b97e98dc98d76b5"
+  },
+  {
+    "name": "variable-party-totals-left-out",
+    "definition": {
+      "identity_version": 2,
+      "shape": {
+        "variable": "TestFlowAmount"
+      },
+      "roles": {
+        "recipient": [
+          "country/KEN"
+        ]
+      },
+      "window": {
+        "kind": "all"
+      },
+      "party_totals": "left_out"
+    },
+    "canonical": "{\"identity_version\":2,\"party_totals\":\"left_out\",\"roles\":{\"recipient\":[\"country/KEN\"]},\"shape\":{\"variable\":\"TestFlowAmount\"},\"window\":{\"kind\":\"all\"}}",
+    "id": "spec_316393eabd589526b2802611b0d02c9e"
+  },
+  {
+    "name": "variable-party-totals-kept",
+    "definition": {
+      "identity_version": 2,
+      "shape": {
+        "variable": "TestFlowAmount"
+      },
+      "roles": {
+        "recipient": [
+          "country/KEN"
+        ]
+      },
+      "window": {
+        "kind": "all"
+      },
+      "party_totals": "kept"
+    },
+    "canonical": "{\"identity_version\":2,\"roles\":{\"recipient\":[\"country/KEN\"]},\"shape\":{\"variable\":\"TestFlowAmount\"},\"window\":{\"kind\":\"all\"}}",
+    "id": "spec_965de533be82cb44680324dd167adbaf"
+  },
+  {
+    "name": "variable-without-unstated-party",
+    "definition": {
+      "identity_version": 2,
+      "shape": {
+        "variable": "TestFlowAmount"
+      },
+      "roles": {
+        "recipient": [
+          "country/KEN"
+        ],
+        "provider": [
+          "country/FRA"
+        ]
+      },
+      "window": {
+        "kind": "all"
+      },
+      "party_totals": "left_out"
+    },
+    "canonical": "{\"identity_version\":2,\"roles\":{\"provider\":[\"country/FRA\"],\"recipient\":[\"country/KEN\"]},\"shape\":{\"variable\":\"TestFlowAmount\"},\"window\":{\"kind\":\"all\"}}",
+    "id": "spec_d882fa5b6ba2b0a825ef7167f03aa3a9"
   }
 ]

@@ -33,9 +33,9 @@ from common.mcp.refusal import (
 )
 from common.reading.v2_refusals import calculation_words, cause_words, quoted, search_again
 from common.service.row_budget import ROW_BUDGET_RETRY_AFTER_S, RowBudgetExhausted
-from dfo_analysis_engine.definition.lines import column_word
 
 from analysis_mcp.derive.compile import Derive, DeriveRefusal, Reason
+from analysis_mcp.derive.lines import step_word
 from analysis_mcp.derive.sources import Source, columns_of
 from analysis_mcp.errors.codes import ToolErrorCode
 from analysis_mcp.errors.refusal import ToolRefusal
@@ -135,7 +135,7 @@ class CallWords:
         if "place_level" in where:
             return "place_level"
         for name in _ENTITIES:
-            if where["column"] in map(column_word, getattr(self.op_spec, name, {})):
+            if where["column"] in map(step_word, getattr(self.op_spec, name, {})):
                 return name
         return "window_start"
 

@@ -152,8 +152,7 @@ def build_search(
         donors" covers official and private donors, and where they list
         private donors search refuses "official donors"
         (`entity_role_not_admitted`): open the donor side and keep the parties
-        whose `financingProvider_party_kind` is `party` and
-        `financingProvider_party_class` is `official`. For a named population,
+        whose `financingProvider_party_class` is `official`. For a named population,
         search binds the source's published total. Where the source publishes
         none, search departs `whole_total_unpublished` and returns the
         members, whose sum is the total. A party whose members several

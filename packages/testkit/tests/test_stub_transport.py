@@ -122,7 +122,7 @@ def test_a_reply_the_contract_admits_is_served(
         ),
         (
             _DATASET,
-            lambda: httpx2.Response(400, json=problem("request_invalid"), headers=_PROBLEM),
+            lambda: httpx2.Response(422, json=problem("derive_step_invalid"), headers=_PROBLEM),
             "GET",
         ),
         (_DATASET, lambda: httpx2.Response(308), "GET"),
