@@ -938,17 +938,21 @@ async def test_bilateral_plus_imputed_aid_is_refused_toward_the_inclusive_datase
     assert load_plan(ctx.state) is None
 
 
-async def test_two_sides_stating_one_scope_on_one_series_are_refused() -> None:
-    """A share both of whose inputs declare bilateral, over DAC1 total ODA read the
-    same way on both sides: counted as declared, both read DAC1's bilateral row, and
-    the share would answer 100%."""
+@pytest.mark.parametrize("whole", [_CONTRIBUTIONS, _BILATERAL], ids=["one-row", "swapped"])
+async def test_two_sides_stating_one_scope_on_one_series_are_refused(whole: str) -> None:
+    """A share both of whose inputs declare bilateral, its part pinned to DAC1 total ODA
+    and its whole to the same total or to the bilateral row: counted as declared, both
+    read DAC1's bilateral row, and the share would answer 100%. The part of the swapped
+    one is not left on the total, whose share of its own part is above 100%."""
     ctx = _Context()
-    dac1 = _block("dac1")
-    _show(ctx, dac1)
-    surface = _Search(dac1)
+    total = _dac1_row(f"spec_{'9' * 32}", _CONTRIBUTIONS)
+    bilateral = _dac1_row(f"spec_{'8' * 32}", _BILATERAL)
+    _show(ctx, total, bilateral)
+    surface = _Search(bilateral, total)
+    pin = (total if whole == _CONTRIBUTIONS else bilateral)["spec_id"]
     requirements = [
-        _dataset("bilateral", DAC1, "bilateral ODA", declares=_BILATERAL),
-        _dataset("total", DAC1, "bilateral ODA", declares=_BILATERAL),
+        _dataset("bilateral", total["spec_id"], "bilateral ODA", donor="US", declares=_BILATERAL),
+        _dataset("total", pin, "bilateral ODA", donor="US", declares=_BILATERAL),
         _share("bilateral", "total"),
     ]
 

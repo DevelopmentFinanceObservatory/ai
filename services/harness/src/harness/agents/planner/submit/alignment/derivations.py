@@ -991,7 +991,9 @@ def _wholes_claimed(
 
     The user's words state one option for the question, and each read that offers it
     declares it. "What share of US ODA goes to multilaterals" states the multilateral
-    option of its part, and the total it is a share of offers that option as well."""
+    option of its part, and the total it is a share of offers that option as well. Of a
+    share only the denominator is released: a numerator released would be the whole over
+    its part, above 100%."""
     unclaimed = {
         requirement_id: replace(basis, wanted=None) for requirement_id, basis in bases.items()
     }
@@ -1005,6 +1007,11 @@ def _wholes_claimed(
             group, unclaimed, reads, PROVIDER_AXIS, targets, counted, compiles=compiles
         )
         if any(bases[held].active == option for held in group.members & bases.keys())
+        and not (
+            isinstance(step, ShareOfRequirement)
+            and group.sides is not None
+            and requirement_id in {leaf for leaf, _ in group.sides[0].leaves}
+        )
     )
 
 
