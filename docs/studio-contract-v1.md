@@ -25,9 +25,9 @@ The contract is frozen at `schema_version` 1, which every request body states. A
 
 The browser calls the website's proxy, and the proxy calls the harness. Every `/api/studio/*` request needs `Authorization: Bearer <token>`, and one without it gets a 401. The proxy adds the token, which must never reach the browser.
 
-- The token is one secret that every user of the website shares. It admits the website, which decides who may open a conversation. When `STUDIO_API_TOKEN` is set on the harness, the token must equal it. When it is unset, any token that is not empty is accepted, so set it on every deployment.
+- The token is one secret that every user of the website shares. When `STUDIO_API_TOKEN` is set on the harness, the token must equal it. When it is unset, any token that is not empty is accepted, so set it on every deployment.
 - The harness cannot tell one user from another. The website decides who may reach a conversation, and checks it before it forwards a call.
-- The harness keys each conversation on a hash of the token together with `conversation_id`. A changed token therefore finds none of the conversations stored under the old one.
+- With `STUDIO_API_TOKEN` set, the harness finds a conversation by its `conversation_id` alone, so a changed token still finds every stored conversation. With it unset, each token opens only the conversations it created.
 - The client makes a new `conversation_id` for each conversation and sends it with every request, in the body or, on a GET, in the query.
 - The harness sends no CORS headers in production. For local work, `STUDIO_CORS_ORIGINS` lists the browser origins it answers, separated by commas.
 
