@@ -11645,7 +11645,7 @@ async def test_a_chip_that_no_longer_applies_is_refused_with_its_constraint() ->
     app, scope, search = _chip_app()
     sector, basis = f"{_PIN}:sector", f"{_PIN}:measure_basis"
     cases = [
-        ((f"{_PIN}:provider", "provider:inclusive"), "scope_choice_stale"),
+        ((f"{_PIN}:flow_scope", "flow_scope:inclusive"), "scope_choice_stale"),
         ((sector, "sector:120"), "scope_choice_stale"),
         ((sector, "sector:999"), "switch_option_unavailable"),
         ((basis, "measure_basis:net"), "switch_option_unavailable"),

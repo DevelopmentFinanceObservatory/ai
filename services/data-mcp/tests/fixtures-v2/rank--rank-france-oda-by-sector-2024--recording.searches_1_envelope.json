@@ -148,8 +148,8 @@
         {
           "active": true,
           "available": true,
-          "axis": "provider",
-          "id": "provider:bilateral",
+          "axis": "flow_scope",
+          "id": "flow_scope:bilateral",
           "label": "bilateral flows only",
           "relation": "scope",
           "settled_by": "assumed"
@@ -157,14 +157,14 @@
         {
           "active": false,
           "available": true,
-          "axis": "provider",
+          "axis": "flow_scope",
           "edit": {
             "base": "spec_6a1cf7b6572b9482e13b90957d3cd867",
             "options": [
-              "provider:inclusive"
+              "flow_scope:inclusive"
             ]
           },
-          "id": "provider:inclusive",
+          "id": "flow_scope:inclusive",
           "label": "bilateral plus imputed multilateral, 2024",
           "relation": "scope"
         }

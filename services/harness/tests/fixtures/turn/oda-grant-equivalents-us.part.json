@@ -254,32 +254,32 @@
     },
     {
       "relation": "scope",
-      "axis": "provider",
+      "axis": "flow_scope",
       "label": "bilateral plus core contributions to multilaterals",
-      "id": "provider:contributions",
+      "id": "flow_scope:contributions",
       "active": true,
       "settled_by": "assumed",
       "available": true
     },
     {
       "relation": "scope",
-      "axis": "provider",
+      "axis": "flow_scope",
       "label": "bilateral flows only",
-      "id": "provider:bilateral",
+      "id": "flow_scope:bilateral",
       "active": false,
       "available": true,
       "edit": {
         "base": "spec_13fc7320e5c2f44e04678d2780827023",
         "options": [
-          "provider:bilateral"
+          "flow_scope:bilateral"
         ]
       }
     },
     {
       "relation": "scope",
-      "axis": "provider",
+      "axis": "flow_scope",
       "label": "bilateral plus imputed multilateral",
-      "id": "provider:inclusive",
+      "id": "flow_scope:inclusive",
       "active": false,
       "available": false,
       "reason": "contributions_counted",
@@ -289,15 +289,15 @@
     },
     {
       "relation": "scope",
-      "axis": "provider",
+      "axis": "flow_scope",
       "label": "core contributions to multilaterals",
-      "id": "provider:multilateral",
+      "id": "flow_scope:multilateral",
       "active": false,
       "available": true,
       "edit": {
         "base": "spec_13fc7320e5c2f44e04678d2780827023",
         "options": [
-          "provider:multilateral"
+          "flow_scope:multilateral"
         ]
       }
     },

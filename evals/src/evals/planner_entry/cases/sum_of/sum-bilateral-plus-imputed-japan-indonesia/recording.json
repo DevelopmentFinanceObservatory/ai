@@ -11,8 +11,8 @@
     "9583eff3204c57c9",
     "9a095b76b3397d0d",
     "bf07a6bbadc69fac",
-    "c4bd0ecc72ace9b6",
     "ebd96baa5c74930d",
+    "edf8c975047912e7",
     "fd11d8d792c5a251"
   ],
   "dfo_apis_url": "http://127.0.0.1:58090",
@@ -216,8 +216,8 @@
               {
                 "active": true,
                 "available": true,
-                "axis": "provider",
-                "id": "provider:bilateral",
+                "axis": "flow_scope",
+                "id": "flow_scope:bilateral",
                 "label": "bilateral flows to countries and regions, without core contributions to multilateral agencies",
                 "relation": "scope",
                 "settled_by": "asked"
@@ -225,22 +225,22 @@
               {
                 "active": false,
                 "available": true,
-                "axis": "provider",
+                "axis": "flow_scope",
                 "edit": {
                   "base": "spec_7352cacc25930a08e72110d6efd1b8f1",
                   "options": [
-                    "provider:inclusive"
+                    "flow_scope:inclusive"
                   ]
                 },
-                "id": "provider:inclusive",
+                "id": "flow_scope:inclusive",
                 "label": "net bilateral plus imputed multilateral as published, by convention",
                 "relation": "scope"
               },
               {
                 "active": false,
                 "available": false,
-                "axis": "provider",
-                "id": "provider:contributions",
+                "axis": "flow_scope",
+                "id": "flow_scope:contributions",
                 "label": "total ODA, including core contributions to multilateral agencies",
                 "params": {
                   "why": "destination_bilateral"
@@ -17427,8 +17427,8 @@
               {
                 "active": true,
                 "available": true,
-                "axis": "provider",
-                "id": "provider:bilateral",
+                "axis": "flow_scope",
+                "id": "flow_scope:bilateral",
                 "label": "bilateral flows to countries and regions, without core contributions to multilateral agencies",
                 "relation": "scope",
                 "settled_by": "carried"
@@ -17436,22 +17436,22 @@
               {
                 "active": false,
                 "available": true,
-                "axis": "provider",
+                "axis": "flow_scope",
                 "edit": {
                   "base": "spec_7352cacc25930a08e72110d6efd1b8f1",
                   "options": [
-                    "provider:inclusive"
+                    "flow_scope:inclusive"
                   ]
                 },
-                "id": "provider:inclusive",
+                "id": "flow_scope:inclusive",
                 "label": "net bilateral plus imputed multilateral as published, by convention",
                 "relation": "scope"
               },
               {
                 "active": false,
                 "available": false,
-                "axis": "provider",
-                "id": "provider:contributions",
+                "axis": "flow_scope",
+                "id": "flow_scope:contributions",
                 "label": "total ODA, including core contributions to multilateral agencies",
                 "params": {
                   "why": "destination_bilateral"
@@ -17779,10 +17779,10 @@
       "context": {
         "carried_entries": [
           {
-            "axis": "provider",
-            "option_id": "provider:bilateral",
+            "axis": "flow_scope",
+            "option_id": "flow_scope:bilateral",
             "origin": {
-              "choice_id": "spec_7352cacc25930a08e72110d6efd1b8f1:provider",
+              "choice_id": "spec_7352cacc25930a08e72110d6efd1b8f1:flow_scope",
               "kind": "choice"
             },
             "provenance": "carried"
@@ -17814,7 +17814,7 @@
   "translation": {
     "answers": [
       "8869e136aabc08d5",
-      "b2518bed2e70bcf3"
+      "ee0e65c7d3c0615d"
     ],
     "resolved": {}
   }

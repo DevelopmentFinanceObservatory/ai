@@ -47,8 +47,8 @@ RESOLVE_READ_TIMEOUT_S = 95.0
 RESOLVE_CALL_BUDGET_S = 100.0
 
 # Route 5's scope option ids (`Edit.options`): an axis and its option, such as
-# `provider:inclusive` or `measure_basis:gross`.
-OPTION_PATTERN = r"^(sector|region|measure_basis|provider|donor|recipient):[A-Za-z0-9_+]+$"
+# `flow_scope:inclusive` or `measure_basis:gross`.
+OPTION_PATTERN = r"^(sector|region|measure_basis|flow_scope|donor|recipient):[A-Za-z0-9_+]+$"
 
 # Route 5's body members the tool names otherwise; `set` and `clear` keep their names.
 _ARGUMENT_OF_EDIT_MEMBER = {"base": "spec_id", "options": "scope_options"}
@@ -96,7 +96,7 @@ async def resolve_definition(
         Field(
             description=(
                 "Scope option ids to switch on, at most one per axis, such as "
-                "provider:inclusive or measure_basis:gross: the `id` of a scope "
+                "flow_scope:inclusive or measure_basis:gross: the `id` of a scope "
                 "alternative Search lists. Every axis not named keeps the option the "
                 "dataset has."
             ),

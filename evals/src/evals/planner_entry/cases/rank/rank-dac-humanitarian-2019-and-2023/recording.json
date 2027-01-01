@@ -1,11 +1,11 @@
 {
   "answers": [
-    "0589b474828ccf57",
     "109f8777e471875e",
     "15375848c191ea59",
     "1b41b09bf1c33bf0",
     "5434950b2ca86b04",
     "8c826db3d7af894b",
+    "cc0fde275625608c",
     "fd11d8d792c5a251"
   ],
   "dfo_apis_url": "http://127.0.0.1:58090",
@@ -166,8 +166,8 @@
               {
                 "active": true,
                 "available": true,
-                "axis": "provider",
-                "id": "provider:bilateral",
+                "axis": "flow_scope",
+                "id": "flow_scope:bilateral",
                 "label": "bilateral flows only",
                 "relation": "scope",
                 "settled_by": "assumed"
@@ -175,14 +175,14 @@
               {
                 "active": false,
                 "available": true,
-                "axis": "provider",
+                "axis": "flow_scope",
                 "edit": {
                   "base": "spec_485822e6e8113abb3dc7a1af1543db6c",
                   "options": [
-                    "provider:inclusive"
+                    "flow_scope:inclusive"
                   ]
                 },
-                "id": "provider:inclusive",
+                "id": "flow_scope:inclusive",
                 "label": "bilateral plus imputed multilateral",
                 "relation": "scope"
               },
@@ -9098,8 +9098,8 @@
   "task": "rank-dac-humanitarian-2019-and-2023",
   "translation": {
     "answers": [
-      "2c56b4da52a95aff",
-      "94221252624236fb"
+      "09f4f128001746bc",
+      "6e1416341b2de287"
     ],
     "resolved": {}
   }

@@ -409,6 +409,27 @@ def test_the_studio_store_refuses_a_non_finite_float_before_building_a_statement
         writes._delta_write(delta(bad))
 
 
+async def test_a_stored_submission_and_plan_name_the_scope_as_v2_does(pg_engine) -> None:
+    ledger = StudioRunLedger(await _streaming_store(pg_engine, [START]))
+    stored = {
+        "scope_options": ["provider:bilateral"],
+        "whole_of": {"part": "a", "axis": "provider"},
+    }
+    named = {
+        "scope_options": ["flow_scope:bilateral"],
+        "whole_of": {"part": "a", "axis": "flow_scope"},
+    }
+    run = (await ledger.admit(_candidate(), submission=stored)).run
+    await ledger.store_plan("rev-text", json.dumps(stored))
+    await ledger.store_plan("rev-object", stored)
+
+    assert await ledger.submission(run.run_id) == named
+    text_plan = await ledger.plan("rev-text")
+    assert isinstance(text_plan, str)
+    assert json.loads(text_plan) == named
+    assert await ledger.plan("rev-object") == named
+
+
 async def test_a_run_another_release_stored_with_more_keys_is_read_and_carried_on(
     pg_engine,
 ) -> None:

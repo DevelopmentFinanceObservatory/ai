@@ -4591,7 +4591,7 @@ def test_requirements_a_sentence_names_alike_are_told_apart_by_the_facet_that_di
     [
         (
             "health",
-            "provider",
+            "flow_scope",
             ("bilateral flows only", "bilateral plus imputed multilateral"),
             (
                 "health from United States to Kenya, bilateral flows only",
@@ -4613,7 +4613,7 @@ def test_requirements_a_sentence_names_alike_are_told_apart_by_the_facet_that_di
 def test_namesakes_holding_different_scope_options_are_told_apart_by_the_option(
     decision: DecisionFactory,
     measure: str,
-    axis: typing.Literal["provider", "measure_basis"],
+    axis: typing.Literal["flow_scope", "measure_basis"],
     held: tuple[str, str],
     names: tuple[str, str],
 ) -> None:
@@ -4818,7 +4818,7 @@ def test_a_revisions_retrieval_changing_its_option_is_told_apart_from_a_numbered
 
     def scope(pin: str, chosen: str) -> Decision:
         return Decision(
-            slot=scope_choice_slot(pin, "provider"),
+            slot=scope_choice_slot(pin, "flow_scope"),
             description="How provider is counted.",
             options=held,
             chosen=chosen,
@@ -4826,11 +4826,11 @@ def test_a_revisions_retrieval_changing_its_option_is_told_apart_from_a_numbered
             rationale="Search's default for this question.",
             fixes=DecisionFixes(source_spec_id=pin),
             scope=DecisionScope(
-                choice_id=f"{pin}:provider",
-                axis="provider",
+                choice_id=f"{pin}:flow_scope",
+                axis="flow_scope",
                 options=(
-                    ScopeOptionState(option_id="provider:first", status="available"),
-                    ScopeOptionState(option_id="provider:second", status="available"),
+                    ScopeOptionState(option_id="flow_scope:first", status="available"),
+                    ScopeOptionState(option_id="flow_scope:second", status="available"),
                 ),
             ),
         )
@@ -4868,7 +4868,7 @@ def test_a_revisions_retrieval_changing_its_option_is_told_apart_from_a_numbered
         "health from United States to Kenya (1)",
         "health from United States to Kenya, bilateral plus imputed multilateral",
     )
-    assert words.options == {"r0": frozenset(), "r1": {"provider"}}
+    assert words.options == {"r0": frozenset(), "r1": {"flow_scope"}}
 
 
 def test_a_revisions_new_retrieval_is_told_apart_from_the_name_a_carried_one_keeps(
@@ -4880,7 +4880,7 @@ def test_a_revisions_new_retrieval_is_told_apart_from_the_name_a_carried_one_kee
     name; the new one, whose own facets read as that name, takes a number."""
     held = ("bilateral flows only", "bilateral plus imputed multilateral")
     provider = Decision(
-        slot=scope_choice_slot(SPEC_A, "provider"),
+        slot=scope_choice_slot(SPEC_A, "flow_scope"),
         description="How provider is counted.",
         options=held,
         chosen=held[0],
@@ -4888,11 +4888,11 @@ def test_a_revisions_new_retrieval_is_told_apart_from_the_name_a_carried_one_kee
         rationale="Search's default for this question.",
         fixes=DecisionFixes(source_spec_id=SPEC_A),
         scope=DecisionScope(
-            choice_id=f"{SPEC_A}:provider",
-            axis="provider",
+            choice_id=f"{SPEC_A}:flow_scope",
+            axis="flow_scope",
             options=(
-                ScopeOptionState(option_id="provider:first", status="available"),
-                ScopeOptionState(option_id="provider:second", status="available"),
+                ScopeOptionState(option_id="flow_scope:first", status="available"),
+                ScopeOptionState(option_id="flow_scope:second", status="available"),
             ),
         ),
     )

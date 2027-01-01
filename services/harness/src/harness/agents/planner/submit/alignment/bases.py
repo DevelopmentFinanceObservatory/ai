@@ -82,6 +82,7 @@ from harness.plan.search.scope_choices import (
     BILATERAL_REPORTERS,
     PROVIDER_AXIS,
     ProviderMoney,
+    in_compile_order,
     option_axis,
     planner_axes,
 )
@@ -967,7 +968,7 @@ def realigned_pins(
         if not moved:
             continue
         basis = next(bases[requirement_id] for bases in by_axis.values() if requirement_id in bases)
-        option_ids = tuple(sorted(target for target, _ in moved))
+        option_ids = in_compile_order(target for target, _ in moved)
         pin = compiled.get((basis.pin, option_ids))
         if pin is None:
             # A calculation's move names the calculation, so a compile names the
@@ -1470,7 +1471,7 @@ def share_whole_underivable(
     part's pin, `None` where it has none, `reason` says why no whole was
     compiled, as a clause, and `cause` names that reason as a code: dfo-apis'
     own cause for refusing the whole (`part_outside_whole`, `part_is_whole`,
-    `whole_moves_provider`, `option_not_covered` and the others route 5 states),
+    `whole_moves_flow_scope`, `option_not_covered` and the others route 5 states),
     `None` where it states none; or, before dfo-apis is asked, `part_unpinned` (the
     part has no pin); or `whole_refused` where dfo-apis answers no whole this release
     reads. A refusal the harness states (`HARNESS_WHOLE_CAUSES`) offers no decline.

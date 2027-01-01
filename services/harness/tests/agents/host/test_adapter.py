@@ -4242,8 +4242,8 @@ async def test_a_switch_on_a_share_plan_keeps_its_inputs_on_one_basis(
 # The spec_id Search answers the US health part's whole over every donor with, by the
 # provider option the part counts.
 _DONOR_WHOLES = {
-    "provider:bilateral": f"spec_{'b' * 32}",
-    "provider:inclusive": f"spec_{'c' * 32}",
+    "flow_scope:bilateral": f"spec_{'b' * 32}",
+    "flow_scope:inclusive": f"spec_{'c' * 32}",
 }
 
 
@@ -4273,7 +4273,7 @@ class _PartAndWholeCompiles:
             return self._whole(arguments)
         posted = list(arguments.get("scope_options") or ())
         option = posted[-1] if posted else self._option_of(arguments["spec_id"])
-        part = US_2023["health_inclusive" if option == "provider:inclusive" else "health"]
+        part = US_2023["health_inclusive" if option == "flow_scope:inclusive" else "health"]
         return compiled_answer(
             self.answered(copy.deepcopy(part["spec"])), self.definitions, options=posted
         )
@@ -4282,12 +4282,12 @@ class _PartAndWholeCompiles:
     def _option_of(spec_id: str) -> str:
         """The provider option of the US health part Search answers under `spec_id`."""
         inclusive = US_2023["health_inclusive"]["spec"]["spec_id"] == spec_id
-        return "provider:inclusive" if inclusive else "provider:bilateral"
+        return "flow_scope:inclusive" if inclusive else "flow_scope:bilateral"
 
     def _whole(self, arguments: Mapping[str, Any]) -> ToolCallResult:
         assert arguments["whole"] == {"axis": "donor"}, arguments
-        (option,) = [o for o in arguments["options"] if option_axis(o) == "provider"]
-        part = US_2023["health_inclusive" if option == "provider:inclusive" else "health"]
+        (option,) = [o for o in arguments["options"] if option_axis(o) == "flow_scope"]
+        part = US_2023["health_inclusive" if option == "flow_scope:inclusive" else "health"]
         whole = copy.deepcopy(part["spec"])
         spec_id = _DONOR_WHOLES[option]
         identity = whole["definition"]["identity"]
@@ -4321,7 +4321,7 @@ class _PartMovedCompiles(_PartAndWholeCompiles):
     def answered(self, block: dict[str, Any]) -> dict[str, Any]:
         scope = block["resolved"]["scope_choices"]
         scope["entries"] = [
-            {**entry, "concept": "health"} if entry["axis"] == "provider" else entry
+            {**entry, "concept": "health"} if entry["axis"] == "flow_scope" else entry
             for entry in scope["entries"]
         ]
         return block
@@ -4332,10 +4332,10 @@ class _PartMovedCompiles(_PartAndWholeCompiles):
     [
         (
             _PartAndWholeCompiles,
-            ("provider:inclusive", "provider:bilateral", "provider:inclusive"),
+            ("flow_scope:inclusive", "flow_scope:bilateral", "flow_scope:inclusive"),
             [1, 2, 2, 2],
         ),
-        (_PartMovedCompiles, ("provider:inclusive",), [1, 2]),
+        (_PartMovedCompiles, ("flow_scope:inclusive",), [1, 2]),
     ],
     ids=["scope-kept", "scope-moved"],
 )
@@ -4356,12 +4356,12 @@ async def test_a_provider_switch_compiles_the_parts_whole_once_a_turn(
     # The user's words asked for bilateral aid, so the card shows the provider row.
     searched = copy.deepcopy(US_2023["health"])
     scope = searched["spec"]["resolved"]["scope_choices"]
-    (provider,) = [c for c in scope["choices"] if c["axis"] == "provider"]
+    (provider,) = [c for c in scope["choices"] if c["axis"] == "flow_scope"]
     provider["provenance"] = "explicit"
     scope["entries"] = [
         {
-            "axis": "provider",
-            "option_id": "provider:bilateral",
+            "axis": "flow_scope",
+            "option_id": "flow_scope:bilateral",
             "provenance": "explicit",
             "origin": {"kind": "text", "text": "bilateral", "start": 0, "end": 9},
         }
@@ -4432,7 +4432,7 @@ async def test_a_provider_switch_compiles_the_parts_whole_once_a_turn(
                     d
                     for d in shown.decisions
                     if d.scope is not None
-                    and d.scope.axis == "provider"
+                    and d.scope.axis == "flow_scope"
                     and d.fixes is not None
                     and d.fixes.source_spec_id is not None
                     and d.fixes.source_spec_id
@@ -4453,10 +4453,10 @@ async def test_a_provider_switch_compiles_the_parts_whole_once_a_turn(
     # The draft asks for the whole, and each switch asks for a whole it has not had.
     assert result["calls"] == wholes
     # The plan reads the inclusive whole, asked of the dataset the switch's edit stored.
-    assert result["whole"] == _DONOR_WHOLES["provider:inclusive"]
+    assert result["whole"] == _DONOR_WHOLES["flow_scope:inclusive"]
     whole = [call for call in compiles.calls if "whole" in call][-1]
     assert whole["spec_id"] == US_2023["health_inclusive"]["spec"]["spec_id"]
-    assert "provider:inclusive" in whole["options"]
+    assert "flow_scope:inclusive" in whole["options"]
 
 
 def _whole_calls(compiles: _PartAndWholeCompiles) -> int:

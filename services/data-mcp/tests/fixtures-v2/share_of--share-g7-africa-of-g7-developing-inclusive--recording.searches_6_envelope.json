@@ -114,8 +114,8 @@
         {
           "active": true,
           "available": true,
-          "axis": "provider",
-          "id": "provider:contributions",
+          "axis": "flow_scope",
+          "id": "flow_scope:contributions",
           "label": "bilateral plus core contributions to multilaterals",
           "relation": "scope",
           "settled_by": "assumed"
@@ -123,22 +123,22 @@
         {
           "active": false,
           "available": true,
-          "axis": "provider",
+          "axis": "flow_scope",
           "edit": {
             "base": "spec_83b533b617eac833c2baa877335d11d3",
             "options": [
-              "provider:bilateral"
+              "flow_scope:bilateral"
             ]
           },
-          "id": "provider:bilateral",
+          "id": "flow_scope:bilateral",
           "label": "bilateral flows only",
           "relation": "scope"
         },
         {
           "active": false,
           "available": false,
-          "axis": "provider",
-          "id": "provider:inclusive",
+          "axis": "flow_scope",
+          "id": "flow_scope:inclusive",
           "label": "bilateral plus imputed multilateral",
           "params": {
             "dataset": "provenance/OECDDAC1"
@@ -149,14 +149,14 @@
         {
           "active": false,
           "available": true,
-          "axis": "provider",
+          "axis": "flow_scope",
           "edit": {
             "base": "spec_83b533b617eac833c2baa877335d11d3",
             "options": [
-              "provider:multilateral"
+              "flow_scope:multilateral"
             ]
           },
-          "id": "provider:multilateral",
+          "id": "flow_scope:multilateral",
           "label": "core contributions to multilaterals",
           "relation": "scope"
         },
@@ -179,7 +179,13 @@
           },
           "label": "OECD Creditor Reporting System (CRS)",
           "node": "provenance/OECDCreditorReportingSystem",
-          "relation": "scope"
+          "relation": "scope",
+          "years": [
+            [
+              1973,
+              2024
+            ]
+          ]
         },
         {
           "about": "bilateral flows only",
@@ -237,26 +243,26 @@
       },
       "departures": [
         {
-          "about": "provider:",
+          "about": "flow_scope:",
           "asked": {
-            "id": "provider:inclusive",
+            "id": "flow_scope:inclusive",
             "label": "bilateral plus imputed multilateral"
           },
           "code": "stated_choice_not_applied",
           "served": {
-            "id": "provider:contributions",
+            "id": "flow_scope:contributions",
             "label": "bilateral plus core contributions to multilaterals"
           }
         },
         {
-          "about": "provider:",
+          "about": "flow_scope:",
           "asked": {
-            "id": "provider:inclusive",
+            "id": "flow_scope:inclusive",
             "label": "bilateral plus imputed multilateral"
           },
           "code": "carried_choice_not_applied",
           "served": {
-            "id": "provider:contributions",
+            "id": "flow_scope:contributions",
             "label": "bilateral plus core contributions to multilaterals"
           }
         }
@@ -424,10 +430,10 @@
           },
           "detail": "The question asks for bilateral plus imputed multilateral on the provider axis, but this answer counts bilateral plus core contributions to multilaterals: the dataset already counts core contributions to multilaterals, which that scope would count twice.",
           "params": {
-            "axis": "provider",
+            "axis": "flow_scope",
             "cause": "contributions_counted",
-            "served": "provider:contributions",
-            "stated": "provider:inclusive"
+            "served": "flow_scope:contributions",
+            "stated": "flow_scope:inclusive"
           },
           "severity": "info"
         }

@@ -335,7 +335,7 @@ CHOICE_NAMES: dict[str, str] = {
     "sector": "Sector",
     "region": "Region",
     "measure_basis": "Basis",
-    "provider": "Provider",
+    "flow_scope": "Provider",
 }
 
 # A planner slug: lower-case words joined by underscores, with no space.
@@ -383,7 +383,7 @@ def card_decision_text(text: str, plan: Plan, *, decision: Decision | None = Non
 
     Each spec_id is named (`with_source_names`). A text the planner opened
     with a scope option's id reads with that id as the option's label and
-    the rest as the planner wrote it: "provider:inclusive because the user
+    the rest as the planner wrote it: "flow_scope:inclusive because the user
     asked for it" reads "<label> because the user asked for it". Two sources
     can give one option id different labels, so the label is the one
     `decision`, the decision the text is of, gives the option where it is a

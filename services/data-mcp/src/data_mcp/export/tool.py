@@ -1,13 +1,13 @@
 """The `download_data` tool: the link to a file a dfo-apis `/v2` dataset version holds.
 
-The tool takes the `{spec_id, content_version}` pair a `get_data` result names and
-answers the link to the file of the `/v2` version that holds the frame, as
+The tool takes the `{spec_id, content_version}` pair a `get_data` result or a calculation
+names and answers the link to the file of the `/v2` version that holds the frame, as
 `data_mcp.export.version_file` reads it. Every call to dfo-apis it makes is a read: it
 pins no file, starts no version build and spends no allowance.
 
 A bare `spec_id` refuses `frame_ref_incomplete` before any call, since the newest
-version of a dataset can need a build. An `ops_` frame, a computed result, has no stored
-file, and a `spec_` pair no `/v2` version holds, such as one fetched before the `/v2`
+version of a dataset can need a build. An `ops_` frame, a result computed before
+`/v2` stored calculations, has no stored file, and a `spec_` pair no `/v2` version holds, such as one fetched before the `/v2`
 cutover, has none either: both refuse `frame_not_held`, whose message names the next
 step.
 
@@ -58,7 +58,8 @@ async def download_data(
         ExportFrameRef,
         Field(
             description=(
-                "The frame, as the {spec_id, content_version} pair a get_data result names."
+                "The frame, as the {spec_id, content_version} pair a get_data result or a "
+                "calculation names."
             )
         ),
     ],
@@ -78,9 +79,8 @@ async def download_data(
     """Return a download link to a file of a dataset version DFO already holds, as CSV,
     xlsx or Parquet.
 
-    Pass the frame a get_data result names. The link needs no key and works until the
-    version expires; the result gives the date, or says the version is kept. A computed
-    result (an ops_ id) has no file.
+    Pass the frame a get_data result or a calculation names. The link needs no key and
+    works until the version expires; the result gives the date, or says the version is kept.
     """
     spec_id = frame_ref["spec_id"]
     content_version = frame_ref.get("content_version")

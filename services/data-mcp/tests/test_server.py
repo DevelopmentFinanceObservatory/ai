@@ -24,6 +24,7 @@ from common.moves import jev
 from data_mcp import server
 from data_mcp.definitions.caching import CachingDefinitionStore
 from data_mcp.definitions.memory import InMemoryDefinitionStore
+from data_mcp.get_data.tool import STORES, get_data
 from data_mcp.search.tool import SEARCH_PARTS_RULE
 from data_mcp.server import PUBLIC_SHAPES, mcp
 from data_mcp.settings import Settings
@@ -414,3 +415,8 @@ async def test_lifespan_refuses_to_start_on_cloud_run_without_a_site_origin(
     with pytest.raises(ValidationError, match="DFO_SITE_ORIGIN"):
         async with server._lifespan(mcp):
             pass
+
+
+def test_get_data_says_what_it_stores_in_each_of_its_descriptions() -> None:
+    assert STORES in " ".join((get_data.__doc__ or "").split())
+    assert STORES in PUBLIC_SHAPES["get_data"].paragraphs

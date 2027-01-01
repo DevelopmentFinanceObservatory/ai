@@ -151,8 +151,8 @@
         {
           "active": true,
           "available": true,
-          "axis": "provider",
-          "id": "provider:bilateral",
+          "axis": "flow_scope",
+          "id": "flow_scope:bilateral",
           "label": "bilateral flows only",
           "relation": "scope",
           "settled_by": "assumed"
@@ -160,14 +160,14 @@
         {
           "active": false,
           "available": true,
-          "axis": "provider",
+          "axis": "flow_scope",
           "edit": {
             "base": "spec_a0bae43fbff80e08f0a6982e2bb88ce5",
             "options": [
-              "provider:inclusive"
+              "flow_scope:inclusive"
             ]
           },
-          "id": "provider:inclusive",
+          "id": "flow_scope:inclusive",
           "label": "bilateral plus imputed multilateral",
           "relation": "scope"
         },
@@ -289,6 +289,7 @@
             "partial": true,
             "served": false,
             "source": "provenance/OECDCreditorReportingSystem",
+            "source_name": "OECD Creditor Reporting System (CRS)",
             "start_year": 2025
           }
         ],
@@ -818,6 +819,7 @@
         },
         {
           "code": "loose_match",
+          "detail": "The question matches gross disbursements only loosely. Check it is the one meant.",
           "params": {
             "label": "gross disbursements"
           },

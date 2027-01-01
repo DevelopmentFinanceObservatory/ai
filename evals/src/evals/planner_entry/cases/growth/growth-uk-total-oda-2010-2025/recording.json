@@ -5,10 +5,10 @@
     "625982be69c404c1",
     "75abe6b9e928f332",
     "86999417d92e19a8",
-    "a4705bb31aaf0ec4",
     "b42130babbe6633e",
     "c002075f730f7dbd",
-    "f650ec9c224fe841",
+    "c2fe4b1571c09ed0",
+    "e432af970b199d4e",
     "fd11d8d792c5a251"
   ],
   "dfo_apis_url": "http://127.0.0.1:58090",
@@ -180,8 +180,8 @@
               {
                 "active": true,
                 "available": true,
-                "axis": "provider",
-                "id": "provider:contributions",
+                "axis": "flow_scope",
+                "id": "flow_scope:contributions",
                 "label": "bilateral plus core contributions to multilaterals",
                 "relation": "scope",
                 "settled_by": "assumed"
@@ -189,22 +189,22 @@
               {
                 "active": false,
                 "available": true,
-                "axis": "provider",
+                "axis": "flow_scope",
                 "edit": {
                   "base": "spec_b6b9a63f1075bdbd1eec18119e1e865b",
                   "options": [
-                    "provider:bilateral"
+                    "flow_scope:bilateral"
                   ]
                 },
-                "id": "provider:bilateral",
+                "id": "flow_scope:bilateral",
                 "label": "bilateral flows only",
                 "relation": "scope"
               },
               {
                 "active": false,
                 "available": false,
-                "axis": "provider",
-                "id": "provider:inclusive",
+                "axis": "flow_scope",
+                "id": "flow_scope:inclusive",
                 "label": "bilateral plus imputed multilateral",
                 "params": {
                   "dataset": "provenance/OECDDAC1"
@@ -215,14 +215,14 @@
               {
                 "active": false,
                 "available": true,
-                "axis": "provider",
+                "axis": "flow_scope",
                 "edit": {
                   "base": "spec_b6b9a63f1075bdbd1eec18119e1e865b",
                   "options": [
-                    "provider:multilateral"
+                    "flow_scope:multilateral"
                   ]
                 },
-                "id": "provider:multilateral",
+                "id": "flow_scope:multilateral",
                 "label": "core contributions to multilaterals",
                 "relation": "scope"
               },
@@ -8792,8 +8792,8 @@
   "task": "growth-uk-total-oda-2010-2025",
   "translation": {
     "answers": [
-      "721a881178009e47",
-      "bf50870d08ece5b8"
+      "3bb4a36e60000242",
+      "84c8ad66f0a698dc"
     ],
     "resolved": {}
   }

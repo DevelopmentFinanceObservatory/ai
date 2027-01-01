@@ -311,6 +311,7 @@
         },
         {
           "code": "loose_match",
+          "detail": "The question matches gross disbursements only loosely. Check it is the one meant.",
           "params": {
             "label": "gross disbursements"
           },

@@ -4572,12 +4572,12 @@ def _definite(block: dict[str, Any]) -> dict[str, Any]:
 
 
 def _stated_bilateral_on_dac1() -> dict[str, Any]:
-    """The recorded DAC1 total, its stated drop changed to one of provider:bilateral,
+    """The recorded DAC1 total, its stated drop changed to one of flow_scope:bilateral,
     which the part offers and Search reports `not_served`, as its README states a
     stated "bilateral" on a DAC1 total."""
     block = copy.deepcopy(_G7_BLOCKS["dac1"])
     (dropped,) = block["resolved"]["scope_choices"]["dropped_entries"]
-    dropped["entry"]["option_id"] = "provider:bilateral"
+    dropped["entry"]["option_id"] = "flow_scope:bilateral"
     dropped["cause"] = "not_served"
     return block
 
@@ -4615,17 +4615,17 @@ def _served(spec_id: str, option_id: str, label: str) -> dict[str, Any]:
     }
 
 
-_SERVED_BILATERAL = _served(_G7_CONSTANT_SPEC, "provider:bilateral", "bilateral aid only")
+_SERVED_BILATERAL = _served(_G7_CONSTANT_SPEC, "flow_scope:bilateral", "bilateral aid only")
 _INCLUSIVE_IN_CURRENT_PRICES = {
     "id": CURRENT_PRICES_READING,
     "label": "bilateral aid plus imputed multilateral aid, in current USD",
     "spec_id": None,
-    "option_ids": ["provider:inclusive"],
+    "option_ids": ["flow_scope:inclusive"],
     "confirmed": False,
 }
 _SERVED_CONTRIBUTIONS = _served(
     _DAC1_SPEC,
-    "provider:contributions",
+    "flow_scope:contributions",
     "bilateral aid plus core contributions to multilateral agencies",
 )
 
@@ -4637,8 +4637,8 @@ _DEPARTED = "stated_choice_not_applied"
 
 def _inclusive_drop(served: str, why: str | None) -> dict[str, Any]:
     return {
-        "axis": "provider",
-        "requested": "provider:inclusive",
+        "axis": "flow_scope",
+        "requested": "flow_scope:inclusive",
         "served": served,
         "cause": _DEPARTED,
         "why": why,
@@ -4662,7 +4662,7 @@ def _two_drops() -> dict[str, Any]:
 @pytest.mark.parametrize(
     ("answer", "accepted", "drops", "readings"),
     [
-        # The control: Search applied the stated provider:inclusive entry, so the
+        # The control: Search applied the stated flow_scope:inclusive entry, so the
         # answer is the requirement's source.
         pytest.param(
             lambda: _definite(_G7_BLOCKS["africa_inclusive_stated"]),
@@ -4676,14 +4676,14 @@ def _two_drops() -> dict[str, Any]:
         pytest.param(
             lambda: _definite(_G7_CONSTANT["parts"][0]["spec"]),
             (),
-            [_inclusive_drop("provider:bilateral", "constant_prices")],
+            [_inclusive_drop("flow_scope:bilateral", "constant_prices")],
             [_SERVED_BILATERAL, _INCLUSIVE_IN_CURRENT_PRICES],
             id="constant-prices",
         ),
         # The same answer once the user accepted its drop this turn.
         pytest.param(
             lambda: _definite(_G7_CONSTANT["parts"][0]["spec"]),
-            (["provider", "provider:inclusive", "provider:bilateral"],),
+            (["flow_scope", "flow_scope:inclusive", "flow_scope:bilateral"],),
             None,
             None,
             id="accepted",
@@ -4693,7 +4693,7 @@ def _two_drops() -> dict[str, Any]:
             _two_drops,
             (),
             [
-                _inclusive_drop("provider:bilateral", "constant_prices"),
+                _inclusive_drop("flow_scope:bilateral", "constant_prices"),
                 {
                     "axis": "measure_basis",
                     "requested": "measure_basis:grant_equivalent",
@@ -4707,7 +4707,7 @@ def _two_drops() -> dict[str, Any]:
                     **_SERVED_BILATERAL,
                     "label": "bilateral aid only, net disbursements, constant 2024 USD, "
                     "donor prices",
-                    "option_ids": ["provider:bilateral", "measure_basis:net"],
+                    "option_ids": ["flow_scope:bilateral", "measure_basis:net"],
                 }
             ],
             id="two-drops",
@@ -4716,7 +4716,7 @@ def _two_drops() -> dict[str, Any]:
         pytest.param(
             lambda: _definite(_G7_BLOCKS["dac1"]),
             (),
-            [_inclusive_drop("provider:contributions", None)],
+            [_inclusive_drop("flow_scope:contributions", None)],
             [_SERVED_CONTRIBUTIONS],
             id="contributions-counted",
         ),
@@ -4726,9 +4726,9 @@ def _two_drops() -> dict[str, Any]:
             (),
             [
                 {
-                    "axis": "provider",
-                    "requested": "provider:bilateral",
-                    "served": "provider:contributions",
+                    "axis": "flow_scope",
+                    "requested": "flow_scope:bilateral",
+                    "served": "flow_scope:contributions",
                     "cause": _DEPARTED,
                     "why": None,
                 }
@@ -4746,7 +4746,7 @@ async def test_a_definite_answer_that_dropped_a_stated_choice_is_refused(
     readings: list[dict[str, Any]] | None,
 ) -> None:
     """ "G7 aid to Africa including imputed multilateral aid": the words state
-    provider:inclusive. An answer counting another provider is refused, naming every
+    flow_scope:inclusive. An answer counting another provider is refused, naming every
     drop and the readings a code path reaches, as `requirement_unmeetable` with the
     stop code; its record is never selectable, and the refusal is held for the
     planner to put to the user. A drop the user accepted this turn is not refused."""

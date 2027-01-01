@@ -158,8 +158,8 @@
         {
           "active": true,
           "available": true,
-          "axis": "provider",
-          "id": "provider:bilateral",
+          "axis": "flow_scope",
+          "id": "flow_scope:bilateral",
           "label": "bilateral flows only",
           "relation": "scope",
           "settled_by": "assumed"
@@ -167,8 +167,8 @@
         {
           "active": false,
           "available": false,
-          "axis": "provider",
-          "id": "provider:inclusive",
+          "axis": "flow_scope",
+          "id": "flow_scope:inclusive",
           "label": "bilateral plus imputed multilateral",
           "params": {
             "why": "all_providers"
@@ -224,7 +224,13 @@
           },
           "label": "IATI",
           "node": "dataset/InternationalAidTransparencyInitiative",
-          "relation": "scope"
+          "relation": "scope",
+          "years": [
+            [
+              2021,
+              2025
+            ]
+          ]
         }
       ],
       "alternatives_truncated": false,
@@ -343,6 +349,7 @@
             "partial": true,
             "served": true,
             "source": "provenance/OECDCreditorReportingSystem",
+            "source_name": "OECD Creditor Reporting System (CRS)",
             "start_year": 2025
           }
         ],
@@ -613,6 +620,7 @@
         },
         {
           "code": "loose_match",
+          "detail": "The question matches gross disbursements only loosely. Check it is the one meant.",
           "params": {
             "label": "gross disbursements"
           },
@@ -801,8 +809,8 @@
         {
           "active": true,
           "available": true,
-          "axis": "provider",
-          "id": "provider:bilateral",
+          "axis": "flow_scope",
+          "id": "flow_scope:bilateral",
           "label": "bilateral flows only",
           "relation": "scope",
           "settled_by": "assumed"
@@ -810,8 +818,8 @@
         {
           "active": false,
           "available": false,
-          "axis": "provider",
-          "id": "provider:inclusive",
+          "axis": "flow_scope",
+          "id": "flow_scope:inclusive",
           "label": "bilateral plus imputed multilateral",
           "params": {
             "why": "all_providers"
@@ -867,7 +875,13 @@
           },
           "label": "IATI",
           "node": "dataset/InternationalAidTransparencyInitiative",
-          "relation": "scope"
+          "relation": "scope",
+          "years": [
+            [
+              2021,
+              2025
+            ]
+          ]
         }
       ],
       "alternatives_truncated": false,
@@ -1287,6 +1301,7 @@
         },
         {
           "code": "loose_match",
+          "detail": "The question matches gross disbursements only loosely. Check it is the one meant.",
           "params": {
             "label": "gross disbursements"
           },
@@ -1449,7 +1464,13 @@
           },
           "label": "OECD Creditor Reporting System (CRS)",
           "node": "provenance/OECDCreditorReportingSystem",
-          "relation": "scope"
+          "relation": "scope",
+          "years": [
+            [
+              2016,
+              2024
+            ]
+          ]
         },
         {
           "active": false,
@@ -1483,7 +1504,13 @@
           },
           "label": "IATI",
           "node": "dataset/InternationalAidTransparencyInitiative",
-          "relation": "scope"
+          "relation": "scope",
+          "years": [
+            [
+              2021,
+              2025
+            ]
+          ]
         }
       ],
       "alternatives_truncated": false,
@@ -1732,6 +1759,7 @@
         },
         {
           "code": "sums_components",
+          "detail": "Each figure adds up several published series.",
           "severity": "info"
         }
       ]

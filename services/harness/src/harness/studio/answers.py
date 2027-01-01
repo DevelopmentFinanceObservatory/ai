@@ -47,6 +47,7 @@ from harness.turn.conversation.state import (
 )
 from harness.turn.conversation.store.convert import (
     HistoryOnlyError,
+    canonical_choice,
     canonical_id,
     conversation_ids,
 )
@@ -529,12 +530,12 @@ def canonical_request(
     try:
         if (pick := body.apply_choice) is not None:
             spec_id = canonical_id(conversation, pick.spec_id)
-            head, sep, axis = pick.choice_id.partition(":")
+            choice_id, option_id = canonical_choice(conversation, pick.choice_id, pick.option_id)
             updates["apply_choice"] = pick.model_copy(
                 update={
                     "spec_id": spec_id,
-                    "choice_id": f"{canonical_id(conversation, head)}{sep}{axis}",
-                    "option_id": canonical_id(conversation, pick.option_id),
+                    "choice_id": choice_id,
+                    "option_id": option_id,
                 }
             )
         if (unit := body.apply_unit) is not None:

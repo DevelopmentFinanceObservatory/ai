@@ -73,7 +73,13 @@
           },
           "label": "OECD Creditor Reporting System (CRS)",
           "node": "provenance/OECDCreditorReportingSystem",
-          "relation": "scope"
+          "relation": "scope",
+          "years": [
+            [
+              1973,
+              2024
+            ]
+          ]
         },
         {
           "active": false,
@@ -299,6 +305,7 @@
       "warnings": [
         {
           "code": "sums_components",
+          "detail": "Each figure adds up several published series.",
           "severity": "info"
         }
       ]

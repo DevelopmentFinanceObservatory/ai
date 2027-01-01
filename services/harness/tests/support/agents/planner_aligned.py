@@ -151,7 +151,7 @@ def _multilateral_compiles(
     return _Compiles(
         _US_MULTILATERAL,
         origin=_US_TOTAL["spec_id"],
-        option_ids=["provider:multilateral"],
+        option_ids=["flow_scope:multilateral"],
         copies=copies,
         translates=translates,
     )

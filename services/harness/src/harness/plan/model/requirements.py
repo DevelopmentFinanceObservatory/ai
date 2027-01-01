@@ -233,11 +233,14 @@ class Coverage(StrictModel):
 # (`DatasetRequirement.scope_options`): one per provider scope the harness reads
 # (`harness.plan.search.scope_choices.ProviderScope`), which is every scope Search publishes.
 ProviderOptionId = Literal[
-    "provider:bilateral", "provider:inclusive", "provider:contributions", "provider:multilateral"
+    "flow_scope:bilateral",
+    "flow_scope:inclusive",
+    "flow_scope:contributions",
+    "flow_scope:multilateral",
 ]
 
 
-# The whole axes that open a side of the flow (`whole_side`). "provider" names none,
+# The whole axes that open a side of the flow (`whole_side`). "flow_scope" names none,
 # though `role_party` reads it as the giving side.
 _WHOLE_SIDE_AXES = frozenset({"donor", "recipient"})
 
@@ -245,7 +248,7 @@ _WHOLE_SIDE_AXES = frozenset({"donor", "recipient"})
 def whole_side(axis: str) -> Party | None:
     """The side of the flow a whole over every `axis` opens (`WholeOf.axis`): the
     giving side for "donor", the receiving one for "recipient", `None` for
-    "provider", whose whole keeps the part's parties."""
+    "flow_scope", whose whole keeps the part's parties."""
     return role_party(axis) if axis in _WHOLE_SIDE_AXES else None
 
 

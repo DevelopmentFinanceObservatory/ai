@@ -18,6 +18,7 @@ from harness.agents.orchestrator.run import StoredHistory
 from harness.cards.records.plan import PlanRecord
 from harness.db import plan_rewrite
 from harness.db.plan_rewrite import TABLES, Mode, Targets
+from harness.db.version_1 import scope_names
 from harness.graph.nodes.orchestrate import AgentHandBack, carried_record
 from harness.pipeline.execution.entry import ApprovedWork, approved_work, run_candidate
 from harness.pipeline.execution.ledger import (
@@ -248,7 +249,7 @@ async def seed(
     with no submission. `carried` keeps the orchestrator's conversation, which
     read the plan's record, as the previous turn's carried conversation, and opens
     the turn on it. `user_text` is the turn's opening message."""
-    plan = Plan.model_validate(entry_naming(tool)["plan"])
+    plan = Plan.model_validate(scope_names(entry_naming(tool)["plan"]))
     approved = plan.approve(at=APPROVED_AT)
     revision = plan_revision(approved)
     ledger_id = ledger_conversation_id(PRINCIPAL, conversation_id)

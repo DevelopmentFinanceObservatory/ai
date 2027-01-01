@@ -527,7 +527,7 @@ def _us_2023(
     denominator: Decision | None = None,
     extra: Sequence[EvidenceRequirement] = (),
     own: Sequence[Decision] = (),
-    whole_axis: str = "provider",
+    whole_axis: str = "flow_scope",
 ) -> Any:
     """Propose the US 2023 part `part` as a share of `whole`, or compared with it,
     each pinned to its block (`_us_block`), the whole to none when `None`; with
@@ -630,7 +630,7 @@ def _keeping_its_own(block: Mapping[str, Any] | None) -> tuple[Any, ...]:
     to keep it beside inputs counted otherwise (`DatasetRequirement.scope_options`);
     none where `block` has no provider choice."""
     scope = ((block or {}).get("resolved") or {}).get("scope_choices") or {}
-    return tuple(c["active"] for c in scope.get("choices", ()) if c["axis"] == "provider")
+    return tuple(c["active"] for c in scope.get("choices", ()) if c["axis"] == "flow_scope")
 
 
 def _pins(ctx: _FakeToolContext) -> list[tuple[str, str | None]]:
@@ -744,7 +744,7 @@ def _searched_in_words(block: dict[str, Any], *, stated: bool = True) -> dict[st
                 "origin": {"kind": "text", "text": copied["resolved"]["concept_label"]}
                 | {"start": 0, "end": len(copied["resolved"]["concept_label"])},
             }
-            if entry["axis"] == "provider"
+            if entry["axis"] == "flow_scope"
             else entry
             for entry in scope["entries"]
         ]

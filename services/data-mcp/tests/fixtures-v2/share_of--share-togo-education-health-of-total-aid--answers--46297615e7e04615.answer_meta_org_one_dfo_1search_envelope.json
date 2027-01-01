@@ -154,7 +154,13 @@
           },
           "label": "IATI",
           "node": "dataset/InternationalAidTransparencyInitiative",
-          "relation": "scope"
+          "relation": "scope",
+          "years": [
+            [
+              2021,
+              2024
+            ]
+          ]
         }
       ],
       "alternatives_truncated": false,
@@ -372,6 +378,7 @@
       "warnings": [
         {
           "code": "sums_components",
+          "detail": "Each figure adds up several published series.",
           "severity": "info"
         }
       ]

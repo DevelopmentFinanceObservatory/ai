@@ -89,7 +89,7 @@
         },
         "measure": "net disbursements (bilateral flows) of official development assistance",
         "scope_options": [
-          "provider:bilateral"
+          "flow_scope:bilateral"
         ],
         "kind": "dataset",
         "across": [

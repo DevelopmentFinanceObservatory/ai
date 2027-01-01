@@ -530,7 +530,10 @@ def _calculated(
             *(made_from.get("party_totals_left_out") or ()),
             *(facts.get("party_totals_left_out") or ()),
         ],
-        "coverage": {**coverage, "held_back": base_coverage.get("held_back")},
+        "coverage": {
+            **coverage,
+            **{each: base_coverage.get(each) for each in ("held_back", "held_back_runs")},
+        },
     }
     return version_result(
         facts,

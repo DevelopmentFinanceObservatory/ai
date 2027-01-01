@@ -97,8 +97,8 @@
         {
           "active": true,
           "available": true,
-          "axis": "provider",
-          "id": "provider:contributions",
+          "axis": "flow_scope",
+          "id": "flow_scope:contributions",
           "label": "total ODA, including core contributions to multilateral agencies",
           "relation": "scope",
           "settled_by": "assumed"
@@ -106,28 +106,28 @@
         {
           "active": false,
           "available": true,
-          "axis": "provider",
+          "axis": "flow_scope",
           "edit": {
             "base": "spec_4dc2b90db247e95743787c4c75c59eb6",
             "options": [
-              "provider:bilateral"
+              "flow_scope:bilateral"
             ]
           },
-          "id": "provider:bilateral",
+          "id": "flow_scope:bilateral",
           "label": "bilateral flows to countries and regions, without core contributions to multilateral agencies, to developing countries in place of all recipients",
           "relation": "scope"
         },
         {
           "active": false,
           "available": true,
-          "axis": "provider",
+          "axis": "flow_scope",
           "edit": {
             "base": "spec_4dc2b90db247e95743787c4c75c59eb6",
             "options": [
-              "provider:inclusive"
+              "flow_scope:inclusive"
             ]
           },
-          "id": "provider:inclusive",
+          "id": "flow_scope:inclusive",
           "label": "net bilateral plus imputed multilateral as published, by convention, 1975 to 2024, to developing countries in place of all recipients",
           "reason": "imputed_coverage",
           "relation": "scope",
@@ -208,14 +208,14 @@
       },
       "departures": [
         {
-          "about": "provider:",
+          "about": "flow_scope:",
           "asked": {
-            "id": "provider:inclusive",
+            "id": "flow_scope:inclusive",
             "label": "net bilateral plus imputed multilateral as published, by convention, 1975 to 2024, to developing countries in place of all recipients"
           },
           "code": "carried_choice_not_applied",
           "served": {
-            "id": "provider:contributions",
+            "id": "flow_scope:contributions",
             "label": "total ODA, including core contributions to multilateral agencies"
           }
         }
@@ -541,8 +541,8 @@
         {
           "active": true,
           "available": true,
-          "axis": "provider",
-          "id": "provider:contributions",
+          "axis": "flow_scope",
+          "id": "flow_scope:contributions",
           "label": "bilateral plus core contributions to multilaterals",
           "relation": "scope",
           "settled_by": "assumed"
@@ -550,22 +550,22 @@
         {
           "active": false,
           "available": true,
-          "axis": "provider",
+          "axis": "flow_scope",
           "edit": {
             "base": "spec_83b533b617eac833c2baa877335d11d3",
             "options": [
-              "provider:bilateral"
+              "flow_scope:bilateral"
             ]
           },
-          "id": "provider:bilateral",
+          "id": "flow_scope:bilateral",
           "label": "bilateral flows only",
           "relation": "scope"
         },
         {
           "active": false,
           "available": false,
-          "axis": "provider",
-          "id": "provider:inclusive",
+          "axis": "flow_scope",
+          "id": "flow_scope:inclusive",
           "label": "bilateral plus imputed multilateral",
           "params": {
             "dataset": "provenance/OECDDAC1"
@@ -576,14 +576,14 @@
         {
           "active": false,
           "available": true,
-          "axis": "provider",
+          "axis": "flow_scope",
           "edit": {
             "base": "spec_83b533b617eac833c2baa877335d11d3",
             "options": [
-              "provider:multilateral"
+              "flow_scope:multilateral"
             ]
           },
-          "id": "provider:multilateral",
+          "id": "flow_scope:multilateral",
           "label": "core contributions to multilaterals",
           "relation": "scope"
         },
@@ -606,7 +606,13 @@
           },
           "label": "OECD Creditor Reporting System (CRS)",
           "node": "provenance/OECDCreditorReportingSystem",
-          "relation": "scope"
+          "relation": "scope",
+          "years": [
+            [
+              1973,
+              2024
+            ]
+          ]
         },
         {
           "about": "bilateral flows only",
@@ -664,14 +670,14 @@
       },
       "departures": [
         {
-          "about": "provider:",
+          "about": "flow_scope:",
           "asked": {
-            "id": "provider:inclusive",
+            "id": "flow_scope:inclusive",
             "label": "bilateral plus imputed multilateral"
           },
           "code": "carried_choice_not_applied",
           "served": {
-            "id": "provider:contributions",
+            "id": "flow_scope:contributions",
             "label": "bilateral plus core contributions to multilaterals"
           }
         }

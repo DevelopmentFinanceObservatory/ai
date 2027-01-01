@@ -4,9 +4,9 @@
     "15375848c191ea59",
     "1b41b09bf1c33bf0",
     "29ab1f3a2f000aba",
-    "2a3bc1ec710941b0",
     "5877afafc60d41df",
-    "b16bb47a7a02f1f9",
+    "91040d6b5dfd004d",
+    "ac4bb12259c5e111",
     "eeb7dfcc6430a12f",
     "fd11d8d792c5a251"
   ],
@@ -154,8 +154,8 @@
               {
                 "active": true,
                 "available": true,
-                "axis": "provider",
-                "id": "provider:bilateral",
+                "axis": "flow_scope",
+                "id": "flow_scope:bilateral",
                 "label": "bilateral flows only",
                 "relation": "scope",
                 "settled_by": "assumed"
@@ -163,8 +163,8 @@
               {
                 "active": false,
                 "available": false,
-                "axis": "provider",
-                "id": "provider:inclusive",
+                "axis": "flow_scope",
+                "id": "flow_scope:inclusive",
                 "label": "bilateral plus imputed multilateral",
                 "params": {
                   "why": "all_providers"
@@ -8959,8 +8959,8 @@
               {
                 "active": true,
                 "available": true,
-                "axis": "provider",
-                "id": "provider:bilateral",
+                "axis": "flow_scope",
+                "id": "flow_scope:bilateral",
                 "label": "bilateral flows only",
                 "relation": "scope",
                 "settled_by": "assumed"
@@ -8968,8 +8968,8 @@
               {
                 "active": false,
                 "available": false,
-                "axis": "provider",
-                "id": "provider:inclusive",
+                "axis": "flow_scope",
+                "id": "flow_scope:inclusive",
                 "label": "bilateral plus imputed multilateral",
                 "params": {
                   "why": "all_providers"
@@ -18690,9 +18690,9 @@
   "task": "aggregate-health-population-oda-all-donors",
   "translation": {
     "answers": [
-      "f280bff25943b19e",
-      "f4b0456a4910d226",
-      "f53d862e83f3546b"
+      "09aee6a9171c3940",
+      "518c23b1ea8d282b",
+      "e7523c23b78c8d5d"
     ],
     "resolved": {}
   }

@@ -58,5 +58,10 @@ def names() -> frozenset[str]:
 
 def v1_entries(name: str) -> digest.DigestEntries:
     """The entries v1's digest gathered from the v1 envelope of the pair whose v2 file is
-    `name`."""
-    return _decode(_recorded()[name])
+    `name`, with version 1's `provider` scope axis under its `/v2` name."""
+    entries: digest.DigestEntries = _decode(_recorded()[name])
+    for part in entries.parts:
+        for choice in getattr(part.body, "scope_choices", ()):
+            if choice.axis == "provider":
+                object.__setattr__(choice, "axis", "flow_scope")
+    return entries

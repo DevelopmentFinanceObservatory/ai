@@ -3,8 +3,8 @@
     "1b41b09bf1c33bf0",
     "2a2b9387d8078e6f",
     "41f4a42766ed094c",
+    "4bcee8cf7ac900fe",
     "bcca1859d0cc92a5",
-    "cd9d80b1cc32a3dc",
     "e57a3fafccaa9ade",
     "fd11d8d792c5a251"
   ],
@@ -159,8 +159,8 @@
               {
                 "active": true,
                 "available": true,
-                "axis": "provider",
-                "id": "provider:bilateral",
+                "axis": "flow_scope",
+                "id": "flow_scope:bilateral",
                 "label": "bilateral flows to countries and regions, without core contributions to multilateral agencies",
                 "relation": "scope",
                 "settled_by": "assumed"
@@ -168,22 +168,22 @@
               {
                 "active": false,
                 "available": true,
-                "axis": "provider",
+                "axis": "flow_scope",
                 "edit": {
                   "base": "spec_9935452f0a3bba0dadb492986e417200",
                   "options": [
-                    "provider:inclusive"
+                    "flow_scope:inclusive"
                   ]
                 },
-                "id": "provider:inclusive",
+                "id": "flow_scope:inclusive",
                 "label": "net bilateral plus imputed multilateral as published, by convention",
                 "relation": "scope"
               },
               {
                 "active": false,
                 "available": false,
-                "axis": "provider",
-                "id": "provider:contributions",
+                "axis": "flow_scope",
+                "id": "flow_scope:contributions",
                 "label": "total ODA, including core contributions to multilateral agencies",
                 "params": {
                   "why": "destination_bilateral"
@@ -8684,8 +8684,8 @@
   "task": "aggregate-two-donors-yearly",
   "translation": {
     "answers": [
-      "9ba4101489f0b8f3",
-      "dd30cebcc4f42858"
+      "010a54c13e5c6d92",
+      "0578fd668300197d"
     ],
     "resolved": {}
   }

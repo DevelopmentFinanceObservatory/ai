@@ -44,7 +44,7 @@ from dfo_frame_grammar.grammar import (
 )
 
 from analysis_mcp.derive.compile import MAX_DEPTH, Definition, SourceFrame
-from analysis_mcp.derive.lines import dataset_rows, input_facts
+from analysis_mcp.derive.lines import NotAnInputError, dataset_rows, input_facts
 from analysis_mcp.settings import Settings
 
 # The most sources a process keeps, the ones read last.
@@ -57,13 +57,14 @@ _MAX_KEPT_ROWS = 50
 @dataclass(frozen=True, slots=True, kw_only=True)
 class Source:
     """A version a call reads. `columns` names the frame column of each word its lines use, and
-    `open_roles` the roles its definition opens, as the definition names them. `edited` says that
+    `open_roles` the roles its definition opens, as the definition names them, `None` where the
+    dataset has no public definition. `edited` says that
     the dataset is an edit of the one the call names (`opened`), and its frame's version is that
     one's."""
 
     frame: SourceFrame
     columns: Mapping[str, str]
-    open_roles: tuple[str, ...] = ()
+    open_roles: tuple[str, ...] | None = ()
     edited: bool = False
     exact: bool = False
 
@@ -196,6 +197,7 @@ async def _source(
     exact: bool = False,
 ) -> Source:
     """The version of `facts`, kept for the process."""
+    definition = dataset.get("definition")
     stated, columns = input_facts(dataset), _role_columns(facts)
     depth, lines = stated["depth"], read_as_input(stated)
     source = Source(
@@ -206,13 +208,13 @@ async def _source(
             rows=dataset_rows(lines, columns=columns, unit=_unit(facts.get("unit"))),
             depth=depth,
             definition=await _written_out(
-                apis, dataset["definition"], facts, deadline=deadline, exact=exact
+                apis, _stated(dataset), facts, deadline=deadline, exact=exact
             )
             if depth >= MAX_DEPTH and not exact
             else None,
         ),
         columns=columns_by_word(columns),
-        open_roles=tuple(dataset["definition"].get("open_roles") or ()),
+        open_roles=None if definition is None else tuple(definition.get("open_roles") or ()),
         exact=exact,
     )
     if not exact:
@@ -242,6 +244,9 @@ async def opened(
         AnswerUnusable: The answer is no dataset.
     """
     if source.exact or source.frame.depth or not FLOW_PARTIES.issuperset(words):
+        return None
+    if source.open_roles is None:
+        # The edit states every open role, and which ones are open already is not known.
         return None
     roles = [*source.open_roles, *sorted(words)]
     edit = DatasetEdit(base=source.frame.dataset_id, set=EditSet(open_roles=roles))
@@ -304,6 +309,12 @@ def _side(stated: Mapping[str, Any]) -> UnitPart:
     return side
 
 
+def _stated(dataset: Mapping[str, Any]) -> Mapping[str, Any]:
+    if (definition := dataset.get("definition")) is None:
+        raise NotAnInputError(str(dataset["id"]))
+    return definition
+
+
 async def _written_out(
     apis: DerivedApis,
     definition: Mapping[str, Any],
@@ -331,7 +342,7 @@ async def stated_by(apis: DerivedApis, dataset_id: str) -> dict[str, str | None]
     """Each column of the data behind `dataset_id`, with the base dataset whose definition states
     it, the first of several, or `None` where none does."""
     dataset = await apis.client.read_dataset(dataset_id=dataset_id)
-    inputs = dataset["definition"].get("inputs")
+    inputs = (dataset.get("definition") or {}).get("inputs")
     if inputs is None:
         return {
             column["name"]: dataset_id if column["state"] in ("key", "single") else None

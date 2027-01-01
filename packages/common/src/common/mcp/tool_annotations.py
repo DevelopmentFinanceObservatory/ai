@@ -7,22 +7,22 @@ analysis tools store the mint record of each Spec root they read
 (`analysis_mcp.runner.tree.record_spec_reads`); each record is keyed by a hash of
 its content and serves only as a cache. `download_data` writes nothing: it returns
 the link to a file a dfo-apis dataset version already holds, and it never asks
-dfo-apis to build or pin one.
+dfo-apis to build or pin one. `get_data` has dfo-apis build a dataset's latest version
+where none is current, which can spend the caller's daily allowance, and stores its frame:
+both are copies of published data, keyed by their content, that no caller owns and any later
+call may reuse.
 
-`STORES_PUBLIC_COPIES` labels a tool that stores a copy of public data and can
-spend the caller's daily allowance:
+`STORES_PUBLIC_COPIES` labels a tool that stores a component, which has a public address
+and which whoever made the call shares:
 
-- `get_data` asks dfo-apis for a dataset's latest version, which dfo-apis builds as a
-  job that keeps running after the caller's call has ended
-  (`data_mcp.get_data.version_path`), and stores the frame in the frame store.
-- The public `chart` (`harness.public_mcp.tools.chart`) stores a component on its
-  first call, and spends a card unit.
-- The public `run_steps` (`harness.public_mcp.tools.steps`) stores the frames its
-  steps derive, and a chart step stores a component as `chart` does.
+- The public `chart` (`harness.public_mcp.tools.chart`) stores one on its first call,
+  and spends a card unit.
+- The public `run_steps` (`harness.public_mcp.tools.steps`) stores one for each chart
+  step, as `chart` does. Annotations are of a tool, whatever steps a call has.
 
-Each store is keyed by the content of the call, so the same call returns the same
-id and adds nothing new: the tool is idempotent. None changes or removes anything a
-caller already holds, so none is destructive.
+A component is keyed by the content of the call, so the same call returns the same id and
+adds nothing new: the tool is idempotent. Neither changes or removes anything a caller
+already holds, so neither is destructive.
 
 `STORES_NEW_PUBLIC_COPIES` labels `chart` and `run_steps` where dfo-apis stores their
 components through `/v2/components` (`V2_COMPONENTS_ENABLED`). It answers the same create

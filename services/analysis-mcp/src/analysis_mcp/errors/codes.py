@@ -31,6 +31,7 @@ class ToolErrorCode(StrEnum):
     # The figure would count amounts twice, or be a share of a total without the part.
     SERIES_COUNTED_TWICE = "series_counted_twice"
     STOCK_ADDED_OVER_YEARS = "stock_added_over_years"
+    SHARE_OF_ITSELF = "share_of_itself"
     SHARE_PART_OUTSIDE = "share_part_outside"
     CROSS_FRAME_UNIT_MISMATCH = "cross_frame_unit_mismatch"
     CROSS_FRAME_UNIT_UNBOUND = "cross_frame_unit_unbound"
@@ -119,6 +120,7 @@ RETRY_MODE_BY_CODE: dict[ToolErrorCode, RetryMode] = {
     ToolErrorCode.PERIOD_ENDS_BEFORE_IT_STARTS: RetryMode.CORRECT_AND_RETRY,
     ToolErrorCode.SERIES_COUNTED_TWICE: RetryMode.CORRECT_AND_RETRY,
     ToolErrorCode.STOCK_ADDED_OVER_YEARS: RetryMode.CORRECT_AND_RETRY,
+    ToolErrorCode.SHARE_OF_ITSELF: RetryMode.CORRECT_AND_RETRY,
     ToolErrorCode.SHARE_PART_OUTSIDE: RetryMode.CORRECT_AND_RETRY,
     ToolErrorCode.CROSS_FRAME_UNIT_MISMATCH: RetryMode.CORRECT_AND_RETRY,
     ToolErrorCode.CROSS_FRAME_UNIT_UNBOUND: RetryMode.CORRECT_AND_RETRY,

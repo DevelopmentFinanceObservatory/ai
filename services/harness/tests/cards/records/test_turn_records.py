@@ -1169,18 +1169,18 @@ def _composite_manifest(identity: dict[str, Any], **periods: list[list[int]]) ->
 # The provider axis of a part counted with imputed multilateral aid, as the words asked,
 # served for 2011 to 2024 alone.
 _INCLUSIVE = {
-    "axis": "provider",
+    "axis": "flow_scope",
     "options": [
         {
-            "axis": "provider",
-            "id": "provider:bilateral",
+            "axis": "flow_scope",
+            "id": "flow_scope:bilateral",
             "label": "bilateral aid only",
             "active": False,
             "available": True,
         },
         {
-            "axis": "provider",
-            "id": "provider:inclusive",
+            "axis": "flow_scope",
+            "id": "flow_scope:inclusive",
             "label": "including imputed multilateral aid",
             "active": True,
             "settled_by": "asked",
@@ -1259,7 +1259,7 @@ def _health_share_basis_line(*, sentence: str | None = None, total_region: bool 
     )
     bilateral = copy.deepcopy(_INCLUSIVE)
     for option in bilateral["options"]:
-        option["active"] = option["id"] == "provider:bilateral"
+        option["active"] = option["id"] == "flow_scope:bilateral"
     bilateral["options"][0]["label"] = "bilateral flows only"
     health["scope_options"]["axes"].append(bilateral)
 
