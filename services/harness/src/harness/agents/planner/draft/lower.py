@@ -86,6 +86,7 @@ from harness.agents.planner.draft.paired_years import (
 )
 from harness.agents.planner.submit.chain import Proposal
 from harness.agents.planner.submit.pins import COMBINE_OPTION
+from harness.pipeline.prices import measure_of
 from harness.plan.checks.references import AnswerMode
 from harness.plan.model.requirements import MAX_PLAN_REQUIREMENTS, UnsupportedOperation
 from harness.plan.state.plan_slots import UNSTATED_REASON
@@ -1367,6 +1368,23 @@ def _reads_places(state: Lowering, ref: str | None) -> bool | None:
     return kinds.pop() if len(kinds) == 1 else None
 
 
+# The members of a dataset's definition that say whose figures it holds, and not what they count.
+_WHOSE = frozenset({"roles", "open_roles", "party_totals"})
+
+
+def _one_measure(state: Lowering, step: Step) -> bool:
+    """Whether the two results of division `step` are known to count one thing: the definitions
+    their reads were served by differ in parties, years and prices alone."""
+    reads = [read for ref in (step.of, step.per) for read in state.reads_of(ref or "")]
+    readings = [state.readings.readings.get(str(read.spec)) for read in reads]
+    first, *others = [
+        {name: value for name, value in (measure or {}).items() if name not in _WHOSE}
+        for reading in readings
+        for measure in [measure_of(reading.source.identity) if reading and reading.source else None]
+    ] or [{}]
+    return bool(first) and all(other == first for other in others)
+
+
 def _part_of_whole(state: Lowering, step: Step) -> bool:
     """Whether division `step` may be a part over the whole that holds it: a percentage, unless
     one side is read of places and the other of a flow, as aid over GDP is, whose percentage is
@@ -1401,13 +1419,14 @@ def _sides_kept(
         held = _parties_read(state, step.of)
     parts = held | dict.fromkeys(side for side in tops if side not in held)
     listed = [side for side in parts if _listed(state, step, side)]
+    one_measure = _one_measure(state, step)
     pairs: dict[str, str] = {}
     lost: list[str] = []
     for other, names in (named | dict.fromkeys(bottoms)).items():
         # The whole adds up the side it is stated over, and each side of a read `part` is of.
         if other == step.over or (one and other in held and held[other] < (names or set())):
             continue
-        side, why = _paired(parts, other, names, step=step, listed=listed)
+        side, why = _paired(parts, other, names, step=step, listed=listed, one_measure=one_measure)
         if side is not None:
             pairs[side] = other
         if why is not None:
@@ -1451,6 +1470,7 @@ def _paired(
     *,
     step: Step,
     listed: Collection[str],
+    one_measure: bool,
 ) -> tuple[str | None, str | None]:
     """The one of `parts`, the sides the part of division `step` holds, whose members each have
     their own figure on side `other` of its whole, or why it is not sure which figure divides
@@ -1459,22 +1479,27 @@ def _paired(
 
     A side pairs with the same side where both hold the same parties, and with the places of a
     result in no role, as GDP is, where those hold each of its parties: a figure of another
-    country is no part of a country's."""
+    country is no part of a country's. A whole that holds the parties of the part among others
+    is added up where it counts what the part does (`_one_measure`), since each party's own
+    figure of it is the part itself."""
     if other not in parts:
         return _placed(parts, other, names, step=step, listed=listed)
     ours = parts[other]
     if ours == names:
         return other, None
-    if names is None:
-        # Every party of a flow side adds up to a whole; every country's figure does not.
-        why = f"{step.per} reads every {other}; filter it to the {other} parties {step.of} names"
-        return None, why if other == PLACE_WORD else None
-    if not _several(names) and not names & (ours or frozenset()):
+    held = ours is not None and (names is None or ours < names)
+    # Every party of a flow side adds up to a whole, whatever it counts.
+    if held and (one_measure or (names is None and other != PLACE_WORD)):
         return None, None
-    return None, (
-        f"{step.of} and {step.per} do not hold the same {other} parties: read the same ones in "
-        f"both, or set over={other} or total {step.per} where its parties are added up"
-    )
+    if names is not None and not _several(names) and not names & (ours or frozenset()):
+        return None, None
+    if held:
+        return None, (
+            f"{step.per} holds more {other} parties than {step.of}: total {step.per} first for a "
+            f"share of them all together, or, where it is another measure, read both for the "
+            f"same {other} parties for a share of each one's own figure"
+        )
+    return None, f"{step.per} leaves out {other} parties {step.of} holds: read it for those too"
 
 
 def _placed(
@@ -1494,11 +1519,8 @@ def _placed(
             receives = side in listed and on_side(side, "recipient")
             if parts[side] is None and (len(sides) == 1 or receives):
                 return side, None
-        return None, (
-            f"{step.per} reads every country, and {step.of} does not say whose figure divides "
-            f"it: filter {step.per} to the countries meant, or total {step.of} by the one side "
-            f"they are, as by={next(iter(sides), 'recipient')}"
-        )
+        why = f"{step.per} reads every country, and {step.of} does not say whose figure divides it"
+        return None, f"{why}: {_whose(parts, sides, step)}"
     names = names or frozenset()
     fits = [side for side in sides if (parts[side] or frozenset()) & names]
     if len(fits) == 1 and (parts[fits[0]] or frozenset()) <= names:
@@ -1506,13 +1528,29 @@ def _placed(
     if other != PLACE_WORD or not (fits or _several(names)):
         return None, None
     if len(fits) > 1:
-        return None, (
-            f"{step.per} holds places on the {' and '.join(fits)} sides of {step.of}: filter "
-            f"{step.per} to the one side whose figure divides it"
-        )
+        why = f"{step.per} holds places on the {' and '.join(fits)} sides of {step.of}"
+        return None, f"{why}: {_whose(parts, fits, step)}"
     return None, (
         f"{step.of} and {step.per} are not of the same places: read or filter both to the same ones"
     )
+
+
+def _whose(
+    parts: Mapping[str, frozenset[_Named] | None], sides: Collection[str], step: Step
+) -> str:
+    """What settles which of `sides` the places of `step`'s whole are, each a draft `_placed`
+    pairs: a side read whole kept alone, or the places a named one holds. The receiving side is
+    first, whose country an amount of aid or debt is set against."""
+    ways: list[str] = []
+    for side in sorted(sides, key=lambda side: not on_side(side, "recipient")):
+        names = parts[side]
+        if names is None:
+            ways.append(f"total {step.of} by={side} for each {side}'s own")
+        elif any(named.members for named in names):
+            ways.append(f"read {step.per} for the members of the same {side} group")
+        else:
+            ways.append(f"filter {step.per} to the {side} parties of {step.of}")
+    return ", or ".join(ways)
 
 
 _MIXED = (

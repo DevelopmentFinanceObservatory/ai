@@ -154,6 +154,7 @@ from harness.turn.slots.frames import (
     as_named_to_model,
     frame_id_for,
     register_frames,
+    variables_numbered,
 )
 from harness.turn.slots.keys import (
     APPLY_CHOICE_STATE_KEY,
@@ -4926,6 +4927,26 @@ async def test_an_edit_restates_the_years_dfo_wrote_and_keeps_those_the_user_wro
     subject = edited.removesuffix(", 2018 to 2025")
     assert every["title"].startswith(f"{subject}{', 20' if subject != edited else ' ('}")
     assert every["title"].endswith("(2 largest of 2 in 2025)")
+
+
+async def test_an_edit_of_the_years_with_no_rows_read_drops_the_years_dfo_wrote() -> None:
+    """A title keeps no "2008 to 2017" on a card edited to start in 2012, whose last year the
+    unread rows would give."""
+    stored = {
+        "type": "line_chart",
+        "frame_ref": WIDE_REF,
+        "title": "Aid to Kenya, 2008 to 2017",
+        "select": json.loads(_ten_select("A")),
+    }
+
+    shown, _ = await _edited(
+        stored,
+        CardRecord(period="2008 to 2017"),
+        {"window": {"start": "2012"}},
+        view=_APART_VIEW,
+    )
+
+    assert shown["title"] == "Aid to Kenya"
 
 
 @pytest.mark.parametrize("fault", ["raises", "slow"])
@@ -10192,8 +10213,9 @@ async def test_a_chart_of_a_defaulted_sum_draws_by_the_variable_its_view_names(
     monkeypatch: pytest.MonkeyPatch, bound: bool
 ) -> None:
     """A fetch served in constant prices by default holds one variable, named in its rows for
-    the served dataset. The view shows a number for it, and a select of that number, an empty
-    one, and one that names it wrongly all draw it; no answer names the served dataset."""
+    the served dataset. The view shows a number for it, and a select of that number, of its own
+    id, of a blank or of none draws it. One of another name is refused, and no answer names the
+    served dataset."""
     search = _UnitSearch()
     executor = _SummedExecutor(providers=3)
     monkeypatch.setattr(frame_rows, "get_frame_store", lambda: _SummedFrames(executor))
@@ -10203,16 +10225,17 @@ async def test_a_chart_of_a_defaulted_sum_draws_by_the_variable_its_view_names(
     assert shown == "variable 1"
     select = {"stat_var": shown, "financingRecipient": "country/KEN"} if bound else {}
 
-    result = await tools["make_charts"](
-        [
-            _wide_chart(select_json=json.dumps(select)),
-            _wide_chart(select_json=json.dumps(select | {"stat_var": f"dcid:{_US_TOTAL_ID}"})),
-        ],
-        ctx,
-    )
+    async def charted(*names: str) -> dict[str, Any]:
+        selects = [select, *(select | {"stat_var": name} for name in names)]
+        cards = [_wide_chart(select_json=json.dumps(one)) for one in selects]
+        return await tools["make_charts"](cards, ctx)
+
+    result = await charted("", executor.variable)
 
     assert not [chart for chart in result["charts"] if "error" in chart], result
     assert {intent["select"]["stat_var"] for intent in _intents(executor)} == {executor.variable}
+    _, *others = (await charted("variable 2", "dcid:Amount_GDP"))["charts"]
+    assert all("error" in chart for chart in others), others
     assert executor.variable not in json.dumps(result)
 
 
@@ -10245,6 +10268,8 @@ async def test_a_chart_names_one_of_several_variables_by_its_number() -> None:
             "variable 2": "Loans",
             "country/KEN": "Kenya",
         }
+    unlabelled, _ = variables_numbered(view | {"labels": {loans: "Loans"}})
+    assert unlabelled["labels"] == {"variable 1": grants, "variable 2": "Loans"}
 
     select = {"stat_var": "variable 2", "financingRecipient": "country/KEN"}
     await tools["make_charts"](

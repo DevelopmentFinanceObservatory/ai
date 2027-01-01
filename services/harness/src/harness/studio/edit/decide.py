@@ -711,10 +711,10 @@ def _written_edit(
             after = replace(after, title=None)
             if parts := record.title.parts(carried.get("title") or ""):
                 carried["title"] = "".join(parts)
-        redrawn = other_members or edit.new_frame
-        redrawn = redrawn or (request.type, card.window) != (before.type, before.window)
-        # Rows that went unread give no period, and the one of other members would be false.
-        dates = redrawn if card.period is not None else other_members and not dated
+        moved = other_members or card.window != before.window
+        redrawn = moved or edit.new_frame or request.type != before.type
+        # Rows that went unread give no period, and the one of other members or years is false.
+        dates = redrawn if card.period is not None else moved and not dated
         redated = _redated(carried.get("title") or "", period, card.period) if dates else None
         if redated is not None:
             carried["title"] = redated

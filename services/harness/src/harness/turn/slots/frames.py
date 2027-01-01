@@ -198,7 +198,8 @@ def variables_numbered(view: Mapping[str, Any]) -> tuple[dict[str, Any], dict[st
     """`view`, a frame's as described, naming each variable it lists `variable 1`,
     `variable 2` and so on, in its `labels` too, and each such name with the value the
     frame's rows hold. A variable's own id is long, or a hash, and a model that copies one
-    into a chart can mistype it."""
+    into a chart can mistype it. Where it lists several, one with no label is labelled by its
+    id, which alone tells it from the others."""
     dimensions = view.get("dimensions") or []
     held = [str(value) for dim in dimensions if _of_variables(dim) for value in dim["values"]]
     if not held:
@@ -211,7 +212,8 @@ def variables_numbered(view: Mapping[str, Any]) -> tuple[dict[str, Any], dict[st
             for dim in dimensions
         ],
     }
-    if labels := view.get("labels"):
+    unlabelled = {value: value for value in held} if len(held) > 1 else {}
+    if labels := unlabelled | (view.get("labels") or {}):
         numbered["labels"] = {names.get(value, value): label for value, label in labels.items()}
     return numbered, {name: value for value, name in names.items()}
 
@@ -223,20 +225,17 @@ def _of_variables(dim: Any) -> bool:
 
 def select_as_held(select: Any, view: Mapping[str, Any], entry: Mapping[str, Any]) -> Any:
     """`select`, a chart's on the frame of `entry`, naming its values as the frame's rows hold
-    them (`value_as_held`), as `view` does (`frame_as_held`). On a frame of one variable the
-    select draws that one, whatever it names."""
+    them (`value_as_held`), as `view` does (`frame_as_held`). One that leaves its variable
+    blank draws the one of a frame that holds one."""
     held = value_as_held(select, entry)
-    if not isinstance(held, dict) or STAT_VAR_COLUMN not in held:
+    if not isinstance(held, dict) or held.get(STAT_VAR_COLUMN, True):
         return held
     only = [
         dim["values"][0]
         for dim in view.get("dimensions") or []
         if _of_variables(dim) and dim.get("total_count", 1) == len(dim["values"]) == 1
     ]
-    if not only:
-        return held
-    listed = isinstance(held[STAT_VAR_COLUMN], list)
-    return {**held, STAT_VAR_COLUMN: only if listed else only[0]}
+    return {**held, STAT_VAR_COLUMN: only[0]} if only else held
 
 
 def value_as_held(value: Any, entry: Mapping[str, Any]) -> Any:
