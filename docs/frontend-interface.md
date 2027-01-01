@@ -775,7 +775,10 @@ schema validation gets a 422 with `{"detail": [...]}` (FastAPI's format).
   `/composition` answer for a `conversation_id` the server has never seen,
   and what `/turn` answers when its body carries `component_ref` for one
   (a card to edit or follow up on needs a conversation the server already
-  holds). A plain `/turn` with no `component_ref` starts a new
+  holds). With `authored` beside `component_ref`, which opens a session with a
+  recap, `/turn` answers `not_found` with `pointer:
+  "/component_ref/component_id"` instead: send the message again without the
+  card. A plain `/turn` with no `component_ref` starts a new
   conversation when the `conversation_id` is one the server has not seen.
   `/cancel` on an unknown or idle conversation is a no-op 204.
 - A second `/turn` sent while one is already streaming on the same

@@ -263,6 +263,12 @@ def _read(message: str) -> _Read:
     return _Read(prices_said(message), [*map(_currency, currencies)], left + message[at:])
 
 
+def names_other_money(message: str, currency: str) -> bool:
+    """Whether `message` names a currency other than `currency`, or one the reader cannot
+    settle."""
+    return any(each != currency for each in _read(message).currencies)
+
+
 def money_agrees(message: str, units: Collection[UnitReading]) -> bool:
     """Whether all the money `message` names is that of each of `units`. Words that name no
     currency and no kind of prices, as "food prices", agree with any. Money the reader cannot

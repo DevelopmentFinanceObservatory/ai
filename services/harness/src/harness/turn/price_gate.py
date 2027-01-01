@@ -63,8 +63,11 @@ from harness.pipeline.compilation.unit_pairs import (
     unit_groups,
 )
 from harness.pipeline.contracts import HarnessCode, settled_window
-from harness.pipeline.evidence.named_prices import NamedPrices, named_prices
+from harness.pipeline.evidence.chosen_prices import prices_chosen
+from harness.pipeline.evidence.named_prices import NamedPrices, named_prices, words_so_far
+from harness.pipeline.evidence.spoken import names_other_money
 from harness.pipeline.prices import USER_PRICES_SLOT_PREFIXES, source_unit
+from harness.pipeline.surface.context import current_user_message
 from harness.pipeline.surface.tool_surface import ToolSurface
 from harness.pipeline.translation.discovery.deadline import DefinitionNotResolvedError
 from harness.pipeline.translation.discovery.pins import (
@@ -493,6 +496,45 @@ def unit_refusal(
         f"fetched in them over this scope: {reason.rstrip('.')}. {way_on}",
         "code": HarnessCode.UNIT_NOT_SERVED.value,
         "retry_mode": retry.value,
+    }
+
+
+def unit_kept(
+    spec_id: str,
+    block: Mapping[str, Any] | None,
+    unit: UnitChoice,
+    asked: UnitChoice | None,
+    *,
+    said: str | None,
+    currencies: HeldCurrencies = NO_HELD_CURRENCIES,
+) -> dict[str, Any]:
+    """The refusal of a read of `spec_id` whose scope names `asked`, `None` for a unit the
+    harness cannot read, where the conversation keeps the part in `unit`: that the prices are
+    the conversation's, whether the data is offered in the unit asked, and what switches them,
+    `said` the user's words that do (`_switching_words`), `None` where none do."""
+    offer = unit_offer([block], currencies=currencies) if block else None
+    kept = unit_phrase(unit, offer)
+    if asked is None:
+        told = (
+            f"This conversation keeps this data in {kept}, and the unit this scope names could "
+            "not be read. Its prices change when the user asks for the figures in others, or "
+            "picks them with Change unit in the card's menu."
+        )
+    else:
+        told = f"This conversation keeps this data in {kept}, so it was not read in another unit."
+    if asked is not None and offer is not None and offered_unit_refusal(offer, asked) is None:
+        way = "Change unit in the card's menu"
+        if said is not None:
+            way = f'asking for the figures "{said}" or using {way}'
+        told += (
+            f" The data can be shown in {unit_phrase(asked, offer)}. Tell the user that the "
+            f"prices were kept, and that {way} switches them."
+        )
+    return {
+        "spec_id": spec_id,
+        "refusal": f"{told} A fetch that names no unit reads it in {kept}.",
+        "code": HarnessCode.UNIT_NOT_SERVED.value,
+        "retry_mode": RetryMode.DO_NOT_RETRY.value,
     }
 
 
@@ -1488,13 +1530,42 @@ def _alone(state: SessionState, held: PartUnit, named: NamedPrices | None) -> _K
     return None if isinstance(keyed, UnitNotServed) else next(iter(keyed.values()))
 
 
+def _in_other_money(words: str | None, unit: UnitChoice | None) -> bool:
+    """Whether the user's `words` name another currency than that of `unit`. The prices they
+    name are read in the currency of the search (`_current`), whichever they name."""
+    return unit is not None and names_other_money(words or "", unit.currency)
+
+
+def _switching_words(state: SessionState, held: PartUnit, asked: UnitChoice | None) -> str | None:
+    """The words that, sent by the user, have the conversation hold the part of `held` in
+    `asked` (`_named_unit`), `None` where none do, as for a currency it was not searched in."""
+    block = held.part.block
+    if asked is None or not block:
+        return None
+    currencies = held_currency_offers(state)
+    said = f"in {unit_phrase(asked, unit_offer([block], currencies=currencies))}"
+    named = NamedPrices(prices_chosen(said), at=words_so_far(), now=True)
+    entry = _alone(state, held, named)
+    switched = None if entry is None else _named_unit(named, [entry], currencies)
+    return said if switched == asked and not _in_other_money(said, asked) else None
+
+
 def _take_the_newest_words(state: SessionState, held: PartUnit) -> bool:
-    """Whether the prices the user named replace the choice of theirs `held` holds, which the
-    conversation then holds the part in."""
-    entry = _alone(state, held, prices_asked(state))
-    if entry is None or entry.held is None or entry.decision is entry.on_record:
+    """Whether the prices the user named replace the choice of theirs `held` holds, or, named in
+    this turn's message, a default, which nobody chose. The conversation then holds the part in
+    them."""
+    named = prices_asked(state)
+    entry = _alone(state, held, named)
+    if entry is None or entry.held is None:
         return False
-    user_prices(state, [held.part.spec_id], entry.held)
+    unit = entry.held
+    if entry.source == "default" and named is not None and named.now and not _named(named, unit):
+        unit = _named_unit(named, [entry], held_currency_offers(state))
+        if unit in (None, entry.held) or _in_other_money(current_user_message.get(), unit):
+            return False
+    elif entry.decision is entry.on_record:
+        return False
+    user_prices(state, [held.part.spec_id], unit)
     return True
 
 
@@ -3137,12 +3208,12 @@ async def serve_part(
             return Gated(
                 args,
                 block,
-                refusal=unit_refusal(
+                refusal=unit_kept(
                     part,
                     block,
                     unit,
-                    "a scope that names another unit cannot fetch it in them",
-                    retryable=False,
+                    asked := _scope_unit(scope),
+                    said=_switching_words(state, held, asked),
                     currencies=currencies,
                 ),
             )

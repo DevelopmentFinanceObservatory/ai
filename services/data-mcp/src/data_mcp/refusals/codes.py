@@ -51,7 +51,7 @@ RETRY_MODE_BY_CODE: dict[ToolErrorCode, RetryMode] = {
     ToolErrorCode.ENTITY_AMBIGUOUS: RetryMode.CORRECT_AND_RETRY,
     ToolErrorCode.UPSTREAM_ERROR: RetryMode.RETRY_AFTER_DELAY,
     ToolErrorCode.SERVICE_UNAVAILABLE: RetryMode.RETRY_AFTER_DELAY,
-    # The allowance starts again at the next UTC midnight, which no caller waits for.
+    # The allowance starts again at the next hour or UTC midnight, which no caller waits for.
     ToolErrorCode.ALLOWANCE_EXHAUSTED: RetryMode.DO_NOT_RETRY,
     ToolErrorCode.DEFINITION_NOT_HELD: RetryMode.CORRECT_AND_RETRY,
     ToolErrorCode.REQUEST_INVALID: RetryMode.CORRECT_AND_RETRY,

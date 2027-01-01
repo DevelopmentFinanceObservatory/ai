@@ -14,6 +14,7 @@ from harness.pipeline.evidence.entities import (
     resolve_group,
     resolve_name,
 )
+from harness.plan.model.keys import keyed_axes
 from harness.plan.model.phrasing import datasets_of, entities_phrase
 from harness.plan.model.plan import Plan, covered, frame_shapes
 from harness.plan.model.requirements import (
@@ -35,7 +36,6 @@ from harness.plan.terms.records import (
     PeriodIn,
     PeriodThreshold,
     Reduction,
-    key_phrases,
 )
 from harness.plan.terms.workflow import SelectedSource
 
@@ -155,7 +155,7 @@ def _divided_whole(requirement: ShareOfRequirement, plan: Plan) -> str | None:
         if requirement.pools_its_own_axis
         else _side_populations(requirement.numerator, plan) or {}
     )
-    axes = {role_party(axis) for axis in key_phrases(requirement.axis)}
+    axes = {role_party(axis) for keys in keyed_axes(requirement) for axis in keys}
     clauses: list[str] = []
     for column, population in denominator.items():
         on_axis = _column_party(column) in axes

@@ -663,8 +663,8 @@ def _check_requirement_graph(
     origins: Mapping[str, str],
     summed: Collection[str] = (),
     kept_open: Mapping[str, tuple[str, ...]] | None = None,
-) -> None:
-    """Reject requirements that do not agree with each other.
+) -> dict[str, FrameShape]:
+    """The output shape of each requirement, once none disagrees with another.
 
     The requirements read only requirements they state and form a DAG
     (`_check_reads_resolve`, which `Plan` runs on the requirements the model
@@ -723,7 +723,7 @@ def _check_requirement_graph(
     check_exclusions_fixed(requirements_by_id)
     check_rolling_reads_open_periods(requirements_by_id)
     check_rolling_years_agree(requirements_by_id)
-    _build_shapes(
+    return _build_shapes(
         requirements_by_id,
         whole_history=whole_history,
         origins=origins,
@@ -1617,8 +1617,8 @@ class Plan(StrictModel):
         every dataset requirement feeds a calculation. Then every requirement
         states each value a decision it cites fixes
         (`check_requirements_honour_their_decisions`), and a population-wide
-        share (`denominator_scope='pooled'`) has to cite a decision whose
-        `fixes` states it. Last, each ask the plan
+        share (`denominator_scope='pooled'`) that could divide each member by its
+        own figure has to cite a decision whose `fixes` states it. Last, each ask the plan
         carries is answered or declined exactly once, an answer naming any
         requirement the plan states, one another reads included
         (`check_asks_accounted`), and an answer keeps in one output every
@@ -1672,7 +1672,7 @@ class Plan(StrictModel):
         if self.whole_sums:
             _check_whole_sums(self)
         try:
-            _check_requirement_graph(
+            shapes = _check_requirement_graph(
                 {requirement.id: requirement for requirement in split.requirements},
                 answer_mode=self.answer_mode,
                 whole_history=split.whole_history,
@@ -1684,7 +1684,7 @@ class Plan(StrictModel):
             raise naming_origins(error, split) from error
         decisions_by_slot = {decision.slot: decision for decision in self.decisions}
         check_requirements_honour_their_decisions(self.evidence_requirements, decisions_by_slot)
-        check_population_claims_are_cited(self.evidence_requirements, decisions_by_slot)
+        check_population_claims_are_cited(self.evidence_requirements, decisions_by_slot, shapes)
         check_asks_accounted(
             self.asks, self.answered, self.declined, self.dropped_asks, self.evidence_requirements
         )

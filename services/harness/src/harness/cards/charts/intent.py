@@ -76,6 +76,7 @@ from harness.cards.charts.facts import (
     reads_periods,
     reads_values,
     stated_period,
+    titles_period,
 )
 from harness.cards.charts.rows import (
     FrameUnread,
@@ -433,11 +434,14 @@ def _intent(
     ranked: RankedMembers | None,
 ) -> ChartIntent:
     drawn = None if read is None else read.period_at(select)
+    span = None if read is None else read.span_at(select)
     if request.window is not None:
-        period, window = stated_period(request, view=view, select=select, drawn=drawn, cut=cut)
+        period, window = stated_period(
+            request, view=view, select=select, drawn=drawn, span=span, cut=cut
+        )
     else:
         period, window = card_period(
-            request, view=view, facts=facts, select=select, cut=cut, drawn=drawn
+            request, view=view, facts=facts, select=select, cut=cut, drawn=drawn, span=span
         )
     asked = asked_change(request, basis, view, select, read)
     change, changed_window, dropped = headline_change(asked, basis, select, read, window)
@@ -701,6 +705,7 @@ def decide(
         ),
         known_rolls=facts.rolls if facts.rolls is not None else placement.rolls,
         follows_plan=facts.follows_plan,
+        titles_periods=facts.titles_periods,
     )
     try:
         decided = _decide(request, view, known, placement, limits=limits)
@@ -785,13 +790,16 @@ def _decide(  # noqa: PLR0911 -- one return per refusal or read, in the order th
         table_periods=table_periods,
         ranked=ranked,
     )
-    if not placement.read and (
-        candidates is not None
-        or counts
-        or reads_period(request, own, view, facts=facts)
-        or reads_values(basis)
-    ):
-        return Reads(query=query)
+    if not placement.read:
+        if (
+            candidates is not None
+            or counts
+            or reads_period(request, own, view, facts=facts)
+            or reads_values(basis)
+        ):
+            return Reads(query=query)
+        if titles_period(request, own, view, facts=facts):
+            return Reads(query=replace(query, title_only=True))
     read = placement.facts
     if deferred and read is not None:
         refused = _refused_as_asked(

@@ -23,6 +23,7 @@ from harness.pipeline.surface.context import (
 )
 from harness.settings import Settings
 from harness.studio.answers import (
+    absent_card_response,
     canonical_request,
     card_move,
     change_request_line,
@@ -143,6 +144,11 @@ def build_turn(studio: StudioRunner, *, settings: Settings) -> FunctionType:
                 principal, body.conversation_id, end_caller=end_caller
             )
             if conversation is None:
+                if body.component_ref is not None and body.authored is not None:
+                    # `authored` opens a new session with a recap, so what is missing is
+                    # the card, and the message without it is answered.
+                    hold.release()
+                    return absent_card_response()
                 if (
                     body.component_ref is not None
                     or body.apply_choice is not None

@@ -7,6 +7,8 @@ import json
 from collections.abc import Iterable, Mapping, Sequence
 from typing import Any, NamedTuple
 
+from dfo_frame_grammar.grammar import STAT_VAR_COLUMN
+
 from harness.pipeline.window_copy import EDIT_ARG
 from harness.plan.model.plan import plan_revision
 from harness.plan.state.held_plan import load_plan
@@ -101,10 +103,9 @@ def register_frames(
     An entry read for stated years, which `years_asked` says of a `fetch`'s frames and
     every plan step's result is, keeps it as its `years_asked`, and `make_charts`
     tells the model of those a bar chart leaves out.
-    `held_values` maps the id of a frame whose view names dimension values by another
-    dataset than its rows do to each such value and the value its rows hold, kept as the
-    entry's `held_values`, by which `make_charts` reads and writes the frame
-    (`frame_as_held`).
+    `held_values` maps the id of a frame to the variables its view names by number, each
+    name to the value the frame's rows hold (`variables_numbered`), kept as the entry's
+    `held_values`, by which `make_charts` reads and writes the frame (`frame_as_held`).
     Each registration writes the entry whole, so a frame a `fetch` registers
     again carries no plan step and no `change_of`.
 
@@ -193,6 +194,50 @@ def named_as(value: Any, series: str, part: str) -> Any:
     return value
 
 
+def variables_numbered(view: Mapping[str, Any]) -> tuple[dict[str, Any], dict[str, str]]:
+    """`view`, a frame's as described, naming each variable it lists `variable 1`,
+    `variable 2` and so on, in its `labels` too, and each such name with the value the
+    frame's rows hold. A variable's own id is long, or a hash, and a model that copies one
+    into a chart can mistype it. Where it lists several, one with no label is labelled by its
+    id, which alone tells it from the others."""
+    dimensions = view.get("dimensions") or []
+    held = [str(value) for dim in dimensions if _of_variables(dim) for value in dim["values"]]
+    if not held:
+        return dict(view), {}
+    names = {value: f"variable {at}" for at, value in enumerate(held, 1)}
+    numbered = {
+        **view,
+        "dimensions": [
+            {**dim, "values": list(names.values())} if _of_variables(dim) else dim
+            for dim in dimensions
+        ],
+    }
+    unlabelled = {value: value for value in held} if len(held) > 1 else {}
+    if labels := unlabelled | (view.get("labels") or {}):
+        numbered["labels"] = {names.get(value, value): label for value, label in labels.items()}
+    return numbered, {name: value for value, name in names.items()}
+
+
+def _of_variables(dim: Any) -> bool:
+    """Whether `dim`, a dimension of a frame's view, lists its variables."""
+    return isinstance(dim, Mapping) and dim.get("name") == STAT_VAR_COLUMN and bool(dim["values"])
+
+
+def select_as_held(select: Any, view: Mapping[str, Any], entry: Mapping[str, Any]) -> Any:
+    """`select`, a chart's on the frame of `entry`, naming its values as the frame's rows hold
+    them (`value_as_held`), as `view` does (`frame_as_held`). One that leaves its variable
+    blank draws the one of a frame that holds one."""
+    held = value_as_held(select, entry)
+    if not isinstance(held, dict) or held.get(STAT_VAR_COLUMN, True):
+        return held
+    only = [
+        dim["values"][0]
+        for dim in view.get("dimensions") or []
+        if _of_variables(dim) and dim.get("total_count", 1) == len(dim["values"]) == 1
+    ]
+    return {**held, STAT_VAR_COLUMN: only[0]} if only else held
+
+
 def value_as_held(value: Any, entry: Mapping[str, Any]) -> Any:
     """`value`, a dimension value or a list or mapping of them as the view of `entry`, an
     entry of `ORCHESTRATOR_FRAMES_KEY`, names them, as the frame's rows hold them
@@ -217,7 +262,9 @@ def frame_as_held(entry: Mapping[str, Any]) -> Mapping[str, Any]:
 def as_named_to_model(value: Any, entry: Mapping[str, Any]) -> Any:
     """`value`, part of a tool's result about the frame of `entry`, naming its dimension
     values as the view the model read does, the inverse of `value_as_held`."""
-    for shown, held in (entry.get("held_values") or {}).items():
+    names = entry.get("held_values") or {}
+    # The longest first, since one variable's id can start another's.
+    for shown, held in sorted(names.items(), key=lambda pair: len(pair[1]), reverse=True):
         value = named_as(value, held, shown)
     return value
 

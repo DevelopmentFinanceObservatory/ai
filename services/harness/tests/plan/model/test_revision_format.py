@@ -45,6 +45,7 @@ from harness.plan.model.requirements import (
     ShareOfRequirement,
     SumOfRequirement,
 )
+from harness.plan.terms.operations import ShareOfOperation, Side
 from harness.plan.terms.records import (
     EvidenceIssue,
     EvidenceIssueCode,
@@ -159,6 +160,8 @@ def test_the_recorded_plans_hold_every_field_added_since_the_base_format() -> No
     walk(ComparisonRequirement(id="comparison", minuend=part, subtrahend=whole))
     walk(ShareOfRequirement(id="share", numerator=part, denominator=whole))
     walk(QuotientRequirement(id="quotient", numerator=part, denominator=whole))
+    sides = {"numerator": Side(input="part"), "denominator": Side(input="whole")}
+    walk(ShareOfOperation(id="share", requirement_id="share", **sides))
     walk(SumOfRequirement(id="sum", left=part, right=whole))
     # Nor any sum leaving a member out: exercise one.
     walk(LeftOut(name="France", role="donor"))

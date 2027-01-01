@@ -24,8 +24,8 @@ from harness.agents.host.decision_pick import decision_pick
 from harness.agents.planner.submit.alignment.bases import SourceReadings
 from harness.agents.planner.submit.chain import _card_names
 from harness.cards.plan_card import display as plan_display
+from harness.cards.plan_card import populations, titles
 from harness.cards.plan_card import steps as steps_
-from harness.cards.plan_card import titles
 from harness.cards.plan_card.display import (
     _card_label,
     _concepts,
@@ -3234,6 +3234,29 @@ def test_a_share_names_the_population_its_denominator_holds_and_its_numerator_do
     plan = us_share_of_kenya_oda(decision, whole=whole, numerator=numerator, donor=donor)
 
     assert share_wholes(plan) == wholes
+
+
+def test_a_share_of_each_recipient_s_own_gdp_names_no_one_whole(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Aid to each country of Africa as a percentage of that country's GDP is of no total "in
+    Africa": the places are the axis the denominator is keyed by."""
+    share = ShareOfRequirement(
+        id="share",
+        numerator=RequirementSide(input_id="aid"),
+        denominator=RequirementSide(input_id="gdp"),
+        axis="recipient",
+        denominator_scope=DenominatorScope.PER_AXIS,
+        denominator_axis="country",
+    )
+    africa = ("group", "undata-geo/G00000020")
+    held = {
+        "aid": {"destination": populations._Population("Africa", africa)},
+        "gdp": {"observationAbout": populations._Population("Africa", africa)},
+    }
+    monkeypatch.setattr(populations, "_side_populations", lambda side, _: held[side.input_id])
+
+    assert populations._divided_whole(share, typing.cast("Plan", None)) is None
 
 
 @pytest.mark.parametrize(

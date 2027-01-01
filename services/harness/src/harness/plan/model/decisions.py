@@ -29,6 +29,7 @@ from harness.plan.model.requirements import (
     stated,
 )
 from harness.plan.model.text import MAX_SCOPE_MENTIONS
+from harness.plan.shapes.rules import FrameShape, roles_keyed
 from harness.plan.terms.records import (
     MAX_ENTITIES,
     MAX_ENTITY_ROLE_CHARS,
@@ -49,6 +50,7 @@ from harness.plan.terms.records import (
     StrictModel,
     TitlelessEnum,
     Year,
+    key_phrases,
 )
 
 MAX_DECISION_DESCRIPTION_CHARS = 500
@@ -442,22 +444,32 @@ class DecisionDraft(_Choice):
 
 
 def check_population_claims_are_cited(
-    requirements: Iterable[EvidenceRequirement], decisions_by_slot: dict[str, Decision]
+    requirements: Iterable[EvidenceRequirement],
+    decisions_by_slot: dict[str, Decision],
+    shapes: Mapping[str, FrameShape],
 ) -> None:
     """Reject a pooled share no cited decision states structurally.
 
-    A keyed share_of stating `denominator_scope='pooled'` divides by a total
-    over entities nobody named, so it needs a cited `Decision` whose own
-    `fixes` states 'pooled'. A rank's `among` needs none: its input admits
-    one value (`admitted_among`), and the rank's step states the population
-    it ranks. Every slot in `decision_ids` is already known to name a
+    A keyed share_of stating `denominator_scope='pooled'` over a denominator
+    whose shape (`shapes`) holds several of each `axis` role divides by a total where
+    each member's own figure could, so it needs a cited `Decision` whose own
+    `fixes` states 'pooled'. A share with no such figure, as of one country's
+    GDP or of its own rows (`pools_its_own_axis`), has no other scope to
+    choose. A rank's `among` needs none: its input admits one value
+    (`admitted_among`), and the rank's step states the population it ranks.
+    Every slot in `decision_ids` is already known to name a
     decision the plan makes.
     """
     for requirement in requirements:
         if not (
             isinstance(requirement, ShareOfRequirement)
             and requirement.denominator_scope is DenominatorScope.POOLED
+            and not requirement.pools_its_own_axis
         ):
+            continue
+        axes = key_phrases(requirement.axis)
+        held = roles_keyed(shapes[requirement.denominator.input_id].roles, axes)
+        if len(held) < len(axes) or any(role.single for role in held):
             continue
         cited = (decisions_by_slot[slot] for slot in requirement.decision_ids)
         if not any(

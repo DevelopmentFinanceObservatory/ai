@@ -46,6 +46,7 @@
               "type": "array"
             }
           ],
+          "description": "The columns to keep apart. One can be the class or type of a party or place of the input: provider_party_class, recipient_party_class, provider_type, recipient_type or place_type.",
           "title": "By"
         },
         "operation": {
@@ -87,6 +88,7 @@
     },
     "CodeSelection": {
       "additionalProperties": false,
+      "description": "The rows whose cell in `column` is one of `in`. A column is a provider, recipient or place, a\ncolumn of codes, or the class or type of a party or place: `provider_party_class`,\n`recipient_party_class`, `provider_type`, `recipient_type` or `place_type`.",
       "properties": {
         "column": {
           "maxLength": 200,

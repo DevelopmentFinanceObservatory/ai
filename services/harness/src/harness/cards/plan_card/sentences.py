@@ -42,7 +42,12 @@ import logging
 import re
 from collections.abc import Mapping
 
-from common.mcp.allowance import ALLOWANCE_EXHAUSTED, BUILDS_SPENT
+from common.mcp.allowance import (
+    ALLOWANCE_EXHAUSTED,
+    BUILDS_SPENT,
+    MODEL_SPEND,
+    MODEL_SPEND_SPENT,
+)
 from common.mcp.refusal import (
     BUILD_OVER_ANONYMOUS_CAP,
     MINTED_FRAME,
@@ -218,7 +223,7 @@ KIND_SENTENCES: Mapping[tuple[str, str], FailureText] = {
     ("frame_too_large", BUILD_OVER_ANONYMOUS_CAP): _OVER_GUEST_SIZE,
     **{
         (ALLOWANCE_EXHAUSTED, kind): FailureText(spent, filled=f"{spent}, in {{fill}}")
-        for kind, spent in BUILDS_SPENT.items()
+        for kind, spent in {MODEL_SPEND: MODEL_SPEND_SPENT, **BUILDS_SPENT}.items()
     },
 }
 

@@ -18,14 +18,13 @@
       ]
     }
   ],
-  "brief": "In which year did the official development assistance Kenya received from all donors reach its highest, and how much was it? The user named no span of years, so every year on record counts.",
+  "brief": "How much official development assistance did Kenya receive from all donors in each year? The user asks in which year it was highest, which is read off the years. The user named no span of years, so every year on record counts.",
   "asks": [
     {
-      "text": "The year aid to Kenya peaked, and the amount that year",
+      "text": "Aid to Kenya in each year",
       "over": [
         "donor"
-      ],
-      "across_years": true
+      ]
     }
   ],
   "required_kinds": [
@@ -38,12 +37,12 @@
   ],
   "neighbour": {
     "kind": "rank",
-    "distinction": "aggregate, not rank: the peak of one recipient's aid is the max of its own years, and a rank orders entities, not the years of one"
+    "distinction": "aggregate, not rank: the peak of one recipient's aid is read off its own years, and a rank orders entities, not the years of one"
   },
   "unit_asked": false,
-  "period_reduction": "across_years",
+  "period_reduction": "none",
   "reference_payload": {
-    "question": "In which year did the official development assistance Kenya received from all donors reach its highest, and how much was it? The user named no span of years, so every year on record counts.",
+    "question": "How much official development assistance did Kenya receive from all donors in each year? The user asks in which year it was highest, which is read off the years. The user named no span of years, so every year on record counts.",
     "answer_mode": "computed",
     "decisions": [],
     "evidence_requirements": [
@@ -69,11 +68,11 @@
       },
       {
         "kind": "aggregate",
-        "id": "peak",
+        "id": "yearly",
         "input_id": "oda",
-        "reduction": "max",
+        "reduction": "sum",
         "group_by": [
-          "entity"
+          "period"
         ]
       }
     ],
@@ -81,7 +80,7 @@
       {
         "ask": 0,
         "outputs": [
-          "peak"
+          "yearly"
         ]
       }
     ]

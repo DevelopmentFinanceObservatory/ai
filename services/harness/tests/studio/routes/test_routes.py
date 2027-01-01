@@ -597,12 +597,19 @@ async def test_two_charts_of_one_title_and_type_each_name_their_own_placeholder(
     """Two charts asked under one title and type, apart only in their
     select, are two cards, and each names the entry it was asked as."""
     second = json.loads(json.dumps(COMPONENT).replace("cmp_01test0001", "cmp_01test0002"))
+    fetched, view, first = card_results()
+    recipients = {
+        "name": "observationAbout",
+        "values": ["country/NGA", "country/KEN"],
+        "plural": True,
+    }
+    view = {**view, "view": {"dimensions": [*view["view"]["dimensions"], recipients]}}
     executor = ScriptedExecutor(
-        [*card_results(), {"outcome": "ok", "frame_refs": [], "component": second}]
+        [fetched, view, first, {"outcome": "ok", "frame_refs": [], "component": second}]
     )
     charts = [
         chart(FRAME_A, type_="stat_card", title="Aid to Kenya", select=select)
-        for select in ({"stat_var": "dcid:LifeExpectancy_Person"}, {"stat_var": "dcid:Aid"})
+        for select in ({"observationAbout": "country/NGA"}, {"observationAbout": "country/KEN"})
     ]
     script = (search_call("aid to Kenya"), fetch_call(SPEC_A), make_charts_call(*charts))
     app = build_app(
@@ -4516,18 +4523,33 @@ async def test_an_unknown_conversation_is_a_404_on_interrupt() -> None:
     assert body["pointer"] == "/conversation_id"
 
 
-async def test_an_unknown_conversation_is_a_404_on_turn_with_a_component_ref() -> None:
+@pytest.mark.parametrize(
+    ("opening", "pointer"),
+    [
+        ({}, "/conversation_id"),
+        (
+            {"authored": {"message": "What about 2023?", "earlier": ["Aid to Kenya"]}},
+            "/component_ref/component_id",
+        ),
+    ],
+    ids=["lost-conversation", "new-session-with-a-recap"],
+)
+async def test_an_unknown_conversation_is_a_404_on_turn_with_a_component_ref(
+    opening: dict[str, Any], pointer: str
+) -> None:
     """A `/turn` naming a `component_ref` on a conversation the store never
     held refers to state the server never had -- refused rather than
-    silently starting a new, empty conversation under it."""
+    silently starting a new, empty conversation under it. A new session that opens with a
+    recap of a lost conversation is told of its card: the page would otherwise begin another
+    session with the same card, and be refused again."""
     async with app_client(build_app()) as client:
-        body = studio_turn_body()
+        body = studio_turn_body() | opening
         body["component_ref"] = {"intent": "follow_up", "component_id": "cmp_ghost", "revision": 1}
         response = await client.post("/api/studio/turn", json=body, headers=AUTH)
     assert response.status_code == 404
     payload = response.json()
     assert payload["error"] == "not_found"
-    assert payload["pointer"] == "/conversation_id"
+    assert payload["pointer"] == pointer
 
 
 async def test_a_follow_up_on_a_card_the_conversation_never_held_is_a_404() -> None:

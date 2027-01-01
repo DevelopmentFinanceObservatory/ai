@@ -376,7 +376,7 @@ class ToolRefusal:
         wait_s: float | None,
         trace_id: str | None = None,
     ) -> Self:
-        """The caller's `allowance` for the day is used up (`allowance_spent`), and starts
+        """The caller's `allowance` is used up (`allowance_spent`), and starts
         again in `wait_s`."""
         message, fix = allowance_spent(allowance=allowance, wait_s=wait_s)
         return cls(

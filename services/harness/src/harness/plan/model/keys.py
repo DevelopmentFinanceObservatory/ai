@@ -22,7 +22,7 @@ from harness.plan.terms.operations import (
     RetrieveOperation,
     ShareOfOperation,
 )
-from harness.plan.terms.records import DenominatorScope, key_phrases
+from harness.plan.terms.records import key_phrases, share_denominator_axis
 
 
 def keyed_axes(
@@ -37,17 +37,15 @@ def keyed_axes(
     every other column the side is a whole side like any other. No phrase is a
     side read whole on every column, which has to be one series.
 
-    Both verbs key the numerator by `axis`. A quotient keys its denominator
-    by `denominator_axis`, the denominator's own phrase for the same
-    entities; without one, every key divides by the denominator's one total.
-    A share keys its denominator by `axis` when it divides `per_axis`; a
-    `pooled` share divides every key by one total.
+    Both verbs key the numerator by `axis` and the denominator by
+    `denominator_axis`, its own phrase for the same entities. A quotient
+    without one divides every key by the denominator's one total. A share says
+    which by its scope (`share_denominator_axis`).
     """
-    if isinstance(step, QuotientOfOperation | QuotientRequirement):
-        return key_phrases(step.axis), key_phrases(step.denominator_axis)
-    per_axis = step.denominator_scope is DenominatorScope.PER_AXIS
-    axes = key_phrases(step.axis)
-    return axes, axes if per_axis else ()
+    denominator = step.denominator_axis
+    if isinstance(step, ShareOfOperation | ShareOfRequirement):
+        denominator = share_denominator_axis(step.axis, denominator, step.denominator_scope)
+    return key_phrases(step.axis), key_phrases(denominator)
 
 
 def roles_apart[R: SideRole](

@@ -311,15 +311,23 @@ _NOT_DRAFTED_CODES = frozenset(
         ProblemCode.WORKFLOW_MISSING,
         ProblemCode.REFERRAL_PENDING,
         ProblemCode.TRANSITION_REFUSED,
+        ProblemCode.INVALID_REFERRAL,
+        ProblemCode.PLAN_WRITE_REPEATED,
+        ProblemCode.NO_CANDIDATES_RECORDED,
+        ProblemCode.SCOPE_UNREAD,
+        ProblemCode.WINDOW_UNMINTED,
+    }
+)
+# A refusal of what a draft says, which judges the draft and not the question.
+_DRAFT_REFUSED = "the plan drafted{at} did not pass the checks made before a calculation"
+_DRAFT_REFUSED_CODES = frozenset(
+    {
         ProblemCode.REQUIREMENT_UNKNOWN,
         ProblemCode.REQUIREMENT_NOT_A_DATASET,
         ProblemCode.DECISION_UNKNOWN,
         ProblemCode.INVALID_PLAN,
-        ProblemCode.INVALID_REFERRAL,
         ProblemCode.INVALID_ARGUMENTS,
-        ProblemCode.PLAN_WRITE_REPEATED,
         ProblemCode.COMPILE_FAILED,
-        ProblemCode.NO_CANDIDATES_RECORDED,
         ProblemCode.SOURCE_NOT_OFFERED,
         ProblemCode.COMBINATION_UNASKED,
         ProblemCode.DECLINE_MISSING,
@@ -330,8 +338,6 @@ _NOT_DRAFTED_CODES = frozenset(
         ProblemCode.RESULT_SCOPE_UNSTATED,
         ProblemCode.PERIOD_REDUCTION_UNSTATED,
         ProblemCode.BASIS_UNKNOWN,
-        ProblemCode.SCOPE_UNREAD,
-        ProblemCode.WINDOW_UNMINTED,
         ProblemCode.MEASURE_FIXED_BY_PIN,
     }
 )
@@ -477,6 +483,7 @@ STOP_SENTENCES: Mapping[StopCode | ProblemCode, str] = {
         "End its years at the newest actual year unless the user asks about projections."
     ),
     **dict.fromkeys(_NOT_DRAFTED_CODES, _NOT_DRAFTED),
+    **dict.fromkeys(_DRAFT_REFUSED_CODES, f"No plan was made: {_DRAFT_REFUSED}."),
 }
 
 # Why a refusal ended a planner entry or a revision in code, as a clause with
@@ -558,6 +565,7 @@ STOP_REASONS: Mapping[StopCode | ProblemCode, str] = {
         _NOT_DRAFTED_CODES,
         "the plan could not be drafted{at}, a fault in the system rather than in the request",
     ),
+    **dict.fromkeys(_DRAFT_REFUSED_CODES, _DRAFT_REFUSED),
 }
 
 # What an input that cannot be counted on its calculation's options would
@@ -1262,6 +1270,7 @@ _CLASS_CODES: Mapping[FailureClass, frozenset[str]] = {
             ProblemCode.USER_DECISION_DROPPED,
             ProblemCode.SHARED_DECISION_CONTRADICTED,
             ProblemCode.USER_PICK_NOT_HELD,
+            *_DRAFT_REFUSED_CODES,
         }
     ),
 }

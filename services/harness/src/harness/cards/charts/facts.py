@@ -15,6 +15,7 @@ from dfo_spec_kit.units import Percent, RelativeChange, parse_unit
 from harness.cards.charts.binding import (
     TopMembers,
     dimension_count,
+    distinct_count,
     frame_span,
     held_period,
 )
@@ -147,11 +148,14 @@ class ChartFacts:
     `decide` asks for (`ReadsKinds`), as a surface states it whose answer reads the
     frame's mint record. `follows_plan` says a chart that states no direction
     (`ChartRequest.stated_direction`) keeps and orders its members by the one ranking of
-    the plan behind the frame, which `decide` asks for (`ReadsRanking`)."""
+    the plan behind the frame, which `decide` asks for (`ReadsRanking`).
+    `titles_periods` says the surface writes the card's periods in its title, so they are
+    read from the rows wherever the view alone could name others (`titles_period`)."""
 
     rolls: bool | None = None
     reads_kinds: bool | None = True
     follows_plan: bool = False
+    titles_periods: bool = False
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -333,7 +337,8 @@ class _KindsUnknown(Exception):  # noqa: N818 -- named for the state, as `_Rolls
 @dataclass(frozen=True, kw_only=True)
 class Known:
     """What `decide` knows of the frame: whether its charts follow its plan's ranking
-    (`ChartFacts.follows_plan`), and whether its members' kinds can be read and
+    (`ChartFacts.follows_plan`) and state their periods (`ChartFacts.titles_periods`), and
+    whether its members' kinds can be read and
     whether it rolls, each as `ChartFacts` states it or else as a `ReadsKinds` or
     `ReadsRolls` read answered it (`Placement`). Reading either before it is known
     raises `_KindsUnknown` or `_RollsUnread`, so no rule acts on an unread value."""
@@ -341,6 +346,7 @@ class Known:
     known_reads_kinds: bool | None
     known_rolls: bool | None
     follows_plan: bool = False
+    titles_periods: bool = False
 
     @property
     def reads_kinds(self) -> bool:
@@ -386,9 +392,12 @@ def _covered_range(view: Mapping[str, Any], *, rolls: bool) -> tuple[str, bool] 
     if rolls or len(coverage) != 2:
         return None
     first, last = coverage
-    if first == last:
-        return _period_text(first), False
-    return f"{first} to {last}", True
+    return _range_text(first, last), first != last
+
+
+def _range_text(first: str, last: str) -> str:
+    """The periods from `first` to `last` as a title states them."""
+    return _period_text(first) if first == last else f"{first} to {last}"
 
 
 def _stated_text(request: ChartRequest, view: Mapping[str, Any]) -> str | None:
@@ -399,9 +408,7 @@ def _stated_text(request: ChartRequest, view: Mapping[str, Any]) -> str | None:
     window = request.window or {}
     if (fixed := request.fixed_window) is not None:
         start, end = fixed
-        if start is None or end is None:
-            return None
-        return _period_text(start) if start == end else f"{start} to {end}"
+        return None if start is None or end is None else _range_text(start, end)
     start, end = window.get("start"), window.get("end")
     if not (isinstance(start, Mapping) and isinstance(end, Mapping)):
         return None
@@ -410,12 +417,21 @@ def _stated_text(request: ChartRequest, view: Mapping[str, Any]) -> str | None:
     return _latest_text(1 - offset, view) if offset <= 0 else None
 
 
+def period_unread(request: ChartRequest, view: Mapping[str, Any]) -> str | None:
+    """The period the title of a card drawing `request` states where its frame's rows are not
+    read: that of its window, or else the frame's."""
+    if request.window is not None:
+        return _stated_text(request, view)
+    return (_covered_range(view, rolls=bool(view.get("rolling"))) or (None,))[0]
+
+
 def stated_period(
     request: ChartRequest,
     *,
     view: Mapping[str, Any],
     select: Mapping[str, Any],
     drawn: str | None,
+    span: tuple[str, str] | None,
     cut: TopMembers | None,
 ) -> tuple[str | None, dict[str, Any]]:
     """The period a card with a stated `window` states, and the window it is
@@ -426,8 +442,9 @@ def stated_period(
     `card_period` pins it, so its bars are drawn at the period they were
     ranked at. One drawn at one period inside a window counted from the latest
     states the latest period, however many the window counts, since its value is
-    that period's and moves with the data. Any other card states the window's
-    periods (`_stated_text`), and is written with the window as stated."""
+    that period's and moves with the data. Any other card states the periods it draws
+    inside a window of period labels (`span`), or else the window's own (`_stated_text`),
+    and is written with the window as stated."""
     assert request.window is not None
     at_one = drawn_at_one(request.type, select)
     if at_one and not request.relative:
@@ -437,21 +454,9 @@ def stated_period(
     text = _stated_text(request, view)
     if at_one and text is not None:
         text = _latest_text(1, view)
+    if span is not None:
+        text = _range_text(*span)
     return text, dict(request.window)
-
-
-def cut_range(
-    request: ChartRequest, *, view: Mapping[str, Any], select: Mapping[str, Any], rolls: bool
-) -> str | None:
-    """The periods the title of a cut chart states beside its cut: those a line chart or a
-    table draws, its window's or else its frame's. None for a bar chart, and on a frame of
-    one period, whose cut states the period drawn."""
-    if drawn_at_one(request.type, select):
-        return None
-    if request.window is not None:
-        return _stated_text(request, view)
-    text, several = _covered_range(view, rolls=rolls) or (None, False)
-    return text if several else None
 
 
 def card_period(
@@ -462,11 +467,13 @@ def card_period(
     select: dict[str, Any],
     cut: TopMembers | None,
     drawn: str | None,
+    span: tuple[str, str] | None,
 ) -> tuple[str | None, dict[str, Any] | None]:
     """The period a card's title states, None when nothing can or a cut bar
     chart's suffix states it, and the window its intent names, None for none.
 
-    A card drawing every period its frame covers states them (`_covered_range`):
+    A card drawing several periods states the first and the last its series hold a value
+    at (`span`), or where the rows were not read those its frame covers (`_covered_range`):
     a line chart, a table, and a bar chart whose select lists no dimension,
     which apis draws as one bar a period. A bar chart whose select lists one is drawn at one period,
     the latest every selected series holds inside its window, and a stat card states the period of
@@ -475,15 +482,18 @@ def card_period(
     were not read) and the bar chart is pinned there, since without a window
     it moves when the frame gains a newer period. A cut bar chart is pinned at
     the cut's period, which its suffix states, and a cut line chart or table
-    states its frame's periods beside it."""
+    states the periods it draws beside it, none on a frame of one period."""
     at_one = drawn_at_one(request.type, select)
-    if cut is not None:
-        pin = {"start": cut.period, "end": cut.period} if at_one else None
-        return cut_range(request, view=view, select=select, rolls=facts.rolls), pin
+    if cut is not None and at_one:
+        return None, {"start": cut.period, "end": cut.period}
     covered = _covered_range(view, rolls=facts.rolls)
     if covered is None:
         return None, None
     text, several = covered
+    if cut is not None and not several:
+        return None, None
+    if span is not None:
+        return _range_text(*span), None
     if not (at_one and several):
         return text, None
     pinned = drawn is not None and request.type == "bar_chart"
@@ -497,6 +507,23 @@ def reads_period(
     frame's rows (`card_period`), or a headline's change is checked against
     them (`headline_change`)."""
     return drawn_at_one(request.type, select) and reads_periods(request, view, facts=facts)
+
+
+def titles_period(
+    request: ChartRequest, select: Mapping[str, Any], view: Mapping[str, Any], *, facts: Known
+) -> bool:
+    """Whether only the rows of its frame give the periods a title states of a card drawing
+    `select` over several periods: one inside a window or drawing part of the frame's series,
+    which can start later or end earlier than the frame. The card is drawn the same without
+    them."""
+    if not facts.titles_periods or not reads_periods(request, view, facts=facts):
+        return False
+    return request.window is not None or any(
+        isinstance(dim, Mapping)
+        and (bound := select.get(str(dim.get("name")))) is not None
+        and dimension_count(dim) > (distinct_count(bound) if isinstance(bound, list) else 1)
+        for dim in view.get("dimensions") or []
+    )
 
 
 def reads_periods(request: ChartRequest, view: Mapping[str, Any], *, facts: Known) -> bool:

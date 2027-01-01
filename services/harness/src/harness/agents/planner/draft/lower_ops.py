@@ -21,6 +21,7 @@ from harness.agents.planner.draft.model import (
     THRESHOLD,
     TOP_N_OPTIONS,
     VALUE_OPS,
+    YEARS,
     Draft,
     Op,
     Party,
@@ -42,8 +43,9 @@ from harness.plan.terms.parties import (
     across_party,
     on_side,
     same_party,
+    singular,
 )
-from harness.plan.terms.records import BreakdownDimension, EntityKey, key_phrases
+from harness.plan.terms.records import BreakdownDimension, EntityKey, GroupBy, key_phrases
 
 
 @dataclass
@@ -622,7 +624,16 @@ def lower_top_n(state: Lowering, step: Step) -> None:
     }
     marked = state.marked(step.ask)
     if step.by is not None:
-        body["axis"] = _rank_axis(state, step.of, step.by)
+        axis, sides = _rank_axis(state, step.of, step.by)
+        if axis is None:
+            say = (
+                f"by takes a side of {step.of}, {joined(sides, conjunction='or')}. The highest or "
+                f"lowest year is read off {step.of}'s figure for each year: leave {step.id} out "
+                f"and give {step.of} its ask"
+            )
+            state.problems.append(Problem(step.id, "by", "bad_value", say))
+            return
+        body["axis"] = axis
     if step.by is not None or source.op is Op.AGGREGATE or marked:
         # Per-unit figures add up to no figure in their unit: a ranking of a quotient
         # takes each member's mean (`harness.plan.shapes.rules._rejects_summed_rate`).
@@ -694,19 +705,35 @@ def lower_top_n(state: Lowering, step: Step) -> None:
             one_span(state, step.id)
 
 
-def _rank_axis(state: Lowering, step_id: str, by: str) -> str:
-    """The side a ranking over `step_id` runs on: `by`, or, where the reads under it
-    carry no side of that name and exactly one side at all, that one, as a party
-    read member by member or a place takes no word of its own in the draft."""
-    sides: set[str] = set()
+# What the draft and the plan call the time axis, each in the singular.
+_TIME_WORDS = frozenset({singular(YEARS), GroupBy.PERIOD.value})
+
+
+def _rank_axis(state: Lowering, step_id: str, by: str) -> tuple[str | None, tuple[str, ...]]:
+    """The side a ranking over `step_id` runs on, beside the sides the reads under it carry:
+    `by`, or, where no side has that name and there is exactly one, that one, as a party read
+    member by member or a place takes no word of its own in the draft. `None` where `by` is the
+    time axis (`_TIME_WORDS`), or names no side and no one side of several members can stand
+    for it."""
+    names: dict[str, set[str]] = {}
+    several: set[str] = set()
     for read in state.reads_of(step_id):
-        sides |= {party.role or "country" for party in state.parties.get(read.id, ())}
-        sides |= set(state.across.get(read.id, ()))
+        several |= {*state.across.get(read.id, ())}
         if derived_breakdown(state, read) is not None:
-            sides.add(SECTOR)
-    if by in sides or len(sides) != 1:
-        return by
-    return sides.pop()
+            several.add(SECTOR)
+        for party in state.parties.get(read.id, ()):
+            side = party.role or "country"
+            names.setdefault(side, set()).add(party.name)
+            several |= {side} if party.members else set()
+    sides = tuple(dict.fromkeys((*names, *sorted(several))))
+    if not sides or by in sides:
+        return by, sides
+    is_side = by == SECTOR or across_party(by) is not None
+    timed = singular(by.strip().casefold()) in _TIME_WORDS
+    alone = len(sides) == 1 and (sides[0] in several or len(names[sides[0]]) > 1)
+    if len(sides) == 1 and (is_side or (alone and not timed)):
+        return sides[0], sides
+    return by if is_side else None, sides
 
 
 def rests_on_open_reads(state: Lowering, step_id: str) -> bool:
@@ -899,31 +926,33 @@ def add_pooled_share(
     axis: str | list[str],
     over: Mapping[str, list[str]] | None = None,
 ) -> None:
-    """A share of each member of side `axis` in the total over every member, with
-    the pooled denominator on the card as the planner's default, which admission
-    needs a decision to state (`harness.plan.model.decisions`' check of a pooled
-    share over entities nobody named). The per-axis option the decision lists would divide by a
-    total with no `axis` side, or by one resting on the numerator's own rows; a
-    switch to it is the server's revision, whose refusal shows under the row. The
-    option the user picked on the card (`Step.picked`) is theirs. `over` is the
-    share's own `over` where the step states one (`share_over`)."""
+    """A share of each member of side `axis` in the total over every member. Where the
+    denominator holds several of each `axis` side, a figure for each member could divide it instead, so
+    the card states the pooled one as the planner's default, a choice the user can switch
+    (`harness.plan.model.decisions.check_population_claims_are_cited`). The option the user
+    picked on the card (`Step.picked`) is theirs. `over` is the share's own `over` where the
+    step states one (`share_over`)."""
     slot = f"{step.id}_total"
     picked = step.picked.scope if step.picked is not None else None
     if picked is not None:
         state.used.add((step.id, "scope"))
-    state.sites[slot] = Site("scope", (step.id,))
     chosen = picked or "pooled"
-    state.decisions.append(
-        default_decision(
-            slot,
-            description="What each share is a share of.",
-            options=["pooled", "per_axis"],
-            chosen=chosen,
-            picked=picked,
-            rationale="A share of the whole is a share of the total across every member.",
-            fixes=[PICKED_FIXES["scope"]],
+    sides = sides_held(state, denominator)
+    each = [sides.get(side, Held.ONE) for side in key_phrases(axis)]
+    own = numerator != denominator and Held.ONE not in each
+    if own or picked is not None:
+        state.sites[slot] = Site("scope", (step.id,))
+        state.decisions.append(
+            default_decision(
+                slot,
+                description="What each share is a share of.",
+                options=["pooled", "per_axis"],
+                chosen=chosen,
+                picked=picked,
+                rationale="A share of the whole is a share of the total across every member.",
+                fixes=[PICKED_FIXES["scope"]],
+            )
         )
-    )
     add(
         state,
         step,
@@ -933,7 +962,7 @@ def add_pooled_share(
             "denominator": {"input_id": denominator},
             "axis": axis,
             "denominator_scope": chosen,
-            "decision_ids": [slot],
+            **({"decision_ids": [slot]} if own or picked is not None else {}),
             **(over or {}),
         },
     )

@@ -2945,7 +2945,10 @@ def test_denominator_scope_pooled_with_no_decision_fixing_it_fails(
     decision: DecisionFactory, requirement: RequirementFactory
 ) -> None:
     numerator = requirement()
-    denominator = requirement(id="other_dataset", entities=[Entity(name="Kenya", role="creditor")])
+    denominator = requirement(
+        id="other_dataset",
+        entities=[Entity(name=name, role="debtor") for name in ("Kenya", "Ghana")],
+    )
     share = share_of(
         "share",
         numerator.id,

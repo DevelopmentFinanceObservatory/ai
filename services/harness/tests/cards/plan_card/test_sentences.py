@@ -38,6 +38,7 @@ from harness.cards.plan_card.sentence_tables import (
     decline_reason,
     declined_because,
     referral_reason,
+    refusal_clause,
     refusal_reason,
     refusal_sentence,
 )
@@ -486,6 +487,17 @@ def test_a_recipe_no_retry_settles_reads_neither_as_gone_data_nor_a_moments_wait
     assert failure_sentence("recipe_not_migrated", waiting) != failure_sentence(
         "service_unavailable", waiting
     )
+
+
+@pytest.mark.parametrize(
+    "code",
+    [ProblemCode.ASK_ROLE_DROPPED, ProblemCode.INVALID_PLAN, ProblemCode.SHARE_WHOLE_UNSTATED],
+)
+def test_a_refused_draft_is_told_apart_from_a_fault_of_the_system(code: ProblemCode) -> None:
+    fault = ProblemCode.PLAN_MISSING
+    assert FAILURE_CLASS[fault] is FailureClass.SYSTEM_FAULT
+    assert FAILURE_CLASS[code] is not FailureClass.SYSTEM_FAULT
+    assert refusal_clause({"code": code}) != refusal_clause({"code": fault})
 
 
 def test_a_calculation_the_deployment_cannot_run_is_not_blamed_on_the_data() -> None:
