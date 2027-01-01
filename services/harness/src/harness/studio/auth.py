@@ -3,12 +3,12 @@
 The bearer token is opaque: presence is required on every studio request,
 and when the `STUDIO_API_TOKEN` setting is set the token must equal it (the
 dev-time shared secret). `principal_for` is the only place a token is read,
-so a stronger check (JWT validation) replaces it without touching a route.
+so a stronger check of the calling service replaces it without touching a route.
 
-The returned principal is a stable derivation of the token: it keys the
-stored conversations, which must not embed credentials. Two requests with
-the same token always land on the same principal, which is what keys
-conversation isolation.
+The returned principal is a stable derivation of the token, which must not be
+stored itself. A conversation is stored under the principal that created it
+and keeps it for good (`conversation_principal`), so a new
+`STUDIO_API_TOKEN` hides none.
 """
 
 from __future__ import annotations
@@ -19,6 +19,7 @@ import secrets
 from fastapi import HTTPException
 
 from harness.settings import Settings
+from harness.turn.conversation.store.store import StudioStore
 
 _BEARER_PREFIX = "bearer "
 
@@ -51,3 +52,17 @@ def principal_for(authorization: str | None, *, settings: Settings) -> str:
             headers={"WWW-Authenticate": "Bearer"},
         )
     return "u_" + hashlib.sha256(token.encode()).hexdigest()[:16]
+
+
+async def conversation_principal(
+    store: StudioStore, authorization: str | None, conversation_id: str, *, settings: Settings
+) -> str:
+    """Admit the request (`principal_for`) and name the principal `conversation_id` is
+    stored under, or the request's own for one not stored yet. `STUDIO_API_TOKEN` is one
+    service's secret and names no reader, so a request it admits may open any
+    conversation by its id. A token that named a reader would have to be checked against
+    the stored principal here. With none set, each bearer opens only its own."""
+    principal = principal_for(authorization, settings=settings)
+    if settings.studio_api_token is None:
+        return principal
+    return await store.stored_principal(conversation_id) or principal

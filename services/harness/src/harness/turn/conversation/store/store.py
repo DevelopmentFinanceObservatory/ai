@@ -485,6 +485,22 @@ class StudioStore:
             {"pk": pk, "composition": jsonb(composition)},
         )
 
+    async def stored_principal(self, conversation_id: str) -> str | None:
+        """The principal `conversation_id` is stored under, None when it is not stored.
+        An image that looks for the current token's principal alone can have stored an
+        id twice. The row with the latest turn is then the one the client went on with,
+        and a row a refused claim left with no turn comes last."""
+        async with self._engine.connect() as conn:
+            return await conn.scalar(
+                text(
+                    "SELECT principal FROM conversations c WHERE conversation_id = :id ORDER BY "
+                    "(SELECT max(id) FROM turn_cursors WHERE conversation = c.id) DESC NULLS LAST, "
+                    "EXISTS (SELECT FROM conversation_turns WHERE conversation = c.id) DESC, "
+                    "id DESC LIMIT 1"
+                ),
+                {"id": conversation_id},
+            )
+
     async def create(self, principal: str, conversation_id: str) -> ConversationState:
         """Insert `conversation_id`'s row. This is the only path that creates
         one (`/turn` on a conversation absent from `load`). Raises

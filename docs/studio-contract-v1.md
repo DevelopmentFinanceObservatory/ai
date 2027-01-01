@@ -48,8 +48,8 @@ Every studio request carries:
   shared-secret comparison when the `STUDIO_API_TOKEN` setting is present.
   **This is placeholder access control.** A server with the setting absent
   accepts any non-empty token and logs a warning at startup. The
-  verification check is one function in `harness/studio/auth.py`, where full JWT
-  validation plugs in later without touching routes.
+  check is in `harness/studio/auth.py`. The shared secret admits the website,
+  which decides who may open a conversation.
 - `conversation_id` in the body: client-minted, stable for one
   conversation. `session_id`, its earlier name, is an unknown member and
   is refused.

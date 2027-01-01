@@ -32,7 +32,7 @@ from harness.studio.answers import (
     places_refusal,
     places_unavailable_response,
 )
-from harness.studio.auth import principal_for
+from harness.studio.auth import conversation_principal
 from harness.studio.routes.claim import name_callers, studio_caller
 from harness.studio.runner import StudioRunner
 from harness.turn.conversation.digest import PLAN_LINK_KEY, REPLACED_CARD_KEY
@@ -339,7 +339,9 @@ def build_state(studio: StudioRunner, *, settings: Settings) -> FunctionType:
         stream's frames leave them out. A conversion the read makes names the
         conversation's caller and the `x-dfo-caller` the request carries
         (`harness.studio.routes.claim.studio_caller`)."""
-        principal = principal_for(authorization, settings=settings)
+        principal = await conversation_principal(
+            studio.store, authorization, conversation_id, settings=settings
+        )
         stored = await studio.store.peek(
             principal,
             conversation_id,
@@ -380,7 +382,9 @@ def build_places(studio: StudioRunner, *, settings: Settings) -> FunctionType:
         `/v2` datasets routes (`harness.cards.units.place_options.places_offered`),
         503 `capability_unavailable`. The route 5 post, and a conversion the read makes,
         name the conversation's caller and the `x-dfo-caller` the request carries."""
-        principal = principal_for(authorization, settings=settings)
+        principal = await conversation_principal(
+            studio.store, authorization, conversation_id, settings=settings
+        )
         end_caller = studio_caller(caller=x_dfo_caller, settings=settings)
         name_callers(principal, conversation_id, end_caller)
         stored = await studio.store.peek(principal, conversation_id, end_caller=end_caller)
