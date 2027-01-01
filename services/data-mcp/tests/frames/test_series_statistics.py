@@ -1,6 +1,3 @@
-"""Tests for `data_mcp.frames.series_statistics`: the series a `series-statistics/1`
-table's rows belong to."""
-
 from __future__ import annotations
 
 import json
@@ -16,9 +13,9 @@ _ENTITIES_TYPE = pa.list_(pa.struct([("role", pa.string()), ("ref", pa.string())
 
 
 def _oracle_series_index(table: pa.Table, *, continuing: str | None) -> list[int]:
-    """Each row's series head, read row by row. A row's identity is the JSON of
-    its stat_var, entities and facet less `measurementMethod`, and the head is
-    the first row of that identity whose method is not `continuing`."""
+    """A row's identity is the JSON of its `stat_var`, entities and facet less `measurementMethod`.
+    The head is the first row of that identity whose method is not `continuing`.
+    """
 
     def identity(
         stat_var: str, entities: Sequence[Mapping[str, str]], facet: Mapping[str, Any]
@@ -49,8 +46,6 @@ def _oracle_series_index(table: pa.Table, *, continuing: str | None) -> list[int
     ]
 
 
-# The three columns `series_index` reads, nullable throughout so a table can
-# hold the nulls `SERIES_STATISTICS_ARROW_SCHEMA` refuses.
 _INDEX_SCHEMA = pa.schema(
     [("stat_var", pa.string()), ("entities", _ENTITIES_TYPE), ("facet", pa.string())]
 )
@@ -63,9 +58,6 @@ _ENTITY_POOL: list[dict[str, str | None] | None] = [
     {"role": None, "ref": None},
     None,
 ]
-# Spellings that decode to equal facets (key order, whitespace) sit beside
-# ones that differ only in method, a null method, a non-string method and no
-# method at all.
 _FACET_POOL = [
     '{"measurementMethod": "reported", "unit": "dcid:USDollar"}',
     '{"unit": "dcid:USDollar", "measurementMethod": "reported"}',
@@ -81,8 +73,6 @@ _FACET_POOL = [
 
 
 def _random_index_table(seed: int, rows: int, *, stat_vars: int = 4) -> pa.Table:
-    """A seeded table of repeated variables, facets and entity lists, the lists
-    drawn in varying orders and lengths and with null elements and fields."""
     rng = random.Random(seed)
     stat_var_pool: list[str | None] = [f"dcid:Var{index}" for index in range(stat_vars)]
     stat_var_pool.append(None)
@@ -110,7 +100,7 @@ def test_series_index_matches_the_row_by_row_oracle(seed: int, continuing: str |
 
 
 def test_series_index_matches_the_oracle_at_the_mint_row_cap() -> None:
-    """250,000 rows, the mint's row cap. The oracle's row loop takes about 3 s."""
+    """The oracle's row loop takes about 3 s."""
     table = _random_index_table(7, rows=250_000, stat_vars=40)
     expected = _oracle_series_index(table, continuing="estimated")
 

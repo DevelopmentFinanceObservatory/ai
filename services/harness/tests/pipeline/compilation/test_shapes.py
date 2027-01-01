@@ -1,13 +1,5 @@
-"""Tests for `harness.pipeline.compilation.shapes`: the compiler's own driver for the frame-shape
-algebra.
-
-`harness.plan.shapes.rules` is exercised directly in `tests/plan/shapes/test_shapes.py`; this
-file covers what `harness.pipeline.compilation.shapes` adds on top of it -- wrapping each role
-dimension with the literal source column behind it (`ResolvedRole`), and
-`shapes_for`'s walk over a translation's own operations, sources and
-requirements rather than over a plan's requirements. Each case drives
-`shapes_for` directly, the module's one public entry point, the same way
-`tests/pipeline/compilation/test_compile.py` drives only `compile_plan`.
+"""What `harness.pipeline.compilation.shapes` adds to the frame-shape rules: the source column
+behind each role, and the walk over a translation's operations.
 """
 
 from __future__ import annotations
@@ -78,7 +70,6 @@ def _resolve(
     sources: Mapping[str, SelectedSource],
     whole_history: Mapping[str, int] | None = None,
 ) -> tuple[dict[str, ResolvedShape], list[str]]:
-    """`shapes_for` over `operations`, in the order given -- every fixture here already lists them upstream-first."""
     return shapes_for(
         {op.id: op for op in operations},
         requirements=requirements,
@@ -86,9 +77,6 @@ def _resolve(
         order=[op.id for op in operations],
         whole_history=whole_history or {},
     )
-
-
-# --- retrieve: `ResolvedRole` wraps each column with its column, phrase and surplus ---
 
 
 def test_retrieve_wraps_the_requirement_entities_role_with_its_column_and_narrowed_false(
@@ -161,12 +149,10 @@ def test_retrieve_with_no_selected_source_or_no_dataset_requirement_resolves_not
     req = requirement()
     src = source()
 
-    # No source recorded for the retrieval.
     shapes, issues = _resolve(_retrieve(), requirements={"annual_debt_service": req}, sources={})
     assert shapes == {}
     assert issues == []
 
-    # The requirement it names is not a `DatasetRequirement`.
     not_a_dataset = AggregateRequirement(
         id="not_a_dataset",
         decision_ids=["measure"],
@@ -211,8 +197,6 @@ def test_retrieve_keeps_the_named_entitys_column_then_the_open_axis_its_across_c
     requirement: RequirementFactory,
     source: SourceFactory,
 ) -> None:
-    # Education aid to Kenya from every donor: Kenya binds `destination`,
-    # and the donors are the source's open `origin` axis.
     req = requirement(entities=[Entity(name="Kenya", role="recipient")], across=("donor",))
     src = source(
         entities=(ResolvedEntity(role="destination", ref="country/KEN", label="Kenya"),),
@@ -234,9 +218,8 @@ def test_retrieve_builds_no_shape_when_no_open_axis_holds_the_across_party(
     requirement: RequirementFactory,
     source: SourceFactory,
 ) -> None:
-    # Every donor, against a source whose one open axis is the receiving
-    # side: no column holds the donors, and the source's own evidence
-    # finding is what reports it.
+    # The source's one open axis is the receiving side, so no column has the donors. The source's
+    # evidence finding reports it.
     req = requirement(entities=[], across=("donor",))
     src = source(
         entities=(), open_entity_axes=(OpenEntityAxis(column="destination", member_count=30),)
@@ -248,9 +231,6 @@ def test_retrieve_builds_no_shape_when_no_open_axis_holds_the_across_party(
 
     assert shapes == {}
     assert issues == []
-
-
-# --- aggregate: `_carry_columns` keeps columns only when grouping by entity ---
 
 
 def test_aggregate_carries_columns_forward_only_when_grouping_by_entity(
@@ -285,8 +265,6 @@ def test_aggregate_carries_columns_forward_only_when_grouping_by_entity(
     assert issues == []
     assert shapes["totals"].columns == ()
     assert shapes["totals"].shape.roles == ()
-    # Carried forward: the same `ResolvedRole` the retrieval built, re-keyed
-    # but unchanged in value, since nothing here narrows or drops it.
     assert shapes["by_entity"].columns == shapes["debt"].columns
 
 
@@ -323,7 +301,6 @@ def test_an_aggregate_grouping_by_entity_with_no_role_dimension_is_refused(
     (issue,) = issues
     assert issue.startswith("by_entity: aggregate cannot group by entity")
     assert issue.endswith(one_figure_remedy())
-    # The empty group the refusal offers reduces the yearly series to one figure.
     one_figure = by_entity_of_a_span.model_copy(update={"group_by": ()})
     shapes, issues = _resolve(
         _retrieve(),
@@ -334,9 +311,6 @@ def test_an_aggregate_grouping_by_entity_with_no_role_dimension_is_refused(
     )
     assert issues == []
     assert shapes["by_entity"].shape.roles == ()
-
-
-# --- growth: columns and roles carry through unchanged, in either mode ---
 
 
 def test_growth_carries_its_input_columns_forward_in_either_mode(
@@ -374,11 +348,7 @@ def test_growth_carries_its_input_columns_forward_in_either_mode(
     assert shapes["absolute"].columns == shapes["debt"].columns
 
 
-# --- rank: columns narrow to the axis role alone, in either mode ---
-
-
 def _two_role_requirement_and_source() -> tuple[DatasetRequirement, SelectedSource]:
-    """A requirement naming an entity on each of two roles, and a source resolving both."""
     req = DatasetRequirement(
         id="annual_debt_service",
         decision_ids=["measure"],
@@ -406,7 +376,6 @@ def _two_role_requirement_and_source() -> tuple[DatasetRequirement, SelectedSour
 
 
 def _rank(**overrides: object) -> RankOperation:
-    """A rank of the named entities in `debt`, highest first."""
     fields: dict[str, object] = {
         "id": "rank",
         "requirement_id": "rank_of_debt",
@@ -445,7 +414,6 @@ def test_rank_over_two_roles_keeps_only_the_axis_columns_own_role() -> None:
     (role,) = shapes["rank"].columns
     assert role.column == "creditor"
     assert role.role == "creditor"
-    # The debtor column is dropped, not merely reordered.
     assert {r.column for r in shapes["debt"].columns} == {"recipient", "creditor"}
 
 
@@ -484,9 +452,6 @@ def test_a_rank_with_no_axis_over_two_roles_is_refused() -> None:
     assert "rank" not in shapes
     assert len(issues) == 1
     assert issues[0].startswith("rank: ")
-
-
-# --- filter: the matched role is narrowed, its column carried unchanged ---
 
 
 def test_filter_with_an_unqualified_entity_in_narrows_the_lone_role_and_keeps_its_column(
@@ -532,11 +497,7 @@ def test_filter_naming_a_role_explicitly_narrows_only_that_one() -> None:
     assert by_role["debtor"].narrowed is False
 
 
-# --- share_of: output columns come from the numerator alone ---
-
-
 def _gdp() -> tuple[DatasetRequirement, SelectedSource, RetrieveOperation]:
-    """Kenya's GDP, 2015 to 2024: a second retrieval for a two-sided verb."""
     gdp_req = DatasetRequirement(
         id="annual_gdp",
         decision_ids=["measure"],
@@ -738,10 +699,9 @@ def test_a_year_filter_that_leaves_one_year_of_a_limited_rank_clears_its_cut(
     end_open: bool,
     refused: bool,
 ) -> None:
-    # Over 2015-2024, `year > 2023`, `year < 2016` and `2017 < year < 2019`
-    # each leave one year, as does `year > 2022` without 2024; `year > 2022`
-    # leaves two, and `year != 2024` leaves nine. Over 2015-2024 with no end
-    # year, `year >= 2024` leaves 2024 and every later year as it arrives.
+    # Over 2015 to 2024, `year > 2023`, `year < 2016` and `2017 < year < 2019` each leave one year,
+    # as does `year > 2022` without 2024. `year > 2022` leaves two, and `year != 2024` leaves nine.
+    # With no end year, `year >= 2024` also leaves every later year as it arrives.
     recent = FilterOperation(
         id="recent", requirement_id="recent", input="top_five", predicates=predicates
     )
@@ -843,11 +803,9 @@ def test_the_newest_year_over_a_fixed_cap_is_refused_naming_the_step_reading_it(
     compared: bool,
     refused: str | None,
 ) -> None:
-    """Over a dataset retrieved with no end year the newest year passes 2024
-    and the filter keeps none. A dataset with a fixed end holds no later year,
-    and where a rolling step reads it `harness.pipeline.compilation.compile` reports
-    `ROLLING_NEEDS_OPEN_PERIOD`. Compared with a closed dataset no rolling
-    step reads, the newest year passes that dataset's 2024 the same way."""
+    """Newer data moves the newest year past 2024. For a dataset with a fixed end, `compile` reports
+    `ROLLING_NEEDS_OPEN_PERIOD`.
+    """
     cap = FilterOperation(
         id="cap",
         requirement_id="cap",
@@ -929,11 +887,9 @@ def test_a_growth_whose_window_year_newer_data_takes_out_of_its_input_is_refused
     end_open: bool,
     refused: bool,
 ) -> None:
-    """A growth reads each entity's values in its window's two years. The
-    newest year passes a fixed cap, and a first year on the newest passes a
-    fixed window start, so either year leaves the input. A dataset with a
-    fixed end holds no later year, and `harness.pipeline.compilation.compile` reports
-    `ROLLING_NEEDS_OPEN_PERIOD` for it."""
+    """Newer data moves either window year out of the input. For a dataset with a fixed end,
+    `compile` reports `ROLLING_NEEDS_OPEN_PERIOD`.
+    """
     kept = FilterOperation(id="kept", requirement_id="kept", input="debt", predicates=(bound,))
     growth = GrowthOperation(
         id="growth",
@@ -966,9 +922,9 @@ def test_a_growth_whose_window_year_newer_data_takes_out_of_its_input_is_refused
 def test_a_newest_year_compared_with_an_open_dataset_it_is_not_read_over_is_refused(
     requirement: RequirementFactory, source: SourceFactory, gdp_rolls: bool, refused: str | None
 ) -> None:
-    """The run reads the newest year over the debt alone, and GDP, open to
-    its own newest year, can lag it, so the comparison keeps no year once
-    the debt reports one GDP lacks."""
+    """The run reads the newest year over the debt alone. GDP can lag it, and the comparison then
+    keeps no year.
+    """
     on_the_newest = (PeriodThreshold(op="eq", year=2024, rolling=RelativePeriod(offset=0)),)
     newest = FilterOperation(
         id="newest", requirement_id="newest", input="debt", predicates=on_the_newest
@@ -1030,9 +986,6 @@ def test_an_eq_year_filter_that_leaves_its_year_pins_that_year(
     assert shapes["recent"].shape.period == Period(start=2018, end=2018)
 
 
-# --- join: shared roles keep the left side's own `ResolvedRole` ---
-
-
 def test_join_keeps_the_left_sides_column_for_a_shared_role() -> None:
     left_req = DatasetRequirement(
         id="annual_debt_service",
@@ -1089,20 +1042,14 @@ def test_join_keeps_the_left_sides_column_for_a_shared_role() -> None:
 
     assert issues == []
     (role,) = shapes["joined"].columns
-    # Both sides' entities carry the phrase "debtor" (their own `Entity.role`),
-    # so the shared role is real; the column kept is the left side's own.
     assert role.column == "recipient"
     assert role.requirement_id == "annual_debt_service"
     assert role.spec_id == SPEC_KENYA
 
 
-# --- compare over an aggregate: a max or min keeps single years -----------
-
-
 def _peak(
     reduction: Reduction = Reduction.MAX, *, name: str = "peak", reads: str = "debt"
 ) -> AggregateOperation:
-    """The `reduction` by entity of `reads`, over its whole period."""
     return AggregateOperation(
         id=name, requirement_id=name, input=reads, reduction=reduction, group_by=(GroupBy.ENTITY,)
     )
@@ -1144,11 +1091,8 @@ def test_a_compare_matches_collapsed_sides_on_the_years_they_hold(
     right: Operation | None,
     refused: str | None,
 ) -> None:
-    # analysis-mcp labels a max or min row with the year its value came from;
-    # a sum or mean over 2018-2022 is labelled 2018/2022, which matches no
-    # year, and two peaks meet only where both fell in the same year. A rank
-    # under a 2010-2030 window labels its rows with the years it ranked,
-    # 2018/2022, which a total over 2018-2022 matches.
+    # analysis-mcp labels a max or min row with the year its value came from, and a sum or mean with
+    # its span, 2018/2022. A rank labels its rows with the years it ranked.
     req = requirement(period=Period(start=2018, end=2022))
     gdp_req, gdp_src, retrieve_gdp = _gdp()
     gap = CompareOperation(
@@ -1193,10 +1137,9 @@ def test_a_compare_matches_collapsed_sides_on_the_years_they_hold(
 def test_a_compare_of_totals_of_open_years_matches_only_the_span_one_step_wrote(
     requirement: RequirementFactory, source: SourceFactory, right: Operation, admitted: bool
 ) -> None:
-    """A total of years open to the data ends at each series' newest year.
-    A total of that total keeps its label in every future. A second total
-    labels its rows with the years it summed, which newer data can move
-    apart from the first's."""
+    """A total of a total keeps its label in every future. A second total labels its rows with the
+    years it summed, which newer data can move apart from the first's.
+    """
     gap = CompareOperation(
         id="gap", requirement_id="gap", left=Side(input="debt_total"), right=Side(input="overall")
     )
@@ -1265,11 +1208,8 @@ def test_a_reader_of_an_extreme_by_entity_follows_its_picked_years(
     reader: Operation,
     refused: str | None,
 ) -> None:
-    # A max by entity holds one row per entity at the year its peak fell in:
-    # no series to grow, no year whose entities a per-period rank could set
-    # side by side, and one year of each entity's window for a collapsing
-    # rank's coverage to count. Over years open to the data a later peak can
-    # leave a fixed last year a filter keeps.
+    # A max by entity has one row per entity, at the year of its peak. Over open years a later peak
+    # can leave a fixed last year.
     req = requirement(period=Period(start=2018, end=2022), period_end_open=True)
 
     shapes, issues = _resolve(
@@ -1283,9 +1223,6 @@ def test_a_reader_of_an_extreme_by_entity_follows_its_picked_years(
     assert ("reader" not in shapes) is (refused is not None)
     assert len(issues) == int(refused is not None)
     assert all(refused in issue for issue in issues)
-
-
-# --- the declined read of a terminal compare/join --------------------------
 
 
 def test_an_operation_reading_a_compare_is_declined_with_no_shape_and_no_issue(
@@ -1314,9 +1251,8 @@ def test_an_operation_reading_a_compare_is_declined_with_no_shape_and_no_issue(
         sources={"debt": source(), "gdp": gdp_src},
     )
 
-    # `gap` itself gets a shape, built for completeness; `harness.pipeline.compilation.compile`'s
-    # own `INPUT_IS_TERMINAL` is the only issue a reader of it produces, so
-    # this module leaves the reader out of both `shapes` and `issues`.
+    # `compile` reports `INPUT_IS_TERMINAL` for a reader of `gap`, so this module leaves the reader
+    # out of both `shapes` and `issues`.
     assert "gap" in shapes
     assert "over_gap" not in shapes
     assert issues == []
@@ -1370,9 +1306,6 @@ def test_an_operation_reading_a_join_is_declined_with_no_shape_and_no_issue() ->
     assert issues == []
 
 
-# --- place levels: the open place axis holds every level of place ---------------------
-
-
 def _rank_every_place(*, reads: str) -> RankOperation:
     return RankOperation(
         id="ranked",
@@ -1388,9 +1321,8 @@ def test_a_rank_over_the_open_place_axis_is_refused_until_a_filter_keeps_one_lev
     requirement: RequirementFactory,
     place_scope_block: dict[str, Any],
 ) -> None:
-    # "Top countries by health spending": the recorded block leaves
-    # `observationAbout` open, and a retrieval naming no place holds every
-    # level of place on it.
+    # The block leaves `observationAbout` open, and a retrieval naming no place has every level of
+    # place on it.
     req = requirement(measure="health spending per person", entities=[], across=("country",))
     src = converted_source(place_scope_block)
     fetch = _retrieve(spec_id=src.spec_id)

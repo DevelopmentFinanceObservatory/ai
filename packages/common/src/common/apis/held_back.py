@@ -1,14 +1,8 @@
 """The held-back and reported-share facts dfo-apis states on a read's coverage.
 
-`HeldBack` is a run of years a read's source holds back unless the read opts in (a
-source's partly reported years, or the projected years of an estimate). It sits in
-`held_back` on Search's `resolved.coverage` and a get_data manifest's `coverage`; an
-absent or empty list means nothing was held back. A read states every run its source
-holds, whatever its window; `served` says whether it served the years or left them
-out, and `within_read` keeps the runs the read's years reach.
-
-Models drop unseen fields, and `valid_entries` drops an entry outside the contract
-with a warning, keeping the rest.
+A read states every run its source has, whatever its window: `served` says whether it served the
+years, and `within_read` keeps the runs the read's years reach. An entry outside the contract is
+dropped with a warning, and the rest are kept.
 """
 
 import logging
@@ -50,8 +44,7 @@ class HeldBack(BaseModel):
 def valid_entries[M: BaseModel](
     model: type[M], entries: Iterable[object], *, field: str, label: str | None
 ) -> list[M]:
-    """Each of `entries` that validates as `model`, in order. A failure is dropped with
-    a warning naming `field` (the list) and `label` (the spec_id or provenance read)."""
+    """`field` and `label` name the list and the read in the warning."""
     kept: list[M] = []
     for index, entry in enumerate(entries):
         try:
@@ -68,7 +61,7 @@ def valid_entries[M: BaseModel](
 
 
 def held_back_of(coverage: Mapping[str, Any], *, label: str | None = None) -> tuple[HeldBack, ...]:
-    """The held-back runs of a `coverage` block, served or not; empty when none."""
+    """Served or not."""
     entries = coverage.get("held_back")
     if not isinstance(entries, list):
         return ()
@@ -78,10 +71,9 @@ def held_back_of(coverage: Mapping[str, Any], *, label: str | None = None) -> tu
 def held_back_runs_of(
     coverage: Mapping[str, Any], *, label: str | None = None
 ) -> tuple[HeldBack, ...]:
-    """The runs of years a `/v2` `coverage` block states its sources hold back or served
-    (`held_back_runs`), each a partly reported run where it says `partial` and a
-    projected one otherwise; empty when it states none. A run that does not read as one
-    is dropped with a warning naming `label`."""
+    """A run is partly reported where it says `partial`, and projected otherwise. One that does not
+    read as a run is dropped with a warning.
+    """
     runs = coverage.get("held_back_runs")
     if not isinstance(runs, list):
         return ()
@@ -100,21 +92,19 @@ def held_back_runs_of(
 
 
 def reaches_left_out(start_year: int, *, last_year: int | None) -> bool:
-    """Whether a read whose years end in `last_year` reaches a left-out run starting in
-    `start_year`: it ends at or after the year before. No last year reaches it."""
+    """It ends at or after the year before `start_year`. No last year reaches it."""
     return last_year is None or last_year >= start_year - 1
 
 
 def read_end(run: HeldBack, *, last_year: int | None) -> HeldBack:
-    """`run` with a served run's last year cut to `last_year` where that falls inside it."""
+    """Cuts a served run's last year to `last_year`."""
     if not run.served or last_year is None or not run.start_year <= last_year < run.end_year:
         return run
     return run.model_copy(update={"end_year": last_year})
 
 
 def within_read(runs: Iterable[HeldBack], *, last_year: int | None) -> tuple[HeldBack, ...]:
-    """The `runs` a read whose years end in `last_year` reaches: every served run, to its
-    `read_end`, and each left-out run it `reaches_left_out`."""
+    """Every served run, to its `read_end`, and each left-out run it `reaches_left_out`."""
     return tuple(
         read_end(run, last_year=last_year)
         for run in runs

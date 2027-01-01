@@ -1,4 +1,4 @@
-"""Studio wire card types: fact summaries, layout hints, card metadata and the composition manifest."""
+"""Fact summaries, layout hints, card metadata and the composition manifest."""
 
 from __future__ import annotations
 
@@ -24,9 +24,7 @@ class ComponentType(StrEnum):
     SOURCE_CARD = "source_card"
 
 
-# ---------------------------------------------------------------------------
-# fact_summary -- the bounded set of facts narration may cite
-# ---------------------------------------------------------------------------
+# The bounded set of facts narration may cite.
 
 
 class Window(WireModel):
@@ -83,22 +81,14 @@ class FactSummary(WireModel):
     series_truncated: SeriesTruncated | None = None
     countries: list[str] | None = None
     defaults: list[AppliedDefault] = Field(default_factory=list)
-    # Set on a `component.created` or `component.revised` frame alone, from
-    # the platform's write reply (`STREAM_PERIOD_KEY`): whether the card's
-    # span stays as published or moves with newer data, the first and last
-    # period of the window the card draws, in the frame's grain, that grain,
-    # and for a window of the latest N periods that count. Absent where the
-    # reply stated none, and on every stored card.
+    # Set only on a live `component.created` or `component.revised` frame, from the platform's write
+    # reply: whether the card's span moves with newer data, and the window it draws. Absent on every
+    # stored card.
     period_mode: Literal["fixed", "rolling"] | None = None
     period_start: str | None = None
     period_end: str | None = None
     latest_periods: int | None = Field(default=None, ge=1)
     period_grain: Literal["year", "month", "day"] | None = None
-
-
-# ---------------------------------------------------------------------------
-# Composition -- the server-owned canvas state
-# ---------------------------------------------------------------------------
 
 
 class LayoutHintType(StrEnum):
@@ -129,9 +119,7 @@ class CardMeta(WireModel):
     description: str | None = None
     x_label: str | None = None
     y_label: str | None = None
-    # Deliberately open (like the component payload): style is a
-    # client-defined, unversioned extension bag the harness stores verbatim
-    # and never interprets.
+    # A client-defined, unversioned bag the harness stores as it is and never interprets.
     style: dict[str, Any] | None = None
 
 
@@ -166,11 +154,6 @@ class CompositionManifest(WireModel):
     blocks: list[CompositionBlock]
     counts: CompositionCounts
     layout_hints: list[LayoutHint] | None = None
-
-
-# ---------------------------------------------------------------------------
-# Requests -- discriminated on `kind`
-# ---------------------------------------------------------------------------
 
 
 class ComponentRefIntent(StrEnum):

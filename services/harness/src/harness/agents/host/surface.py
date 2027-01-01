@@ -1,12 +1,4 @@
-"""The tool surface the planner's translation discovers on and compiles
-against, and the planner reads skills through (`build_studio_surface`).
-
-`harness.agents.host.adapter.PlannerAdapter` runs the planner and its
-translation on it, so the two meet there. The planner reads skills through it
-(`harness.pipeline.surface.skills.read_skill_page`), and
-`harness.agents.planner.translate.tool` takes the same surface to discover on
-and compile against.
-"""
+"""The tool surface the planner's translation runs on."""
 
 from __future__ import annotations
 
@@ -21,20 +13,13 @@ from harness.pipeline.surface.parent import CallDeadlines, ParentSurface
 from harness.pipeline.surface.vouched import vouched_executor
 from harness.settings import Settings
 
-# The harness's in-process executor over a child server (`vouched_executor`), which
-# `build_studio_surface` and `harness.studio.clients`' `McpResolver` and `McpExecutor`
-# build theirs with. Each tool runs as the child lists it, so data-mcp's `search` reads
-# the `/v2` answer route (`harness.pipeline.answer_digest`), as an outside client's call
+# With this executor data-mcp's `search` reads the `/v2` answer route, as an outside client's call
 # does.
 child_executor = vouched_executor
 
 
 def studio_deadlines(*, settings: Settings) -> CallDeadlines:
-    """The deadlines of the harness's child calls: the pinned per-tool rows, else
-    `settings.mcp_call_timeout_s`, and `settings.mcp_list_timeout_s` for a tool
-    listing. `build_studio_surface` and `harness.studio.clients`' `McpResolver`
-    and `McpExecutor` all read them, so the surface and the served
-    request path carry the same deadline for the same tool."""
+    """The deadlines of the harness's child calls, the same on the surface and the served path."""
     return CallDeadlines(
         default_call_timeout_s=settings.mcp_call_timeout_s,
         list_timeout_s=settings.mcp_list_timeout_s,
@@ -42,19 +27,15 @@ def studio_deadlines(*, settings: Settings) -> CallDeadlines:
 
 
 def digest_lists_meta() -> dict[str, Any]:
-    """The `_meta` a Studio verb call sends so its digest states lists as counts
-    (`analysis_mcp.digest.shared.DigestLists`)."""
+    """The `_meta` a Studio verb call sends so its digest states lists as counts."""
     return {DIGEST_LISTS_META_KEY: {"lines": "counts"}}
 
 
 def build_studio_surface(*, settings: Settings) -> ParentSurface:
-    """Build the surface translation discovers on, the compiler checks against,
-    the planner reads skills through and the `execute` node runs plans on.
+    """Build the surface that discovery, the compiler, skill reads and the `execute` node share.
 
-    It calls data-mcp and analysis-mcp in process, under the vouched argument
-    profile (`ParentSurface`), with the deadlines of `studio_deadlines` and the
-    current conversation's caller and turn, each call asking for its digest's lists as
-    counts (`digest_lists_meta`). Constructing it opens no connection.
+    It calls data-mcp and analysis-mcp in process for the current conversation's caller and turn.
+    Constructing it opens no connection.
     """
     deadlines = studio_deadlines(settings=settings)
     return ParentSurface(

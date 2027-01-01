@@ -1,5 +1,3 @@
-"""`common.apis.auth`: minting, caching and refreshing the Cloud Run ID token."""
-
 from __future__ import annotations
 
 import asyncio
@@ -35,14 +33,11 @@ NOW = 1_800_000_000.0
 
 
 def jwt(claims: object) -> str:
-    """A JWT-shaped string carrying `claims`, with a dummy header and signature."""
     payload = base64.urlsafe_b64encode(json.dumps(claims).encode()).rstrip(b"=").decode()
     return f"eyJhbGciOiJSUzI1NiJ9.{payload}.c2ln"
 
 
 class Metadata:
-    """A metadata server that answers each request with the next token, expiring an hour on."""
-
     def __init__(self, clock: Callable[[], float]) -> None:
         self.requests: list[httpx2.Request] = []
         self._clock = clock
@@ -233,8 +228,6 @@ def _off_cloud_run(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 class Google:
-    """Google's IAM Credentials API, answering `token` or raising."""
-
     def __init__(self, monkeypatch: pytest.MonkeyPatch, answer: str | Exception) -> None:
         self.asked: list[dict[str, object]] = []
         monkeypatch.setattr("google.auth.default", lambda **_: (object(), None))
@@ -267,7 +260,6 @@ async def test_off_cloud_run_a_named_account_is_impersonated(
     assert isinstance(auth, ImpersonatedTokenProvider)
     assert mints_tokens()
     assert [await auth(), await auth()] == [{TOKEN_HEADER: f"Bearer {token}"}] * 2
-    # One mint: the second call sends the held token.
     assert google.asked == [
         {"account": ACCOUNT, "target_audience": AUDIENCE, "include_email": True}
     ]
@@ -323,7 +315,6 @@ _PUBLIC = "https://api-trial-services.example.org"
 
 
 def _at_public_address(monkeypatch: pytest.MonkeyPatch, **settings: str) -> Metadata:
-    """Run on Cloud Run under `settings`, with the metadata server this returns."""
     monkeypatch.setenv("K_SERVICE", "dfo-dev-ai")
     for name, value in settings.items():
         monkeypatch.setenv(name, value)

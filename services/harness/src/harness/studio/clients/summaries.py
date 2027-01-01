@@ -1,4 +1,4 @@
-"""The result summaries the executor returns: refusal outcomes, withheld cards, fact summaries, warnings and provenance."""
+"""The result summaries the executor returns."""
 
 from __future__ import annotations
 
@@ -48,18 +48,12 @@ from harness.studio.clients.resolver import (
 from harness.wire.frames import log_unreadable_card, stored_card_fault
 
 logger = logging.getLogger(__name__)
-# The `spec_id` prefix of a frame dfo-apis' version 1 analysis runner computed.
 _DERIVED_PREFIX = "ops_"
 
 
 @dataclasses.dataclass(frozen=True)
 class Written:
-    """A `write_component` the platform stored, before its card is
-    assembled: the result's model vocabulary, its resolved revision, the
-    create's write token, the arguments sent and the period members the
-    result carries in `_meta` under `PERIOD_META_KEY` (`period_members`).
-    `McpExecutor._write` returns it through `_retried` to `__call__` alone,
-    which assembles it (`_drawn`)."""
+    """A `write_component` the platform stored, before its card is assembled."""
 
     body: dict[str, Any]
     envelope: dict[str, Any]
@@ -69,23 +63,19 @@ class Written:
 
 
 def refusal_of(outcome: Mapping[str, Any] | Written) -> dict[str, Any] | None:
-    """The refusal `outcome` states, or `None` for any other outcome."""
     if isinstance(outcome, Written) or outcome.get("outcome") != "refusal":
         return None
     return outcome.get("refusal")
 
 
 def resolved_frame(envelope: Mapping[str, Any]) -> tuple[str, str] | None:
-    """The frame the platform resolved a written card to, the complete pair
-    its resolved revision names first (`provenance.inputs[0]`), or `None`."""
+    """The complete pair the resolved revision names first, or `None`."""
     inputs = (envelope.get("provenance") or {}).get("inputs") or []
     return complete_frame({"frame_ref": inputs[0] if inputs else None})
 
 
 def complete_frame(intent: Any) -> tuple[str, str] | None:
-    """The `(spec_id, content_version)` of the frame `intent` names, or `None`
-    when it names no frame or not both members, such as a bare `spec_` id
-    the platform resolves to a pair itself."""
+    """`None` when `intent` names no frame or not both members, as a bare `spec_` id."""
     frame_ref = intent.get("frame_ref") if isinstance(intent, Mapping) else None
     if not isinstance(frame_ref, Mapping):
         return None
@@ -101,24 +91,15 @@ def complete_frame(intent: Any) -> tuple[str, str] | None:
 
 
 def served_spec_ids(lineage: Lineage | None) -> list[str]:
-    """The spec_id the datasets door serves each retrieval in `lineage`
-    under (`ProvenanceInput.served_ref`), once each, so a card drawn from a
-    derived frame names the retrievals behind it."""
+    """The `spec_id` each retrieval is served under, once each."""
     served = (member.served_ref["spec_id"] for member in lineage or ())
     return list(dict.fromkeys(spec_id for spec_id in served if spec_id))
 
 
 def withheld_card(component: dict[str, Any] | None, args: dict[str, Any]) -> dict[str, Any] | None:
-    """The refusal for a `write_component` result the platform accepted and the
-    harness will not pass on, or `None` when `component` (as
-    `McpExecutor._assemble_component` built it, `None` when no manifest is
-    linked to its frame) can be.
-
-    A card the harness cannot read is an orphan the platform stored. The frame
-    the call emits (`harness.wire.frames.stored_card_fault`, `component.created` for a
-    create and `component.revised` for a revise, which `args` name by its
-    `component_id`) cannot be built from it. The refusal is a
-    `stored_card_unreadable` one that names the card.
+    """The refusal for a card the platform accepted and the harness will not pass on, or `None`.
+    `component` is `None` when no manifest is linked to its frame. Such a card is an orphan the
+    platform stored, so the refusal names it.
     """
     if component is None:
         return {
@@ -131,8 +112,7 @@ def withheld_card(component: dict[str, Any] | None, args: dict[str, Any]) -> dic
                 ),
             ),
         }
-    # A revise that patches nothing emits no `component.revised`, so it is
-    # judged as a create.
+    # A revise that patches nothing emits no `component.revised`, so it is judged as a create.
     patch = args.get("intent") if args.get("component_id") else None
     fault = stored_card_fault(
         component, revised_by=patch if isinstance(patch, dict) and patch else None
@@ -152,9 +132,7 @@ def withheld_card(component: dict[str, Any] | None, args: dict[str, Any]) -> dic
 
 
 def card_withheld_words(withheld: CardWithheld) -> dict[str, Any]:
-    """The refusal of a card the rolling-card rules withheld, in Studio's words. A rule's
-    own refusal carries them; a window read that failed (`WindowUnread`) is worded here,
-    since its code is the store's or dfo-apis'."""
+    """A window read that failed is worded here, since its code is the store's or dfo-apis'."""
     if not isinstance(withheld, WindowUnread):
         return withheld.refusal
     pending = withheld.code == "service_unavailable"
@@ -163,13 +141,9 @@ def card_withheld_words(withheld: CardWithheld) -> dict[str, Any]:
 
 
 def safe_to_repeat(tool: str, refusal: dict[str, Any]) -> bool:
-    """Whether a refused `tool` call may be made again.
-
-    `write_component` mints a fresh write token per call, so repeating it after
-    a refusal the platform may have committed (`transient_unavailable`, any
-    other retryable code) can store a second draft. Only the row budget's
-    refusal, whose `fix` carries `rows_requested`, is raised before any write.
-    Reads and idempotent mints repeat freely.
+    """Whether a refused `tool` call may be made again. `write_component` mints a fresh token per
+    call, so a repeat can store a second draft. Only the row budget's refusal, whose `fix` has
+    `rows_requested`, is raised before any write.
     """
     if tool != "write_component":
         return True
@@ -178,14 +152,12 @@ def safe_to_repeat(tool: str, refusal: dict[str, Any]) -> bool:
 
 
 def envelope_title(envelope: dict[str, Any]) -> str | None:
-    """The resolved component's title text, or `None` for a member that
-    carries no title (a note, a source card)."""
+    """`None` for a component with no title, such as a note."""
     title = envelope["component"].get("title")
     return title.get("text") if isinstance(title, dict) else None
 
 
 def requested_spec(args: Mapping[str, Any]) -> str | None:
-    """The spec_id a `get_data` call's `args` ask for, `None` when they name none."""
     spec_id = args.get("spec_id")
     return spec_id if isinstance(spec_id, str) and spec_id else None
 
@@ -193,14 +165,8 @@ def requested_spec(args: Mapping[str, Any]) -> str | None:
 def refusal_outcome(
     structured: dict[str, Any] | None, *, fallback_text: str = "", advice: str | None = None
 ) -> dict[str, Any]:
-    """A service refusal as the executor's `{"outcome": "refusal", ...}`.
-
-    `origin` is `"service"`, since an MCP service minted the refusal. The
-    two refusals this module builds itself (`unknown_tool`, and
-    `provenance_unavailable` after the platform accepted a write) carry
-    `"harness"`, so a consumer can tell who declined. `advice` is display
-    text beside the fix (`presentation_refusal_outcome`). The payload's own
-    fields are read by `_outcome_fields`.
+    """A service refusal, its `origin` `"service"` so a consumer can tell it from one the harness
+    built.
     """
     code, retry_mode, fix, message, retry_after_s = _outcome_fields(structured)
     refusal: dict[str, Any] = {
@@ -209,24 +175,20 @@ def refusal_outcome(
         "origin": REFUSAL_ORIGIN_SERVICE,
         "fix": fix,
         "advice": advice,
-        # fastmcp's own arg-validation errors carry NO structured content;
-        # without the raw text the replanner redrafts blind.
+        # fastmcp's argument-validation errors have no structured content, and without the raw text
+        # the replanner redrafts blind.
         "message": str(message or fallback_text),
     }
-    # Read by `McpExecutor.__call__`'s retry wait, which ignores an unusable value.
     if retry_after_s is not None:
         refusal["retry_after_s"] = retry_after_s
     return {"outcome": "refusal", "refusal": refusal}
 
 
-# A service refusal's code, retry mode, fix, message and wait, as `refusal_outcome`
-# reads them.
+# Code, retry mode, fix, message and wait.
 type _OutcomeFields = tuple[str, str, Any, object, object]
 
 
 def _outcome_fields(structured: dict[str, Any] | None) -> _OutcomeFields:
-    """The code, retry mode, fix, message and wait of `structured`: field for field
-    for a `RefusalEnvelope`, and as `_tolerant_outcome_fields` reads any other payload."""
     envelope = RefusalEnvelope.read(structured)
     if envelope is None:
         return _tolerant_outcome_fields(structured)
@@ -240,8 +202,6 @@ def _outcome_fields(structured: dict[str, Any] | None) -> _OutcomeFields:
 
 
 def _tolerant_outcome_fields(structured: dict[str, Any] | None) -> _OutcomeFields:
-    """`_outcome_fields` of a payload of any shape: a missing code is `unspecified`, a
-    missing retry mode `do_not_retry`, and a fix that is not a dict `None`."""
     body = structured or {}
     fix = body.get("fix")
     return (
@@ -257,17 +217,9 @@ def _tolerant_outcome_fields(structured: dict[str, Any] | None) -> _OutcomeField
 def presentation_refusal_outcome(
     structured: dict[str, Any] | None, meta: dict[str, Any] | None, *, fallback_text: str
 ) -> dict[str, Any]:
-    """A presentation-mcp refusal as `refusal_outcome` states it.
-
-    presentation-mcp's `_meta` carries the refusal as the assembler gave it,
-    beside its code: `detail`, display-text `advice` such as the values the
-    platform would accept, and `values`, the mapping fix a retry can use. The refusal's `message` is
-    the detail, its `advice` the text and its `fix` the values, or `None`
-    when there are none.
-    A refusal whose envelope points into the call's arguments carries that JSON
-    Pointer as `pointer`, beside the fix, which a retry merges into its arguments.
-    The envelope in `structured` writes the advice into its message and a
-    `request_invalid` fix as the arguments to correct.
+    """The message, advice and fix come from `_meta`, where they are apart, since the envelope in
+    `structured` writes the advice into its message. A `pointer` stays beside the fix, which a
+    retry merges into its arguments.
     """
     body = structured or {}
     parts = (meta or {}).get(REFUSAL_META_KEY) or {}
@@ -328,7 +280,6 @@ def retrieval_summary(structured_content: Mapping[str, Any]) -> str | None:
 
 
 def result_text(result: Any) -> str:
-    """Plain text of a tool result's content blocks, for refusal fallback."""
     return " ".join(
         text for block in (result.content or []) if (text := getattr(block, "text", ""))
     )
@@ -343,14 +294,9 @@ def wire_fact_summary(
     manifest: dict[str, Any] | None,
     indicator_count: int,
 ) -> dict[str, Any]:
-    """The wire fact summary. `indicator_count` is the frame's StatVar count,
-    which the label states. Each series carries
-    the periods of its first and last values, read from the drawn points:
-    a series with gaps starts or ends inside the window. `series_truncated`
-    states how many of the card's series the platform's list holds when it
-    stopped at its series cap (`series_cut` counts the series left out).
-    `unit` is the platform's, forwarded as it is: the unit slot of the card's
-    payload."""
+    """`indicator_count` is the frame's `StatVar` count. Each series gets the periods of its first
+    and last values, since one with gaps starts or ends inside the window.
+    """
     platform_ids = Counter(entry.get("id") for entry in platform_facts.get("series") or [])
     periods = {
         series_id: dated
@@ -401,14 +347,10 @@ def wire_fact_summary(
 
 
 def _endpoint_periods(component: dict[str, Any]) -> dict[str, dict[str, str]]:
-    """`{first_period, last_period}` for each drawn series, by id: the
-    periods of its first and last observed points, chosen as the platform
-    chooses the points its `first_value` and `last_value` come from (a point
-    holding a `value`; one marked missing holds none). Only these two
-    periods leave the points, never the values between. An endpoint without
-    a period gets none, and a series whose id is missing or repeated gets
-    nothing, so a period is never attached to another value. Stat cards and
-    tables draw no `series` and get nothing."""
+    """`{first_period, last_period}` for each drawn series, by id. Only these periods leave the
+    points, never the values between. A series whose id is missing or repeated gets nothing, so a
+    period is never attached to another value.
+    """
     drawn_series = component.get("series") or []
     ids = Counter(drawn.get("id") for drawn in drawn_series)
     periods: dict[str, dict[str, str]] = {}
@@ -438,13 +380,9 @@ def _platform_source(platform_facts: dict[str, Any]) -> str | None:
 
 
 def envelope_partial_period(envelope: Mapping[str, Any]) -> bool:
-    """Whether the resolved revision `envelope` states that a row its card draws
-    lies in a period its source marked partial.
-
-    dfo-apis states it on a card without a description as
-    `provenance.freshness.partial_period`, and on a card with one as a
-    non-empty `description.freshness.partial_periods`. A payload stating
-    neither reads false.
+    """Whether the card draws a row in a partial period. dfo-apis states it under
+    `provenance.freshness` on a card without a description and under `description.freshness` on
+    one with it.
     """
     freshness = (envelope.get("provenance") or {}).get("freshness") or {}
     if freshness.get("partial_period") is True:
@@ -454,19 +392,9 @@ def envelope_partial_period(envelope: Mapping[str, Any]) -> bool:
 
 
 def _held_periods(lineage: Lineage, *, drawn: Mapping[str, Any]) -> list[dict[str, Any]]:
-    """The partial and projected runs the versions of `lineage` state that
-    the card reaches, as wire `HeldPeriod` dicts.
-
-    Each retrieval's runs are read from its own version's coverage
-    (`harness.pipeline.surface.retrieved.held_coverage`,
-    `common.reading.held_note.held_runs`), so a served run ends where that
-    version's years end. A run the card does not reach
-    (`common.reading.held_note.reaches`, against `drawn`, the window the card draws
-    as `{start, end}` period labels) is dropped, and a drawn (`served`) run
-    is cut to the years of `drawn`. A card stating no window end reads the
-    span of its versions' years instead (`common.reading.held_note.drawn_window`).
-    The reply reads the runs the turn's card entry keeps, each from its own
-    first year (`harness.turn.conversation.digest.card_runs`).
+    """The partial and projected runs the card reaches, as wire `HeldPeriod` dicts. A run outside
+    `drawn`, the card's window, is dropped and a served run is cut to it. A card stating no
+    window end reads the span of its versions' years instead.
     """
     manifests = [{"coverage": held_coverage(member.manifest)} for member in lineage]
     drawn = drawn_window(drawn, manifests)
@@ -486,18 +414,12 @@ def _held_periods(lineage: Lineage, *, drawn: Mapping[str, Any]) -> list[dict[st
 
 
 def _data_through(manifest: Mapping[str, Any], lineage: Lineage) -> str:
-    """The latest reported year of the frame: the year before the earliest
-    projected run a retrieval of `lineage` serves (its version's
-    `coverage.held_back_runs`, `harness.pipeline.surface.retrieved.held_coverage`),
-    at most the window's end, else the window's end. A card drawing projected
-    years only, such as 2028 to 2030 of a served 2026 to 2030 run, states
-    2025, a year its rows do not hold, as its label "Reported to 2025 ·
-    projected 2026 to 2030" reads.
+    """The latest reported year of the frame: the year before the earliest projected run served, at
+    most the window's end. A card drawing only 2028 to 2030 of a 2026 to 2030 run states 2025.
 
-    The window's end is `manifest`'s `coverage.window.end_year`, the earliest last
-    year the lineage's versions cover (`merged_manifest`). A version's last year is
-    the last year its rows hold, and the rows a read holds back are cut before that
-    count, so a partial or projected run left out does not extend it."""
+    The window's end is the earliest last year of the lineage's versions, and a run left out does
+    not extend it.
+    """
     window_end = str(((manifest.get("coverage") or {}).get("window") or {}).get("end_year") or "")
     firsts = [
         run.start_year
@@ -514,25 +436,16 @@ def _data_through(manifest: Mapping[str, Any], lineage: Lineage) -> str:
 
 @dataclasses.dataclass(frozen=True, kw_only=True)
 class CalculatedFrame:
-    """What dfo-apis states of a calculated frame: its warnings, and the day of the oldest
-    stored data under it (`data_date`), `None` where it states none."""
+    """`data_date` is the day of the oldest stored data under it."""
 
     warnings: list[dict[str, Any]] = dataclasses.field(default_factory=list)
     data_date: date | None = None
 
 
 async def calculated_frame(frame_ref: Mapping[str, Any]) -> CalculatedFrame:
-    """What dfo-apis states of the calculated frame `frame_ref`, one read per card. Its
-    `data_date` is the `data_built_at` that the version of a derived `/v2` dataset states,
-    and its warnings are those the version states with a `detail`, both from the trace the
-    store keeps with its frame (`common.materialisation.stores.holder.stored_derivation`),
-    or the exact certified version facts of a saved calculation. With the v2 graph disabled,
-    an `ops_` frame uses its original manifest. Empty for a retrieval's frame or a
-    pair that is not complete.
-
-    A failed read logs the frame at WARNING and leaves the card to render
-    with its retrievals' warnings and those the step that produced the frame
-    raised (`harness.cards.frames.provenance.ProvenanceStore.warnings`).
+    """What dfo-apis states of the calculated frame, empty for a retrieval's. A failed read is
+    logged and leaves the card its other warnings. With the v2 graph disabled, an `ops_` frame
+    uses its original manifest.
     """
     spec_id, content_version = frame_ref.get("spec_id"), frame_ref.get("content_version")
     if not (isinstance(spec_id, str) and isinstance(content_version, str) and content_version):
@@ -582,18 +495,16 @@ def _calculation_facts(derivation: Mapping[str, Any]) -> CalculatedFrame:
 
 
 def _key(warning: Mapping[str, Any]) -> tuple[str, str]:
-    """The code and message of a warning as a manifest or a step states it. One code can state
-    several things, as `members_left_out` does for each reason a member is left out."""
+    """One code can state several things, as `members_left_out` does, so a warning is keyed by its
+    message too.
+    """
     return str(warning.get("code", "unspecified")), str(warning.get("message", ""))
 
 
 def _wire_warnings(
     manifest: Mapping[str, Any], frame_warnings: Sequence[Mapping[str, Any]]
 ) -> list[dict[str, Any]]:
-    """The card's wire warnings: every warning of `manifest`, the retrievals',
-    then each of `frame_warnings` none of those states, each code and message once. The
-    one that a change rests on members with a figure in one year alone
-    (`ONE_YEAR_MEMBERS`) comes before them all, since it is read beside the figure."""
+    """`ONE_YEAR_MEMBERS` comes first, since it is read beside the figure."""
     stated = list(manifest.get("warnings") or [])
     held = {_key(warning) for warning in stated}
     for warning in frame_warnings:
@@ -623,40 +534,13 @@ def wire_provenance(
     frame_warnings: Sequence[Mapping[str, Any]] = (),
     data_date: date | None = None,
 ) -> dict[str, Any]:
-    """Wire provenance built from the version results linked to `frame_ref`.
+    """Wire provenance for a card on `frame_ref`. `lineage` must not be empty.
 
-    `lineage` is never empty and `manifest` is `merged_manifest(lineage)`.
-    `_assemble_component` calls this only for a frame that has a lineage,
-    since a card that states a source it does not have is worse than no card.
+    A retrieval is listed under `served_ref`, the pair the datasets door serves, while the lineage
+    stays keyed by its frame key. `last_refreshed` is the date of the oldest data the card rests on.
+    `drawn` is the window to which served runs are cut.
 
-    A frame resting on one retrieval lists itself as the one input. A frame
-    resting on several lists itself first, then each retrieval it rests on.
-    `last_refreshed` is the date of the oldest data the card rests on: `data_date`, which
-    dfo-apis states for a calculated frame (`CalculatedFrame.data_date`), else that of the
-    retrievals (`lineage_retrieval_date`), and empty where neither is known.
-
-    `sources` and `citation` are the cited sources and citation text of the versions
-    the lineage read (`merged_manifest`). Each source's `licence` is the licence its
-    version's citation states, or `LICENCE_NOT_STATED` when it states none.
-
-    A retrieval, the card's own frame among them, is listed under
-    `ProvenanceInput.served_ref`, the pair the datasets door serves, while the
-    lineage stays keyed by its frame key.
-
-    `freshness` describes the periods the card draws. `partial_period` is
-    true when the card's own resolved revision states a partial period
-    (`envelope_partial_period`) or a partial period the card draws is held
-    in `held`. `held` lists the partial and projected runs each retrieval's
-    version states (`_held_periods`), the drawn ones cut to `drawn`, the
-    window the card draws; `data_through` is the latest reported year of the
-    frame (`_data_through`).
-
-    `warnings` are the retrievals' (`manifest`'s), then each warning of
-    `frame_warnings`, the derived frame's own, whose code they do not hold
-    (`_wire_warnings`).
-
-    Raises:
-        RetrievedError: If a member's manifest is not a version result.
+    Raises `RetrievedError` if a member's manifest is not a version result.
     """
     now = datetime.now(UTC)
     served = {(member.spec_id, member.content_version): member.served_ref for member in lineage}

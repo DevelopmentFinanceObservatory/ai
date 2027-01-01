@@ -1,10 +1,5 @@
-"""FastMCP server scaffold for data-mcp: the composition root.
-
-Holds infrastructure: the FastMCP instance, the `/healthz` liveness route,
-the shutdown lifespan, and the console-script entry point (settings,
-logging, telemetry, transport). Tool modules define plain functions with no
-knowledge of `mcp`; this module imports each one and registers it
-explicitly against the module-level `mcp` instance.
+"""The composition root of data-mcp. Tool modules define plain functions with no knowledge of `mcp`,
+and this module registers them.
 """
 
 from __future__ import annotations
@@ -45,30 +40,13 @@ logger = logging.getLogger(__name__)
 
 @asynccontextmanager
 async def _lifespan(_server: FastMCP) -> AsyncGenerator[None]:
-    """Closes the upstream client, the Jev client (`common.moves.jev`), and the shared
-    frame materialisation store on shutdown.
+    """Installs the process's stores and clients, and closes them on shutdown.
 
-    This lifespan, not `main()`, is what actually runs in production: the
-    harness runs this app's lifespan via `combine_lifespans` and never
-    calls `main()`. This service never seeds the frame store itself -- `get_data`
-    resolves it at request time via `common.materialisation.stores.holder.get_store()`.
-
-    `settings.frame_store_bucket` unset leaves the frame-store holder untouched: a
-    standalone deploy falls through to the holder's own lazy in-memory default, and
-    a deploy running alongside analysis-mcp relies on that service's own lifespan
-    instead. Set, this lifespan installs a durable store itself via
-    `install_store_if_unset` -- see that function's own docstring for the ownership
-    rule. `settings.frame_store_verify_content_version` is threaded through
-    unconditionally on that call, so the installed store is configured identically
-    regardless of which service's lifespan wins the install race. With or without the
-    bucket it installs the dfo-apis client that resolves a frame reference the store holds
-    no mint record for and reads the definitions of `/v2` datasets
-    (`common.materialisation.records.record_lookup.install_record_lookup`), and releases it on
-    shutdown, which closes it once no service of the process holds it.
-
-    It opens the process lifecycle (`common.service.lifecycle.LIFECYCLE`) as it starts
-    and closes it first as it shuts down, so every kept task ends before a store or
-    client closes.
+    The harness runs this lifespan and never calls `main()`, so what production needs is set here.
+    With `settings.frame_store_bucket` unset, the frame-store holder is left alone: a standalone
+    deploy gets its in-memory default, and a deploy beside analysis-mcp uses the store that service
+    installs. `frame_store_verify_content_version` is always passed, so the store is configured the
+    same whichever service installs it first.
     """
     LIFECYCLE.open()
     config = settings()
@@ -91,8 +69,7 @@ async def _lifespan(_server: FastMCP) -> AsyncGenerator[None]:
         closers.push_async_callback(aclose_frame_store)
         closers.push_async_callback(aclose_jev_client)
         closers.push_async_callback(aclose_client)
-        # Pushed last, so it runs first: the process's gate shuts and its kept work
-        # ends before any store or client closes.
+        # Pushed last, so it runs first: kept work ends before any store or client closes.
         closers.push_async_callback(LIFECYCLE.close)
         yield
 
@@ -110,22 +87,17 @@ def _add_declared(
     description: str | None = None,
     annotations: ToolAnnotations = READ_ONLY_CATALOGUE,
 ) -> None:
-    """Register `fn` as a tool whose listed schema is `declared_tool`'s, described by its
-    docstring unless `description` is given."""
+    """`fn`'s docstring describes the tool unless `description` is given."""
     tool = Tool.from_function(
         fn, version="1", title=title, description=description, annotations=annotations
     )
     mcp.add_tool(declared_tool(tool))
 
 
-# Each tool's declared implementation version, read by
-# `harness.pipeline.surface.tool_surface._declared_version` and pinned per row in
-# `harness.pipeline.surface.capabilities`, which lists `get_skill` among the tools no
-# workflow step calls. No `output_schema=`: each tool's
-# structured result is the full `Manifest`, and deriving and validating that
-# schema on every call is a risk left untaken here. `resolve_definition` and
-# `read_version_types` are the harness's: the combined server outside clients reach
-# leaves them out (`harness.public_mcp.combined`).
+# The harness pins each tool's version in `harness.pipeline.surface.capabilities`. No
+# `output_schema=`: deriving and validating the full `Manifest`'s schema on every call is a risk
+# left untaken. `resolve_definition` and `read_version_types` are the harness's, and the combined
+# server must leave them out.
 _add_declared(
     search_tool.search, title="Search DFO data", description=search_tool.search_description()
 )
@@ -137,13 +109,9 @@ _add_declared(download_data, title="Download data")
 mcp.tool(resolve_definition, version="1")
 mcp.tool(read_version_types, version="1")
 
-# The public form of each tool the combined server lists differently from this
-# server's own (`common.mcp.public_shape`). Every public `get_data` frame carries the type
-# columns, and the harness asks for them per call. The combined server lists each field
-# description cut to its first sentence; where the cut would drop the clause that
-# carries an argument's rule, `fields` gives a short public text that keeps it. The
-# combined server lists `get_skill` as `get_methodology`, with texts of its own
-# (`harness.public_mcp.combined`).
+# The public form of each tool the combined server lists differently. It cuts each field description
+# to its first sentence. Where that would drop the clause with an argument's rule, `fields` gives a
+# short text that keeps it.
 PUBLIC_SHAPES: Mapping[str, PublicShape] = {
     "search": PublicShape(
         summary=(
@@ -211,14 +179,12 @@ PUBLIC_SHAPES: Mapping[str, PublicShape] = {
     ),
 }
 
-# Every skill file as a `skill://` resource (`skills/resources.py`). The
-# Skills over MCP extension that reads through the same client is registered
-# by the combined server, since a mounted server's extensions do not reach it.
+# A mounted server's extensions do not reach the server that mounts it, so the combined server
+# registers the Skills extension.
 mcp.add_provider(SkillsProvider())
 
 
 def main() -> None:
-    """Console-script entry point: run data-mcp over streamable HTTP."""
     config = settings()
     start_process(service_name="data-mcp")
     set_client(build_client(config))

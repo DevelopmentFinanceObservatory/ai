@@ -1,10 +1,4 @@
-"""The `skill.read` log line: one INFO line per logical skill read.
-
-`data_mcp.skills.tool` (the tool), `data_mcp.skills.resources` (`skill://` reads) and
-`data_mcp.skills.extension` (`skills/get`) each call `log_skill_read` once per read.
-The fields are JSON members of the entry (`common.service.logging.JSON_FIELDS`), so
-Cloud Logging stores them under `jsonPayload`.
-"""
+"""The `skill.read` log line: one INFO line per logical skill read."""
 
 from __future__ import annotations
 
@@ -26,12 +20,9 @@ type SkillReadKind = Literal["load", "manifest", "file"]
 
 
 def refused_skill_id(code: str, skill_id: str) -> str | None:
-    """The `skill_id` a refused read logs; its `path` is always `None`.
-
-    `skill_resource_not_found` and `upstream_version_changed` mean the Skills
-    API found the skill but the caller got no file content, so they keep the
-    id. Any other refusal logs none, since the id is caller text the API did
-    not confirm.
+    """`skill_resource_not_found` and `upstream_version_changed` mean the Skills API found the
+    skill, so they keep the id. Any other refusal logs none, since the id is caller text the API
+    did not confirm.
     """
     if code in (ToolErrorCode.SKILL_RESOURCE_NOT_FOUND, ToolErrorCode.UPSTREAM_VERSION_CHANGED):
         return skill_id
@@ -46,12 +37,8 @@ def log_skill_read(
     skill_id: str | None,
     path: str | None,
 ) -> None:
-    """Write the `skill.read` line for one logical read.
-
-    `skill_id` and `path` are the values the Skills API confirmed, or `None`.
-    `surface` is `studio` on the harness's own call, made in process
-    (`common.telemetry.mcp_middleware.from_harness`), and `external` otherwise;
-    `turn` is logged on the harness's calls only, where it sets it. `outcome` is `ok` or the refusal code.
+    """`skill_id` and `path` are the values the Skills API confirmed, or `None`. `outcome` is `ok`
+    or the refusal code.
     """
     harness = from_harness()
     surface = "studio" if harness else "external"

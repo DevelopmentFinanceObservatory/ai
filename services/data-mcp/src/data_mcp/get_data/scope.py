@@ -1,13 +1,8 @@
 """The base dataset a `get_data` call names: the stored one, edited under the call's `scope`.
 
-`base_dataset` reads the definition dfo-apis stores under `spec_id` and posts a `scope` as an
-edit of it to route 5 (`common.apis.edit.DatasetEdit`): other places (`set.roles`), years
-(`set.window`) or facets (`set.facets`).
-
-`scope` replaces each member it sets whole, while route 5 merges roles and facets by name, so
-the edit clears what the call leaves out. A provider or recipient left out is opened, which
-lists every one, since a flow dataset that states none on a side answers with the published
-total of that side. A place left out is cleared, which lists every place.
+`scope` replaces each member it sets whole, while route 5 merges roles and facets by name, so the
+edit clears what the call leaves out. A provider or recipient left out is opened, which lists every
+one: a flow dataset that states none on a side answers with the published total of that side.
 """
 
 from __future__ import annotations
@@ -46,7 +41,6 @@ from data_mcp.upstream.resolution import (
 _TOOL = "get_data"
 _DATASET_ROUTE = f"{DATASETS_ROUTE}/{{id}}"
 
-# `scope.facets`' axes, by the name each has in a definition.
 _FACET_AXES = {
     "provenance": "provenance",
     "measurementMethod": "measurement_method",
@@ -61,11 +55,10 @@ WINDOWS = (
 
 @dataclass(frozen=True, kw_only=True)
 class BaseDataset:
-    """The base dataset a call reads or calculates over. `bound` holds the caller's name of
-    each role its `scope.entities` binds, by the definition's, and `opened` the roles it left
-    out, which now list every member. `definition` is `_definition`'s. `as_input` is what
-    dfo-apis says a calculation over the dataset reads, `None` where none can read it, and
-    `variables` how many variables its latest version has, `None` where no version says."""
+    """`bound` has the caller's name of each role its `scope.entities` binds, by the definition's,
+    and `opened` the roles it left out, which list every member. `as_input` is `None` where no
+    calculation can read the dataset, and `variables` where no version says how many there are.
+    """
 
     dataset_id: str
     definition: Mapping[str, Any]
@@ -78,8 +71,7 @@ class BaseDataset:
 
 
 def sets_a_member(scope: GetDataScope | None) -> bool:
-    """Whether `scope` changes the dataset. A member set to `{}`, such as `entities` clearing
-    the places, is set."""
+    """A member set to `{}`, such as `entities` clearing the places, is set."""
     return scope is not None and any(
         getattr(scope, name) is not None for name in GetDataScope.model_fields
     )
@@ -98,7 +90,6 @@ def _unusable(detail: str) -> Refused:
 async def base_dataset(
     client: UpstreamClient, spec_id: str, *, scope: GetDataScope | None, deadline: CallDeadline
 ) -> BaseDataset:
-    """The dataset `spec_id` names, edited under `scope`."""
     document = await _stored_dataset(client, spec_id, deadline=deadline)
     bound: dict[str, str] = {}
     opened: tuple[str, ...] = ()
@@ -157,8 +148,7 @@ async def base_dataset(
 async def _stored_dataset(
     client: UpstreamClient, spec_id: str, *, deadline: CallDeadline
 ) -> dict[str, Any]:
-    """The base dataset dfo-apis stores under `spec_id` (route 6), following the one 308 of an
-    identity version 1 id."""
+    """Follows the one 308 of an identity version 1 id."""
     path = _DATASET_ROUTE.format(id=segment(spec_id))
     try:
         response = await client.request(
@@ -200,10 +190,11 @@ def _dataset_id(document: Mapping[str, Any]) -> str:
 
 
 def _definition(document: Mapping[str, Any]) -> Mapping[str, Any]:
-    """The definition of the dataset `document`. dfo-apis states none for one of identity version
-    1, which reads here as binding each role its `as_input` names and every facet: to clear what
-    is unstated changes nothing. A role of several members may hold every one already: it is `None`,
-    and a party is also open."""
+    """dfo-apis states no definition for a dataset of identity version 1, which reads here as
+    binding each role its `as_input` names and every facet: to clear what is unstated changes
+    nothing. A role of several members may have every one already, so it is `None`, and a party
+    is also open.
+    """
     if "definition" not in document:
         roles = {
             column["name"]: () if column["state"] == "single" or column.get("one_member") else None
@@ -227,10 +218,9 @@ def _definition(document: Mapping[str, Any]) -> Mapping[str, Any]:
 def _roles_named(
     definition: Mapping[str, Any], entities: Mapping[str, Sequence[str]]
 ) -> dict[str, str]:
-    """The caller's name of each role `entities` binds, by the name `definition` has for it.
-
-    dfo-apis stores an edit under any role name, so a role the dataset does not have is
-    refused here."""
+    """dfo-apis stores an edit under any role name, so a role the dataset does not have is refused
+    here.
+    """
     stated = stated_roles(definition)
     sides = {axis: noun for noun in stated if (axis := axis_of(noun)) is not None}
     offered = [ROLE_WORDS[axis] for axis in ("origin", "destination")]
@@ -270,8 +260,9 @@ def _bind_roles(
     members: dict[str, Any],
     clear: list[str],
 ) -> tuple[str, ...]:
-    """Add to an edit's `members` and `clear` what leaves `definition` with `places` alone,
-    and return the roles it bound that are left out, which now cover every member."""
+    """Add to an edit's `members` and `clear` what leaves `definition` with `places` alone, and
+    return the roles left out, which then cover every member.
+    """
     if places:
         members["roles"] = dict(places)
     was_open = list(definition.get("open_roles") or ())
@@ -317,17 +308,18 @@ def _window_fault(exc: ValidationError) -> str:
 def _facets_left_out(
     definition: Mapping[str, Any], facets: EditFacets, unit: EditUnit | None
 ) -> list[str]:
-    """The paths that clear each facet `definition` binds and the call does not name. A
-    definition holds a currency conversion in `unit`, beside its `facets`, and dfo-apis clears
-    it with the unit facet."""
+    """A definition has a currency conversion in `unit`, beside its `facets`, and dfo-apis clears it
+    with the unit facet.
+    """
     held = {*(definition.get("facets") or {}), *(["unit"] if definition.get("unit") else [])}
     named = facets.model_fields_set | ({"unit"} if unit is not None else set())
     return [f"facets.{axis}" for axis in sorted(held - named)]
 
 
 def _facets(stated: Mapping[str, Any]) -> tuple[EditFacets, EditUnit | None]:
-    """The facets a call names, and the conversion it asks for under `unit`, which an edit
-    states apart. A null `ref` binds the figures that state no value on the axis."""
+    """An edit states the conversion under `unit` apart. A null `ref` binds the figures that state
+    no value on the axis.
+    """
     bound: dict[str, Any] = {}
     unit: EditUnit | None = None
     for axis, value in stated.items():
@@ -355,8 +347,7 @@ def _facets(stated: Mapping[str, Any]) -> tuple[EditFacets, EditUnit | None]:
 
 
 def _currency_role(stated: object) -> object:
-    """`stated`, a currency code, or the role whose national currency it is, by the name a
-    definition has for that role."""
+    """A currency code, or the role whose national currency it is, by the definition's name for it."""
     if isinstance(stated, dict) and isinstance(role := stated.get("role"), str):
         return {**stated, "role": word_of(role)}
     return stated
@@ -375,9 +366,9 @@ _FACET_FORMS = (
 async def _resolved(
     entities: Mapping[str, Sequence[str]],
 ) -> tuple[dict[str, list[str]], dict[str, str]]:
-    """The place ids of each role's names, each once, and the label of each place found by
-    name. A value `entity_dcid` reads as a dcid is taken as it is, and a group or region
-    stands for its member countries."""
+    """The place ids of each role's names, and the label of each place found by name. A group or
+    region stands for its member countries.
+    """
     try:
         outcomes = await resolve_entities(
             {
@@ -405,11 +396,7 @@ async def _resolved(
 
 
 def _members(outcome: ResolutionOutcome, *, role: str, query: str) -> list[tuple[str, str]]:
-    """The places a resolved name stands for, by id and label.
-
-    Raises:
-        Refused: The name binds no place, or could mean several.
-    """
+    """Raises `Refused` when the name binds no place or could mean several."""
     match outcome:
         case ResolvedEntity():
             return [(outcome.dcid, outcome.name)]

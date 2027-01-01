@@ -35,54 +35,39 @@ class StopCode(StrEnum):
     """Why `harness.agents.host.adapter` ended an entry into the planner without a plan,
     or `harness.turn.budget` ended a request before it finished."""
 
-    # The request spent its model-time budget (`harness.turn.budget.TurnBudget`).
     TURN_MODEL_TIME_SPENT = "turn_model_time_spent"
-    # The request made as many model calls as its cap allows.
     TURN_MODEL_CALLS_SPENT = "turn_model_calls_spent"
-    # The request reached its wall-clock bound, tool time included.
+    # Tool time included.
     TURN_WALL_TIME_SPENT = "turn_wall_time_spent"
-    # A translation answered with an `internal_failure` referral.
     TRANSLATION_INTERNAL_FAILURE = "translation_internal_failure"
-    # A translation failed the way it failed before, on an unchanged plan.
+    # On an unchanged plan.
     TRANSLATION_REPEATED = "translation_repeated"
-    # A search spent the discovery budget and timed out, or the entry had no
-    # discovery time left after a transient referral.
     DISCOVERY_UNAVAILABLE = "discovery_unavailable"
-    # One of the planner's own tools raised.
     PLANNER_TOOL_FAILED = "planner_tool_failed"
-    # The planner stopped, or repeated a referral with nothing new, before the
-    # plan compiled.
     PLAN_NOT_READY = "plan_not_ready"
 
 
-# Clauses more than one vocabulary gives.
 _CANNOT_ANSWER = "the data found cannot answer this as asked"
 _NO_BREAKDOWN = "the data found does not break this down by the party asked"
 _NO_CALCULATION = "the system has no calculation that does this"
-# Why an ask by sector has no answer where its data holds one sector, and the code system has
-# none below it (`ONE_SECTOR_REASON`).
+# For data of one sector, where the code system has none below it.
 ONE_SECTOR = "the source's sector list has no smaller sectors below that one"
-# Why it has none where the sector has smaller ones and its data states one code for every
-# amount (`UNSPLIT_SECTOR_REASON`).
+# For a sector with smaller ones, where the data states one code for every amount.
 UNSPLIT_SECTOR = "that sector has smaller sectors, but this data does not tell them apart"
-# Why an ask has no answer where its figures cannot be had in one unit (`UNITS_APART_REASON`).
 UNITS_APART = (
     "the figures it needs are not all in the same prices, and you can ask for current prices"
 )
-# Why, where current prices do not serve them either (`NO_SHARED_UNIT_REASON`).
+# Where current prices do not serve them either.
 NO_SHARED_UNIT = "the figures it needs cannot be had in the same prices, current prices included"
-# Why a share or ratio has no answer where its amounts cover different years
-# (`YEARS_APART_REASON`).
 YEARS_APART = "both amounts of a share or ratio must cover the same years"
-# A draft that calculates over a comparison or a join. Another draft can calculate from the
-# figures behind either, so this states what the plan lacks and no limit of the system.
+# Another draft can calculate from the figures behind a comparison or a join, so this states what
+# the plan lacks and no limit of the system.
 _OVER_COMBINED = "the plan drafted for this has no step that works it out"
 _NOT_COVERED = (
     "the data found does not cover what was asked, such as the period or the places named"
 )
-# Why a switch on the plan card did not apply where the compiled plan could not read the
-# option's dataset. The option is one Search offers for the same data, so the plan's own
-# reading of it failed, which says nothing of what the data covers.
+# The option is one Search offers for the same data, so the plan's reading of it failed, which says
+# nothing of what the data covers.
 _NOT_SWITCHED = "the plan could not be changed to that option, so it stays as it was"
 _SOURCE_MISMATCH = "the source named holds none of this data, but other sources do"
 _PLAN_FAULT = "the drafted plan was malformed, a fault in the system rather than in the request"
@@ -103,7 +88,6 @@ REFERRAL_REASONS: Mapping[ReferralKind, str] = {
         "the source named could be more than one publisher or table"
     ),
     ReferralKind.ENTITY_NAME_AMBIGUOUS: "a place or party named could be more than one in the data",
-    # A referral that states why reads `_no_series_reason`.
     ReferralKind.NO_DATA: gap_clause(Gap.UNKNOWN, _ASKED),
     ReferralKind.UNSUPPORTED_ASK: _CANNOT_ANSWER,
     ReferralKind.REQUIREMENT_UNMEETABLE: _NOT_COVERED,
@@ -225,18 +209,16 @@ COMPILE_REASONS: Mapping[CompileIssueCode, str] = {
 
 DECLINE_REASONS: Mapping[UnsupportedOperation, str] = {
     UnsupportedOperation.CALCULATION_OVER_COMBINED: _OVER_COMBINED,
-    # The code the planner may decline a first draft's ask by with no answer of the system's
-    # behind it (`harness.plan.state.plan_slots.OPTIONAL_DECLINES_SLOT`), so it claims no cause.
+    # The planner may decline a first draft's ask by this with no answer of the system's behind it,
+    # so it claims no cause.
     UnsupportedOperation.NO_OPERATION_COVERS: "the planner found no way to answer this",
     UnsupportedOperation.UNSUPPORTED_ASK: _CANNOT_ANSWER,
     UnsupportedOperation.BREAKDOWN_NOT_KEPT: _NO_BREAKDOWN,
 }
 
-# Why an ask is declined where no `UnsupportedOperation` says, with no cause claimed.
 _UNSTATED = "the system could not calculate this"
 
-# Why an ask is declined, by why Search gave no series for a read it rests on. Each is a
-# whole clause that reads after "because", with "it" the ask.
+# Each is a whole clause that reads after "because", with "it" the ask.
 GAP_REASONS: Mapping[Gap, str] = {
     Gap.NO_DATA: "there is no data for a series it needs",
     Gap.OTHER_MEASURE: "a series it needs has data only for a different measure",
@@ -259,7 +241,6 @@ GAP_REASONS: Mapping[Gap, str] = {
 }
 
 
-# The clause for each reason of `harness.plan.state.plan_slots` that words nothing itself.
 _WORDED_REASONS: Mapping[str, str] = {
     ONE_SECTOR_REASON: ONE_SECTOR,
     UNSPLIT_SECTOR_REASON: UNSPLIT_SECTOR,
@@ -270,17 +251,14 @@ _WORDED_REASONS: Mapping[str, str] = {
 
 
 def _clause(sentence: str) -> str:
-    """`sentence`, one dfo-apis words for a reader, as it follows "because": with no closing stop,
-    and a lower-case first word where that word opens a sentence only."""
+    """`sentence` as it follows "because": no closing stop, and a lower-case opening word."""
     first, _, rest = sentence.strip().rstrip(".").partition(" ")
     opens = first in {"A", "An", "Constant", "Current", "No", "The", "There", "These", "This"}
     return f"{first.lower() if opens else first} {rest}".strip()
 
 
 def decline_reason(code: UnsupportedOperation, reason: str | None = None) -> str:
-    """Why a plan declines an ask, as a clause: `code`'s, unless `reason`, kept beside
-    the plan (`harness.plan.state.plan_slots.DECLINE_REASONS_SLOT`), says it. A reason
-    this release does not know claims no cause."""
+    """Why a plan declines an ask. A `reason` this release does not know claims no cause."""
     if reason is None or code is not UnsupportedOperation.UNSUPPORTED_ASK:
         return DECLINE_REASONS[code]
     if reason in _WORDED_REASONS:
@@ -293,12 +271,10 @@ def decline_reason(code: UnsupportedOperation, reason: str | None = None) -> str
     return _UNSTATED
 
 
-# The reason the plan card gives for an ask the user's amendment removed
-# (`harness.plan.model.plan.Plan.dropped_asks`), in `DECLINE_REASONS`' form.
+# For an ask the user's amendment removed.
 DROPPED_REASON = "you removed it from the plan"
 
-# A problem the planner's model repairs within its entry, which ends a
-# revision in code (`harness.agents.host.adapter.PlannerAdapter.revise`), where no model
+# A problem the planner's model repairs within its entry. It ends a revision in code, where no model
 # is there to repair it.
 _NOT_DRAFTED = (
     "The plan could not be drafted{at}, a fault in the system rather than in the request, "
@@ -318,7 +294,7 @@ _NOT_DRAFTED_CODES = frozenset(
         ProblemCode.WINDOW_UNMINTED,
     }
 )
-# A refusal of what a draft says, which judges the draft and not the question.
+# A refusal under these codes judges the draft and not the question.
 _DRAFT_REFUSED = "the plan drafted{at} did not pass the checks made before a calculation"
 _DRAFT_REFUSED_CODES = frozenset(
     {
@@ -347,14 +323,9 @@ _DECISION_KEPT = (
     "that choice again on the plan to change it."
 )
 
-# Filled by `refusal_sentence` for the planner and the orchestrator, which
-# repair a plan by its requirement ids: `about` names the requirement a refusal
-# is about by its id ("the plan" when it names none), `at` is " for <about>"
-# or nothing,
-# `why` the reason clause of the referral it ended on, `asks` the declined asks,
-# `unsupported` why a calculation cannot be made, `reading` the series a
-# requirement pins, by its spec_id, `chosen` the prices the user chose, and `rounds`,
-# `tool` and `reference` come straight from the refusal's detail.
+# Filled by `refusal_sentence` for the planner and the orchestrator, which repair a plan by its
+# requirement ids. `about` is a requirement's id or "the plan", and `at` is " for <about>" or
+# nothing.
 STOP_SENTENCES: Mapping[StopCode | ProblemCode, str] = {
     StopCode.TURN_MODEL_TIME_SPENT: (
         "This request used all the time it allows the model to work before it finished, so "
@@ -487,10 +458,8 @@ STOP_SENTENCES: Mapping[StopCode | ProblemCode, str] = {
     **dict.fromkeys(_DRAFT_REFUSED_CODES, f"No plan was made: {_DRAFT_REFUSED}."),
 }
 
-# Why a refusal ended a planner entry or a revision in code, as a clause with
-# no advice and no account of what was kept, filled as `STOP_SENTENCES` is,
-# with `lead` "for <name>, " or nothing and `mixed` why a calculation cannot
-# be made. `refusal_reason` makes it a sentence.
+# Why a refusal ended an entry, as a clause with no advice and no account of what was kept. `lead`
+# is "for <name>, " or nothing, and `mixed` why a calculation cannot be made.
 STOP_REASONS: Mapping[StopCode | ProblemCode, str] = {
     StopCode.TURN_MODEL_TIME_SPENT: "this request used all the time it allows the model to work",
     StopCode.TURN_MODEL_CALLS_SPENT: "this request took as many model steps as it allows",
@@ -569,29 +538,23 @@ STOP_REASONS: Mapping[StopCode | ProblemCode, str] = {
     **dict.fromkeys(_DRAFT_REFUSED_CODES, _DRAFT_REFUSED),
 }
 
-# What an input that cannot be counted on its calculation's options would
-# then do beside the calculation's other inputs, by the axis of those options.
 _REALIGNED: Mapping[str | None, str] = {
     "measure_basis": "be counted on a different measure basis from",
     "flow_scope": "count different providers' spending from",
     None: "be counted on a different measure basis or provider scope from",
 }
 
-# Why a calculation cannot be made, for an `operation_unsupported` refusal
-# whose input cannot be counted on its calculation's basis or provider scope
-# (`detail.basis`), by the axis of the options it was wanted on.
+# By the axis of the options the input cannot be counted on.
 _UNALIGNED: Mapping[str | None, str] = {
     "measure_basis": "its figures would be counted on different measure bases",
     "flow_scope": "its figures would count different providers' spending",
     None: "its figures would be counted on different measure bases or provider scopes",
 }
 
-# The sentence for a code no table names: a refusal built outside this
-# module's vocabularies.
+# For a code no table names.
 _UNKNOWN_REFUSAL = "No plan was made for this request, and nothing was recorded."
 
-# The reason clause for a referral that names no kind any table holds, and for
-# an entry that ended with no referral at all.
+# For a referral of a kind no table names, and for an entry that ended with no referral.
 _STOPPED = "the planner stopped before the plan was ready"
 
 
@@ -604,15 +567,7 @@ def _no_series_reason(gap: Gap) -> str:
 def referral_reason(
     kind: object, constraint: object = None, *, source_mismatch: bool = False, gap: object = None
 ) -> str:
-    """The reason clause for a referral of `kind`.
-
-    A `requirement_needs_repair` referral reads the compile issue it names as
-    `constraint`, which says more than the kind. A `requirement_unmeetable`
-    referral marked `source_mismatch` says the source named holds none of the
-    data. A `no_data` referral says why Search gave no series, its `gap`
-    (`common.mcp.search_gap.Gap`). A kind or constraint outside the vocabularies gives the plain stop
-    clause.
-    """
+    """A `requirement_needs_repair` referral reads its compile issue, which says more than the kind."""
     if source_mismatch and kind == ReferralKind.REQUIREMENT_UNMEETABLE:
         return _SOURCE_MISMATCH
     if kind == ReferralKind.REQUIREMENT_NEEDS_REPAIR and isinstance(constraint, str):
@@ -629,12 +584,7 @@ def referral_reason(
 
 @dataclass(frozen=True)
 class PlanWords:
-    """How the requirements of the plan a refusal is about read
-    (`harness.cards.plan_card.display.plan_words`): `names`, each one's name on the plan
-    card, `inputs`, the ids each one reads, and `options`, the scope axes
-    ("flow_scope", "measure_basis") whose option a retrieval's name states, by
-    requirement id. A requirement with no name is left unnamed, and its id
-    reaches no reader."""
+    """A requirement with no name is left unnamed, and its id reaches no reader."""
 
     names: Mapping[str, str] = field(default_factory=dict)
     inputs: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
@@ -645,13 +595,8 @@ _NO_WORDS = PlanWords()
 
 
 def refusal_sentence(refused: Mapping[str, object]) -> str:
-    """The sentence a refusal that ends a planner entry becomes for the
-    planner and the orchestrator, naming a requirement by its id, which a
-    repair cites.
-
-    `refused` is `{"code", "detail"}`, the shape `harness.agents.host.adapter` stamps
-    and `propose_plan` refuses with. A code in no table gives a plain
-    sentence that claims nothing about why.
+    """The sentence a refusal becomes for the planner and the orchestrator, naming a requirement by
+    its id, which a repair cites. A code in no table claims nothing about why.
     """
     code = refused.get("code")
     template = STOP_SENTENCES.get(code, _UNKNOWN_REFUSAL) if isinstance(code, str) else None
@@ -661,8 +606,6 @@ def refusal_sentence(refused: Mapping[str, object]) -> str:
 def refusal_clause(
     refused: Mapping[str, object], *, words: PlanWords = _NO_WORDS, switched: bool = False
 ) -> str:
-    """Why `refused` refused, as `refusal_reason` words it, as a clause a longer
-    sentence can hold."""
     code = refused.get("code")
     template = STOP_REASONS.get(code, _STOPPED) if isinstance(code, str) else _STOPPED
     fields = _refusal_fields(refused, words)
@@ -674,12 +617,10 @@ def refusal_clause(
 def refusal_reason(
     refused: Mapping[str, object], *, words: PlanWords = _NO_WORDS, switched: bool = False
 ) -> str:
-    """Why `refused` refused, as one sentence for the user (`STOP_REASONS`),
-    naming the plan's requirements by `words`, since an id reads as a
-    fault. A code in no table gives a plain clause that claims nothing
-    about why. `switched` is a revision a switch on the plan card made in code,
-    whose `requirement_unmeetable` refusal states that the option was not
-    applied (`_NOT_SWITCHED`) and nothing about the data."""
+    """Why `refused` refused, as one sentence for the user, naming requirements by `words`, since an
+    id reads as a fault. A `switched` refusal says the option was not applied and nothing about
+    the data.
+    """
     reason = refusal_clause(refused, words=words, switched=switched)
     first = next(index for index, char in enumerate(reason) if char.isalpha())
     return f"{reason[:first]}{reason[first].upper()}{reason[first + 1 :]}."
@@ -691,11 +632,7 @@ def _refusal_fields(refused: Mapping[str, object], words: PlanWords | None) -> d
 
 
 def _fields(detail: Mapping[Any, object], words: PlanWords | None) -> dict[str, object]:
-    """What a `STOP_SENTENCES` or `STOP_REASONS` template reads, from a
-    refusal's `detail`: a requirement by its reader's name in `words`, or by
-    its id when `words` is `None`, the user's picks a plan did not keep
-    (`picks`), in the card's words, and the readings a stated choice's refusal
-    names (`readings`, `harness.pipeline.translation.stated_drop`)."""
+    """A requirement reads by its id when `words` is `None`."""
     basis = detail.get("basis")
     basis = basis if isinstance(basis, Mapping) else None
     requirement_id = detail.get("requirement_id") or (basis or {}).get("requirement_id")
@@ -746,7 +683,6 @@ def _declines(detail: Mapping[Any, object]) -> list[Mapping[str, object]]:
 
 
 def _declined_why(decline: Mapping[str, object]) -> str | None:
-    """Why a refusal's `decline` was made (`decline_reason`), `None` where it names no code."""
     reason = decline.get("reason")
     with suppress(ValueError):
         code = UnsupportedOperation(str(decline.get("code")))
@@ -755,22 +691,18 @@ def _declined_why(decline: Mapping[str, object]) -> str | None:
 
 
 def declined_because(detail: Mapping[Any, object]) -> str | None:
-    """The one cause the declines of a refusal's `detail` share, `None` where they differ
-    or one claims none."""
+    """The cause all the declines share, `None` where they differ or one claims none."""
     causes = {_declined_why(decline) for decline in _declines(detail)}
     cause = next(iter(causes)) if len(causes) == 1 else None
     return None if cause == _UNSTATED else cause
 
 
 def search_timed_out(detail: Mapping[Any, object]) -> bool:
-    """Whether a decline of a refusal's `detail` rests on a search that ran out of time,
-    which the same plan may get past when it is made again."""
+    """The same plan may get past a search that ran out of time when it is made again."""
     return any(decline.get("reason") == Gap.TIMED_OUT for decline in _declines(detail))
 
 
 def _reading_labels(readings: object) -> list[str]:
-    """The label of each reading a stated choice's refusal names, given as the label
-    or as the reading with its `label` (`harness.pipeline.translation.stated_drop`)."""
     labels = [
         reading.get("label") if isinstance(reading, Mapping) else reading
         for reading in (readings if isinstance(readings, list) else [])
@@ -779,10 +711,6 @@ def _reading_labels(readings: object) -> list[str]:
 
 
 def _realigned(basis: Mapping[Any, object], about: str | None, words: PlanWords) -> str:
-    """What the input `basis` names would then count beside its
-    calculation's other inputs, each by its name on the card: "official
-    development assistance would then count different providers' spending
-    from health aid"."""
     requirement_id, step_id = basis.get("requirement_id"), basis.get("step_id")
     others = [
         words.names[input_id]
@@ -796,7 +724,6 @@ def _realigned(basis: Mapping[Any, object], about: str | None, words: PlanWords)
 
 
 def _option_axis(basis: Mapping[Any, object]) -> str | None:
-    """The one axis the options `basis` names are on, `None` for none or several."""
     option_ids = basis.get("option_ids")
     axes = {
         option_axis(str(option)) for option in (option_ids if isinstance(option_ids, list) else [])
@@ -806,12 +733,6 @@ def _option_axis(basis: Mapping[Any, object]) -> str | None:
 
 
 def _unsupported_reason(operation: object, basis: Mapping[Any, object] | None) -> str:
-    """Why an `operation_unsupported` refusal's calculation cannot be made.
-
-    One whose input cannot be counted on its calculation's options (`basis`)
-    names the axis those options are on; any other reads the operation
-    it names, which the system itself found it cannot carry out.
-    """
     if basis is not None:
         return _UNALIGNED[_option_axis(basis)]
     if operation == UnsupportedOperation.NO_OPERATION_COVERS:
@@ -847,27 +768,21 @@ class FailureClass(StrEnum):
 
 @dataclass(frozen=True)
 class FailureText:
-    """The parts `failure_sentence` joins into one sentence."""
-
-    # What happened, with no full stop.
+    # With no full stop.
     cause: str
-    # What the user can do, joined to the cause by a comma. Without one the
-    # refusal's retry mode gives the advice (`_RETRY_ADVICE`).
+    # Joined to the cause by a comma. Without one the refusal's retry mode gives the advice.
     advice: str | None = None
-    # `cause` with a `{fill}` slot for the code's `_FILL_KEYS` value.
     filled: str | None = None
-    # `cause` with a slot for `{one}` and `{other}`, for a fill-in of two values.
     filled_pair: str | None = None
 
 
-# The longest sentence Studio's Activity log shows whole. It cuts a step's
-# detail at the first full stop followed by a space, at a line break, and at
-# this many characters.
+# Studio's Activity log cuts a step's detail at the first full stop followed by a space, at a line
+# break, and at this many characters.
 MAX_SENTENCE_CHARS = 139
 
 TRY_AGAIN = "and trying again in a moment may work"
 
-# One text for each class, whose cause is true of every code in the class.
+# The cause is true of every code in the class.
 FAILURE_SENTENCES: Mapping[FailureClass, FailureText] = {
     FailureClass.TRANSIENT: FailureText("A service this step needs did not complete the request"),
     FailureClass.TOO_BIG: FailureText(
@@ -918,10 +833,8 @@ FAILURE_SENTENCES: Mapping[FailureClass, FailureText] = {
     FailureClass.STEP_FAILED: FailureText("This step could not be completed"),
 }
 
-# Every code a user can be told about, under the class that words it. A code
-# two vocabularies share (`service_unavailable`, `internal_error`) sits once.
-# A code of `STOP_SENTENCES` sits here too, since its class or its own text
-# words the failed step a refused plan shows, with none of the refusal's detail.
+# Each code sits once, also one two vocabularies share. A code of `STOP_SENTENCES` is here too,
+# since a refused plan's failed step is worded with none of the refusal's detail.
 _CLASS_CODES: Mapping[FailureClass, frozenset[str]] = {
     FailureClass.TRANSIENT: frozenset(
         {
@@ -935,9 +848,7 @@ _CLASS_CODES: Mapping[FailureClass, frozenset[str]] = {
             "timeout",
             "rate_limited",
             "caller_over_share",
-            # A derived root's recipe waits on dfo-apis' recipe migration, as a
-            # rolling card's replay does (`ROLLING_REPLAY_PENDING`). Its own text
-            # in `CODE_SENTENCES` says so.
+            # It waits on dfo-apis' recipe migration.
             "recipe_not_migrated",
             HarnessCode.TRANSIENT_UNAVAILABLE,
             HarnessCode.DEADLINE_EXCEEDED,
@@ -1059,7 +970,7 @@ _CLASS_CODES: Mapping[FailureClass, frozenset[str]] = {
             "operation_uncovered",
             "derived_input_ordinal",
             "derived_input_unrecoverable",
-            # A derived root's recipe its owner accepted as one no replay settles.
+            # A recipe its owner accepted as one no replay settles.
             "recipe_frozen",
             "rolling_reanchor_unavailable",
             "derived_input_unusable",
@@ -1280,26 +1191,23 @@ FAILURE_CLASS: Mapping[str, FailureClass] = {
     str(code): failure_class for failure_class, codes in _CLASS_CODES.items() for code in codes
 }
 
-# A card refused for something the model wrote, such as its select. The user
-# has nothing to change.
+# For something the model wrote, such as its select. The user has nothing to change.
 MODEL_MAY_CORRECT = FailureText(
     FAILURE_SENTENCES[FailureClass.CARD_REFUSED].cause, "and asking for it again may work"
 )
 
-# A call refused for its arguments, by its schema or by the tool that read them
-# (`request_invalid`). The model writes them, and a later try may write them well.
+# The model writes the arguments, and a later try may write them well.
 ARGUMENTS_MAY_CORRECT = FailureText(
     "This step was written in a form the system could not run", "and asking again may work"
 )
 
-# The text of a code the user can act on, read in place of its class's.
+# Read in place of the class's text.
 CODE_SENTENCES: Mapping[str, FailureText] = {
     "operation_still_processing": FailureText(
         "The data is still being prepared", "and asking again in a moment may pick it up"
     ),
     ALLOWANCE_EXHAUSTED: FailureText(ALLOWANCE_SPENT, filled=f"{ALLOWANCE_SPENT}, in {{fill}}"),
-    # Only an operator's run of dfo-apis' `normalise-recipes` clears it, and
-    # dfo-apis names an hour's wait.
+    # Only an operator's run of dfo-apis' `normalise-recipes` clears it.
     "recipe_not_migrated": FailureText(
         "A saved calculation this step builds on is waiting on maintenance",
         "and asking again later should work",
@@ -1329,8 +1237,7 @@ CODE_SENTENCES: Mapping[str, FailureText] = {
         "A place or organisation you named could be more than one in the data",
         "so say which one you mean",
     ),
-    # Route 5 refuses an edit naming a place that is no graph node, or a node its role
-    # cannot take: a name written for a node id, or a place of the wrong kind.
+    # Route 5 refuses a place that is no graph node, or one of the wrong kind for its role.
     INVALID_ROLE_REF: FailureText("A place this step named could not be matched in the data"),
     "facet_not_available": FailureText(
         "The data is not broken down the way that was asked",
@@ -1342,8 +1249,8 @@ CODE_SENTENCES: Mapping[str, FailureText] = {
     "member_not_resolvable": FailureText(
         "The data holds indicators the system cannot confirm", "so ask for it from another source"
     ),
-    # The data is held and fits the question: only the copy read earlier does not
-    # take the calculation, so its class's text would blame the data.
+    # The data fits the question and only the copy read earlier does not take the calculation, so
+    # the class's text would blame the data.
     "derived_dataset_unavailable": FailureText(
         "The data was fetched in an earlier form that this calculation cannot read",
         "so ask for it again",
@@ -1364,7 +1271,6 @@ CODE_SENTENCES: Mapping[str, FailureText] = {
         "Some of the figures added here cover the same amounts, and a sum counts them twice",
         "so ask for the total alone or the parts alone",
         filled="The sum has {fill} in it twice",
-        # Whether one includes the other or they overlap, they share amounts.
         filled_pair="{one} and {other} share amounts, and a sum counts those twice",
     ),
     "stock_added_over_years": FailureText(
@@ -1381,7 +1287,7 @@ CODE_SENTENCES: Mapping[str, FailureText] = {
     "share_of_itself": FailureText(
         "That share divides each amount by itself", "so ask for a share of a total"
     ),
-    # The words of the compiler's own check, `SHARE_PART_OUTSIDE_WHOLE`, which has no names.
+    # The words of the compiler's check, which has no names.
     "share_part_outside": FailureText(
         PART_OUTSIDE_WHOLE[0].upper() + PART_OUTSIDE_WHOLE[1:],
         "so ask for a share of a total that includes it",
@@ -1467,7 +1373,6 @@ CODE_SENTENCES: Mapping[str, FailureText] = {
     HarnessCode.NO_SEARCH_PARTS: FailureText(
         "The question could not be turned into a search", "so try wording it another way"
     ),
-    # The model names the frame and the cards, as it writes the select.
     HarnessCode.FRAME_UNKNOWN: MODEL_MAY_CORRECT,
     HarnessCode.CARD_NOT_FOUND: FailureText(
         "No card matched the one that was to be taken off", "and asking for it again may work"

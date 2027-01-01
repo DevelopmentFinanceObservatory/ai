@@ -1,11 +1,4 @@
-"""The served planner's entry, run as the turn's `planner` node runs it.
-
-Each entry runs on one script of a scripted google-genai client through
-`tests.support.agents.planner_host.PlannerHarness`, in a turn of its own. The tests check what
-the adapter answers, the requests the model received, the records the turn's
-transcript holds and the state it keeps. The scripts end a run on an ask, a
-refused `plan` call or text, which need no recorded task.
-"""
+"""Each script ends on an ask, a refused `plan` call or text, so no test needs a recorded task."""
 
 from __future__ import annotations
 
@@ -99,20 +92,15 @@ def plan(decision: Any, requirement: Any, derived_requirement: Any) -> Plan:
     return _translated_plan(decision, requirement, derived_requirement)
 
 
-# --- The planner's runs ---------------------------------------------------------------------
-
-
 def _planner_records(entry: Entry) -> list[AgentRecord]:
     return [record for record in entry.records if record.agent == "planner"]
 
 
 def _model_contents(request: Request) -> list[types.Content]:
-    """The model's own turns a request replays."""
     return [content for content in request.content_list if content.role == "model"]
 
 
 def _one_call_budget() -> TurnBudget:
-    """A budget whose call cap closes every call after the first."""
     return TurnBudget(model_time_s=60.0, model_calls_max=1, wall_s=60.0, first_chunk_s=30.0)
 
 
@@ -120,15 +108,10 @@ def _refused_with(output: dict[str, Any] | None, code: StopCode) -> bool:
     return output is not None and output["refused"]["code"] == code
 
 
-# --- Responses --------------------------------------------------------------------------------
-
-
 @pytest.mark.parametrize("streamed", list(STREAMED))
 async def test_a_reply_streamed_in_chunks_is_stored_and_replayed_as_one_response(
     streamed: str,
 ) -> None:
-    """A reply split over several chunks is stored as one response record holding
-    its call once, and the request after it replays that reply as one model turn."""
     entry = await run_planner_entry([STREAMED[streamed], *texts()])
 
     (response,) = [record for record in _planner_records(entry) if planner_calls([record])]
@@ -141,9 +124,7 @@ async def test_a_reply_streamed_in_chunks_is_stored_and_replayed_as_one_response
 
 
 async def test_a_live_shaped_call_reply_is_replayed_without_an_empty_text_part() -> None:
-    """Replies streamed as live Gemini streams a function call (`live_call_reply`):
-    the refused plan's model turn is replayed and stored with no empty text part
-    after the call."""
+    """Replies are streamed as live Gemini streams a function call."""
     entry = await run_planner_entry([live_call_reply(refused_plan("p1"), usage=USAGE), *texts()])
 
     (replayed,) = _model_contents(entry.requests[1])
@@ -154,8 +135,6 @@ async def test_a_live_shaped_call_reply_is_replayed_without_an_empty_text_part()
 
 
 async def test_an_ask_pauses_the_run_and_its_answer_resumes_the_entry() -> None:
-    """The ask pauses the first run, and the next run carries the question and the
-    user's answer in its brief. The turn's steps hold the ask and its answer."""
     entry = await run_planner_entry(
         [reply(ask_part("a1"), usage=USAGE), *texts()],
         [{}, {"answer": {"answers": {"q1": {"kind": "text", "text": "2020"}}}}],
@@ -179,8 +158,6 @@ async def test_an_ask_pauses_the_run_and_its_answer_resumes_the_entry() -> None:
     ids=["plan", "ask"],
 )
 async def test_an_ask_beside_a_call_stores_one_answers_event(sibling: types.Part) -> None:
-    """The ask ends the run, so a call beside it is not run. The answers of the
-    response's calls are stored as one record, in call order."""
     entry = await run_planner_entry([reply(ask_part("a1"), sibling, usage=USAGE)])
 
     assert sibling.function_call is not None
@@ -191,15 +168,10 @@ async def test_an_ask_beside_a_call_stores_one_answers_event(sibling: types.Part
     assert second["response"] == {"outcome": NOT_RUN}
 
 
-# --- The turn's budget ------------------------------------------------------------------------
-
-
 async def test_a_call_a_bound_closes_logs_the_usage_its_chunks_reported(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """The stream stops after a chunk that reported usage, and the model-time
-    bound closes the call. Operators cost a turn from its `token usage` lines,
-    so the closed call logs the usage it reported."""
+    """Operators cost a turn from its `token usage` lines."""
     unfinished = Reply(chunks=[[text_part("Partly")]], usage=USAGE, finish_reason=None)
     scripted = HangingGenai([unfinished], hang_after=1)
     adapter = served_planner(scripted)
@@ -217,9 +189,6 @@ async def test_a_call_a_bound_closes_logs_the_usage_its_chunks_reported(
     ]
 
 
-# --- Responses that are no turn ---------------------------------------------------------------
-
-
 @pytest.mark.parametrize(
     "response",
     [
@@ -232,8 +201,6 @@ async def test_a_call_a_bound_closes_logs_the_usage_its_chunks_reported(
 async def test_a_response_that_errs_or_holds_nothing_ends_the_run_with_no_plan(
     response: Reply,
 ) -> None:
-    """A response cut at its token limit, a blocked prompt and an empty response each
-    end the run, after the one request that follows, with no plan."""
     entry = await run_planner_entry([response, response])
 
     assert _refused_with(entry.outputs[0], StopCode.PLAN_NOT_READY)
@@ -243,11 +210,9 @@ async def test_a_response_that_errs_or_holds_nothing_ends_the_run_with_no_plan(
 async def test_a_function_call_gemini_could_not_parse_is_sent_once_more(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """A reply streamed as live Gemini streams a function call it could not
-    parse (`malformed_call_reply`) is discarded and the same request sent again.
-    The ask the second reply makes pauses the run, no record stores the discarded
-    response, and each attempt logs its own usage line and counts as a model call
-    of the turn's budget."""
+    """Each attempt counts as a model call of the turn's budget, and no record stores the discarded
+    response.
+    """
     budget = TurnBudget(model_time_s=60.0, model_calls_max=30, wall_s=60.0, first_chunk_s=30.0)
     with caplog.at_level(logging.INFO, logger=usage.logger.name):
         entry = await run_planner_entry(
@@ -269,9 +234,7 @@ async def test_a_function_call_gemini_could_not_parse_is_sent_once_more(
 
 
 async def test_a_function_call_gemini_could_not_parse_twice_ends_the_run_with_no_plan() -> None:
-    """A reply Gemini could not parse is sent again once; the second such reply is
-    a response with no call, which the planner sends again once more. The run ends
-    on `StopCode.PLAN_NOT_READY` after those four requests and no more."""
+    """The planner sends a response with no call once more, so there are four requests in all."""
     entry = await run_planner_entry([malformed_call_reply(usage=USAGE)] * 4)
 
     assert _refused_with(entry.outputs[0], StopCode.PLAN_NOT_READY)
@@ -279,21 +242,13 @@ async def test_a_function_call_gemini_could_not_parse_twice_ends_the_run_with_no
 
 
 async def test_a_resent_call_counts_against_the_turns_call_cap() -> None:
-    """The turn's cap is one model call, so the resend of a call Gemini could not
-    parse is closed by the cap and ends the run on its code."""
     entry = await run_planner_entry([malformed_call_reply(usage=USAGE)], budget=_one_call_budget)
 
     assert _refused_with(entry.outputs[0], StopCode.TURN_MODEL_CALLS_SPENT)
     assert len(entry.requests) == 1
 
 
-# --- Entries at once, and a Stop ----------------------------------------------------------------
-
-
 async def test_two_entries_at_once_on_one_adapter_keep_to_their_own_runs() -> None:
-    """One adapter serves two entries running at once, each in its own turn. Each
-    request carries its own entry's question, and each turn's transcript holds the
-    same planner records as the other's."""
     scripted = ScriptedGenai([reply(ask_part("a1")), reply(ask_part("a1"))])
     adapter = served_planner(scripted)
     questions = ("kenya debt", "ghana aid")
@@ -323,8 +278,6 @@ async def test_two_entries_at_once_on_one_adapter_keep_to_their_own_runs() -> No
 
 
 class _Hanging:
-    """A tool surface whose call waits for ever, after it has begun."""
-
     def __init__(self) -> None:
         self.started = asyncio.Event()
 
@@ -343,9 +296,7 @@ class _Hanging:
 async def test_a_stop_while_a_planner_tool_hangs_stores_neither_call_nor_any_record_of_the_run(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """The Stop's cancellation reaches the hanging tool as a cancellation. The
-    run logs no tool failure and records no refusal. The Stop closes the turn
-    as the last boundary stored it, so no record of the run is stored."""
+    """The cancellation is no tool failure."""
     surface = _Hanging()
     scripted = ScriptedGenai(
         [reply(refused_plan("p1")), reply(call_part("get_skill", {"skill_id": "faq"}, id="s1"))]
@@ -365,17 +316,9 @@ async def test_a_stop_while_a_planner_tool_hangs_stores_neither_call_nor_any_rec
     assert [r.getMessage() for r in caplog.records if r.levelno >= logging.ERROR] == []
 
 
-# --- A revision after the entry ----------------------------------------------------------------
-
-
 def _pinned_plan(plan: Plan) -> tuple[Plan, DatasetRequirement, dict[str, PinSource]]:
-    """`plan` with its dataset pinned to `_SPEC`, whose scope offers a sector
-    switch, the requirement re-pinned to `_SPEC_NEW` with the sector switched,
-    and the pin sources of both."""
     scope = switchable_scope()
     switched = sector_switched(scope)
-    # The blocks of the `/v2` parts route 4 describes each dataset with, listing its
-    # scope choices as scope alternatives (`described`).
     blocks = {
         spec_id: entry_block(part)
         for spec_id, choices in ((_SPEC, scope), (_SPEC_NEW, switched))
@@ -405,9 +348,6 @@ def _pinned_plan(plan: Plan) -> tuple[Plan, DatasetRequirement, dict[str, PinSou
 async def test_a_revision_after_an_entry_reads_the_steps_of_its_stored_ask_and_answer(
     plan: Plan,
 ) -> None:
-    """The user picked `_SPEC` answering the planner's ask. A sector switch then
-    re-pins it to `_SPEC_NEW` with no model call, and the decision the switch
-    makes is the user's, read from the entry's stored ask and answer."""
     pinned, repinned, shown = _pinned_plan(plan)
 
     async def translate(call: Any) -> dict[str, object]:
@@ -421,7 +361,6 @@ async def test_a_revision_after_an_entry_reads_the_steps_of_its_stored_ask_and_a
         return {"outcome": "ok"}
 
     async def revise(adapter: PlannerAdapter, harness: PlannerHarness) -> dict[str, Any]:
-        # The switch runs later in the same turn, over its state and transcript.
         ctx = node_ctx(state=await harness.state(), records=await harness.records())
         PIN_SOURCES_SLOT.write(cast(SessionState, ctx.state), shown)
         return await adapter.revise(
@@ -462,19 +401,13 @@ async def test_a_revision_after_an_entry_reads_the_steps_of_its_stored_ask_and_a
     assert sector.resolved_by is not None and sector.resolved_by.value == "user"
 
 
-# --- A Gemini transport failure reaching Studio -------------------------------------------------
-
-
 def _error_frame(frames: Sequence[Mapping[str, Any]]) -> tuple[str, str]:
-    """The machine-readable code and retry mode of the turn's stream-fatal frame."""
     (error,) = [frame["error"] for frame in frames if frame["event"] == "error"]
     return error["error"], error["retry"]
 
 
 async def _studio_frames(planner: PlannerAdapter, engine: AsyncEngine) -> list[Any]:
-    """The frames of a Studio turn whose orchestrator hands the question to `planner`."""
-    # Studio's wiring is imported by the Studio tests alone, so the entry
-    # tests above load apart from it.
+    # Studio's wiring is imported here alone, so the entry tests above load apart from it.
     from testkit.harness.scripted_tools import plan_call as orchestrator_plan  # noqa: PLC0415
     from testkit.harness.studio_routes import stream, studio_client, turn_body  # noqa: PLC0415
 
@@ -519,7 +452,6 @@ def _sse_chunk(
     token: bytes | None = None,
     finish: str | None = None,
 ) -> bytes:
-    """One `streamGenerateContent?alt=sse` event as the Gemini API sends it."""
     candidate: dict[str, Any] = {"content": {"role": "model", "parts": list(parts)}}
     if token is not None:
         candidate["continuationToken"] = base64.b64encode(token).decode()
@@ -534,9 +466,6 @@ def _sse_chunk(
 
 
 class _Dropping(httpx.AsyncByteStream):
-    """A response body that sends `events`, then drops the connection when
-    `dropped` is set."""
-
     def __init__(self, events: Sequence[bytes], *, dropped: bool) -> None:
         self._events = events
         self._dropped = dropped
@@ -551,11 +480,9 @@ class _Dropping(httpx.AsyncByteStream):
 async def test_a_stream_google_genai_resumed_over_a_repeated_call_ends_the_turn_as_retry_later(
     pg_engine: AsyncEngine,
 ) -> None:
-    """The real google-genai client streams a checkpointed thought, then a
-    function call no continuation token covers, then the connection drops. The
-    SDK resumes from the thought's token and the resumed request repeats the
-    call. The planner refuses the repeat, so the tool runs no time at all, and
-    the turn ends as the dropped connection it is: retry later."""
+    """The SDK resumes from the last continuation token, which does not cover the function call, so
+    the resumed request repeats it.
+    """
     token = b"checkpoint-1"
     call = {"functionCall": {"name": PLAN_NAME, "args": UNREAD}, "thoughtSignature": "c2ln"}
     hops = [

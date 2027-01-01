@@ -1,5 +1,3 @@
-"""The reads of dfo-apis' derived frames and graph nodes, and the shared runner client they go through."""
-
 from __future__ import annotations
 
 import logging
@@ -27,15 +25,14 @@ from analysis_mcp.errors.refusal import ToolRefusal
 from analysis_mcp.settings import Settings
 
 logger = logging.getLogger(__name__)
-# The typed node batch, a first-party read under the live-refresh principal.
+# A first-party read under the live-refresh principal.
 TYPED_NODES_PATH = "/internal/graph/nodes"
 
 
 class RunnerClient:
-    """One HTTP client for dfo-apis' analysis routes. An `/internal/` call carries
-    the workload's token and `live_refresh_principal` where set
-    (`common.apis.client.live_refresh_headers`), and is refused before it is sent when
-    there is neither, which no retry mends."""
+    """An `/internal/` call with neither a workload token nor `live_refresh_principal` is refused
+    before it is sent, which no retry mends.
+    """
 
     def __init__(
         self,
@@ -62,8 +59,7 @@ class RunnerClient:
     async def post(
         self, path: str, body: Mapping[str, Any], *, timeout_s: float | None = None
     ) -> httpx2.Response | ToolRefusal:
-        """POST `body` to `path`, or the retryable refusal for a call that got no answer.
-        A `timeout_s` bounds this call in place of the compute call's timeout."""
+        """`timeout_s` replaces the compute call's timeout."""
         if timeout_s is not None:
             return await self._send("POST", path, json=body, timeout=timeout_s)
         return await self._send("POST", path, json=body)
@@ -71,8 +67,6 @@ class RunnerClient:
     async def get(
         self, path: str, *, params: Mapping[str, Any] | None = None, timeout_s: float | None = None
     ) -> httpx2.Response | ToolRefusal:
-        """GET `path` within the read timeout, or the retryable refusal for a call
-        that got no answer."""
         return await self._send(
             "GET", path, params=params, timeout=timeout_s or self._read_timeout_s
         )
@@ -118,9 +112,8 @@ class RunnerClient:
 
 
 def _default_client() -> RunnerClient:
-    # Read when the client is built, so the client and the settings it holds share one
-    # lifecycle: after `runner_holder.set(None)`, the next build sees the environment in
-    # force then, whatever `analysis_mcp.settings.settings` has cached.
+    # Read when the client is built, so that after `runner_holder.set(None)` the next build sees the
+    # environment in force then.
     settings = Settings()
     principal = settings.dfo_caller_principal
     live = settings.live_refresh_principal
@@ -135,7 +128,7 @@ def _default_client() -> RunnerClient:
 
 
 def _build() -> RunnerClient:
-    # `_default_client` is looked up on each build, so a test can replace it.
+    # Looked up on each build, so a test can replace it.
     return _default_client()
 
 
@@ -143,9 +136,9 @@ runner_holder: Holder[RunnerClient] = Holder(default_factory=_build)
 
 
 class DerivedUnread(Exception):  # noqa: N818 -- a read's outcome, as `ToolRefusal` is
-    """A derived frame dfo-apis did not serve. `code` is its problem document's code,
-    `upstream_error` for an answer outside the contract or no answer at all, and
-    `retryable` says whether the same read can succeed later."""
+    """`code` is the problem document's, or `upstream_error` for no answer or one outside the
+    contract. `retryable` says whether the same read can succeed later.
+    """
 
     def __init__(self, *, code: str, retryable: bool, detail: str) -> None:
         self.code = code
@@ -179,16 +172,11 @@ def _derived_unread(answer: httpx2.Response | ToolRefusal) -> DerivedUnread:
 
 
 async def read_graph_nodes(dcids: list[str]) -> Sequence[Mapping[str, Any]]:
-    """The entries the node batch answers for one batch of `dcids`
-    (`common.reading.breakdown_labels.ReadNodes`) within `NODES_READ_TIMEOUT_S`: each
-    held item's detail from the selected Graph reader. An empty list means the graph holds
-    none of them.
+    """The node batch's entries for `dcids`. An empty list means the graph has none of them.
 
     Raises:
-        DerivedUnread: the read failed: no answer in time, a non-2xx status, or a body
-            with no `nodes` list. `label_cells` counts the batch as unread (pass
-            `expected=(DerivedUnread,)`), so a caller can tell a failed read from an
-            empty one.
+        DerivedUnread: the read failed. Pass it to `label_cells` as `expected`, so a failed
+            read is told from an empty one.
     """
     runner = runner_holder.get()
     answer = await runner.get(

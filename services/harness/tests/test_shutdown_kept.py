@@ -1,11 +1,6 @@
-"""Every task that runs on past the caller that started it is kept by the process
-lifecycle, so the shutdown ends it before the clients it calls through close, and a
-caller still waiting on such work gets the answer it already handles.
-
-Each row of the first test starts its site's work, lets the caller stop waiting, and
-closes the lifecycle. The work unwinds over a few loop steps; `LIFECYCLE.close` returns
-only once it has. Each row of the second leaves the caller waiting while the lifecycle
-closes.
+"""Every task that runs on past its caller is kept by the process lifecycle, so the shutdown ends it
+before the clients it calls through close. A caller still waiting gets an answer it already
+handles.
 """
 
 from __future__ import annotations
@@ -100,7 +95,6 @@ async def _parked_until(started: asyncio.Event) -> Any:
 
 
 async def _jev_line_waiting(started: asyncio.Event) -> None:
-    """A `Next:` line waiting on its Jev exchange gives the tier-one line."""
     moves = (Move("filter"), Move("write_component"))
     pending = jev.PendingLine(moves=moves, tool="rank", question="q", goal_chars=1)
     pending.exchange = jev._in_background(_parked_until(started))
@@ -111,7 +105,6 @@ async def _jev_line_waiting(started: asyncio.Event) -> None:
 
 
 async def _chart_read_waiting(started: asyncio.Event) -> None:
-    """A chart waiting on its read is refused `service_unavailable`, to repeat."""
     with pytest.raises(ChartRefusalError) as refused:
         await in_time(_parked_until(started))
 

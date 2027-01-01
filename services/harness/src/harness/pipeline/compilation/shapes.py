@@ -1,22 +1,9 @@
-"""Compiled frame shapes: `harness.plan.shapes`, driven from operations and resolved sources.
+"""Compiled frame shapes: the shape algebra of `harness.plan.shapes` driven from operations and
+resolved sources, as `harness.plan.model.plan` drives it from a plan's requirements.
 
-`harness.plan.shapes` states the shape algebra over primitives -- `FrameShape`,
-`RoleDimension`, `Period`, plain strings and enums -- so it can be driven from
-either side without an import cycle. This module is the compiler's driver: it
-walks a translation's operations in topological order, the same way
-`harness.plan.model.plan` walks a plan's requirements, and calls the same transforms and
-the same `rejects` on the same primitives. What it adds is `ResolvedRole`: a
-role dimension carries a plan-vocabulary `role` for `rejects` to match
-`axis` against, and this module wraps each one with the literal source column
-behind it (`ResolvedRole.column`), which is what the compiler needs to write
-into a tool call.
-
-`shapes_for` returns two things: `ResolvedShape` per operation that could be
-given one, and one reason string per operation whose own input the algebra
-refused. An operation reading a `compare` or a `join` is left out of both --
-that refusal is `harness.pipeline.compilation.compile`'s own `INPUT_IS_TERMINAL`, a graph-level
-rule, not a shape one, so this module declines silently rather than
-double-reporting it.
+It adds `ResolvedRole`, the literal source column behind each role, which the compiler writes into a
+tool call. An operation reading a `compare` or a `join` gets neither a shape nor a reason, since
+`INPUT_IS_TERMINAL` reports it.
 """
 
 from __future__ import annotations
@@ -101,22 +88,12 @@ logger = logging.getLogger(__name__)
 
 @dataclass(frozen=True, slots=True)
 class ResolvedRole:
-    """One `RoleDimension` of a compiled shape, wrapped with the column behind it.
+    """One `RoleDimension` of a compiled shape with the literal column behind it. The flags mirror
+    the dimension's.
 
-    `column` is the literal column the frame carries for this role, computed
-    once into the shape (`shapes_for`) for every argument site. `role` and
-    `requirement_id` mirror the `RoleDimension` this wraps. `spec_id` is the
-    source the column's values come from. `narrowed` mirrors the shape's own
-    flag. `surplus` is whether the source binds a party on this column that
-    the requirement does not name on this column -- computed once at the
-    retrieval and carried forward unchanged, since a column that started out
-    wider than the requirement stays so wherever the frame travels, until a
-    filter narrows it. `breakdown`
-    mirrors the dimension's own flag: the column holds a breakdown's codes.
-    `open` mirrors it too and marks the column as the open entity axis the
-    requirement's `across` covers. `place` mirrors it as well: the column
-    holds the places the measure is about, which a place word names
-    (`harness.plan.shapes.rules.roles_named`).
+    `surplus` is whether the source binds a party here that the requirement does not name on this
+    column. It is computed once at the retrieval and carried forward unchanged, since the column
+    stays wider wherever the frame travels until a filter narrows it.
     """
 
     column: str
@@ -135,21 +112,14 @@ class ResolvedRole:
 
 @dataclass(frozen=True, slots=True)
 class ResolvedShape:
-    """A `FrameShape`, plus the literal column behind each of its role dimensions.
-
-    `columns` is positional with `shape.roles`: entry `i` here is the column
-    behind role dimension `i` there. Empty whenever `shape.roles` is --
-    `compare`'s own shape above all, which carries none since nothing may
-    read one.
-    """
+    """`columns[i]` is the column of `shape.roles[i]`."""
 
     shape: FrameShape
     columns: tuple[ResolvedRole, ...]
 
 
 def log_shape_refused(operation: Operation, rule: str | None) -> None:
-    """Log the kind of the step whose input shape is refused and the check that refused it.
-    The reason and the step's id can quote the question, so neither is logged."""
+    """The reason and the step's id can quote the question, so neither is logged."""
     logger.warning("translation: input shape refused step=%s rule=%s", operation.kind.value, rule)
 
 
@@ -166,45 +136,13 @@ def shapes_for(
     whole_history: Mapping[str, int],
     kept_open: Mapping[str, Collection[str]] | None = None,
 ) -> tuple[dict[str, ResolvedShape], list[str]]:
-    """Walk `operations` in `order`, resolving one `ResolvedShape` per operation that has one.
+    """Walk `operations` in `order`, where every input precedes its reader, and return the shape of
+    each that has one and one `"<operation_id>: <reason>"` per operation that cannot be shaped.
 
-    Mirrors `harness.plan.model.plan._build_shapes`: each operation's shape is computed
-    from its already-built inputs', through the one transform
-    `harness.plan.shapes.roles` states for its kind, after `harness.plan.shapes.rules.rejects`
-    confirms the input may feed it. An operation is left out of the returned
-    dict, with no entry in the issues list either, when its own input has no
-    resolved shape yet -- a retrieval with no source, a requirement kind
-    mismatch, a dangling input, or a reader of a `compare`/`join` -- since
-    each of those is already a `harness.pipeline.compilation.compile` issue in its own right and
-    this module has nothing to add.
-
-    Args:
-        operations: Every operation the translation names, by id.
-        requirements: Every requirement the plan states, by id.
-        sources: The source discovered for each retrieval, by *operation* id.
-        order: Operation ids topologically ordered so every input precedes
-            its reader.
-        whole_history: The first year on record of each dataset requirement
-            read from its dataset's first year, by requirement id, where its
-            shape starts (`harness.plan.model.requirements.HistorySplit.whole_history`). Every
-            other retrieval starts at its stated period.
-        kept_open: The parties each aggregate summing a whole's open side
-            keeps open, by requirement id
-            (`harness.plan.model.requirements.HistorySplit.kept_open`).
-
-    Returns:
-        A `(shapes_by_id, issues)` pair: the shape resolved for each
-        operation that has one, and one `f"{operation_id}: {reason}"` string
-        per operation that cannot be shaped, for `harness.pipeline.compilation.compile` to report
-        as `INPUT_SHAPE_UNSUPPORTED`. An operation cannot be shaped when its
-        own `rejects` check refused its input, when newer data leaves its
-        years empty (`harness.plan.shapes.roles.years_run_out`), when newer data takes a
-        growth's window year out of its input
-        (`harness.plan.shapes.roles.growth_endpoint_leaves`), when it pairs an open
-        side with a side on a newest year not resolved over it
-        (`harness.plan.shapes.roles.anchor_misses`), or when it follows the newest year
-        and a step under it reads a retrieval without party totals summed on
-        read (`_rolls_over_a_cut_sum`).
+    An operation whose input has no shape is in neither, since another compile issue explains that
+    already. `sources` is by operation id. `whole_history` is the first year on record of each
+    requirement read from its dataset's first year, and `kept_open` the parties each aggregate
+    summing a whole's open side keeps open, both by requirement id.
     """
     retrieve_by_requirement = {
         operation.requirement_id: operation.id
@@ -215,7 +153,6 @@ def shapes_for(
         op_id: [input_id for input_id in operation_inputs(operation) if input_id in operations]
         for op_id, operation in operations.items()
     }
-    # Shapes name their retrievals by requirement id (`FrameShape.roots`).
     requirement_of = {
         op_id: operation.requirement_id
         for op_id, operation in operations.items()
@@ -295,10 +232,10 @@ def shapes_for(
 def retrieved_with_a_fixed_end(
     requirement: DatasetRequirement, source: SelectedSource | None
 ) -> bool:
-    """Whether `requirement` is retrieved over fixed years, so it never holds a later one:
-    its period has a fixed end, or its approved source's identity states an end year in
-    its `requested_window`, as Search may answer "since 2015" with one. A rolling step over
-    it is `harness.pipeline.compilation.compile`'s `ROLLING_NEEDS_OPEN_PERIOD`."""
+    """Whether `requirement` is retrieved over fixed years, so it never has a later one. Its
+    source's `requested_window` may state an end year where the period does not, as Search may
+    answer "since 2015" with one.
+    """
     window = identity_window((source.identity if source is not None else None) or {})
     closed = isinstance(window, dict) and window.get("end_year") is not None
     return closed or not requirement.period_end_open
@@ -310,16 +247,11 @@ def _summed_cut_reads(
     operations: Mapping[str, Operation],
     sources: Mapping[str, SelectedSource],
 ) -> frozenset[str]:
-    """The requirements of the retrievals `operation` reads summed on read whose source
-    cuts party totals.
+    """The requirements of the retrievals `operation` reads summed on read whose source cuts party
+    totals.
 
-    A verb other than `filter` reading a retrieval the analysis runner sums over
-    its StatVars (`harness.plan.shapes.rules.FrameShape.summed_on_read`) reads the sum: of a
-    family counted above one, and of a family Search could not count (`SEVERAL`)
-    whenever it holds more than one StatVar. Over a retrieval without party
-    totals (`sources.cuts_party_totals`) the sum and the cut make a dataset
-    version of their own. dfo-apis names no version that one derives from, since
-    the cut can drop periods (dfo-apis conformance C121f).
+    The sum and the cut make a dataset version that derives from none dfo-apis names, since the cut
+    can drop periods.
     """
     if isinstance(operation, FilterOperation):
         return frozenset()
@@ -348,32 +280,15 @@ def _rolls_over_a_cut_sum(
     uncounted: frozenset[str],
     fixed_end: bool,
 ) -> str | None:
-    """Why a rolling `operation` refuses when a step under it reads the retrievals of the
-    requirements `summed_cut` summed on read, or `None` when it does not. Those of
-    `uncounted` are families Search could not count, read summed only when they hold
-    more than one StatVar; the compiler cannot tell, so it refuses them too. A rolling
-    step over one of them retrieved with a fixed end (`fixed_end`) is refused for that
-    alone (`retrieved_with_a_fixed_end`), so it does not refuse here.
+    """Why a rolling `operation` refuses when a step under it reads a retrieval without party totals
+    summed on read, or `None`.
 
-    A run resolves a rolling step's newest year over its retrievals as fetched,
-    and analysis-mcp checks every root the step's call read against the
-    versions that year was resolved over. The sum of a retrieval without party
-    totals is a version of its own that no resolution names, so the call would
-    refuse `rolling_anchor_unresolved` at run time, since dfo-apis names no base
-    version for a sum over a cut rendering. Read summed at retrieval
-    (`stat_vars='sum'`), the newest year and the call read one version. Every step
-    but a filter gives the same figures, since it read the family summed already;
-    the retrieval itself, where it answers the question, and a filter reading it
-    show the total in place of each StatVar. A filter between them leaves the
-    family unsummed, and every verb after it reads one measure
-    (`harness.plan.shapes.rules._several_measures`), so a filter is no way round. Fixed years
-    are the other: a step without `rolling` reads no newest year.
+    analysis-mcp checks every root a call read against the versions the newest year was resolved
+    over, and that sum is a version no resolution names, so the call would fail at run time. Reading
+    it summed at retrieval, or fixed years, is the way round. A filter between them is not.
 
-    A user's pick of `separate` on the plan card holds in the replan
-    (`harness.agents.planner.submit.chain._picked_decision`), so the family cannot be read summed.
-    The replan can drop the step's `rolling` only where the step's requirement cites the
-    picked decision (`harness.agents.planner.submit.chain._outside_pick`); otherwise the entry ends
-    `plan_not_ready`.
+    The families in `uncounted` are refused too, since the compiler cannot tell whether they have
+    more than one `StatVar`. One retrieved with a fixed end is refused for that alone.
     """
     if not summed_cut or not rolls(operation) or fixed_end:
         return None
@@ -403,19 +318,11 @@ def _years_run_out(
     *,
     rolled: frozenset[str],
 ) -> str | None:
-    """`harness.plan.shapes.roles.years_run_out` for `shape`, `operation`'s output read from
-    `inputs`, unless a rolling step reads a closed dataset under it.
+    """Why newer data leaves the years of `shape` empty, unless a rolling step reads a closed
+    dataset under it, which `ROLLING_NEEDS_OPEN_PERIOD` reports.
 
-    A growth's window years must also be years its input holds
-    (`harness.plan.shapes.roles.growth_endpoint_leaves`).
-
-    `rolled` is every dataset requirement a rolling operation in `shape`'s
-    lineage reads. A dataset retrieved with a fixed end year holds no later
-    one, so `harness.pipeline.compilation.compile` reports a rolling step over it as
-    `ROLLING_NEEDS_OPEN_PERIOD`, as `harness.plan.model.plan` refuses it before reading
-    any shape. A closed dataset no rolling step reads, such as the other
-    side of a `compare` with a newest-year filter, is read as any fixed last
-    year is.
+    `rolled` is every dataset requirement a rolling operation in `shape`'s lineage reads. A closed
+    dataset no rolling step reads is read as any fixed last year is.
     """
     closed = any(
         isinstance(requirement := requirements.get(root), DatasetRequirement)
@@ -434,7 +341,6 @@ def _years_run_out(
 
 
 def rolls(operation: Operation) -> bool:
-    """Whether a period `operation` states follows the newest data."""
     if isinstance(operation, GrowthOperation | RankOperation):
         return operation.rolling is not None
     if isinstance(operation, FilterOperation):
@@ -446,7 +352,6 @@ def rolls(operation: Operation) -> bool:
 
 
 def operation_inputs(operation: Operation) -> tuple[str, ...]:
-    """The ids of the operations `operation` reads, none for a retrieval."""
     if isinstance(operation, RetrieveOperation):
         return ()
     if isinstance(operation, CompareOperation | SumOfOperation):
@@ -461,12 +366,8 @@ def operation_inputs(operation: Operation) -> tuple[str, ...]:
 def _input_shape(
     op_id: Identifier, operations: Mapping[str, Operation], shapes: Mapping[str, ResolvedShape]
 ) -> ResolvedShape | None:
-    """`shapes[op_id]`, or `None` when `op_id` has none or names a terminal-by-contract verb.
-
-    A `compare` or a `join` gets its own shape built (for completeness -- see
-    each transform's docstring), but nothing may read one; declining here
-    lets `harness.pipeline.compilation.compile`'s own `INPUT_IS_TERMINAL` be the only issue a
-    reader of one produces.
+    """A `compare` or a `join` gives `None` too. Nothing may read one, so `INPUT_IS_TERMINAL` is the
+    only issue its reader produces.
     """
     if isinstance(operations.get(op_id), CompareOperation | JoinOperation):
         return None
@@ -474,8 +375,8 @@ def _input_shape(
 
 
 def _resolve(  # noqa: PLR0911 -- one isinstance branch per operation kind narrows `ty`'s type
-    # for each `_xxx_resolved` call; a dict keyed by `type(operation)` cannot narrow it and
-    # every branch would need an `assert isinstance(...)` restoring the same length.
+    # A dict keyed by `type(operation)` cannot narrow it, and every branch would need an `assert
+    # isinstance(...)`.
     operation: Operation,
     operations: Mapping[str, Operation],
     shapes: Mapping[str, ResolvedShape],
@@ -544,14 +445,9 @@ def _resolve(  # noqa: PLR0911 -- one isinstance branch per operation kind narro
     return _join_resolved(left, right)
 
 
-# --- Per-verb resolution -----------------------------------------------------
-
-
 def unsummable_axes(source: SelectedSource) -> tuple[str, ...] | None:
-    """The axes `source`'s family varies along, open or bound, that apis may not sum over.
-
-    `None` for a family that lists no axis: it differs in something no slot states, so
-    whether apis can sum it is unknown.
+    """The axes `source`'s family varies along, open or bound, that apis may not sum over. `None`
+    for a family that lists no axis, since whether apis can sum it is then unknown.
     """
     if not source.open_axes:
         return None
@@ -559,22 +455,16 @@ def unsummable_axes(source: SelectedSource) -> tuple[str, ...] | None:
 
 
 def binds_unsummable_axis(source: SelectedSource) -> bool:
-    """Whether `source`'s definition binds an axis apis may not sum its family over, such
-    as both sexes. The question already names those codes, so no refusal sends the user
-    a question about them."""
+    """Whether the definition binds an axis apis may not sum over, such as both sexes. The question
+    already names those codes, so no refusal sends the user a question about them.
+    """
     return any(axis.bound and not axis.summable for axis in source.open_axes)
 
 
 def sum_unstated(source: SelectedSource) -> bool:
-    """Whether `source`'s family has nothing apis may collapse it over: no axis its
-    members vary along, and no declared composite whose components the mint adds
-    (`sums_components`) or splices by years (`splices_components`).
-
-    apis collapses a family's members over a summable axis it decodes or by
-    the composite's declaration, and refuses any other sum
-    `rollup_not_summable`. A family Search confirms at one member, a count it
-    does not state as a floor (`harness.plan.search.families.stat_var_count_is_floor`),
-    has nothing to collapse.
+    """Whether `source`'s family has no axis and no declared composite for apis to collapse it over,
+    so any sum is refused `rollup_not_summable`. A family Search confirms at one member has
+    nothing to collapse.
     """
     one_member = (
         source.stat_var_member_count == 1 and source.stat_var_member_count_exact is not False
@@ -585,14 +475,9 @@ def sum_unstated(source: SelectedSource) -> bool:
 
 
 def _separate_measures(source: SelectedSource) -> MeasureCount:
-    """How many measures a family read separately carries.
-
-    A retrieval of a family holds every member of its binding that has data.
-    `stat_var_count` counts them: exactly once `search` states the members
-    it serves (`served_count`), so a family serving one member carries one
-    measure, and as a lower bound otherwise. The count is `SEVERAL` where it
-    bounds nothing above one: no member counted, or one of a membership not
-    settled.
+    """How many measures a family read separately has. `stat_var_count` is exact only once `search`
+    states the members served, and a lower bound otherwise, so the count is `SEVERAL` where it
+    bounds nothing above one.
     """
     count = stat_var_count(source)
     if count > 1 or (count == 1 and source.served_count == 1):
@@ -607,37 +492,14 @@ def _retrieve_resolved(
     *,
     first_year: int | None,
 ) -> ResolvedShape | None:
-    """The shape a fresh retrieval carries, with each role wrapped by its source column.
+    """The shape of a fresh retrieval, each role with its source column: the columns the
+    requirement's entities name members on, then the open axis of each `across` word, then a
+    breakdown's codes.
 
-    The columns kept are the ones the requirement's own entities name
-    members on (`harness.pipeline.evidence.entities.named_members`, a named set's members on
-    its role column), in the source's order, then the open entity axis
-    `harness.pipeline.evidence.entities.open_axes_for` matches to each `across` word, marked
-    `open`. A column an entity stating no role resolves
-    under, or one under a place phrase, is marked `place`, as
-    `harness.plan.model.plan._dataset_shape` marks the dimension. A requirement with no `across`
-    falls back to every column the source resolves when none of its entities do. An
-    `across` no set of open entity axes matches builds no shape:
-    `compile._check_sources` reports it as the source's
-    `open_axis_unresolved` finding. A column is `surplus` when the source
-    binds a party on it that the requirement's entities do not name on it
-    (`harness.pipeline.evidence.entities.binds_unnamed`), and `single` when it is not open
-    and the source binds one party on it.
-
-    A requirement stating a breakdown keeps its codes' column last
-    (`breakdown_column`), a role nothing in the source resolves and so no
-    surplus. A family read separately carries the measures its source counts
-    (`_separate_measures`), the axes it may not be summed over
-    (`unsummable_axes`), and whether its source states nothing to sum it
-    over (`sum_unstated`). A summed family, a breakdown (which sums the family
-    within each code), and a source binding one StatVar carry one. A source
-    that leaves its place axis open carries every level of place
-    (`harness.pipeline.evidence.entities.opens_place_axis`), and `harness.pipeline.evidence` refuses
-    one under a requirement whose `across` does not name the place party. A
-    place-level filter may read any open role, a flow side included, which
-    is the one role `compile` can ask `get_data` for the type column of. Its
-    years run on past its period, and start at `first_year` for a read of the
-    dataset's whole history (`harness.plan.model.plan.retrieved_period`).
+    Without `across`, it falls back to every column the source resolves when none of the entities
+    do. An `across` no open axes match builds no shape, and the source check reports it. A summed
+    family, a breakdown and a single `StatVar` have one measure. `first_year` is where a read of the
+    dataset's whole history starts.
     """
     source = sources.get(operation.id)
     requirement = requirements.get(operation.requirement_id)
@@ -675,8 +537,8 @@ def _retrieve_resolved(
     for column in chosen:
         phrase = phrase_by_column.get(column, column)
         is_open = column in open_columns
-        # A place word covering a flow axis names that open party, which keeps its flow
-        # role. Only `observationAbout` holds places at levels (`open_axes_for`).
+        # A place word covering a flow axis names that open party, which keeps its flow role. Only
+        # `observationAbout` has places at levels.
         is_place = column in unplaced or (
             column == PLACE_ROLE if is_open else place_role(phrase_by_column.get(column, column))
         )
@@ -690,9 +552,8 @@ def _retrieve_resolved(
                 place=is_place,
                 single=not is_open and len(bound) == 1,
                 mixed_levels=is_place and opens_place_axis(source.open_entity_axes),
-                # An open entity axis is the only retrieval role for which
-                # compilation can request the matching enrichment column.
-                # Breakdown codes are never entity types.
+                # An open entity axis is the only retrieval role whose type column compilation can
+                # request.
                 level_filterable=is_open,
             )
         )
@@ -743,13 +604,11 @@ def _retrieve_resolved(
 def _carry_columns(
     previous: tuple[ResolvedRole, ...], roles: tuple[RoleDimension, ...]
 ) -> tuple[ResolvedRole, ...]:
-    """Rebuild `ResolvedRole`s for `roles`, reusing the column behind each matching entry of `previous`.
+    """Rebuild `ResolvedRole`s for `roles`, reusing the column behind each matching entry of
+    `previous`.
 
-    Every transform in `harness.plan.shapes.roles` either carries an input `RoleDimension`
-    through unchanged or selects one from a single side, so `(role, requirement_id)`
-    always finds its match in `previous` -- this only
-    updates `narrowed` and `open` to what the new shape says, since `filtered`
-    is the one transform that flips them. `surplus` carries unchanged.
+    Every transform keeps an input's `RoleDimension` or selects one from a single side, so `(role,
+    requirement_id)` always finds its match. Only `narrowed` and `open` can change.
     """
     by_key = {(role.role, role.requirement_id): role for role in previous}
     result: list[ResolvedRole] = []
@@ -855,20 +714,10 @@ def _resolved_narrowed_roles(
     sources: Mapping[str, SelectedSource],
     retrieve_by_requirement: Mapping[str, str],
 ) -> tuple[str | None, ...]:
-    """Which of `columns`' own role phrases an `EntityIn` predicate actually narrows.
+    """Which of `columns`' role phrases an `EntityIn` predicate narrows.
 
-    A predicate that states its own `role` narrows that phrase directly --
-    the plan already said which dimension it means, and
-    `harness.plan.shapes.roles.filtered` finds it as an axis phrase is found
-    (`harness.plan.shapes.rules.roles_named`). An unqualified predicate
-    -- `role is None` -- names no dimension, so each of `columns` is checked
-    in turn: `named_members` matches the predicate's names against that
-    column's own source, the same way a fresh retrieval resolves its own
-    entities, and a name landing on that column's literal source column
-    narrows that dimension alone. A name the source cannot resolve, or that
-    lands on a different column, narrows nothing here -- leaving that
-    dimension's `narrowed` flag exactly as `filtered` already carries it in,
-    which is no worse than what this can prove.
+    A predicate without a `role` is matched against each column's source, and narrows only the
+    column its names resolve onto. A name that resolves on no column narrows nothing.
     """
     narrowed: set[str | None] = set()
     for predicate in predicates:
@@ -929,10 +778,8 @@ def _filter_resolved(
 def _share_of_resolved(
     operation: ShareOfOperation, numerator: ResolvedShape, denominator: ResolvedShape
 ) -> ResolvedShape | str:
-    # The denominator's own *in* rule is checked with no axis -- the numerator
-    # alone gives the output its role lineage -- with the denominator passed
-    # as `other` to the numerator's own call below for the per-axis
-    # cross-check.
+    # The denominator is checked with no axis, since the numerator alone gives the output its roles,
+    # and passed as `other` below for the per-axis check.
     reason = _rejects(
         ShapeVerb.SHARE_OF, denominator.shape, axis=None, entity=operation.denominator.entity
     )
@@ -958,9 +805,8 @@ def _share_of_resolved(
 def _quotient_of_resolved(
     operation: QuotientOfOperation, numerator: ResolvedShape, denominator: ResolvedShape
 ) -> ResolvedShape | str:
-    # As for a share_of: the denominator's own *in* rule is checked with no
-    # axis, and the numerator's call states both keys, with the denominator
-    # passed as `other`. The output carries the numerator's key column alone.
+    # As for a `share_of`: the denominator is checked with no axis, and the output has the
+    # numerator's key column alone.
     reason = _rejects(ShapeVerb.QUOTIENT_OF, denominator.shape)
     if reason is not None:
         return reason

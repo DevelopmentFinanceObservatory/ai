@@ -1,6 +1,4 @@
-"""What a reader of a `/v2` version is told of it, whichever tool read it: its full description
-and short name, a side its dataset leaves unstated, data that moved since it was read, and one line for
-each of its series."""
+"""What a reader of a `/v2` version is told of it, whichever tool read it."""
 
 from __future__ import annotations
 
@@ -17,9 +15,9 @@ _NO_UNIT = UnitReading(kind="none", label="")
 
 
 def version_heading(facts: Mapping[str, Any]) -> list[str]:
-    """The `sentence` that tells a version from every other one, then its short `title`, labelled,
-    where the two differ. The sentence is first because a step's lead and a cut digest keep only the
-    first line, and two versions can share a title. A version can state neither."""
+    """The sentence is first because a step's lead and a cut digest keep only the first line, and
+    two versions can share a title. A version can state neither.
+    """
     title, sentence = (
         text if isinstance(text := facts.get(name), str) else "" for name in ("title", "sentence")
     )
@@ -29,8 +27,6 @@ def version_heading(facts: Mapping[str, Any]) -> list[str]:
 
 
 def citation_note(facts: Mapping[str, Any]) -> str | None:
-    """The permanent link to the stored version `facts` state (`cite_as`), which anyone can open
-    to check a figure read from it, `None` where they state none."""
     cited = facts.get("cite_as")
     return f"Cite this result as {cited}" if isinstance(cited, str) else None
 
@@ -38,8 +34,7 @@ def citation_note(facts: Mapping[str, Any]) -> str | None:
 def unstated_side_note(
     word: str, *, does: Literal["covers", "adds up"] = "covers", one_side: bool = False
 ) -> str:
-    """What the figures take in on the side `word` of a flow, such as provider, that their
-    dataset names no member of. `one_side` says that the other side of the calculation does."""
+    """For a side of a flow whose members the dataset does not name."""
     named, figures = (
         ("One side of the calculation", "that side") if one_side else ("The dataset", "each figure")
     )
@@ -47,8 +42,7 @@ def unstated_side_note(
 
 
 def moved_note(datasets: Sequence[str] = ()) -> str:
-    """That a result was built from later data than its caller read. `datasets` are the ids to
-    read again, where the caller can."""
+    """`datasets` are the ids to read again, where the caller can."""
     note = (
         "The data behind this result changed after it was retrieved. The result uses the newer "
         "data, so it can differ from figures, dates and years stated from the retrieval."
@@ -62,9 +56,7 @@ def moved_note(datasets: Sequence[str] = ()) -> str:
 
 
 def listed_series(facts: Mapping[str, Any], *, cap: int) -> list[tuple[Mapping[str, Any], Points]]:
-    """The series of a version's `facts` that a digest lists one line each, with each one's
-    first, latest, lowest and highest points: all of them, when the version holds at most `cap`
-    and the facts state each one's points."""
+    """Empty when the version has more than `cap` series, or one's points are not stated."""
     series = facts.get("series")
     if not isinstance(series, list) or not 0 < len(series) <= cap:
         return []
@@ -80,7 +72,6 @@ def listed_series(facts: Mapping[str, Any], *, cap: int) -> list[tuple[Mapping[s
 
 
 def _points(entry: Mapping[str, Any]) -> Points | None:
-    """A series' first, latest, lowest and highest points, `None` when one is missing."""
     points = []
     for key in ("first", "latest", "lowest", "highest"):
         point = entry.get(key)
@@ -103,11 +94,9 @@ def series_lines(
     names_one: bool = True,
     amounts: ShareAmounts | None = None,
 ) -> list[str]:
-    """One line for each series `listed_series` lists, headed by its label, and by its unit where
-    they have several. `unit` is how the rows' one unit prints. The facts state a unit by its label
-    alone, which prints no symbol or scale. `relative` is that of `series_summary`. A lone series
-    has no label unless `names_one`. `amounts` adds, for a share, the two amounts behind its first
-    and its latest value."""
+    """`unit` is how the rows' one unit prints, since the facts state a unit by its label alone.
+    `amounts` adds the two amounts behind a share's first and latest value.
+    """
     listed = listed_series(facts, cap=cap)
     several = len({entry.get("unit") for entry, _ in listed}) > 1
     lines = []
@@ -131,7 +120,6 @@ def series_lines(
 
 
 def _ends_amounts(first: SeriesPoint, latest: SeriesPoint, *, amounts: ShareAmounts | None) -> str:
-    """The amounts behind the ends of a series of shares, to follow its line."""
     if amounts is None:
         return ""
     ends = {point.period: point.value for point in (first, latest)}

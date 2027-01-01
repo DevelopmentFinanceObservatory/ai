@@ -1,55 +1,12 @@
 """The run ledger: one durable record per executed calculation.
 
-A run is admitted before its first dispatch with an idempotency key, the
-digest of the submission it executes and the typed authorisation that lets it
-run. Every later fact about it (a tool attempt, the sealed input manifest, its
-terminal results and their publication, a pending hold, a failure) is a
-`RunChange` that `advance` applies to the stored `RunRecord`. `advance` is pure
-and owns every rule: which status a change is legal from, what the manifest
-must satisfy, and that a run completes only once each derived terminal result
-is published.
+`advance` is pure and has every rule for a change to a stored run. The idempotency key names the
+work and the digest its content: the same key with another digest is a conflict, and a failed run
+binds nothing, so its key admits a new run.
 
-The key names the work, the digest names its content. `idempotency_key` scopes
-a key to the caller, the conversation and the task, and `admit_against` binds
-it to the digest of the run it names: the same key with the same digest
-returns that run, whether it is still unfinished or completed, and with a
-different digest it is an `IdempotencyConflictError`. A failed run binds
-nothing: its key admits a new run of the work. An intentional refresh passes
-the next `generation`, which mints a new key and so a new run.
-
-Admission also stores the canonical submission the run executes
-(`submission_content`, the same content its digest covers), once and apart
-from the record, so a run left unfinished by a restart can be carried
-on from it. The authorisation must be in force to admit a new run and for
-every dispatch and the seal; a resumed run may still finish publication once
-it has expired. Each carry-on of an unfinished run records `Resume`, whatever
-its status: a run is resumed at most `MAX_PUBLICATION_RESUMES` times and
-within `MAX_PENDING_AGE` of its admission; past either it fails,
-`publication_abandoned` once its computation came to an outcome and
-`computation_abandoned` before.
-
-A run carried on after its seal computes again and seals what its sources
-hold then, which under the `latest` version policy may be newer versions.
-That seal replaces the earlier one: a run records its results only after its
-seal, so nothing was published under the earlier one. Every seal is checked
-against the authorisation's sources.
-
-A stored record is read with `stored_run`, which ignores keys this release
-does not know, so a record another release wrote loads as long as every
-field this release adds has a default.
-
-A completed run's result is delivered once the conversation has recorded the
-hand-back listing it, and `Delivered` records that. Until then the run stays
-among those a later turn carries on (`RunLedger.unfinished`), so a hand-back
-lost before it was recorded is made again. Each turn that carries it on
-without delivering its result records `Undelivered`; once that has happened
-`MAX_DELIVERY_ATTEMPTS` times, or `MAX_PENDING_AGE` after its admission, the
-run is carried on no more.
-
-`RunLedger` is the storage interface. `InMemoryRunLedger` serves tests and the
-standalone harness, keeping each conversation's runs apart by the scope its
-caller names; `harness.turn.ledger.StudioRunLedger` keeps runs in the
-conversation's `runs` table.
+A run carried on after its seal seals again what its sources then have. Results are recorded only
+after the seal, so nothing was published under the earlier one. Every field a release adds to a
+stored record needs a default, so records other releases wrote still load.
 """
 
 from __future__ import annotations
@@ -83,17 +40,13 @@ class RunStatus(StrEnum):
 
 
 TERMINAL_STATUSES = frozenset({RunStatus.COMPLETED, RunStatus.FAILED})
-# The statuses of a run whose computation is unfinished: never started, or
-# started and not yet come to an outcome.
 UNFINISHED_STATUSES = frozenset({RunStatus.ADMITTED, RunStatus.RUNNING})
 
-# How many times an unfinished run is resumed, and how long after its
-# admission, before the run fails (`Resume`).
+# How many times, and how long after its admission, an unfinished run is resumed before it fails.
 MAX_PUBLICATION_RESUMES = 5
 MAX_PENDING_AGE = timedelta(hours=24)
 
-# How many turns carry a completed run on without delivering its result
-# before no later turn carries it on. `MAX_PENDING_AGE` bounds it too.
+# How many turns carry a completed run on without delivering its result before no later turn does.
 MAX_DELIVERY_ATTEMPTS = MAX_PUBLICATION_RESUMES
 
 
@@ -263,13 +216,10 @@ class RunRecord(StrictModel):
 
 
 def stored_run(raw: JsonValue) -> RunRecord:
-    """The run record a store holds as `raw`, keys this release does not
-    know ignored, at every level. Raises `pydantic.ValidationError` when it
-    is still not a record this release reads."""
+    """The run record a store has as `raw`, ignoring keys this release does not know, at every
+    level. Raises `pydantic.ValidationError` when it is still not a record this release reads.
+    """
     return RunRecord.model_validate(raw, extra="ignore")
-
-
-# --- changes -----------------------------------------------------------------
 
 
 @dataclass(frozen=True)
@@ -279,8 +229,9 @@ class Start:
 
 @dataclass(frozen=True)
 class Attempt:
-    """Record one dispatch of `step_id`'s tool, before it goes out, while the
-    authorisation is still in force."""
+    """Record one dispatch of `step_id`'s tool, before it goes out, while the authorisation is still
+    in force.
+    """
 
     step_id: str
     tool: str
@@ -288,12 +239,10 @@ class Attempt:
 
 @dataclass(frozen=True)
 class Seal:
-    """Seal the retrieved inputs. Each must be a source the authorisation
-    names, or the sum or breakdown of one (`_authorised`); resealing the same inputs is a no-op, and sealing other inputs, as
-    a run carried on after its seal does, replaces them. `retrievals` are the
-    `get_data` results the inputs were read from, which the ledger stores
-    with each seal that changes the inputs, apart from the record
-    (`RunLedger.retrievals`)."""
+    """Seal the retrieved inputs, each a source the authorisation names or the sum or breakdown of
+    one. Sealing other inputs, as a run carried on after its seal does, replaces them.
+    `retrievals` are the `get_data` results they were read from, stored apart from the record.
+    """
 
     entries: tuple[ManifestEntry, ...]
     retrievals: tuple[JsonValue, ...] = ()
@@ -301,11 +250,7 @@ class Seal:
 
 @dataclass(frozen=True)
 class Publishing:
-    """`running` to `publishing` with the run's terminal frames and the
-    outcome that names them, the roots its steps read summed
-    (`RunRecord.stat_vars_summed`), the warnings they raised
-    (`RunRecord.warnings`) and the list lines their digests declared
-    (`RunRecord.list_lines`), once its inputs are sealed."""
+    """`running` to `publishing`, once the run's inputs are sealed."""
 
     results: tuple[ResultFrame, ...]
     outcome: JsonValue = None
@@ -324,8 +269,7 @@ class Published:
 
 @dataclass(frozen=True)
 class Hold:
-    """`publishing` to `pending`: a recoverable fault, `code`, left publication
-    unfinished."""
+    """`publishing` to `pending`: a recoverable fault, `code`, left publication unfinished."""
 
     code: str
     reason: str
@@ -334,11 +278,10 @@ class Hold:
 
 @dataclass(frozen=True)
 class Resume:
-    """A later turn carries an unfinished run on: `pending` back to
-    `publishing`, any other unfinished status kept, counted in `resumes`. A
-    run already resumed `MAX_PUBLICATION_RESUMES` times, or admitted
-    `MAX_PENDING_AGE` ago, fails instead: `publication_abandoned` once its
-    computation came to an outcome, `computation_abandoned` before."""
+    """A later turn carries an unfinished run on, counted in `resumes`. One resumed too often or
+    admitted too long ago fails instead: `publication_abandoned` once its computation came to an
+    outcome, `computation_abandoned` before.
+    """
 
 
 @dataclass(frozen=True)
@@ -348,11 +291,9 @@ class Complete:
 
 @dataclass(frozen=True)
 class Fail:
-    """Any unfinished run to `failed`, with the reason it cannot finish, and
-    the outcome of a computation that stopped with the roots its steps read
-    summed, the warnings they raised and the list lines their digests declared. A
-    run that already holds an outcome keeps it, its reads, its warnings and its list
-    lines."""
+    """Any unfinished run to `failed`. A run that already has an outcome keeps it, its reads, its
+    warnings and its list lines.
+    """
 
     code: str
     reason: str
@@ -364,16 +305,16 @@ class Fail:
 
 @dataclass(frozen=True)
 class Delivered:
-    """A completed run's result is handed back and the conversation recorded
-    it. Recording it again is a no-op."""
+    """The conversation recorded the hand-back of a completed run's result. Until then the run is
+    carried on, so a hand-back lost before it was recorded is made again.
+    """
 
 
 @dataclass(frozen=True)
 class Undelivered:
-    """A turn carried a completed run on and could not deliver its result.
-    The run is recorded `delivered` once this has happened
-    `MAX_DELIVERY_ATTEMPTS` times or the run was admitted `MAX_PENDING_AGE`
-    ago, and no later turn carries it on. A no-op on a delivered run."""
+    """A turn could not deliver a completed run's result. Past `MAX_DELIVERY_ATTEMPTS` or
+    `MAX_PENDING_AGE` the run is recorded `delivered`, so no later turn carries it on.
+    """
 
 
 type RunChange = (
@@ -389,9 +330,6 @@ type RunChange = (
     | Delivered
     | Undelivered
 )
-
-
-# --- errors ------------------------------------------------------------------
 
 
 class RunLedgerError(Exception):
@@ -441,12 +379,10 @@ class RunNotFoundError(RunLedgerError):
 
 
 class LedgerUnavailableError(Exception):
-    """The ledger's store could not take a change to run `run_id`: it was
-    unreachable, or another writer held the conversation. The run stands as
-    the ledger last recorded it, unfinished, for a later carry-on to take on
-    from there. `run_id` is `None` when the fault came at admission, so no run
-    was stored and nothing was run. Not a `RunLedgerError`: the ledger refused
-    nothing."""
+    """The ledger's store could not take a change to run `run_id`, which stands as last recorded for
+    a later turn to carry on. `run_id` is `None` when the fault came at admission, so nothing was
+    run. Not a `RunLedgerError`: the ledger refused nothing.
+    """
 
     def __init__(self, run_id: str | None) -> None:
         if run_id is None:
@@ -458,19 +394,16 @@ class LedgerUnavailableError(Exception):
 
 
 class NonFiniteJsonError(ValueError):
-    """A NaN or infinity reached a JSON column write (`harness.db.jsonb`). A
-    defect in whatever built the value, not a store fault, so retrying cannot
-    help."""
+    """A NaN or infinity reached a JSON column write: a defect in whatever built the value, which
+    retrying cannot help.
+    """
 
 
 @asynccontextmanager
 async def store_faults(run_id: str | None) -> AsyncGenerator[None]:
-    """Classify what a read or write of run `run_id`, `None` for an
-    admission, raises: a
-    `RunLedgerError` is the ledger refusing a change and propagates as it
-    is, as is a `NonFiniteJsonError` (a code defect, which retrying cannot
-    fix); any other exception is the ledger's store failing, raised as
-    `LedgerUnavailableError`, since it says nothing about the run."""
+    """Raise any exception but a `RunLedgerError` or a `NonFiniteJsonError` as
+    `LedgerUnavailableError`, since it says nothing about the run.
+    """
     try:
         yield
     except (RunLedgerError, NonFiniteJsonError):
@@ -480,19 +413,14 @@ async def store_faults(run_id: str | None) -> AsyncGenerator[None]:
 
 
 async def record_change(ledger: RunLedger, run_id: str, change: RunChange) -> RunRecord:
-    """Record `change` to run `run_id` of `ledger`, a store fault raised as
-    `LedgerUnavailableError` (`store_faults`)."""
     async with store_faults(run_id):
         return await ledger.record(run_id, change)
 
 
-# --- identity and admission --------------------------------------------------
-
-
 def idempotency_key(*, caller: str, conversation_id: str, task: str, generation: int = 0) -> str:
-    """The key naming one piece of work for one caller in one conversation.
-    `task` names the work, such as a plan's approved revision; an intentional
-    refresh passes the next `generation`."""
+    """The key naming one piece of work for one caller in one conversation. An intentional refresh
+    passes the next `generation`.
+    """
     content = {
         "caller": caller,
         "conversation_id": conversation_id,
@@ -503,20 +431,16 @@ def idempotency_key(*, caller: str, conversation_id: str, task: str, generation:
 
 
 def submission_content(submission: BaseModel) -> dict[str, Any]:
-    """The canonical content of a run's submission: what admission stores with
-    the run and what `submission_digest` covers.
+    """The canonical content of a run's submission, as stored and as digested.
 
-    It is `dfo_analysis_engine.spec.hashed_fields.revision_content`, as a plan's revision is, so
-    a release that adds a `HASHED_WHEN_SET` field neither writes the field
-    while it holds its default, which keeps the stored form one an earlier
-    release reads, nor moves the digest, so a key bound to it keeps naming the
-    same run."""
+    A release that adds a `HASHED_WHEN_SET` field does not write it while it has its default, so an
+    earlier release still reads the stored form, and a key bound to the digest keeps naming the same
+    run.
+    """
     return revision_content(submission)
 
 
 def submission_digest(*, submission: BaseModel, source_policy: SourcePolicy) -> str:
-    """The digest of what a run executes: its submission's canonical content
-    (`submission_content`) and the source policy it reads under."""
     content = {
         "submission": submission_content(submission),
         "source_policy": source_policy.model_dump(mode="json"),
@@ -527,8 +451,6 @@ def submission_digest(*, submission: BaseModel, source_policy: SourcePolicy) -> 
 def new_run(
     *, idempotency_key: str, submission_digest: str, authorisation: PlanApproval, now: datetime
 ) -> RunRecord:
-    """A freshly minted `admitted` run under a plan's approval, the candidate
-    `RunLedger.admit` stores unless its key already names a run."""
     return RunRecord(
         run_id=f"run_{uuid.uuid4().hex}",
         idempotency_key=idempotency_key,
@@ -541,21 +463,19 @@ def new_run(
 
 @dataclass(frozen=True)
 class Admission:
-    """The run a submission executes under. `resumed` is true when its key
-    already named this run, whatever its status."""
+    """The run a submission executes under. `resumed` is true when its key already named this run,
+    whatever its status.
+    """
 
     run: RunRecord
     resumed: bool
 
 
 def admit_against(existing: RunRecord | None, candidate: RunRecord, *, now: datetime) -> Admission:
-    """Admit `candidate` where `existing` is the run its key already names, if any.
+    """Admit `candidate`, or `existing`, the run its key already names, unless that one failed.
 
-    A failed `existing` binds nothing, so `candidate` is admitted as a new run.
-
-    Raises `IdempotencyConflictError` when an unfailed `existing` ran a different
-    submission and `AuthorisationExpiredError` when a new run's authorisation is no
-    longer in force.
+    Raises `IdempotencyConflictError` when an unfailed `existing` ran a different submission, and
+    `AuthorisationExpiredError` when a new run's authorisation is no longer in force.
     """
     if existing is not None and existing.status is not RunStatus.FAILED:
         if existing.submission_digest != candidate.submission_digest:
@@ -570,9 +490,6 @@ def _require_in_force(authorisation: Authorisation, now: datetime) -> None:
         raise AuthorisationExpiredError(authorisation.expires_at)
 
 
-# --- transitions -------------------------------------------------------------
-
-
 def _require_status(run: RunRecord, change: RunChange, *allowed: RunStatus) -> None:
     if run.status not in allowed:
         wanted = " or ".join(status.value for status in allowed)
@@ -580,11 +497,10 @@ def _require_status(run: RunRecord, change: RunChange, *allowed: RunStatus) -> N
 
 
 def _authorised(policy: SourcePolicy, retrievals: tuple[JsonValue, ...]) -> set[str]:
-    """The datasets `policy` lets a run read: the sources it names, and the sum or breakdown of
-    one (`RetrievedCalculation.summed`) that `retrievals` holds the result of, since dfo-apis
-    stores each as a dataset of its own. Whether the plan asked for that sum is the evidence
-    check's to say (`harness.pipeline.evidence.source_checks.reads_as_asked`), which every
-    retrieval passes before its run seals its inputs."""
+    """The datasets `policy` lets a run read: its sources, and the sum or breakdown of one that
+    `retrievals` has, since dfo-apis stores each as a dataset of its own. The evidence check,
+    before the seal, says whether the plan asked for that sum.
+    """
     named = set(policy.sources)
     sums: set[str] = set()
     for result in retrievals:
@@ -601,7 +517,6 @@ def _authorised(policy: SourcePolicy, retrievals: tuple[JsonValue, ...]) -> set[
 
 
 def _sealed(run: RunRecord, change: Seal, now: datetime) -> RunRecord:
-    # The manifest is the set of (source, version) pairs read.
     entries = tuple(sorted(set(change.entries), key=lambda e: (e.spec_id, e.content_version)))
     if run.manifest is not None and run.manifest.entries == entries:
         return run
@@ -674,8 +589,6 @@ _UNFINISHED_PUBLICATION = frozenset({RunStatus.PUBLISHING, RunStatus.PENDING})
 
 
 def _resumed(run: RunRecord, now: datetime) -> RunRecord:
-    """Unfinished `run` carried on once more (`Resume`), or failed once it
-    has been resumed too often or is too old."""
     if run.resumes >= MAX_PUBLICATION_RESUMES:
         why = f"after {run.resumes} resumptions"
     elif now - run.admitted_at >= MAX_PENDING_AGE:
@@ -695,8 +608,6 @@ def _resumed(run: RunRecord, now: datetime) -> RunRecord:
 
 
 def _undelivered(run: RunRecord, now: datetime) -> RunRecord:
-    """Completed `run` with one more turn that could not deliver its result,
-    recorded `delivered` once the delivery bound is reached."""
     if run.delivered:
         return run
     undelivered = run.undelivered + 1
@@ -705,9 +616,9 @@ def _undelivered(run: RunRecord, now: datetime) -> RunRecord:
 
 
 def advance(run: RunRecord, change: RunChange, *, now: datetime) -> RunRecord:  # noqa: PLR0911 -- one return per change kind
-    """`run` with `change` applied, or `run` itself when the change is already
-    recorded (a repeated seal, publication or delivery). Raises a
-    `RunLedgerError` when the change is not legal for the run as it stands."""
+    """`run` with `change` applied, or `run` itself when the change is already recorded. Raises a
+    `RunLedgerError` when the change is not legal for the run as it stands.
+    """
     if run.status in TERMINAL_STATUSES and not isinstance(change, Delivered | Undelivered):
         raise IllegalTransitionError(run, change, "the run has finished")
     match change:
@@ -772,58 +683,47 @@ def advance(run: RunRecord, change: RunChange, *, now: datetime) -> RunRecord:  
             return _undelivered(run, now)
 
 
-# --- storage -----------------------------------------------------------------
-
-
 class RunLedger(Protocol):
-    """Where runs are kept. Every method that writes raises before writing
-    anything when its change is refused."""
+    """Where runs are kept. Every method that writes raises before writing anything when its change
+    is refused.
+    """
 
     async def admit(self, candidate: RunRecord, *, submission: JsonValue) -> Admission:
-        """Store `candidate`, and `submission` beside it, unless its key
-        already names a run (`admit_against`). `submission` is the
-        `submission_content` `candidate.submission_digest` digests; it is written once,
-        with the run, and never again."""
+        """Store `candidate`, and `submission` beside it, unless its key already names a run."""
         ...
 
     async def get(self, run_id: str) -> RunRecord | None: ...
 
-    async def submission(self, run_id: str) -> JsonValue:
-        """The canonical submission stored with run `run_id`, or `None`."""
-        ...
+    async def submission(self, run_id: str) -> JsonValue: ...
 
     async def retrievals(self, run_id: str) -> JsonValue:
-        """The `get_data` results run `run_id` sealed its inputs from
-        (`Seal.retrievals`), or `None` when its inputs are not sealed."""
+        """The `get_data` results the run sealed its inputs from, or `None` when its inputs are not
+        sealed.
+        """
         ...
 
     async def store_plan(self, revision: str, plan: JsonValue) -> None:
-        """Store `plan`, the plan that compiled the work `revision` names
-        (`Submission.revision`), unless one is stored for it already. The
-        caller writes it before the work's run is admitted, outside the
-        submission and its digest."""
+        """Store the plan that compiled the work `revision` names, unless one is stored already. The
+        caller writes it before the run is admitted.
+        """
         ...
 
-    async def plan(self, revision: str) -> JsonValue:
-        """The plan stored for `revision` (`store_plan`), or `None`."""
-        ...
+    async def plan(self, revision: str) -> JsonValue: ...
 
     async def unfinished(self) -> tuple[RunRecord, ...]:
-        """Every run in this ledger a later turn carries on (`carried_on`). A
-        stored run this release cannot read is recorded failed
-        (`run_record_unreadable`) and left out."""
+        """Every run a later turn carries on. A stored run this release cannot read is recorded
+        failed and left out.
+        """
         ...
 
     async def record(self, run_id: str, change: RunChange) -> RunRecord:
-        """Apply `change` to the stored run (`advance`) and return the result,
-        storing `Seal.retrievals` with a seal that changes the inputs. Raises
-        `RunNotFoundError` when no run `run_id` is recorded."""
+        """Apply `change` to the stored run and return the result. Raises `RunNotFoundError` when
+        there is none.
+        """
         ...
 
 
 def carried_on(run: RunRecord) -> bool:
-    """Whether a later turn carries `run` on: it is neither completed nor
-    failed, or it completed and its result is not yet delivered."""
     if run.status is RunStatus.COMPLETED:
         return not run.delivered
     return run.status is not RunStatus.FAILED
@@ -835,9 +735,6 @@ def _utc_now() -> datetime:
 
 @dataclass
 class _Book:
-    """One scope's runs, their keys, their stored submissions and retrievals,
-    and the plans that compiled them, by revision."""
-
     runs: dict[str, RunRecord] = field(default_factory=dict)
     by_key: dict[str, str] = field(default_factory=dict)
     submissions: dict[str, JsonValue] = field(default_factory=dict)
@@ -846,11 +743,9 @@ class _Book:
 
 
 class InMemoryRunLedger:
-    """A `RunLedger` held in this process, for tests and the standalone harness.
-
-    `scope` names the conversation each call belongs to, and each scope's runs
-    are kept apart: one conversation never sees, resumes or carries on
-    another's. With no `scope`, every call shares one."""
+    """A `RunLedger` in this process. `scope` names the conversation each call belongs to, so one
+    never sees or carries on another's runs. With no `scope`, every call shares one.
+    """
 
     def __init__(
         self, *, clock: Callable[[], datetime] = _utc_now, scope: Callable[[], str] = lambda: ""

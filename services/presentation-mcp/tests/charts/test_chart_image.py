@@ -1,9 +1,4 @@
-"""Chart image tests: the SVG a line or bar chart lays out, and its PNG.
-
-Inputs are dfo-spec-kit's catalogue fixtures (`stub_assembler.resolved_revision`).
-Each test reads the SVG `chart_svg` returns as XML, or the PNG `chart_png`
-returns by its signature and IHDR chunk.
-"""
+"""The SVG a line or bar chart lays out, read as XML, and its PNG."""
 
 from __future__ import annotations
 
@@ -55,12 +50,10 @@ def _texts(svg: ET.Element) -> list[str]:
 
 
 def _lines(svg: ET.Element) -> list[ET.Element]:
-    """The series' lines: the paths with a stroke, which the logo's lack."""
     return [node for node in svg.iter(f"{_SVG}path") if node.get("stroke")]
 
 
 def _bars(svg: ET.Element) -> list[dict[str, float | str]]:
-    """Each bar's box and fill: the rounded rects outside the legend."""
     return [
         {key: float(node.get(key, "0")) for key in ("x", "y", "width", "height")}
         | {"fill": node.get("fill", "")}
@@ -70,8 +63,6 @@ def _bars(svg: ET.Element) -> list[dict[str, float | str]]:
 
 
 def _value_ticks_drawn(svg: ET.Element) -> list[tuple[str, float]]:
-    """A vertical chart's value ticks from the bottom up: each label, which
-    is the bold text anchored at its end, with its grid line's y."""
     labels = [
         node.text or ""
         for node in svg.iter(f"{_SVG}text")
@@ -82,8 +73,6 @@ def _value_ticks_drawn(svg: ET.Element) -> list[tuple[str, float]]:
 
 
 def _ranged(envelope: dict[str, Any], bounds: dict[str, Any] | None) -> dict[str, Any]:
-    """`envelope` with `bounds` as its value axis's range, or without a
-    range where `bounds` is None."""
     component = envelope["component"]
     axis = component["y_axis" if component["type"] == "line_chart" else "value_axis"]
     axis.pop("range", None)
@@ -102,7 +91,6 @@ def _period_bar_chart() -> dict[str, Any]:
 
 
 def _entity_bar_chart(count: int) -> dict[str, Any]:
-    """An entity-axis bar chart of `count` countries."""
     envelope = resolved_revision("bar_chart")
     (one,) = envelope["component"]["series"][:1]
     envelope["component"]["series"] = [
@@ -113,7 +101,6 @@ def _entity_bar_chart(count: int) -> dict[str, Any]:
 
 
 def _period_chart(member: str, periods: int, series: int) -> dict[str, Any]:
-    """A line or bar chart of `series` series over `periods` years."""
     envelope = resolved_revision(member)
     component = envelope["component"]
     (one,) = component["series"][:1]
@@ -200,8 +187,6 @@ def test_a_horizontal_bar_chart_scales_its_bars_to_the_authored_range() -> None:
 
     first, ghana, _ = _bars(_svg(envelope))
 
-    # 441.9 is half of the authored 883.8, so its bar ends halfway to the
-    # plot's right edge.
     right = WIDTH - _PAD - _PLOT_MARGIN
     assert first["x"] == ghana["x"]
     assert first["x"] + first["width"] == pytest.approx((first["x"] + right) / 2, abs=0.02)
@@ -227,14 +212,12 @@ def test_bars_start_at_the_end_of_a_range_that_excludes_zero(
 
     start, size = ("x", "width") if horizontal else ("y", "height")
     bars = _bars(svg)
-    # A bar's length is its value's distance from the bound nearest zero:
-    # 441.9, 225.3, and 305.6 from 200.
+    # A bar's length is its value's distance from the bound nearest zero: 441.9, 225.3, and 305.6
+    # from 200.
     lengths = [float(bar[size]) for bar in bars]
     assert [length / lengths[0] for length in lengths] == pytest.approx(
         [1, 25.3 / 241.9, 105.6 / 241.9], abs=0.002
     )
-    # The bars share the edge at that bound: the left or bottom for a range
-    # above zero, drawn towards larger values, and the right or top below it.
     grows_from_start = (sign == 1) == horizontal
     edges = [bar[start] if grows_from_start else bar[start] + bar[size] for bar in bars]
     assert edges == pytest.approx([edges[0]] * 3, abs=0.02)
@@ -317,8 +300,7 @@ def test_an_open_side_ends_on_the_step_its_axis_is_drawn_with(
 
 
 def test_a_range_whose_ends_read_the_same_has_no_image_unless_it_draws_no_ticks() -> None:
-    # 12,000 and 12,400 both read "12K". A horizontal bar chart writes no
-    # value ticks, so it draws.
+    # 12,000 and 12,400 both read "12K". A horizontal bar chart writes no value ticks, so it draws.
     bounds = {"min": 12_000, "max": 12_400}
     vertical = _ranged(resolved_revision("line_chart"), bounds)
     for point in vertical["component"]["series"][0]["points"]:
@@ -335,8 +317,6 @@ def test_a_range_whose_ends_read_the_same_has_no_image_unless_it_draws_no_ticks(
 
 
 def _ranks(envelope: dict[str, Any], *values: Sequence[float]) -> dict[str, Any]:
-    """`envelope` stating that its values are ranks, with one series for each of `values`,
-    its ranks from 2020 on."""
     component = envelope["component"]
     (one,) = component["series"][:1]
     component["series"] = [
@@ -538,7 +518,6 @@ def test_payload_text_is_drawn_as_written() -> None:
 
 def test_a_long_title_wraps_within_the_card() -> None:
     envelope = resolved_revision("line_chart")
-    # Under the 120 characters `projection.title_text` keeps, and wider than the card.
     words = ["disbursements"] * 8
     envelope["component"]["title"]["text"] = " ".join(words)
 
@@ -607,9 +586,8 @@ def test_the_png_draws_its_text_with_the_vendored_fonts_alone(
             f'<text x="8" y="30" font-size="24">{char}</text></svg>'
         )
 
-    # Outfit has neither character, so each draws as its missing-glyph box.
-    # A machine with a CJK system font, as macOS has, would draw two
-    # different glyphs.
+    # Outfit has neither character, so each draws as its missing-glyph box. A machine with a CJK
+    # system font, as macOS has, would draw two different glyphs.
     monkeypatch.setattr(resvg_py, "svg_to_bytes", recording)
     assert glyph("漢") == glyph("字") != glyph("")
 
@@ -769,7 +747,6 @@ def test_every_vendored_font_sits_beside_its_licence() -> None:
         (3e9, "3B"),
         (1e12, "1T"),
         (-1500, "-1.5K"),
-        # Exact at any magnitude.
         (1e40, "10000000000000000000000000000T"),
         (-2.5e39, "-2500000000000000000000000000T"),
         (5e-324, f"0.{'0' * 323}5"),
@@ -811,8 +788,7 @@ def test_percent_ticks_read_as_per_cents(value: float, text: str) -> None:
 def test_a_relative_change_chart_draws_its_reading_at_the_same_positions(
     steps: list[dict[str, Any]] | None, labels: list[str]
 ) -> None:
-    """A relative growth ticks in per cent; a difference of two growth rates ticks in
-    percentage points, the numbers the view binds, without "%"."""
+    """A difference of two growth rates ticks in percentage points, without "%"."""
     envelope = resolved_revision("line_chart")
     if steps is not None:
         envelope["description"] = resolved_revision("line_chart_description")["description"]
@@ -830,9 +806,7 @@ def test_a_relative_change_chart_draws_its_reading_at_the_same_positions(
 
 
 def test_a_chart_mixing_relative_change_with_another_unit_draws_the_scaled_series() -> None:
-    """The image draws the rows and labels the view binds: a per-cent series beside a
-    plain one plots 0.3158 as 31.58, ticks in the compact form, and its legend names
-    "per cent"."""
+    """A per-cent series beside a plain one plots 0.3158 as 31.58, and its legend names "per cent"."""
     envelope = resolved_revision("line_chart")
     (one,) = envelope["component"]["series"]
     envelope["component"]["y_axis"].pop("range", None)
@@ -870,7 +844,6 @@ _LARGEST = sys.float_info.max
         ([-50, 100], [-50, 0, 50, 100, 150]),
         ([-441.9], [-600, -450, -300, -150, 0]),
         ([], [0, 0.25, 0.5, 0.75, 1]),
-        # Across the float range.
         ([1e40], [0, 2.5e39, 5e39, 7.5e39, 1e40]),
         ([-1e40], [-1e40, -7.5e39, -5e39, -2.5e39, 0]),
         ([1e-323], [0, 5e-324, 5e-324, 1e-323, 1e-323]),
@@ -903,7 +876,6 @@ _VALUES = [412.3, 455.1, 398.2]
         ([0.2, 0.9], 0, 1, [0, 0.25, 0.5, 0.75, 1]),
         ([], 5, 5, [5, 5]),
         ([], 9, 5, [9, 5]),
-        # Across the float range.
         ([_LARGEST], -_LARGEST, _LARGEST, [-_LARGEST, -9e307, 0, 9e307, _LARGEST]),
         ([1e308], -1e308, 1e308, [-1e308, -5e307, 0, 5e307, 1e308]),
         ([_LARGEST], 0, None, [0, 4.5e307, 9e307, 1.35e308, math.inf]),
@@ -927,9 +899,9 @@ _SWEEP_POWERS = range(-6, 13)
 
 
 def _swept_ranges() -> list[tuple[float, float]]:
-    """Value-axis ranges at each magnitude from a millionth to a trillion:
-    round and awkward starts, widths from 0.04% of the start to seven times
-    it, each above zero, mirrored below it, and across it."""
+    """Ranges from a millionth to a trillion, widths from 0.04% of the start to seven times it, each
+    above zero, below it and across it.
+    """
     ranges = []
     for power, start, width in itertools.product(_SWEEP_POWERS, _SWEEP_STARTS, _SWEEP_WIDTHS):
         low = start * 10.0**power
@@ -939,9 +911,6 @@ def _swept_ranges() -> list[tuple[float, float]]:
 
 
 def _on_one_step(ticks: Sequence[float], *, open_end: int) -> bool:
-    """Whether every tick but the authored end is a multiple of one step,
-    which is the gap at the open end, and none is missing: the gap at the
-    authored end is at least half a step and less than one and a half."""
     ats = [Decimal(repr(tick)) for tick in ticks]
     if open_end == 0:
         ats = [-at for at in reversed(ats)]
@@ -955,12 +924,7 @@ def _on_one_step(ticks: Sequence[float], *, open_end: int) -> bool:
 
 
 def test_no_authored_range_draws_a_tick_label_twice() -> None:
-    """Over the sweep, with both bounds authored and with either one alone:
-    the ticks ascend, an authored bound is an end exactly, and an open side
-    covers the values. With one bound authored the labels all differ and
-    the ticks past the bound are multiples of one step. With both authored
-    the one axis with a repeated label is two ends that read the same,
-    which has no image."""
+    """With both bounds authored, two ends that read the same have no image."""
     ranges = _swept_ranges()
     assert len(ranges) == 3 * len(_SWEEP_POWERS) * len(_SWEEP_STARTS) * len(_SWEEP_WIDTHS)
     alone = stepped = 0
@@ -983,9 +947,7 @@ def test_no_authored_range_draws_a_tick_label_twice() -> None:
             elif len(set(labels)) < len(labels):
                 assert len(ticks) == 2, case
                 alone += 1
-    # The sweep reaches each outcome: most one-sided axes have ticks between
-    # their ends, most two-sided axes draw, and some of those have two ends
-    # too close to read apart.
+    # The sweep must reach each outcome, or the checks above prove nothing.
     assert stepped > len(ranges)
     assert 0 < alone < len(ranges) / 2
 
@@ -1013,8 +975,6 @@ def test_a_range_too_narrow_to_scale_has_no_image(member: str, bounds: dict[str,
 
 
 def _with_values(member: str, values: list[float]) -> dict[str, Any]:
-    """A one-series `member` chart of `values`, by period for a line chart
-    and by country for a bar chart, whose long labels lay it out across."""
     if member == "bar_chart":
         envelope = _entity_bar_chart(len(values))
         for one, value in zip(envelope["component"]["series"], values, strict=True):
@@ -1058,11 +1018,10 @@ def _with_values(member: str, values: list[float]) -> dict[str, Any]:
 def test_a_chart_at_the_float_range_draws_or_has_no_image(
     member: str, values: list[float], line_draws: bool
 ) -> None:
-    """A value axis whose ticks pass the largest float has no image. So does
-    a line chart whose tick labels would take more than 40% of the width. A
-    horizontal bar chart has no value ticks to write, so it draws inside
-    the float range, even where its span is wider than the largest float,
-    and every coordinate it draws is finite."""
+    """A tick past the largest float, or a line chart's labels wider than 40% of the width, gives no
+    image. A horizontal bar chart has no value ticks, so it draws even where its span is wider
+    than the largest float.
+    """
     envelope = _with_values(member, values)
     png = chart_png(envelope)
 
@@ -1087,11 +1046,10 @@ def test_a_chart_at_the_float_range_draws_or_has_no_image(
 def test_a_chart_with_bounds_at_the_float_range_draws_or_has_no_image(
     member: str, values: list[float], bounds: dict[str, Any], bar_draws: bool
 ) -> None:
-    """Authored bounds are finite ticks, so a horizontal bar chart draws
-    between the two largest floats, with every coordinate finite. An open
-    side whose tick passes the largest float has no image, and neither has a
-    line chart, whose tick labels at this size are wider than 40% of the
-    width."""
+    """Bounds are finite ticks, so a horizontal bar chart draws between the two largest floats. An
+    open side's tick passes the largest float, and a line chart's labels are wider than 40% of
+    the width.
+    """
     envelope = _ranged(_with_values(member, values), bounds)
     png = chart_png(envelope)
 

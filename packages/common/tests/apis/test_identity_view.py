@@ -1,6 +1,6 @@
-"""`common.apis.identity_view` against dfo-apis: each version 2 contract vector, and each
-further definition `testkit.identity_v2` pairs, reads as the engine form dfo-apis'
-`engine_definition` expands it to."""
+"""Each version 2 contract vector, and each definition of `testkit.identity_v2`, reads as the engine
+form dfo-apis' `engine_definition` expands it to.
+"""
 
 from __future__ import annotations
 

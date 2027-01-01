@@ -1,5 +1,3 @@
-"""A request's visitor bearer stays inside its admitted Studio turn."""
-
 from __future__ import annotations
 
 import asyncio
@@ -151,7 +149,6 @@ async def test_only_a_request_that_sends_no_sign_in_makes_a_component_with_no_ow
                 intent={"kind": "note", "text": "A note"}, caller=Caller.FIRST_PARTY
             )
 
-    # A task of its own, so the request's context variables end with it.
     written = await asyncio.create_task(turn())
 
     assert len(posted) == saved
@@ -170,8 +167,7 @@ async def test_only_a_request_that_sends_no_sign_in_makes_a_component_with_no_ow
         (None, ["trusted"], True, True),
         (None, ["trusted", "trusted"], True, False),
         (None, ["user:invalid"], True, False),
-        # A process with no Studio token trusts neither header, so the visitor's sign-in
-        # is unread and the component has no owner.
+        # A process with no Studio token trusts neither header.
         (10, ["trusted"], False, False),
     ],
 )

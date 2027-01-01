@@ -171,8 +171,7 @@ def test_an_interrupt_carries_no_earlier_exception() -> None:
 
 
 def test_every_log_template_is_a_literal() -> None:
-    """A job prints the template of this repository's log calls, so no call formats a
-    value into it: a template is a string literal, or a name bound to one."""
+    """A job prints the template of a log call, so no call may format a value into it."""
     calls, formatted = 0, []
     for path in SOURCES:
         for node in ast.walk(ast.parse(path.read_text())):
@@ -193,7 +192,6 @@ def test_every_log_template_is_a_literal() -> None:
             if not literal:
                 formatted.append(f"{path.relative_to(REPOSITORY)}:{node.lineno}")
     assert calls > 100
-    # The servers' start line, which no job reaches, and a template of fixed nouns and formats.
     assert [one.partition(":")[0] for one in formatted] == [
         "packages/common/src/common/mcp/bootstrap.py",
         "services/harness/src/harness/plan/terms/records.py",

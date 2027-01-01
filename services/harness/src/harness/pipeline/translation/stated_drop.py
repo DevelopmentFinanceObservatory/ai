@@ -1,34 +1,13 @@
-"""A search answer that left out a scope choice its words state, and the question it
-puts to the user.
+"""A search answer that left out a scope choice its words state, and the question it puts to the
+user.
 
-Search answers a search in the planner's words with a part stating how it counted it:
-its `/v2` alternatives and departures
-(`harness.plan.search.alternatives.stated_drops`). An option those words state that
-Search did not apply, where the part counts another option on that axis, changes what the
-part counts (`stated_drop_answer`). Discovery
-(`harness.pipeline.translation.discovery`) and admission
-(`harness.agents.planner.submit.alignment.derivations.aligned_bases`, over a search
-`harness.agents.planner.reads.source_reads.pin_by_search` held) refuse such an answer as
-`stated_choice_not_applied`, naming every drop, and each writes its refusal to one state slot
-(`note_stated_drop`). The minimal planner reads that slot and puts the question to the user in code
-(`harness.agents.planner.run`), offering only the readings
-a code path reaches:
+The question offers only the readings a code path reaches. One is the answer as Search counted it: a
+pick accepts every drop the question named, for the rest of the turn. The other is the stated option
+in current prices, where Search holds back the answer's one drop for constant prices and no other
+input of a calculation pins a dataset. Search names constant prices as the first reason it holds the
+option back, so that reading may not exist, and the next search checks it.
 
-- the served reading, the answered part as Search counted it. A pick of it accepts
-  every drop the question named (`accept_stated_drops`), and both checks skip an
-  accepted drop for the rest of the turn (`accepted_drops`), so the planner's
-  unchanged read passes;
-- the stated option in current prices, where it is the answer's one drop, Search
-  holds it back for constant prices (`why` `constant_prices`), and no other input of
-  a calculation reading the figure pins a dataset (`offers_current_prices`). Search
-  names constant prices as the first reason it holds the option back, so this
-  reading may not exist: the planner reads it by changing the unit, and the next
-  search checks it.
-
-A stated option the part offers and Search did not apply is asked with the served
-reading alone. The question names the figure it is about in the requirement's own
-words (`figure_words`). Each set of drops is asked once a turn (`asked_before`): the same set
-refused again after its question closes the run.
+Each set of drops is asked once a turn. The same set refused again closes the run.
 """
 
 from __future__ import annotations
@@ -60,18 +39,14 @@ from harness.plan.state.slot import (
 )
 from harness.plan.terms.parties import flow_side
 
-# The status a search held for an unpinned input states when its definite part left
-# out a choice the searched words state
-# (`harness.agents.planner.submit.alignment.pins.SearchedPin`).
+# A search's definite part left out a choice the searched words state.
 STATED_DROP_STATUS = "stated_choice_not_applied"
 
-# The ids of the options the question offers. Code writes each label, so a pick of
-# one is no words of the user's (`harness.studio.answers.answer_turn_lines`).
+# Code writes each option's label, so a pick of one is no words of the user's.
 STATED_DROP_OPTION_PREFIX = "stated_drop:"
 SERVED_READING = f"{STATED_DROP_OPTION_PREFIX}served"
 CURRENT_PRICES_READING = f"{STATED_DROP_OPTION_PREFIX}current_prices"
 
-# The refusal the last proposal met for a stated drop (`note_stated_drop`).
 STATED_DROP_STATE_KEY = "planner:stated_drop"
 STATED_DROP_SLOT: Final[Slot[object, Mapping[str, Any] | None]] = Slot(STATED_DROP_STATE_KEY)
 # The drops each question put to the user named, by the ask's call id.
@@ -83,12 +58,11 @@ ACCEPTED_DROPS_SLOT: Final[Slot[tuple[Any, ...], Sequence[Any]]] = Slot(
     ACCEPTED_DROPS_STATE_KEY, load=tuple_of_list
 )
 
-# A drop as the turn keeps it: its axis, the option stated and the option served.
+# Its axis, the option stated and the option served.
 type DropKey = tuple[str, str, str | None]
 
 
 def drop_key(drop: StatedDrop) -> DropKey:
-    """The axis, stated option and served option of `drop`."""
     return (drop.axis, drop.requested, drop.served)
 
 
@@ -103,9 +77,7 @@ def _capital(text: str) -> str:
 
 
 def figure_words(requirement: DatasetRequirement) -> str:
-    """The figure `requirement` reads, in its own words: its `measure` and the parties
-    it names, by the side of the flow each is on ("net ODA from Group of Seven to
-    Africa")."""
+    """The figure `requirement` reads, in its words ("net ODA from Group of Seven to Africa")."""
     sides: dict[str | None, list[Entity]] = {"giving": [], "receiving": [], None: []}
     for entity in requirement.entities:
         sides[flow_side(entity.role) if entity.role else None].append(entity)
@@ -118,10 +90,10 @@ def figure_words(requirement: DatasetRequirement) -> str:
 
 
 def offers_current_prices(requirement_id: str, requirements: Sequence[EvidenceRequirement]) -> bool:
-    """Whether the planner can follow a pick of the stated option in current prices for
-    `requirement_id`, one of `requirements`: where it is the only dataset input beneath
-    every calculation reading it. A calculation over inputs read in different prices
-    is refused, and a pick of current prices moves this figure alone."""
+    """Whether the planner can follow a pick of the stated option in current prices: a calculation
+    over inputs in different prices is refused, and the pick moves this figure alone, so it must
+    be the only dataset input of every calculation reading it.
+    """
     by_id = {requirement.id: requirement for requirement in requirements}
     readers: dict[str, list[str]] = {}
     for requirement in requirements:
@@ -146,11 +118,10 @@ def offers_current_prices(requirement_id: str, requirements: Sequence[EvidenceRe
 
 
 class StatedDropAnswer(NamedTuple):
-    """A definite answer to a search in the planner's words whose part `spec_id` left
-    out choices those words state (`drops`, each that changes what the part counts).
-    `labels` holds each option's label on the part, by option id. `current_prices` is
-    whether the question offers the stated option in current prices where Search holds
-    it back for constant prices (`offers_current_prices`)."""
+    """A definite answer to a search in the planner's words whose part `spec_id` left out choices
+    those words state (`drops`). `current_prices` is whether the question offers the stated
+    option in current prices.
+    """
 
     spec_id: str
     drops: tuple[StatedDrop, ...]
@@ -158,7 +129,6 @@ class StatedDropAnswer(NamedTuple):
     current_prices: bool = False
 
     def _label(self, option_id: str) -> str:
-        """The words the plan card names `option_id` in, else its label on the part."""
         return (
             PROVIDER_OPTION_LABELS.get(option_id)
             or self.labels.get(option_id)
@@ -166,13 +136,12 @@ class StatedDropAnswer(NamedTuple):
         )
 
     def readings(self, requirement: DatasetRequirement) -> list[dict[str, JsonValue]]:
-        """The readings the question offers for `requirement` (the module docstring), each
-        with its option `id`, its `label` in the plan card's words for its options and the
-        `unit` it states, the dataset it reads (`None` for one no search has found), the
-        options it counts, and whether Search's answer shows it is served. The unit is added
-        unless the served labels already name its currency. A `search_unit` names no unit for
-        the served reading, whose prices the plan settles, and Search can hold an option back
-        for its constant prices as for those of a `unit`."""
+        """The readings the question offers for `requirement`. `spec_id` is `None` for one no search
+        has found.
+
+        A label states the unit unless it already names the currency. A `search_unit` names no unit
+        for the served reading, whose prices the plan settles.
+        """
         unit = requirement.unit
         searched = unit or requirement.search_unit
         served = list(dict.fromkeys(drop.served for drop in self.drops if drop.served))
@@ -210,10 +179,9 @@ class StatedDropAnswer(NamedTuple):
         return readings
 
     def question(self, requirement: DatasetRequirement) -> str:
-        """The question put to the user about `requirement`'s figure (`figure_words`):
-        why each stated option is not what the data found counts, true whoever wrote
-        the words that state it, and the reading to use, or which where it offers
-        two."""
+        """The question put to the user about `requirement`'s figure. It must be true whoever wrote
+        the words that state an option.
+        """
         said = []
         for drop in self.drops:
             stated = _capital(self._label(drop.requested))
@@ -232,8 +200,6 @@ class StatedDropAnswer(NamedTuple):
         return " ".join(said)
 
     def reason(self, requirement: DatasetRequirement) -> str:
-        """Why the answer is refused, naming every drop and the readings, in the
-        planner's terms."""
         stated = ", ".join(f"{drop.requested} ({drop.cause})" for drop in self.drops)
         served = ", ".join(drop.served for drop in self.drops if drop.served) or "other options"
         asked = (
@@ -246,7 +212,6 @@ class StatedDropAnswer(NamedTuple):
         return f"{asked} Ask the user which reading to use: {'; '.join(readings)}."
 
     def detail(self, requirement: DatasetRequirement) -> dict[str, JsonValue]:
-        """The refusal's `detail`: every drop and the readings, as data."""
         return {
             "requirement_id": requirement.id,
             "spec_id": self.spec_id,
@@ -271,20 +236,11 @@ def stated_drop_answer(
     answer: Mapping[str, Any] | None = None,
     accepted: Collection[DropKey] = (),
 ) -> StatedDropAnswer | None:
-    """The stated choices the definite part of `spec_id` a search in the planner's
-    words answered left out in a way that changes what it counts, less the drops the
-    user `accepted`; `None` where none is left.
+    """The stated choices a search's definite part left out in a way that changes what it counts,
+    less those the user `accepted`; `None` where none is left.
 
-    The part is `answer`, a `/v2` part, or the one `block`, its spec block, keeps
-    (`answered_part`), whose `stated_choice_not_applied` departures state the drops
-    (`harness.plan.search.alternatives.stated_drops`); a block keeping no part states
-    none. `labels`
-    holds each rule-axis option's label on the part
-    (`harness.plan.search.alternatives.held_scope`).
-
-    The words are the requirement's own: neither discovery nor
-    `harness.agents.planner.reads.source_reads.pin_by_search` sends the conversation's context, so each
-    stated entry is stated by the search's own words.
+    The part is `answer`, or the one `block` keeps. No search sends the conversation's context, so
+    each stated entry is stated by the requirement's words.
     """
     part = answer or answered_part(block)
     if part is None:
@@ -304,8 +260,6 @@ def stated_drop_answer(
 def note_stated_drop(
     state: SessionState, requirement: DatasetRequirement, answer: StatedDropAnswer
 ) -> None:
-    """Hold the refusal of `answer` for `requirement` as the proposal's last: its
-    `detail` and the question it puts to the user."""
     STATED_DROP_SLOT.write(
         state,
         {
@@ -316,18 +270,15 @@ def note_stated_drop(
 
 
 def load_stated_drop(state: SessionState) -> dict[str, Any] | None:
-    """The refusal `note_stated_drop` holds, or `None`."""
     held = STATED_DROP_SLOT.read(state)
     return dict(held) if isinstance(held, Mapping) else None
 
 
 def clear_stated_drop(state: SessionState) -> None:
-    """Forget the refusal `note_stated_drop` holds."""
     STATED_DROP_SLOT.write(state, None)
 
 
 def _keys(refusal: Mapping[str, Any]) -> list[list[str | None]]:
-    """The drops `refusal`, a held refusal, names, each `[axis, requested, served]`."""
     return [
         [drop["axis"], drop["requested"], drop["served"]]
         for drop in refusal.get("drops") or ()
@@ -336,14 +287,12 @@ def _keys(refusal: Mapping[str, Any]) -> list[list[str | None]]:
 
 
 def note_asked(state: SessionState, call_id: str, refusal: Mapping[str, Any]) -> None:
-    """Note that the question of ask `call_id` named the drops `refusal` names."""
     asked = dict(ASKED_DROPS_SLOT.read(state))
     asked[call_id] = _keys(refusal)
     ASKED_DROPS_SLOT.write(state, asked)
 
 
 def asked_before(state: SessionState, refusal: Mapping[str, Any]) -> bool:
-    """Whether a question this turn already named the drops `refusal` names."""
     named = sorted(map(tuple, _keys(refusal)), key=str)
     return any(
         sorted(map(tuple, keys), key=str) == named
@@ -352,8 +301,9 @@ def asked_before(state: SessionState, refusal: Mapping[str, Any]) -> bool:
 
 
 def accept_stated_drops(state: SessionState, call_id: str, reply: Mapping[str, Any]) -> None:
-    """Accept the drops the question of ask `call_id` named where `reply`, the user's
-    answer to it, picks the served reading. Any other answer accepts none."""
+    """Accept the drops the question of ask `call_id` named where the user picked the served
+    reading. Any other answer accepts none.
+    """
     if reply.get("kind") != "option" or reply.get("spec_id") != SERVED_READING:
         return
     named = ASKED_DROPS_SLOT.read(state).get(call_id) or []
@@ -362,7 +312,6 @@ def accept_stated_drops(state: SessionState, call_id: str, reply: Mapping[str, A
 
 
 def accepted_drops(state: SessionState) -> frozenset[DropKey]:
-    """The drops the user accepted this turn (`accept_stated_drops`)."""
     return frozenset(
         (str(axis), str(requested), served)
         for axis, requested, served in ACCEPTED_DROPS_SLOT.read(state)

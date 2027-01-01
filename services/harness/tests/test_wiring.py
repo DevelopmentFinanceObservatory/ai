@@ -1,10 +1,5 @@
-"""Tests for `harness.wiring`: which implementation stands behind the planner.
-
-`build_planner` is a thin assembly function; its own behaviour worth pinning
-is what it does with `surface` -- pass it straight to `PlannerAdapter` so the
-planner's translator compiles against the one set of schemas
-`harness.server.create_app` already built for the `execute` node, rather
-than fetching its own copy through a surface of its own.
+"""`build_planner` passes `surface` straight to `PlannerAdapter`, so the translator compiles against
+the schemas already built for the `execute` node.
 """
 
 from __future__ import annotations
@@ -33,7 +28,6 @@ from .support.startup import (
 
 
 def test_threads_the_given_surface_into_the_planner_adapter(monkeypatch: Any) -> None:
-    """The stub stands in for `PlannerAdapter`, so no planner is built."""
     captured: dict[str, Any] = {}
 
     class _RecordingAdapter:
@@ -51,8 +45,9 @@ def test_threads_the_given_surface_into_the_planner_adapter(monkeypatch: Any) ->
 async def test_the_stated_scope_reader_needs_no_presentation_settings(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """`PRESENTATION_PUBLIC_URL` is presentation-mcp's, and a process that builds only
-    the planner (the planner eval) does not set it."""
+    """A process that builds only the planner (the planner eval) does not set
+    `PRESENTATION_PUBLIC_URL`.
+    """
     monkeypatch.delenv("PRESENTATION_PUBLIC_URL", raising=False)
     monkeypatch.setenv("DFO_APIS_URL", "http://apis.example.test:9123")
     built: list[str] = []
@@ -71,7 +66,6 @@ async def test_the_stated_scope_reader_needs_no_presentation_settings(
 
 
 async def test_closing_the_stated_scope_reader_closes_its_client() -> None:
-    """The reader holds the connection pool the app closes at shutdown."""
     closed: list[bool] = []
 
     class _Client:
@@ -138,7 +132,6 @@ async def test_the_stated_scope_reader_uses_the_protected_route() -> None:
 
 
 async def test_a_first_party_403_and_a_404_reach_the_planner_as_apis_errors() -> None:
-    """The internal reader propagates refusals without probing public Search."""
     route = "/internal/search/stated-scope"
     answers = iter([problem_response("forbidden"), problem_response("not_found")])
 
@@ -171,7 +164,7 @@ def test_the_first_party_read_refuses_to_start_without_the_principal(
     with pytest.raises(RuntimeError, match="DATASETS_FIRST_PARTY_PRINCIPAL"):
         build_stated_scope_reader(Settings())
 
-    # On Cloud Run the service's own token proves the read.
+    # On Cloud Run the service's token proves the read.
     monkeypatch.setenv("K_SERVICE", "dfo-dev-ai")
     assert build_stated_scope_reader(Settings()) is not None
 

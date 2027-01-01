@@ -1,6 +1,3 @@
-"""`get_data` with a `scope`, a sum or a `breakdown` (`data_mcp.get_data.asked`): the edit and
-the calculation it posts, the dataset it then reads, and its refusals."""
-
 from __future__ import annotations
 
 import asyncio
@@ -65,8 +62,6 @@ _AID: dict[str, Any] = edited(
 
 
 def _aid(**members: Any) -> dict[str, Any]:
-    """The definition of aid from France to Kenya for two sectors, with `members` over its own
-    and those set to `None` left out."""
     return {key: value for key, value in {**_AID, **members}.items() if value is not None}
 
 
@@ -89,14 +84,12 @@ def _parquet(*variables: str, roles: tuple[str, ...]) -> bytes:
 
 
 _FLOW = ("financingProvider", "financingRecipient")
-# What dfo-apis says of the calculation.
 _SENTENCE = "Summed two sectors of aid from France to Kenya."
 
 
 # Each code by its parent: health sits under social infrastructure, above basic health.
 _SOCIAL, _HEALTH, _BASIC = (f"CRSPurposeCode{code}" for code in ("100", "120", "122"))
 _HIERARCHY = {_SOCIAL: None, _HEALTH: _SOCIAL, _BASIC: _HEALTH}
-# A code the graph holds and its system's listing lacks.
 _UNLISTED = "CRSPurposeCode998"
 
 
@@ -108,7 +101,6 @@ def _codes_listed() -> list[dict[str, Any]]:
 
 
 def _code_node(code: str) -> dict[str, Any]:
-    """The node batch entry of `code`."""
     if code not in {*_HIERARCHY, _UNLISTED}:
         return {"ref": code, "status": "not_held"}
     parent = _HIERARCHY.get(code)
@@ -132,13 +124,9 @@ def _code_node(code: str) -> dict[str, Any]:
 
 
 class _Apis:
-    """dfo-apis holding one base dataset, `definition`. An edit makes `_EDITED`, and a
-    calculation over either makes `_DERIVED`. Every dataset is stored at `_BUILT`, the
-    calculation at `_SUMMED`. A dataset that names no role has the column `place` with
-    `places` alone, and its latest version states how many `variables` it has. Its versions count
-    `count` members on each of `sides`, and a calculation states the group totals `left_out` of it
-    and `warnings`. The base states `base_warnings`. The graph holds `_HIERARCHY`.
-    Without `public` the base states no definition, as one of identity version 1."""
+    """An edit makes `_EDITED`, and a calculation over either dataset `_DERIVED`. Without `public`
+    the base states no definition, as one of identity version 1.
+    """
 
     def __init__(
         self,
@@ -175,13 +163,11 @@ class _Apis:
         self.warnings = warnings
         self.base_warnings = base_warnings
         self.replies: dict[str, httpx2.Response] = {}
-        # No file is served until this is set.
         self.rows_served = asyncio.Event()
         self.rows_served.set()
         self.calls: list[httpx2.Request] = []
 
     def posted(self, member: str) -> list[dict[str, Any]]:
-        """The bodies posted to route 5 that hold `member`."""
         bodies = [
             json.loads(call.content)
             for call in self.calls
@@ -493,7 +479,6 @@ async def test_a_scope_resolves_names_and_labels_their_places(ask: Any) -> None:
             country(ref, label)
             for ref, label in (("country/COD", "DR Congo"), ("country/COG", "Congo"))
         ]
-        # The resolution items carry the Graph match, plus its exact resolver facts.
         matches = [{"ref": node["id"], "label": node["label"], "kind": "country"} for node in congo]
         answers = {
             "Ghana": {
@@ -586,7 +571,6 @@ async def test_a_sum_or_a_breakdown_reads_a_calculation_over_the_dataset(
 
     [posted] = apis.posted("derive")
     step = {"as": "total", "op": "aggregate", "input": "data", "by": by or _BY_PARTIES}
-    # Years and parties with no figure refuse no read of the dataset's own rows.
     step["allow_sparse"] = True
     assert posted == {"derive": {"inputs": {"data": _BASE}, "steps": [step]}}
     assert apis.posted("base") == []
@@ -600,7 +584,6 @@ async def test_a_sum_or_a_breakdown_reads_a_calculation_over_the_dataset(
     derived = content["derived"]
     assert (derived["dataset_id"], derived["version_id"]) == (_DERIVED, _SUMMED)
     assert derived["keys"] == list(_FLOW)
-    # The harness reads which calculation this is from the steps dfo-apis stored.
     assert derived["steps"] == [step]
     assert derived["unit"] == "CurrencyUSD"
     assert set(derived["columns"]) == set(held[0].columns)
@@ -876,7 +859,6 @@ async def test_a_sum_is_a_calculation_only_where_the_dataset_has_several_variabl
     several = len(variables) > 1
     assert _content(result)["frame_ref"]["spec_id"] == (_DERIVED if several else _BASE)
     assert len(apis.posted("derive")) == several
-    # The dataset's own rows are read where they are the answer, or to count the variables.
     built = [call for call in apis.calls if call.url.path == f"/v2/datasets/{_BASE}/versions"]
     assert len(built) == (not (several and stated))
 
@@ -1008,7 +990,6 @@ async def test_a_problem_dfo_apis_answers_is_told_in_the_tools_arguments(
     assert content["retry_mode"] == "correct_and_retry"
     [stated] = content["fix"]["problems"]
     assert stated.startswith(f"{field}: ")
-    # What dfo-apis says is quoted whole, and its route is no advice of this tool.
     assert "«No data holds X. GET /v2/datasets/{id}/options lists what does.»" in stated
     assert ("Search again" in stated) is (field == "spec_id")
 
@@ -1067,7 +1048,6 @@ async def test_a_total_over_places_it_cannot_keep_apart_is_refused(
 
     assert content["code"] == "request_invalid"
     assert content["fix"]["problems"][0].startswith("stat_vars: ")
-    # A dataset with a stored version is refused before the total is posted.
     assert bool(apis.posted("derive")) is (latest is None)
 
 
@@ -1100,11 +1080,9 @@ async def test_a_provider_the_dataset_leaves_unstated_is_added_up_and_said(
     assert posted["derive"]["steps"][0]["by"][0] == "recipient"
     told = text_of(result)
     assert ("adds up every provider" in told) is (left_out is not None)
-    # No row names the providers, so the result states how many the total adds up.
     added_up = {"name": "financingProvider", "axis": "origin", "count": 40}
     assert _content(result)["derived"]["added_up"] == [added_up]
     assert "every recipient" not in told
-    # Said of the group totals the version states, and of none beside them.
     assert ("DAC countries, total" in told) is bool(left_out)
     assert ("group total" in told.lower()) is bool(left_out)
 

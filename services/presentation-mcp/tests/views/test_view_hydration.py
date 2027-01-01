@@ -1,10 +1,6 @@
-"""The view page in headless Chromium: what Prefab's renderer draws from a host's
-tool result once DFO's hydration script has run on it.
-
-The page is the one `theme.renderer_html` builds, loading the renderer files
-vendored in the package, and its theme stylesheet the fonts vendored beside them,
-as presentation-mcp's routes serve them. Every request is answered in process and
-anything else is aborted, so the run is offline. A missing Chromium fails the run.
+"""What Prefab's renderer draws in headless Chromium once DFO's hydration script has run on a host's
+tool result. Every request is answered in process and anything else is aborted. A missing
+Chromium fails the run.
 """
 
 from __future__ import annotations
@@ -36,10 +32,8 @@ NO_DATA_NOTICE = "This view could not read its data."
 LOAD_NOTICE = theme._HYDRATION_NOTICE
 DRAW_TIMEOUT_MS = 5_000
 
-# Records what reaches Prefab: each tool result as Prefab receives it, and the
-# id of each message that carries one. It runs after the hydration script's
-# listener and before Prefab's, which registers only once its module script
-# has run.
+# Records each tool result as Prefab receives it. It must run after the hydration script's listener
+# and before Prefab's, which registers once its module script has run.
 PROBE_SCRIPT = """<script>
 window.seen = [];
 window.ids = [];
@@ -54,16 +48,13 @@ window.addEventListener("message", (event) => {
 """
 
 
-# The paths presentation-mcp serves a view's files under, on any host: a saved
-# result names its theme under the public URL it was written behind.
+# On any host: a saved result names its theme under the public URL it was written behind.
 _PREFAB_PATH = re.compile(r"/prefab-(?P<version>[^/]+)/(?P<name>[^/]+)$")
 _FONT_PATH = re.compile(r"/fonts/(?P<name>[^/]+)$")
 _THEME_PATH = re.compile(r"/theme-[0-9a-f]{12}\.css$")
 
 
 def _served_file(url: str) -> tuple[bytes, str] | None:
-    """The body and content type presentation-mcp's routes answer `url` with, or
-    `None` when they answer 404 or the URL is not theirs."""
     path = url.split("?", 1)[0]
     if match := _PREFAB_PATH.search(path):
         body = assets.prefab_file(match["version"], match["name"])
@@ -77,8 +68,6 @@ def _served_file(url: str) -> tuple[bytes, str] | None:
 
 
 def _view_page(*, reread_deadline_ms: int | None = None, public: bool = False) -> str:
-    """The view page, as `/mcp` serves it when `public` is set, the hydration script's
-    re-read deadline shortened when given."""
     config = theme._hydration_config(ORIGIN, public=public)
     if reread_deadline_ms is not None:
         config["rereadDeadlineMs"] = reread_deadline_ms
@@ -97,19 +86,16 @@ def browser() -> Iterator[Browser]:
 
 @pytest.fixture(scope="module")
 def described() -> dict[str, Any]:
-    """A saved `describe_component` result for a two-series line chart."""
     return json.loads((FIXTURES / "describe_component_result.json").read_text())
 
 
 @pytest.fixture
 def console() -> dict[Page, list[str]]:
-    """Console messages by page, filled by `open_view`."""
     return {}
 
 
 @pytest.fixture
 def aborted() -> list[str]:
-    """The URLs of requests `open_view` answered with no file."""
     return []
 
 
@@ -117,10 +103,6 @@ def aborted() -> list[str]:
 def open_view(
     browser: Browser, console: dict[Page, list[str]], aborted: list[str]
 ) -> Iterator[Callable[..., Page]]:
-    """Opens the host page on a case and returns it, the view loading in its frame.
-
-    Every console message the page or its frame logs lands in `console[page]`.
-    """
     host_page = (FIXTURES / "view_host.html").read_text()
     contexts = []
 
@@ -137,9 +119,6 @@ def open_view(
         reread_deadline_ms: int | None = None,
         public: bool = False,
     ) -> Page:
-        """`tool_call_results` gives a result per tool name, `tool_call_replies`
-        the JSON-RPC response's `result` or `error` members instead. `public` serves
-        the page `/mcp` serves."""
         view_page = _view_page(reread_deadline_ms=reread_deadline_ms, public=public)
         pages = {f"{ORIGIN}/host.html": host_page, f"{ORIGIN}/view.html": view_page}
 
@@ -215,9 +194,7 @@ def test_a_result_sent_per_the_spec_draws_the_chart_with_its_data(
 def test_the_chart_draws_from_the_vendored_files_in_the_theme_fonts(
     open_view: Callable[..., Page], described: dict[str, Any], aborted: list[str]
 ) -> None:
-    """The page loads Prefab's renderer and its chart chunk from the vendored files,
-    and the theme's `@font-face` rules load Outfit from beside the stylesheet. The
-    saved result still names Google Fonts, which the CSP now blocks."""
+    """The saved result names Google Fonts, which the CSP blocks."""
     page = open_view(result=described)
 
     _expect_chart_drawn(page)
@@ -241,8 +218,7 @@ def test_the_chart_draws_from_the_vendored_files_in_the_theme_fonts(
 def test_a_result_with_its_shell_in_meta_alone_draws_the_chart_without_a_re_read(
     open_view: Callable[..., Page], described: dict[str, Any], tool_name: str
 ) -> None:
-    """presentation-mcp sends no `structuredContent`; the shell rides in `_meta`, and
-    the view lifts it into place before Prefab sees the result."""
+    """The view lifts the shell into place before Prefab sees the result."""
     result = {
         **_without_view(described),
         "_meta": {**described["_meta"], VIEW_SHELL_META_KEY: described["structuredContent"]},
@@ -307,17 +283,18 @@ def test_nulls_inside_structured_content_and_meta_reach_prefab_untouched(
 
 
 def _without_view(result: dict[str, Any]) -> dict[str, Any]:
-    """`result` as claude.ai delivers it under anthropics/claude-ai-mcp#1158:
-    no `structuredContent`, and no `_meta` either."""
+    """`result` as claude.ai delivers it under anthropics/claude-ai-mcp#1158: no `structuredContent`
+    and no `_meta`.
+    """
     return {
         key: value for key, value in result.items() if key not in {"structuredContent", "_meta"}
     }
 
 
 def _created(described: dict[str, Any], *, revision: int) -> dict[str, Any]:
-    """A write_component create's result for the described chart at `revision`, as
-    claude.ai delivers it under anthropics/claude-ai-mcp#1158: the lead alone, naming
-    the revision written, with no `structuredContent` and no `_meta`."""
+    """A create's result as claude.ai delivers it under anthropics/claude-ai-mcp#1158: the lead
+    alone, naming the revision written.
+    """
     (lead,) = described["content"]
     stated = component_pin(component_id=COMPONENT_ID, revision=1)
     assert stated in lead["text"]
@@ -326,7 +303,6 @@ def _created(described: dict[str, Any], *, revision: int) -> dict[str, Any]:
 
 
 def _rereads(page: Page) -> list[dict[str, Any]]:
-    """The `tools/call` requests the view sent its host."""
     return [
         message for message in page.evaluate("window.up") if message.get("method") == "tools/call"
     ]
@@ -374,7 +350,6 @@ def test_a_result_without_its_view_is_read_again_through_the_host_and_drawn(
         "name": "describe_component",
         "arguments": {**pin, "include_projection": "none"},
     }
-    # Prefab sees the re-read result alone.
     (seen,) = _results_prefab_saw(page)
     assert seen["structuredContent"]["view"] == described["structuredContent"]["view"]
     frame = page.frame(url=f"{ORIGIN}/view.html")
@@ -394,9 +369,7 @@ def test_the_view_reads_the_pin_the_lead_writes_from_the_text_alone(
     component_id: str,
     revision: int,
 ) -> None:
-    """The lead `text_projection` writes, with its pin from `component_pin`, is the
-    only thing a result carries on claude.ai under anthropics/claude-ai-mcp#1158, and
-    the view re-reads the revision it names."""
+    """The pin is all a result has on claude.ai under anthropics/claude-ai-mcp#1158."""
     envelope = {**resolved_revision("line_chart"), "component_id": component_id}
     lead = text_projection({**envelope, "revision": revision}).split("\n", 1)[0]
     assert component_pin(component_id=component_id, revision=revision) in lead
@@ -510,8 +483,7 @@ def test_a_re_read_reply_with_a_null_error_beside_its_result_draws_the_chart(
 def test_a_re_read_overtaken_by_a_good_result_leaves_that_result_drawn(
     open_view: Callable[..., Page], described: dict[str, Any]
 ) -> None:
-    # The host answers the re-read with a full result of its own and never
-    # replies to the request, so the re-read's deadline passes after it.
+    # The host sends a full result and never replies to the re-read, whose deadline passes after it.
     deadline_ms = 300
     page = open_view(
         result=_without_view(described),
@@ -529,8 +501,9 @@ def test_a_re_read_overtaken_by_a_good_result_leaves_that_result_drawn(
 def test_a_re_read_through_mcp_draws_the_shell_its_reply_carries_in_meta(
     open_view: Callable[..., Page], described: dict[str, Any], shell: bool
 ) -> None:
-    """`/mcp` re-reads a component through `describe`, which declares no view, so its
-    reply carries the shell in `_meta` alone; a reply with none draws the notice."""
+    """`/mcp` re-reads through `describe`, which declares no view. A reply with no shell draws the
+    notice.
+    """
     reply = {**_without_view(described), "_meta": dict(described["_meta"])}
     if shell:
         reply["_meta"][VIEW_SHELL_META_KEY] = described["structuredContent"]

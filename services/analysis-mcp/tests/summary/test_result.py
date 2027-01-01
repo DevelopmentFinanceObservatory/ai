@@ -1,5 +1,3 @@
-"""`result.VerbResult` and the version map."""
-
 from __future__ import annotations
 
 from analysis_mcp.opspec.types import Verb

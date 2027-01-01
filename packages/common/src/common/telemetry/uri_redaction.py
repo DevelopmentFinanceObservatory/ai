@@ -86,13 +86,12 @@ _ENCODED_HTTP_URL = re.compile(
     + _HTTP_PATH_AND_QUERY,
     re.IGNORECASE,
 )
-# Starts at the separator and needs an `@` before the authority ends, so the text
-# before `://` is left alone, a failed try consumes nothing, and the scan stays linear.
+# Starts at the separator and needs an `@` before the authority ends, so the text before `://` is
+# left alone, a failed try consumes nothing, and the scan stays linear.
 _USERINFO_URI = re.compile(
     _SEPARATOR + r"(?P<authority>[^\s'\"\\)\]>/?#@]*@[^\s'\"\\)\]>/?#]*)" + _REST
 )
-# The punctuation that can close the text around a URL: a Markdown link, a
-# bracketed list, an angle-bracketed URI, a quoted string or a sentence.
+# The punctuation that can close the text around a URL.
 _URL_CLOSING = ")]>'.,;"
 _USERINFO_END = re.compile(r"@|%40")
 _AUTHORITY_END = re.compile(r"[/?#]")
@@ -101,10 +100,8 @@ _AUTHORITY_END = re.compile(r"[/?#]")
 def loggable_uri(uri: str) -> str:
     """`uri` whole for a `ui://` view, and its scheme and host alone otherwise.
 
-    Splits the string itself, so a malformed URI raises nothing, and one with
-    no `://` comes back as an empty string. The host ends at the first `/`, `?`
-    or `#`, so a query or fragment is dropped even with no path. Userinfo before
-    the host is dropped.
+    It splits the string itself, so a malformed URI raises nothing, and one with no `://` gives an
+    empty string.
     """
     scheme, separator, rest = uri.partition("://")
     if not separator:
@@ -126,17 +123,15 @@ def redact_uris(text: str) -> str:
 
 
 def _to_host(match: re.Match[str]) -> str:
-    """The match cut to the text before its authority (scheme, if the pattern
-    has one, and separator) and its host."""
     uri = match.group()
     head = uri[: match.start("authority") - match.start()]
     return head + _USERINFO_END.split(match["authority"])[-1]
 
 
 def _to_path(match: re.Match[str]) -> str:
-    """The `http` or `https` URL cut to its scheme and host if it has userinfo,
-    and otherwise with its query and fragment dropped. Of the text dropped, only
-    the run of closing punctuation that ends it stays."""
+    """Cut to the scheme and host if the URL has userinfo, and otherwise drop its query and
+    fragment. The run of closing punctuation that ends the dropped text stays.
+    """
     uri = match.group()
     start = match.start()
     if _USERINFO_END.search(match["authority"]):
@@ -152,10 +147,10 @@ def _to_path(match: re.Match[str]) -> str:
 
 
 class UriRedactingExporter(SpanExporter):
-    """Hands `exporter` each span with every credential URI in its name, status
-    description, attributes and event attributes cut by `redact_uris`. It redacts at
-    export because fastmcp adds a read's URI to its request span after the span starts,
-    which `on_start` never sees, and an ended span is read-only."""
+    """Hands `exporter` each span with its credential URIs cut by `redact_uris`. It redacts at
+    export because fastmcp adds a read's URI to its request span after the span starts, which
+    `on_start` never sees, and an ended span is read-only.
+    """
 
     def __init__(self, exporter: SpanExporter) -> None:
         self._exporter = exporter

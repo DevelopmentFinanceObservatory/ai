@@ -1,22 +1,4 @@
-"""The minimal planner's requests on the wire, pinned (`harness.agents.host.adapter`).
-
-Each scenario runs a Studio planner entry over a recorded planner-entry task with the
-model scripted, and keeps every request the planner's client was sent, after
-`harness.agents.models.gemini_wire.GeminiStream` put it in its one form: the model, the contents
-and the config. `fixtures/agents/minimal_planner_wire.json` holds each scenario's requests;
-a run that sends other bytes fails, and `MINIMAL_WIRE_RECORD=1` writes the file from
-the run instead. A call of a tool the planner does not declare is answered with an
-`unknown_tool` problem (`undeclared-tool`).
-
-Two things are left out of the comparison (`_compared`), since the model reads
-neither:
-
-- the HTTP headers Pydantic AI sets on every request (`User-Agent`, `Content-Type`);
-- the placeholder thought signature Pydantic AI gives a replayed function call that
-  arrived with none, the first of its response (`_PLACEHOLDER_SIGNATURE`). Gemini
-  signs the first call of every response and refuses a request replaying one
-  unsigned, so only a scripted call arrives without one.
-"""
+"""`MINIMAL_WIRE_RECORD=1` rewrites `fixtures/agents/minimal_planner_wire.json`."""
 
 from __future__ import annotations
 
@@ -41,7 +23,7 @@ from ...support.agents.minimal_planner import (
 from ...support.agents.planner_entry import MALAWI, MALAWI_PROGRAM
 
 FIXTURE = Path(__file__).resolve().parents[2] / "fixtures" / "agents" / "minimal_planner_wire.json"
-# Pydantic AI's stand-in signature, base64 as the request's JSON holds it.
+# Pydantic AI gives this to a replayed function call that arrived unsigned.
 _PLACEHOLDER_SIGNATURE = base64.b64encode(b"skip_thought_signature_validator").decode()
 RECORD = os.environ.get("MINIMAL_WIRE_RECORD") == "1"
 
@@ -57,8 +39,6 @@ def _thought(text: str, signature: bytes | None) -> types.Part:
     return types.Part(text=text, thought=True, thought_signature=signature)
 
 
-# Each scenario: the model's responses in order, each as its parts, and the answer the
-# turn resumes on once it pauses on an ask, if it does.
 SCENARIOS: dict[str, tuple[list[list[types.Part]], dict[str, Any] | None]] = {
     "first-draft": ([[_call("plan", MALAWI_PROGRAM)]], None),
     "problems-then-plan": (
@@ -99,9 +79,6 @@ SCENARIOS: dict[str, tuple[list[list[types.Part]], dict[str, Any] | None]] = {
 
 
 class _PartsModel(validate.ScriptedModel):
-    """`validate.ScriptedModel` answering each request with the given parts, in one
-    chunk carrying the scripted usage."""
-
     def __init__(self, responses: Sequence[Sequence[types.Part]]) -> None:
         super().__init__([])
         self.responses = [list(parts) for parts in responses]
@@ -132,7 +109,7 @@ def _wire(request: Any) -> dict[str, Any]:
 
 
 def _compared(request: dict[str, Any]) -> dict[str, Any]:
-    """`request` less what the model does not read (the module docstring)."""
+    """The HTTP headers and the placeholder signature are left out, since the model reads neither."""
     request["config"].get("http_options", {}).pop("headers", None)
     for content in request["contents"]:
         for part in content.get("parts") or ():

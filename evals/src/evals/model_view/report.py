@@ -1,5 +1,4 @@
-"""A capture written out: `run.json`, a transcript per journey, `index.md`; and the
-diff of two captures."""
+"""A capture written out as files, and the diff of two captures."""
 
 from __future__ import annotations
 
@@ -20,8 +19,7 @@ type Key = tuple[str, str, str]
 
 
 def write(capture: Capture, out: Path) -> None:
-    """Write `capture` to `out`: `run.json`, `<journey>.md` per journey, `index.md`.
-    No file keeps a chart write token; `Placeholders.redact` masks it in `run.json`."""
+    """No file keeps a chart write token."""
     out.mkdir(parents=True, exist_ok=True)
     placeholders = Placeholders()
     views = normalised_views(capture.calls, placeholders)
@@ -38,7 +36,6 @@ def write(capture: Capture, out: Path) -> None:
 def normalised_views(
     calls: Sequence[Call], placeholders: Placeholders
 ) -> dict[Key, dict[str, str]]:
-    """Each call's model view per host, normalised with the capture's one numbering."""
     return {
         (call.journey, call.step, call.profile): {
             rule.host: model_view(call, rule, placeholders=placeholders) for rule in HOST_RULES
@@ -53,7 +50,6 @@ def transcript(
     views: dict[Key, dict[str, str]],
     placeholders: Placeholders,
 ) -> str:
-    """The journey's calls as each host's model reads them, normalised."""
     lines = [f"# {journey}", ""]
     for call in calls:
         lines += [
@@ -91,7 +87,6 @@ def transcript(
 
 
 def index(capture: Capture, views: dict[Key, dict[str, str]], placeholders: Placeholders) -> str:
-    """The run's per-call size table, the id-in-text check, failures and host rules."""
     hosts = [rule.host for rule in HOST_RULES]
     lines = [
         f"# Model view capture {capture.run}",
@@ -160,8 +155,6 @@ def index(capture: Capture, views: dict[Key, dict[str, str]], placeholders: Plac
 
 
 def diff(before: Path, after: Path) -> str:
-    """Markdown comparing two captures' `run.json`: per journey and step, the size
-    deltas and a unified diff of the normalised model views."""
     old, new = _load(before), _load(after)
     lines = [f"# Model view diff: {before.name} -> {after.name}", ""]
     for key in list(dict.fromkeys([*old, *new])):

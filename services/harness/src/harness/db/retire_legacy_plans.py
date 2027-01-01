@@ -1,110 +1,13 @@
-"""Retires the stored plans and run submissions this release refuses in earlier releases' forms.
+"""Retires stored plans and run submissions this release refuses, writing each as the null form the
+app reads as no plan.
 
-`python -m harness.db.retire_legacy_plans [--count | --apply] [--expect CAUSE=N ...] [--time-limit SECONDS] [--conversation PK ...]`
-finds each conversation `harness.db.plan_rewrite` leaves over, and writes each of its legacy values
-as the null form the app already reads as no plan:
+A value is retired only when every refusal `plan_rewrite.analyse` gives its conversation is a
+declared `Cause` and the value has that cause's shape. The live models refuse each of these forms,
+so the set can only shrink.
 
-- a `run_plans` row is deleted. `RunLedger.plan` reads a missing row as
-  `stored_run_plan` reads an unreadable one, as no plan;
-- a `runs.submission` is set to NULL. `harness.pipeline.execution.entry.load_submission` refuses a
-  missing submission as it refuses an unreadable one, so a run left unfinished
-  is recorded failed, and `plan_rewrite` verifies the run by its key alone;
-- a plan in a turn's state (`turn_cursors.state`, under `"plan"` or
-  `harness.plan.state.plan_slots.PLAN_STATE_KEY`) is set to null, as
-  `harness.turn.slots.searches.readable_plan` and
-  `harness.plan.state.plan_slots.clear_plan` leave the
-  slot;
-- the `node_input` of a closed turn (`done`, `failed`, `cancelled` or
-  `abandoned`) is set to NULL when every plan it holds, at any depth, is
-  retired, such as a plan card or `approve`'s input to `amend` with the plan
-  under `"plan"`. Closing a turn clears its pause and keeps its `node_input`, and the
-  turn store resumes only a running or paused turn, so nothing reads it again.
-
-Turn and approval records, components, transcripts and run records stay as they
-are, so the conversation's history survives. Nothing else is written.
-
-A value is retired only when every refusal `plan_rewrite.analyse` gives its
-conversation is one of the declared causes (`Cause`), each matched by the
-refusal's code and field path and by a check on the stored value's shape:
-
-- `bound_refs_map`: a workflow source's `bound_refs` stored as a map from entity
-  text to refs (`validation.tuple_type` at `workflow.sources[i].bound_refs`);
-- `sector_whole`: a requirement that is the whole of another over the sector
-  (`validation.literal_error` at `...requirements[i].whole_of.axis`, the axis
-  `"sector"`);
-- `rolling_past_data`: a plan with a rolling period whose newest year the
-  rolling checks refuse (`validation.value_error` raised as `RollingPlanError`);
-- `drift`: a plan the live model reads but hashes to another revision
-  (`model_drift` on `plan_revision`).
-
-The live models refuse each of these forms, so no current writer stores one,
-and the set this job selects can only shrink.
-
-A conversation is left byte-equal, and the run exits 1, when it holds a refusal
-off that list (`off_list`), a value whose shape does not match its cause
-(`unshaped`), a legacy plan in a card a turn still holds (the `pause_payload`
-or the `node_input` of a running or paused turn, `in_card`, each copy named by
-its column and its turn's status), or a turn state that
-does not round-trip through its writer's encoder (`not_round_trip`). Before
-writing, the rows the retire leaves are analysed again with `plan_rewrite`,
-under its current targets and under a target that moves every plan's revision
-(`_PROBE`). A conversation either analysis refuses is `left_over`.
-
-Each conversation is read, locked and checked as `plan_rewrite` does: its row
-`FOR UPDATE NOWAIT`, a live lease `busy`, the migrations' advisory lock taken in
-each transaction, and this module sharing `plan_rewrite`'s session lock, so the
-two never run together.
-
-Modes: `--count` reads each conversation in its own read-only transaction and
-reports what would be retired. The default dry run and `--apply` first do the
-same. When that survey leaves any conversation, busy or refused, they stop
-there and write nothing; `--conversation`, repeatable, scopes a run to the
-conversations it names, so a run naming the survey's candidates retires them
-past a conversation left. Otherwise they retire every selected conversation in
-one transaction, read and checked again under its lock, and roll it back, or
-under `--apply` commit it. `--expect CAUSE=N`, repeatable, states how many of
-the conversations the run retires hold each cause, a cause left out stating 0.
-Any difference ends the run with exit 1, and an apply commits nothing.
-`--apply` requires it.
-
-That transaction holds each selected conversation's row lock and the
-migrations' advisory lock until it ends, so a turn on one of those
-conversations, or a starting instance's migration, waits for it. It is bounded:
-a lock not granted within 2 seconds, a statement running past 10, or the whole
-retire running past `--time-limit` (60 seconds by default, `timed_out`) rolls
-it back. Run the job outside a deploy.
-
-An apply records each conversation it wrote in `plan_rewrite_conversations`
-under its `rewrite_id`, with targets `retire_legacy_plans`, and the
-before-image of every row it changes or deletes in `plan_rewrite_backup`, the
-conversation's row and each bumped cursor's included. `plan_rewrite --drop-backup`
-drops both. The job has no restore.
-
-Output: a start line naming the mode and the `rewrite_id`, one JSON line per
-conversation it retires or refuses, naming its row id, the rows retired by cause
-and by column, and up to 20 refusal details, and one summary line, which lists
-the conversations the run would retire (`candidates`) and each one left
-(`blocking`) with its reason and whether a turn of it is paused (`null` for one
-not read). `--count` prints no conversation's line, and its summary gives numbers
-of conversations in place of row ids: `retiring` with no `candidates`, `remainder`
-by reason, and `blocking` by reason and `paused`. No mode prints a public id
-(`conversations.conversation_id`), which opens a guest's conversation. `--count
---ids-to PATH` writes the lines, each with its `conversation_id`, to a new local
-file or a new `gs://` object, as `harness.db.plan_rewrite` does. A database error leaves its conversation as
-`error`, and one that ends the connection leaves every conversation not yet
-read as `error` too. With `--expect`, `mismatch` names each cause whose count
-differs, with both counts. Exit status: 0 when every selected conversation is retired, or would be.
-1 when the database refused or a conversation is left for any reason but
-`busy`: refused, gone, holding nothing left to retire under the lock
-(`changed`), an exception before the commit (`error`), `timed_out`, a commit
-the server refused (`error`), or a commit whose outcome is unknown
-(`commit_unknown`), which is settled by a `plan_rewrite_conversations` row for
-the run's `rewrite_id`. 1 also when the counts differ from `--expect`. 3 when
-only `busy` conversations are left, so the runbook runs it again. Anything left
-writes nothing. A failed unlock after the run is logged and does not change its
-status. 2 on a usage error or with no or an invalid database configuration.
-
-The job is deleted once prod is retired.
+If any selected conversation cannot be retired, nothing is written. The transaction blocks turns and
+starting migrations, so run the job outside a deploy. It has no restore. The report has no public
+id, which opens a guest's conversation. The job is deleted once prod is retired.
 """
 
 from __future__ import annotations
@@ -154,12 +57,8 @@ from harness.plan.state.plan_slots import PLAN_STATE_KEY
 TARGETS_NAME: Final = "retire_legacy_plans"
 _log = logging.getLogger(__name__)
 
-# The bounds on the one transaction that retires every selected conversation.
-# It holds each one's row lock and the migrations' advisory lock until it ends,
-# so a lease claim on one of them, or a starting instance's migration, waits.
-# A lock not granted within `_LOCK_TIMEOUT_S`, a statement running past
-# `_STATEMENT_TIMEOUT_S`, or the whole retire running past `time_limit`
-# (`_TIME_LIMIT_S` by default) rolls it back.
+# Bounds on the one transaction that retires every selected conversation. Until it ends, a lease
+# claim on one of them, or a starting instance's migration, waits for its locks.
 _LOCK_TIMEOUT_S: Final = 2.0
 _STATEMENT_TIMEOUT_S: Final = 10.0
 _TIME_LIMIT_S: Final = 60.0
@@ -190,16 +89,12 @@ class Left(StrEnum):
     COMMIT_UNKNOWN = "commit_unknown"
 
 
-# --- the declared causes -----------------------------------------------------------
-
-
 def _members(value: Json, key: str) -> list[Json]:
     held = value.get(key)
     return [member for member in held if isinstance(member, dict)] if isinstance(held, list) else []
 
 
 def _requirements(value: Json) -> list[Json]:
-    """A plan's evidence requirements, or a submission's requirements."""
     return _members(value, "evidence_requirements") + _members(value, "requirements")
 
 
@@ -217,8 +112,6 @@ def _sector_whole(value: Json) -> bool:
 
 
 def _rolls(value: Json) -> bool:
-    """Whether a requirement states a period that follows the newest data: a
-    growth or rank window's `rolling`, or a filter predicate's."""
     return any(
         isinstance(requirement.get("rolling"), dict)
         or any(isinstance(p.get("rolling"), dict) for p in _members(requirement, "predicates"))
@@ -232,8 +125,6 @@ def _is_plan(value: Json) -> bool:
 
 @dataclass(frozen=True, kw_only=True)
 class _Declared:
-    """A refusal `plan_rewrite` gives a legacy value, and the shape that value has."""
-
     cause: Cause
     reason: Reason
     code: str | None = None
@@ -281,8 +172,7 @@ DECLARED: Final = (
     _Declared(cause=Cause.DRIFT, reason=Reason.MODEL_DRIFT, hash="plan_revision", shaped=_is_plan),
 )
 
-# Where a retired value may sit: the table and column of its refusal. A card in
-# `node_input` is retired only on a closed turn (`_CLOSED`).
+# Where a retired value may sit. A card in `node_input` is retired only on a closed turn.
 _PLACES: Final = frozenset(
     {
         ("run_plans", "plan"),
@@ -291,13 +181,10 @@ _PLACES: Final = frozenset(
         ("turn_cursors", "node_input"),
     }
 )
-# The turn state keys a plan is held under.
 _STATE_KEYS: Final = ("plan", PLAN_STATE_KEY)
-# The turn cursor columns a plan card is stored in.
 _CARD_COLUMNS: Final = ("node_input", "pause_payload")
-# The statuses of a turn that is over (`harness.turn.store`). Closing a turn
-# clears its pause and keeps its `node_input`, which no reader of a closed turn
-# runs; the turn store resumes only a running or paused one.
+# Must match the closed statuses of `harness.turn.store`. Closing a turn keeps its `node_input`,
+# which nothing reads again, since only a running or paused turn is resumed.
 _CLOSED: Final = frozenset({"done", "failed", "cancelled", "abandoned"})
 
 
@@ -305,21 +192,17 @@ _DECLARED_BY: Final = {declared.cause: declared for declared in DECLARED}
 
 
 def _matched(detail: Mapping[str, JsonValue]) -> Cause | None:
-    """The declared cause refusal `detail` matches, wherever it was found."""
     return next((declared.cause for declared in DECLARED if declared.matches(detail)), None)
 
 
 def _cause(detail: Mapping[str, JsonValue]) -> Cause | None:
-    """The declared cause of refusal `detail`, `None` when it is off the list or
-    found outside the places a retire writes."""
     if (detail.get("table"), detail.get("column")) not in _PLACES:
         return None
     return _matched(detail)
 
 
 def _probe_plan(plan: Json) -> Json:
-    """`plan` with its question changed, so its revision moves: a trailing `?`
-    dropped, or added."""
+    """`plan` with its question changed, so its revision moves."""
     question = plan.get("question")
     if not isinstance(question, str):
         return plan
@@ -327,12 +210,8 @@ def _probe_plan(plan: Json) -> Json:
     return {**plan, "question": moved}
 
 
-# A target that moves the revision of every plan a conversation holds, which
-# the rows a retire leaves must pass beside the current targets.
+# The rows a retire leaves must also pass a rewrite that moves every plan's revision.
 _PROBE: Final = Targets(name="retire-probe", plan=_probe_plan)
-
-
-# --- choosing what to retire --------------------------------------------------------
 
 
 type _Key = tuple[Any, ...]
@@ -340,13 +219,7 @@ type _Key = tuple[Any, ...]
 
 @dataclass
 class Selection:
-    """What a retire of one conversation writes, and why it would leave it.
-
-    `causes` counts the retired values by cause, `columns` by table and column.
-    `run_plans` holds the key of each `run_plans` row to delete, `submissions`
-    that of each run whose submission is set to NULL, and `cursors` each turn
-    cursor's columns as the retire writes them: its state, and a closed turn's
-    `node_input` set to NULL. `paused` says whether one of its turns is paused."""
+    """What a retire of one conversation writes, and why it would leave it."""
 
     left: Left | None = None
     paused: bool = False
@@ -367,7 +240,6 @@ class Selection:
         return self
 
     def after(self, rows: Sequence[Row]) -> list[Row]:
-        """`rows` as the retire leaves them."""
         after: list[Row] = []
         for row in rows:
             if row.table == "run_plans" and row.key in self.run_plans:
@@ -385,24 +257,21 @@ type _Values = Mapping[tuple[str, _Key, str], JsonValue]
 
 
 def _refusals(value: JsonValue, at: tuple[str, _Key, str]) -> list[dict[str, JsonValue]]:
-    """What `plan_rewrite` refuses the plan `value`, stored at `at`, for."""
     found = Analysis()
     plan_rewrite.map_plans(found, [], {at: value}, CURRENT_TARGETS)
     return found.details
 
 
 def _fingerprint(value: JsonValue) -> str:
-    """A plan as `plan_rewrite` tells plans apart, read from a JSON string when it
-    holds one."""
     return json.dumps(plan_rewrite.json_object(value), sort_keys=True)
 
 
 def _retired(
     value: JsonValue, details: Sequence[Mapping[str, JsonValue]], selection: Selection, column: str
 ) -> bool:
-    """Whether `value`, refused for `details`, is retired: every refusal is on the
-    list and the value has each cause's shape. A refusal off the list or a shape
-    that does not match refuses `selection`."""
+    """Whether every refusal of `value` is on the list and `value` has each cause's shape. Otherwise
+    `selection` is refused.
+    """
     if not details:
         return False
     causes = [_cause(detail) for detail in details]
@@ -420,9 +289,6 @@ def _retired(
 
 
 def select(rows: Sequence[Row], *, principal: str, conversation_id: str) -> Selection:
-    """What a retire of the conversation `rows` hold writes. Pure: it reads only `rows`.
-
-    `principal` and `conversation_id` are the `conversations` row's columns."""
     statuses: dict[_Key, str] = {
         row.key: json.loads(row.whole).get("status") for row in rows if row.table == "turn_cursors"
     }
@@ -470,8 +336,6 @@ def select(rows: Sequence[Row], *, principal: str, conversation_id: str) -> Sele
 def _held_cards(
     values: _Values, statuses: Mapping[_Key, str]
 ) -> list[tuple[_Key, str, plan_rewrite._Found]]:
-    """Each plan a turn still holds in a card: in a pause's payload, or in the
-    `node_input` of a turn not closed, with the cursor's key and the column."""
     return [
         (key, column, held)
         for (table, key, column), value in values.items()
@@ -494,9 +358,9 @@ def _card_detail(key: _Key, column: str, route: str, status: str) -> dict[str, J
 
 
 def _in_open_cards(values: _Values, statuses: Mapping[_Key, str]) -> list[dict[str, JsonValue]]:
-    """A detail for each plan in a card a turn still holds that is refused for a
-    declared cause. Each copy is read on its own, so a card holding a plan read
-    elsewhere first is named too."""
+    """A detail for each refused plan in a card a turn still has. Each copy is read separately, so a
+    card with a plan already read elsewhere is named too.
+    """
     return [
         _card_detail(key, column, held.route, statuses[key])
         for key, column, held in _held_cards(values, statuses)
@@ -513,9 +377,9 @@ def _check_after(
     principal: str,
     conversation_id: str,
 ) -> Selection:
-    """Refuse `selection` when a plan it retires also sits in a card a turn still
-    holds (`in_card`), or when `plan_rewrite` refuses the rows it leaves, under the
-    current targets or `_PROBE` (`left_over`)."""
+    """Refuse `selection` when a plan it retires is also in a card a turn still has, or when
+    `plan_rewrite` refuses the rows it leaves.
+    """
     after = selection.after(rows)
     values: _Values = {
         (row.table, row.key, column): plan_rewrite.loaded(text)
@@ -540,7 +404,6 @@ def _check_after(
 
 
 def _retire_submission(row: Row, values: _Values, selection: Selection) -> None:
-    """Set run `row`'s submission to NULL when it is retired."""
     record = values[("runs", row.key, "record")]
     submission = values[("runs", row.key, "submission")]
     if not isinstance(record, dict) or not isinstance(submission, dict):
@@ -555,8 +418,7 @@ def _retire_submission(row: Row, values: _Values, selection: Selection) -> None:
 
 
 def _retire_state(row: Row, values: _Values, selection: Selection, retired_plans: set[str]) -> None:
-    """Set each retired plan turn cursor `row`'s state holds under `_STATE_KEYS`
-    to null, the state re-encoded as its writer encodes it (`to_json_param`)."""
+    """The state is re-encoded as its writer encodes it."""
     at = ("turn_cursors", row.key, "state")
     state = values[at]
     if not isinstance(state, dict):
@@ -582,9 +444,9 @@ def _retire_state(row: Row, values: _Values, selection: Selection, retired_plans
 def _retire_closed_card(
     row: Row, values: _Values, selection: Selection, retired_plans: set[str]
 ) -> None:
-    """Set closed turn cursor `row`'s `node_input` to NULL when every plan it holds,
-    at any depth, is retired. One the rewrite reads keeps it, and the check
-    after the retire refuses the conversation for the retired plan beside it."""
+    """Set closed turn cursor `row`'s `node_input` to NULL when every plan in it is retired. Beside
+    a readable plan it stays, and the check after the retire refuses the conversation.
+    """
     at = ("turn_cursors", row.key, "node_input")
     plans = [found.plan for found in plan_rewrite.plans(values[at])]
     refusals = [_refusals(plan, at) for plan in plans]
@@ -595,9 +457,6 @@ def _retire_closed_card(
             return
         retired_plans.add(_fingerprint(plan))
     selection.cursors.setdefault(row.key, {})["node_input"] = None
-
-
-# --- the report ----------------------------------------------------------------------
 
 
 _DETAILS_SHOWN: Final = 20
@@ -611,12 +470,11 @@ class Summary:
     conversations: int = 0
     idle: int = 0
     committed: bool = False
-    # The conversations holding each cause, and the values retired by column.
     causes: Counter[str] = field(default_factory=Counter)
     columns: Counter[str] = field(default_factory=Counter)
     retiring: list[int] = field(default_factory=list)
     remainder: dict[str, list[int]] = field(default_factory=lambda: defaultdict(list))
-    # Whether each conversation left has a paused turn; `None` when it was not read.
+    # `None` for a conversation that was not read.
     paused: dict[int, bool | None] = field(default_factory=dict)
 
     def count(self, pk: int, selection: Selection) -> None:
@@ -625,7 +483,6 @@ class Summary:
         self.retiring.append(pk)
 
     def counted(self) -> dict[str, int]:
-        """The conversations holding each cause, every cause named."""
         return {cause.value: self.causes[cause.value] for cause in Cause}
 
     def expect_met(self) -> bool | None:
@@ -634,7 +491,6 @@ class Summary:
         return self.counted() == {cause.value: self.expected.get(cause.value, 0) for cause in Cause}
 
     def mismatch(self) -> dict[str, JsonValue]:
-        """Each cause whose count differs from the one expected, with both counts."""
         if self.expected is None:
             return {}
         return {
@@ -685,9 +541,9 @@ class Summary:
         }
 
     def status(self) -> int:
-        """1 for any conversation left for a reason other than `busy`; else 3
-        while one is busy, since the counts then miss it; else 1 when the counts
-        differ from those expected, and 0 when they match."""
+        """3 while a conversation is busy comes before a count mismatch, since the counts then miss
+        that conversation.
+        """
         if any(left != Left.BUSY for left in self.remainder):
             return 1
         if self.remainder:
@@ -705,8 +561,6 @@ def _line(
     *,
     left: Left | None = None,
 ) -> dict[str, JsonValue]:
-    """A conversation's line: its row id, its outcome, the values retired by
-    cause and by column, and up to `_DETAILS_SHOWN` refusals."""
     line: dict[str, JsonValue] = {
         "event": _CONVERSATION_EVENT,
         "conversation": pk,
@@ -722,9 +576,6 @@ def _line(
             line["details"] = [*selection.details[:_DETAILS_SHOWN]]
             line["details_omitted"] = max(len(selection.details) - _DETAILS_SHOWN, 0)
     return line
-
-
-# --- the run -------------------------------------------------------------------------
 
 
 @dataclass(frozen=True)
@@ -747,14 +598,10 @@ async def run(
     out: TextIO = sys.stdout,
     ids: TextIO | None = None,
 ) -> int:
-    """Run `mode` over `conversations` (every conversation when empty) on `engine`,
-    print its report to `out`, and return the exit status.
-
-    `expect` maps each cause to the number of conversations expected to hold it.
-    `time_sql` is the SQL expression a lease's expiry is compared with.
-    `time_limit` bounds, in seconds, the transaction that retires. The summary
-    line prints however the run ends. `ids` gets the lines `Mode.COUNT` leaves out
-    of `out`, with public ids."""
+    """Run `mode` over `conversations` (every conversation when empty), and return the exit status.
+    `expect` maps each cause to the number of conversations that must have it. `ids` gets the
+    lines `Mode.COUNT` leaves out of `out`, with public ids.
+    """
     if mode is Mode.DROP_BACKUP:
         print("retire_legacy_plans: use plan_rewrite --drop-backup", file=sys.stderr)
         return 2
@@ -798,9 +645,8 @@ async def run(
                     )
                 shared = _Pass(mode, rewrite_id, time_sql, lines, summary)
                 candidates = await _survey(conn, shared, named or [r["id"] for r in records])
-                # Any conversation left in the survey stops the retire: a busy one
-                # was not read, and a refused one holds a form the job does not
-                # declare.
+                # A busy conversation was not read, and a refused one has a form the job does not
+                # declare, so either stops the retire.
                 if (
                     mode is Mode.COUNT
                     or not candidates
@@ -819,8 +665,8 @@ async def run(
                     usable = await _unlock(conn)
             finally:
                 if not usable:
-                    # Closing the connection releases the session lock and
-                    # keeps the pool from handing it on.
+                    # Closing the connection releases the session lock and keeps the pool from
+                    # handing it on.
                     await sa_conn.invalidate()
     except plan_rewrite.DATABASE_ERRORS as exc:
         print(f"retire_legacy_plans: refused: {describe_failure(exc)}", file=sys.stderr)
@@ -831,8 +677,9 @@ async def run(
 
 
 async def _unlock(conn: Any) -> bool:
-    """Release the session lock; `False`, logged, when that fails. Whatever the
-    run wrote is settled by then, so its status stands."""
+    """Release the session lock. A failure is logged and returns `False`, and the run's status
+    stands, since what it wrote is settled.
+    """
     try:
         await conn.execute("SELECT pg_advisory_unlock($1)", plan_rewrite.RUN_LOCK_KEY)
     except Exception as exc:
@@ -851,9 +698,9 @@ class _Read:
 
 
 async def _read(conn: Any, shared: _Pass, pk: int, *, lock: bool) -> _Read | None:
-    """Conversation `pk` read and selected, `None` when it is gone. Raises
-    `plan_rewrite._BusyError` when its lease is live or, with `lock`, its row is
-    locked."""
+    """Conversation `pk` read and selected, `None` when it is gone. Raises `_BusyError` when its
+    lease is live or, with `lock`, its row is locked.
+    """
     row = await plan_rewrite.locked(conn, pk, lock=lock, time_sql=shared.time_sql)
     if row is None:
         return None
@@ -874,12 +721,9 @@ def _left(shared: _Pass, pk: int, left: Left, selection: Selection | None = None
 
 
 async def _survey(conn: Any, shared: _Pass, pks: Sequence[int]) -> list[tuple[int, Selection]]:
-    """Read each of `pks` in its own read-only transaction, report each one left,
-    and return each one with a value to retire, counting its causes.
-
-    A database error leaves its conversation as `error` and the survey goes on.
-    One that leaves `conn` unusable also leaves every conversation not yet read
-    as `error`, and is raised."""
+    """Read each of `pks` in a read-only transaction and return those with a value to retire. A
+    database error is its conversation's, but one that leaves `conn` unusable is raised.
+    """
     summary = shared.summary
     candidates: list[tuple[int, Selection]] = []
     for index, pk in enumerate(pks):
@@ -912,16 +756,10 @@ async def _survey(conn: Any, shared: _Pass, pks: Sequence[int]) -> list[tuple[in
 
 
 async def _retire_all(conn: Any, shared: _Pass, pks: Sequence[int], *, time_limit: float) -> bool:
-    """Retire each of `pks` in one transaction, each read and selected again under
-    its lock, and commit under `Mode.APPLY` only when each one is retired and the
-    counts are those `expect` states. Returns whether `conn` is still usable.
-
-    Anything that stops the retire before the commit is sent rolls it all back:
-    a conversation busy, gone, refused or with nothing left to retire
-    (`changed`), an exception (`error`, against the conversation being read),
-    or the `time_limit` passing (`timed_out`). A commit the server refuses on a
-    live connection did not land (`error`); any other failed commit may have
-    (`commit_unknown`)."""
+    """Retire each of `pks` in one transaction, selected again under its lock, and return whether
+    `conn` is still usable. A commit the server refuses on a live connection did not land
+    (`error`), while any other failed commit may have (`commit_unknown`).
+    """
     summary = shared.summary
     summary.causes, summary.columns, summary.retiring = Counter(), Counter(), []
     written: list[tuple[int, Selection]] = []
@@ -969,9 +807,8 @@ async def _retire_all(conn: Any, shared: _Pass, pks: Sequence[int], *, time_limi
         await transaction.commit()
     except Exception as exc:
         if isinstance(exc, asyncpg.PostgresError) and not plan_rewrite.lost(conn, exc):
-            # The server ended the transaction when it refused the COMMIT, and
-            # asyncpg refuses a rollback after a failed commit. Closing the
-            # connection releases the session lock.
+            # asyncpg refuses a rollback after a failed commit, so closing the connection is what
+            # releases the session lock.
             _left_after(shared, written[0][0], Left.ERROR, exc)
             _report_written(shared, written)
             return False
@@ -1001,8 +838,6 @@ def _left_after(shared: _Pass, pk: int, left: Left, exc: BaseException) -> None:
 async def _rolled_back(
     transaction: Any, written: Sequence[tuple[int, Selection]], shared: _Pass
 ) -> bool:
-    """Roll the retire back and report what it would have written; `False` when
-    the rollback fails, so the connection is not used again."""
     try:
         await transaction.rollback()
     except Exception as exc:
@@ -1020,11 +855,9 @@ def _report_written(shared: _Pass, written: Sequence[tuple[int, Selection]]) -> 
 
 
 async def _write(conn: Any, shared: _Pass, pk: int, read: _Read) -> None:
-    """Write `read`'s retire of conversation `pk`: its record in
-    `plan_rewrite_conversations`, the before-image of every row it changes or
-    deletes, the conversation's included, then the rows. Bumps the version of
-    the conversation and of each cursor whose state changes, and clears a lapsed
-    lease, so a stalled holder's renewal and fenced writes fail."""
+    """Write the record and before-images, then the rows. Bumping the versions and clearing a lapsed
+    lease makes a stalled holder's renewal and fenced writes fail.
+    """
     selection = read.selection
     await plan_rewrite.ensure_tables(conn)
     await plan_rewrite.record(
@@ -1086,9 +919,6 @@ async def _write(conn: Any, shared: _Pass, pk: int, read: _Read) -> None:
     await conn.execute("SET CONSTRAINTS ALL IMMEDIATE")
 
 
-# --- the command line ----------------------------------------------------------------
-
-
 def _expected(text: str) -> tuple[str, int]:
     cause, _, count = text.partition("=")
     if cause not in {c.value for c in Cause} or not count.isdigit():
@@ -1137,7 +967,6 @@ def _arguments(argv: Sequence[str] | None) -> argparse.Namespace:
 
 @job("retire_legacy_plans")
 def main(argv: Sequence[str] | None = None) -> int:
-    """Run the chosen mode and print its report. Returns the exit status."""
     arguments = _arguments(argv)
     mode = Mode.COUNT if arguments.count else Mode.APPLY if arguments.apply else Mode.DRY_RUN
     expect = dict(arguments.expect) if arguments.expect is not None else None

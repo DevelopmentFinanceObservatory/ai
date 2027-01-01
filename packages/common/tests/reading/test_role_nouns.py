@@ -1,5 +1,3 @@
-"""`common.reading.role_nouns`."""
-
 from __future__ import annotations
 
 import pytest

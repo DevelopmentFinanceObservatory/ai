@@ -1,5 +1,3 @@
-"""The planner's session-state writers that set one entry of a stored mapping."""
-
 from __future__ import annotations
 
 import datetime as dt

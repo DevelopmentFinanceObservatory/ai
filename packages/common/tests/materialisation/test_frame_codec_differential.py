@@ -1,16 +1,4 @@
-"""Record-and-replay for the Parquet frame codec: every frame in
-`fixtures/frame_codec_differential.jsonl` goes through
-`frame_to_parquet_bytes` then `frame_from_verified_parquet_bytes`, and the
-decoded frame's `frame_sha256` must equal the recorded one.
-
-The fixture pins the decoded frame, not the Parquet bytes, so a new on-disk
-layout passes as long as it round-trips every frame to the same bytes.
-
-Cases are seeded (`_SEED`) and cover roleless and multi-role frames, string,
-converted (`UnitRequest`) and absent units in one column, facets, non-ASCII
-refs, extreme doubles and an empty frame. Record the fixture again with
-`uv run --package common python packages/common/tests/materialisation/test_frame_codec_differential.py`.
-"""
+"""The fixture pins the decoded frame, so a new on-disk layout passes when every frame round-trips."""
 
 from __future__ import annotations
 
@@ -94,7 +82,6 @@ def _random_frame(rng: random.Random, *, roles: tuple[str, ...], row_count: int)
 
 
 def generate_cases() -> list[dict[str, Any]]:
-    """The seeded input frames, in canonical JSON form."""
     rng = random.Random(_SEED)
     frames = [
         Frame.build(role_keys=["donor"], rows=[]),
@@ -122,8 +109,9 @@ def _roundtrip_sha256(frame: Frame) -> str:
 
 
 def _load() -> list[dict[str, Any]]:
-    """The recorded cases; empty before the first recording, which
-    `test_generator_reproduces_fixture_inputs` then fails on."""
+    """Empty before the first recording, which `test_generator_reproduces_fixture_inputs` then fails
+    on.
+    """
     if not _FIXTURE_PATH.exists():
         return []
     return [json.loads(line) for line in _FIXTURE_PATH.read_text().splitlines() if line]

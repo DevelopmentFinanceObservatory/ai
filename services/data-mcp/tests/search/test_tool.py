@@ -30,7 +30,6 @@ CARRIED_SECTOR = {
     "origin": {"kind": "choice", "choice_id": "spec_6176d83382fca6c596e00cb242a06803:sector"},
 }
 
-# A one-part answer of route 4, as dfo-apis serves it.
 _ANSWER = {
     "release": "8a40550636415936e5f8fa142a210a3c56c2eec6893ecb5cc96e60614b1fe43b",
     "question": "aid",
@@ -49,7 +48,6 @@ _ANSWER = {
 
 
 async def _search_with_meta(meta: dict[str, object]) -> tuple[CallToolResult, list[dict[str, Any]]]:
-    """`search` for "aid" with `meta`, and each body route 4 was posted."""
     sent: list[dict[str, Any]] = []
 
     def handler(request: httpx2.Request) -> httpx2.Response:
@@ -129,8 +127,6 @@ async def test_the_context_in_meta_reaches_search_unless_the_setting_is_off(
     setting: str | None,
     enabled: bool,
 ) -> None:
-    """Unset, the setting posts the context. Off, it drops the context, logs that at
-    debug and marks it on the call's span."""
     if setting is None:
         monkeypatch.delenv("SEARCH_SENDS_CONVERSATION_CONTEXT", raising=False)
     else:
@@ -187,7 +183,6 @@ async def test_a_context_of_the_wrong_shape_is_refused_before_search_is_called(
 async def test_a_context_of_the_wrong_shape_is_dropped_unread_when_the_setting_is_off(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """With the setting off no context reaches Search, so its shape refuses nothing."""
     monkeypatch.setenv("SEARCH_SENDS_CONVERSATION_CONTEXT", "false")
 
     result, sent = await _search_with_meta({SEARCH_CONTEXT_META_KEY: {"message": "now Ghana"}})

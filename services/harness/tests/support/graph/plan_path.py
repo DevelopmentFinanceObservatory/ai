@@ -1,5 +1,3 @@
-"""Scripted planner and data-surface stand-ins for the plan-path tests."""
-
 from __future__ import annotations
 
 from typing import Any
@@ -12,14 +10,10 @@ from harness.plan.model.requirements import AskAnswer, Decline, UnsupportedOpera
 from harness.plan.state.plan_slots import ASKS_SLOT
 from testkit.harness.scripted import ScriptedPlannerModel, ScriptedSurface
 
-# The spec_id `testkit.harness.scripted_plan.scripted_plan` retrieves when no search pinned one.
 SCRIPTED_SPEC = "spec_" + "f" * 32
 
 
 class AskingPlanner(ScriptedPlannerModel):
-    """`ScriptedPlannerModel` whose plan answers the brief's first ask with
-    its final step and declines every other ask as `unsupported_ask`."""
-
     async def __call__(self, **kwargs: Any) -> dict[str, Any]:
         plan = Plan.model_validate((await super().__call__(**kwargs))["plan"])
         asks = ASKS_SLOT.read(kwargs["ctx"].state)
@@ -39,15 +33,14 @@ class AskingPlanner(ScriptedPlannerModel):
 
 
 async def describes(*, tool: str, args: dict[str, Any], on_progress: Any = None) -> Any:
-    """An executor describing every frame."""
     assert tool == "describe_frame", tool
     return {"outcome": "ok", "view": {"dimensions": [{"name": "observationAbout"}]}}
 
 
 class RefusingGetDataSurface(ScriptedSurface):
-    """`ScriptedSurface` whose `get_data` answers the refusal `code` names, with
-    the retry mode data-mcp gives it, or `do_not_retry` for a code data-mcp
-    does not answer."""
+    """`ScriptedSurface` whose `get_data` refuses with `code`, in data-mcp's retry mode, or
+    `do_not_retry` for a code data-mcp does not answer.
+    """
 
     def __init__(self, code: str, fix: dict[str, Any] | None = None) -> None:
         super().__init__()

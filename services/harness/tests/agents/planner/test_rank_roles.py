@@ -1,14 +1,5 @@
-"""A rank stating no reduction over a frame of several roles reads one value per entity only where each other role is one party.
-
-"The top ten recipients of IDA's disbursements in 2022" retrieves IDA as the
-donor beside every recipient. Each recipient holds one row in 2022, so the
-rank needs no reduction. `harness.plan.model.requirements._rank_reduction_reason` admits the
-rank where every role but its axis names one entity (`RoleDimension.single`),
-and `propose_plan` reads the pinned source to check that the name binds one
-party alone and that no other axis is open
-(`harness.agents.planner.submit.pins._rank_roles_expand`). Each pin is the dataset the
-route 4 part recorded for one of the planner entry eval's tasks settles on, with its route 6
-definition.
+"""A rank with no reduction over several roles reads one value per entity only where each other role
+is one party. The source is read too, since one name can bind several.
 """
 
 from __future__ import annotations
@@ -53,9 +44,6 @@ POPULATION = Decision(
 
 
 def _pin(task: str) -> PinSource:
-    """The pin source of the dataset the one `definite` route 4 part the task's recorded
-    search holds settles on, as a planner entry over the replayed search admits it
-    (`pin_sources`): the part's block with its route 6 definition."""
     (held,) = (one for one in load_tasks() if one.id == task)
     recording = load_recording(held.id)
     state = asyncio.run(
@@ -125,8 +113,6 @@ def _propose(
 def test_a_rank_beside_one_donor_over_one_year_needs_no_reduction(
     decision: Callable[..., Decision],
 ) -> None:
-    """IDA binds one party on the donor column, and the recipients are the
-    open axis the rank orders."""
     pin = _pin("rank-top-ida-recipients-2022")
     ida = Entity(name="International Development Association", role="donor")
 
@@ -188,11 +174,9 @@ def test_a_rank_beside_a_role_holding_several_parties_states_a_reduction(
     year: int,
     held: str,
 ) -> None:
-    """One name on the other role, but Search reads "DAC countries" as the set it
-    labels "the 32 OECD Development Assistance Committee members", read as its members;
-    the two-donor source binds the United Kingdom beside the United States named; and the
-    Malawi source holds every donor open beside the two the rank orders. Each ranked
-    entity keeps several rows."""
+    """Search reads "DAC countries" as 32 members, the second source binds two donors where one is
+    named, and the third leaves every donor open.
+    """
     pin = _pin(task)
 
     result, ctx = _propose(pin, _dataset(pin, entities, across=across, year=year), axis, decision)
@@ -203,9 +187,7 @@ def test_a_rank_beside_a_role_holding_several_parties_states_a_reduction(
 
 
 def test_a_pin_of_an_earlier_turn_holds_the_definition_that_turn_recorded() -> None:
-    """A dataset only an earlier turn searched for pins with the definition the
-    conversation recorded for it. Without one, the evidence check refuses its source as
-    `identity_unverified`, and the turn cannot calculate over it."""
+    """Without a definition the evidence check refuses the source as `identity_unverified`."""
     task = "rank-top-ida-recipients-2022"
     definition = _pin(task).definition
     recording = load_recording(task)

@@ -1,5 +1,3 @@
-"""Settings tests: the principal the internal reads need at startup."""
-
 import pytest
 from analysis_mcp.settings import Settings
 from pydantic import ValidationError

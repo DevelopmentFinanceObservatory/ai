@@ -1,13 +1,7 @@
 """The orchestrator's `get_skill`, `explain_dfo` and `sources` tools.
 
-`explain_dfo` answers a question about DFO itself from the dfo-faq guide packaged with
-data-mcp.
-
-The counts of what DFO holds come from the live search catalogue, read
-by `data_mcp.upstream.catalogue_counts.read_catalogue_counts` (`read_counts`), the reader
-data-mcp's `sources` tool opens its digest with, so `explain_dfo` quotes the
-figures `describe("sources")` quotes. It calls no tool, and the source catalogue
-plays no part in it.
+`explain_dfo` reads its counts with the reader data-mcp's `sources` tool uses, so the two quote the
+same figures.
 """
 
 from __future__ import annotations
@@ -37,10 +31,8 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-# data-mcp's catalogue of what DFO holds and each dataset's documentation.
 SOURCES = "sources"
 
-# The reply when the packaged description could not be read.
 DFO_FAQ_NOT_READ = (
     "I couldn't read the description of the Development Finance Observatory just "
     "now. Please ask again in a moment."
@@ -48,10 +40,9 @@ DFO_FAQ_NOT_READ = (
 
 
 async def read_counts() -> str:
-    """The counts of what DFO holds as data-mcp words them, read from the live
-    search catalogue, or `COUNTS_UNAVAILABLE` when that read fails: the route
-    refused (a 503 while no catalogue is published), never answered, or answered
-    with a body of the wrong shape or not JSON."""
+    """`COUNTS_UNAVAILABLE` when the read of the live search catalogue fails. The route answers 503
+    while no catalogue is published.
+    """
     try:
         _version, counts = await read_catalogue_counts()
     except (UpstreamError, ValueError) as exc:
@@ -67,7 +58,6 @@ __all__ = [
 
 
 def build_get_skill(ctx: ToolContext) -> FunctionType:
-    """The orchestrator's `get_skill` tool over `ctx`."""
     surface = ctx.surface
 
     async def read_skill(arguments: dict[str, Any], call: OrchestratorCall) -> dict[str, Any]:
@@ -147,8 +137,6 @@ def build_get_skill(ctx: ToolContext) -> FunctionType:
 
 
 def build_explain_dfo() -> FunctionType:
-    """The orchestrator's `explain_dfo` tool."""
-
     async def explain_dfo() -> dict[str, Any]:
         """What the Development Finance Observatory is and what this assistant
         can do, in general. Whether DFO has data on a topic is answered by
@@ -171,7 +159,6 @@ def build_explain_dfo() -> FunctionType:
 
 
 def build_sources(ctx: ToolContext) -> FunctionType:
-    """The orchestrator's `sources` tool over `ctx`."""
     sources_surface = ctx.sources_surface
 
     async def sources(
@@ -201,9 +188,8 @@ def build_sources(ctx: ToolContext) -> FunctionType:
             return failed(
                 HarnessCode.TOOL_NOT_CONFIGURED, "the source catalogue is not available here"
             )
-        # Every call counts, a transient failure and its retry included, so a
-        # model that keeps retrying is stopped. The budget holds the catalogue,
-        # one retry and one documentation read.
+        # Every call counts, a retry included, so a model that keeps retrying is stopped. The budget
+        # covers the catalogue, one retry and one documentation read.
         if spent := spend(call, "sources"):
             return spent
         arguments = {} if ref is None else {"ref": ref}

@@ -1,14 +1,4 @@
-"""The words of a macro's call, the call it sends and the refusal it answers instead.
-
-- `resolve` turns a word into a column, and is the only reader of
-  `harness.public_mcp.ops.roles.ROLE_WORDS`: a word equal to a column is that column, a role
-  word is its first candidate among the columns, and any other word refuses
-  `role_unresolved`, listing the columns.
-- `PickedCall` is a call a macro sends, and `PickRefusal` why it sends none
-  (`harness.public_mcp.tools.steps.version_calls`).
-- `facts_unavailable` is the refusal over a frame that holds no dataset version, for which
-  no call can be worked out. It names the verb to call directly (`fix.verb`).
-"""
+"""The words of a macro's call, the call it sends and the refusal it answers instead."""
 
 from __future__ import annotations
 
@@ -67,8 +57,7 @@ def resolve(word: str, columns: Sequence[str]) -> str | PickRefusal:
 
 
 def _column_words(column: str) -> str:
-    """`column` as a model reads it: the noun of its role with the key it passes back,
-    such as "the provider (financingProvider)", else the key alone."""
+    """`column` as the noun of its role with the key a model passes back, else the key alone."""
     if column == TIME_PERIOD:
         return f"the period ({column})"
     if (nouns := role_nouns(column)) != MEMBER_NOUNS:
@@ -77,8 +66,7 @@ def _column_words(column: str) -> str:
 
 
 def facts_unavailable(verb: str) -> PickRefusal:
-    """The refusal over a frame that holds no dataset version, naming `verb`, the verb
-    to call directly, and where its arguments are listed. The macro prefixes its name."""
+    """The refusal over a frame with no dataset version, naming the verb to call directly."""
     return PickRefusal(
         code="facts_unavailable",
         message=f"Which call to make cannot be worked out for this frame. Call {verb} "

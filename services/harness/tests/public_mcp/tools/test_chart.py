@@ -1,12 +1,6 @@
-"""`chart` and `describe` on `/mcp` (`harness.public_mcp.tools.chart`,
-`harness.public_mcp.tools.describe`).
+"""`chart` and `describe` on `/mcp`, over replies recorded from deployed dev.
 
-The chart cases replay recorded dfo replies:
-`fixtures/public_mcp/public_mcp_chart_replies.json` holds
-the `describe_frame` and `write_component` replies deployed dev's analysis and
-presentation tools gave
-to charts of Ethiopia's and Kenya's ODA, keyed by tool and arguments. A call with no recording
-fails the test, so a changed expansion shows as the call it now sends.
+A call with no recording fails the test, so a changed expansion shows as the call it sends.
 """
 
 from __future__ import annotations
@@ -167,7 +161,6 @@ from ...support.public_mcp.refusal_leaves import unstated
 from ...support.resolved_revision import resolved_revision
 from ...support.runner_frames import hold_root
 
-# The most series or bars each recipe draws under the suite's admitted limits.
 CAPS = recipe_caps(LIMITS)
 
 TOKEN = "test-token"
@@ -187,7 +180,6 @@ KEN_ALL = {
     "spec_id": "spec_28638d32538a8783857fafd607ea9249",
     "content_version": "cv_60bd2ec31d8bad9e41d53ff408e82652",
 }
-# Ethiopia's five largest donors in 2022, a `rank` result.
 TOP_FIVE = {
     "spec_id": "ops_8d23d7e58c44c75a73d547b32fa7d6b3",
     "content_version": "ocv_f355d7a9eece3db8384ea0114eb056f4",
@@ -203,9 +195,7 @@ DEU_TREND = {
 
 @pytest.fixture(autouse=True)
 def _chart_refusals_state_their_fix(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
-    """The leaf rule of `harness.public_mcp.ops.refusals` for the chart's own refusals:
-    every `ChartRefusalError` a test here raises states each value its `fix` holds, since
-    `/mcp` shows a model the message alone."""
+    """`/mcp` shows a model the message alone, so it must state every value of `fix`."""
     raised: list[tuple[str, str, list[tuple[str, Any]]]] = []
     original = words.ChartRefusalError.__init__
 
@@ -225,13 +215,12 @@ def _key(tool: str, arguments: Mapping[str, Any]) -> str:
     return tool + json.dumps(arguments, sort_keys=True)
 
 
-# The resolved revision a stored card's write reply carries, which the chart requires.
+# The chart requires this in a stored card's write reply.
 _RESOLVED = {RESOLVED_PAYLOAD_META_KEY: {"component": {"type": "line_chart"}}}
 
 
 def _written(component_id: str, token: str) -> ToolResult:
-    """A create's reply in `write_component`'s shape: the projection, and the payload
-    with its token in `_meta`."""
+    """A create's reply in `write_component`'s shape, with its token in `_meta`."""
     return ToolResult(
         content=[TextContent(type="text", text=f"Bar chart (`{component_id}`, revision 1).")],
         meta={
@@ -246,8 +235,6 @@ _KIND = "financingProvider_party_kind"
 
 
 def _donor_frame(values: Mapping[str, Mapping[str, float]], *, unit: str = "USDollar") -> Frame:
-    """A frame of `ODA` from each donor `values` names, by period, each donor a party,
-    every row in `unit`."""
     return Frame.build(
         role_keys=["financingProvider", _KIND],
         rows=[
@@ -266,8 +253,6 @@ def _donor_frame(values: Mapping[str, Mapping[str, float]], *, unit: str = "USDo
 
 
 def _growing(donors: Sequence[str], periods: Sequence[str]) -> dict[str, dict[str, float]]:
-    """Each donor's value at every period its place in `donors` plus one, so the last
-    donors are the largest."""
     return {donor: dict.fromkeys(periods, float(n + 1)) for n, donor in enumerate(donors)}
 
 
@@ -283,8 +268,6 @@ class Hold(Protocol):
 
 @pytest.fixture
 async def held() -> AsyncIterator[Hold]:
-    """Holds a frame of donors' values under a pair as `get_data` holds a fetched frame,
-    in the store the chart reads its rows from."""
     store = InMemoryMaterialisationStore()
 
     async def hold(
@@ -315,12 +298,9 @@ def _write_of(executor: Any) -> dict[str, Any]:
 
 
 class _Replay:
-    """An executor answering each call from the recorded replies, and from `extra`.
+    """Answers from the recorded replies and from `extra`.
 
-    Each recording holds a child's reply as the harness reads it in process: its text,
-    its `structuredContent` (a frame view, or a verb's `{spec_id, content_version}`) and
-    the declared `_meta` keys it writes, without the moves `_meta`. A verb's success
-    carries its pair again in its moves `_meta`, as the child in process writes it.
+    A verb's success also states its pair in the moves `_meta`, which a recording leaves out.
     """
 
     def __init__(self, extra: Mapping[str, ToolResult] | None = None) -> None:
@@ -354,15 +334,11 @@ class _Replay:
         return [arguments for name, arguments in self.calls if name == tool]
 
 
-# ----------------------------------------------------------------------------
-# Creating
-
-
 @pytest.mark.parametrize(
     "recipe",
     [
         pytest.param({"recipe": "ranked_bar"}, id="named"),
-        # A frame of one period and several series draws as a ranking with no recipe.
+        # One period and several series draw as a ranking.
         pytest.param({}, id="by-default"),
     ],
 )
@@ -427,7 +403,7 @@ async def test_a_trend_of_one_series_selects_its_stat_var_and_names_its_handles(
         f"{NO_SHOW_CLAUSE} {VALUES_FROM_DESCRIBE_CLAUSE}"
     )
     assert result.frame_ref is None
-    # The write's reply carries a token; no part of the chart's answer does.
+    # The write's reply has a token, and the chart's answer must not.
     written = replay.replies[_key("write_component", {"intent": DEU_TREND})]
     assert "cmw_" in json.dumps(written.meta)
     answer = json.dumps(
@@ -438,7 +414,7 @@ async def test_a_trend_of_one_series_selects_its_stat_var_and_names_its_handles(
 
 
 class _CountedSnapshot:
-    """dfo-apis' snapshot route, counting each path read; it answers nothing."""
+    """Counts each path read on dfo-apis' snapshot route, and answers nothing."""
 
     def __init__(self) -> None:
         self.paths: list[str] = []
@@ -452,8 +428,6 @@ class _CountedSnapshot:
 
 
 async def test_a_line_chart_reads_its_frames_verdict_and_no_snapshot() -> None:
-    """A trend under its cap reads the frame's mint record for its verdict and no snapshot
-    manifest."""
     store = InMemoryMaterialisationStore()
     await store.put_mint_record(
         MintRecord(
@@ -479,9 +453,7 @@ async def test_a_line_chart_reads_its_frames_verdict_and_no_snapshot() -> None:
 async def test_a_trend_over_its_cap_draws_the_largest_at_the_period_most_hold(
     held: Hold,
 ) -> None:
-    """Thirty donors over 2015-2022 draw as the 8 largest at 2022, the period most of them
-    hold, read from the frame's rows with no call to dfo-apis but the write, and the
-    answer says so."""
+    """Thirty donors over 2015-2022 draw as the 8 largest at 2022."""
     await held(DEU, _growing(_MEMBERS, _years(2015, 2022)))
     executor = _Answers(
         describe_frame=[_view(_MEMBERS, coverage=["2015", "2022"])], write_component=[_WROTE]
@@ -510,8 +482,7 @@ async def test_a_trend_over_its_cap_draws_the_largest_at_the_period_most_hold(
 async def test_a_ranked_bar_of_rises_and_falls_keeps_the_largest_falls_and_titles_its_cut(
     held: Hold, title: str | None, written: str
 ) -> None:
-    """The recipe's own order chooses no members, so the two deepest falls are drawn
-    beside the largest rises, and the title that a shared card carries states the cut."""
+    """The recipe's order chooses no members, and a shared card's title states the cut."""
     cap = CAPS["ranked_bar"]
     donors = _MEMBERS[: cap + 2]
     values = _growing(donors, ["2022"])
@@ -534,9 +505,7 @@ async def test_a_ranked_bar_of_rises_and_falls_keeps_the_largest_falls_and_title
 
 
 async def test_a_ranked_bar_draws_the_period_its_members_were_ranked_at(held: Hold) -> None:
-    """With more donors than a ranked bar draws, the cut that picks them and the bars
-    drawn name one period: 2022, the latest every donor holds, though three donors
-    reporting 2023 lead it."""
+    """2022 is the latest period every donor has, though three donors report 2023."""
     cap = CAPS["ranked_bar"]
     donors = _MEMBERS[: cap + 1]
     values = _growing(donors, _years(2020, 2022))
@@ -576,13 +545,11 @@ async def test_a_chart_counting_its_periods_from_the_latest_data_is_not_cut_to_a
     refused: bool,
     pinned: str | None,
 ) -> None:
-    """As Studio's `latest_periods` does (`harness.cards.charts.intent._moves`): a chart over the
-    cap whose caller states a window counted from the latest data, on a frame that does not
-    roll, is refused `show_over_cap` before any write, since a list of the largest values
-    picked today would not follow it. Periods stated as years leave it cut, and a ranked bar with
-    no window is placed at the latest period every donor it draws holds, 2022, as Studio
-    pins its cut (`harness.cards.charts.intent.decide`)."""
-    # More donors than any chart's 24 series, so dfo-apis certainly refuses them uncut.
+    """A list of the largest picked today would not follow the window, so the chart is refused.
+
+    A ranked bar with no window is placed at 2022, the latest period every donor it draws has.
+    """
+    # More than any chart's 24 series, so dfo-apis refuses them uncut.
     donors = _MEMBERS[:25]
     values = _growing(donors, _years(2019, 2022))
     for donor in donors[:2]:
@@ -624,7 +591,7 @@ async def test_a_chart_counting_its_periods_from_the_latest_data_is_not_cut_to_a
             True,
             id="caller-relative",
         ),
-        # A frame's rows hold years, months and days, so a month stands for a quarter here.
+        # Frames have years, months and days, so a month stands for a quarter here.
         pytest.param(["2021-11", "2021-12", "2022-01"], None, False, True, id="month-at-january"),
         pytest.param(["2022-01", "2022-02", "2022-03"], None, False, True, id="month-at-march"),
         pytest.param(["2015/2022"], None, False, False, id="one-span"),
@@ -633,11 +600,7 @@ async def test_a_chart_counting_its_periods_from_the_latest_data_is_not_cut_to_a
 async def test_a_headline_is_judged_moving_by_the_periods_its_intent_states(
     held: Hold, periods: list[str], window: Any, moves: bool, change: bool
 ) -> None:
-    """The periods a headline states are its `window` and `change.basis`, and
-    `holds_relative_period` judges those, the rule Studio's cards are held to. A headline
-    with no window is pinned at the period its rows draw and holds a percent change from
-    the period before, in a year's first month as in a later one; a one-span frame
-    states no period; a caller's relative window moves."""
+    """With no window it is pinned at the period its rows draw."""
     await held(DEU, _growing(_MEMBERS[:3], periods))
     executor = _Answers(
         describe_frame=[_view(_MEMBERS[:3], coverage=[periods[0], periods[-1]])],
@@ -668,9 +631,7 @@ async def test_a_headline_is_judged_moving_by_the_periods_its_intent_states(
 async def test_a_headline_naming_no_one_value_of_its_compare_is_refused_before_any_write(
     window: dict[str, Any] | None,
 ) -> None:
-    """A headline draws one series, as Studio's stat card does, so a compare of thirty
-    donors with no `show` is refused `headline_needs_one_series` after the frame's read
-    alone, whatever its window."""
+    """A headline draws one series."""
     coverage = ["2015/2022", "2015/2022"]
     executor = _Answers(describe_frame=[_view(_MEMBERS[:30], coverage=coverage)])
     arguments: dict[str, Any] = {
@@ -691,10 +652,7 @@ async def test_a_headline_naming_no_one_value_of_its_compare_is_refused_before_a
 async def test_a_write_reply_with_no_resolved_revision_hands_back_the_stored_card(
     rolling: bool, caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The platform stored a card but returned nothing resolved to draw it from, so the
-    chart refuses `resolved_revision_unavailable`, as `McpExecutor._write` does, whichever
-    path sent the write. The stored component's id is in `fix`, which `describe` reads;
-    no second create follows. The write token is in no log line and not in the answer."""
+    """`describe` reads it by the id in `fix`. The write token must be in no log line."""
     token = "cmw_TheTokenTheRendererGot1"
     bare = ToolResult(
         content=[
@@ -731,9 +689,7 @@ async def test_a_write_reply_with_no_resolved_revision_hands_back_the_stored_car
 async def test_a_headline_with_no_period_before_it_in_the_frame_is_drawn_alone(
     held: Hold,
 ) -> None:
-    """A headline on a frame of one period has none to step back to, so it draws that
-    period alone, as Studio's stat card does: no window and no change, and its answer
-    says nothing of a change, which only a value that is not positive explains."""
+    """The answer says nothing of a change, which only a value that is not positive explains."""
     await held(DEU, _growing(_MEMBERS[:2], ["2023"]))
     executor = _Answers(
         describe_frame=[_view(_MEMBERS[:2], coverage=["2023", "2023"])],
@@ -773,9 +729,7 @@ _SPAN = "2015/2022"
 async def test_a_chart_a_frame_of_one_span_cannot_draw_is_refused_before_the_write(
     arguments: dict[str, Any], argument: str
 ) -> None:
-    """Every row of the frame covers 2015/2022, its one period. A trend has no run of
-    periods to draw, and a window holding part of the span none of it, so each is
-    refused `frame_holds_one_span` naming the argument to change, before any write."""
+    """Every row covers 2015/2022, so a trend has no run of periods."""
     executor = _Answers(describe_frame=[_view(_MEMBERS[:3], coverage=[_SPAN, _SPAN])])
 
     result = await run_chart(
@@ -790,8 +744,7 @@ async def test_a_chart_a_frame_of_one_span_cannot_draw_is_refused_before_the_wri
 async def test_a_window_a_frame_of_one_span_holds_whole_is_left_out_and_said(
     held: Hold,
 ) -> None:
-    """A ranked bar of the latest four periods of a frame whose rows all cover 2015/2022
-    draws that span: the window is left out, and the answer says so and names the span."""
+    """The latest four periods contain the whole span 2015/2022, which the answer names."""
     await held(DEU, _growing(_MEMBERS[:3], [_SPAN]))
     executor = _Answers(
         describe_frame=[_view(_MEMBERS[:3], coverage=[_SPAN, _SPAN])],
@@ -825,8 +778,7 @@ async def test_a_window_a_frame_of_one_span_holds_whole_is_left_out_and_said(
 async def test_a_window_naming_the_span_or_its_latest_period_is_not_called_left_out(
     held: Hold, window: dict[str, Any]
 ) -> None:
-    """A window naming the one period a frame holds, or its latest period, asks for what
-    is drawn: the answer does not say the window was left out."""
+    """Such a window asks for what is drawn."""
     await held(DEU, _growing(_MEMBERS[:3], [_SPAN]))
     executor = _Answers(
         describe_frame=[_view(_MEMBERS[:3], coverage=[_SPAN, _SPAN])],
@@ -849,10 +801,7 @@ async def test_a_window_naming_the_span_or_its_latest_period_is_not_called_left_
 
 
 async def test_a_headline_on_a_daily_frame_states_no_period_and_no_change(held: Hold) -> None:
-    """`previous_period` steps back a year, quarter or month only, and a daily coverage
-    counts no periods, so a headline on a daily frame is written as Studio writes its stat
-    card there: no window, so it is not judged to move, and no change asked of one
-    period."""
+    """`previous_period` steps back a year, quarter or month only."""
     daily = ["2023-06-29", "2023-06-30"]
     await held(DEU, _growing(_MEMBERS[:2], daily))
     executor = _Answers(
@@ -882,8 +831,7 @@ async def test_a_headline_on_a_daily_frame_states_no_period_and_no_change(held: 
 async def test_a_ranked_bar_under_its_cap_draws_every_value_at_the_compared_period(
     held: Hold, later: list[str]
 ) -> None:
-    """Four donors fit a ranked bar, so it draws all four, cut by none, at 2022, the
-    latest period all four hold, though one holds the years after."""
+    """2022 is the latest period all four donors have, though one has later years."""
     values = _growing(_MEMBERS[:4], _years(2015, 2022))
     values[_MEMBERS[0]] |= dict.fromkeys(later, 1.0)
     await held(DEU, values)
@@ -913,8 +861,7 @@ async def test_a_ranked_bar_under_its_cap_draws_every_value_at_the_compared_peri
 async def test_a_table_draws_no_more_series_than_its_rows_hold_over_the_frames_periods(
     held: Hold, recipe: str, coverage: tuple[int, int], limit: int
 ) -> None:
-    """A table draws at most 2000 rows, so over 124 periods it draws 16 of 30 donors;
-    over 9 periods, the 24 any chart draws."""
+    """At most 2000 rows: 16 of 30 donors over 124 periods, and the 24 any chart draws over 9."""
     await held(DEU, _growing(_MEMBERS, _years(*coverage)))
     executor = _Answers(
         describe_frame=[_view(_MEMBERS, coverage=[str(year) for year in coverage])],
@@ -946,8 +893,7 @@ async def test_a_table_draws_no_more_series_than_its_rows_hold_over_the_frames_p
 async def test_a_chart_without_a_whole_frame_pair_is_refused_before_any_call(
     frame_ref: Any, code: str
 ) -> None:
-    """A spec_id alone would draw whichever version is newest, so the same call could
-    return another chart: it refuses, pointing at get_data for the pair."""
+    """A spec_id alone draws whichever version is newest."""
     replay = _Replay()
 
     result = await run_chart({"frame_ref": frame_ref, "recipe": "trend"}, replay)
@@ -958,9 +904,6 @@ async def test_a_chart_without_a_whole_frame_pair_is_refused_before_any_call(
         assert result.refusal is not None
         assert result.refusal["fix"]["tool"] == "get_data"
 
-
-# ----------------------------------------------------------------------------
-# What a chart draws
 
 _MEMBERS = [f"country/C{n:02d}" for n in range(30)]
 
@@ -973,8 +916,7 @@ def _view(
     plural: bool = False,
     unit: str | None = None,
 ) -> ToolResult:
-    """`describe_frame`'s view of a frame of one StatVar over `values` donors, the
-    donors marked `plural` when asked, listing the frame's one `unit` when given."""
+    """Donors are marked `plural`, and `unit` listed, only when given."""
     view = {
         "dimensions": [
             {
@@ -996,8 +938,7 @@ def _view(
 
 
 def _dimension_view(values: list[str], *, truncated: bool = False) -> ToolResult:
-    """`describe_frame`'s view of the one dimension a call names, listing `values`,
-    in part when `truncated`."""
+    """Lists `values`, in part when `truncated`."""
     view = {
         "dimension": "financingProvider",
         "values": values,
@@ -1010,9 +951,6 @@ def _dimension_view(values: list[str], *, truncated: bool = False) -> ToolResult
 
 
 class _Answers:
-    """An executor answering each call to a tool with the next of its `answers`,
-    recording each call."""
-
     def __init__(self, **answers: list[ToolResult]) -> None:
         self.answers = answers
         self.calls: list[tuple[str, dict[str, Any]]] = []
@@ -1034,8 +972,6 @@ _WROTE = ToolResult(
 async def test_a_table_over_any_coverage_cuts_to_the_most_it_draws(
     held: Hold, coverage: list[str] | None, periods: int | None
 ) -> None:
-    """A table's limit is an integer however the frame states its periods, so a
-    coverage of quarters or of mixed grains cuts and draws rather than failing."""
     await held(DEU, _growing(_MEMBERS, ["2020"]))
     executor = _Answers(
         describe_frame=[_view(_MEMBERS, coverage=coverage)], write_component=[_WROTE]
@@ -1063,9 +999,7 @@ async def test_a_table_over_any_coverage_cuts_to_the_most_it_draws(
 async def test_a_chart_refuses_a_show_it_cannot_draw_before_writing(
     show: list[str], truncated: bool, code: str | None
 ) -> None:
-    """A trend draws at most its cap of values, each a value of the compare dimension
-    the frame holds; a dimension no read lists whole cannot be checked, so the write
-    judges it."""
+    """A dimension no read lists whole cannot be checked, so the write judges it."""
     executor = _Answers(
         describe_frame=[
             _view(_MEMBERS[:20], coverage=["2015", "2020"], truncated=truncated),
@@ -1092,11 +1026,10 @@ async def test_a_chart_refuses_a_show_it_cannot_draw_before_writing(
 
 
 def _frame_described(view: dict[str, Any]) -> ToolResult:
-    """`describe_frame` answering `view`."""
     return ToolResult(content=[TextContent(type="text", text="frame")], structured_content=view)
 
 
-# Two dimensions each holding several values, neither naming the series by itself.
+# Neither dimension names the series by itself.
 _TWO_PLURAL = {
     "dimensions": [
         {"name": "financingProvider", "values": ["country/FRA", "country/DEU"], "total_count": 2},
@@ -1146,8 +1079,6 @@ _TWO_PLURAL = {
 async def test_a_chart_refuses_a_call_it_cannot_draw_before_writing(
     arguments: dict[str, Any], answers: dict[str, list[ToolResult]], code: str
 ) -> None:
-    """Each of the chart's own refusals of a call it cannot draw, before any write; the
-    autouse fixture checks each message states every value its `fix` holds."""
     executor = _Answers(**answers, write_component=[_WROTE])
 
     result = await run_chart(arguments, executor)
@@ -1157,8 +1088,7 @@ async def test_a_chart_refuses_a_call_it_cannot_draw_before_writing(
 
 
 async def test_a_show_frame_without_the_compare_column_names_the_columns_it_has() -> None:
-    """A ranked frame passed as `show` that holds no column of compare is refused, and
-    the message names the columns it does hold, the values of `fix.columns`."""
+    """The message names the columns it does have."""
     ranked = {"dimensions": [{"name": "stat_var", "values": [ODA], "total_count": 1}]}
     executor = _Answers(
         describe_frame=[
@@ -1183,9 +1113,7 @@ async def test_a_show_frame_without_the_compare_column_names_the_columns_it_has(
 async def test_a_show_outside_the_frame_names_its_values_only_as_a_whole_list(
     held: int, missing: int
 ) -> None:
-    """A frame of at most `LISTED_MOST` values names each in `fix` and the message; a
-    larger one names none and states their count. Up to 3 missing values are named;
-    more are counted, and none is said to be in the frame."""
+    """A frame of more than `LISTED_MOST` values states their count, and names 3 missing at most."""
     executor = _Answers(
         describe_frame=[_view(_MEMBERS[:held], coverage=["2015", "2020"])],
         write_component=[_WROTE],
@@ -1212,8 +1140,6 @@ async def test_a_show_outside_the_frame_names_its_values_only_as_a_whole_list(
 
 
 async def test_a_show_that_repeats_a_value_draws_it_once() -> None:
-    """A table's select lists at most 30 values in the platform's schema, and the cap
-    counts distinct values, so a value `show` repeats 31 times is written once."""
     executor = _Answers(
         describe_frame=[_view(_MEMBERS[:20], coverage=["2015", "2020"])],
         write_component=[_WROTE],
@@ -1230,8 +1156,6 @@ async def test_a_show_that_repeats_a_value_draws_it_once() -> None:
 
 
 def _labelled(labels: Mapping[str, str] | None) -> ReadLabels:
-    """A label read answering `labels` for the cells it holds, `None` as a failed read."""
-
     async def read(cells: Sequence[tuple[str, str]], column: str) -> Mapping[str, str] | None:
         del column
         if labels is None:
@@ -1261,9 +1185,7 @@ def _labelled(labels: Mapping[str, str] | None) -> ReadLabels:
 async def test_a_show_label_two_values_hold_or_no_read_could_match_refuses_before_writing(
     labels: Mapping[str, str] | None, code: str, fix: dict[str, Any]
 ) -> None:
-    """A `show` value read as a label is matched as a `run_steps` step matches one: a
-    label two values hold refuses naming both, and a label read that failed refuses to
-    retry after a wait, since the label may be among those unread."""
+    """The label may be among those a failed read missed, so that refusal asks for a repeat."""
     executor = _Answers(
         describe_frame=[_view(_MEMBERS[:20], coverage=["2015", "2020"])],
         write_component=[_WROTE],
@@ -1292,10 +1214,7 @@ async def test_a_show_label_two_values_hold_or_no_read_could_match_refuses_befor
 async def test_a_frame_built_again_at_another_version_names_both_versions(
     read: tuple[str, str] | None, step: bool
 ) -> None:
-    """presentation-mcp builds a frame it no longer holds again, and a create whose
-    rebuild drew another version carries the sentence naming both (`frame_note`). The
-    chart's answer states it on the line after its first, so a reader citing the chart
-    cites the version it drew."""
+    """presentation-mcp rebuilds a frame it lost. A citation must name the version drawn."""
     asked = DEU["content_version"]
     note = (
         None
@@ -1337,8 +1256,7 @@ async def test_a_frame_built_again_at_another_version_names_both_versions(
     ],
 )
 async def test_an_empty_title_is_refused_before_any_child_call(arguments: dict[str, Any]) -> None:
-    """No card stores an empty title, so the chart refuses it as the caller's to correct
-    and the platform never reads it as a fault of its own."""
+    """The platform would read an empty title as a fault of its own."""
     executor = _Answers()
 
     result = await run_chart(arguments, executor)
@@ -1363,9 +1281,7 @@ _LONG = "c" * 201
 async def test_a_show_value_no_select_can_name_is_refused_before_writing(
     listed: list[str], truncated: bool, show: Any, refused: bool
 ) -> None:
-    """A select names a value of 1 to 200 characters, so a `show` value outside that
-    length is the caller's to correct, listed, held by the frame or read off a ranked
-    frame, and the platform never sees it to refuse as a fault of the chart's own."""
+    """A select names a value of 1 to 200 characters."""
     views = [_view(_MEMBERS[:20], coverage=["2015", "2020"], truncated=truncated)]
     if isinstance(show, dict):
         views.append(_view(listed, coverage=["2015", "2020"]))
@@ -1419,9 +1335,7 @@ async def test_a_show_value_no_select_can_name_is_refused_before_writing(
 async def test_a_refused_read_of_a_truncated_dimension_is_the_charts_own_refusal(
     code: str, mode: RetryMode, wait: float | None, sent: tuple[str, str, float | None]
 ) -> None:
-    """A `show` value outside the listed part of a dimension is looked up in the whole of
-    it. `describe_frame`'s refusal of that read reaches the caller as its refusal of the
-    frame's own read does: worded, in the child's retry mode, with its wait."""
+    """A `show` value outside the listed part is looked up in the whole dimension."""
     refused = refusal_result(
         RefusalEnvelope(code=code, retry_mode=mode, message="gone.", fix={}, retry_after_s=wait)
     )
@@ -1444,9 +1358,7 @@ async def test_a_refused_read_of_a_truncated_dimension_is_the_charts_own_refusal
 async def test_a_frame_presentation_mcp_does_not_hold_keeps_its_own_words_on_a_fixed_year_chart() -> (
     None
 ):
-    """The refusals of an unknown window are the chart's own (`chart_window`), so a
-    `frame_unavailable` presentation-mcp answers to a write keeps the words it has always had,
-    and advice to state the window's years, which a chart that states years has done."""
+    """Advice to state the window's years would be wrong here, since this chart states them."""
     lost = refusal_result(
         RefusalEnvelope(
             code="frame_unavailable",
@@ -1489,11 +1401,7 @@ _LATER, _FINAL = RetryMode.RETRY_AFTER_DELAY, RetryMode.DO_NOT_RETRY
 async def test_a_write_whose_outcome_is_unknown_says_the_chart_may_be_stored(
     code: str, mode: RetryMode, step: bool, note: str | None
 ) -> None:
-    """A lost reply leaves the write stored or not. The identical call answers the same
-    chart and a changed one can store a second, so the refusal says so and advises no
-    narrower call, and one that asks for no repeat speaks of none. Neither a refusal
-    answered before the write nor one that says it already adds it, and a `run_steps`
-    entry says it itself."""
+    """The identical call answers the same chart, and a changed one can store a second."""
     lost = refusal_result(RefusalEnvelope(code=code, retry_mode=mode, message="lost.", fix={}))
     executor = _Answers(
         describe_frame=[_view(_MEMBERS[:4], coverage=["2015", "2023"])], write_component=[lost]
@@ -1514,15 +1422,13 @@ async def test_a_write_whose_outcome_is_unknown_says_the_chart_may_be_stored(
     assert not (note is MAYBE_STORED and re.search("(not|unlikely to) help", message))
 
 
-# The 128 summed-variable gaps dfo-apis listed for the joined frame's card, of the 131
-# that passed its cap of 100.
+# The 128 summed-variable gaps dfo-apis listed for the joined frame's card.
 _GAPS = [f"steps.{step}.summed.variables.{n}.label" for step in ("s1", "s3") for n in range(64)]
 
 
 @pytest.mark.parametrize("limit", [5, 25, 30, 4_000])
 def test_a_logged_value_is_cut_to_its_limit(limit: int) -> None:
-    """A cut value fits its limit, a limit too short for the count of cut characters
-    included."""
+    """Also where the limit is too short for the count of cut characters."""
     text = "x" * 5_000
 
     assert len(answers_._clipped(text, limit=limit)) == limit
@@ -1542,10 +1448,11 @@ def test_a_logged_value_is_cut_to_its_limit(limit: int) -> None:
 async def test_a_write_refused_for_dfos_own_fault_refuses_for_good_and_logs_its_pointer(
     detail: str, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """A refusal that no argument of the call can mend tells the caller not to repeat the call,
-    and shows no pointer into what DFO sent. The seam gap's log line carries the
-    platform's pointer and detail, with a URL's credentials cut out. A detail past the
-    log's cap keeps its head and its tail, where the fault is named."""
+    """No argument mends this, so the caller sees no pointer into what DFO sent.
+
+    The log line has it, with a URL's credentials cut out, and keeps the detail's tail, where the
+    fault is named.
+    """
     pointer = "/description/gaps"
     refused = _refusal_result(
         Refusal(
@@ -1592,10 +1499,7 @@ async def test_a_write_refused_for_dfos_own_fault_refuses_for_good_and_logs_its_
 async def test_a_headline_whose_change_the_platform_refuses_is_written_without_it(
     held: Hold, caplog: pytest.LogCaptureFixture, error: str, pointer: str, retried: bool
 ) -> None:
-    """`/v2` names no part of an intent it cannot draw, so a headline refused there with the
-    change DFO asked for by default is sent once more with no change, with a warning, and
-    draws, as Studio's `make_charts` draws it.
-    A refusal pointing elsewhere stands with no second write."""
+    """It is sent once more without the change DFO added by default. Other refusals stand."""
     await held(DEU, _growing(_MEMBERS[:4], [str(year) for year in range(2015, 2024)]))
     refused = _refusal_result(
         Refusal(error=error, retry=RetryMode.CORRECT_AND_RETRY, detail="refused", pointer=pointer),
@@ -1621,20 +1525,15 @@ async def test_a_headline_whose_change_the_platform_refuses_is_written_without_i
     retries = [r for r in caplog.records if "refused the change" in r.getMessage()]
     assert len(retries) == (1 if retried else 0)
     if retried:
-        # The card written without its change is drawn at its own period, not its basis.
+        # The card is drawn at its period, not its basis.
         assert "window" not in writes[1]
-
-
-# ----------------------------------------------------------------------------
-# Revising, with no chart state held
 
 
 _TREND = {"type": "line_chart", "frame_ref": DEU, "select": {"financingProvider": _MEMBERS[:5]}}
 
 
 async def _created(view: ToolResult, arguments: Mapping[str, Any]) -> dict[str, Any]:
-    """The intent a `/mcp` create of `arguments` on DEU writes, read from the frame the
-    `held` fixture holds, as a revise then reads it back stored."""
+    """The intent a `/mcp` create of `arguments` on DEU writes, as a revise reads it back."""
     executor = _Answers(describe_frame=[view], write_component=[_WROTE])
     result = await run_chart({"frame_ref": DEU, **arguments}, executor)
     assert result.ok, result.text
@@ -1642,8 +1541,6 @@ async def _created(view: ToolResult, arguments: Mapping[str, Any]) -> dict[str, 
 
 
 async def test_a_create_with_an_empty_window_writes_none(held: Hold) -> None:
-    """A window naming neither end bounds nothing, so a create sending `{}` writes no
-    window, as one sending none: dfo-apis reads a stated `{}` apart from no window."""
     await held(DEU, _growing(_MEMBERS[:4], _years(2015, 2022)))
 
     intent = await _created(
@@ -1655,15 +1552,13 @@ async def test_a_create_with_an_empty_window_writes_none(held: Hold) -> None:
 
 
 class _NoCalls:
-    """A Studio recorder for an edit whose frame holds its kinds and names no rolling
-    frame, so the edit decides with no call of its own."""
+    """The edit's frame has its kinds and names no rolling frame, so the edit makes no call."""
 
     async def __call__(self, *, tool: str, args: dict[str, Any]) -> dict[str, Any]:
         raise AssertionError(f"the edit called {tool}({args})")
 
 
 def _pinned_late() -> dict[str, dict[str, float]]:
-    """Ten donors over 2015 to 2022, and an eleventh with no value after 2020."""
     values = _growing(_MEMBERS[:10], _years(2015, 2022))
     values[_MEMBERS[10]] = dict.fromkeys(_years(2015, 2020), 1.0)
     return values
@@ -1679,9 +1574,7 @@ def _pinned_late() -> dict[str, dict[str, float]]:
 async def test_studios_edit_of_a_card_stored_beside_its_span_patches_the_window_only_beside_a_change(
     held: Hold, members: list[str], changed: bool
 ) -> None:
-    """A card stored on a frame of the one period 2015/2022 with a window covering it is
-    drawn by `decide` with none. Studio's edit restating its members writes no patch, and
-    one changing them patches the window null beside the new select, as `/mcp` does."""
+    """`decide` draws such a card with no window, so changing its members nulls the window."""
     await held(DEU, _growing(_MEMBERS[:3], [_SPAN]))
     view = _view(_MEMBERS[:3], coverage=[_SPAN, _SPAN])
     stored = {
@@ -1715,9 +1608,7 @@ async def _studio_edit_on_span(
     plural: bool = False,
     stored_window: dict[str, Any] | None = None,
 ) -> Any:
-    """Studio's decision of `patch` over a ranked bar of three members stored on a frame
-    whose rows all cover the one period `_SPAN`, with the window `stored_window` when
-    given, over a view marking its donors `plural` when asked."""
+    """Over a ranked bar of three members on a frame of the one period `_SPAN`."""
     await held(DEU, _growing(_MEMBERS[:3], [_SPAN]))
     view = _view(_MEMBERS[:3], coverage=[_SPAN, _SPAN], plural=plural)
     stored = await _created(
@@ -1741,9 +1632,7 @@ async def _studio_edit_on_span(
 async def test_studios_edit_of_a_card_to_one_series_on_a_span_frame_names_the_types_to_change_to(
     held: Hold, plural: bool
 ) -> None:
-    """A ranked bar narrowed to one member, named bare, on a frame of one span draws one bar, so the
-    edit is refused before any write with a sentence naming the card types that draw it,
-    never the bar chart refused, whether or not the frame holds a dimension to compare."""
+    """One member on one span draws one bar, and the refusal must never name the bar chart."""
     studio = await _studio_edit_on_span(
         held,
         {"select": {"stat_var": "dcid:Aid", "financingProvider": _MEMBERS[0]}},
@@ -1760,8 +1649,7 @@ async def test_studios_edit_of_a_card_to_one_series_on_a_span_frame_names_the_ty
 async def test_studios_edit_of_a_window_inside_a_span_asks_for_years_that_hold_it_all(
     held: Hold,
 ) -> None:
-    """A window holding part of the one span a frame's rows cover is refused with a
-    sentence naming the span and asking for years that hold all of it."""
+    """The window has part of the span only."""
     studio = await _studio_edit_on_span(held, {"window": {"start": "2021", "end": "2022"}})
 
     assert isinstance(studio, dict), studio
@@ -1774,9 +1662,7 @@ async def test_studios_edit_of_a_window_inside_a_span_asks_for_years_that_hold_i
 async def test_studios_edit_of_members_alone_says_nothing_of_a_stored_window_written_as_none(
     held: Hold,
 ) -> None:
-    """A card stored with a window covering its frame's one span is written with none when
-    its members change, though the edit asked for no years, so the reply says nothing
-    of them."""
+    """The edit asked for no years."""
     studio = await _studio_edit_on_span(
         held,
         {"select": {"stat_var": "dcid:Aid", "financingProvider": _MEMBERS[:2]}},
@@ -1791,8 +1677,7 @@ async def test_studios_edit_of_members_alone_says_nothing_of_a_stored_window_wri
 async def test_studios_edit_of_a_window_a_span_frame_holds_whole_says_it_was_left_out(
     held: Hold,
 ) -> None:
-    """The latest four periods of a frame of one span hold the span whole, so the card
-    shows the span and the edit's reply says the years asked for were left out."""
+    """The latest four periods contain the whole span."""
     window = {
         "start": {"anchor": "latest", "offset": -3},
         "end": {"anchor": "latest", "offset": 0},
@@ -1809,9 +1694,7 @@ async def test_studios_edit_of_a_window_a_span_frame_holds_whole_says_it_was_lef
 async def test_studios_retype_to_a_headline_states_its_change_from_the_rows_decide_reads(
     held: Hold,
 ) -> None:
-    """Studio's rebuild of a trend as a headline leaves its change to `decide`, which
-    states it in the unit of the rows it reads: a frame whose view lists a percent unit
-    but whose bound rows hold a currency keeps the percent change."""
+    """The view lists a percent unit and the bound rows a currency."""
     await held(DEU, _pinned_late())
     view = _view(sorted(_pinned_late()), coverage=["2015", "2022"], unit="Percent")
     stored = await _created(
@@ -1864,11 +1747,9 @@ async def test_studios_retype_to_a_headline_states_its_change_from_the_rows_deci
 def test_a_drafted_studio_write_states_a_shares_change_from_its_frames_view(
     units: list[str], select: dict[str, Any], change: str | None, derivation: str | None
 ) -> None:
-    """A Studio draft written with no `decide`, such as a rebuild over rows that went
-    unread, states its change in the unit the view of the frame it is written on gives
-    its select: a difference on a share. A view of several units and a select naming
-    none leaves the change as drafted, as does a change naming no derivation, which
-    reads as a difference already."""
+    """As for a rebuild over unread rows. Several units, or no derivation named, leave it as
+    drafted.
+    """
     view = {"dimensions": [{"name": "unit", "values": units, "total_count": len(units)}]}
     basis = {"basis": ["2018", "2021"]}
     drafted = {**basis, **({"derivation": change} if change else {})}
@@ -1905,8 +1786,7 @@ _HEADLINE_WINDOW = {"start": "2018", "end": "2021"}
 async def test_a_window_offset_that_is_no_whole_number_is_refused(
     offset: Any, quoted: str, fixed: Any
 ) -> None:
-    """The refusal quotes the offset as the caller sent it, in JSON's terms and capped,
-    and `fix.offset` holds the offset as the message states it."""
+    """`fix.offset` has the offset as the message quotes it, capped."""
     executor = _Answers(
         describe_frame=[_view(_MEMBERS[:1], coverage=["2015", "2022"])],
         write_component=[_WROTE],
@@ -1926,17 +1806,12 @@ async def test_a_window_offset_that_is_no_whole_number_is_refused(
     assert "write_component" not in executor.tools()
 
 
-# ----------------------------------------------------------------------------
-# A chart step
-
-
 @pytest.fixture
 async def catalogue() -> Catalogue:
     return await read_catalogue(CHILDREN, shape=public_tool)
 
 
 async def test_a_chart_step_lists_no_write_in_its_expansion(catalogue: Catalogue) -> None:
-    """A step's `expansion` names the analysis verbs it ran; a chart's write is none."""
     plan = {
         "steps": [
             {
@@ -1988,9 +1863,7 @@ _CHANGE_LEFT_OUT = {
 async def test_a_chart_step_the_plan_does_not_return_names_its_cards_caveats(
     catalogue: Catalogue, caveat: dict[str, Any] | None, sentence: str
 ) -> None:
-    """A step the plan does not return keeps only its line, so that line names the
-    sentence of each caveat the card's resolved revision states, a kind the relay has
-    never seen (a stat card's `change_left_out`) included, and names no write token."""
+    """The line names each caveat, an unknown kind included, and no write token."""
     replay = _Replay()
     key = _key("write_component", {"intent": DEU_TREND})
     recorded = replay.replies[key]
@@ -2034,10 +1907,7 @@ async def test_a_chart_step_the_plan_does_not_return_names_its_cards_caveats(
 async def test_a_failed_plan_hands_back_a_finished_charts_component_in_completed(
     catalogue: Catalogue,
 ) -> None:
-    """A host's model may read `structuredContent` alone, so a failed plan's `completed`
-    maps a finished chart to its `component_id`, read from the field presentation-mcp's
-    reply carries it in, whatever a series label in its text says, and names no write
-    token; the chart's digest stays in the content."""
+    """A host's model may read `structuredContent` alone. The id comes from the reply's field."""
     replay = _Replay()
     token = "cmw_TheTokenTheRendererGot1"
     component = "cmp_01M8EA9K7RHSEMB9KP4AMG1RE1"
@@ -2083,7 +1953,7 @@ async def test_a_failed_plan_hands_back_a_finished_charts_component_in_completed
     envelope = result.structured_content or {}
     assert envelope["completed"] == {"c": {"component_id": component}}
     assert token not in json.dumps([text, result.structured_content, result.meta])
-    # The one resent step's own mode is the top level's.
+    # The one resent step's mode is the top level's.
     assert (envelope["retry_mode"], envelope["fix"]) == ("retry_after_delay", {"resend": ["g"]})
     assert "[c]\n" in text
 
@@ -2091,9 +1961,6 @@ async def test_a_failed_plan_hands_back_a_finished_charts_component_in_completed
 async def test_a_chart_step_refused_beside_an_ok_step_makes_the_plan_an_error(
     catalogue: Catalogue,
 ) -> None:
-    """A chart step whose write is refused for a busy service makes the plan an error
-    with the refusal's retry guidance, and names the step that finished, whose digest
-    stays in the content, so a retry resends the chart alone."""
     replay = _Replay()
     replay.replies[_key("write_component", {"intent": DEU_TREND})] = refusal_result(
         RefusalEnvelope(
@@ -2126,8 +1993,8 @@ async def test_a_chart_step_refused_beside_an_ok_step_makes_the_plan_an_error(
     envelope = result.structured_content or {}
     assert result.is_error is True
     assert envelope["code"] == "service_unavailable"
-    # A finished step makes resending the call whole wrong, so the top level names the
-    # step to resend, with its own retry mode and delay.
+    # A finished step makes resending the call whole wrong, so the top level names the step to
+    # resend.
     assert envelope["retry_mode"] == RetryMode.RETRY_AFTER_DELAY
     assert envelope["retry_after_s"] == 3600.0
     assert "Wait about 60 minutes first." in envelope["message"]
@@ -2146,8 +2013,6 @@ def _source(catalogue: Catalogue) -> Callable[[], Awaitable[Catalogue]]:
 async def test_a_chart_step_reads_show_from_an_earlier_step_or_as_listed(
     catalogue: Catalogue,
 ) -> None:
-    """`show` names an earlier step's frame as `frame_ref` does, and a list of values
-    passes as it is."""
     produced = OpResult(op="filter", content=[], frame_ref=TOP_FIVE)
     sent: list[Mapping[str, Any]] = []
 
@@ -2178,9 +2043,7 @@ async def test_a_chart_step_reads_show_from_an_earlier_step_or_as_listed(
 
 
 async def test_a_chart_answers_with_the_view_write_component_draws(catalogue: Catalogue) -> None:
-    """A chart's answer carries the write's `structuredContent` and `_meta`, and the
-    public parent passes the view and the `_meta` keys a host reads, since `chart`
-    declares write_component's view."""
+    """`chart` declares write_component's view, so the parent passes it."""
     replay = _Replay()
     key = _key("write_component", {"intent": DEU_TREND})
     recorded = replay.replies[key]
@@ -2203,10 +2066,6 @@ async def test_a_chart_answers_with_the_view_write_component_draws(catalogue: Ca
         VIEW_STATE_META_KEY: {"revision": 1},
         COMPONENT_META_KEY: (recorded.meta or {})[COMPONENT_META_KEY],
     }
-
-
-# ----------------------------------------------------------------------------
-# describe
 
 
 class _Recorder:
@@ -2269,8 +2128,7 @@ async def test_describe_sends_each_prefix_to_the_tool_that_explains_it(
 
 
 class _Catalogued:
-    """An executor whose graph `describe` answers with `nodes` and whose `sources`
-    answers with a listing, or with `sources_refusal`'s code."""
+    """`describe` answers with `nodes`, and `sources` with a listing or a refusal."""
 
     def __init__(self, nodes: list[dict[str, Any]], sources_refusal: str | None = None) -> None:
         self.nodes = nodes
@@ -2390,9 +2248,7 @@ async def test_describe_of_an_unknown_op_names_every_op(catalogue: Catalogue) ->
 async def test_chart_and_describe_name_each_argument_problem_by_its_field_alone(
     catalogue: Catalogue, tool: str, arguments: dict[str, Any], field: str
 ) -> None:
-    """A tool's own argument problems name the argument as the caller sent it, an
-    unexpected one included, with no step and no code beside the refusal's one
-    `request_invalid`."""
+    """An unexpected argument is named too, and no step is."""
     built = (
         ChartTool.build(executor=_Recorder(), catalogue=_source(catalogue))
         if tool == "chart"
@@ -2472,8 +2328,7 @@ async def _certified_timing(
 
 
 async def test_mcp_serves_its_own_describe_and_chart(monkeypatch: pytest.MonkeyPatch) -> None:
-    """`/mcp` answers `describe` itself, in place of data-mcp's, and checks a chart's
-    arguments against the recipe schema before any child call."""
+    """A chart's arguments are checked before any child call."""
     _select_native(monkeypatch)
     parent = build_combined_mcp(settings=Settings(mcp_api_token=TOKEN))
 
@@ -2497,15 +2352,12 @@ async def test_mcp_serves_its_own_describe_and_chart(monkeypatch: pytest.MonkeyP
     assert envelope_of(charted)["code"] == "request_invalid"
 
 
-# ----------------------------------------------------------------------------
-# A frame whose period follows the latest data
-
-
 class _Rolling:
-    """An executor over a rolling growth frame of three reporters: `describe_frame` lists
-    them, each read rebuilding the frame as the public profile does for a lost one when
-    `lost` is set (counted in `rebuilds`), refusing `frame_unavailable` when `holds` is
-    false; a write succeeds."""
+    """A rolling growth frame of three reporters.
+
+    With `lost`, each read rebuilds the frame, counted in `rebuilds`. It refuses `frame_unavailable`
+    when `holds` is false.
+    """
 
     def __init__(
         self,
@@ -2624,10 +2476,7 @@ async def test_studio_and_public_chart_apply_the_same_certified_timing(
 async def test_a_label_a_digest_prints_for_a_frame_of_many_countries_is_drawn_and_filtered(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """An analysis digest prints a country by its label alone (`key_text`), so `chart`'s
-    `show` and a `filter` step that follow both name it by that label. Over a frame of
-    more countries than one label read of a digest covers, both resolve it to the
-    frame's value, through the graph's node read in batches."""
+    """The countries are more than one label read covers, so nodes are read in batches."""
     _select_native(monkeypatch)
     countries = {f"country/C{number:03d}": f"Country {number}" for number in range(240)}
     values = list(countries)
@@ -2756,7 +2605,6 @@ async def test_an_explicit_list_over_the_cap_has_no_cut_for_unusable_timing(
 
 
 def _codes_admit_can_raise() -> set[HarnessCode]:
-    """Every `HarnessCode` `harness.cards.rolling.cards` names: each refusal it builds."""
     tree = ast.parse(Path(rolling_cards.__file__).read_text())
     return {
         HarnessCode[node.attr]
@@ -2768,9 +2616,7 @@ def _codes_admit_can_raise() -> set[HarnessCode]:
 
 
 def test_every_code_admit_can_raise_has_a_public_row_and_a_retry_mode() -> None:
-    """A code `RollingCards.admit` raises for a create that `/mcp` has no row for would
-    answer the generic message, so a new code fails here until its row and retry mode
-    are written."""
+    """A code with no row would answer the generic message."""
     assert _codes_admit_can_raise() == set(readers._WITHHELD_RETRY)
     for code, retry in readers._WITHHELD_RETRY.items():
         refusal = rolling_cards.CardWithheld(
@@ -2788,10 +2634,7 @@ def test_every_code_admit_can_raise_has_a_public_row_and_a_retry_mode() -> None:
 async def test_the_chart_and_run_steps_run_under_the_call_limit_the_combined_server_is_built_with(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A call that carries no deadline of its own gets the server's call limit less the
-    margin `get_data` keeps, not the default limit, in `chart`, `run_steps` and the
-    `chart` step's handler. It checks each chart by the
-    rules for a card whose period follows the latest data."""
+    """A call with no deadline gets the server's limit less the margin `get_data` keeps."""
     built: dict[str, dict[str, Any]] = {"chart": {}, "steps": {}, "handler": {}}
 
     def spied(name: str, original: Any) -> Any:
@@ -2811,7 +2654,6 @@ async def test_the_chart_and_run_steps_run_under_the_call_limit_the_combined_ser
     )
     monkeypatch.setattr(combined_mcp, "chart_handler", spied("handler", combined_mcp.chart_handler))
 
-    # The server builds `chart` when it starts.
     _select_native(monkeypatch)
     async with Client(
         build_combined_mcp(settings=Settings(mcp_api_token=TOKEN), call_limit_s=20.0)
@@ -2826,8 +2668,7 @@ async def test_the_chart_and_run_steps_run_under_the_call_limit_the_combined_ser
 
 
 async def test_the_external_call_budget_ends_its_deadline_before_the_servers_call_limit() -> None:
-    """`get_data`'s budget and the chart's default deadline follow one function of the
-    server's call limit (`external_deadline_s`)."""
+    """Both follow `external_deadline_s`."""
     seen: list[float | None] = []
 
     async def call_next(_: Any) -> str:
@@ -2846,8 +2687,7 @@ async def test_the_external_call_budget_ends_its_deadline_before_the_servers_cal
 async def test_a_compare_over_the_cap_on_a_frame_of_one_period_is_cut_at_that_period(
     held: Hold, coverage: list[str]
 ) -> None:
-    """With one period there is nothing to pin among, so the cut is at that period and
-    the trend states no window, which would name a period the frame may gain."""
+    """A stated window would name a period the frame may gain."""
     await held(DEU, _growing(_MEMBERS, coverage[:1]))
     executor = _Answers(
         describe_frame=[_view(_MEMBERS, coverage=coverage)], write_component=[_WROTE]
@@ -2863,8 +2703,7 @@ async def test_a_compare_over_the_cap_on_a_frame_of_one_period_is_cut_at_that_pe
 
 
 def _studio_cuts(total: int) -> bool:
-    """Whether Studio's `decide` reads a frame's rows to cut a compare of `total` values
-    over a frame that does not roll, with no periods counted from the latest data."""
+    """The frame does not roll, and no period is counted from the latest data."""
     view = {
         "rolling": False,
         "dimensions": [
@@ -2876,8 +2715,7 @@ def _studio_cuts(total: int) -> bool:
 
 
 def _studio_reads_to_cut(request: ChartRequest, view: dict[str, Any], *, rolls: bool) -> bool:
-    """Whether Studio's `decide`, on a frame whose view rolls as `rolls` says, reads the
-    frame's rows to plan a cut of `request` (`PlacementQuery.cuts`)."""
+    """`rolls` is what the frame's view says."""
     decided = _studio_decides(request, view, rolls=rolls)
     return isinstance(decided, Reads) and decided.query.cuts
 
@@ -2885,8 +2723,6 @@ def _studio_reads_to_cut(request: ChartRequest, view: dict[str, Any], *, rolls: 
 def _studio_decides(
     request: ChartRequest, view: dict[str, Any], *, rolls: bool
 ) -> ChartIntent | ChartRefusal | Reads | None:
-    """Studio's `decide` of `request` before any read, on a frame whose view rolls as
-    `rolls` says, its StatVar bound as a Studio chart binds it."""
     bound = {
         **view,
         "dimensions": [
@@ -2905,9 +2741,7 @@ def _studio_decides(
 async def test_studio_and_mcp_cut_a_default_placed_compare_at_a_pinned_period(
     held: Hold, recipe: str, window: dict[str, Any] | None
 ) -> None:
-    """A compare over the cap with no window is cut by Studio and by `/mcp` at a concrete
-    period, 2023, the one most of its donors hold, for every recipe, and a ranked bar is
-    drawn there, so no cut is taken at a latest period that would move."""
+    """A cut at a latest period would move. 2023 is the period most donors have."""
     count = max(CAPS[recipe], LIMITS.series_per_component) + 1
     await held(DEU, _growing(_MEMBERS[:count], _years(2021, 2023)))
     executor = _Answers(
@@ -2929,8 +2763,6 @@ async def test_studio_and_mcp_cut_a_default_placed_compare_at_a_pinned_period(
 
 
 class _Described:
-    """An executor answering `describe_frame` with `view` and every write as stored."""
-
     def __init__(self, view: Mapping[str, Any]) -> None:
         self.view = view
         self.calls: list[tuple[str, dict[str, Any]]] = []
@@ -2947,10 +2779,7 @@ class _Described:
 
 
 async def test_a_default_placed_compare_is_pinned_at_the_period_studio_pins_it() -> None:
-    """Of 8 donors, 3 report 2023. Studio places the card at the latest period every
-    selected series holds (`frame_latest_shared_period`), 2022, read from the frame's
-    rows, and `/mcp` places its ranked bar there too (`harness.cards.charts.intent.decide`),
-    where the frame's coverage ends at 2023."""
+    """3 of 8 donors report 2023, and 2022 is the latest period every selected series has."""
     donors = [f"country/D{i:02d}" for i in range(8)]
     rows = [
         {**drawn_cards.coordinates(donor), "time_period": period, "value": 1.0}
@@ -2996,8 +2825,6 @@ async def test_a_default_placed_compare_is_pinned_at_the_period_studio_pins_it()
     ],
 )
 def test_the_period_before_one_keeps_its_grain(period: str, before: str | None) -> None:
-    """A headline's change is from the period before the one it draws, in the period's own
-    grain, for a year, a quarter or a month; a span has none."""
     assert previous_period(period) == before
 
 
@@ -3009,9 +2836,7 @@ def test_the_period_before_one_keeps_its_grain(period: str, before: str | None) 
 async def test_a_headline_on_a_share_states_its_change_in_points(
     held: Hold, unit: str | None, derivation: str
 ) -> None:
-    """A headline built new on a series in a percent unit states the `difference`, which
-    reads in percentage points, where the default asks a percent change; one in a
-    currency keeps the percent change. The unit is the one the rows it binds hold."""
+    """A `difference` of a percent unit reads in points. The unit is the bound rows'."""
     await held(DEU, _pinned_late(), unit=unit or "USDollar")
     view = _view(sorted(_pinned_late()), coverage=["2015", "2022"], unit=unit)
     created = {"recipe": "headline", "compare": "financingProvider", "show": [_MEMBERS[2]]}
@@ -3021,15 +2846,10 @@ async def test_a_headline_on_a_share_states_its_change_in_points(
     assert stored["change"] == {"derivation": derivation, "basis": ["2018", "2021"]}
 
 
-# ----------------------------------------------------------------------------
-# Periods at the frame's grain, one write path, bounded reads
-
-
 async def test_a_headline_window_of_years_reads_its_change_at_the_frames_grain(
     held: Hold,
 ) -> None:
-    """A headline over a window of years on a monthly frame reads each end at the
-    frame's grain, the last month of each year, so the change between them holds."""
+    """Each end is the last month of its year on a monthly frame."""
     months = [f"{year}-{month:02d}" for year in (2023, 2024) for month in range(1, 13)]
     await held(DEU, _growing(_MEMBERS[:2], months))
     executor = _Answers(
@@ -3077,10 +2897,7 @@ async def test_a_trend_over_its_lines_is_cut_before_its_one_write(
     members: int,
     kept: int,
 ) -> None:
-    """Providers counted past the lines a trend draws under the admitted release are
-    cut to the largest before its one write, through
-    the one write path: twelve or nine to 8 under today's table, twelve to 3 under a
-    lowered one. Nine are drawn whole when the release raises the cap to 10."""
+    """To 8, or to 3 under a lowered cap. Nine are drawn whole when the release raises it to 10."""
     admit(monkeypatch, limits)
     await held(DEU, _growing(_MEMBERS[:members], _years(2016, 2022)))
     view = _view(_MEMBERS[:members], coverage=["2016", "2022"])
@@ -3117,8 +2934,7 @@ def _headline(show: str, **arguments: Any) -> dict[str, Any]:
 async def test_a_headline_says_why_only_when_its_first_value_is_not_positive(
     held: Hold, first: float, noted: bool
 ) -> None:
-    """A headline whose value at the period before is not positive states no change and
-    says why; one that states its change says nothing of it."""
+    """A headline that states its change says nothing of it."""
     await held(DEU, {_MEMBERS[0]: {"2021": 3.0, "2022": first, "2023": 4.0}})
     executor = _Answers(
         describe_frame=[_view(_MEMBERS[:1], coverage=["2021", "2023"])],
@@ -3133,8 +2949,6 @@ async def test_a_headline_says_why_only_when_its_first_value_is_not_positive(
 
 
 class _Slow:
-    """An executor whose `describe_frame` takes `delay` seconds."""
-
     def __init__(self, delay: float) -> None:
         self.delay = delay
         self.calls: list[str] = []
@@ -3149,11 +2963,10 @@ class _Slow:
 async def test_a_read_before_the_write_that_runs_past_the_reserve_refuses_to_repeat(
     monkeypatch: pytest.MonkeyPatch, read: str
 ) -> None:
-    """Every read before the write ends by the call's deadline less the write's reserve:
-    a frame's view, a frame's record and its recipe. One still running
-    then refuses to repeat after a wait, `service_unavailable`, or for the recipe, whose
-    lateness leaves whether the frame rolls unknown, `rolling_replay_pending`, and
-    nothing is written."""
+    """Every read ends by the call's deadline less the write's reserve.
+
+    A late recipe leaves whether the frame rolls unknown, so it refuses `rolling_replay_pending`.
+    """
     executor = _Slow(5.0 if read == "describe_frame" else 0.0)
     rolling = None
     if read == "verdict":
@@ -3176,8 +2989,7 @@ async def test_a_read_before_the_write_that_runs_past_the_reserve_refuses_to_rep
 
     assert time.monotonic() - started < 2.0
     assert result.refusal is not None
-    # A recipe read still running leaves whether the frame rolls unknown, as a
-    # retryable recipe read does.
+    # A late recipe leaves whether the frame rolls unknown.
     code = "rolling_replay_pending" if read == "recipe" else "service_unavailable"
     assert (result.refusal["code"], result.refusal["retry_mode"]) == (
         code,
@@ -3191,9 +3003,7 @@ async def test_a_read_before_the_write_that_runs_past_the_reserve_refuses_to_rep
 async def test_a_headline_on_a_rolling_frame_states_its_change_from_the_latest(
     monkeypatch: pytest.MonkeyPatch, view_rolls: bool
 ) -> None:
-    """A headline on a frame whose periods move with the data, as its view says or as only
-    its `/v2` dataset's definition does, states the change from the period before the latest to the
-    latest, counted from the latest, and no fixed window."""
+    """The frame rolls as its view says, or as only its `/v2` dataset's definition does."""
     if view_rolls:
         view = {
             "rolling": True,
@@ -3237,8 +3047,7 @@ async def test_a_headline_on_a_rolling_frame_states_its_change_from_the_latest(
 async def test_a_cut_bar_with_a_window_of_years_is_drawn_at_the_period_it_was_cut_at(
     held: Hold,
 ) -> None:
-    """A ranked bar of 25 donors over a window of 2019 to 2022 is cut at 2022 and drawn
-    there, so its bars show the values its members were ranked by."""
+    """The bars must show the values the members were ranked by, at 2022."""
     await held(DEU, _growing(_MEMBERS[:25], _years(2019, 2022)))
     executor = _Answers(
         describe_frame=[_view(_MEMBERS[:25], coverage=["2019", "2022"])],
@@ -3285,10 +3094,7 @@ _THIRTY_VARS = [f"dcid:Var{n:02d}" for n in range(30)]
 async def test_a_chart_naming_a_compare_never_asks_for_every_series(
     beside: dict[str, Any] | None, outcome: str
 ) -> None:
-    """A trend comparing thirty StatVars, more than it draws, binds the frame's one
-    dimension of one value and leaves the compare unbound, never the empty select that
-    asks for every series. With no such dimension it refuses `show_over_cap`, pointing
-    to `show`, after the frame's read alone."""
+    """An empty select would ask for every one of the thirty StatVars."""
     dimensions = [{"name": "stat_var", "values": _THIRTY_VARS, "total_count": 30}]
     if beside is not None:
         dimensions.append(beside)
@@ -3307,9 +3113,7 @@ async def test_a_chart_naming_a_compare_never_asks_for_every_series(
 
 
 async def test_a_chart_of_every_series_whose_rows_are_unread_refuses_to_repeat() -> None:
-    """A chart with no compare over a frame of one recipient and no StatVar column asks
-    for every series; its rows cannot be read, so it refuses `service_unavailable`, to
-    repeat after a wait, and dfo-apis' `select_invalid` reaches no caller."""
+    """dfo-apis' `select_invalid` must reach no caller."""
     dimensions = [{"name": "financingRecipient", "values": ["country/KEN"], "total_count": 1}]
     executor = _Answers(describe_frame=[_described_view(dimensions)])
 
@@ -3395,10 +3199,7 @@ _TWO_DIMENSIONS = words.FrameView.parse(
 def test_a_refusal_decide_gives_is_worded_by_its_rule(
     rule: str, refusal: dict[str, Any], code: str, mode: str, fix: dict[str, Any]
 ) -> None:
-    """`/mcp` words each of decide's refusals by the rule that refused it: only an
-    empty select no select names every series of becomes `chart_dimension_unbound`,
-    with the fix `bind` gives that code, naming the plural dimensions alone; a shape the platform refuses keeps its own
-    `select_invalid` and words, and every rule keeps the retry mode it gives."""
+    """Only an empty select no select can name becomes `chart_dimension_unbound`."""
     error = revise_.decide_refused(
         ChartRefusal(refusal=refusal, rule=rule),  # ty: ignore[invalid-argument-type]
         recipe="trend",
@@ -3412,9 +3213,7 @@ def test_a_refusal_decide_gives_is_worded_by_its_rule(
 
 @pytest.mark.parametrize("show", [None, _MEMBERS[:3]], ids=["every-value", "shown"])
 async def test_a_bar_under_its_cap_adds_no_note(held: Hold, show: list[str] | None) -> None:
-    """A ranked bar of four donors drawn at 2022, whether it draws every donor or the
-    three `show` names, is cut by nothing, so its answer carries no note: the lead says
-    what it shows."""
+    """Nothing was cut, and the lead says what the bar shows."""
     await held(DEU, _growing(_MEMBERS[:4], _years(2015, 2022)))
     executor = _Answers(
         describe_frame=[_view(_MEMBERS[:4], coverage=["2015", "2022"])],
@@ -3428,16 +3227,13 @@ async def test_a_bar_under_its_cap_adds_no_note(held: Hold, show: list[str] | No
 
     assert result.ok, result.text
     assert len(result.text.splitlines()) == 1
-    # The period goes out as the bar's window; the lead states it from the resolved
-    # revision (presentation `drawn_text`, pinned by the `bar_chart.txt` golden).
+    # The lead states the period from the resolved revision, which the `bar_chart.txt` golden pins.
     [(_, written)] = [call for call in executor.calls if call[0] == "write_component"]
     assert written["intent"]["window"] == {"start": "2022", "end": "2022"}
 
 
 async def test_a_read_the_chart_stops_waiting_on_runs_on_to_its_end() -> None:
-    """A recipe read still running at the call's deadline less the write's reserve is
-    shielded: the chart refuses to repeat, and the read goes on, so a retry joining it
-    finds it done."""
+    """The read is shielded, so a retry joins it and finds it done."""
     ended = asyncio.Event()
 
     async def slow_frame(frame: Any) -> Any:
@@ -3456,8 +3252,7 @@ async def test_a_read_the_chart_stops_waiting_on_runs_on_to_its_end() -> None:
 
 
 async def test_a_headline_with_no_coverage_stated_reads_its_change(held: Hold) -> None:
-    """A headline over a window of years asks for its rows' values to check its change,
-    though a view stating no coverage reads no period, so the change holds."""
+    """A view stating no coverage reads no period, so the change stands."""
     await held(DEU, _growing(_MEMBERS[:2], _years(2020, 2022)))
     executor = _Answers(
         describe_frame=[_view(_MEMBERS[:2], coverage=None)], write_component=[_WROTE]
@@ -3471,15 +3266,10 @@ async def test_a_headline_with_no_coverage_stated_reads_its_change(held: Hold) -
     assert _write_of(executor)["intent"]["change"]["basis"] == ["2021", "2022"]
 
 
-# ----------------------------------------------------------------------------
-# One driver, one binder
-
-
 async def test_a_decision_past_its_reads_reaches_the_caller_in_the_charts_words(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A decision that keeps asking for reads is refused `chart_not_drawn`, not to
-    repeat, worded by the chart's table and not in the sentence Studio's model reads."""
+    """The wording is the chart's, not the sentence Studio's model reads."""
 
     def asks_again(*_: Any, **__: Any) -> Reads:
         return Reads(query=PlacementQuery(type="line_chart", select={}, view={}))
@@ -3498,8 +3288,7 @@ async def test_a_decision_past_its_reads_reaches_the_caller_in_the_charts_words(
 
 
 async def test_a_fitting_compare_on_a_frame_with_no_one_value_column_is_drawn_whole() -> None:
-    """A compare of four donors, which a trend draws whole, on a frame holding no other
-    column, is written listing all four: no other dimension needs binding."""
+    """No other dimension needs binding."""
     view = {
         "dimensions": [{"name": "financingProvider", "values": _MEMBERS[:4], "total_count": 4}],
         "coverage": ["2015", "2022"],
@@ -3521,8 +3310,7 @@ async def test_a_fitting_compare_on_a_frame_with_no_one_value_column_is_drawn_wh
 
 
 async def test_a_cancelled_chart_leaves_no_read_s_failure_unretrieved() -> None:
-    """A chart cancelled while its recipe read runs leaves the read running, held to its
-    end; a read that then fails has its failure retrieved, so the loop reports none."""
+    """The read runs on after the cancel, and the loop must report no unretrieved failure."""
     reported: list[dict[str, Any]] = []
     loop = asyncio.get_running_loop()
     loop.set_exception_handler(lambda _, context: reported.append(context))
@@ -3563,10 +3351,7 @@ async def test_a_cancelled_chart_leaves_no_read_s_failure_unretrieved() -> None:
 async def test_a_fault_placing_a_chart_refuses_it_and_raises_nothing(
     monkeypatch: pytest.MonkeyPatch, fault: type[Exception], code: str, mode: str
 ) -> None:
-    """A fault raised while placing a chart refuses that chart before its write, as
-    Studio refuses it, and nothing raises out of `run_chart`: `chart_not_drawn`, not
-    to repeat, and memory running short `service_unavailable`, to repeat after a
-    wait."""
+    """Memory running short is `service_unavailable`, and any other fault `chart_not_drawn`."""
 
     def faults(*_: Any, **__: Any) -> Any:
         raise fault("placement failed")
@@ -3583,8 +3368,7 @@ async def test_a_fault_placing_a_chart_refuses_it_and_raises_nothing(
 
 
 async def test_a_headline_showing_two_values_is_refused_as_naming_no_one() -> None:
-    """A headline draws one series, so a `show` naming two values is refused as a
-    headline naming no one value, `headline_needs_one_series`, as one naming none is."""
+    """A headline draws one series."""
     executor = _Answers(describe_frame=[_view(_MEMBERS[:4], coverage=["2015", "2022"])])
 
     result = await run_chart(
@@ -3604,8 +3388,6 @@ async def test_a_headline_showing_two_values_is_refused_as_naming_no_one() -> No
 async def test_a_chart_cut_before_its_write_reads_whether_it_rolls_once(
     held: Hold, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A trend of twelve providers is counted past its lines and cut before its one write;
-    whether its frame rolls is read once."""
     await held(DEU, _growing(_MEMBERS[:12], _years(2015, 2022)))
     asked: list[Any] = []
     rolls = chart._McpReader.rolls
@@ -3633,8 +3415,8 @@ async def test_a_chart_cut_before_its_write_reads_whether_it_rolls_once(
     assert result.expansion == ("write_component",)
 
 
-# The members each root's retrieval serves with their party kinds, by the letter its
-# pairs are spelled with. A later root's cell wins a member two roots hold.
+# By the letter each root's pairs are spelled with. A later root's cell wins a member two roots
+# have.
 _ROOT_KINDS = {
     "a": {"donor/00": "party", "donor/01": "party"},
     "b": {"donor/01": "total", "donor/02": "total"},
@@ -3649,8 +3431,6 @@ def _kind_pair(letter: str) -> dict[str, str]:
 
 
 class _KindsStore:
-    """The frame store, holding each root's retrieval with its party kinds."""
-
     async def open(self, ref: Any) -> SimpleNamespace | None:
         kinds = _ROOT_KINDS.get(ref.content_version[-1])
         if kinds is None:
@@ -3677,7 +3457,7 @@ class _KindsStore:
 
 _DATASET_FRAME = _kind_pair("a")
 _DERIVED_KIND_FRAME = {"spec_id": "ops_" + "f" * 32, "content_version": "ocv_" + "f" * 32}
-# Each frame shape: the frame charted.
+# The frame charted, by shape.
 _KIND_SHAPES: dict[str, dict[str, str]] = {
     "dataset": _DATASET_FRAME,
     "derived": _DERIVED_KIND_FRAME,
@@ -3685,9 +3465,6 @@ _KIND_SHAPES: dict[str, dict[str, str]] = {
 
 
 class _StudioKindReads:
-    """Studio's executor for a kinds read: each read serves the typed frame of the
-    version it names."""
-
     def __init__(self) -> None:
         self.sent: list[dict[str, Any]] = []
 
@@ -3698,8 +3475,7 @@ class _StudioKindReads:
 
 
 class _McpKindReads:
-    """`/mcp`'s child executor for a kinds read: each read serves the typed frame of
-    the version it names, or is refused with `refused` when set."""
+    """Serves the typed frame of the version each read names, or refuses with `refused`."""
 
     def __init__(self, refused: ChildRefusal | None = None) -> None:
         self.sent: list[dict[str, Any]] = []
@@ -3714,7 +3490,6 @@ class _McpKindReads:
 
 
 def _kind_surfaces(monkeypatch: pytest.MonkeyPatch, shape: str) -> dict[str, str]:
-    """The frame of `shape`, with the store holding each served retrieval."""
     monkeypatch.setattr(frame_rows, "get_frame_store", _KindsStore)
     return _KIND_SHAPES[shape]
 
@@ -3723,10 +3498,7 @@ def _kind_surfaces(monkeypatch: pytest.MonkeyPatch, shape: str) -> dict[str, str
 async def test_both_surfaces_read_kinds_with_the_same_arguments(
     monkeypatch: pytest.MonkeyPatch, shape: str
 ) -> None:
-    """Studio's `make_charts` and `/mcp`'s `chart` read a dataset frame's members' kinds
-    by reading the frame's own stored version with its types: both send the same
-    `read_version_types` call, the frame's pair, and give the same kinds, so a cut of a typed role lists the same
-    members. A derived frame sends nothing and gives none."""
+    """Different kinds would cut different members."""
     frame = _kind_surfaces(monkeypatch, shape)
     studio = _StudioKindReads()
     mcp = _McpKindReads()
@@ -3751,9 +3523,7 @@ async def test_both_surfaces_read_kinds_with_the_same_arguments(
 async def test_studio_reads_kinds_within_the_turns_time(
     monkeypatch: pytest.MonkeyPatch, left_s: float | None, sent: int
 ) -> None:
-    """Studio reads a frame's kinds within the time left of the turn, as its fetches
-    call `get_data`: with no time left it sends no call and ends as one the turn has no
-    time left for (`_TurnTimeSpent`)."""
+    """With no time left the read sends no call."""
     frame = _kind_surfaces(monkeypatch, "dataset")
     studio = _StudioKindReads()
     monkeypatch.setattr(budgets, "turn_time_left", lambda: left_s)
@@ -3769,8 +3539,6 @@ async def test_studio_reads_kinds_within_the_turns_time(
 
 
 class _KindsAnswers(_Answers):
-    """`_Answers`, with each kinds read served as `_McpKindReads` serves it."""
-
     def __init__(self, *, refused: ChildRefusal | None = None, **answers: list[ToolResult]):
         super().__init__(**answers)
         self.kind_reads = _McpKindReads(refused)
@@ -3783,8 +3551,7 @@ class _KindsAnswers(_Answers):
 
 
 async def _twelve_providers_held() -> InMemoryMaterialisationStore:
-    """A store holding the dataset frame `DEU`: twelve providers' aid from 2015 to 2022,
-    its rows carrying no kinds, and its mint record."""
+    """Aid from 2015 to 2022 on dataset frame `DEU`, whose rows have no kinds."""
     frame = Frame.build(
         role_keys=["financingProvider"],
         rows=[
@@ -3836,12 +3603,7 @@ async def test_a_kinds_read_refused_for_now_refuses_the_chart_to_repeat(
     code: str,
     retry_after_s: float | None,
 ) -> None:
-    """A trend of twelve providers on a dataset frame whose rows carry no kinds is cut
-    by kinds `get_data` reads. A read refused for now, such as one with no mint slot
-    free, refuses the chart `service_unavailable`, to repeat after the child's
-    `retry_after_s` or `harness.public_mcp.tools.chart.words.READS_RETRY_S`; a read refused for
-    good gives no kinds, so the
-    chart is not cut and refuses `show_over_cap`."""
+    """One refused for good gives no kinds, so the chart refuses `show_over_cap`."""
     store = await _twelve_providers_held()
     executor = _KindsAnswers(
         refused=refused,
@@ -3905,7 +3667,7 @@ async def test_chart_placement_reuses_the_certified_version_for_rows(
             200, json={"dataset": canonical.spec_id, "version": canonical.content_version}
         )
 
-    # The version 1 file reader is gone. Trap any call that would bring it back.
+    # Trap any call that would bring the version 1 file reader back.
     monkeypatch.setattr(frame_rows, "derived_file", no_legacy_file, raising=False)
     monkeypatch.setattr(frame_rows, "read_saved_rows", version_rows)
     settings = DataSettings(dfo_apis_url="http://apis.test", live_refresh_principal="refresh")
@@ -4018,13 +3780,10 @@ async def test_a_cold_saved_frame_needs_measurements_to_cut_a_chart(
     assert requests == [reference, metadata]
 
 
-# The pair a kinds read serves in `test_every_cut_a_refusal_offers_is_drawn`.
 _KINDS_SERVED = {"spec_id": "spec_" + "9" * 32, "content_version": "cv_" + "9" * 32}
 
 
 class _KindsServed(_Answers):
-    """`_Answers`, each kinds read served under `_KINDS_SERVED`."""
-
     async def call(self, tool: str, arguments: Mapping[str, Any]) -> OpResult:
         if tool != VERSION_TYPES_TOOL:
             return await super().call(tool, arguments)
@@ -4033,8 +3792,7 @@ class _KindsServed(_Answers):
 
 
 def _twelve(kinds: Mapping[str, str] | None) -> Frame:
-    """Twelve providers' aid from 2015 to 2022, the largest the last, each beside its
-    kind in `kinds` when given, and only those `kinds` names."""
+    """The largest is the last. Each row has its kind in `kinds`, when given."""
     return Frame.build(
         role_keys=["financingProvider", *([_KIND] if kinds else [])],
         rows=[
@@ -4057,7 +3815,7 @@ _PARTY_KINDS = dict.fromkeys(_MEMBERS[:12], "party")
 
 
 class _KindsRefused(_Answers):
-    """`_Answers`, refusing a kinds read for now, as a build still running is."""
+    """Refuses a kinds read for now, as a build still running is."""
 
     async def call(self, tool: str, arguments: Mapping[str, Any]) -> OpResult:
         if tool != VERSION_TYPES_TOOL:
@@ -4067,19 +3825,15 @@ class _KindsRefused(_Answers):
         return OpResult(op=tool, content=[], refusal={**refusal, "retry_after_s": 7.0})
 
 
-# The row budget of a kinds read's faults; the rows other reads hold of it while a
-# chart is drawn under `no-budget`; and the rows of the kinds read's frame under each
-# budget fault: within the budget but over its free rows, and over the whole budget.
+# The row budget of a kinds read's faults. Each budget fault's frame is within it but over its free
+# rows, or over the whole of it.
 _KINDS_BUDGET = 1_000
 _HELD_ROWS = 900
 _BUDGET_ROWS = {"no-budget": 500, "no-budget-ever": 2_000}
 
 
 class _KindsServedAs:
-    """The store `held`, whose frame under `_KINDS_SERVED` opens as `fault` says: with
-    more rows than `_KINDS_BUDGET` leaves free (`no-budget`) or holds at all
-    (`no-budget-ever`), or failing with a store error that may pass (`store-failed`) or
-    that the same pair meets again (`store-failed-for-good`)."""
+    """`fault` is a frame over the row budget for now or for good, or a store error likewise."""
 
     def __init__(self, held: InMemoryMaterialisationStore, fault: str) -> None:
         self.held = held
@@ -4116,13 +3870,9 @@ _UNCUT = ("show_over_cap", RetryMode.CORRECT_AND_RETRY)
 async def test_a_kinds_read_that_fails_refuses_the_call_by_whether_a_repeat_can_cut(
     monkeypatch: pytest.MonkeyPatch, fault: str, refused: tuple[str, str]
 ) -> None:
-    """A trend of twelve providers on a dataset frame whose rows carry no kinds needs them
-    read for its cut. A read that fails for now refuses `service_unavailable` to repeat,
-    as Studio refuses it: its `get_data` refused for now,
-    or its served frame unread for rows other reads hold or a store error that may pass. A
-    served frame larger than the whole row budget, a store error the same pair meets
-    again, a read of a dataset that has moved on, which leaves a member out, and a read
-    that gives the role no kinds refuse `show_over_cap`, as a chart no ranking cuts."""
+    """A fault that may pass refuses `service_unavailable`. One the same pair meets again, a member
+    left out or no kinds refuse `show_over_cap`.
+    """
     store = InMemoryMaterialisationStore()
     trace = MaterialisationTrace(upstream_trace={"graph_revision": "rev_test", "facets": []}, **DEU)
     await hold_root(store, FrameRef(**DEU), frame=_twelve(None), trace=trace)
@@ -4160,10 +3910,7 @@ async def test_a_kinds_read_that_fails_refuses_the_call_by_whether_a_repeat_can_
 async def test_a_show_over_the_cap_offers_a_cut_only_where_kinds_can_be_read(
     monkeypatch: pytest.MonkeyPatch, shape: str, offered: bool
 ) -> None:
-    """A trend whose `show` names ten providers, more than it draws, is refused
-    `show_over_cap`. Leaving `show` out cuts the providers by their kinds, so the
-    refusal offers it on a dataset frame, whose kinds can be read, and not on a derived
-    frame whose view lists no kind column, which reads none. No kinds are read."""
+    """Leaving `show` out cuts by kind, which a derived frame with no kind column cannot give."""
     frame = _kind_surfaces(monkeypatch, shape)
     executor = _Answers(describe_frame=[_view(_MEMBERS[:12], coverage=["2015", "2022"])])
 
@@ -4208,8 +3955,7 @@ _STEP_ID = "cmp_01M8EA9K7RHSEMB9KP4AMG1RE1"
 async def test_a_drawn_chart_states_the_component_warnings_a_model_reads(
     step: bool,
 ) -> None:
-    """The component's own warnings are stated as the call's warnings and in its
-    text, each once beside the card's caveats and the `not_kept` note."""
+    """Each is stated once, beside the card's caveats and the `not_kept` note."""
     envelope = resolved_revision("line_chart")
     envelope["provenance"]["warnings"] = [
         {"kind": "coverage_gap", "detail": "Partial.", "code": "date_coverage_partial"}
@@ -4226,7 +3972,7 @@ async def test_a_drawn_chart_states_the_component_warnings_a_model_reads(
     own = [
         {"code": "places_or_donors_overlap", "detail": overlap},
         {"code": "sums_components", "detail": "x" * 600},
-        # The card's own caveat, in the same words.
+        # The card's caveat, in the same words.
         {"code": "date_coverage_partial", "detail": "Partial."},
         {"code": "date_coverage_partial", "detail": "Partial again."},
         {"code": "not_kept", "detail": "Not kept.", "params": expires},
@@ -4263,7 +4009,7 @@ async def test_a_drawn_chart_states_the_component_warnings_a_model_reads(
         ("sums_components", "x" * 500 + "...(truncated)"),
         ("date_coverage_partial", "Partial again."),
         ("members_left_out", None),
-        # A member that no source labels is worded by its id, which any caller can write.
+        # A member no source labels is worded by its id, which any caller can write.
         ("leave_out_notes", "«Left out: " + "y" * 490 + "...(truncated)»"),
     ]
     lines = drawn.text.splitlines()
@@ -4275,16 +4021,14 @@ async def test_a_drawn_chart_states_the_component_warnings_a_model_reads(
 
 
 def _unframed(member: str) -> dict[str, Any]:
-    """The `member` fixture revision whose one input lacks its content_version, so its
-    provenance names no whole frame pair."""
+    """Its one input lacks its content_version, so its provenance names no whole frame pair."""
     envelope = resolved_revision(member)
     envelope["provenance"]["inputs"] = [{"spec_id": envelope["provenance"]["inputs"][0]["spec_id"]}]
     return envelope
 
 
 def _computed(member: str) -> dict[str, Any]:
-    """The `member` fixture revision drawn on a computed frame: its one input is an
-    `ops_` pair, which download_data holds no file of."""
+    """Its one input is an `ops_` pair, which download_data has no file of."""
     envelope = resolved_revision(member)
     (frame,) = envelope["provenance"]["inputs"]
     envelope["provenance"]["inputs"] = [frame | {"spec_id": "ops_" + "1" * 32}]
@@ -4315,7 +4059,6 @@ _STEP_TOKEN = "cmw_Su0XPAJuAnbLHSi2OA4haA"
         pytest.param(ViewSupport.UNDECLARED, False, STEP_NO_VIEW_TABLE, id="table-unframed"),
     ],
 )
-# The members `chart`'s recipes make.
 @pytest.mark.parametrize(
     "kind", [KIND_WORDS[member] for member in ("line_chart", "bar_chart", "table", "stat_card")]
 )
@@ -4329,9 +4072,7 @@ def test_a_chart_step_line_keeps_its_handles_and_clause_whole(
     kind: str,
     shown: str,
 ) -> None:
-    """A step line keeps the first line up to `LEAD_CHARS`, so the step's lead cuts what
-    the chart shows and keeps the handles and the clause naming the call that shows it,
-    each clause short enough to leave room for what the chart shows."""
+    """The lead cuts only what the chart shows."""
     lead = reply_._step_lead(
         kind=kind,
         component_id=_STEP_ID,
@@ -4354,7 +4095,7 @@ def test_a_chart_step_line_keeps_its_handles_and_clause_whole(
     assert f". {state} It shows" in line or len(shown) > 100
     assert "write_token" not in line
     assert len(line) <= LEAD_CHARS + len(".")
-    # Every head leaves room for a short account of what the chart shows, whole.
+    # Every head leaves room for a short account of what the chart shows.
     whole = "It shows disbursements for Ethiopia, 2015 to 2024."
     assert (whole in line) is (len(shown) < 100)
 
@@ -4368,14 +4109,11 @@ _PNG = ImageContent(type="image", data="iVBORw0KGgo=", mime_type="image/png")
         pytest.param(
             resolved_revision("line_chart", revision=2), VALUES_HERE_CLAUSE, id="summarised"
         ),
-        # A table's summary prints its size and its own pointer to download_data with
-        # its frame, so the lead adds no clause.
+        # A table's summary prints its pointer to download_data, so the lead adds no clause.
         pytest.param(resolved_revision("table", revision=2), "", id="table"),
-        # A table whose provenance names no whole frame pair: neither its summary nor
-        # the lead can name a frame, so the answer names no call for its rows.
+        # Nothing can name a frame, so the answer names no call for its rows.
         pytest.param(_unframed("table"), ROWS_ABSENT_CLAUSE, id="table-unframed"),
-        # A table over a computed frame: download_data refuses `ops_` frames, so the
-        # answer names neither the frame nor download_data.
+        # download_data refuses `ops_` frames, so the answer names neither.
         pytest.param(_computed("table"), ROWS_ABSENT_CLAUSE, id="table-computed"),
         pytest.param(None, VALUES_FROM_DESCRIBE_CLAUSE, id="no-resolved-revision"),
         pytest.param(
@@ -4389,10 +4127,7 @@ def test_an_unseen_chart_is_told_its_values_only_where_its_answer_prints_them(
     envelope: dict[str, Any] | None,
     values: str,
 ) -> None:
-    """On a client that draws no views and with no image attached, the answer says the
-    user does not see the chart, then where its values are: in the answer where it
-    summarises them; for a table, whose summary prints none, through download_data, with
-    its frame named where no summary names it; else from describe."""
+    """A table's summary prints no values, so they come from download_data, or from describe."""
     text = reply_.reply_text(
         envelope=envelope,
         views=ViewSupport.UNDECLARED,
@@ -4405,8 +4140,7 @@ def test_an_unseen_chart_is_told_its_values_only_where_its_answer_prints_them(
     assert lead.endswith(f"{NO_SHOW_CLAUSE} {values}".rstrip()), lead
     # A summary follows the lead wherever the chart's revision was summarised.
     assert bool(rest) is (values != VALUES_FROM_DESCRIBE_CLAUSE)
-    # A table's answer points to download_data once and names each frame once, whether
-    # its summary or its lead carries them, and names neither where it has no frame.
+    # Named once, whether the summary or the lead has them.
     if envelope is not None and envelope["component"]["type"] == "table":
         framed = values != ROWS_ABSENT_CLAUSE
         assert len([line for line in lines if line.startswith("Frame: ")]) == int(framed)
@@ -4432,8 +4166,7 @@ def test_an_unseen_chart_is_told_its_values_only_where_its_answer_prints_them(
 def test_a_table_step_names_download_data_only_where_its_answer_names_a_frame(
     envelope: dict[str, Any], state: str, framed: bool
 ) -> None:
-    """A table step on a client that draws no views names download_data for its rows only
-    where its answer names a frame for it to take; else it says its rows are not there."""
+    """Otherwise the answer says the rows are not there."""
     text = reply_.reply_text(
         envelope=envelope,
         views=ViewSupport.UNDECLARED,
@@ -4449,14 +4182,13 @@ def test_a_table_step_names_download_data_only_where_its_answer_names_a_frame(
 
 
 def _log_axis(member: str) -> dict[str, Any]:
-    """The `member` fixture revision with its value axis on a log scale."""
     envelope = resolved_revision(member)
     envelope["component"]["y_axis"]["scale"] = "log"
     return envelope
 
 
 def _many_series() -> dict[str, Any]:
-    """The line chart fixture with nine series, one past what an image draws."""
+    """One series past what an image draws."""
     envelope = resolved_revision("line_chart")
     (series,) = envelope["component"]["series"]
     envelope["component"]["series"] = [
@@ -4481,11 +4213,7 @@ def _many_series() -> dict[str, Any]:
 async def test_a_client_that_draws_no_views_is_promised_a_show_only_where_an_image_comes(
     monkeypatch: pytest.MonkeyPatch, envelope: dict[str, Any], imaged: bool, attached: bool
 ) -> None:
-    """On a client that declares no views, a step names the call that shows the chart
-    only where presentation-mcp makes an image of it; else it names describe for its
-    values. That call, `chart` with the step's arguments, answers with the PNG where one
-    comes, and otherwise, a failed render included, says the user does not see the
-    chart."""
+    """A step names the showing call only where presentation-mcp makes an image of it."""
     monkeypatch.setattr(chart, "current_view_support", lambda: ViewSupport.UNDECLARED)
     resolved = {RESOLVED_PAYLOAD_META_KEY: envelope}
     reply = {COMPONENT_REPLY_META_KEY: {"component_id": _STEP_ID, "write_token": _STEP_TOKEN}}

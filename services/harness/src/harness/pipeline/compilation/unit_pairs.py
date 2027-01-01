@@ -1,19 +1,5 @@
-"""Which dataset requirements a translation's operations read in one unit.
-
-dfo-apis pairs the two sides of a `compare`, a `sum_of` or a `share_of` only when
-their frames are in one unit, in whatever form each states it
-(`cross_frame_unit_mismatch`). A
-frame's unit comes from the operation that writes it
-(`frame_unit_source`): a retrieval declares its source's unit, an aggregate,
-a filter, a rank or an absolute growth keeps its input's, and a `sum_of`
-keeps its two sides' one unit. A `quotient_of` writes the composed pair of
-its numerator's and denominator's units, so two quotients pair numerator
-with numerator and denominator with denominator. A `share_of` writes per
-cent and a relative growth a fraction of the start value, so each ends what
-the frame carries from the retrievals behind it. `harness.pipeline.compilation.compile` reads a
-side's unit through `frame_unit_source`, and `unit_groups` names the
-retrievals each pairing operation needs in one unit, and `quotient_sides` those on
-each side of a division, for `harness.turn.price_gate.price_plan_reads`.
+"""Which dataset requirements a translation's operations read in one unit. dfo-apis pairs the two
+sides of a `compare`, a `sum_of` or a `share_of` only when their frames are in one unit.
 """
 
 from __future__ import annotations
@@ -58,45 +44,33 @@ class Retrieved:
 
 @dataclass(frozen=True)
 class Carried:
-    """A frame in the one unit of the frames at `inputs`."""
-
     inputs: tuple[str, ...]
 
 
 @dataclass(frozen=True)
 class Composed:
-    """A frame in the unit of the frame at `numerator` per the unit of the frame at `denominator`."""
-
     numerator: str
     denominator: str
 
 
 @dataclass(frozen=True)
 class ComposedShape:
-    """The requirements whose units a frame in a composed unit carries: those
-    its numerator's unit carries and those its denominator's does."""
-
     numerator: frozenset[str]
     denominator: frozenset[str]
 
 
-# The requirements whose retrieved unit a frame carries: a set, empty for a
-# unit an operation writes; a pair of sets for a composed unit; `None` for a
-# frame whose unit no reader pairs (two sides in different shapes, a composed
-# unit inside a quotient, a cycle).
+# The requirements whose retrieved unit a frame is in: a set, empty for a unit an operation writes,
+# a pair of sets for a composed unit, or `None` for a frame whose unit no reader pairs.
 type UnitShape = frozenset[str] | ComposedShape | None
 
 
-# The operations whose two sides dfo-apis pairs only in one unit.
-# `quotient_of` divides sides in any two units, and `join` sets none against
-# another.
+# `quotient_of` divides sides in any two units, and `join` sets none against another.
 UNIT_PAIRING = (CompareOperation, SumOfOperation, ShareOfOperation)
 
 
 def frame_unit_source(  # noqa: PLR0911 -- one branch per operation kind
     operation: Operation,
 ) -> Retrieved | Carried | Composed | DerivedUnit:
-    """Where the unit of `operation`'s frame comes from."""
     if isinstance(operation, RetrieveOperation):
         return Retrieved(operation.requirement_id)
     if isinstance(operation, GrowthOperation):
@@ -115,8 +89,6 @@ def frame_unit_source(  # noqa: PLR0911 -- one branch per operation kind
 
 
 def paired_sides(operation: Operation) -> tuple[str, str] | None:
-    """The inputs of the two sides `operation` pairs in one unit (`UNIT_PAIRING`); `None`
-    for an operation that pairs none."""
     if isinstance(operation, CompareOperation | SumOfOperation):
         return operation.left.input, operation.right.input
     if isinstance(operation, ShareOfOperation):
@@ -127,10 +99,9 @@ def paired_sides(operation: Operation) -> tuple[str, str] | None:
 def unit_shape(
     operations: Mapping[str, Operation], op_id: str, *, seen: frozenset[str] = frozenset()
 ) -> UnitShape:
-    """The requirements whose retrieved unit the frame at `op_id` carries
-    (`frame_unit_source`, `UnitShape`), as `harness.pipeline.compilation.compile`'s `_side_unit`
-    composes the unit itself: a sum carries its two sides' one shape, and a
-    quotient pairs its numerator's set with its denominator's."""
+    """The requirements whose retrieved unit the frame at `op_id` is in. It must follow `_side_unit`
+    in the checks, which composes the unit itself.
+    """
     operation = None if op_id in seen else operations.get(op_id)
     if operation is None:
         return None
@@ -153,8 +124,7 @@ def unit_shape(
 
 
 def _joined(shapes: list[UnitShape]) -> UnitShape:
-    """The one shape of frames in `shapes` read as one unit: the union of
-    sets, or of composed shapes part by part; `None` for any other mix."""
+    """The union of sets, or of composed shapes part by part, or `None` for any other mix."""
     if all(isinstance(shape, frozenset) for shape in shapes):
         return frozenset().union(*cast("list[frozenset[str]]", shapes))
     if all(isinstance(shape, ComposedShape) for shape in shapes):
@@ -167,11 +137,9 @@ def _joined(shapes: list[UnitShape]) -> UnitShape:
 
 
 def unit_groups(operations: Mapping[str, Operation]) -> tuple[frozenset[str], ...]:
-    """The dataset requirements each pairing operation (`UNIT_PAIRING`) reads in one
-    unit, where there are two or more: those both its sides carry
-    (`unit_shape`) when each side carries a set, and those both numerators,
-    and both denominators, carry when each side is in a composed unit. Sides
-    of two shapes pair nothing, as the compiler refuses them."""
+    """The dataset requirements each pairing operation reads in one unit, where there are two or
+    more. Two composed sides pair numerator with numerator and denominator with denominator.
+    """
     groups: list[frozenset[str]] = []
     for operation in operations.values():
         sides = paired_sides(operation)
@@ -192,10 +160,10 @@ def unit_groups(operations: Mapping[str, Operation]) -> tuple[frozenset[str], ..
 def money_read(
     operations: Mapping[str, Operation], op_id: str, *, money: Container[str]
 ) -> frozenset[str]:
-    """The requirements of `money`, those whose retrieved unit is one of money, in whose unit
-    the figures at `op_id` are: those the frame carries (`unit_shape`), or both sides' of a
-    comparison or a join. A quotient's figures are in its numerator's unit where nothing below
-    is money, as aid per person, and in none where both are. A share has none."""
+    """The requirements of `money` in whose unit the figures at `op_id` are. A quotient's are in its
+    numerator's unit where nothing below is money, as aid per person, and in none where both are.
+    A share has none.
+    """
     operation = operations.get(op_id)
     if isinstance(operation, CompareOperation):
         sides = (operation.left.input, operation.right.input)
@@ -216,8 +184,9 @@ def money_read(
 def money_taken(
     operations: Mapping[str, Operation], op_id: str, *, money: Container[str]
 ) -> frozenset[str]:
-    """The requirements of `money` that the figures at `op_id` are worked out from, whatever
-    unit the figures are in: both amounts of a ratio, whose own unit is none (`money_read`)."""
+    """The requirements of `money` the figures at `op_id` are worked out from, whatever unit the
+    figures are in.
+    """
     operation = operations.get(op_id)
     if operation is None:
         return frozenset()
@@ -232,9 +201,9 @@ def money_taken(
 def quotient_sides(
     operations: Mapping[str, Operation],
 ) -> dict[str, tuple[frozenset[str], frozenset[str]]]:
-    """The dataset requirements whose units the numerator and the denominator of each
-    `quotient_of` carry (`unit_shape`), by its requirement, where each side carries some. A side in a unit an
-    operation writes, or in a composed one, carries none to hold to the other's."""
+    """The dataset requirements whose units each side of a `quotient_of` has, by its requirement. A
+    side in a unit an operation writes, or in a composed one, has none to hold to the other's.
+    """
     sides = {}
     for operation in operations.values():
         if not isinstance(operation, QuotientOfOperation):

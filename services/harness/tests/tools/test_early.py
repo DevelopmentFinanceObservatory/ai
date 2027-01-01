@@ -1,7 +1,3 @@
-"""The early load a search starts (`harness.tools.early`), over the orchestrator's real
-tools, `McpExecutor` and a child server in process. They cover what starts one, and that
-the turn reads, keeps and calls as it does with none."""
-
 from __future__ import annotations
 
 import asyncio
@@ -82,25 +78,23 @@ _SEARCH = {"variable": "US total ODA"}
 
 
 def _in_2020(definition: Mapping[str, Any]) -> StubDataset:
-    """The dataset of `definition` over 2020 alone."""
     dataset_id, over = over_window(definition, (2020, 2020))
     return oda_dataset(dataset_id, over, years=(2020, 2020))
 
 
-# A total over several years with its prices open, which `fetch` reads through a series
-# in constant prices, and the same total in one year, which it reads as searched.
+# `fetch` reads a total over several years through a series in constant prices, and the same total
+# in one year as searched.
 _SERIES = oda_dataset(_US_TOTAL_ID, US_TOTAL_DEFINITION)
 _PLAIN = _in_2020(US_TOTAL_DEFINITION)
-# Another flow, over several years and in one.
 _OTHER = oda_dataset(US_BILATERAL_ID, US_BILATERAL_DEFINITION, sentence=US_BILATERAL_SENTENCE)
 _OTHER_PLAIN = _in_2020(US_BILATERAL_DEFINITION)
 
 
 class _Data:
-    """A child server answering `get_data` and `describe_frame`, holding each `get_data`
-    until `answer` is set. `fault` says how a `get_data` ends: an early one `unavailable`,
-    `malformed` (no version result) or `raises`, and any one `refused`. `calls` holds each
-    call, and whether it was early."""
+    """A child server that leaves each `get_data` unanswered until `answer` is set. `fault` says how
+    a `get_data` ends: `unavailable`, `malformed` and `raises` affect an early one, `refused`
+    any.
+    """
 
     def __init__(self, fault: str | None) -> None:
         self.fault = fault
@@ -152,9 +146,6 @@ def _refusal(code: str, fix: dict[str, Any]) -> ToolResult:
 
 
 class _Definitions(_UnitSearch):
-    """`_UnitSearch`, recording each answer as data-mcp's surface does, and refusing an
-    early resolve when `fault` is `unresolved`."""
-
     def __init__(self, fault: str | None) -> None:
         super().__init__()
         self.fault = fault
@@ -175,9 +166,6 @@ class _Definitions(_UnitSearch):
 
 
 class _Turn:
-    """One segment's tools over a search that answers with a part of `status` for each of
-    `datasets`, with early loads on when `early`, over a child server of its own."""
-
     def __init__(
         self,
         monkeypatch: pytest.MonkeyPatch,
@@ -212,11 +200,8 @@ class _Turn:
                 part["status"] = status
             return digest
 
-        # Whether each read of the turn's words was an early fetch's.
         self.word_reads: list[bool] = []
-        # The model's own `get_data` calls made while every answer was held back.
         self.asked_at_once = 0
-        # Whether the model's `get_data` is waiting on the early load's.
         self.waits_on_early = False
 
         async def claim(tool: str, arguments: Mapping[str, object]) -> Any | None:
@@ -255,8 +240,6 @@ class _Turn:
         return await self.by_name["search"](self.call, [_SEARCH] * self.parts)
 
     def kept(self) -> dict[str, Any]:
-        """What the turn holds: its state, the keys written in order, the lineage of each
-        frame and the specs it heard used."""
         refs = [frame["ref"] for frame in self.state.get("orchestrator:frames", {}).values()]
         return {
             "state": _without_times(self.state),
@@ -268,7 +251,6 @@ class _Turn:
 
 
 def _without_times(value: Any) -> Any:
-    """`value` without the times its readings were made at."""
     if isinstance(value, dict):
         return {k: _without_times(v) for k, v in value.items() if not k.endswith("_at")}
     return [_without_times(item) for item in value] if isinstance(value, list) else value
@@ -278,7 +260,6 @@ def _without_times(value: Any) -> Any:
 async def _segment(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[None]:
     set_supplied_caller(conversation_caller(_CONVERSATION))
     set_supplied_end_caller("user:" + "a" * 32)
-    # A successful description certifies the exact version the child returned.
     async with _timing_for_writes(monkeypatch):
         tokens = [
             (current_conversation_id, current_conversation_id.set(_CONVERSATION)),
@@ -302,10 +283,10 @@ async def _searched_and_fetched(
     answered: bool = False,
     edit: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """The turn's search and the model's `fetch` after it: the text the model reads, and
-    what the turn keeps. The `fetch` starts once `loaded` holds, which tells how far the
-    early load is by then. Each `get_data` is answered from before the `fetch` when
-    `answered`, and else once the model's own is made or waits on the early one."""
+    """The turn's search and the model's `fetch` after it. The `fetch` starts once `loaded` is true,
+    which says how far the early load is. With `answered`, each `get_data` is answered before the
+    `fetch`, otherwise once the model's is made or waits.
+    """
     found = await turn.search()
     searched = copy.deepcopy(turn.kept())
     if answered:
@@ -350,9 +331,9 @@ async def test_a_turn_reads_keeps_and_calls_the_same_with_an_early_load(
     edit: dict[str, Any] | None,
     finished: bool,
 ) -> None:
-    """The model reads the same bytes and the turn keeps the same state, lineage and used
-    specs. A `fetch` that makes the early one's calls makes none of its own, and any other
-    makes those it makes with no load. The load's first failed call is its last."""
+    """A `fetch` that makes the early one's calls makes none itself. The load's first failed call is
+    its last.
+    """
     caplog.set_level(logging.INFO, logger="harness.studio.clients.early_load")
 
     def ended() -> bool:
@@ -363,7 +344,6 @@ async def test_a_turn_reads_keeps_and_calls_the_same_with_an_early_load(
     after = _Turn(monkeypatch, dataset, early=True, fault=fault)
 
     def running() -> bool:
-        # An early fetch whose definition is refused ends with no `get_data`.
         return after.data.count("get_data", early=True) > 0 or ended()
 
     loaded = await _searched_and_fetched(
@@ -379,9 +359,8 @@ async def test_a_turn_reads_keeps_and_calls_the_same_with_an_early_load(
         assert after.data.count(tool, early=False) == (0 if used else own)
     assert not any(after.word_reads)
     if edit is not None:
-        # It waits on nothing the early fetch is still deciding.
         assert after.asked_at_once == 1
-    # Usage counts the model's own calls, an answer it took among them.
+    # Usage counts the model's calls, an answer it took from the early load among them.
     assert [mark for mark in after.marks if mark[2] is None] == before.marks
 
 
@@ -396,9 +375,9 @@ async def test_an_early_fetch_changes_nothing_in_the_turns_state(
     dataset: StubDataset,
     other: StubDataset,
 ) -> None:
-    """The turn already holds another fetch, so each nested value an early fetch could
-    write into in place is there. The early fetch runs to its end and registers a frame
-    of its own in the copy."""
+    """The turn already has another fetch, so each nested value an early fetch could write into in
+    place is there.
+    """
     caplog.set_level(logging.INFO, logger="harness.studio.clients.early_load")
     earlier = _Turn(monkeypatch, dataset, early=False)
     await _searched_and_fetched(earlier, edit=_FRANCE)
@@ -448,8 +427,7 @@ async def test_a_guests_search_loads_nothing(monkeypatch: pytest.MonkeyPatch) ->
 async def test_a_fetch_that_passes_the_early_one_makes_its_own_call(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The early fetch has yet to reach `get_data` when the model's does. Both calls go
-    out."""
+    """The early fetch has yet to reach `get_data` when the model's does."""
     before = _Turn(monkeypatch, _PLAIN, early=False)
     today = await _searched_and_fetched(before)
     reached = asyncio.Event()
@@ -474,8 +452,7 @@ async def test_a_fetch_that_passes_the_early_one_makes_its_own_call(
 async def test_the_orchestrators_run_takes_the_early_answers(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """In the agent's own run, whose tool calls are tasks over a recording view of the
-    state, the model is sent the same requests and the load serves its `fetch`."""
+    """The agent's tool calls are tasks over a recording view of the state."""
 
     async def requests(turn: _Turn, *, early: bool) -> list[str]:
         turn.data.answer.set()
@@ -546,9 +523,6 @@ async def test_one_definite_part_alone_starts_a_load(
 async def test_a_search_settling_data_the_turn_fetched_starts_no_load(
     monkeypatch: pytest.MonkeyPatch, settles: str
 ) -> None:
-    """The fetch was made in an earlier segment of the turn, whose state is stored as
-    JSON and whose holder is gone, and served the part through a price series. Neither
-    the part nor that series is loaded again, and another dataset is."""
     earlier = _Turn(monkeypatch, _SERIES, early=False)
     await _searched_and_fetched(earlier)
     (frame,) = earlier.state["orchestrator:frames"].values()

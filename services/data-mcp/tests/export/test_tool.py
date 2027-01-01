@@ -1,5 +1,3 @@
-"""Tests for the refusals of the `download_data` tool, which only reads `/v2` versions."""
-
 from __future__ import annotations
 
 from collections.abc import AsyncIterator
@@ -32,8 +30,6 @@ async def store() -> AsyncIterator[InMemoryMaterialisationStore]:
 
 
 async def _call(arguments: dict[str, Any]) -> tuple[CallToolResult, list[httpx2.Request]]:
-    """`download_data` against a dfo-apis that answers every request with the `/v2`
-    problem `not_found`, and the requests it received."""
     requests: list[httpx2.Request] = []
 
     def handler(request: httpx2.Request) -> httpx2.Response:
@@ -51,8 +47,7 @@ async def _call(arguments: dict[str, Any]) -> tuple[CallToolResult, list[httpx2.
 async def test_a_bare_spec_id_refuses_frame_ref_incomplete_without_a_call(
     store: InMemoryMaterialisationStore, spec_id: str
 ) -> None:
-    """A bare id refuses before any call: the newest version of a dataset can need a
-    build, and the tool only reads."""
+    """The newest version of a dataset can need a build, and the tool only reads."""
     result, requests = await _call({"frame_ref": {"spec_id": spec_id}})
 
     assert result.is_error
@@ -76,9 +71,6 @@ async def test_a_computed_frame_refuses_frame_not_held_without_a_call(
 async def test_a_pair_no_version_holds_refuses_frame_not_held_after_reads_alone(
     store: InMemoryMaterialisationStore,
 ) -> None:
-    """A `spec_` pair dfo-apis holds no `/v2` version under refuses with `get_data` as
-    the next step, and the tool asked dfo-apis nothing but the version read: no version
-    request (route 8), no version 1 exports door."""
     result, requests = await _call({"frame_ref": FETCHED, "format": "xlsx", "bundle": True})
 
     assert result.is_error, text_of(result)

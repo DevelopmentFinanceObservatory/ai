@@ -1,10 +1,8 @@
-"""Shared client lifecycle and exact version reads for materialisation records.
+"""The process's shared dfo-apis client, and the version reads that name a frame through it.
 
-Each service's lifespan installs the client (`install_record_lookup`), since the readers of
-`/v2` definitions share it. The services of one process share one client, and it closes when
-the last of them exits. Frames are looked up through it only where a service serves a
-durable frame store (`names_frames`): an in-memory store is written by this process alone,
-so every pair it holds no record for is `FrameNotNamed`, as with no client installed.
+The services of one process share one client, which closes when the last of them exits. Frames are
+looked up only where a service has a durable store (`names_frames`): this process alone writes an
+in-memory one, so a pair it has no record for is `FrameNotNamed`.
 """
 
 from __future__ import annotations
@@ -26,34 +24,30 @@ from common.materialisation.frame_ref import FrameRef
 from common.materialisation.records.mint_record import MintRecord
 from common.service.call_limit import current_call_deadline
 
-# The bound on the dfo-apis read of one lookup, its retries included, cut to what the
-# call's deadline leaves. Under `MIN_LOOKUP_S` left, no read is started.
+# The bound on one lookup's dfo-apis read, its retries included. With less than `MIN_LOOKUP_S` left
+# of the call's deadline, no read is started.
 LOOKUP_TIMEOUT_S = 8.0
 MIN_LOOKUP_S = 0.5
-# The read's own deadlines and attempts within that bound.
 _CONNECT_TIMEOUT_S = 2.0
 _READ_TIMEOUT_S = 3.0
 _MAX_ATTEMPTS = 2
 _BACKOFF_BASE_S = 0.25
-# A job's own: no reader waits on it, so it keeps the wait a rate limit names
-# (`common.http.retry_pause_s`) where a request gives up.
+# No reader waits on a job, so it keeps the wait a rate limit names where a request gives up.
 _JOB_READ_TIMEOUT_S = 30.0
 _JOB_MAX_ATTEMPTS = 6
 _JOB_BACKOFF_BASE_S = 3.0
 
-# dfo-apis refused this service's credentials, which can be a
-# held token that expired in flight, which the next call's fresh token mends.
+# Can be a token that expired in flight, which the next call's fresh token mends.
 _UNAUTHENTICATED = 401
-# The first status of a dfo-apis failure, which says nothing of the frame.
 _SERVER_ERROR = 500
 
 
 @dataclass(frozen=True, kw_only=True)
 class FrameNotNamed:
-    """dfo-apis names no frame by the pair. `version` is the `/v2` dataset version the
-    pair stands for, when it is one (`holder.frame_mint_record`): such a frame has no
-    mint record, and no version 1 route reads it. `legacy` marks a stored trace of a
-    version 1 rendering whose mint record is missing."""
+    """dfo-apis names no frame by the pair. `version` is set when the pair stands for a `/v2`
+    dataset version, which has no mint record and which no version 1 route reads. `legacy` marks
+    a stored trace of a version 1 rendering whose mint record is missing.
+    """
 
     version: FrameRef | None = None
     legacy: bool = False
@@ -66,14 +60,14 @@ class NameUnread:
 
 @dataclass(frozen=True, kw_only=True)
 class NameOutsideContract:
-    """dfo-apis answered outside the route's contract: a misconfigured or older
-    deployment, which no retry mends."""
+    """A misconfigured or older deployment, which no retry mends."""
 
 
 @dataclass(frozen=True, kw_only=True)
 class VersionUnverified:
-    """The version route did not identify this pair. `moved` where it sent the pair on to
-    another address, which leaves open whether the pair stands for a `/v2` version."""
+    """The version route did not identify this pair. Where it sent the pair on to another address
+    (`moved`), the pair may still stand for a `/v2` version.
+    """
 
     exact_reference_needed: bool = False
     moved: bool = False
@@ -84,10 +78,6 @@ type NamedRecord = MintRecord | FrameNotNamed | NameUnread | NameOutsideContract
 
 @dataclass
 class _Installed:
-    """The process's lookup client, `None` until a service installs one, the dfo-apis
-    origin it was installed for, whether a job holds it, how many services hold it, whether one of them has it name
-    frames, and whether the last of them closed a client that did."""
-
     client: LiveApisClient | None = None
     base_url: str | None = None
     for_job: bool = False
@@ -97,7 +87,6 @@ class _Installed:
 
 
 _installed = _Installed()
-# The client `record_lookup_swapped` answers the lookup with in the current context.
 _swapped: contextvars.ContextVar[LiveApisClient | None] = contextvars.ContextVar(
     "record_lookup_swapped", default=None
 )
@@ -112,30 +101,14 @@ def install_record_lookup(
     live_refresh_principal: str | None = None,
     for_job: bool = False,
 ) -> None:
-    """Hold the process's dfo-apis client at `base_url`, with the Cloud Run ID token
-    (`apis_auth_provider`), building it unless one is already installed. Each service
-    calls it once as it starts and `aclose_record_lookup` once on shutdown; the services of
-    one process share the first client, which closes when the last of them exits. A later
-    install naming another `base_url` keeps the first client and logs a warning, since every
-    read goes to the first origin.
+    """Install the process's dfo-apis client, unless one is already installed.
 
-    `names_frames` is whether the caller serves a durable frame store, so a pair with no
-    record may be another process's: `named_record` and `served_version` ask dfo-apis once
-    one caller states it, until the client closes.
-
-    `caller_principal` is `DFO_CALLER_PRINCIPAL`, with which the client names the visitor
-    each `/v2` call serves. Without it dfo-apis counts the calls of every visitor against
-    one allowance, this service's address.
-
-    `live_refresh_principal` is `LIVE_REFRESH_PRINCIPAL`, which the import of a version 1
-    dataset needs (`LiveApisClient.import_dataset`). No other call of the lookup sends it.
-
-    `for_job` is whether the process is a job, whose calls serve no visitor: the client
-    makes them first-party (`LiveApisClient`) and repeats them for longer. A job shares its
-    client with no service.
-
-    Raises:
-        RuntimeError: a client is installed for the other kind of process."""
+    Each service calls this once as it starts and `aclose_record_lookup` once on shutdown. A later
+    install naming another `base_url` keeps the first client and logs a warning. `names_frames` is
+    whether the caller serves a durable frame store. Without `caller_principal`, dfo-apis counts the
+    calls of every visitor against one allowance. `for_job` makes the calls first-party and repeats
+    them for longer. Raises `RuntimeError` when a client is installed for the other kind of process.
+    """
     if _installed.client is not None and _installed.for_job is not for_job:
         raise RuntimeError("a job and a service cannot share one record lookup")
     if _installed.client is not None and _installed.base_url not in (None, base_url):
@@ -163,13 +136,11 @@ def install_record_lookup(
 
 
 def record_lookup_owners() -> int:
-    """How many services hold the process's client: the installs with no close yet."""
     return _installed.owners
 
 
 def set_record_lookup(client: LiveApisClient | None) -> None:
-    """Set (or clear) the lookup's client, held by no service and naming frames. Tests
-    install one over a mock transport."""
+    """For tests: a client that no service holds, and that names frames."""
     _installed.client, _installed.owners, _installed.closed = client, 0, False
     _installed.for_job = False
     _installed.names_frames = client is not None
@@ -178,10 +149,9 @@ def set_record_lookup(client: LiveApisClient | None) -> None:
 
 @contextlib.asynccontextmanager
 async def record_lookup_swapped(client: LiveApisClient) -> AsyncGenerator[LiveApisClient]:
-    """Answer the lookup with `client` inside the block, in the context the block runs
-    in and the tasks it starts there. Concurrent blocks in other tasks each answer with
-    their own client, and the installed client is untouched. On exit `client` is
-    closed."""
+    """Answer the lookup with `client` in the block and the tasks it starts there, and close it on
+    exit. Concurrent blocks in other tasks each keep their client.
+    """
     token = _swapped.set(client)
     try:
         yield client
@@ -191,27 +161,21 @@ async def record_lookup_swapped(client: LiveApisClient) -> AsyncGenerator[LiveAp
 
 
 def record_lookup_client() -> LiveApisClient | None:
-    """The dfo-apis client the lookup asks: the one `record_lookup_swapped` holds in this
-    context, else the installed one, `None` when no service installed one. Other reads of
-    dfo-apis by the same process share it, such as a dataset's stored definition."""
+    """Other reads of dfo-apis by the same process share it. `None` when no service installed one."""
     return _swapped.get() or _installed.client
 
 
 def frame_lookup_client() -> LiveApisClient | None:
-    """The client a frame this process holds nothing of is looked up through: the swapped
-    one, else the installed one where a service has it name frames, else `None`."""
+    """`None` where no service has the installed client name frames."""
     return _swapped.get() or (_installed.client if _installed.names_frames else None)
 
 
 def record_lookup_held() -> bool:
-    """Whether a lookup client is installed or swapped in, or the last service holding
-    one closed it: the state `reset_record_lookup` clears."""
     return record_lookup_client() is not None or _installed.closed
 
 
 async def reset_record_lookup() -> None:
-    """Close the lookup's client, whoever holds it, and clear it as `set_record_lookup`
-    does. Test suites run this between tests."""
+    """For tests: close and clear the client, whoever holds it."""
     client = _installed.client
     set_record_lookup(None)
     if client is not None:
@@ -219,9 +183,9 @@ async def reset_record_lookup() -> None:
 
 
 async def aclose_record_lookup() -> None:
-    """Release one service's hold of the lookup's client, closing and clearing it when
-    none holds it any more. A frame looked up after that answers `NameUnread` where the
-    client named frames."""
+    """Release one service's hold, and close the client with the last. A frame looked up after that
+    answers `NameUnread` where the client named frames.
+    """
     if _installed.owners > 1:
         _installed.owners -= 1
         return
@@ -236,8 +200,7 @@ async def aclose_record_lookup() -> None:
 async def served_version(
     ref: FrameRef, *, logger: logging.Logger
 ) -> FrameRef | NameUnread | VersionUnverified | None:
-    """Read the version served under `ref`. An ambiguous or malformed response is
-    `VersionUnverified`, and selects no other reader."""
+    """An ambiguous or malformed response is `VersionUnverified`, and selects no other reader."""
     client = frame_lookup_client()
     if client is None:
         return NameUnread() if _installed.closed else None
@@ -261,7 +224,6 @@ async def _read_version(
     budget: float,
     logger: logging.Logger,
 ) -> FrameRef | NameUnread | VersionUnverified | None:
-    """What dfo-apis' version route answers of `ref` within `budget` seconds."""
     try:
         async with asyncio.timeout(budget):
             facts = await client.read_dataset_version(
@@ -300,7 +262,6 @@ async def _read_version(
 def _version_refused(
     ref: FrameRef, exc: LiveApisError, *, logger: logging.Logger
 ) -> FrameRef | NameUnread | VersionUnverified | None:
-    """What a refused or failed version read says of `ref` (`served_version`)."""
     if exc.status == 308 or (exc.status, exc.code) == (404, "version_unknown"):
         # The exact reference can prove a historical name. Neither reply permits a v1 read.
         return VersionUnverified(exact_reference_needed=True, moved=exc.status == 308)

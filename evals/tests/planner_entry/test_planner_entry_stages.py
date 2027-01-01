@@ -1,7 +1,4 @@
-"""The planner-entry gate's three stages (`evals/src/evals/planner_entry`): a fault of dev in the
-draft voids the attempt, a fault in translation or in the run of the plan runs that
-stage again on the same plan, and a cell still faulted is unscored and refused by
-`decide.py` unless a task is left out by name. No network."""
+"""A fault of dev voids or repeats a stage, and a cell still faulted is unscored. No network."""
 
 from __future__ import annotations
 
@@ -40,20 +37,15 @@ from harness.pipeline.surface.tool_surface import ToolCallResult, ToolSurfaceUna
 from testkit.v2_contract import dataset_created, search_answer
 
 TASK = "share-health-oda-kenya"
-# Its draft reads a skill and its translation makes calls, so each stage reads dev.
 PLAIN = "series-oda-germany-kenya"
-# The calls one translation of it makes: the search for its one dataset, and, since the plan
-# covers several years, the edit reading that dataset in constant prices.
+# One search for its one dataset and, since the plan covers several years, the edit reading that
+# dataset in constant prices.
 TRANSLATION_CALLS = 2
 # The spec id the fake dev registers, which no recording holds.
 DEFINED = "spec_" + "1" * 8
 
 
 class _Dev:
-    """The live surface over a task's recording: the planner's tool calls and the
-    translation's calls answer from it. The first `degrade[stage]` answers of a stage
-    (`draft`, `translate`) carry the note that a frame was not fetched."""
-
     def __init__(
         self,
         recording: dict[str, Any],
@@ -70,11 +62,8 @@ class _Dev:
         )
         self.degrade = dict(degrade)
         self.misses: list[str] = []
-        # The definitions registered in this "process", and whether dev has stopped
-        # answering.
         self.registered: set[str] = set()
         self.down = False
-        # Dev stops answering from this translation call on, when set.
         self.down_at = 0
 
         async def up() -> None:
@@ -123,9 +112,6 @@ async def _matches_when_compiled(task: Any, run_: Any) -> Any:
 
 
 async def _program(task: Any) -> dict[str, Any]:
-    """The task's reference payload as a program of the served planner
-    (`harness.agents.planner.draft.project.project`), over the readings the task's entry opens
-    on."""
     served = await validate.served_state(task, recordings.load_recording(task.recording_id))
     proposal = Proposal(**task.reference_payload)
     return project(proposal, Readings.from_state(served.state)).model_dump(
@@ -148,8 +134,6 @@ async def _cells(
     down: bool = False,
     down_at: int = 0,
 ) -> tuple[list[dict[str, Any]], int]:
-    """One cell of the plain task run for `passes` passes against a dev that degrades
-    the answers `degrade` says: its records, and how many requests the model got."""
     entry.quiet_logs()
     tmp_path.mkdir(parents=True, exist_ok=True)
     task = next(t for t in recordings.load_tasks() if t.id == PLAIN)
@@ -178,8 +162,6 @@ async def _cells(
     args = argparse.Namespace(
         out=tmp_path, run_timeout=timeout, concurrency=1, reps=1, passes=passes
     )
-    # The process's dfo-apis client, which a run on dev reads route 5 and route 6 through,
-    # answers from the recording.
     async with dev.planner.apis():
         await run._run_all(
             args,
@@ -212,8 +194,6 @@ async def test_a_cell_whose_translation_always_faults_is_unscored_and_a_later_pa
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _, once = await _cells(tmp_path / "clean", monkeypatch, degrade={}, passes=2)
-    # Every call of each attempt of the first pass is a fault, and the second pass finds dev
-    # well.
     faults = run.STAGE_ATTEMPTS * TRANSLATION_CALLS
     records, asked = await _cells(
         tmp_path / "faulted", monkeypatch, degrade={"translate": faults}, passes=2
@@ -259,7 +239,6 @@ def _stop(
 @pytest.mark.parametrize(
     ("script", "verdict", "runs"),
     [
-        # A result that saw a degraded fetch is no verdict: it runs again.
         pytest.param(
             [("result", [_DEGRADED]), ("result", [])], "match", 2, id="result-faulted-once"
         ),
@@ -270,9 +249,7 @@ def _stop(
             6,
             id="transient-stop",
         ),
-        # A stop the executor calls data, with no fault seen, is a verdict at once.
         pytest.param([(_stop("data", "requirement_unmet"), [])], "not_executed", 1, id="data-stop"),
-        # A stop no run gets past, seen twice with no fault, is the arm's.
         pytest.param([(_stop(None), [])] * 3, "not_executed", 2, id="harness-stop-reproduced"),
         pytest.param(
             [(_stop(None, "run_abandoned"), [])] * 3,
@@ -286,7 +263,6 @@ def _stop(
             6,
             id="abandoned-by-transport",
         ),
-        # A fault between two fault-free stops buys a run and does not clear them.
         pytest.param(
             [(_stop(None), []), (_stop(None), [_DEGRADED]), (_stop(None), [])],
             "not_executed",
@@ -299,19 +275,18 @@ def _stop(
             3,
             id="fault-then-reproduced-stop",
         ),
-        # One fault-free stop and faults after it do not reproduce anything.
         pytest.param(
             [(_stop(None), []), *[(_stop(None), [_DEGRADED])] * 5],
             "unscored",
             6,
             id="one-stop-then-faults",
         ),
-        # A refusal the harness wrote or the executor calls transient is dev's, however
-        # often it repeats.
+        # A refusal the harness wrote or the executor calls transient is dev's, however often it
+        # repeats.
         pytest.param([(_stop("harness"), [])] * 6, "unscored", 6, id="harness-cause-is-dev"),
         pytest.param([(_stop(None, "internal"), [])] * 6, "unscored", 6, id="internal-is-dev"),
-        # A stop reproduces as the same code and cause, whatever its message says; no code
-        # never does.
+        # A stop reproduces as the same code and cause, whatever its message says. No code never
+        # does.
         pytest.param(
             [(_stop(None, None), [])] * 3, "not_executed", 3, id="no-code-never-reproduces"
         ),
@@ -321,7 +296,6 @@ def _stop(
             2,
             id="another-message-of-the-same-code-reproduces",
         ),
-        # Three fault-free stops with three codes are the arm's after three runs.
         pytest.param(
             [(_stop(None, code), []) for code in ("a", "b", "c")],
             "not_executed",
@@ -429,7 +403,6 @@ def test_decide_refuses_an_unscored_cell_unless_its_task_is_left_out_by_name(
     assert "t0" in capsys.readouterr().err
     assert _decided(tmp_path, records, "--leave-out-task", "t0") == 0
     assert "t0" in capsys.readouterr().out
-    # A task with no faulted cell cannot be dropped, and the drops are capped.
     assert _decided(tmp_path, records, "--leave-out-task", "t0", "--leave-out-task", "t5") == 2
     many = [
         r | {"result_match": {"verdict": "unscored"}}
@@ -447,7 +420,6 @@ def test_one_function_names_the_cells_that_count_and_why_each_other_does_not() -
         _cell_record("a", "t1", 1, "unscored"),
         {**_cell_record("a", "t2", 1), "status": "error"},
         {**_cell_record("a", "t3", 1), "surface_misses": ["a call"]},
-        # A later record that did not error replaces an earlier error.
         {**_cell_record("a", "t4", 1), "status": "error"},
         _cell_record("a", "t4", 1),
     ]
@@ -464,8 +436,7 @@ async def test_a_translation_the_time_limit_cancels_runs_again_outside_the_limit
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _, once = await _cells(tmp_path / "clean", monkeypatch, degrade={}, passes=1)
-    # The first translation call hangs past the entry's limit; the draft is done by
-    # then, since the plan is recorded before translation starts.
+    # The draft is done by then, since the plan is recorded before translation starts.
     records, asked = await _cells(
         tmp_path / "cancelled", monkeypatch, degrade={}, passes=1, timeout=1.5, hang=1
     )
@@ -479,8 +450,6 @@ async def test_a_translation_the_time_limit_cancels_runs_again_outside_the_limit
 
 
 def _raising(fault: bool) -> Any:
-    """An arm whose entry raised, having seen a fault of dev in its draft when `fault`."""
-
     async def entry_(task: Any, recording: Any, surface: Any, *, settings: Any) -> Any:
         if fault:
             surface.tools.faults.append({"kind": "transport_failure", "detail": "call_tool"})
@@ -517,9 +486,6 @@ async def test_an_exception_no_watch_saw_dev_cause_is_the_arms_loss_and_one_it_d
 
 
 def _reporting(draft_faults: int) -> Any:
-    """An arm whose entry reports a fault of dev it counts as its draft's, such as a
-    translation before its last (`minimal_entry`), on its first `draft_faults` runs.
-    Its first plan call was cut off before it answered, so its proposal is `None`."""
     left = [draft_faults]
 
     async def entry_(task: Any, recording: Any, surface: Any, *, settings: Any) -> Any:
@@ -574,8 +540,6 @@ async def test_an_unscored_run_stage_is_run_again_with_no_translation_and_keeps_
     assert first["result_match"]["faulted_stage"] == "execute"
     assert first["translation_snapshot"] is None
     assert second["result_match"]["verdict"] == "match"
-    # The one translation, whose price edit is the one definition the entry held, and the
-    # second pass's registration of that definition, which a new process does not hold.
     [definition] = first["definitions"]
     assert definition["set"]["unit"]["prices"] == "constant"
     assert devs[0].translate_calls == TRANSLATION_CALLS + 1
@@ -854,9 +818,6 @@ async def _unscored_then(
     second: Any,
     down_from_start: bool = False,
 ) -> tuple[list[dict[str, Any]], Any]:
-    """A first process whose run stage faulted, and a second one, a fresh dev with no
-    registered definition, that runs the unscored cell again and scores it with `second`."""
-
     async def first(task: Any, run_: Any) -> Any:
         return score.ResultMatch(score.Verdict.UNSCORED, faulted_stage=score.EXECUTE_STAGE)
 
@@ -880,7 +841,6 @@ async def test_a_run_stage_scored_again_in_a_fresh_process_registers_the_definit
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     async def second(dev: Any) -> Any:
-        # The plan runs only against the definitions this process holds.
         held = bool(dev.registered)
         return score.ResultMatch(score.Verdict.MATCH if held else score.Verdict.UNSCORED)
 
@@ -890,7 +850,6 @@ async def test_a_run_stage_scored_again_in_a_fresh_process_registers_the_definit
     assert first["result_match"]["verdict"] == "unscored"
     assert rescored["result_match"]["verdict"] == "match"
     assert dev.registered == {DEFINED + "aa"}
-    # The plan is not translated again for a fault of the run.
     assert dev.translate_calls == 0
 
 
@@ -915,8 +874,6 @@ async def test_a_dev_that_stopped_answering_is_read_before_a_rescore_is_written(
 
 
 def _translation_failed(snapshot: Any) -> Any:
-    """An arm whose translation raised, with `snapshot` the state it could translate again."""
-
     async def entry_(task: Any, recording: Any, surface: Any, *, settings: Any) -> Any:
         return run_types.EntryRun(
             inputs="",
@@ -1010,7 +967,6 @@ def test_a_run_directory_decide_cannot_read_is_undecidable_with_the_traceback(
 
 
 def test_decide_exits_one_when_the_arm_is_not_adopted(tmp_path: Path) -> None:
-    # `main` reads each task's kind from the task files, so the cells name real tasks.
     names = {f"t{i}": t.id for i, t in enumerate(recordings.load_every_task()[:32])}
     real = [{**r, "task": names[r["task"]]} for r in _three_arms()]
     lost = [
@@ -1079,7 +1035,6 @@ async def test_a_dev_that_stops_answering_during_a_translation_retry_is_read_bef
         scored.append(task)
         return score.ResultMatch(score.Verdict.MATCH)
 
-    # The first translation faults and the retry is the second call, after which dev is down.
     with pytest.raises(live.DevApisUnavailableError):
         await _cells(
             tmp_path,
@@ -1096,10 +1051,9 @@ async def test_a_dev_that_stops_answering_during_a_translation_retry_is_read_bef
 async def test_a_recording_answers_the_dfo_apis_exchanges_it_holds_and_makes_the_rest_live() -> (
     None
 ):
-    """The planner's dfo-apis client answers route 5 and route 4 from the recording's
-    `tools`, under `apis_key`. Recording, an exchange the recording lacks is made live and
-    kept; replaying, it misses and answers as an apis that did not answer, so the planner
-    retries no edit it cannot see. The client installed before the block stands after it."""
+    """A replayed exchange the recording lacks answers as an apis that did not answer, so the
+    planner retries no edit it cannot see.
+    """
     whole = {"base": "spec_" + "a" * 32, "whole": {"axis": "donor"}}
     created = dataset_created(
         "spec_" + "b" * 32,

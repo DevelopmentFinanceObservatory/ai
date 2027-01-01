@@ -1,52 +1,12 @@
-"""Carry on the runs an earlier turn of the conversation left unfinished.
+"""Carry on the runs an earlier turn of the conversation left unfinished, before the agent runs.
 
-A run is left `pending` when publishing its results hit a fault worth
-retrying, and `admitted` or `running` when the turn that ran it ended before
-its computation did. The next turn of the same conversation carries each one
-on before the agent runs (`harness.pipeline.execution.entry.resume_run`): a pending run resumes
-publication, an unfinished computation runs its stored workflow again, the
-tools answering what the store already holds. A completed run's answer
-frames (`harness.graph.answer.answer_frames`) are linked to the retrievals
-under them, described and listed through `plan_done`'s own `HandBack`, as a
-run that completes in its own turn is, so the agent can quote and chart them;
-a frame `describe_frame` refuses is listed under `frames_not_chartable`. The
-notes on how its figures were computed (`totals`,
-`harness.graph.answer.answer_notes`) are read from the plan the ledger stored
-for the run's work (`stored_run_plan`); a run stored without one lists none.
-Its lineage is first restored from the `get_data` results it sealed its
-inputs from (`harness.graph.answer.link_accepted_run`), so a card drawn on a
-frame of a run carried on after a restart keeps its sources. Its plan record
-is the one the turn that admitted it wrote.
+Carrying a run on never ends the turn. A ledger fault is logged and leaves the run for the next
+turn, until `MAX_PUBLICATION_RESUMES` or `MAX_PENDING_AGE` ends it. Any other exception records the
+run failed, so no later turn tries it again. A Stop ends the run, while a client that left leaves it
+unfinished.
 
-A completed run's delivery is decided by `harness.graph.delivery.deliver`, as
-`plan_done` decides it for a run that completes in its own turn:
-`Resumed.acknowledge`, called once the hand-back is in the turn's cursor,
-records each run whose frames were all read
-`harness.pipeline.execution.ledger.Delivered`, and a run with a frame left
-unread is recorded `harness.pipeline.execution.ledger.Undelivered`, its
-standing carrying `harness.graph.delivery.RESULT_UNDELIVERED`, and is listed
-again by the next turn until the delivery bound ends it.
-
-Carrying a run on never ends the turn. A run whose stored submission is
-missing or unreadable is recorded failed (`run_record_unreadable`); a fault
-the computation raises again is recorded by `harness.pipeline.execution.run` as on the first
-attempt; anything the run ledger's store raises is
-`harness.pipeline.execution.ledger.LedgerUnavailableError`
-(`harness.pipeline.execution.ledger.store_faults`), which is logged and leaves
-the run as it is, for the next turn to carry on until the resume bound
-(`harness.pipeline.execution.ledger.MAX_PUBLICATION_RESUMES`,
-`MAX_PENDING_AGE`) ends it; any other exception is logged and the run
-recorded failed (`resume_failed`), so no later turn tries it again. A Stop
-that cancels the turn while a run is carried on ends the run, recorded
-failed; a client that left leaves it unfinished for the turn after
-(`harness.turn.node.StopScope.turn_stopped`). The `seed` node calls this, as
-the turn's first node.
-
-Each run carried on shows its steps on the Activity feed as a run in its own
-turn does: once it returns or raises, each step's ending (`StepSettled`), the
-one the executor recorded as the step ended, else, for a run that returned,
-the one its outcome states. A carried-on run reports no progress, so no line
-opens before then.
+A run's lineage is restored from the `get_data` results it sealed its inputs from, so a card drawn
+after a restart keeps its sources.
 """
 
 from __future__ import annotations
@@ -95,8 +55,7 @@ from harness.turn.slots.units import keep_shown_defaults, show_money
 
 logger = logging.getLogger(__name__)
 
-# What the agent reads when the turn opens on runs an earlier turn left
-# unfinished, before their standings.
+# What the agent reads before the runs' standings.
 _RESUMED_LEAD = (
     "Calculations an earlier turn left unfinished were carried on before this turn. A "
     "completed run's frames are listed and can be charted and quoted; for a completed run "
@@ -110,10 +69,9 @@ _RESUMED_LEAD = (
 
 @dataclass(frozen=True)
 class Resumed:
-    """The runs carried on: `hand_back` is what the agent reads, and
-    `acknowledge` records each completed run it delivers `Delivered`. Call
-    it once the turn's cursor holds `hand_back`; a run it could not record
-    is delivered again the next turn."""
+    """The runs carried on. Call `acknowledge` once the turn's cursor has `hand_back`. A run it
+    could not record is delivered again the next turn.
+    """
 
     hand_back: dict[str, str]
     acknowledge: Callable[[], Awaitable[None]]
@@ -132,14 +90,14 @@ def run_resumer(
     fetch_series_stats: FetchSeriesStats,
     label_refs: LabelRefs,
 ) -> ResumeRuns:
-    """Carry on every unfinished run of `run_ledger`, re-running computations
-    against `tool_surface` and publishing through `publisher`, and describing
-    a completed run's frames through `executor` so the agent can chart them.
-    Without a `tool_surface`, no run is carried on."""
+    """Carry on every unfinished run of `run_ledger`. Without a `tool_surface`, no run is carried
+    on.
+    """
 
     async def resume(ctx: NodeCtx[GraphEvent]) -> Resumed | None:
-        """The hand-back naming each run carried on and its standing, or
-        `None` when the ledger holds no unfinished run or cannot be read."""
+        """The hand-back naming each run carried on, or `None` when the ledger has no unfinished run
+        or cannot be read.
+        """
         if tool_surface is None:
             return None
         try:
@@ -182,8 +140,7 @@ def run_resumer(
     async def carry_on(
         ctx: NodeCtx[GraphEvent], run: RunRecord, surface: ToolSurface
     ) -> tuple[dict[str, Any], Delivery | None]:
-        """Carry `run` on, and return its standing as the agent reads it and,
-        for a completed run, its delivery by that standing."""
+        """Carry `run` on, and return its standing and, for a completed run, its delivery."""
         try:
             submission = await load_submission(run_ledger, run.run_id)
         except UnreadableRunError as exc:
@@ -211,8 +168,7 @@ def run_resumer(
                 cancel_ends_run=lambda: ctx.stop.turn_stopped,
             )
         except Exception:
-            # A fault emitting the endings is logged, so the run's own
-            # exception is the one raised.
+            # A fault emitting the endings is logged, so the run's exception is the one raised.
             try:
                 for settled in settled_steps(
                     submission.workflow, step_endings(endings, None), run_id=run.run_id
@@ -221,8 +177,8 @@ def run_resumer(
             except Exception:
                 logger.exception("resume: no step endings for the run that raised")
             raise
-        # The endings only close the step lines, so a fault emitting them is
-        # logged and the run's result stands.
+        # The endings only close the step lines, so a fault emitting them is logged and the run's
+        # result stands.
         try:
             for settled in settled_steps(
                 submission.workflow,
@@ -245,8 +201,8 @@ def run_resumer(
         await link_accepted_run(
             surface, outcome, workflow=submission.workflow, ledger=run_ledger, plan=plan
         )
-        # The turn that ran the plan left no word of prices that changed, so they are compared
-        # with the money shown last.
+        # The turn that ran the plan left no word of prices that changed, so they are compared with
+        # the money shown last.
         money = plan_money(ctx.state, plan, ()) if plan is not None else []
         moved = moved_prices(ctx.state, money)
         if plan is not None:
@@ -288,10 +244,10 @@ def run_resumer(
 
 
 async def _failed(ledger: RunLedger, run_id: str, exc: Exception) -> dict[str, Any] | None:
-    """Run `run_id`'s standing once `exc` stopped it being carried on: recorded
-    failed (`resume_failed`) unless it already finished. A completed run is
-    undelivered (`deliver`), since none of its frames is listed. `None` when
-    the ledger cannot be written or read."""
+    """Record run `run_id` failed unless it already finished, and return its standing. A completed
+    run is undelivered, since none of its frames is listed. `None` when the ledger cannot be
+    written or read.
+    """
     try:
         run = await ledger.get(run_id)
         if run is not None and run.status not in TERMINAL_STATUSES:

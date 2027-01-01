@@ -1,5 +1,3 @@
-"""data-mcp's upstream client over a handler, for tests that serve its dfo-apis answers."""
-
 from __future__ import annotations
 
 import re
@@ -25,14 +23,10 @@ def problem(status: int, code: str, **members: object) -> httpx2.Response:
 def data_mcp_client(
     handler: Callable[[httpx2.Request], httpx2.Response], *, caller_principal: str | None = None
 ) -> UpstreamClient:
-    """data-mcp's upstream client over `handler`, holding `caller_principal` as
-    `DFO_CALLER_PRINCIPAL` when one is given.
+    """data-mcp's upstream client over `handler`.
 
-    A version's description (`GET /api/datasets/{id}/{content_version}/description`)
-    answers 404 `not_found`, as apis does for a version stored without a record, so
-    `get_data` renders its digest without a description. The Datasets capabilities route
-    answers 200, so the client's probe after that 404 finds the surface mounted. Every
-    other request reaches `handler`.
+    A version's description answers 404 and the Datasets capabilities route 200, so the client's
+    probe after that 404 finds the surface mounted. Every other request reaches `handler`.
     """
 
     def answer(request: httpx2.Request) -> httpx2.Response:

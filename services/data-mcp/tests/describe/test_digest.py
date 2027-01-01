@@ -1,5 +1,3 @@
-"""Tests for `render_describe_digest`: pure rendering, no client, off the node fixtures."""
-
 from __future__ import annotations
 
 import pytest
@@ -22,17 +20,12 @@ def _render(*nodes: HeldNode) -> str:
     return render_describe_digest(dcids=list(outcomes), outcomes=outcomes)
 
 
-# 1. One rendering test per kind asserting what its block carries.
-
-
 def test_stat_var_block_carries_its_definition_roles_years_and_sources() -> None:
     node = node_fixture("node_stat_var")
     assert isinstance(node, StatVarNode)
 
     text = _render(node)
 
-    # Its description says what it measures, so the property-name definition, the kind
-    # and the fields the node door could not fill stay out.
     assert text.splitlines() == [
         "GDP, current prices (GDP_Nominal)",
         "Gross domestic product at current prices.",
@@ -182,8 +175,7 @@ def test_group_and_region_blocks_carry_their_authority_and_member_count() -> Non
     assert "member countries: 23" in continent
 
 
-# 1b. An `other` node whose types are all Enum-suffixed carries a line naming it a
-# classification value; an ordinary one does not.
+# A node whose types are all Enum-suffixed is a classification value.
 
 
 def test_classification_value_carries_the_flag_line() -> None:
@@ -200,8 +192,6 @@ def test_other_node_without_only_enum_types_carries_no_classification_line(
 
     assert "classification value" not in _render(node)
 
-
-# 2. An eight-id mixed-kind digest stays under a stated character ceiling.
 
 _DIGEST_CHARACTER_CEILING = 6000
 
@@ -227,9 +217,6 @@ def test_eight_id_mixed_kind_digest_stays_under_the_character_ceiling() -> None:
     text = render_describe_digest(dcids=dcids, outcomes=outcomes)
 
     assert len(text) < _DIGEST_CHARACTER_CEILING
-
-
-# 3. Unheld dcids appear by name in the digest text, once each.
 
 
 def test_unheld_dcids_appear_by_name_once() -> None:

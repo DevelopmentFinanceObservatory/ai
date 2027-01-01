@@ -80,13 +80,11 @@ from evals.planner_entry.score_result import (
 )
 from evals.planner_entry.validate import Payload, accepted_run, task_payloads
 
-# Where a dated set keeps each task's payloads as re-pinned to its fresh readings.
 PAYLOADS_DIR = "payloads"
 
 
 def planner_surface(live: LiveSurface) -> RecordedSurface:
-    """The planner's tool surface over dev: a recorded surface that holds nothing, so
-    every call goes to `live`."""
+    """A recorded surface with nothing recorded, so every call goes to `live`."""
 
     async def call(op: str, arguments: Mapping[str, object]) -> dict[str, Any]:
         return (await live.call_tool(op=op, arguments=arguments)).model_dump(mode="json")
@@ -95,9 +93,6 @@ def planner_surface(live: LiveSurface) -> RecordedSurface:
 
 
 def refusal(calls: Sequence[Mapping[str, Any]]) -> str:
-    """The last answer the `plan` tool gave among `calls`, the planner tool calls of a
-    proposal that accepted no plan (`validate.Admitted.calls`), as its outcome, code
-    and message."""
     answers = [call.get("response") or {} for call in calls]
     answer = next((a for a in reversed(answers) if isinstance(a, Mapping) and "outcome" in a), {})
     return f"{answer.get('outcome')}: {answer.get('code')}: {str(answer.get('message'))[:300]}"
@@ -118,13 +113,10 @@ async def reference_of(  # noqa: PLR0911 -- one failure per stage a reference ca
     recording: Mapping[str, Any],
     texts: Texts,
 ) -> Reference:
-    """What `payload`, one of `task`'s correct plans, computes on dev through `live`,
-    the orchestrator's searches replayed from `recording` (`validate.accepted_run`). A plan reading a choice
-    that departs from Search's default with no licence in `texts`, the task's words
-    as Search reads them, or in its `picks` (`house_policy.departures`) is a failure,
-    and is not run."""
-    # Translation's discovery holds no block for a source it found, so the blocks its
-    # searches answered are kept here for the policy check.
+    """A plan reading a choice that departs from Search's default with no licence is a failure, and
+    is not run.
+    """
+    # Translation's discovery keeps no block for a source it found, and the policy check needs them.
     watch = SearchWatch(live)
     run = await accepted_run(
         task,
@@ -174,9 +166,7 @@ async def record_task(
     root: Path = EVAL_DIR,
     refused: Mapping[str, str] | None = None,
 ) -> ReferenceFile:
-    """`task`'s references, one per correct plan, in `task_payloads` order, its
-    searches replayed from its recording in the set at `root`. A payload `refused`
-    names, by label, is stored as failed with the reason it gives, and not run."""
+    """A payload `refused` names, by label, is stored as failed with the reason given, and not run."""
     recording = load_recording(task.recording_id, cases_of(root))
     refused = refused or {}
     references = [
@@ -191,9 +181,6 @@ async def record_task(
 
 
 def set_payloads(task: Task, root: Path) -> Task:
-    """`task` with the payloads the dated set at `root` re-pinned for it
-    (`refresh.save_repinned`, `<root>/payloads/<id>.json`), or as it is where the set
-    holds none."""
     path = root / PAYLOADS_DIR / f"{task.id}.json"
     if not path.exists():
         return task
@@ -209,9 +196,9 @@ def set_payloads(task: Task, root: Path) -> Task:
 
 
 def agreement(stored: ReferenceFile) -> list[str]:
-    """For each reference that ran, whether its result matches another's
-    (`score_result.match_result`): a task's correct plans that compute the same
-    figures should, and a pair that does not names a reference to read again."""
+    """A task's correct plans should compute the same figures, so a pair that differs is worth
+    reading.
+    """
     ran = [reference for reference in stored.references if reference.result is not None]
     lines = []
     for reference in ran if len(ran) > 1 else []:
@@ -236,10 +223,7 @@ async def record(
     root: Path = EVAL_DIR,
     words: Mapping[str, Sequence[str]] | None = None,
 ) -> int:
-    """Store each of `tasks`' references in its case folder in the set at `root`, their
-    searches replayed from that set's recordings, each task's words those `words`
-    holds for it (`record_on`), printing a line per reference. Answers 1 when any
-    reference failed to translate or run."""
+    """Answers 1 when any reference failed to translate or run."""
     async with open_live_surface(trust_listener=trust_listener) as live:
         return await record_on(tasks, live=live, root=root, words=words)
 
@@ -253,10 +237,7 @@ async def record_on(
     words: Mapping[str, Sequence[str]] | None = None,
     refused: Mapping[str, Mapping[str, str]] | None = None,
 ) -> int:
-    """`record` on an open `live` surface, up to `concurrency` tasks at once. Each
-    task's words are those `words` holds for it, by task id, else the task's own
-    (`house_policy.words_of`), as Search's reader reads them; `refused` names, by
-    task id, the payloads stored as failed (`record_task`)."""
+    """`words` and `refused` are by task id. A task not in `words` uses its question and brief."""
     gate = asyncio.Semaphore(concurrency)
     failed = 0
 
@@ -327,11 +308,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         for task in load_amendment_tasks(tasks=first_turns)
         if task.amendment is not None and not task.amendment.asks_new
     ]
-    # A re-draft is proposed as a first draft, so the change the user typed is
-    # read from the amendment task.
+    # A re-draft is proposed as a first draft, so its task lacks the change the user typed.
     words = {task.id: words_of(task) for task in changes}
-    # A refusal task is scored on its ending (`score_result.expected_ending`), which
-    # needs no result to compare with.
+    # A refusal task is scored on its ending, which needs no result to compare with.
     tasks = [
         *(task for task in first_turns if task.first_proposal_refusal is None),
         *(plan_change_task(task) for task in changes),

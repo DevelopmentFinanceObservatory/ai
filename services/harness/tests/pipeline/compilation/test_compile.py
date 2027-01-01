@@ -1,24 +1,9 @@
-"""Tests for `harness.pipeline.compilation.compile`: from a translation to the workflow that
-runs it.
+"""From a translation to the workflow that runs it: each case states a plan, a translation, a
+surface and the sources discovered.
 
-`compile_plan` is pure, so every case states a plan, a translation, a surface
-and the sources discovery recorded, and reads the result back. No model, no
-server.
-
-A plan's own requirements have to satisfy `harness.plan.model.plan`'s own rules (every
-dataset requirement read under `answer_mode="computed"`, every decision cited)
-independently of whatever translation is compiled against them --
-`compile_plan` never attaches a
-translation to a `Plan`'s own `translation`/`workflow` fields, so
-`Plan._translation_and_workflow_agree` never runs here. Where a test's
-operation is meant to satisfy one of the plan's own requirements exactly
-(the happy paths, and most single-issue negative cases), the requirement
-mirrors the operation's calculation fields field for field, so
-`harness.plan.model.proof.mismatches` reports nothing and the test's own issue is the
-only one. Where a requirement's own validators forbid mirroring a
-deliberately degenerate operation (comparing a side with itself), the
-assertion checks the issue is present among others rather than that it is
-the only one.
+`compile_plan` does not validate the translation against the plan's own model. A requirement mirrors
+its operation field for field unless the mismatch is under test. Where `Plan` forbids mirroring a
+degenerate operation, the test checks the issue is present among others.
 """
 
 from __future__ import annotations
@@ -185,7 +170,6 @@ def _codes(result: CompileResult) -> list[Code]:
 
 
 def _overlap_found(result: CompileResult) -> set[Code | EvidenceIssueCode]:
-    """What the compile found of a sum's sides: refused as overlapping, warned as undecided."""
     found = {*_codes(result), *(warning.code for warning in result.warnings)}
     return found & {Code.SUM_SIDES_OVERLAP, EvidenceIssueCode.SUM_OVERLAP_UNDECIDED}
 
@@ -193,14 +177,12 @@ def _overlap_found(result: CompileResult) -> set[Code | EvidenceIssueCode]:
 def _plan_refusal(
     decisions: Sequence[Decision], requirements: Sequence[EvidenceRequirement]
 ) -> str:
-    """Why the plan refuses `requirements`, which `propose_plan` reports before any compile."""
     with pytest.raises(ValidationError) as refused:
         _draft(decisions, requirements)
     return str(refused.value)
 
 
 def _pools(result: CompileResult, *, one_figure: bool) -> bool:
-    """Whether every `entity_required` issue in `result` ends on the pooling its reader takes."""
     remedy = pooling_remedy(one_figure=one_figure, each_side=True)
     pooling = [issue for issue in result.issues if issue.code is Code.ENTITY_REQUIRED]
     return bool(pooling) and all(issue.reason.endswith(remedy) for issue in pooling)
@@ -212,8 +194,6 @@ def build(
     capabilities: tuple[ToolCapability, ...],
     source: SourceFactory,
 ) -> Callable[..., CompileResult]:
-    """Compile against the fixture surface, with Kenya's source discovered for `annual_debt_service`."""
-
     def _compile(
         plan: Plan,
         translation: Translation,
@@ -233,9 +213,6 @@ def build(
     return _compile
 
 
-# --- The happy paths ---------------------------------------------------------------
-
-
 def test_a_retrieval_then_an_aggregate_compiles_to_two_bound_steps(
     build: Callable[..., CompileResult],
     decision: DecisionFactory,
@@ -253,7 +230,7 @@ def test_a_retrieval_then_an_aggregate_compiles_to_two_bound_steps(
     assert retrieve.args == {"spec_id": SPEC_KENYA}
     assert retrieve.bindings == {}
     assert (totals.tool.server, totals.tool.name) == ("analysis-mcp", "aggregate")
-    # The compiler wrote the frame grammar's period column; the proposal said "period".
+    # The frame grammar's period column, where the proposal said "period".
     assert totals.args == {"aggregation": "sum", "group_by": ["time_period"]}
     assert totals.bindings == {
         "frame_ref": Binding(from_step="debt", output=ArtifactKind.FRAME_REF)
@@ -263,9 +240,7 @@ def test_a_retrieval_then_an_aggregate_compiles_to_two_bound_steps(
     ]
     assert [s.spec_id for s in workflow.sources] == [SPEC_KENYA]
     assert workflow.terminal_steps == ("totals",)
-    # The source's informational findings come back as warnings -- which ones a
-    # clean source raises is `test_evidence.py`'s to pin -- and they are on the
-    # workflow too, so approving the plan approves them.
+    # The warnings are on the workflow too, so approving the plan approves them.
     assert "unit_matches" in [w.code.value for w in result.warnings]
     assert workflow.warnings == result.warnings
 
@@ -277,12 +252,9 @@ def test_an_unread_dataset_requirement_beside_a_derived_one_compiles_to_two_term
     derived_requirement: DerivedRequirementFactory,
     source: SourceFactory,
 ) -> None:
-    """Under `answer_mode="series"`, a dataset requirement no calculation
-    reads is a terminal answer in its own right. A plan can pair one
-    calculation over one retrieval with a second, separate retrieval nothing
-    reads, such as asking for Kenya's total debt service and its population
-    series in one turn. Each retrieval compiles to its own terminal step,
-    with no join or derived requirement tying them together."""
+    """A question asking for Kenya's total debt service and its population series pairs a
+    calculation with a retrieval nothing reads.
+    """
     population = requirement(id="population", measure="population")
     plan = _draft(
         [decision()],
@@ -332,7 +304,6 @@ def _two_chains(
     requirement: RequirementFactory,
     derived_requirement: DerivedRequirementFactory,
 ) -> tuple[Plan, tuple[Operation, ...]]:
-    """A plan with two independent retrieve-then-sum chains, and the operations carrying it out."""
     gdp = requirement(id="annual_gdp", measure="gross domestic product")
     gdp_totals = derived_requirement(id="gdp_totals", input_id="annual_gdp")
     plan = _draft([decision()], [requirement(), derived_requirement(), gdp, gdp_totals])
@@ -352,10 +323,8 @@ def test_a_reversed_listing_compiles_to_byte_identical_workflow_json(
     derived_requirement: DerivedRequirementFactory,
     source: SourceFactory,
 ) -> None:
-    # Two independent chains: listed one way, the translator's order and a
-    # dependency order agree; reversed, they do not. The workflow is hashed
-    # into the approved revision, so the same operations have to compile to
-    # the same bytes whichever way the translator happened to list them.
+    # The workflow is hashed into the approved revision, so the same operations must compile to the
+    # same bytes in whichever order they are listed.
     plan, operations = _two_chains(decision, requirement, derived_requirement)
     discovered = {"annual_debt_service": source(), "annual_gdp": source(spec_id=SPEC_OTHER)}
 
@@ -373,7 +342,6 @@ def test_a_reversed_listing_compiles_to_byte_identical_workflow_json(
     assert listed.ok and reversed_.ok, (listed.issues, reversed_.issues)
     assert listed.workflow is not None and reversed_.workflow is not None
     assert listed.workflow.model_dump_json() == reversed_.workflow.model_dump_json()
-    # By requirement id, then operation id; the terminals follow the steps.
     assert [s.id for s in listed.workflow.steps] == ["debt", "gdp", "totals", "gdp_sum"]
     assert listed.workflow.terminal_steps == ("totals", "gdp_sum")
     warned_for = [w.requirement_id for w in listed.warnings]
@@ -409,7 +377,6 @@ def test_every_step_precedes_the_steps_reading_it_under_any_listing(
 
 
 def _two_role_source(source: SourceFactory) -> SelectedSource:
-    """A source resolving Kenya as the recipient and China as the creditor."""
     return source(
         entities=(
             ResolvedEntity(role="recipient", ref="country/KEN", label="Kenya"),
@@ -432,9 +399,7 @@ def test_grouping_by_entity_writes_only_the_role_columns_the_requirement_resolve
     two_roles: bool,
     columns: list[str],
 ) -> None:
-    # With two roles the plan names Kenya alone and the source also resolves a
-    # creditor. Grouping by the creditor column would split the answer along a
-    # line the plan never stated, so only the column Kenya resolved under is a key.
+    # Grouping by the creditor column would split the answer along a line the plan never stated.
     plan = _draft(
         [decision()],
         [requirement(), derived_requirement(group_by=(GroupBy.ENTITY, GroupBy.PERIOD))],
@@ -488,11 +453,7 @@ def _two_country_plan(
     comparison: EvidenceRequirement,
     *derived: EvidenceRequirement,
 ) -> Plan:
-    """A plan whose dataset requirement names Kenya and Ghana, read by `derived` and `comparison`.
-
-    Compile it against `wide_source()`: the requirement names two entities,
-    so a source resolving Kenya alone cannot serve it.
-    """
+    """Compile it against `wide_source()`, since a source resolving Kenya alone cannot serve it."""
     comparison_decision = decision(
         slot="comparison",
         options=["Kenya against Ghana", "Kenya on its own"],
@@ -511,8 +472,6 @@ def test_comparing_two_entities_of_one_retrieval_binds_each_side_by_role_and_ref
     requirement: RequirementFactory,
     wide_source: SourceFactory,
 ) -> None:
-    # The proposal names the entities as the requirement does; the compiler
-    # writes the source's own column and value, so nothing is guessed.
     gap = CompareOperation(
         id="gap",
         requirement_id="gap",
@@ -585,9 +544,8 @@ def test_a_difference_subtracts_its_subtrahend_from_its_minuend(
     requirement: RequirementFactory,
     source: SourceFactory,
 ) -> None:
-    # "Disbursements minus debt service". analysis-mcp's `compare` takes its
-    # right frame minus its left, so the minuend's retrieval binds
-    # `right_frame_ref` and the subtrahend's binds `frame_ref`.
+    # analysis-mcp's `compare` takes its right frame minus its left, so the minuend binds
+    # `right_frame_ref`.
     disbursements = requirement(id="disbursements", measure="disbursements")
     debt_service = requirement(id="debt_service", measure="external debt service paid")
     net = ComparisonRequirement(
@@ -624,8 +582,6 @@ def test_a_rank_step_writes_the_sources_role_columns_as_rank_by(
     limit: dict[str, Any],
     written: dict[str, int],
 ) -> None:
-    # Without a limit the step carries no `limit` key at all, so the tool keeps
-    # every ranked entity.
     rank_req, ranked = _rank_over(
         "annual_debt_service",
         reads="debt",
@@ -658,8 +614,7 @@ def test_a_rank_step_ranks_by_the_role_column_the_requirement_resolves_under(
     requirement: RequirementFactory,
     source: SourceFactory,
 ) -> None:
-    # A rank is per entity by construction, so the creditor the plan never
-    # named is not pooled -- but it is not a ranking key either.
+    # The plan never named the creditor, so it is no ranking key.
     rank_req, ranked = _rank_over(
         "annual_debt_service", reads="debt", decision_ids=["measure"], reduction=Reduction.SUM
     )
@@ -679,13 +634,6 @@ def test_a_rank_step_ranks_by_the_role_column_the_requirement_resolves_under(
 
 
 def _two_role_requirement(**overrides: Any) -> DatasetRequirement:
-    """A requirement naming Kenya as debtor and France and Germany as creditor.
-
-    Two roles, both named, so a rank over it needs an axis to say which one
-    it ranks by -- unlike `_two_role_source`, whose surplus role the
-    requirement never names at all and which the retrieval shape drops on
-    its own.
-    """
     fields: dict[str, Any] = {
         "id": "annual_debt_service",
         "decision_ids": ["measure"],
@@ -702,7 +650,6 @@ def _two_role_requirement(**overrides: Any) -> DatasetRequirement:
 
 
 def _two_role_creditor_source(source: SourceFactory, **overrides: Any) -> SelectedSource:
-    """A source resolving Kenya as debtor and France and Germany as creditor -- as named, no surplus."""
     fields: dict[str, Any] = {
         "entities": (
             ResolvedEntity(role="debtor", ref="country/KEN", label="Kenya"),
@@ -719,14 +666,8 @@ def test_a_two_role_rank_without_an_axis_is_refused(
     requirement: RequirementFactory,
     source: SourceFactory,
 ) -> None:
-    # Without this check, `_rank_arguments` writes every role column into
-    # `rank_by` once none of the requirement's own entities resolve against
-    # the discovered source (`harness.pipeline.compilation.shapes._retrieve_resolved`' own fallback to "every column
-    # the source has"), and the engine would rank debtor-creditor pairs
-    # rather than refuse for want of an axis. The plan itself only ever sees
-    # the one role its own entities name -- "Kenya" never resolving is a
-    # fact only source discovery reveals -- so this is a case the compiler
-    # alone can catch.
+    # Only source discovery shows that Kenya does not resolve. The fallback to every column the
+    # source has would then rank debtor-creditor pairs.
     rank_req, ranked = _rank_over("annual_debt_service", reads="debt", reduction=Reduction.SUM)
     population = decision(slot="population", fixes=DecisionFixes(among=RankAmong.POPULATION))
     plan = _draft([decision(), population], [requirement(), rank_req])
@@ -752,8 +693,7 @@ def test_a_rank_writes_only_the_axis_column(
     decision: DecisionFactory,
     source: SourceFactory,
 ) -> None:
-    # The fix: naming an axis over a two-role input writes that column
-    # alone, not both -- `rank_by` is never a debtor-creditor pair.
+    # `rank_by` is never a debtor-creditor pair.
     rank_req, ranked = _rank_over(
         "annual_debt_service", reads="debt", axis="creditor", reduction=Reduction.SUM
     )
@@ -777,11 +717,8 @@ def test_a_named_rank_over_a_wider_source_is_refused(
     decision: DecisionFactory,
     source: SourceFactory,
 ) -> None:
-    # A `named` rank claims to rank exactly the entities a filter narrowed
-    # its axis to (here, France and Germany as creditor); the debtor role is
-    # never filtered, so a source resolving a surplus debtor (Uganda, which
-    # the requirement never names) leaks into what the rank reduces over,
-    # unseen.
+    # The filter narrows the creditor alone, so a debtor the requirement never names (Uganda) would
+    # be reduced over unseen.
     filter_req, filter_op = _filter_over(
         "annual_debt_service",
         id="named_creditors",
@@ -836,10 +773,9 @@ def test_a_population_rank_over_a_column_its_requirement_names_a_party_on_is_rep
     surplus: ResolvedEntity,
     code: Code | None,
 ) -> None:
-    """A debtor the requirement does not name is summed into each creditor's value, and
-    is refused as wider than the requirement, with a filter to add. A creditor it does
-    not name sits in the field the rank ranks, the wider field a `population` rank
-    states, so the rank compiles."""
+    """A debtor the requirement does not name would be summed into each creditor's value. An unnamed
+    creditor is in the field a `population` rank states it ranks.
+    """
     rank_req, ranked_op = _rank_over(
         "annual_debt_service", reads="debt", axis="creditor", reduction=Reduction.SUM
     )
@@ -875,10 +811,9 @@ def test_a_population_rank_is_not_reported_for_a_column_its_requirement_names_no
     decision: DecisionFactory,
     source: SourceFactory,
 ) -> None:
-    """None of Kenya, France and Germany resolves, so the retrieval holds every column the
-    source binds, all of them unnamed. Evidence refuses the names; the rank is not
-    reported, since no filter keeping named parties could narrow a debtor column the
-    requirement names nobody on."""
+    """None of the named entities resolves, so evidence refuses the names. No filter keeping named
+    parties could narrow the rank.
+    """
     rank_req, ranked_op = _rank_over(
         "annual_debt_service", reads="debt", axis="creditor", reduction=Reduction.SUM
     )
@@ -907,11 +842,9 @@ def test_a_population_rank_is_not_reported_for_a_column_its_requirement_names_no
 def test_a_rank_of_donors_per_recipient_over_one_wide_definition_needs_each_read_narrowed(
     build: Callable[..., CompileResult],
 ) -> None:
-    """ "Which were the top 6 donors to each of Afghanistan, Somalia and Haiti in 2020?",
-    read three times from dev `search`'s one definition binding all three recipients. Unfiltered, each rank sums the three recipients into
-    each donor's figure and is refused, with the repair of a filter on the read; naming
-    the other two recipients on the read would rank their pooled aid. With each read
-    filtered to its recipient, it compiles, each filter keeping its own recipient."""
+    """One definition binds all three recipients, so an unfiltered rank sums them into each donor's
+    figure. Naming the other two on the read would rank their pooled aid.
+    """
     source = three_recipients.source()
     discovered = {three_recipients.read_id(name): source for name in three_recipients.RECIPIENTS}
     pins = dict.fromkeys(discovered, source.spec_id)
@@ -946,8 +879,6 @@ def test_a_rank_of_donors_per_recipient_over_one_wide_definition_needs_each_read
 
 
 def _recipient_rank_over(axis: str | None) -> Plan:
-    """`three_recipients.recipient_rank_plan` with its rank's `axis` set to `axis`, past
-    the plan's own validation, as a translation may carry it to the compiler."""
     plan = three_recipients.recipient_rank_plan()
     return plan.model_copy(
         update={
@@ -962,9 +893,6 @@ def _recipient_rank_over(axis: str | None) -> Plan:
 def test_a_population_rank_stating_no_reduction_is_reported_for_that_alone(
     build: Callable[..., CompileResult],
 ) -> None:
-    """Each rank of donors over its wide read states no reduction. The rank is refused
-    for the missing reduction alone, so the planner repairs one fault a round; the width
-    check reads the reduction to say what the rank does with the other recipients."""
     source = three_recipients.source()
     written = three_recipients.top_donors_plan()
     plan = written.model_copy(
@@ -985,8 +913,7 @@ def test_a_population_rank_stating_no_reduction_is_reported_for_that_alone(
     )
 
 
-# What the rank's own checks report for an axis naming no one column of its input:
-# none over a frame of two role columns, and the place phrase, which names neither.
+# None over two role columns names no one column, and the place phrase names neither.
 _UNRESOLVED_AXIS_CODES: dict[str | None, tuple[Code, ...]] = {
     None: (Code.INPUT_SHAPE_UNSUPPORTED, Code.RANK_AXIS_REQUIRED),
     "country": (Code.INPUT_SHAPE_UNSUPPORTED,),
@@ -997,11 +924,9 @@ _UNRESOLVED_AXIS_CODES: dict[str | None, tuple[Code, ...]] = {
 def test_a_population_rank_over_a_read_naming_one_recipient_ranks_every_recipient(
     build: Callable[..., CompileResult], axis: str | None
 ) -> None:
-    """Afghanistan's rank among recipients, over a read naming Afghanistan whose pin binds
-    three recipients. Over its axis, the wider field it ranks, it compiles over all
-    three. An axis naming no one column of its input is reported by the rank's own
-    checks, never as a source wider than 'aid', whose filter would rank Afghanistan
-    alone."""
+    """The read's pin binds three recipients, and the repair for a source wider than 'aid' would
+    rank Afghanistan alone, so an axis fault must not be reported as that.
+    """
     source = three_recipients.source()
     plan = _recipient_rank_over(axis)
 
@@ -1019,7 +944,6 @@ def test_a_population_rank_over_a_read_naming_one_recipient_ranks_every_recipien
 
 
 def _total_over(read: DatasetRequirement, kept: EntityIn | None = None) -> Plan:
-    """`read` summed to one figure, through a filter with `kept` when it is given."""
     filtered = (
         [FilterRequirement(id="kept", input_id=read.id, predicates=(kept,))]
         if kept is not None
@@ -1059,9 +983,7 @@ def _compile_total(
 def test_the_filter_a_source_wider_refusal_names_for_a_roleless_entity_compiles(
     build: Callable[..., CompileResult],
 ) -> None:
-    """'aid' names Afghanistan with no role over a definition binding three recipients,
-    and the total sums all three. The refusal names the filter on the place phrase, the
-    one a filter keeps a role-less entity by, and that filter compiles."""
+    """A filter keeps an entity with no role by the place phrase."""
     source = three_recipients.source()
     read = DatasetRequirement(
         id="aid",
@@ -1102,9 +1024,9 @@ def test_the_filter_a_source_wider_refusal_names_for_a_roleless_entity_compiles(
 def test_a_source_wider_repair_names_no_role_a_filter_could_not_take(
     build: Callable[..., CompileResult], source: SourceFactory, named: tuple[Entity, ...]
 ) -> None:
-    """Where no one phrase would pass a filter's checks for the column, the place phrase
-    naming two place columns, or a stated role one of the column's entities is not stated
-    under, the repair names the filter with no role."""
+    """No role fits where the place phrase names two place columns, or where an entity of the column
+    is not stated under the role.
+    """
     wide = _two_role_creditor_source(
         source,
         entities=(
@@ -1139,7 +1061,6 @@ _AFRICAN_RECIPIENTS = (
 
 
 def _g7_to_africa(source: SourceFactory) -> SelectedSource:
-    """A source binding the G7's donors and Africa's recipients, each set named beside them."""
     return source(
         entities=(*_G7_DONORS, *_AFRICAN_RECIPIENTS),
         groups=(
@@ -1167,8 +1088,7 @@ def test_a_period_sum_over_groups_named_on_both_roles_is_not_wider_than_the_requ
     derived_requirement: DerivedRequirementFactory,
     source: SourceFactory,
 ) -> None:
-    # "G7" and "Africa" each name a set whose members the source binds, so
-    # every member is named and none is surplus to the period sum.
+    # Every member of a named set counts as named, so none is surplus.
     plan = _draft([decision()], [_g7_to_africa_requirement(requirement), derived_requirement()])
 
     result = build(
@@ -1187,9 +1107,7 @@ _G7_ANSWER = json.loads(
         / "aggregate--aggregate-cumulative-oda-g7-africa--recording.searches_0_envelope.json"
     ).read_text()
 )
-# The search part the answer answers.
 _G7_ASKED = RECORDED_SEARCH_PARTS["aggregate-cumulative-oda-g7-africa"]
-# The definition dfo-apis stores for the G7 dataset.
 _G7_DEFINITION = identity_v2.made(
     family="provenance/OECDDAC2A@FinancialFlow|amount|measuredValue|Nominal|",
     roles={"provider": ["GroupOfSeven"], "recipient": ["DACAfrica"]},
@@ -1199,8 +1117,6 @@ _G7_DEFINITION = identity_v2.made(
 
 
 def _stored_g7_source() -> SelectedSource:
-    """The G7 source as a pin of it reads it: the block `store_search` keeps from the
-    digest, with the definition the digest holds for its dataset."""
     state: dict[str, Any] = {}
     spec_id = _G7_ANSWER["parts"][0]["dataset"]["id"]
     digest = answer_digest(
@@ -1215,8 +1131,6 @@ def _stored_g7_source() -> SelectedSource:
 
 
 def _discovered_g7_source() -> SelectedSource:
-    """The G7 source as discovery reads Search's answer (`outcome_from_answer`), with
-    the definition dfo-apis stores for its dataset."""
     source = outcome_from_answer(_G7_ANSWER, request=_G7_ASKED).sources[0]
     return source.model_copy(update={"identity": _G7_DEFINITION})
 
@@ -1229,8 +1143,7 @@ def test_a_set_search_labels_otherwise_is_named_by_the_ref_its_text_bound(
     derived_requirement: DerivedRequirementFactory,
     read: Callable[[], SelectedSource],
 ) -> None:
-    # Search answers the text "G7", asked as the giving side, with the set
-    # it labels "Group of Seven", and no graph resolve of "G7" finds it.
+    # No graph resolve of "G7" finds the set Search labels "Group of Seven".
     source = read()
     oda = requirement(
         measure="gross disbursements of ODA",
@@ -1257,8 +1170,6 @@ def _bound(text: str, *refs: str) -> BoundEntity:
     return BoundEntity(identity=text, text=text, refs=refs)
 
 
-# A set beside another party on one side: the source's fields, and the names of the set and
-# of the other party.
 _AFRICA_BY_MEMBER_AND_INDIA: dict[str, Any] = {
     "entities": (
         _to("country/KEN", "Kenya"),
@@ -1450,8 +1361,7 @@ def test_a_filter_naming_a_set_keeps_no_party_beside_it(
 def test_a_total_and_the_party_beside_it_are_two_parties_to_a_comparison(
     source: SourceFactory, named: str
 ) -> None:
-    """A source binding two totals and Saudi Arabia is a whole for each of them, and a read
-    of the official donors is no read of Saudi Arabia."""
+    """A read of the official donors is no read of Saudi Arabia."""
     held = source(**_DONOR_TOTALS_AND_SAUDI_ARABIA)
     part = _reads_names((named,), "donor")
     whole = part.model_copy(update={"id": "whole", "entities": (), "across": ("donor",)})
@@ -1522,8 +1432,6 @@ def test_a_share_of_sets_beside_a_party_divides_the_party_it_names(
     entity: dict[str, str],
     wholes: dict[str, str],
 ) -> None:
-    """One party's share of the sum over every party of one read, the set's published total
-    or the party beside it. The card names the whole by every party."""
     share = ShareOfRequirement(
         id="share",
         numerator=RequirementSide(input_id="aid", entity=named),
@@ -1554,8 +1462,7 @@ def test_a_share_of_sets_beside_a_party_divides_the_party_it_names(
 def test_a_sum_over_a_set_and_another_party_names_both_and_reads_both(
     build: Callable[..., CompileResult], source: SourceFactory, fields: dict[str, Any]
 ) -> None:
-    """The sum of aid to "Africa and India" keeps every party, and its fetch says so. A read
-    naming Africa alone over the same source is refused, since the sum would add India."""
+    """Over the same source, a read naming Africa alone would add India."""
     both = _reads_names(("Africa", "India"), "recipient")
     plan = _total_over(both)
     translation = build_translation(plan, {both.id: SPEC_KENYA})
@@ -1574,8 +1481,6 @@ def test_a_sum_over_a_set_and_another_party_names_both_and_reads_both(
 def test_a_sum_by_entity_groups_two_published_totals_by_their_columns(
     build: Callable[..., CompileResult], source: SourceFactory
 ) -> None:
-    """Aid from the G7 to Africa, each read as the total its table publishes, is one series
-    under a donor column and a recipient column, and a sum by entity groups by both."""
     names = [
         {
             "kind": kind,
@@ -1653,9 +1558,8 @@ def test_a_side_naming_a_group_of_several_members_is_refused(
     requirement: RequirementFactory,
     source: SourceFactory,
 ) -> None:
-    # A side's entity argument picks one series; Africa's members are two.
-    # The requirement names one donor and one recipient, so G7's side and
-    # Africa's both read the one G7-to-Africa flow, which is degenerate too.
+    # Africa's members are two series, and a side's entity argument picks one. Both sides read the
+    # one G7-to-Africa flow, which is degenerate too.
     comparison = ComparisonRequirement(
         id="gap",
         decision_ids=["measure"],
@@ -1686,8 +1590,7 @@ def test_a_share_of_step_binds_both_frames_when_the_sides_differ(
     requirement: RequirementFactory,
     source: SourceFactory,
 ) -> None:
-    # Each side carries one member, so an axis-less share pools nothing an
-    # axis would have named and `share_axis_required` stays silent.
+    # Each side has one member, so `share_axis_required` stays silent.
     gdp = requirement(id="annual_gdp", measure="gross domestic product")
     share = ShareOfRequirement(
         id="share",
@@ -1727,9 +1630,9 @@ def _health_share_of_total(
     tuple[DatasetRequirement, DatasetRequirement, ShareOfRequirement],
     tuple[RetrieveOperation, RetrieveOperation, ShareOfOperation],
 ]:
-    """Kenya's ODA to health as a share of its total ODA, keyed by donor: the two
-    dataset requirements and the share reading them, then the operations carrying
-    them out, the health retrieval on `SPEC_KENYA` and the total on `SPEC_OTHER`."""
+    """The two requirements, the share reading them, and the operations, the health retrieval on
+    `SPEC_KENYA` and the total on `SPEC_OTHER`.
+    """
     health, total = (
         DatasetRequirement(
             id=requirement_id,
@@ -1768,13 +1671,8 @@ def test_a_keyed_share_of_axis_naming_an_unknown_role_is_share_key_unknown(
     decision: DecisionFactory,
     source: SourceFactory,
 ) -> None:
-    # Both requirements name Kenya as "donor", so the plan itself -- which
-    # never sees a discovered source -- validates axis="donor" against both
-    # sides happily. Only the denominator's own discovered source reveals
-    # the problem: it never resolves Kenya at all, so `harness.pipeline.compilation.shapes._retrieve_resolved`' own
-    # fallback (every column the source has) hands the denominator's shape
-    # a role named for its raw column ("recipient"), not the phrase "donor"
-    # the plan stated -- a mismatch source discovery alone can surface.
+    # The plan sees both requirements name Kenya as "donor". Only the denominator's source shows
+    # that it never resolves Kenya, which leaves its column named "recipient".
     (health, total, share_req), (health_op, total_op, share_op) = _health_share_of_total(
         DenominatorScope.PER_AXIS
     )
@@ -1807,15 +1705,8 @@ _THREE_COUNTRIES = (
 def test_an_axis_less_share_of_a_pooled_multi_member_numerator_is_share_axis_required(
     build: Callable[..., CompileResult], decision: DecisionFactory, source: SourceFactory
 ) -> None:
-    # Kenya's, Uganda's and Tanzania's combined population divided by
-    # itself: with no axis, the numerator pools all three countries just
-    # as the denominator does, so the quotient is 1 at every period --
-    # the live regression this guards against, reproduced. The two sides
-    # read separate retrievals (`ShareOfOperation` itself refuses a
-    # numerator and denominator that are otherwise identical) of two
-    # definitions, so `DEGENERATE_SIDES`'s own identity check, keyed by
-    # retrieve op id or by the one series two retrievals read, never sees
-    # them as the same thing either.
+    # Both sides pool the three countries, so the quotient is 1 at every period. They read two
+    # definitions through two retrievals, so `DEGENERATE_SIDES` does not see it.
     pop_num = DatasetRequirement(
         id="pop_num",
         decision_ids=["measure"],
@@ -1866,11 +1757,8 @@ def test_an_axis_less_share_of_a_pooled_multi_member_numerator_is_share_axis_req
 def test_a_keyed_share_of_the_same_multi_member_shape_is_not_share_axis_required(
     build: Callable[..., CompileResult], decision: DecisionFactory, source: SourceFactory
 ) -> None:
-    # The shape `SHARE_AXIS_REQUIRED` refuses above, keyed by country: the
-    # numerator answers for each of the three members its source resolves,
-    # so it raises nothing. The denominator is pooled, a whole side, and its
-    # source resolves three countries where its requirement names one, so it
-    # alone is refused.
+    # The denominator is a whole side whose source resolves three countries where its requirement
+    # names one, so it alone is refused.
     pop_num = DatasetRequirement(
         id="pop_num",
         decision_ids=["measure"],
@@ -1961,13 +1849,8 @@ def test_a_rank_over_a_join_is_one_typed_issue(
     requirement: RequirementFactory,
     source: SourceFactory,
 ) -> None:
-    # Regression for #202: a rank reading a join would otherwise reach no
-    # writer and no issue, so `compile_plan` would raise `RuntimeError`
-    # rather than reporting why. `ranked_op`'s own requirement cites a harmless, unrelated input --
-    # a join is terminal by contract, so no requirement may read one and
-    # `Plan` itself refuses that -- and the operation's own `input` is what
-    # is deliberately made to diverge, exactly as the sibling comparison
-    # regression above does.
+    # Regression for #202: with no writer and no issue `compile_plan` would raise `RuntimeError`.
+    # `Plan` refuses a read of a join, so only the operation's `input` names it.
     gdp = requirement(id="annual_gdp", measure="gross domestic product")
     joined = JoinRequirement(
         id="joined", decision_ids=["measure"], left_id="annual_debt_service", right_id="annual_gdp"
@@ -2064,10 +1947,8 @@ def test_a_rank_over_a_keyed_share_of_now_compiles(
     decision: DecisionFactory,
     source: SourceFactory,
 ) -> None:
-    # share_of is chainable because it gains an axis, and its shape rests on
-    # two retrievals. A walk to a single upstream retrieval returns `None`
-    # for anything reading a share_of's shape, the case #202 fixes, so this
-    # test compiles a rank over a keyed share_of end to end.
+    # A walk to a single upstream retrieval returns `None` for anything reading a share_of, which
+    # rests on two (#202).
     (health, total, share_req), (health_op, total_op, share_op) = _health_share_of_total(
         DenominatorScope.POOLED, decision_ids=("measure", "pooled")
     )
@@ -2101,9 +1982,7 @@ def test_degenerate_sides_are_detected_across_a_filter(
     decision: DecisionFactory,
     requirement: RequirementFactory,
 ) -> None:
-    # The numerator reads a filter of the same retrieval the denominator
-    # reads directly; the requirement names one entity, so both sides are
-    # Kenya's own series once the filter's single-input chain is walked back.
+    # Both sides are Kenya's series once the filter's input is walked back.
     kenya_only = (ValueThreshold(op="gt", value=0),)
     filter_req, filter_op = _filter_over(
         "annual_debt_service", id="positive", predicates=kenya_only, reads="debt"
@@ -2162,7 +2041,6 @@ def test_a_filter_step_writes_its_predicate(
     assert step.tool.name == "filter"
     assert step.args == {"predicates": [written]}
     assert step.bindings == {"frame_ref": Binding(from_step="debt", output=ArtifactKind.FRAME_REF)}
-    # The runner's own filter vocabulary takes what the step writes.
     TypeAdapter(RunnerPredicate).validate_python(written)
 
 
@@ -2201,9 +2079,6 @@ def test_a_filter_step_writes_a_category_match_predicate_from_a_resolved_entity(
     }
 
 
-# --- Coverage is structural ----------------------------------------------------------
-
-
 def test_a_requirement_no_operation_carries_out_is_reported(
     build: Callable[..., CompileResult],
     decision: DecisionFactory,
@@ -2233,8 +2108,6 @@ def test_a_requirement_no_operation_carries_out_is_reported(
             id="carried-out-twice",
         ),
         pytest.param(
-            # "annual_totals" is an aggregate requirement; a growth operation cannot
-            # carry it out, whatever its own fields say.
             (
                 _retrieve(),
                 GrowthOperation(
@@ -2295,7 +2168,6 @@ def test_an_aggregate_disagreeing_on_reduction_is_an_operation_mismatch(
     decision: DecisionFactory,
     requirements: tuple[EvidenceRequirement, ...],
 ) -> None:
-    # "annual_totals" asks for `sum`; this operation proposes `mean`.
     plan = _draft([decision()], list(requirements))
 
     result = build(plan, _translation(_retrieve(), _aggregate(reduction=Reduction.MEAN)))
@@ -2328,8 +2200,8 @@ def test_an_operation_reading_a_comparison_is_reported(
     wide_source: SourceFactory,
     reader_kind: str,
 ) -> None:
-    # A comparison rests on two requirements, so nothing single stands behind
-    # its result for a reader to be checked against: it is terminal here.
+    # A comparison rests on two requirements, so nothing single stands behind its result: it is
+    # terminal.
     comparison = ComparisonRequirement(
         id="gap",
         decision_ids=["measure", "comparison"],
@@ -2385,11 +2257,8 @@ def test_an_operation_reading_a_comparison_reports_no_unit_for_it(
     wide_source: SourceFactory,
     source: SourceFactory,
 ) -> None:
-    # Kenya's debt service less Ghana's, both in usd, set against GDP in euros. A
-    # comparison is terminal, so the reader's fault is that it reads one; the
-    # comparison declares no unit to set against the other side. The plan's own
-    # comparison reads GDP against Kenya, as `Plan` refuses a read of a
-    # comparison, so the operation also mismatches its requirement.
+    # The fault is reading a comparison, which is terminal and declares no unit. `Plan` refuses such
+    # a read, so the operation also mismatches its requirement.
     comparison = ComparisonRequirement(
         id="gap",
         decision_ids=["measure", "comparison"],
@@ -2452,7 +2321,6 @@ def test_a_terminal_another_operation_reads_compiles(
     requirement: RequirementFactory,
     derived_requirement: DerivedRequirementFactory,
 ) -> None:
-    # `positive` answers an ask and `totals` reads it, so it is both terminal and read.
     positive = (ValueThreshold(op="gt", value=0),)
     filter_req, filter_op = _filter_over(
         "annual_debt_service", id="positive", predicates=positive, reads="debt"
@@ -2478,10 +2346,7 @@ def test_a_translation_that_stops_at_the_retrieval_compiles(
     decision: DecisionFactory,
     requirement: RequirementFactory,
 ) -> None:
-    # Under answer_mode=series, the retrieved frame is the answer. A question
-    # that asks to see a series is satisfied by the retrieval itself, and the
-    # frame carries one series per entity for a chart to draw, so no
-    # operation has to read it.
+    # The frame has one series per entity for a chart to draw, so no operation has to read it.
     plan = _draft([decision()], [requirement()], answer_mode=AnswerMode.SERIES)
 
     result = build(plan, _translation(_retrieve(), terminal=["debt"]))
@@ -2510,9 +2375,6 @@ def test_a_retrieval_writes_the_spec_id_and_a_family_s_reading_alone(
     overrides: dict[str, object],
     expected: dict[str, object],
 ) -> None:
-    # The mint resolves the family's members itself, so a retrieval posts no
-    # StatVar: a family states its reading. A source serving one StatVar states
-    # nothing beside its spec_id (`test_a_translation_that_stops_at_the_retrieval_compiles`).
     plan = _draft([decision()], [requirement()], answer_mode=AnswerMode.SERIES)
 
     result = build(
@@ -2542,9 +2404,6 @@ def test_an_operation_feeding_no_terminal_is_reported(
     assert unreachable.operation_id == "stray"
 
 
-# --- Sources ----------------------------------------------------------------------------
-
-
 def test_a_source_discovery_did_not_record_is_reported(
     build: Callable[..., CompileResult],
     decision: DecisionFactory,
@@ -2563,9 +2422,6 @@ def test_a_spec_id_discovered_for_another_requirement_is_refused(
     requirement: RequirementFactory,
     source: SourceFactory,
 ) -> None:
-    # SPEC_KENYA was discovered for "annual_debt_service", not "annual_gdp";
-    # naming it for the wrong requirement's retrieval is refused even though
-    # the spec_id itself is real.
     gdp = requirement(id="annual_gdp", measure="gross domestic product")
     comparison = ComparisonRequirement(
         id="gap",
@@ -2632,8 +2488,6 @@ def test_every_entity_the_source_lacks_is_reported_in_one_issue(
     requirement: RequirementFactory,
     derived_requirement: DerivedRequirementFactory,
 ) -> None:
-    # The referral closes on one issue, so a name per issue would cost the
-    # planner a plan round for each name the source lacks.
     names = ("Uganda", "Vatican City", "North America")
     plan = _draft(
         [decision()],
@@ -2672,9 +2526,8 @@ def test_a_source_wider_than_the_requirement_is_reported_where_an_operation_pool
     requirements: tuple[EvidenceRequirement, ...],
     wide_source: SourceFactory,
 ) -> None:
-    # The requirement names Kenya; the source resolves Ghana too, and `get_data`
-    # is called with no `scope`, so the frame carries both. A period-only
-    # sum then folds the two into one figure the plan never stated.
+    # `get_data` is called with no `scope`, so the frame has Ghana too, and a period-only sum folds
+    # the two into one figure.
     plan = _draft([decision()], list(requirements))
 
     result = build(
@@ -2697,10 +2550,7 @@ def test_a_source_resolving_another_role_is_not_wider_than_the_requirement(
     requirements: tuple[EvidenceRequirement, ...],
     source: SourceFactory,
 ) -> None:
-    # The requirement names Kenya, which resolves as the recipient; the source
-    # also resolves China as the creditor. A period-only sum over the
-    # debtor-creditor pair pools nothing the plan did not state, and China is
-    # not an entity the plan could name to narrow it.
+    # The sum pools nothing the plan did not state, and the plan could not name China to narrow it.
     plan = _draft([decision()], list(requirements))
 
     result = build(
@@ -2719,9 +2569,7 @@ def test_a_whole_side_from_a_wider_source_is_reported(
     source: SourceFactory,
     wide_source: SourceFactory,
 ) -> None:
-    # By the plan's lights the side is unambiguous -- its requirement names
-    # one entity -- so it is the source resolving two that makes a whole side
-    # pool them: `entity_required` on the source's count, and the pooling.
+    # The requirement names one entity, so only the source shows that the side pools two.
     gdp = requirement(id="annual_gdp", measure="gross domestic product")
     comparison = ComparisonRequirement(
         id="gap",
@@ -2756,8 +2604,6 @@ def test_a_filter_naming_the_entity_narrows_a_wider_source(
     derived_requirement: DerivedRequirementFactory,
     wide_source: SourceFactory,
 ) -> None:
-    # The filter keeps Kenya's rows, so the sum downstream pools nothing the
-    # plan did not state.
     kenya_only = (EntityIn(names=("Kenya",)),)
     filter_req, filter_op = _filter_over(
         "annual_debt_service", id="kenya_only", predicates=kenya_only, reads="debt"
@@ -2781,13 +2627,8 @@ def test_an_unqualified_filter_does_not_narrow_a_role_it_never_matched(
     derived_requirement: DerivedRequirementFactory,
     source: SourceFactory,
 ) -> None:
-    # The requirement names Kenya as debtor and France and Germany as
-    # creditor; the source resolves a third, unnamed creditor, China. The
-    # filter keeps Kenya alone, with no role stated -- Kenya resolves under
-    # the debtor column only, so that is the one column it narrows. The
-    # creditor column stays surplus and un-narrowed, so the aggregate
-    # downstream, which pools every role together, still pools China's debt
-    # into the total though the plan never named it.
+    # The filter leaves the creditor column un-narrowed, so the total would pool the debt to China,
+    # which the plan never named.
     kenya_only = (EntityIn(names=("Kenya",)),)
     filter_req, filter_op = _filter_over(
         "annual_debt_service", id="kenya_only", predicates=kenya_only, reads="debt"
@@ -2855,7 +2696,6 @@ def test_a_side_naming_its_entity_narrows_a_wider_source(
 
 
 def _whole_side_of(kind: str, filtered: str) -> tuple[EvidenceRequirement, Operation]:
-    """A `kind` requirement and its operation reading `filtered` as a whole side against GDP."""
     plan_whole, plan_gdp = (
         RequirementSide(input_id=filtered),
         RequirementSide(input_id="annual_gdp"),
@@ -2909,9 +2749,6 @@ def test_a_whole_side_reading_a_filter_counts_the_entities_it_kept(
     kept: tuple[str, ...],
     required: bool,
 ) -> None:
-    # The side reads the filtered frame. Keeping Kenya alone leaves one
-    # series, keeping two leaves two that the side would pool, and the issue
-    # names those two.
     predicates = (EntityIn(names=kept),)
     filtered, filter_op = _filter_over(
         "annual_debt_service", id="kept", predicates=predicates, reads="debt"
@@ -2971,8 +2808,6 @@ def test_an_aggregate_grouping_by_entity_keeps_a_wider_sources_entities_apart(
 
     assert result.ok, result.issues
     assert result.workflow is not None
-    # The claim is that the entities stay apart, which is the role column
-    # reaching `group_by` -- not merely that nothing was reported.
     assert result.workflow.steps[-1].args["group_by"] == ["destination", "time_period"]
 
 
@@ -2982,9 +2817,6 @@ def test_a_growth_over_a_wider_source_keeps_its_entities_apart(
     requirement: RequirementFactory,
     wide_source: SourceFactory,
 ) -> None:
-    # A growth writes the requirement's role columns as `entity_by`, so a
-    # surplus entity stays one row apart from the named one rather than
-    # pooled into a single figure.
     growth_req = GrowthRequirement(
         id="growth_of_debt",
         decision_ids=["measure"],
@@ -3016,12 +2848,8 @@ def test_a_two_branch_graph_reports_source_width_once_not_once_per_path(
     requirement: RequirementFactory,
     wide_source: SourceFactory,
 ) -> None:
-    # Two period-only filters both read the one wide retrieval directly,
-    # and both feed a compare as its two (whole, unnamed) sides. Reading
-    # the compare's own two inputs once reports exactly one issue, whatever
-    # else the compare's degenerate self-comparison and its two whole sides
-    # report, where a walk restarting from the retrieval for each reader
-    # would report it once per branch.
+    # Both filters read the one wide retrieval, and a walk restarting from it for each reader would
+    # report it once per branch.
     from_2018, from_2018_op = _filter_over(
         "annual_debt_service",
         id="from_2018",
@@ -3060,9 +2888,7 @@ def test_a_two_branch_graph_reports_source_width_once_not_once_per_path(
 
 
 def _bound_to(**unit: Any) -> dict[str, Any]:
-    """Source fields for a definition bound by request to `unit`, as `search` binds OECD
-    DAC2a for "constant prices": the frame is converted on fetch, while the source's
-    own unit ref stays `CurrencyUSD`."""
+    """The frame is converted on fetch, while the source's unit ref stays `CurrencyUSD`."""
     return {
         "unit_ref": "CurrencyUSD",
         "unit_label": "US Dollar",
@@ -3130,11 +2956,8 @@ def test_a_constant_price_requirement_is_met_by_a_source_in_those_prices(
     source_fields: dict[str, Any],
     refused_by: EvidenceIssueCode | None,
 ) -> None:
-    # No operation restates a series in other prices, so a requirement in
-    # constant 2024 prices compiles over a source whose request or unit id
-    # states them. It is refused over one in current prices, in another
-    # base year, stating no basis or no base year, or stating constant
-    # prices only in its label, which a retrieved series does not carry.
+    # No operation restates a series in other prices. A label stating constant prices does not
+    # count, since a retrieved series does not have it.
     plan = _draft(
         [decision()],
         [
@@ -3154,18 +2977,13 @@ def test_a_constant_price_requirement_is_met_by_a_source_in_those_prices(
     )
 
 
-# --- Operations against requirements -----------------------------------------------------
-
-
 def test_a_growth_window_outside_the_requirements_period_is_reported(
     build: Callable[..., CompileResult],
     decision: DecisionFactory,
     requirement: RequirementFactory,
 ) -> None:
-    # `growth_req`'s own window has to fit the dataset's period -- `Plan`
-    # itself refuses otherwise -- so the operation's window is what is
-    # deliberately made to fall outside it, which also disagrees with the
-    # requirement it carries out (`operation_mismatch`, on `window_start`).
+    # `Plan` refuses such a window, so only the operation's is out of range, which is an
+    # `operation_mismatch` too.
     growth_req = GrowthRequirement(
         id="growth_of_debt",
         decision_ids=["measure"],
@@ -3193,10 +3011,8 @@ def test_a_side_naming_an_entity_the_requirement_lacks_is_reported(
     requirement: RequirementFactory,
     wide_source: SourceFactory,
 ) -> None:
-    # The requirement's own side has to name an entity its dataset declares
-    # -- `Plan` itself refuses otherwise -- so the operation is what
-    # deliberately names one the dataset lacks, which also disagrees with
-    # the requirement it carries out (`operation_mismatch`, on `right`).
+    # `Plan` refuses an entity the dataset lacks, so only the operation names one, which is an
+    # `operation_mismatch` too.
     gap = CompareOperation(
         id="gap",
         requirement_id="gap",
@@ -3245,7 +3061,6 @@ def test_a_whole_side_from_a_requirement_with_several_entities_is_reported(
     )
 
     assert _codes(result) == [Code.ENTITY_REQUIRED]
-    # A compare pairs yearly series, so the side pools per year only.
     assert _pools(result, one_figure=False)
 
 
@@ -3261,9 +3076,8 @@ def test_a_whole_side_over_a_total_of_several_entities_reads_one_series(
     denominator: str,
     required: bool,
 ) -> None:
-    # Kenya's share of its and Ghana's debt service. The aggregate by period
-    # has summed the two debtors into one series, which a whole side reads
-    # as it is. Read before the aggregate, the side would pool them.
+    # The aggregate has summed the two debtors into one series. Read before it, the side would pool
+    # them.
     share = ShareOfRequirement(
         id="gap",
         decision_ids=["measure"],
@@ -3302,9 +3116,8 @@ def test_comparing_a_side_with_itself_is_reported(
         left=Side(input="debt", entity="Kenya"),
         right=Side(input="debt", entity="Kenya"),
     )
-    # `ComparisonRequirement` itself refuses two identical sides, so the
-    # requirement's own right side has to differ from the operation's --
-    # `mismatches` then also reports that side, alongside `degenerate_sides`.
+    # `ComparisonRequirement` refuses two identical sides, so `mismatches` reports the right side
+    # too.
     comparison = ComparisonRequirement(
         id="gap",
         decision_ids=["measure", "comparison"],
@@ -3327,9 +3140,8 @@ def test_a_share_of_a_series_against_itself_through_two_aggregates_is_reported(
     requirement: RequirementFactory,
     derived_requirement: DerivedRequirementFactory,
 ) -> None:
-    # The two sides name different inputs, so `ShareOfOperation`'s own check
-    # passes; but both rest on the same retrieval and, the requirement naming
-    # one entity, on the same series -- a share of Kenya's debt in itself.
+    # Two inputs over the same retrieval and entity are one series: a share of Kenya's debt in
+    # itself.
     total_a = derived_requirement(id="total_a")
     total_b = derived_requirement(id="total_b")
     share = ShareOfRequirement(
@@ -3411,8 +3223,6 @@ _FLOWS = (
     Entity(name="Kenya", role="recipient"),
     Entity(name="Uganda", role="recipient"),
 )
-# Two places stated under different place words, or one under none: the
-# source resolves both on `observationAbout`, one column.
 _PLACES_BY_WORD = (Entity(name="Kenya", role="country"), Entity(name="Ghana", role="economy"))
 _PLACES_ROLE_AND_NONE = (Entity(name="Kenya"), Entity(name="Ghana", role="country"))
 _FLOW_SOURCE = (
@@ -3498,10 +3308,7 @@ def test_two_filters_of_one_retrieval_are_degenerate_only_when_they_keep_the_sam
     right: tuple[tuple[EntityIn, ...], str | None],
     degenerate: bool,
 ) -> None:
-    # Each side reads a filter of the one retrieval, and may name an entity
-    # of its own; the side identity reads the names kept per role, so Kenya
-    # against Ghana, or France to Kenya against Germany to Uganda, is two
-    # series.
+    # Side identity reads the names kept per role, so Kenya against Ghana is two series.
     filters = [
         FilterRequirement(
             id=filter_id,
@@ -3576,10 +3383,7 @@ def test_a_share_whose_part_and_whole_resolve_to_one_series_is_degenerate(
     identities: tuple[dict[str, Any] | None, dict[str, Any] | None],
     degenerate: bool,
 ) -> None:
-    # The United States' ODA to Kenya over its "total ODA gross
-    # disbursements" to Kenya, stating that the whole totals across no
-    # party. Search resolving both wordings to one definition makes the share
-    # 100% every year; health aid on another definition is a share by measure.
+    # Search resolving both wordings to one definition makes the share 100% every year.
     us_to_kenya = (
         Entity(name="United States", role="donor"),
         Entity(name="Kenya", role="recipient"),
@@ -3642,8 +3446,7 @@ def test_comparing_requirements_whose_periods_share_no_year_is_reported(
         minuend=RequirementSide(input_id="old_gdp"),
         subtrahend=RequirementSide(input_id="annual_debt_service"),
     )
-    # The plan refuses sides that share no year (`harness.plan.shapes.rules.rejects`), so
-    # the disjoint period is set unchecked, as on a plan the compiler is handed.
+    # The plan refuses sides that share no year, so the disjoint period is set unchecked.
     overlapping = old.model_copy(update={"period": Period(start=1990, end=2015)})
     plan = _draft([decision()], [requirement(), overlapping, comparison]).model_copy(
         update={"evidence_requirements": (requirement(), old, comparison)}
@@ -3675,8 +3478,6 @@ def test_grouping_by_entity_needs_a_source_that_resolves_entities(
     source: SourceFactory,
     open_entity_axes: tuple[OpenEntityAxis, ...],
 ) -> None:
-    # A plan naming Kenya keeps the reason when the source bound nothing,
-    # whether or not it defaulted a scope: only `across` reads an open axis.
     dataset, aggregate_req = requirements
     plan = _draft(
         [decision()], [dataset, aggregate_req.model_copy(update={"group_by": (GroupBy.ENTITY,)})]
@@ -3701,8 +3502,6 @@ def test_rank_needs_a_source_that_resolves_entities(
     source: SourceFactory,
     open_entity_axes: tuple[OpenEntityAxis, ...],
 ) -> None:
-    # A plan naming Kenya keeps the reason when the source bound nothing,
-    # whether or not it defaulted a scope: only `across` reads an open axis.
     rank_req, ranked = _rank_over(
         "annual_debt_service", reads="debt", decision_ids=["measure"], reduction=Reduction.SUM
     )
@@ -3725,10 +3524,6 @@ def test_share_of_gets_the_same_side_checks_as_compare(
     requirement: RequirementFactory,
     wide_source: SourceFactory,
 ) -> None:
-    # The requirement's own side has to name an entity its dataset declares
-    # -- `Plan` itself refuses otherwise -- so the operation is what
-    # deliberately names one the dataset lacks, which also disagrees with
-    # the requirement it carries out (`operation_mismatch`, on `denominator`).
     share = ShareOfRequirement(
         id="share",
         decision_ids=["measure", "comparison"],
@@ -3758,7 +3553,6 @@ _USD = Unit(currency="USD", prices="current")
 def _summed(
     requirement: RequirementFactory, *, right_unit: Unit | None = _USD
 ) -> tuple[list[EvidenceRequirement], Translation]:
-    """Bilateral debt service plus a second source's, added as `total`, read by a growth."""
     multilateral = requirement(
         id="multilateral", measure="imputed multilateral debt service", unit=right_unit
     )
@@ -3785,10 +3579,8 @@ def _summed(
     return [requirement(), multilateral, total, growth], translation
 
 
-# The unit and source of the ONE imputed multilateral definition `search` binds
-# when the question states its unit: the unit is a request, so the fetched frame
-# is converted and declares the request object, while the source's own unit ref
-# stays `CurrencyUSD`.
+# The unit is a request, so the fetched frame is converted and declares it, while the source's unit
+# ref stays `CurrencyUSD`.
 _REQUEST_BOUND_UNIT = identity_v2.made(
     unit={"currency": "USD", "prices": "current"},
     facets={"provenance": "provenance/ONEImputedMultilateralSectors"},
@@ -3890,8 +3682,7 @@ def test_a_whole_sum_side_needs_an_entity_only_where_its_requirement_pools_sever
     resolved: tuple[ResolvedEntity, ...],
     pools: bool,
 ) -> None:
-    # A creditor and its debtor are one series, which a whole side reads as
-    # it is; two debtors are two a whole side would add into one.
+    # A creditor and its debtor are one series. Two debtors are two a whole side would add into one.
     bilateral = requirement(entities=entities)
     multilateral = requirement(
         id="multilateral", measure="imputed multilateral debt service", entities=entities
@@ -3926,7 +3717,6 @@ def test_a_whole_sum_side_needs_an_entity_only_where_its_requirement_pools_sever
 
     assert (Code.ENTITY_REQUIRED in _codes(result)) is pools
     assert result.ok is not pools, result.issues
-    # A sum adds yearly series, so a pooling side pools per year only.
     assert _pools(result, one_figure=False) is pools
 
 
@@ -4000,26 +3790,20 @@ def test_a_sum_that_could_count_a_flow_twice_or_mix_units_is_refused(
     assert {Code.SUM_SIDES_OVERLAP, Code.SUM_UNITS_DIFFER} - {code} & set(_codes(result)) == set()
 
 
-# The StatVar shape of a nominal series, as a definition's identity states it.
 _NOMINAL = identity_v2.made(shape={"measurement_qualifier": "Nominal"})
 
 
-# A described definition stating no measurement qualifier, so no price basis.
 _NO_QUALIFIER = identity_v2.made(shape={"population_type": "FinancialFlow"})
 
-# The unit WHO's domestic health spending is served in: constant US dollars
-# whose base year neither the id nor the label states.
+# Constant US dollars whose base year neither the id nor the label states, as WHO's domestic health
+# spending is served.
 _CONSTANT_UNSTATED_YEAR = {
     "unit_ref": "undata/UNIT_MEASURE-CR_USD_K",
     "unit_label": "United States dollars at constant prices",
 }
-# A requirement stating no unit, as a side read in its source's own unit is,
-# with or without its source pinned.
 _OWN_UNIT = {"unit": None}
 _OWN_UNIT_PINNED = {"unit": None, "source_spec_id": SPEC_KENYA, "decision_ids": ["measure", "pin"]}
-# A definition bound by request to current euros, whatever its source's own unit.
 _REQUEST_BOUND_EUR = identity_v2.made(unit={"currency": "EUR", "prices": "current"})
-# Two units naming no currency the reader recognises, one in each price basis.
 _CONSTANT_UNSTATED_YEAR_NO_CURRENCY = {
     "unit_ref": "undata/UNIT_MEASURE-XDC",
     "unit_label": "National currency at constant prices",
@@ -4111,11 +3895,8 @@ def test_two_sides_whose_frames_state_their_units_differently_are_refused_before
     code: CompileIssueCode,
     about: str | None,
 ) -> None:
-    # A requirement may ask for constant prices only at a stated base year, so a pinned
-    # source in constant prices of an unstated year never pairs with a side
-    # in current prices, and the refusal names the pinned side for the user
-    # to decide. A pinned source of a stated year, or an unpinned one, is
-    # repaired by stating one unit on both sides.
+    # A requirement may ask for constant prices only at a stated base year, so a pinned source of an
+    # unstated year cannot be repaired and goes to the user.
     requirements, translation = _summed(requirement)
     requirements[0] = requirement(**left_requirement)
     pin = left_requirement.get("source_spec_id")
@@ -4142,9 +3923,8 @@ def test_two_sides_whose_frames_state_their_units_differently_are_refused_before
     assert [(issue.code, issue.requirement_id) for issue in found] == [(code, about)]
 
 
-# A `/v2` definition bound by request to constant 2024 US dollars, as `search` binds
-# OECD DAC2a for "constant prices", and a series in current US dollars. `_pinned`
-# states the variable the definition pins.
+# Bound by request, as `search` binds OECD DAC2a for "constant prices", and a series in current US
+# dollars.
 _CONSTANT_2024_BY_REQUEST = {
     "unit_ref": "CurrencyUSD",
     "identity": identity_v2.made(unit={"currency": "USD", "prices": "constant", "base_year": 2024}),
@@ -4193,11 +3973,8 @@ def test_two_pinned_sides_in_different_prices_go_back_to_the_user(
     code: CompileIssueCode,
     about: str | None,
 ) -> None:
-    # A pinned side is served in its source's own unit, a request object
-    # included, and no operation restates a series in other prices. With
-    # both sides pinned no requirement change pairs them, so the issue names
-    # the side in constant prices for the user to decide. With one pinned,
-    # stating its unit on the other side repairs the pair.
+    # With both sides pinned no requirement change pairs them, so the user decides. With one pinned,
+    # stating its unit on the other repairs the pair.
     requirements, translation = _summed(requirement)
     spec_ids = {"annual_debt_service": SPEC_KENYA, "multilateral": SPEC_OTHER}
     pins: list[Decision] = []
@@ -4239,7 +4016,6 @@ def test_two_pinned_sides_in_different_prices_go_back_to_the_user(
 def _two_sided(
     verb: str, requirement: RequirementFactory
 ) -> tuple[list[EvidenceRequirement], Translation]:
-    """Debt service set against GDP by `verb`, each read by its own retrieval."""
     sides = (
         RequirementSide(input_id="annual_debt_service"),
         RequirementSide(input_id="annual_gdp"),
@@ -4274,8 +4050,8 @@ def _two_sided(
     return [requirement(), gdp_requirement, derived], translation
 
 
-# A definition whose unit request names its currency by entity role: a
-# currency per row, which no unit known ahead covers.
+# The request names its currency by entity role: a currency per row, which no unit known ahead
+# covers.
 _PER_ROW_UNIT = {
     "unit_ref": "CurrencyUSD",
     "identity": identity_v2.made(unit={"currency": {"role": "provider"}, "prices": "current"}),
@@ -4309,10 +4085,8 @@ def test_a_side_declaring_no_unit_against_one_in_a_unit_is_refused_before_runnin
     right_source: dict[str, Any],
     unbound: str | None,
 ) -> None:
-    # compare, share_of and sum_of each refuse exactly one unit-less side
-    # (`cross_frame_unit_unbound`), and pair two unit-less sides. quotient_of
-    # divides the pair a share refuses, so the share's issue is its own code,
-    # about the operation.
+    # compare, share_of and sum_of refuse one unit-less side and pair two. quotient_of divides the
+    # pair a share refuses, so the share's code is its own.
     requirements, translation = _two_sided(verb, requirement)
 
     result = build(
@@ -4368,7 +4142,6 @@ def test_two_sides_in_different_units_report_the_code_of_the_verb_that_pairs_the
     assert [(i.code, i.operation_id) for i in result.issues] == [(code, "two")]
 
 
-# Current US dollars as a unit ref whose StatVar shape states the price basis.
 _NOMINAL_USD = {"unit_ref": "CurrencyUSD", "identity": _NOMINAL}
 _CURRENT_BY_REQUEST = {"currency": "USD", "prices": "current"}
 
@@ -4390,8 +4163,7 @@ def test_two_forms_of_one_unit_are_calculated_in_one_posted_definition(
     step: dict[str, str],
     ref_first: bool,
 ) -> None:
-    """GDP states current US dollars as `USDollar` and aid as a request. The calculation
-    compiles, and its arguments make the body `POST /v2/datasets` takes."""
+    """One side states `USDollar` and the other a request."""
     by_ref = {"unit_ref": "USDollar", "identity": _NOMINAL}
     forms = [by_ref, _BOUND_BY_REQUEST] if ref_first else [_BOUND_BY_REQUEST, by_ref]
     requirements, translation = _two_sided(verb, requirement)
@@ -4502,10 +4274,8 @@ def test_a_sum_declares_its_sides_unit_to_the_operation_reading_it(
     pins: dict[str, str] | None,
     issues: list[tuple[CompileIssueCode, str | None, tuple[str, ...]]],
 ) -> None:
-    # Kenya's and Uganda's debt service, each from a source in usd, add up to a frame
-    # in usd, as `sum_of` writes its left side's unit. A compare against GDP in euros
-    # or in no unit is refused, and a sum or a quotient reading the total pins it to
-    # usd. A sum in current dollars by request pairs with a side in current dollars as a ref.
+    # A sum takes its left side's unit. A sum by request in current dollars pairs with a ref in
+    # current dollars.
     uganda = ResolvedEntity(role="destination", ref="country/UGA", label="Uganda")
     sides = {"compare": ("left", "right"), "sum_of": ("left", "right")}
     reader_sides = sides.get(verb, ("numerator", "denominator"))
@@ -4600,8 +4370,6 @@ def test_a_total_of_two_sources_over_a_span_sums_the_yearly_series_then_the_year
     requirement: RequirementFactory,
     source: SourceFactory,
 ) -> None:
-    # The sum_of adds the two yearly series over the years both report,
-    # and an aggregate grouped by entity reduces that one series whole.
     multilateral = requirement(
         id="multilateral",
         measure="imputed multilateral debt service",
@@ -4651,13 +4419,10 @@ def test_a_total_of_two_sources_over_a_span_sums_the_yearly_series_then_the_year
     }
 
 
-# The five-tuple of gross ODA disbursements, the `shape` a family's StatVars
-# share, and the family whose properties the CRS definitions list.
 _ODA_SHAPE = {"population_type": "FinancialFlow", "measure": "amount", "stat_type": "measuredValue"}
 _CRS_FAMILY = "oecd/crs"
 _EDUCATION = ("CRSPurposeCode110", "CRSPurposeCode112", "CRSPurposeCode11220")
 _HEALTH = ("CRSPurposeCode120", "CRSPurposeCode121", "CRSPurposeCode12220")
-# Official development assistance: one flow type, every sector.
 _ODA_SLOTS = {"crsTypeOfFlow": "CRSTypeOfFlow10"}
 _ODA_CODES = {"crsTypeOfFlow": ("CRSTypeOfFlow10",)}
 
@@ -4670,10 +4435,9 @@ def _family(
     family: str | None = _CRS_FAMILY,
     **shape: object,
 ) -> dict:
-    """A family `search` states by member digest, its membership not served as one
-    StatVar, read from its `/v2` definition: the five-tuple, `slots` its `shape.slots`
-    and `family` its `family`. `slot_codes` are the codes each bound slot widens to
-    (`harness.plan.search.families.definition_slot_codes`)."""
+    """A family known by member digest alone, so it is read from its `/v2` definition. `slot_codes`
+    are the codes each bound slot widens to.
+    """
     definition: dict[str, object] = identity_v2.made(
         shape=_ODA_SHAPE | shape | ({"slots": slots} if slots else {})
     )
@@ -4853,9 +4617,9 @@ def test_two_families_listed_by_digest_alone_are_summed_as_their_definitions_all
     right_family: dict[str, Any],
     code: CompileIssueCode | EvidenceIssueCode | None,
 ) -> None:
-    """Education aid, summed with another family of the same five-tuple: a sum of
-    nested families counts the inner one twice, one of disjoint families counts
-    nothing twice, and one the definitions cannot settle carries a warning."""
+    """A sum of nested families counts the inner one twice. One the definitions cannot settle gets a
+    warning.
+    """
     requirements, translation = _summed(requirement)
     education = _family(
         "d-education",
@@ -4880,14 +4644,12 @@ _UGANDA = ResolvedEntity(role="destination", ref="country/UGA", label="Uganda")
 _EAST_AFRICA = ResolvedEntity(role="destination", ref="EastAfrica", label="East Africa")
 
 
-# East Africa read as its published total.
 _EAST_AFRICA_TOTAL = ResolvedGroup(
     role="destination", label="East Africa", ref="eastafrica", total="EastAfrica"
 )
 _KENYA_PARTY = ResolvedEntity(role="destination", ref="country/KEN", label="Kenya")
 
 
-# One family, read from its `/v2` definition, that both sides of a sum select.
 _ONE_FAMILY = _family("d", slots=_ODA_SLOTS, slot_codes=_ODA_CODES)
 
 
@@ -4927,8 +4689,6 @@ def test_one_family_is_summed_where_each_side_binds_its_own_parties(
     shared: dict[str, Any],
     code: CompileIssueCode | None,
 ) -> None:
-    # ODA to Kenya plus ODA to other recipients: one family, whose figures are
-    # different ones where no recipient is on both sides.
     requirements, translation = _summed(requirement)
     family = {"served_count": None} | shared
     entities = {} if right_entities is None else {"entities": right_entities}
@@ -4966,8 +4726,7 @@ def test_a_sum_of_a_sum_is_checked_through_to_every_source(
     third_unit: Unit | None,
     code: CompileIssueCode | None,
 ) -> None:
-    # `sum_of(total, third)`, or with no third source `sum_of(total, debt)`,
-    # which adds bilateral debt service into the total a second time.
+    # With no third source the sum adds bilateral debt service into the total a second time.
     requirements, translation = _summed(requirement)
     requirements = [r for r in requirements if r.id != "growth"]
     operations = [op for op in translation.operations if op.id != "growth"]
@@ -5032,11 +4791,8 @@ def test_a_join_pairs_a_place_with_the_one_flow_party_the_other_side_keeps(
     source: SourceFactory,
     place: ResolvedEntity,
 ) -> None:
-    # A place series on `observationAbout` beside the debt Kenya pays on
-    # `destination`: the join keys the one column each side keeps, matched
-    # by value. Uganda beside Kenya would match no row, so it is
-    # `keys_disjoint`, as two keyed division sides holding no entity in
-    # common are.
+    # The join matches the one column each side keeps by value, so Uganda beside Kenya would match
+    # no row.
     spending = requirement(
         id="spending", measure="domestic health spending", entities=[Entity(name=place.label)]
     )
@@ -5078,8 +4834,6 @@ def test_a_join_pairs_a_place_with_a_group_holding_it(
     requirement: RequirementFactory,
     source: SourceFactory,
 ) -> None:
-    # "Africa" names a set whose members, Kenya among them, the CRS source
-    # binds on `destination`, so Kenya's place series shares Kenya with it.
     spending = requirement(
         id="spending", measure="domestic health spending", entities=[Entity(name="Kenya")]
     )
@@ -5134,8 +4888,7 @@ def test_a_join_refuses_a_side_holding_several_entities_beside_its_keys(
     donors: list[str],
     refused: bool,
 ) -> None:
-    # CRS aid to Kenya from the named donors against the debt Kenya pays,
-    # joined on Kenya alone: two donors put two rows under each key.
+    # Two donors put two rows under each key.
     kenya = ResolvedEntity(role="destination", ref="country/KEN", label="Kenya")
     aid = requirement(
         id="aid",
@@ -5179,9 +4932,8 @@ def test_a_join_whose_columns_leave_no_pair_is_refused_by_the_shared_rule(
     requirement: RequirementFactory,
     source: SourceFactory,
 ) -> None:
-    # The plan pairs Kenya's place with Uganda's place, but the flow source
-    # resolves no Uganda, so the side keeps every column it carries: both
-    # parties of the flow, against one place.
+    # The flow source resolves no Uganda, so the side keeps both parties of the flow, against one
+    # place.
     spending = requirement(
         id="spending", measure="domestic health spending", entities=[Entity(name="Kenya")]
     )
@@ -5227,10 +4979,6 @@ def test_a_place_word_across_names_one_join_key_in_the_plan_and_the_compile(
     requirement: RequirementFactory,
     source: SourceFactory,
 ) -> None:
-    # "countries" covers WHO's `observationAbout` and, on the CRS side, the
-    # one open flow axis, `destination`. The plan marks both a place; the
-    # compiler keeps the flow axis's party unmarked under the same word. Both
-    # name it the place, so the plan admitted is the plan compiled.
     countries = ["countries"]
     spending = requirement(
         id="spending", measure="domestic health spending", entities=[], across=countries
@@ -5282,8 +5030,6 @@ def test_join_keys_fall_back_to_every_role_column_when_the_requirement_resolves_
     requirement: RequirementFactory,
     source: SourceFactory,
 ) -> None:
-    # Neither source resolves Uganda, which `source_unusable` already says;
-    # the join is not also blamed for keys the requirement failed to narrow.
     uganda = [Entity(name="Uganda")]
     gdp = requirement(id="annual_gdp", measure="gross domestic product", entities=uganda)
     joined = JoinRequirement(
@@ -5308,9 +5054,6 @@ def test_filter_entity_names_must_be_an_entity_of_the_upstream_requirement(
     decision: DecisionFactory,
     requirement: RequirementFactory,
 ) -> None:
-    # The plan refuses a filter naming what its requirement does not
-    # (`harness.plan.model.plan.unknown_names`), and the compiler reads the same rule for
-    # a filter operation that departs from its requirement.
     uganda, filter_op = _filter_over(
         "annual_debt_service",
         id="filtered",
@@ -5346,16 +5089,13 @@ def test_filter_entity_names_must_resolve_on_the_source(
     assert Code.ENTITY_UNRESOLVED in _codes(result)
 
 
-# --- Tools -----------------------------------------------------------------------------
-
-
 def test_a_tool_whose_live_schema_drifted_from_its_row_is_reported(
     build: Callable[..., CompileResult],
     decision: DecisionFactory,
     requirements: tuple[EvidenceRequirement, ...],
 ) -> None:
-    # The production table is pinned to the real servers, so against the
-    # fixture surface every workflow tool has drifted: the gate holds.
+    # The production table is pinned to the real servers, so against the fixture surface every
+    # workflow tool has drifted.
     plan = _draft([decision()], list(requirements))
 
     result = build(plan, _translation(_retrieve(), _aggregate()), table=CAPABILITIES)
@@ -5390,10 +5130,8 @@ def test_a_tool_whose_schema_cannot_be_hashed_is_one_issue(
     schemas: dict[str, ToolSchema],
     capabilities: tuple[ToolCapability, ...],
 ) -> None:
-    # `aggregate`'s live schema now embeds an integer RFC 8785 cannot encode.
-    # The compiler reports one `BAD_TOOL_SCHEMA` issue for that tool and
-    # leaves the retrieval, on an unrelated tool, alone -- it does not abort
-    # the whole compile the way an unhandled `UnhashableSchemaError` would.
+    # RFC 8785 cannot encode the integer. An unhandled `UnhashableSchemaError` would abort the whole
+    # compile.
     unhashable = schemas["aggregate"].model_copy(
         update={"parameters": {**schemas["aggregate"].parameters, "maximum": 2**53}}
     )
@@ -5417,9 +5155,8 @@ def test_arguments_the_compiler_wrote_are_still_checked_against_the_live_schema(
     schemas: dict[str, ToolSchema],
     capabilities: tuple[ToolCapability, ...],
 ) -> None:
-    # A surface whose `aggregate` no longer takes `group_by`, with the row
-    # re-pinned to it: the compiler's own output fails the tool's schema and
-    # says so, rather than shipping a call the tool would refuse.
+    # The row is re-pinned to an `aggregate` with no `group_by`, so the compiler's call fails the
+    # tool's schema.
     narrowed = schemas["aggregate"].model_copy(
         update={
             "parameters": {
@@ -5452,9 +5189,8 @@ def test_a_filter_writing_one_predicate_twice_is_refused_as_analysis_mcp_refuses
     decision: DecisionFactory,
     source: SourceFactory,
 ) -> None:
-    # France named under its role and under none are two predicates to the
-    # plan, and one `category_match` once resolved, which analysis-mcp's
-    # filter refuses as a predicate stated twice (`op_spec_invalid`).
+    # The two predicates resolve to one `category_match`, which analysis-mcp refuses as stated twice
+    # (`op_spec_invalid`).
     predicates = (EntityIn(names=("France",), role="creditor"), EntityIn(names=("France",)))
     filter_req, filter_op = _filter_over(
         "annual_debt_service", id="france", predicates=predicates, reads="debt"
@@ -5478,9 +5214,7 @@ def test_capability_unpinned_when_a_live_schema_declares_an_output_schema(
     schemas: dict[str, ToolSchema],
     capabilities: tuple[ToolCapability, ...],
 ) -> None:
-    # The fixture surface's `aggregate` now declares an output schema; the
-    # capability row still pins none, which is `capability_unpinned`, not
-    # silently trusted.
+    # The capability row pins no output schema, so the declared one is `capability_unpinned`.
     declaring = schemas["aggregate"].model_copy(
         update={"output_schema": {"type": "object", "properties": {"frame_ref": {}}}}
     )
@@ -5532,11 +5266,8 @@ def test_every_issue_is_reported_in_one_pass(
 
     result = build(plan, _translation(_retrieve(spec_id=None), _aggregate(input="ghost")))
 
-    # Five distinct findings from one call: the GDP requirements are not
-    # carried out, the aggregate reads nothing (both directly, and as a
-    # disagreement with the requirement it names, since "ghost" is not the
-    # operation that carries out "annual_debt_service"), the retrieval feeds
-    # nothing, and it names no source.
+    # The aggregate reads "ghost", which carries out no requirement, so its input is also a
+    # disagreement with the requirement it names.
     assert set(_codes(result)) == {
         Code.REQUIREMENT_UNSATISFIED,
         Code.DANGLING_INPUT,
@@ -5546,16 +5277,9 @@ def test_every_issue_is_reported_in_one_pass(
     }
 
 
-# --- Frozen predictions: `expected_role_keys` ----------------------------------------------
-
-
 def _frame_role_columns(role_keys: Sequence[str]) -> tuple[str, ...]:
-    """The role columns `Frame.build(role_keys=role_keys, rows=())` would carry, in its own order.
-
-    The same technique `data_mcp.frames.parse.observed_shape` uses on a
-    real frame, over an empty one built for its columns alone. `expected_role_keys`
-    is checked against it, as a hand-written literal could drift from
-    `grammar.normalize_role_keys`' own rules.
+    """The role columns `Frame.build` gives `role_keys`, in order. `expected_role_keys` is checked
+    against it, since a literal could drift from `grammar.normalize_role_keys`.
     """
     frame = Frame.build(role_keys=role_keys, rows=())
     return frame.columns[1 : frame.columns.index(TIME_PERIOD_COLUMN)]
@@ -5591,10 +5315,8 @@ def test_rank_donors_by_their_share_of_oda_to_health_compiles_end_to_end(
     decision: DecisionFactory,
     source: SourceFactory,
 ) -> None:
-    # A keyed share_of feeds a rank. The two sides' literal columns differ
-    # ("donor" against "provider"), but the phrase both requirements state
-    # ("donor") is what pairs them. This guards against a positional-pairing
-    # bug at the compiler's own column-resolution level.
+    # The sides' columns differ ("donor" and "provider"), and the phrase both requirements state
+    # pairs them, not their position.
     (health, total, share_req), (health_op, total_op, share_op) = _health_share_of_total(
         DenominatorScope.PER_AXIS
     )
@@ -5643,10 +5365,7 @@ def test_how_has_kenyas_rank_changed_compiles_with_the_filter_between_rank_and_g
     decision: DecisionFactory,
     source: SourceFactory,
 ) -> None:
-    # `retrieve -> rank(per_period) -> filter(EntityIn=[Kenya]) -> growth(absolute)`:
-    # the motivating per-period-rank chain. Without the filter, `rejects`
-    # refuses the growth over an un-narrowed `ORDINAL` input; this is the
-    # translation that names the fix.
+    # Without the filter, `rejects` refuses the growth over an un-narrowed `ORDINAL` input.
     aid = DatasetRequirement(
         id="annual_debt_service",
         decision_ids=["measure"],
@@ -5719,10 +5438,8 @@ def test_a_relative_growth_compared_with_a_change_in_rank_is_refused_before_runn
     decision: DecisionFactory,
     source: SourceFactory,
 ) -> None:
-    # Kenya's exports grow 2010 to 2024 as a fraction in RelativeChange, and its
-    # rank as an aid recipient moves by a count of places with no unit. analysis-mcp refuses the pair
-    # (`cross_frame_unit_unbound`), so the compiler does too, and names no
-    # requirement, since no source states a value in RelativeChange.
+    # analysis-mcp refuses RelativeChange against a count with no unit. No requirement is named,
+    # since no source states a value in RelativeChange.
     kenya = (EntityIn(names=("Kenya",), role="recipient"),)
     window = {"window_start": 2010, "window_end": 2024}
     rank_fields: dict[str, Any] = {
@@ -5820,15 +5537,11 @@ def test_a_relative_growth_compared_with_a_change_in_rank_is_refused_before_runn
     ]
 
 
-# --- A population left open: `across` over the source's open axis ----------------------
-
-
 def _population_decision(decision: DecisionFactory) -> Decision:
     return decision(slot="population", fixes=DecisionFixes(among=RankAmong.POPULATION))
 
 
 def _every_country(**overrides: Any) -> DatasetRequirement:
-    """Health spending per person in every country, the population `search` left open."""
     fields: dict[str, Any] = {
         "id": "health",
         "decision_ids": ["measure"],
@@ -5848,11 +5561,6 @@ def _rank_over(
     decision_ids: Sequence[str] = ("measure", "population"),
     **fields: Any,
 ) -> tuple[RankRequirement, RankOperation]:
-    """A rank over `input_id`, as requirement `ranked` and the operation carrying it out.
-
-    `reads` is the operation producing `input_id`'s frame. `fields` override the
-    population, highest-first, mean rank both sides state.
-    """
     fields = {
         "direction": RankDirection.HIGHEST_FIRST,
         "among": RankAmong.POPULATION,
@@ -5874,7 +5582,6 @@ def _filter_over(
     reads: str = "fetch",
     decision_ids: Sequence[str] = ("measure",),
 ) -> tuple[FilterRequirement, FilterOperation]:
-    """A filter `id` over `input_id`, as a requirement and the operation reading `reads`."""
     return (
         FilterRequirement(
             id=id, decision_ids=list(decision_ids), input_id=input_id, predicates=predicates
@@ -5891,7 +5598,6 @@ def _countries_of(
     role: str | None = None,
     strict: bool = False,
 ) -> tuple[FilterRequirement, FilterOperation]:
-    """A filter keeping the countries of `input_id`, a requirement that names no place."""
     predicates = (PlaceLevel(level=PlaceType.COUNTRY, role=role, strict=strict),)
     return (
         FilterRequirement(
@@ -5906,12 +5612,8 @@ def test_top_countries_by_health_spending_ranks_by_the_open_place_axis(
     decision: DecisionFactory,
     place_scope_block: dict[str, Any],
 ) -> None:
-    # "Top 10 countries by health spending per person": no country named,
-    # and dev `search`'s own block leaves its 193 countries open on
-    # `observationAbout`. `search` states the mint serves one StatVar, so
-    # the retrieval states no reading. The place axis holds every level of
-    # place, so a filter keeps the countries first: its retrieval asks for
-    # place types, and the filter reads them.
+    # The place axis has every level of place, so a filter keeps the countries first. The mint
+    # serves one `StatVar`, so the retrieval states no reading.
     open_place = converted_source(place_scope_block)
     countries_req, countries = _countries_of("health")
     rank_req, ranked = _rank_over("countries", axis="country", reads="countries")
@@ -5947,8 +5649,8 @@ def test_a_rank_over_the_open_place_axis_without_a_level_filter_is_refused(
     decision: DecisionFactory,
     place_scope_block: dict[str, Any],
 ) -> None:
-    # The plan cannot know which axis "country" covers, so compile, which
-    # does, refuses a rank over every level of place.
+    # The plan cannot know which axis "country" covers, so compile refuses a rank over every level
+    # of place.
     open_place = converted_source(place_scope_block)
     rank_req, ranked = _rank_over("health", axis="country")
     plan = _draft([decision(), _population_decision(decision)], [_every_country(), rank_req])
@@ -5964,8 +5666,6 @@ def test_a_rank_over_the_open_place_axis_without_a_level_filter_is_refused(
     assert "holds every place with data at every level" in result.issues[0].reason
 
 
-# IDS leaves its debtors open on `destination` and no `observationAbout`
-# (dev, the total series and its by-creditor twin alike).
 _IDS_DEBTORS = OpenEntityAxis(column="destination", member_count=134)
 
 
@@ -5977,12 +5677,6 @@ def _ids_debt_total(
     level_filter: bool,
     windowed: bool = False,
 ) -> CompileResult:
-    """A total over every IDS debtor, `across=('country',)`, with or without a level filter.
-
-    `windowed` retrieves the copy `harness.agents.planner.submit.chain._window_pins` pins in
-    place of a search over 2024 alone: its identity over the requirement's
-    own years.
-    """
     identity: dict[str, Any] = {
         "stat_var": "DebtServicePaid",
         "requested_window": {"kind": "range", "start_year": 2024, "end_year": 2024},
@@ -6025,8 +5719,7 @@ def _ids_debt_total(
 def test_a_total_over_ids_debtors_by_country_needs_no_level_filter(
     build: Callable[..., CompileResult], decision: DecisionFactory, source: SourceFactory
 ) -> None:
-    # "country" covers the debtors' flow axis, which keeps its role: it holds
-    # parties, and the dataset's versions hold them without the World Bank group totals.
+    # "country" covers the debtors' flow axis, whose versions leave out the World Bank group totals.
     result = _ids_debt_total(build, decision, source, level_filter=False)
 
     assert result.ok, result.issues
@@ -6089,8 +5782,8 @@ def test_a_series_of_every_place_asks_for_no_place_types_and_no_party_totals(
     decision: DecisionFactory,
     place_scope_block: dict[str, Any],
 ) -> None:
-    # No place-level filter reads the retrieval, so its frame carries no type
-    # column, and a place source holds no flow party whose totals to leave out.
+    # No place-level filter reads the retrieval, so its frame has no type column, and a place source
+    # has no group totals to leave out.
     open_place = converted_source(place_scope_block)
     plan = _draft([decision()], [_every_country()], answer_mode=AnswerMode.SERIES)
     fetch = RetrieveOperation(id="fetch", requirement_id="health", spec_id=open_place.spec_id)
@@ -6103,7 +5796,6 @@ def test_a_series_of_every_place_asks_for_no_place_types_and_no_party_totals(
 
 
 def _kenya_from_every_donor(party: str = "donor") -> DatasetRequirement:
-    """Education aid to Kenya from every member of `party`, 2015 to 2023."""
     return DatasetRequirement(
         id="aid",
         decision_ids=["measure"],
@@ -6114,14 +5806,10 @@ def _kenya_from_every_donor(party: str = "donor") -> DatasetRequirement:
     )
 
 
-# The constraint properties the recorded education-aid family varies along,
-# each a slot the recorded block states summable.
 _DONOR_FAMILY_AXES = ("crsCooperationModality", "crsPurpose", "crsTypeOfFinance")
 
 
 def _donor_family_stating_no_summable(role_open_block: dict[str, Any]) -> SelectedSource:
-    """The recorded education-aid dataset described with no axis its family varies along
-    stated summable, so none may be summed. Nothing else changes."""
     block = copy.deepcopy(role_open_block)
     for slot in block["resolved"]["slots"]:
         slot.pop("summable", None)
@@ -6163,13 +5851,8 @@ def test_top_donors_to_kenya_ranks_by_the_open_origin_axis(
     role_open_block: dict[str, Any],
     party: str,
 ) -> None:
-    # "Top donors for education aid to Kenya": dev `search`'s own block
-    # binds Kenya under `destination` and leaves its 55 donors open on
-    # `origin`. Its family of StatVars is summable over every axis it varies
-    # along, so the retrieval asks for the sum, which keeps both role
-    # columns, and the rank reads one measure per donor. The rank keeps the
-    # donors and reduces Kenya and the years away. A plural party places as
-    # its singular does.
+    # The family is summable over every axis it varies along, so the rank reads one measure per
+    # donor.
     kenya_from_every_donor = converted_source(role_open_block)
 
     result = _rank_donors(build, decision, kenya_from_every_donor, party)
@@ -6189,12 +5872,10 @@ def test_top_donors_to_kenya_ranks_by_the_open_origin_axis(
 
 
 def _nigeria_ppg_service_to_every_creditor(role_open_block: dict[str, Any]) -> dict[str, Any]:
-    """The block `search` answers Nigeria's PPG debt service in 2024 with, every creditor open.
+    """The recorded education-aid block with its family replaced by one `StatVar`.
 
-    Asked for an open creditor, it elects the by-creditor twin of the IDS
-    total, binds Nigeria on `destination`, and counts 17 creditors on
-    `origin`. Built on the recorded education-aid block, its family replaced
-    by the one StatVar.
+    Asked for an open creditor, `search` elects the by-creditor twin of the IDS total, with 17
+    creditors on `origin`.
     """
     block = copy.deepcopy(role_open_block)
     identity = block["definition"]["identity"]
@@ -6230,9 +5911,6 @@ def test_top_creditors_nigeria_pays_rank_over_the_open_creditor_axis(
     decision: DecisionFactory,
     role_open_block: dict[str, Any],
 ) -> None:
-    # "Who does Nigeria pay the most in debt service for PPG debt in 2024
-    # (top 5)" is answered by the by-creditor source search elects for an open
-    # creditor, which ranks Nigeria's 17 creditors and keeps five.
     source = converted_source(_nigeria_ppg_service_to_every_creditor(role_open_block))
     debt = DatasetRequirement(
         id="debt",
@@ -6280,9 +5958,8 @@ def test_top_donors_of_one_type_are_refused_over_the_open_origin_axis(
     role_open_block: dict[str, Any],
     party: str,
 ) -> None:
-    # "Top bilateral donors of education aid to Kenya": the recorded block's
-    # open `origin` holds all 55 donors, multilateral agencies among them,
-    # so a rank over it would rank every donor under the narrower name.
+    # All 55 donors are open, multilateral agencies among them, so the rank would rank every donor
+    # under the narrower name.
     result = _rank_donors(build, decision, converted_source(role_open_block), party)
 
     assert _codes(result) == [Code.SOURCE_UNUSABLE]
@@ -6302,10 +5979,7 @@ def test_top_donor_countries_are_refused_over_the_open_origin_axis(
     party: str,
     word: str,
 ) -> None:
-    # "Top donor countries for education aid to Kenya": the place noun
-    # narrows the donors to countries, and the recorded block's open `origin`
-    # holds all 55 donors, agencies among them. The refusal names the word
-    # that covers them all.
+    # The place noun narrows the donors to countries, but the open `origin` has agencies too.
     result = _rank_donors(build, decision, converted_source(role_open_block), party)
 
     assert _codes(result) == [Code.SOURCE_UNUSABLE]
@@ -6329,9 +6003,7 @@ def test_a_narrower_or_other_population_is_refused_over_the_open_place_axis(
     place_scope_block: dict[str, Any],
     population: str,
 ) -> None:
-    # "Top 5 African countries by health spending per person": the recorded
-    # block's open `observationAbout` holds all 193 countries, so the rank
-    # would answer with the world's top 5.
+    # The open axis has all 193 countries, so the rank would answer with the world's top 5.
     open_place = converted_source(place_scope_block)
     rank_req, ranked = _rank_over("health", axis=population)
     plan = _draft(
@@ -6359,11 +6031,8 @@ def test_a_rank_over_a_donor_family_read_separately_is_refused(
     decision: DecisionFactory,
     role_open_block: dict[str, Any],
 ) -> None:
-    # The recorded block lists two of the 89 StatVars Search confirmed for its
-    # family. Served with no `summable` on its slots, no axis may be summed,
-    # so the rule reads them separately and the frame carries one measure per
-    # StatVar, counted from the confirmed members rather than the listing. A
-    # rank over the open `origin` axis reads one.
+    # The block lists two of the 89 confirmed StatVars. With no `summable` no axis may be summed, so
+    # the frame has one measure per `StatVar`, and a rank reads one.
     assert role_open_block["resolved"]["stat_vars"]["member_count"] == 89
     result = _rank_donors(build, decision, _donor_family_stating_no_summable(role_open_block))
 
@@ -6380,9 +6049,6 @@ def test_a_rank_over_a_donor_family_the_plan_reads_summed_asks_for_the_sum(
     decision: DecisionFactory,
     role_open_block: dict[str, Any],
 ) -> None:
-    # The plan states `stat_vars='sum'` over the same recorded block, so the
-    # retrieval asks apis for the sum and the rank reads one measure over
-    # the open `origin` axis.
     result = _rank_donors(
         build,
         decision,
@@ -6410,9 +6076,8 @@ def test_a_flow_retrieval_asks_get_data_for_no_party_totals_cut_whatever_reads_i
     source: SourceFactory,
     reader: str,
 ) -> None:
-    # The dataset's definition states whether its versions hold the group totals of
-    # its open sides (`party_totals`), and admission moves a pin that keeps them where
-    # a step collapses it, so the retrieval writes its spec_id alone for every verb.
+    # The definition states whether its versions keep the group totals, and admission moves a pin
+    # that keeps them, so the retrieval writes its spec_id alone.
     debt = requirement()
     discovered = {"annual_debt_service": source()}
     operations: list[Operation] = [_retrieve()]
@@ -6494,10 +6159,8 @@ def test_grouping_by_entity_over_an_open_axis_naming_no_entity_is_refused(
     decision: DecisionFactory,
     source: SourceFactory,
 ) -> None:
-    # Each donor's education aid with no donor named. A group by entity keeps
-    # the named parties and sums the open `origin`, so it would keep nothing.
-    # The plan's own aggregate groups by period, since `harness.plan.model.plan` refuses
-    # the group by entity on the same rule; the operation alone states it.
+    # A group by entity keeps the named parties and sums the open `origin`, so it would keep
+    # nothing. `Plan` refuses it, so the operation alone states it.
     every_donor = DatasetRequirement(
         id="aid",
         decision_ids=["measure"],
@@ -6542,8 +6205,6 @@ def test_a_rank_over_a_one_member_scope_is_refused(
     decision: DecisionFactory,
     place_scope_block: dict[str, Any],
 ) -> None:
-    # A worldwide total: `search` scopes the place axis to Earth alone, so
-    # the ranking would be one row, World ranked first of one.
     place_scope_block["resolved"]["scope"]["members"] = [
         {"ref": "Earth", "label": "World", "entity_type": "Place", "role": "observationAbout"}
     ]
@@ -6594,11 +6255,6 @@ def test_a_share_reading_world_for_its_members_over_earth_alone_is_repaired(
     groups: tuple[ResolvedGroup, ...],
     finding: EvidenceIssueCode,
 ) -> None:
-    """Each country's share of world GDP, the numerator reading World member by
-    member: Search binds Earth alone on both sides, as one entity or as a set's
-    published total, so the share would divide World by World. The numerator's read
-    goes back to the planner to repair, and the minimal planner reads the repair
-    whole."""
     countries = requirement(
         id="country_gdp", measure="GDP", entities=[Entity(name="World", members=True)]
     )
@@ -6659,10 +6315,7 @@ def test_a_whole_binding_its_parts_set_as_its_total_keeps_the_unusable_route(
     requirement: RequirementFactory,
     source: SourceFactory,
 ) -> None:
-    """G7 members' aid to Kenya over its whole over every recipient, whose source
-    binds the G7's published total. The part, stating its own G7, is repaired; the
-    whole's entities are its part's, so the planner has none on it to repair, and its
-    finding stays `source_unusable`."""
+    """The whole's entities are its part's, so the planner has none on it to repair."""
     g7 = Entity(name="G7", role="donor", members=True)
     aid = requirement(
         id="aid",
@@ -6688,8 +6341,6 @@ def test_a_whole_binding_its_parts_set_as_its_total_keeps_the_unusable_route(
     row = BoundEntity(identity="G7", text="G7", role="donor", refs=("GroupOfSeven",))
 
     def flows(spec_id: str, recipient: ResolvedEntity) -> SelectedSource:
-        # Both bind the G7's total on the donor side, so the whole keeps its part's
-        # G7, asked member by member (`harness.plan.model.requirements.whole_on_source`).
         return source(
             spec_id=spec_id,
             sentence="official development assistance",
@@ -6738,10 +6389,6 @@ def test_an_open_axis_with_an_unknown_count_or_one_below_two_is_source_unusable(
     members: object,
     refused: bool,
 ) -> None:
-    # An empty list counts no member. A `members` that is no list leaves the
-    # count unknown, and a source that cannot show two members on its open
-    # axis holds no population, so it is refused before approval. Two listed
-    # members rank.
     place_scope_block["resolved"]["scope"]["members"] = members
     scope = converted_source(place_scope_block)
     countries_req, countries = _countries_of("health")
@@ -6775,12 +6422,6 @@ def test_an_axis_less_share_of_over_an_open_axis_is_offered_its_axis(
     place_scope_block: dict[str, Any],
     source: SourceFactory,
 ) -> None:
-    # Every country's health spending over every country's population, with
-    # no axis: each side pools 193 members, so the share answers for nobody,
-    # and keying it by country gives one figure per country. The plan refuses
-    # it offering the axis first; the compiler reads the same rule for a share
-    # operation that drops the plan's axis. Each side keeps its countries
-    # first, since a share over every level of place is refused before this.
     keyed = "key the step on 'country' with `axis`"
     open_place = converted_source(place_scope_block)
     population = _every_country(id="population", measure="population")
@@ -6854,10 +6495,6 @@ def test_a_whole_side_over_an_open_axis_is_entity_required(
     place_scope_block: dict[str, Any],
     source: SourceFactory,
 ) -> None:
-    # Kenya against "every country" as one side: the side names none of the
-    # 193 countries, so it cannot say which of them it reads. The plan
-    # refuses it (`harness.plan.shapes.roles.open_on_whole_side`), and the compiler reads
-    # the same rule for a compare whose side departs from its requirement's.
     open_place = converted_source(place_scope_block)
     kenya = requirement(
         id="kenya_health",
@@ -6924,9 +6561,6 @@ def test_a_donor_across_a_lone_open_destination_is_source_unusable(
     decision: DecisionFactory,
     source: SourceFactory,
 ) -> None:
-    # The source leaves only the receiving side open, so no column holds
-    # every donor; the rank over it builds no step and the source's own
-    # finding is the one issue.
     every_donor = DatasetRequirement(
         id="aid",
         decision_ids=["measure"],
@@ -6963,7 +6597,6 @@ def _rank_every_donor_with_destination_open(
     recipients: int | None,
     across: tuple[str, ...] = ("donor",),
 ) -> CompileResult:
-    """A rank over every donor, compiled against a source that also leaves `destination` open."""
     every_donor = DatasetRequirement(
         id="aid",
         decision_ids=["measure"],
@@ -6998,9 +6631,8 @@ def test_a_source_leaving_both_flow_sides_open_is_source_unusable(
     source: SourceFactory,
     recipients: int | None,
 ) -> None:
-    # "Top donors of education aid" with every recipient open too: each donor
-    # would carry one row per recipient, which a rank would average silently.
-    # An uncounted `destination` may hold several, so it refuses as 140 does.
+    # A rank would silently average each donor's rows per recipient. An uncounted `destination` may
+    # have several.
     result = _rank_every_donor_with_destination_open(build, decision, source, recipients)
 
     assert _codes(result) == [Code.SOURCE_UNUSABLE]
@@ -7025,8 +6657,6 @@ def test_a_second_open_axis_holding_one_member_leaves_the_rank_to_compile(
     decision: DecisionFactory,
     source: SourceFactory,
 ) -> None:
-    # The source leaves `destination` open with one member on it, so each
-    # donor carries one row per period and nothing repeats.
     result = _rank_every_donor_with_destination_open(build, decision, source, 1)
 
     assert result.ok, result.issues
@@ -7043,8 +6673,6 @@ def _rank_named_donors_with_destination_open(
     *,
     reduction: Reduction | None,
 ) -> CompileResult:
-    """Each year's ranking of two named donors' humanitarian aid, from a source
-    resolving both on `origin` and leaving every recipient open on `destination`."""
     donors = (
         ResolvedEntity(role="origin", ref="country/FRA", label="France"),
         ResolvedEntity(role="origin", ref="country/DEU", label="Germany"),
@@ -7089,8 +6717,6 @@ def test_a_rank_with_no_reduction_over_an_open_party_it_does_not_keep_is_refused
     source: SourceFactory,
     recipients: int | None,
 ) -> None:
-    # Each named donor holds one row per recipient a year, which analysis-mcp's
-    # rank refuses at run time. The compiler refuses it before approval.
     result = _rank_named_donors_with_destination_open(
         build, decision, source, recipients, reduction=None
     )
@@ -7129,9 +6755,6 @@ _DAC_HUMANITARIAN_BLOCK = (
     / "search_spec_dac_humanitarian.json"
 )
 _RECORDINGS_V2 = Path(__file__).parents[4] / "data-mcp/tests/fixtures-v2"
-# The definitions dfo-apis stores for the datasets dev Search answered "humanitarian aid
-# by DAC donor in 2019 and 2023" and "the top ten recipients of IDA's disbursements in
-# 2022" with: each binds its provider and leaves its recipients open.
 _DAC_HUMANITARIAN_DEFINITION = identity_v2.made(
     family="provenance/OECDCreditorReportingSystem@FinancialFlow|amount|measuredValue|Nominal|",
     roles={"provider": ["groups/OECD.DAC"]},
@@ -7149,9 +6772,6 @@ _IDA_DEFINITION = identity_v2.made(
 
 
 def _searched_source(question: str, definition: dict[str, Any]) -> SelectedSource:
-    """The source a pin of the dataset dev Search's `/v2` answer for the recorded question
-    `question` names reads, `definition` the one dfo-apis stores for it: the block
-    `store_search` keeps from the digest, with the rows the question's words bound."""
     answer = json.loads(
         (_RECORDINGS_V2 / f"rank--{question}--recording.searches_0_envelope.json").read_text()
     )
@@ -7170,9 +6790,6 @@ def _searched_source(question: str, definition: dict[str, Any]) -> SelectedSourc
 
 
 def _dac_humanitarian_searched() -> SelectedSource:
-    """Dev `search`'s source for "humanitarian aid by DAC donor in 2019 and 2023",
-    labelling the set "the 32 Development Assistance Committee members", with the row it
-    bound for the set: `groups/OECD.DAC`, then the 32 members."""
     return _searched_source("rank-dac-humanitarian-2019-and-2023", _DAC_HUMANITARIAN_DEFINITION)
 
 
@@ -7201,11 +6818,8 @@ def test_humanitarian_aid_by_dac_donor_ranks_only_with_a_reduction(
     reduction: Reduction | None,
     codes: list[Code],
 ) -> None:
-    # The plan the Studio recorded for "humanitarian aid by DAC donor in 2019 and
-    # 2023", over dev `search`'s own block. The DAC group binds `origin` and the
-    # 163 recipients stay open on `destination`, so each donor holds one row per
-    # recipient a year until the rank sums them. A block stored without rows
-    # names the set by its label; Search's answer names it by the row it bound.
+    # Each donor has one row per recipient a year until the rank sums them. A block stored without
+    # rows names the set by its label.
     dac = read_dac()
     aid = DatasetRequirement(
         id="aid",
@@ -7262,9 +6876,8 @@ def test_a_rank_of_recipients_beside_one_named_donor_needs_no_reduction_only_for
     donor: str,
     codes: list[Code],
 ) -> None:
-    # "The top ten recipients of IDA's disbursements in 2022" over `search`'s own
-    # block. IDA binds `origin` alone, so each recipient holds one row. The DAC
-    # block binds the group's 32 members there, so each recipient holds 32.
+    # IDA binds `origin` alone, so each recipient has one row. The DAC block binds 32 members there,
+    # so each has 32.
     if donor.startswith("International"):
         flows = _searched_source("rank-top-ida-recipients-2022", _IDA_DEFINITION)
         year = 2022
@@ -7308,8 +6921,6 @@ def test_a_rank_of_recipients_beside_one_named_donor_needs_no_reduction_only_for
 def test_a_whole_side_over_an_open_axis_beside_a_named_entity_is_refused(
     decision: DecisionFactory, requirement: RequirementFactory
 ) -> None:
-    # Kenya's aid from every donor as one side names none of the donors, as
-    # every donor's aid with nobody named does.
     uganda = requirement(
         id="uganda_aid",
         measure="education aid",
@@ -7333,9 +6944,6 @@ def test_a_keyed_share_over_an_open_axis_divides_member_by_member(
     decision: DecisionFactory,
     source: SourceFactory,
 ) -> None:
-    # Each donor's education aid to Kenya over its total aid to Kenya, keyed
-    # by donor on both sides: each side reads every donor as its own series,
-    # so neither has to name one.
     kenya_destination = ResolvedEntity(role="destination", ref="country/KEN", label="Kenya")
     total = _kenya_from_every_donor().model_copy(update={"id": "total", "measure": "total aid"})
     share = ShareOfRequirement(
@@ -7396,10 +7004,7 @@ def test_each_member_share_of_their_pooled_total_compiles_from_one_retrieval(
     scope: DenominatorScope,
     degenerate: bool,
 ) -> None:
-    # "What share of all ODA to Kenya did each donor provide?" One side keyed
-    # by donor and pooled across it: one retrieval, each donor's rows over
-    # every donor's total. The same side divided per axis is each donor over
-    # itself, built here past the plan's own refusal.
+    # Divided per axis, the same side would be each donor over itself, which `Plan` refuses.
     aid = _kenya_from_every_donor()
     pooled = decision(slot="pooled", fixes=DecisionFixes(denominator_scope=DenominatorScope.POOLED))
     share = ShareOfRequirement(
@@ -7462,9 +7067,6 @@ def test_a_keyed_side_over_its_own_period_total_needs_more_than_one_member(
     donors: tuple[str, ...],
     degenerate: bool,
 ) -> None:
-    # Each named donor's ODA to Kenya over every named donor's total, read
-    # from the one retrieval. One donor is the whole of that total, so it
-    # divides itself.
     resolved = tuple(
         ResolvedEntity(role="origin", ref=f"country/{code}", label=code) for code in donors
     )
@@ -7511,10 +7113,6 @@ def test_a_keyed_side_over_its_own_period_total_needs_more_than_one_member(
     assert _codes(result) == ([Code.DEGENERATE_SIDES] if degenerate else []), result.issues
 
 
-# --- An aggregate over an open axis -------------------------------------------------
-
-# The two CRS sources the recorded DRC plans pin (`propose_plan_drc_aid.json`),
-# aid to the DRC from the United States and from every donor.
 SPEC_US_TO_DRC = "spec_459728244c8b0efeaf933157d9dc1ce3"
 SPEC_EVERY_DONOR_TO_DRC = "spec_2cdf1c28095aa2918dc7039705ada64b"
 DRC = ResolvedEntity(
@@ -7529,8 +7127,6 @@ _DRC_PLANS = json.loads(
 
 
 def _drc_sources(source: SourceFactory) -> dict[str, SelectedSource]:
-    """The sources the plans pin: the US flow bound both sides, every donor's open on
-    `origin`, so the total holds the US flow its share divides."""
     return {
         "us_disbursements": source(
             spec_id=SPEC_US_TO_DRC,
@@ -7554,13 +7150,11 @@ def _drc_sources(source: SourceFactory) -> dict[str, SelectedSource]:
 
 
 def _replayed(arguments: dict[str, Any]) -> Plan:
-    """The draft `propose_plan` records from `arguments`."""
     requirements = TypeAdapter(list[EvidenceRequirement]).validate_python(
         arguments["evidence_requirements"]
     )
     drafts = TypeAdapter(list[DecisionDraft]).validate_python(arguments["decisions"])
     decisions = settle_decisions(drafts, requirements)
-    # An amendment states no question, so the plan keeps the first draft's.
     return Plan(
         question=_DRC_PLANS["plan_v1"]["question"],
         answer_mode=arguments["answer_mode"],
@@ -7619,13 +7213,8 @@ def test_the_drc_drafts_compile_and_total_every_donor(
     total_group_by: list[str],
     terminal: tuple[str, ...],
 ) -> None:
-    # The first recorded draft divides the US flow by a total over every
-    # donor, which an aggregate by period has already collapsed to one series,
-    # so a whole side naming no donor reads that one series. The later draft
-    # groups the total by entity too, which keeps the named DRC and still sums
-    # the 77 donors. The attempt before both answers asks with requirements
-    # another reads, the retrieved US flow among them, and each of those is a
-    # terminal too.
+    # An aggregate by period collapses every donor to one series, which a whole side reads. Grouped
+    # by entity too, it keeps the named DRC and still sums the donors.
     sources = _drc_sources(source)
     plan = _replayed(_DRC_PLANS[version])
     translation = build_translation(
@@ -7657,10 +7246,8 @@ def test_a_share_side_pooling_two_donors_is_offered_one_figure_only_un_keyed(
     axis: str | None,
     one_figure: bool,
 ) -> None:
-    # Germany's ODA to Kenya, or keyed by donor every donor's, over the US's
-    # and the UK's together, read whole. Un-keyed, one figure on each side is
-    # a share; keyed by donor, the numerator keeps one series per donor and
-    # year, which one figure of the denominator would not match.
+    # Keyed by donor, the numerator has one series per donor, which the denominator's one figure
+    # would not match.
     years = Period(start=2015, end=2022)
     kenya = Entity(name="Kenya", role="recipient")
     every = DatasetRequirement(
@@ -7744,12 +7331,8 @@ def test_a_share_two_donors_hold_of_every_donors_total_compiles_from_one_figure_
     group_by: tuple[GroupBy, ...],
     refused: tuple[Code, ...],
 ) -> None:
-    # "What share of the ODA Kenya received in 2015-2022 came from the
-    # United States and the United Kingdom together?" A total grouped by
-    # entity keeps the two donors apart, so the unkeyed share takes a whole
-    # side naming two donors and pools them, and is refused. A total over
-    # every row is one figure on each side, and the share divides one by the
-    # other.
+    # A total grouped by entity keeps the two donors apart, and a whole side naming both would pool
+    # them.
     years = Period(start=2015, end=2022)
     kenya = Entity(name="Kenya", role="recipient")
     named = DatasetRequirement(
@@ -7882,13 +7465,10 @@ def test_grouping_by_entity_writes_the_named_party_and_sums_the_open_one(
     assert total_step.expected_role_keys == _frame_role_columns([kept.role])
 
 
-# --- A keyed side of a dividing verb, and quotient_of ------------------------------
-
 _EAST_AFRICA = {"Kenya": "country/KEN", "Uganda": "country/UGA", "Tanzania": "country/TZA"}
 
 
 def _east_africa(column: str) -> tuple[ResolvedEntity, ...]:
-    """Kenya, Uganda and Tanzania as a source resolves them under `column`."""
     return tuple(
         ResolvedEntity(role=column, ref=ref, label=label) for label, ref in _EAST_AFRICA.items()
     )
@@ -7907,17 +7487,10 @@ def _per_recipient(
     keyed: bool = True,
     whole_keyed: bool = True,
 ) -> tuple[list[EvidenceRequirement], Translation, dict[str, SelectedSource]]:
-    """Aid received set over a second series by `verb`, each source resolving three countries.
+    """Aid to three recipients on `destination` set over a second series by `verb`: population on
+    `observationAbout` for a `quotient_of`, total aid on `recipient` for a `share_of`.
 
-    The aid source holds its recipients on `destination`. A `quotient_of`
-    divides by population, a unit-less count whose requirement names the
-    same countries with no role, held on `observationAbout` and keyed by the
-    place word "country". A `share_of` divides by total aid in the aid's own
-    unit, held on `recipient`.
-
-    `named` and `whole_named` are the entities each side's requirement
-    states. `keyed` keys the numerator by recipient, and `whole_keyed` the
-    second side by its own phrase for them.
+    `keyed` keys the numerator by recipient, and `whole_keyed` the second side.
     """
     whole_named = named if whole_named is None else whole_named
     sides = (RequirementSide(input_id="aid"), RequirementSide(input_id="whole"))
@@ -8029,9 +7602,7 @@ def test_a_side_keyed_by_its_axis_reads_every_member_of_it(
     keys: dict[str, Any],
     named: tuple[str, ...],
 ) -> None:
-    # Each recipient's aid over its own counterpart. A keyed side holds one
-    # series per member of its key column, so naming several entities there,
-    # or one beside others the source resolves, pools nothing.
+    # A keyed side has one series per member of its key column, so naming several pools nothing.
     requirements, translation, discovered = _per_recipient(verb, source, named=named)
 
     result = build(_draft([decision()], requirements), translation, discovered=discovered)
@@ -8053,9 +7624,8 @@ def test_a_keyed_side_names_an_entity_on_a_column_it_is_not_keyed_by(
     decision: DecisionFactory,
     source: SourceFactory,
 ) -> None:
-    # The key exempts its own column alone. The aid source also resolves two
-    # donors on `origin`, and the numerator, keyed by recipient, still has to
-    # say which donor it reads.
+    # The key exempts its column alone, so the numerator still has to say which of two donors it
+    # reads.
     requirements, translation, discovered = _per_recipient("quotient_of", source)
     donors = (
         ResolvedEntity(role="origin", ref="country/USA", label="United States"),
@@ -8085,11 +7655,6 @@ def test_a_keyed_division_over_an_open_axis_on_both_sides_divides_member_by_memb
     source: SourceFactory,
     share: bool,
 ) -> None:
-    # United States aid to every recipient over every country's population, or as a
-    # percentage of its GDP:
-    # neither side names a member of its key, and the two sides hold them
-    # under different columns. The population keeps its countries first, as
-    # any reader of an open place axis does.
     open_place = converted_source(place_scope_block)
     aid = DatasetRequirement(
         id="aid",
@@ -8163,9 +7728,7 @@ def test_a_quotient_keyed_on_its_numerator_alone_needs_one_series_to_divide_by(
     decision: DecisionFactory,
     source: SourceFactory,
 ) -> None:
-    # Each recipient's aid over a population naming three countries, with no
-    # `denominator_axis`: every key would divide by one total, and the three
-    # series are not summed into one nobody asked for.
+    # With no `denominator_axis` every key would divide by one total of three series.
     requirements, translation, discovered = _per_recipient(
         "quotient_of", source, named=("Kenya", "Uganda", "Tanzania"), whole_keyed=False
     )
@@ -8183,8 +7746,6 @@ def test_a_quotient_keyed_on_its_numerator_alone_divides_every_key_by_one_total(
     decision: DecisionFactory,
     source: SourceFactory,
 ) -> None:
-    # Each recipient's aid over Kenya's population, one series: the call
-    # carries no `denominator_by`.
     requirements, translation, discovered = _per_recipient(
         "quotient_of",
         source,
@@ -8211,8 +7772,7 @@ def test_an_axis_less_quotient_of_a_multi_member_numerator_is_quotient_axis_requ
     decision: DecisionFactory,
     source: SourceFactory,
 ) -> None:
-    # Three recipients' aid over Kenya's population with no axis: the
-    # numerator would sum the three into a figure for nobody in particular.
+    # The numerator would sum three recipients into a figure for nobody in particular.
     requirements, translation, discovered = _per_recipient(
         "quotient_of", source, named=("Kenya", "Uganda", "Tanzania"), keyed=False
     )
@@ -8228,7 +7788,6 @@ def test_an_axis_less_quotient_of_a_multi_member_numerator_is_quotient_axis_requ
 def _per_head(
     requirement: RequirementFactory,
 ) -> tuple[list[EvidenceRequirement], Translation]:
-    """Kenya's debt service divided by its population, each read by its own retrieval."""
     population = requirement(id="population", measure="total population", unit=None)
     per_head = QuotientRequirement(
         id="per_head",
@@ -8289,8 +7848,7 @@ def test_a_quotient_takes_any_pair_of_units_and_pins_each_sides_own(
     denominator_source: dict[str, Any],
     pins: dict[str, Any],
 ) -> None:
-    # Every pair `share_of`, `compare` and `sum_of` refuse before running
-    # compiles as a quotient, each side pinned to the unit its frame declares.
+    # `share_of`, `compare` and `sum_of` refuse each of these pairs before running.
     requirements, translation = _per_head(requirement)
 
     result = build(
@@ -8317,7 +7875,6 @@ def test_a_quotient_takes_any_pair_of_units_and_pins_each_sides_own(
 def _unit_less_producer(
     kind: str,
 ) -> tuple[EvidenceRequirement, Operation]:
-    """A calculation over Kenya's and Uganda's debt service whose value has no unit of its own."""
     if kind == "share_of":
         fields: dict[str, Any] = {"axis": "debtor", "denominator_scope": DenominatorScope.PER_AXIS}
         return (
@@ -8378,10 +7935,8 @@ def test_a_quotient_side_holding_a_ratio_a_rate_or_a_rank_position_is_refused(
     source: SourceFactory,
     kind: str,
 ) -> None:
-    # A share, a quotient and a rank position have no unit to be one part of
-    # a composed unit, and analysis-mcp refuses each as a side. The plan's
-    # own quotient reads the measured series, since `Plan` refuses the same
-    # sides; the operation alone reads the calculation.
+    # A share, a quotient and a rank position have no unit to be part of a composed one. `Plan`
+    # refuses them as sides, so the operation alone reads the calculation.
     two_debtors = _named(["Kenya", "Uganda"], "debtor")
     debt = requirement(entities=two_debtors)
     exports = requirement(
@@ -8435,7 +7990,6 @@ def test_a_quotient_side_holding_a_ratio_a_rate_or_a_rank_position_is_refused(
     )
 
     assert measured.ok, measured.issues
-    # The shape refuses the side, and the unit check leaves it to that one issue.
     side_issues = (Code.INPUT_SHAPE_UNSUPPORTED, Code.FRAME_UNIT_UNBOUND)
     assert [
         issue.code
@@ -8455,13 +8009,8 @@ def test_a_dividing_side_holding_a_change_in_a_share_is_refused(
     verb: str,
     numerator: str,
 ) -> None:
-    # Kenya's debt service as a share of its GDP moves in percentage points, and
-    # so does that change added to the change in its exports' share of its trade. The
-    # value kind is a difference, so only the unit shows the side holds no
-    # amount. analysis-mcp refuses it as a quotient side
-    # (`quotient_of_side_unit_unsupported`), marking a sum as a ratio when
-    # either side is one, and the harness refuses it as a share side. The issue
-    # is the compiler's alone.
+    # The value kind is a difference in percentage points, so only the unit shows the side is no
+    # amount. analysis-mcp refuses it as a quotient side (`quotient_of_side_unit_unsupported`).
     population = requirement(id="population", measure="total population", unit=None)
     gdp = requirement(id="gdp", measure="gross domestic product")
     exports = requirement(id="exports", measure="exports of goods and services")
@@ -8600,10 +8149,6 @@ def test_a_quotient_over_a_sum_of_unit_less_sources_is_refused_before_running(
     unit_ref: str | None,
     refused: bool,
 ) -> None:
-    # A sum writes its result under a StatVar of its own, which no reader
-    # could name. A side with no unit takes its StatVar as its part of the
-    # composed unit, so a sum of unit-less sources has none
-    # (`quotient_of_side_unit_unsupported`). A sum in a unit has its unit.
     first = requirement(id="first", measure="urban population", unit=None)
     second = requirement(id="second", measure="rural population", unit=None)
     people = SumOfRequirement(
@@ -8655,14 +8200,11 @@ def test_a_quotient_over_a_sum_of_unit_less_sources_is_refused_before_running(
     ]
 
 
-# --- An entity named on a keyed share_of or quotient_of result ---------------------
-
 _KENYA_ON_KEY = {"destination": "country/KEN"}
 _UGANDA_ON_KEY = {"destination": "country/UGA"}
 
 
 def _reading_the_division(kind: str) -> tuple[EvidenceRequirement, Operation]:
-    """A calculation that picks Kenya, and for a two-sided one Uganda, out of `divided`."""
     if kind == "filter":
         predicates = (EntityIn(names=("Kenya",), role="recipient"),)
         return (
@@ -8704,8 +8246,6 @@ _KEYED_READERS: dict[str, dict[str, Any]] = {
 }
 
 
-# The harness refuses a share as a share_of side, so a share_of reading a share
-# is no reader here (`_check_ratio_sides`).
 @pytest.mark.parametrize(
     ("verb", "kind", "args"),
     [
@@ -8723,9 +8263,6 @@ def test_an_entity_named_on_a_keyed_division_binds_on_its_key_column(
     kind: str,
     args: dict[str, Any],
 ) -> None:
-    # A keyed division rests on two retrievals and holds one series per
-    # recipient under its numerator's key column, so a reader naming a
-    # recipient resolves it through the numerator's requirement and source.
     requirements, translation, discovered = _per_recipient(
         verb, source, named=("Kenya", "Uganda", "Tanzania")
     )
@@ -8752,9 +8289,7 @@ def test_an_entity_a_keyed_division_dropped_the_column_of_is_referred(
     decision: DecisionFactory,
     source: SourceFactory,
 ) -> None:
-    # United States aid per head, keyed by recipient: the result holds one
-    # series per recipient and none per donor, so a side cannot pick the
-    # donor out of it.
+    # The result has one series per recipient and none per donor.
     requirements, translation, discovered = _per_recipient(
         "quotient_of", source, named=("Kenya", "Uganda", "Tanzania")
     )
@@ -8801,9 +8336,6 @@ def test_whole_sides_of_two_keyed_quotients_are_entity_required(
     decision: DecisionFactory,
     source: SourceFactory,
 ) -> None:
-    # Aid per head and people per aid dollar, each keyed over three
-    # countries: a comparison naming no entity would read three series a
-    # side, and the two are in different composed units besides.
     requirements, translation, discovered = _per_recipient(
         "quotient_of", source, named=("Kenya", "Uganda", "Tanzania")
     )
@@ -8854,8 +8386,6 @@ def test_an_un_keyed_quotient_binds_the_entity_each_side_names(
     decision: DecisionFactory,
     source: SourceFactory,
 ) -> None:
-    # Kenya's aid over Kenya's population, each source also resolving Uganda
-    # and Tanzania: each side's entity is bound on its own source's column.
     requirements, translation, discovered = _per_recipient(
         "quotient_of", source, named=("Kenya",), keyed=False
     )
@@ -8887,9 +8417,6 @@ def test_an_un_keyed_quotient_binds_the_entity_each_side_names(
     }
 
 
-# --- A place word keying a side, and what may read a quotient ----------------------
-
-
 def _over_places(
     verb: str,
     source: SourceFactory,
@@ -8900,10 +8427,8 @@ def _over_places(
 ) -> tuple[list[EvidenceRequirement], Translation, dict[str, SelectedSource]]:
     """A measure of `names` divided by `verb` by a second measure of the same places.
 
-    The numerator names its places under `numerator_role`, held on
-    `destination`, or with no role, held on `observationAbout`. The
-    denominator names them with no role on `observationAbout`: population
-    for a `quotient_of`, a total in the numerator's unit for a `share_of`.
+    The denominator names them with no role: population for a `quotient_of`, a total in the
+    numerator's unit for a `share_of`.
     """
     quotient = verb == "quotient_of"
     period = Period(start=2015, end=2024)
@@ -9015,8 +8540,7 @@ def test_a_place_word_keys_a_side_by_the_column_its_role_less_places_sit_in(
     keys: dict[str, Any],
     args: dict[str, Any],
 ) -> None:
-    # A place the measure is about states no role, so its column goes by no
-    # role phrase. A place word names it on either side.
+    # A place the measure is about states no role, so only a place word names its column.
     requirements, translation, discovered = _over_places(
         verb, source, numerator_role=numerator_role, keys=keys, names=names
     )
@@ -9065,9 +8589,8 @@ def test_a_sum_over_a_quotient_is_refused_and_a_mean_compiles(
     source: SourceFactory,
     group_by: tuple[GroupBy, ...],
 ) -> None:
-    # Dollars per person for three countries add up to no per-person figure.
-    # The plan's own sum reads the measured series, since `Plan` refuses one
-    # over the quotient; the operation alone reads the quotient.
+    # Dollars per person for three countries add up to no per-person figure. `Plan` refuses the sum,
+    # so the operation alone reads the quotient.
     requirements, translation, discovered = _over_places(
         "quotient_of",
         source,
@@ -9107,11 +8630,8 @@ def test_a_quotient_pairs_with_another_quotient_and_no_measured_side(
     verb: str,
     rates: str,
 ) -> None:
-    # Kenya's debt service per head beside its exports, measured or per head.
-    # A composed unit equals no source's own, so the measured pairing is
-    # refused on its shape, and never as a share whose units differ, whose
-    # repair is the quotient one side already is. The plan's own pairing
-    # reads the two measured series, since `Plan` refuses the same sides.
+    # A composed unit equals no source's, so the pair is refused on its shape. Reported as a share
+    # of differing units, its repair would be the quotient one side already is.
     requirements, translation = _per_head(requirement)
     exports = requirement(id="exports", measure="exports of goods and services")
     exports_per_head = QuotientRequirement(
@@ -9178,9 +8698,6 @@ def test_a_quotient_pairs_with_another_quotient_and_no_measured_side(
     if rates == "both":
         assert result.ok, result.issues
     else:
-        # The operation also reads other inputs than its requirement states.
-        # The unit check reports the pair as two different units for a share
-        # as for a comparison.
         assert [(issue.code, issue.operation_id) for issue in result.issues] == [
             (Code.OPERATION_MISMATCH, "paired"),
             (Code.INPUT_SHAPE_UNSUPPORTED, "paired"),
@@ -9189,13 +8706,9 @@ def test_a_quotient_pairs_with_another_quotient_and_no_measured_side(
         assert result.workflow is None
 
 
-# --- Two keyed sides and the entities they hold in common --------------------------
-
-
 def _keyed_over(
     verb: str, source: SourceFactory, *, numerator: Sequence[str], denominator: Sequence[str]
 ) -> tuple[list[EvidenceRequirement], Translation, dict[str, SelectedSource]]:
-    """`_per_recipient`, keyed on both sides, each source resolving only the countries its side names."""
     requirements, translation, discovered = _per_recipient(
         verb, source, named=numerator, whole_named=denominator
     )
@@ -9214,8 +8727,6 @@ def test_two_keyed_sides_holding_no_entity_in_common_are_keys_disjoint(
     source: SourceFactory,
     verb: str,
 ) -> None:
-    # Kenya's aid keyed against Uganda's counterpart: no key has an entry on
-    # the other side, so the division would pair nothing.
     requirements, translation, discovered = _keyed_over(
         verb, source, numerator=("Kenya",), denominator=("Uganda",)
     )
@@ -9262,10 +8773,8 @@ def test_an_absolute_change_in_a_quotient_reads_as_the_quotient_does(
     reader: str,
     compiles: bool,
 ) -> None:
-    # The change in aid per head from 2015 to 2024 is still in dollars per
-    # person, so it sums, divides and pairs as the quotient itself does. Where
-    # `Plan` refuses the reading, the plan's own requirement reads the change
-    # in the plain measure, and the operation alone reads the quotient's.
+    # The change in aid per head is still in dollars per person. Where `Plan` refuses the reading,
+    # the operation alone reads the quotient's.
     requirements, translation, discovered = _over_places(
         "quotient_of",
         source,
@@ -9373,9 +8882,7 @@ def test_keys_named_apart_still_pair_when_both_sources_hold_every_member(
     decision: DecisionFactory,
     source: SourceFactory,
 ) -> None:
-    # The numerator's requirement names Kenya and the denominator's Uganda,
-    # and each source resolves all three countries: a retrieval writes no
-    # scope, so both frames hold all three and every key pairs.
+    # A retrieval writes no scope, so both frames have all three countries and every key pairs.
     requirements, translation, discovered = _per_recipient(
         "quotient_of", source, named=("Kenya",), whole_named=("Uganda",)
     )
@@ -9390,9 +8897,6 @@ def test_a_wider_source_on_one_side_still_shares_no_key_with_the_other(
     decision: DecisionFactory,
     source: SourceFactory,
 ) -> None:
-    # The aid source resolves Tanzania beside the Kenya its requirement
-    # names, and the population source Uganda alone: neither of the
-    # numerator's two keys has an entry on the other side.
     requirements, translation, discovered = _keyed_over(
         "quotient_of", source, numerator=("Kenya", "Tanzania"), denominator=("Uganda",)
     )
@@ -9407,9 +8911,6 @@ def test_a_wider_source_on_one_side_still_shares_no_key_with_the_other(
     ]
 
 
-# --- Two sides in composed units ---------------------------------------------------
-
-
 def _two_per_head_figures(
     decision: DecisionFactory,
     requirement: RequirementFactory,
@@ -9420,12 +8921,6 @@ def _two_per_head_figures(
     gdp_unit: str,
     grown: bool = False,
 ) -> tuple[Plan, Translation, dict[str, SelectedSource]]:
-    """Kenya's debt service per head paired by `verb` with a second quotient.
-
-    `second` is the numerator and denominator requirement of the second
-    quotient, among debt service in `usd`, GDP in `gdp_unit` and a unit-less
-    population. `grown` reads each quotient through an absolute growth.
-    """
     requirements, translation = _per_head(requirement)
     gdp = requirement(id="gdp", measure="gross domestic product", unit=None)
     reads = {"annual_debt_service": "debt", "population": "people", "gdp": "output"}
@@ -9533,9 +9028,8 @@ def test_two_sides_in_different_composed_units_are_frame_units_differ(
     verb: str,
     grown: bool,
 ) -> None:
-    # Dollars per person against euros per person, or against dollars per
-    # dollar: analysis-mcp pairs two slices only in one unit. A share over a
-    # quotient is never referred to `quotient_of`, which takes no quotient.
+    # analysis-mcp pairs two slices only in one unit. A share over a quotient is never referred to
+    # `quotient_of`, which takes no quotient.
     plan, translation, discovered = _two_per_head_figures(
         decision, requirement, source, verb=verb, second=second, gdp_unit=gdp_unit, grown=grown
     )
@@ -9556,7 +9050,6 @@ def test_two_sides_in_one_composed_unit_compare(
     source: SourceFactory,
     grown: bool,
 ) -> None:
-    # Debt service per head beside GDP per head, both in dollars per person.
     plan, translation, discovered = _two_per_head_figures(
         decision,
         requirement,
@@ -9575,11 +9068,7 @@ def test_two_sides_in_one_composed_unit_compare(
     assert (step.id, step.tool.name, step.args) == ("paired", "compare", {})
 
 
-# --- A place dimension whose entities state no role --------------------------------
-
-
 def _two_places(source: SourceFactory) -> tuple[DatasetRequirement, SelectedSource]:
-    """Kenya's and Uganda's population, the two named with no role and held on `observationAbout`."""
     population = DatasetRequirement(
         id="population",
         decision_ids=["measure"],
@@ -9601,8 +9090,7 @@ def test_an_axis_referral_names_a_role_less_place_column_by_the_place_phrase(
     decision: DecisionFactory,
     source: SourceFactory,
 ) -> None:
-    # The planner keys on what the referral names, and `Plan` takes
-    # "country" for a place dimension and refuses the literal column.
+    # `Plan` takes "country" for a place dimension and refuses the literal column.
     population, held = _two_places(source)
     gdp = population.model_copy(update={"id": "gdp", "measure": "gross domestic product"})
     per_head = QuotientRequirement(
@@ -9685,9 +9173,6 @@ def test_a_filter_naming_role_less_places_by_a_place_word_narrows_their_column(
     decision: DecisionFactory,
     source: SourceFactory,
 ) -> None:
-    # Kenya and Uganda of a source that also resolves Tanzania. The filter
-    # names the place column by a place word, and the total over what it
-    # kept pools no place the plan left unnamed.
     places = DatasetRequirement(
         id="places",
         decision_ids=["measure"],
@@ -9721,8 +9206,6 @@ def test_a_filter_naming_role_less_places_by_a_place_word_narrows_their_column(
 
     assert result.ok, result.issues
 
-
-# --- A share or a growth rate set against another side -------------------------------
 
 _SPEC_FOURTH = "spec_" + "d" * 32
 _SPEC_FIFTH = "spec_" + "e" * 32
@@ -9793,18 +9276,12 @@ def test_a_share_pairs_only_with_another_side_in_percent(
     published_unit: str | None,
     issues: list[tuple[Code, str, str | None]],
 ) -> None:
-    # Kenya's debt service as a share of its GDP is in per cent, and so is
-    # its change in percentage points. It compares with a published series in
-    # per cent as it stands. Plan validation refuses it as a share_of side
-    # (`harness.plan.shapes.rules.rejects`). Against
-    # GDP in dollars or a unit-less count analysis-mcp refuses the units, and
-    # `quotient_of` takes no ratio, so no operation computes the pair; the
-    # issue names the side a source in per cent would clear. A relative
-    # growth is a fraction in RelativeChange, a unit only growth writes, and
-    # pairs only with another growth: against a share, a change of one, a
-    # series in a unit or a unit-less series analysis-mcp refuses the units
-    # (`cross_frame_unit_mismatch`, `cross_frame_unit_unbound`), and since no
-    # source declares RelativeChange the issue names no requirement.
+    # A change of a share is in percentage points, and pairs with a series in per cent. Against
+    # dollars or a count no operation computes the pair, so the issue names the side a source in per
+    # cent would clear.
+    #
+    # A relative growth is in RelativeChange, which no source declares, so that issue names no
+    # requirement.
     requirement_of = {"output": "gdp"}
     gdp = requirement(id="gdp", measure="gross domestic product")
     exports = requirement(id="exports", measure="exports of goods and services")
@@ -9920,11 +9397,9 @@ def test_a_share_pairs_only_with_another_side_in_percent(
     assert result.ok == (not issues)
 
 
-# G7 aid, read on the donor side as the G7's published total.
 _G7 = ResolvedEntity(role="origin", ref="GroupOfSeven", label="G7")
 _G7_GROUP = ResolvedGroup(role="origin", label="G7", total="GroupOfSeven")
 _KENYA = ResolvedEntity(role="destination", ref="country/KEN", label="Kenya")
-# Africa read as the total the DAC publishes for it, listing its member countries.
 _AFRICA = ResolvedEntity(role="destination", ref="DACAfrica", label="Africa")
 _AFRICA_GROUP = ResolvedGroup(
     role="destination",
@@ -9942,10 +9417,7 @@ def _flow_source(
     groups: Sequence[ResolvedGroup] = (),
     axes_read: bool = True,
 ) -> SelectedSource:
-    """G7 aid to `recipients`, the parties the source binds on `destination` (none
-    where it leaves the side open), with `groups` its named sets there. Its open
-    entity axes are unread (`None`) where `axes_read` is false, as on a source
-    recorded without them."""
+    """With `axes_read` false its open axes are `None`, as on a source recorded without them."""
     entities = {"origin": [_G7.ref]}
     if recipients:
         entities["destination"] = [entity.ref for entity in recipients]
@@ -10053,13 +9525,9 @@ def test_a_share_divides_by_a_whole_that_holds_its_part(
     whole: tuple[Entity | None, list[ResolvedEntity], list[ResolvedGroup]],
     codes: list[Code],
 ) -> None:
-    """G7 aid to a recipient as a share of G7 aid to a whole. G7 aid to Africa over G7
-    aid to the DAC's member countries, the plan a `scope_repair` naming the DAC's
-    member countries leads the planner to, divides by a whole that holds no African
-    country, so it is refused. Where the part binds Africa's total with no named set
-    listing its members, nothing shows what it holds, so it is not refused. Over the
-    developing countries' total, Kenya over Africa's total, and Kenya over every
-    recipient each hold their part."""
+    """The DAC's member countries include no African country. Where the part binds Africa's total
+    with no set listing its members, nothing shows what it has, so it is not refused.
+    """
     recipient, part_entities, part_groups = part
     whole_entity, whole_entities, whole_groups = whole
     g7 = Entity(name="G7", role="donor")
@@ -10116,10 +9584,9 @@ def test_a_share_over_the_whole_search_derived_is_not_checked_again(
     source: SourceFactory,
     declared: bool,
 ) -> None:
-    """G7 aid to Africa over a total whose source holds the DAC's member countries,
-    which hold no African country. Where the total is the whole Search derived from the
-    part (`whole_of`), Search has already found it holds the part, so the compiler does
-    not check it again; a total the planner pinned is refused."""
+    """Search has already found that the whole it derived (`whole_of`) has its part. The source's
+    member countries do not show it.
+    """
     g7 = Entity(name="G7", role="donor")
     aid = requirement(
         id="aid",
@@ -10177,9 +9644,7 @@ def test_a_share_reading_a_copy_of_its_part_is_over_the_whole_of_that_copy(
     derived_requirement: Callable[..., Any],
     source: SourceFactory,
 ) -> None:
-    """Aid to Africa by year, beside its share of the whole Search derived from it, with a
-    copy of the aid for the share (`Plan.share_copies`). The whole holds the copy, as it
-    holds the aid, though its source's countries do not say so."""
+    """The source's countries do not show that the whole has the part."""
     aid = requirement(
         id="aid",
         measure="official development assistance",
@@ -10229,10 +9694,7 @@ def test_a_share_over_a_derived_whole_narrowed_to_one_party_is_checked(
     source: SourceFactory,
     one: str | None,
 ) -> None:
-    """US and French aid to Kenya over its whole over every recipient, the aid of both to
-    developing countries. Search found the whole holds the part, so the compiler does not
-    check it again; a denominator narrowed to France is no longer that whole, and
-    holds no US aid, so the share is refused."""
+    """Narrowed to France, the denominator is no longer the whole Search derived, and has no US aid."""
     donors = [Entity(name="United States", role="donor"), Entity(name="France", role="donor")]
     aid = requirement(
         id="aid",
@@ -10293,8 +9755,6 @@ def test_a_donor_is_no_share_of_a_total_leaving_it_out(
     source: SourceFactory,
     without: tuple[str, ...],
 ) -> None:
-    """US aid is a share of the total of US and French aid, and none of that total
-    without the United States, though both read one source."""
     donors = [Entity(name="United States", role="donor"), Entity(name="France", role="donor")]
     aid = requirement(
         id="aid",
@@ -10365,8 +9825,9 @@ def _left_out_share(
     gone: Sequence[LeftOutNode],
     left: Sequence[LeftOutNode],
 ) -> tuple[list[EvidenceRequirement], list[Operation], dict[str, SelectedSource]]:
-    """The share of the sum of a read of donors `part` (every donor for none), narrowed to
-    `kept` where it names any, without `gone`, over every donor's aid without `left`."""
+    """The share of a sum over donors `part`, every donor for none, narrowed to `kept` and without
+    `gone`, over every donor's aid without `left`.
+    """
 
     def read(rid: str, names: Sequence[str], nodes: Sequence[LeftOutNode]) -> None:
         donors = [Entity(name=name, role="donor") for name in names]
@@ -10517,7 +9978,6 @@ def test_a_filter_keeps_members_of_an_open_side(
     code: Code | None,
     verb: str,
 ) -> None:
-    """The members kept of a read of every donor, over or beside the total of the same read."""
     predicates = (MemberIn(members=tuple(LeftOut(name=n.name, role=n.role) for n in kept)),)
     without = tuple(LeftOut(name=node.name, role=node.role) for node in left)
     total = {"reduction": Reduction.SUM, "group_by": (GroupBy.PERIOD,), "without": without}
@@ -10581,7 +10041,6 @@ def test_a_filter_keeps_members_of_an_open_side(
 
     # A donor beside a total without it is a comparison of two amounts.
     refused = code if share or code is not Code.SHARE_PART_OUTSIDE_WHOLE else None
-    # A share says too that its axis would key the several donors.
     assert set(_codes(result)) - {Code.SHARE_AXIS_REQUIRED} == ({refused} if refused else set())
 
 
@@ -10605,9 +10064,9 @@ def test_a_step_reads_no_side_the_sum_beneath_it_drops(
     code: Code | None,
     verb: str,
 ) -> None:
-    """A dataset can list a row per donor while its definition states no provider. Read
-    summed, its frame holds no donor to name, rank, compute a change of or list as the
-    answer, whether the answer is the read or some of its years."""
+    """A dataset can list a row per donor while its definition states no provider, and read summed
+    its frame has no donor.
+    """
     usa = LeftOut(name="United States", role="donor")
     keep = {"predicates": (MemberIn(members=(usa,)),)}
     rest = {"reduction": Reduction.SUM, "group_by": (GroupBy.PERIOD,), "without": (usa,)}
@@ -10661,7 +10120,6 @@ def test_a_step_reads_no_side_the_sum_beneath_it_drops(
         },
     )
 
-    # A family read one variable at a time cannot be ranked, and its change is one per variable.
     if reading is StatVarReading.SEPARATE:
         assert Code.MEMBERS_NOT_READ not in _codes(result)
     else:
@@ -10792,8 +10250,9 @@ def test_a_share_of_a_total_without_a_sector_holds_none_of_it(
     codes: tuple[str, ...],
     refused: bool,
 ) -> None:
-    """Health (120) is left out of the total. Basic health care (12220) is below it, and
-    social infrastructure (100) above it and beside it education (110)."""
+    """Health (120) is left out. Basic health care (12220) is below it, and social infrastructure
+    (100) above it and beside it education (110).
+    """
 
     def code(number: str) -> str:
         return f"CRSPurposeCode{number}"
@@ -10876,8 +10335,7 @@ def test_a_sum_leaving_a_place_out_reads_place_types(
     source: SourceFactory,
     without: tuple[str, ...],
 ) -> None:
-    """dfo-apis tells a country from the regions that hold it by its place type, so the read
-    asks for it, through the filter between the read and the sum too."""
+    """dfo-apis tells a country from the regions containing it by its place type."""
     places = [Entity(name="Kenya"), Entity(name="Uganda")]
     aid, found = _by_country(requirement, source, on="observationAbout", names=places)
     left_out = tuple(LeftOut(name=name, role="country") for name in without)
@@ -11023,8 +10481,8 @@ _UNBOUND = (Code.SOURCE_UNUSABLE, "fetch")
             "Nigeria", "entity", "kenya-plus-us", None, _REFUSED, id="nigeria-over-a-sum-of-two"
         ),
         pytest.param("Kenya", "entity", "kenya-plus-us", None, [], id="kenya-over-a-sum-of-two"),
-        # A sum of two sides carries no role column, so the plan refuses a filter
-        # above it naming an entity (`None`), and the share's check never reads one.
+        # A sum of two sides has no role column, so the plan refuses a filter naming an entity above
+        # it.
         pytest.param(
             ("Kenya", "United States"),
             "filter",
@@ -11088,27 +10546,12 @@ def test_a_share_checks_only_the_entities_each_operand_keeps(
     whole_entity: str | None,
     issues: list[tuple[Code, str]] | None,
 ) -> None:
-    """G7 aid to Kenya, the United States and Nigeria, narrowed to one of them by the
-    share's numerator entity or by a filter before it (`reading`), or summed from two
-    of them.
+    """The check reads what each operand keeps, not all its source binds: an operand narrowed to one
+    recipient is that recipient, under any of its labels.
 
-    Over G7 aid to Africa (`africa`), Kenya is inside Africa, so the share holds its
-    part even though the numerator's source also binds the United States; the United
-    States is outside it, alone or summed with Kenya. Over G7 aid to Kenya and the
-    United States with the denominator narrowed to one of them by its entity or a
-    filter, the whole is that one recipient, so Kenya over the United States is
-    refused even though the denominator's source binds Kenya. That holds where the
-    source resolves the United States under two labels and the filter names one
-    (`kenya-and-us-aliased`), and where the source states Africa's set, whose members
-    a denominator narrowed to Kenya no longer holds (`kenya-and-us-in-africa`). A
-    denominator summing Kenya and the United States from the numerator's own
-    retrieval, by an aggregate over a filter (`same`) or by a `sum_of` of two sides
-    (`kenya-plus-us`), holds Kenya and not Nigeria. A denominator filtered to Africa
-    and summed, on a source binding Africa's members (`africa-members-summed`), holds
-    Nigeria and not the United States. A value threshold or a mean keeps rows nothing
-    here can name, so a numerator read through one is not checked, whether it names
-    the United States after it or was filtered to the United States before it. Nor is
-    a numerator summing the United States with a side read through a threshold."""
+    A value threshold or a mean keeps rows nothing here can name, so a numerator read through one is
+    not checked.
+    """
     g7 = Entity(name="G7", role="donor")
     recipients = [
         g7,
@@ -11131,8 +10574,7 @@ def test_a_share_checks_only_the_entities_each_operand_keeps(
         )
 
     def summing(sum_id: str, left: str, right: str) -> None:
-        """A sum of `left` from G7 aid and `right` from a second, disjoint dataset,
-        that one read through a value threshold where its parties are unknown."""
+        """`right` is read through a value threshold, where its parties are unknown."""
         right_input, right_op, right_entity = "more", "fetch_more", right
         if reading == "unknown-side":
             above = ValueThreshold(op="gt", value=0)
@@ -11165,8 +10607,7 @@ def test_a_share_checks_only_the_entities_each_operand_keeps(
         "aid": _flow_source(source, SPEC_KENYA, recipients=[_KENYA, _UNITED_STATES, _NIGERIA])
     }
     if isinstance(numerator, tuple) or whole == "kenya-plus-us":
-        # A sum adds two datasets, which each pin their own StatVar so the sum
-        # counts no value twice.
+        # Each dataset pins a StatVar, so the sum counts no value twice.
         for requirement_id, spec_id, stat_var in (
             ("aid", SPEC_KENYA, "BilateralAid"),
             ("more", _SPEC_THIRD, "ImputedMultilateralAid"),
@@ -11176,7 +10617,6 @@ def test_a_share_checks_only_the_entities_each_operand_keeps(
             discovered[requirement_id] = flows.model_copy(update=pinned)
         more = recipients
         if reading == "unknown-side":
-            # Aid to Ethiopia alone, read through a value threshold below.
             more = [g7, Entity(name="Ethiopia", role="recipient")]
             flows = _flow_source(source, _SPEC_THIRD, recipients=[_ETHIOPIA])
             pinned = _pinned("ImputedMultilateralAid", {"identity": flows.identity})
@@ -11289,7 +10729,6 @@ def test_a_share_checks_only_the_entities_each_operand_keeps(
             _aggregate(id="summed", requirement_id="summed", input="in_africa"),
         ]
         whole_input, whole_op, whole_by_entity = "summed", "summed", None
-        # Africa read as its members, the set's own refs, with no published total.
         members = ResolvedGroup(role="destination", label="Africa", members=_AFRICA_GROUP.members)
         discovered["total"] = _flow_source(
             source, SPEC_OTHER, recipients=[_ETHIOPIA, _KENYA, _NIGERIA], groups=[members]
@@ -11365,15 +10804,11 @@ def test_a_keyed_share_reads_its_key_column_by_how_it_divides(
     scope: DenominatorScope,
     issues: list[tuple[Code, str]],
 ) -> None:
-    """Each donor's aid to Kenya, from one dataset binding the United States, Germany
-    and France. Over the United States' aid alone (`pooled`), the denominator holds
-    the United States alone, so Germany's and France's rows are no part of it: the
-    figures are ratios, which `quotient_of` computes, and the share is refused. Over
-    each donor's own aid, filtered to the United States and Germany (`per_axis`),
-    rows pair donor by donor, so the donor column is not checked for containment.
-    France's row finds no partner there, which analysis-mcp reports as
-    `unmatched_key`; the compiler refuses only key columns sharing no donor
-    (`keys_disjoint`)."""
+    """The pooled whole contains the United States alone, so Germany's and France's figures are
+    ratios, not shares. Divided per axis, rows pair donor by donor. France's row finds no
+    partner, which analysis-mcp reports as `unmatched_key`, and the compiler refuses only key
+    columns sharing no donor.
+    """
     donors = [
         ResolvedEntity(role="origin", ref="country/USA", label="United States"),
         ResolvedEntity(role="origin", ref="country/DEU", label="Germany"),
@@ -11465,13 +10900,13 @@ def test_a_share_naming_a_member_its_source_binds_as_a_total_checks_the_member(
     recipient: str,
     issues: list[tuple[Code, str]],
 ) -> None:
-    """G7 aid to one African country over G7 aid to Sub-Saharan Africa, whose set
-    lists Kenya and not Egypt. The numerator's source binds Africa's total and
-    resolves Kenya and Egypt on it, so the share checks the country its numerator
-    names, not the total its source binds: Kenya is inside, Egypt is outside. The
-    plan is refused regardless, since the source binds the total and leaves out the
-    countries the requirement names. No recorded Search block binds a total while
-    resolving a member on the same column, so the source is built by hand."""
+    """The source binds Africa's total and resolves Kenya and Egypt on it, and the share checks the
+    country the numerator names. The plan is refused regardless, since the source leaves out the
+    countries named.
+
+    No recorded Search block binds a total while resolving a member on the same column, so the
+    source is built by hand.
+    """
     egypt = ResolvedEntity(role="destination", ref="country/EGY", label="Egypt")
     sub_saharan = ResolvedEntity(role="destination", ref="DACSubSaharanAfrica", label="SSA")
     g7 = Entity(name="G7", role="donor")
@@ -11560,11 +10995,10 @@ def test_a_share_naming_a_set_its_source_binds_as_a_total_checks_the_total(
     eu_members: tuple[str, ...],
     codes: list[Code],
 ) -> None:
-    """G7 aid to Kenya, its numerator naming the G7, over EU aid to Kenya. The
-    numerator's source resolves the G7 as its members and binds the G7's total, so
-    the total is what the share checks: the EU holds it only where it holds every
-    member. The plan is refused regardless, since the source leaves out the members
-    the requirement names and a side reads one series of the two members."""
+    """The numerator's source binds the G7's total, and the EU contains it only where it has every
+    member. The plan is refused regardless, since the source leaves out the members the
+    requirement names.
+    """
     g7_members = (
         ResolvedEntity(role="origin", ref="country/USA", label="United States"),
         ResolvedEntity(role="origin", ref="country/DEU", label="Germany"),
@@ -11650,11 +11084,11 @@ _DAC_DEVELOPING_GROUP = ResolvedGroup(
             [],
             id="source-binds-its-total",
         ),
-        # The share would read one row per recipient there, which the sum
-        # `propose_plan` derives again repairs, so that is the one issue.
+        # The sum `propose_plan` derives again repairs the one row per recipient, so that is the one
+        # issue.
         pytest.param([], [], False, False, [Code.WHOLE_SUM_UNMATCHED], id="open-source-unsummed"),
-        # A step reading a whole that lacks its sum reports that issue alone, so a
-        # stray reader adds none.
+        # A step reading a whole that lacks its sum reports that issue alone, so a stray reader adds
+        # none.
         pytest.param(
             [],
             [],
@@ -11684,14 +11118,10 @@ def test_a_share_reads_its_whole_as_one_total_whichever_way_its_source_serves_it
     stray: bool,
     codes: list[Code],
 ) -> None:
-    """G7 aid to Kenya as a share of its whole over every recipient. Where the
-    whole's source binds the recipients' total, the share reads its retrieval.
-    Where it leaves the recipients open, the plan sums them by year in an
-    aggregate `propose_plan` added (`Plan.whole_sums`), an ordinary step, and the
-    share reads that. The plan's shapes and the compiled steps' role keys agree.
-    A plan whose sum disagrees with the source either way is refused, with no
-    other issue on a step reading the whole, a `stray` one carrying out no
-    requirement of the plan included."""
+    """Where the whole's source leaves the recipients open, the share reads the yearly sum
+    `propose_plan` added (`Plan.whole_sums`). A `stray` step reads the whole and carries out no
+    requirement of the plan.
+    """
     g7 = Entity(name="G7", role="donor")
     aid = requirement(
         id="aid",
@@ -11788,10 +11218,9 @@ def test_a_whole_whose_source_states_no_open_axes_is_refused_either_way(
     source: SourceFactory,
     summed: bool,
 ) -> None:
-    """G7 aid to Kenya over its whole over every recipient, the whole's source
-    recorded without its open entity axes: it says neither that it leaves the
-    recipients open nor that it binds them (`harness.plan.search.groups.open_side_column`), so
-    the plan's sum is refused, and so is its absence."""
+    """The source says neither that it leaves the recipients open nor that it binds them, so the
+    plan's sum is refused, and so is its absence.
+    """
     aid = requirement(
         id="aid",
         measure="official development assistance",
@@ -11846,7 +11275,7 @@ def test_a_whole_whose_source_states_no_open_axes_is_refused_either_way(
         },
     )
 
-    # An unread source is refused for the aggregate over it too (`SOURCE_UNUSABLE`).
+    # An unread source is refused for the aggregate over it too.
     assert Code.WHOLE_SUM_UNMATCHED in _codes(result), result.issues
 
 
@@ -11868,10 +11297,9 @@ def test_a_planners_pool_over_a_whole_reads_the_sum_where_its_source_leaves_the_
     groups: list[ResolvedGroup],
     summed: bool,
 ) -> None:
-    """G7 aid to Kenya over its whole over every recipient, the planner pooling the
-    whole by year with `mean`. Over a source leaving the recipients open the pool
-    reads the sum `propose_plan` added, so it averages one total a year, as it does
-    reading a source binding the total. The plan compiles either way."""
+    """Over a source leaving the recipients open, the pool reads the sum `propose_plan` added, so it
+    averages one total a year.
+    """
     aid = requirement(
         id="aid",
         measure="official development assistance",
@@ -11953,12 +11381,6 @@ def test_a_whole_its_source_leaves_open_on_both_sides_is_summed_keeping_the_part
     requirement: RequirementFactory,
     source: SourceFactory,
 ) -> None:
-    """Each donor's aid to Kenya as a share of its aid to every recipient. The
-    whole's source leaves both the donors and the recipients open, and the sum
-    `propose_plan` added keeps the donors the part leaves open apart, so it
-    groups by period and donor, summing the recipients alone, and the share
-    divides each donor by its own total. The plan's shape of the sum keeps the
-    donors open, as the compiled one does."""
     aid = requirement(
         id="aid",
         measure="official development assistance",
@@ -12048,10 +11470,6 @@ _RECORDED_CARDS = json.loads(
 def test_a_recorded_share_of_a_donor_s_total_holds_its_part(
     build: Callable[..., CompileResult], name: str
 ) -> None:
-    # US health aid as a share of all US aid, as a live harness proposed it and
-    # after the user switched its basis to net, compiled again on the sources
-    # Search answered it with. Both sides bind the US as donor and leave the
-    # recipient open.
     recorded = copy.deepcopy(_RECORDED_CARDS[name])
     workflow, translation = recorded.pop("workflow"), recorded.pop("translation")
     for field in ("summary", "revision", "moved", "approved_revision", "approved_at"):
@@ -12081,7 +11499,6 @@ _UK_ODA = json.loads(
 
 
 def _spec_blocks(value: Any) -> dict[str, dict[str, Any]]:
-    """Every spec block `value`, a recorded Search answer, holds, by spec_id."""
     found: dict[str, dict[str, Any]] = {}
     if isinstance(value, dict):
         if isinstance(value.get("spec_id"), str) and isinstance(value.get("resolved"), dict):
@@ -12095,8 +11512,7 @@ def _spec_blocks(value: Any) -> dict[str, dict[str, Any]]:
 
 
 def _converted_ids(value: Any, blocks: dict[str, dict[str, Any]]) -> Any:
-    """`value` with each version 1 id of `blocks` replaced by the `/v2` id its dataset
-    imports to (`imported`), as the conversion of a stored conversation replaces it."""
+    """`value` with each version 1 id of `blocks` replaced by the `/v2` id its dataset imports to."""
     text = json.dumps(value)
     for spec_id, block in blocks.items():
         text = text.replace(spec_id, imported(block)[0])
@@ -12106,11 +11522,6 @@ def _converted_ids(value: Any, blocks: dict[str, dict[str, Any]]) -> Any:
 def test_a_recorded_share_of_a_donor_s_aid_to_a_region_holds_its_part(
     build: Callable[..., CompileResult],
 ) -> None:
-    # UK ODA to Africa as a share of all UK ODA, as a live planner proposed it, on
-    # the constant-price sources Search answered it with. The part binds the UK
-    # and Africa's total, the whole the UK alone. The plan reads the part's
-    # family separately, which the share refuses for its shape alone. The recorded
-    # blocks and pins are read as a converted conversation holds them.
     blocks = _spec_blocks(_UK_ODA["searches"]["constant"])
     arguments = _converted_ids(_UK_ODA["calls"][1]["arguments"], blocks)
     requirements = TypeAdapter(list[EvidenceRequirement]).validate_python(
@@ -12152,10 +11563,6 @@ _G7_WHOLE_ANSWER = json.loads((_G7_SHARE_CASE / "27a1bf31adac9590.json").read_te
 def test_a_recorded_g7_share_divides_by_the_whole_its_part_compiles_to(
     build: Callable[..., CompileResult],
 ) -> None:
-    # G7 aid to Africa as a share of all G7 aid, the eval task's reference plan, on
-    # the blocks Search answered it with. The whole Search derived binds the G7 on
-    # `origin` and the developing-countries total on `destination`. The recorded
-    # blocks are read as a converted conversation holds them.
     blocks = _spec_blocks(_G7_SHARE_RECORDING["searches"]) | _spec_blocks(_G7_WHOLE_ANSWER)
     payload = _converted_ids(_G7_SHARE_TASK["reference_payload"], blocks)
     requirements = TypeAdapter(list[EvidenceRequirement]).validate_python(
@@ -12186,8 +11593,6 @@ def test_a_recorded_g7_share_divides_by_the_whole_its_part_compiles_to(
     assert result.workflow.source_of(step_of["g7_total_aid"].id).spec_id == pins["g7_total_aid"]
 
 
-# --- An ask by country ------------------------------------------------------------------
-
 _REGIONS = {"Africa": "africa", "Asia": "asia"}
 _TWO_REGIONS = [Entity(name=name) for name in _REGIONS]
 
@@ -12202,8 +11607,6 @@ def _by_country(
     open_on: str | None = None,
     breakdown: Breakdown | None = None,
 ) -> tuple[DatasetRequirement, SelectedSource]:
-    """A read of `names` and `across`, unpinned, and a source resolving `names` on `on`
-    and leaving `open_on`, or `on` where nobody is named, open."""
     refs = _EAST_AFRICA | _REGIONS
     axis = open_on or (None if names else on)
     read = requirement(
@@ -12233,7 +11636,6 @@ def _answered_by(
     declined: Sequence[Decline] = (),
     decisions: Sequence[Decision] = (),
 ) -> Plan:
-    """A plan whose one ask breaks down by `by`, or states no breakdown, answered by `outputs`."""
     return Plan(
         question="How much aid is there by country?",
         answer_mode=AnswerMode.SERIES,
@@ -12343,8 +11745,9 @@ def test_sectors_beside_donors_answer_no_ask_by_country(
     requirement: RequirementFactory,
     source: SourceFactory,
 ) -> None:
-    """A classification's codes are no party. The source binds no sector either, which
-    is its own issue."""
+    """A classification's codes are no party. The source binds no sector either, which is its second
+    issue.
+    """
     by_sector = Breakdown(dimension=BreakdownDimension.SECTOR, level=0)
     aid, found = _by_country(
         requirement, source, on="origin", across=["country"], breakdown=by_sector
@@ -12384,8 +11787,6 @@ def test_an_ask_by_country_reads_both_sides_of_a_pair(
     right: str,
     refused: bool,
 ) -> None:
-    """Two reads across `country`, each open on its own column, paired country by country,
-    and the pair ranked."""
     aid, found = _by_country(requirement, source, on=left, across=["country"])
     other, places = _by_country(requirement, source, on=right, across=["country"])
     discovered = {
@@ -12482,7 +11883,6 @@ def test_an_ask_by_country_may_divide_by_one_of_the_donors_a_read_names(
     source: SourceFactory,
     filtered: bool,
 ) -> None:
-    """Each recipient's aid as a share of one donor's, from a read naming two."""
     aid, found = _by_country(requirement, source, on="destination", across=["country"])
     donors = [Entity(name=name, role="donor") for name in ("Kenya", "Uganda")]
     whole, givers = _by_country(requirement, source, on="origin", names=donors)
@@ -12549,7 +11949,6 @@ def test_an_ask_by_country_needs_one_output_that_lists_countries(
     declined: bool,
     refused: bool,
 ) -> None:
-    """The first output lists donors, the second the parties on `second_on`."""
     aid, found = _by_country(requirement, source, on="origin", across=["country"])
     other, places = _by_country(requirement, source, on=second_on, across=["country"])
     decline = Decline(ask="aid by country", code=UnsupportedOperation.BREAKDOWN_NOT_KEPT, ask_ref=0)

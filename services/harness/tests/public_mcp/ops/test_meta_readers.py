@@ -1,12 +1,4 @@
-"""Each harness reader of a presentation-mcp reply reads `_meta` or `structuredContent`,
-never the model's text (`harness.public_mcp.tools.chart.revise`,
-`harness.public_mcp.tools.chart.run`, `harness.public_mcp.tools.steps.macros`,
-`harness.public_mcp.ops.executor`).
-
-Each reply is the one presentation-mcp's own tool code builds, and each reader must
-return what it returns with every text block replaced by `"x"`. A step line's caveats
-are read the same way (`tests/public_mcp/tools/test_steps.py`).
-"""
+"""Each harness reader of a presentation-mcp reply returns the same with its text blocks replaced."""
 
 from __future__ import annotations
 
@@ -42,7 +34,6 @@ _VIEW = {
 
 
 async def _written() -> ToolResult:
-    """write_component's create, as presentation-mcp answers an MCP Apps host."""
     reply = WriteReply(
         component_id=_COMPONENT,
         revision=1,
@@ -60,15 +51,12 @@ async def _frame_described() -> ToolResult:
 
 
 async def _refused_as_a_view() -> ToolResult:
-    """write_component's refusal, as presentation-mcp answers an MCP Apps host: a notice
-    view in `_meta`."""
     refusal = Refusal(error="write_refused", retry=RetryMode.DO_NOT_RETRY, detail="No.")
     view = notice_view("The request was refused.", base_url="https://example.org")
     return presentation_tools._refusal_result(refusal, tool="write_component", view=view)
 
 
 def _with_text_x(result: ToolResult) -> ToolResult:
-    """`result` with every text block's text replaced by `"x"`."""
     content = [
         TextContent(type="text", text="x") if isinstance(block, TextContent) else block
         for block in result.content

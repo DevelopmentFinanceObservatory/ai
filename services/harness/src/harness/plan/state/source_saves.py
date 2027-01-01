@@ -18,18 +18,11 @@ from harness.plan.state.standing import (
 
 
 def save_read_sources(state: SessionState, blocks: Mapping[str, Mapping[str, Any]]) -> None:
-    """Hold `blocks`, by spec_id, the blocks a scope read or the price gate answered
-    with no words of its own, beside the found sources' blocks already held
-    (`save_found_sources`).
+    """Save the blocks a scope read or the price gate answered with no words of its own.
 
-    Each block carries the rows (`_bound_refs`) of the block on record it was read
-    from. Rows no discovery search recorded are marked (`READ_ROWS_BLOCK_KEY`):
-    those of a block the planner was shown, a compile or this turn's search, and
-    any other than those of the unmarked found block held for the spec_id. A block
-    that carries the marker keeps it. A block holding the rows of a found block a
-    search stamped (`FOUND_BY_BLOCK_KEY`), or of one stored before blocks were
-    marked, holds a search's rows and is written unmarked, so a later search
-    replaces them (`save_searched_sources`).
+    Each has the rows (`_bound_refs`) of the block it was read from. Rows no discovery search
+    recorded are marked `READ_ROWS_BLOCK_KEY`, so a later search keeps them. A search's rows are
+    saved unmarked, so a later search replaces them.
     """
     found = FOUND_SOURCES_SLOT.read(state)
     shown = PIN_SOURCES_SLOT.read(state)
@@ -55,17 +48,11 @@ def save_read_sources(state: SessionState, blocks: Mapping[str, Mapping[str, Any
 def save_searched_sources(
     state: SessionState, blocks: Mapping[str, Mapping[str, Any]], *, revision: str
 ) -> None:
-    """Hold `blocks`, by spec_id, the blocks a discovery search for the draft
-    `revision` found, beside the found sources' blocks already held (`with_blocks`).
+    """Save the blocks a discovery search for the draft `revision` found, stamped with it.
 
-    Each is stamped with `revision` (`FOUND_BY_BLOCK_KEY`). A held block whose
-    rows no discovery search recorded (`READ_ROWS_BLOCK_KEY`) keeps them, its
-    source mentions and its marker: no record holds them, and whether a sibling
-    search for the draft is on record yet would otherwise decide which rows it
-    holds. Every other held block is replaced, a search's or one stored before
-    blocks were marked: its rows are a search's, which the discovery log holds
-    (`harness.pipeline.translation.discovery.log.DiscoveryLog`), and admission reads the block's
-    rows for the words the user last used.
+    A saved block marked `READ_ROWS_BLOCK_KEY` keeps its rows, source mentions and marker, since no
+    other record has them, and the result would otherwise depend on whether a sibling search is on
+    record yet. Every other is replaced: the discovery log has a search's rows.
     """
     held = FOUND_SOURCES_SLOT.read(state)
     written: dict[str, Mapping[str, Any]] = {}

@@ -1,8 +1,6 @@
-"""The public parent at `/mcp/`: the tools it lists, its token bound, and the
-admission costs its tools declare.
+"""The tools `/mcp/` lists, its token bound and its tools' admission costs.
 
-Every test runs presentation-mcp against the recorded release, in place of apis, so
-the children's tools mount at their deployed size.
+presentation-mcp runs against the recorded release, so its tools mount at their deployed size.
 """
 
 from __future__ import annotations
@@ -78,7 +76,6 @@ _clean_env = clean_env(("DATABASE_URL", "PORT"))
 
 
 async def _surface(client: Client, *, mode: str) -> dict[str, Any]:
-    """The instructions and `tools/list` `client` reads, as JSON."""
     listed = await client.list_tools_mcp()
     if mode == "legacy":
         instructions = client.instructions
@@ -91,7 +88,6 @@ async def _surface(client: Client, *, mode: str) -> dict[str, Any]:
 
 
 def _without_descriptions(node: Any) -> Any:
-    """`node` with every description left out, an argument value's included."""
     if isinstance(node, list):
         return [_without_descriptions(item) for item in node]
     if not isinstance(node, dict):
@@ -104,7 +100,6 @@ def _without_descriptions(node: Any) -> Any:
 
 
 def _listed_field(schema: dict[str, Any], path: str) -> dict[str, Any]:
-    """The property a `PublicShape.fields` path names in `schema`."""
     node = schema
     for name in path.split("."):
         node = node.get("items", node)["properties"][name]
@@ -112,7 +107,6 @@ def _listed_field(schema: dict[str, Any], path: str) -> dict[str, Any]:
 
 
 def _descriptions(node: Any) -> list[str]:
-    """Every description in `node`, a listed tool, its own included."""
     if isinstance(node, list):
         return [text for item in node for text in _descriptions(item)]
     if not isinstance(node, dict):
@@ -127,7 +121,6 @@ def _descriptions(node: Any) -> list[str]:
 
 
 async def _declared_by_children() -> dict[str, dict[str, Any]]:
-    """Each child tool as `public_tool` declares it, as JSON, by name."""
     declared: dict[str, dict[str, Any]] = {}
     for child in (data_mcp, analysis_mcp, presentation_mcp):
         for tool in await child.list_tools(run_middleware=False):
@@ -161,9 +154,8 @@ async def test_mcp_lists_its_seven_tools_and_serves_no_other(
 
     listed = [tool["name"] for tool in surface["tools"]]
     assert sorted(listed) == sorted(PUBLIC_TOOLS)
-    # Each child tool is listed under its own name, title, annotations and arguments,
-    # with shorter descriptions, but a renamed one, listed under its own name and title
-    # with its child's hints and arguments.
+    # A renamed tool is listed under its public name and title, with its child's hints and
+    # arguments.
     passed = [tool for tool in surface["tools"] if tool["name"] in PASSTHROUGH_TOOLS]
     assert sorted(tool["name"] for tool in passed) == sorted(PASSTHROUGH_TOOLS)
     assert "get_skill" not in listed
@@ -178,9 +170,9 @@ async def test_mcp_lists_its_seven_tools_and_serves_no_other(
         assert _without_descriptions(tool["inputSchema"]) == _without_descriptions(
             child["inputSchema"]
         )
-        # A public shape's one-paragraph `summary` lists unchanged, as `search`'s does.
+        # A public shape's one-paragraph `summary` lists unchanged.
         assert len(tool["description"]) <= len(child["description"]), tool["name"]
-        # A schema whose field descriptions are each one sentence already lists unchanged.
+        # Field descriptions of one sentence list unchanged.
         assert len(json.dumps(tool["inputSchema"])) <= len(json.dumps(child["inputSchema"]))
     # A field the child's public shape describes is listed with that text whole.
     for tool in passed:
@@ -203,9 +195,8 @@ async def test_mcp_lists_its_seven_tools_and_serves_no_other(
     }
 
 
-# The `/mcp/` surface a client reads before its first call, in o200k tokens, as a
-# 2025-11-25 client receives it: the compact JSON of the whole `tools/list`, titles and
-# annotations included, and the server instructions, each with its own bound.
+# In o200k tokens: the compact JSON of the whole `tools/list` as a 2025-11-25 client receives it.
+# The server instructions have a separate bound.
 TOOLS_TOKEN_BOUND = 4_200
 INSTRUCTIONS_TOKEN_BOUND = 250
 
@@ -232,8 +223,7 @@ async def test_the_served_surface_stays_within_its_token_bound(
     assert counted["instructions"] <= INSTRUCTIONS_TOKEN_BOUND, counted
 
 
-# Route 4's answer for a measure it could not resolve, one of the generated `/v2`
-# answers data-mcp's tests hold.
+# Generated: route 4's answer for a measure it could not resolve.
 _NO_MATCH = json.loads(
     (
         Path(__file__).parents[4]
@@ -245,8 +235,7 @@ _NO_MATCH = json.loads(
 
 @dataclasses.dataclass
 class _Stored:
-    """A dataset whose stored version `get_data` reads through `/mcp`, and the dfo-apis
-    paths the calls read."""
+    """The stored version, and the dfo-apis paths the calls read."""
 
     spec_id: str
     versions: str
@@ -260,7 +249,6 @@ _SIGNED_URLS = {
 
 
 def _canonical(kinds_frame: bytes) -> bytes:
-    """The canonical frame of `kinds_frame`'s rows: the file a stored version holds."""
     parsed = frame_from_parquet_bytes(kinds_frame)
     rows = [
         {
@@ -284,13 +272,10 @@ async def _stored_app(
     running_lifespan: Callable[..., Any],
     pg_database_url: str,
 ) -> AsyncIterator[tuple[Any, _Stored]]:
-    """The harness app with dfo-apis answering search with `_NO_MATCH` and holding one
-    stored version of a dataset, whose Parquet file the rows route redirects to, under
-    a running lifespan."""
+    """Search answers `_NO_MATCH`, and the rows route redirects to the stored Parquet file."""
     manifest, kinds_frame = every_party_mint()
     frame = _canonical(kinds_frame)
-    # Keep the canonical row order and the recorded party classifications. The
-    # fixture has no place types, so both type columns contain empty cells.
+    # The fixture has no place types, so both type columns are empty.
     parsed = frame_from_parquet_bytes(kinds_frame)
     text = io.StringIO()
     writer = csv.writer(text)
@@ -390,9 +375,7 @@ async def test_a_search_and_a_get_data_run_through_mcp(
     mounted_mcp_transport: Callable[..., StreamableHttpTransport],
     pg_database_url: str,
 ) -> None:
-    """`search`'s answer to a part it could not match points at `describe`.
-    `get_data` reads the dataset's stored version, and its line offers the moves the
-    frame's rows allow."""
+    """The unmatched part points at `describe`, and the dataset's line offers its moves."""
     async with (
         _stored_app(monkeypatch, running_lifespan, pg_database_url) as (app, stored),
         Client(mounted_mcp_transport(app, COMBINED, token=TOKEN)) as client,
@@ -404,21 +387,18 @@ async def test_a_search_and_a_get_data_run_through_mcp(
 
     assert stored.requested[:2] == ["/v2/search/resolve", stored.versions]
     assert searched.content[0].text.startswith("Could not match ")
-    # `/mcp` lists no `sources` tool: its digest points at `describe`.
+    # `/mcp` lists no `sources` tool.
     assert searched.content[0].text.endswith(PUBLIC_SOURCES_POINTER)
     assert fetched.is_error is False
     assert stored.spec_id in fetched.content[0].text
-    # Each answer is the digest, with no structured content.
     assert (searched.structured_content, fetched.structured_content) == (None, None)
-    # The line offers the moves the frame's rows allow, as `run_steps` operations, and the
-    # moves are not passed on.
+    # The moves themselves are not passed on.
     assert fetched.content[0].text.rpartition("\n\n")[2] == "Next: filter, chart"
     assert MOVES_META_KEY not in (fetched.meta or {})
 
 
 _FRAME_IN_TEXT = re.compile(r"spec_id=(spec_[0-9a-f]{32}), content_version=(cv_[0-9a-f]{32})")
-# The words naming a component in a reply, as `component_pin` writes them, with the id
-# captured.
+# As `component_pin` writes them, with the id captured.
 _COMPONENT_IN_TEXT = re.compile(
     re.escape(component_pin(component_id="CMP", revision=987))
     .replace("CMP", r"((?:cmp|comp)_[A-Za-z0-9_-]+)")
@@ -427,8 +407,7 @@ _COMPONENT_IN_TEXT = re.compile(
 
 
 class _HoldingPlatform(StubPlatform):
-    """`StubPlatform` that also describes any frame as one series over 2015-2022 and
-    holds the chart it creates, so `describe` reads it back."""
+    """Describes any frame as one series over 2015-2022, and keeps the chart `describe` reads back."""
 
     intent: dict[str, Any] | None = None
 
@@ -478,11 +457,7 @@ async def test_a_text_only_client_reads_a_charts_lead_summary_and_source_from_te
     mounted_mcp_transport: Callable[..., StreamableHttpTransport],
     pg_database_url: str,
 ) -> None:
-    """A 2025-11-25 client that reads no structured content searches, fetches and charts
-    the frame, and the chart's text alone holds what it needs: a lead naming the
-    component as `component_pin` writes it, a summary line per drawn series, and the
-    source, with no `structuredContent`. `describe` on the pinned id names the same
-    component and returns the same summary and source."""
+    """A 2025-11-25 client reads no structured content."""
     monkeypatch.setattr(server, "PlatformAssembler", _HoldingPlatform)
     async with (
         _stored_app(monkeypatch, running_lifespan, pg_database_url) as (app, stored),
@@ -507,8 +482,7 @@ async def test_a_text_only_client_reads_a_charts_lead_summary_and_source_from_te
     assert _COMPONENT_IN_TEXT.findall(lead) == [component]
     instruction, *summary = summary
     assert instruction == "To change this chart, call chart again: it draws a new one."
-    # One summary line per drawn series, each with its endpoints and extremes, then at
-    # most one line naming the unit the figures leave out ("Values are in ...").
+    # One line per drawn series, then at most one naming the unit the figures leave out.
     series = [line for line in summary if not line.startswith("Values are in ")]
     assert series, drawn
     assert len(summary) - len(series) <= 1, summary
@@ -518,7 +492,6 @@ async def test_a_text_only_client_reads_a_charts_lead_summary_and_source_from_te
     assert source.startswith("Source: "), source
     assert described.is_error is False, read
     assert _COMPONENT_IN_TEXT.findall(read) == [component]
-    # describe reads back what the chart drew, under its own lead.
     assert read.splitlines()[1:] == [*summary, source]
 
 
@@ -527,15 +500,13 @@ def _texts(result: Any) -> str:
 
 
 async def _carried(carried: FrameMoves) -> Sequence[Move]:
-    """The moves a result carries, offered as the child names them."""
     return carried.offered()
 
 
 def _costed_parent(
     limits: PublicLimits, cost: AdmissionCost
 ) -> tuple[Any, list[str], dict[str, asyncio.Event]]:
-    """A public parent over a probe whose `hold` waits for its key's event and whose
-    `heavy` costs `cost`."""
+    """`hold` waits for its key's event, and `heavy` costs `cost`."""
     probe = FastMCP(name="probe")
     started: list[str] = []
     releases = {"unit": asyncio.Event()}
@@ -569,8 +540,6 @@ async def test_a_call_holds_the_slots_its_cost_names_or_none(
     running_lifespan: Callable[..., Any],
     mounted_mcp_transport: Callable[..., StreamableHttpTransport],
 ) -> None:
-    """With two slots, a call costing two refuses while a unit call runs, and runs
-    once it ends."""
     limits = PublicLimits.from_settings(Settings(mcp_api_token=TOKEN, combined_mcp_max_in_flight=2))
     app, started, releases = _costed_parent(limits, AdmissionCost(slots=2))
 
@@ -597,8 +566,7 @@ async def test_a_call_draws_the_tokens_its_cost_names_or_none(
     running_lifespan: Callable[..., Any],
     mounted_mcp_transport: Callable[..., StreamableHttpTransport],
 ) -> None:
-    """From a bucket of three, after one unit call, a call costing three is refused and
-    draws nothing, so two more unit calls still run."""
+    """A refused call draws nothing from the bucket of three."""
     limits = PublicLimits.from_settings(
         Settings(mcp_api_token=TOKEN, combined_mcp_requests_per_s=0.001, combined_mcp_burst=3)
     )
@@ -658,9 +626,7 @@ def test_an_admission_cost_takes_at_least_one_of_each() -> None:
 
 @pytest.mark.parametrize("limit_s", [EXTERNAL_CALL_LIMIT_S, 30.0, 17.0, 2.5])
 def test_a_call_budget_never_outlasts_the_servers_call_limit(limit_s: float) -> None:
-    """The budget a call runs under ends before the limit that cancels the call, however
-    short the limit, and shares its time out so that pre-mint work leaves the post-mint
-    share."""
+    """Pre-mint work must leave the post-mint share of the time."""
     budget = ExternalCallBudget(deadline_s=external_deadline_s(limit_s))._budget
 
     assert budget.deadline_s is not None
@@ -671,6 +637,6 @@ def test_a_call_budget_never_outlasts_the_servers_call_limit(limit_s: float) -> 
 
 @pytest.mark.parametrize("limit_s", [0.0, -1.0])
 def test_a_server_with_no_call_limit_to_budget_is_refused_when_it_is_built(limit_s: float) -> None:
-    """No budget fits a limit that is not positive, so building the server raises."""
+    """No budget fits a limit that is not positive."""
     with pytest.raises(ValueError):
         build_combined_mcp(settings=Settings(), call_limit_s=limit_s)

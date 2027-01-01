@@ -32,15 +32,14 @@ from ..support.db.adk_tables import (
 
 
 def _kept(cid: str, *, updated: str = UPDATED) -> str:
-    """The ledger row of a session whose tables' copy the operator kept."""
     return (
         "INSERT INTO adk_ledger_imports (principal, conversation_id, source_updated_at, "
         f"diverged, kept_tables) VALUES ('p', '{cid}', '{updated}', true, true)"
     )
 
 
-# A first-sight conflict: the tables held the conversation, so nothing was
-# copied and both digests are NULL.
+# A first-sight conflict: the tables had the conversation, so nothing was copied and both digests
+# are NULL.
 _PLACEHOLDER = (
     "INSERT INTO adk_ledger_imports (principal, conversation_id, source_updated_at, diverged) "
     f"VALUES ('p', 'c1', '{UPDATED}', true)"
@@ -48,7 +47,6 @@ _PLACEHOLDER = (
 
 
 async def _stays_and_renames(engine: AsyncEngine, *, stays: set[str]) -> None:
-    """Every archived table not in `stays` is renamed, and no table is lost."""
     tables = await table_names(engine)
     renamed = ARCHIVED - stays
     assert {f"adk_archive_{name}" for name in renamed} <= tables
@@ -92,7 +90,6 @@ async def test_a_fresh_database_renames_only_the_empty_import_ledger(
 async def test_adks_v0_layout_without_internal_metadata_is_renamed(
     pg_empty_engine: AsyncEngine, tmp_path: Path
 ) -> None:
-    """v0's `events` has `author` and the other event columns, not `event_data`."""
     await migrate_through_0004(pg_empty_engine, tmp_path)
     await execute(
         pg_empty_engine,
@@ -128,8 +125,6 @@ async def test_a_foreign_events_table_beside_no_adk_tables_stays_and_the_ledger_
 async def _runtime_user(
     engine: AsyncEngine, *, owns: tuple[str, ...]
 ) -> AsyncIterator[AsyncEngine]:
-    """An engine connected as a role holding only `USAGE, CREATE` on the test
-    schema and owning `owns`, as the deployed runtime user does."""
     async with engine.connect() as conn:
         schema = (await conn.execute(text("SELECT current_schema()"))).scalar()
     role = f"{schema}_runtime"
@@ -146,8 +141,8 @@ async def _runtime_user(
         yield runtime
     finally:
         await runtime.dispose()
-        # Tables of the schema reference the ones the role owns, so ownership goes back
-        # before its grants are dropped.
+        # Tables of the schema reference the role's, so ownership goes back before its grants are
+        # dropped.
         await execute(
             engine,
             f"REASSIGN OWNED BY {role} TO CURRENT_USER",
@@ -159,13 +154,11 @@ async def _runtime_user(
 async def test_a_role_holding_only_usage_and_create_on_its_schema_runs_the_migration(
     pg_empty_engine: AsyncEngine, tmp_path: Path
 ) -> None:
-    """A rename needs ownership and `CREATE` on the schema, where `CREATE SCHEMA`
-    would need more."""
+    """A rename needs ownership and `CREATE` on the schema, where `CREATE SCHEMA` would need more."""
     await migrate_through_0004(pg_empty_engine, tmp_path)
     await execute(pg_empty_engine, *ADK_V1_DDL, *ADK_ROWS)
 
-    # The runtime user applied 0001 to 0004, so it owns the lineage tables 0006 alters
-    # and the tables 0008 alters or puts triggers on; DFA02 reads `conversations`.
+    # The runtime user applied 0001 to 0004, so it owns the tables 0006 and 0008 alter.
     owns = (
         *ARCHIVED,
         "harness_schema_migrations",
@@ -320,8 +313,7 @@ async def test_the_dfa02_message_names_the_first_ten_and_the_commands_that_clear
 async def test_one_run_from_no_harness_migration_refuses_unimported_ledger_sessions(
     pg_empty_engine: AsyncEngine,
 ) -> None:
-    """0001 to 0005 apply in one run, so 0002's empty ledger clears nothing and
-    0003's gate refuses before 0005 runs."""
+    """0002's ledger is empty, so 0003's gate refuses before 0005 runs."""
     await execute(pg_empty_engine, *ADK_V1_DDL, session("c1"))
 
     with pytest.raises(asyncpg.PostgresError) as refusal:
@@ -359,7 +351,6 @@ async def test_indexes_and_owned_sequences_are_renamed_so_adk_can_create_fresh_t
         "adk_archive_adk_internal_metadata_n_seq",
     } <= relations
     assert not {"idx_events_app_user_session_ts_id", "sessions_pkey"} & relations
-    # `prepare_tables` creates the tables and the index again.
     await execute(pg_empty_engine, *ADK_V1_DDL[1:4])
 
 
@@ -375,8 +366,7 @@ async def test_indexes_and_owned_sequences_are_renamed_so_adk_can_create_fresh_t
         ),
         # 52 bytes, which `adk_archive_` would take past 63.
         (f"CREATE INDEX {'i' * 52} ON events (invocation_id)", False),
-        # A schema ahead of ADK's on `search_path`, where `adk_archive_sessions`
-        # would hide the archive from `adk_archive`'s `drop-archive` and `restore`.
+        # In a schema ahead of ADK's on `search_path`, this table would hide the archive.
         ("CREATE TABLE {shadow}.adk_archive_sessions (x int)", True),
     ],
 )
@@ -402,8 +392,8 @@ async def test_a_name_already_taken_or_too_long_refuses_and_renames_nothing(
         else pg_empty_engine
     )
     try:
-        # A schema first on `search_path` takes the bookkeeping table too, so
-        # the shadowed run applies 0001 to 0005 there.
+        # A schema first on `search_path` takes the bookkeeping table too, so the shadowed run
+        # applies 0001 to 0005 there.
         await _refused(engine, "DFA04", schema=schema)
     finally:
         if shadow:
@@ -417,11 +407,9 @@ async def _refused(
     *,
     schema: str | None = None,
 ) -> str:
-    """0005 raises `sqlstate` and renames nothing in `schema`, the engine's
-    current schema by default. Returns the error's message."""
     before = await table_names(engine, schema)
     with pytest.MonkeyPatch.context() as patch, pytest.raises(asyncpg.PostgresError) as refusal:
-        # The message as the SQL writes it, before `withhold_text` takes the ids out of it.
+        # The message before `withhold_text` takes the ids out of it.
         patch.setattr(errors, "withhold_text", lambda _exc: None)
         await apply_pending(engine)
     assert refusal.value.sqlstate == sqlstate
@@ -432,8 +420,9 @@ async def _refused(
 async def test_a_schema_the_current_user_cannot_create_in_refuses_at_once(
     pg_empty_engine: AsyncEngine, tmp_path: Path
 ) -> None:
-    """ADK's tables sit in a schema of their own where the runtime user owns
-    them and holds `USAGE` only, so `RENAME` would fail with 42501."""
+    """The role owns ADK's tables but has `USAGE` only on their schema, so `RENAME` would fail with
+    42501.
+    """
     await migrate_through_0004(pg_empty_engine, tmp_path)
     async with pg_empty_engine.connect() as conn:
         schema = (await conn.execute(text("SELECT current_schema()"))).scalar()

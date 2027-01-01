@@ -18,8 +18,6 @@ logger = logging.getLogger("harness.studio")
 
 
 def build_erase(studio: StudioRunner, *, settings: Settings) -> FunctionType:
-    """The `POST /api/studio/erase` handler, bound to `studio` and `settings`."""
-
     async def erase(
         body: EraseRequest, authorization: str | None = Header(default=None)
     ) -> EraseResult:
@@ -29,8 +27,8 @@ def build_erase(studio: StudioRunner, *, settings: Settings) -> FunctionType:
         principal = principal_for(authorization, settings=settings)
         if settings.studio_api_token is None:
             raise HTTPException(status_code=403, detail="set STUDIO_API_TOKEN to erase")
-        # `adk_archive restore` puts ADK's copy back under names `erase_rows` leaves alone,
-        # and an import can bring the conversation back from it.
+        # `adk_archive restore` puts ADK's copy back under names `erase_rows` leaves alone, and an
+        # import can bring the conversation back from it.
         if await live_adk_tables(studio.store.engine):
             raise HTTPException(status_code=503, detail="ADK's tables are restored")
         found: dict[Erasure, list[str]] = {outcome: [] for outcome in Erasure}

@@ -1,4 +1,4 @@
-"""No database error holds a stored value once it leaves the database layer."""
+"""No database error has a stored value once it leaves the database layer."""
 
 from __future__ import annotations
 
@@ -30,7 +30,6 @@ type Fail = Callable[[AsyncEngine], Awaitable[Any]]
 
 @pytest.fixture
 async def engine(pg_empty_engine: AsyncEngine) -> AsyncIterator[AsyncEngine]:
-    """An engine as `harness.db.engine` builds each, on a table that holds `MARKER`."""
     async with pg_empty_engine.begin() as conn:
         schema = (await conn.execute(text("SELECT current_schema()"))).scalar()
         await conn.execute(text("CREATE TABLE kept (id int PRIMARY KEY, note text)"))

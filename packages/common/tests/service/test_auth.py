@@ -1,10 +1,3 @@
-"""`common.service.auth`: policy resolution, `apply_gate`, and `BearerTokenVerifier`.
-
-The root `conftest.py`'s `_reset_mcp_auth_gate` fixture clears the
-process-wide policy after every test in the workspace. Nothing here needs
-to reset it itself.
-"""
-
 from __future__ import annotations
 
 from types import SimpleNamespace
@@ -21,9 +14,7 @@ def test_bearer_token_is_none_before_anything_resolves() -> None:
 
 
 async def test_verify_token_rejects_everything_before_apply_gate_runs() -> None:
-    """The fail-closed default. A `FastMCP(auth=BearerTokenVerifier())` built
-    at import time, with no `apply_gate` call yet, locks its server rather
-    than leaving it open."""
+    """The default fails closed: a server built with no `apply_gate` call yet is locked."""
     verifier = BearerTokenVerifier()
 
     assert await verifier.verify_token("anything") is None
@@ -38,9 +29,7 @@ async def test_apply_gate_with_a_configured_token_accepts_exactly_that_token() -
     verifier = BearerTokenVerifier()
     assert await verifier.verify_token("s3cret") is not None
     assert await verifier.verify_token("wrong") is None
-    # The enabled path always installs a fresh verifier, rather than trusting
-    # whatever `.auth` already carries, so a prior disabled call on the same
-    # object (tests do this via `reset()`) can't leave it permanently open.
+    # A prior disabled call on the same object must not leave it open.
     assert isinstance(mcp.auth, BearerTokenVerifier)
 
 
@@ -65,9 +54,6 @@ def test_apply_gate_disabled_clears_auth_and_bearer_token() -> None:
 
 
 def test_apply_gate_first_call_wins() -> None:
-    """Every server's own `apply_gate` call resolves the same process-wide
-    policy. Only the first one actually decides it (mirrors
-    `common.materialisation.stores.factory.install_store_if_unset`)."""
     first = SimpleNamespace(auth="unused")
     second = SimpleNamespace(auth="unused")
 
@@ -127,11 +113,8 @@ def test_apply_gate_does_not_warn_unless_a_cloud_run_instance_has_no_token(
 
 
 async def test_apply_gate_restores_the_gate_after_a_disabled_reset_re_enabled_cycle() -> None:
-    """Drives the real disable -> reset -> re-enable sequence against a real
-    `FastMCP` object and its ASGI app, not the `SimpleNamespace` stand-ins the
-    rest of this file uses. A stand-in can't observe `RequireAuthMiddleware`,
-    which is exactly why a disabled `apply_gate` call leaving a later,
-    enabled call's server open went uncaught.
+    """A stand-in cannot show `RequireAuthMiddleware`, whose absence would leave a later, enabled
+    server open.
     """
     mcp = FastMCP("gate-restore-test", auth=BearerTokenVerifier())
     apply_gate(mcp, token=None, disabled=True)
@@ -156,11 +139,8 @@ async def test_apply_gate_restores_the_gate_after_a_disabled_reset_re_enabled_cy
             transport=httpx2.ASGITransport(app=app), base_url="http://testserver"
         ) as client,
     ):
-        # No `Authorization` header: this is the request a caller with no
-        # token sends. `Accept` has to name both, or fastmcp's streamable-http
-        # transport 406s before `RequireAuthMiddleware` gets a say -- a
-        # content-negotiation failure this test must not mistake for the
-        # auth rejection it's actually checking.
+        # `Accept` has to name both types, or fastmcp's transport answers 406 before
+        # `RequireAuthMiddleware` runs.
         response = await client.post(
             "/mcp",
             json=initialize_request,

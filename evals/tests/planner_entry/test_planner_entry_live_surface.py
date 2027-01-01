@@ -1,7 +1,3 @@
-"""The planner-entry live surface (`evals/src/evals/planner_entry/live_surface.py`) refuses to
-read anything but dev behind a local proxy, and stops a run once dev stopped
-answering. No network."""
-
 from __future__ import annotations
 
 import asyncio
@@ -250,16 +246,13 @@ def test_a_call_after_dev_stopped_answering_raises(fail_during: bool) -> None:
         watchdog.failure = "dev stopped answering"
     with pytest.raises(live.DevApisUnavailableError):
         asyncio.run(call())
-    # A call made after the failure was noticed never goes out.
     assert tools.calls == (1 if fail_during else 0)
 
 
 @pytest.mark.parametrize(
     ("answers", "reads", "failure"),
     [
-        # One slow answer is read again and the watch goes on.
         ([True, False, True, True], 4, None),
-        # Every read of one check fails: dev is down and the watch stops.
         ([True, False, False, False], 4, "dev dfo-apis did not answer 4"),
     ],
     ids=["one-failed-read", "every-read-failed"],
@@ -310,10 +303,9 @@ async def test_the_recording_transport_refuses_legacy_targets(
 
 
 def test_a_dropped_session_leaves_the_store_intact(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Each in-process server ends its lifespan, closing its stores, when its last
-    session closes. `ParentSurface` opens no session of its own, so the surface keeps
-    one session per server open for the whole block. Without them the stores a run reads its
-    frames from would be rebuilt empty mid-run."""
+    """An in-process server closes its stores when its last session closes. Without one session per
+    server kept open, the stores a run reads would be rebuilt empty mid-run.
+    """
     from common.materialisation.stores.holder import get_store as frame_store  # noqa: PLC0415
 
     async def reachable(url: str, **_: Any) -> None:
@@ -326,8 +318,6 @@ def test_a_dropped_session_leaves_the_store_intact(monkeypatch: pytest.MonkeyPat
     async def run() -> bool:
         async with live.open_live_surface(trust_listener=True, interval_s=3600) as surface:
             frames = frame_store()
-            # Arguments the schema refuses: the call reaches the child and calls
-            # nothing on dev.
             await surface.call_tool(op="aggregate", arguments={})
             await surface.tools.aclose()
             await surface.list_tools()
@@ -336,8 +326,6 @@ def test_a_dropped_session_leaves_the_store_intact(monkeypatch: pytest.MonkeyPat
     assert asyncio.run(run())
 
 
-# Lists the live surface's tools, with dev's dfo-apis probe answering, and prints each
-# as `[server, name]`.
 _LIST_TOOLS = """
 import asyncio, json
 from evals.planner_entry import live_surface as live
@@ -355,10 +343,7 @@ print(json.dumps(asyncio.run(listed())))
 
 
 def test_the_surface_lists_its_tools_without_the_presentation_url(tmp_path: Path) -> None:
-    """The surface serves data-mcp and analysis-mcp alone, so a process without
-    presentation-mcp's `PRESENTATION_PUBLIC_URL` lists the same tools as one with it.
-    A fresh interpreter, since this one has long since read presentation-mcp's settings;
-    it takes a few seconds of imports."""
+    """This interpreter has read presentation-mcp's settings, so the check runs a fresh one."""
     env = {key: value for key, value in os.environ.items() if key != "PRESENTATION_PUBLIC_URL"}
     env |= {
         "DFO_APIS_URL": "http://localhost:8083",
@@ -396,9 +381,6 @@ async def _listed() -> list[Any]:
 
 
 class _Surface:
-    """A live surface whose `call_tool` answers `answer`, or raises it when it is an
-    exception."""
-
     def __init__(self, answer: Any) -> None:
         self.answer = answer
         self.misses: list[str] = []

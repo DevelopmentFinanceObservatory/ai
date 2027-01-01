@@ -1,7 +1,5 @@
-"""Version 2 identities in tests come from the dfo-apis contract (`testkit.identity_v2`).
-
-Each contract vector is one the schema admits, a version 1 identity marked version 2 is
-not, and no test source in the repository writes `"identity_version": 2` by hand.
+"""Version 2 identities in tests come from the dfo-apis contract (`testkit.identity_v2`), never
+written by hand.
 """
 
 from __future__ import annotations
@@ -46,8 +44,6 @@ def _is_version_key(node: ast.expr | None) -> bool:
 
 
 def _hand_made(source: str) -> list[int]:
-    """The lines of `source` that state `identity_version` 2 in a dict literal, a
-    subscript assignment, or a `dict(identity_version=2)` call."""
     lines: list[int] = []
     for node in ast.walk(ast.parse(source)):
         if isinstance(node, ast.Dict):
@@ -86,7 +82,6 @@ def test_a_hand_made_version_2_identity_is_found(source: str) -> None:
 
 
 def test_no_test_writes_a_version_2_identity_by_hand() -> None:
-    """Build one with `testkit.identity_v2.vector` or `edited` instead."""
     roots = [*_ROOT.glob("services/*/tests"), *_ROOT.glob("packages/*/tests")]
     files = [path for root in roots for path in root.rglob("*.py")]
     assert files

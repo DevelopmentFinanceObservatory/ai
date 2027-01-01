@@ -1,6 +1,4 @@
-"""Applying a `/v2` answer's ready edit: route 5 stores the dataset, route 4 describes
-it, over route 4 answers dfo-apis' client scenarios record
-(`tests/fixtures/answers_v2`)."""
+"""A `/v2` answer's ready edit: route 5 stores the dataset and route 4 describes it."""
 
 from __future__ import annotations
 
@@ -30,15 +28,13 @@ type Serve = Callable[[Callable[[httpx2.Request], httpx2.Response]], list[httpx2
 
 
 def answer_of(name: str) -> dict[str, Any]:
-    """The route 4 answer the scenario `name` records."""
     return json.loads((_ANSWERS / f"{name}_response_json.json").read_text())
 
 
 def edit_and_describe(
     before: dict[str, Any], after: dict[str, Any], option_id: str
 ) -> tuple[dict[str, Any], Callable[[httpx2.Request], httpx2.Response]]:
-    """The edit `before`'s one part offers for `option_id`, and dfo-apis answering it:
-    route 5 with the dataset `after`'s one part names, route 4 with `after`."""
+    """The edit `before`'s part offers for `option_id`. Routes 5 and 4 answer with `after`."""
     option = part_alternatives(before["parts"][0]).option(option_id)
     assert option is not None and option.edit is not None
 
@@ -52,8 +48,6 @@ def edit_and_describe(
 
 @pytest.fixture
 async def served() -> AsyncIterator[Serve]:
-    """Installs a process dfo-apis client answering by `answer`, and lists its requests."""
-
     def install(answer: Callable[[httpx2.Request], httpx2.Response]) -> list[httpx2.Request]:
         requests: list[httpx2.Request] = []
 

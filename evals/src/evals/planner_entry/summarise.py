@@ -53,22 +53,17 @@ from evals.planner_entry.score_result import Verdict
 BOOTSTRAP_RESAMPLES = 4000
 BOOTSTRAP_SEED = 20261011
 
-# The conditions for adding a refusal-driven extension tier to the planner's declaration.
 TRIGGER_FIRST_PROPOSAL_POINTS = 0.05
 TRIGGER_KIND_PASS_TASKS = 2
 TRIGGER_P90_SECONDS = 10.0
-# A shape-free outcome (`CASE_OUTCOMES`) fires when the arm loses more tasks than it
-# gains by more than this, or the sign test over the tasks that differ favours the
-# baseline below `TRIGGER_CASE_P`. A task passes on more than half its repetitions.
+# An outcome of `CASE_OUTCOMES` fires when the arm's net loss of tasks is above this, or the sign
+# test favours the baseline below `TRIGGER_CASE_P`.
 TRIGGER_CASES_LOST = 5
 TRIGGER_CASE_P = 0.1
-# The turn-budget trigger fires when the arm has more runs closed by the budget than
-# the baseline by more than this.
+# How many more runs closed by the turn budget the arm may have than the baseline.
 TRIGGER_BUDGET_CLOSED_MARGIN = 2
-# These two sit above the spread of a baseline run against itself, which lost a net 3
-# tasks on one outcome and had 1 more run closed by the turn budget.
-
-# Why a run is left out of every figure.
+# Both margins are above the spread of a baseline run against itself: a net 3 tasks lost on one
+# outcome, and 1 more run closed by the turn budget.
 
 
 def read_records(paths: Iterable[Path]) -> list[dict[str, Any]]:
@@ -77,7 +72,6 @@ def read_records(paths: Iterable[Path]) -> list[dict[str, Any]]:
 
 
 def check_schema(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """`records`, refused when any is of another schema than `RECORD_SCHEMA`."""
     if stale := sorted({str(r.get("schema")) for r in records} - {str(RECORD_SCHEMA)}):
         raise ValueError(
             f"records of schema {', '.join(stale)} are not schema {RECORD_SCHEMA}; run them again"
@@ -86,14 +80,10 @@ def check_schema(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 
 def write_records(path: Path, records: Iterable[Mapping[str, Any]]) -> None:
-    """Write `records` to `path` as `read_records` reads them, one JSON object a line."""
     path.write_text(
         "".join(json.dumps(record, ensure_ascii=False) + "\n" for record in records),
         encoding="utf-8",
     )
-
-
-# --- One run, reduced ----------------------------------------------------------------
 
 
 @dataclass(frozen=True)
@@ -101,63 +91,45 @@ class Run:
     arm: str
     task: str
     refusal_task: bool
-    # Whether the accepted plan does with its years what the task's `period_reduction`
-    # says; false when no plan was accepted or its plan fails to validate.
     years_expected: bool
     stop: str
     first_ok: bool
     expected_ending: bool
     kind_pass: bool
     first_code: str | None
-    # The dataset requirements of the first proposal, and those stating a unit: on a
-    # task whose question names none, a unit is one the planner wrote.
+    # On a task whose question names no unit, a unit is one the planner wrote.
     unit_stated: int
     datasets: int
-    # The reads the model's own first call wrote, and those stating a unit: the draft's
-    # reads for a planner whose `plan` call the server lowers, which writes a reading's
-    # unit on its own (`harness.agents.planner.draft.model`), else the first proposal's datasets.
+    # The reads the model's first call wrote. They come from the draft where the server lowers the
+    # `plan` call, since lowering writes a reading's unit itself.
     unit_said: int
     reads_said: int
     calls: int
-    # Whether every model call the run started finished, so its tokens are known.
     usage_known: bool
     input_tokens: int
     cached_tokens: int
     output_tokens: int
     thinking_tokens: int
     wall_s: float
-    # The code of the turn-budget bound that closed one of the run's requests, if one did.
     budget_closed: str | None
-    # The `plan` calls the run made.
     proposals: int
-    # Whether admission refused any of them with `PERIOD_REFUSAL`.
     period_refused: bool
-    # What the accepted plan does with its years; `None` when no plan was accepted or
-    # the record's plan fails to validate.
+    # `None` when no plan was accepted or the record's plan fails to validate.
     period_reduction: PeriodReduction | None
-    # Whether the task marks an ask `across_years`.
     asks_across_years: bool
-    # The amendment kind of the run's task: `new_question` or `plan_change`, `None`
-    # on a first-turn task.
+    # `None` on a first-turn task.
     amendment: str | None = None
-    # On an amendment task that asks a new question, for an arm whose planner names
-    # the message it hands back (`new_question_in` in its record): whether it named
-    # one the task accepts and handed back its words, or, for `none`, handed back
-    # nothing and asked the user for their question; `None` otherwise. Reported
-    # apart from the ending, which a hand-back passes.
+    # On a task asking a new question: whether the planner named a message the task accepts and
+    # handed back its words, or, for `none`, nothing and asked the user. `None` where the planner
+    # names no message. Reported apart from the ending, which any hand-back passes.
     named_right: bool | None = None
     handed_back_right: bool | None = None
-    # Whether an amendment run drafted from the prior plan's card words, the draft
-    # vocabulary not stating its program; `None` where the arm does not record it.
+    # `None` where the arm does not record it.
     replanned: bool | None = None
-    # Whether the run's planner makes `plan` calls, which the plan-field
-    # outcomes are read from.
     plan_shaped: bool = True
-    # Whether the run's output compiled, and whether its result matches the task's
-    # references; `None` where unknown (`entry.EntryRun`, `_result_matched`).
+    # `None` where unknown.
     compiled: bool | None = None
     result_match: bool | None = None
-    # The seconds translation took, `None` where nothing was translated.
     translation_s: float | None = None
 
     @property
@@ -166,13 +138,11 @@ class Run:
 
     @property
     def years_read(self) -> bool:
-        """Whether the run's accepted plan was read for what it does with its years."""
         return self.period_reduction is not None
 
 
 def _plan_kinds(record: Mapping[str, Any]) -> set[str]:
-    """The kinds scored: the accepted plan's, else the last proposal's. A plan call
-    cut off before it answered (`None`) proposed no kinds."""
+    """The accepted plan's, else the last proposal's. A call cut off before it answered has none."""
     if record.get("plan_kinds"):
         return set(record["plan_kinds"])
     proposals = [p for p in record.get("proposals") or () if p is not None]
@@ -180,8 +150,7 @@ def _plan_kinds(record: Mapping[str, Any]) -> set[str]:
 
 
 def _first_reads(record: Mapping[str, Any]) -> list[Mapping[str, Any]] | None:
-    """The reads of the model's first `plan` call (`output.drafts`), `None` for a record
-    holding no draft, whose model wrote its proposal's arguments itself."""
+    """`None` for a record with no draft, whose model wrote its proposal's arguments itself."""
     drafts = (record.get("output") or {}).get("drafts")
     if not drafts:
         return None
@@ -197,8 +166,8 @@ def _first_datasets(record: Mapping[str, Any]) -> list[Mapping[str, Any]]:
     return [r for r in requirements if isinstance(r, dict) and r.get("kind") == "dataset"]
 
 
-# Pydantic's wording for a value the declared schema rules out: a missing or extra field,
-# a wrong type, a tag no kind has. Any other `invalid_plan` is a rule the plan breaks.
+# Pydantic's wording for a value the declared schema rules out. Any other `invalid_plan` is a rule
+# the plan breaks.
 _SHAPE = re.compile(
     r"Field required|Input should|Tuple should|Extra inputs|Input tag|should be a valid|"
     r"String should|List should"
@@ -206,7 +175,6 @@ _SHAPE = re.compile(
 
 
 def refusal_class(proposal: Mapping[str, Any]) -> str:
-    """A refused proposal's code, with `invalid_plan` split into `shape` and `rule`."""
     code = proposal.get("code") or str(proposal.get("outcome"))
     if code != "invalid_plan":
         return code
@@ -218,9 +186,7 @@ def refusal_class(proposal: Mapping[str, Any]) -> str:
 
 
 def _result_matched(record: Mapping[str, Any]) -> bool | None:
-    """Whether a record's `result_match` (`score_result.ResultMatch.record`) passes: a
-    plan that ran and differs, or did not run, fails; a task with no reference that
-    ran says nothing."""
+    """A plan that did not run fails. `None` when no scorer ran or the task has no reference."""
     match = record.get("result_match")
     if match is None or match["verdict"] == Verdict.NO_REFERENCE:
         return None
@@ -249,9 +215,8 @@ def reduce_run(record: Mapping[str, Any], task: Task) -> Run:
         else None
     )
     if amendment is not None:
-        # A new question passes on a hand-back, whichever message it names. A plan
-        # change passes on an accepted plan whose result matches the re-draft's, or,
-        # where no scorer ran, on an accepted plan; a hand-back fails it.
+        # A new question passes on a hand-back, whichever message it names. A plan change passes on
+        # an accepted plan whose result matches the re-draft's, or on any where no scorer ran.
         ending = (
             record["stop_reason"] == "new_question"
             if asks_new
@@ -302,9 +267,6 @@ def reduce_run(record: Mapping[str, Any], task: Task) -> Run:
     )
 
 
-# --- Statistics ----------------------------------------------------------------------
-
-
 def percentile(values: Sequence[float], fraction: float) -> float:
     ordered = sorted(values)
     position = (len(ordered) - 1) * fraction
@@ -313,7 +275,7 @@ def percentile(values: Sequence[float], fraction: float) -> float:
 
 
 def bootstrap(differences: Sequence[float]) -> tuple[float, float]:
-    """95% percentile interval of the mean of `differences`, resampling them."""
+    """95% percentile interval of the mean of `differences`."""
     generator = random.Random(BOOTSTRAP_SEED)
     means = [
         statistics.fmean(generator.choices(differences, k=len(differences)))
@@ -323,7 +285,7 @@ def bootstrap(differences: Sequence[float]) -> tuple[float, float]:
 
 
 def sign_test(better: int, worse: int) -> float:
-    """Two-sided exact binomial p-value for `better` of `better + worse` tasks."""
+    """Two-sided exact binomial p-value."""
     n = better + worse
     if n == 0:
         return 1.0
@@ -373,9 +335,6 @@ def paired(
     )
 
 
-# --- Report --------------------------------------------------------------------------
-
-
 def table(header: Sequence[str], rows: Iterable[Sequence[str]]) -> str:
     lines = ["| " + " | ".join(header) + " |", "| " + " | ".join("---" for _ in header) + " |"]
     lines += ["| " + " | ".join(row) + " |" for row in rows]
@@ -392,8 +351,6 @@ def _fmean(values: Iterable[float]) -> float:
 
 
 def kind_passing_tasks(runs: Sequence[Run], tasks: Collection[str] | None = None) -> int:
-    """The tasks, of `tasks` when given, on which more than half of the runs pass kind
-    selection: two of three repetitions."""
     rates = per_task([r for r in runs if not r.refusal_task], lambda r: float(r.kind_pass))
     return sum(rate > 0.5 for task, rate in rates.items() if tasks is None or task in tasks)
 
@@ -447,9 +404,9 @@ def arm_numbers(runs: Sequence[Run]) -> dict[str, Any]:
 
 
 def rule_tasks(runs: Iterable[Run]) -> set[str]:
-    """The tasks the period rule touched: those with a run in which admission
-    refused a proposal with `PERIOD_REFUSAL`, or accepted a period reduction for asks
-    marked across years."""
+    """Those with a run refused with `PERIOD_REFUSAL`, or with an accepted period reduction for asks
+    marked across years.
+    """
     return {
         run.task
         for run in runs
@@ -458,8 +415,7 @@ def rule_tasks(runs: Iterable[Run]) -> set[str]:
 
 
 def years_numbers(runs: Sequence[Run], touched: Collection[str]) -> dict[str, Any]:
-    """What an arm's plans did with their years. `touched` are the tasks the period rule
-    touched in any arm (`rule_tasks`), so every arm's rounds are over the same tasks."""
+    """`touched` comes from every arm, so each arm's rounds are over the same tasks."""
     runs = [r for r in runs if r.plan_shaped]
     taken = [r for r in runs if r.accepted]
     unmarked = [r for r in taken if r.years_read and not r.asks_across_years]
@@ -565,8 +521,7 @@ def arm_table(
     return table(header, rows)
 
 
-# Each outcome paired against the baseline, and the runs it is known on. The first two
-# are read from `plan` calls, on the tasks scored on them (not refusal tasks).
+# The first two are read from `plan` calls, over tasks that do not expect a refusal.
 OUTCOMES: dict[str, tuple[Callable[[Run], float], Callable[[Run], bool]]] = {
     "First proposal accepted": (
         lambda r: float(r.first_ok),
@@ -576,10 +531,9 @@ OUTCOMES: dict[str, tuple[Callable[[Run], float], Callable[[Run], bool]]] = {
     "Compiled": (lambda r: float(bool(r.compiled)), lambda r: r.compiled is not None),
     "Result match": (lambda r: float(bool(r.result_match)), lambda r: r.result_match is not None),
 }
-# The outcomes that read no plan field, so they compare arms of any output shape;
-# each has a trigger of its own (`case_trigger`).
+# These read no plan field, so they compare arms of any output shape.
 CASE_OUTCOMES = ("Compiled", "Result match")
-# Each cost, and whether it is read only from runs whose every model call finished.
+# The flag marks a cost read only from runs whose every model call finished.
 COSTS: dict[str, tuple[Callable[[Run], float], bool]] = {
     "Generations per entry": (lambda r: float(r.calls), False),
     "Input tokens": (lambda r: float(r.input_tokens), True),
@@ -592,11 +546,7 @@ COSTS: dict[str, tuple[Callable[[Run], float], bool]] = {
 def case_trigger(
     name: str, arm: Sequence[Run], baseline: Sequence[Run]
 ) -> tuple[str, bool, str] | None:
-    """The trigger of the shape-free outcome `name`, over the tasks where both arms
-    know it, or `None` where they share none. A task passes on more than half of its
-    runs; it fires when the arm loses more than `TRIGGER_CASES_LOST` tasks net, or the
-    sign test over the tasks that differ favours the baseline at p below
-    `TRIGGER_CASE_P`."""
+    """Over the tasks where both arms know the outcome, or `None` where they share none."""
     metric, known = OUTCOMES[name]
     ours = per_task([r for r in arm if known(r)], metric)
     theirs = per_task([r for r in baseline if known(r)], metric)
@@ -619,10 +569,9 @@ def triggers(
 ) -> list[tuple[str, bool, str]]:
     """The switch triggers, each with whether it fired and the numbers.
 
-    Kind pass, p90 and runs the turn budget closed are compared over the tasks both
-    arms ran, so a task with no finished run in one arm moves none of them. The budget
-    trigger compares the arms; a run the budget closed in either is reported apart, as
-    an alarm, since a model call that stalls fires it in identical arms.
+    They compare the tasks both arms ran, so a task with no finished run in one arm moves none. A
+    run the budget closed in either arm is reported apart as an alarm, since a model call that
+    stalls fires it in identical arms.
     """
     shared = {r.task for r in arm} & {r.task for r in baseline}
     rows = []
@@ -678,7 +627,6 @@ def triggers(
 
 
 def _closures_text(*numbers: Mapping[str, Any]) -> str:
-    """The bounds that closed runs, with how many each closed, over `numbers`' arms."""
     closures: Counter[str] = Counter()
     for n in numbers:
         closures.update(n["budget_closures"])
@@ -686,10 +634,6 @@ def _closures_text(*numbers: Mapping[str, Any]) -> str:
 
 
 def task_table(by_arm: Mapping[str, Sequence[Run]], tasks: Sequence[Task]) -> str:
-    """Per task: first proposals accepted and kind passes, over its repetitions, and of
-    its accepted plans, those that do with their years what the task expects. An arm
-    whose planner makes no `plan` calls shows its runs that compiled and those
-    whose result matches."""
     arms = list(by_arm)
     header = ["Task", "Kind", *(f"{arm}: first ok, kind pass, years" for arm in arms)]
     rows = []
@@ -721,10 +665,7 @@ def task_table(by_arm: Mapping[str, Sequence[Run]], tasks: Sequence[Task]) -> st
 
 
 def new_question_table(by_arm: Mapping[str, Sequence[Run]]) -> str:
-    """Per arm, over the runs of amendment tasks that ask a new question: those that
-    ended on it, which passes, and, for an arm whose planner names the message it
-    hands back, those that named the message the task expects and those that handed
-    back that message's words; `-` for an arm that names none."""
+    """`-` for an arm whose planner does not name the message it hands back."""
     header = ["Arm", "Runs", "Ended on a new question", "Named the right message", "Handed back"]
     rows = []
     for arm, runs in by_arm.items():
@@ -743,10 +684,6 @@ def new_question_table(by_arm: Mapping[str, Sequence[Run]]) -> str:
 
 
 def plan_change_table(by_arm: Mapping[str, Sequence[Run]]) -> str:
-    """Per arm, over the runs of amendment tasks that change the plan: those handed
-    back as a new question, which fail, those that ended on an accepted plan, those
-    whose result matches the re-draft's of the runs a scorer read, and those that
-    re-planned from the prior plan's card words (`-` for an arm that does not say)."""
     header = ["Arm", "Runs", "Handed back", "Accepted", "Result match", "Re-planned"]
     rows = []
     for arm, runs in by_arm.items():
@@ -767,7 +704,6 @@ def plan_change_table(by_arm: Mapping[str, Sequence[Run]]) -> str:
 
 
 def _left_out_text(left_out: Mapping[str, Mapping[str, Counter[str]]]) -> str:
-    """Which tasks' runs each arm left out, and why, as one sentence."""
     parts = [
         f"{name}, {reason} on {', '.join(f'`{task}`' for task in sorted(tasks))}"
         for name, reasons in left_out.items()

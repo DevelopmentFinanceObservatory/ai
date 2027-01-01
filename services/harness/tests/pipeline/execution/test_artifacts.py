@@ -1,6 +1,3 @@
-"""Tests for `harness.pipeline.execution.artifacts`: reading a frame reference out of a tool
-result."""
-
 from __future__ import annotations
 
 import logging
@@ -37,8 +34,9 @@ def test_a_verbs_pair_is_read_as_a_frame_reference() -> None:
 def test_a_retrievals_frame_reference_is_read_beside_its_version(
     manifest: ManifestFactory,
 ) -> None:
-    """A frame that carries the places' types is held under a `content_version` of its
-    own, so the version's own pair is not the frame's reference."""
+    """A frame that has the places' types is stored under a different `content_version`, so the
+    version's pair is not the frame's reference.
+    """
     typed = {"spec_id": SPEC_KENYA, "content_version": "cv_" + "9" * 32}
 
     result = manifest(frame_ref=typed)
@@ -60,8 +58,7 @@ def test_a_version_result_stating_no_frame_reference_is_refused(
 
 
 def test_a_v1_manifest_is_not_a_version_result() -> None:
-    """A mint manifest names its frame beside its definition and holds no `version`, so
-    no reader takes it for a retrieval."""
+    """A mint manifest has no `version`, so no reader takes it for a retrieval."""
     manifest = {
         "schema_version": 1,
         "definition": {"schema_version": 1, "spec_id": SPEC_KENYA, "identity": {}},
@@ -75,7 +72,6 @@ def test_a_v1_manifest_is_not_a_version_result() -> None:
 
 
 def test_a_recorded_version_result_is_read_as_a_retrieval() -> None:
-    """Every member a reader takes off a retrieval, read from a version dfo-apis served."""
     pair = {"spec_id": RECORDED_VERSION["dataset"]["id"], "content_version": RECORDED_VERSION["id"]}
     result = version_result(
         RECORDED_VERSION,
@@ -146,17 +142,15 @@ def test_declared_shape_reads_a_verb_results_own_wire_fields() -> None:
 
 
 def test_declared_shape_reads_unstated_role_keys_as_unknown() -> None:
-    """A verb result too large to state is cut to its identity and counts and states its
-    role keys as `null`, which reads as unknown, so no step's expected keys are compared
-    against them."""
+    """A verb result too large to state has `null` role keys, so no step's expected keys are
+    compared against them.
+    """
     content = {"rows": 3, "role_keys": None, "stat_var_count": 1}
 
     assert declared_shape(content) == (3, None, 1)
 
 
 def test_declared_shape_reads_no_rows_off_a_version_result() -> None:
-    # `get_data`'s result states its role keys and StatVar count, and its rows only
-    # inside the version's facts.
     result = version_result(RECORDED_VERSION, role_keys=("financingProvider",))
 
     assert declared_shape(result) == (None, ("financingProvider",), 1)
@@ -167,8 +161,6 @@ def test_declared_shape_is_all_none_for_no_content() -> None:
 
 
 def test_declared_shape_reads_each_field_independently() -> None:
-    # A malformed or partial payload reads whatever fields it does carry;
-    # the caller decides what a missing field means.
     assert declared_shape({"rows": 0}) == (0, None, None)
     assert declared_shape({"role_keys": ["donor", "sector"]}) == (None, ("donor", "sector"), None)
     assert declared_shape({"stat_var_count": 2}) == (None, None, 2)
@@ -216,9 +208,9 @@ def test_declared_list_lines_reads_ordered_runs_within_the_digest(
     runs: tuple[tuple[int, int], ...] | None,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """A run that is not an ordered `[start, end)` pair within the digest's lines makes
-    the whole declaration unread, so a hand-back keeps its leading lines, and the
-    warning names the step and its tool."""
+    """One run that is not an ordered `[start, end)` pair within the digest makes the whole
+    declaration unread, and the hand-back keeps its leading lines.
+    """
     meta = {} if declared is None else {DIGEST_LIST_LINES_META_KEY: declared}
 
     with caplog.at_level(logging.WARNING, logger="harness.pipeline.execution.artifacts"):

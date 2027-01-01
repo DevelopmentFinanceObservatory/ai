@@ -1,6 +1,3 @@
-"""What a refused draft says of each step and ask, and what each ask of an entry that ended
-without a plan came to (`harness.agents.planner.asks`)."""
-
 from __future__ import annotations
 
 import json
@@ -27,7 +24,6 @@ from harness.tools.asks import AskedOutput
 
 from ...support.agents.planner_entry import run_minimal
 
-# A reading open on the donor side: what each donor gave Kenya, year by year.
 _TASK = "rank-donor-each-year-kenya"
 _SPEC = "spec_af1bf0f"
 _ODA = {"id": "oda", "op": "read"}
@@ -42,7 +38,6 @@ def _change(id_: str, of: str, *asks: int) -> dict[str, Any]:
 async def _entry(
     monkeypatch: pytest.MonkeyPatch, asks: list[AskedOutput], *drafts: list[dict[str, Any]]
 ) -> tuple[list[list[dict[str, Any]]], MinimalRun, RunEnd]:
-    """The problems each of `drafts` was answered with, the run's record and how it ended."""
     [spec] = {
         word
         for word in str(recordings.load_recording(_TASK)).replace("'", " ").split()
@@ -239,8 +234,7 @@ async def test_an_invalid_step_fails_only_the_asks_that_rest_on_it(
 async def test_an_entry_records_what_each_of_its_asks_came_to(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Two asks are sound in the last draft that settles them and one fails. The first is
-    dropped by the last draft, so the draft before it settles it."""
+    """The last draft drops the first ask, so the draft before it settles that ask."""
     asks = [AskedOutput(text=text, over=["donor"]) for text in ("total", "drop", "gap's drop")]
     whole = [_ODA, _TOTAL | {"ask": [0]}, _change("drop", "total", 1), _PEAK, _GAP]
     whole += [_change("gap_drop", "gap", 2)]
@@ -274,8 +268,9 @@ async def test_an_entry_records_what_each_of_its_asks_came_to(
 def test_a_repair_reaches_the_model_whole_after_a_long_reason(
     refused: str, across: list[str], remedy: str
 ) -> None:
-    """A side holding several members names the read with no total; any other repair ends
-    the text whole, however long the compiler's reason runs."""
+    """A side with several members names the read with no total. Any other repair ends the text
+    whole.
+    """
     share = {"id": "share", "kind": "share_of", "numerator": {"input_id": "part"}}
     share |= {"denominator": {"input_id": "all"}}
     reads = [{"id": id_, "kind": "dataset", "across": across} for id_ in ("part", "all")]
@@ -317,8 +312,6 @@ _LONG = "K" * 20_000
     ids=["draft", "fix", "translation", "admission"],
 )
 def test_a_name_the_model_wrote_is_repeated_within_a_bound(found: dict[str, Any]) -> None:
-    """However long a name a refusal quotes, the problem and the reason kept for the ask stay
-    short, and the text still ends with what to change."""
     assert len(json.dumps(found)) < 3_000
     assert found["say"].endswith(("name a step", "reads."))
 
@@ -333,7 +326,6 @@ async def test_an_ask_declined_in_the_planners_own_words_claims_no_cause() -> No
 
     said = outcome.said()
     assert not outcome.sound and "code" not in said and _LONG[:80] not in str(said)
-    # The plan card's clause for the same decline, other than what a refusal of the system's says.
     assert said["reason"] == DECLINE_REASONS[UnsupportedOperation.NO_OPERATION_COVERS]
     assert said["reason"] != refusal_clause(
         {"code": "operation_unsupported", "detail": {"operation": "no_operation_covers"}}

@@ -1,7 +1,6 @@
-"""Route 7's currencies of a dataset are held once a conversation, by dataset id, in its
-state (`harness.turn.slots.units.held_currency_offers`): on no spec block, on no frame but
-the unit offer built from them, and before a model only as the base years a part naming
-constant prices states."""
+"""Route 7's currencies of a dataset are kept once a conversation, in
+`harness.turn.slots.units.held_currency_offers`, and on no spec block.
+"""
 
 from __future__ import annotations
 
@@ -38,13 +37,11 @@ from testkit.harness.data_mcp_definitions import (
 from ..support.cards.v2_units import CURRENT_USD, constant_usd, unit_option, v2_block
 from ..support.tools.orchestrator_tools import FakeExecutor
 
-# A currency noun no other text of the fixtures holds, so its every copy can be counted.
+# No other text of the fixtures has it, so its every copy can be counted.
 _NOUN = "zorkmids of the held offer"
 
 
 def _zorkmids(dataset: str) -> dict[str, Any]:
-    """Route 7's currency item converting `dataset` to zorkmids."""
-
     def edit(**unit: Any) -> dict[str, Any]:
         return {"base": dataset, "set": {"unit": {"currency": "ZMK", **unit}}}
 
@@ -68,8 +65,6 @@ def _zorkmids(dataset: str) -> dict[str, Any]:
 def _searched(
     state: dict[str, Any] | None = None,
 ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
-    """`state`, a turn's state, empty by default, after a search whose definite part's
-    dataset, `spec_a`, converts to zorkmids on route 7, and the parts the model reads."""
     part = v2_block()[ANSWER_ENTRY_KEY]
     digest = answer_digest(
         {"parts": [part]}, skill_descriptions={}, currencies={"spec_a": [_zorkmids("spec_a")]}
@@ -79,9 +74,6 @@ def _searched(
 
 
 def test_a_search_holds_its_dataset_s_currencies_once_and_off_every_block() -> None:
-    """The state holds the currencies once, under the dataset id; the stored block, the
-    parts the model reads and the planner's brief hold none, and the unit offer reads
-    them from the held map."""
     state, readings = _searched()
 
     assert json.dumps(state).count(_NOUN) == 1
@@ -96,9 +88,6 @@ def test_a_search_holds_its_dataset_s_currencies_once_and_off_every_block() -> N
 
 
 def test_a_turn_record_keeps_one_copy_that_the_next_turn_reads() -> None:
-    """The closed turn's record keeps the currencies once, beside blocks that hold none;
-    the conversation digest the orchestrator reads holds none, and the next turn reads
-    them through its prior ledger, so its search of the same dataset keeps no copy."""
     state, _ = _searched()
     conversation = ConversationState(conversation_id="conv")
     conversation.begin_turn()
@@ -121,9 +110,6 @@ def test_a_turn_record_keeps_one_copy_that_the_next_turn_reads() -> None:
 
 
 def _search_tool(part: dict[str, Any]) -> Callable[..., Awaitable[Any]]:
-    """The orchestrator's `search`, each answer the one part `part`, its digest reading
-    dfo-apis for what the conversation does not hold."""
-
     async def resolver(
         *, parts: list[dict[str, Any]], context: Any = None, held: Any = None
     ) -> dict[str, Any]:
@@ -140,9 +126,6 @@ _DATASET = "spec_" + "a" * 32
 async def test_a_second_search_of_a_held_dataset_reads_no_route_7(
     listed: tuple[dict[str, Any], ...],
 ) -> None:
-    """The conversation holds the dataset's currencies after the first search, an empty
-    list among them, so the second search's digest reads route 7 for no dataset, where the
-    first read it once."""
     dataset = _DATASET
     part = described_part(dataset, "aid")
     apis = SearchStub([StubDataset(part=part, definition=identity_v2.made(), currencies=listed)])
@@ -162,8 +145,7 @@ async def test_a_second_search_of_a_held_dataset_reads_no_route_7(
 async def test_a_stored_entry_that_does_not_read_whole_is_read_again_and_replaced(
     stored_in: str,
 ) -> None:
-    """An entry holding one currency that reads and one that does not is no offer: the
-    next search of its dataset asks route 7, and the conversation keeps what it lists."""
+    """An entry with one currency that does not read is no offer."""
     dataset = "spec_" + "a" * 32
     part = described_part(dataset, "aid")
     partial = {dataset: [_zorkmids(dataset), {"id": "GBP"}]}
@@ -193,8 +175,9 @@ async def test_a_stored_entry_that_does_not_read_whole_is_read_again_and_replace
 
 
 def test_an_open_turn_s_entry_is_loaded_whole_so_one_that_does_not_read_is_not_held() -> None:
-    """A stored list of values that are no items is no offer, where an empty list is one:
-    route 7 listed no currency. A turn that reads neither again keeps both."""
+    """A stored list of values that are no items is no offer, where an empty list is one: route 7
+    listed no currency.
+    """
     conversation = ConversationState(conversation_id="conv")
     held = {"spec_a": ["USD"], "spec_b": []}
 
@@ -209,8 +192,6 @@ def test_an_open_turn_s_entry_is_loaded_whole_so_one_that_does_not_read_is_not_h
 
 
 def _dollars(*spans: tuple[int, int]) -> dict[str, Any]:
-    """Route 7's US dollar item for `spec_a`, at constant prices over `spans` of base
-    years, or at current prices alone with none."""
     item = json.loads(json.dumps(_zorkmids("spec_a")).replace("ZMK", "USD"))
     item["constant"]["base_years"] = [{"from": first, "to": last} for first, last in spans]
     return item if spans else {key: value for key, value in item.items() if key != "constant"}
@@ -219,8 +200,8 @@ def _dollars(*spans: tuple[int, int]) -> dict[str, Any]:
 _BROKEN = {**_dollars((1960, 2025)), "current": "unreadable"}
 _IN_CONSTANT_USD = unit_option("USD", "US dollars", base_year=2024)
 
-# The most characters the base years add to a part the model reads, for the most broken
-# run of base years dfo-apis lists for a currency.
+# The most characters they add to a part the model reads, for the most broken run of base years
+# dfo-apis lists for a currency.
 _MOST_ADDED = 100
 
 
@@ -247,10 +228,9 @@ _MOST_ADDED = 100
 def test_a_part_naming_constant_prices_states_the_base_years_on_offer(
     items: list[dict[str, Any]] | None, words: str | None, served: dict[str, Any], node: str
 ) -> None:
-    """The part the model reads states the base years route 7 lists for its own currency,
-    and nothing where the currency has none or the list could not be read, though the part
-    lists one base year itself. The planner's brief states them on a part served in
-    constant prices, the only one whose line names them."""
+    """The part states none where its currency has none or the list could not be read, though it
+    lists one base year itself.
+    """
     part = v2_block(constant_usd(2022), served=served, node=node)[ANSWER_ENTRY_KEY]
     digest = answer_digest(
         {"parts": [part]},
@@ -273,8 +253,9 @@ def test_a_part_naming_constant_prices_states_the_base_years_on_offer(
 
 @pytest.mark.parametrize("window", [(2022, 2022), (2010, 2022)])
 def test_a_part_naming_no_constant_prices_states_no_base_years(window: tuple[int, int]) -> None:
-    """A part in current dollars states base years only where its prices are open, over
-    several years."""
+    """A part in current dollars states base years only where its prices are open, over several
+    years.
+    """
     block = v2_block(constant_usd(2022))
     block[ANSWER_ENTRY_KEY]["coverage"].update({"from": window[0], "to": window[1]})
     digest = answer_digest(

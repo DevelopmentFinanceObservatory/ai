@@ -1,6 +1,4 @@
-"""Early loads (`harness.studio.clients.early_load`): the calls of a fetch run before the
-model's own, through `McpExecutor` to a child server in process, and what the model's
-call takes of them."""
+"""Early loads: a fetch's calls run before the model's, and what its call takes of them."""
 
 from __future__ import annotations
 
@@ -44,17 +42,17 @@ _FRAME = {"frame_ref": {"spec_id": _SPEC, "content_version": _VERSION}}
 
 
 class _Child:
-    """A child server whose `get_data` waits for `answer` and answers. An early one ends
-    as `early` says: `ok`, `unavailable`, `malformed` (no version result) or `raises`. With `undescribed`, an early
-    `describe_frame` fails: its `tool` raises, or the `server` does. The model's own
-    calls are refused `busy` times first, each asking for a delay."""
+    """`get_data` waits for `answer`.
+
+    An early call ends as `early` says. With `undescribed`, an early `describe_frame` fails, in its
+    `tool` or the `server`. The model's calls are refused `busy` times first.
+    """
 
     def __init__(self, early: str = "ok", *, busy: int = 0, undescribed: str | None = None) -> None:
         self.early = early
         self.busy = busy
         self.undescribed = undescribed
-        # The facts an answer's version states in place of its spec_id's own, such as
-        # another dataset.
+        # Facts an answer's version states in place of its spec_id's.
         self.stated: dict[str, Any] = {}
         self.answer = asyncio.Event()
         self.calls: list[tuple[str, str | None]] = []
@@ -110,8 +108,7 @@ class _Child:
 
 
 class _Faults(Middleware):
-    """Raises for an early `describe_frame` of a child whose `server` fails it, outside
-    the tool, which reaches the caller as a server's internal error."""
+    """Fails outside the tool, which reaches the caller as a server's internal error."""
 
     def __init__(self, child: _Child) -> None:
         self.child = child
@@ -129,8 +126,6 @@ class _Faults(Middleware):
 
 
 class _Turn:
-    """One segment's executor over `child`, its holder, and what it records."""
-
     def __init__(self, monkeypatch: pytest.MonkeyPatch, child: _Child, **executor: Any) -> None:
         monkeypatch.setattr(resolver_, "_child_server", lambda _name: child.server)
         self.child = child
@@ -158,8 +153,8 @@ class _Turn:
 
 @pytest.fixture(autouse=True)
 async def _segment(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[None]:
-    # FastMCP draws a failed tool's traceback on the event loop, which can hold it for longer
-    # than a wait here allows. `caplog` still records the failure.
+    # FastMCP draws a failed tool's traceback on the event loop, which can block it for longer than
+    # a wait here allows.
     monkeypatch.setattr(logging.getLogger("fastmcp"), "handlers", [])
     tokens = [
         (current_conversation_id, current_conversation_id.set("principal/conversation")),
@@ -185,8 +180,7 @@ async def _today(monkeypatch: pytest.MonkeyPatch) -> tuple[dict[str, Any], Any]:
 async def test_a_matching_get_data_takes_the_early_answer_as_its_own(
     monkeypatch: pytest.MonkeyPatch, finished: bool
 ) -> None:
-    """One child call serves both. The turn hears its spec and the store its lineage
-    once the model's call takes the answer, and it is counted once unmarked."""
+    """The turn hears the spec only once the model's call takes the answer."""
     today, lineage = await _today(monkeypatch)
     child = _Child()
     turn = _Turn(monkeypatch, child)
@@ -218,9 +212,7 @@ async def test_a_load_that_fails_stops_and_the_model_makes_one_call(
     early: str,
     claimed_while: str,
 ) -> None:
-    """A fetch that answers a failed call by asking for another dataset, as the price
-    gate does, asks for nothing more. The model's call goes out once, in the
-    foreground, and the log says whether it had waited."""
+    """The fetch answers a failed call by asking for another dataset, as the price gate does."""
     caplog.set_level(logging.INFO, logger="harness.studio.clients.early_load")
     today, lineage = await _today(monkeypatch)
     child = _Child(early)
@@ -260,8 +252,7 @@ async def test_a_load_that_fails_stops_and_the_model_makes_one_call(
 async def test_a_failed_wait_takes_nothing_from_the_models_own_deadline_and_retries(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The load fails 179 s into the claim's wait. The model's call is then refused for
-    a delay, and is retried as it is with no load."""
+    """The load fails 179 s into the claim's wait."""
     clock = FakeClock()
     delays: list[float] = []
 
@@ -291,8 +282,7 @@ async def test_a_description_that_raises_ends_the_load_and_leaves_its_data(
     undescribed: str,
     outcome: str,
 ) -> None:
-    """The load's line names the failed call. Its `get_data` had succeeded, so the
-    model's takes that answer, and describes the frame itself."""
+    """The load's `get_data` had succeeded, so the model's call takes that answer."""
     caplog.set_level(logging.INFO, logger="harness.studio.clients.early_load")
     child = _Child(undescribed=undescribed)
     child.answer.set()
@@ -333,7 +323,7 @@ async def test_a_fault_in_the_early_fetch_is_logged_without_its_message(
     await until(lambda: len(caplog.records) == 2, timeout=1.0)
 
     raised, ended = caplog.messages
-    # Its own prefix, so a count of the `early load:` lines is a count of the loads.
+    # A separate prefix, so a count of the `early load:` lines is a count of the loads.
     assert not raised.startswith("early load: ")
     assert re.search(r"raised ValueError at harness\.\S+:\d+$", raised)
     assert "outcome=ValueError ended_by=none" in ended
@@ -359,9 +349,7 @@ async def test_the_records_name_the_dataset_the_load_and_the_trace(
     stated: dict[str, Any],
     served: dict[str, str],
 ) -> None:
-    """A claim names the dataset its call asks for, which can differ from the one the
-    load fetches (a part is served through a price series), the turn, and for a
-    `get_data` the dataset its answer states, which need not be its `frame_ref`'s."""
+    """A part served through a price series claims another dataset than the load fetches."""
     caplog.set_level(logging.INFO, logger="harness.studio.clients.early_load")
     spans: list[tuple[str, dict[str, Any]]] = []
     monkeypatch.setattr(early_load_, "record_span", lambda *span: spans.append(span))
@@ -406,7 +394,7 @@ async def test_the_records_name_the_dataset_the_load_and_the_trace(
 async def test_only_a_load_its_segment_cut_off_starts_a_flush(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, cut: bool
 ) -> None:
-    """The segment's own flush may have passed by the time the load has unwound."""
+    """The segment's flush may have passed by the time the load has unwound."""
     caplog.set_level(logging.INFO, logger="harness.studio.clients.early_load")
     flushes: list[int] = []
     monkeypatch.setattr(
@@ -424,7 +412,7 @@ async def test_only_a_load_its_segment_cut_off_starts_a_flush(
     await asyncio.sleep(0.01)
 
     assert (f"outcome={'cancelled' if cut else 'ok'} ended_by=none") in caplog.text
-    # After the load's own record, which its span carries too.
+    # After the load's record, which its span has too.
     assert flushes == ([1] if cut else [])
 
 
@@ -444,8 +432,7 @@ async def test_a_get_data_with_other_arguments_makes_its_own_call(
 async def test_a_second_load_neither_restarts_a_spec_nor_replaces_a_held_call(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """A second load of the spec_id starts nothing, and a load of another part that is
-    served through the same dataset takes the answer held."""
+    """Another part served through the same dataset takes the first load's answer."""
     child = _Child()
     child.answer.set()
     turn = _Turn(monkeypatch, child)
@@ -490,13 +477,11 @@ async def test_a_cancelled_claimer_and_a_closed_segment_cancel_the_child_call(
 
     assert child.calls == [(_SPEC, "background_load")]
     assert ("get_data", "cancelled", "background") in turn.marks
-    # The model's own cancelled call is recorded as one it made itself would be.
+    # It is recorded as a cancelled call the model made itself would be.
     assert (("get_data", "cancelled", None) in turn.marks) == (by == "claimer")
 
 
 class _Definitions:
-    """A surface that answers and records `resolve_definition`, as data-mcp's does."""
-
     def __init__(self) -> None:
         self.calls = 0
 
@@ -513,8 +498,7 @@ class _Definitions:
 async def test_a_description_and_a_definition_are_claimed_once_each(
     monkeypatch: pytest.MonkeyPatch, tool: str
 ) -> None:
-    """The early call's answer serves the model's first call alone, and an early
-    `resolve_definition` is marked as no call of the model's."""
+    """An early `resolve_definition` is marked as no call of the model's."""
     child = _Child()
     turn = _Turn(monkeypatch, child)
     definitions = _Definitions()

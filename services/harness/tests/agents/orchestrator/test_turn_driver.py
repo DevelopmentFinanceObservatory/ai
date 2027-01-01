@@ -1,11 +1,4 @@
-"""The scripted turn driver (`testkit.harness.turn_driver`) runs the real orchestrator
-through the turn loop on Postgres.
-
-The orchestrator sits in a one-node graph built here: the node runs
-`harness.agents.orchestrator.run.run_orchestrator`, ends the turn on its answer, and pauses
-the turn on a hand-off with the run's history in the turn state, which the
-node's `resume` runs on with the user's answer as the hand-back.
-"""
+"""The real orchestrator runs on Postgres, in a one-node graph built here."""
 
 from __future__ import annotations
 
@@ -52,9 +45,6 @@ _TODAY = date(2026, 11, 17)
 
 
 def _graph(orchestrator: Orchestrator, models: ScriptedModels, seen: list[Any]) -> Graph:
-    """One `orchestrate` node over `orchestrator` on `models`, recording each
-    orchestrator event in `seen`."""
-
     async def finish(ctx: NodeCtx, runs: Any) -> Next | Pause:
         async for event in runs:
             seen.append(event)
@@ -131,8 +121,7 @@ async def test_a_plain_answer_closes_the_turn_with_the_state_its_tools_wrote(
 async def test_a_hand_off_pauses_and_another_instance_resumes_it_with_the_answer(
     pg_engine: AsyncEngine,
 ) -> None:
-    """The run's history crosses the pause through the stored cursor: the
-    instance that resumes holds no orchestrator object of the first."""
+    """The run's history crosses the pause through the stored cursor."""
     models = scripted_models(
         orchestrator=[
             reply(ask_user_call("Which Congo?", "Republic of the Congo", "DR Congo")),

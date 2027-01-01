@@ -1,26 +1,9 @@
-"""The text projection: a resolved revision as a few lines a model reads.
+"""The text projection: a resolved revision as a few lines a model reads, built from the envelope
+alone.
 
-A write_component or describe_component result leads its `content` with this, where
-`tools._projection` calls for it. It is built from the envelope alone. The first line
-names the component's kind and what it shows (`drawn_text`), stamped with the
-component id and revision (`common.mcp.component_pin.component_pin`). The summary
-follows (`summary_lines`): per series its first, latest, lowest and highest values and
-its change, through `common.reading.figures`; for a bar of one period its largest and
-smallest bars; for a stat card its value and change; for a table its size, its unit
-and the frame `download_data` takes for its rows. Money figures name their price basis
-and base year (`_unit_words`). A data freshness note follows only when the data ends
-before the drawn window or holds partial periods, then the card's caveats and its
-citation. No table of values reaches the model.
-
-The projection is bounded whatever the payload: more than `SERIES_LINE_CAP` series
-print as a count with the highest and lowest latest values, and the whole text is cut
-at `MAX_PROJECTION_BYTES`.
-
-A revise that leaves the visible data as it was gets `delta_projection`, one line
-naming what the patch changed (`values_unchanged`).
-
-`app_view` reuses `describe`, `title_text` and the `*_text` helpers, so the text and
-interactive views word labels, sources, and warnings alike.
+No table of values reaches the model. The text is bounded whatever the payload, by `SERIES_LINE_CAP`
+and `MAX_PROJECTION_BYTES`. `app_view` uses the same helpers, so that the two word labels, sources
+and warnings alike.
 """
 
 from __future__ import annotations
@@ -57,22 +40,17 @@ from presentation_mcp.projection.card_facts import (
     value_reading,
 )
 
-# The longest series label, dimension, field name or changed value a projection writes whole.
 MAX_LABEL_CHARS = 32
 MAX_TEXT_CHARS = 120
 MAX_NAMED_ENTITIES = 3
 MAX_SOURCES = 5
 MAX_URL_CHARS = 300
-# A narration is its text, so the projection keeps all of it. The catalogue
-# caps it at 2,000 characters.
+# The catalogue's cap on a narration, so the projection keeps all of it.
 MAX_NOTE_CHARS = 2000
 MAX_PROJECTION_BYTES = 12 * 1024
-# What closes a projection cut at `MAX_PROJECTION_BYTES`.
 PROJECTION_CUT_NOTICE = "The rest of this summary is left out for length."
-# The label of a reading in percentage points (`_unit_of`).
 POINTS = "percentage points"
 
-# The words naming each member type a server draws.
 KIND_WORDS: Mapping[str, str] = {
     "line_chart": "Line chart",
     "bar_chart": "Bar chart",
@@ -82,11 +60,8 @@ KIND_WORDS: Mapping[str, str] = {
     "source_card": "Source card",
 }
 
-# Per member type, the intent fields that change how a component looks and none of
-# the facts it shows: `title` on every member that has one, and `scale` and `range` on
-# the value axis of line_chart and bar_chart. A revise that changed only these leaves
-# the values as they were (`values_unchanged`). A revise that changed any other field,
-# or any field of a member type this map does not name, may have changed them.
+# Per member type, the fields that change how a component looks and none of the facts it shows. A
+# revise of any other field may have changed the values.
 _PRESENTATION_ONLY_FIELDS: Mapping[str, frozenset[str]] = {
     "line_chart": frozenset({"title", "scale", "range"}),
     "bar_chart": frozenset({"title", "scale", "range"}),
@@ -101,17 +76,7 @@ _HTTPS_URL = re.compile(r"https://[^\s<>]+")
 
 
 def text_projection(envelope: Mapping[str, Any]) -> str:
-    """The envelope as a stamped first line and its summary.
-
-    Args:
-        envelope: The resolved revision,
-            `{schema_version, catalog_version, component_id, revision, provenance, component}`, with
-            a `description` on a described card.
-
-    Returns:
-        At most `MAX_PROJECTION_BYTES` of UTF-8 text, such as "Line chart (`cmp_1`,
-        revision 1), showing GDP growth in Kenya, 2015 to 2022." and the summary lines.
-    """
+    """The envelope as a stamped first line and its summary, in at most `MAX_PROJECTION_BYTES`."""
     component = envelope["component"]
     stamp = component_pin(component_id=envelope["component_id"], revision=envelope["revision"])
     kind = kind_text(component)
@@ -123,24 +88,11 @@ def text_projection(envelope: Mapping[str, Any]) -> str:
 
 
 def delta_projection(envelope: Mapping[str, Any], changed: Sequence[Mapping[str, Any]]) -> str:
-    """A revise that left the visible data unchanged, as one stamped line.
-
-    Args:
-        envelope: The resolved revision the revise minted.
-        changed: The write reply's `changed` entries, `{"field", "prior", "new"}`,
-            or `{"field"}` alone where the value is not disclosed.
-
-    Returns:
-        The changes, e.g. "scale linear to log, values unchanged
-        (`cmp_1`, revision 3)."
-    """
     stamp = component_pin(component_id=envelope["component_id"], revision=envelope["revision"])
     return f"{delta_text(changed)} ({stamp})."
 
 
 def delta_text(changed: Sequence[Mapping[str, Any]]) -> str:
-    """What a revise's `changed` entries changed, e.g. "scale linear to log, values
-    unchanged", or "Nothing changed" for none."""
     if not changed:
         return "Nothing changed"
     changes = "; ".join(_md(_change_text(entry)) for entry in changed)
@@ -148,29 +100,20 @@ def delta_text(changed: Sequence[Mapping[str, Any]]) -> str:
 
 
 def values_unchanged(component_type: str, changed: Sequence[Mapping[str, Any]]) -> bool:
-    """Whether a revise of a `component_type` whose reply names `changed` left every
-    value as it was: each changed field is one that changes only how the component
-    looks (`_PRESENTATION_ONLY_FIELDS`)."""
     presentation_only = _PRESENTATION_ONLY_FIELDS.get(component_type)
     touched = {entry.get("field") for entry in changed}
     return presentation_only is not None and touched <= presentation_only
 
 
 def kind_text(component: Mapping[str, Any]) -> str:
-    """The words naming the component's member type, such as "Line chart"."""
     return KIND_WORDS.get(str(component.get("type")), "Component")
 
 
 def drawn_text(envelope: Mapping[str, Any]) -> str:
     """What the component shows, for a sentence's "showing ...".
 
-    A described card reads its description's title, with a lowercase first word
-    unless that word starts a name the card shows or is an acronym ("net
-    disbursements to Kenya ... in 2024", "GDP growth in Kenya, 2015 to 2022"). A title
-    ending in its one drawn period reads "in" that period. A card whose steps keep the
-    top or bottom N of a ranking it draws whole adds "from the top 10 providers". A
-    card with no description is described from its structured fields, naming up to
-    `MAX_NAMED_ENTITIES` entities and counting more.
+    A described card reads its title, with a lowercase first word unless that starts a name or is an
+    acronym. A card with no description is described from its structured fields.
     """
     component = envelope["component"]
     description = envelope.get("description")
@@ -190,10 +133,6 @@ def drawn_text(envelope: Mapping[str, Any]) -> str:
 
 
 def summary_lines(envelope: Mapping[str, Any]) -> list[str]:
-    """The summary under a component's first line: its values (`_SUMMARIES`), a note
-    when the data ends before the drawn window or holds partial periods
-    (`freshness_note`), every caveat a model reads (`card_facts.model_caveats`) as
-    `warning_texts` writes it, whole, and its citation."""
     component = envelope["component"]
     facts = card_facts(envelope)
     body = _SUMMARIES.get(component["type"])
@@ -208,8 +147,6 @@ def summary_lines(envelope: Mapping[str, Any]) -> list[str]:
 
 
 def freshness_note(envelope: Mapping[str, Any], facts: CardFacts) -> str | None:
-    """The note "Data through P." when the card's data ends at a period P before the end of the
-    window it draws, and the partial periods it marks, else `None`."""
     freshness = facts.freshness
     if freshness is None:
         return None
@@ -228,11 +165,8 @@ def freshness_note(envelope: Mapping[str, Any], facts: CardFacts) -> str | None:
 
 
 def describe(component: Mapping[str, Any]) -> str:
-    """The component's one-line description, derived from its structured fields.
-
-    It names the component type, what is measured, the entities or
-    categories shown, and the period covered. The model-authored title never
-    stands in for it.
+    """The component's one-line description from its structured fields. The model-authored title
+    never stands in for it.
     """
     kind = component["type"]
     match kind:
@@ -278,8 +212,6 @@ def describe(component: Mapping[str, Any]) -> str:
 
 
 def title_text(component: Mapping[str, Any]) -> str | None:
-    """The model-authored title, clipped, or `None` for a member without one
-    and for a type this server does not draw."""
     if component["type"] not in KIND_WORDS:
         return None
     title = component.get("title")
@@ -287,7 +219,6 @@ def title_text(component: Mapping[str, Any]) -> str | None:
 
 
 def sources_for(facts: CardFacts, refs: Sequence[str] | None = None) -> list[Source]:
-    """The card's sources, in order, restricted to `refs` when given."""
     if refs is None:
         return list(facts.sources)
     by_key = {source.key: source for source in facts.sources}
@@ -295,7 +226,6 @@ def sources_for(facts: CardFacts, refs: Sequence[str] | None = None) -> list[Sou
 
 
 def source_url(source: Source) -> str | None:
-    """A source's URL where it is https and short enough to show whole."""
     url = source.url
     if url is None or len(url) > MAX_URL_CHARS or _HTTPS_URL.fullmatch(url) is None:
         return None
@@ -303,7 +233,6 @@ def source_url(source: Source) -> str | None:
 
 
 def freshness_text(facts: CardFacts) -> str | None:
-    """The freshness line the app view shows, or `None` when the card states none."""
     freshness = facts.freshness
     if freshness is None:
         return None
@@ -327,25 +256,18 @@ def freshness_text(facts: CardFacts) -> str | None:
 
 
 def warning_texts(facts: CardFacts) -> list[str]:
-    """Every warning of `facts`, whole: the sentence alone, since its `kind` is an
-    internal name and the sentence says what it covers."""
+    """The sentence alone, since a warning's `kind` is an internal name."""
     return [warning.detail for warning in facts.caveats]
 
 
 def citation_text(facts: CardFacts) -> str | None:
-    """The citation, clipped, or `None` for a card that cites nothing."""
     return None if facts.citation is None else _clip(facts.citation, MAX_TEXT_CHARS)
 
-
-# --- summaries ----------------------------------------------------------------
 
 type _Summary = Callable[[Mapping[str, Any], CardFacts], list[str]]
 
 
 def _series_summary(envelope: Mapping[str, Any], facts: CardFacts) -> list[str]:
-    """One `series_summary` line per series with a value, or past `SERIES_LINE_CAP`
-    the count and the highest and lowest latest values. The words its figures leave
-    out follow the lines (`_unit_closed`)."""
     series = [one for one in envelope["component"]["series"] if _valued(one["points"])]
     if len(series) > SERIES_LINE_CAP:
         return _over_cap_lines(envelope, series, facts, latest=True)
@@ -373,11 +295,9 @@ def _over_cap_lines(
     *,
     latest: bool,
 ) -> list[str]:
-    """A count past `SERIES_LINE_CAP`, such as "14 providers. Highest latest value: X,
-    US$1.2 billion. Lowest: Y, US$3 million.", and the words its figures leave out
-    (`_unit_closed`). `latest` compares each series' latest value; a bar's one value
-    otherwise ("Highest value"). Series in more than one unit compare only within a
-    unit, so the line names the units in place of extremes."""
+    """The count past `SERIES_LINE_CAP`, with the highest and lowest. Series in more than one unit
+    compare only within a unit, so the line then names the units.
+    """
     _, plural = _member_nouns(envelope)
     units = {_unit_of(envelope, one.get("unit"), facts) for one in series}
     if len(units) > 1:
@@ -399,12 +319,6 @@ def _over_cap_lines(
 
 
 def _bar_summary(envelope: Mapping[str, Any], facts: CardFacts) -> list[str]:
-    """A bar of one period: each bar's value, largest first, one line each, or past
-    `SERIES_LINE_CAP` the count and the largest and smallest. Bars in one unit print
-    together as one set of operands (`printed_operands`); a bar in another unit than
-    the rest prints in its own set. The words the figures leave out follow the lines
-    (`_unit_closed`). A bar over periods reads as a line chart does
-    (`_series_summary`)."""
     component = envelope["component"]
     if component["category_axis"]["mode"] != "entity":
         return _series_summary(envelope, facts)
@@ -425,10 +339,9 @@ def _bar_summary(envelope: Mapping[str, Any], facts: CardFacts) -> list[str]:
 
 
 def _row_labels(component: Mapping[str, Any]) -> list[str]:
-    """What a table's rows are by: the label of each dimension column whose value
-    differs between rows, else "period", since a table with one value in every
-    dimension column has one row per period. A column constant across the rows
-    names the table's subject, not its rows, and its label may be an internal name."""
+    """What a table's rows are by: the dimension columns whose value differs between rows, else
+    "period". A constant column names the table's subject, and its label may be an internal name.
+    """
     rows = component["rows"]
     labels = [
         column["label"]
@@ -440,12 +353,7 @@ def _row_labels(component: Mapping[str, Any]) -> list[str]:
 
 
 def _table_summary(envelope: Mapping[str, Any], facts: CardFacts) -> list[str]:
-    """What the table holds, and where its values are.
-
-    A described card's size, such as "Table of 42 rows by country, 2010 to 2023." (an
-    undescribed card's first line says it, `_subject`), then the unit its values are
-    in (`_table_units`), then the frame `download_data` takes for the values
-    (`_export_lines`). The projection prints none of the rows."""
+    """What the table has, and where its values are. None of its rows are printed."""
     component = envelope["component"]
     rows = component["rows"]
     lines = []
@@ -461,10 +369,7 @@ def _table_summary(envelope: Mapping[str, Any], facts: CardFacts) -> list[str]:
 
 
 def _table_units(units: set[UnitReading]) -> list[str]:
-    """The unit a table's values are in, by its whole label, since the table prints
-    no figure to carry a sign: "Values are in constant 2020 prices, US dollars.", or
-    each unit's label for a table in several, counted as listed. Rows with no unit
-    are named as such."""
+    """The unit by its whole label, since the table prints no figure with a sign."""
     labels = sorted({unit.label for unit in units if unit.label})
     if not labels:
         return []
@@ -477,11 +382,9 @@ def _table_units(units: set[UnitReading]) -> list[str]:
 
 
 def _export_lines(envelope: Mapping[str, Any]) -> list[str]:
-    """Where a table's values are: `download_data` with the frame the card draws as
-    `frame_ref`, each input frame on a `frame_line`. Only a dataset frame, a whole
-    `spec_` id and `content_version` pair, counts: `download_data` holds no file of a
-    computed (`ops_`) frame. A card whose provenance names no such pair points
-    nowhere."""
+    """Where a table's values are. Only a whole `spec_` pair counts, since `download_data` has no
+    file of a computed (`ops_`) frame.
+    """
     inputs = (envelope.get("provenance") or {}).get("inputs") or ()
     frames = [
         frame_line(spec_id=frame["spec_id"], content_version=frame["content_version"])
@@ -498,8 +401,6 @@ def _export_lines(envelope: Mapping[str, Any]) -> list[str]:
 
 
 def _stat_summary(envelope: Mapping[str, Any], facts: CardFacts) -> list[str]:
-    """A stat card's value and change, such as "Value: US$845.5 million in 2024, change
-    +12.3% from 2023."""
     component = envelope["component"]
     unit = _unit_of(envelope, component.get("unit"), facts)
     value = _with_points(printed(component["value"], unit=unit).text, unit)
@@ -513,13 +414,9 @@ def _stat_summary(envelope: Mapping[str, Any], facts: CardFacts) -> list[str]:
 
 
 def _stated_change(change: Mapping[str, Any], unit: Any, *, reading: UnitReading) -> str:
-    """A stat card's change as a figure: a `percent_change` as a signed per cent, a
-    `difference` of a per-cent kind in percentage points, any other difference in the
-    value's `reading`.
-
-    The card holds the change and its latest value, not its start, so the change
-    prints alone at its own three figures (`printed`) and is not derived from the
-    value line beside it."""
+    """The card has the change and its latest value and not its start, so the change prints at three
+    figures and is not derived from the value beside it.
+    """
     if change["derivation"] == "percent_change":
         return printed(change["value"], unit=unit_reading("Percent")).signed
     difference = difference_reading(unit)
@@ -530,15 +427,12 @@ def _stated_change(change: Mapping[str, Any], unit: Any, *, reading: UnitReading
 
 
 def _note_summary(envelope: Mapping[str, Any], facts: CardFacts) -> list[str]:
-    """The narration's text, labelled as the model's."""
     del facts
     text = _clip(envelope["component"]["text"], MAX_NOTE_CHARS)
     return [f"Model narration: {_md(text)}"]
 
 
 def _source_summary(envelope: Mapping[str, Any], facts: CardFacts) -> list[str]:
-    """One bullet per listed source: name, licence, retrieval date, and link,
-    each but the name where the card states it."""
     sources = sources_for(facts, envelope["component"]["source_refs"])
     lines = []
     for source in sources:
@@ -561,15 +455,10 @@ _SUMMARIES: Mapping[str, _Summary] = {
     "note_narration": _note_summary,
     "source_card": _source_summary,
 }
-# The types that draw data, whose first line says what they show (`drawn_text`).
 _DRAWN_TYPES = frozenset({"line_chart", "bar_chart", "table", "stat_card"})
 
 
-# --- helpers ------------------------------------------------------------------
-
-
 def _valued(points: Sequence[Mapping[str, Any]]) -> list[SeriesPoint]:
-    """The points that carry a value, in period order."""
     valued = [
         SeriesPoint(period=str(point["period"]), value=float(point["value"]))
         for point in points
@@ -579,9 +468,6 @@ def _valued(points: Sequence[Mapping[str, Any]]) -> list[SeriesPoint]:
 
 
 def _with_points(text: str, unit: UnitReading) -> str:
-    """One printed figure with the words it leaves out (`_unit_words`) beside it: a
-    noun after the figure ("3.34 US dollars per Total population"), a price basis in
-    brackets ("US$441.9 million (constant 2020 prices, US dollars)")."""
     words = _unit_words(unit)
     if words is None:
         return text
@@ -589,10 +475,9 @@ def _with_points(text: str, unit: UnitReading) -> str:
 
 
 def _unit_closed(lines: Sequence[str], units: Sequence[UnitReading]) -> list[str]:
-    """Figure lines, one per unit in `units`, with the words their figures leave out
-    (`_unit_words`): named once after the lines, "Values are in constant 2020 prices,
-    US dollars.", when every line shares them, else at the end of each line that has
-    them, so no line reads as bare numbers beside one in another unit."""
+    """Figure lines with the words their figures leave out: once after the lines when all share
+    them, else on each line, so that none reads as bare numbers beside one in another unit.
+    """
     words = [_unit_words(unit) for unit in units]
     if len(set(words)) == 1:
         closed = [f"{line}." for line in lines]
@@ -604,11 +489,9 @@ def _unit_closed(lines: Sequence[str], units: Sequence[UnitReading]) -> list[str
 
 
 def _unit_words(unit: UnitReading) -> str | None:
-    """The words of a unit its printed figures leave out: the label of one whose
-    figures print no sign or noun (kind `other` or `none`), such as "percentage points"
-    or "US dollars per Total population", and the price basis of money that states
-    one, such as "constant 2020 prices, US dollars". Money whose label is its currency
-    alone, and every other unit, prints all it says: `None`."""
+    """The words of a unit its printed figures leave out: a label with no sign or noun, or the price
+    basis of money. `None` when the figure says it all.
+    """
     if unit.kind in ("other", "none"):
         return unit.label or None
     if unit.kind == "money" and unit.label != unit.currency_noun:
@@ -617,14 +500,9 @@ def _unit_words(unit: UnitReading) -> str | None:
 
 
 def _unit_of(envelope: Mapping[str, Any], unit: Any, facts: CardFacts) -> UnitReading:
-    """How a value in `unit` on this card reads.
-
-    A card whose values are a difference of per-cent values (`CardFacts.points_of`)
-    reads them as plain numbers of percentage points, labelled `POINTS`. A structured
-    unit reads by itself, since it carries the magnitude its values are stored in, and
-    so does `RELATIVE_CHANGE_UNIT`. A text unit, which is a label, reads by the unit
-    ref the card's description states, else as its own label. A card with neither
-    reads plain numbers.
+    """How a value in `unit` reads. A structured unit has the magnitude its values are stored in, so
+    it reads by itself. A text unit is only a label, so it reads by the unit ref the description
+    states.
     """
     if facts.points_of is not None and unit == facts.points_of:
         places = value_reading(unit, facts.points_of).places
@@ -643,10 +521,9 @@ def _unit_of(envelope: Mapping[str, Any], unit: Any, facts: CardFacts) -> UnitRe
 
 
 def _described_unit(stated: Mapping[str, Any]) -> UnitReading:
-    """The reading of the unit a card's description states: its ref, with the price
-    basis and base year stated beside a currency ref that holds none of its own, so
-    `CurrencyUSD` stated at constant 2020 prices reads "constant 2020 prices, US
-    dollars"."""
+    """The unit a description states, with the price basis and base year stated beside a currency
+    ref that has none.
+    """
     ref = stated["ref"]
     reading = unit_reading(ref, label=stated.get("label"))
     prices = stated.get("prices")
@@ -666,9 +543,6 @@ def _described_unit(stated: Mapping[str, Any]) -> UnitReading:
 
 
 def _member_nouns(envelope: Mapping[str, Any]) -> tuple[str, str]:
-    """The nouns for what a chart's series are: the role of the dimension its
-    description draws, or its category dimension, as `role_nouns` names it; a role it
-    does not name takes the dimension's own label."""
     component = envelope["component"]
     description = envelope.get("description") or {}
     dimensions = ((description.get("about") or {}).get("drawn") or {}).get("dimensions") or ()
@@ -685,8 +559,6 @@ def _member_nouns(envelope: Mapping[str, Any]) -> tuple[str, str]:
 
 
 def _ranking_clause(description: Mapping[str, Any], *, drawn: int) -> str:
-    """The clause "from the top 10 providers" for a card whose steps rank and keep the N it draws
-    whole, else empty."""
     for step in reversed(description.get("steps") or ()):
         if not isinstance(step, Mapping) or step.get("op") != "rank":
             continue
@@ -703,8 +575,6 @@ def _ranking_clause(description: Mapping[str, Any], *, drawn: int) -> str:
 
 
 def _named_labels(component: Mapping[str, Any], description: Mapping[str, Any]) -> list[str]:
-    """The names a card shows: its series labels and the values its description holds
-    fixed, which keep their capitals at the start of a sentence."""
     labels = [str(one.get("label", "")) for one in component.get("series") or ()]
     for fixed in (description.get("about") or {}).get("fixed") or ():
         value = fixed.get("value") if isinstance(fixed, Mapping) else None
@@ -714,8 +584,6 @@ def _named_labels(component: Mapping[str, Any], description: Mapping[str, Any]) 
 
 
 def _sentence_case(text: str, *, names: Sequence[str]) -> str:
-    """`text` with its first letter lowercased, unless its first word is an acronym or
-    starts one of `names`."""
     word = text.split(" ", 1)[0]
     if not word or not word[0].isupper() or not word[1:].islower():
         return text
@@ -725,8 +593,6 @@ def _sentence_case(text: str, *, names: Sequence[str]) -> str:
 
 
 def _drawn_end(envelope: Mapping[str, Any]) -> str | None:
-    """The last period the card draws: its description's drawn period, else the
-    component's window, period or rows."""
     description = envelope.get("description") or {}
     period = ((description.get("about") or {}).get("drawn") or {}).get("period") or {}
     if period.get("end"):
@@ -747,8 +613,6 @@ def _drawn_end(envelope: Mapping[str, Any]) -> str | None:
 
 
 def _subject(envelope: Mapping[str, Any]) -> str:
-    """What an undescribed component shows, from its structured fields, with a
-    lowercase first word as `_sentence_case` writes it."""
     component = envelope["component"]
     match component["type"]:
         case "line_chart":
@@ -784,15 +648,11 @@ def _subject(envelope: Mapping[str, Any]) -> str:
 
 
 def _spanned(label: str, rest: str, span: str) -> str:
-    """`label` then `rest`, then `span` unless `label` states it already
-    (`common.reading.periods.states_span`)."""
     text = f"{label}{rest}"
     return text if not span or states_span(label, span) else f"{text}, {span}"
 
 
 def _counted(envelope: Mapping[str, Any]) -> str:
-    """Up to `MAX_NAMED_ENTITIES` labels of what a chart draws by name, else their
-    count with its noun (`_member_nouns`)."""
     labels = [one_line(one["label"]) for one in envelope["component"]["series"]]
     if len(labels) > MAX_NAMED_ENTITIES:
         return f"{len(labels):,} {_member_nouns(envelope)[1]}"
@@ -810,7 +670,6 @@ def _sentence(text: str) -> str:
 
 
 def _change_text(entry: Mapping[str, Any]) -> str:
-    """One changed field: `field prior to new`, or what is known of it."""
     field = _clip(str(entry["field"]), MAX_LABEL_CHARS)
     if "new" not in entry:
         return f"{field} changed"
@@ -831,7 +690,6 @@ def _entities(series: Sequence[Mapping[str, Any]]) -> str:
 
 
 def _named(names: Sequence[str]) -> str:
-    """Up to `MAX_NAMED_ENTITIES` names, then a count of the rest."""
     shown = list(names[:MAX_NAMED_ENTITIES])
     if len(names) > MAX_NAMED_ENTITIES:
         shown.append(f"{len(names) - MAX_NAMED_ENTITIES:,} more")
@@ -841,7 +699,6 @@ def _named(names: Sequence[str]) -> str:
 
 
 def _span(periods: Sequence[str]) -> str:
-    """The first and last of `periods`, in order, as labelled; one label where they are one."""
     if not periods:
         return "no periods"
     if periods[0] == periods[-1]:
@@ -850,8 +707,6 @@ def _span(periods: Sequence[str]) -> str:
 
 
 def _bounded(text: str) -> str:
-    """`text` whole when it fits `MAX_PROJECTION_BYTES`, else cut after its
-    last whole line that fits and closed with `PROJECTION_CUT_NOTICE`."""
     if len(text.encode()) <= MAX_PROJECTION_BYTES:
         return text
     budget = MAX_PROJECTION_BYTES - len(f"\n\n{PROJECTION_CUT_NOTICE}".encode())
@@ -861,11 +716,9 @@ def _bounded(text: str) -> str:
 
 
 def _clip(text: str, limit: int) -> str:
-    """`text` on one line, cut to `limit` characters with an ellipsis."""
     flat = one_line(text)
     return flat if len(flat) <= limit else flat[: limit - 1] + "…"
 
 
 def _md(text: str) -> str:
-    """`text` with every Markdown-active character escaped."""
     return _MARKDOWN_ACTIVE.sub(r"\\\1", text)

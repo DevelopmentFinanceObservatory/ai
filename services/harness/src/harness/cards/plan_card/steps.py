@@ -93,8 +93,7 @@ REDUCTION_WORDS: dict[Reduction, str] = {
 
 
 def reduced_name(reduction: Reduction, name: str, *, joined: str = " ") -> str:
-    """`name` after the word for `reduction` and `joined`, or with the word said once
-    where `name` already opens with it."""
+    """`name` after the word for `reduction`, said once where `name` already opens with it."""
     word = REDUCTION_WORDS[reduction]
     first, _, rest = name.partition(" ")
     return f"{word} {rest}".rstrip() if first.casefold() == word else f"{word}{joined}{name}"
@@ -111,21 +110,8 @@ THRESHOLD_WORDS: dict[str, str] = {
 
 
 def shown_plan(plan: Plan) -> Plan:
-    """`plan` as the model wrote it, its compiled parts folded to match.
-
-    The plan as stored runs a dataset read from its first year beside a copy
-    of each step between it and its rolling-start readers
-    (`Plan.rolling_copies`). The card, the plan record and the planner's
-    digest name the model's steps only. This is `harness.plan.model.plan.unsplit`
-    without the copies' operations, workflow steps, evidence bindings and
-    the sources compiled for those bindings, and with a warning that names
-    a copy naming its origin, once. It keeps the aggregates `propose_plan`
-    added to sum a whole (`Plan.whole_sums`), each a row of its own; the
-    planner's digest leaves them out
-    (`harness.agents.host.switch_outcome.as_authored`).
-
-    The result is a view for reading and is not validated. Shapes, which
-    need the first years, are read off `plan` itself (`answer_scopes`).
+    """Leaves out the rolling copies compiled beside the steps. The result is a view for reading and
+    is not validated. Read shapes, which need the first years, off `plan` itself.
     """
     origins = plan_origins(plan)
     shown = unsplit(plan)
@@ -156,16 +142,9 @@ def shown_plan(plan: Plan) -> Plan:
 def _without_copies(
     workflow: Workflow, origins: Mapping[str, str], copied_operations: Collection[str]
 ) -> Workflow:
-    """`workflow` without the steps carrying out `copied_operations` and the evidence bound to a copy.
-
-    A binding's source is the one at its own position in `sources`
-    (`Workflow.source_of`), so a copy's binding takes that source with it.
-
-    A warning names the requirement the model wrote, and its prose names no
-    copy (`harness.plan.model.text.authored_text`). Where a copy holds warnings of a
-    code, they stand in for its origin's of that code: the copy reads the
-    origin's stated years over a retrieval from the dataset's first year,
-    and its finding says both.
+    """A binding's source is the one at its position in `sources`, so a copy's binding takes that
+    source with it. A copy's warnings stand in for its origin's of the same code, since its
+    finding says both.
     """
     copied = {
         index
@@ -211,18 +190,8 @@ def _without_copies(
 
 
 def step_rows(plan: Plan) -> list[dict[str, object]]:
-    """One row per compiled workflow step, in the order the workflow runs them.
-
-    A step carrying out a copy the split added (`shown_plan`) has no row.
-    Each row is the step's `id`, a composed `label` and `description`
-    (`_label` and `sentence`, read off the requirement the step's
-    operation carries out), and `args`, the step's own literal arguments,
-    unchanged. The description of a step whose result answers
-    (`answer_scopes`) ends with how many figures that result gives, so the
-    card the user approves states the result's scope.
-
-    Requires a plan carrying a `translation` and a `workflow`. A step is
-    something a compiled plan has, between `with_translation` and `approve`.
+    """An answering step's description ends with how many figures it gives, so the card the user
+    approves states the result's scope.
     """
     assert plan.translation is not None, "step_rows needs a plan carrying a translation"
     assert plan.workflow is not None, "step_rows needs a plan carrying a workflow"
@@ -241,10 +210,7 @@ def step_rows(plan: Plan) -> list[dict[str, object]]:
 def stepped(
     plan: Plan, shown: Plan
 ) -> Iterator[tuple[WorkflowStep, EvidenceRequirement, str | None]]:
-    """Each workflow step of `shown`, `plan` folded (`shown_plan`), in the order the
-    workflow runs them, with the requirement its operation carries out and the
-    scope its result gives where that result answers (`answer_scopes`), else `None`.
-    The row core `step_rows` and `card_rows` share; requires a compiled plan."""
+    """Each workflow step with its requirement, and its result's scope where it answers."""
     assert shown.translation is not None
     assert shown.workflow is not None
     scopes = answer_scopes(plan)
@@ -255,31 +221,21 @@ def stepped(
 
 
 def with_result(description: str, result: str | None) -> str:
-    """`description` ending with the scope `result` an answering step's result gives."""
     return description if result is None else f"{description} Result: {result}."
 
 
 def side_named(side: RequirementSide, name: str) -> str:
-    """`name`, what `side` reads, with the one entity it narrows to
-    (`RequirementSide.entity`) when it names one, so two sides of one
-    retrieval read apart: "grant equivalents for United States"."""
+    """`name` with the one entity `side` narrows to, so that two sides of one retrieval read apart."""
     return f"{name} for {side.entity}" if side.entity is not None else name
 
 
 def listed_slots(plan: Plan) -> dict[str, str]:
     """Each slot of `plan`'s decisions mapped to the slot of the listed decision stating it.
 
-    Search pins whose decisions state the same description and the same
-    chosen label, such as a share's numerator and denominator sources both
-    counted as gross disbursements, map to one of them: the first one the
-    user settled, else the first. Their options are left out of the
-    comparison, since the card and the plan record show no options, and two
-    sources offering different other counts make the same choice. A search
-    pin whose choice names a spec_id has no entry. Scope decisions of
-    several sources map to one of them, chosen the same way, when they
-    settle the same axis on the same option with the same options, each as
-    available as in the others, so the row reads true for every source it
-    stands for. Every other decision maps to its own slot.
+    Search pins with the same description and chosen label share one, the first the user settled,
+    else the first. Their options are not compared, since the card shows none for them. Scope
+    decisions share one only when their options and availability are the same too, so the row is
+    true of every source. A search pin whose choice names a spec_id has no entry.
     """
     listed: dict[str, str] = {}
     same_choice: dict[tuple[object, ...], list[Decision]] = {}
@@ -298,20 +254,14 @@ def listed_slots(plan: Plan) -> dict[str, str]:
     return listed
 
 
-# A spec_id as `harness.plan.terms.records.SpecId` states it, anywhere in a text.
+# Must match `harness.plan.terms.records.SpecId`.
 SPEC_ID = re.compile(r"spec_[0-9a-f]{32}")
 
 
 def decision_steps(plan: Plan) -> dict[str, list[str]]:
-    """The plan card's steps each listed decision applies to, by the decision's slot.
-
-    A decision applies to the steps carrying out a requirement that cites it,
-    a cited slot standing for the listed decision stating it as in
-    `requirement_rows`, and to every step reading their results, directly or
-    through other steps. Steps are the card's (`card_rows`), in its order. A
-    rolling copy is left out, and a step reading through one is kept. A
-    decision no requirement cites applies to the whole plan and names every
-    step. Requires a compiled plan, as `card_rows` does.
+    """The plan card's steps each listed decision of a compiled `plan` applies to, by slot: those of
+    the requirements citing it, and every step reading their results. A decision no requirement
+    cites applies to every step.
     """
     assert plan.translation is not None, "decision_steps needs a plan carrying a translation"
     assert plan.workflow is not None, "decision_steps needs a plan carrying a workflow"
@@ -332,8 +282,7 @@ def decision_steps(plan: Plan) -> dict[str, list[str]]:
             steps[slot] = card
             continue
         reached: set[str] = set()
-        # The workflow lists a step after every step it reads, so one pass
-        # reaches every reader.
+        # The workflow lists a step after every step it reads, so one pass reaches every reader.
         for step in plan.workflow.steps:
             reads = any(b.from_step in reached for b in step.bindings.values())
             if reads or requirement_of.get(step.operation_id) in citing[slot]:
@@ -343,13 +292,7 @@ def decision_steps(plan: Plan) -> dict[str, list[str]]:
 
 
 def card_steps(plan: Plan) -> dict[str, str]:
-    """The plan card's step (`card_rows`) each workflow step of `plan` runs for, by step id.
-
-    A step the card shows runs for itself, and a step carrying out a rolling
-    copy (`Plan.rolling_copies`) for the step carrying out the requirement it
-    copies. A step the card shows no row for, and whose origin it shows none
-    for either, has no entry. Requires a compiled plan, as `card_rows` does.
-    """
+    """By step id. A rolling copy runs for its origin's step."""
     assert plan.translation is not None, "card_steps needs a plan carrying a translation"
     assert plan.workflow is not None, "card_steps needs a plan carrying a workflow"
     shown = shown_plan(plan).workflow
@@ -374,11 +317,6 @@ def card_steps(plan: Plan) -> dict[str, str]:
 
 
 def requirement_rows(plan: Plan) -> list[dict[str, object]]:
-    """One row per evidence requirement the plan states: id, kind, its decisions, and a sentence.
-
-    A requirement's decisions are those `shown_decisions` lists, each cited
-    slot replaced by the slot of the listed decision stating its choice.
-    """
     listed = listed_slots(plan)
     shown = shown_plan(plan)
     return [
@@ -395,14 +333,8 @@ def requirement_rows(plan: Plan) -> list[dict[str, object]]:
 
 
 def operation_rows(plan: Plan) -> list[dict[str, object]]:
-    """One row per operation the translator proposed: id, kind, its requirement, and a sentence.
-
-    The sentence is read off the requirement the operation carries out, the
-    same one `requirement_rows` reads for that requirement. An operation
-    states no calculation field a requirement does not already state
-    (`harness.plan.model.proof.mismatches` is what proves the two agree).
-
-    Requires a plan carrying a `translation`.
+    """One row per operation of a translated plan, with the sentence of the requirement it carries
+    out.
     """
     assert plan.translation is not None, "operation_rows needs a plan carrying a translation"
     shown = shown_plan(plan)
@@ -425,20 +357,8 @@ _NO_REASONS: Mapping[int, str] = MappingProxyType({})
 
 
 def ask_rows(plan: Plan, reasons: Mapping[int, str] = _NO_REASONS) -> list[dict[str, object]]:
-    """One row per ask the plan accounts for, in the brief's order.
-
-    Each row is the `ask`, `answered_by`, the ids of the workflow steps
-    whose results answer it, `declined`, the code it was declined under,
-    `reason`, why in words (`harness.cards.plan_card.sentence_tables.decline_reason`, with
-    `reasons`, what `harness.plan.state.plan_slots.DECLINE_REASONS_SLOT` holds), and
-    `not_computed`, the part the decline names in the user's words. The last three are `None`
-    for an ask the plan answers whole; an ask answered in part carries
-    both `answered_by` and a decline. `dropped` says the user's amendment
-    removed the ask (`Plan.dropped_asks`), and such a row names no step and
-    no decline. A step's id is that of the operation carrying out its
-    requirement (`harness.plan.terms.workflow.WorkflowStep`).
-
-    Requires a plan carrying a `translation`.
+    """An ask answered in part has both `answered_by` and a decline. `dropped` says the user's
+    amendment removed it, and such a row names no step and no decline.
     """
     assert plan.translation is not None, "ask_rows needs a plan carrying a translation"
     step_of = {op.requirement_id: op.id for op in plan.translation.operations}
@@ -465,25 +385,15 @@ def ask_rows(plan: Plan, reasons: Mapping[int, str] = _NO_REASONS) -> list[dict[
 
 
 def answer_scopes(plan: Plan) -> dict[str, str]:
-    """How many figures each answering result gives, and over which years, in words, by id.
-
-    Those are the requirements `harness.plan.model.plan.answering_results` names, the
-    set the result-scope rule checks.
-    """
+    """How many figures each answering result gives, and over which years, in words, by id."""
     shapes = frame_shapes(plan)
     return {output: _scope_phrase(shapes[output], plan) for output in answering_results(plan)}
 
 
 def _scope_phrase(shape: FrameShape, plan: Plan) -> str:
-    """How many figures a result of `shape` gives, and over which years, in words.
-
-    Read off the result's shape (`harness.plan.model.plan.frame_shapes`): one figure
-    per member of each party it keeps apart, per year when it keeps a
-    series of years, then the years it covers. "one figure per donor,
-    2015-2022" is a growth kept per member of an `across`; "one figure,
-    2015-2022" is the same growth over their sum. A party is kept apart
-    when its members are open (`across`) or a breakdown's codes, or when
-    the requirement names several of them or a set's members.
+    """How many figures a result of `shape` gives, in words: "one figure per donor, 2015-2022" is a
+    growth kept per member of an `across`, and "one figure, 2015-2022" the same growth over their
+    sum.
     """
     phrase = "one figure" + "".join(f" per {word}" for word in kept_words(shape, plan))
     if shape.period is None:
@@ -497,9 +407,7 @@ def _scope_phrase(shape: FrameShape, plan: Plan) -> str:
 
 
 def kept_words(shape: FrameShape, plan: Plan) -> list[str]:
-    """What a result of `shape` keeps one figure per, in words: each party it
-    keeps apart (`_kept_apart`), then "year" when it keeps a series of
-    years. Empty for one figure."""
+    """What a result of `shape` keeps one figure per, in words, empty for one figure."""
     per = [
         singular(role.role) if role.role is not None else "place"
         for role in shape.roles
@@ -515,15 +423,14 @@ def kept_words(shape: FrameShape, plan: Plan) -> list[str]:
 
 
 def _kept_apart(role: RoleDimension, plan: Plan) -> bool:
-    """Whether a result keeps one figure per member of `role`'s party."""
     if role.open or role.breakdown:
         return True
     dataset = plan.requirement(role.requirement_id)
     assert isinstance(dataset, DatasetRequirement)
     named = [entity for entity in covered(dataset, plan).entities if entity.role == role.role]
     if not named:
-        # A whole reads the side it opens as one total. Any other side no entity names holds
-        # the members a filter keeps (`MemberIn`).
+        # A whole reads the side it opens as one total. Any other side no entity names has the
+        # members a filter keeps (`MemberIn`).
         opened = whole_side(dataset.whole_of.axis) if dataset.whole_of is not None else None
         if opened is not None and role.role is not None and role_party(role.role) == opened:
             return False
@@ -538,12 +445,9 @@ def _group_by_phrase(
     breakdown: Breakdown | None = None,
     grouped: bool = False,
 ) -> str:
-    """`group_by` in words, after "grouped" when `grouped`. A group by breakdown names
-    the dimension of `breakdown`, the one the aggregate's input states, and one by
-    entity the side `by` where the aggregate states it. An empty group
-    is one figure over whatever years and parties the input holds, and codes where it
-    carries a breakdown, which a filter or a named side may narrow, so it names none
-    of them."""
+    """`group_by` in words. An empty group is one figure over whatever the input has, which a filter
+    or a named side may narrow, so it names no years, parties or codes.
+    """
     if not group_by:
         read = "years, parties and codes" if breakdown is not None else "years and parties"
         return f"as one figure over all the {read} read"
@@ -557,7 +461,6 @@ def _group_by_phrase(
 
 
 def breakdown_of(requirement: EvidenceRequirement, plan: Plan) -> Breakdown | None:
-    """The breakdown the one dataset requirement `requirement` reads states, or `None`."""
     breakdowns = {
         dataset.breakdown
         for dataset in datasets_of(requirement, plan)
@@ -569,12 +472,7 @@ def breakdown_of(requirement: EvidenceRequirement, plan: Plan) -> Breakdown | No
 def _breakdown_clause(
     breakdown: Breakdown, source: SelectedSource | None, left_out: Sequence[LeftOut] = ()
 ) -> str:
-    """How a retrieval breaks its total down, in words, at the level it reads.
-
-    With a selected source that is the level the codes it names set
-    (`harness.plan.search.breakdowns.breakdown_level`); before compile, or with a named
-    code's path unread, the plan's own.
-    """
+    """How a retrieval breaks its total down, at the level the codes it names set, else the plan's."""
     read = None
     if source is not None:
         read = breakdown_level(breakdown, source, left_out=left_out_codes(source, left_out))
@@ -587,15 +485,14 @@ def _breakdown_clause(
     return f"broken down by {breakdown.dimension.value}, each code rolled up to {level}"
 
 
-# What follows a year, or a span of years, that moves with the newest year the
-# data holds. The years beside it are the ones the plan read.
+# For years that move with the newest data. The years beside it are the ones the plan read.
 FOLLOWING = ", following the newest year"
-# The same, after a selected source's sentence, which states the years it read.
+# After a selected source's sentence, which states the years it read.
 _FOLLOWING_YEARS = "the years follow the newest year"
 
 
 def following(rolling: RollingWindow | None) -> str:
-    """How a window's years follow the newest data, as a clause after them; empty for fixed years."""
+    """Empty for fixed years."""
     if rolling is None:
         return ""
     if rolling.window_start is not None and rolling.window_end is not None:
@@ -605,7 +502,6 @@ def following(rolling: RollingWindow | None) -> str:
 
 
 def listed_years(listed: PeriodIn, conjunction: str) -> str:
-    """`listed`'s years in words: "2019", "2019 and 2023", "2000, 2010 and 2020"."""
     *first, last = map(str, listed.years)
     return f"{', '.join(first)} {conjunction} {last}" if first else last
 
@@ -628,8 +524,7 @@ def _predicate_phrase(predicate: Predicate) -> str:
 
 
 def _latest_years(predicates: Sequence[Predicate]) -> tuple[int, int] | None:
-    """The first and last of the latest years two thresholds keep between them, both ends
-    moving with the newest year; `None` for any other predicates."""
+    """The first and last of the latest years two thresholds keep, both moving with the newest year."""
     match predicates:
         case [
             PeriodThreshold(op="gte", rolling=RelativePeriod(offset=back), year=start),
@@ -641,7 +536,6 @@ def _latest_years(predicates: Sequence[Predicate]) -> tuple[int, int] | None:
 
 
 def latest_years_label(predicates: Sequence[Predicate]) -> str | None:
-    """The label of a filter keeping its latest years alone: "Keep the latest 5 years"."""
     if (kept := _latest_years(predicates)) is None:
         return None
     count = kept[1] - kept[0] + 1
@@ -658,10 +552,7 @@ def _predicates_phrase(predicates: Sequence[Predicate]) -> str:
 
 
 def without_words(requirement: EvidenceRequirement, *, stated: int | None = None) -> str:
-    """Who `requirement`'s own sum leaves out, as the words after what it sums: " without
-    France and Germany"; empty for a step leaving nobody out. With `stated`, it names that
-    many of them and counts the rest: " without France, Germany and 4 others", or by the
-    noun of their side where it names none: " without 2 providers"."""
+    """With `stated`, names that many and counts the rest: " without France and 4 others"."""
     if not isinstance(requirement, AggregateRequirement) or not requirement.without:
         return ""
     names = list(dict.fromkeys(one.name for one in requirement.without))
@@ -674,21 +565,19 @@ def without_words(requirement: EvidenceRequirement, *, stated: int | None = None
     return f" without {joined(names, oxford=False)}"
 
 
-# The role column that names the members of a side whose own word `role_nouns` does not know.
+# For a side whose word `role_nouns` does not know.
 _SIDE_COLUMNS = {"donor": "origin", COUNTRY: "observationAbout"}
 
 
 def _side_nouns(role: str) -> tuple[str, str]:
-    """The singular and plural nouns for the members of the side `role` a sum leaves out:
-    a flow's or a place's as `role_nouns` words them, else the word itself, as "sector"."""
     nouns = role_nouns(_SIDE_COLUMNS.get(role, role))
     return (role, pluralize(role)) if nouns == MEMBER_NOUNS else nouns
 
 
-# What a title says where the words for who is left out are too long for it.
+# For a title where the words for who is left out are too long.
 SOME_LEFT_OUT = "some members left out"
 
-# How a title names the two sides of a step, in the order `inputs_of` gives them.
+# In the order `inputs_of` gives the sides.
 _TITLE_SIDES: Mapping[type, tuple[str, str]] = {
     ShareOfRequirement: ("the part", "of a total"),
     QuotientRequirement: ("the amount", "divided by a total"),
@@ -701,12 +590,10 @@ _TITLE_SIDES: Mapping[type, tuple[str, str]] = {
 def left_out_clause(
     requirement: EvidenceRequirement, plan: Plan, *, stated: int | None = None
 ) -> str | None:
-    """Who `requirement`'s value leaves out, as a clause of a title or a summary, or `None`
-    where it leaves nobody out. The two sides of a step that leave out different members
-    are told apart: "of a total without France" for a share whose whole does, and the
-    side's measure for any other, "ODA without France". With `stated`, taken as
-    `without_words` takes it, the clause is a title's, and names a side in a few words
-    (`_TITLE_SIDES`): "the part without France"."""
+    """Who `requirement`'s value leaves out, as a clause. The two sides of a step that leave out
+    different members are told apart. With `stated`, the clause is a title's and names a side in
+    a few words: "the part without France".
+    """
     if isinstance(requirement, DatasetRequirement):
         return None
     reads = [plan.requirement(read) for read in inputs_of(requirement)]
@@ -733,7 +620,7 @@ def left_out_clause(
 
 
 def _measure_alone(requirement: EvidenceRequirement, plan: Plan) -> str:
-    """The measure of `requirement` (`measure_of`), without who its sums leave out."""
+    """The measure of `requirement`, without who its sums leave out."""
     while isinstance(
         requirement, AggregateRequirement | GrowthRequirement | RankRequirement | FilterRequirement
     ):
@@ -742,9 +629,9 @@ def _measure_alone(requirement: EvidenceRequirement, plan: Plan) -> str:
 
 
 def _member_notes(requirement: AggregateRequirement | FilterRequirement, plan: Plan) -> str:
-    """What a reader needs to know of the members `requirement` leaves out or keeps, as
-    sentences: who a name stands for where the user picked several parties for it, and that a
-    group left out stands for its members today in every year."""
+    """Who a name stands for where the user picked several parties for it, and that a group left out
+    stands for its members today in every year.
+    """
     sources = [
         source
         for dataset in datasets_of(requirement, plan)
@@ -771,8 +658,7 @@ def _member_notes(requirement: AggregateRequirement | FilterRequirement, plan: P
 
 
 def _kept_clause(requirement: EvidenceRequirement) -> str:
-    """The members a filter keeps of a side no entity names (`MemberIn`), as the words after
-    the measure it reads: " for the World Bank"; empty for any other step."""
+    """The members a filter keeps of a side no entity names: " for the World Bank"."""
     if not isinstance(requirement, FilterRequirement):
         return ""
     names = dict.fromkeys(one.name for one in members_named(requirement))
@@ -780,11 +666,8 @@ def _kept_clause(requirement: EvidenceRequirement) -> str:
 
 
 def measure_of(requirement: EvidenceRequirement, plan: Plan) -> str:
-    """The measure `requirement`'s value is ultimately a reading of, in words.
-
-    A derived requirement restates no measure of its own, so this walks
-    `input_id` (or the relevant side) back to the dataset requirement, or
-    requirements, it ultimately reads.
+    """The measure `requirement`'s value is a reading of, walked back to the dataset requirements it
+    reads, since a derived one restates none.
     """
     if isinstance(requirement, DatasetRequirement):
         return _dataset_measure(requirement, plan)
@@ -810,23 +693,14 @@ def measure_of(requirement: EvidenceRequirement, plan: Plan) -> str:
     raise AssertionError(f"unhandled requirement kind: {requirement!r}")
 
 
-# The scope axes whose choice settles what a dataset's measure counts: the
-# basis it is counted on and the sector codes it covers.
+# The scope axes whose choice settles what a dataset's measure counts.
 _MEASURE_AXES = frozenset({"measure_basis", "sector"})
 
 
 def _dataset_measure(requirement: DatasetRequirement, plan: Plan) -> str:
-    """The measure `requirement` fetches, in words.
-
-    The planner's `measure`, unless a scope decision the requirement cites
-    settles its basis or its sector and the compiled plan names the source.
-    Then the words are the source's `measure_label`, as `_label_dataset`
-    names the retrieval, which states the basis the source counts, followed
-    by the sector option the sector decision chose. The planner wrote its
-    words for the source it pinned, and a switch on the plan card re-pins
-    the requirement in code (`harness.graph.nodes.switch`), as an input put on its
-    calculation's basis is (`harness.agents.planner.submit.alignment.bases`), so only
-    Search's words follow every pin.
+    """Once a scope decision settles its basis or sector and the plan is compiled, these are the
+    source's words. The planner wrote `measure` for the source it pinned, and a card switch or an
+    alignment re-pins in code, so only Search's words follow every pin.
     """
     governor = {
         axis: decision
@@ -841,7 +715,6 @@ def _dataset_measure(requirement: DatasetRequirement, plan: Plan) -> str:
 
 
 def governing(requirement: DatasetRequirement, plan: Plan) -> dict[str, Decision]:
-    """The scope decisions `requirement` cites, by the axis each settles."""
     return {
         decision.scope.axis: decision
         for decision in plan.decisions
@@ -854,10 +727,7 @@ def _divided(
     plan: Plan,
     name: typing.Callable[[EvidenceRequirement, Plan], str],
 ) -> str:
-    """A share or a quotient in words, each side named by `name`.
-
-    A share names its numerator alone; a quotient names both measures.
-    """
+    """A share names its numerator alone; a quotient names both measures."""
     numerator = name(plan.requirement(requirement.numerator.input_id), plan)
     if isinstance(requirement, ShareOfRequirement):
         return f"share of {numerator}"
@@ -866,15 +736,9 @@ def _divided(
 
 
 def _ranked_value(requirement: EvidenceRequirement, plan: Plan) -> str:
-    """What the frame `requirement` produces holds, in words, which a rank orders by.
-
-    `measure_of` names the measure a value is a reading of; this names the
-    value after each transform, in the words that transform's own sentence
-    uses: "the total of ODA", "the change in ODA from 2016 to 2020", "share
-    of ODA", "ODA divided by population". A filter keeps its input's values. A rank keeps them too, or
-    their reduction when it states one, since the planner refuses a rank
-    over rank positions; a rank's own label and sentence name the value it
-    orders by through this. A comparison and a join feed nothing.
+    """What the frame `requirement` produces has, in words, which a rank orders by: the value after
+    each transform, such as "the change in ODA from 2016 to 2020". The planner refuses a rank
+    over rank positions.
     """
     if isinstance(requirement, FilterRequirement):
         return _ranked_value(plan.requirement(requirement.input_id), plan)
@@ -910,8 +774,7 @@ def _ranked_value(requirement: EvidenceRequirement, plan: Plan) -> str:
 
 
 def axis_role(requirement: RankRequirement, plan: Plan) -> str | None:
-    """The role a rank's axis names: the stated axis, or the sole role its entities or
-    `across` carry when the axis is left to infer from a single-role input."""
+    """The stated axis, or the sole role of a single-role input."""
     if requirement.axis is not None:
         return requirement.axis
     datasets = [covered(dataset, plan) for dataset in datasets_of(requirement, plan)]
@@ -923,9 +786,7 @@ def axis_role(requirement: RankRequirement, plan: Plan) -> str | None:
 
 
 def axis_word(requirement: RankRequirement, plan: Plan, *, plural: bool = True) -> str:
-    """What a rank's axis names, in words: its role, in the plural when `plural` holds and
-    the singular otherwise, or "entities" (or "entity") when it has none. A place axis a
-    filter has kept one level of names that level: "countries", "continents"."""
+    """A place axis that a filter has kept one level of names that level: "countries"."""
     role = place_level_word(requirement, plan) or axis_role(requirement, plan)
     if role is None:
         return "entities" if plural else "entity"
@@ -933,8 +794,6 @@ def axis_word(requirement: RankRequirement, plan: Plan, *, plural: bool = True) 
 
 
 def place_level_word(requirement: RankRequirement, plan: Plan) -> str | None:
-    """The level a filter keeps on a rank's place axis, in words, or `None` when no filter
-    keeps one or the axis is not the place."""
     role = axis_role(requirement, plan)
     level = kept_level(plan.requirement(requirement.input_id), plan)
     if level is None or role is None or across_party(role) != "place":
@@ -943,20 +802,14 @@ def place_level_word(requirement: RankRequirement, plan: Plan) -> str | None:
 
 
 def kept_phrase(requirement: RankRequirement, limit: int, plan: Plan) -> str:
-    """The entities a rank's `limit` keeps, in words: "the top 10 donors" or "the bottom debtor"."""
     noun = axis_word(requirement, plan, plural=limit > 1)
     return f"{limit_phrase(requirement.direction, limit)} {noun}"
 
 
 def _label_dataset(requirement: DatasetRequirement, plan: Plan) -> str:
-    """The retrieval named by what it fetches and for whom.
-
-    A compiled plan names its selected source, as `_sentence_dataset` does:
-    the source's `measure_label` and the parties it holds (`parties`),
-    since the requirement's `measure` and `across` are the planner's words
-    for what it asked: "every recipient" over a source of 50 countries.
-    Before compile, or where the source states no label or count, the label
-    keeps the requirement's words.
+    """The retrieval named by what it fetches and for whom. A compiled plan names its source, since
+    the requirement's words are what the planner asked: "every recipient" over a source of 50
+    countries.
     """
     source = selected_source(requirement.id, plan)
     measure = requirement.measure
@@ -966,10 +819,7 @@ def _label_dataset(requirement: DatasetRequirement, plan: Plan) -> str:
 
 
 def side_groups(source: SelectedSource | None) -> list[tuple[str, str]]:
-    """Each named set `source` binds on a side of the flow (`SelectedSource.groups`),
-    as that side and the set's label, in the source's order; empty without a
-    source. The plan card names a side its parties leave empty by it (`who`,
-    `parties`)."""
+    """Each named set `source` binds on a side of the flow, as that side and the set's label."""
     return [
         (side, group.label)
         for group in (source.groups if source is not None else ())
@@ -978,22 +828,14 @@ def side_groups(source: SelectedSource | None) -> list[tuple[str, str]]:
 
 
 def for_clause(parties: str) -> str:
-    """The clause naming who a retrieval covers, `parties` after "for"; empty where
-    `parties` is, as for a whole that names no party (`entities_phrase`)."""
+    """Empty where `parties` is, as for a whole that names no party."""
     return f" for {parties}" if parties else ""
 
 
 def parties(requirement: DatasetRequirement, plan: Plan, *, level: PlaceType | None = None) -> str:
-    """Who `requirement` retrieves, in words, as its selected source holds them.
-
-    The requirement's entities, then each `across` word: one on the side of
-    a flow where the source binds a named set (`SelectedSource.groups`)
-    reads as the set's label, since a source bound to the total for official
-    donors (DAC) holds those donors and not every donor, and any other with
-    how many members the source holds on its axis (`population_count`), as
-    `entities_phrase` writes it, a place word with the `level` a filter
-    keeps. A set on a side no `across` word covers is left unsaid, as the
-    requirement leaves it. Before compile the requirement's own words.
+    """An `across` word on a side where the source binds a named set reads as the set's label, since
+    a source bound to the total for official donors (DAC) has those donors and not every donor. A
+    set on a side no `across` word covers is left unsaid.
     """
     requirement = covered(requirement, plan)
     sides = {across_party(word) for word in requirement.across}
@@ -1028,7 +870,6 @@ def _label_growth(requirement: GrowthRequirement, plan: Plan) -> str:
 
 
 def _side_measure(side: RequirementSide, plan: Plan) -> str:
-    """What `side` reads, by its measure (`measure_of`), with its entity (`side_named`)."""
     return side_named(side, measure_of(plan.requirement(side.input_id), plan))
 
 
@@ -1094,9 +935,7 @@ def _label_filter(requirement: FilterRequirement, plan: Plan) -> str:
     return f"Filter {measure_of(upstream, plan)}"
 
 
-# One builder per `EvidenceRequirement` union member, keyed by the exact
-# class. The discriminated union never constructs a subclass, so `type()`
-# is an exact lookup. A kind added to the union and left out here fails at
+# Keyed by the exact class, since the union never constructs a subclass. A kind left out fails at
 # the `KeyError` below rather than rendering a blank label.
 _LABEL_BUILDERS: dict[type, typing.Callable[[typing.Any, Plan], str]] = {
     DatasetRequirement: _label_dataset,
@@ -1113,23 +952,12 @@ _LABEL_BUILDERS: dict[type, typing.Callable[[typing.Any, Plan], str]] = {
 
 
 def step_label(requirement_id: str, plan: Plan) -> str:
-    """The label `step_rows` gives the step of `plan`'s requirement `requirement_id`,
-    numbered among namesakes, so no two steps read alike (`_label`)."""
     shown = shown_plan(plan)
     return _label(shown.requirement(requirement_id), shown)
 
 
 def _label(requirement: EvidenceRequirement, plan: Plan) -> str:
-    """A short label naming the work a step does and the entity it does it to.
-
-    Every builder names the requirement's own measure and entities, walking a derived requirement
-    back to the dataset requirement it ultimately reads. Two steps can read the same,
-    e.g. a total over the top 5 recipients and a total over all of them
-    are both "Total ODA by year", so a label the plan's other steps share
-    ends in its place among them, "(1)" or "(2)", in the order the plan
-    states them. A share_of sentence that quotes a label then names
-    exactly one step.
-    """
+    """Labels that read alike are numbered, since a quoted one has to name exactly one step."""
     label = _builder_label(requirement, plan)
     namesakes = [other.id for other in card_order(plan) if _builder_label(other, plan) == label]
     if len(namesakes) == 1:
@@ -1146,28 +974,18 @@ def _builder_label(requirement: EvidenceRequirement, plan: Plan) -> str:
 
 
 def card_order(plan: Plan) -> list[EvidenceRequirement]:
-    """`plan`'s requirements in the order the plan states them, the order namesakes
-    are numbered in (`_concepts`, `_label`).
-
-    One order before and after compile, so a sentence written over the plan
-    as proposed (`harness.agents.planner.submit.chain._card_names`) numbers namesakes as the
-    compiled card does. The card's rows run in workflow order, so "(2)" can
-    sit above "(1)". A number tells namesakes apart and says nothing of position.
+    """The order namesakes are numbered in: the same before and after compile, so a sentence written
+    over the proposed plan numbers them as the card does. The card's rows run in workflow order,
+    so "(2)" can sit above "(1)".
     """
     return list(plan.evidence_requirements)
 
 
 def _sentence_dataset(requirement: DatasetRequirement, plan: Plan) -> str:
-    """The retrieval in words, with how it reads a family of StatVars.
-
-    A compiled plan states its selected source's own `sentence`, Search's
-    account of what the source holds, since the requirement's `measure`
-    and `across` are the planner's words for what it asked, which a source
-    over fewer parties does not meet: "every recipient" over a source of 50
-    countries. Before compile the requirement is stated in those words. The
-    selected source's `describe` definition stays out: for a StatVar it is
-    the graph's constraint encoding ("mp=count,pt=Person"), which the
-    planner model reads and a user cannot."""
+    """A compiled plan states its source's `sentence`, since the requirement's words are what the
+    planner asked. The source's `describe` definition stays out: for a StatVar it is the graph's
+    constraint encoding, which a user cannot read.
+    """
     source = selected_source(requirement.id, plan)
     clauses: list[str] = []
     if requirement.breakdown is not None:
@@ -1204,9 +1022,7 @@ def _sentence_dataset(requirement: DatasetRequirement, plan: Plan) -> str:
 def source(
     requirement_id: str, plan: Plan, sources: Mapping[str, SelectedSource] | None
 ) -> SelectedSource | None:
-    """The source the compiled plan retrieves `requirement_id` from
-    (`selected_source`), else, for a plan not compiled, the one `sources`
-    holds for it (`_pinned_sources`)."""
+    """`selected_source`, or what `sources` has for a plan not compiled."""
     source = selected_source(requirement_id, plan)
     if source is None and plan.workflow is None:
         source = (sources or {}).get(requirement_id)
@@ -1214,22 +1030,12 @@ def source(
 
 
 def selected_source(requirement_id: str, plan: Plan) -> SelectedSource | None:
-    """The source the compiled plan retrieves `requirement_id` from, a whole's viewed
-    with its part's name facts (`harness.plan.model.plan.compiled_source`).
-
-    `None` before compile (`plan.workflow` unset) or when nothing was bound
-    for this requirement.
-    """
+    """A whole's source is viewed with its part's name facts. `None` before compile."""
     return compiled_source(plan, requirement_id)
 
 
 def population_count(requirement: DatasetRequirement, word: str, plan: Plan) -> int | None:
-    """How many members the selected source holds on the axis the `across` word `word` covers.
-
-    `None` before compile, when no source is selected yet, and when
-    `harness.pipeline.evidence.entities.open_axes_for` matches `requirement.across` to no
-    set of open axes.
-    """
+    """`None` when no axis of the source matches `word`."""
     source = selected_source(requirement.id, plan)
     requirement = covered(requirement, plan)
     if source is None or word not in requirement.across:
@@ -1243,28 +1049,12 @@ def population_count(requirement: DatasetRequirement, word: str, plan: Plan) -> 
 def _reading_clause(source: SelectedSource) -> str | None:
     """How the retrieval reads `source`'s family of StatVars, or `None` for a source binding one.
 
-    The user reads a StatVar as an indicator, the noun the card attribution
-    counts them by. For a source binding every entity, the count is the one
-    the answer shows: the members `search` confirmed to hold data at those
-    entities in the plan's years (`stat_var_member_count`), the series the
-    retrieval holds, as "summed over its 13 indicators". On a source leaving
-    an entity axis open (`open_entity_axes`) `search` confirms members at
-    probe places on a place axis, and over group totals as well as parties
-    on a role axis, so the retrieval can hold other members than it counts.
-    Such a source, and one whose confirmed count `search` states as a floor
-    or not at all, is counted by the family `served_count` counts, whatever
-    its years, as "summed over whichever of its 288 indicators hold data". A
-    family the mint splices by years (`splices_components`) is "spliced from"
-    its indicators.
-    A family without that count, or counted at fewer than two members, is
-    named without a count. Says when the reading is the compiler's default
-    (`ReadingSetBy.RULE`), so the user knows the plan can be amended to read
-    it the other way.
+    With every entity bound, the count is the members `search` confirmed. With an axis open,
+    `search` confirms members only at probe places or over group totals, so the retrieval can have
+    others, and the clause counts the whole family: "whichever of its 288 indicators hold data".
 
-    A family read separately states no clause when it counts one StatVar and
-    leaves no axis open: the card names one indicator, and there is
-    nothing on it to keep apart. An axis the definition binds is no open one. The retrieval's arguments state the
-    reading.
+    It says when the reading is the compiler's default, so the user knows the plan can be amended to
+    read it the other way.
     """
     if source.stat_var_reading is None:
         return None
@@ -1273,8 +1063,7 @@ def _reading_clause(source: SelectedSource) -> str | None:
     if source.stat_var_reading is StatVarReading.SEPARATE and count == 1 and not leaves_axis_open:
         return None
     summed = source.stat_var_reading is StatVarReading.SUM
-    # A spliced family's members serve disjoint years, so its one series is
-    # spliced from them (`SelectedSource.splices_components`).
+    # A spliced family's members serve disjoint years.
     collapsed = "spliced from" if source.splices_components else "summed over"
     retrieved = (
         source.stat_var_member_count
@@ -1301,7 +1090,7 @@ def _reading_clause(source: SelectedSource) -> str | None:
 def _sentence_aggregate(requirement: AggregateRequirement, plan: Plan) -> str:
     sentence = _aggregate_wording(requirement, plan)
     notes = _member_notes(requirement, plan)
-    # Aggregates the card labels alike are numbered in the order of those labels (`_label`).
+    # Aggregates the card labels alike are numbered in the order of those labels.
     label = _builder_label(requirement, plan)
     namesakes = [other.id for other in card_order(plan) if _builder_label(other, plan) == label]
     if len(namesakes) == 1:
@@ -1310,7 +1099,6 @@ def _sentence_aggregate(requirement: AggregateRequirement, plan: Plan) -> str:
 
 
 def _aggregate_wording(requirement: AggregateRequirement, plan: Plan) -> str:
-    """`_sentence_aggregate`'s wording before it names its input."""
     measure = measure_of(plan.requirement(requirement.input_id), plan)
     name = reduced_name(requirement.reduction, measure, joined=" of ")
     group = _group_by_phrase(
@@ -1359,13 +1147,12 @@ def _sentence_rank(requirement: RankRequirement, plan: Plan) -> str:
         (dataset for dataset in datasets if role is not None and role in dataset.across),
         None,
     )
-    # A breakdown's codes are every code the source holds at its level, uncounted.
+    # A breakdown's codes are every code the source has at its level, uncounted.
     by_breakdown = any(
         dataset.breakdown is not None and dataset.breakdown.dimension.value == role
         for dataset in datasets
     )
-    # The source counts every place on a place axis, so a level kept from it
-    # is named without a count.
+    # The source counts every place, so a level kept from it is named without a count.
     level = place_level_word(requirement, plan)
     # `Plan` validation refuses a rank stating no `among`.
     assert requirement.among is not None
@@ -1378,7 +1165,7 @@ def _sentence_rank(requirement: RankRequirement, plan: Plan) -> str:
             else None
         ),
     )
-    # A one-year window holds one row per entity, so it has nothing to collapse.
+    # A one-year window has one row per entity, so nothing to collapse.
     one_year = requirement.window_start is not None and (
         requirement.window_start == requirement.window_end
     )
@@ -1397,9 +1184,9 @@ def _sentence_rank(requirement: RankRequirement, plan: Plan) -> str:
 
 
 def _sentence_share_of(requirement: ShareOfRequirement, plan: Plan) -> str:
-    """The share in words, which say where it is one of two totals over the years, each a total or
-    a ranking that sums them: the average of each year's share, which a ranking can order by
-    (`_ranked_value`), is another figure."""
+    """The share in words, which say where it is one of two totals over the years, since the average
+    of each year's share is another figure.
+    """
     sides = [plan.requirement(s.input_id) for s in (requirement.numerator, requirement.denominator)]
     totals = all(
         isinstance(side, AggregateRequirement | RankRequirement)
@@ -1433,14 +1220,12 @@ def _share_words(requirement: ShareOfRequirement, plan: Plan) -> str:
         )
         return f"Share of {measure}{_per_axis(requirement)}, {scope_text}."
     divisor = measure_of(denominator, plan)
-    # An un-keyed share holds no role dimension, so its shape is per year or one figure.
+    # An un-keyed share has no role dimension, so its shape is per year or one figure.
     per_year = "year" in kept_words(frame_shapes(plan)[requirement.id], plan)
     shape = "for each year" if per_year else "as one figure overall"
     total = "each year's total" if per_year else "one total"
-    # A denominator narrowed to fewer members than its sources hold names the
-    # step that narrows it, whose own line states the filter or limit, in
-    # place of the parties its sources hold. A filter keeping a level of place
-    # is named by that level.
+    # A narrowed denominator names the step that narrows it, whose line states the filter or limit,
+    # in place of the parties its sources have.
     narrowing = narrowing_step(denominator, plan)
     if narrowing is not None and not (
         isinstance(narrowing, FilterRequirement)
@@ -1452,8 +1237,8 @@ def _share_words(requirement: ShareOfRequirement, plan: Plan) -> str:
             f"Share of {measure} {shape}, divided by {total} of {divisor} "
             f"over the rows {quoted_value(_label(narrowing, plan), cap=False)} keeps."
         )
-    # A pooled share over a frame that names no place reads one level of it, which
-    # the denominator's level filter keeps.
+    # A pooled share over a frame that names no place reads the one level its denominator's filter
+    # keeps.
     level = kept_level(denominator, plan)
     party_words = "; ".join(
         dict.fromkeys(
@@ -1470,8 +1255,7 @@ def _share_words(requirement: ShareOfRequirement, plan: Plan) -> str:
 
 
 def divided_by_named(requirement: ShareOfRequirement | QuotientRequirement, plan: Plan) -> str:
-    """The parties whose one total every key of `requirement` divides by, where a filter names
-    them, as the words after what it divides by."""
+    """The parties whose one total every key divides by, where a filter names them."""
     narrowing = narrowing_step(plan.requirement(requirement.denominator.input_id), plan)
     if isinstance(requirement, ShareOfRequirement):
         matched = requirement.denominator_scope is not DenominatorScope.POOLED
@@ -1484,12 +1268,7 @@ def divided_by_named(requirement: ShareOfRequirement | QuotientRequirement, plan
 
 
 def _sentence_quotient_of(requirement: QuotientRequirement, plan: Plan) -> str:
-    """The quotient in words, naming each side by its measure.
-
-    A keyed quotient says whose denominator each entity divides by: its own
-    counterpart when the requirement states `denominator_axis`, else the
-    denominator's one total.
-    """
+    """A keyed quotient says whether each entity divides by its counterpart or by one total."""
     numerator = measure_of(plan.requirement(requirement.numerator.input_id), plan)
     denominator = measure_of(plan.requirement(requirement.denominator.input_id), plan)
     if requirement.axis is None:
@@ -1516,8 +1295,6 @@ def _sentence_filter(requirement: FilterRequirement, plan: Plan) -> str:
     return f"Keeps rows where {_predicates_phrase(requirement.predicates)}.{notes}"
 
 
-# One builder per `EvidenceRequirement` union member, the same discipline
-# `_LABEL_BUILDERS` uses.
 _SENTENCE_BUILDERS: dict[type, typing.Callable[[typing.Any, Plan], str]] = {
     DatasetRequirement: _sentence_dataset,
     AggregateRequirement: _sentence_aggregate,
@@ -1533,13 +1310,9 @@ _SENTENCE_BUILDERS: dict[type, typing.Callable[[typing.Any, Plan], str]] = {
 
 
 def sentence(requirement: EvidenceRequirement, plan: Plan) -> str:
-    """One prose sentence stating what approving `requirement` approves.
-
-    A rank sentence states `among`, `per_period` and any `limit`. A keyed share_of
-    sentence states `axis` and `denominator_scope`, and a keyed quotient_of sentence
-    `axis` and whose denominator each entity divides by. These are population and
-    series-shape claims a person reads in words rather than inferring from a
-    field name, worded by `harness.plan.model.phrasing`.
+    """One sentence stating what approving `requirement` approves. Population and series-shape
+    claims such as `among`, `per_period` and `denominator_scope` are put in words, so that a
+    person does not infer them from a field name.
     """
     try:
         builder = _SENTENCE_BUILDERS[type(requirement)]

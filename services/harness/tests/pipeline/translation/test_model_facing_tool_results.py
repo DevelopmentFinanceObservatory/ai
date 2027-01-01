@@ -1,20 +1,4 @@
-"""The boundary where an upstream envelope stops and a typed tool result starts.
-
-The planner and the translator do not expose data-mcp or analysis-mcp to a
-model. Their tools call `harness.pipeline.surface.tool_surface.ToolSurface` from Python and answer
-the model with one of `harness.pipeline.results`' shapes (`ok`, `problem`,
-`referred`): a flat `outcome` plus named fields.
-
-`harness.pipeline.translation.discovery.discover_source` is where an upstream envelope actually
-arrives and is read by code: `outcome_from_answer` over the route 4 answer in
-`answer.meta` turns a `search` answer into a `DiscoveryOutcome`, and the tool
-answers the model with `compact_source`'s own field set, one entry per source,
-and with a typed `problem` on a refusal.
-
-What holds the boundary is that the models' tools are declared from
-Python functions. A tool built from an MCP tool, whose dumped `CallToolResult` would carry
-`structuredContent` into a prompt, is built nowhere in this repo.
-"""
+"""The models' tools are Python functions. One built from an MCP tool would dump its whole result."""
 
 from __future__ import annotations
 
@@ -37,7 +21,6 @@ RequirementFactory = Callable[..., DatasetRequirement]
 REQUIREMENT_ID = "annual_debt_service"
 SPEC_KENYA = "spec_" + "a" * 32
 
-# `compact_source`'s fields: what a model may see of a source.
 _SOURCE_FIELDS = frozenset(
     {
         "spec_id",
@@ -90,9 +73,8 @@ async def test_a_refused_search_reaches_the_model_as_a_typed_problem(
     requirement: RequirementFactory,
     derived_requirement: Callable[..., Any],
 ) -> None:
-    # The canned `search` refuses whenever the requirement's own measure is
-    # the literal "refuse" (`services/harness/tests/pipeline/translation/conftest.py`). The derived
-    # requirement keeps the plan valid, since it reads the dataset one.
+    # The canned `search` refuses the measure "refuse". The derived requirement keeps the plan
+    # valid.
     plan = draft(evidence_requirements=[requirement(measure="refuse"), derived_requirement()])
     context = context_holding(plan)
 
@@ -100,8 +82,7 @@ async def test_a_refused_search_reaches_the_model_as_a_typed_problem(
 
     assert result["outcome"] == Outcome.REFUSED.value
     assert set(result) <= set(ToolProblem.model_fields) | {"outcome"}
-    # The refusal body is nested in `detail` as data, not merged into the
-    # top-level shape, so the model still reads one typed problem.
+    # The refusal body is nested in `detail` as data.
     assert "structured_content" not in flat_keys(result)
 
 
@@ -109,8 +90,7 @@ async def test_a_unavailable_surface_reaches_the_model_as_a_typed_problem(
     draft: DraftFactory,
     context_holding: ContextHolding,
 ) -> None:
-    # A `FixtureSurface` with no canned answers treats every tool as a server
-    # that cannot be reached.
+    # A `FixtureSurface` with no canned answers treats every tool as an unreachable server.
     context = context_holding(draft())
 
     result = await _discover(FixtureSurface(schemas=[]), context)
@@ -121,7 +101,6 @@ async def test_a_unavailable_surface_reaches_the_model_as_a_typed_problem(
 
 
 def test_the_three_typed_shapes_carry_only_named_fields() -> None:
-    """`ok`, `problem` and `referred` set `outcome` themselves and pass nothing through."""
     assert set(ok(a=1, b=2)) == {"outcome", "a", "b"}
     assert set(problem(ProblemCode.SURFACE_UNAVAILABLE, "x", outcome=Outcome.REFUSED)) == {
         "outcome",

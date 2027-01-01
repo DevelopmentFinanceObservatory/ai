@@ -5,12 +5,8 @@ from __future__ import annotations
 from pydantic import BaseModel, ConfigDict, Field
 
 
-# The pairing of `spec_id` and `content_version` is not enforced: an
-# internally inconsistent pair never matches a stored key, so a caller
-# resolving it reaches the ordinary `frame_not_held` refusal, not a schema
-# error. `MaterialisationStore` keys its entries by the plain tuple
-# `(ref.spec_id, ref.content_version)`, not by this object, so hashability
-# is not needed and the model stays unfrozen.
+# The pairing of `spec_id` and `content_version` is not enforced: an inconsistent pair matches no
+# stored key, so it reaches the ordinary `frame_not_held` refusal and not a schema error.
 class FrameRef(BaseModel):
     """Names one frame by the `{spec_id, content_version}` pair a tool reply gives.
 

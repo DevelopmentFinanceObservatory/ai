@@ -1,11 +1,4 @@
-"""Studio's tool surface, `harness.pipeline.surface.parent.ParentSurface`, on the child
-servers in process.
-
-`harness.agents.host.surface.build_studio_surface` builds it over data-mcp and analysis-mcp. One
-scripted turn's calls run on it against the composed app's real child servers and
-the fixture frames, and the rest of the tests drive one probe child each: a call's
-deadline, its faults, its cancel, the caller and turn it names, and its span.
-"""
+"""Studio's tool surface, `ParentSurface`, on the child servers in process."""
 
 from __future__ import annotations
 
@@ -72,9 +65,7 @@ _ROLLING_ANCHOR = "rak_" + "a" * 32
 
 
 class _Sent(Middleware):
-    """Records each call a child is sent, outermost on the child: its tool, its
-    arguments, the caller and turn it runs for, and the client it names, and apart the
-    digest lists its request asks for."""
+    """Records each call a child is sent, outermost on the child."""
 
     def __init__(self) -> None:
         self.calls: list[tuple[str, dict[str, Any], str | None, str | None, str | None]] = []
@@ -155,7 +146,6 @@ async def test_one_turn_sends_each_child_its_call_for_its_caller_and_turn(
 
 
 async def test_a_get_data_past_its_deadline_is_cancelled() -> None:
-    """The surface cancels the call at its deadline, and the tool does not run on."""
     started, released = asyncio.Event(), asyncio.Event()
     ended: list[str] = []
     data = FastMCP(name="data-mcp")
@@ -171,7 +161,7 @@ async def test_a_get_data_past_its_deadline_is_cancelled() -> None:
         ended.append("finished")
         return ToolResult(content="done")
 
-    # Keyed by op. The default is far past the op's own deadline, which ends the call.
+    # The default is far past the op's deadline, which ends the call.
     surface = ParentSurface(
         servers=(data,),
         executor=child_executor,
@@ -198,12 +188,7 @@ async def test_a_get_data_past_its_deadline_is_cancelled() -> None:
 async def test_a_fault_the_call_raises_is_a_failed_call(
     fault: type[BaseException], earlier_cancel: bool, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A `TimeoutError` raised inside the call before its deadline, or a cancel the
-    child raises with its caller not cancelled, records the call as failed and
-    raises a retryable `ToolSurfaceUnavailableError`. Only the surface's own
-    deadline records a timeout. A cancel the
-    caller's task handled before the call, still counted by `Task.cancelling`, does
-    not make the child's cancel the caller's."""
+    """`Task.cancelling` still counts a cancel the caller's task handled earlier."""
 
     class _Raises(Middleware):
         @override
@@ -243,8 +228,7 @@ async def test_a_fault_the_call_raises_is_a_failed_call(
     with pytest.raises(ToolSurfaceUnavailableError) as raised:
         await asyncio.create_task(step())
 
-    # What the MCP client raises for the same fault, the server's answer, with no
-    # cause (`test_a_child_fault_fails_the_call_from_the_servers_answer`).
+    # The MCP client raises the same for this fault, with no cause.
     assert type(raised.value.__cause__) is MCPError
     assert raised.value.__cause__.error.code == INTERNAL_ERROR
     assert raised.value.retryable
@@ -265,10 +249,7 @@ async def test_a_fault_the_call_raises_is_a_failed_call(
 async def test_a_child_fault_fails_the_call_from_the_servers_answer(
     fault: BaseException, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A fault raised in a child's middleware fails the call retryable and
-    transient, raised from the error an MCP server answers with, and recorded as a
-    failed call. A permanent fault in the child stays in the child: the call is
-    raised from the server's answer, which carries none."""
+    """A permanent fault in the child stays there: the call is raised from the server's answer."""
 
     class _Raises(Middleware):
         @override
@@ -308,7 +289,6 @@ async def test_a_child_fault_fails_the_call_from_the_servers_answer(
 async def test_a_caller_that_cannot_be_named_fails_before_the_child_runs(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A failure reading the caller is a failed call, raised before any child runs."""
     analysis = FastMCP(name="analysis-mcp")
     ran: list[str] = []
 
@@ -338,8 +318,6 @@ async def test_a_caller_that_cannot_be_named_fails_before_the_child_runs(
 
 
 async def test_a_cancelled_caller_cancels_its_call(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A cancel of the task that awaits the call reaches it as a cancel, recorded as
-    one, and cancels the child's tool."""
     started = asyncio.Event()
     ended: list[str] = []
     analysis = FastMCP(name="analysis-mcp")
@@ -388,9 +366,7 @@ async def test_a_cancelled_caller_cancels_its_call(monkeypatch: pytest.MonkeyPat
 async def test_a_call_names_its_caller_turn_and_shared_surface(
     caller: CallerTurn, named: tuple[str | None, str | None, str | None]
 ) -> None:
-    """The child sees the call's caller, turn and shared surface: shared work, which
-    names no caller, serves its surface, and a surface beside a caller counts for
-    nothing (`harness.pipeline.surface.parent._call_context`)."""
+    """Shared work names no caller. A surface beside a caller counts for nothing."""
     analysis = FastMCP(name="analysis-mcp")
 
     @analysis.tool(name="aggregate")
@@ -409,9 +385,6 @@ async def test_a_call_names_its_caller_turn_and_shared_surface(
 
 
 async def test_a_call_naming_another_surface_inside_shared_work_is_refused() -> None:
-    """Shared work serves one surface, so a call inside it that names another reaches
-    no child and raises as a fault of this process, which no retry mends: it would be
-    logged under a surface it does not serve."""
     analysis = FastMCP(name="analysis-mcp")
     called: list[str] = []
 
@@ -436,8 +409,7 @@ async def test_a_call_naming_another_surface_inside_shared_work_is_refused() -> 
 
 
 class _Listings(Middleware):
-    """Counts the listings a child is asked for, and holds each one while `hold` is
-    set."""
+    """Counts the listings a child is asked for, and keeps each waiting while `hold` is set."""
 
     def __init__(self) -> None:
         self.count = 0
@@ -458,7 +430,6 @@ class _Listings(Middleware):
 
 
 def _probe(name: str, *tools: str, ran: list[str]) -> FastMCP:
-    """A child named `name` serving `tools`, each answering as `_probe_tool`'s do."""
     server = FastMCP(name=name)
     for tool in tools:
         _probe_tool(server, tool, ran=ran)
@@ -466,9 +437,6 @@ def _probe(name: str, *tools: str, ran: list[str]) -> FastMCP:
 
 
 def _probe_tool(server: FastMCP, tool: str, *, ran: list[str]) -> None:
-    """Add `tool` to `server`, answering with its server and tool and noting the
-    call in `ran`."""
-
     def answer() -> dict[str, str]:
         ran.append(f"{server.name}.{tool}")
         return {"server": server.name, "tool": tool}
@@ -477,7 +445,6 @@ def _probe_tool(server: FastMCP, tool: str, *, ran: list[str]) -> None:
 
 
 def _outcomes(monkeypatch: pytest.MonkeyPatch) -> list[tuple[object, object]]:
-    """The `(tool, outcome)` of each `dfo.tool_result` observation recorded from now."""
     outcomes: list[tuple[object, object]] = []
     monkeypatch.setattr(
         surface_module,
@@ -488,7 +455,6 @@ def _outcomes(monkeypatch: pytest.MonkeyPatch) -> list[tuple[object, object]]:
 
 
 async def test_a_call_reaches_the_child_that_lists_its_op() -> None:
-    """A call is routed by its op's name to the child whose listing serves it."""
     ran: list[str] = []
     surface = ParentSurface(
         servers=(
@@ -507,9 +473,6 @@ async def test_a_call_reaches_the_child_that_lists_its_op() -> None:
 
 
 class _Answers(Middleware):
-    """Answers every call a child is sent with the child's name and the tool, so
-    the child's own tool never runs."""
-
     def __init__(self, server: str) -> None:
         self.server = server
 
@@ -529,8 +492,6 @@ class _Answers(Middleware):
 async def test_the_real_children_route_each_op_to_the_server_that_serves_it(
     op: str, server: str
 ) -> None:
-    """Over the real data-mcp and analysis-mcp servers, an op the orchestrator and
-    planner call by name alone reaches the child that serves it."""
     children = (data_server.mcp, analysis_server.mcp)
     answers = [_Answers(child.name) for child in children]
     for child, answer in zip(children, answers, strict=True):
@@ -547,9 +508,7 @@ async def test_the_real_children_route_each_op_to_the_server_that_serves_it(
 
 
 async def test_calls_route_by_the_latest_listing_and_list_only_when_none_is_held() -> None:
-    """The first call lists the children and later calls reuse that listing, so a
-    tool added since is not routed until `list_tools` lists again, which replaces
-    the routes: a tool removed since routes nowhere."""
+    """`list_tools` replaces the routes, so a tool removed since routes nowhere."""
     ran: list[str] = []
     data = _probe("data-mcp", "get_data", ran=ran)
     listings = _Listings()
@@ -592,9 +551,7 @@ async def test_calls_route_by_the_latest_listing_and_list_only_when_none_is_held
 async def test_an_op_with_no_single_server_is_refused_before_any_child_runs(
     monkeypatch: pytest.MonkeyPatch, servers: tuple[tuple[str, tuple[str, ...]], ...]
 ) -> None:
-    """An op no child lists, or one two children list, raises a final
-    `ToolSurfaceUnavailableError` recorded `unrouted_op`, and no child is called.
-    Every op one child lists still routes."""
+    """No single server: none lists the op, or two do."""
     ran: list[str] = []
     surface = ParentSurface(
         servers=tuple(_probe(name, *tools, ran=ran) for name, tools in servers),
@@ -617,8 +574,6 @@ async def test_an_op_with_no_single_server_is_refused_before_any_child_runs(
 
 
 class _ListingFails(Middleware):
-    """Fails every listing of the child it is added to with `fault`."""
-
     def __init__(self, fault: BaseException) -> None:
         self.fault = fault
 
@@ -642,8 +597,6 @@ class _ListingFails(Middleware):
 async def test_a_listing_that_fails_fails_the_call_as_the_listing_failed(
     monkeypatch: pytest.MonkeyPatch, fault: BaseException, retryable: bool
 ) -> None:
-    """A call whose routing listing fails raises, retryable exactly when the
-    listing's fault is, and is recorded `transport_failed` under its op."""
     ran: list[str] = []
     data = _probe("data-mcp", "get_data", ran=ran)
     data.add_middleware(_ListingFails(fault))
@@ -682,9 +635,7 @@ async def test_a_listing_past_its_deadline_is_recorded_as_a_timeout(
 async def test_any_other_fault_of_the_routing_listing_is_recorded_and_raised(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A fault reading the listing outside a server's own read is recorded as one
-    failed call and raised as a `ToolSurfaceUnavailableError` from that fault,
-    retryable as `retryable_failure` reads it."""
+    """`retryable_failure` decides whether the fault is retryable."""
     ran: list[str] = []
 
     def unreadable(server: str, tool: object) -> ToolSchema:
@@ -707,8 +658,6 @@ async def test_any_other_fault_of_the_routing_listing_is_recorded_and_raised(
 async def test_a_cancel_while_the_call_is_routed_is_recorded(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A cancel that lands while the surface lists its children to route a call
-    records the call as cancelled, and no child runs."""
     ran: list[str] = []
     data = _probe("data-mcp", "get_data", ran=ran)
     listings = _Listings()
@@ -737,11 +686,7 @@ def test_the_call_deadlines_are_keyed_by_op() -> None:
 async def test_an_in_process_call_records_its_io_on_its_own_span(
     exported_spans: InMemorySpanExporter, shared: bool
 ) -> None:
-    """The child's Langfuse middleware writes the call's arguments and result on a
-    SERVER span the call opens, as fastmcp's HTTP seam opens one for a request, and
-    leaves the harness span the call runs under as the harness wrote it. Inside shared
-    work the call nests under the span the work opened, as Studio's surface names the
-    shared caller (`current_caller_turn`)."""
+    """The child's middleware writes on a SERVER span, so the harness span stays as written."""
     analysis = FastMCP(name="analysis-mcp")
     analysis.add_middleware(LangfuseToolIoMiddleware())
 

@@ -1,19 +1,8 @@
 """Fixtures for the compiler suite: a pinned tool surface and a discovered source.
 
-The schemas here are cut down from the real `get_data`, `aggregate`, `growth`,
-`compare`, `rank`, `share_of`, `quotient_of`, `join` and `filter` -- same required arguments,
-same types, same `additionalProperties: false` -- so a test can state a case
-against a fixed surface. `test_capabilities.py` is what checks the real
-surface still matches what the capability table pins, and `test_surface.py`
-that these still resemble the real thing.
-
-`capabilities` re-pins the production table to these fixture schemas, so a
-compile test exercises the table's mapping without tripping the drift gate the
-table exists to hold against the real servers.
-
-`place_scope_block` and `role_open_block` are real `search` spec blocks that
-leave a population open: every country, and every donor of education aid to
-Kenya. They serve the cases that rank or group over a population nobody named.
+The schemas are cut down from the real tools'. `test_capabilities.py` checks that the real surface
+matches the capability table's pins, and `test_surface.py` that these schemas resemble the real
+ones.
 """
 
 from __future__ import annotations
@@ -95,8 +84,8 @@ GROWTH_PARAMETERS: dict[str, Any] = {
     "additionalProperties": False,
 }
 
-# A unit pin: a unit ref, or a converted unit's `{currency, prices, base_year}`
-# object, as analysis-mcp's `PinnedUnit` declares it.
+# A unit ref, or a converted unit's `{currency, prices, base_year}` object, as analysis-mcp's
+# `PinnedUnit` declares it.
 _PINNED_UNIT_PARAMETER: dict[str, Any] = {
     "anyOf": [
         {"type": "string"},
@@ -267,8 +256,6 @@ FILTER_PARAMETERS: dict[str, Any] = {
 
 @pytest.fixture
 def tool_schema() -> Callable[..., ToolSchema]:
-    """Return a factory for a `ToolSchema` with overridable fields."""
-
     def _tool_schema(**overrides: Any) -> ToolSchema:
         fields: dict[str, Any] = {
             "server": "analysis-mcp",
@@ -283,7 +270,6 @@ def tool_schema() -> Callable[..., ToolSchema]:
 
 @pytest.fixture
 def schemas(tool_schema: Callable[..., ToolSchema]) -> dict[str, ToolSchema]:
-    """A ten-tool surface: retrieval, then the nine analysis verbs the compiler maps."""
     return {
         "get_data": tool_schema(
             server="data-mcp",
@@ -344,13 +330,10 @@ def schemas(tool_schema: Callable[..., ToolSchema]) -> dict[str, ToolSchema]:
 
 @pytest.fixture
 def capabilities(schemas: dict[str, ToolSchema]) -> tuple[ToolCapability, ...]:
-    """The production table, re-pinned to the fixture schemas it is tested against.
+    """The production table, re-pinned to the fixture schemas.
 
-    `output_schema_hash`/`implementation_version` are re-pinned too, to
-    whatever the fixture schema itself declares (`None`, by default, for
-    every fixture tool here) -- the production row's own pins are read off
-    the real servers and would otherwise read as drift against a fixture
-    surface that declares neither.
+    The output schema and implementation pins are replaced too, since the real servers' would read
+    as drift here.
     """
     return tuple(
         capability.model_copy(

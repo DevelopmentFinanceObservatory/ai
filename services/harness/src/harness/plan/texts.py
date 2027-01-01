@@ -1,9 +1,7 @@
 """The names, descriptions and parameter texts of `ask_user` and `get_skill`.
 
-A module with no imports, so `harness.agents.orchestrator.minimal_surface` can state its
-tables from these without reaching `harness.tools.shared` (the models and the
-field builders). The parameter texts are keyed by dotted path as
-`harness.agents.orchestrator.declarations` keys them.
+It has no imports, so `harness.agents.orchestrator.minimal_surface` does not reach
+`harness.tools.shared`.
 """
 
 ASK_USER_NAME = "ask_user"
@@ -31,16 +29,9 @@ GET_SKILL_PARAM_DESCRIPTIONS: dict[str, str] = {
     "digest": "The digest a closing line names.",
 }
 
-# The ask tool of the planner the minimal planner replaced, the call name its
-# asks are stored under in the transcripts of the conversations it served.
-# `harness.agents.planner.session.session_steps` reads those asks by this name, and
-# `harness.agents.planner.call` reads the stored `propose_plan` refusals whose `action.call`
-# names it, so renaming the value would stop those transcripts reading.
-# Admission's refusals still name it in `action.call`, whose arguments are
-# this tool's. The served planner never shows its model an `action`:
-# `harness.agents.planner.prompt.refusals` restates each refusal in its own words. Refusal
-# messages, which reach the model on `invalid_plan`, name the tool the model
-# holds, `ask_user` (`harness.plan.texts.ASK_USER_NAME`).
+# Stored transcripts have asks and `propose_plan` refusals under this name, so renaming it would
+# stop them reading. Refusals still name it in `action.call`, which the planner's model is never
+# shown. Messages that reach the model name `ask_user`.
 PLANNER_ASK = "ask_user_question"
 
 __all__ = [

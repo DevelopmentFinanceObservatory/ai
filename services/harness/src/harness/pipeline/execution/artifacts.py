@@ -1,9 +1,6 @@
-"""Reads the value a step was compiled to produce out of what the tool returned.
-
-Each `ToolOutput` in the capability table names how its value is extracted
-from a tool's structured result. The executor reads through here and never
-through the digest text, and a result that does not carry what its capability
-declares is an `ArtifactError` for the run to stop on.
+"""Reads the value a step was compiled to produce out of the tool's structured result, never from
+the digest text. A result that lacks what its capability declares is an `ArtifactError` for the
+run to stop on.
 """
 
 from __future__ import annotations
@@ -42,13 +39,10 @@ class ArtifactError(ValueError):
 def extract_frame_ref(
     extract: Extract, structured_content: Mapping[str, object] | None
 ) -> FrameRef:
-    """Read a frame reference from `structured_content` the way `extract` says to.
+    """The frame reference later steps read.
 
-    `get_data`'s result is a version result (`read_retrieval`), whose `frame_ref` names
-    the pair the frame is held under, the reference later steps read. A frame that
-    carries the places' types is held under a pair of its own
-    (`common.materialisation.frame_name.frame_ref_for`), and `Retrieved.version_ref`
-    names the pair dfo-apis serves the version under.
+    A frame that has the places' types is held under a pair other than the one dfo-apis serves the
+    version under, which is `Retrieved.version_ref`.
 
     Raises:
         ArtifactError: If the content is missing, is not what the extractor
@@ -73,10 +67,8 @@ def extract_frame_ref(
 
 
 def read_retrieval(structured_content: Mapping[str, object]) -> Retrieved:
-    """`get_data`'s structured result, read as the `Retrieved` it is.
-
-    Raises:
-        ArtifactError: If the content is not a version result.
+    """Raises:
+    ArtifactError: If the content is not a version result.
     """
     try:
         return parse_retrieved(structured_content)
@@ -87,24 +79,12 @@ def read_retrieval(structured_content: Mapping[str, object]) -> Retrieved:
 def declared_shape(
     structured_content: Mapping[str, object] | None,
 ) -> tuple[int | None, tuple[str, ...] | None, int | None]:
-    """`(rows, role_keys, stat_var_count)` as a successful call declared them
-    in its own `structured_content` (`analysis_mcp.summary.result.VerbResult`'s wire
-    fields), or `None` per field when the content carries none. `get_data`'s
-    structured result is a version result (`Retrieved`), which declares no `rows`,
-    with the frame's `role_keys` and `stat_var_count`; a verb result too large to state carries `role_keys: null`,
-    the keys unknown; and any of the three can be individually absent from a
-    malformed payload.
+    """`(rows, role_keys, stat_var_count)` as a successful call declared them, each `None` where the
+    content has none: `get_data` declares no `rows`, and a verb result too large to state has
+    `role_keys: null`.
 
-    Read positionally rather than through pydantic validation: a step whose
-    capability declares no output schema (`get_data`) is expected to carry
-    at most `role_keys` and `stat_var_count`, so this is a read, not a
-    contract check. The contract check is `_surface_as_compiled`'s
-    schema-hash comparison.
-
-    The role keys come back as declared, in the declared order. They are the
-    column names every later step binds to, so a list the frame grammar
-    refuses (`normalize_role_keys`: a reserved column name, or two keys
-    equal after NFC normalisation) is not a shape to read.
+    The role keys are the column names every later step binds to, so a list the frame grammar
+    refuses (a reserved name, or two keys equal after NFC normalisation) is an error.
 
     Raises:
         ArtifactError: If the declared `role_keys` are not valid role columns.
@@ -131,9 +111,9 @@ def declared_shape(
 
 
 def declared_carried_columns(meta: Mapping[str, object] | None) -> frozenset[str]:
-    """The role columns a result's `meta` says tell none of its rows apart
-    (`CARRIED_COLUMNS_META_KEY`). Empty when it names none, or not a list of names, and the
-    result's role keys then stand as declared."""
+    """The role columns a result's `meta` says tell none of its rows apart. Empty when it names none
+    or is malformed, and the role keys then stand as declared.
+    """
     declared = (meta or {}).get(CARRIED_COLUMNS_META_KEY)
     if not isinstance(declared, list) or not all(isinstance(name, str) for name in declared):
         return frozenset()
@@ -143,15 +123,13 @@ def declared_carried_columns(meta: Mapping[str, object] | None) -> frozenset[str
 def holds_the_keys(
     role_keys: tuple[str, ...], expected: tuple[str, ...], meta: Mapping[str, object] | None
 ) -> bool:
-    """Whether the `role_keys` a result declares are the `expected` ones, beside any that its
-    `meta` says tell none of its rows apart (`declared_carried_columns`). The recipient on
-    every row of a ranking of Kenya's donors is one: the plan ranks by donor and need not
-    name it.
+    """Whether the declared `role_keys` are the `expected` ones, beside any that `meta` says tell
+    none of the rows apart, such as the recipient on every row of a ranking of Kenya's donors.
 
-    A result may also lack every column that describes a place or party `expected` names
-    (`enrichment_columns`: its type, kind, class and whole). `get_data` adds them to the frame a
-    plan retrieves with place types, and dfo-apis stores none of them on a calculated version. A
-    result that keeps some of them and lacks others is refused."""
+    A result may also lack every column that describes a place or party `expected` names: `get_data`
+    adds them to a frame, and dfo-apis stores none of them on a calculated version. A result that
+    keeps some of them and lacks others is refused.
+    """
     carried = declared_carried_columns(meta) - set(expected)
     held = tuple(key for key in role_keys if key not in carried)
     described = {column for key in expected for column in enrichment_columns(key)}
@@ -161,17 +139,8 @@ def holds_the_keys(
 def declared_dropped_key_counts(
     structured_content: Mapping[str, object] | None,
 ) -> tuple[int, int]:
-    """How many keys of its first and of its second input a successful call
-    declared it left out of its result
-    (`analysis_mcp.summary.result.VerbResult.dropped_key_count` and
-    `right_dropped_key_count`): the numerator keys a keyed `quotient_of` or
-    `share_of` found nothing to divide by, the entities of each side of a
-    `join` that matched in no period, and the members of each side of a
-    `compare` or `sum_of` with `on` that found no partner or shared period.
-
-    0 for a count the content does not carry, as `get_data`'s version result
-    carries neither, and for a member that is not a count, read the way
-    `declared_shape` reads a malformed `stat_var_count` as absent.
+    """How many keys of its first and of its second input a call declared it left out of its result,
+    0 for a count the content lacks or that is not a count.
     """
     content = structured_content or {}
 
@@ -185,10 +154,9 @@ def declared_dropped_key_counts(
 
 
 def declared_ranked_before_limit(structured_content: Mapping[str, object] | None) -> int | None:
-    """How many entries a `rank` call ranked before its `limit` cut them
-    (`analysis_mcp.summary.result.VerbResult.ranked_before_limit`), which the result
-    declares only when a limit was set. `None` for a call with no limit, for
-    any other tool, and when the member is not a count."""
+    """How many entries a `rank` call ranked before its `limit` cut them. `None` for a call with no
+    limit, which declares none.
+    """
     count = (structured_content or {}).get("ranked_before_limit")
     if isinstance(count, bool) or not isinstance(count, int):
         return None
@@ -196,8 +164,6 @@ def declared_ranked_before_limit(structured_content: Mapping[str, object] | None
 
 
 def declared_latest_year(meta: Mapping[str, object] | None) -> str | None:
-    """The year a call counted its relative years from, as `meta` declares it under
-    `LATEST_YEAR_META_KEY`, or `None` when it declares no calendar year."""
     declared = (meta or {}).get(LATEST_YEAR_META_KEY)
     period = declared.get("period") if isinstance(declared, Mapping) else None
     if isinstance(period, str) and re.fullmatch(r"[0-9]{4}", period):
@@ -208,13 +174,12 @@ def declared_latest_year(meta: Mapping[str, object] | None) -> str | None:
 def declared_list_lines(
     meta: Mapping[str, object] | None, text: str, *, step_id: str, tool: str
 ) -> tuple[ListLines, ...] | None:
-    """The runs of list lines `text` holds, as `meta` declares them under
-    `DIGEST_LIST_LINES_META_KEY`: `[start, end)` indexes into `text.splitlines()`, in
-    order, each run non-empty and none overlapping the next. `()` means the digest
-    holds no list lines. `None` means the result declares none, as the digest of a
-    version 1 analysis does, or declares something other than such pairs, which logs a
-    warning naming step `step_id` and its `tool`. A hand-back then keeps the digest's leading lines
-    (`harness.graph.nodes.plan_done._hand_back_text`)."""
+    """The runs of list lines in `text`, as `[start, end)` indexes into `text.splitlines()`, in
+    order and not overlapping.
+
+    `()` means the digest has no list lines. `None` means the result declares none, as a version 1
+    analysis does, or something malformed, and a hand-back then keeps the digest's leading lines.
+    """
     declared = (meta or {}).get(DIGEST_LIST_LINES_META_KEY)
     if declared is None:
         return None
@@ -244,10 +209,9 @@ def declared_list_lines(
 def declared_stat_vars_summed(
     structured_content: Mapping[str, object] | None,
 ) -> tuple[SummedRead, ...]:
-    """The roots a successful call declared it read summed over several
-    StatVars (`analysis_mcp.summary.result.VerbResult.stat_vars_summed`), or `()` when it
-    declared none. An entry `SummedRead` does not read is left out and logged,
-    and its retrieval is then counted as retrieved."""
+    """The roots a call declared it read summed over several `StatVar`s. An entry `SummedRead` does
+    not read is left out and logged, and its retrieval is then counted as retrieved.
+    """
     entries = (structured_content or {}).get("stat_vars_summed")
     if not isinstance(entries, list | tuple):
         return ()
@@ -263,11 +227,9 @@ def declared_stat_vars_summed(
 def declared_warnings(
     structured_content: Mapping[str, object] | None,
 ) -> tuple[AnalysisWarning, ...]:
-    """The warnings a successful call's answer raised
-    (`analysis_mcp.summary.result.VerbResult.warnings`), each once
-    (`unique_warnings`), or `()` when it raised none. A code this harness does not name is
-    kept as sent. An
-    entry `AnalysisWarning` does not read is left out and logged."""
+    """The warnings a call's answer raised, each once. A code this harness does not name is kept as
+    sent. An entry `AnalysisWarning` does not read is left out and logged.
+    """
     entries = (structured_content or {}).get("warnings")
     if not isinstance(entries, list | tuple):
         return ()
@@ -283,15 +245,12 @@ def declared_warnings(
 def retrieved_frame_columns(
     structured_content: Mapping[str, object], *, compiled: Iterable[str]
 ) -> FrameColumns | None:
-    """Bind `compiled` to the columns of the frame `get_data`'s result names.
-
-    Reads the frame's `role_keys` and the flow `axis` of each of the version's
-    dimensions (`Retrieved.axis_by_column`). `None` when the result carries no
-    `role_keys`: the frame's columns are unknown, and the plan's own spelling stands.
+    """Bind `compiled` to the columns of the frame `get_data`'s result names. `None` when the result
+    has no `role_keys`, and the plan's spelling then stands.
 
     Raises:
         ArtifactError: If the content is not a version result, or its `role_keys`
-            are not valid role columns (`declared_shape`).
+            are not valid role columns.
     """
     _rows, role_keys, _stat_var_count = declared_shape(structured_content)
     if role_keys is None:

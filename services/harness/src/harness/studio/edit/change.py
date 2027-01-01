@@ -1,27 +1,9 @@
-"""The Edit Card route: `component_ref.intent: "edit"`.
+"""The Edit Card route and a card's change of unit, years or places, none of which resolves, plans
+or runs an agent.
 
-No resolve, no plan, no agent run: the card is described, the model
-decides between a revise patch (title / select / order) and a full recreate
-(type, window, frame_ref), and the platform write streams back as
-`component.revised` or `component.created`. A recreated component takes
-the replaced block's slot on the canvas.
-
-A revise needs the write token the platform issued when this conversation
-created the card (`ConversationState.write_tokens`). A card the
-conversation holds no token for (one it did not create, or one created
-before tokens existed) is rebuilt as a new card from its stored intent
-with the patch merged in, so the edit still lands in the card's slot. The
-new card has a new id and a fresh revision history, and the reply says so.
-
-Failures serialise into the stream as a stream-fatal error frame, as
-they do in a turn.
-
-The edit runs as two halves (`harness.studio.stream.stream.Work`). `edit_events`
-makes the edit's calls in the work's drive and reads the conversation. It
-emits what the edit sends and changes as events, with its frames unnumbered,
-and leaves every write to the other half. `edit_event_frames` turns each
-event into frames in the stream owner's task, which numbers them, records
-the turn, and writes the card to the canvas (`StudioStore.change_canvas`).
+A card the conversation has no write token for is rebuilt as a new card, so the edit still lands in
+the card's slot. An edit's events only read the conversation. Every write belongs to
+`edit_event_frames`, in the stream owner's task.
 """
 
 from __future__ import annotations
@@ -100,69 +82,12 @@ async def change_events(
     provenance: ProvenanceStore | None = None,
     write_deadline_s: float,
 ) -> AsyncGenerator[EditEvent]:
-    """The events of a card's change in code with no model call: its unit
-    (`TurnRequest.apply_unit`, a `UnitMove`), or its years or places
-    (`TurnRequest.apply_change`, a `ChangeMove`).
+    """The events of a card's change of unit, years or places, made with no model call.
 
-    Every change reads the card, reads its data and redraws it
-    (`_change_flow`). A unit change has Search read the card's spec in the
-    new unit (`harness.cards.units.switch.resubmit_unit`, through `surface`). A
-    change of years or places reads route 5's edit of the dataset the card draws
-    (`harness.cards.units.moves.ChangeMove.edit`). Either way `get_data` fetches with
-    the arguments that shaped the card's frame
-    (`harness.cards.units.card.UnitCard.args`), and the card is written again from
-    its stored intent on the new frame and takes its own slot, as an Edit Card recreate does. Its select,
-    window, order and change are decided as a create of the same request on
-    the new frame is, over the frame's view and rows (`redrawn`), each read
-    bounded so the write still fits within `write_deadline_s`
-    (`Settings.mcp_call_timeout_s`); a frame that cannot be described, or a
-    request `decide` refuses, ends the change with the card unchanged. A unit
-    change names the new unit in its title and meta where they named the old
-    (`harness.cards.units.moves.retitled`). A change of years or places builds its
-    title again from its parts and drops the meta words that may name the
-    old ones (`redrawn_intent`). The new card carries fresh offers, places
-    among them where `places` says the places read (route 7) is on, and the dataset
-    it draws, so a later change keeps this one.
-
-    A card on a sum of its retrieval (`harness.cards.units.card.UnitCard.total`)
-    changes its years or places the same way, with one more call: once the
-    retrieval is fetched, analysis-mcp's `aggregate` is called through
-    `surface` with the parameters the sum's recipe recorded and the new
-    frame, and the card is redrawn on that sum. The sum's lineage is written
-    into `provenance` from the new retrieval's, so the card's write finds its
-    sources. A sum refused, or one whose lineage cannot be written, ends the
-    change as a refused fetch does.
-
-    The turn's record (`TurnDraft.user_message`) names the
-    change and the `get_data` arguments that draw the new card, which its
-    entry keeps too (`FETCHED_KEY`), and the reading of the retrieval it drew
-    joins the turn's readings with its block, so the next turn's model and
-    planner read the card as it is. A unit change of a card drawing its spec
-    reads that retrieval from Search before the fetch (`resubmit_unit`). A
-    card read under an edit draws route 5's copy, which the gate read with its
-    definition (`Read.copy`): the record line and the card's entry name that copy
-    with the card's arguments, and the turn keeps its definition
-    (`TurnDraft.identities`), all written with the card. A change
-    of years or places reads the part the card is drawn on through the price
-    gate (`gated_fetch`), which follows the decision on its prices: a card
-    on a default's series, or on a part decided in another unit, fetches the
-    series in that unit under the change's edit, and the change is refused when
-    that series cannot be served. Where a series serves it, the record line
-    and the entry name the part with the card's arguments and the unit
-    served (`UNIT_SERVED_KEY`), and the turn keeps no identity or reading of
-    the retrieval drawn, so no surface the model reads names the series.
-    Once the
-    card has landed and its frames are sent, Search reads that
-    identity again within `DRAWN_READ_DEADLINE_S` (`drawn_readings`), and
-    the edit closes only then. A read Search refuses, cannot answer in time,
-    or answers otherwise, and a fault reading its answer, leave the change
-    made, with a warning and no reading or block of it. A card whose slot was
-    gone is not read. A Stop or a client leaving during the read ends the
-    turn as it ends any edit stopped or left, with the change, its line and
-    its identity recorded. A step Search or the
-    platform refuses, and a retrieval that holds no figures, ends the turn on
-    its sentence, the card unchanged. Failures serialise as `edit_events`'
-    do."""
+    A step that refuses ends the turn with the card unchanged. Where a default's series serves the
+    part, the record and the entry name the part, so no surface the model reads names the series. A
+    failed read by Search after the card landed leaves the change made, with a warning.
+    """
     try:
         async for event in _change_flow(
             recorder=recorder,
@@ -189,7 +114,6 @@ async def _change_flow(  # noqa: PLR0911 -- one ending per step that can refuse 
     provenance: ProvenanceStore | None,
     write_deadline_s: float,
 ) -> AsyncGenerator[EditEvent]:
-    """`change_events`' steps, their frames numbered by `edit_event_frames`."""
     if surface is None:
         for event in close("Changing a card in place is not enabled on this deployment."):
             yield event
@@ -201,7 +125,7 @@ async def _change_flow(  # noqa: PLR0911 -- one ending per step that can refuse 
         return
     stored = (described.get("component_body") or {}).get("stored_intent") or {}
     if stored.get("type") not in CHART_TYPES:
-        # The card is redrawn as a create of its stored chart, which names its type.
+        # The card is redrawn as a create, so its stored chart must name its type.
         logger.warning(
             "card change: %s stores no chart type (%r)", move.component_id, stored.get("type")
         )
@@ -224,21 +148,14 @@ async def _change_flow(  # noqa: PLR0911 -- one ending per step that can refuse 
             yield event
         return
     label = f"Read the data {read.phrase}"
-    # A unit change binds the card's other facets on the spec Search answered
-    # (`resubmit_unit`); a change of years or places binds them all on the
-    # fetch, so the data API elects none of them again.
+    # The card's other facets are bound, so the data API elects none of them again.
     card = changed_card(move, read)
-    # The years held over the new places, read once the data is fetched, so the
-    # copy route 5 stored for the change's edit serves them where it is the spec
-    # over those places (`with_years`). A change refused meanwhile drops them with
-    # the card.
+    # After the fetch, so the copy route 5 stored for the change's edit can serve the years.
     years: asyncio.Task[UnitCard] | None = None
     try:
         if card.total is not None:
-            # A card on a sum keeps the facets its retrieval was counted in,
-            # read from that retrieval's frame, since the sum's own series may
-            # not name them. The frame is described by the pair it is served
-            # under, which the store's pair need not be.
+            # A card on a sum takes its facets from its retrieval's frame, since the sum's series
+            # may not name them.
             root = {"spec_id": card.total.served[0], "content_version": card.total.served[1]}
             viewed = await recorder(tool="describe_frame", args={"frame_ref": root})
             view = viewed.get("view") if viewed.get("outcome") == "ok" else None
@@ -284,8 +201,7 @@ async def _change_flow(  # noqa: PLR0911 -- one ending per step that can refuse 
                 yield event
             return
         frame_ref = frame_refs[0]
-        # The spec each retrieval is served under, whose family ref a summed
-        # retrieval's series carry (`redrawn_intent`).
+        # A summed retrieval's series have the family ref of the spec it is served under.
         family = (
             move.card.total.served[0]
             if move.card.total is not None
@@ -293,10 +209,8 @@ async def _change_flow(  # noqa: PLR0911 -- one ending per step that can refuse 
             frame_ref.get("spec_id"),
         )
         if card.total is not None:
-            # The new retrieval is summed only when its series share the unit,
-            # source and method the card's sum was drawn with, since `aggregate`
-            # would add two methods' figures, or label a sum of another unit as the
-            # card's.
+            # `aggregate` would add two methods' figures, or label a sum of another unit as the
+            # card's, so the series must share the unit, source and method the sum was drawn with.
             viewed = await recorder(tool="describe_frame", args={"frame_ref": frame_ref})
             view = viewed.get("view") if viewed.get("outcome") == "ok" else None
             unlike = unlike_series(card, view) if isinstance(view, Mapping) else "unread"
@@ -318,9 +232,7 @@ async def _change_flow(  # noqa: PLR0911 -- one ending per step that can refuse 
             years.cancel()
     yield step("u2", label)
 
-    # The card left the canvas while its data was read. The change is
-    # refused as the route refuses a card off the canvas, and nothing is
-    # written.
+    # The card left the canvas while its data was read, so nothing is written.
     gone = (step("u3", "Redraw the card", failed=UNIT_GONE_NOTE), EditClosed(UNIT_GONE_NOTE))
     if block_index(conversation.composition, move.component_id) is None:
         for event in gone:
@@ -328,8 +240,7 @@ async def _change_flow(  # noqa: PLR0911 -- one ending per step that can refuse 
         return
 
     draft, retitle = redrawn_intent(stored, frame_ref, move, family=family)
-    # A retrieval's rows are read at the pair the store holds them under, as
-    # `make_charts` reads a fetched frame's; a sum's at its own pair.
+    # A retrieval's rows are read at the pair the store has them under, a sum's at the sum's pair.
     store_refs = fetched.get("store_refs") or [None]
     pair = (
         frame_store_ref({"ref": frame_ref, "store_ref": store_refs[0]})
@@ -367,19 +278,16 @@ async def _change_flow(  # noqa: PLR0911 -- one ending per step that can refuse 
         for event in close(f"{UNIT_UNCHANGED} {OTHER_BASIS}"):
             yield event
         return
-    # A fetch widened to the periods a key number's change compares can hold
-    # the year before the one asked and not that year for the series the card
-    # selects, and the platform then draws the year before under a title
-    # naming the year asked. A stat card always states the year it draws, so
-    # one that states none is refused too.
+    # A widened fetch can lack the year asked, and the platform then draws the year before under a
+    # title naming the year asked. A stat card always states the year it draws, so one that states
+    # none is refused too.
     if drawn_at is not None and drawn_year(written["component"]) != drawn_at:
         yield step("u3", "Redraw the card", failed=NO_DATA)
         for event in close(f"{UNIT_UNCHANGED} {NO_DATA}"):
             yield event
         return
     shown = read.phrase.removeprefix("in ").removeprefix("for ")
-    # The record names the arguments that draw the card, so the next turn's
-    # model fetches what the card draws.
+    # The next turn's model must fetch what the card draws.
     summed_with = (
         ""
         if card.total is None
@@ -392,10 +300,7 @@ async def _change_flow(  # noqa: PLR0911 -- one ending per step that can refuse 
             f"(get_data {json.dumps(fetch_args, sort_keys=True)}{summed_with})."
         )
 
-    # A card read under an edit draws the copy route 5 stored for it, which the gate
-    # read with its definition. The record and the card's entry name that copy with
-    # the card's arguments, and the turn keeps its definition, as the card is
-    # written, so a turn cut after the card lands still names it.
+    # Written with the card, so a turn cut after the card lands still names the copy it draws.
     served = (
         (read.copy.spec_id, read.copy.identity)
         if read.copy is not None and read.part is None
@@ -404,9 +309,7 @@ async def _change_flow(  # noqa: PLR0911 -- one ending per step that can refuse 
     fetched_with = card.fetch_args(served[0]) if served is not None else None
     unit_served: dict[str, Any] | None = None
     if read.part is not None:
-        # A card drawn on a default's series is named by the part the series
-        # stood for, under the edit read, and the unit it is served in, so no
-        # surface the model reads names the series.
+        # Named by the part the series stood for, so no surface the model reads names the series.
         fetched_with = card.fetch_args(read.part.spec_id, edit=read.edit)
         unit_served = read.part.unit_served
         record_line = (
@@ -430,10 +333,8 @@ async def _change_flow(  # noqa: PLR0911 -- one ending per step that can refuse 
         if served is None:
             work.turn.readings = [*work.turn.readings, *read.readings]
         if isinstance(move, UnitMove):
-            # The unit picked decides the prices of the card's spec, of the
-            # part a default's series on it stood for, of the spec Search read
-            # in the unit and of the copy a card read under an edit draws,
-            # whether or not Search reads that retrieval again below.
+            # The unit picked decides the prices of every spec the card rests on, whether or not
+            # Search reads it again.
             linked = [link["part"] for link in work.unit_defaults().get(move.card.spec_id, ())]
             work.user_prices(
                 [
@@ -448,14 +349,12 @@ async def _change_flow(  # noqa: PLR0911 -- one ending per step that can refuse 
         if held:
             work.turn.identities = {**work.turn.identities, **held}
         if read.served is not None:
-            # The series the change resolved is linked to its part, as a
-            # fetch links the series it resolves.
+            # As a fetch links the series it resolves.
             work.turn.unit_defaults = merged_links(
                 work.turn.unit_defaults, {read.served.spec_id: [read.served.link]}
             )
 
-    # The card shows the change. The record keeps the sentence and the
-    # spec_id for the next turn's model, and a state read shows neither.
+    # Kept in the record for the next turn's model. The card already shows the change.
     closed = EditClosed(
         closing(f"The card now shows {shown}.", decided.sentence),
         shown=False,
@@ -477,7 +376,6 @@ async def _change_flow(  # noqa: PLR0911 -- one ending per step that can refuse 
         rewrite=retitle,
         unit=isinstance(move, UnitMove),
         places=places,
-        # The card left the canvas while it was written.
         gone=gone,
         card=card,
         intent=intent,
@@ -492,8 +390,8 @@ async def _change_flow(  # noqa: PLR0911 -- one ending per step that can refuse 
     if landed is None or served is None:
         return
     spec_id, _ = served
-    # The card's frames are sent before the read below starts, and a card
-    # that never landed is not read.
+    # The card's frames are sent before the read below starts, and a card that never landed is not
+    # read.
     if await landed is SwapLanded.GONE:
         yield ChangeRecorded(closed=swap.closed)
         return
@@ -522,9 +420,7 @@ async def _change_flow(  # noqa: PLR0911 -- one ending per step that can refuse 
 
 
 async def _read_copy_currencies(conversation: ConversationState, read: Read) -> None:
-    """The currencies dfo-apis converts the copy `read` drew to (route 7,
-    `read_currency_offer`), joined to the open turn's (`TurnDraft.currencies`) unless
-    the conversation holds them, so the redrawn card offers the copy's units."""
+    """So the redrawn card offers the copy's units."""
     copy = read.copy
     if copy is None or copy.spec_id in conversation.held_currencies():
         return

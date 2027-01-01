@@ -1,9 +1,9 @@
-"""The money and the years a sentence names: its prices (`prices_said`), whether its money is
-that of a unit (`money_agrees`), and whether its years are those of a period (`years_agree`).
+"""The money and the years a sentence names.
 
-The last two fail closed. A sentence with a word of money or prices outside what the reader
-settled agrees with no unit, and one whose years it cannot settle with no period but the one the
-sentence itself made."""
+`money_agrees` and `years_agree` fail closed. A sentence with a word of money or prices outside what
+the reader settled agrees with no unit, and one whose years it cannot settle with no period but the
+one the sentence itself made.
+"""
 
 from __future__ import annotations
 
@@ -18,16 +18,11 @@ from dfo_spec_kit.units import CURRENCY_NOUNS, CURRENCY_SINGULAR_NOUNS
 from harness.pipeline.evidence.units import PPP, PPP_TEXT, UnitReading
 from harness.wire.units import UnitPrices
 
-# --- Currencies ---------------------------------------------------------------
-
 
 def _any(words: Collection[str]) -> str:
-    """A pattern of any of `words`, the longest first."""
     return "|".join(re.escape(word) for word in sorted(words, key=lambda word: (-len(word), word)))
 
 
-# The code of each currency by its whole name, as "kenyan shillings", in the plural and the
-# singular, and the codes that share its noun alone, as "shillings".
 _BY_NAME: Final = {
     name.lower(): code
     for nouns in (CURRENCY_NOUNS, CURRENCY_SINGULAR_NOUNS)
@@ -41,11 +36,9 @@ for _name, _code in _BY_NAME.items():
 for _word in ("real", "won", "mark", "marks", "som", "soms"):
     _BY_NOUN.pop(_word, None)
 _BY_NOUN["sterling"] = _BY_NOUN["renminbi"] = set()
-# The last two words of a longer name, as "korean won", which may be the end of several.
 _BY_END: Final = {" ".join(name.split()[-2:]) for name in _BY_NAME if name.count(" ") > 1}
 
-# The currency of a noun or sign that several share, and the words before it that name the same
-# one.
+# The currency of a noun or sign that several share, and the words before it that name the same one.
 _ALONE: Final = {
     "dollar": ("USD", {"us", "u.s", "u.s.", "states", "american"}),
     "yen": ("JPY", set[str]()),
@@ -79,7 +72,6 @@ _NAMED: Final = re.compile(
     rf"|(?<![A-Za-z])(?:{_AMOUNT}(?=(?i:USD|EUR|GBP)))?"
     rf"(?P<code>{_CODES}|RMB|{_SMALL_CODE}){_AMOUNT}?(?![A-Za-z])"
 )
-# The words before a noun that say nothing of whose currency it is.
 _NEUTRAL: Final = re.compile(
     "a|the|in|of|at|to|by|per|and|or|with|from|for|than|many|much|s|current|constant|nominal|real"
     "|hundred|thousand|million|billion|trillion"
@@ -87,7 +79,6 @@ _NEUTRAL: Final = re.compile(
 
 
 def _currency(match: re.Match[str]) -> str | None:
-    """The code `match`, one of `_NAMED`, names, `None` where it does not settle one."""
     if match["ppp"]:
         return PPP
     if name := match["name"]:
@@ -111,14 +102,11 @@ def _currency(match: re.Match[str]) -> str | None:
     return currency if plain else None
 
 
-# --- Prices -------------------------------------------------------------------
-
 _SIGN: Final = r"(?:u\.?s\.? ?)?[$\u20ac\u00a3]"
-# The words that name current prices and those that name constant ones, alone; and the words
-# that do so before what they price, as "current" in "current dollars" and "real" in "real GDP".
-# "Current GDP" and "today's value" may ask for the newest figure, and aid can stay "constant",
-# so they name no prices.
-# "As before adjusted for inflation" asks for constant prices again.
+# "Current" and "real" name prices only before what they price, as in "current dollars" and "real
+# GDP". "Current GDP" and "today's value" may ask for the newest figure, and aid can stay
+# "constant", so they name no prices. "As before adjusted for inflation" asks for constant prices
+# again.
 _NOT: Final = (
     r"\b(?:not|non|no|without|never|(?<!as )before|\w+n['\u2019]t)[ -](?:be |been |being |any )?"
 )
@@ -127,9 +115,8 @@ NOT_ADJUSTED: Final = (
     r"(?:adjust\w*(?: \w+){0,3}? for inflation|inflation[ -]adjust\w+|deflat\w+"
     r"|in (?:constant|real)(?: \w+)? (?:prices?|money|terms)))\b"
 )
-# "Switch to current" names prices where it is a request and nothing they could belong to
-# follows. "How did aid change from 2010 to current?", "change the period to current" and "move
-# the end to current" name years.
+# "Switch to current" names prices where it is a request and nothing they could belong to follows.
+# "Change the period to current" names years.
 _NO_REQUEST: Final = (
     r"\b(?:how|did|does|has|have|what|which|why|period|years?|dates?|start|end"
     r"|from (?:the year )?\d{4})\b"
@@ -147,9 +134,8 @@ _CONSTANT_ALONE: Final = (
     r"|(?:without|net of|excluding) inflation)\b"
 )
 _CONSTANT_BEFORE: Final = (r"(?:constant|real)", r"prices?|money|terms|values?|gdp")
-# A base year, or several, as in "2015 dollars", "at 2015 or 2020 prices", "prices of 2015" and
-# "base year 2015". "Over 2000 dollars" is an amount, and "oil prices in 2022" names the year of
-# the figures.
+# "Over 2000 dollars" is an amount, and "oil prices in 2022" names the year of the figures, so
+# neither is a base year.
 YEAR: Final = r"(?:19|20)\d\d"
 _YEARS: Final = rf"({YEAR}(?:(?:, {YEAR})*,? (?:or|and) {YEAR})?)"
 _YEAR_ALONE: Final = rf"\b(?:prices? (?:of|from)|base years?(?: of)?|deflat\w+ to) {_YEARS}\b"
@@ -161,8 +147,7 @@ _YEAR_BEFORE: Final = (
 
 
 class PricesSaid(NamedTuple):
-    """The prices a sentence names: `current` ones, `constant` ones, and the base `years` it
-    names, which name constant prices with or without the word."""
+    """The prices a sentence names. Base `years` name constant prices with or without the word."""
 
     current: bool
     constant: bool
@@ -170,8 +155,6 @@ class PricesSaid(NamedTuple):
 
 
 class PricePhrases(NamedTuple):
-    """The matches in a sentence that name current prices, constant ones and base years."""
-
     current: list[re.Match[str]]
     constant: list[re.Match[str]]
     years: list[re.Match[str]]
@@ -179,13 +162,13 @@ class PricePhrases(NamedTuple):
 
 def priced(message: str) -> PricePhrases:
     """Every phrase of `message` that names prices, by their kind. A denial that a figure is
-    adjusted (`NOT_ADJUSTED`) names current ones."""
+    adjusted names current ones.
+    """
 
     def said(alone: str, before: tuple[str, str], words: str = message) -> list[re.Match[str]]:
         basis, priced = before
-        # One or two words may stand between, as in "current Canadian dollars", though
-        # "2020 in dollars" gives a year and a currency, another year is its own base year, and
-        # "2015 million dollars" is an amount.
+        # One or two words may stand between, as in "current Canadian dollars", though "2020 in
+        # dollars" gives a year and a currency, and "2015 million dollars" is an amount.
         between = r"(?:(?!in\b|\d{4}\b|(?:thous|mill|bill|trill)\w+\b)[\w.]+[ -]){0,2}"
         patterns = [
             rf"\b(?i:{basis})[ -](?i:(?:{priced})\b|{between}(?:{_PRICED})s?\b)",
@@ -205,9 +188,6 @@ def priced(message: str) -> PricePhrases:
 
 
 def prices_said(message: str) -> PricesSaid:
-    """The prices `message` names: current ones, as "in current U.S. dollars" does, constant
-    ones, as "real GDP" does, and base years, as "in 2015 dollars" does. The currencies it can
-    name are those of `dfo_spec_kit.units`."""
     found = priced(message)
     return PricesSaid(
         current=bool(found.current),
@@ -216,11 +196,9 @@ def prices_said(message: str) -> PricesSaid:
     )
 
 
-# What stands for each settled phrase of money in the words left to read.
 _SETTLED: Final = "\ufffc"
-# The words of money and prices that settle nothing where they stand outside such a phrase. A
-# denial of prices ("not in constant prices") and a year beside money that is no range
-# ("constant prices (2015)", "dollars of 2015", "2015 constant USD") settle nothing either.
+# The words of money and prices that settle nothing outside a settled phrase. A denial of prices and
+# a year beside money that is no range ("constant prices (2015)") settle nothing either.
 _UNSETTLED: Final = re.compile(
     r"(?i)\b(?:constant(?! (?:rate|share|level)\b)|deflat\w+|re-?based?|base|cash terms|in cash"
     r"|parity|purchasing[ -]power|lcu|sdrs?|drawing rights|f?cfa(?! (?:francs? )?(?:area|zone)\b)"
@@ -264,15 +242,14 @@ def _read(message: str) -> _Read:
 
 
 def names_other_money(message: str, currency: str) -> bool:
-    """Whether `message` names a currency other than `currency`, or one the reader cannot
-    settle."""
     return any(each != currency for each in _read(message).currencies)
 
 
 def money_agrees(message: str, units: Collection[UnitReading]) -> bool:
-    """Whether all the money `message` names is that of each of `units`. Words that name no
-    currency and no kind of prices, as "food prices", agree with any. Money the reader cannot
-    settle (`_UNSETTLED`) agrees with none, as does any where there are no `units`."""
+    """Whether all the money `message` names is that of each of `units`. Words that name no currency
+    and no kind of prices, as "food prices", agree with any. Money the reader cannot settle
+    agrees with none, as does any where there are no `units`.
+    """
     prices, currencies, left = _read(message)
     if _UNSETTLED.search(left):
         return False
@@ -288,14 +265,10 @@ def money_agrees(message: str, units: Collection[UnitReading]) -> bool:
     )
 
 
-# --- Years --------------------------------------------------------------------
-
-# "2015-22" and "2015/16", "'15", and "the 2010s".
 _SHORT_RANGE: Final = re.compile(rf"\b({YEAR})([-\u2013/])(\d\d)\b(?![-\u2013/]?\d)")
 _SHORT_YEAR: Final = re.compile(r"(?<![\w'\u2019])['\u2018\u2019](\d\d)(?![\d'\u2019]|s\b)")
 _DECADE: Final = re.compile(rf"\b({YEAR[:-2]})0['\u2019]?s\b")
-# The words that place years without naming both ends, as "since 2015", "FY15", "the noughties"
-# and "the last five years". "Years" does after any count, though not in "years of schooling".
+# "Years" places years after any count, though not in "years of schooling".
 _OPEN_YEARS: Final = re.compile(
     r"(?i)\b(?:since|after|before|until|till|onwards?|recent\w*|(?:lat|new|earli)est|last|past"
     r"|previous|prior|now(?:adays)?|today|to date|so far|present|decades?|ever|histor\w+|on record"
@@ -308,14 +281,14 @@ _EACH_YEAR: Final = re.compile(r"(?i)\b(?:(?:each|every|by) year|year by year|ov
 
 def years_agree(message: str, periods: Sequence[tuple[int, int]], *, edited: bool) -> bool:
     """Whether all `message` says of years holds of `periods`, the first and last years of the
-    results that answer it. Base years are prices (`money_agrees`).
+    results that answer it.
 
-    Several years must be the ends of `periods`, with every end among them: "2015 to 2022" agrees
-    with that period alone, and "the 2010s" with 2010 to 2019. One year must lie inside a plan
-    never `edited`, where a step can answer an ask of one year beside others, and be the whole
-    period of an edited one. "Each year" agrees with a period of several. Words that leave an end
-    open, as "since 2015", "the last five years" and "latest", agree only where the plan was never
-    edited, since they made its period then, and with the years they do name inside it."""
+    Several years must be the ends of `periods`, with every end among them. One year must lie inside
+    a plan never `edited`, where a step can answer an ask of one year beside others, and be the
+    whole period of an edited one. Words that leave an end open, as "since 2015" and "latest", agree
+    only where the plan was never edited, since they made its period then, and with the years they
+    do name inside it.
+    """
     left = _read(message).left
     left = _SHORT_RANGE.sub(lambda m: f"{m[1]}{m[2]}{m[1][:2]}{m[3]}", left)
     left = _SHORT_YEAR.sub(lambda m: f"{19 if m[1] > '50' else 20}{m[1]}", left)

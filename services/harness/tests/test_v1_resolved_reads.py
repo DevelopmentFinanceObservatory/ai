@@ -1,21 +1,9 @@
-"""The modules that read a spec block's version 1 members are the conversion's.
+"""Only the listed modules read a spec block's version 1 members, `resolved` and
+`definition.identity`, since Studio reads `/v2` parts only. Adding a module to a list is a choice
+made in review.
 
-A version 1 resolve envelope's block states what Search resolved under `resolved`, and
-the identity its spec is hashed from under `definition.identity`. Studio reads `/v2`
-parts only, so the one reader of either member is the module that converts a stored
-conversation's version 1 records (`harness.db.version_1`), with
-`harness.db.conversion`, which collects a recorded identity beside a `/v2` definition for
-the frozen part key, and `harness.wire.seed`, which reads the identity of an older page's spec
-block seed for route 5's import. These tests find every read of each member in the
-harness source and hold the modules reading it to a list, so a module added to a list is
-a choice made in review.
-
-A read is `x["member"]` or `x.get("member")`. A module reads a block's identity when it
-reads a `definition` member off anything but a retrieval's manifest (a name or attribute
-`manifest`, whose `definition.identity` is the definition the retrieval was served under)
-and reads an `identity` member, so a read through a variable is found too. A search
-digest's part summary holds its sentence under the same name as a block's member, and is
-read through `harness.pipeline.contracts.SENTENCE_KEY`.
+A read of `definition` off a retrieval's `manifest` does not count, since that is the definition the
+retrieval was served under.
 """
 
 from __future__ import annotations
@@ -26,14 +14,13 @@ from pathlib import Path
 
 _SRC = Path(__file__).parents[1] / "src"
 
-# Each module reading a block's `resolved` member, by its path under `src`.
 _RESOLVED_READERS = frozenset({"harness/db/version_1.py"})
 
-# Each module reading a block's `definition.identity`, by its path under `src`.
-# `conversion.py` collects a recorded identity and a `/v2` definition beside it for the
-# frozen part key the stored price decisions were written under.
-# `identity_references_export.py` lists every stored definition for the move to `/v2` ids.
-# `wire/seed.py` reads an older page's spec block seed, which route 5 imports.
+# Each module reading a block's `definition.identity`, by its path under `src`:
+#
+# - `conversion.py`, for the frozen part key the stored price decisions were written under.
+# - `identity_references_export.py`, for the move to `/v2` ids.
+# - `wire/seed.py`, for an older page's spec block seed, which route 5 imports.
 _IDENTITY_READERS = frozenset(
     {
         "harness/db/conversion.py",
@@ -45,8 +32,6 @@ _IDENTITY_READERS = frozenset(
 
 
 def _read_from(node: ast.AST, member: str) -> ast.expr | None:
-    """What `node` reads `member` from, by subscript or by `.get`; `None` when it
-    reads no such member."""
     if (
         isinstance(node, ast.Subscript)
         and isinstance(node.ctx, ast.Load)
@@ -67,7 +52,6 @@ def _read_from(node: ast.AST, member: str) -> ast.expr | None:
 
 
 def _is_manifest(node: ast.expr) -> bool:
-    """Whether `node` is a retrieval's manifest: a name or attribute `manifest`."""
     return (isinstance(node, ast.Name) and node.id == "manifest") or (
         isinstance(node, ast.Attribute) and node.attr == "manifest"
     )

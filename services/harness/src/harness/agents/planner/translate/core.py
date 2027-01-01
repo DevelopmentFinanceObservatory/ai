@@ -90,25 +90,19 @@ from harness.turn.price_gate import UnitNotServed, price_plan_reads
 
 logger = logging.getLogger(__name__)
 
-# The newest-year read of a compiled workflow's rolling steps, as
-# `read_within_entry` makes it: `None` when it was skipped.
+# The result is `None` when the read was skipped.
 type AnchorReader = Callable[
     ...,
     Awaitable[tuple[AnchorRead, ...] | MethodChoiceNeeded | Refused | RediscoveryNeeded | None],
 ]
 
-# The groups the latest newest-year read of this session resolved
-# (`harness.pipeline.execution.records.HeldAnchor`), by key, which the next translation's read
-# stands on in place of running their retrievals again.
+# The next translation's read uses these groups instead of running their retrievals again.
 ANCHOR_READS_STATE_KEY = "translator:anchor_reads"
 ANCHOR_READS_SLOT: Final[Slot[object, Mapping[str, Any]]] = Slot(ANCHOR_READS_STATE_KEY)
 
 
 def held_anchor_reads(state: SessionState) -> tuple[HeldAnchor, ...]:
-    """The groups `save_anchor_reads` kept, less any stored in a shape `HeldAnchor` rejects.
-
-    A value that is no mapping of groups holds none, and the omission is logged.
-    """
+    """The groups `save_anchor_reads` kept, less any stored in a shape `HeldAnchor` rejects."""
     stored = ANCHOR_READS_SLOT.read(state) or {}
     if not isinstance(stored, Mapping):
         logger.warning(
@@ -123,7 +117,6 @@ def held_anchor_reads(state: SessionState) -> tuple[HeldAnchor, ...]:
 
 
 def save_anchor_reads(state: SessionState, read: Sequence[AnchorRead]) -> None:
-    """Keep the groups `read` resolved, in place of those an earlier read kept."""
     ANCHOR_READS_SLOT.write(
         state,
         {
@@ -135,13 +128,7 @@ def save_anchor_reads(state: SessionState, read: Sequence[AnchorRead]) -> None:
 
 
 def _translatable_draft(state: SessionState) -> Plan | dict[str, object]:
-    """Return the draft plan `propose_operations` may compile, or the problem that stops it.
-
-    Needs a draft plan with no referral pending on it and at least one
-    evidence requirement to carry out. No translator tool settles a pending
-    referral, so there is no action to point at. The planner reads it and
-    proposes or rejects.
-    """
+    """A pending referral gets no action, since no translator tool settles one."""
     plan = current_draft(state)
     if isinstance(plan, dict):
         return plan
@@ -165,7 +152,6 @@ def _translatable_draft(state: SessionState) -> Plan | dict[str, object]:
 
 
 def _logged_reference(reason: str) -> str:
-    """Log an internal translation failure and return the reference it is logged under."""
     reference = uuid.uuid4().hex[:12]
     logger.error("translation internal failure %s: %s", reference, reason)
     return reference
@@ -178,15 +164,7 @@ async def read_within_entry(
     surface: ToolSurface,
     held: Sequence[HeldAnchor] = (),
 ) -> tuple[AnchorRead, ...] | MethodChoiceNeeded | Refused | RediscoveryNeeded | None:
-    """`harness.pipeline.execution.entry.read_anchors` over `workflow`, or `None` when the planner
-    entry has no time for it.
-
-    `held` are the groups an earlier read resolved, as `read_anchors` takes them.
-    Inside a planner entry the read may take the time the entry has left
-    (`harness.plan.state.plan_slots.discovery_time_left`). A read that time cuts short, or
-    one there is no time to start, is logged and recorded on the trace as
-    skipped, with its groups, the time it had and the time it took.
-    """
+    """`read_anchors` over `workflow`, or `None` when the planner entry has no time for it."""
     time_left = discovery_time_left()
     began = time.monotonic()
     if time_left is None or time_left > 0:
@@ -224,11 +202,9 @@ async def read_within_entry(
 def _groups_read(
     read: tuple[AnchorRead, ...] | MethodChoiceNeeded | Refused | RediscoveryNeeded | None,
 ) -> tuple[AnchorRead, ...] | Refused:
-    """The groups `read` resolved, or the stop that answers the translation.
-
-    A refusal answers it, the whole read's or the first group's. A read
-    skipped, or one stopping on a method choice or a source to discover
-    again, resolves no group, and the run meets those itself.
+    """The groups `read` resolved, or the refusal that answers the translation. A read skipped, or
+    stopped on a method choice or a source to discover again, resolves none, and the run meets
+    those itself.
     """
     if read is None or isinstance(read, MethodChoiceNeeded | RediscoveryNeeded):
         return ()
@@ -241,7 +217,6 @@ def _groups_read(
 
 
 def _restated_answer(restated: Sequence[Restatement]) -> dict[str, object]:
-    """`restated` as the `ok` answer carries it, under `restated`, or nothing when no year moved."""
     if not restated:
         return {}
     return {"restated": [restatement.model_dump(mode="json") for restatement in restated]}
@@ -254,18 +229,7 @@ def build_translator_core(
     anchor_read: AnchorReader = read_within_entry,
     describe_nodes: DescribeNodes = graph_describe,
 ) -> TranslatorCore:
-    """Build the translator's three core functions, for `build_translate` or a test to drive.
-
-    `build_translate` drives the three in Python through
-    `harness.pipeline.translation.mechanical.run_translate`. They are built here so a test can
-    exercise `propose_operations`'s and `return_to_planner`'s own logic
-    without going through `build_translate`. `resolve_entities` is the
-    graph's resolve door `resolve_entity_refs` asks, `anchor_read` the
-    newest-year read of a workflow's rolling steps, and `describe_nodes`
-    the graph's node door `fetch_code_paths` climbs a breakdown's named
-    codes through; the served translation takes the defaults, and
-    `evals.planner_entry` replays all three.
-    """
+    """Apart from `build_translate`, so that a test can drive the three functions."""
 
     async def stated_from_the_data(
         plan: Plan,
@@ -275,29 +239,12 @@ def build_translator_core(
         compiled: Callable[[Plan, Translation], CompileResult],
         state: SessionState,
     ) -> tuple[Plan, Translation, CompileResult] | dict[str, object]:
-        """`plan`, `translation` and `result`, its compiled workflow, with each group's rolling years stated from the newest year the data holds.
+        """State each group's rolling years from the newest year the data has, before the user
+        approves.
 
-        A workflow with a rolling step has its newest years read as its run
-        reads them (`harness.pipeline.execution.entry.read_anchors`), over its own
-        steps up to the ones that count them, before the user approves anything, within the time the planner
-        entry has left (`harness.plan.state.plan_slots.discovery_time_left`). Every group on
-        or after the year its rolling years state keeps them, and so does
-        every group when the read runs out of time, and a group whose read
-        meets a method choice or a source to discover again, since the run
-        meets those as it does any plan and refuses a newest year before the
-        stated one (`harness.pipeline.execution.run.Run._behind_plan`). Otherwise the
-        restated plan and translation (`restated_to_the_data`) are compiled
-        again. A read that stops otherwise answers `run_would_stop`, and a
-        restatement a plan rule refuses, or one that does not compile,
-        answers `not_compiled` with `ROLLING_ANCHOR_BEHIND` issues.
-
-        The read lists the surface itself and refuses tools changed since
-        `result` was compiled (`harness.pipeline.execution.run.Run._surface_as_compiled`). A
-        group whose retrievals and
-        requirements are those of a group the session's previous read
-        resolved stands on that read (`held_anchor_reads`), so a revision
-        that leaves a rolling root unchanged reads it once. The run reads it
-        again (`harness.pipeline.execution.run.Run.execute`).
+        A group on or after its stated year keeps its years. So does every group when the read runs
+        out of time, and one whose read meets a method choice or a source to discover again, since
+        the run meets those itself and refuses a newest year before the stated one.
         """
         workflow = result.workflow
         assert workflow is not None
@@ -334,19 +281,9 @@ def build_translator_core(
         state: SessionState,
         schemas: Sequence[ToolSchema] | None = None,
     ) -> dict[str, object]:
-        """Compile `translation` against the recorded draft, the sources discovery
-        recorded and the live tool surface, and record it on the plan if it
-        compiles, its rolling years stated from the newest year the data
-        holds (`stated_from_the_data`). Answers `ok` with the plan's new
-        status, version, revision, sources and steps, and under `restated`
-        each requirement whose years moved (`harness.plan.model.plan.restatements`), or
-        the problem that stopped it, carrying every compile issue and, when
-        known, the action that moves past it; the plan is then left
-        untouched, and a decline the closing issue earns
-        (`repairs._earned_decline`) is recorded as optional, for the rest of the
-        planner entry. `schemas` are the surface's tools as the caller
-        listed them (`harness.pipeline.translation.mechanical._propose_until_settled`), or,
-        when `None`, as this call lists them."""
+        """A failure leaves the plan untouched, and a decline its closing issue earns is recorded as
+        optional for the rest of the planner entry.
+        """
         plan = _translatable_draft(state)
         if isinstance(plan, dict):
             return plan
@@ -359,7 +296,6 @@ def build_translator_core(
         requirement_keys, pinned, across = dataset_keys(plan)
 
         def settled(log: DiscoveryLog) -> dict[str, SelectedSource]:
-            """The sources `log` settles for this plan."""
             return log.selectable(
                 requirement_keys=requirement_keys,
                 pinned=pinned,
@@ -392,8 +328,8 @@ def build_translator_core(
         if named:
             log = await apply_definitions(state, named)
             discovered = settled(log)
-        # A resolve door that did not answer is transient, so a name it leaves without a
-        # ref is not refused as one the graph lacks.
+        # A door that did not answer is transient, so the name is not refused as one the graph
+        # lacks.
         if unnamed := [record for record, _ in named if record.transport_failed]:
             return problem(
                 ProblemCode.SURFACE_UNAVAILABLE,
@@ -414,8 +350,8 @@ def build_translator_core(
         if climbed:
             log = await apply_definitions(state, climbed)
             discovered = settled(log)
-        # A node door that did not answer is transient, so the breakdown it
-        # leaves without a level is not refused as a source that cannot serve.
+        # A door that did not answer is transient, so the source is not refused as one that cannot
+        # serve.
         if unread := [record for record, _ in climbed if record.transport_failed]:
             return problem(
                 ProblemCode.SURFACE_UNAVAILABLE,
@@ -425,10 +361,8 @@ def build_translator_core(
             )
         by_name = {schema.name: schema for schema in schemas}
         drafted, proposed, settled_sources = plan, translation, discovered
-        # Pricing reads each part's decision before the compile. A second
-        # `propose_plan` in the same planner response, on the same state, may
-        # record a decision on a part while this one compiles, so a plan
-        # priced on a decision no longer held is priced once more.
+        # A second `propose_plan` in the same planner response may record a decision on a part while
+        # this one compiles, so a plan priced on a replaced decision is priced once more.
         for _ in range(2):
             priced = await price_plan_reads(
                 state,
@@ -451,8 +385,8 @@ def build_translator_core(
                 )
 
             result = compiled(plan, translation)
-            # The state holds the plan unpriced, so what is told of the priced one names a
-            # share's copies by the requirements they copy.
+            # The state has the plan unpriced, so a share's copies are named by the requirements
+            # they copy.
             of_share = {copy.copy_id: copy.origin_id for copy in plan.share_copies}
             if result.workflow is None:
                 return authored_words(not_compiled(result, translation, state), of_share)
@@ -465,7 +399,7 @@ def build_translator_core(
             )
             if isinstance(stated, dict):
                 return authored_words(stated, of_share)
-            # Nothing awaits between this comparison and the record.
+            # No `await` may come between this comparison and the record.
             if not (moved := priced.moved(state)):
                 break
         else:
@@ -492,9 +426,6 @@ def build_translator_core(
             status=plan.status.value,
             version=plan.version,
             revision=plan_revision(plan),
-            # Each dataset once, with every spec_id it is retrieved under and
-            # the phrase each was searched as: the workflow is the record of
-            # what was approved.
             sources=described_sources(result.workflow.sources),
             steps=[
                 {"id": step.id, "tool": f"{step.tool.server}.{step.tool.name}"}
@@ -520,28 +451,18 @@ def build_translator_core(
         unreconciled: str | None = None,
         unit_refused: Mapping[str, str] | None = None,
     ) -> dict[str, object]:
-        """Save a referral of the draft back to the planner and answer with it.
+        """Save a referral of the draft back to the planner, leaving the plan untouched.
 
-        The referral is saved to session state for the stall watchdog and
-        `declare_ready`'s gate, and the plan is left untouched. A
-        referral that may carry candidates takes them from the discovery
-        log; `no_data`'s are the nearest real sources found, with
-        the reason code, and a `requirement_unmeetable` one carries the
-        sources a pin may be taken from only when marked `source_mismatch`.
-        An `internal_failure` is logged at error level under a fresh reference, unless it
-        restates one already logged under `reference`. A plan that is not a draft, an unknown
-        `requirement_id`, or a referral that does not validate answers the
-        problem instead.
+        `no_data` takes as candidates the nearest real sources found. `requirement_unmeetable` has
+        the sources a pin may be taken from only when marked `source_mismatch`. An
+        `internal_failure` already logged under `reference` is not logged again.
         """
-        # A raw string arrives here from a `discover_source` or compile
-        # action's arguments. `kind` is coerced on the way into `Referral`
-        # below, but the checks here run first, so a kind the vocabulary does
-        # not hold is left as it came and refused by `Referral`, which says so
-        # better than anything written here.
+        # A `kind` the vocabulary lacks is left as it came, since `Referral` refuses it with a
+        # better message.
         with suppress(ValueError):
             kind = ReferralKind(kind)
-        # A draft, not any plan: a plan a successful compile already moved to
-        # PENDING_APPROVAL cannot have a referral written over it.
+        # Only a draft: a plan already moved to PENDING_APPROVAL cannot have a referral written over
+        # it.
         plan = current_draft(state)
         if isinstance(plan, dict):
             return plan
@@ -582,8 +503,8 @@ def build_translator_core(
                 )
                 stale_pins = other_stale_pins(plan, log, requirement_id)
             elif kind is ReferralKind.REQUIREMENT_UNMEETABLE:
-                # One of the sources found can meet a stated source they do not
-                # name. None can meet a period or coverage they miss.
+                # One of the sources found can meet a stated source they do not name. None can meet
+                # a period or coverage they miss.
                 if source_mismatch:
                     candidates = log.pinnable_for(key, requirement_id)
             else:
@@ -596,11 +517,8 @@ def build_translator_core(
                         "with candidates for it.",
                         outcome=Outcome.INVALID_INPUT,
                     )
-            # `pinned_source_not_found`, `no_data` and a `source_mismatch`
-            # `requirement_unmeetable` each carry whatever the log holds, even
-            # none: the latest search found no source a pin may be taken
-            # from, or the nearest-series relaxation found nothing, and a
-            # referral naming no candidates there reports exactly that.
+            # These kinds pass on whatever the log has: a referral naming no candidates reports none
+            # was found.
         ambiguous_sources = ()
         ambiguous_entities = ()
         if (
@@ -619,9 +537,7 @@ def build_translator_core(
             elif matching:
                 ambiguous_entities = matching[-1].ambiguous_entities
         elif kind is ReferralKind.ENTITY_NAME_AMBIGUOUS and left_out:
-            # The names steps leave out or keep are resolved under the reads beneath them.
-            # The referral holds those of every step, each name once, so the user is asked
-            # about them all at once and a pick settles its name for the whole plan.
+            # The referral has the names of every step, so the user is asked about them all at once.
             revision = plan_revision(plan)
             names = {EntityKey(name=one.name, role=one.role) for one in left_out}
             ambiguous_entities = tuple(

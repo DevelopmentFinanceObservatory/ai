@@ -1,29 +1,8 @@
-"""Stored plans and run submissions in forms earlier releases wrote, which this
-release's readers refuse.
+"""Stored plans and run submissions in forms earlier releases wrote.
 
-Each form function takes a plan or a run submission as this release's writers
-store it, as JSON, and returns the form an earlier writer stored:
-
-- `bound_refs_as_a_map`: each workflow source's `bound_refs` as a map from the
-  case-folded entity text to the refs Search bound for it, the form
-  `SelectedSource.bound_refs` held before f3a95922f made it a tuple of
-  `BoundEntity` rows.
-- `whole_over_the_sector`: a dataset requirement that is the whole of the
-  first one over the sector, an axis `WholeOf.axis` took until 589aac358 took
-  a share's whole from Search, which derives no sector whole. A plan carries
-  the whole's retrieval as its own translation operation and workflow step, as
-  the compiler then emitted it, and a submission carries the step.
-- `rolling_past_the_data`: a growth over the first dataset requirement whose
-  rolling end states a newest year after the dataset's last year. The rolling
-  checks held that newest year to the data's last year from ca93544d3 on, and
-  `Plan` refuses it with a `RollingPlanError`.
-- `accepting_provider_difference`: each calculation over a provider scope
-  stored with `accept_provider_difference`, a field b7c1b6c97 removed. The
-  live model drops it on read, so the plan reads but hashes to another
-  revision than the one it was stored under (`model_drift`).
-
-`store_legacy` writes a database's conversations as the earlier writers stored
-them (`_legacy_conversation`).
+Each form function takes a plan or submission as this release stores it, as JSON, and returns the
+earlier form. This release's readers refuse all but `accepting_provider_difference`, which reads but
+hashes to another revision.
 """
 
 from __future__ import annotations
@@ -44,8 +23,6 @@ type _Json = dict[str, Any]
 
 
 def bound_refs_as_a_map(value: _Json) -> _Json:
-    """`value`, a plan or submission, with each workflow source's `bound_refs`
-    the map from each entity's case-folded text to its refs."""
     legacy = copy.deepcopy(value)
     for source in legacy["workflow"]["sources"]:
         if entities := source.get("entities"):
@@ -57,7 +34,6 @@ def bound_refs_as_a_map(value: _Json) -> _Json:
 
 
 def _requirements(value: _Json) -> list[_Json]:
-    """A plan's evidence requirements, or a submission's requirements."""
     return (
         value["evidence_requirements"]
         if "evidence_requirements" in value
@@ -66,9 +42,10 @@ def _requirements(value: _Json) -> list[_Json]:
 
 
 def whole_over_the_sector(value: _Json) -> _Json:
-    """`value`, a plan or submission, with a dataset requirement added after its
-    first that is the whole of the first over every sector, retrieved by an
-    operation and a step of its own over the first one's spec."""
+    """`value` with a dataset requirement that is the whole of the first over every sector, with a
+    separate operation and step. Search derives no sector whole, so `WholeOf.axis` does not take
+    that axis.
+    """
     legacy = copy.deepcopy(value)
     requirements = _requirements(legacy)
     part = next(r for r in requirements if r["kind"] == "dataset")
@@ -99,10 +76,10 @@ def whole_over_the_sector(value: _Json) -> _Json:
 
 
 def rolling_past_the_data(plan: _Json, *, past: int = 2) -> _Json:
-    """`plan` with a growth over its first dataset requirement, carried out by
-    its own operation and step, whose end follows the newest data and states
-    as that newest year one `past` years after the dataset's last year. With
-    `past` 0 the plan is one this release reads."""
+    """`plan` with a growth whose rolling end states a newest year `past` years after the dataset's
+    last year, which `Plan` refuses with a `RollingPlanError`. With `past` 0 this release reads
+    the plan.
+    """
     legacy = copy.deepcopy(plan)
     dataset = next(r for r in legacy["evidence_requirements"] if r["kind"] == "dataset")
     dataset["period_end_open"] = True
@@ -148,14 +125,14 @@ def rolling_past_the_data(plan: _Json, *, past: int = 2) -> _Json:
     return legacy
 
 
-# The requirement kinds `harness.plan.model.requirements._ProviderAligned` drops
-# `accept_provider_difference` from.
 _PROVIDER_ALIGNED = frozenset({"comparison", "sum_of", "share_of", "quotient"})
 
 
 def accepting_provider_difference(plan: _Json) -> _Json:
-    """`plan` with each calculation over a provider scope accepting a
-    difference between its inputs' providers."""
+    """`plan` with each calculation over a provider scope stored with `accept_provider_difference`.
+    The live model drops that field on read, so the plan hashes to another revision than the one
+    it was stored under.
+    """
     legacy = copy.deepcopy(plan)
     aligned = [r for r in legacy["evidence_requirements"] if r["kind"] in _PROVIDER_ALIGNED]
     assert aligned
@@ -172,16 +149,12 @@ def _legacy_conversation(
     principal: str,
     conversation_id: str,
 ) -> Analysis:
-    """The writes that leave the conversation `rows` hold as an earlier release
-    stored it: every plan, in every column and plan card, in the form `legacy`
-    gives, and each run's submission too when `submission`.
+    """The writes that leave the conversation `rows` as an earlier release stored it, each plan in
+    the form `legacy` gives.
 
-    Every value that names or hashes a plan follows it, as the earlier writers
-    wrote them from the legacy plan: each revision and prefix is the legacy
-    plan's own (`legacy_revision`), each `run_plans` row is keyed by it and
-    holds compact text, and each run's digest is that of its stored submission
-    (`legacy_digest`). `harness.db.plan_rewrite` makes these writes, with
-    `legacy` as its plan target."""
+    Every value that names or hashes a plan is computed from the legacy plan, as the earlier writers
+    computed it. `harness.db.plan_rewrite` makes the writes.
+    """
     values = {
         (row.table, row.key, column): plan_rewrite.loaded(stored)
         for row in rows
@@ -229,9 +202,6 @@ async def store_legacy(
     submission: bool,
     conversation: int | None = None,
 ) -> None:
-    """Store every conversation `engine` holds, or only the row `conversation`,
-    as an earlier release stored it, each plan in the form `legacy` gives and,
-    when `submission`, each run's submission too (`_legacy_conversation`)."""
     async with engine.begin() as conn:
         raw = await conn.get_raw_connection()
         driver = raw.driver_connection
@@ -259,8 +229,8 @@ async def store_legacy(
                 rewrite_id="legacy",
                 targets="legacy",
             )
-        # `_write` records what it wrote, as a rewrite does; the earlier
-        # writers recorded nothing.
+        # `_write` records what it wrote, as a rewrite does, but the earlier writers recorded
+        # nothing.
         await conn.execute(
             text(
                 f"DROP TABLE {plan_rewrite.BACKUP_TABLE}, {plan_rewrite.MAP_TABLE}, "

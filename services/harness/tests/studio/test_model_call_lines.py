@@ -1,7 +1,7 @@
-"""Each model call attempt of a Studio turn writes one `studio.model_call` line
-(`harness.turn.conversation.store.turn_lines.write_model_call_line`), from the process that made it,
-naming the turn's trace id, number and history arm, so a turn's cost is the
-sum of its lines by `trace_id`."""
+"""Each model call attempt of a Studio turn writes one `studio.model_call` line.
+
+A turn's cost is the sum of its lines by `trace_id`.
+"""
 
 from __future__ import annotations
 
@@ -82,7 +82,6 @@ _FLASH = "gemini-3.8-flash"
 
 
 def _lines(caplog: pytest.LogCaptureFixture, event: str) -> list[dict[str, Any]]:
-    """The JSON fields of every `event` line, in order."""
     return [
         fields
         for record in caplog.records
@@ -92,7 +91,6 @@ def _lines(caplog: pytest.LogCaptureFixture, event: str) -> list[dict[str, Any]]
 
 
 def _tokens(usages: list[types.GenerateContentResponseUsageMetadata]) -> tuple[int, ...]:
-    """The input, cached, output and thinking tokens `usages` sum to."""
     return (
         sum(u.prompt_token_count or 0 for u in usages),
         sum(u.cached_content_token_count or 0 for u in usages),
@@ -109,19 +107,14 @@ def _summed(lines: list[dict[str, Any]]) -> tuple[int, ...]:
 
 
 def _usage(n: int) -> types.GenerateContentResponseUsageMetadata:
-    """Usage no other call of a test reports, so a line counted twice or
-    missed moves every sum."""
+    """Usage no other call of a test reports, so a line counted twice or missed moves every sum."""
     return usage_metadata(prompt=1_000 * n, cached=100 * n, candidates=10 * n, thoughts=n)
 
 
 async def test_every_model_call_attempt_of_a_turn_writes_one_line(
     pg_engine: AsyncEngine, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """Three turns of one conversation: a card turn whose first orchestrator
-    call Gemini ends on a function call it could not parse and the harness
-    sends again, an Edit Card turn, and a planned turn whose first planner
-    call ends the same way. Each attempt writes one line naming its turn,
-    role and arm, and each turn's lines sum to the usage its calls reported."""
+    """The card turn and the planned turn each have a malformed first call, which is sent again."""
     card = [malformed_call_reply(usage=_usage(1))] + [
         Reply(chunks=[[part]], usage=_usage(n)) for n, part in enumerate(card_parts(), start=2)
     ]
@@ -200,7 +193,6 @@ def _edit(body: dict[str, Any]) -> dict[str, Any]:
 
 
 def _answer(frames: list[dict[str, Any]]) -> dict[str, Any]:
-    """The `/interrupt` answer to the stream's question, picking its first option."""
     (elicitation,) = [f for f in frames if f["event"] == "elicitation.request"]
     (question,) = elicitation["questions"]
     return {
@@ -218,10 +210,7 @@ def _answer(frames: list[dict[str, Any]]) -> dict[str, Any]:
 async def test_a_turn_resumed_on_another_instance_sums_both_segments_once(
     pg_engine: AsyncEngine, caplog: pytest.LogCaptureFixture, lost_ack: bool
 ) -> None:
-    """A turn pauses on one instance and resumes on another. The lines of
-    both segments carry the turn's one trace id and sum to the usage both
-    instances' calls reported. A save on the first instance whose COMMIT
-    lands and then raises, and the load after it, write no line."""
+    """A save whose COMMIT lands and then raises, and the load after it, write no line."""
     asking = call_part(
         "ask_user",
         {"questions": [{"question": "Which?", "options": [{"label": "A"}, {"label": "B"}]}]},
@@ -253,9 +242,7 @@ async def test_a_turn_resumed_on_another_instance_sums_both_segments_once(
 
 
 async def _save_losing_the_ack(store: Any) -> None:
-    """Save a change to the paused turn's record once, with its COMMIT
-    landing and the acknowledgement lost, as a connection dropped after the
-    commit does. The save carries the turn's `turn_usage` and no turn line."""
+    """The save has the turn's `turn_usage` and no turn line."""
     store.current(PRINCIPAL, _CONVERSATION).note_spec_use("fetched", "spec_noted")
     real_transaction = store._transaction
     faults: list[int] = []
@@ -278,8 +265,7 @@ async def _save_losing_the_ack(store: Any) -> None:
 
 
 async def test_a_model_call_in_shared_work_writes_no_line() -> None:
-    """Work several requests join (`shared_work_context`) reports its model
-    calls to no turn, even from inside a turn whose sink is set."""
+    """Even from inside a turn whose sink is set (`shared_work_context`)."""
     heard: list[Any] = []
     current_model_usage.set(heard.append)
     edit = GeminiEdit(
@@ -303,31 +289,24 @@ async def test_a_model_call_in_shared_work_writes_no_line() -> None:
 @pytest.mark.parametrize(
     ("bound", "expected"),
     [
-        # The stream stops after a chunk that reported usage, and the
-        # model-time bound closes the call.
+        # The model-time bound closes the call after a chunk that reported usage.
         ("model-time-cut", [(_SENT, 1)]),
-        # The first send stalls before any chunk, so it reported no usage, and
-        # the send that replaces it reports its own.
+        # The first send stalls before any chunk, so it reported no usage.
         ("first-chunk-resend", [(_SENT, 2)]),
-        # The same stall with a fallback model set. The call goes to the
-        # fallback, whose line names it.
+        # The same stall with a fallback model set, which the line names.
         ("first-chunk-fallback", [(_FLASH, 2)]),
-        # A malformed answer is discarded, its resend stalls, and the call goes
-        # to the fallback. Each line names the model that spent its tokens.
+        # A malformed answer is discarded, its resend stalls, and the call goes to the fallback.
         ("malformed-then-fallback", [(_SENT, 1), (_FLASH, 2)]),
         # The stream fails after a chunk that reported usage.
         ("stream-error", [(_SENT, 1)]),
-        # A Stop cancels the call while the stream waits after a chunk that
-        # reported usage.
+        # A Stop cancels the call while the stream waits after a chunk that reported usage.
         ("stop", [(_SENT, 1)]),
     ],
 )
 async def test_a_call_a_bound_closes_or_resends_writes_the_usage_it_reported(
     role: str, bound: str, expected: list[tuple[str, int]]
 ) -> None:
-    """A call a bound closes mid-stream reports the usage its chunks carried,
-    the usage the planner's `token usage` line logs, and a first-chunk resend
-    reports the usage of the send that answered, once."""
+    """The planner's `token usage` line logs the same usage."""
     if bound in ("model-time-cut", "stop"):
         scripted: ScriptedGenai = HangingGenai(
             [Reply(chunks=[[text_part("Partly")]], usage=_usage(1), finish_reason=None)],
@@ -397,9 +376,7 @@ async def test_a_call_a_bound_closes_or_resends_writes_the_usage_it_reported(
 
 
 async def test_a_stream_its_caller_closes_at_a_chunk_writes_the_usage_it_reported() -> None:
-    """A caller that stops reading the orchestrator's stream at a chunk that
-    reported usage, as a Stop or a client leaving does, closes the call there,
-    and the attempt reports that usage once."""
+    """As a Stop or a client leaving does."""
     scripted = HangingGenai(
         [Reply(chunks=[[text_part("Partly")]], usage=_usage(1), finish_reason=None)],
         hang_after=1,

@@ -1,5 +1,3 @@
-"""The chart replay starts from no upstream client an earlier test left held."""
-
 from __future__ import annotations
 
 from collections.abc import Callable
@@ -22,8 +20,9 @@ __all__ = ["platform"]
 
 @pytest.fixture
 def _clients_built_under_the_unreachable_origin(monkeypatch: pytest.MonkeyPatch) -> None:
-    """What any earlier test that reaches a data-mcp tool or an analysis verb with no
-    client set leaves behind: each lazy client, built at the suite's unreachable origin."""
+    """What an earlier test that reaches a data-mcp tool or an analysis verb with no client set
+    leaves behind: each lazy client, built at the suite's unreachable origin.
+    """
     client_holder.set_client(None)
     client_holder.get_client()
     monkeypatch.setattr(derived, "_default_client", _REAL_RUNNER_CLIENT)

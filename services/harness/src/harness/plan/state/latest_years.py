@@ -1,10 +1,4 @@
-"""How many latest years the results of a plan hold, as the plan states them.
-
-A read of its latest years is a dataset requirement with a filter after it that keeps
-them, each end counted from the newest year (`harness.agents.planner.draft.lower_ops.latest_years`).
-A result over that filter holds the same years wherever each step between keeps them, so a
-card on it draws that many (`harness.tools.charts`).
-"""
+"""How many latest years, counted from the newest, the results of a plan have."""
 
 from __future__ import annotations
 
@@ -24,17 +18,20 @@ from harness.plan.terms.records import GroupBy, PeriodThreshold, RelativePeriod
 
 
 def result_latest_years(plan: Plan, requirement_id: str) -> int | None:
-    """How many latest years, counted from the newest, the rows of `requirement_id` hold a
-    year each of; `None` where they hold other years, or one value over several."""
+    """The latest years `requirement_id`'s rows have, `None` for other years or one value over
+    several.
+    """
     return _held({r.id: r for r in plan.evidence_requirements}, requirement_id)
 
 
 def fetched_latest_years(
     plan: Plan, *, spec_id: str, first_year: int, origins: Mapping[str, str]
 ) -> int | None:
-    """How many latest years `plan` reads of the dataset `spec_id` where `first_year` is the
-    first of them, so a fetch of it from that year on draws the plan's years; else `None`.
-    `origins` maps a copy of a dataset over another window to the dataset it copies."""
+    """The latest years `plan` reads of `spec_id` when `first_year` is the first of them, else
+    `None`.
+
+    `origins` maps a copy of a dataset over another window to the dataset it copies.
+    """
     by_id = {r.id: r for r in plan.evidence_requirements}
     for requirement in by_id.values():
         if not isinstance(requirement, FilterRequirement):
@@ -76,15 +73,15 @@ def _year_bounds(requirement: FilterRequirement) -> list[PeriodThreshold]:
 
 
 def _counted(bounds: list[PeriodThreshold]) -> int | None:
-    """The years `bounds` keep where they are a first year counted from the newest and the
-    newest itself, else `None`."""
+    """The years `bounds` keep, `None` unless they run from a year counted from the newest to the
+    newest.
+    """
     if [bound.op for bound in bounds] != ["gte", "lte"]:
         return None
     return _between(bounds[0].rolling, bounds[1].rolling)
 
 
 def _between(first: RelativePeriod | None, newest: RelativePeriod | None) -> int | None:
-    """The years from `first` to `newest`, where that is the newest year there is."""
     if first is None or newest is None or newest.offset != 0:
         return None
     return 1 - first.offset

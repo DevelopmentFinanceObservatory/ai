@@ -1,42 +1,12 @@
 """Entity bindings a `run_steps` step names by label, resolved to the frame's values.
 
-A digest prints each place and party by its label alone (`analysis_mcp.digest.shared.key_text`),
-so a model copies "United States" where the frame holds `country/USA`. Before a step
-runs, each entity binding whose value is not one of its frame's values in that column
-is matched against those values' labels: exact, case-folded. One match replaces the value; two refuse
-`entity_label_ambiguous`, naming both. A value that is neither one of the column's
-values nor any one's label refuses `entity_value_unmatched`, naming it: `filter` keeps
-no row for a `category_match` value no row holds, and `compare` and `share_of` refuse
-an empty side by its periods alone, so neither names the value. The labels of every
-value of the column are read, in batches of `NODE_BATCH_DCIDS` with at most
-`BATCHES_IN_FLIGHT` in flight, so a label a digest printed for a frame of any size
-resolves. They are read only for a column some binding names a value of that the column
-does not hold, and once per frame and column in the process (`_LABELS_CACHE`), since a
-content version's values keep their labels; concurrent calls for one frame and column
-wait on one read (`_LABEL_READS`, a `common.service.flight.SingleFlight`, so the process
-lifecycle keeps the read and its shutdown ends it). While the lifecycle's gate is shut no
-read starts, none is joined and no kept label is served: the column refuses
-`service_unavailable`, as a failed read does. A column of more than `MAX_LABELLED_VALUES`
-values refuses `entity_value_unmatched` with no read, asking for the value as the frame
-lists it. A batch that fails twice refuses `service_unavailable` for its column, to
-retry after a delay, since a correct label may be among those it could not read.
+A digest prints each place by its label alone, so a model copies "United States" where the frame has
+`country/USA`. A binding that matches no value, or several, is refused here because the ops would
+not name it: `filter` keeps no row, and `compare` and `share_of` refuse an empty side by its periods
+alone.
 
-A binding's key may be a role word, as `share_of_total`'s `part` is (`donor`), which
-the op resolves to a column itself. A key the frame declares no dimension for
-(`_undeclared`) is read as the first of its role word's columns
-(`harness.public_mcp.ops.roles.ROLE_WORDS`) the frame declares, as the op picks it;
-the binding keeps its key. A key that names no column either way, or a column whose
-read lists part of its values (`truncated`) or names none, sends the value as given,
-for the op to answer in its own words. Any other refused column read is the step's
-refusal, as a macro's child refusal is.
-
-The bindings: `compare`'s `left_entity` over `frame_ref` and `right_entity` over
-`right_frame_ref` (or `frame_ref`); `share_of`'s `numerator_entity` and
-`denominator_entity` the same way over `denominator_frame_ref`; `share_of_total`'s `part` over `frame_ref`; and each
-`category_match` predicate's `values` over `frame_ref`. A column's values are read once
-per step (`describe_frame` with `dimension`, which lists every value), and their labels
-through dfo-apis' graph nodes. `chart`'s `show` resolves its values through the same
-`LabelResolver` (`harness.public_mcp.tools.chart.run`).
+A key that names no column, or a column whose read lists only part of its values, sends the value as
+given, for the op to answer.
 """
 
 from __future__ import annotations
@@ -74,7 +44,6 @@ from harness.public_mcp.ops.roles import ROLE_WORDS
 
 logger = logging.getLogger(__name__)
 
-# Each entity-mapping argument and the frame argument it binds against, first found.
 _MAPPINGS: Mapping[str, tuple[str, ...]] = {
     "left_entity": ("frame_ref",),
     "right_entity": ("right_frame_ref", "frame_ref"),
@@ -83,7 +52,6 @@ _MAPPINGS: Mapping[str, tuple[str, ...]] = {
     "part": ("frame_ref",),
 }
 
-# The code of a value that is neither one of the column's values nor any one's label.
 UNMATCHED = "entity_value_unmatched"
 
 
@@ -95,8 +63,7 @@ _UNDECLARED = _NotAColumn()
 
 
 def _undeclared(result: OpResult) -> bool:
-    """Whether `describe_frame` refused its `dimension` as none the frame declares, which
-    dfo-apis answers as `request_invalid` naming that parameter."""
+    """dfo-apis answers an unknown `dimension` as `request_invalid` naming that parameter."""
     child = result.child
     return child is not None and child.code == "request_invalid" and child.argument == "dimension"
 
@@ -104,37 +71,27 @@ def _undeclared(result: OpResult) -> bool:
 type _Read = tuple[str, ...] | OpResult | _NotAColumn | None
 type _Key = tuple[str, str, str]
 
-# The labels of a column's values by value, `None` when part of the read failed.
+# `None` when part of the read failed.
 type ReadLabels = Callable[[Sequence[tuple[str, str]], str], Awaitable[Mapping[str, str] | None]]
 
-# The most values of one column whose labels are read. The largest category column in
-# the recorded replies is `observationAbout` at 1,917 places
-# (`tests/fixtures/cards/chart_parity/`); providers reach 143 there and the
-# CRS purpose codes number about 300. A column past this refuses with no read.
+# A column with more values refuses with no read. `observationAbout`, the largest recorded, has
+# about 1,900.
 MAX_LABELLED_VALUES = 5_000
-# How many node batches one label read keeps in flight at once.
 BATCHES_IN_FLIGHT = 4
-# The longest a label read waits for all its batches: `LABELS_READ_DEADLINE_S` per
-# round of `BATCHES_IN_FLIGHT` batches, up to this. A warm batch answers in under
-# 0.1 s, so `MAX_LABELLED_VALUES` values read in about 3 s.
+# The cap on a whole label read, whose deadline grows with its rounds of batches.
 MAX_LABELS_READ_S = 15.0
-# How many columns' labels the process keeps, the least recently used dropped first.
 _CACHED_COLUMNS = 256
 
 
 def _read_deadline_s(cells: int) -> float:
-    """How long a read of `cells` labels waits for all its batches."""
     rounds = math.ceil(math.ceil(cells / NODE_BATCH_DCIDS) / BATCHES_IN_FLIGHT)
     return min(LABELS_READ_DEADLINE_S * max(rounds, 1), MAX_LABELS_READ_S)
 
 
 async def graph_labels(cells: Sequence[tuple[str, str]], column: str) -> Mapping[str, str] | None:
-    """The label of each of `cells` the graph names, by value, or `None` when a batch
-    of the read labelled nothing (`CellLabels.unread_batches`): it failed twice
-    (`read_graph_nodes` raises `DerivedUnread`) or ran out of time, reading or queued
-    for a place in flight. Its values would otherwise read the same as values with no
-    label. Every cell is read, in batches with `BATCHES_IN_FLIGHT` in flight, by a
-    deadline that grows with their count (`_read_deadline_s`)."""
+    """`None` when a batch failed twice or ran out of time, since its values would otherwise read as
+    values with no label.
+    """
     in_flight = asyncio.Semaphore(BATCHES_IN_FLIGHT)
 
     async def read_nodes(dcids: list[str]) -> Any:
@@ -158,8 +115,7 @@ async def graph_labels(cells: Sequence[tuple[str, str]], column: str) -> Mapping
 
 
 def _whole_values(view: object) -> tuple[str, ...] | None:
-    """The values a one-dimension view lists, `None` when it lists only part of them:
-    `truncated`, or a `total_count` above the count listed."""
+    """`None` when the view lists only part of its values."""
     if not isinstance(view, Mapping) or view.get("truncated") is True:
         return None
     values = view.get("values")
@@ -175,22 +131,18 @@ def _key(frame: Mapping[str, str], column: str) -> _Key:
     return (frame.get("spec_id", ""), frame.get("content_version", ""), column)
 
 
-# A process-wide label key: the reader, the dfo-apis client the graph is read through
-# (`runner_holder`, `None` before one is set) and the frame column.
+# `None` stands for the client before one is set.
 type _CacheKey = tuple[ReadLabels, RunnerClient | None, _Key]
 
-# Each column's labels read whole, for the process.
+# Only labels read whole are kept. A content version's values keep their labels.
 _LABELS_CACHE: OrderedDict[_CacheKey, Mapping[str, str]] = OrderedDict()
 
 
 def _log_failed_read(cached: _CacheKey, exc: BaseException) -> None:
-    """Log a label read that raised, once, whether or not a call still waits on it."""
     logger.warning("labels not read: column=%s", cached[2][2], exc_info=exc)
 
 
-# The label read under way for each column, which a concurrent call for the column
-# joins in place of reading again. A read leaves it when it ends, so a failed one is
-# read again by the next call.
+# Concurrent calls for a column join one read, which a cancelled call leaves running for the others.
 _LABEL_READS: SingleFlight[_CacheKey, Mapping[str, str] | None] = SingleFlight(
     on_failure=_log_failed_read
 )
@@ -199,7 +151,6 @@ _LABEL_READS: SingleFlight[_CacheKey, Mapping[str, str] | None] = SingleFlight(
 async def _read_and_keep(
     read_labels: ReadLabels, cached: _CacheKey, cells: Sequence[tuple[str, str]], column: str
 ) -> Mapping[str, str] | None:
-    """`read_labels` of `cells`, kept in `_LABELS_CACHE` when read whole."""
     read = await read_labels(cells, column)
     if read is not None:
         _LABELS_CACHE[cached] = read
@@ -209,20 +160,15 @@ async def _read_and_keep(
 
 
 def _listed(column: str) -> str:
-    """The sentence naming the call that lists `column`'s values."""
     return f'Call describe with the frame as ref and dimension "{column}" for its values.'
 
 
 def _matches(given: str, values: Sequence[str], labels: Mapping[str, str]) -> list[str]:
-    """The values whose label is `given`, case-folded."""
     folded = given.casefold()
     return [value for value in values if labels.get(value, "").casefold() == folded]
 
 
 class LabelResolver:
-    """Resolves the values one call names by label, reading each column's values and
-    their labels once."""
-
     def __init__(
         self, op: str, executor: OpExecutor, read_labels: ReadLabels = graph_labels
     ) -> None:
@@ -233,19 +179,18 @@ class LabelResolver:
         self._labels: dict[_Key, Mapping[str, str] | None] = {}
 
     def hold(self, frame: Mapping[str, str], column: str, values: Sequence[str]) -> None:
-        """Take `values` as every value `column` of `frame` holds, read already."""
+        """Take `values`, read already, as every value of `column` in `frame`."""
         self._values.setdefault(_key(frame, column), tuple(values))
 
     async def listing(self, frame: Mapping[str, str], column: str) -> tuple[str, ...] | None:
-        """Every value `column` of `frame` holds, `None` when the read names none,
-        lists part of them, or refuses."""
+        """`None` when the read names no values, lists part of them, or refuses."""
         read = await self._read(frame, column)
         return read if isinstance(read, tuple) else None
 
     async def _read(self, frame: Mapping[str, str], column: str) -> _Read:
-        """Every value `column` of `frame` holds, the read's refusal, `_UNDECLARED` for
-        a column the frame lacks, or `None` when the view names no values or lists only
-        part of them."""
+        """The values of `column`, a refusal, `_UNDECLARED` for a column the frame lacks, or `None`
+        when the view does not list every value.
+        """
         key = _key(frame, column)
         if key not in self._values:
             result = await self._executor.call(
@@ -262,9 +207,9 @@ class LabelResolver:
     async def _column(
         self, frame: Mapping[str, str], key: str
     ) -> tuple[str, tuple[str, ...] | OpResult | None]:
-        """The column `key` names, itself or its role word's first column the frame
-        declares, with that column's read (`_read`); `key` and `None` when it names
-        none, which the op refuses in its own words."""
+        """The column `key` names, itself or its role word's first column the frame declares, with
+        that column's read.
+        """
         read = await self._read(frame, key)
         if not isinstance(read, _NotAColumn):
             return key, read
@@ -277,12 +222,9 @@ class LabelResolver:
     async def _labels_of(
         self, frame: Mapping[str, str], column: str, values: Sequence[str]
     ) -> Mapping[str, str] | None:
-        """The labels of `column`'s `values`, read once per call and, read whole, once
-        per process (`_LABELS_CACHE`); a failed read is not kept past the call. A call
-        for a frame column another call is reading joins that read (`_LABEL_READS`), so
-        its own cancellation leaves the read to the others. `None`, which refuses
-        `service_unavailable`, while the process lifecycle's gate is shut, checked
-        before any kept label is read, or when the shutdown ended the read."""
+        """`None` when they could not be read. The shutdown gate is checked before any kept label is
+        served.
+        """
         key = _key(frame, column)
         if key not in self._labels:
             self._labels[key] = await self._read_whole(key, column, values)
@@ -310,11 +252,9 @@ class LabelResolver:
             return None
 
     async def value(self, frame: Mapping[str, str], column: str, given: str) -> str | OpResult:
-        """The frame's value `given` names in `column`: itself when the frame holds it,
-        when it is empty, or when the column's values cannot be read whole; the one value
-        whose label matches it (`_matches`); the refusal naming each value two or more
-        labels match, naming `given` when none does (`UNMATCHED`), or saying the labels
-        could not be read; or the column read's own refusal."""
+        """The frame's value `given` names, or a refusal. `given` is returned unchanged when the
+        column's values cannot be listed whole.
+        """
         column, values = await self._column(frame, column)
         if isinstance(values, OpResult):
             return values
@@ -345,8 +285,7 @@ class LabelResolver:
         values: Sequence[str],
         labels: Mapping[str, str] | None,
     ) -> str | OpResult:
-        """The one of `values` whose label is `given` (`_matches`), or the refusal of
-        labels that could not be read (`None`), of no match or of two."""
+        """`labels` is `None` when they could not be read."""
         shown = quoted_value(given)
         singular, plural = role_nouns(column)
         listed = _listed(column)
@@ -398,8 +337,6 @@ async def resolve_labels(
     *,
     read_labels: ReadLabels = graph_labels,
 ) -> dict[str, Any] | OpResult:
-    """`arguments` with each entity binding named by label replaced by the frame's
-    value, or the refusal of a label that names two values."""
     resolver = LabelResolver(op, executor, read_labels)
     resolved = dict(arguments)
 

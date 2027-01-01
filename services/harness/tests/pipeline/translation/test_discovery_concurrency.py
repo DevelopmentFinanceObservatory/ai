@@ -1,16 +1,7 @@
-"""Regression tests: discovery's concurrency invariants under concurrent tool calls.
+"""Discovery under concurrent tool calls, which share one session state.
 
-The planner's agent runs a model response's several function calls
-concurrently over one shared session state dict.
-`discovery_lock` serialises only the budget check, the reservation it makes,
-and the log's own read-modify-write; the `search` call itself runs with the
-lock released, so several concurrent calls overlap in flight while the budget
-they draw on stays exact and no sibling's record is lost to another's write.
-
-`_slow_server` stands in for the `data_server` fixture with a `search` that
-sleeps, so every concurrent call is in flight before any of them return --
-the same race window a model's several `discover_source` calls in one
-response open on a real turn.
+`search` runs with `discovery_lock` released. The budget must stay exact and no sibling's record be
+lost.
 """
 
 from __future__ import annotations
@@ -52,23 +43,16 @@ SPEC = "spec_" + "a" * 32
 
 ContextHolding = Callable[[Plan], Any]
 
-# More than `DISCOVERY_CALL_BUDGET` (8): the race this module guards against
-# is a plan whose several dataset requirements a model discovers in one turn.
+# More than `DISCOVERY_CALL_BUDGET` (8).
 N_CONCURRENT = 12
 
 
 def _answer() -> dict[str, Any]:
-    """Route 4's answer naming `SPEC`, debt service paid by Kenya."""
     return answer(answer_part(SPEC, "debt service paid by Kenya"))
 
 
 def _slow_server(*, calls: list[dict[str, Any]], concurrency: list[int]) -> FastMCP:
-    """A `data-mcp` stand-in whose `search` sleeps and records how many calls overlap.
-
-    Every concurrent caller reaches the `await asyncio.sleep` before any of
-    them return, so `calls` and `concurrency` see exactly what a real
-    concurrent turn would produce.
-    """
+    """`search` sleeps, so every concurrent call is in flight before any of them returns."""
     server = FastMCP(name="data-mcp")
     in_flight = 0
 
@@ -86,7 +70,6 @@ def _slow_server(*, calls: list[dict[str, Any]], concurrency: list[int]) -> Fast
 
 
 def _plan(requirement_ids: list[str]) -> Plan:
-    """A draft plan with one dataset requirement, and its reading aggregate, per id."""
     decision = Decision(
         slot="measure",
         description="What to measure Kenya's dependence by.",
@@ -121,12 +104,7 @@ def _discover_source(surface: ParentSurface) -> Any:
 
 
 def _never_answers_server() -> FastMCP:
-    """A `data-mcp` stand-in whose `search` never returns.
-
-    Slow rather than down: every call reaches the server and hangs, so the
-    only thing that ever ends the call is the surface's own deadline turning
-    it into a `ToolSurfaceUnavailableError`.
-    """
+    """`search` never returns, so only the surface's deadline ends the call."""
     server = FastMCP(name="data-mcp")
 
     @server.tool(name="search")
@@ -137,10 +115,8 @@ def _never_answers_server() -> FastMCP:
     return server
 
 
-# Four requirements, three concurrent calls each: `N_CONCURRENT` calls in
-# total, none of them alone reaching its own per-requirement ceiling
-# (`DISCOVERY_CALL_BUDGET_PER_REQUIREMENT`), so what the next two tests cap
-# successes at is the revision's own total budget -- the race they guard.
+# Three concurrent calls each, none reaching its per-requirement ceiling, so the revision's total
+# budget is what caps successes.
 _FOUR_REQUIREMENTS = [f"requirement_{i}" for i in range(4)]
 
 
@@ -224,11 +200,8 @@ async def test_concurrent_discovery_across_distinct_requirements_all_land(
 async def test_concurrent_searches_overlap_within_the_budget(
     context_holding: ContextHolding,
 ) -> None:
-    # Twelve concurrent `discover_source` calls against a budget of eight
-    # let exactly eight searches reach the server, and several of them
-    # overlap in flight. Only the budget check and the log write are
-    # serialised. Holding `discovery_lock` across `discover_source`'s whole
-    # body instead makes `max(concurrency)` fall back to 1 here.
+    # `max(concurrency)` is 1 here if `discovery_lock` is taken across `discover_source`'s whole
+    # body.
     calls: list[dict[str, Any]] = []
     concurrency: list[int] = []
     surface = ParentSurface(
@@ -251,11 +224,7 @@ async def test_concurrent_searches_overlap_within_the_budget(
 
 
 class _RaisesNTimesThenAnswers:
-    """A `ToolSurface` stand-in whose first `n` calls raise, unlike `ToolSurfaceUnavailableError`
-    -- an exception `discover_source` was never taught to catch and record, so
-    nothing about these calls is ever spent from `DISCOVERY_CALL_BUDGET` if
-    each one's own reservation is released regardless.
-    """
+    """The first `n` calls raise an exception `discover_source` does not catch and record."""
 
     def __init__(self, n: int) -> None:
         self._n = n
@@ -278,11 +247,7 @@ class _RaisesNTimesThenAnswers:
 async def test_a_reservation_is_released_when_the_search_raises(
     context_holding: ContextHolding,
 ) -> None:
-    # `DISCOVERY_CALL_BUDGET_PER_REQUIREMENT` raises in a row: if the
-    # reservation each one made were not released, they alone would exhaust
-    # this requirement's own share of the budget with nothing ever recorded,
-    # and the next call would be refused for a budget nothing was ever spent
-    # from.
+    # If a raise did not release its reservation, these alone would exhaust the requirement's share.
     surface = _RaisesNTimesThenAnswers(DISCOVERY_CALL_BUDGET_PER_REQUIREMENT)
     discover_source = _discover_source(surface)
     context = context_holding(_plan(["annual_debt_service"]))
@@ -299,28 +264,15 @@ async def test_a_reservation_is_released_when_the_search_raises(
 
 
 def test_discovery_lock_is_synchronous() -> None:
-    # Load-bearing: an `await` inside `discovery_lock` would let two
-    # concurrent callers each mint a token and take a different lock before
-    # either finishes. Stated as a test, so a later `await` fails here
-    # rather than in production. Imported inside the test, not at module
-    # level, so the rest of this file still runs -- and demonstrates the
-    # race -- against a module old enough not to define `discovery_lock` at
-    # all.
+    # An `await` inside `discovery_lock` would let two concurrent callers each take a different
+    # lock.
     from harness.pipeline.translation.discovery.log import discovery_lock  # noqa: PLC0415
 
     assert inspect.iscoroutinefunction(discovery_lock) is False
 
 
 class _State:
-    """A minimal `SessionState`: a plain `dict` fails `ty`'s structural check here.
-
-    `dict.__setitem__`'s `key` and `value` are positional-only, and
-    `SessionState.__setitem__` (`harness.plan.state.plan_slots`) does not mark its own
-    parameters positional-only, so a `dict` does not structurally satisfy the
-    protocol under `ty` even though it works at runtime. This wrapper matches
-    the protocol's own signature instead. `data`, when given, seeds it --
-    reading back what a merged, committed session state would hold.
-    """
+    """A `dict` does not satisfy `SessionState` under `ty`: its `__setitem__` is positional-only."""
 
     def __init__(self, data: dict[str, Any] | None = None) -> None:
         self._data: dict[str, Any] = dict(data) if data else {}
@@ -343,12 +295,7 @@ def test_one_session_takes_one_lock() -> None:
 async def test_a_timed_out_search_is_counted_against_the_budget(
     context_holding: ContextHolding,
 ) -> None:
-    # The server hangs, so only the surface's own deadline ends each call.
-    # Every call here targets the same requirement, so the requirement's own
-    # share of the budget (DISCOVERY_CALL_BUDGET_PER_REQUIREMENT) runs out
-    # before the revision's larger total does -- see
-    # `test_the_budget_stops_the_ninth_call_...` in `test_discovery.py` for
-    # the total-budget half of this behaviour.
+    # Every call targets one requirement, so its share of the budget runs out before the revision's.
     surface = ParentSurface(
         servers=(_never_answers_server(),),
         executor=child_executor,
@@ -385,20 +332,7 @@ async def test_a_timed_out_search_is_counted_against_the_budget(
 async def test_a_sibling_check_between_release_and_commit_cannot_overspend_the_budget(
     context_holding: ContextHolding, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A sibling's own budget check must never land in a gap between a
-    reservation's release and its record's commit: were the two ever split
-    across separate `discovery_lock` acquisitions, a call landing in that gap
-    would see the slot as free before any record said it was spent.
-
-    Patches `_record_search` to run one extra `discover_source` call before
-    delegating to the real implementation, landing that sibling's own check
-    inside whatever gap `_record_search` leaves between releasing the
-    reservation its own caller made and committing that caller's record. With
-    `DISCOVERY_CALL_BUDGET` calls already in flight, the sibling's check must
-    still see the budget spent, since release and commit are one locked
-    section, so exactly `DISCOVERY_CALL_BUDGET` searches ever reach the
-    server, not `DISCOVERY_CALL_BUDGET + 1`.
-    """
+    """The patched `_record_search` runs an extra `discover_source` call in any gap between the two."""
     import harness.pipeline.translation.discovery.discover_source as discovery_module  # noqa: PLC0415
 
     calls: list[dict[str, Any]] = []

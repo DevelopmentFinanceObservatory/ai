@@ -1,6 +1,3 @@
-"""Tests for `harness.pipeline.translation.referral`: a referral names what it is about, and is
-saved."""
-
 from __future__ import annotations
 
 import json
@@ -133,8 +130,6 @@ def test_an_ambiguous_entity_carries_the_graph_nodes_it_could_name() -> None:
     )
 
     assert referral.outcome is Outcome.CHOICE_REQUIRED
-    # Each candidate's pick names the requirement and the reading, a restated
-    # group by its name, and reading the stored referral back keeps them.
     restated = Referral(
         kind=ReferralKind.ENTITY_NAME_AMBIGUOUS,
         reason="r",
@@ -174,7 +169,7 @@ def test_an_ambiguous_entity_carries_the_graph_nodes_it_could_name() -> None:
             ambiguous_entities=(group(),),
             repair=ENTITY_CHOICE_REPAIR,
         )
-    # The settle-or-ask guidance travels with the referral, and only with it.
+    # The settle-or-ask guidance travels only with an ambiguity.
     with pytest.raises(ValidationError, match="carries its own guidance as repair"):
         Referral(
             kind=ReferralKind.ENTITY_NAME_AMBIGUOUS,
@@ -202,7 +197,7 @@ def test_a_no_data_referral_carries_its_nearest_sources_and_reason(source: Sourc
 
     assert referral.candidates == nearest
     assert referral.no_data_reason == "no_observations"
-    # As few as none is fine: the nearest-series relaxation can find nothing.
+    # The nearest-series relaxation can find nothing.
     assert Referral(kind=ReferralKind.NO_DATA, reason="r", requirement_id="a").candidates == ()
 
 
@@ -408,10 +403,8 @@ def test_a_referral_stored_with_member_lists_is_no_referral(
     stored_with_member_list: Callable[[SelectedSource], dict[str, Any]],
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    # A session paused on the planner's question holds the referral that
-    # prompted it. Its candidates were stored with fields `SelectedSource`
-    # no longer has, so the referral is dropped and the plan is translated
-    # again.
+    # The stored candidates have fields `SelectedSource` lacks, so the referral is dropped and the
+    # plan is translated again.
     two = (source(), source(spec_id="spec_" + "b" * 32))
     referral = Referral(
         kind=ReferralKind.SOURCE_AMBIGUOUS, reason="r", requirement_id="a", candidates=two

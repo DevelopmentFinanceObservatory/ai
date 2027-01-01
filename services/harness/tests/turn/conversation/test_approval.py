@@ -1,10 +1,3 @@
-"""Tests for `ApprovalRecord`: the typed record of one answer to one plan
-revision. These tests cover the model's own contract -- construction,
-validation, serialisation -- in isolation. `/api/studio/interrupt` writes an
-`ApprovalRecord` at the HTTP boundary; that route is tested in
-`tests/studio/routes/test_routes.py`.
-"""
-
 from __future__ import annotations
 
 import json
@@ -41,8 +34,7 @@ def test_a_record_round_trips_through_json() -> None:
 
 
 def test_auth_enforced_false_is_a_distinguishable_value_not_a_default() -> None:
-    # `auth_enforced` has no default: a record made under an open token gate
-    # must say so explicitly, never by omission.
+    # A record made under an open token gate must say so, so `auth_enforced` has no default.
     open_gate = _record(auth_enforced=False)
     closed_gate = _record(auth_enforced=True)
     assert open_gate.auth_enforced is False
@@ -56,7 +48,6 @@ def test_auth_enforced_false_is_a_distinguishable_value_not_a_default() -> None:
                 "at": datetime(2026, 9, 16, tzinfo=UTC),
                 "conversation_id": CONVERSATION,
                 "interrupt_id": INTERRUPT_ID,
-                # auth_enforced omitted entirely
             }
         )
 
@@ -72,10 +63,7 @@ def test_every_decision_value_is_accepted() -> None:
 
 
 def test_the_field_set_carries_no_plan_content_beyond_revision_and_version() -> None:
-    # Guard, not behaviour: pins the exact field set, so adding plan state
-    # (steps, decisions, requirements) to `ApprovalRecord` fails this
-    # assertion. The record identifies which revision was answered; it does
-    # not carry what that revision contains.
+    # The record identifies which revision was answered, so adding plan state to it must fail here.
     expected = {
         "revision",
         "approver",

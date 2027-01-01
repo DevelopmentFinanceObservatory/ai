@@ -1,5 +1,3 @@
-"""`DiscoveryLog`, the record of what discovery read, and its stored state and lock."""
-
 from __future__ import annotations
 
 import asyncio
@@ -61,38 +59,26 @@ from harness.plan.terms.workflow import BoundEntity, LeftOutNode, ResolvedGroup,
 
 logger = logging.getLogger(__name__)
 
-# The session-state slot holding the `DiscoveryLog`. Session-scoped, so what
-# one revision discovered stays known to a later one. `calls` is counted per
-# plan revision; `selectable`, `candidates_for`, `pinnable_for` and `nearest_for` are counted
-# per requirement instead -- see `requirement_revision`.
+# Session-scoped, so what one revision discovered stays known to a later one.
 DISCOVERY_STATE_KEY = "translator:discovery"
 DISCOVERY_SLOT: Final[Slot[str | Mapping[str, Any] | None, Mapping[str, Any]]] = Slot(
     DISCOVERY_STATE_KEY
 )
 
-# The session-state slot holding this session's lock token. See `discovery_lock`.
 DISCOVERY_LOCK_TOKEN_KEY = "translator:discovery_lock_token"
 DISCOVERY_LOCK_TOKEN_SLOT: Final[Slot[str | None, str]] = Slot(DISCOVERY_LOCK_TOKEN_KEY)
 
-# One `asyncio.Lock` per session token. Weak, so a session's lock is collected
-# once no call holds it; a waiter keeps its lock alive through `async with`,
-# so a lock is never collected out from under a blocked caller.
+# Weak, so a session's lock is collected once no call has it; a waiter keeps its lock alive through
+# `async with`.
 _LOCKS: WeakValueDictionary[str, asyncio.Lock] = WeakValueDictionary()
 
-# The answers of the translator's own search a pin may be honoured from. A
-# pin the planner chose among a `source_ambiguous` referral's candidates is
-# honoured from the `candidates` answer a search for the pinned requirement
-# gives again. A `no_data` answer's nearest real series are offered instead
-# of the ask, not as it, so a pin among them is not the source that search
-# found for the requirement. A pin of a series the planner was shown, a
-# nearest series the orchestrator fetched included, is honoured from its
-# block or its identity before any search (`_source_from_resolve_pin`).
+# The answers of the translator's search a pin may be honoured from. A `no_data` answer's nearest
+# real series are offered instead of the ask, not as it, so a pin among them is not the source that
+# search found.
 PIN_HONOURING = frozenset({DiscoveryStatus.DEFINITE, DiscoveryStatus.CANDIDATES})
 
 
-# The tools whose records hold the wording of the sources they record
-# (`DiscoveryRecord.rows`): a `describe` or `code_paths` record adds a fact of
-# the dataset to a source another record holds the wording of.
+# Any other tool's record adds a fact to a source another record has the wording of.
 _ROW_TOOLS = frozenset({"search", "pin", "resolve", "left_out"})
 
 
@@ -214,24 +200,15 @@ class DiscoveryRecord(StrictModel):
 
     @property
     def blocked(self) -> bool:
-        """Whether this record's answer is one no retrieval may take a source from."""
         return bool(self.blocked_by)
 
 
 def _select_definite(
     records: Sequence[DiscoveryRecord], *, pinned_spec_id: str | None
 ) -> DiscoveryRecord | None:
-    """The latest of `records` that names the source `selectable` uses.
-
-    Scans backward -- `records` in call order, latest last -- stopping at the
-    first (latest) record that qualifies, so an unqualifying record in
-    between (a `None`-status re-search, say) is passed over rather than
-    ending the scan. With `pinned_spec_id` set, a record qualifies by naming
-    it among a `PIN_HONOURING` status's own `spec_ids`; unset, only an
-    outright `DiscoveryStatus.DEFINITE` record qualifies. Neither branch
-    considers a `blocked` record: `search` answered a narrower ask than the
-    requirement states, so what it found is not a source for the requirement
-    as it stands.
+    """The latest of `records` that names the source `selectable` uses. An unqualifying record in
+    between is passed over, and so is a `blocked` one: `search` answered a narrower ask than the
+    requirement states.
     """
     for record in reversed(records):
         if pinned_spec_id is not None:
@@ -247,7 +224,9 @@ def _select_definite(
 
 
 class ScopeKept(NamedTuple):
-    """The sources found in place of a pin, as a `pinned_source_not_found` referral carries them (`DiscoveryLog.scope_kept`)."""
+    """The sources found in place of a pin, split into those a referral offers and those it
+    withholds.
+    """
 
     offered: tuple[SelectedSource, ...]
     withheld: tuple[WithheldSource, ...] = ()
@@ -260,9 +239,7 @@ def _split_by_scope(
     *,
     columns: Collection[str] | None = None,
 ) -> ScopeKept:
-    """`sources` offered where they keep the scope `held` holds, withheld where they drop it
-    (`harness.pipeline.translation.referral.dropped_scope`).
-
+    """`sources` offered where they keep the scope of `held`, withheld where they drop it.
     `columns`, when given, are the only role columns the scope is judged on.
     """
     offered: list[SelectedSource] = []
@@ -293,27 +270,16 @@ class DiscoveryLog(StrictModel):
     sources: dict[str, dict[str, SelectedSource]] = Field(default_factory=dict)
 
     def calls(self, revision: str) -> int:
-        """How many `search` calls `revision` has made in total.
-
-        Counts only `tool == "search"`: a `describe`, `resolve` or `code_paths`
-        record adds a fact to a source the compile loop already chose, not a
-        model spending the budget, and a `pin` record spent no call at all, so
-        none is counted here.
+        """How many `search` calls `revision` has made. Other records add a fact to a source already
+        chosen, which is no model spending the budget.
         """
         return sum(
             1 for record in self.records if record.revision == revision and record.tool == "search"
         )
 
     def requirement_calls(self, revision: str, requirement_id: str) -> int:
-        """How many of `revision`'s `search` calls were spent on `requirement_id`.
-
-        Scoped by `requirement_id`, not `requirement_key`: this bounds one
-        plan slot's own share of one revision's budget, and two distinct
-        requirements that happen to search for the same content (an edge
-        case, not the common one) each still get their own share rather than
-        being counted as if they were one. Counts only `tool == "search"`,
-        for the same reason `calls` does: a `describe` record is not a
-        model's own spend, and a `pin` record spent no call at all.
+        """How many of `revision`'s `search` calls were spent on `requirement_id`. Scoped by id, not
+        by key, so two requirements that search for the same content each get a share.
         """
         return sum(
             1
@@ -324,9 +290,9 @@ class DiscoveryLog(StrictModel):
         )
 
     def last_call_timed_out(self, revision: str, requirement_id: str | None = None) -> str | None:
-        """The requirement of `revision`'s most recent `search` call, or of its
-        most recent one on `requirement_id`, when that call timed out; `None`
-        when it was answered or there is none."""
+        """The requirement of the revision's, or of `requirement_id`'s, most recent `search` call,
+        when that call timed out.
+        """
         last = next(
             (
                 record
@@ -346,36 +312,16 @@ class DiscoveryLog(StrictModel):
         pinned: Mapping[str, str],
         across: Collection[str] = (),
     ) -> dict[str, SelectedSource]:
-        """The sources a retrieval may name, one entry per requirement `requirement_keys` names.
+        """The sources a retrieval may name, one entry per requirement.
 
-        `requirement_keys` maps each dataset requirement's id to its own
-        `requirement_revision`: a record counts toward a requirement only when
-        its `requirement_key` matches the entry for its `requirement_id`, so
-        what a past plan revision found still applies as long as this
-        requirement's own searched content and pin have not changed, whatever
-        happened elsewhere in the plan since.
+        A record counts only when its `requirement_key` matches, so what a past revision found still
+        applies while the requirement's searched content and pin are unchanged. A pinned requirement
+        takes only a source with the pinned `spec_id`, even if a `definite` record named a different
+        one.
 
-        For a requirement id not in `pinned`, the single source of the
-        latest matching `definite` record. For a requirement id in `pinned`,
-        instead the source with that pinned `spec_id`, taken from the latest
-        matching `definite` or `candidates` record that names that
-        `spec_id` -- nothing when none does, even if a `definite` record
-        named a different source, and nothing from a `no_data` answer whose
-        nearest real series happen to include it. A record `search` answered
-        with part of the ask dropped (`blocked`) is passed over in both
-        cases: a pin cannot resurrect it.
-
-        Each source holds the wording (`DiscoveryRecord.rows`) of the latest
-        record for its requirement's key that holds one (`_keyed`): the words a
-        later search in other words bound do not replace it.
-
-        `across` names the requirement ids that state `across`. Such a
-        requirement reads its source's open entity axes, so a source
-        recorded without them (`SelectedSource.open_entity_axes` of `None`)
-        is left out for it and the requirement is discovered again.
-        `requirement_revision` is the same with and without an `across` that
-        opens no role (the place), so the record's key cannot tell the two
-        apart.
+        A requirement in `across` is left out, and discovered again, when its source was recorded
+        without open entity axes: `requirement_revision` is the same with and without an `across`
+        that opens no role, so the key cannot tell the two apart.
         """
         by_requirement: dict[str, list[DiscoveryRecord]] = {}
         for record in self.records:
@@ -404,7 +350,6 @@ class DiscoveryLog(StrictModel):
     def candidates_for(
         self, requirement_key: str, requirement_id: str
     ) -> tuple[SelectedSource, ...]:
-        """The candidates the latest matching `candidates` answer for `requirement_id` returned."""
         for record in reversed(self.records):
             if (
                 record.requirement_key == requirement_key
@@ -416,12 +361,8 @@ class DiscoveryLog(StrictModel):
         return ()
 
     def pinnable_for(self, requirement_key: str, requirement_id: str) -> tuple[SelectedSource, ...]:
-        """The sources the latest matching answer a pin may be taken from returned for `requirement_id`.
-
-        Same shape as `candidates_for`, over every `PIN_HONOURING` status
-        and skipping a `blocked` record, as `_select_definite` does: a
-        `definite` answer's one source as well as a `candidates` answer's
-        several. A `pinned_source_not_found` referral offers these.
+        """The sources the latest unblocked answer a pin may be taken from returned, a `definite`
+        answer's one as well as a `candidates` answer's several.
         """
         for record in reversed(self.records):
             if (
@@ -435,10 +376,8 @@ class DiscoveryLog(StrictModel):
         return ()
 
     def set_aside_pin(self, requirement_key: str, requirement_id: str) -> SelectedSource | None:
-        """The pin's source `_source_from_resolve_pin` read and set aside for `requirement_id`, or `None`.
-
-        Read off the latest `pin` record at `requirement_key`, which sets a
-        source aside when it states no `status` (`DiscoveryRecord`).
+        """The pin's source set aside for `requirement_id`. A `pin` record with no `status` is one
+        that set a source aside.
         """
         for record in reversed(self.records):
             if (
@@ -454,45 +393,15 @@ class DiscoveryLog(StrictModel):
     def scope_kept(
         self, plan: Plan, requirement: DatasetRequirement, sources: Sequence[SelectedSource]
     ) -> ScopeKept:
-        """`sources`, found in place of `requirement`'s pin in `plan`, split into those a referral offers and those it withholds.
+        """`sources`, found in place of `requirement`'s pin, split into those a referral offers and
+        those it withholds because they drop the pin's scope.
 
-        The pin's source was set aside (`set_aside_pin`) because it holds
-        closed a side `across` asks for every member of, or because it leaves
-        open the side a named entity sits on. In the first case, when every
-        requirement of `plan` reading `requirement` sums that side away
-        (`_sums_its_sides_away`), the pin's scope is the figure the plan asks
-        for: a source that drops it (`harness.pipeline.translation.referral.dropped_scope`) is
-        withheld, and the change that keeps that scope is stated when the
-        requirement can name it (`harness.pipeline.translation.referral.scope_repair`). A group
-        the user named as a share's whole, as G7 in "Germany's share of G7
-        ODA", is that case.
-
-        A plan whose every reader ranks over that side, where the pin holds
-        it to the members of one group (`_ranks_its_group_members`), keeps
-        the scope too: "the largest DAC donors" ranks the DAC members, and a
-        source holding every provider open would rank providers outside the
-        group. Its repair names the group for its members.
-
-        A pin set aside because it leaves open the side an entity the
-        requirement names sits on (`named_open_pin`) keeps its scope on the
-        sides `_kept_columns` keeps, whatever reads the requirement: the
-        sides it holds closed that the requirement names no party on, less
-        those that would divide a numerator's own parties by themselves. A
-        source that drops the scope there is withheld, and the repair names
-        those parties in the requirement's `entities` (`kept_scope`,
-        `harness.pipeline.translation.referral.kept_scope_repair`). With no side kept, every
-        source is offered.
-
-        The pin gives way, and every source is offered, the same sources a
-        search with the pin dropped finds, in two cases. Any other reader,
-        such as a filter or a rank over a side held to one member, reads the
-        side per member, and naming the pin's scope would leave one member
-        where the reader needs every one `across` asks for. A sum that a share_of or quotient_of
-        divides by, where the pin binds that side to the numerator's own
-        members alone (`divides_its_member_by_itself`), would divide the
-        member by itself: "the United States' share of ODA to Kenya" with its
-        total pinned to the United States' figure is that case. With no
-        source set aside, every source is offered too.
+        The scope is kept when every reader sums the closed side away, as for G7 in "Germany's share
+        of G7 ODA", or ranks over the members of the one group the pin limits it to. A pin set aside
+        for leaving open the side a named entity is on keeps its scope on the `_kept_columns`,
+        whatever reads it. Every source is offered for any other reader, which needs each member,
+        and where the scope would divide a member by itself, as "the United States' share of ODA to
+        Kenya" with its total pinned to the United States' figure.
         """
         held = self.set_aside_pin(requirement_revision(requirement), requirement.id)
         if held is None:
@@ -518,19 +427,14 @@ class DiscoveryLog(StrictModel):
         return kept._replace(repair=repair)
 
     def named_open_pin(self, requirement: DatasetRequirement) -> SelectedSource | None:
-        """The pin's source set aside for `requirement` because it leaves open the side a name sits on, or `None`.
-
-        That is a source `set_aside_pin` gives that holds closed no side
-        `across` asks for (`holds_closed`), which `_source_from_resolve_pin`
-        sets aside only for an entity it binds none of
-        (`harness.pipeline.evidence.entities.named_on_open_axes`).
+        """The pin's source set aside because it leaves open the side a name is on: one that closes
+        no side `across` asks for.
         """
         held = self.set_aside_pin(requirement_revision(requirement), requirement.id)
         return None if held is None or holds_closed(requirement, held) else held
 
     def recorded_source(self, spec_id: str) -> SelectedSource | None:
-        """The source a record of this log last named `spec_id` with, holding that
-        record's own wording (`DiscoveryRecord.rows`), or `None` when none did."""
+        """The source a record of this log last named `spec_id` with, in that record's wording."""
         for record in reversed(self.records):
             if (found := self._recorded(record, spec_id)) is not None:
                 return found
@@ -539,14 +443,11 @@ class DiscoveryLog(StrictModel):
     def bound_source(
         self, spec_id: str, *, excluding_revision: str, entities: Sequence[Entity] = ()
     ) -> SelectedSource | None:
-        """The source a record of this log names `spec_id` with whose own rows bind
-        most of `entities` (`harness.pipeline.evidence.entities.bound_refs_of`), the latest on a
-        tie, passing over the records serving `excluding_revision`, a `plan_revision`;
-        `None` when no record holds a source with rows.
+        """The source a record names `spec_id` with whose rows bind most of `entities`, the latest
+        on a tie, passing over the records serving `excluding_revision`.
 
-        A record whose rows bind none of `entities` still serves when no record's
-        rows bind one, and a record naming `spec_id` with no rows, such as a pin
-        whose source Search read from an identity, never does: it states no words.
+        A record whose rows bind none of `entities` still serves when no other binds one. One with
+        no rows never does: it states no words.
         """
         best: SelectedSource | None = None
         best_bound = -1
@@ -562,17 +463,12 @@ class DiscoveryLog(StrictModel):
         return best
 
     def _recorded(self, record: DiscoveryRecord, spec_id: str) -> SelectedSource | None:
-        """The source `record` names `spec_id` with, holding `record`'s own wording,
-        or `None` when `record` holds no wording of it.
+        """The source `record` names `spec_id` with, in `record`'s wording, or `None` when it has
+        none.
 
-        `sources` holds the source the latest record naming the requirement and
-        spec_id wrote, so its wording is replaced by `record`'s own
-        (`DiscoveryRecord.rows`). A record holding none of `spec_id`'s, as a
-        `describe` record or a resolve that found no ref, gives `None`. One stored
-        before records held their wording reads the source as `sources` holds it
-        while that is its own: a later record for the requirement that holds
-        `spec_id`'s wording wrote the entry since, and the earlier record then gives
-        `None`.
+        `sources` has the wording of the latest record, so it is replaced. A record stored before
+        records had their wording reads the source as `sources` has it, unless a later record with
+        wording wrote the entry since.
         """
         if record.requirement_id is None or spec_id not in record.spec_ids:
             return None
@@ -603,9 +499,9 @@ class DiscoveryLog(StrictModel):
     def _keyed(
         self, requirement_id: str, requirement_key: str | None, spec_id: str
     ) -> SelectedSource:
-        """The source `requirement_id` holds for `spec_id`, with the wording of the latest
-        record for `requirement_key` that holds one (`_recorded`), as `sources` holds it
-        when none does."""
+        """The source `requirement_id` has for `spec_id`, with the wording of the latest record for
+        `requirement_key` that has one.
+        """
         for record in reversed(self.records):
             if record.requirement_id != requirement_id or record.requirement_key != requirement_key:
                 continue
@@ -614,14 +510,9 @@ class DiscoveryLog(StrictModel):
         return self.sources[requirement_id][spec_id]
 
     def recorded_definition(self, spec_id: str) -> _RecordedSourceDefinition | None:
-        """The verified definition of `spec_id` a source this log holds states, or `None`.
-
-        The source is `spec_id`'s own, such as a candidate a
-        `pinned_source_not_found` referral offered, or one offering it as a
-        sibling measure (`elected_measure.alternatives`). A version 2 definition,
-        which a `/v2` source holds as dfo-apis stores it for its own dataset
-        (`harness.plan.search.answer.source_of_answer`), is recorded as read. Any other
-        identity must hash to `spec_id` (`caller_definition`).
+        """The verified definition of `spec_id` a source of this log states, its source or one
+        offering it as a sibling measure. A version 2 definition is recorded as read. Any other
+        identity must hash to `spec_id`.
         """
         for own in reversed(tuple(self.sources.values())):
             for source in reversed(tuple(own.values())):
@@ -651,12 +542,8 @@ class DiscoveryLog(StrictModel):
     def stale_pin_sources(
         self, requirement_key: str, requirement_id: str, pinned_spec_id: str
     ) -> tuple[SelectedSource, ...] | None:
-        """The sources found in place of `pinned_spec_id`, or `None` when the pin is not stale.
-
-        The pin is stale when the latest `search` answer for `requirement_id`
-        at `requirement_key` is an unblocked one a pin may be taken from
-        that does not name it: the answer `discover_source` refers back as
-        `pinned_source_not_found`.
+        """The sources found in place of `pinned_spec_id`, or `None` when the pin is not stale: the
+        latest answer a pin may be taken from, unblocked, does not name it.
         """
         for record in reversed(self.records):
             if (
@@ -677,17 +564,9 @@ class DiscoveryLog(StrictModel):
         return None
 
     def offered_for(self, plan: Plan) -> frozenset[str]:
-        """The spec_ids a referral of `plan` can offer from this log with no search made for them.
-
-        A requirement that already has a settled record at its key is not
-        searched again (`selectable`), and a search that fails records no
-        status, so a referral reads the latest answer an earlier translation
-        recorded: the sources found in place of a stale pin, offered beside
-        another referral (`stale_pin_sources`), the sources found for a
-        requirement stating a `source`, which a `source_mismatch` referral
-        offers when the source found names another (`pinnable_for`), and the
-        candidates found for a requirement with no pin, which a
-        `source_ambiguous` referral offers (`candidates_for`).
+        """The `spec_id`s a referral of `plan` can offer from this log with no search made for them:
+        those found in place of a stale pin, those for a requirement stating a `source`, and the
+        candidates of one with no pin.
         """
         offered: set[str] = set()
         for requirement in plan.evidence_requirements:
@@ -706,13 +585,7 @@ class DiscoveryLog(StrictModel):
         return frozenset(offered)
 
     def nearest_for(self, requirement_key: str, requirement_id: str) -> tuple[SelectedSource, ...]:
-        """The nearest real sources the latest matching `no_data` answer for `requirement_id` named.
-
-        Same shape as `candidates_for`, filtering on `DiscoveryStatus.NO_DATA`
-        instead: a `no_data` answer's own sources are the nearest real series
-        `search` offered instead of the ask, recorded the same way a
-        `candidates` answer's sources are.
-        """
+        """The nearest real sources the latest matching `no_data` answer named."""
         for record in reversed(self.records):
             if (
                 record.requirement_key == requirement_key
@@ -724,7 +597,6 @@ class DiscoveryLog(StrictModel):
         return ()
 
     def no_data_reason(self, requirement_key: str, requirement_id: str) -> str | None:
-        """The reason code the latest matching `no_data` answer for `requirement_id` carried."""
         for record in reversed(self.records):
             if (
                 record.requirement_key == requirement_key
@@ -735,8 +607,9 @@ class DiscoveryLog(StrictModel):
         return None
 
     def no_data_gap(self, requirement_key: str, requirement_id: str) -> Gap | None:
-        """Why the latest matching `no_data` answer for `requirement_id` has no series, read
-        from its reason alone on a record that states no `gap`; `None` with no such answer."""
+        """Why the latest matching `no_data` answer has no series, read from its reason on a record
+        that states no `gap`.
+        """
         for record in reversed(self.records):
             if (
                 record.requirement_key == requirement_key
@@ -749,20 +622,12 @@ class DiscoveryLog(StrictModel):
     def with_record(
         self, record: DiscoveryRecord, sources: Sequence[SelectedSource] = ()
     ) -> DiscoveryLog:
-        """Return a new log carrying `record` and `sources`; `self` is unchanged.
-
-        A `search`, `pin`, `resolve` or `left_out` record holds the wording of each of
-        `sources` (`DiscoveryRecord.rows`); any other record, and one recording
-        no source, holds none.
-
-        Assigns `record.sequence` from this log's own high-water mark,
-        whatever the caller built `record` with, so append order survives
-        the persisted log's own union of several calls' snapshots (see
-        `save_log`).
+        """A new log with `record` and `sources`. `record.sequence` is assigned from this log's
+        high-water mark, whatever the caller set, so append order survives the union of several
+        calls' snapshots.
 
         Raises:
-            ValueError: If `sources` is given for a record naming no requirement;
-                a source is recorded against the requirement that found it.
+            ValueError: If `sources` is given for a record naming no requirement.
         """
         next_sequence = max((r.sequence for r in self.records), default=-1) + 1
         rows = (
@@ -795,9 +660,9 @@ class DiscoveryLog(StrictModel):
 
 
 class DatasetKeys(NamedTuple):
-    """What `DiscoveryLog.selectable` matches a plan's dataset requirements by,
-    each keyed by requirement id: its `requirement_revision`, its pin, and
-    whether it states `across`."""
+    """What `DiscoveryLog.selectable` matches a plan's dataset requirements by, each keyed by
+    requirement id.
+    """
 
     requirement_keys: dict[str, str]
     pinned: dict[str, str]
@@ -805,7 +670,6 @@ class DatasetKeys(NamedTuple):
 
 
 def dataset_keys(plan: Plan) -> DatasetKeys:
-    """`plan`'s dataset requirements as `DiscoveryLog.selectable` matches them."""
     datasets = [r for r in plan.evidence_requirements if isinstance(r, DatasetRequirement)]
     return DatasetKeys(
         requirement_keys={r.id: requirement_revision(r) for r in datasets},
@@ -815,28 +679,16 @@ def dataset_keys(plan: Plan) -> DatasetKeys:
 
 
 def load_log(state: SessionState) -> DiscoveryLog:
-    """Return the session's discovery log, empty when none has been written.
+    """The session's discovery log, empty when none has been written.
 
-    Rebuilds `records` sorted by `DiscoveryRecord.sequence`: the persisted
-    dict (see `save_log`) is a union of several calls' own snapshots once
-    they have merged into one state, and a dict has no order of its own, so
-    `sequence` is what recovers "call order, latest last" for `_select_definite`
-    and every other scan that relies on it.
+    `records` are sorted by `sequence`, since the persisted dict is a union of several calls'
+    snapshots and has no order. An earlier release wrote the log as a JSON string with every
+    `sequence` 0, so its records are stamped by position.
 
-    A `str` value under `DISCOVERY_STATE_KEY` is `DiscoveryLog.model_dump_json()`,
-    the form an earlier release wrote here; every record inside it defaults
-    `sequence` to 0, so it is re-stamped by position, the same append order
-    the string form's own `records` tuple already carries.
-
-    A source or a record stored in a shape its model rejects, one a release
-    with other fields wrote, invalidates its requirement: every source and
-    every record stored for that requirement id is left out, and the
-    omission is logged. A record names its sources by spec_id and the scans
-    read the latest record that matches, so leaving out the one entry would
-    leave a record naming a source the log does not hold, or an earlier
-    answer standing in for the latest. The requirement then holds nothing
-    and is discovered again. A rejected record that names no requirement is
-    left out alone.
+    A source or record its model rejects invalidates its requirement, which is then discovered
+    again: leaving out the one entry would leave a record naming a source the log lacks, or an
+    earlier answer standing in for the latest. A rejected record that names no requirement is left
+    out alone.
     """
     raw = DISCOVERY_SLOT.read(state)
     if not raw:
@@ -890,11 +742,6 @@ def load_log(state: SessionState) -> DiscoveryLog:
 
 
 def save_log(state: SessionState, log: DiscoveryLog) -> None:
-    """Record `log` as the session's discovery log.
-
-    Persisted as a dict keyed by each record's own `id`, with `sources`
-    keyed the same way `DiscoveryLog.sources` already is.
-    """
     DISCOVERY_SLOT.write(
         state,
         {
@@ -910,14 +757,9 @@ def save_log(state: SessionState, log: DiscoveryLog) -> None:
 
 
 def session_token(state: SessionState) -> str:
-    """This session's own token, minting one when absent.
-
-    Synchronous on purpose: it reads the session's token and writes one back
-    when there is none, and only the absence of an `await` between those two
-    steps stops two concurrent calls minting two different tokens. Do not
-    make this a coroutine. `discovery_lock` and `_reservations` both mint
-    their own per-session object keyed by this same token, so either one
-    minting it first fixes it for the other.
+    """This session's token, minting one when absent. Do not make this a coroutine: only the absence
+    of an `await` between the read and the write stops two concurrent calls minting different
+    tokens.
     """
     token = DISCOVERY_LOCK_TOKEN_SLOT.read(state)
     if token is None:
@@ -927,7 +769,7 @@ def session_token(state: SessionState) -> str:
 
 
 def discovery_lock(state: SessionState) -> asyncio.Lock:
-    """The lock serialising this session's budget reservations and log read-modify-writes."""
+    """The lock for this session's budget reservations and log read-modify-writes."""
     token = session_token(state)
     lock = _LOCKS.get(token)
     if lock is None:
@@ -939,18 +781,12 @@ def discovery_lock(state: SessionState) -> asyncio.Lock:
 def _kept_columns(
     plan: Plan, requirement: DatasetRequirement, held: SelectedSource
 ) -> frozenset[str]:
-    """The role columns whose scope `held`, a pin set aside, keeps for `requirement` in `plan`.
+    """The role columns whose scope `held`, set aside because it leaves open the side a named entity
+    is on, keeps for `requirement`.
 
-    `held` was set aside because it leaves open the side an entity
-    `requirement` names sits on (`DiscoveryLog.named_open_pin`). A column it
-    keeps is one it closes, by binding entities or naming a group there, on a
-    side of a flow `requirement` names no entity on. A side the requirement
-    names a party on is the requirement's own, so Japan named out of the donors
-    the pin binds asks for Japan alone. A side where a share or quotient
-    dividing by `requirement` has its numerator name every party `held`
-    binds there (`_sides_dividing_by_itself`) is not kept either, since
-    keeping it would divide those parties by themselves. `kept_scope` and
-    `DiscoveryLog.scope_kept` both read this.
+    It keeps a flow side it closes where the requirement names no entity: Japan named out of the
+    donors the pin binds asks for Japan alone. A side where keeping the scope would divide a
+    numerator's parties by themselves is not kept.
     """
     open_columns = {axis.column for axis in held.open_entity_axes or ()}
     named = {flow_side(entity.role) for entity in requirement.entities if entity.role is not None}
@@ -969,14 +805,9 @@ def _kept_columns(
 def kept_scope(
     plan: Plan, requirement: DatasetRequirement, held: SelectedSource
 ) -> list[dict[str, object]]:
-    """The parties `held`, a pin set aside, holds its kept columns to (`_kept_columns`), as `search` entities.
-
-    A search sent without them may answer a source that drops them, as
-    Japan's aid to every recipient for "Japan's ODA" pinned to every donor's
-    aid to Kenya. A group goes as its label and its graph node, where it has
-    one, asking for its members unless `held` binds its published total
-    (`ResolvedGroup.reads_total`); an entity goes as its label and its graph
-    node.
+    """The parties `held`, a pin set aside, limits its kept columns to, as `search` entities. A
+    search sent without them may answer a source that drops them. A group asks for its members
+    unless `held` binds its published total.
     """
     columns = _kept_columns(plan, requirement, held)
     kept: list[dict[str, object]] = []
@@ -1002,25 +833,20 @@ def kept_scope(
 
 
 def holds_closed(requirement: DatasetRequirement, source: SelectedSource) -> bool:
-    """Whether `source` fails to leave open a side of a flow `requirement`'s `across` asks every member of."""
     return bool(requirement_open_roles(requirement)) and isinstance(
         open_axes_for(requirement.across, source.open_entity_axes), str
     )
 
 
 def _origin_id(plan: Plan, requirement_id: str) -> str:
-    """The requirement `requirement_id` copies (`plan_origins`), else `requirement_id`."""
     return plan_origins(plan).get(requirement_id, requirement_id)
 
 
 def _ranks_its_group_members(
     plan: Plan, requirement: DatasetRequirement, held: SelectedSource
 ) -> bool:
-    """Whether every reader of `requirement` ranks over a side `held` holds to the members of one group.
-
-    Judged on the plan as the model wrote it (`authored`), as
-    `_sums_its_sides_away` judges it. The group is the one `group_named`
-    names for its members on an `across` word of that side.
+    """Whether every reader of `requirement` ranks over a side `held` limits to the members of one
+    group. Judged on the plan as the model wrote it (`authored`).
     """
     ranked = ranked_sides(authored(plan), _origin_id(plan, requirement.id))
     return any(
@@ -1032,12 +858,9 @@ def _ranks_its_group_members(
 
 
 def _sums_its_sides_away(plan: Plan, requirement_id: str) -> bool:
-    """Whether every reader of `requirement_id` in `plan` sums its sides away
-    (`summed_by_every_reader`).
-
-    Judged on the plan as the model wrote it (`authored`), so a copy of a
-    requirement's whole history (`Plan.rolling_copies`) is judged with the
-    readers of the requirement it copies, as `name_pinned_groups` judges it.
+    """Whether every reader of `requirement_id` sums its sides away. Judged on the plan as the model
+    wrote it (`authored`), so a copy of a requirement's whole history is judged with the readers
+    of the one it copies.
     """
     return summed_by_every_reader(authored(plan), _origin_id(plan, requirement_id))
 
@@ -1045,23 +868,13 @@ def _sums_its_sides_away(plan: Plan, requirement_id: str) -> bool:
 def divides_its_member_by_itself(
     plan: Plan, requirement: DatasetRequirement, pinned: SelectedSource
 ) -> bool:
-    """Whether `pinned`, `requirement`'s pinned source, binds an open side to the members a numerator dividing by `requirement` names, and to no others.
+    """Whether `pinned` binds an open side to members a numerator dividing by `requirement` names,
+    and to no others.
 
-    True when a share_of or quotient_of of `plan` reads `requirement` as its
-    denominator, directly or through aggregates (`_dividers`), and on a side
-    `requirement.across` opens every entity `pinned` binds is one its
-    numerator names (`harness.plan.model.requirements.side_entities`). Both are compared by graph
-    ref: the numerator's names are resolved against `pinned` by label, by the refs
-    Search bound for them or by the refs the graph resolved them to
-    (`harness.pipeline.evidence.entities.own_parties`), and a group the numerator names stands
-    for every member `pinned` binds on its side. Keeping that scope on the
-    denominator, by withholding the sources that drop it
-    (`DiscoveryLog.scope_kept`) or by naming its group (`name_pinned_groups`),
-    would divide the numerator by itself. A pin binding that side to other
-    entities too, as a group whose members include the numerator's, keeps
-    a scope the user may have named as the whole, so it is not this case.
-    Judged on the plan as the model wrote it (`authored`), as
-    `_sums_its_sides_away` judges it.
+    Keeping that scope on the denominator would divide the numerator by itself. A pin binding other
+    entities there too, as a group whose members include the numerator's, keeps a scope the user may
+    have named as the whole, so it is not this case. Parties are compared by graph ref, on the plan
+    as the model wrote it (`authored`).
     """
     sides = {side for word in requirement.across if (side := flow_side(word)) is not None}
     return bool(_sides_dividing_by_itself(plan, requirement, pinned, sides))
@@ -1070,13 +883,8 @@ def divides_its_member_by_itself(
 def _sides_dividing_by_itself(
     plan: Plan, requirement: DatasetRequirement, pinned: SelectedSource, sides: Collection[FlowSide]
 ) -> frozenset[FlowSide]:
-    """The `sides` on which `pinned` binds only parties a numerator dividing by `requirement` names.
-
-    The rule `divides_its_member_by_itself` states, side by side: a
-    share_of or quotient_of of `plan` reading `requirement` as its
-    denominator (`_dividers`) whose numerator names, by graph ref
-    (`harness.pipeline.evidence.entities.own_parties`), every entity `pinned` binds on the
-    side. Judged on the plan as the model wrote it (`authored`).
+    """The `sides` on which `pinned` binds only parties a numerator dividing by `requirement` names,
+    compared by graph ref on the plan as the model wrote it (`authored`).
     """
     written = authored(plan)
     by_id = {item.id: item for item in written.evidence_requirements}
@@ -1094,8 +902,9 @@ def _sides_dividing_by_itself(
 def _dividers(
     plan: Plan, requirement_id: str
 ) -> tuple[ShareOfRequirement | QuotientRequirement, ...]:
-    """Each share_of or quotient_of of `plan` reading `requirement_id` as its denominator, directly or through aggregates
-    and filters keeping years alone."""
+    """Each share or quotient that has `requirement_id` as its denominator, directly or through
+    aggregates and filters keeping years alone.
+    """
     found: list[ShareOfRequirement | QuotientRequirement] = []
     for reader, read_id in party_readers(plan, requirement_id):
         if isinstance(reader, ShareOfRequirement | QuotientRequirement):
@@ -1107,10 +916,10 @@ def _dividers(
 
 
 def party_readers(plan: Plan, requirement_id: str) -> list[tuple[EvidenceRequirement, str]]:
-    """Each requirement of `plan` that takes the parties of `requirement_id`, with the id it
-    reads them by: a reader of it, or, past a filter keeping years alone
-    (`keeps_years_alone`), a reader of that filter. Such a filter nothing reads takes them
-    itself, as its rows are shown."""
+    """Each requirement that takes the parties of `requirement_id`, with the id it reads them by,
+    looking past a filter keeping years alone. Such a filter nothing reads takes them itself, as
+    its rows are shown.
+    """
     found: list[tuple[EvidenceRequirement, str]] = []
     for reader in plan.evidence_requirements:
         if requirement_id not in inputs_of(reader):
@@ -1125,14 +934,9 @@ def party_readers(plan: Plan, requirement_id: str) -> list[tuple[EvidenceRequire
 
 
 def summed_by_every_reader(plan: Plan, requirement_id: str) -> bool:
-    """Whether every requirement reading `requirement_id` is an aggregate grouped by no entity.
-
-    Such an aggregate sums every role away, so it computes the same figure
-    whether a side is open or names a group's members. Any other reader
-    treats the two apart: an aggregate grouped by entity keeps a named side
-    per member where it summed an open one, and a rank, a share, a quotient,
-    a join or a filter on more than the year (`party_readers`) keys or narrows by the side. True when nothing reads
-    `requirement_id`.
+    """Whether every requirement reading `requirement_id` is an aggregate grouped by no entity,
+    which computes the same figure whether a side is open or names a group's members. Any other
+    reader treats the two apart. True when nothing reads it.
     """
     return all(
         isinstance(reader, AggregateRequirement) and GroupBy.ENTITY not in reader.group_by
@@ -1141,15 +945,9 @@ def summed_by_every_reader(plan: Plan, requirement_id: str) -> bool:
 
 
 def ranked_sides(plan: Plan, requirement_id: str) -> frozenset[FlowSide]:
-    """The sides of a flow every requirement reading `requirement_id` ranks over, empty unless each is such a rank.
-
-    A rank orders the members of its `axis` side one by one, whether that
-    side is open or names a group's members, so naming the group a pin holds
-    the side to ranks the members the pin held. A rank stating no `axis`
-    ranks over its input's one role (`harness.plan.model.plan.frame_shapes`), which
-    that role's side stands for. Empty when nothing reads `requirement_id`,
-    or when a reader is not a rank, or ranks over a role naming no side of a
-    flow.
+    """The sides of a flow every requirement reading `requirement_id` ranks over, empty unless each
+    is such a rank. A rank orders a side's members one by one, so naming the group a pin limits
+    the side to ranks the members the pin had.
     """
     sides: set[FlowSide] = set()
     for reader, _ in party_readers(plan, requirement_id):
@@ -1163,10 +961,8 @@ def ranked_sides(plan: Plan, requirement_id: str) -> frozenset[FlowSide]:
 
 
 def _sole_role(plan: Plan, requirement_id: str) -> str | None:
-    """The role of the one role dimension `requirement_id`'s frame carries in `plan`, or `None`.
-
-    `None` when the frame carries several roles or none, or its one role
-    names an entity with no role.
+    """The role of the one role dimension the requirement's frame has, `None` when it has several or
+    none.
     """
     shape = frame_shapes(plan).get(requirement_id)
     if shape is None or len(shape.roles) != 1:
@@ -1175,13 +971,9 @@ def _sole_role(plan: Plan, requirement_id: str) -> str | None:
 
 
 def group_named(source: SelectedSource, word: str, role: str, *, members: bool) -> Entity | None:
-    """The entity naming the one group `source` holds the `across` word's side to, or `None`.
-
-    The group is `harness.pipeline.translation.referral.closing_group`'s. Named whole, it is
-    met by the source under either reading (`harness.pipeline.evidence.entities.named_members`).
-    Named for its `members`, it is met only where the source binds the
-    members, so a group the source binds as a published total
-    (`ResolvedGroup.reads_total`) gives `None`.
+    """The entity naming the one group `source` limits the `across` word's side to. Named for its
+    `members`, a group the source binds as a published total gives `None`, since only its members
+    would meet it.
     """
     label = closing_group(source, word)
     if label is None:

@@ -1,41 +1,10 @@
-"""The places of the same kind a card's role can change to, read from dfo-apis' route 7.
+"""The places of the same kind a card's role can change to, read from dfo-apis' route 7 when a
+picker opens and again when a change is applied. Nothing is read when a card is drawn, and
+nothing is stored.
 
-A card offers a change of places for each role it binds
-(`harness.cards.units.changes.card_changes`), and the places a role can change to are
-read only when asked: by `GET /api/studio/places`, when the page opens a
-role's picker, and once more when a change of places is applied, to check
-every place it names is listed and to take their labels. Nothing is read
-when a card is drawn, and nothing is stored.
-
-Route 7 (`GET /v2/datasets/{id}/options?axis=`, read through
-`common.apis.client.LiveApisClient.read_place_options`) lists, for a role the dataset
-binds, the places of the same type with data over the dataset's window, each with its
-coverage and the route 5 edit that picks it. It is read for the dataset the card draws
-(`harness.cards.units.card.UnitCard.drawn`), or, for a card showing one year of it or
-facets its definition leaves unstated, for the dataset route 5 stores for that one
-edit (`drawn_dataset`, `harness.cards.units.changes.drawn_set`). The role is asked
-under the noun the dataset's definition names it by (`definition_role`). It reads no
-model.
-`read_role_places` waits at most `PLACE_OPTIONS_DEADLINE_S` and keeps at most
-`PLACE_OPTIONS_CAP` places, sorted by label. `ApisPlaceOptions` keeps a
-role's places for `PLACE_OPTIONS_TTL_S`, so a picker's read and the change
-applied from it make one call; a list route 7 marks `partial` is served and not kept,
-so the next read asks again. A pick posts the edit route 7 wrote for the place picked
-as written, and a pick of several places one edit holding every listed edit's places
-on the role (`picked_edit`); the change reads route 5's copy of the dataset under it
-(`harness.pipeline.window_copy.read_as_stored`). A route 5 answer of
-`route_group_absent` to `drawn_dataset`, or a process with no dfo-apis client, raises
-`PlacesNotServedError` as route 7's does.
-
-Route 7 refuses a role the dataset does not take with a 400 `request_invalid`, and a
-derived dataset, which lists no options, with a 404 `not_found`; `read_role_places`
-raises either as `PlacesRefusedError`. Asking again gets the same answer.
-
-Places are offered only where dfo-apis mounts the `/v2` datasets routes, learnt when
-route 7 is read: a 404 `route_group_absent` stops the offers for
-`PLACE_OPTIONS_TTL_S` (`ApisPlaceOptions.offering`), after which the next read tries
-again. Nothing is read at startup, so an apis that cannot be reached then costs
-nothing once it is back.
+Places are offered only where dfo-apis mounts the `/v2` datasets routes, which a read learns: a 404
+`route_group_absent` stops the offers for `PLACE_OPTIONS_TTL_S`. Nothing is read at startup, so an
+apis that was out of reach then costs nothing once it is back.
 """
 
 from __future__ import annotations
@@ -66,25 +35,21 @@ from harness.plan.search.dataset_definition import (
 
 logger = logging.getLogger(__name__)
 
-# How long a places read waits for route 7.
 PLACE_OPTIONS_DEADLINE_S = 2.0
-# The most places one role lists; a longer list is cut and marked `truncated`.
+# A longer list is cut and marked `truncated`.
 PLACE_OPTIONS_CAP = 300
-# How long `ApisPlaceOptions` keeps a role's places.
 PLACE_OPTIONS_TTL_S = 60.0
-# The statuses of route 7's refusals of a dataset and role, `request_invalid` for a
-# role the dataset does not take and `not_found` for a derived dataset, which asking
-# again cannot change.
+# Asking again cannot change these: `request_invalid` for a role the dataset does not take, and
+# `not_found` for a derived dataset.
 _REFUSED_STATUSES = frozenset({400, 404, 422})
 
 
-# A place route 7 lists: its node, its label and the route 5 edit that picks it.
+# A place's node, its label and the route 5 edit that picks it.
 type PlaceItem = tuple[str, str, dict[str, Any]]
 
 
 class PlaceOptionsReader(Protocol):
-    """Reads the places the dataset `dataset_id` can bind on role `role`, a card's role
-    key, each as `(ref, label, edit)`, and whether more were listed."""
+    """Gives the places a dataset can bind on `role`, and whether more were listed."""
 
     async def __call__(
         self, *, dataset_id: str, role: str
@@ -92,18 +57,15 @@ class PlaceOptionsReader(Protocol):
 
 
 class PlacesUnavailableError(Exception):
-    """Route 7 failed or missed `PLACE_OPTIONS_DEADLINE_S`, or the reader had
-    closed."""
+    """Route 7 failed or missed `PLACE_OPTIONS_DEADLINE_S`, or the reader had closed."""
 
 
 class PlacesNotServedError(PlacesUnavailableError):
-    """apis answered route 7 `route_group_absent`: it mounts no `/v2` datasets routes."""
+    """apis mounts no `/v2` datasets routes."""
 
 
 class PlacesRefusedError(Exception):
-    """Route 7 refused the dataset and role it was asked for with a 400, 404 or 422,
-    which it answers again for the same request. `told` is what the reader is told, with
-    the engine's reason where `refusal` states one (`engine_reason`)."""
+    """Route 7 answers the same again. `told` is what the reader is told."""
 
     def __init__(self, asked: str, refusal: LiveApisError | None = None) -> None:
         super().__init__(asked)
@@ -113,11 +75,7 @@ class PlacesRefusedError(Exception):
 
 @dataclass(frozen=True)
 class RolePlaces:
-    """The places a role can change to: `(ref, label)` in label order, case
-    and accents ignored, ties by ref, at most `PLACE_OPTIONS_CAP`, and
-    whether more were listed (`truncated`), with the route 5 edit route 7 wrote for
-    each, by ref (`edits`), each naming the dataset the places were listed for as
-    its base."""
+    """In label order. Each edit's base is the dataset the places were listed for."""
 
     places: tuple[tuple[str, str], ...]
     truncated: bool
@@ -125,16 +83,10 @@ class RolePlaces:
 
 
 class ApisPlaceOptions:
-    """The `PlaceOptionsReader` of dfo-apis at `base_url` (`DFO_APIS_URL`),
-    with the Cloud Run ID token `common.apis.auth.apis_auth_provider` mints. An answer is
-    kept for every visitor, so the calls are first-party, this service's own.
-    Build it once for the process and close it at shutdown (`aclose`).
-
-    Each answer but a `partial` one is kept for `PLACE_OPTIONS_TTL_S` by the dataset and
-    the role, read by `clock`. Reads of one key while its lookup runs wait on that
-    lookup, so concurrent reads make one call; a lookup that fails is kept for no one
-    and raises its failure in every read waiting on it. An apis that mounts no `/v2`
-    datasets routes stops the offers for `PLACE_OPTIONS_TTL_S` (`offering`)."""
+    """Build it once for the process and close it at shutdown. An answer is kept for every visitor,
+    so the calls are first-party. A failed lookup raises in every read waiting on it and is not
+    kept.
+    """
 
     def __init__(
         self,
@@ -154,22 +106,14 @@ class ApisPlaceOptions:
         # Until when the routes count as not served, on `clock`.
         self._unserved_until = float("-inf")
         self._kept: dict[tuple[str, str], tuple[float, tuple[tuple[PlaceItem, ...], bool]]] = {}
-        # The lookup running for each key, which every read of the key awaits. A lookup
-        # leaves it in the step that ends it, before any callback runs, so a read
-        # arriving after it ends, however it ended, starts a lookup of its own.
+        # A lookup leaves this in the step that ends it, before any callback runs, so a read
+        # arriving after it ends starts another.
         self._running: SingleFlight[tuple[str, str], tuple[tuple[PlaceItem, ...], bool]] = (
             SingleFlight(on_failure=None)
         )
 
     async def __call__(self, *, dataset_id: str, role: str) -> tuple[tuple[PlaceItem, ...], bool]:
-        """The places the dataset `dataset_id` can bind on `role`, and whether more were
-        listed.
-
-        Raises:
-            PlacesUnavailableError: The process lifecycle's gate is shut, checked before
-                any kept answer is read, or the lookup failed or was ended.
-            PlacesNotServedError: apis mounts no `/v2` datasets routes.
-        """
+        """Raises `PlacesUnavailableError`, also at shutdown, and `PlacesNotServedError`."""
         if not LIFECYCLE.admitting:
             logger.warning("places not read: role=%s: the place reader is closed", role)
             raise PlacesUnavailableError(role)
@@ -179,11 +123,8 @@ class ApisPlaceOptions:
             return kept[1]
         if not self.offering():
             raise PlacesNotServedError(role)
-        # Reads of every conversation join the lookup, so it holds nothing of the
-        # read that started it (`common.service.caller.shared_work_context`). A read
-        # that gives up, at its deadline say, leaves the lookup to the reads still
-        # waiting on it, and a failure no read waits on any longer is read as it ends,
-        # so it is not reported as never retrieved.
+        # Reads of every conversation join the lookup, so it has nothing of the read that started
+        # it. A read that gives up leaves the lookup to the others.
         try:
             return await self._running.join(
                 key,
@@ -191,14 +132,13 @@ class ApisPlaceOptions:
                 context=lambda: shared_work_context(surface=None),
             )
         except FlightClosedError:
-            # The gate shut, and the client closes next: no lookup starts, and one the
-            # shutdown ended under this read gives no places.
+            # The client closes next, so no lookup starts, and one the shutdown ended gives no
+            # places.
             logger.warning("places not read: role=%s: the place reader is closed", role)
             raise PlacesUnavailableError(role) from None
 
     async def _read(self, key: tuple[str, str]) -> tuple[tuple[PlaceItem, ...], bool]:
-        """Read the places of `key`, a dataset and a definition role, from route 7 and
-        keep them under `key`, unless a read behind the list was cut (`partial`)."""
+        """A `partial` list, cut by a read behind it, is not kept."""
         now = self._clock()
         dataset_id, role = key
         try:
@@ -223,22 +163,16 @@ class ApisPlaceOptions:
         return answer
 
     def offering(self) -> bool:
-        """Whether cards offer places: false for `PLACE_OPTIONS_TTL_S` after a
-        read learnt apis mounts no `/v2` datasets routes."""
+        """False for `PLACE_OPTIONS_TTL_S` after a read learnt places are not served."""
         return self._clock() >= self._unserved_until
 
     async def aclose(self) -> None:
-        """Close the client the lookups read through. The process lifecycle's shutdown
-        ends every lookup first, and a read after its gate shut, or one still waiting on
-        a lookup it ended, raises `PlacesUnavailableError`."""
+        """Close the client. The process lifecycle's shutdown ends every lookup first."""
         await self._client.aclose()
 
 
 def _listed(items: list[dict[str, Any]]) -> tuple[PlaceItem, ...]:
-    """Each route 7 item with a `set` edit as `(ref, label, edit)`, in the order listed.
-    An item with no such edit offers no pick and is left out. One naming no node, with a
-    label that is no text, or with no list of `edits` is outside the contract and is left
-    out, logged, so one bad item leaves the rest of the list readable."""
+    """An item outside the contract is left out, so the rest of the list stays readable."""
     listed: list[PlaceItem] = []
     for index, item in enumerate(items):
         ref, label, edits = item.get("id"), item.get("label"), item.get("edits")
@@ -272,17 +206,11 @@ async def drawn_dataset(
     conversation_id: str = "",
     component_id: str = "",
 ) -> str:
-    """The dataset a card drawing `dataset_id` lists its places for: `dataset_id`
-    itself, or, where `pinned` (`harness.cards.units.changes.drawn_set`) pins what the
-    card shows and its definition leaves unstated, the dataset route 5 stores for that
-    edit, posted under `PLACE_OPTIONS_DEADLINE_S`.
+    """The dataset a card lists its places for: `dataset_id`, or the one route 5 stores for
+    `pinned`, what the card shows and its definition leaves unstated (`drawn_set`).
 
-    Raises:
-        PlacesNotServedError: apis mounts no `/v2` datasets routes, or the process
-            holds no dfo-apis client.
-        PlacesRefusedError: route 5 refused the edit for good (a 400, 404 or 422), or
-            the edit is outside route 5's contract.
-        PlacesUnavailableError: route 5 failed or missed the deadline.
+    Raises `PlacesNotServedError`, `PlacesRefusedError` for an edit refused for good, and
+    `PlacesUnavailableError` for a failure or a missed deadline.
     """
     if not pinned:
         return dataset_id
@@ -353,16 +281,8 @@ async def read_role_places(
     conversation_id: str = "",
     component_id: str = "",
 ) -> RolePlaces:
-    """The places role `role` of the dataset `dataset_id` can change to, read from route
-    7 under `PLACE_OPTIONS_DEADLINE_S`, each with the route 5 edit route 7 wrote for
-    it. Nothing is posted. A failed read logs the conversation and the card it was read
-    for.
-
-    Raises:
-        PlacesNotServedError: apis mounts no `/v2` datasets routes (`ApisPlaceOptions`).
-        PlacesRefusedError: route 7 refused the dataset and role for good.
-        PlacesUnavailableError: route 7 failed or missed the deadline, or the reader
-            had closed.
+    """Raises `PlacesNotServedError`, `PlacesRefusedError` for a dataset and role refused for good,
+    and `PlacesUnavailableError` for a failure or a missed deadline.
     """
     started = time.monotonic()
     try:
@@ -413,14 +333,11 @@ async def read_role_places(
 
 
 def picked_edit(listed: RolePlaces, picked: list[str]) -> DatasetEdit:
-    """The route 5 edit a pick of `picked`, places `listed` lists, posts: the edit
-    route 7 wrote for the one place picked, as written; for several, that edit of the
-    first with the places every picked edit sets on each role, in pick order, and every
-    path any of them clears.
+    """The route 5 edit a pick of several listed places posts: the first's edit, with what every
+    other sets and clears. One place's edit is posted as route 7 wrote it.
 
-    Raises:
-        KeyError: If a place picked has no edit listed.
-        ValueError: If the edit is outside route 5's contract.
+    Raises `KeyError` for a place with no edit listed, and `ValueError` for an edit outside route
+    5's contract.
     """
     edits = [listed.edits[ref] for ref in picked]
     if len(edits) == 1:
@@ -440,16 +357,12 @@ def picked_edit(listed: RolePlaces, picked: list[str]) -> DatasetEdit:
 
 
 def _label_key(label: str) -> str:
-    """`label` as a reader alphabetises it: case and accents ignored, so
-    "Côte d'Ivoire" sorts among the Cs."""
+    """Case and accents are ignored, so "Côte d'Ivoire" sorts among the Cs."""
     decomposed = unicodedata.normalize("NFKD", label)
     return "".join(c for c in decomposed if not unicodedata.combining(c)).casefold()
 
 
 def places_offered(reader: PlaceOptionsReader | None) -> bool:
-    """Whether cards offer a change of places through `reader`: one is set,
-    and, for `ApisPlaceOptions`, apis has not been learnt to mount no `/v2` datasets
-    routes."""
     if reader is None:
         return False
     return not isinstance(reader, ApisPlaceOptions) or reader.offering()

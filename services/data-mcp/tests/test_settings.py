@@ -20,7 +20,6 @@ _clean_env = clean_env(_ENV_VARS)
 
 @pytest.fixture(autouse=True)
 def _configured_refresh(monkeypatch: pytest.MonkeyPatch, _clean_env: None) -> None:
-    """Supply the grant for settings checks unrelated to refresh authentication."""
     monkeypatch.setenv("LIVE_REFRESH_PRINCIPAL", "fixture-refresh")
 
 
@@ -86,8 +85,7 @@ def test_site_origin_is_required_on_cloud_run(monkeypatch: pytest.MonkeyPatch) -
 def test_get_data_deadline_must_leave_the_direct_budget_time_to_mint(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The direct budget's pre-mint work must finish with 50s left, so a deadline of
-    50s or less would refuse every call before it minted."""
+    """The direct budget's pre-mint work must finish with 50 s left."""
     monkeypatch.setenv("GET_DATA_DEADLINE_S", "50")
     with pytest.raises(ValidationError, match="get_data_deadline_s"):
         Settings()
@@ -97,9 +95,9 @@ def test_get_data_deadline_must_leave_the_direct_budget_time_to_mint(
 
 
 def test_default_get_data_deadline_leaves_headroom_under_the_harness_call_timeout() -> None:
-    """`get_data_deadline_s`'s default must clear its own 170s cap, itself under the
-    harness's 180s `call_timeout_s` for `get_data`
-    (`harness.pipeline.surface.capabilities`)."""
+    """The default must clear its 170 s cap, which is under the harness's 180 s `call_timeout_s` for
+    `get_data`.
+    """
     settings = Settings()
 
     assert 0 < settings.get_data_deadline_s <= 170.0

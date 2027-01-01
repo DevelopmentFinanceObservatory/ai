@@ -1,6 +1,3 @@
-"""Which archived recipes of a saved calculation a card reads as one sum by year
-(`harness.cards.units.card.read_summed_frame`)."""
-
 from __future__ import annotations
 
 import json
@@ -120,10 +117,7 @@ _INPUT = {"frame_ref": _ROOT_NODE}
 async def test_only_one_sum_by_year_of_one_retrieval_can_change(
     monkeypatch: pytest.MonkeyPatch, recipe: dict[str, Any], summed: bool
 ) -> None:
-    """A card on a derived frame reads its recipe once, and changes only when
-    the recipe is one `aggregate` sum by year over the card's one retrieval:
-    the card then reads the retrieval as a plain card does, keeping the sum,
-    and stores it where a release that reads no sum finds no arguments."""
+    """The card keeps the sum where a release that reads no sum finds no arguments."""
     read: list[object] = []
 
     async def recipe_of(ref: object) -> dict[str, Any]:
@@ -164,14 +158,9 @@ _RECORDED_SUM = json.loads(
 async def test_the_recorded_sum_of_health_aid_to_kenya_reads_as_one_sum_by_year(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The recorded manifest of the sum by year and recipient of health aid
-    to Kenya. Its tree names each node's frame, the root node's
-    among them, and its root is stored under a pair of its own beside the
-    pair the data API serves (`dataset`). The card's lineage holds the
-    retrieval under the frame key the harness recorded for it
-    (`cv_28dd…`), a third pair. The card reads it as one sum of that
-    retrieval, matched by the served pair, and keeps the served pair to
-    describe it by."""
+    """The manifest's root is stored under a pair beside the one the data API serves, and the card's
+    lineage has a third (`cv_28dd…`). The retrieval is matched by the served pair.
+    """
     manifest = _RECORDED_SUM
     tree, (root,) = manifest["recipe"]["tree"], manifest["recipe"]["roots"]
     assert tree["inputs"]["frame_ref"] == {"root": 0, "frame": root["frame"]}

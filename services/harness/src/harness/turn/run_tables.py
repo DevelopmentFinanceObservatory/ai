@@ -1,13 +1,4 @@
-"""The run tables, written on a caller's connection and in its transaction.
-
-Each run is one `runs` row, each idempotency key one `run_keys` row naming its
-run, and the plan that compiled a run's work one `run_plans` row per revision.
-`admit_on` admits a run, `store_plan_on` stores a plan once, and `end_unfinished`
-records failed the runs of a conversation whose computation is unfinished, in
-the transaction that closes its turn (`harness.turn.store`). A stored run this
-release cannot read is recorded failed where it is found. The ledger over these
-tables is `harness.turn.ledger.StudioRunLedger`.
-"""
+"""The run tables, written on a caller's connection and in its transaction."""
 
 from __future__ import annotations
 
@@ -38,7 +29,6 @@ logger = logging.getLogger(__name__)
 
 
 def unreadable(raw: Any, reason: str) -> dict[str, Any]:
-    """Stored run record `raw`, which this release cannot read, recorded failed."""
     return {
         **raw,
         "status": RunStatus.FAILED.value,
@@ -63,13 +53,9 @@ async def put_record(conn: AsyncConnection, pk: int, run_id: str, record: Any) -
 
 
 async def end_unfinished(conn: AsyncConnection, conversation: int, *, now: datetime) -> None:
-    """Record failed `cancelled`, on `conn` and in its transaction, every run
-    of the conversation row `conversation` whose computation is unfinished
-    (`admitted` or `running`), each run row locked. A run whose computation
-    finished and whose publication is pending is left for the next turn. A
-    stored run this release cannot read is recorded failed as unreadable.
-    Raises what the database raises, which leaves the caller's transaction
-    to roll back."""
+    """Record every unfinished run of the conversation as failed `cancelled`. A run whose
+    computation finished and whose publication is pending is left for the next turn.
+    """
     rows = (
         await conn.execute(
             text(
@@ -105,17 +91,11 @@ async def admit_on(
     submission: JsonValue,
     now: datetime,
 ) -> Admission:
-    """Admit `candidate` to the conversation row `pk`, on `conn` and in its
-    transaction, with `submission` stored beside a new run and `now` the
-    time its authorisation is checked against: the run its key already
-    names, or `candidate` (`admit_against`). `StudioRunLedger.admit` runs it
-    fenced on the live segment, and `StudioRunLedger.admit_with_approval` in
-    the save that records a plan's approval.
-
-    Raises what `admit_against` raises, and what the database raises; either
-    leaves the caller's transaction to roll back."""
-    # Insert the key first. A concurrent admission of the same key
-    # waits here for the first to commit, then finds its row taken.
+    """Admit `candidate` in the caller's transaction, or find the run its key already names. `now`
+    is the time its authorisation is checked against.
+    """
+    # A concurrent admission of the same key waits here for the first to commit, then finds its row
+    # taken.
     fresh = (
         await conn.execute(
             text(
@@ -127,10 +107,9 @@ async def admit_on(
     ).first()
     existing = None
     if fresh is None:
-        # The key row alone is locked, then its run read: a lock
-        # taken through a join re-checks the join against the run
-        # row it first read, so an admission that waited while
-        # another moved the key to a new run would find no row.
+        # Only the key row is locked, then its run is read. A lock taken through a join re-checks
+        # the join against the run row it first read, so an admission that waited while another
+        # moved the key to a new run would find no row.
         held_id = (
             await conn.execute(
                 text(
@@ -149,8 +128,8 @@ async def admit_on(
                 {"pk": pk, "run_id": held_id},
             )
         ).scalar_one()
-        # A failed run binds nothing (`admit_against`), readable or not,
-        # and one this release cannot read is recorded failed here.
+        # A failed run binds nothing, readable or not, and one this release cannot read is recorded
+        # failed here.
         if isinstance(raw, dict) and status_of(raw) != RunStatus.FAILED:
             try:
                 existing = stored_run(raw)
@@ -186,8 +165,7 @@ async def admit_on(
 
 
 async def store_plan_on(conn: AsyncConnection, pk: int, revision: str, plan: JsonValue) -> None:
-    """Store `plan` under `revision` for the conversation row `pk`, on `conn`
-    and in its transaction, once: a revision already stored keeps its plan."""
+    """Store `plan` under `revision`, once: a revision already stored keeps its plan."""
     await conn.execute(
         text(
             "INSERT INTO run_plans (conversation, revision, plan) "

@@ -1,9 +1,6 @@
-"""Each reference plan's calculations over the datasets `get_data` gives them.
-
-`get_data` reads every frame of a plan from a stand-in for dfo-apis, with the sum or the
-breakdown the plan asks for, so a frame it refuses or cannot build fails the plan here. The
-verbs then compile over the datasets it answered with, whose lines `analysis_mcp` reads from
-their stored definitions as it does for a call."""
+"""`get_data` reads every frame of a reference plan from a stand-in for dfo-apis, and the verbs
+compile over the datasets it answered with.
+"""
 
 from __future__ import annotations
 
@@ -45,8 +42,6 @@ from ..support.get_data_tool import _as_the_harness, _call_get_data
 
 _APIS = "http://apis.test"
 _ANALYSIS_TESTS = Path(__file__).parents[3] / "analysis-mcp" / "tests"
-# Each plan's calculations as the harness compiles the plan: the datasets it reads with their
-# definitions, the `get_data` reading of each, and the verbs over them.
 _PLANS: list[dict[str, Any]] = json.loads(
     (_ANALYSIS_TESTS / "fixtures" / "reference_plan_calculations.json").read_text()
 )
@@ -55,7 +50,6 @@ _SEVERAL = 40
 
 
 def _words(definition: Mapping[str, Any]) -> set[str]:
-    """The columns a definition states."""
     slots = (definition.get("shape") or {}).get("slots") or {}
     return {*(definition.get("roles") or {}), *(definition.get("open_roles") or ()), *slots}
 
@@ -65,11 +59,9 @@ def _digest(value: object) -> str:
 
 
 class _Apis:
-    """dfo-apis holding the datasets of one plan and the totals `get_data` stores over them.
-
-    A dataset the plan reads as a sum has two variables. A total may keep apart a column its
-    dataset's definition states, a place where the definition names no role, or the codes of a
-    system in `ADDITIVE`. Any other is refused."""
+    """A dataset the plan reads as a sum has two variables. A total may keep apart a place or the
+    codes of a system in `ADDITIVE`. Any other is refused.
+    """
 
     def __init__(self, plan: Mapping[str, Any]) -> None:
         self.definitions: dict[str, dict[str, Any]] = {}
@@ -147,9 +139,7 @@ class _Apis:
         )
 
     def _total(self, derive: Mapping[str, Any]) -> httpx2.Response:
-        """The dataset of the total `derive` states, or the refusal of a column it lacks."""
         [source], [posted] = derive["inputs"].values(), derive["steps"]
-        # A stored definition writes the operation out.
         step = {"operation": "sum", **posted}
         stated = _words(self.definitions[source]) | {*ADDITIVE}
         if not self.definitions[source].get("roles") and "observationAbout" in self.columns[source]:
@@ -193,7 +183,6 @@ class _Apis:
 
 
 async def _read(apis: _Apis, plan: Mapping[str, Any]) -> dict[str, dict[str, str]]:
-    """The reference `get_data` gives each frame of `plan`."""
     refs: dict[str, dict[str, str]] = {}
     for name, frame in plan["frames"].items():
         asked = {key: frame[key] for key in ("stat_vars", "breakdown") if frame[key] is not None}
@@ -209,7 +198,6 @@ async def _read(apis: _Apis, plan: Mapping[str, Any]) -> dict[str, dict[str, str
 async def _compiled(
     apis: _Apis, plan: Mapping[str, Any], read: Mapping[str, dict[str, str]], result: str
 ) -> Derive | DeriveRefusal:
-    """The calculation `result` of `plan` over the datasets `read` names."""
     refs = dict(read) | {
         step["id"]: {"spec_id": f"ops_{index:032x}", "content_version": "ocv_" + "0" * 32}
         for index, step in enumerate(plan["steps"])

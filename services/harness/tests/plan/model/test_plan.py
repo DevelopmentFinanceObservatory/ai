@@ -1,5 +1,3 @@
-"""Tests for the `Plan` object: schema, versioning, status transitions, revisions."""
-
 from __future__ import annotations
 
 import copy
@@ -183,9 +181,7 @@ from ...support.plan.requirement_builders import (
     sum_of,
 )
 
-# The `decision`, `requirement`, `derived_requirement` and `requirements`
-# fixtures, from the harness suite's conftest.py. Annotated structurally
-# rather than imported: a test module importing a conftest by name is
+# Fixtures from the suite's conftest, annotated structurally: importing a conftest by name is
 # ambiguous when the workspace root has one too.
 DecisionFactory = Callable[..., Decision]
 RequirementFactory = Callable[..., DatasetRequirement]
@@ -194,17 +190,11 @@ DerivedRequirementFactory = Callable[..., AggregateRequirement]
 _PIN = "spec_" + "a" * 32
 
 
-# The first year on record `_plan` gives every open dataset requirement.
 _FIRST_YEAR = 1990
 
 
 def _plan(decision: Decision, **overrides: Any) -> Plan:
-    """A plan awaiting the user, as the translator leaves it; a draft where a test says so.
-
-    Each dataset requirement stating `period_end_open` has its dataset's
-    first year on record, `_FIRST_YEAR`, as `propose_plan` reads it for a
-    pinned one, unless the test states `first_years`.
-    """
+    """Each open dataset requirement starts at `_FIRST_YEAR`, unless `first_years` is given."""
     fields: dict[str, Any] = {
         "question": "How dependent is Kenya on Chinese lending?",
         "decisions": [decision],
@@ -222,7 +212,6 @@ def _plan(decision: Decision, **overrides: Any) -> Plan:
 
 
 def _unsupported_operation(exc: ValidationError) -> UnsupportedOperation | None:
-    """The operation an `UnsupportedPlanError` behind `exc` names, or `None` for a malformed draft."""
     for error in exc.errors():
         cause = error.get("ctx", {}).get("error")
         if isinstance(cause, UnsupportedPlanError):
@@ -231,22 +220,13 @@ def _unsupported_operation(exc: ValidationError) -> UnsupportedOperation | None:
 
 
 def _at(plan: Plan, status: PlanStatus) -> Plan:
-    """Place `plan` at `status` directly, for tests about what a status permits."""
     return plan.model_copy(update={"status": status})
 
 
 def _every_kind_plan(decision: Decision) -> Plan:
-    """Build a plan stating one requirement of every kind, wired into a valid DAG.
+    """One requirement of every kind, in a valid DAG with `comparison_a` terminal.
 
-    `dataset_a` feeds `totals_a` (aggregate), which feeds `growth_a` (growth),
-    and also feeds `rank_a` (rank, among='population', reducing the decade to
-    one value per entity -- `decision` has to cite `fixes.among='population'`
-    for `rank_a`'s population claim to validate). `dataset_b` feeds
-    `filtered_b` (filter). `joined` (join) reads `filtered_b` and
-    `dataset_a`, the one creditor and the one debtor each keeps paired
-    (`harness.plan.shapes.rules.join_key_pairs`). `share_a` (share_of), `quotient_a`
-    (quotient_of), `comparison_a` (comparison) and `sum_a` (sum_of) each
-    read both `totals_a` and `filtered_b`; `comparison_a` is terminal.
+    `decision` has to cite `fixes.among='population'` for `rank_a`.
     """
     dataset_a = DatasetRequirement(
         id="dataset_a",
@@ -299,8 +279,6 @@ def _every_kind_plan(decision: Decision) -> Plan:
 
 
 def test_new_plan_defaults_to_a_draft_at_version_one(decision: DecisionFactory) -> None:
-    # A plan starts where the planner leaves it: decisions recorded, nothing
-    # to run yet.
     plan = Plan(question="q", decisions=[decision()])
 
     assert plan.version == 1
@@ -317,14 +295,10 @@ def test_decision_records_who_resolved_it(decision: DecisionFactory) -> None:
     assert user_resolved.chosen in user_resolved.options
 
 
-# --- Immutability -----------------------------------------------------------
-
-
 def test_plan_parts_are_frozen(
     decision: DecisionFactory, requirements: tuple[EvidenceRequirement, ...]
 ) -> None:
-    # A revision is a value: `plan_revision` hashes it, so nothing may change
-    # in place.
+    # `plan_revision` hashes a revision, so nothing may change in place.
     plan = _plan(decision(), evidence_requirements=list(requirements))
 
     for frozen, field, value in [
@@ -352,13 +326,9 @@ def test_plan_parts_reject_fields_they_do_not_declare(
     decision: DecisionFactory,
     requirement: RequirementFactory,
 ) -> None:
-    # Nothing rides along unnamed: a field the schema does not declare is a
-    # mistake, never data to carry.
+    # A field the schema does not declare is a mistake, never data to keep.
     with pytest.raises(ValidationError, match=extra):
         build(decision(), requirement())
-
-
-# --- Versioning ---------------------------------------------------------------
 
 
 def test_amend_returns_new_version_without_mutating_original(decision: DecisionFactory) -> None:
@@ -367,12 +337,9 @@ def test_amend_returns_new_version_without_mutating_original(decision: DecisionF
 
     amended = original.amend(decisions=[amended_decision])
 
-    # The original is untouched -- amend() never mutates `self`.
     assert original.version == 1
     assert original.decisions[0].chosen == "annual debt service"
 
-    # The amendment is a distinct object with an incremented version and a
-    # back-reference to what it amended.
     assert amended.version == 2
     assert amended.previous_version == 1
     assert amended.decisions[0].chosen == "total debt stock"
@@ -400,8 +367,7 @@ def test_repeated_amendment_chains_versions(decision: DecisionFactory) -> None:
 
 
 def test_amend_revives_a_rejected_plan_as_a_new_version(decision: DecisionFactory) -> None:
-    # Rejection stops this plan from running; it doesn't end the lineage. A
-    # stored rejected plan amended gets a new version pointing back at it.
+    # Rejection stops this plan from running and does not end the lineage.
     rejected = _at(_plan(decision()), PlanStatus.REJECTED)
 
     amended = rejected.amend(decisions=[decision(chosen="total debt stock")])
@@ -412,8 +378,7 @@ def test_amend_revives_a_rejected_plan_as_a_new_version(decision: DecisionFactor
 
 
 def test_amend_clears_the_approval(decision: DecisionFactory) -> None:
-    # The user approved the previous version's content; the new content has
-    # not been looked at.
+    # The user approved the previous version's content, not the new one.
     approved = _plan(decision()).approve(at=datetime.now(UTC))
 
     amended = approved.amend()
@@ -425,11 +390,8 @@ def test_amend_clears_the_approval(decision: DecisionFactory) -> None:
 
 
 def test_amend_validates_the_amended_plan_in_full(decision: DecisionFactory) -> None:
-    # An amendment builds a new plan through the same validators as a first
-    # draft, so it cannot introduce what a first draft could not. A patch
-    # cannot even state a repeated slot. Two items under one key replace each
-    # other, and the validator that refuses a repeat is reached by
-    # constructing a `Plan` directly.
+    # An amendment passes a first draft's validators. Two items under one key of a patch replace
+    # each other, so only constructing a `Plan` directly reaches the refusal of a repeat.
     plan = _plan(decision())
 
     amended = plan.amend(decisions=[decision(), decision(chosen="total debt stock")])
@@ -440,9 +402,7 @@ def test_amend_validates_the_amended_plan_in_full(decision: DecisionFactory) -> 
 
 
 def test_amend_replaces_a_decision_by_its_slot(decision: DecisionFactory) -> None:
-    # A patch names the decision it changes by `slot`. The item under that
-    # slot is replaced rather than appended, so patching one field of one
-    # decision leaves the plan the same size.
+    # The item under a named `slot` is replaced, not appended.
     plan = _plan(decision())
 
     amended = plan.amend(
@@ -463,8 +423,7 @@ def test_amend_adds_a_decision_the_plan_does_not_state(
         options=["annual totals", "quarterly totals"],
         chosen="annual totals",
     )
-    # Every decision has to be cited, so the patch cites the new one from a
-    # requirement that already cites the first.
+    # Every decision has to be cited, so the patch cites the new one too.
     dataset, derived = plan.evidence_requirements
     citing = [dataset.model_copy(update={"decision_ids": ("measure", "time_grain")}), derived]
 
@@ -476,8 +435,7 @@ def test_amend_adds_a_decision_the_plan_does_not_state(
 def test_amend_carries_forward_every_item_the_patch_does_not_name(
     decision: DecisionFactory, requirements: tuple[EvidenceRequirement, ...]
 ) -> None:
-    # Removals have their own channel because an item left out of a patch
-    # means unchanged, not deleted.
+    # An item left out of a patch is unchanged, so removals have a separate channel.
     plan = _plan(decision(), evidence_requirements=list(requirements))
 
     amended = plan.amend(decisions=[decision(rationale="One line, reworded.")])
@@ -491,9 +449,7 @@ def test_amend_with_no_removals_keeps_every_decision_and_requirement_it_does_not
     requirement: RequirementFactory,
     derived_requirement: DerivedRequirementFactory,
 ) -> None:
-    # Two independent chains. The patch restates one decision and one
-    # requirement, names no removal, and the other chain is carried forward
-    # whole and unchanged, in its original order.
+    # Two independent chains: the patch touches one, and the other keeps its content and order.
     plan = _plan(
         decision(),
         decisions=[
@@ -526,8 +482,7 @@ def test_amend_with_no_removals_keeps_every_decision_and_requirement_it_does_not
 
 
 def test_amend_records_the_question_it_is_given(decision: DecisionFactory) -> None:
-    # The stored question has to agree with the requirements an amendment
-    # restates, since the planner reads both back when it patches next.
+    # The planner reads both back when it patches next.
     plan = _plan(decision())
 
     amended = plan.amend(question="How dependent is Kenya on lending from China since 2015?")
@@ -547,7 +502,7 @@ _COUNTRY_ASKS = ("ODA to Ghana", "ODA to Kenya", "ODA to Nigeria")
 
 
 def _country_plan(decision: DecisionFactory, requirement: RequirementFactory) -> Plan:
-    """A plan answering each of `_COUNTRY_ASKS` with its own country's dataset."""
+    """Each of `_COUNTRY_ASKS` is answered by a different country's dataset."""
     countries = ("ghana", "kenya", "nigeria")
     return _plan(
         decision(),
@@ -574,7 +529,6 @@ def test_an_ask_the_users_amendment_removes_is_dropped(
     assert amended.dropped_asks == (2,)
     assert "dropped_asks" in revision_content(amended)
     assert "dropped_asks" not in plan.model_dump()
-    # A later patch carries the drop until it accounts for the ask again.
     assert amended.amend(question="q").dropped_asks == (2,)
     restored = amended.amend(
         evidence_requirements=[plan.evidence_requirements[2]],
@@ -614,9 +568,7 @@ def test_amend_switches_the_answer_mode_when_it_is_given(
 def test_amend_switching_to_computed_revalidates_and_rejects_an_unread_requirement(
     decision: DecisionFactory, requirement: RequirementFactory
 ) -> None:
-    # A series plan with a lone, unread dataset requirement is legal; amending
-    # it to computed re-validates the requirements under the new mode, and the
-    # same unread requirement is rejected.
+    # A lone, unread dataset requirement is legal in series mode and refused in computed mode.
     unread = requirement()
     plan = _plan(decision(), answer_mode=AnswerMode.SERIES, evidence_requirements=[unread])
 
@@ -651,18 +603,13 @@ def test_amend_removes_a_named_decision_and_its_requirements(
 def test_amend_refuses_a_removal_naming_no_slot(
     decision: DecisionFactory, requirements: tuple[EvidenceRequirement, ...]
 ) -> None:
-    # A removal naming nothing is a mistake to report, not a line silently
-    # dropped from the patch. A model that mistypes a slot would otherwise
-    # delete nothing and believe it had.
+    # A model that mistypes a slot would otherwise delete nothing and believe it had.
     plan = _plan(decision(), evidence_requirements=list(requirements))
 
     with pytest.raises(
         ValueError, match=r"every removed slot must name one the plan states; unknown: \['wndow'\]"
     ):
         plan.amend(removed_decisions=["wndow"])  # codespell:ignore wndow
-
-
-# --- Requirements -------------------------------------------------------------
 
 
 def test_a_plan_states_the_evidence_its_decisions_require(
@@ -689,8 +636,6 @@ def test_a_requirement_can_demand_every_year_or_fail(requirement: RequirementFac
 def test_a_plan_without_requirements_leaves_its_decisions_uncited(
     decision: DecisionFactory,
 ) -> None:
-    # The citation rule applies once a plan states any requirement; a plan
-    # that states none is still a plan.
     plan = _plan(decision())
 
     assert plan.evidence_requirements == ()
@@ -706,8 +651,7 @@ def test_a_requirement_must_cite_a_decision_the_plan_makes(
 def test_every_decision_is_cited_once_requirements_are_stated(
     decision: DecisionFactory, requirement: RequirementFactory
 ) -> None:
-    # A decision no requirement rests on is a decision about nothing, or a
-    # requirement the planner left out.
+    # A decision about nothing, or a requirement the planner left out.
     uncited = decision(
         slot="time_grain", options=["annual totals", "quarterly totals"], chosen="annual totals"
     )
@@ -717,8 +661,6 @@ def test_every_decision_is_cited_once_requirements_are_stated(
 
 
 def test_decision_slots_must_be_unique(decision: DecisionFactory) -> None:
-    # A requirement cites a decision by slot; two decisions sharing one would
-    # leave the citation ambiguous.
     with pytest.raises(ValidationError, match=r"decision slot must be unique.*measure"):
         _plan(decision(), decisions=[decision(), decision(chosen="total debt stock")])
 
@@ -734,8 +676,6 @@ def test_requirement_ids_must_be_unique(
 
 @pytest.mark.parametrize("name", ["Measure", "time grain", "1st", ""], ids=repr)
 def test_identifiers_are_lower_case_words(name: str, decision: DecisionFactory) -> None:
-    # Slots and requirement ids are compared exactly, so their spelling is
-    # closed down to what compares well.
     with pytest.raises(ValidationError, match="pattern"):
         decision(slot=name)
 
@@ -772,9 +712,7 @@ def test_a_requirement_needs_an_entity_or_an_across(requirement: RequirementFact
 def test_a_requirement_the_question_states_outright_cites_no_decision(
     requirement: RequirementFactory,
 ) -> None:
-    """A measure and entity the question names are facts, not choices, so a
-    requirement resting on nothing weighed cites no decision -- rather than
-    a decision invented to be cited."""
+    """No decision is invented for a fact the question names."""
     plan = Plan(
         question="Show me Kenya's external debt service.",
         answer_mode=AnswerMode.SERIES,
@@ -813,8 +751,7 @@ def test_a_requirement_may_cover_a_whole_party_and_name_no_entity() -> None:
 def test_a_requirement_names_no_entity_in_the_party_across_covers(
     requirement: RequirementFactory, role: str, across: tuple[str, ...], word: str
 ) -> None:
-    # Kenya as a recipient, across every recipient, claims two populations at
-    # once. The two are compared by the party each names, not by spelling.
+    # The two are compared by the party each names, not by spelling.
     every = "country" if word == "countries" else "recipient"
     with pytest.raises(
         ValidationError,
@@ -844,8 +781,7 @@ def test_a_requirement_may_cover_both_sides_of_a_flow(requirement: RequirementFa
 def test_a_requirement_names_no_unroled_entity_beside_every_place(
     requirement: RequirementFactory, across: str
 ) -> None:
-    # "Where does Kenya rank among countries": Kenya binds the place axis,
-    # so the source leaves no population open for `across` to cover.
+    # Kenya binds the place axis, so the source leaves no population open for `across` to cover.
     with pytest.raises(
         ValidationError,
         match=r"\['Kenya'\] carry no `role`, so each names one of them and leaves no "
@@ -867,9 +803,6 @@ def test_a_requirement_names_an_entity_beside_the_party_across_covers(
     dataset = requirement(entities=[Entity(name="Kenya", role="recipient")], across=("donor",))
 
     assert dataset.across == ("donor",)
-
-
-# --- Derived requirement validation --------------------------------------------
 
 
 def test_dataset_entities_must_be_unique_by_name_role_and_node(
@@ -950,7 +883,7 @@ def test_comparison_sides_must_differ() -> None:
 
 
 def test_sum_of_sides_must_read_different_requirements() -> None:
-    # Two entities of one series are an aggregate's to total; a sum adds two sources.
+    # Two entities of one series are an aggregate's to total. A sum adds two sources.
     with pytest.raises(ValidationError, match="its sides read different requirements"):
         sum_of(
             "total",
@@ -980,9 +913,6 @@ def test_join_ids_must_be_distinct() -> None:
 def test_filter_needs_at_least_one_predicate() -> None:
     with pytest.raises(ValidationError, match="at least 1 item"):
         filter_of("filtered", "annual_debt_service", predicates=())
-
-
-# --- Requirement graph validation -----------------------------------------------
 
 
 def test_a_derived_requirement_must_read_a_requirement_the_plan_states(
@@ -1045,8 +975,7 @@ def test_a_sum_of_feeds_a_further_calculation_as_one_series(
 def test_a_calculation_the_question_states_outright_cites_no_decision(
     decision: DecisionFactory, requirement: RequirementFactory
 ) -> None:
-    # A total the question asks for, or the instruction prescribes, is not a
-    # choice weighed among alternatives, so its requirement cites nothing.
+    # A total the question or the instruction asks for is not a choice, so it cites nothing.
     dataset = requirement()
     total = aggregate_of("total", dataset.id, GroupBy.PERIOD, decision_ids=())
 
@@ -1056,9 +985,8 @@ def test_a_calculation_the_question_states_outright_cites_no_decision(
 
 
 def test_a_draft_names_every_field_a_decision_fixes_but_the_pin() -> None:
-    # Code alone writes the pin and the user's prices for a part
-    # (`harness.pipeline.prices`), and a rank's `among` is the one its input
-    # admits (`ranks_among_settled`).
+    # Code alone writes the pin and the user's prices, and a rank's `among` is the one its input
+    # admits.
     assert set(get_args(FixedField)) == set(DecisionFixes.model_fields) - {
         "source_spec_id",
         "prices",
@@ -1094,8 +1022,7 @@ def _choice_draft(fixes: tuple[str, ...], options: list[str]) -> DecisionDraft:
 def test_a_decision_fixing_one_enum_field_lists_its_values_as_options(
     fixes: tuple[str, ...], options: list[str], values: str
 ) -> None:
-    """The card words each value of the field, so an option that is none
-    would print as the planner wrote it; the refusal names the values."""
+    """The card words each value of the field. Any other option would print as written."""
     with pytest.raises(ValidationError, match=re.escape(f"values {values}; replace")):
         _choice_draft(fixes, options)
 
@@ -1116,8 +1043,7 @@ def test_a_decision_fixing_one_enum_field_with_its_values_or_more_fields_is_admi
 
 
 def test_a_draft_cannot_fix_a_ranks_among() -> None:
-    """The deployed slug options `among_population`/`among_named` printed as
-    'among population' on the card; a draft names no `among` at all."""
+    """The card printed the deployed slugs, such as `among_population`, as 'among population'."""
     with pytest.raises(ValidationError) as refused:
         _choice_draft(("among",), ["among_population", "among_named"])
 
@@ -1137,7 +1063,6 @@ def test_a_draft_cannot_fix_a_ranks_among() -> None:
 def test_settling_a_draft_reads_a_named_field_off_the_requirements_citing_it(
     requirement: RequirementFactory, periods: list[Period], fixed: Period | None
 ) -> None:
-    """A value the citing requirements agree on is recorded; any other is left out, never refused."""
     draft = DecisionDraft(
         slot="years",
         description="Which years to read.",
@@ -1165,11 +1090,8 @@ def test_a_total_of_two_sources_over_a_span_sums_the_yearly_series_first(
     multilateral_start: int,
     group_by: tuple[GroupBy, ...],
 ) -> None:
-    # Both sides over the question's own period, added year by year, then
-    # the sum's one series totalled by an aggregate grouped by entity or by
-    # nothing, alike over one series. The sum_of keeps the years both
-    # report, so the plan holds whatever year one source lacks without
-    # moving either period.
+    # The sum_of keeps the years both sides report, so the plan is valid whatever year one source
+    # lacks.
     bilateral = requirement(id="bilateral", period=Period(start=2010, end=2024))
     multilateral = requirement(
         id="multilateral",
@@ -1194,10 +1116,7 @@ def test_a_total_of_two_sources_over_a_span_sums_the_yearly_series_first(
 def test_a_share_of_two_totals_over_every_row_is_one_figure(
     decision: DecisionFactory, requirement: RequirementFactory
 ) -> None:
-    # "What share of the ODA Kenya received in 2015-2024 came from the
-    # United States and the United Kingdom together?": each total sums every
-    # donor and year it reads, so the share divides one figure by another
-    # and keys by nothing.
+    # Each total sums every donor and year it reads, so the share divides one figure by another.
     kenya = Entity(name="Kenya", role="recipient")
     named = requirement(
         id="named",
@@ -1238,10 +1157,8 @@ def test_a_total_of_two_sources_over_a_span_sums_each_sides_years_first(
     multilateral_start: int,
     refused: str | None,
 ) -> None:
-    # Each side's years summed first, then the two totals added: the two
-    # spans match only over one stated period, and a sum_of over spans that
-    # differ is refused naming the order that holds, the yearly series
-    # added first.
+    # Two totals match only over one stated period. The refusal names the order that works, the
+    # yearly series added first.
     bilateral = requirement(id="bilateral", period=Period(start=2011, end=2024))
     multilateral = requirement(
         id="multilateral",
@@ -1286,10 +1203,7 @@ def test_a_sum_of_side_holding_a_share_is_refused(
 def test_a_computed_plan_rejects_an_unread_dataset_requirement(
     decision: DecisionFactory, requirement: RequirementFactory, answered: tuple[AskAnswer, ...]
 ) -> None:
-    # Under answer_mode=computed, a retrieved series carries a reference and
-    # statistics, not the figure a computed answer asks for, so a dataset
-    # requirement nothing reads leaves the plan without one, whether or not
-    # an ask names it.
+    # A retrieved series has a reference and statistics, not the figure a computed answer asks for.
     unread = requirement()
 
     with pytest.raises(ValidationError, match="unread dataset requirements") as refused:
@@ -1306,9 +1220,7 @@ def test_a_computed_plan_rejects_an_unread_dataset_requirement(
 def test_a_series_plan_accepts_a_lone_dataset_requirement(
     decision: DecisionFactory, requirement: RequirementFactory
 ) -> None:
-    # Under answer_mode=series, the requirement itself is the answer. A
-    # question that asks to see a series for named entities is satisfied by
-    # the retrieval, whose frame carries one series per entity.
+    # A question that asks to see a series is satisfied by the retrieval.
     unread = requirement()
 
     plan = _plan(decision(), answer_mode=AnswerMode.SERIES, evidence_requirements=[unread])
@@ -1321,10 +1233,7 @@ def test_a_series_plan_accepts_an_unread_retrieval_beside_a_derived_terminal(
     requirement: RequirementFactory,
     derived_requirement: DerivedRequirementFactory,
 ) -> None:
-    # A plan can pair one calculation over one retrieval with a second,
-    # separate retrieval nothing reads under answer_mode=series -- such as
-    # asking for Kenya's total debt service and its population series in one
-    # turn.
+    # One calculation over one retrieval, beside a second retrieval nothing reads.
     dataset = requirement()
     derived = derived_requirement()
     population = requirement(id="population", measure="population")
@@ -1355,9 +1264,7 @@ def test_a_requirement_side_entity_must_name_an_upstream_entity(
     match: str,
 ) -> None:
     dataset = requirement()  # entities=[Entity(name="Kenya", role="debtor")]
-    # Grouped by entity too, so its shape keeps the "debtor" role dimension
-    # the check below reads names off of; grouped by period alone would pool
-    # entities away and leave nothing to compare against.
+    # Grouped by entity too, to keep the "debtor" role the check below reads names off.
     agg = derived_requirement(group_by=(GroupBy.ENTITY, GroupBy.PERIOD))
     other_agg = aggregate_of("other_totals", dataset.id, GroupBy.PERIOD)
     comparison = comparison_of(
@@ -1378,10 +1285,6 @@ def test_a_requirement_side_entity_must_name_an_upstream_entity(
 def test_a_whole_side_over_a_party_nobody_named_is_rejected(
     decision: DecisionFactory, requirement: RequirementFactory, denominator: str, refused: bool
 ) -> None:
-    # Germany's share of all ODA to Ethiopia: the denominator covers every
-    # donor and names none, so read whole it is one series per donor. The
-    # compiler refuses that side (`entity_required`) on the same rule, and an
-    # aggregate pooling the donors per year clears both.
     ethiopia = Entity(name="Ethiopia", role="recipient")
     germany = requirement(
         id="germany", measure="ODA", entities=[Entity(name="Germany", role="donor"), ethiopia]
@@ -1408,9 +1311,7 @@ def test_a_requirement_reading_a_join_is_rejected(
     derived_requirement: DerivedRequirementFactory,
     reader: str,
 ) -> None:
-    # `join` is terminal by contract: nothing reads one, including as one
-    # side of a comparison. The read itself is rejected first, before any
-    # entity, window or shape check runs.
+    # `join` is terminal by contract, and the read is rejected before any other check runs.
     dataset_a = requirement()
     dataset_b = requirement(id="other_dataset", entities=[Entity(name="Nigeria", role="creditor")])
     agg_a = derived_requirement()  # reads dataset_a, id "annual_totals"
@@ -1469,11 +1370,8 @@ _KENYA_RECEIVES = Entity(name="Kenya", role="recipient")
 def test_a_join_pairs_one_place_on_each_side_and_refuses_a_key_that_repeats(
     decision: DecisionFactory, aid_fields: dict[str, Any], totalled: bool, refused: str | None
 ) -> None:
-    # Kenya's domestic malaria spending, a place series, beside the aid Kenya
-    # receives summed over its donors: the two places sit on different roles,
-    # so the join pairs them. A flow side keeping its donor too leaves two
-    # roles the place could stand for, whether it names the donor or keeps
-    # every one, and one keeping every sector beside the pair holds several
+    # The two places sit on different roles, so the join pairs them. A flow side that keeps its
+    # donor leaves two roles the place could stand for, and one that keeps every sector has several
     # rows for each key.
     domestic = DatasetRequirement(
         id="domestic",
@@ -1520,10 +1418,8 @@ def test_growth_window_must_fit_the_upstream_dataset_period(
 def test_a_growth_window_is_checked_through_a_share_of(
     decision: DecisionFactory, requirement: RequirementFactory
 ) -> None:
-    # `shape.period` carries the two sides' period intersection through
-    # every single-input hop that follows, so a growth several hops past a
-    # `share_of` (through an aggregate and a filter) has its window checked
-    # against that intersection, with no upstream walk and nothing skipped.
+    # `shape.period` takes the two sides' intersection through every later hop, so the growth's
+    # window is checked against it.
     numerator = requirement()  # period 2015-2024
     denominator = requirement(
         id="other_dataset",
@@ -1535,8 +1431,7 @@ def test_a_growth_window_is_checked_through_a_share_of(
     recent = filter_of("recent", "totals", PeriodThreshold(op="gt", year=2016))
     growth = growth_of("growth", "recent", 2010, 2020, change=GrowthChange.ABSOLUTE)
 
-    # The share_of's period is 2015-2022 (the two sides' intersection), so a
-    # window starting in 2010 falls outside it.
+    # The share_of's period is 2015-2022, the two sides' intersection.
     with pytest.raises(ValidationError, match="falls outside"):
         _plan(
             decision(),
@@ -1556,13 +1451,7 @@ def _rank(input_id: str, **overrides: Any) -> RankRequirement:
 
 
 def _population_decision(decision: DecisionFactory, **overrides: Any) -> Decision:
-    """A `measure` decision that also fixes `among='population'`, for `_rank`'s default.
-
-    Every reduction test below ranks a single-entity dataset with no
-    narrowing filter, so `among='population'` (rather than `named`, which
-    needs a narrowed axis) is the reading that leaves the reduction rule
-    the only thing under test.
-    """
+    """`named` needs a narrowed axis, so `population` leaves only the reduction rule under test."""
     return decision(fixes=DecisionFixes(among=RankAmong.POPULATION), **overrides)
 
 
@@ -1609,8 +1498,7 @@ def test_a_rank_over_a_single_year_needs_no_reduction(
     period: Period,
     window: Period | None,
 ) -> None:
-    # run_rank with no reduction ranks each entity's one row in the years
-    # the window keeps of its input, 2024 under a 2024-2030 window.
+    # run_rank with no reduction ranks the years the window keeps, here 2024 alone.
     dataset = requirement(period=period)
     bounds = {} if window is None else {"window_start": window.start, "window_end": window.end}
 
@@ -1629,9 +1517,7 @@ def test_a_rank_over_an_entity_grouped_aggregate_ranks_its_span(
     derived_requirement: DerivedRequirementFactory,
     limit: int | None,
 ) -> None:
-    # An aggregate grouped by entity alone holds one total per entity,
-    # labelled with the span of years it collapsed, so a rank orders those
-    # totals with no reduction of its own.
+    # An aggregate by entity alone has one total per entity, so a rank orders those.
     dataset = requirement()
     per_entity = derived_requirement(group_by=(GroupBy.ENTITY,))
 
@@ -1691,12 +1577,9 @@ def test_a_comparison_reads_an_extreme_by_entity_as_single_years(
     refused: str | None,
     open_to: tuple[str, ...],
 ) -> None:
-    # analysis-mcp labels a max or min row with the year its value came from,
-    # so the peak over 2018-2022 compares against another source's years,
-    # which have to hold every year a peak may fall in, today and once newer
-    # data adds years to either. A sum is labelled 2018/2022, which matches
-    # no single year, and two peaks meet only where both fell in the same
-    # year.
+    # analysis-mcp labels a max or min row with the year its value came from, so the other source
+    # must have every year a peak may fall in, also once newer data adds years. A sum is labelled
+    # 2018/2022, which matches no single year, and two peaks meet only where both fell in one year.
     dataset = requirement(period=Period(start=2018, end=2022), period_end_open="debt" in open_to)
     peak = derived_requirement(reduction=reduction, group_by=(GroupBy.ENTITY,))
     population = requirement(
@@ -1728,7 +1611,6 @@ def test_a_comparison_reads_an_extreme_by_entity_as_single_years(
 
 
 def _after_peak(kind: str) -> EvidenceRequirement:
-    """A `kind` step reading `peak`, the debt service's max by entity over 2018-2022."""
     common: dict[str, Any] = {"id": "reader", "decision_ids": ["measure"], "input_id": "peak"}
     if kind == "growth":
         return GrowthRequirement(**common, window_start=2018, window_end=2022)
@@ -1742,14 +1624,9 @@ def _after_peak(kind: str) -> EvidenceRequirement:
 
 
 def _years_back(op: str, offset: int) -> PeriodThreshold:
-    """A year threshold `offset` years back from 2022, the newest year, as it follows the newest data."""
     return PeriodThreshold(op=op, year=2022 + offset, rolling=RelativePeriod(offset=offset))
 
 
-# Filters over the peak: a fixed first year, a fixed last year, and each of
-# them following the newest data, a first year one year later than the
-# peak's own first year as it follows the newest data, and one on an entity
-# alone.
 _PEAK_YEAR_FILTERS = {
     "year-filter": PeriodThreshold(op="gte", year=2020),
     "earlier-year-filter": PeriodThreshold(op="gte", year=2017),
@@ -1763,8 +1640,6 @@ _PEAK_YEAR_FILTERS = {
     "ten-years-back-filter": _years_back("gte", -10),
     "entity-filter": EntityIn(names=("Kenya",)),
 }
-# Filters in front of the peak: a first year six years back behind a fixed
-# 2018, a first year ten years back, and a last year before the newest.
 _PEAK_INPUT_FILTERS = {
     "trailing-start": (_years_back("gte", -6), PeriodThreshold(op="gte", year=2018)),
     "ten-years-back": (_years_back("gte", -10),),
@@ -1878,15 +1753,12 @@ def test_a_reader_of_an_extreme_by_entity_follows_its_picked_years(
     before: str | None,
     refused: str | None,
 ) -> None:
-    # analysis-mcp holds a max by entity as one row per entity, at the year
-    # its peak fell in: no series to grow, no year whose entities a per-year
-    # reader could set side by side, and one year of each entity's window for
-    # a rank's coverage to count. A year filter keeps the entities whose peak
-    # falls in its years, which over years open to the data a later peak can
-    # leave: past a last year, or behind a first year that follows the newest
-    # further ahead than the peak's own. A peak's year moves only later, so a
-    # fixed first year, or one following the newest no further ahead than
-    # the peak's own first year, keeps every entity it keeps today.
+    # analysis-mcp keeps a max by entity as one row, at the year its peak fell in, so it is no
+    # series to grow or to read per year.
+    #
+    # A year filter keeps the entities whose peak falls in its years. A peak's year moves only
+    # later, so a later peak can leave a fixed last year, or a first year that follows the newest
+    # data further ahead than the peak's. Any other first year keeps every entity.
     dataset = requirement(period=Period(start=2018, end=2022), period_end_open=open_)
     requirements: list[EvidenceRequirement] = [dataset]
     if before is not None:
@@ -1921,9 +1793,8 @@ def test_a_rank_over_a_growth_needs_no_reduction(
     window: dict[str, int],
     limit: int | None,
 ) -> None:
-    # Growth states one figure per entity over its window, so the decade the
-    # dataset spans is already behind it -- "which grew fastest" ranks that,
-    # with no window or with the growth's own.
+    # Growth is one figure per entity over its window, so a rank reads that with no window or with
+    # the growth's.
     dataset = requirement(period=Period(start=2014, end=2024))
     growth = growth_of("grew", dataset.id, 2014, 2024)
 
@@ -1938,8 +1809,7 @@ def test_a_rank_over_a_growth_needs_no_reduction(
 def test_a_rank_window_cutting_a_growths_span_is_refused(
     decision: DecisionFactory, requirement: RequirementFactory
 ) -> None:
-    # Every growth row carries the span 2014/2024; a 2018-2024 window holds no
-    # row of it, so analysis-mcp would refuse the rank.
+    # Every growth row has the span 2014/2024, so analysis-mcp would refuse a 2018-2024 window.
     dataset = requirement(period=Period(start=2014, end=2024))
     growth = growth_of("grew", dataset.id, 2014, 2024)
     cut = _rank(growth.id, window_start=2018, window_end=2024)
@@ -1952,8 +1822,7 @@ def test_a_rank_window_cutting_a_growths_span_is_refused(
     ("predicates", "window"),
     [
         pytest.param((PeriodThreshold(op="eq", year=2020),), {}, id="an-eq"),
-        # `gte 2020` with `lte 2020` admits 2020 and nothing else, so the span
-        # is as collapsed as an `eq` would leave it.
+        # `gte 2020` with `lte 2020` admits 2020 alone, as an `eq` would.
         pytest.param(
             (PeriodThreshold(op="gte", year=2020), PeriodThreshold(op="lte", year=2020)),
             {},
@@ -1992,7 +1861,7 @@ def test_a_rank_over_a_filter_pinning_one_year_needs_no_reduction(
 def test_a_rank_over_a_filter_that_narrows_without_pinning_a_year_states_a_reduction(
     decision: DecisionFactory, requirement: RequirementFactory
 ) -> None:
-    # Later than 2018 is still several years, so an entity has no one value.
+    # Later than 2018 is still several years.
     dataset = requirement()
     narrowed = filter_of("recent", dataset.id, PeriodThreshold(op="gt", year=2018))
 
@@ -2020,9 +1889,7 @@ def test_a_rank_with_a_reduction_ranks_any_span(
 def test_a_rank_over_the_party_across_covers_validates(
     axis: str | None, decision: DecisionFactory, requirement: RequirementFactory
 ) -> None:
-    # "Top countries by health spending": no country is named, and the lone
-    # role dimension is the one `across` states. The retrieval holds every
-    # level of place, so a filter keeps the countries first.
+    # The retrieval has every level of place, so a filter keeps the countries first.
     dataset = requirement(entities=[], across=("country",), period=Period(start=2022, end=2022))
 
     plan = _plan(
@@ -2031,9 +1898,6 @@ def test_a_rank_over_the_party_across_covers_validates(
     )
 
     assert plan.requirement("ranked").axis == axis
-
-
-# --- A requirement that names no place holds every level of place ------------------
 
 
 def _countries(input_id: str, **overrides: Any) -> FilterRequirement:
@@ -2062,7 +1926,6 @@ def test_a_filter_keeps_members_only_of_a_side_its_input_holds_open(
 
 
 def _every_place(requirement: RequirementFactory, **overrides: Any) -> DatasetRequirement:
-    """GDP with no place named, over one year unless `overrides` says otherwise."""
     fields: dict[str, Any] = {
         "entities": [],
         "across": ["country"],
@@ -2075,8 +1938,8 @@ def _every_place(requirement: RequirementFactory, **overrides: Any) -> DatasetRe
 def test_a_plan_over_a_requirement_naming_no_place_leaves_the_level_to_compile(
     across: str, decision: DecisionFactory, requirement: RequirementFactory
 ) -> None:
-    # The place word covers `observationAbout`, which mixes levels, or a flow
-    # axis, which does not; only compile knows which (`compile._check_level_filters`).
+    # `observationAbout` mixes levels and a flow axis does not. Only compile knows which the place
+    # word covers.
     dataset = _every_place(requirement, across=(across,))
 
     ranked = _plan(
@@ -2090,8 +1953,7 @@ def test_a_plan_over_a_requirement_naming_no_place_leaves_the_level_to_compile(
 def test_a_total_per_place_over_a_requirement_naming_no_place_is_refused(
     decision: DecisionFactory, requirement: RequirementFactory
 ) -> None:
-    # A group by entity keeps only the places the requirement names, and it
-    # names none.
+    # A group by entity keeps only the places the requirement names, and it names none.
     dataset = _every_place(requirement, period=Period(start=2015, end=2024))
     total = aggregate_of("total", dataset.id, GroupBy.PERIOD)
 
@@ -2107,8 +1969,7 @@ def test_a_total_per_place_over_a_requirement_naming_no_place_is_refused(
 def test_a_level_filter_reads_the_retrieval_not_each_places_growth(
     decision: DecisionFactory, requirement: RequirementFactory
 ) -> None:
-    # "Fastest-growing by GDP": a growth per place drops the type each place
-    # carries, so the level filter has to read the retrieval itself.
+    # A growth per place drops each place's type, so the level filter has to read the retrieval.
     dataset = _every_place(requirement, period=Period(start=2015, end=2024))
     growth = growth_of("growth", dataset.id, 2015, 2024)
 
@@ -2148,8 +2009,7 @@ def test_a_level_filter_reads_through_another_filter(
 def test_a_level_filter_over_named_places_is_refused(
     decision: DecisionFactory, requirement: RequirementFactory
 ) -> None:
-    # "GDP of the states of India": the states are named, so there is no
-    # level to choose and the frame carries no type to choose it by.
+    # The states are named, so the frame has no type to choose a level by.
     dataset = requirement()
 
     with pytest.raises(
@@ -2208,9 +2068,7 @@ def test_a_filter_keeps_one_level() -> None:
 def test_a_filter_states_each_predicate_once(
     predicates: tuple[Predicate, ...], admitted: bool
 ) -> None:
-    """analysis-mcp's filter op spec refuses a predicate stated twice, by its
-    canonical form. A rolling threshold carries its reference there, so it
-    differs from a fixed one on the same year."""
+    """analysis-mcp compares predicates by canonical form, with a rolling threshold's reference."""
     if admitted:
         _countries("gdp", predicates=predicates)
         return
@@ -2287,12 +2145,7 @@ def test_a_rank_with_no_reduction_beside_another_role_needs_one_value_per_ranked
     rank: dict[str, Any],
     refusal: str | None,
 ) -> None:
-    """ "Top donors to Kenya in 2022": Kenya, one entity, leaves one row per
-    donor, so the rank needs no reduction. Each other axis that can repeat a
-    donor's rows needs one: a second recipient, a set read as its members, a
-    second open party, a breakdown, or several years ranked together. Whether
-    the name binds one party on the source is `harness.agents.planner.submit.pins`'s check
-    (`tests/agents/planner/test_rank_roles.py`)."""
+    """With Kenya alone there is one row per donor, so the rank needs no reduction."""
     aid = requirement(**(_KENYA_2022 | dataset))
     ranked = _rank(aid.id, axis="donor", **rank)
     if refusal is not None:
@@ -2338,9 +2191,6 @@ def test_a_rank_over_two_roles_names_its_axis_and_may_state_a_reduction(
     assert plan.requirement("ranked").reduction == Reduction.SUM
 
 
-# --- The frame-shape walk (harness.plan.shapes.roles, driven from requirements) -----------
-
-
 def test_a_rank_reading_a_share_of_validates(
     decision: DecisionFactory, requirement: RequirementFactory
 ) -> None:
@@ -2378,8 +2228,7 @@ def test_a_share_of_reads_one_side_twice_only_pooled_across_its_axis(
     scope: DenominatorScope | None,
     allowed: bool,
 ) -> None:
-    # Each donor's share of all ODA to Uganda: one dataset keeping donor open,
-    # each donor over every donor's total.
+    # Each donor over every donor's total, from one dataset.
     dataset = requirement(
         id="oda_uganda",
         measure="ODA",
@@ -2420,7 +2269,7 @@ def test_a_share_pooling_its_own_axis_refuses_a_key_of_one_member(
     entity: str | None,
     refused: bool,
 ) -> None:
-    # One donor over the donors' total is that donor over itself, 100% each year.
+    # One donor over itself is 100% each year.
     dataset = requirement(
         id="oda_uganda",
         measure="ODA",
@@ -2490,8 +2339,7 @@ def test_among_named_with_a_narrowing_filter_validates(
 def test_a_rank_stating_no_among_takes_the_one_its_axis_admits(
     decision: DecisionFactory, requirement: RequirementFactory, narrowed: bool, among: str
 ) -> None:
-    # Each value is refused where the other holds, 'named' over an axis no
-    # filter narrowed and 'population' over a narrowed one, so the input decides.
+    # 'named' needs an axis a filter narrowed and 'population' one it did not, so the input decides.
     dataset = requirement()
     named = filter_of("named_entities", dataset.id, EntityIn(names=["Kenya"], role="debtor"))
     ranked = _rank(named.id if narrowed else dataset.id, among=None, reduction=Reduction.MEAN)
@@ -2521,7 +2369,6 @@ def test_a_rank_stating_no_among_over_an_input_it_cannot_shape_is_refused(
 def test_a_population_rank_needs_no_decision_fixing_among(
     decision: DecisionFactory, requirement: RequirementFactory
 ) -> None:
-    """The input admits one `among`, so no decision chooses it."""
     dataset = requirement()
 
     plan = _plan(
@@ -2553,7 +2400,7 @@ def test_a_quotient_of_states_a_denominator_axis_only_with_an_axis() -> None:
 def _aid_per_head(
     requirement: RequirementFactory, **quotient: Any
 ) -> tuple[DatasetRequirement, DatasetRequirement, QuotientRequirement]:
-    """Aid by recipient over population by country, the same two places on each side."""
+    """The same two places on each side."""
     aid = requirement(
         id="aid",
         measure="aid received",
@@ -2606,7 +2453,7 @@ def test_a_quotient_of_keys_each_side_by_its_own_role_and_cites_no_decision_for_
     requirements = list(_aid_per_head(requirement, **quotient))
 
     if refusal is None:
-        # `decision()` fixes nothing: neither form is a claim a decision has to state.
+        # Neither form is a claim a decision has to state.
         plan = _plan(decision(), evidence_requirements=requirements)
         assert plan.requirement("per_head") == requirements[-1]
     else:
@@ -2645,18 +2492,13 @@ def test_a_rank_reads_a_keyed_quotient_of_by_the_numerators_phrase(
 
 
 def _places(*names: str) -> list[Entity]:
-    """Places the measure is about: entities stating no role."""
     return [Entity(name=name) for name in names]
 
 
 def _over_places(
     requirement: RequirementFactory, derived: str, *, numerator_role: str | None, **keys: Any
 ) -> list[EvidenceRequirement]:
-    """A measure of three places divided, by `derived`, by a second measure of the same places.
-
-    The numerator names its places under `numerator_role`, or with no role.
-    The denominator names them with none.
-    """
+    """One measure of three places divided by another. Only the numerator may name a role."""
     names = ("Kenya", "Uganda", "Tanzania")
     numerator = requirement(
         id="numerator",
@@ -2718,9 +2560,7 @@ def test_a_place_word_keys_a_side_whose_places_state_no_role(
     numerator_role: str | None,
     keys: dict[str, Any],
 ) -> None:
-    # A place the measure is about states no role, so no role phrase names
-    # its dimension; a place word does. The draft passes `propose_plan`'s own
-    # check of an entity's role as well as the plan's.
+    # A place the measure is about states no role, so only a place word names its dimension.
     requirements = _over_places(requirement, derived, numerator_role=numerator_role, **keys)
 
     _patch_of(requirements)
@@ -2730,7 +2570,6 @@ def test_a_place_word_keys_a_side_whose_places_state_no_role(
 
 
 def _patch_of(requirements: list[EvidenceRequirement] | list[dict[str, Any]]) -> None:
-    """Validate `requirements`, as models or as JSON, as the lists one `propose_plan` call states."""
     _Patch.model_validate(
         {
             "decisions": [],
@@ -2761,8 +2600,8 @@ def test_a_rank_reads_role_less_places_by_a_place_word(
 def test_a_filter_narrows_role_less_places_by_a_place_word(
     decision: DecisionFactory, requirement: RequirementFactory
 ) -> None:
-    # A named rank needs its axis narrowed, and the filter names the place
-    # dimension as the rank's axis does.
+    # A named rank needs its axis narrowed, and the filter names the place dimension as the rank
+    # does.
     dataset = requirement(entities=_places("Kenya", "Uganda"))
     named = filter_of("named", dataset.id, EntityIn(names=["Kenya", "Uganda"], role="country"))
     rank = _rank(named.id, axis="place", among=RankAmong.NAMED, reduction=Reduction.MEAN)
@@ -2776,8 +2615,7 @@ def test_a_filter_narrows_role_less_places_by_a_place_word(
 def test_a_place_word_naming_two_dimensions_of_a_side_is_refused(
     decision: DecisionFactory, requirement: RequirementFactory, derived: str
 ) -> None:
-    # One place under a place role and one with no role are two dimensions,
-    # and "country" names both.
+    # A place with a role and one without are two dimensions, and "country" names both.
     mixed = [Entity(name="Kenya", role="country"), Entity(name="Uganda")]
     requirements: list[EvidenceRequirement]
     if derived == "rank":
@@ -2845,8 +2683,7 @@ def test_a_rank_over_a_quotient_refuses_a_summing_reduction(
 def test_a_quotient_pairs_only_with_another_quotient(
     decision: DecisionFactory, requirement: RequirementFactory, derived: str, rate_side: str
 ) -> None:
-    # A composed unit equals no source's own unit, so a quotient beside a
-    # measured side is refused before analysis-mcp refuses it.
+    # A composed unit equals no source's unit, so analysis-mcp would refuse it too.
     aid = requirement(id="aid", entities=[Entity(name="Kenya", role="recipient")])
     other = requirement(id="other", entities=[Entity(name="Uganda", role="recipient")])
     population = requirement(id="population", entities=_places("Kenya"), unit=None)
@@ -2882,7 +2719,7 @@ def test_a_quotient_pairs_only_with_another_quotient(
 @pytest.mark.parametrize(
     ("change", "reader", "refused"),
     [
-        # An absolute change in dollars per person is still in dollars per person.
+        # An absolute change in dollars per person is in dollars per person.
         pytest.param(GrowthChange.ABSOLUTE, "sum", True, id="absolute-summed"),
         pytest.param(GrowthChange.ABSOLUTE, "mean", False, id="absolute-averaged"),
         pytest.param(GrowthChange.ABSOLUTE, "quotient_of", True, id="absolute-divided-again"),
@@ -2907,7 +2744,6 @@ def test_a_change_in_a_quotient_keeps_its_composed_unit_only_when_absolute(
     aid, population, per_head = _aid_per_head(
         requirement, axis="recipient", denominator_axis="country"
     )
-    # The change in aid per head, and the same change in each plain measure.
     grew = growth_of("grew", "per_head", 2015, 2024, change=change)
     aid_grew = growth_of("aid_grew", "aid", 2015, 2024, change=change)
     people_grew = growth_of("people_grew", "population", 2015, 2024, change=change)
@@ -2989,7 +2825,6 @@ def test_a_growth_over_a_share_of_with_absolute_change_validates(
 
 
 def _share_numerator(kind: str, dataset_id: str) -> list[EvidenceRequirement]:
-    """The steps a `kind` share_of numerator adds over `dataset_id`, the last one its input."""
     if kind == "series":
         return []
     if kind == "totals":
@@ -3015,11 +2850,9 @@ def test_a_rank_with_no_reduction_over_a_share_of_needs_one_ratio_per_entity(
     numerator_kind: str,
     refused: str | None,
 ) -> None:
-    # run_share_of writes one ratio per numerator entity per period. A share
-    # of each entity's series holds several; a share of each entity's total
-    # over 2015-2024 against Kenya's total over the same years holds one. A rank
-    # under a 2010-2030 window labels its rows with the years it ranked,
-    # 2015/2024, which the total matches.
+    # run_share_of writes one ratio per numerator entity per period, so a share of totals over
+    # 2015-2024 is one. A rank under a 2010-2030 window labels its rows 2015/2024, the years it
+    # ranked, which that total matches.
     fixed = decision(
         fixes=DecisionFixes(denominator_scope=DenominatorScope.POOLED, among=RankAmong.POPULATION)
     )
@@ -3047,9 +2880,6 @@ def test_a_rank_with_no_reduction_over_a_share_of_needs_one_ratio_per_entity(
         assert plan.requirement("ranked").input_id == share.id
 
 
-# --- The per-period rank ---------------------------------------------------------
-
-
 def test_a_growth_over_a_collapsing_rank_fails(
     decision: DecisionFactory, requirement: RequirementFactory
 ) -> None:
@@ -3068,8 +2898,7 @@ def test_a_growth_over_a_per_period_rank_needs_a_narrowing_filter_first(
     rank = _rank(dataset.id, per_period=True)
     growth = growth_of("growth", "ranked", 2016, 2020, change=GrowthChange.ABSOLUTE)
 
-    # The rank series carries the whole population; a growth reads it as one
-    # entity's move, so it has to be filtered to one first.
+    # The rank series has the whole population, and a growth reads it as one entity's move.
     with pytest.raises(ValidationError, match="add a filter narrowing"):
         _plan(_population_decision(decision), evidence_requirements=[dataset, rank, growth])
 
@@ -3116,8 +2945,7 @@ def _pooled_decision(decision: DecisionFactory) -> Decision:
 def test_a_keyed_share_of_over_a_limited_per_period_rank_fails_naming_the_order_that_works(
     decision: DecisionFactory, requirement: RequirementFactory
 ) -> None:
-    # Each debtor keeps only the years it made the top five, so its periods
-    # differ from the denominator's and `run_share_of` refuses the call.
+    # Each debtor keeps only the years it made the top five, so `run_share_of` refuses the periods.
     dataset = requirement()
     rank = _top_five_each_year(dataset.id)
     share = share_of(
@@ -3149,9 +2977,7 @@ def test_a_share_of_narrowed_to_one_entity_of_a_limited_per_period_rank_fails(
 def test_a_share_of_narrowed_to_one_entity_of_the_frame_a_limited_rank_reads_validates(
     decision: DecisionFactory, requirement: RequirementFactory
 ) -> None:
-    # The plan the refusal above advises, built from the refused one: the
-    # numerator reads the rank's input instead of the rank and keeps Kenya,
-    # so it holds every year of Kenya's series.
+    # The plan that refusal advises: the numerator reads the rank's input and keeps Kenya.
     dataset = requirement()
     rank = _top_five_each_year(dataset.id)
     share = _kenya_share_of(rank.input_id, denominator_id=dataset.id)
@@ -3186,9 +3012,8 @@ def test_a_share_of_ranked_per_period_with_a_limit_afterwards_validates(
 def test_a_per_axis_share_of_over_a_limited_denominator_fails_naming_the_order_that_works(
     decision: DecisionFactory, requirement: RequirementFactory
 ) -> None:
-    # One year leaves the limited rank uncut, but every debtor outside the
-    # top five in the numerator has no denominator group, so `run_share_of`
-    # leaves each of them out.
+    # One year leaves the limited rank uncut, but debtors outside the top five have no denominator
+    # group, so `run_share_of` leaves them out.
     total = requirement(period=Period(start=2022, end=2022))
     bilateral = requirement(
         id="bilateral", measure="bilateral debt service paid", period=Period(start=2022, end=2022)
@@ -3246,9 +3071,8 @@ def test_an_aggregate_over_a_limited_per_period_rank_fails_without_period(
     group_by: tuple[GroupBy, ...],
     refused: bool,
 ) -> None:
-    # By entity alone, each debtor's total covers only the years it made the
-    # cut, and one figure over every row adds a different five each year; by
-    # period, each year totals the five it kept.
+    # By entity alone, each total covers only the years a debtor made the cut, and one figure over
+    # every row adds a different five each year.
     dataset = requirement()
     rank = _top_five_each_year(dataset.id)
     totals = aggregate_of("totals", rank.id, group_by=group_by)
@@ -3265,8 +3089,7 @@ def test_an_aggregate_over_a_limited_per_period_rank_fails_without_period(
 def test_the_plan_the_aggregate_refusal_advises_validates(
     decision: DecisionFactory, requirement: RequirementFactory
 ) -> None:
-    # "The five debtors that paid most over the decade": one rank over the
-    # source states the reduction and the limit and collapses the window.
+    # One rank over the source states the reduction and the limit and collapses the window.
     dataset = requirement()
     top_five = _rank(dataset.id, reduction=Reduction.SUM, limit=5)
 
@@ -3279,7 +3102,6 @@ def test_the_plan_the_aggregate_refusal_advises_validates(
 def test_the_plan_the_growth_refusal_advises_validates(
     decision: DecisionFactory, requirement: RequirementFactory
 ) -> None:
-    # "Compute the growth first, then rank its result with the limit."
     dataset = requirement()
     growth = growth_of("growth", dataset.id, 2016, 2020)
     top_five = _rank(growth.id, limit=5)
@@ -3292,8 +3114,6 @@ def test_the_plan_the_growth_refusal_advises_validates(
 def test_the_plan_the_per_axis_share_of_refusals_advise_validates(
     decision: DecisionFactory, requirement: RequirementFactory
 ) -> None:
-    # "Compute the share_of over the unlimited denominator, then rank the
-    # shares with the limit", per period or collapsed to one year.
     total = requirement(period=Period(start=2022, end=2022))
     bilateral = requirement(
         id="bilateral", measure="bilateral debt service paid", period=Period(start=2022, end=2022)
@@ -3328,8 +3148,8 @@ def test_no_rank_reads_a_limited_per_period_rank(
 def test_a_rank_over_a_limited_rank_of_one_year_fails(
     decision: DecisionFactory, requirement: RequirementFactory
 ) -> None:
-    # One year leaves the limited rank uncut, but its kept entities are still
-    # neither named nor the source's population.
+    # One year leaves the rank uncut, but its entities are neither named nor the source's
+    # population.
     dataset = requirement(period=Period(start=2022, end=2022))
     top_ten = _rank(dataset.id, id="top_ten", per_period=True, limit=10)
     bottom_three = _rank(
@@ -3354,8 +3174,8 @@ def test_a_rank_over_a_limited_rank_of_one_year_fails(
 def test_no_rank_reads_an_unlimited_per_period_rank(
     decision: DecisionFactory, requirement: RequirementFactory, second: dict[str, Any]
 ) -> None:
-    # The first rank writes positions, so a highest-first rank over it would
-    # keep the debtor at the last position as "the top debtor".
+    # The first rank writes positions, so a highest-first rank over it would keep the last-placed
+    # debtor.
     dataset = requirement()
     each_year = _rank(dataset.id, id="each_year", per_period=True)
     again = _rank(each_year.id, id="again", **second)
@@ -3367,8 +3187,7 @@ def test_no_rank_reads_an_unlimited_per_period_rank(
 def test_the_limit_on_the_first_per_period_rank_validates(
     decision: DecisionFactory, requirement: RequirementFactory
 ) -> None:
-    # The plan the refusal above advises: "the top debtor each year" is one
-    # per-period rank carrying the limit.
+    # The plan the refusal advises: one per-period rank with the limit.
     dataset = requirement()
     top = _rank(dataset.id, per_period=True, limit=1)
 
@@ -3380,8 +3199,8 @@ def test_the_limit_on_the_first_per_period_rank_validates(
 def test_no_rank_reads_a_change_in_rank_position(
     decision: DecisionFactory, requirement: RequirementFactory
 ) -> None:
-    # analysis-mcp carries its ordinal marker through the growth and refuses
-    # the rank, so the plan fails here first.
+    # analysis-mcp's ordinal marker survives the growth and its rank is refused, so the plan fails
+    # first.
     dataset = requirement()
     each_year = _rank(dataset.id, id="each_year", per_period=True)
     named = filter_of("named_entities", each_year.id, EntityIn(names=["Kenya"], role="debtor"))
@@ -3415,9 +3234,7 @@ def test_a_year_filter_that_leaves_one_year_of_a_limited_rank_clears_its_cut(
     predicates: tuple[PeriodThreshold, ...],
     refused: bool,
 ) -> None:
-    # Over 2015-2022, `year >= 2022`, `year > 2021`, `year < 2016` and
-    # `2017 < year < 2019` each leave one year, so no debtor's total misses a
-    # year, as does `year >= 2021` without 2022; `year >= 2021` and
+    # Over 2015-2022, each of these that leaves one year misses no debtor's year. `year >= 2021` and
     # `year > 2020` leave two, and `year != 2022` leaves seven.
     dataset = requirement(period=Period(start=2015, end=2022))
     rank = _top_five_each_year(dataset.id)
@@ -3514,9 +3331,6 @@ def test_a_population_rank_over_a_prenarrowed_axis_fails_naming_both_readings(
         _plan(_population_decision(decision), evidence_requirements=[dataset, named, rank])
 
 
-# --- A rank's limit ---------------------------------------------------------------
-
-
 def test_a_population_rank_with_a_limit_validates(
     decision: DecisionFactory, requirement: RequirementFactory
 ) -> None:
@@ -3539,9 +3353,6 @@ def test_a_rank_limit_outside_one_to_the_maximum_is_refused(limit: int) -> None:
 
 def test_a_rank_limit_at_the_maximum_validates() -> None:
     assert _rank("annual_debt_service", limit=MAX_RANK_LIMIT).limit == MAX_RANK_LIMIT
-
-
-# --- A decision's `fixes` binds the requirements citing it ----------------------
 
 
 @pytest.mark.parametrize(
@@ -3569,7 +3380,6 @@ def test_a_requirement_contradicting_a_value_its_decision_fixes_is_refused(
     stated: dict[str, object],
     agreeing: dict[str, object],
 ) -> None:
-    """The backstop under `propose_plan`, which drops or refuses a carried decision a patch contradicts."""
     cited = decision(fixes=fixes)
     plan = _plan(cited, evidence_requirements=[requirement(**agreeing), derived_requirement()])
     assert plan.decisions == (cited,)
@@ -3583,7 +3393,7 @@ def test_a_requirement_keeps_its_own_pin_whatever_a_cited_decision_fixes(
     requirement: RequirementFactory,
     derived_requirement: DerivedRequirementFactory,
 ) -> None:
-    """Code writes and moves a decision's `source_spec_id` with the pin, so no requirement is held to it."""
+    """Code writes and moves a decision's `source_spec_id` with the pin."""
     dataset = requirement(source_spec_id=_PIN)
 
     plan = _plan(
@@ -3607,9 +3417,6 @@ def test_a_pinned_source_needs_no_decision(
     assert plan.requirement(pinned.id).decision_ids == ()
 
 
-# --- Requirement lookup ---------------------------------------------------------
-
-
 def test_requirement_raises_for_an_unknown_id(
     decision: DecisionFactory, requirements: tuple[EvidenceRequirement, ...]
 ) -> None:
@@ -3619,14 +3426,11 @@ def test_requirement_raises_for_an_unknown_id(
         plan.requirement("unknown")
 
 
-# --- Translation ---------------------------------------------------------------
-
 SPEC = "spec_" + "a" * 32
 
 
 def _translation() -> Translation:
-    # Mirrors the `requirements` fixture's pair: a dataset requirement
-    # ("annual_debt_service") read by an aggregate one ("annual_totals").
+    # Matches the `requirements` fixture's pair.
     return Translation(
         operations=[
             RetrieveOperation(id="debt", requirement_id="annual_debt_service", spec_id=SPEC),
@@ -3678,8 +3482,7 @@ def test_with_translation_completes_a_draft_and_holds_its_version(
 
     translated = draft.with_translation(translation=_translation(), workflow=_workflow())
 
-    # Same version: translating a draft completes it, so one version stays
-    # one thing the user reviewed.
+    # Translating completes a draft, so one version stays one thing the user reviewed.
     assert translated.version == draft.version
     assert translated.status == PlanStatus.PENDING_APPROVAL
     assert translated.translation == _translation()
@@ -3691,8 +3494,7 @@ def test_with_translation_completes_a_draft_and_holds_its_version(
 def test_a_workflow_caveat_changes_the_plan_revision(
     decision: DecisionFactory, requirements: tuple[EvidenceRequirement, ...]
 ) -> None:
-    # Approving a plan approves its caveats: two plans alike in every call
-    # but one carrying a warning must not share a revision.
+    # Approving a plan approves its caveats, so they are part of the revision.
     caveat = EvidenceIssue(
         code=EvidenceIssueCode.WINDOW_SHORT,
         severity=Severity.WARNING,
@@ -3772,7 +3574,6 @@ def _retrieve(
             r"carried out by more than one operation: \['annual_debt_service'\]",
             id="a-requirement-carried-out-twice",
         ),
-        # `annual_totals` asks for `sum`; this operation proposes `mean`.
         pytest.param(
             Translation(
                 operations=[
@@ -3826,10 +3627,7 @@ def test_a_translation_and_workflow_must_carry_out_the_plan_as_stated(
 
 
 def test_mismatches_reports_every_new_calculation_field_by_name() -> None:
-    # `proof.mismatches` compares `among`/`axis`/`per_period` on a rank,
-    # `change` on a growth, and `axis`/`denominator_scope` on a share_of --
-    # the calculation fields each operation kind carries on both sides of
-    # the comparison.
+    # `proof.mismatches` compares the calculation fields both sides of each operation kind have.
     rank_requirement = _rank("input", among=RankAmong.NAMED, axis="donor", reduction=Reduction.MEAN)
     rank_operation = RankOperation(
         id="ranked",
@@ -3878,8 +3676,7 @@ def test_mismatches_reports_every_new_calculation_field_by_name() -> None:
 def test_amend_clears_the_translation_and_the_workflow(
     decision: DecisionFactory, requirements: tuple[EvidenceRequirement, ...]
 ) -> None:
-    # The operations were translated from decisions the new version may no
-    # longer make, so the amended plan is a draft again.
+    # The operations came from decisions the new version may not make.
     translated = _plan(
         decision(), evidence_requirements=list(requirements), status=PlanStatus.DRAFT
     ).with_translation(translation=_translation(), workflow=_workflow())
@@ -3893,8 +3690,7 @@ def test_amend_clears_the_translation_and_the_workflow(
 def test_plan_revision_covers_the_workflow(
     decision: DecisionFactory, requirements: tuple[EvidenceRequirement, ...]
 ) -> None:
-    # Approval binds the exact calls, so a different workflow is a different
-    # revision even when every decision is the same.
+    # Approval binds the exact calls.
     draft = _plan(decision(), evidence_requirements=list(requirements), status=PlanStatus.DRAFT)
     one = draft.with_translation(translation=_translation(), workflow=_workflow())
     other = draft.with_translation(
@@ -3903,9 +3699,6 @@ def test_plan_revision_covers_the_workflow(
 
     assert plan_revision(one) != plan_revision(other)
     assert plan_revision(one) != plan_revision(draft)
-
-
-# --- Approval and execution ---------------------------------------------------
 
 
 def test_approve_marks_status_without_mutating_original(decision: DecisionFactory) -> None:
@@ -3936,8 +3729,7 @@ def test_approve_records_the_revision_approved_and_when(decision: DecisionFactor
 def test_approve_refuses_a_plan_not_awaiting_approval(
     decision: DecisionFactory, status: PlanStatus
 ) -> None:
-    # A draft has nothing to run; anything past PENDING_APPROVAL already
-    # carries the user's answer, which a second approval would overwrite.
+    # Anything past PENDING_APPROVAL has the user's answer, which a second approval would overwrite.
     plan = _at(_plan(decision()), status)
 
     with pytest.raises(
@@ -3964,8 +3756,7 @@ def test_start_execution_requires_an_approved_plan(decision: DecisionFactory) ->
 def test_start_execution_refuses_content_that_is_not_what_was_approved(
     decision: DecisionFactory,
 ) -> None:
-    # The recorded revision is the guard: a plan whose content hashes to
-    # anything else was not the plan the user said yes to.
+    # A plan whose content hashes to anything else is not the plan the user said yes to.
     approved = _plan(decision()).approve(at=datetime.now(UTC))
     tampered = approved.model_copy(update={"question": "a question nobody approved"})
 
@@ -3984,9 +3775,6 @@ def test_only_a_running_plan_completes_or_fails(
 
     with pytest.raises(ValueError, match=refusal):
         getattr(approved, transition)()
-
-
-# --- Revisions -----------------------------------------------------------------
 
 
 def test_plan_revision_ignores_status_and_approval(decision: DecisionFactory) -> None:
@@ -4028,7 +3816,6 @@ def test_plan_revision_changes_when_a_source_spec_id_changes(
 
 
 def _scope(**overrides: Any) -> DecisionScope:
-    """A sector choice of two options, the second covering some years only."""
     fields: dict[str, Any] = {
         "choice_id": "spec_base:sector",
         "axis": "sector",
@@ -4050,8 +3837,7 @@ def test_a_scope_reference_enters_the_revision_only_once_set(
     requirement: RequirementFactory,
     derived_requirement: DerivedRequirementFactory,
 ) -> None:
-    """A decision with no scope reference dumps and hashes as it did before
-    the field existed; one with a reference is another plan."""
+    """A stored decision with no scope reference must hash as it did before the field existed."""
     slot = scope_choice_slot(_PIN, "sector")
     plain = pinning_decision(_PIN, slot=slot)
     scoped = pinning_decision(_PIN, slot=slot, scope=_scope())
@@ -4083,8 +3869,7 @@ def test_a_scope_reference_states_one_option_state_per_option(
 def test_a_plan_with_every_requirement_kind_round_trips_through_json(
     decision: DecisionFactory,
 ) -> None:
-    # The revision hash is what session state and the executor compare, so it
-    # has to survive a JSON round trip.
+    # Session state and the executor compare the hash, so it has to survive a JSON round trip.
     plan = _every_kind_plan(decision(fixes=DecisionFixes(among=RankAmong.POPULATION)))
 
     restored = Plan.model_validate_json(plan.model_dump_json())
@@ -4107,11 +3892,8 @@ def test_json_without_answer_mode_loads_as_series(
     requirement: RequirementFactory,
     derived_requirement: DerivedRequirementFactory,
 ) -> None:
-    # A plan persisted before `answer_mode` existed carries no such key. Its
-    # terminal step, a raw retrieval of a dataset requirement nothing reads,
-    # is exactly what `answer_mode=computed` would reject, proving the
-    # missing key resolves to `series` rather than to the field's own prior
-    # default.
+    # Such a plan has no `answer_mode` key. Its unread retrieval is what `computed` would reject, so
+    # the missing key must resolve to `series`.
     dataset = requirement()
     derived = derived_requirement()
     population = requirement(id="population", measure="population")
@@ -4153,14 +3935,10 @@ def test_json_without_answer_mode_loads_as_series(
     ids=lambda cls: cls.__name__,
 )
 def test_the_json_schema_advertises_kind_as_required(tagged: type[TaggedModel]) -> None:
-    # `kind` has a default so code constructing one need not state it, but a
-    # model proposing from the schema has to: the union picks a member by it.
     assert tagged.model_json_schema()["required"][0] == "kind"
 
 
 def test_the_plan_schema_advertises_kind_as_required_for_every_tagged_part() -> None:
-    # Ten requirements, the six predicates a filter carries, and the ten
-    # operations a plan's `translation` holds.
     definitions = Plan.model_json_schema()["$defs"]
     tagged = {
         name: schema
@@ -4172,19 +3950,14 @@ def test_the_plan_schema_advertises_kind_as_required_for_every_tagged_part() -> 
     assert all(schema["required"][0] == "kind" for schema in tagged.values())
 
 
-# --- Decisions -----------------------------------------------------------------
-
-
 def test_decision_rejects_a_chosen_value_not_in_options(decision: DecisionFactory) -> None:
     with pytest.raises(ValidationError, match="not one of the stated options"):
         decision(chosen="total debt service")  # typo: not one of the two options
 
 
 def test_a_decision_states_at_least_two_options(decision: DecisionFactory) -> None:
-    # A decision whose only option is what was chosen records no decision. A
-    # retry that pads `options` with an uninvestigated second option rather
-    # than dropping the decision would record a choice that reads as
-    # considered but never was, so the message tells a caller what to do.
+    # A retry that pads `options` with an uninvestigated option would record a choice that was never
+    # considered, so the message tells the caller to drop the decision.
     with pytest.raises(ValidationError, match="at least two options") as refused:
         decision(options=["annual debt service"])
     assert "delete this decision" in str(refused.value)
@@ -4214,10 +3987,7 @@ def test_a_decision_may_state_what_it_fixes(decision: DecisionFactory) -> None:
 
 
 def test_every_decision_fixes_field_is_declared_by_a_requirement_class() -> None:
-    # A static check over the requirement classes' own `model_fields`
-    # catches a new `DecisionFixes` field going inert, so a harmless,
-    # uncompared field never becomes a plan rejection through a runtime
-    # `_check_every_fix_is_compared` rule.
+    # Checked statically, so that an uncompared field never rejects a plan at run time.
     requirement_field_names = {
         name
         for cls in (
@@ -4240,20 +4010,13 @@ def test_every_decision_fixes_field_is_declared_by_a_requirement_class() -> None
     assert undeclared == []
 
 
-# --- Limits on the plan's text and collections -----------------------------------------
-
 _RECORDED_PLANS_FILE = (
     Path(__file__).resolve().parents[2] / "fixtures" / "plan" / "harness-translator-v1.evalset.json"
 )
 
 
 def _recorded_plans() -> list[tuple[str, dict[str, Any]]]:
-    """Every plan the checked-in translator eval set records, as `(where, plan)`.
-
-    An eval case seeds the planner's session with a plan as JSON text under
-    `planner:plan`. These are plans a model wrote, or a maintainer wrote to
-    look like one, and a limit must leave them alone.
-    """
+    """As `(where, plan)`. The size limits must leave them alone."""
     found: list[tuple[str, dict[str, Any]]] = []
     for path in (_RECORDED_PLANS_FILE,):
         for index, case in enumerate(json.loads(path.read_text())["eval_cases"]):
@@ -4264,8 +4027,7 @@ def _recorded_plans() -> list[tuple[str, dict[str, Any]]]:
 
 
 def test_every_recorded_plan_validates_under_the_limits() -> None:
-    # The count is asserted so a moved eval set cannot leave the loop
-    # below empty and the test green.
+    # Asserted so that a moved eval set cannot leave the loop below empty.
     recorded = _recorded_plans()
     assert len(recorded) >= 12, f"found only {len(recorded)} recorded plans"
 
@@ -4306,9 +4068,8 @@ def test_every_decision_and_requirement_validates_at_its_limits() -> None:
 
 
 def test_a_plan_with_every_field_at_its_limit_is_refused_for_its_size_alone() -> None:
-    # The field limits multiply through the nesting, so a plan at all of them is
-    # far past what a brief can carry. The size limit is the only error, since
-    # every part of it validates.
+    # The field limits multiply through the nesting, so a plan at all of them is only past the size
+    # limit.
     record = field_limits_record()
     assert record_chars(record) > 100 * MAX_PLAN_RECORD_CHARS
 
@@ -4319,12 +4080,9 @@ def test_a_plan_with_every_field_at_its_limit_is_refused_for_its_size_alone() ->
     assert "characters as serialised" in str(refused.value)
 
 
-# Every free-text field and collection of a plan, as the path to it in a plan's
-# JSON and the limit it carries. A dataset is `dataset_0` and a filter
-# `filter_0`. The other kinds are named by their own id. `str` limits are in
-# characters and `list` limits in items. Every path is checked to sit at its
-# limit in `field_limits_record` before one more is added, so a path that
-# drifted off its field cannot pass on a value that was never at the limit.
+# The path to every free-text field and collection in a plan's JSON, and its limit: characters for
+# `str`, items for `list`. Each path is checked to be at its limit before one more is added, so a
+# path that drifted off its field cannot pass.
 _LIMITS: list[tuple[str, tuple[str | int, ...], int]] = [
     ("Plan.question", ("question",), MAX_QUESTION_CHARS),
     (
@@ -4461,7 +4219,6 @@ def test_a_plans_source_fits_the_wording_search_takes() -> None:
     assert limit == MAX_SOURCE_CHARS
 
 
-# Discriminator tags pydantic adds to an error's location inside a union.
 _UNION_TAGS = frozenset(
     {
         "dataset",
@@ -4485,7 +4242,6 @@ def test_one_more_than_a_limit_is_refused_naming_the_field(
     label: str, path: tuple[str | int, ...], limit: int
 ) -> None:
     record = field_limits_record()
-    # The paths above index into the maximal plan's requirements by position.
     ids = [requirement["id"] for requirement in record["evidence_requirements"]]
     assert (ids[0], ids[8], ids[17], ids[19], ids[20], ids[21], ids[22], ids[23]) == (
         "dataset_0",
@@ -4537,9 +4293,7 @@ def test_a_plan_at_the_size_limit_validates_and_one_character_over_is_refused() 
 def test_the_decision_cap_leaves_out_the_decisions_qualifying_the_answer(
     caveat: str | None, valid: bool
 ) -> None:
-    """A plan at `MAX_PLAN_DECISIONS` with one decision more, cited by a requirement:
-    one qualifying the answer (`Decision.caveat`) is carried past the cap, any other
-    is refused."""
+    """Only a decision qualifying the answer (`Decision.caveat`) passes the cap."""
     record = plan_record()
     extra = {**record["decisions"][0], "slot": "extra", "caveat": caveat}
     record["decisions"].append(extra)
@@ -4553,11 +4307,7 @@ def test_the_decision_cap_leaves_out_the_decisions_qualifying_the_answer(
 
 
 def test_every_requirement_carries_a_caveat_for_each_axis_its_inputs_differ_on() -> None:
-    """A plan at `MAX_PLAN_DECISIONS` whose every requirement cites one decision
-    qualifying the answer per difference axis (`DifferenceCaveat`), as
-    `harness.agents.planner.submit.chain._difference_decisions` writes for a calculation whose
-    inputs
-    differ on both, validates."""
+    """One decision per difference axis (`DifferenceCaveat`), as `_difference_decisions` writes."""
     record = plan_record()
     for requirement in record["evidence_requirements"]:
         for caveat in get_args(DifferenceCaveat):
@@ -4573,9 +4323,7 @@ def test_every_requirement_carries_a_caveat_for_each_axis_its_inputs_differ_on()
 
 
 def test_the_size_limit_leaves_out_the_scope_decisions_code_writes() -> None:
-    """A plan at the size limit whose first decision becomes a scope
-    decision serialises past the limit and is recorded; the same decision
-    with no scope reference is refused."""
+    """The same decision with no scope reference is refused."""
     record = plan_record(MAX_PLAN_RECORD_CHARS)
     slot = scope_choice_slot(_PIN, "sector")
     first = record["decisions"][0]
@@ -4606,7 +4354,7 @@ def test_the_size_refusal_names_the_parts_that_take_the_most() -> None:
 
     message = str(refused.value)
     assert f"over the {MAX_PLAN_RECORD_CHARS:,} a plan may take" in message
-    # The padding sits on the first dataset's entities, which is the largest part.
+    # The padding sits on the first dataset's entities, the largest part.
     assert "requirement 'dataset_0'" in message
     assert "Shorten the longest parts" in message
 
@@ -4635,21 +4383,13 @@ def test_an_amendment_that_pushes_the_plan_past_the_size_limit_is_refused() -> N
         plan.amend(decisions=[longer])
 
 
-# The `Plan` fields a model does not write: the compiler fills `translation` and
-# `workflow` from search and tool results, and `approve` records the revision
-# hash and the time of approval. `propose_plan` accepts none of them, so their
-# text is not model output and the limits above do not apply to it.
+# The compiler and `approve` write these fields, so they are not model output and no limit applies.
 _SYSTEM_AUTHORED = frozenset({"translation", "workflow", "approved_revision", "approved_at"})
 
 
 def test_every_string_and_collection_a_model_writes_into_a_plan_is_bounded() -> None:
-    # The schema is what the model reads and what pydantic enforces, so
-    # walking it catches a field added later without a limit, which no list of
-    # fields in a test would.
-    # JSON schema cannot state the limit on the plan's total size, which
-    # `Plan._record_fits_the_size_limit` enforces and
-    # `test_a_plan_at_the_size_limit_validates_and_one_character_over_is_refused`
-    # checks.
+    # Walking the schema catches a field added later without a limit. JSON schema cannot state the
+    # limit on the plan's total size.
     schema = Plan.model_json_schema()
     assert set(schema["properties"]) >= _SYSTEM_AUTHORED
     authored = {
@@ -4667,9 +4407,8 @@ def test_every_string_and_collection_a_model_writes_into_a_plan_is_bounded() -> 
 
 
 def test_the_bound_check_reports_a_string_an_array_and_a_map_with_no_limit() -> None:
-    # The control for the check above. It walks references, unions and arrays
-    # and reports each kind of gap, so an empty result on the plan comes from
-    # a bounded plan and a walk that reaches every field.
+    # The control: the walk reports each kind of gap, so an empty result above is not a walk that
+    # missed fields.
     schema = {
         "type": "object",
         "properties": {
@@ -4698,9 +4437,6 @@ def test_the_bound_check_reports_a_string_an_array_and_a_map_with_no_limit() -> 
     ]
 
 
-# --- The size limit counts characters ------------------------------------------------
-
-
 def _chars_with_escapes(record: dict[str, Any]) -> int:
     return len(json.dumps(record, separators=(",", ":")))
 
@@ -4710,9 +4446,8 @@ def _chars_without_escapes(record: dict[str, Any]) -> int:
 
 
 def test_the_size_limit_counts_characters_and_not_their_json_escapes() -> None:
-    # The adapter writes free text into the brief as it is, so an accented letter is one
-    # character there and six once JSON-escaped. Six decisions and the question at their
-    # limits are under the limit as written and over it as escaped.
+    # An accented letter is one character in the brief and six once JSON-escaped. This plan is under
+    # the limit as written and over it as escaped.
     record = plan_record()
     for decision in record["decisions"][:6]:
         decision["description"] = "é" * MAX_DECISION_DESCRIPTION_CHARS
@@ -4735,9 +4470,6 @@ def test_the_size_refusal_reports_the_size_in_characters_as_written() -> None:
         Plan.model_validate(record)
 
     assert f"the plan is {_chars_without_escapes(record):,} characters" in str(refused.value)
-
-
-# --- A plan states its question ---------------------------------------------------------
 
 
 @pytest.mark.parametrize("blank", ["", " ", "  \n\t "])
@@ -4766,16 +4498,12 @@ def test_a_blank_question_tells_the_model_what_to_state(decision: DecisionFactor
         Plan(question="   ", decisions=[decision()])
 
 
-# --- The limits on entities, options and the question -----------------------------------
-
-
 def test_a_requirement_for_a_bloc_of_twenty_seven_countries_validates(
     requirement: RequirementFactory,
     derived_requirement: DerivedRequirementFactory,
     decision: DecisionFactory,
 ) -> None:
-    # The EU has 27 members. data-mcp answers 50 entity names in one call, so a
-    # limit below 27 could not state a requirement the tool can carry out.
+    # The EU has 27 members, and data-mcp answers 50 entity names in one call.
     countries = [Entity(name=f"Member state {index:02d}", role="recipient") for index in range(27)]
 
     plan = Plan(
@@ -4803,9 +4531,6 @@ def test_a_decision_may_list_every_candidate_a_search_returns(decision: Decision
 
     assert MAX_DECISION_OPTIONS == 24
     assert listed.options == tuple(options)
-
-
-# --- Cutting user text ----------------------------------------------------------------------
 
 
 def test_text_within_its_cap_is_left_whole() -> None:
@@ -4836,11 +4561,7 @@ def test_a_cut_question_is_a_valid_plan_question(
     assert MAX_QUESTION_CHARS == 2_000
 
 
-# --- periods that follow the newest data ---------------------------------------
-
-
 def _rolling_error(exc: ValidationError) -> RollingPlanError:
-    """The `RollingPlanError` behind `exc`, as `harness.agents.planner.submit.chain` reads it."""
     (cause,) = [
         error["ctx"]["error"]
         for error in exc.errors()
@@ -4926,7 +4647,6 @@ def _eq(year: int, offset: int | None = None) -> PeriodThreshold:
     return PeriodThreshold(op="eq", year=year, rolling=None if offset is None else _OFFSET[offset])
 
 
-# 2015-2024 retrieved with no end year, read as it is or below a fixed last year.
 _CAP = filter_of("cap", _DATASET, _lte(2024))
 _ROLLING_START = RollingWindow(window_start=_OFFSET[0])
 _ON_THE_NEWEST = RollingWindow(window_start=_OFFSET[0], window_end=_OFFSET[0])
@@ -5038,8 +4758,7 @@ _ON_THE_NEWEST = RollingWindow(window_start=_OFFSET[0], window_end=_OFFSET[0])
             "excess",
             id="a-following-first-year-against-a-fixed-cap-on-the-other-side",
         ),
-        # Two steps refused alike: the refusal names the first step the plan
-        # states, whatever the ids sort to.
+        # The refusal names the first step the plan states, whatever the ids sort to.
         pytest.param(
             [
                 filter_of("recent", _DATASET, _gte(2019, -5), _lte(2024)),
@@ -5056,8 +4775,7 @@ def test_a_first_year_following_the_newest_data_below_a_fixed_last_year_is_refus
     steps: list[EvidenceRequirement],
     refused: str,
 ) -> None:
-    """Each new year moves the first year while the last stays fixed, so the
-    years shrink until none is left, whichever step states either bound."""
+    """Each new year moves the first year while the last stays fixed, until no year is left."""
     population = decision(fixes=DecisionFixes(among=RankAmong.POPULATION))
 
     with pytest.raises(ValidationError) as raised:
@@ -5116,8 +4834,7 @@ _WITH_THE_PEAK = sum_of("pair", "since", "peak")
 _WITH_THE_RECENT_PEAK = _WITH_THE_PEAK.model_copy(
     update={"left": RequirementSide(input_id="recent")}
 )
-# The dataset's whole history, read from its first year on record for the
-# rolling-start readers alone, beside the dataset its other readers read.
+# Read from its first year on record, for the rolling-start readers alone.
 _HISTORY = f"{_DATASET}_history"
 _WHOLE = {_HISTORY: 1990}
 
@@ -5125,14 +4842,12 @@ _WHOLE = {_HISTORY: 1990}
 def _with_history(
     dataset: DatasetRequirement, steps: list[EvidenceRequirement]
 ) -> list[EvidenceRequirement]:
-    """`dataset`, its whole-history read `_HISTORY`, and `steps`."""
     return [dataset, dataset.model_copy(update={"id": _HISTORY}), *steps]
 
 
 def _shapes_read(
     requirements: list[EvidenceRequirement], *, whole_history: dict[str, int]
 ) -> dict[str, FrameShape]:
-    """The shapes of `requirements` with the whole-history reads named by hand."""
     return _build_shapes(
         {requirement.id: requirement for requirement in requirements},
         whole_history=whole_history,
@@ -5180,13 +4895,10 @@ def test_a_max_by_entity_beside_a_whole_history_reads_the_stated_years(
     split: bool,
     refused: str | None,
 ) -> None:
-    """A max by entity reads the dataset's stated 2015-2024 whatever a rolling
-    start beside it reads from the first year on record, and a following start
-    above the pair reads the stated years too. So the max pairs with any
-    series covering 2015-2024, and a series from a following first year
-    covers too few. A filter whose first year follows the newest data above
-    the pair is refused on its own account, since newer data moves its first
-    year past a year the max fell in (`harness.plan.shapes.rules._picked_year_leaves`)."""
+    """The max reads the stated 2015-2024, whatever a rolling start beside it reads.
+
+    Newer data moves a following first year past a year the max fell in, so that filter is refused.
+    """
     dataset = requirement(period_end_open=True)
     requirements = _with_history(dataset, steps) if split else [dataset, *steps]
     whole = _WHOLE if split else {}
@@ -5202,9 +4914,7 @@ def test_a_max_by_entity_beside_a_whole_history_reads_the_stated_years(
 def test_a_max_by_entity_over_a_whole_history_needs_a_series_from_as_early_a_first_year(
     requirement: RequirementFactory,
 ) -> None:
-    """A max by donor read whole from 1990 against a series read whole from
-    2000, both up to 2024, can fall in a year before 2000, in either side
-    order; against a series read whole from 1990 it pairs."""
+    """The max can fall in a year before 2000, which a series from 2000 lacks."""
     debt = requirement(id="debt", period_end_open=True)
     revenue = requirement(id="revenue", measure="government revenue", period_end_open=True)
     peak = _PEAK.model_copy(update={"input_id": "debt_capped"})
@@ -5234,7 +4944,6 @@ def test_a_max_by_entity_over_a_whole_history_needs_a_series_from_as_early_a_fir
 
 
 def _growth_over_both(numerator: str, denominator: str) -> list[EvidenceRequirement]:
-    """`numerator` over `denominator`, then its growth over the last five years."""
     window = RollingWindow(window_start=_OFFSET[-4], window_end=_OFFSET[0])
     return [
         quotient_of("pair", numerator, denominator, decision_ids=()),
@@ -5245,10 +4954,7 @@ def _growth_over_both(numerator: str, denominator: str) -> list[EvidenceRequirem
 def test_a_growth_over_two_whole_histories_reads_their_first_years_in_either_side_order(
     requirement: RequirementFactory,
 ) -> None:
-    """Two datasets read whole from 1990, one stating 2020-2024 and one
-    restated to 2024 alone. Each starts at its first year, so their quotient
-    holds 1990-2024 and a growth over its last five years fits, whichever side
-    comes first."""
+    """One side states 2020-2024 and the other 2024 alone, and both are read whole from 1990."""
     aid = requirement(id="aid", period=Period(start=2020, end=2024), period_end_open=True)
     imputed = requirement(
         id="imputed",
@@ -5298,7 +5004,6 @@ _FROM_EIGHT_BACK = RollingWindow(window_start=_OFFSET[-8], window_end=_OFFSET[0]
 def test_a_rolling_start_before_the_stated_period_reads_a_whole_history(
     requirement: RequirementFactory, steps: list[EvidenceRequirement]
 ) -> None:
-    """2020-2024 read whole from 1990 holds the years eight back of the newest."""
     dataset = requirement(period=Period(start=2020, end=2024), period_end_open=True)
 
     shapes = _shapes_read([dataset, *steps], whole_history={_DATASET: 1990})
@@ -5326,8 +5031,7 @@ def test_a_rolling_start_before_the_stated_period_reads_a_whole_history(
 def test_a_rolling_year_before_the_first_year_on_record_is_refused(
     requirement: RequirementFactory, steps: list[EvidenceRequirement]
 ) -> None:
-    """The dataset holds nothing before 2020, its first year on record, so a
-    year six back of the newest leaves no year of it."""
+    """2020 is the first year on record, so a year six back of the newest leaves none."""
     dataset = requirement(period=Period(start=2020, end=2024), period_end_open=True)
 
     with pytest.raises(ValueError, match="leaves no year of 2020-2024"):
@@ -5395,9 +5099,7 @@ def test_rolling_years_one_run_reads_from_two_newest_years_are_refused(
     steps: list[EvidenceRequirement],
     refused: tuple[str, ...],
 ) -> None:
-    """The run writes every rolling year a result reads as one newest year
-    moved by its offset, so years stated under two newest years are not the
-    years it reads, in one step or across the steps one result reads."""
+    """The run writes every rolling year a result reads as one newest year moved by its offset."""
     population = decision(fixes=DecisionFixes(among=RankAmong.POPULATION))
 
     with pytest.raises(ValidationError) as raised:
@@ -5451,9 +5153,7 @@ def test_rolling_years_whose_newest_year_follows_the_data_are_refused(
     ends: dict[str, int],
     refused: tuple[str, ...],
 ) -> None:
-    """The newest year a group's rolling years state is one every dataset
-    they rest on holds today, so a later one restates the period Search
-    found."""
+    """A later newest year restates the period Search found."""
     datasets = [
         requirement(id=dataset_id, period=Period(start=2015, end=end), period_end_open=True)
         for dataset_id, end in ends.items()
@@ -5470,9 +5170,7 @@ def test_rolling_years_whose_newest_year_follows_the_data_are_refused(
 def test_rolling_years_no_result_reads_together_may_state_two_newest_years(
     decision: DecisionFactory, requirement: RequirementFactory
 ) -> None:
-    """The run resolves a newest year for each group of rolling steps one
-    result reads (`harness.pipeline.compilation.rolling.anchor_groups`), so two results over one
-    dataset count from newest years of their own."""
+    """The run resolves a newest year for each group of rolling steps one result reads."""
     steps = [
         filter_of("since", _DATASET, _gte(2019, -5)),
         filter_of("until", _DATASET, _lte(2023, 0)),
@@ -5521,8 +5219,7 @@ def test_authored_text_renames_a_copy_named_in_prose_and_keeps_refs(text: str, n
     ],
 )
 def test_authored_text_tells_a_sum_named_beside_its_whole_apart(text: str, named: str) -> None:
-    """A sum `propose_plan` added is named as its whole, and as the sum of its whole
-    where the text names the whole too, so the sentence keeps two parties."""
+    """The sentence names two parties, so the sum is named as the sum."""
     origins = {"total_sum": "total", "total_sum_history": "total", "aid_history": "aid"}
 
     assert authored_text(text, origins, sums={"total_sum", "total_sum_history"}) == named
@@ -5531,10 +5228,7 @@ def test_authored_text_tells_a_sum_named_beside_its_whole_apart(text: str, named
 def test_rolling_years_refused_on_a_copy_name_the_requirement_the_model_wrote(
     decision: DecisionFactory, requirement: RequirementFactory
 ) -> None:
-    """A total per year and a growth rolling from its start both read 'f', so
-    the growth reads a copy of 'f' over the dataset's whole history
-    ('f_history'). The refusal of the years the copy and the growth state
-    names 'f', in its requirements and in its text."""
+    """The growth reads the copy 'f_history' of 'f', which the model never wrote."""
     steps = [
         filter_of("f", _DATASET, _lte(2023, 0)),
         aggregate_of("total", "f", GroupBy.PERIOD),
@@ -5552,7 +5246,6 @@ def test_rolling_years_refused_on_a_copy_name_the_requirement_the_model_wrote(
 def _draft(
     decision: DecisionFactory, requirement: RequirementFactory, *steps: EvidenceRequirement
 ) -> Plan:
-    """A draft reading 2015-2024, retrieved with no end year, through `steps`."""
     return _plan(
         decision(),
         evidence_requirements=[requirement(period_end_open=True), *steps],
@@ -5566,9 +5259,7 @@ def _draft(
 def test_a_plans_rolling_years_are_restated_from_the_newest_year_its_run_reads(
     decision: DecisionFactory, requirement: RequirementFactory, stated: int, anchor: int
 ) -> None:
-    """Each rolling year moves by the newest year less the one the plan
-    states, and keeps its offset; a predicate on values stays. The
-    translation moves with it, to the one built from the restated plan."""
+    """Each rolling year keeps its offset, and a predicate on values stays."""
     positive = ValueThreshold(op="gt", value=0)
     plan = _draft(
         decision,
@@ -5622,8 +5313,7 @@ def test_a_plan_whose_years_do_not_move_is_restated_as_itself(
 def test_a_restatement_that_empties_a_growth_window_is_refused_as_the_planner_refuses_it(
     decision: DecisionFactory, requirement: RequirementFactory
 ) -> None:
-    """Growth from a fixed 2023 to the newest year, planned against 2024,
-    reads one year once the newest year is 2023."""
+    """From a fixed 2023, the growth reads one year once the newest year is 2023."""
     since = _rolling_growth(
         _DATASET, window_start=2023, rolling=RollingWindow(window_end=_OFFSET[0])
     )
@@ -5643,10 +5333,7 @@ def test_a_restatement_that_empties_a_growth_window_is_refused_as_the_planner_re
 def test_a_copy_moves_with_the_requirement_it_copies(
     decision: DecisionFactory, requirement: RequirementFactory
 ) -> None:
-    """A total per year and a growth rolling from its start both read 'f', so
-    the growth reads a copy of 'f' over the dataset's whole history. The copy
-    and 'f' state one year, so they move together, and newest years that tear
-    them apart are refused."""
+    """The copy and 'f' state one year, so newest years that tear them apart are refused."""
     draft = _draft(
         decision,
         requirement,
@@ -5747,11 +5434,7 @@ def test_a_two_sided_step_holds_an_open_side_to_a_newest_year_read_over_it(
     steps: list[EvidenceRequirement],
     refused: str | None,
 ) -> None:
-    """The run reads the newest year over the datasets the rolling steps
-    counting from it reach (`harness.pipeline.compilation.rolling.anchor_groups`). An open side
-    no such step reaches holds its own newest year, which can lag the other
-    side's, so the pair keeps no year once the other side reports one it
-    lacks. A rolling bound reading both sides counts both."""
+    """An open side no rolling step reaches can lag the other's newest year, leaving no pair."""
     datasets = [
         requirement(id=dataset_id, period=Period(start=2015, end=2024), period_end_open=True)
         for dataset_id in (_DATASET, "other")
@@ -5810,9 +5493,7 @@ def test_an_ne_over_years_newer_data_moves_is_refused(
     steps: list[EvidenceRequirement],
     refused: tuple[str, ...],
 ) -> None:
-    """A year an `ne` removes from years newer data moves can become the
-    newest year, or the one a later bound following the newest data names,
-    which then holds no row, so an `ne` removes a fixed year from fixed years."""
+    """The removed year can become the newest, or the one a following bound names."""
     with pytest.raises(ValidationError) as raised:
         _plan(decision(), evidence_requirements=[requirement(period_end_open=True), *steps])
 
@@ -5822,8 +5503,7 @@ def test_an_ne_over_years_newer_data_moves_is_refused(
 
 
 def test_a_first_year_after_the_newest_year_is_refused() -> None:
-    """`gt` at offset 0 keeps only the years after the newest year at least
-    half the series hold, and none when every series ends on it."""
+    """`gt` at offset 0 keeps no year when every series ends on the newest one."""
     assert PeriodThreshold(op="gt", year=2023, rolling=_OFFSET[-1])
 
     with pytest.raises(ValidationError):
@@ -5833,8 +5513,6 @@ def test_a_first_year_after_the_newest_year_is_refused() -> None:
 def test_an_ne_that_follows_the_newest_data_is_refused_over_fixed_years_too(
     decision: DecisionFactory, requirement: RequirementFactory
 ) -> None:
-    """The refusal names the `ne`, before the rule that every rolling year
-    reads a dataset retrieved with `period_end_open` asks for one."""
     fixed = filter_of("recent", _DATASET, _NOT_2022)
     assert _plan(decision(), evidence_requirements=[requirement(), fixed])
     rolling_ne = filter_of(
@@ -5852,8 +5530,7 @@ def test_a_rolling_period_over_a_dataset_with_a_fixed_end_is_refused(
     requirement: RequirementFactory,
     derived_requirement: DerivedRequirementFactory,
 ) -> None:
-    """The check reaches the dataset through the requirements between, and
-    names the dataset to open, which is what the planner changes."""
+    """The refusal names the dataset to open, which is what the planner changes."""
     totals = derived_requirement()
     growth = _rolling_growth(totals.id)
     opened = requirement(period_end_open=True)
@@ -5926,8 +5603,7 @@ def test_an_open_period_window_states_its_start_year_alone() -> None:
         ({"kind": "range", "start_year": 2015, "end_year": 2024}, False, None, True),
         ({"kind": "range", "start_year": 2015}, False, None, False),
         ({"kind": "range", "start_year": 2015}, True, None, True),
-        # A whole-history read starts at the first year the dataset holds, and
-        # every other open read at its stated start.
+        # Only a whole-history read starts at the first year on record.
         ({"kind": "range", "start_year": 1970}, True, 1970, True),
         ({"kind": "range", "start_year": 1970}, True, None, False),
         ({"kind": "range", "start_year": 2015}, True, 1970, False),
@@ -5995,8 +5671,6 @@ def test_an_operation_stating_other_rolling_than_its_requirement_is_a_mismatch()
     assert mismatches(newest, fixed, {"d": "d"}) == ["predicates"]
 
 
-# --- The parties an ask breaks down by ---------------------------------------
-
 _BY_CREDITOR_ASKS = ["Debt service by creditor for general government in 2031"]
 
 
@@ -6011,8 +5685,7 @@ def _creditor_plan(
     across_years: tuple[int, ...] = (),
     entities: tuple[Entity, ...] = (),
 ) -> Plan:
-    """A by-creditor plan: debt service of `entities` across `across`, answered by a rank on `axis` or an
-    aggregate grouping by `group_by` when either is given, else by the dataset itself."""
+    """Debt service across `across`, answered by a rank, an aggregate or the dataset itself."""
     requirements: list[EvidenceRequirement] = [
         DatasetRequirement(
             id="debt_service",
@@ -6095,8 +5768,7 @@ def test_an_answer_keeps_open_each_party_its_ask_breaks_down_by(
 def test_a_list_two_asks_share_is_a_gap_for_the_one_that_totals_it(
     decision: DecisionFactory,
 ) -> None:
-    """An ask to total across creditors is answered by no list of them, though another ask
-    wants that list; a plan stored with the answer has no gap when it is amended."""
+    """A plan stored with that answer has no gap when it is amended."""
     single = _creditor_plan(decision, ("creditor",))
     summed = aggregate_of("summed", "debt_service", GroupBy.ENTITY, GroupBy.PERIOD, by="creditor")
     plan = Plan.model_validate(
@@ -6295,7 +5967,6 @@ def test_an_answer_keeps_the_parties_of_one_ask_together_in_one_output(
     outputs: dict[int, list[tuple[str, ...]]],
     dropped: tuple[str, ...] | None,
 ) -> None:
-    """`outputs` gives each ask the `across` of each dataset answering it."""
     requirements: list[EvidenceRequirement] = []
     answered: list[AskAnswer] = []
     for ask, each_across in outputs.items():
@@ -6393,7 +6064,7 @@ def _whole_plan(
     kind: type[ShareOfRequirement | QuotientRequirement] = ShareOfRequirement,
     over: tuple[PartyRole, ...] | None = None,
 ) -> Plan:
-    """One ask answered by a share, or quotient, of `numerator` over a yearly total of `denominator`, stating `over`."""
+    """One ask, answered by `numerator` over a yearly total of `denominator`, stating `over`."""
     period = Period(start=2015, end=2024)
     return Plan(
         question="What share of ODA to Kenya came from the United States each year since 2015?",
@@ -6436,8 +6107,7 @@ _BY_DONOR = AskBreakdown(ask=0, by=("donor",))
 def _whole_refusal(
     build: Callable[[], Plan],
 ) -> tuple[Literal["validation", "admission"], WholeIsItsMemberError] | None:
-    """Where the plan `build` returns divides a member by itself: in `Plan` validation, or
-    only in the admission check of a new plan; `None` where neither refuses it."""
+    """`Plan` validation refuses it, or only admission of a new plan does."""
     try:
         plan = build()
     except ValidationError as error:
@@ -6567,8 +6237,7 @@ def test_a_share_answering_an_ask_over_a_party_divides_by_a_whole_spanning_it(
     over: tuple[PartyRole, ...] | None,
     refused: bool,
 ) -> None:
-    # Run B: the United States' ODA to Kenya over a total naming the United
-    # States and Kenya alone is the United States over itself, 99.7% in 2015.
+    # The United States over a total of the United States and Kenya alone is itself, 99.7% in 2015.
     def build() -> Plan:
         return _whole_plan(
             decision,
@@ -6587,8 +6256,8 @@ def test_a_share_answering_an_ask_over_a_party_divides_by_a_whole_spanning_it(
         return
     assert refusal is not None
     stage, cause = refusal
-    # `Plan` validation holds a share to its ask's `over` alone, so a stored
-    # plan keeps loading; admission holds a new share to its own `over` too.
+    # `Plan` validation checks a share against its ask's `over` alone, so a stored plan keeps
+    # loading. Admission checks a new share's `over` too.
     party = (breakdown.over if breakdown is not None else over or ())[0]
     assert (stage, cause.requirement_id, cause.ask, cause.party, cause.denominator_id) == (
         "validation" if breakdown is not None else "admission",
@@ -6616,9 +6285,8 @@ def test_a_share_answering_an_ask_over_no_party_states_what_its_whole_totals_acr
     breakdown: AskBreakdown | None,
     unstated: bool,
 ) -> None:
-    # Over a whole spanning every donor, the United States' share of ODA to
-    # Kenya handed with no ask over donors states nothing a check can hold
-    # its whole to until the share states its own `over`.
+    # With no ask over donors, nothing states what the whole must span until the share states its
+    # `over`.
     plan = _whole_plan(
         decision,
         numerator=(_US, _KENYA_RECIPIENT),
@@ -6641,8 +6309,7 @@ def test_a_share_answering_an_ask_over_no_party_states_what_its_whole_totals_acr
 def test_an_amendment_states_the_whole_of_the_quotients_it_changes(
     decision: DecisionFactory, changed: bool
 ) -> None:
-    # A plan stored before quotients stated `over` keeps its quotient unstated
-    # through an amendment that leaves it alone.
+    # The plan was stored before quotients stated `over`.
     stored = _whole_plan(
         decision,
         numerator=(_US, _KENYA_RECIPIENT),
@@ -6760,9 +6427,8 @@ def test_a_share_keyed_by_donor_is_held_to_a_whole_spanning_the_donors_its_ask_t
     breakdown: AskBreakdown,
     refused: bool,
 ) -> None:
-    # A pool of two named donors divides each by their combined total; a pool
-    # of one, or a donor over its own total, divides the donor by itself. The
-    # key states the whole, so an ask over no party holds a pool to it too.
+    # A pool of one donor divides it by itself. The key states the whole, so an ask over no party
+    # holds a pool to it too.
     period = Period(start=2015, end=2024)
     part_across = ("donor",) if len(numerator) == 1 else ()
 
@@ -6822,9 +6488,8 @@ def test_a_share_keyed_by_donor_is_held_to_a_whole_spanning_the_donors_its_ask_t
 def test_a_stored_pool_of_one_loads_and_an_amendment_changing_it_is_refused(
     decision: DecisionFactory, changed: bool
 ) -> None:
-    # A plan stored before keyed shares were held to their axis pools the
-    # United States alone under an ask over no party. It loads, and an
-    # amendment is held to the pool only where it adds or changes the share.
+    # The plan was stored before keyed shares were held to their axis. It loads, and an amendment is
+    # checked only where it adds or changes the share.
     period = Period(start=2015, end=2024)
     stored = Plan(
         question="Each donor's share of ODA to Kenya, each year since 2015",
@@ -6884,8 +6549,7 @@ def test_a_stored_pool_of_one_loads_and_an_amendment_changing_it_is_refused(
 def test_a_pooled_share_answering_an_ask_over_another_party_is_left_to_its_own_check(
     decision: DecisionFactory, requirement: RequirementFactory
 ) -> None:
-    # Each donor's share of all ODA to Uganda reads one side twice; the
-    # recipient it totals across is Uganda on both.
+    # One side is read twice, and the recipient it totals across is Uganda on both.
     dataset = requirement(
         id="oda_uganda",
         measure="ODA",
@@ -6973,8 +6637,9 @@ def test_a_whole_over_donors_of_a_part_with_a_roleless_entity_asks_for_its_role(
 
 
 def _g7_africa_share(*, whole: DatasetRequirement, pooled: bool = False) -> list[Any]:
-    """G7 aid to Africa as a share of `whole`, the plan the planner first proposed
-    in a recorded Studio turn. With `pooled`, the whole is summed by year first."""
+    """From a Studio turn: G7 aid to Africa as a share of `whole`, which `pooled` first sums by
+    year.
+    """
     part = DatasetRequirement(
         id="g7_africa_aid",
         decision_ids=["measure"],
@@ -6998,8 +6663,7 @@ _G7_WHOLE = DatasetRequirement(
     period=Period(start=1960, end=2024),
     whole_of=WholeOf(part="g7_africa_aid", axis="recipient"),
 )
-# The same whole as a stored plan may hold it, stating the part's donor and its
-# recipients in `across`, pooled by year.
+# The same whole as a stored plan may have it, with the part's donor and its recipients in `across`.
 _G7_WHOLE_STATED = _G7_WHOLE.model_copy(
     update={"entities": (Entity(name="Group of Seven", role="donor"),), "across": ("recipient",)}
 )
@@ -7016,10 +6680,7 @@ _G7_WHOLE_STATED = _G7_WHOLE.model_copy(
 def test_a_whole_covers_its_parts_parties_with_the_side_it_opens_as_one_total(
     decision: DecisionFactory, whole: DatasetRequirement, pooled: bool
 ) -> None:
-    """G7 aid to Africa over G7 aid to every recipient. The whole states no
-    entities and no `across`, and reads as its part's donor with the recipients
-    one closed total, so the share divides by it directly. A whole a stored
-    session states coverage on keeps it as stored and reads the same way."""
+    """It states no entities or `across`. One stored with stated coverage reads the same way."""
     plan = _plan(
         decision(),
         question="G7 aid to Africa as a share of its total aid since the earliest year",
@@ -7041,18 +6702,16 @@ def test_a_whole_covers_its_parts_parties_with_the_side_it_opens_as_one_total(
 def test_an_approved_plan_stored_with_a_whole_stating_coverage_runs_without_reapproval(
     decision: DecisionFactory,
 ) -> None:
-    """An approved plan whose whole states its part's `entities` and `across` runs
-    as approved once stored and reloaded: those fields feed the revision the user
-    approved. The planner is shown the whole without them, so an amendment
-    restating it as shown is admitted."""
+    """`entities` and `across` feed the approved revision, and the planner sees the whole without
+    them.
+    """
     plan = _plan(
         decision(),
         question="G7 aid to Africa as a share of its total aid since the earliest year",
         answer_mode=AnswerMode.COMPUTED,
         evidence_requirements=_g7_africa_share(whole=_G7_WHOLE),
     )
-    # A whole stating the fields a proposal is refused for: `model_copy` skips
-    # the validation that refuses them.
+    # `model_copy` skips the validation that refuses these fields in a proposal.
     legacy = plan.model_copy(
         update={
             "evidence_requirements": tuple(
@@ -7085,10 +6744,7 @@ def test_an_approved_plan_stored_with_a_whole_stating_coverage_runs_without_reap
 def test_a_summed_whole_reads_its_side_open_and_its_sum_closes_it(
     decision: DecisionFactory,
 ) -> None:
-    """G7 aid to Africa over G7 aid to every recipient, on a source leaving the
-    recipients open. The whole reads them open, one row each, and the sum
-    `propose_plan` added keeps the donor and sums them away, so the share divides
-    by one total. The plan the model wrote is the plan without the sum."""
+    """The source leaves the recipients open, so the share needs the sum `propose_plan` added."""
     sums = (WholeSum(whole_id=_G7_WHOLE.id, sum_id="g7_total_aid_sum"),)
     written = _g7_africa_share(whole=_G7_WHOLE)
     plan = _plan(
@@ -7114,8 +6770,7 @@ def test_a_summed_whole_reads_its_side_open_and_its_sum_closes_it(
 def test_a_change_keeps_the_years_of_every_result_a_plan_can_hold(
     decision: DecisionFactory,
 ) -> None:
-    """One ask answered by `MAX_PLAN_REQUIREMENTS` results, each over its own years, and a
-    record of a period for every requirement a plan may hold, are kept whole and load again."""
+    """The most a plan can have must load again whole."""
     series = [
         DatasetRequirement(
             id=f"series_{n}",
@@ -7149,9 +6804,7 @@ def test_a_change_keeps_the_years_of_every_result_a_plan_can_hold(
 def test_a_plan_at_the_requirement_limit_holds_the_sum_over_its_whole(
     decision: DecisionFactory,
 ) -> None:
-    """A plan stating `MAX_PLAN_REQUIREMENTS` requirements, one of them a whole
-    `propose_plan` sums. The sum is no requirement the model wrote, so the plan
-    fits."""
+    """The added sum is no requirement the model wrote, so it does not count."""
     sums = (WholeSum(whole_id=_G7_WHOLE.id, sum_id="g7_total_aid_sum"),)
     written = _g7_africa_share(whole=_G7_WHOLE)
     fillers = [
@@ -7212,9 +6865,7 @@ def test_a_plan_whose_whole_sums_are_not_its_wholes_aggregates_is_refused(
 
 
 def test_a_copy_of_a_whole_s_sum_is_named_as_the_whole() -> None:
-    """A rolling copy of the sum `propose_plan` added over a whole is named in
-    outward text as the whole the model wrote, which the planner can patch. The
-    planner is never shown the sum."""
+    """The planner is never shown the sum, so outward text names the whole, which it can patch."""
     split = HistorySplit(
         requirements=(),
         copies=(RollingCopy(copy_id="total_sum_history", origin_id="total_sum"),),
@@ -7230,8 +6881,7 @@ def test_a_copy_of_a_whole_s_sum_is_named_as_the_whole() -> None:
 
 
 def test_requirements_dropping_a_whole_drop_its_sum(decision: DecisionFactory) -> None:
-    """G7 aid to Africa over its whole, summed, restated with the whole a total of
-    its own. The plan keeps a sum only over a whole it states."""
+    """The restated whole is a total in its own right, which has no sum."""
     sums = (WholeSum(whole_id=_G7_WHOLE.id, sum_id="g7_total_aid_sum"),)
     written = _g7_africa_share(whole=_G7_WHOLE, pooled=True)
     plan = _plan(
@@ -7253,8 +6903,7 @@ def test_requirements_dropping_a_whole_drop_its_sum(decision: DecisionFactory) -
 def test_a_share_copies_the_part_shown_beside_it_and_its_whole_follows_the_copy(
     decision: DecisionFactory,
 ) -> None:
-    """G7 aid to Africa by year, beside its share of G7 aid to every recipient. The whole is
-    read for the share alone, so it has no copy, and is the whole of the part's copy."""
+    """The whole is read for the share alone, so it has no copy."""
     shown = aggregate_of("by_year", "g7_africa_aid", GroupBy.PERIOD, decision_ids=())
     plan = _plan(
         decision(),
@@ -7273,7 +6922,6 @@ def test_a_share_copies_the_part_shown_beside_it_and_its_whole_follows_the_copy(
     assert isinstance(whole, DatasetRequirement) and whole.whole_of is not None
     assert whole.whole_of.part == copy_id
     assert split.requirement("by_year") == shown
-    # A stored plan loads as it is, and gives back the plan the model wrote.
     assert Plan.model_validate(split.model_dump(mode="json")) == split
     assert authored(split) == authored(plan)
     assert with_authored_requirements(split, authored(split).evidence_requirements) == split
@@ -7292,8 +6940,7 @@ def test_a_share_copies_the_part_shown_beside_it_and_its_whole_follows_the_copy(
 def test_a_stored_share_of_a_change_keeps_the_copies_it_was_priced_with(
     decision: DecisionFactory,
 ) -> None:
-    """A plan an earlier release stored, whose share of a change was priced from copies in
-    current prices, loads with them. Priced again, it reads the amounts of the change."""
+    """The stored plan has copies in current prices. Priced again, it reads the change's amounts."""
     part, whole, share = _g7_africa_share(whole=_G7_WHOLE)
     grown = [
         growth_of(f"{read}_change", read, 2020, 2024, change=GrowthChange.ABSOLUTE)
@@ -7323,12 +6970,7 @@ def test_a_stored_share_of_a_change_keeps_the_copies_it_was_priced_with(
 def test_a_part_naming_the_set_it_read_across_keeps_its_whole_s_sum(
     decision: DecisionFactory,
 ) -> None:
-    """Every G7 donor's aid to Africa, totalled, as a share of their aid to every
-    recipient, the recipients summed keeping each donor apart. The part restated
-    naming the G7 in place of its `across` donors, as the translator restates a
-    part whose pin holds that side to one set
-    (`harness.pipeline.translation.discovery.groups.name_pinned_groups`),
-    keeps the sum, which then keeps the G7 apart in place of each donor."""
+    """The translator restates `across` donors as the G7, which the sum then keeps apart."""
     sums = (WholeSum(whole_id=_G7_WHOLE.id, sum_id="g7_total_aid_sum"),)
     g7 = Entity(name="Group of Seven", role="donor")
     africa = Entity(name="Africa", role="recipient")
@@ -7364,8 +7006,7 @@ def test_a_part_naming_the_set_it_read_across_keeps_its_whole_s_sum(
     ],
 )
 def test_a_proposal_stating_coverage_on_a_whole_is_refused(stated: dict[str, Any]) -> None:
-    """A whole covers what its part covers with one side left open, so a proposal
-    stating its `entities` or `across` is refused."""
+    """A whole covers what its part covers with one side left open."""
     whole = {**_G7_WHOLE.model_dump(mode="json"), **stated}
     part = _g7_africa_share(whole=_G7_WHOLE)[0].model_dump(mode="json")
 
@@ -7383,8 +7024,6 @@ def test_a_proposal_stating_coverage_on_a_whole_is_refused(stated: dict[str, Any
 def test_years_asked_for_apart_are_one_listed_filter_over_the_range(
     decision: DecisionFactory, requirement: RequirementFactory, first: int, last: int
 ) -> None:
-    """ "2000 and 2020" read 2000-2020 and keep the two years, whatever lies
-    between: one `period_in` filter, with no predicate per year dropped."""
     dataset = requirement(id="aid", period=Period(start=first, end=last))
     kept = filter_of("two_years", "aid", PeriodIn(years=(last, first)))
 

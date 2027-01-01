@@ -98,20 +98,14 @@ SERVICE_NAME = "harness"
 
 
 def _stylesheet_app() -> Starlette:
-    """presentation-mcp's view file routes alone
-    (`presentation_mcp.server.asset_routes`: the theme stylesheet, Prefab's
-    renderer files, and the fonts), mounted at `PRESENTATION_MCP_MOUNT_PATH`,
-    where `PRESENTATION_PUBLIC_URL` names it. A view's iframe loads them from
-    the host's browser, which cannot send a bearer, so the routes are open.
-    Every other path under the mount answers 404."""
+    """presentation-mcp's view files alone. A view's iframe loads them from a browser that cannot
+    send a bearer, so the routes are open.
+    """
     return Starlette(routes=asset_routes())
 
 
-# Total wall-clock budget `_lifespan` gives the startup migrations
-# (`apply_pending`). A runtime identity's IAM grant can still be propagating
-# when a fresh revision starts, taking minutes rather than seconds to land;
-# Cloud Run's default startup probe window is 240 s, so this leaves headroom
-# for the rest of startup.
+# A runtime identity's IAM grant can take minutes to propagate. Must leave the rest of startup room
+# inside Cloud Run's 240 s startup probe window.
 _STARTUP_DB_RETRY_BUDGET_S = 120.0
 _STARTUP_INITIAL_BACKOFF_S = 1.0
 _STARTUP_MAX_BACKOFF_S = 30.0
@@ -126,14 +120,8 @@ async def _retry_startup_step(
     now: Callable[[], float] = time.monotonic,
     fatal: tuple[type[Exception], ...] = (),
 ) -> None:
-    """Run the awaitable `step()` returns, retrying with bounded exponential backoff.
-
-    A failed attempt is logged with its exception and followed by a `sleep`
-    pause that doubles up to `_STARTUP_MAX_BACKOFF_S`, capped so it
-    never pushes the call past `budget_s` total. The last exception is
-    re-raised once no time remains in the budget, and an exception in `fatal`
-    is re-raised at once. `sleep` and `now` are parameters for tests to
-    replace real waiting and a real clock with instant, deterministic fakes.
+    """Retry with exponential backoff until `budget_s` is spent. An exception in `fatal` is raised
+    at once.
     """
     deadline = now() + budget_s
     backoff_s = _STARTUP_INITIAL_BACKOFF_S
@@ -166,17 +154,11 @@ async def _retry_startup_step(
 
 
 class _MigrationRefusedError(RuntimeError):
-    """A refusal to start that waiting does not change: a SQLSTATE beginning
-    `DFA` raised by a migration (`0003_turns.sql`,
-    `0005_rename_adk_tables.sql`) or `DFA05` from
-    `_refuse_beside_adk_tables`. `sqlstate` holds the code, which deploy/README.md
-    lists with each refusal's manual step, and the message leads with it. A
-    `DFA05` refusal also carries the `tables` it names; `beside`, those of
-    them whose own `adk_archive_<name>` resolves (the rest are without it);
-    `archive_present`, whether any `adk_archive_<name>` table resolves,
-    which decides the step; `foreign_archive_names`, the tables of an archive
-    name that resolve without the archive's columns; and `ledger_present`,
-    whether `adk_ledger_imports` resolves under its own name."""
+    """A refusal to start that waiting does not change.
+
+    `sqlstate` begins `DFA`, and deploy/README.md lists the manual step for each code. The other
+    attributes are for `DFA05`, where `archive_present` decides the step.
+    """
 
     def __init__(
         self,
@@ -199,18 +181,10 @@ class _MigrationRefusedError(RuntimeError):
 
 
 async def _refuse_beside_adk_tables(engine: AsyncEngine) -> None:
-    """Raise `_MigrationRefusedError` with `DFA05` while any of ADK's tables
-    resolves on `search_path` under its own name with ADK's columns
-    (`harness.db.adk_archive.live_adk_tables`). This image does not start
-    beside them, since an image that reads them may be serving, as after a
-    rollback and `restore --apply`, or as a stray revision that created them
-    afresh. The message names, for each such table, whether its own
-    `adk_archive_<name>` resolves (`harness.db.adk_archive.archive_state`):
-    with it, the live table was created after the archive and holds only
-    what that image wrote since; without it, the live table can be restored
-    history. It also names each table of an archive name that resolves
-    without the archive's columns, and deploy/README.md's `DFA05` entry
-    gives the step for each case."""
+    """Raise `_MigrationRefusedError` with `DFA05` while any of ADK's tables is live, since an image
+    that reads them may be serving, as after a rollback and `restore --apply`. A live table
+    beside its archive has only what that image wrote since.
+    """
     tables = await live_adk_tables(engine)
     if not tables:
         return
@@ -250,17 +224,11 @@ async def _apply_migrations_with_retries(
     sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
     now: Callable[[], float] = time.monotonic,
 ) -> None:
-    """Retry `apply_pending` under `_retry_startup_step`'s budget. An
-    attempt has no bound of its own. `apply_pending` bounds each statement
-    with `statement_timeout`, each lock wait with `lock_timeout` and each
-    call it makes with `MIGRATION_CALL_TIMEOUT_S`, this budget, so a
-    migration of several statements runs as long as its statements take
-    within it.
-    A failed attempt leaves no lock behind, because `apply_pending` holds
-    a transaction-level lock. Each attempt then runs
-    `_refuse_beside_adk_tables`. A `MigrationChecksumError` is a fault in the
-    files, and a refusal (a SQLSTATE beginning `DFA`) a fact about the
-    database, so each propagates at once."""
+    """Run the migrations, retried within `budget_s`. `apply_pending` bounds each statement itself
+    and takes a transaction-level lock, so a failed attempt leaves none behind. A
+    `MigrationChecksumError` or a `DFA` refusal does not change with waiting, so each propagates
+    at once.
+    """
 
     async def attempt() -> None:
         try:
@@ -282,9 +250,7 @@ async def _apply_migrations_with_retries(
 
 
 def _postgres_database(settings: Settings) -> DatabaseHandle:
-    """The database `settings` selects (`harness.db.engine.build_database`).
-    Raises `RuntimeError` when it selects none, or a `database_url` for
-    another database than Postgres, before building an engine for it."""
+    """Raises `RuntimeError` unless `settings` selects a Postgres database."""
     url = settings.database_url
     postgres = url is None or database_url(url).get_backend_name() == "postgresql"
     database = build_database(settings=settings) if postgres else None
@@ -297,9 +263,9 @@ def _postgres_database(settings: Settings) -> DatabaseHandle:
 
 
 def log_place_options() -> None:
-    """Log that cards offer a change of places. Whether apis mounts the `/v2` datasets
-    routes is learnt when route 7 is read
-    (`harness.cards.units.place_options.ApisPlaceOptions`), so startup reads nothing."""
+    """Whether apis mounts the `/v2` datasets routes is learnt when route 7 is read, so startup
+    reads nothing.
+    """
     logger.info("studio place options: on (route 7 is checked when it answers route_group_absent)")
 
 
@@ -308,39 +274,31 @@ async def _lifespan(app: FastAPI) -> AsyncGenerator[None]:
     configure_logging()
     await check_api_readers(app.state.settings)
     LIFECYCLE.open()
-    # Runs at startup, so an instance that can't reach its database, or whose
-    # tables are behind this release's migrations, fails its startup probe.
-    # Every studio route needs the conversation tables. `create_app` refuses
-    # any database but Postgres.
+    # At startup, so an instance that cannot reach its database or lacks a migration fails its
+    # startup probe.
     await _apply_migrations_with_retries(
         app.state.database_engine,
         budget_s=_STARTUP_DB_RETRY_BUDGET_S,
     )
     log_place_options()
     yield
-    # The process's gate shuts first: from here no entry starts or joins shared work,
-    # and every wait below ends by the shutdown's deadline (`LIFECYCLE.deadline`).
+    # First, so no entry starts shared work from here and every wait below ends by the shutdown's
+    # deadline.
     LIFECYCLE.shut()
-    # Early mints still running are cancelled next, while the child servers
-    # they call in process are still up. apis finishes any mint already posted. No closing
-    # write reads a mint, and cancelling them ends at once every owner's wait
-    # for its stream's mints (`harness.pipeline.early_mint.EarlyMints.settle`), so the
-    # wait below spends its budget on closing writes alone.
+    # The early mints go before the child servers they call. Cancelling them ends every stream
+    # owner's wait for its mints, so the wait below spends its budget on closing writes alone.
     try:
         await app.state.early_mints.aclose()
     except Exception:
         logger.exception("failed to cancel the early mints during shutdown")
-    # The owners of Studio streams still running finish their closing writes
-    # before anything they use closes. Past a graceful-shutdown timeout the
-    # server stops waiting for their responses, and the event loop's teardown
-    # would cancel an owner mid-write (`harness.studio.stream.stream.LiveOwners`).
+    # Stream owners finish their closing writes before anything they use closes, since the event
+    # loop's teardown would cancel an owner mid-write.
     try:
         left_s = LIFECYCLE.deadline() - asyncio.get_running_loop().time()
         await app.state.studio.owners.wait(timeout=max(min(SHUTDOWN_WAIT_S, left_s), 0))
     except Exception:
         logger.exception("failed to wait for the studio stream owners during shutdown")
-    # Every task kept past its caller ends before anything it calls through closes:
-    # the harness's, and the child servers' mint POSTs and statistics fetches.
+    # Every task kept past its caller ends before anything it calls through closes.
     try:
         await LIFECYCLE.close()
     except Exception:
@@ -361,10 +319,6 @@ async def _lifespan(app: FastAPI) -> AsyncGenerator[None]:
         await app.state.withdrawals.aclose()
     except Exception:
         logger.exception("failed to close the withdrawals reader during shutdown")
-    # Disposes whatever `build_database` opened: the engine for the
-    # plain-`DATABASE_URL` backend, and the engine plus the connector for the
-    # Cloud SQL Connector path (`harness.db.engine.DatabaseHandle`). Guarded
-    # the same way as the closes above.
     try:
         await app.state.database_aclose()
     except Exception:
@@ -375,48 +329,23 @@ def create_app(
     *,
     settings: Settings | None = None,
 ) -> FastAPI:
-    """Build the harness FastAPI app.
+    """Build the harness FastAPI app. The database engine is built here, so a wiring failure
+    surfaces at startup.
 
-    Builds the database engine eagerly so wiring failures surface at
-    startup rather than on first request, and refuses a missing database or
-    one that is not Postgres. `settings` is injectable for
-    tests.
-
-    Logging is configured here as well as in the lifespan, so eager
-    construction below, which logs its database choice, has its
-    output captured ahead of the logging module's pre-configuration
-    defaults. `configure_logging` is idempotent, so the lifespan's call is
-    a no-op.
-
-    The data-mcp, analysis-mcp, and presentation-mcp FastMCP servers run in
-    this process rather than as separate services: one warm Cloud Run instance
-    instead of four, and no cold starts on agent tool calls (see
-    docs/architecture.md). Studio calls them in process
-    (`harness.agents.host.surface`, `harness.studio.clients`), and outside
-    MCP clients reach them through the combined server
-    (`harness.public_mcp.combined`) at `COMBINED_MCP_MOUNT_PATH`: one FastMCP parent
-    over the same three objects. `PRESENTATION_MCP_MOUNT_PATH` serves
-    presentation-mcp's view files alone (`_stylesheet_app`), which a
-    view's iframe loads from the host's browser.
-
-    Each server's lifespan installs the stores its tools share, and
-    `combine_lifespans` runs them, the combined server's and the harness's
-    together, so the stores are in place before the first call.
+    The three MCP servers run in this process: one warm Cloud Run instance instead of four, and no
+    cold starts on agent tool calls. Each server's lifespan installs the stores its tools share, so
+    all of them must run before the first call.
     """
     configure_logging()
-    # Runs before the agents are built. A backend coming up says whether
-    # their spans carry message content (`common.telemetry.tracing`), which the
-    # planner reads as it is built (`harness.agents.host.adapter.PlannerAdapter`).
+    # Before the agents are built: the planner reads, as it is built, whether its spans have message
+    # content.
     init_telemetry(service_name=SERVICE_NAME)
     resolved_settings = settings or Settings()
-    # Read once. An unknown value or a share outside [0, 1] refuses startup,
-    # and every turn begins under this one reading (`StudioRunner.history`).
+    # Read once, so every turn begins under one reading.
     history = HistorySettings()
     model_name = resolved_model_name(resolved_settings.model_name)
-    # Read once, for the model check here and the planner `build_planner` builds.
     agent_settings = AgentSettings()
-    # Every agent's texts were written for one model (`harness.agents.models.surface`), so
-    # another refuses startup.
+    # Every agent's texts were written for one model, so another refuses startup.
     check_studio_models(
         model_name=resolved_settings.model_name,
         planner_model_name=agent_settings.planner_model_name,
@@ -424,14 +353,8 @@ def create_app(
     )
     title_models = resolved_title_models(resolved_settings)
 
-    # Every gated `FastMCP(...)` already carries a `BearerTokenVerifier`:
-    # the three singletons from import time (`common.service.auth`), the
-    # combined parent from `build_combined_mcp`. `apply_gate`
-    # resolves the process-wide token/disabled policy (first caller wins, and
-    # every call here reads the same `resolved_settings`, so they agree) and
-    # only has to act when the override says the gate should come off. This
-    # must run before `.http_app()`, which bakes `auth`'s presence into the
-    # route table it builds.
+    # Before `.http_app()`, which bakes `auth`'s presence into the route table. The first caller of
+    # `apply_gate` sets the process-wide policy.
     combined_mcp = build_combined_mcp(settings=resolved_settings)
     for gated in (data_mcp, analysis_mcp, presentation_mcp, combined_mcp):
         apply_gate(
@@ -440,8 +363,7 @@ def create_app(
             disabled=resolved_settings.mcp_auth_disabled,
         )
 
-    # Built for their lifespans alone, which install each server's stores; none
-    # of them is mounted.
+    # Built for their lifespans alone. None is mounted.
     data_mcp_app = data_mcp.http_app(transport="streamable-http")
     analysis_mcp_app = analysis_mcp.http_app(transport="streamable-http")
     presentation_mcp_app = presentation_mcp.http_app(transport="streamable-http")
@@ -449,14 +371,11 @@ def create_app(
 
     app = FastAPI(
         title=SERVICE_NAME,
-        # FastAPI 0.165 opens a span per request on the global tracer provider.
-        # The turn's own spans, exported under the turn's trace id, are the
-        # only ones the service exports.
+        # FastAPI would open a span per request. The turn's spans are the only ones the service
+        # exports.
         telemetry={"tracing": False},
-        # `combine_lifespans` enters these in order. The combined server
-        # starts after the three servers, so their lifespans have already run
-        # and `children_start_once` can check it does not run them again.
-        # `_lifespan` runs last, once every server has started.
+        # Entered in order. The combined server comes after the three, so `children_start_once` can
+        # check that it does not run their lifespans again.
         lifespan=combine_lifespans(
             data_mcp_app.lifespan,
             analysis_mcp_app.lifespan,
@@ -466,24 +385,13 @@ def create_app(
         ),
     )
     app.state.settings = resolved_settings
-    # `create_app` needs the `aclose` half too, for `_lifespan`'s shutdown
-    # phase.
     database = _postgres_database(resolved_settings)
     engine = database.engine
     app.state.database_engine = engine
     app.state.database_aclose = database.aclose
 
-    # The studio stack: the turn graph, its orchestrator agent and planner,
-    # behind the v1 wire contract (docs/studio-contract-v1.md).
-    # Resolver and executor call the child servers in process; the agents build
-    # their genai clients lazily, so construction here stays keyless. A missing
-    # GOOGLE_API_KEY fails the first turn, visibly, as a stream-fatal error
-    # frame. The planner node is the planner with
-    # `harness.agents.planner.translate.tool.build_translate`'s translation run on each
-    # `plan` call, behind `harness.agents.host.adapter.PlannerAdapter`.
-    # The server allows exactly the origins listed in STUDIO_CORS_ORIGINS (a
-    # browser page on another port during local testing); with the list
-    # empty it sends no CORS headers, which is the deployed posture.
+    # For a browser page on another port during local testing. Empty sends no CORS headers, as
+    # deployed.
     if resolved_settings.studio_cors_origins:
         app.add_middleware(
             CORSMiddleware,
@@ -494,23 +402,14 @@ def create_app(
             expose_headers=[TURN_INDEX_HEADER],
         )
     if resolved_settings.studio_api_token is None:
-        # PLACEHOLDER ACCESS CONTROL. Without the shared secret every
-        # non-empty bearer token is accepted, so anyone who holds the URL
-        # can drive the agent. Set STUDIO_API_TOKEN on any server that is
-        # reachable beyond the developer's machine.
+        # Without the shared secret every non-empty bearer token is accepted, so anyone with the URL
+        # can drive the agent. Set `STUDIO_API_TOKEN` on any server others can reach.
         logger.warning(
             "STUDIO AUTH IS OPEN: STUDIO_API_TOKEN is unset, so any non-empty "
             "bearer token is accepted. Set it before exposing this server."
         )
-    # Shared with `StudioRunner` below (`provenance=provenance`), so the
-    # approved-plan path's `get_data` writer (`RecordingSurface`) and
-    # `McpExecutor`'s own direct-fetch writer land in the same store
-    # component assembly reads from (`harness.cards.frames.provenance`).
+    # One store, since component assembly reads from it whichever wrote the retrieval.
     provenance = ProvenanceStore()
-    # The store exists before the executor, which reads the lineage stored
-    # with each card through it, and before the graph, because the recall
-    # function is bound to it (conversation resolved per request via
-    # contextvar).
     store = StudioStore(engine, lineage_engine=database.lineage_engine)
     executor = McpExecutor(
         settings=resolved_settings,
@@ -518,8 +417,6 @@ def create_app(
         card_lineages=store,
         rolling_cards=RollingCards(surface=STUDIO_SURFACE),
     )
-    # Each card's retrievals, sent before approval through the executor's
-    # own `get_data` clients, as many at once as a run's steps.
     early_mints = EarlyMints(
         send=executor.get_data_in_background,
         max_concurrent=resolved_settings.executor_max_concurrent_steps,
@@ -530,14 +427,9 @@ def create_app(
         "early mints: on; a card's stream waits up to %gs for their mint POSTs",
         resolved_settings.early_mint_wait_s,
     )
-    # Built once and threaded into both the `execute` node below and
-    # `build_planner`'s planner (which reads skills through it and
-    # passes it on to the translator), so the two compile against one set
-    # of schemas, read once, rather than each fetching its own copy.
-    # Opens no connection at construction.
+    # Built once, so the `execute` node and the planner compile against one set of schemas.
     tool_surface = build_studio_surface(settings=resolved_settings)
-    # With early loads on, the orchestrator's `fetch` resolves a definition through a
-    # surface that takes the answer an early fetch kept.
+    # An early fetch keeps its answers, which the orchestrator's `fetch` takes through this surface.
     early: EarlyFetch | None = None
     fetch_definitions: ToolSurface = tool_surface
     if resolved_settings.early_load:
@@ -548,7 +440,7 @@ def create_app(
         )
         fetch_definitions = EarlyLoadSurface(bare=tool_surface, early=False)
     logger.info("early loads: %s", "on" if early is not None else "off")
-    # One for the process, since it holds a connection pool `_lifespan` closes.
+    # One for the process, since it has a connection pool `_lifespan` closes.
     stated_scope = build_stated_scope_reader(resolved_settings)
     app.state.stated_scope = stated_scope
     place_options = build_place_options_reader(resolved_settings)
@@ -560,11 +452,10 @@ def create_app(
 
     @functools.cache
     def genai_client() -> genai.Client:
-        # Built at the first model call, so construction here stays keyless.
+        # Built at the first model call, so construction stays keyless.
         return genai.Client()
 
     def model() -> GoogleModel:
-        # One per orchestrator run, on the turn's budget (`harness.turn.budget`).
         return gemini_model(
             model_name,
             client=genai_client(),
@@ -573,19 +464,17 @@ def create_app(
             passes_text=True,
         )
 
-    # Its client is apart from `genai_client`, so the title's request, sent beside
-    # the agent's first, does not take the warm connection from its pool.
+    # Apart from `genai_client`, so the title's request does not take the warm connection from its
+    # pool.
     write_title = TitleWriter(model_names=title_models, client=genai.Client)
     app.state.write_title = write_title
     logger.info("session title models: %s", ", ".join(title_models) or "off")
 
-    # Runs are kept in the conversation's `runs` table, and a run completes
-    # once its derived results are published with their replay recipes.
+    # A run completes once its derived results are published with their replay recipes.
     run_ledger = StudioRunLedger(store)
 
     def create_graph(recorder: Any, surface_recorder: Any) -> Graph[GraphEvent]:
-        # The orchestrator's tools run through the same recorder and
-        # recording surface as the `execute` node, so their steps and cards
+        # The recorder and recording surface of the `execute` node, so the tools' steps and cards
         # reach the wire.
         tools = build_orchestrator_tools(
             resolver=McpResolver(settings=resolved_settings),
@@ -602,8 +491,7 @@ def create_app(
             early=early,
         )
         return studio_graph(
-            # A planner that cannot plan hands its reason back to the agent
-            # and the turn goes on.
+            # A planner that cannot plan hands its reason back to the agent and the turn goes on.
             planner=handing_back_planner_failures(
                 build_planner(
                     settings=resolved_settings,
@@ -612,8 +500,6 @@ def create_app(
                     stated_scope=stated_scope,
                 )
             ),
-            # Its spans carry the messages as the planner's do
-            # (`content_on_spans`).
             orchestrator=orchestrator_agent(
                 tools,
                 thinking_level=resolved_settings.orchestrator_thinking_level,
@@ -623,15 +509,8 @@ def create_app(
             carried=make_carried_history(store),
             tools=tools,
             executor=recorder,
-            # The recorded wrapper, not the bare `tool_surface` above: the
-            # `execute` node must run against the recorder that writes each
-            # retrieval's manifest into provenance and links each answer
-            # frame's lineage (`RecordingSurface`), and a call made through
-            # it outside a plan shows as a line of its own. The bare
-            # surface is the one `build_planner` compiles schemas against and
-            # the planner reads skills through; neither is a plan step. The
-            # `seed` node stores definitions through the bare surface, off the
-            # Activity feed.
+            # The `execute` node must run against the recorder that writes each retrieval's manifest
+            # into provenance. The bare `tool_surface` is for what is no plan step.
             tool_surface=surface_recorder,
             definition_surface=tool_surface,
             run_ledger=run_ledger,
@@ -669,16 +548,12 @@ def create_app(
     app.state.studio = studio
     app.include_router(create_studio_router(studio, settings=resolved_settings))
 
-    # The combined server's `/mcp/healthz` reports its children's. Starlette
-    # matches mounts in registration order, so the combined mount at `/mcp`
-    # goes last.
+    # Starlette matches mounts in registration order, so the combined mount at `/mcp` goes last.
     app.mount(PRESENTATION_MCP_MOUNT_PATH, _stylesheet_app())
     app.mount(COMBINED_MCP_MOUNT_PATH, combined_mcp_app)
 
-    # `telemetry` is the backend `init_telemetry` resolved at startup:
-    # "langfuse", "otel" or "off". Cloud Run's Google Frontend answers the
-    # exact path `/healthz` itself, so a request there never reaches this
-    # app; `/status/telemetry` serves the same one value from a path that does.
+    # Cloud Run's front end answers `/healthz` itself, so `/status/telemetry` serves the same value
+    # from a path that reaches this app.
     @app.get("/healthz")
     async def healthz() -> dict[str, str]:
         return {"service": SERVICE_NAME, "version": __version__, "telemetry": telemetry_backend()}
@@ -690,28 +565,16 @@ def create_app(
     return app
 
 
-# Seconds `uvicorn` waits for open responses after SIGTERM before it cancels
-# them, which makes each stream's owner cut its turn and write its close.
-# Cloud Run sends SIGKILL 10 s after SIGTERM. uvicorn 0.55 sees the signal at its
-# next 0.1 s tick, gives connections 0.1 s to take the shutdown, waits up to this
-# 1 s for open responses, then cancels the rest and starts the lifespan shutdown in
-# the same step: 1.2 s at most. `_lifespan` exits first and shuts the process's gate,
-# and every wait from there ends by `SHUTDOWN_BUDGET_S` (7.5 s,
-# `common.service.lifecycle`) later: the early mints' unwinding, the owners' closing
-# writes (at most `SHUTDOWN_WAIT_S`, 7 s, of it), the kept work `LIFECYCLE.close`
-# ends, the chart worker's stop in presentation-mcp's lifespan, and each GCS store's
-# wait for its worker threads in data-mcp's and analysis-mcp's. That is 8.7 s. The
-# closes no deadline bounds (each client, store client and database engine, and the
-# chart worker's kill) share the 1.3 s left. After the lifespan, `asyncio.run`'s
-# teardown joins every worker thread still running: a decode `RowClaim.hold_through`
-# leaves running (`asyncio.to_thread`), and a GCS store call its close stopped waiting
-# for. Such a thread writes nothing, and Cloud Run's SIGKILL at 10 s ends the
-# process if it runs that long.
+# Seconds `uvicorn` waits for open responses after SIGTERM before it cancels them, which makes each
+# stream's owner cut its turn and write its close.
+#
+# Cloud Run sends SIGKILL after 10 s. This wait takes 1.2 s at most and the bounded waits 7.5 s
+# (`SHUTDOWN_BUDGET_S`), so the closes no deadline bounds share the 1.3 s left, and raising either
+# value takes from them.
 GRACEFUL_SHUTDOWN_S = 1
 
 
 def main() -> None:
-    """Entry point for the `harness-server` console script."""
     settings = Settings()
     uvicorn.run(
         create_app(settings=settings),

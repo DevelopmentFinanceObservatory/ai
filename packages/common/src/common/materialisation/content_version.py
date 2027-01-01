@@ -1,14 +1,7 @@
-"""Registry for the frame-grammar `content_version` deriver a durable store's
-`verify_content_version_on_read` check calls, following the same
-registration precedent as `trace_codec`: `analysis_mcp` owns frame-grammar's
-content_version derivation and registers its own function here, at its own
-import time, passing this module the function object -- `common` and
-`data_mcp` never import `analysis_mcp`.
+"""Registry for the one frame-grammar `content_version` deriver a store's read check calls.
 
-There is exactly one deriver, not a `trace_codec`-style registry keyed by
-several kinds: only one process component (`analysis_mcp`) ever has
-frame-grammar available to derive from, so the registry only needs to answer
-"has it registered one yet," not "which one."
+`analysis_mcp` derives the value and registers its function here at import time, because `common`
+and `data_mcp` never import `analysis_mcp`.
 """
 
 from __future__ import annotations
@@ -25,11 +18,9 @@ _deriver: ContentVersionDeriver | None = None
 
 
 class ContentVersionDeriverUnregistered(Exception):  # noqa: N818 -- named for the situation it names, not a generic "Error"
-    """`verify_content_version_on_read` was requested but nothing in this process has
-    registered a content_version deriver. Only `analysis_mcp.frames.resolution`
-    registers one, at its own import time -- a process that never imports
-    `analysis_mcp` (a standalone data-mcp deployment, for instance) has nothing to
-    check against, so the check is refused rather than silently skipped."""
+    """A process that never imports `analysis_mcp` has nothing to check against, so the check is
+    refused rather than silently skipped.
+    """
 
     def __init__(self) -> None:
         super().__init__(
@@ -41,12 +32,10 @@ class ContentVersionDeriverUnregistered(Exception):  # noqa: N818 -- named for t
 
 
 def register_content_version_deriver(deriver: ContentVersionDeriver) -> None:
-    """Register the frame-grammar content_version deriver a verify check calls.
-    Re-registering (a module re-import) replaces the prior registration."""
+    """Re-registering, as a module re-import does, replaces the prior one."""
     global _deriver  # noqa: PLW0603 -- deliberate idempotent-registration flag
     _deriver = deriver
 
 
 def get_content_version_deriver() -> ContentVersionDeriver | None:
-    """The registered deriver, or `None` if nothing has registered one yet."""
     return _deriver

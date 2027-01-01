@@ -1,13 +1,5 @@
-"""Shared fixtures for the data-mcp test suite.
-
-`_reset_client`, `_reset_frame_store`,
-`no_jev_key` (from `testkit.env`) and `_no_held_statistics` are autouse: every test wires its own fake upstream client
-and (where relevant) frame materialisation store, starts with
-no Jev key and no verified statistics tables held, and nothing should leak
-into the next test, including a later test in another package entirely, since this
-workspace's whole suite runs in one process (`pyproject.toml`'s root `testpaths`).
-Living here once, rather than repeated per test module, keeps that reset behaviour singly
-defined.
+"""The suite runs in one process, so a client, frame store or statistics table left set would reach
+a later test.
 """
 
 from __future__ import annotations
@@ -39,7 +31,6 @@ async def _reset_frame_store() -> Any:
 
 @pytest.fixture
 def read_lines(caplog: pytest.LogCaptureFixture) -> Callable[[], list[dict[str, Any]]]:
-    """A function returning the JSON fields of each `skill.read` line logged so far."""
     caplog.set_level(logging.INFO, logger="data_mcp.skill_read_log")
 
     def lines() -> list[dict[str, Any]]:

@@ -1,7 +1,4 @@
-"""The dataset metadata `get_data`'s digest and series statistics are written from.
-
-The version path (`data_mcp.get_data.version_path`) projects `/v2` facts into these models.
-"""
+"""The dataset metadata `get_data`'s digest and series statistics are written from."""
 
 from __future__ import annotations
 
@@ -14,15 +11,8 @@ from pydantic import (
     field_validator,
 )
 
-# Applied to every model in this tree instead of the house `extra="forbid"`
-# (see `search/tool.py`). `forbid` would mean any new field apis adds to
-# the manifest (`series_count`, for instance) breaks every retrieval until
-# this module catches up. `allow` would
-# forward a field this service has never reviewed straight to the model,
-# defeating the point of owning this shape at all. `ignore` does neither:
-# an unrecognised field is silently dropped rather than surfaced, so
-# retrieval keeps working across an upstream schema change and nothing
-# unreviewed ever reaches the model.
+# `forbid`, the house rule, would break every retrieval when apis adds a field, and `allow` would
+# forward a field nobody here has reviewed to the model.
 _UNSEEN_FIELDS_ARE_DROPPED = ConfigDict(extra="ignore")
 
 
@@ -105,9 +95,8 @@ class StatPointModel(BaseModel):
 class SeriesChangeModel(BaseModel):
     model_config = _UNSEEN_FIELDS_ARE_DROPPED
     absolute: float
-    # Upstream's own field has no default, but every mint door serialises
-    # the manifest with `exclude_none=True` (`doors/mint.py`), so a `None`
-    # `percent` is absent from the wire rather than sent as `null`.
+    # Every mint door serialises the manifest with `exclude_none=True`, so a `None` is absent from
+    # the wire.
     percent: float | None = None
 
 
@@ -117,7 +106,6 @@ class SeriesEntityModel(BaseModel):
     ref: str
 
 
-# A series' facet, as `SeriesStatisticsModel.facet` carries it.
 Facet = dict[str, str | dict[str, object]]
 
 
@@ -131,7 +119,5 @@ class SeriesStatisticsModel(BaseModel):
     latest: StatPointModel
     minimum: StatPointModel
     maximum: StatPointModel
-    # Same `exclude_none=True` reasoning as `SeriesChangeModel.percent`
-    # above: a series with only one observation ships no `change` key at
-    # all rather than `"change": null`.
+    # Absent from the wire for a series with one observation.
     change: SeriesChangeModel | None = None

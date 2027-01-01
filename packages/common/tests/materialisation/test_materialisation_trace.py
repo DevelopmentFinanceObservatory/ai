@@ -1,7 +1,5 @@
-"""`MaterialisationTrace`, the trace a stored frame carries.
-
-The `StoredFrameTrace` Protocol is checked against a real `analysis_mcp.frames.trace.Trace`
-in analysis-mcp's own `test_trace.py`, since `common` cannot import `analysis_mcp`.
+"""The `StoredFrameTrace` Protocol is checked against a real `Trace` in analysis-mcp's
+`test_trace.py`, since `common` cannot import `analysis_mcp`.
 """
 
 from __future__ import annotations

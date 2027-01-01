@@ -49,7 +49,6 @@ def test_reserving_brings_the_deadline_forward_by_the_given_seconds() -> None:
     assert reserved.expires_at == 120.0
     assert reserved.remaining() == 20.0
     assert reserved.clock is clock
-    # The original is untouched -- `reserving` returns a new deadline.
     assert deadline.remaining() == 30.0
 
 
@@ -62,21 +61,20 @@ def test_the_direct_budget_keeps_the_harness_mounts_reserves() -> None:
 
 
 def test_the_direct_deadline_is_the_settings_deadline() -> None:
-    """The direct budget sets no deadline of its own, so `Settings.get_data_deadline_s`
-    is its one source, and its default keeps the 165s the reserves are sized for."""
+    """Its default keeps the 165 s the reserves are sized for."""
     assert DIRECT_CALL_BUDGET.deadline_s is None
     assert Settings.model_fields["get_data_deadline_s"].default == 165.0
 
 
 def test_the_external_deadline_ends_inside_the_combined_servers_call_limit() -> None:
-    """`get_data`'s own refusal at its deadline must reach the caller before the
-    combined server cancels the call at `EXTERNAL_CALL_LIMIT_S`."""
+    """The refusal must reach the caller before the combined server cancels the call at
+    `EXTERNAL_CALL_LIMIT_S`.
+    """
     budget = EXTERNAL_CALL_BUDGET
 
     assert EXTERNAL_CALL_LIMIT_S == 45.0
     assert EXTERNAL_CALL_MARGIN_S > 0
     assert budget.deadline_s == EXTERNAL_CALL_LIMIT_S - EXTERNAL_CALL_MARGIN_S == 42.0
-    # The version request and the job read stop with the post-mint reserve in hand.
     assert budget.deadline_s - budget.post_mint_reserve_s == 32.0
 
 
@@ -108,9 +106,7 @@ def test_a_budget_field_that_is_not_finite_and_positive_is_refused(
 @pytest.mark.parametrize(
     "changes",
     [
-        # The pre-mint reserve would not cover the post-mint reserve.
         {"pre_mint_reserve_s": 29.0},
-        # Pre-mint work would get none of the deadline.
         {"deadline_s": 50.0},
     ],
 )

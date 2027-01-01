@@ -1,74 +1,8 @@
 """The Gemini wire: how a model call reaches google-genai and what comes back.
 
-`GeminiStream` is the streamed call a Pydantic AI `GoogleModel` makes, and
-`wrapped_client` puts it in a google-genai client's place. Each request is
-first put in one fixed form (`in_canonical_form`). Each call, in order:
-
-1. runs `before_request`;
-2. sends the request under the turn's `TurnBudget`
-   (`harness.turn.budget.bounded_by`), with the model-time, call-cap and
-   wall-clock bounds, the first-chunk deadline, and the HTTP retries
-   (`model_retry_options`). A call that misses the deadline is resent to the
-   same model, or, when the budget names a fallback model, raises
-   `harness.turn.budget.FirstChunkLate`, which
-   `harness.agents.models.gemini_agent.GeminiModel` answers by sending the
-   same messages to the fallback through this stream. That call starts at
-   step 1, and the span carries the fallback's usage alone. The usage of an
-   attempt the switched call discarded (step 5) goes on the span as
-   `dfo.model.abandoned_usage`, and on the turn under the model it was sent;
-3. passes the streamed chunks on by the stream's rule (`_Relay`). A stream
-   that holds (the planner's) holds every chunk until the call ends. Pydantic
-   AI would run a tool from the chunk that carried it, so a call the budget
-   cuts after a function call was streamed runs no tool. A stream that passes
-   text on (the orchestrator's, whose answer reaches the user as it arrives)
-   holds chunks until the first chunk of answer text and then passes them on
-   in order, so the thought summaries a call opens with stay ahead of its
-   text. From the first chunk holding a function call it holds again, to the
-   call's end, for the same reason. A call a bound closes answers with the
-   closing sentence `bounded_by` gives, as a paragraph of its own after text
-   already passed on (`Closing.shown`), and its held chunks are dropped;
-4. hands `after_response` the code of the bound that closed the call, if one
-   did, and the usage the API reported for it; a model turn it returns
-   replaces the response. Only a stream that holds takes the hook, since
-   text passed on cannot be replaced;
-5. when Gemini ended the call on `MALFORMED_FUNCTION_CALL`, no bound closed
-   it and no chunk was passed on, discards the held chunks and runs steps 1
-   to 4 once more, so the second attempt is counted, bounded and logged as a
-   call of its own. The span carries both attempts' usage summed and the
-   number of attempts discarded (`_MALFORMED_DISCARDED`). Otherwise, and
-   after the second attempt whatever its outcome, the held chunks are
-   delivered. After answer text was passed on the call ends as Gemini ended
-   it, since what the user read cannot be taken back.
-
-A function call the model sent without an id reaches the caller with one the
-harness makes (`client_call_id`), so it is stored under that id, and each
-request is sent less those ids (`_without_client_call_ids`), so the model
-reads its calls as it sent them. Every chunk reaches the caller stamped with
-the model the request was sent to (`_as_sent`), which Pydantic AI records as
-the response's `model_name`, so a replayed response is known to be that
-model's. Every request streams. A non-streamed call refuses, since it would
-bypass all of the above.
-
-Each call's span, Pydantic AI's `chat <model>`, is current while the call runs
-and carries the usage Langfuse reads from a GenAI span, which Pydantic AI
-leaves out (`record_usage`). That is the reasoning tokens and the usage
-Langfuse derives from such a span, set outright so that the usage details
-Pydantic AI adds are not summed into the call's total. A turn put in
-place of a request no attempt was sent for is no model call, so its span is
-marked a plain span for Langfuse. Every attempt sent records on the span how
-it ended, whether or not Gemini reported usage for it: the finish reason
-Gemini gave (`_FINISH_REASON`, `none` when the stream carried none), or the
-class of the exception the call raised (`_ERROR`). Pydantic AI's own
-`gen_ai.response.finish_reasons` maps several of Gemini's reasons onto one
-and leaves out a response that carried none. A call the fallback model
-served carries that model as `dfo.model.fallback` and as the model Langfuse
-names the generation by, and the call that switched carries how long it
-waited for its first chunk (`dfo.model.fallback_waited_s`). Each span also
-names the model surface the call was sent
-(`harness.agents.models.surface.surface_fingerprint`). Those are the
-instruction set and tool descriptions, the history arm of the Studio turn
-that sent it, and short hashes of the system instruction and the
-declarations as sent.
+`GeminiStream` takes the place of a client's streamed call. It puts each request in one fixed form,
+sends it under the turn's budget, and records on the call's span its usage and how each attempt
+ended. Every request streams: a non-streamed call refuses, since it would bypass all of this.
 """
 
 from __future__ import annotations
@@ -101,78 +35,57 @@ from harness.turn.budget import (
 
 logger = logging.getLogger(__name__)
 
-# The schema Pydantic AI declares a tool with when its declaration has none.
-# Pydantic AI always sends `parameters_json_schema`, and `in_canonical_form`
-# strips this value.
 NO_PARAMETERS: dict[str, Any] = {"type": "object", "properties": {}}
 
 type Usage = types.GenerateContentResponseUsageMetadata
 
-# What every id `client_call_id` makes starts with. Planner records and stored
-# conversations carry ids under this prefix, so it is fixed.
+# Stored conversations have ids under this prefix, so it is fixed.
 CLIENT_CALL_ID_PREFIX = "adk-"
 
-# A planner call is sent at most this many times. The second send happens when
-# Gemini ends the first on a function call it could not parse.
+# The second send happens when Gemini ends the first on a function call it could not parse.
 _ATTEMPTS = 2
 
-# How a Studio turn's history arm was chosen
-# (`harness.pipeline.surface.context.TurnHistory`), on each of its model spans
-# beside `studio.surface.history`.
 HISTORY_MODE_ATTRIBUTE = "studio.history.mode"
 
-# Langfuse's `LangfuseOtelSpanAttributes.OBSERVATION_TYPE` is the observation
-# type Langfuse gives a span, ahead of the one it infers from the span's GenAI
-# attributes. `OBSERVATION_USAGE_DETAILS` is the usage it reads ahead of every
-# `gen_ai.usage.*` attribute.
+# Langfuse reads both ahead of what it infers from a span's GenAI attributes, the usage details
+# ahead of every `gen_ai.usage.*` attribute.
 _OBSERVATION_TYPE = "langfuse.observation.type"
 _USAGE_DETAILS = "langfuse.observation.usage_details"
-# The OpenTelemetry GenAI attribute a call's thought tokens go under.
 _REASONING_TOKENS = "gen_ai.usage.reasoning.output_tokens"
-# The number of a call's attempts discarded for ending on a function call
-# Gemini could not parse, set only when one was.
+# Set only when an attempt was discarded for ending on a call Gemini could not parse.
 _MALFORMED_DISCARDED = "dfo.model.malformed_attempts_discarded"
-# How the latest attempt sent ended: Gemini's finish reason as it named it, or
-# `none` when no chunk carried one. `_ERROR` is the class of the exception the
-# call raised, set only when it raised.
+# How the latest attempt sent ended: Gemini's finish reason, `none` when no chunk had one. Pydantic
+# AI's `gen_ai.response.finish_reasons` maps several reasons onto one and leaves out a response that
+# had none. `_ERROR` is the class of the exception the call raised.
 _FINISH_REASON = "dfo.model.finish_reason"
 _ERROR = "dfo.model.error"
-# The fallback model, on a call it served, and how long the call that switched
-# to it waited for its first chunk (`harness.turn.budget.TurnBudget.switch`).
-# `langfuse.LangfuseOtelSpanAttributes.OBSERVATION_MODEL` names the model
-# Langfuse gives the generation, ahead of the one Pydantic AI requested.
+# The fallback model, on a call it served, and how long the call that switched waited for its first
+# chunk. Langfuse names the generation by `OBSERVATION_MODEL`, ahead of the model Pydantic AI
+# requested.
 _FALLBACK = "dfo.model.fallback"
 _FALLBACK_WAITED = "dfo.model.fallback_waited_s"
-# The usage details (`_usage_details`) of the attempts a call discarded before
-# it switched to the fallback model. The generation the fallback serves carries
-# the fallback's usage alone, so Langfuse prices it as that model's.
+# Apart from the generation's usage, which Langfuse prices as the fallback's.
 _ABANDONED_USAGE = "dfo.model.abandoned_usage"
 _OBSERVATION_MODEL = "langfuse.observation.model.name"
 
-# Run before each attempt is sent.
 type BeforeRequest = Callable[[], None]
 
 
-# Called with the code of the bound that closed the call (None when none did)
-# and the last usage any of its chunks carried. It gives a model turn to answer
-# with in place of the response, or None to keep it.
 type AfterResponse = Callable[[StopCode | None, Usage | None], types.Content | None]
 
 
 def model_retry_options(*, attempts: int = 3, max_delay: float = 2.0) -> types.HttpRetryOptions:
-    """The HTTP retries a Gemini model call makes: up to `attempts` attempts on a
-    transient error (408, 429, 5xx), the first wait one second, no wait longer
-    than `max_delay` seconds."""
     return types.HttpRetryOptions(attempts=attempts, initial_delay=1.0, max_delay=max_delay)
 
 
 @dataclass
 class _Relay:
-    """One sent attempt's streamed chunks: those held, whether any was passed
-    on, and how the call ended (step 3 of the module docstring).
+    """One sent attempt's streamed chunks.
 
-    `passes_text` says whether the stream passes answer text on as it arrives
-    or holds every chunk to the call's end.
+    Pydantic AI runs a tool from the chunk that has the call, so chunks are kept back from the first
+    function call to the call's end: a call the budget cuts runs no tool. A stream with
+    `passes_text` also keeps chunks back until the first answer text, so the thought summaries a
+    call opens with stay ahead of it; any other stream keeps back every chunk.
     """
 
     passes_text: bool
@@ -186,7 +99,6 @@ class _Relay:
     def take(self, chunk: Chunk) -> list[Chunk]:
         """The chunks to pass on now that `chunk` arrived, in order."""
         if chunk.usage_metadata is not None:
-            # The last usage any chunk carried.
             self.usage = chunk.usage_metadata
         if chunk.candidates and (reason := chunk.candidates[0].finish_reason) is not None:
             self.finish_reason = reason.value
@@ -201,21 +113,16 @@ class _Relay:
 
     @property
     def closed_by(self) -> StopCode | None:
-        """The bound that closed the call, if one did."""
         return self.closing.code if self.closing is not None else None
 
     @property
     def malformed(self) -> bool:
-        """Whether Gemini ended the call, no bound having closed it, on a function
-        call it could not parse."""
         return (
             self.closing is None
             and self.finish_reason == types.FinishReason.MALFORMED_FUNCTION_CALL.value
         )
 
     def closing_turn(self) -> types.Content:
-        """The closing sentence as the model's turn: a paragraph of its own after
-        text already passed on, else the sentence alone."""
         assert self.closing is not None
         text = self.closing.shown if self.passed else self.closing.sentence
         return types.Content(role="model", parts=[types.Part(text=text)])
@@ -225,13 +132,13 @@ class _Relay:
 class GeminiStream:
     """The streamed call `GoogleModel` makes, with its hooks and budget.
 
-    `role` is the agent the stream serves, which each attempt that reported
-    usage names to the turn (`harness.pipeline.surface.context.note_model_usage`).
-    `passes_text` passes answer text on as it arrives; left false, every chunk
-    is held to the call's end (step 3 of the module docstring).
+    A call that ends on `MALFORMED_FUNCTION_CALL` with no chunk passed on is sent once more, as a
+    call the budget counts again. Once answer text was passed on it ends as Gemini ended it, since
+    what the user read cannot be taken back.
 
     Raises:
-        ValueError: A stream that passes text on was given `after_response`.
+        ValueError: A stream that passes text on was given `after_response`, which could not
+            replace that text.
     """
 
     client: Client
@@ -283,8 +190,6 @@ class GeminiStream:
                         for chunk in relay.take(item):
                             yield chunk
             except FirstChunkLate:
-                # No chunk arrived, so this attempt reported no usage. The
-                # fallback call records its own usage on the span.
                 if span.is_recording():
                     assert self.budget is not None
                     span.set_attribute(_FALLBACK_WAITED, self.budget.fallback_waited_s)
@@ -294,18 +199,13 @@ class GeminiStream:
             except (Exception, asyncio.CancelledError, GeneratorExit) as exc:
                 if span.is_recording() and not isinstance(exc, GeneratorExit):
                     span.set_attribute(_ERROR, type(exc).__name__)
-                # The model billed what its chunks reported before the cut, a
-                # Stop, a lost lease, the caller closing the stream at a chunk
-                # or a failure mid-stream. An attempt cut before any chunk
-                # reported none.
                 note_model_usage(relay.usage, model=model, role=self.role)
                 record_usage(span, added_usage(spent, relay.usage))
                 raise
             unsent = relay.closing is not None and not relay.closing.sent and not sent_any
             if span.is_recording():
                 if unsent:
-                    # Nothing went to the model on any attempt, so the span is no
-                    # generation.
+                    # Nothing went to the model on any attempt, so the span is no generation.
                     span.set_attribute(_OBSERVATION_TYPE, "span")
                 else:
                     span.set_attribute(_FINISH_REASON, relay.finish_reason or "none")
@@ -346,8 +246,6 @@ class GeminiStream:
     def _bounded(
         self, *, model: str, contents: Any, config: types.GenerateContentConfig
     ) -> AsyncGenerator[Chunk | Closing]:
-        """One call under the budget."""
-
         async def request() -> AsyncGenerator[Chunk]:
             stream = await self.client.aio.models.generate_content_stream(
                 model=model, contents=contents, config=config
@@ -360,55 +258,34 @@ class GeminiStream:
 
 
 class StreamResumedError(ConnectionError):
-    """A call's stream dropped and google-genai resumed it from a continuation
-    token that does not cover all the output it had delivered, so Pydantic AI
-    refused the repeat (`resumed_over_output`). It is a dropped connection,
-    which a later attempt may not meet, and is raised from Pydantic AI's
-    error."""
+    """google-genai resumed a dropped stream and repeated output. Another try may not."""
 
 
 def resumed_over_output(exc: BaseException) -> bool:
-    """Whether `exc` is the error Pydantic AI's Gemini stream parser
-    (`pydantic_ai.models.google.GeminiStreamedResponse`) raises when
-    google-genai resumed a dropped stream over output no continuation token
-    covers.
+    """Whether `exc` is the error Pydantic AI's Gemini stream parser raises when google-genai
+    resumed a dropped stream over output no continuation token covers.
 
-    The parser raises that error as a plain `ModelAPIError` from no other
-    exception. Each other plain `ModelAPIError` on the streaming path is
-    raised from the error it maps: a google-genai `APIError` with a status
-    below 400 (`_map_api_error`), or a body the SDK could not decode
-    (`pydantic_ai.models._decode_errors.map_decode_errors`). Its subclasses
-    carry a status or a category of their own. The message is not read.
+    The parser raises it as a plain `ModelAPIError` from no other exception. Every other plain
+    `ModelAPIError` on the streaming path is raised from the error it maps, and the subclasses have
+    a status or a category. The message is not read.
     """
     return type(exc) is ModelAPIError and exc.__cause__ is None
 
 
 def client_call_id() -> str:
-    """A new id for a function call the model sent without one:
-    `CLIENT_CALL_ID_PREFIX` and a random UUID."""
     return f"{CLIENT_CALL_ID_PREFIX}{uuid.uuid4()}"
 
 
 async def _as_sent(chunks: AsyncGenerator[Chunk], *, model: str) -> AsyncGenerator[Chunk]:
-    """`chunks`, each stamped with `model`, the model the request was sent to,
-    and each function call that arrived without an id given one
-    (`client_call_id`), closed when this stream is.
+    """`chunks`, each stamped with the `model` the request was sent to, and each function call
+    without an id given one.
 
-    Pydantic AI names a response's model after its first chunk's
-    `model_version`, and `GeminiModel` replays a response's thought signatures
-    only to the model of that name, so the name is the one sent, whatever
-    version Gemini reported. A turn put in the model's place carries it too.
+    Pydantic AI names a response's model after its first chunk's `model_version`, and `GeminiModel`
+    replays thought signatures only to the model of that name, so the name is the one sent, whatever
+    version Gemini reported. Pydantic AI would invent an id of another form.
 
-    The call is stored under that id, given before its tool runs. Pydantic AI
-    would invent an id of its own form, so this runs on every chunk the model
-    hands Pydantic AI, a turn put in the model's place and a closing turn
-    included. A chunk carries each call whole in one part, and Pydantic AI
-    reads each function call part as one call, so one part gets one id.
-
-    Pydantic AI closes this stream when its caller stops reading. Closing
-    `chunks` with it lets `GeminiStream._respond` note a cut attempt's usage
-    in the turn's context, where garbage collection would close it later in
-    another.
+    Closing `chunks` with this stream lets a cut attempt's usage be noted in the turn's context;
+    garbage collection would close it later in another.
     """
     async with aclosing(chunks):
         async for chunk in chunks:
@@ -423,7 +300,6 @@ async def _as_sent(chunks: AsyncGenerator[Chunk], *, model: str) -> AsyncGenerat
 
 
 def _id_less_calls(chunk: Chunk) -> list[types.FunctionCall]:
-    """The function calls of `chunk`'s first candidate that carry no id."""
     return [
         part.function_call
         for part in chunk_parts(chunk)
@@ -432,7 +308,6 @@ def _id_less_calls(chunk: Chunk) -> list[types.FunctionCall]:
 
 
 def added_usage(spent: Usage | None, usage: Usage | None) -> Usage | None:
-    """The token counts `record_usage` reads, summed over `spent` and `usage`."""
     if spent is None or usage is None:
         return spent or usage
     counts = (
@@ -452,12 +327,9 @@ def added_usage(spent: Usage | None, usage: Usage | None) -> Usage | None:
 
 
 def surface_attributes(config: types.GenerateContentConfig) -> dict[str, str]:
-    """The surface attributes of a call sent `config`, in canonical form. They
-    hold the hash of its system instruction and of its declarations, each as the
-    SDK's JSON less unset fields, in the order sent, and the history arm of the
-    Studio turn that sent it (`harness.pipeline.surface.context.current_history`),
-    with how that arm was chosen as `studio.history.mode`. A call outside a Studio turn
-    carries no history, and names the `digest` arm and no mode."""
+    """The hashes of a call's instruction and declarations, as sent in canonical form, and its
+    history arm.
+    """
     declarations = [
         json.loads(declaration.model_dump_json(exclude_none=True))
         for tool in config.tools or []
@@ -477,18 +349,12 @@ def surface_attributes(config: types.GenerateContentConfig) -> dict[str, str]:
 
 
 def record_usage(span: trace.Span, usage: Usage | None) -> None:
-    """Put `usage`, summed over a call's attempts (`added_usage`), on `span` as
-    Langfuse reads it from a GenAI span.
+    """Put `usage`, summed over a call's attempts, on `span` as Langfuse reads it.
 
-    A call's usage is its input (prompt and tool-use tokens), output (candidate
-    and thought tokens), cached and thought tokens, each only when Gemini
-    reported it, and nothing when it reported neither input nor output.
-    Langfuse takes the cached tokens out of the input and the thought tokens
-    out of the output. Pydantic AI records the thought tokens only as a
-    `gen_ai.usage.details.*` attribute, and Langfuse adds each of those to the
-    call's total, so the thought tokens go on under `_REASONING_TOKENS` and the
-    usage Langfuse derives goes on as its usage details, which it reads ahead
-    of the rest.
+    Nothing goes on when Gemini reported neither input nor output. Pydantic AI records the thought
+    tokens only as a `gen_ai.usage.details.*` attribute, and Langfuse adds each of those to the
+    call's total, so the usage Langfuse would derive is set outright as its usage details, which it
+    reads ahead of the rest.
     """
     if not span.is_recording():
         return
@@ -503,9 +369,7 @@ def record_usage(span: trace.Span, usage: Usage | None) -> None:
 def record_response(
     span: trace.Span, response: types.GenerateContentResponse, *, model_name: str
 ) -> None:
-    """Put on `span` the response model, finish reason and token usage of
-    `response`, a call made outside `GoogleModel`, under the names Pydantic AI and
-    this module give them on the orchestrator's and the planner's model calls."""
+    """Put the model, finish reason and usage of a call made outside `GoogleModel` on `span`."""
     if not span.is_recording():
         return
     span.set_attribute("gen_ai.response.model", response.model_version or model_name)
@@ -529,8 +393,6 @@ def record_response(
 
 
 def _usage_details(usage: Usage | None) -> dict[str, int] | None:
-    """The usage details Langfuse derives from `usage` (`record_usage`), or
-    `None` when Gemini reported neither input nor output."""
     if usage is None:
         return None
     prompt, tool = usage.prompt_token_count, usage.tool_use_prompt_token_count
@@ -551,23 +413,13 @@ def _usage_details(usage: Usage | None) -> dict[str, int] | None:
 
 
 def _without_client_call_ids(contents: Any) -> list[Any]:
-    """`contents`, as `GoogleModel` built them, with each content that holds
-    a function call or function response id starting with
-    `CLIENT_CALL_ID_PREFIX` replaced by a copy less those ids. The other
-    contents are passed on as they are, uncopied.
-
-    A call the model sent without an id carries one (`_as_sent`),
-    and a later request of the run replays it. The model sent no id, so it is
-    sent none.
-    """
+    """`contents` less the ids the harness made, since the model sent none."""
     return [
         _stripped(content) if _holds_client_call_id(content) else content for content in contents
     ]
 
 
 def _field(value: Any, name: str) -> Any:
-    """`value`'s field `name`, whether `value` is a google-genai model or the
-    dict form `GoogleModel` builds."""
     return value.get(name) if isinstance(value, dict) else getattr(value, name, None)
 
 
@@ -584,7 +436,6 @@ def _holds_client_call_id(content: Any) -> bool:
 
 
 def _stripped(content: Any) -> types.Content:
-    """A copy of `content` less its client call ids."""
     stripped = types.Content.model_validate(content).model_copy(deep=True)
     for part in stripped.parts or ():
         if (call := part.function_call) and (call.id or "").startswith(CLIENT_CALL_ID_PREFIX):
@@ -597,42 +448,21 @@ def _stripped(content: Any) -> types.Content:
 
 
 class UnexpectedRequestFormError(ValueError):
-    """A request config `GoogleModel` built is not in a form
-    `in_canonical_form` rewrites.
-
-    Gemini's behaviour follows a request's bytes, so a form the rewrite does
-    not know is refused.
+    """A request config `GoogleModel` built is not in a form `in_canonical_form` rewrites. Gemini's
+    behaviour follows a request's bytes, so an unknown form is refused.
     """
 
 
 def in_canonical_form(config: Any) -> types.GenerateContentConfig:
-    """`config`, as `GoogleModel` built it, put in the one form every request
-    takes.
+    """`config`, as `GoogleModel` built it, put in the one form every request takes.
 
-    Gemini's behaviour follows the request's bytes as well as its meaning. A
-    parameterless tool declared with an empty object schema, where this form
-    declares none, made Gemini reason for some 12,000 tokens on one call in six
-    of a live task's entries, and never without it.
+    Gemini's behaviour follows the request's bytes as well as its meaning: a parameterless tool
+    declared with an empty object schema, where this form declares none, made Gemini reason for
+    thousands of tokens on some calls. What is Gemini's default is therefore left out, and all
+    declarations go in one `Tool`, in order. The HTTP retries and `automatic_continuation` are set
+    here.
 
-    Each field Pydantic AI sends is rewritten, and a value of any other shape
-    raises `UnexpectedRequestFormError`:
-
-    - the system instruction, one user `Content` of one text part, becomes
-      that text. Pydantic AI's notes on lookalike frames go in the contents
-      (`harness.agents.models.gemini_agent.GeminiModel`);
-    - one `Tool` per function declaration becomes one `Tool` of them all, in
-      order;
-    - a declaration whose parameters schema is the empty object
-      (`NO_PARAMETERS`) loses it;
-    - a tool config of nothing but the `AUTO` function calling mode is
-      dropped, as `AUTO` is Gemini's default with tools;
-    - `response_modalities` of `TEXT` alone is dropped, as text is the
-      default;
-    - the orchestrator's HTTP retries (`model_retry_options`) and
-      `automatic_continuation` are set.
-
-    Pydantic AI's own HTTP headers stay, as does the placeholder signature it
-    gives an unsigned replayed call in the contents.
+    A value of any other shape raises `UnexpectedRequestFormError`.
     """
     built = types.GenerateContentConfig.model_validate(config or {})
     _require_only_auto(built.tool_config)
@@ -653,7 +483,6 @@ def in_canonical_form(config: Any) -> types.GenerateContentConfig:
 
 
 def _instruction_as_text(instruction: Any) -> str | None:
-    """The text of `instruction`, one `Content` of one text part."""
     if isinstance(instruction, types.Content) and instruction.parts and len(instruction.parts) == 1:
         part = instruction.parts[0]
         if part.model_dump(exclude_none=True).keys() == {"text"}:
@@ -664,9 +493,6 @@ def _instruction_as_text(instruction: Any) -> str | None:
 
 
 def _as_one_tool(tools: list[Any] | None) -> list[types.Tool]:
-    """`tools` as one `Tool` holding every function declaration in order, each
-    less an empty parameters schema. Every tool must hold function
-    declarations alone."""
     if not tools or not all(
         isinstance(tool, types.Tool)
         and tool.model_dump(exclude_none=True).keys() == {"function_declarations"}
@@ -695,8 +521,7 @@ def _without_empty_parameters(
 
 
 def _require_only_auto(tool_config: types.ToolConfig | None) -> None:
-    """Check that `tool_config` sets nothing but the `AUTO` function calling
-    mode, which is Gemini's default with tools, so none need be sent."""
+    """Check that `tool_config` sets only the default `AUTO` mode, so it can be dropped."""
     if tool_config is None or tool_config.model_dump(mode="json", exclude_none=True) != {
         "function_calling_config": {"mode": "AUTO"}
     }:
@@ -706,8 +531,7 @@ def _require_only_auto(tool_config: types.ToolConfig | None) -> None:
 
 
 def _require_only_text(modalities: list[str] | None) -> None:
-    """Check that `modalities` is `TEXT` alone, which is the default, so none
-    need be sent."""
+    """Check that `modalities` is `TEXT` alone, the default, so it can be dropped."""
     if modalities != [types.Modality.TEXT]:
         raise UnexpectedRequestFormError(
             f"the response modalities are not TEXT alone: {modalities!r}"
@@ -715,7 +539,6 @@ def _require_only_text(modalities: list[str] | None) -> None:
 
 
 def _chunk(content: types.Content, *, usage: Usage | None) -> Chunk:
-    """A model turn as the one streamed chunk google-genai would deliver for it."""
     return types.GenerateContentResponse(
         candidates=[types.Candidate(content=content, finish_reason=types.FinishReason.STOP)],
         usage_metadata=usage,
@@ -723,17 +546,11 @@ def _chunk(content: types.Content, *, usage: Usage | None) -> Chunk:
 
 
 def wrapped_client(client: Client, stream: GeminiStream) -> Client:
-    """`client` with `stream` answering `aio.models.generate_content_stream`.
-
-    The wrapper reads as a `Client` everywhere `GoogleModel` reads one, and
-    leaves `client` unchanged.
-    """
+    """`client`, left unchanged, with its streamed call answered by `stream`."""
     return cast(Client, _Client(client, stream))
 
 
 class _Models:
-    """`client.aio.models` with `generate_content_stream` answered by `stream`."""
-
     def __init__(self, models: Any, stream: GeminiStream) -> None:
         self._models = models
         self.generate_content_stream = stream
@@ -746,8 +563,6 @@ class _Models:
 
 
 class _AsyncClient:
-    """`client.aio` with `_Models` in place of its models."""
-
     def __init__(self, aio: Any, stream: GeminiStream) -> None:
         self._aio = aio
         self.models = _Models(aio.models, stream)
@@ -757,9 +572,6 @@ class _AsyncClient:
 
 
 class _Client:
-    """`client` with `_AsyncClient` in place of its `aio`, read by `GoogleModel`
-    as the client itself."""
-
     def __init__(self, client: Client, stream: GeminiStream) -> None:
         self._client = client
         self.aio = _AsyncClient(client.aio, stream)

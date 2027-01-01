@@ -1,88 +1,13 @@
 """`TurnStore`: each turn's cursor, spec blocks, answers and transcript in Postgres.
 
-A turn is one `turn_cursors` row (defined in
-`harness/db/migrations/0003_turns.sql`): the node it stands at and that
-node's input, its status, its open pause or the answered pause its node
-owes `resume`, the inputs fixed when it opened, the turn-scoped state its
-nodes share, the error that closed it, and the lease segment whose write
-it last took (`written_by`). Its spec blocks are
-`turn_specs` rows, its accepted answers `turn_answers` rows and its
-transcript `agent_records` rows. A conversation has at most one open
-(running or paused) turn, which the database enforces.
+Every write first locks the conversation's row under the writer's lease segment, then
+compare-and-swaps the cursor on its `version`. That lock must be the one the cursor write's trigger
+takes for `last_write_xid`, so that two writes queue there and neither has a cursor row the other
+waits for.
 
-Every write is one transaction that does two things:
-
-- Fences on the conversation's lease: it reads the `conversations` row
-  `FOR NO KEY UPDATE` where `lease_segment_id` is the writer's segment, and
-  raises `SegmentLost` when it is not. A takeover's claim updates that row, so
-  it waits for an in-flight write to commit, and the dead segment's next write
-  finds the lease gone. The lock is the one the cursor write's trigger takes to
-  set `conversations.last_write_xid`
-  (`0008_conversation_last_write_xid.sql`), taken first, so two writes to one
-  conversation queue at the fence and neither holds a cursor row the other
-  waits for.
-- Compare-and-swaps the cursor on the `version` its caller read, raising
-  `CursorStale` when another writer moved it. A write that matches the
-  version found the row exactly as its `Cursor` describes it.
-
-The turn's spec blocks, the mapping its state holds under `SPECS_KEY`,
-are stored apart from the rest of the state because they make up most of a
-turn's stored bytes and a checkpoint runs at every node boundary. A write
-splits the mapping out of the state it is given, compares each block's
-digest with the digests its `Cursor` holds, and in the same transaction
-upserts the blocks that are new or changed, deletes the spec ids that are
-gone and moves the blocks whose position changed, so a checkpoint writes
-only what changed. Every block is serialised at every write to take its
-digest, so a block changed in place is written like any other, and only a
-changed block is decoded. The rows are updated as well as inserted because
-a block can change after it is first written. A later search reading of a
-held spec id rewrites its block (`harness.plan.state.standing.with_blocks`), and a switch
-that fails or is stopped puts the mapping back as it was before the switch
-(`harness.graph.nodes.switch`). A read
-merges the blocks back into the state under `SPECS_KEY`, in their stored
-order and with their keys in the order the turn built them, and a write
-returns each block decoded from the JSON it stored, or the cursor's own
-decoded block where the digest did not change, so every `Cursor.state`
-holds the state as stored, whether the next node runs live or reruns.
-
-The write that closes a turn drops the state keys a turn holds only while
-it is open (`WAITING_HISTORY_KEY`), so a closed cursor keeps none of
-them and no later write goes back to it.
-
-A close `cancelled` ends the conversation's unfinished runs in its own
-transaction (`harness.turn.run_tables.end_unfinished`), so a cancelled turn
-leaves no run computing. A close reads no Stop. Closing the turn a Stop
-names ends that Stop (`harness.turn.conversation.store.standing.StopState`). A pause write
-records the Stop the turn's `StopScope` answered (`stop_taken_id`).
-
-The lineage of each frame the turn's state names is a `turn_frame_lineage`
-row, kept while the turn is open, when the store is given a `FrameLineage`:
-the graph's reading of which frames a state names, and the process's
-`ProvenanceStore`. The rows commit with the cursor write or not at all, so
-the rows a turn's cursor write commits are the lineage the process held for
-every frame the state names, at that write. Each segment starts by making
-its `SegmentLineage` (`TurnStore.start_segment`): the process's last
-generation then (its restore point) and, as the segment goes on, the
-generations it reads back and writes. The restore fills it by reading the
-rows of every frame the state names, putting each over what the process
-holds, in the state's frame order, and dropping a named frame with no row
-(`TurnStore.restore_frame_lineage`), and the segment passes it to each of
-its writes. An `advance` or `pause` writes each named frame
-whose lineage the process holds at a generation (`ProvenanceStore.held`)
-produced or restored after that point and not written in the segment
-since, so an entry from before it that no read confirmed never reaches the
-rows, and a failed read leaves them as they are. Each row is checked before
-the transaction opens (JSON that encodes, a count Postgres `integer`
-holds); a lineage that fails the check deletes its frame's row instead,
-logged once per generation, so nothing the database receives can be
-refused for its values, and any refusal fails the cursor write like a
-refusal of the cursor statement. A key holding a NUL or text that is not
-UTF-8 has no row. The closing write deletes the turn's rows. A frame whose
-lineage no process held has no row: a card drawn on it is withheld, as on
-the instance that fetched it once the lineage is evicted.
-
-The lease itself, the Stop request and the frame numbering live on
-`conversations` and are written by `harness.turn.conversation.store.store.StudioStore`.
+Spec blocks are rows apart from the state, since they make up most of a turn's bytes and a write
+runs at every node boundary. Lineage rows are written only from entries produced or restored since
+the segment's restore point, since an older one can be staler than the row.
 """
 
 from __future__ import annotations
@@ -116,31 +41,20 @@ from harness.turn.segment import SegmentLost
 
 logger = logging.getLogger(__name__)
 
-# The state key whose mapping, spec blocks by spec id, the store keeps as
-# `turn_specs` rows, outside the stored state.
+# The state key of the spec blocks, which are stored as rows outside the state.
 SPECS_KEY = "orchestrator:specs"
-# The state key holding the agent's conversation while its run waits on a
-# hand-back (`harness.turn.slots.keys.ORCHESTRATOR_HISTORY_KEY`). A turn closed
-# while it waits, abandoned, stopped or rejected, has no run to resume, so
-# the closing write drops it (`_close_on`).
+# The agent's conversation while its run waits on a hand-back. A closed turn has no run to resume,
+# so the closing write drops it.
 WAITING_HISTORY_KEY = "orchestrator:history"
-# The state keys the write that closes a turn drops.
 _OPEN_TURN_KEYS = (WAITING_HISTORY_KEY,)
-# The longest the one read of a turn's stored frame lineage may take
-# (`TurnStore.restore_frame_lineage`), the bound a card's stored lineage read
-# has (`harness.studio.clients.resolver.LINEAGE_READ_BUDGET_S`). The read is best effort
-# and the segment waits for it before its node runs.
+# The bound of the best-effort read the segment waits for before its node runs.
 _FRAME_LINEAGE_READ_BUDGET_S = 2.0
 
-# A frame store key: `(spec_id, content_version)`.
 type FrameKey = tuple[str, str]
 
 
 class FrameKeys(NamedTuple):
-    """The store keys a turn's state names, in order and each once (`keys`),
-    and what named none because it is not a mapping: the type of the frames
-    value itself (`container`), or each frames entry as `frame_id:type`
-    (`skipped`)."""
+    """`container` and `skipped` describe what named no key because it is not a mapping."""
 
     keys: list[FrameKey]
     skipped: list[str]
@@ -149,35 +63,22 @@ class FrameKeys(NamedTuple):
 
 @dataclass(frozen=True)
 class FrameLineage:
-    """What the store keeps a turn's frame lineage from: `frame_keys`, the
-    store keys of the frames a turn's state names, read the way the graph
-    that wrote the state names them, with the entries it skipped as not
-    mappings (`FrameKeys`), and `source`, the process's frame lineage
-    store."""
+    """`frame_keys` must read the frames a state names as the graph that wrote it does."""
 
     source: ProvenanceStore
     frame_keys: Callable[[Mapping[str, Any]], FrameKeys]
 
 
-# The range of a Postgres `integer`, the `stat_var_count` column.
+# The range of the `stat_var_count` column.
 _INTEGER_RANGE = range(-(2**31), 2**31)
 
 
 @dataclass
 class SegmentLineage:
-    """One segment's frame lineage bookkeeping, which
-    `TurnStore.start_segment` makes and the segment's restore and each of its
-    `advance` and `pause` writes takes: the conversation the source holds
-    the turn's frames under (`scope`), the source's last generation
-    (`ProvenanceStore.last_generation`) at the segment's restore point
-    (`since`), before which no entry is written unless a read confirmed it,
-    and for each key the source's generation (`ProvenanceStore.held`) of the
-    lineage the segment committed (a row, or the delete of one whose lineage
-    failed its check) or read back (`written`). `token` is the segment's
-    identity in the source (`ProvenanceStore.segment_token`), which its kept
-    frames are recorded under (`ProvenanceStore.keep`); tokens carry no
-    order. `reported` is set once the segment has logged its state's
-    malformed frames (`TurnStore._named`), so it logs them once."""
+    """`since` is the source's last generation at the segment's restore point, before which no entry
+    is written unless a read confirmed it. `written` is the generation of each key the segment
+    committed or read back.
+    """
 
     scope: str
     since: int
@@ -188,10 +89,6 @@ class SegmentLineage:
 
 @dataclass
 class _LineageWrite:
-    """What a cursor write commits of the turn's frame lineage: the rows to
-    upsert, the keys whose rows to delete, and the generation each key
-    records as written once the write commits."""
-
     upserts: list[dict[str, Any]] = field(default_factory=list)
     deletes: list[dict[str, Any]] = field(default_factory=list)
     generations: dict[FrameKey, int] = field(default_factory=dict)
@@ -206,19 +103,18 @@ class TurnStatus(StrEnum):
     ABANDONED = "abandoned"
 
 
-# The statuses `finish` closes a turn with. `FAILED` and `ABANDONED` carry an
-# error and the others none, which the table's check constraint enforces.
+# `FAILED` and `ABANDONED` carry an error and the others none, which the table's check constraint
+# enforces.
 CLOSED = frozenset({TurnStatus.DONE, TurnStatus.FAILED, TurnStatus.CANCELLED, TurnStatus.ABANDONED})
 _ERRORED = frozenset({TurnStatus.FAILED, TurnStatus.ABANDONED})
 
 
 class CursorStale(Exception):  # noqa: N818 -- named for the wire 409
-    """The cursor moved since the caller read it, or is not in the status the
-    write needs."""
+    """The cursor moved since the caller read it, or is not in the status the write needs."""
 
 
 class TurnAlreadyOpen(Exception):  # noqa: N818 -- names the state that refuses
-    """`open_turn` found an open turn on the conversation. Close it first."""
+    """The conversation has an open turn, which must be closed first."""
 
 
 class PauseNotOpen(Exception):  # noqa: N818 -- names the state that refuses
@@ -226,20 +122,13 @@ class PauseNotOpen(Exception):  # noqa: N818 -- names the state that refuses
 
 
 class WriteNotEncoded(ValueError):  # noqa: N818 -- names the write's state, as the others do
-    """A write's value JSON cannot hold: a NaN or an infinity
-    (`harness.pipeline.execution.ledger.NonFiniteJsonError`), or a value JSON cannot encode,
-    which is the cause. Values are encoded only while a write builds its
-    parameters, before its transaction commits, so the transaction ends
-    without committing and the write stored nothing."""
+    """JSON cannot encode a value of the write, such as a NaN. Values are encoded before the
+    transaction commits, so the write stored nothing.
+    """
 
 
 def require_open_pause(cursor: Cursor, *, interrupt_id: str, round: int) -> None:
-    """Refuse an answer to `(interrupt_id, round)` unless it is the pause
-    `cursor` has open.
-
-    Raises:
-        PauseNotOpen: the turn has no open pause `(interrupt_id, round)`.
-    """
+    """Raise `PauseNotOpen` unless `(interrupt_id, round)` is the pause `cursor` has open."""
     pause = cursor.pause
     if pause is None or (pause.interrupt_id, pause.round) != (interrupt_id, round):
         raise PauseNotOpen(f"turn {cursor.turn_index} has no open pause {interrupt_id!r}")
@@ -247,9 +136,7 @@ def require_open_pause(cursor: Cursor, *, interrupt_id: str, round: int) -> None
 
 @dataclass(frozen=True)
 class AgentRecord:
-    """One transcript entry. `agent` is the writer: `loop` for the user's
-    message, each pause and its answer; `planner` for the planner's run
-    records. `kind` and `body` are the writer's own."""
+    """One transcript entry. `agent` is its writer, and defines `kind` and `body`."""
 
     agent: Literal["loop", "planner"]
     kind: str
@@ -258,9 +145,7 @@ class AgentRecord:
 
 @dataclass(frozen=True)
 class OpenPause:
-    """A paused turn's question: its `kind`, the wire `interrupt_id` the
-    client answers, its `round` (the turn's pauses so far, this one
-    included), and the `payload` it was put with."""
+    """`round` is the turn's pauses so far, this one included."""
 
     kind: str
     interrupt_id: str
@@ -270,37 +155,22 @@ class OpenPause:
 
 @dataclass(frozen=True)
 class OwedAnswer:
-    """The pause `(interrupt_id, round)` whose accepted answer the node at
-    a running cursor owes its `resume`. The cursor has not moved since
-    `TurnStore.record_answer` accepted it. `TurnStore.answer` reads the
-    answer."""
-
     interrupt_id: str
     round: int
 
 
 @dataclass(frozen=True)
 class AcceptedAnswer:
-    """An answer the turn accepted (`TurnStore.answered`): the `round` of
-    the pause it answered, and `request`, the answer as the client sent it
-    (`None` when the writer recorded none)."""
-
     round: int
     request: dict[str, Any] | None
 
 
 @dataclass(frozen=True)
 class Cursor:
-    """One turn as last read or written. `id` keys the turn's answers and
-    records; `conversation` is the `conversations` row's id; `record_count`
-    is the number of transcript entries stored. `state` holds the turn's
-    spec blocks under `SPECS_KEY`, as stored; `spec_digests` is the digest
-    of each stored block, by spec id in stored order, and `spec_blocks` the
-    stored blocks as decoded, in a mapping of their own, so a change to the
-    state's mapping leaves them as stored. `owed` is set on a running turn
-    whose node owes an accepted answer to its `resume`, and `None`
-    otherwise. `written_by` is the lease segment whose write the cursor
-    last took, `None` on a row no write set it on."""
+    """One turn as last read or written. `spec_blocks` is a separate mapping of the state's spec
+    blocks, so that a change to the state leaves it as stored. `owed` is set when the node owes
+    an accepted answer to its `resume`.
+    """
 
     id: int
     conversation: int
@@ -322,11 +192,6 @@ class Cursor:
 
 
 def _encode(value: Any) -> str:
-    """`value` as JSON text for a json parameter.
-
-    Raises:
-        WriteNotEncoded: JSON cannot hold `value`.
-    """
     try:
         return to_json_param(value)
     except (ValueError, TypeError) as exc:
@@ -334,11 +199,6 @@ def _encode(value: Any) -> str:
 
 
 def _json(value: Any) -> str | None:
-    """`value` as a json parameter: JSON text, or SQL NULL for `None`.
-
-    Raises:
-        WriteNotEncoded: JSON cannot hold `value`.
-    """
     return None if value is None else _encode(value)
 
 
@@ -354,9 +214,6 @@ type Specs = Mapping[str, Mapping[str, Any]]
 
 @dataclass(frozen=True)
 class _StoredSpecs:
-    """The spec blocks a write stored or a read found: each block, by spec
-    id in stored order, and its digest."""
-
     blocks: dict[str, dict[str, Any]]
     digests: dict[str, str]
 
@@ -365,7 +222,6 @@ _NO_SPECS = _StoredSpecs(blocks={}, digests={})
 
 
 def _split(state: Mapping[str, Any]) -> tuple[dict[str, Any], Specs]:
-    """`state` without `SPECS_KEY`, and the spec blocks it holds there."""
     rest = {key: value for key, value in state.items() if key != SPECS_KEY}
     return rest, state.get(SPECS_KEY) or {}
 
@@ -453,20 +309,13 @@ _MOVE_SPEC = text("UPDATE turn_specs SET seq = :seq WHERE turn = :turn AND spec_
 
 
 def _spec_digest(body: str) -> str:
-    """The SHA-256 of a spec block's JSON text."""
     return hashlib.sha256(body.encode()).hexdigest()
 
 
 async def _write_specs(conn: AsyncConnection, cursor: Cursor, specs: Specs) -> _StoredSpecs:
-    """Make the turn's stored spec blocks equal `specs`, in its order.
-
-    Each row's `seq` is its block's position in `specs`, so stored order is
-    the order the turn's state held the blocks in. A block is written when
-    its JSON's digest differs from the stored one. A block whose position
-    changed but whose content did not has only its `seq` rewritten, and the
-    spec ids `specs` lacks are deleted. Returns the blocks in the form a
-    read of the rows gives: a written block decoded from its JSON, and an
-    unchanged one as `cursor` holds it decoded.
+    """Make the stored spec blocks equal `specs`, in its order, writing only what changed. Returns
+    them as a read of the rows gives them, so that the next node sees the same state live and on
+    a rerun.
     """
     stored_at = {spec_id: position for position, spec_id in enumerate(cursor.spec_digests)}
     blocks: dict[str, dict[str, Any]] = {}
@@ -477,7 +326,7 @@ async def _write_specs(conn: AsyncConnection, cursor: Cursor, specs: Specs) -> _
         body = _encode(block)
         digests[spec_id] = digest = _spec_digest(body)
         if cursor.spec_digests.get(spec_id) == digest:
-            # `spec_blocks` holds a block for every digest the cursor holds.
+            # `spec_blocks` has a block for every digest of the cursor.
             blocks[spec_id] = cursor.spec_blocks[spec_id]
             if stored_at[spec_id] != position:
                 moved.append({"turn": cursor.id, "spec_id": spec_id, "seq": position})
@@ -521,8 +370,7 @@ _DELETE_FRAME_LINEAGE_KEY = text(
 
 
 def _text_key(key: FrameKey) -> bool:
-    """Whether both parts of `key` are text Postgres can hold: UTF-8, with no
-    NUL character."""
+    """Whether Postgres can store both parts: UTF-8, with no NUL character."""
     try:
         for part in key:
             part.encode("utf-8")
@@ -532,9 +380,6 @@ def _text_key(key: FrameKey) -> bool:
 
 
 async def _write_lineage(conn: AsyncConnection, write: _LineageWrite) -> None:
-    """Commit `write` (`TurnStore._lineage_rows`) in the cursor write's
-    transaction: the deletes, then the upserts in one statement. An error
-    from either fails the write as an error of the cursor statement does."""
     if write.deletes:
         await conn.execute(_DELETE_FRAME_LINEAGE_KEY, write.deletes)
     if write.upserts:
@@ -553,7 +398,6 @@ _SELECT_FRAME_LINEAGE = text(
 
 
 async def _read_cursor(conn: AsyncConnection, where: str, params: dict[str, Any]) -> Cursor | None:
-    """The one turn matching `where` (over `turn_cursors t`), or `None`."""
     row = (
         await conn.execute(
             text(
@@ -591,9 +435,9 @@ async def _records(conn: AsyncConnection, turn: int) -> list[AgentRecord]:
 
 
 async def _fence(conn: AsyncConnection, conversation: int, segment_id: str) -> str:
-    """Refuse unless `segment_id` holds the conversation's lease, and return
-    the id of the transaction `conn` runs, for a read back of its COMMIT
-    (`TurnStore._read_back`)."""
+    """Raise `SegmentLost` unless `segment_id` has the lease. Returns the transaction's id, for a
+    read back of its COMMIT.
+    """
     held = (
         await conn.execute(_FENCE, {"conversation": conversation, "segment_id": segment_id})
     ).first()
@@ -613,11 +457,9 @@ async def _swap(
     state: Mapping[str, Any] | None,
     records: Sequence[AgentRecord],
 ) -> Cursor:
-    """Apply `sets`, bump the version and record `segment_id` as the
-    writer where the row holds the version `cursor` read and one of
-    `statuses`, and append `records`. When `state`
-    is given, store it with its spec blocks as rows (`_write_specs`).
-    Otherwise keep the stored blocks `cursor` holds."""
+    """Apply `sets` where the row has the version `cursor` read and one of `statuses`. With no
+    `state`, the stored state and blocks stay.
+    """
     if state is not None:
         rest, specs = _split(state)
         sets += ", state = CAST(:state AS json)"
@@ -650,31 +492,24 @@ async def _swap(
     return _cursor(row, cursor.record_count + len(records), stored)
 
 
-# Waits for a write in flight to the turn's cursor row (`settled_turn`).
+# Waits for a write in flight to the turn's cursor row.
 _SETTLE = text("SELECT 1 FROM turn_cursors WHERE id = :id FOR SHARE")
 
-# The longest `settled_turn` waits for the turn's row lock, and the longest
-# each of its statements runs. A write whose connection dropped before its
-# COMMIT reached the server can hold the lock until the server notices.
+# A write whose connection dropped before its COMMIT can keep the row lock until the server notices,
+# so `settled_turn` waits no longer than this.
 SETTLE_TIMEOUT_S = 2.0
 
-# The longest a pause whose COMMIT raised reads its transaction's status
-# (`TurnStore.pause`), counted from when the driver let go of the COMMIT's
-# connection. A cut waits for it, so it stays well inside the lease margin a
-# lost lease leaves (`harness.turn.conversation.store.store.LEASE_MARGIN_S`, 10 s).
+# A cut waits for this read of a pause's transaction status, so it stays well inside
+# `LEASE_MARGIN_S`.
 PAUSE_READ_BACK_LIMIT_S = 2.0
 
 
 class TurnStore:
-    """The turn cursor API over `engine` (module docstring). Every write
-    takes the writer's `segment_id`, the conversation lease it holds, and the
-    `Cursor` it last read or wrote, and returns the cursor as written.
-    `clock` is the `time.time`-shaped clock the runs a close `cancelled`
-    ends are stamped with. With `lineage`, the store keeps the lineage of
-    each frame an open turn names with the turn, and puts it back for a
-    segment that takes the turn over (module docstring), reading it over
-    `lineage_engine` (`harness.db.engine.DatabaseHandle.lineage_engine`,
-    `engine` when none is given). Without it no lineage is kept."""
+    """The turn cursor API. Every write takes the writer's `segment_id` and the `Cursor` it last
+    read or wrote, and returns the cursor as written. It raises `SegmentLost` when the segment is
+    not the conversation's lease, `CursorStale` when the cursor moved or is in another status,
+    and `WriteNotEncoded`.
+    """
 
     def __init__(
         self,
@@ -688,24 +523,14 @@ class TurnStore:
         self._lineage_engine = lineage_engine or engine
         self._clock = clock
         self._lineage = lineage
-        # Reads past their budget, cancelled and held until they finish
-        # their cleanup (`harness.db.best_effort.bounded_read`).
         self._abandoned_reads: set[asyncio.Task[Any]] = set()
 
     def _lineage_rows(
         self, cursor: Cursor, state: Mapping[str, Any], segment: SegmentLineage | None
     ) -> _LineageWrite:
-        """What a write of `state` from `cursor` commits of the turn's frame
-        lineage: for each store key `state` names whose lineage the process
-        holds in the segment's conversation at a generation produced or
-        restored after its restore point (`SegmentLineage.since`) and not
-        written in the segment since (`SegmentLineage.written`), its row with its members as
-        JSON text, or, when the lineage fails the check (JSON cannot hold it,
-        or its count is past Postgres `integer`), a delete of its row,
-        logged. A key whose text is not UTF-8 (a lone surrogate) can have no
-        row and is only logged. The source keeps every named key past its
-        per-conversation bound (`ProvenanceStore.keep`). Nothing without
-        `lineage` or `segment`."""
+        """The lineage rows a write of `state` commits. A lineage Postgres would refuse for its
+        values deletes its frame's row, so that it cannot fail the cursor write.
+        """
         write = _LineageWrite()
         if self._lineage is None or segment is None:
             return write
@@ -719,8 +544,8 @@ class TurnStore:
             if held is None:
                 continue
             lineage, count, warnings, generation = held
-            # An entry from before the restore point that no read confirmed
-            # can be older than the turn's row, so it is never written.
+            # An entry from before the restore point that no read confirmed can be older than the
+            # turn's row, so it is never written.
             if generation <= segment.since or segment.written.get(key) == generation:
                 continue
             write.generations[key] = generation
@@ -778,12 +603,8 @@ class TurnStore:
         state: dict[str, Any],
         records: Sequence[AgentRecord] = (),
     ) -> Cursor:
-        """Open turn `turn_index` in a transaction of its own (`open_turn_on`).
-
-        Raises:
-            SegmentLost: `segment_id` does not hold the conversation's lease.
-            TurnAlreadyOpen: the conversation has an open turn. `finish` it
-                (`ABANDONED`) first.
+        """Raises `TurnAlreadyOpen` when the conversation has an open turn, which must be closed
+        first.
         """
         async with self._engine.begin() as conn:
             conversation = (
@@ -812,7 +633,6 @@ class TurnStore:
             )
 
     async def open_cursor(self, principal: str, conversation_id: str) -> Cursor | None:
-        """The conversation's open (running or paused) turn, or `None`."""
         async with self._engine.connect() as conn:
             return await _read_cursor(
                 conn,
@@ -822,17 +642,10 @@ class TurnStore:
             )
 
     async def turn_at(self, conversation: int, turn_index: int) -> Cursor | None:
-        """The turn `turn_index` of the `conversations` row `conversation`,
-        open or closed, or `None` when it has no cursor (`cursor_at`)."""
         async with self._engine.connect() as conn:
             return await cursor_at(conn, conversation, turn_index)
 
     async def turn(self, turn_id: int) -> Cursor:
-        """The turn `turn_id` as stored, open or closed.
-
-        Raises:
-            LookupError: no turn has that id.
-        """
         async with self._engine.connect() as conn:
             cursor = await _read_cursor(conn, "t.id = :id", {"id": turn_id})
         if cursor is None:
@@ -840,22 +653,11 @@ class TurnStore:
         return cursor
 
     async def settled_turn(self, turn_id: int) -> Cursor:
-        """The turn `turn_id` as stored once every write to its cursor that
-        is in flight has committed or rolled back: the read first takes the
-        `turn_cursors` row `FOR SHARE`, which waits for such a write's row
-        lock, then reads the turn in a statement that sees what it committed.
-        The wait for the lock and each statement are bounded at
-        `SETTLE_TIMEOUT_S` (`lock_timeout`, `statement_timeout`). A lock held
-        past it belongs to a stalled or orphaned write, so the read fails and
-        the caller leaves the turn as stored, for the next segment, a Stop or
-        the conversation's next turn to settle. The cost: a write that
-        commits after the bound is not reported by the segment that made
-        it.
+        """The turn as stored once every write in flight to its cursor has settled: the read first
+        takes the row lock, which waits for such a write.
 
-        Raises:
-            LookupError: no turn has that id.
-            sqlalchemy.exc.DBAPIError: the lock or a statement ran past
-                `SETTLE_TIMEOUT_S`, or the database failed the read.
+        It raises `DBAPIError` past `SETTLE_TIMEOUT_S`, since the lock is then a stalled write's.
+        The caller leaves the turn as stored.
         """
         bound = round(SETTLE_TIMEOUT_S * 1000)
         async with self._engine.begin() as conn:
@@ -868,12 +670,8 @@ class TurnStore:
         return cursor
 
     async def load(self, cursor: Cursor) -> tuple[Cursor, list[AgentRecord]]:
-        """The turn's cursor and transcript, read in one snapshot that holds
-        the cursor at `cursor.version`, so a segment runs a node only on the
-        turn as its cursor describes it.
-
-        Raises:
-            CursorStale: a write moved the cursor past `cursor.version`.
+        """The turn's cursor and transcript in one snapshot. Raises `CursorStale` when a write moved
+        the cursor, so that a segment runs a node only on the turn as its cursor describes it.
         """
         async with self._engine.connect() as plain:
             conn = await plain.execution_options(isolation_level="REPEATABLE READ")
@@ -886,12 +684,9 @@ class TurnStore:
                 return current, await _records(conn, cursor.id)
 
     def start_segment(self, *, lineage_scope: str | None) -> SegmentLineage | None:
-        """The `SegmentLineage` of a segment starting now in conversation
-        `lineage_scope`: its restore point is the source's last generation
-        now (`SegmentLineage.since`), and its token is new. Synchronous, so
-        the caller holds the value before any await and ends it however the
-        segment ends (`end_segment`). `None` without `lineage` or
-        `lineage_scope`: the segment writes no lineage."""
+        """Synchronous, so that the caller has the value before any await and passes it to
+        `end_segment` however the segment ends.
+        """
         if self._lineage is None or lineage_scope is None:
             return None
         source = self._lineage.source
@@ -900,31 +695,12 @@ class TurnStore:
         )
 
     async def restore_frame_lineage(self, cursor: Cursor, segment: SegmentLineage | None) -> None:
-        """Bring the `FrameLineage` source's lineage of each frame `cursor`'s
-        state names in `segment`'s conversation into step with the turn's
-        rows, which commit with the cursor, at the start of the segment
-        (`start_segment`).
+        """Put the turn's lineage rows over what the process has. A named frame with no row is
+        dropped, since the turn vouches for no lineage of it.
 
-        From the segment's restore point on, its writes store only entries
-        produced or restored after it. The source keeps every named frame
-        past its per-conversation bound (`ProvenanceStore.keep`) until the
-        segment ends (`end_segment`). One read takes the rows of every named
-        frame. Each row is put over what the source holds
-        (`ProvenanceStore.restore_frame` with `overwrite`), in the state's
-        frame order, and a named frame with no row is dropped from the
-        source, since the turn vouches for no lineage of it. Rows of frames
-        the state no longer names are left unread, and so are frames whose
-        key Postgres text cannot hold. A frames value or entry that is not a
-        mapping names no frame and is logged here, once per segment; the
-        segment's writes skip it without a word.
-
-        Best effort: the read waits at most `_FRAME_LINEAGE_READ_BUDGET_S`,
-        and one that fails or runs past it is logged and restores nothing
-        (`bounded_read`); the source keeps what it held, which the segment's
-        writes then leave unwritten, so the rows stay as they are. Any other
-        fault is logged and the segment goes on. A row that does not decode
-        is logged, and its frame dropped. Nothing without `lineage` or
-        `segment`."""
+        Best effort: a failed read is logged and restores nothing, and the segment's writes then
+        leave those rows as they are.
+        """
         if self._lineage is None or segment is None:
             return
         try:
@@ -936,19 +712,13 @@ class TurnStore:
             )
 
     def end_segment(self, segment: SegmentLineage | None) -> None:
-        """End `segment`: the frames it kept outside the source's
-        per-conversation bound (`ProvenanceStore.release`) count against it
-        again, unless another running segment of the conversation keeps
-        them."""
+        """The frames the segment kept count against the source's bound again."""
         if self._lineage is not None and segment is not None:
             self._lineage.source.release(conversation=segment.scope, token=segment.token)
 
     def _named(
         self, cursor: Cursor, state: Mapping[str, Any], segment: SegmentLineage
     ) -> list[FrameKey]:
-        """The store keys `state` names (`FrameLineage.frame_keys`). What
-        names none because it is not a mapping is logged the first time the
-        segment meets it, at its restore or a write (`SegmentLineage.reported`)."""
         assert self._lineage is not None
         frames = self._lineage.frame_keys(state)
         if not segment.reported and (frames.container is not None or frames.skipped):
@@ -973,7 +743,6 @@ class TurnStore:
         return frames.keys
 
     async def _restore(self, cursor: Cursor, segment: SegmentLineage) -> None:
-        """The read and restore of `restore_frame_lineage`, into `segment`."""
         assert self._lineage is not None
         source, scope = self._lineage.source, segment.scope
         named = self._named(cursor, cursor.state, segment)
@@ -1022,9 +791,6 @@ class TurnStore:
             segment.written[key] = generation
 
     async def _frame_lineage(self, turn: int, keys: Sequence[FrameKey]) -> list[Any]:
-        """The turn's `turn_frame_lineage` rows of `keys`, read over the
-        lineage engine, off the pool the cursor writes and lease renewals
-        use."""
         async with self._lineage_engine.connect() as conn:
             rows = await conn.execute(
                 _SELECT_FRAME_LINEAGE,
@@ -1037,21 +803,16 @@ class TurnStore:
             return list(rows.all())
 
     async def specs(self, cursor: Cursor) -> dict[str, dict[str, Any]]:
-        """The turn's spec blocks by spec id, in the order the turn's state
-        held them at the last write."""
         async with self._engine.connect() as conn:
             return (await _stored_specs(conn, cursor.id)).blocks
 
     async def records(self, cursor: Cursor) -> list[AgentRecord]:
-        """The turn's transcript, in the order it was appended."""
         async with self._engine.connect() as conn:
             return await _records(conn, cursor.id)
 
     async def answer(
         self, cursor: Cursor, *, interrupt_id: str, round: int
     ) -> dict[str, Any] | None:
-        """The answer accepted for the turn's pause `(interrupt_id, round)`,
-        or `None` when none was."""
         async with self._engine.connect() as conn:
             return (
                 await conn.execute(
@@ -1064,9 +825,6 @@ class TurnStore:
             ).scalar_one_or_none()
 
     async def answered(self, cursor: Cursor, *, interrupt_id: str) -> AcceptedAnswer | None:
-        """The answer the turn accepted to its pause `interrupt_id`, or
-        `None` when it accepted none. Each pause has an `interrupt_id` of its
-        own, so it names at most one answer."""
         async with self._engine.connect() as conn:
             row = (
                 await conn.execute(
@@ -1090,16 +848,6 @@ class TurnStore:
         records: Sequence[AgentRecord] = (),
         lineage: SegmentLineage | None,
     ) -> Cursor:
-        """Move the running turn to `node` with `node_input`, writing `state`,
-        its spec blocks included, and appending `records`, with it.
-        `lineage` is the segment's, which `start_segment` made and
-        `restore_frame_lineage` filled; with `None` no lineage is written.
-
-        Raises:
-            SegmentLost: `segment_id` does not hold the conversation's lease.
-            CursorStale: the cursor moved, or the turn is not running.
-            WriteNotEncoded: JSON cannot hold a value of the write.
-        """
         write = self._lineage_rows(cursor, state, lineage)
         async with self._engine.begin() as conn:
             await _fence(conn, cursor.conversation, segment_id)
@@ -1135,35 +883,12 @@ class TurnStore:
         lineage: SegmentLineage | None,
         committed: Callable[[Cursor], None] | None = None,
     ) -> Cursor:
-        """Pause the running turn at `node` on a question of `kind` under the
-        wire id `interrupt_id`, as the turn's next round, writing `state`,
-        its spec blocks included, and appending `records`, with it. The
-        returned cursor's `pause.round` is the round an answer names.
-        `stop_taken_id`, when given, is the Stop the turn's `StopScope`
-        answered, recorded in the same update; a pause without one keeps
-        the Stop recorded before. `lineage` is as `advance` takes it.
+        """Pause the running turn at `node`. `stop_taken_id` is the Stop the turn's `StopScope`
+        answered.
 
-        `committed`, when given, runs with the paused cursor once the write
-        commits, and must not await or raise: the caller writes the pause's
-        `studio.turn` line there (`harness.turn.conversation.store.turn_lines.write_pause_line`).
-        The commit and it run in one task to the end
-        (`harness.db.commit.committing`), so a cut of the caller during the
-        commit cannot land the pause without it. A cut before the commit
-        rolls the write back. A COMMIT that raises is confirmed by its
-        transaction's status (`_read_back`), read for up to
-        `PAUSE_READ_BACK_LIMIT_S` from when the driver let go of the
-        COMMIT's connection: one that committed runs `committed`, and
-        the COMMIT's error is raised all the same, so the caller judges the
-        pause by the turn as stored (`harness.turn.loop`), which another
-        segment may have written over since. A cut of the caller while the
-        COMMIT is awaited is passed into it, so the cut waits for the driver
-        to let go of the cancelled connection, which takes as long as the
-        server takes to answer the cancel, and then for that read.
-
-        Raises:
-            SegmentLost: `segment_id` does not hold the conversation's lease.
-            CursorStale: the cursor moved, or the turn is not running.
-            WriteNotEncoded: JSON cannot hold a value of the write.
+        `committed` runs once the write commits, also when a COMMIT that raised is found committed,
+        and must not await or raise. That COMMIT's error is raised all the same, so the caller
+        judges the pause by the turn as stored.
         """
         write = self._lineage_rows(cursor, state, lineage)
         xacts: list[str] = []
@@ -1222,17 +947,8 @@ class TurnStore:
         request: dict[str, Any] | None = None,
         records: Sequence[AgentRecord] = (),
     ) -> Cursor:
-        """Accept `answer` to the open pause `(interrupt_id, round)` and set
-        the turn running at the node it paused at, appending `records`.
-        `request`, the answer as the client sent it, is stored beside
-        `answer` (`answered`).
-        The returned cursor's `owed` names the pause until the next write
-        moves the cursor.
-
-        Raises:
-            PauseNotOpen: the turn has no open pause `(interrupt_id, round)`.
-            SegmentLost: `segment_id` does not hold the conversation's lease.
-            CursorStale: the cursor moved.
+        """Accept `answer` and set the turn running at the node it paused at. Raises `PauseNotOpen`
+        when the turn does not have that pause open.
         """
         require_open_pause(cursor, interrupt_id=interrupt_id, round=round)
         async with self._engine.begin() as conn:
@@ -1274,17 +990,6 @@ class TurnStore:
         state: dict[str, Any] | None = None,
         records: Sequence[AgentRecord] = (),
     ) -> Cursor:
-        """Close the open turn with `status` in a transaction of its own
-        (`finish_on`), stamping the runs a close `CANCELLED` ends with this
-        store's clock.
-
-        Raises:
-            ValueError: `status` is not a closing status, or `error` is
-                missing for `FAILED` or `ABANDONED` or given for another.
-            SegmentLost: `segment_id` does not hold the conversation's lease.
-            CursorStale: the cursor moved, or the turn is closed.
-            WriteNotEncoded: JSON cannot hold a value of the write.
-        """
         async with self._engine.begin() as conn:
             closed = await finish_on(
                 conn,
@@ -1299,11 +1004,6 @@ class TurnStore:
         return closed
 
     def _read_back(self, xacts: list[str], cursor: Cursor) -> Callable[[], Awaitable[bool]]:
-        """The read back of a pause from `cursor` whose COMMIT raised:
-        whether the write's transaction, the one `xacts` names once the
-        write fenced, committed (`harness.db.commit.transaction_committed`,
-        reading `_xact_status` for up to `PAUSE_READ_BACK_LIMIT_S`)."""
-
         async def read_back() -> bool:
             if not xacts:
                 return False
@@ -1321,7 +1021,6 @@ class TurnStore:
         return read_back
 
     async def _xact_status(self, xact: str) -> str | None:
-        """`xact_status` of transaction `xact`, read in a transaction on this store's engine."""
         return await xact_status(self._engine.begin(), xact)
 
 
@@ -1336,25 +1035,11 @@ async def finish_on(
     state: dict[str, Any] | None = None,
     records: Sequence[AgentRecord] = (),
 ) -> Cursor:
-    """Close the open turn with `status`, one of `CLOSED`, on `conn`, in the
-    caller's transaction, appending `records`, and delete the turn's frame
-    lineage rows in the same transaction. `FAILED` and `ABANDONED`
-    take an `error` and the others none. `state`, its spec blocks included,
-    replaces the stored state when given, and either way the closed state
-    holds no key only an open turn holds (`WAITING_HISTORY_KEY`). A
-    paused turn's pause is dropped, so no answer can reach it. A close
-    `CANCELLED` records failed every
-    unfinished run of the conversation in the same transaction
-    (`end_unfinished`), stamped `now`, so when that fails the turn stays
-    open as stored. A close reads no Stop. `TurnStore.finish` runs it in a
-    transaction of its own; `harness.turn.conversation.store.store.StudioStore.close_segment`
-    runs it in the transaction that saves the conversation's record.
+    """Close the open turn in the caller's transaction. A close `CANCELLED` also records the
+    conversation's unfinished runs failed, so when that fails the turn stays open.
 
-    Raises:
-        ValueError: `status` is not a closing status, or `error` is
-            missing for `FAILED` or `ABANDONED` or given for another.
-        SegmentLost: `segment_id` does not hold the conversation's lease.
-        CursorStale: the cursor moved, or the turn is closed.
+    Raises `ValueError` when `status` closes no turn, or `error` is missing for `FAILED` or
+    `ABANDONED` or given for another.
     """
     _check_close(status, error)
     await _fence(conn, cursor.conversation, segment_id)
@@ -1378,23 +1063,14 @@ async def close_unleased_on(
     now: datetime,
     error: dict[str, Any] | None = None,
 ) -> Cursor:
-    """Close the open turn `cursor` with `status` on `conn` as `finish_on`
-    does, with no lease fence and no writer recorded. The caller holds the
-    conversation's row lock and found no live lease on it:
-    `harness.turn.conversation.store.store.StudioStore.load` closes this way a turn whose
-    record committed while its cursor stayed open.
-
-    Raises:
-        ValueError: as `finish_on`.
-        CursorStale: the cursor moved, or the turn is closed.
+    """`finish_on` with no lease fence. The caller must have the conversation's row locked and have
+    found no live lease on it.
     """
     _check_close(status, error)
     return await _close_on(conn, cursor, segment_id=None, status=status, now=now, error=error)
 
 
 def _check_close(status: TurnStatus, error: dict[str, Any] | None) -> None:
-    """Refuse a close `status` that does not close a turn, or an `error`
-    given where the status takes none or missing where it takes one."""
     if status not in CLOSED:
         raise ValueError(f"{status!r} does not close a turn")
     if (status in _ERRORED) != (error is not None):
@@ -1412,10 +1088,6 @@ async def _close_on(
     state: dict[str, Any] | None = None,
     records: Sequence[AgentRecord] = (),
 ) -> Cursor:
-    """`finish_on`'s close after its fence, recording `segment_id` as the
-    writer (`None` for `close_unleased_on`). The state written, `state` or
-    else the stored state `cursor` holds, drops `_OPEN_TURN_KEYS`. A stored
-    state that holds none of them is left as it is."""
     held = state if state is not None else cursor.state
     if any(key in held for key in _OPEN_TURN_KEYS):
         state = {key: value for key, value in held.items() if key not in _OPEN_TURN_KEYS}
@@ -1447,17 +1119,8 @@ async def open_turn_on(
     state: dict[str, Any],
     records: Sequence[AgentRecord] = (),
 ) -> Cursor:
-    """Open turn `turn_index` of the `conversations` row `conversation` on
-    `conn`, in the caller's transaction, running at `node` with no node
-    input and with `state`, which holds no spec blocks yet, and append
-    `records`. `TurnStore.open_turn` runs it in a transaction of its own;
-    `/turn` (`harness.studio`) runs it in the transaction of the save that
-    begins the turn, after the close of the turn left open (`finish_on`).
-
-    Raises:
-        SegmentLost: `segment_id` does not hold the conversation's lease.
-        TurnAlreadyOpen: the conversation has an open turn. Close it
-            (`ABANDONED`) first.
+    """Open turn `turn_index` in the caller's transaction. Raises `TurnAlreadyOpen` when the
+    conversation has an open turn, which must be closed first.
     """
     await _fence(conn, conversation, segment_id)
     if (await conn.execute(_HAS_OPEN_TURN, {"conversation": conversation})).first():
@@ -1487,9 +1150,6 @@ async def open_turn_on(
 
 
 async def cursor_at(conn: AsyncConnection, conversation: int, turn_index: int) -> Cursor | None:
-    """The turn `turn_index` of the `conversations` row `conversation`, open
-    or closed, read on `conn` in the caller's transaction, or `None` when it
-    has no cursor."""
     return await _read_cursor(
         conn,
         "t.conversation = :conversation AND t.turn_index = :turn_index",

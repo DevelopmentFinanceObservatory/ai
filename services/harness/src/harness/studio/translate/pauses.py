@@ -56,55 +56,32 @@ from harness.wire.frames import (
 logger = logging.getLogger(__name__)
 
 
-# The graph's planner states `resolved_by` as planner_default/user
-# (`harness.plan.model.decisions.ResolvedBy`); the wire vocabulary is default/user.
+# From the graph planner's words to the wire's.
 _RESOLVED_BY_TO_WIRE = {"planner_default": "default", "user": "user"}
 
 
 def pause_frames(
     conversation: ConversationState, pause: Paused, *, surface_recorder: RecordingSurface | None
 ) -> list[Any]:
-    """The frame of `pause`, under the wire interrupt id the turn loop
-    minted for it: the plan card for an `approve` pause, the questions
-    for any other. A pause the conversation already holds, which a
-    stream whose client never read it translated, is sent as that stream
-    sent it (`PendingInterrupt.frames`).
+    """The frame of `pause`: the plan card for an `approve` pause, the questions for any other.
 
-    Every wire model either branch below returns is `extra="forbid"`,
-    so building one is real work that can raise. Both branches write
-    `conversation.pending[wire_id]` only after every model they are
-    about to return has already been built successfully: written any
-    earlier, a raise mid-construction would register an interrupt the
-    client was never shown, an orphan nothing can ever answer (the
-    mirrored rule on delete, at `harness.studio`'s `/interrupt` route,
-    keeps a record from being lost the same way)."""
+    `conversation.pending[wire_id]` must be written only after every model to return has been built:
+    building one can raise, and an interrupt the client was never shown can never be answered.
+    """
     payload = pause.payload
     frame_id = pause.interrupt_id
     shown = conversation.pending.get(frame_id)
     if shown is not None and shown.frames:
-        # A stream whose client never read this pause translated it and
-        # stored what it sent: the replay of the pause
-        # (`harness.studio.routes.segment._replay_pause`) sends the same frames, the
-        # lineage as that stream left it, under fresh `seq`s.
+        # A stream whose client never read this pause already translated it, so the replay sends the
+        # same frames under fresh `seq`s.
         return [frame.model_copy(update={"seq": conversation.next_seq()}) for frame in shown.frames]
     if pause.kind == APPROVE_PAUSE:
         frames: list[Any] = []
         note = payload.get("refusal_note")
         if isinstance(note, str) and note:
-            # `harness.graph.nodes.planning`'s `planner` node sets this in three cases. Its
-            # `"pending_refusal"` route (BUDGET_EXHAUSTED, or
-            # QUESTION_FIXED on an entry with no amendment to hand back
-            # as a new question), a refused amendment that still has a
-            # `PENDING_APPROVAL` plan on record re-offered unmodified,
-            # carries the refusal's sentence: the plan card below says
-            # what is still approvable, and this says why the user is
-            # seeing it again rather than the change they just asked
-            # for. An `"ok"` draft made over a plan the node could not
-            # read says so (`UNREADABLE_PLAN_NOTE`). The first draft
-            # after an approved plan stopped and `plan_done` gave the
-            # plan call back names the step it stopped at and why
-            # (`ORCHESTRATOR_RETRY_NOTE_KEY`). Any other `"ok"` draft
-            # carries no `refusal_note` and gets no message here.
+            # Why the user sees this card: a refused amendment whose plan is offered again
+            # unmodified, a draft made over a plan that could not be read, or one after an approved
+            # plan stopped.
             frames.append(
                 MessageDelta(event="message.delta", seq=conversation.next_seq(), text=note)
             )
@@ -114,33 +91,23 @@ def pause_frames(
         version = int(payload.get("version", 1))
         latest = conversation.latest_plan_version
         restarted_from: str | None = None
-        # A first draft made after an earlier plan card in the turn. That
-        # card is settled, so this one supersedes nothing, its version ids
-        # are its own, and the card says it starts a plan. The turn's
-        # first card has no earlier lineage to part from.
+        # A first draft made after an earlier plan card in the turn. That card is settled, so this
+        # one supersedes nothing and starts its version ids afresh.
         new_plan = bool(payload.get("new_plan")) and latest is not None
         if new_plan:
             conversation.start_plan_lineage()
             latest = None
         elif payload.get("restarted"):
-            # `harness.graph.nodes.planning`'s `planner` node drafted this plan from the
-            # start, over a plan it could not read, so its version
-            # counts from 1 on a line of its own. The ids given out so
-            # far name versions of the plan it replaces: they are
-            # forgotten, and the last card shown is superseded below.
+            # This plan was drafted over one that could not be read, so its version counts from 1.
+            # The ids given out so far name versions of the plan it replaces, so they are forgotten.
             if latest is not None:
                 restarted_from = conversation.plan_version_ids[latest]
             conversation.plan_version_ids.clear()
             conversation.latest_plan_version = latest = None
         if latest is not None and version < latest:
-            # An amendment or a replan raises the version (see plan.py's
-            # `Plan.amend`), and a plan drafted over an unreadable one
-            # arrives `restarted` and is handled above. A lower version
-            # arriving here is a bug elsewhere, not a real re-offer, so
-            # this plan gets a fresh wire id rather than `setdefault`
-            # handing back the stale one already given out for that
-            # version number, and `latest_plan_version` does not move
-            # backwards.
+            # An amendment or a replan raises the version, so a lower one is a bug elsewhere. The
+            # plan gets a fresh wire id, since `setdefault` would give the stale id of that version
+            # number, and `latest_plan_version` does not move backwards.
             logger.error(
                 "studio plan version regressed: version=%s < latest_plan_version=%s",
                 version,
@@ -168,8 +135,7 @@ def pause_frames(
             conversation.latest_plan_version = version
         plan = plan_from_payload(payload)
         unit_offers = card_unit_offers(pause.state, payload.get("revision"))
-        # The planner decisions whose switch the server applies, read by a dry run
-        # of each, whose time the plan card's span carries.
+        # Each switch is tried in a dry run, whose time the plan card's span states.
         started = time.perf_counter()
         switches = offered_slots(pause.state, plan)
         record_span(
@@ -195,14 +161,8 @@ def pause_frames(
             )
             for row in plan_display.card_rows(plan)
         ]
-        # `plan.workflow.steps`' own ids are what
-        # `harness.pipeline.execution.records.current_step_id` sets and each step's
-        # `StepProgress` and `StepSettled` carry (`plan_display.card_rows` reads the same ids
-        # off the same steps to build `steps` above); the fallback covers a plan
-        # whose workflow this payload's `plan_from_payload` parse
-        # somehow left unset. Recorded on the pending interrupt below,
-        # beside the labels `/interrupt` restores on whichever instance
-        # resumes the turn.
+        # These ids must match what `current_step_id` and each step's progress report have. They are
+        # kept on the pending interrupt for whichever instance resumes the turn.
         step_order = (
             [step.id for step in plan.workflow.steps]
             if plan.workflow is not None
@@ -212,8 +172,8 @@ def pause_frames(
         card_steps = steps_.card_steps(plan)
         if surface_recorder is not None:
             surface_recorder.set_step_labels(current_conversation_id.get(), step_labels, card_steps)
-        # A requirement cites only the card's rows: a caveat it cites
-        # reaches the card as a caveat alone.
+        # A requirement cites only the card's rows: a caveat it cites reaches the card as a caveat
+        # alone.
         requirements = [
             PlanRequirement.model_validate(row).model_copy(
                 update={
@@ -268,7 +228,6 @@ def pause_frames(
                     ),
                     "step_ids": decision_steps.get(decision["slot"]),
                     "kind": decision_kind(held, plan, unit_offers),
-                    # A unit row words its choice and alternatives as its options.
                     **choice_members(
                         held,
                         plan,
@@ -308,8 +267,8 @@ def pause_frames(
             if payload.get("moved")
             else None,
             switch_failed=switch_failed(payload),
-            # The parts of the question the plan leaves out come first: approving the card
-            # agrees to go on without them.
+            # The parts of the question the plan leaves out come first: approving the card agrees to
+            # go on without them.
             caveats=[
                 *left_out_sentences(ORCHESTRATOR_LEFT_ASKS_SLOT.read(pause.state)),
                 *caveats(plan),
@@ -330,12 +289,9 @@ def pause_frames(
             frames=tuple(frames),
         )
         return frames
-    # The graph's own `ask` node pauses with a `payload` that carries one
-    # to three `questions`, each with its `candidates`. A lone question
-    # is dismissed with the whole pause. Each of several may be left to
-    # the agent. The planner node's pause on the planner's ask carries
-    # the ask call's arguments as `payload`, one question
-    # (`planner_question`).
+    # The `ask` node pauses with one to three `questions`. A lone question is dismissed with the
+    # whole pause, and each of several may be left to the agent. The planner's ask has its call's
+    # arguments as `payload`, one question.
     asked = payload.get("questions")
     if asked:
         several = len(asked) > 1

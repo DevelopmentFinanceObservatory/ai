@@ -1,15 +1,7 @@
-"""A CRS family frame through compile and execute, for every verb.
+"""A CRS family frame through compile and execute, for every verb, on the real analysis-mcp.
 
-The compiler names role columns by flow axis (`origin`, `destination`), the
-way search resolves a flow dataset's entities. The frame `get_data` registers
-names them by declared property (`financingProvider`, `financingRecipient`),
-carries four `stat_var_*` columns besides, and holds one StatVar per family
-member the source has data for. Each test compiles a real plan over that
-source, holds a real frame in the store analysis-mcp reads, scripts
-`get_data` to report that frame's `role_keys` and `stat_var_count` and each
-coverage dimension's axis, and runs every analysis step on the real
-analysis-mcp server (`FrameSurface`). A verb answer is scripted only where a
-test needs a result no real verb returns.
+The compiler names role columns by flow axis (`origin`), and the frame by declared property
+(`financingProvider`).
 """
 
 from __future__ import annotations
@@ -142,18 +134,15 @@ _SLOT_COLUMNS = (
     "stat_var_crsTypeOfFlow",
 )
 FRAME_ROLE_KEYS = (PROVIDER, RECIPIENT, *_SLOT_COLUMNS)
-# The coverage dimensions apis reports for this frame: each declared role
-# column with its flow axis, then `years` with none.
+# apis reports each declared role column with its flow axis, and `years` with none.
 DIMENSIONS = [
     {"label": PROVIDER, "count": 2, "axis": "origin"},
     {"label": RECIPIENT, "count": 1, "axis": "destination"},
     {"label": "years", "count": 10},
 ]
-# The same dimensions from an apis service that reports no axis.
 DIMENSIONS_WITHOUT_AXES = [{"label": d["label"], "count": d["count"]} for d in DIMENSIONS]
 
-# Three members of one CRS family. `OdaEquity` reports through 2004 only, so
-# a filter from 2005 keeps two of the three.
+# `OdaEquity` reports through 2004 only, so a filter from 2005 keeps two of the three.
 FAMILY = ("OdaGrants", "OdaLoans", "OdaEquity")
 _LAST_YEAR = {"OdaEquity": 2004}
 
@@ -184,12 +173,10 @@ def _source(
 
 
 def _pinning(stat_var: str, spec_id: str) -> dict[str, Any]:
-    """A `/v2` definition pinning `stat_var`, told apart per spec_id."""
     return identity_v2.made(shape={"variable": stat_var}, facets={"provenance": spec_id})
 
 
 def _pinned(source: SelectedSource) -> str:
-    """The StatVar `source`'s identity pins."""
     stat_var = pinned_stat_var(source.identity)
     assert stat_var is not None
     return stat_var
@@ -225,12 +212,9 @@ def _family_frame(
     kinds: bool = False,
     types: bool = False,
 ) -> Frame:
-    """A CRS family frame for each provider and recipient, yearly from 2000 through `last_year`,
-    or through a provider's own year in `last_years`, else its recipient's.
+    """A yearly CRS family frame, whose purpose slot tells the family's members apart.
 
-    Two declared role columns and the four `stat_var_*` slot columns, whose
-    purpose slot tells the family's members apart. With `kinds`, each role's kind
-    column too, every party of kind `party`, as `get_data(place_types=true)` serves it.
+    The last year is from `last_years`, else `last_year`. `kinds` adds each role's kind column.
     """
     kind_columns = [f"{provider_column}_party_kind", f"{RECIPIENT}_party_kind"] if kinds else []
     type_columns = [f"{provider_column}_type", f"{RECIPIENT}_type"] if types else []
@@ -271,8 +255,6 @@ def _stat_vars(frame: Frame) -> int:
 
 
 class FrameSurface(ScriptedSurface):
-    """A `ScriptedSurface` whose unscripted tools run on the real analysis-mcp server."""
-
     def __init__(
         self,
         *,
@@ -298,7 +280,6 @@ class FrameSurface(ScriptedSurface):
 
 @pytest.fixture
 def frame_store(monkeypatch: pytest.MonkeyPatch) -> InMemoryMaterialisationStore:
-    """The store analysis-mcp reads frames from and writes its results to."""
     store = InMemoryMaterialisationStore()
 
     async def _build_store(_settings: object) -> InMemoryMaterialisationStore:
@@ -310,7 +291,6 @@ def frame_store(monkeypatch: pytest.MonkeyPatch) -> InMemoryMaterialisationStore
 
 @pytest.fixture
 def derives(monkeypatch: pytest.MonkeyPatch) -> Iterator[ComputedDerives]:
-    """dfo-apis, which holds each frame of `retrieved` and computes a verb's result."""
     with computed_derives(monkeypatch) as served:
         yield served
 
@@ -321,15 +301,13 @@ async def surface_for(
     derives: ComputedDerives,
     real_schemas: list[ToolSchema],
 ) -> AsyncIterator[Callable[..., FrameSurface]]:
-    """Return a factory for a `FrameSurface` answering `get_data` (and any other
-    tool named) from `responses`."""
     del frame_store, derives
     engines = ParentSurface(servers=(server.mcp,), executor=child_executor)
 
     def _surface(**responses: Sequence[ToolCallResult | Exception]) -> FrameSurface:
         return FrameSurface(schemas=real_schemas, responses=responses, engines=engines)
 
-    # A session held open runs analysis-mcp's lifespan, which installs the store.
+    # A session kept open runs analysis-mcp's lifespan, which installs the store.
     async with Client(server.mcp):
         yield _surface
 
@@ -340,15 +318,8 @@ def retrieved(
     derives: ComputedDerives,
     _stats_by_manifest: dict[tuple[str, str], list[dict[str, Any]]],
 ) -> Retrieved:
-    """Return a factory holding a frame for `source` and giving `get_data`'s result over it.
-
-    The frame is a family frame of one StatVar for each of `providers`, by
-    default the donors `source` names, unless `frame` gives another.
-    `role_keys` and `stat_var_count` are read off the frame the way `get_data`
-    reads them (`data_mcp.frames.parse.observed_shape`), and
-    `dimensions` are what apis reports, each named by its `label`. `role_keys`
-    overrides the reported keys. `statistics` replaces the per-series statistics, one
-    per provider and recipient by default.
+    """Stores a frame for `source` and gives `get_data`'s result over it, read as `observed_shape`
+    does.
     """
 
     async def _retrieved(
@@ -430,7 +401,6 @@ def retrieved(
 
 
 def _scripted_result(*role_keys: str, stat_var_count: int = 1) -> dict[str, Any]:
-    """A scripted verb result, for a shape no real verb returns over the frame it reads."""
     return {
         "spec_id": "spec_" + "5" * 32,
         "content_version": "cv_" + "6" * 32,
@@ -442,13 +412,7 @@ def _scripted_result(*role_keys: str, stat_var_count: int = 1) -> dict[str, Any]
 
 @pytest.fixture
 def plan_for(decision: Callable[..., Decision], real_schemas: list[ToolSchema]) -> PlanFactory:
-    """Return a factory compiling and approving a plan over CRS family sources.
-
-    With `anchors_read`, the newest years `harness.pipeline.execution.entry.read_anchors` read over
-    the compiled workflow, the plan and translation are restated from them as
-    translation restates them (`harness.agents.planner.translate.repairs.restated_to_the_data`) and
-    compiled again before approval.
-    """
+    """With `anchors_read`, the plan is restated from the newest years and compiled again."""
 
     def _plan(
         requirements: Sequence[EvidenceRequirement],
@@ -506,7 +470,6 @@ _GERMANY_ONLY = (GERMANY,)
 
 
 def _strings(value: Any) -> set[str]:
-    """Every string anywhere in `value`, object keys included."""
     if isinstance(value, str):
         return {value}
     if isinstance(value, dict):
@@ -517,7 +480,6 @@ def _strings(value: Any) -> set[str]:
 
 
 def _get_data_answers(plan: Plan, results: dict[str, dict[str, Any]]) -> list[Any]:
-    """`get_data`'s answers in the order the plan's retrievals call it, by spec_id."""
     assert plan.workflow is not None
     return [
         ok(results[str(step.args["spec_id"])])
@@ -543,11 +505,7 @@ def _strict_destination_country_filter_plan(
     *,
     rolling: bool = False,
 ) -> Plan:
-    """Keep country recipients on an open destination axis.
-
-    The compiled filter names ``destination_type``. The retrieved CRS frame
-    declares the same enrichment as ``financingRecipient_type``.
-    """
+    """The compiled filter names `destination_type`, and the frame `financingRecipient_type`."""
     predicates = (
         PlaceLevel(level=PlaceType.COUNTRY, role="country", strict=True),
         *(
@@ -676,7 +634,6 @@ def _growth_plan(plan_for: PlanFactory, decision: Callable[..., Decision]) -> Pl
 
 
 def _rolling_growth_plan(plan_for: PlanFactory, *, newest: int = 2023) -> Plan:
-    """Growth over the last five years, planned against `newest`."""
     window: dict[str, Any] = {
         "window_start": newest - 5,
         "window_end": newest,
@@ -698,7 +655,6 @@ def _rolling_growth_plan(plan_for: PlanFactory, *, newest: int = 2023) -> Plan:
 
 
 def _share_plan(plan_for: PlanFactory, decision: Callable[..., Decision]) -> Plan:
-    """Germany's ODA to health as a share of its total ODA, per donor."""
     del decision
     share = ShareOfRequirement(
         id="share",
@@ -780,9 +736,6 @@ def _sources_of(plan: Plan) -> dict[str, SelectedSource]:
     return {source.spec_id: source for source in plan.workflow.sources}
 
 
-# --- Role columns: every verb is sent the frame's own spelling ---------------
-
-
 @pytest.mark.parametrize("dimensions", [DIMENSIONS, DIMENSIONS_WITHOUT_AXES])
 async def test_a_period_filter_on_a_family_frame_declares_every_frame_column(
     plan_for: PlanFactory,
@@ -790,10 +743,7 @@ async def test_a_period_filter_on_a_family_frame_declares_every_frame_column(
     surface_for: Callable[..., FrameSurface],
     dimensions: list[dict[str, Any]],
 ) -> None:
-    # Germany's bilateral ODA since 2000, filtered from 2005: the plan names
-    # Germany alone, under the `origin` column, and the frame carries both
-    # declared roles and four `stat_var_*` columns. A period filter names no
-    # role column, so it runs whether or not apis reports axes.
+    # A period filter names no role column, so it runs whether or not apis reports axes.
     source = _source(entities=_GERMANY_ONLY)
     plan = _since_2005_plan(plan_for, source)
     assert plan.workflow is not None
@@ -1008,8 +958,7 @@ async def test_a_filter_that_drops_a_frame_column_is_still_a_shape_mismatch(
 
 
 def _typed_frame() -> Frame:
-    """Germany's aid by recipient with each role's type and party columns, as
-    `get_data(place_types=true)` serves a dataset of one StatVar."""
+    """Each role's type and party columns, as `get_data(place_types=true)` serves them."""
     described = {
         column: "Country" if column.endswith("_type") else "party"
         for role in (PROVIDER, RECIPIENT)
@@ -1032,8 +981,7 @@ def _typed_frame() -> Frame:
     )
 
 
-# What a "Keep countries" step over aid by recipient answered on dfo-apis' `/v2`, recorded on
-# 29 December 2026: the filter read the type columns and its result holds none of them.
+# Recorded from dfo-apis' `/v2`: the filter read the type columns and its result has none of them.
 _KEPT_COUNTRIES: dict[str, Any] = {
     "spec_id": "spec_4f8d1f6f4105d19aa23666912a8662b9",
     "content_version": "cv_49b8ca671be3e02d401e699d2c89b21c",
@@ -1106,8 +1054,7 @@ async def test_a_filter_may_leave_out_only_the_columns_that_describe_a_place(
 
 @pytest.mark.parametrize("verb", ["filter", "rank"])
 def test_no_calculation_has_to_return_the_types_its_input_carried(verb: str) -> None:
-    """A result may lack every column that describes a place, or none. One without the place
-    itself, or with only some of those columns, is refused."""
+    """A result may lack every column that describes a place, or none."""
     described = tuple(enrichment_columns(PROVIDER))
     expected = bound_role_keys(
         ToolId(server="analysis-mcp", name=verb),
@@ -1203,9 +1150,8 @@ async def test_a_rank_over_every_donor_the_source_leaves_open_ranks_the_frames_p
     retrieved: Retrieved,
     surface_for: Callable[..., FrameSurface],
 ) -> None:
-    # "Top donors of ODA to Kenya": the source binds Kenya and leaves the
-    # donor side open as `origin`, and the frame carries the donors under
-    # `financingProvider`, which the manifest places on the `origin` axis.
+    # The source leaves the donor side open as `origin`, and the frame has the donors under
+    # `financingProvider`.
     source = _source(
         entities=(KENYA,), open_entity_axes=(OpenEntityAxis(column="origin", member_count=55),)
     )
@@ -1256,10 +1202,7 @@ async def test_a_rank_over_every_donor_the_source_leaves_open_ranks_the_frames_p
 
 
 def _sector_frame(*, spec_id: str, totals: Mapping[tuple[ResolvedEntity, str], float]) -> Frame:
-    """A frame as apis rolls a family up to sector groups: `stat_var` is the spec's own
-    ref on every row, the role columns are kept with each party's kind, and
-    `stat_var_crsPurpose` names each row's group. A group with no records for a donor has
-    no row, never a zero."""
+    """As apis rolls a family up to sector groups. A group with no records has no row, never a zero."""
     return Frame.build(
         role_keys=[
             PROVIDER,
@@ -1293,10 +1236,7 @@ async def test_which_sectors_received_the_most_aid_in_kenya_ranks_the_frames_sec
     frame_store: InMemoryMaterialisationStore,
     derives: ComputedDerives,
 ) -> None:
-    # "Which sectors received the most aid in Kenya in 2024?": the retrieval
-    # sums the family within each top-level purpose code, the aggregate totals
-    # every donor within each sector, and the rank orders the sectors. Neither
-    # donor gave to the production sector, so it has no row and no rank.
+    # Neither donor gave to the production sector, so it has no row and no rank.
     source = _source(
         entities=(KENYA,), open_entity_axes=(OpenEntityAxis(column="origin", member_count=55),)
     ).model_copy(
@@ -1386,8 +1326,7 @@ async def test_a_ranking_keeps_the_one_recipient_that_the_plan_does_not_rank_by(
     surface_for: Callable[..., FrameSurface],
     derives: ComputedDerives,
 ) -> None:
-    """dfo-apis keeps the recipient of a dataset about Kenya on each row of a ranking of its
-    donors, where one donor is left too, and the run takes the result as the plan's."""
+    """dfo-apis keeps the recipient of a dataset about Kenya on each row of a donor ranking."""
     frame = _family_frame(providers=providers, kinds=True)
     surface = surface_for(get_data=[ok(await retrieved(_source(), frame=frame))])
 
@@ -1468,8 +1407,7 @@ async def test_a_ranking_keeps_the_one_party_that_a_filter_left(
     surface_for: Callable[..., FrameSurface],
     derives: ComputedDerives,
 ) -> None:
-    """dfo-apis ranks by every key of its input, so the party that a filter cut to one member
-    stays on each row, and the run takes the result as the plan's."""
+    """dfo-apis ranks by every key, so a party a filter cut to one member stays on each row."""
     only: dict[str, Any] = {"predicates": (EntityIn(names=(kept,)),)}
     ranking: dict[str, Any] = {
         "direction": RankDirection.HIGHEST_FIRST,
@@ -1554,8 +1492,7 @@ def test_each_calculations_columns_are_the_plans_beside_those_its_definition_car
     columns: tuple[str, ...],
     expected: tuple[str, ...],
 ) -> None:
-    """The role columns dfo-apis' `/v2` served for each kind of calculation, held to the keys
-    of the plan it was computed for: `expected` are the roles the plan's step names."""
+    """The role columns are as dfo-apis served them, and `expected` those the plan's step names."""
     base = read_as_input(base_as_input(definition))
     lines = step_lines(step, {"in0": base, "in1": base})
     carried = [name for name in columns if column_word(name) in lines.held_to_one]
@@ -1608,8 +1545,7 @@ async def test_a_growth_keys_each_series_by_the_frames_role_columns(
 async def test_a_rolling_growth_counts_its_years_from_the_frames_newest(
     plan_for: PlanFactory, retrieved: Retrieved, surface_for: Callable[..., FrameSurface]
 ) -> None:
-    # Planned against 2021, over a frame whose newest year is 2022. The plan names
-    # `origin` and `destination`; the frame's columns are the declared properties.
+    # Planned against 2021, over a frame whose newest year is 2022.
     plan = _rolling_growth_plan(plan_for, newest=2021)
     surface = surface_for(
         get_data=[ok(await retrieved(_source(), frame=_family_frame(last_year=2022)))]
@@ -1635,8 +1571,7 @@ async def test_a_rolling_growth_counts_its_years_from_the_frames_newest(
 
 
 def _latest_five_plan(plan_for: PlanFactory, donors: Sequence[ResolvedEntity]) -> Plan:
-    """The plan the planner's draft of "the total of the latest five years" lowers to,
-    over a reading of one year, 2023."""
+    """The reading covers one year, 2023."""
     source = _source(entities=(*donors, KENYA))
     parties = [*((donor, "donor") for donor in donors), (KENYA, "recipient")]
     reading = Reading(
@@ -1699,9 +1634,7 @@ async def test_a_total_of_the_latest_five_years_adds_five_years_whatever_the_new
     last_years: dict[ResolvedEntity, int],
     added: dict[ResolvedEntity, range],
 ) -> None:
-    """The five years are counted back from the newest year at least half of the series
-    hold: a year a donor holds after it stays out, and a donor that ends before it adds
-    fewer years, with no earlier year in their place."""
+    """A donor that ends before the counted years adds fewer, with no earlier year in their place."""
     donors = tuple(last_years)
     plan = _latest_five_plan(plan_for, donors)
     frame = _family_frame(providers=donors, last_years=last_years, kinds=True)
@@ -1754,7 +1687,7 @@ async def test_a_newest_year_before_the_plans_leaves_no_growth(
 async def test_a_rolling_column_the_frame_cannot_spell_refuses_before_the_growth(
     plan_for: PlanFactory, retrieved: Retrieved, surface_for: Callable[..., FrameSurface]
 ) -> None:
-    # With no axis reported, nothing says which frame column carries `origin`.
+    # With no axis reported, nothing says which frame column is `origin`.
     surface = surface_for(
         get_data=[ok(await retrieved(_source(), dimensions=DIMENSIONS_WITHOUT_AXES))]
     )
@@ -1773,8 +1706,8 @@ async def test_a_share_of_keys_each_side_by_its_own_frames_provider_column(
     retrieved: Retrieved,
     surface_for: Callable[..., FrameSurface],
 ) -> None:
-    # The denominator's frame spells the provider column `provider`, so each
-    # side of `denominator_by` binds against its own frame.
+    # The denominator's frame calls the provider column `provider`, so each side of `denominator_by`
+    # binds against a different frame.
     plan = _share_plan(plan_for, decision)
     results = {
         SPEC_CRS: await retrieved(
@@ -1815,9 +1748,6 @@ async def test_a_compare_selects_each_side_by_the_frames_provider_column(
 async def test_a_sum_of_two_sources_pins_each_sides_unit_and_yields_one_series(
     plan_for: PlanFactory, retrieved: Retrieved, surface_for: Callable[..., FrameSurface]
 ) -> None:
-    # Bilateral ODA plus a second source's imputed ODA, each from Germany
-    # to Kenya: each side names its donor to read one series, and the two
-    # are added year by year.
     bilateral = _source(entities=(GERMANY, KENYA))
     imputed = _source(spec_id=SPEC_CRS_HEALTH, entities=(GERMANY, KENYA)).model_copy(
         update={
@@ -1880,9 +1810,7 @@ async def test_a_share_of_two_one_figure_totals_is_one_row(
     frame_store: InMemoryMaterialisationStore,
     derives: ComputedDerives,
 ) -> None:
-    # "What share of the ODA Kenya received came from Germany and France
-    # together?": each side totals every row it reads, donors and years
-    # alike, and the share divides one figure by the other.
+    # Each side totals every row it reads, donors and years alike.
     named = _source()
     every_donor = _source(
         spec_id=SPEC_CRS_HEALTH,
@@ -1951,7 +1879,7 @@ async def test_a_share_of_two_one_figure_totals_is_one_row(
     assert [call["group_by"] for call in aggregates] == [[], []]
     assert _analysis_call(surface, "share_of") == {}
     assert outcome.steps[-1].role_keys == ()
-    # Every donor gives alike each year, so two of the three hold two thirds.
+    # Every donor gives alike each year, so two of the three give two thirds.
     held = derives.rows(outcome.results["share_op"])
     assert [row["value"] for row in held] == [pytest.approx(200 / 3)]
 
@@ -2008,8 +1936,7 @@ async def test_a_join_that_matched_a_donor_in_no_year_says_which_sides_data_it_l
     surface_for: Callable[..., FrameSurface],
     health_side: str,
 ) -> None:
-    # Health ODA comes from Germany alone, so France's ODA to Kenya matches in
-    # no year and its rows are left out, on whichever side ODA is joined.
+    # Health ODA comes from Germany alone, so France's ODA to Kenya matches in no year.
     health = _requirement(id="oda_health", donors=("Germany",)).model_copy(
         update={"measure": "health ODA"}
     )
@@ -2064,9 +1991,7 @@ async def test_a_place_series_joins_the_aid_its_place_receives_by_value(
     frame_store: InMemoryMaterialisationStore,
     derives: ComputedDerives,
 ) -> None:
-    # A place series on `observationAbout` beside the aid Kenya receives,
-    # summed over its donors on `financingRecipient`, matched by value: Kenya
-    # matches Kenya each year, so no key is dropped.
+    # `observationAbout` on one side is matched by value with `financingRecipient` on the other.
     place = _WHO_KENYA
     spending = DatasetRequirement(
         id="spending",
@@ -2163,8 +2088,7 @@ async def test_a_place_series_joins_the_aid_its_place_receives_by_value(
 @pytest.mark.parametrize(
     ("kenya_spending_from", "aid_recipients", "kenya_aid_to", "notes"),
     [
-        # Health spending for Kenya and Uganda beside the aid Kenya alone
-        # receives: Uganda matches in no year.
+        # Uganda has no aid, so it matches in no year.
         pytest.param(
             2000,
             (KENYA,),
@@ -2175,8 +2099,7 @@ async def test_a_place_series_joins_the_aid_its_place_receives_by_value(
             ],
             id="one-sided",
         ),
-        # Kenya's aid ends in 2009 and its spending starts in 2010, so Kenya
-        # is on both sides in years that never overlap. Uganda matches.
+        # Kenya's aid ends in 2009 and its spending starts in 2010. Uganda matches.
         pytest.param(
             2010,
             (KENYA, UGANDA),
@@ -2200,7 +2123,6 @@ async def test_a_place_series_joined_to_aid_names_the_place_the_aid_missed_as_a_
     kenya_aid_to: int,
     notes: list[str],
 ) -> None:
-    # The one key pair is the place.
     places = (_WHO_KENYA, _WHO_UGANDA)
     spending = DatasetRequirement(
         id="spending",
@@ -2298,8 +2220,7 @@ async def test_a_role_the_frame_has_no_column_for_refuses_before_the_call(
     retrieved: Retrieved,
     surface_for: Callable[..., FrameSurface],
 ) -> None:
-    # An apis service that reports no axis leaves `origin` and `destination` with
-    # no column to bind to; grouping by them cannot be sent.
+    # With no axis reported, `origin` and `destination` have no column to bind to.
     surface = surface_for(
         get_data=[ok(await retrieved(_source(), dimensions=DIMENSIONS_WITHOUT_AXES))]
     )
@@ -2315,8 +2236,7 @@ async def test_a_role_the_frame_has_no_column_for_refuses_before_the_call(
 async def test_a_retrieval_reporting_a_reserved_role_key_is_refused_not_raised(
     plan_for: PlanFactory, retrieved: Retrieved, surface_for: Callable[..., FrameSurface]
 ) -> None:
-    # `value` is a reserved frame column, which `normalize_role_keys` refuses
-    # as a role key. The run stops on the retrieval before the filter is called.
+    # `value` is a reserved frame column, which `normalize_role_keys` refuses as a role key.
     source = _source(entities=_GERMANY_ONLY)
     surface = surface_for(get_data=[ok(await retrieved(source, role_keys=(PROVIDER, "value")))])
 
@@ -2346,14 +2266,10 @@ async def test_a_verb_declaring_a_reserved_role_key_is_refused_not_raised(
     assert "not valid role columns" in outcome.detail
 
 
-# --- StatVars: a family frame holds several, and each verb's count follows its input ---
-
-
 async def test_a_period_filter_over_a_family_frame_declares_the_stat_vars_it_kept(
     plan_for: PlanFactory, retrieved: Retrieved, surface_for: Callable[..., FrameSurface]
 ) -> None:
-    # Three family members, one of which reports through 2004 only. The
-    # retrieval declares three StatVars and the filter from 2005 two.
+    # One of the three family members reports through 2004 only.
     source = _source(entities=_GERMANY_ONLY)
     frame = _family_frame(stat_vars=FAMILY, providers=_GERMANY_ONLY)
     assert _stat_vars(frame) == 3
@@ -2406,8 +2322,6 @@ async def test_a_verb_reading_one_stat_var_refuses_a_family_frame_itself(
     retrieved: Retrieved,
     surface_for: Callable[..., FrameSurface],
 ) -> None:
-    # The real verb runs over a frame holding three StatVars, and the run
-    # stops on the verb's own refusal code.
     build, code = _SINGLE_STAT_VAR_PLANS[verb]
     plan = build(plan_for, decision)
     results = {
@@ -2450,8 +2364,8 @@ async def test_a_verb_declaring_more_stat_vars_than_it_can_yield_is_a_shape_mism
     retrieved: Retrieved,
     surface_for: Callable[..., FrameSurface],
 ) -> None:
-    # Each input holds one StatVar. The verb's role keys are the ones the
-    # plan expects, so the declared StatVar count alone is out of bounds.
+    # The verb's role keys are the ones the plan expects, so the `StatVar` count alone is out of
+    # bounds.
     build, role_keys, declared = _OVER_DECLARED[verb]
     plan = build(plan_for, decision)
     results = {spec_id: await retrieved(source) for spec_id, source in _sources_of(plan).items()}
@@ -2485,8 +2399,6 @@ async def test_a_join_of_one_stat_var_under_two_units_declares_one(
     assert outcome.steps[-1].stat_var_count == 1
     assert outcome.steps[-1].row_count == 2 * 48
 
-
-# --- A keyed pairing under a rolling period: the matched keys' newest year ----
 
 _MATCHED_DONORS = (
     GERMANY,
@@ -2534,8 +2446,7 @@ async def _restated_from_the_data(
     results: dict[str, dict[str, Any]],
     surface_for: Callable[..., FrameSurface],
 ) -> tuple[AnchorRead, Plan]:
-    """The one group's newest year as translation reads it over the workflow
-    `planned()` compiles (`read_anchors`), and the plan `planned` compiles restated from it."""
+    """The newest year as `read_anchors` reads it, and the plan restated from it."""
     plan = planned()
     assert plan.workflow is not None
     reading = surface_for(get_data=_get_data_answers(plan, results))
@@ -2551,8 +2462,7 @@ async def _restated_from_the_data(
 
 
 def _rolling_share_plan(plan_for: PlanFactory, **restated: Any) -> Plan:
-    """Growth over the last five years of each donor's health share of its ODA,
-    planned against 2024."""
+    """Growth over five years of each donor's health share of its ODA, planned against 2024."""
     share = ShareOfRequirement(
         id="share",
         decision_ids=["measure"],
@@ -2601,12 +2511,9 @@ async def test_a_rolling_share_of_disjoint_halves_answers_from_the_year_its_keys
     frame_store: InMemoryMaterialisationStore,
     derives: ComputedDerives,
 ) -> None:
-    # Half the donors report 2024 on each side, and they are different halves,
-    # so no donor's share holds 2024. Counted over the donors both sides hold,
-    # the newest year is 2023, so translation restates the plan's 2019 to 2024
-    # as 2018 to 2023 and the run of it answers. Counted per side, as at
-    # cd1f7289, it was 2024, and the run stopped at the growth with
-    # `growth_gap_year`, since no share has a row in 2024.
+    # Different halves of the donors report 2024 on each side, so no donor's share has 2024. Counted
+    # over the donors on both sides, the newest year is 2023. Counted per side it would be 2024, and
+    # the run would stop at the growth with `growth_gap_year`.
     first, second = _MATCHED_DONORS[:2], _MATCHED_DONORS[2:]
     results = {
         SPEC_CRS: await retrieved(
@@ -2640,7 +2547,6 @@ async def test_a_rolling_share_of_disjoint_halves_answers_from_the_year_its_keys
 
     assert isinstance(read.result, AnchorResult)
     assert (read.planned, read.result.period) == ("2024", "2023")
-    # Translation's read and the run each name the group's retrievals.
     assert read.result.roots == outcome.anchors[0].roots == ("crs", "crs_health")
     bindings = {PROVIDER: sorted(donor.ref for donor in _MATCHED_DONORS), RECIPIENT: [KENYA.ref]}
     assert list(read.result.populations) == [
@@ -2689,16 +2595,11 @@ async def test_a_rolling_join_through_right_keys_counts_from_the_year_its_sides_
     by_pair: bool,
     every: int,
 ) -> None:
-    # The growth of a place series on `observationAbout` joined to the growth of
-    # the aid each place receives, summed over donors on `financingRecipient`.
-    # The first `late` places have spending to 2024 and aid to 2023, and the others the
-    # reverse, so no place has both for 2024. Each side's newest year is the last one half
-    # of its own places have. With one place of four late, spending ends in 2023 and aid in
-    # 2024. With two, both sides end in 2024. Every place has both for 2023, which is the
-    # year the join counts from. A dfo-apis that counts over the series of both sides apart
-    # gives 2024, for which the join has no row, and the stop names each side's year. So does
-    # it where each side has one year in `every` 5, spending to 2024 and aid to 2023: no year
-    # is on both, and dfo-apis finds none to count from.
+    # The first `late` places have spending to 2024 and aid to 2023, and the others the reverse, so
+    # no place has both for 2024 and every place has both for 2023, the year the join counts from.
+    #
+    # A dfo-apis that counts the two sides apart gives 2024, for which the join has no row. With one
+    # year in `every` 5, no year is on both sides and dfo-apis finds none to count from.
     derives.by_pair = by_pair
     first, second = _MATCHED_PLACES[:late], _MATCHED_PLACES[late:]
     spending = DatasetRequirement(
@@ -2865,27 +2766,20 @@ async def test_a_rolling_join_through_right_keys_counts_from_the_year_its_sides_
     ]
     assert isinstance(outcome, Accepted), outcome
     assert [anchor.period for anchor in outcome.anchors] == ["2023"]
-    # The join and both sides are one dataset, whose definition names no year.
     assert [name for name, _ in surface.calls].count("calculate") == 1
     stored = json.dumps([definition["steps"] for definition in derives.definitions])
     assert '"latest"' in stored
     assert re.findall(r"\b(?:19|20)\d\d\b", stored) == []
     held = derives.rows(outcome.results["joined_op"])
-    # Each place's growth on each side, every place matched.
     assert len(held) == 2 * len(_MATCHED_PLACES)
 
 
-# --- A donor whose series stopped: left out, and the answer names it ---------
-#
-# Germany's series stops before the requirement's period, so the retrieval
-# holds France's alone.
+# Germany's series stops before the requirement's period, so the retrieval has France's alone.
 
 _LEFT_OUT = "Germany has no data from 2000 to 2023 and was left out."
 
 
 def _entity_filter_plan(*names: str) -> Callable[..., Plan]:
-    """A plan keeping the rows of `names` from both donors' ODA to Kenya."""
-
     def _plan(plan_for: PlanFactory, decision: Callable[..., Decision]) -> Plan:
         del decision
         kept = FilterRequirement(
@@ -2912,7 +2806,7 @@ def _entity_filter_plan(*names: str) -> Callable[..., Plan]:
 
 
 def _provider_aggregate_plan(plan_for: PlanFactory, decision: Callable[..., Decision]) -> Plan:
-    """`_aggregate_plan` naming Germany a donor and France a provider: one side of the flow."""
+    """Germany is a donor and France a provider: one side of the flow."""
     named = DatasetRequirement(
         id="oda",
         decision_ids=["measure"],
@@ -2928,7 +2822,6 @@ def _provider_aggregate_plan(plan_for: PlanFactory, decision: Callable[..., Deci
 
 
 def _germany_share_plan(plan_for: PlanFactory, decision: Callable[..., Decision]) -> Plan:
-    """Germany's share of both donors' total."""
     del decision
     pooled = AggregateRequirement(
         id="pooled",
@@ -2966,7 +2859,6 @@ def _germany_share_plan(plan_for: PlanFactory, decision: Callable[..., Decision]
 
 
 def _germany_sum_plan(plan_for: PlanFactory, decision: Callable[..., Decision]) -> Plan:
-    """Germany's bilateral ODA plus its imputed ODA, each source naming both donors."""
     del decision
     total = SumOfRequirement(
         id="total",
@@ -2992,7 +2884,6 @@ def _germany_sum_plan(plan_for: PlanFactory, decision: Callable[..., Decision]) 
 
 
 def _imputed_source() -> SelectedSource:
-    """A second source of both donors' ODA to Kenya: imputed multilateral ODA."""
     return _source(spec_id=SPEC_CRS_HEALTH).model_copy(
         update={
             "identity": _pinning("OdaImputed", SPEC_CRS_HEALTH),
@@ -3002,13 +2893,7 @@ def _imputed_source() -> SelectedSource:
 
 
 def _shared_germany_plan(*, bilateral_numerator: bool) -> Callable[..., Plan]:
-    """Each donor's bilateral ODA as a share of its health ODA, or the other
-    way round, then Germany's share kept.
-
-    The share rests on both retrievals and keeps the donors both sides
-    hold, so Germany, which the bilateral retrieval left out, is in it on
-    neither reading.
-    """
+    """Bilateral ODA as a share of health ODA, or the reverse, then Germany's, which one side lacks."""
     numerator, denominator = ("oda", "oda_health") if bilateral_numerator else ("oda_health", "oda")
     steps = {"oda": "crs", "oda_health": "crs_health"}
 
@@ -3064,9 +2949,9 @@ def _share_then_germany(
 async def _stopped_bilateral(
     plan: Plan, retrieved: Retrieved, surface_for: Callable[..., FrameSurface]
 ) -> FrameSurface:
-    """A surface whose bilateral retrieval holds France alone and any other
-    retrieval both donors, each frame carrying its parties' kinds, which a
-    share across donors pools by."""
+    """The bilateral retrieval has France alone. Frames have parties' kinds, which the share pools
+    by.
+    """
     results = {}
     for spec_id, source in _sources_of(plan).items():
         providers = (FRANCE,) if spec_id == SPEC_CRS else (GERMANY, FRANCE)
@@ -3160,7 +3045,6 @@ async def test_a_step_reading_the_left_out_donor_alone_is_refused_before_it_runs
     assert [
         (issue.code.value, issue.required, issue.severity.value) for issue in outcome.issues
     ] == [("entity_no_series", "Germany", "error")]
-    # The approved source resolves Germany, so the user named it right.
     failed = failed_step(outcome)
     assert failed["code"] == "entity_no_series"
     assert "resolves no entity" not in failed["message"]
@@ -3218,17 +3102,13 @@ async def test_each_step_reading_a_left_out_donor_alone_has_its_own_stop_and_the
 
 
 TANZANIA = ResolvedEntity(role="destination", ref="country/TZA", label="Tanzania")
-# Germany's ODA to each recipient ends in its own year.
 _LATEST_ODA = {KENYA: 2021, UGANDA: 2024, TANZANIA: 2022}
 
 
 async def _latest_oda_branches(
     plan_for: PlanFactory, retrieved: Retrieved, *, with_kenya: bool
 ) -> tuple[Callable[..., Plan], dict[str, dict[str, Any]], DatasetRequirement]:
-    """One retrieval of Germany's ODA to Kenya, Uganda and Tanzania, open to the
-    newest year, under the latest year for Uganda and Tanzania and, `with_kenya`,
-    beside it the latest year for Kenya: the plan factory, `get_data`'s answer by
-    spec_id, and the retrieval's requirement."""
+    """The latest year for Uganda and Tanzania, and `with_kenya`, the latest year for Kenya."""
     recipients = tuple(_LATEST_ODA)
     source = _source(entities=(GERMANY, *recipients)).model_copy(
         update={"coverage_window": Period(start=2000, end=2024)}
@@ -3311,13 +3191,9 @@ async def test_an_answer_states_the_short_series_of_its_own_newest_year(
     surface_for: Callable[..., FrameSurface],
     with_kenya: bool,
 ) -> None:
-    # One retrieval of Germany's ODA to Kenya, Uganda and Tanzania, open to
-    # the newest year, under the latest year for Uganda and Tanzania and,
-    # beside it, the latest year for Kenya. Kenya's newest year is 2021, and
-    # Uganda and Tanzania's 2024, which Tanzania's series falls short of.
-    # Each answer states the series of its own newest year: the Kenya branch
-    # neither ends Uganda and Tanzania's window at 2021 nor puts Kenya's
-    # series in it.
+    # Kenya's newest year is 2021, and Uganda and Tanzania's is 2024, which Tanzania's series falls
+    # short of. The Kenya branch must neither end the other window at 2021 nor put Kenya's series in
+    # it.
     planned, results, oda = await _latest_oda_branches(plan_for, retrieved, with_kenya=with_kenya)
     draft = planned()
     assert draft.workflow is not None
@@ -3365,9 +3241,8 @@ async def test_a_held_group_reads_as_the_stop_of_a_retrieval_it_shares_with_a_gr
     retrieved: Retrieved,
     surface_for: Callable[..., FrameSurface],
 ) -> None:
-    # The Kenya and the Uganda and Tanzania groups rest on one retrieval. Read
-    # again with only the Kenya group held, the retrieval runs for the other
-    # group and is refused, so the held group reads as that stop too.
+    # Both groups rest on one retrieval. Run again for the other group it is refused, so the held
+    # Kenya group reads as that stop too.
     planned, results, oda = await _latest_oda_branches(plan_for, retrieved, with_kenya=True)
     draft = planned()
     assert draft.workflow is not None

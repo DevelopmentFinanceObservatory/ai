@@ -1,5 +1,3 @@
-"""Plan, source and translation builders shared by the compiler tests."""
-
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
@@ -15,11 +13,10 @@ from testkit import identity_v2
 
 
 def _pinned(stat_var: str, fields: Mapping[str, Any] | None = None) -> dict[str, Any]:
-    """`fields` as a source whose `/v2` definition pins `stat_var`, the one StatVar
-    `search` serves for it: two such sources overlap only when they pin one StatVar.
-    The definition members `fields` states win over the pin: those of its `identity`
-    that differ from the vector `identity_v2.made` edits, so a `made` identity's
-    default shape leaves the pin in place."""
+    """`fields` as a source whose definition pins `stat_var`: two such sources overlap only when
+    they pin one StatVar. Members of `fields`' identity that differ from the default win over the
+    pin.
+    """
     fields = dict(fields or {})
     base = identity_v2.made()
     stated = {

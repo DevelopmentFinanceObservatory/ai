@@ -1,89 +1,12 @@
 """`run_steps`: check a whole plan of ops, then run it in dependency order.
 
-A plan is a list of at most `MAX_STEPS` steps, each `{id, op, args}`, an optional
-`return`, the ids of the steps whose whole digest the answer carries (by default
-every step no other step reads, `answer_steps`), and an optional `goal`, what the user
-wants to find out, which orders the `Next:` line of each returned frame and reaches no
-op. A `goal` that is no string is
-advice no line can read, so it is dropped. A `goal` inside a step's `args`,
-or beside its `op`, is advice no op reads, so it is dropped before the step is checked:
-every op's schema leaves it out.
+A plan with any problem refuses whole. A plan never fetches: a frame passed without its
+`content_version` is refused, since a bare `spec_` id would fetch inside the plan. Nothing is
+retried, and the steps that finished return whatever refused or the deadline cut.
 
-A step reads a frame through a frame argument (`FRAME_ARGUMENTS`): either an earlier
-step's id or the `{spec_id, content_version}` pair a result returned; a `chart` step's
-`show` may instead list the values to draw. A frame argument may also sit beside `op`
-as the step's `frame_ref`, which moves into `args` when `args` names none.
-
-`validate_plan` checks every step before any runs and reports every problem at once,
-each naming its step, field and code: ids, ops, references and frames, and each step's
-`args` against its op's schema in the catalogue (`harness.public_mcp.catalogue.Catalogue.op_schema`). A plan
-never fetches: `get_data` is no op, and a frame passed without its `content_version` is
-refused, since a bare `spec_` id would fetch inside the plan and a bare `ops_` id names
-no frame on its own. A list of more than `MAX_STEPS` steps is refused before any step is
-read. A content version is a hash only a result returns, so a pair that
-carries one names a frame `get_data` or an op already produced.
-
-Validation makes no shape decision: whether an op runs on a frame is the engine's call,
-and an op's own refusal comes back on its step's line and in the envelope. A plan with any problem
-refuses whole, `steps_invalid`, and runs nothing.
-
-`run_plan` runs the steps as their references allow, at most `CONCURRENCY` at once,
-under the call's deadline (`common.service.call_limit.current_call_deadline`), which each op
-reads to bound its own work. Each step ends in one `StepState`: `ok`, `refused`,
-`skipped` when a step it reads did not end `ok`, or `not_run` when the deadline passed
-before it started or while it ran. Independent steps keep running when one refuses,
-and the steps that finished return whatever the deadline cut. Nothing is retried. The
-call owns every step: a call cancelled while steps wait or run cancels them all, so no
-step starts after the call has ended.
-
-`render_plan` writes the answer: a block per returned step that ran, `[id]`, its
-digest, the frame it returned and the `Next:` line of that frame when the plan runs
-with a `StepLine` (one line, and one Jev exchange, per returned frame). A plan that names
-no `return` also prints the whole digest of every step no other step reads (`answer_steps`), since such
-a step's result reaches the caller through this text alone: a ranking the caller asked
-for is its ranking, not its first line. Only the last step's frame gets a `Next:`
-line, so the Jev exchanges stay one per plan. A step another step reads feeds that
-step, so it prints one line with its digest's lead, its frame and the caveats its
-digest lists. A
-plan with a step that did not end `ok` is an error: one line per such step with its
-entry's whole message, and a closing line saying which steps to resend. Its envelope
-rides in `structuredContent`, which `/mcp` moves into `_meta`, out of a model's view.
-Each non-ok step's entry carries its code, retry
-mode and `fix`: a refusal's; a skipped step's, to resend it with the steps it reads; a
-cut step's, to narrow its frame or send it again later. `completed` maps each finished
-step to its handle: a chart's `{component_id}`, another step's frame, null
-for a step that returned neither.
-
-The executor notes each write as it goes to the child
-(`harness.public_mcp.ops.executor.note_write`); every write `/mcp`'s ops send is a
-create. A step whose write's outcome nobody saw, cut by the deadline or refused with a
-code other than those answered before a write is stored (`PRE_WRITE_CODES`), says so:
-it `may_have_written`, since its chart may already exist. presentation-mcp keys a
-public create's write token on the body it posts, which dfo-apis
-`assembler.pipeline.write.write_component` replays on, but a step sent again can post
-another body, as when the frame it drew was built again at another version, and so
-write a second chart.
-
-The envelope's top level is derived from `fix.resend` alone, the steps a retry sends
-again (`_resend_ids`): each refused step with a retry mode of its own that allows a
-retry, skipped, or cut, whose reads are resent too or finished with a frame. Left out
-are a step whose write may have landed, since a resent create can write a second chart; a `do_not_retry` step; a `refresh_then_retry`
-step reading a finished step, whose frame a retry would pass unrefreshed; and the steps
-reading any of them. The retry mode is `do_not_retry` when no step is resent, the resent
-steps' when they share one, else `correct_and_retry`, with the largest `retry_after_s`
-of the resent steps; `fix` is `resend`, with `"steps": "fewer"` when the deadline cut a
-step and more than one is resent; the code and upstream code are the first resent
-refused step's, else the first refused step's, else `steps_not_run` (`_coded`). An entry
-left out of `fix.resend` is `do_not_retry`, saying why, and keeps the step's own
-diagnosis as `upstream` (`_held_back`). A step reading a chart step as a frame is
-refused with the plan (`validate_plan`), since a chart returns no frame.
-`_meta["dfo/steps"]` lists every step as `{id, op, state, code, expansion, handle}` for
-hosts and the eval, `expansion` naming the analysis verbs the step ran and `handle` the
-frame pair or the `{component_id, revision}` it made.
-
-A plan holds `min(CONCURRENCY, steps)` in-flight slots and draws one token per step
-(`RUN_STEPS_COST`), admitted whole before it runs. Its ops run in process through an
-`harness.public_mcp.ops.executor.OpExecutor`, so none is charged again.
+A create whose outcome nobody saw is never resent, since it can write a second chart:
+presentation-mcp keys a create's write token on the body it posts, and a frame built again at
+another version changes that body.
 """
 
 from __future__ import annotations
@@ -149,21 +72,11 @@ from harness.public_mcp.tools.steps.validate import (
 )
 
 logger = logging.getLogger(__name__)
-# How many steps run at once, which is also the most in-flight slots a plan holds.
+# Also the most in-flight slots a plan takes.
 CONCURRENCY = 2
-# The codes `write_component` answers only before a write is stored, so a refusal with
-# one of them wrote nothing. They are the child's own, which its public refusal can
-# replace. They are the rows of `refusals._PRESENTATION_MESSAGES`,
-# every code presentation-mcp's tools answer, less those a lost reply or a failing
-# service answers (`service_unavailable`, `transient_unavailable`, `timeout`,
-# `upstream_error`, `internal_error`, `capacity_exhausted`, `upstream_unavailable`,
-# `response_invalid`) and a read's (`not_found`, `component_withdrawn`). Each is a check of the
-# executor (`request_invalid`, `capability_unavailable`), presentation-mcp's own check
-# before it calls the platform (`frame_ref_incomplete`, `rendering_not_recorded`,
-# `method_not_allowed`, `not_configured`), or a refusal the dfo-apis components door
-# answers from `assembler.pipeline.write.write_component` or its allowance before the
-# write's transaction commits, which stores nothing. A write that is stored and could not be
-# read back answers `component_stored_unread`, which is not listed here.
+# Each is answered before the write's transaction commits, so it proves nothing was stored. A lost
+# reply or a failing service proves nothing, and `component_stored_unread` means the write is
+# stored, so these are left out.
 PRE_WRITE_CODES = frozenset(
     {
         "request_invalid",
@@ -199,8 +112,7 @@ PRE_WRITE_CODES = frozenset(
         "unsupported_media_type",
     }
 )
-# The deadline of a plan run with none set, as the public parent sets one: the call
-# limit less the margin a refusal needs to reach the caller.
+# The call limit less the margin a refusal needs to reach the caller.
 DEFAULT_DEADLINE_S = EXTERNAL_CALL_LIMIT_S - EXTERNAL_CALL_MARGIN_S
 
 type StepState = Literal["ok", "refused", "skipped", "not_run"]
@@ -209,33 +121,27 @@ _STATES: tuple[StepState, ...] = ("ok", "refused", "skipped", "not_run")
 
 @dataclass(frozen=True, slots=True)
 class FrameNotHeld:
-    """dfo-apis holds no frame under the pair a step names: its snapshot or derived
-    manifest answers 404."""
+    """dfo-apis answers 404 for the pair a step names."""
 
 
 @dataclass(frozen=True, slots=True)
 class VersionFrame:
-    """The frame holds a `/v2` dataset version, a derived dataset's included. dfo-apis
-    judges each calculation when it is asked for it."""
+    """The frame is of a `/v2` dataset version, a derived dataset's included."""
 
 
-# What the pair of a frame a macro reads names: the refusing verdict of a `spec_` frame's
-# record read, `FrameNotHeld` or `VersionFrame`.
+# A `RecordVerdict` here is the refusing verdict of a `spec_` frame's record read.
 type FrameState = RecordVerdict | FrameNotHeld | VersionFrame
 
-# Reads it, `None` for a frame an earlier step of the plan made for which no version was
-# read. The macros read it through `harness.public_mcp.tools.steps.macros.frame_state`.
+# `None` for a frame an earlier step of the plan made for which no version was read.
 type StateOf = Callable[[Mapping[str, str]], Awaitable[FrameState | None]]
 
-# The pair of each frame a step of the plan running now produced (`made_by_step`), `None`
-# outside a plan.
+# The frames the steps of the running plan produced, `None` outside a plan.
 _STEP_FRAMES: ContextVar[set[tuple[str, str]] | None] = ContextVar(
     "run_steps_step_frames", default=None
 )
 
 
 def made_by_step(frame: Mapping[str, str]) -> bool:
-    """Whether a step of the plan running now produced the frame `frame` names."""
     held = _STEP_FRAMES.get()
     pair = (frame.get("spec_id", ""), frame.get("content_version", ""))
     return held is not None and pair in held
@@ -243,16 +149,11 @@ def made_by_step(frame: Mapping[str, str]) -> bool:
 
 type CatalogueSource = Callable[[], Awaitable[Catalogue]]
 
-# The `Next:` line of one returned step's frame: its result's `_meta`, the plan's
-# `goal` as sent and its digest, to the line or `None`
-# (`harness.public_mcp.tools.steps.next_projection.step_line`).
 type StepLine = Callable[[Mapping[str, Any] | None, object, str], Coroutine[Any, Any, str | None]]
 
 
 def plan_cost(arguments: Mapping[str, Any]) -> AdmissionCost:
-    """A plan's admission cost: `min(CONCURRENCY, steps)` slots and one token per step,
-    counting a plan that is no list of steps as one and one longer than `MAX_STEPS` as
-    `MAX_STEPS`, since validation refuses both."""
+    """A malformed plan still gets a cost, since validation refuses it later."""
     steps = arguments.get("steps")
     count = min(max(len(steps), 1), MAX_STEPS) if isinstance(steps, list) else 1
     return AdmissionCost(slots=min(CONCURRENCY, count), tokens=count)
@@ -262,64 +163,45 @@ RUN_STEPS_COST = ToolCost(most=AdmissionCost(slots=CONCURRENCY, tokens=MAX_STEPS
 
 
 def _goal(arguments: Mapping[str, Any]) -> str | None:
-    """The plan's `goal`, `None` when it sends none or sends one that is no string,
-    which is advice and is dropped."""
+    """The plan's `goal`. One that is no string is advice nothing can read, so it is dropped."""
     goal = arguments.get(GOAL)
     return goal if isinstance(goal, str) else None
 
 
 def argument_problems(schema: Mapping[str, Any], args: Any) -> list[dict[str, str]]:
-    """`schema_problems` of a tool's own arguments, each as `{field, say}`. A tool's
-    refusal is one `request_invalid` and names no step, so neither is repeated."""
     return [
         {"field": found["field"], "say": found["say"]}
         for found in schema_problems(schema, args, prefix="")
     ]
 
 
-# ----------------------------------------------------------------------------
-# Execution
-
-
 @dataclass
 class StepResult:
-    """How one step ended: its state, the op's result once it ran, and why a step that
-    did not run did not."""
-
     id: str
     op: str
     state: StepState = "not_run"
     result: OpResult | None = None
     reason: str = ""
     started: bool = False
-    # Whether the step's op sent a write (`harness.public_mcp.ops.executor.note_write`),
-    # noted as it is sent.
+    # Set as the write is sent, before its outcome is known.
     wrote: bool = False
 
     @property
     def may_have_written(self) -> bool:
-        """Whether a create the step sent may have landed, so its chart may already
-        exist and sending the step again can write a second one: the deadline cut the
-        step after it sent the write, or it refused with a code other than one answered
-        before a write is stored (`PRE_WRITE_CODES`). A resent step can post another
-        body than the first, which presentation-mcp keys another token on.
-
-        A child's refusal is judged by the child's own code (`OpResult.child_code`),
-        since the public one can state `internal_error` for a write refused before it
-        was stored."""
+        """Whether a create the step sent may have landed: the deadline cut it after the send, or
+        its code is outside `PRE_WRITE_CODES`. The child's code decides, since the public one can
+        be `internal_error` for a write refused before it was stored.
+        """
         if not self.wrote:
             return False
         code = None if self.result is None else self.result.child_code or self.result.code
         return self.state == "not_run" or (self.state == "refused" and code not in PRE_WRITE_CODES)
 
     def note(self) -> None:
-        """Record that the step's op is sending a write (`recording_writes`)."""
         self.wrote = True
 
     def account(self) -> dict[str, Any]:
-        """The step as `_meta["dfo/steps"]` lists it: its `expansion` names the
-        analysis verbs it ran, and leaves out the reads and writes, which are no ops. Its
-        `handle` is what a finished step made (`_account_handle`)."""
+        """Its `expansion` leaves out the reads and writes it ran, which are no ops."""
         result = self.result
         return {
             "id": self.id,
@@ -339,11 +221,9 @@ async def run_plan(
     deadline: CallDeadline,
     concurrency: int = CONCURRENCY,
 ) -> list[StepResult]:
-    """Run `plan`'s steps, each once every step it reads has ended, at most
-    `concurrency` at once, until `deadline`. A step still waiting at the deadline, or
-    still running then, ends `not_run`. A cancelled run cancels every step and waits
-    for them before the cancellation goes on. The pair of each frame a step produces is
-    held for the later steps' ops (`made_by_step`)."""
+    """Run each step once every step it reads has ended, until `deadline`. A cancelled run cancels
+    every step and waits for them first.
+    """
     results = {s["id"]: StepResult(id=s["id"], op=s["op"]) for s in plan.steps}
     held: set[tuple[str, str]] = set()
     ended = {s["id"]: asyncio.Event() for s in plan.steps}
@@ -373,8 +253,8 @@ async def run_plan(
                 else:
                     with recording_writes(result.note):
                         outcome = await handlers[step["op"]](arguments, executor)
-            # A child's refusal is the op's own from here on, so the step's account, its
-            # entry and the plan's top level state one code.
+            # Converted here so the step's account, its entry and the plan's top level state one
+            # code.
             outcome = public_refusal(outcome, name=result.op)
             result.result = outcome
             result.state = "ok" if outcome.ok else "refused"
@@ -406,8 +286,7 @@ async def run_plan(
                 pending, timeout=remaining, return_when=asyncio.FIRST_COMPLETED
             )
     finally:
-        # The request owns every step: at the deadline, or when the request itself is
-        # cancelled, no step outlives it, so none starts after its admission ends.
+        # No step outlives the request, so none starts after its admission ends.
         for task in pending:
             task.cancel()
         await asyncio.gather(*pending, return_exceptions=True)
@@ -424,10 +303,8 @@ async def run_plan(
             said = "its chart may already exist, and sending the step again can write a second one"
             result.reason = f"{result.reason}; {said}" if result.reason else said
     if cut:
-        # A plan none of whose steps refused answers `steps_not_run`, whose span the
-        # parent records as an `ERROR`, so this line naming the steps is a warning.
-        # Beside a refusal the plan answers the refusal's code, and this line is the
-        # error.
+        # The parent records the `steps_not_run` span as an `ERROR`. Beside a refusal this line is
+        # the error.
         refused = any(r.state == "refused" for r in results.values())
         logger.log(
             logging.ERROR if refused else logging.WARNING,
@@ -442,8 +319,6 @@ async def run_plan(
 def _resolved(
     step: Mapping[str, Any], frames: Mapping[str, FrameArgument], results: Mapping[str, StepResult]
 ) -> dict[str, Any] | OpResult:
-    """`step`'s arguments with each frame argument as a pair, or the refusal of a step
-    that reads one which produced no frame."""
     arguments = dict(step["args"])
     for key, frame in frames.items():
         if not isinstance(frame, StepRef):
@@ -462,10 +337,6 @@ def _resolved(
     return arguments
 
 
-# ----------------------------------------------------------------------------
-# The answer
-
-
 def render_plan(
     plan: Plan,
     results: Sequence[StepResult],
@@ -474,21 +345,11 @@ def render_plan(
     next_of: Mapping[str, str] | None = None,
     answers: Collection[str] | None = None,
 ) -> ToolResult:
-    """The answer to a plan that ran. Each step in `answers` that ran prints as a block,
-    `[id]`, its digest, its frame line and its `Next:` line in `next_of`, by step id;
-    `answers` defaults to the plan's returned steps. Any other step that ran prints one
-    line, its digest's lead, frame and caveats (`_ok_line`), the statement of a change's
-    one-year members only where no step that reads it states it. A plan with a step that did not end `ok` is an error: it opens
-    with the count of each state, prints one line per step that did not end `ok` with
-    its entry's message (`_failed_line`), and closes with the line saying which steps
-    to resend (`_resend_guidance`). Its envelope, with a top level derived from the
-    steps to resend alone (`_resend_ids`, `_coded`), each finished step's handle as
-    `completed` (`_handle`) and an entry for each other step with its own refusal, rides
-    in `structuredContent`, which `/mcp` moves into `_meta`
-    (`harness.public_mcp.server.middleware.shape_result`), so a model reads each step's
-    message on its line alone. A step's refusal is its op's own (`_public_refusal`). An
-    answer closes with one line saying how to show the charts its steps left not shown
-    yet (`_closing`)."""
+    """The answer to a plan that ran: `answers` whole and every other step in one line.
+
+    `/mcp` moves the envelope out of the model's view, so each failed step's line states its whole
+    message.
+    """
     next_of = next_of or {}
     answers = plan.returns if answers is None else answers
     refusals = {result.id: _public_refusal(result, catalogue) for result in results}
@@ -555,15 +416,13 @@ def render_plan(
 
 
 def _closing(results: Sequence[StepResult]) -> list[str]:
-    """The line a plan's answer closes with, as a list of none or one: how to show a
-    chart a step left not shown yet, on this client (`chart.reply.show_instruction`)."""
+    """How to show a chart a step left not shown yet, as a list of no line or one."""
     if any(_not_shown(r) for r in results):
         return [show_instruction(current_view_support())]
     return []
 
 
 def _not_shown(result: StepResult) -> bool:
-    """Whether the step drew a chart its line says is not shown yet."""
     outcome = result.result
     if result.state != "ok" or outcome is None or outcome.component is None:
         return False
@@ -571,8 +430,6 @@ def _not_shown(result: StepResult) -> bool:
 
 
 def _block(step: str, outcome: OpResult, next_line: str | None) -> str:
-    """A returned step's block: `[id]`, its digest, the frame it returned and its
-    `Next:` line."""
     parts = [f"[{step}]", outcome.text.strip()]
     if outcome.frame_ref is not None:
         parts.append(_frame_text(outcome.frame_ref))
@@ -586,9 +443,7 @@ def _frame_text(frame: Mapping[str, str]) -> str:
 
 
 def _coded(results: Sequence[StepResult], resend: Collection[str]) -> StepResult | None:
-    """The step whose refusal code, and upstream code, the plan answers with: the first
-    refused step, in plan order, among those resent, else the first refused step; `None`
-    when no step refused, whose code is the deadline's, `steps_not_run`."""
+    """The first refused step among those resent, else the first refused step."""
     refused = [r for r in results if r.state == "refused"]
     return next((r for r in refused if r.id in resend), refused[0] if refused else None)
 
@@ -600,15 +455,9 @@ def _resend_guidance(
     *,
     reads_finished: bool,
 ) -> dict[str, Any]:
-    """The top level of a failed plan, derived from the steps to send again, `resend`,
-    alone: `do_not_retry` when none can be, the resent steps' retry mode when they share
-    one, else `correct_and_retry`, with the largest `retry_after_s` of their entries
-    when one has a delay; `fix` names `resend`, and `"steps": "fewer"` when the deadline
-    cut a step and more than one is resent, so they go over more than one call. Its
-    `message` is the answer's closing line: which steps to resend, with each finished
-    step's frame in place of its id when a resent step `reads_finished` steps, how long
-    to wait, and which steps are left out.
-    Each step's own code, retry mode, wait and `fix` stay in its entry (`_summary`)."""
+    """`"steps": "fewer"` is for a plan the deadline cut, so the resend goes over more than one
+    call.
+    """
     left = [r.id for r in results if r.state != "ok" and r.id not in resend]
     fewer = len(resend) > 1 and any(r.state == "not_run" for r in results)
     delays = [
@@ -653,12 +502,10 @@ def _resend_guidance(
 def _resend_ids(
     plan: Plan, results: Sequence[StepResult], refusals: Mapping[str, Mapping[str, Any] | None]
 ) -> list[str]:
-    """The steps a retry sends again, in plan order: each `_resendable` step every step
-    of which it reads is resent too, or finished with a frame, which the retry passes in
-    place of its id. A step reading a step left out, or a finished chart, whose handle is
-    a component and no frame, is left out, since its read would fail. So is a
-    `refresh_then_retry` step reading a finished step, whose frame a retry would pass
-    unrefreshed; its entry keeps its own guidance."""
+    """The steps a retry sends again. Left out are a step reading one that is neither resent nor
+    finished with a frame, and a `refresh_then_retry` step reading a finished one, whose frame a
+    retry would pass unrefreshed.
+    """
     by_id = {r.id: r for r in results}
     resend: set[str] = set()
     for index, result in enumerate(results):
@@ -683,9 +530,9 @@ def _resend_ids(
 
 
 def _resendable(result: StepResult, refusal: Mapping[str, Any] | None) -> bool:
-    """Whether `result`'s step may be sent again: refused with a retry mode of its own
-    that allows a retry, skipped, or cut, and in no case one whose write may have landed
-    (`StepResult.may_have_written`), since a resent create can write a second chart."""
+    """A resent create can write a second chart, so a step whose write may have landed is never
+    resent.
+    """
     if result.may_have_written:
         return False
     if result.state == "refused":
@@ -695,9 +542,6 @@ def _resendable(result: StepResult, refusal: Mapping[str, Any] | None) -> bool:
 
 
 def _account_handle(outcome: OpResult) -> dict[str, Any] | None:
-    """What a finished step made, as `_meta["dfo/steps"]` names it: the
-    `{component_id, revision}` of the component a chart wrote, else the frame pair it
-    returned, `None` for neither."""
     component = (outcome.meta or {}).get(COMPONENT_META_KEY)
     if outcome.component is not None and isinstance(component, Mapping):
         return dict(component)
@@ -705,8 +549,6 @@ def _account_handle(outcome: OpResult) -> dict[str, Any] | None:
 
 
 def _handle(outcome: OpResult | None) -> Mapping[str, str] | None:
-    """A finished step's handle: the component a chart wrote, else the frame it
-    returned, `None` when it returned neither."""
     if outcome is None:
         return None
     return outcome.component or outcome.frame_ref
@@ -715,8 +557,6 @@ def _handle(outcome: OpResult | None) -> Mapping[str, str] | None:
 def _returned(
     returns: Collection[str], results: Sequence[StepResult]
 ) -> list[tuple[str, OpResult]]:
-    """The steps of `returns` that ended `ok`, in plan order, each as its id and
-    result."""
     return [
         (result.id, result.result)
         for result in results
@@ -725,9 +565,9 @@ def _returned(
 
 
 def answer_steps(plan: Plan, arguments: Mapping[str, Any]) -> list[str]:
-    """The steps whose whole digest the answer carries: those the plan's `return`
-    names, or with no `return`, every step no other step reads, in plan order. The last
-    step is always one of them, and a step another step reads feeds that step."""
+    """The plan's `return`, or else every step no other step reads. Their results reach the caller
+    through this text alone.
+    """
     if arguments.get("return") is not None:
         return list(plan.returns)
     read = set().union(*plan.deps)
@@ -737,8 +577,7 @@ def answer_steps(plan: Plan, arguments: Mapping[str, Any]) -> list[str]:
 async def next_lines(
     plan: Plan, results: Sequence[StepResult], *, line: StepLine, goal: object
 ) -> dict[str, str]:
-    """The `Next:` line of each returned step's frame, by step id, all rendered at
-    once, so Jev runs once per returned frame and the lines wait for it together."""
+    """They render at once, so the lines wait for Jev together."""
     async with asyncio.TaskGroup() as group:
         tasks = {
             step: group.create_task(line(outcome.meta, goal, outcome.text))
@@ -748,9 +587,6 @@ async def next_lines(
 
 
 def _public_refusal(result: StepResult, catalogue: Catalogue) -> dict[str, Any] | None:
-    """The refusal a step that refused answers, its op's own, naming the op and its
-    arguments (`harness.public_mcp.ops.refusals.stamped`); `None` for a step that did not
-    refuse."""
     outcome = result.result
     if outcome is None or outcome.ok:
         return None
@@ -761,8 +597,6 @@ def _public_refusal(result: StepResult, catalogue: Catalogue) -> dict[str, Any] 
 
 
 def _one_year_messages(outcome: OpResult | None) -> list[str]:
-    """What an op's result says of the members behind its change with a figure in one of
-    the two years alone (`ONE_YEAR_MEMBERS`); empty for a result that says nothing."""
     warnings = (outcome.structured_content or {}).get("warnings") if outcome is not None else None
     return [
         str(warning["message"])
@@ -772,9 +606,7 @@ def _one_year_messages(outcome: OpResult | None) -> list[str]:
 
 
 def _ok_line(result: StepResult, *, one_year: Sequence[str]) -> str:
-    """A step that ran and is not returned: `- {id} ({op}): {lead}. Frame: ...`, with
-    `one_year`, every caveat its digest lists and its warnings state in words before the
-    frame, so the frame pair ends the line."""
+    """Caveats and warnings come before the frame, so the frame pair ends the line."""
     outcome = result.result
     assert outcome is not None
     line = f"- {result.id} ({result.op}): {_lead(outcome)}"
@@ -791,10 +623,7 @@ def _ok_line(result: StepResult, *, one_year: Sequence[str]) -> str:
 
 
 def _failed_line(result: StepResult, entry: Mapping[str, Any]) -> str:
-    """A step that did not end `ok`: `- {id} ({op}) {state}: {message}`, the whole
-    message its entry in the envelope carries, since the model reads no envelope, the
-    code left to the envelope. A refused step held back from the resend states its own
-    refusal before why it is held back (`_held_back`)."""
+    """The entry's whole message, since the model reads no envelope."""
     message = str(entry.get("message") or result.reason)
     own = (entry.get("upstream") or {}).get("message")
     if own and own != message:
@@ -803,11 +632,9 @@ def _failed_line(result: StepResult, entry: Mapping[str, Any]) -> str:
 
 
 def _lead(outcome: OpResult) -> str:
-    """A finished step's lead: its digest's first line, ending in a full stop, or in
-    " ..." where it is cut. A line past `LEAD_CHARS` is cut at a word, so a cut figure
-    reads as cut. A chart's first line is kept as the chart wrote it:
-    `chart.reply._step_lead` already bounds it the same way, cutting only what the
-    chart shows, so its handle and the clause saying whether it is shown stay whole."""
+    """A digest's first line, cut at a word with " ..." so a cut figure reads as cut. A chart's is
+    kept whole, since it is already bounded and its handle must stay whole.
+    """
     first = outcome.text.strip().split("\n", 1)[0]
     if outcome.component is not None:
         return first
@@ -818,19 +645,15 @@ def _lead(outcome: OpResult) -> str:
 
 
 def _code_of(result: StepResult) -> PublicCode:
-    """The code of the public refusal `result`'s step ended with."""
     refusal = None if result.result is None else result.result.refusal
     return (refusal or {}).get("code") or "internal_error"
 
 
 def _upstream_code_of(result: StepResult) -> str | None:
-    """The code behind the one the step's refusal states (`OpResult.upstream_code`), if
-    any."""
     return None if result.result is None else result.result.upstream_code
 
 
 def _indexes(plan: Plan, index: int) -> list[int]:
-    """The indexes of the steps the step at `index` reads."""
     ids = [step["id"] for step in plan.steps]
     return [ids.index(dep) for dep in plan.deps[index]]
 
@@ -838,9 +661,9 @@ def _indexes(plan: Plan, index: int) -> list[int]:
 def _held_back(
     entry: dict[str, Any], *, result: StepResult, resend: Collection[str], reads_finished: bool
 ) -> dict[str, Any]:
-    """`entry`, of a step left out of `resend`, as `do_not_retry`, so its own advice
-    agrees with the plan's, saying why it is left out. A refused step's own diagnosis,
-    its code, retry mode, wait and message, stays in the entry as `upstream`."""
+    """Left out of `resend` as `do_not_retry`, so its advice agrees with the plan's. A refused
+    step's diagnosis stays as `upstream`.
+    """
     if result.id in resend:
         return entry
     entry = dict(entry)
@@ -869,8 +692,6 @@ def _held_back(
 
 
 def _own_guidance(result: StepResult, *, reads: Sequence[str]) -> dict[str, Any]:
-    """The retry mode, `fix` and message of a step that ended without a refusal of its
-    own: skipped, or cut by the deadline. A refused step's come from its refusal."""
     if result.state == "skipped":
         return {
             "retry_mode": RetryMode.CORRECT_AND_RETRY.value,
@@ -895,11 +716,6 @@ def _own_guidance(result: StepResult, *, reads: Sequence[str]) -> dict[str, Any]
 def _summary(
     result: StepResult, refusal: Mapping[str, Any] | None, *, reads: Sequence[str]
 ) -> dict[str, Any]:
-    """A step that did not end `ok`, for the envelope, with its own retry mode, `fix`
-    and message: a refusal's, with its code and `retry_after_s`; a skipped step's, to
-    resend it with the steps it `reads`; a cut step's, to narrow its frame or send it
-    again later; or, for a create it sent that may have landed
-    (`StepResult.may_have_written`), not to retry."""
     out: dict[str, Any] = {"id": result.id, "op": result.op, "state": result.state}
     out.update(_own_guidance(result, reads=reads))
     if refusal:
@@ -919,10 +735,6 @@ def _summary(
     return out
 
 
-# ----------------------------------------------------------------------------
-# The tool
-
-
 async def run_steps(
     arguments: Mapping[str, Any],
     *,
@@ -932,10 +744,7 @@ async def run_steps(
     line: StepLine | None = None,
     deadline_s: float = DEFAULT_DEADLINE_S,
 ) -> ToolResult:
-    """Check the plan `arguments` hold, and run it when it has no problem, under the
-    call's deadline or, for a call with none, one of `deadline_s`. With `line`,
-    each returned frame's digest ends with its `Next:` line, ordered for the plan's
-    `goal`."""
+    """`deadline_s` applies only to a call with no deadline."""
     # An op the catalogue lacks, such as `chart` with no release admitted, is unknown.
     ops = [op for op in handlers if op in catalogue.ops]
     plan, problems = validate_plan(arguments, catalogue=catalogue, ops=ops)
@@ -955,9 +764,9 @@ async def run_steps(
 
 
 class RunStepsTool(Tool):
-    """The `run_steps` tool. Its description and input schema come from the catalogue,
-    which `RunStepsListing` writes into each listing, since the catalogue is read from
-    the mounted children once they have their tools."""
+    """`RunStepsListing` writes the description and schema into each listing, since the catalogue is
+    read from the mounted children once they have their tools.
+    """
 
     _catalogue: CatalogueSource = PrivateAttr()
     _handlers: Mapping[str, OpHandler] = PrivateAttr()
@@ -975,11 +784,7 @@ class RunStepsTool(Tool):
         line: StepLine | None = None,
         deadline_s: float = DEFAULT_DEADLINE_S,
     ) -> RunStepsTool:
-        """The tool, running `handlers`' ops through `executor`, reading the
-        catalogue from `catalogue`, and ending each returned frame's digest with the
-        `Next:` line `line` renders. A call with no deadline of its own gets one of
-        `deadline_s`."""
-        # A chart step stores a component as `chart` does, and is as idempotent as it.
+        # A chart step stores a component as `chart` does, so the tool is as idempotent as `chart`.
         tool = cls(
             name=RUN_STEPS,
             title="Run analysis steps",
@@ -1007,8 +812,6 @@ class RunStepsTool(Tool):
 
 
 class RunStepsListing(Middleware):
-    """Lists `run_steps` with the catalogue's description and input schema."""
-
     def __init__(self, *, catalogue: CatalogueSource) -> None:
         self._catalogue = catalogue
 

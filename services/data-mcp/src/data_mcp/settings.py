@@ -1,5 +1,3 @@
-"""Environment-driven settings for data-mcp."""
-
 from __future__ import annotations
 
 import os
@@ -164,5 +162,4 @@ class Settings(FrameServiceSettings):
         return self
 
 
-# This process's `Settings`, read from the environment on the first call.
 settings = SettingsAccessor(Settings)

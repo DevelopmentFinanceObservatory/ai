@@ -1,9 +1,5 @@
-"""The planner-entry result scorer (`evals/src/evals/planner_entry/score_result.py`) on stored
-references: a reference matches itself, and a copy whose year moved or whose share
-was taken of the other measure does not.
-
-No network: every result here is the one `reference.py` stored from dev for
-`share-health-oda-kenya`, health ODA to Kenya as a share of all ODA to it.
+"""The planner-entry result scorer on the result `reference.py` stored from dev for
+`share-health-oda-kenya`. No network.
 """
 
 from __future__ import annotations
@@ -33,7 +29,6 @@ def stored() -> Any:
 
 
 def _with_rows(result: Any, change: Any, *, datasets: tuple[str, ...] | None = None) -> Any:
-    """`result` with each row passed through `change(table, row)`."""
     tables = tuple(
         table.model_copy(update={"rows": tuple(change(table, row) for row in table.rows)})
         for table in result.tables
@@ -73,14 +68,12 @@ def test_each_reference_matches_itself_and_the_tasks_other_correct_plan(task_id:
     [
         pytest.param(_shift_year, None, {score.MismatchCode.PERIODS_DIFFER}, id="a year later"),
         pytest.param(
-            # The share taken the other way round, all ODA over health ODA.
             lambda table, row: row.model_copy(update={"value": 100 * 100 / row.value}),
             None,
             {score.MismatchCode.VALUES_DIFFER},
             id="numerator and denominator swapped",
         ),
         pytest.param(
-            # Health ODA over all ODA as DAC1 counts it.
             lambda table, row: row.model_copy(update={"value": row.value * 0.8}),
             ("OECD Creditor Reporting System (CRS)", "OECD DAC1"),
             {score.MismatchCode.DATASETS_DIFFER, score.MismatchCode.VALUES_DIFFER},
@@ -109,8 +102,9 @@ def test_a_value_within_tolerance_matches(stored: Any) -> None:
 def test_a_workflow_hashing_to_a_references_runs_like_any_other(
     stored: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A drift of the data has to land on every arm, so a workflow that hashes to a
-    reference's is run and compared, not matched by its hash."""
+    """A drift of the data has to land on every arm, so a workflow that hashes to a reference's is
+    run and compared, not matched by its hash.
+    """
     revision = stored.references[1].workflow_revision
     drifted = _with_rows(
         stored.references[1].result,
@@ -158,8 +152,7 @@ def test_a_computed_stat_var_keys_rows_by_what_they_hold() -> None:
 
 
 def test_a_table_matches_without_the_columns_describing_a_key(stored: Any) -> None:
-    """A run whose place-level filter added a place-type column matches a reference
-    without one, and the reverse."""
+    """A run whose place-level filter added a place-type column matches a reference without one."""
     result = stored.references[0].result
 
     def typed(table: Any) -> Any:
@@ -180,8 +173,6 @@ def test_a_table_matches_without_the_columns_describing_a_key(stored: Any) -> No
     assert score.match_result(result, reversed_).passed
 
 
-# A task with no stored references says nothing whatever the run holds; a run that
-# holds no plan fails without reaching dev.
 @pytest.mark.parametrize(
     ("task_id", "verdict"),
     [("no-such-task", score.Verdict.NO_REFERENCE), (TASK, score.Verdict.NOT_EXECUTED)],
@@ -221,16 +212,14 @@ def test_a_stopped_run_names_the_tool_refusal_that_stopped_it() -> None:
         True,
     )
     unmet = stopped.model_copy(update={"refusal": RefusalKind.REQUIREMENT_UNMET, "payload": None})
-    # A stop no tool refused is coded by its kind.
     assert score.run_failure(unmet).code == "requirement_unmet"
 
 
 _NOTE = DEGRADED_FRAME_NOTE
 
 
-# A stop on a dataset frame dev did not hold is a fault of dev, so no run of it is a
-# verdict and the plan is left unscored; a stop on a frame the run derived, or on any
-# other refusal, is reproduced by each run and is the arm's.
+# A stop on a dataset frame dev did not have is a fault of dev. Any other stop is reproduced by each
+# run and is the arm's.
 @pytest.mark.parametrize(
     ("code", "spec_id", "cause", "verdict", "runs"),
     [
@@ -314,8 +303,8 @@ def test_a_bare_frames_refusal_names_its_spec_ids_and_is_a_lost_dataset_frame() 
 
 
 def test_a_non_finite_value_is_kept_as_no_value() -> None:
-    # A frame read back from a store is not rebuilt through `Frame.build`, which
-    # refuses a non-finite number, so a stored one can still hold it.
+    # `Frame.build` refuses a non-finite number, but a frame read back from a store is not rebuilt
+    # through it.
     def table(value: float | None) -> Any:
         frame = SimpleNamespace(columns=["recipient", "value"], rows=[["country/KEN", value]])
         return score.result_table("read", frame)
@@ -333,8 +322,9 @@ async def _dead_proxy(url: str, **_: Any) -> None:
 def test_a_failed_run_reads_dev_before_it_blames_the_plan(
     abandoned: bool, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The watch reads dev every few seconds, so a proxy that died since its last read
-    shows no failure yet: the failure path probes at once."""
+    """The watch reads dev every few seconds, so a proxy that died since its last read shows no
+    failure yet.
+    """
 
     async def stopped(approved: Any, *, surface: Any) -> Any:
         if abandoned:
@@ -374,10 +364,7 @@ def test_a_failed_run_reads_dev_before_it_blames_the_plan(
 def test_a_stop_is_read_by_the_cause_the_executor_gives_it(
     kind: Any, cause: str, faulted: bool, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The cause is the executor's own (`harness.pipeline.execution.outcomes.stop_cause`): a stop
-    it calls
-    transient or the harness's is a fault of dev, a data stop is not, and no list of
-    codes sits in the eval."""
+    """The cause is the executor's (`stop_cause`), so the eval keeps no list of codes."""
 
     async def stopped(approved: Any, *, surface: Any) -> Any:
         return None, Refused(revision="r", refusal=kind, detail="stopped", payload=None)
@@ -462,7 +449,6 @@ def test_the_scorer_gives_a_run_with_no_compiled_plan_its_failure_code() -> None
     ("stop", "first", "passes"),
     [
         ("asked_user", "combination_unasked", True),
-        # An arm that skips the refusal and proposes the answer has no ending to match.
         ("accepted", None, False),
         ("asked_user", "period_unmarked", False),
         ("refused", "combination_unasked", False),

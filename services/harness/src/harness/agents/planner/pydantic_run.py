@@ -1,17 +1,4 @@
-"""The planner's Pydantic AI agent on Gemini (`gemini_planner`) and its run (`run_planner`).
-
-`run_planner` drives one run with `Agent.iter` from the brief, and yields each model
-response as it arrives and then its calls' answers, once every call has answered. A
-tool that ends the run (`PlannerDeps.end_run`) stops it before the next model request.
-
-Pydantic AI shapes a request its own way: the system instruction as a
-`Content`, one `Tool` per declaration, an empty parameters schema on a tool
-that takes none, an explicit `AUTO` tool config and `response_modalities`.
-The planner's model (`harness.agents.models.gemini_wire`) puts each request in one fixed
-form before it is sent. The model is built with
-`harness.agents.models.gemini_agent.GEMINI_PROFILE`, which sends each declaration's schema
-as given and adds nothing to the instruction.
-"""
+"""The planner's Pydantic AI agent on Gemini and its run."""
 
 from __future__ import annotations
 
@@ -45,14 +32,11 @@ from harness.agents.models.gemini_agent import (
 
 logger = logging.getLogger(__name__)
 
-# A `types.ThinkingConfig` as the dict `GoogleModelSettings` takes it.
 _THINKING_CONFIG: TypeAdapter[types.ThinkingConfigDict] = TypeAdapter(types.ThinkingConfigDict)
 
 
 @dataclass
 class PlannerDeps:
-    """One run's dependencies: `ended` says whether a tool ended the run."""
-
     ended: bool = False
 
     def end_run(self) -> None:
@@ -62,14 +46,8 @@ class PlannerDeps:
 
 @dataclass(frozen=True)
 class PlannerResponse:
-    """One model response of the run, yielded on receipt, before its calls run.
-
-    `parts` are its parts as google-genai parts: each function call with its
-    id, text, and each thought with `thought` set, each with its thought
-    signature, less its unsigned thought summaries
-    (`harness.agents.models.gemini_agent.without_unsigned_thoughts`). A blocked prompt is a
-    response with no parts. The usage the API reported is read off the stream
-    by `harness.agents.models.gemini_wire`.
+    """One model response of the run, yielded on receipt, before its calls run. Unsigned thought
+    summaries are left out. A blocked prompt is a response with no parts.
     """
 
     parts: tuple[types.Part, ...]
@@ -77,14 +55,10 @@ class PlannerResponse:
 
 @dataclass(frozen=True)
 class PlannerAnswers:
-    """The answers of one model response's calls, once every call has answered.
+    """The answers of one model response's calls, in call order, once every call has answered.
 
-    `answers` holds each call's answer as a function response, with the call's
-    id and tool, in the order of the calls in the response. `state` is the
-    session's value, after the last call answered, of every key the
-    response's calls wrote, which the planner's run fills in
-    (`harness.agents.planner.run`). A key deleted since holds no value and is left out.
-    `ended` says the answers ended the run, so no model call follows them.
+    `state` is the value, after the last call answered, of every key the calls wrote, less a key
+    deleted since. `ended` says no model call follows them.
     """
 
     answers: tuple[types.FunctionResponse, ...]
@@ -97,12 +71,8 @@ type PlannerItem = PlannerResponse | PlannerAnswers
 
 @dataclass(frozen=True)
 class PydanticPlanner:
-    """The planner's Pydantic AI agent (`gemini_planner`) and its tools' names,
-    in the order they are declared."""
-
     agent: Agent[PlannerDeps, str | None]
     tools: tuple[str, ...]
-    # The answer to a call of a tool the planner lacks, given its name and `tools`.
     unknown: Callable[[str, Sequence[str]], dict[str, Any]] = tool_not_found
 
 
@@ -116,11 +86,6 @@ def gemini_planner(
     include_content: bool = True,
     unknown: Callable[[str, Sequence[str]], dict[str, Any]] = tool_not_found,
 ) -> PydanticPlanner:
-    """A planner agent on Gemini serving `tools`, each built by
-    `harness.agents.models.gemini_agent.declared_tool`, at `thinking`, as the served planner
-    (`harness.agents.planner.run`) builds it for its three tools. A call
-    to a tool not among `tools` is answered with `unknown`'s answer, given the
-    name called and the tools' names."""
     names = tuple(tool.name for tool in tools)
     agent = Agent(
         model,
@@ -157,31 +122,15 @@ async def run_planner(
     history: Sequence[ModelMessage] = (),
     messages: list[ModelMessage] | None = None,
 ) -> AsyncGenerator[PlannerItem]:
-    """Run the planner once on `brief`, yielding as it goes.
+    """Run the planner once on `brief`, yielding each response and then its calls' answers, before
+    the next model request.
 
-    The run's first request holds `brief` as its user content. Each model
-    response is yielded as a `PlannerResponse` once received, before its calls run. Once every call
-    has answered, their answers are yielded as one `PlannerAnswers`, before
-    the next model request. They are the tool returns Pydantic AI collects
-    into that request (`ModelRequestNode.request`), in call order, with
-    `tool_not_found`'s answer for a call to a tool the planner lacks. The run
-    stops after yielding them once a tool ended it, and ends on a response
-    with no tool call.
+    A response Pydantic AI refuses (`UnexpectedModelBehavior`, as for a stream with no chunk or a
+    blocked prompt) ends the run and raises nothing. Any other exception is raised. Either way, the
+    answers of calls still running are not yielded.
 
-    A response Pydantic AI refuses (`UnexpectedModelBehavior`, as for a stream
-    with no chunk or a blocked prompt) ends the run, as a response with no tool
-    call does, and raises nothing. A blocked prompt's response is yielded
-    first, with no parts. Any other exception is raised. A run that ends either
-    way while a response's calls run yields none of their answers. Closing the
-    iterator closes the run (`Agent.iter`) and any stream it holds open.
-
-    `history` is an earlier run's messages, which the run's first request sends
-    before `brief`, so a run goes on where that one ended. `messages`,
-    when given, gets the run's messages once it ends, however it ends.
-
-    `deps` says whether a tool ended the run (`PlannerDeps`). `model` is the
-    model the run calls, or None for the agent's own. `conversation_id` is the conversation the
-    run's spans name (`gen_ai.conversation.id`). None leaves Pydantic AI to make one up.
+    `history` is an earlier run's messages, sent before `brief`. `messages`, when given, gets the
+    run's messages once it ends, however it ends.
     """
     async with planner.agent.iter(
         brief,
@@ -206,8 +155,7 @@ async def run_planner(
                     response = stream.response
                 yield _planner_response(response)
         except UnexpectedModelBehavior as exc:
-            # The exception's text can hold the response (its `body`, a refusal,
-            # a part's repr), so only its class is logged.
+            # The exception's text can have the response in it, so only its class is logged.
             logger.warning(
                 "planner run ended on a response Pydantic AI refused: %s", type(exc).__name__
             )
@@ -221,9 +169,6 @@ def _planner_response(response: ModelResponse) -> PlannerResponse:
 
 
 def _answers(returns: Sequence[ToolReturnPart], planner: PydanticPlanner) -> PlannerAnswers:
-    """The answers `returns`, a response's tool returns in call order, stand for:
-    a planner tool's own answer, or the planner's `unknown` answer for a tool it
-    lacks."""
     tools = planner.tools
     return PlannerAnswers(
         answers=tuple(

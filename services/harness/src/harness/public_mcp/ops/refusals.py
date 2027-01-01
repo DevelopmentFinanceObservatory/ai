@@ -1,49 +1,10 @@
 """The refusal a public tool answers when a child tool it called refuses.
 
-`chart`, `describe` and the ops of a `run_steps` step reach the children's tools
-through an `harness.public_mcp.ops.executor.OpExecutor`. A child writes its refusal for its own
-callers, so its message, its `fix` and its `_meta` can name tools `/mcp` does not list.
-The executor narrows a child's refusal to a `ChildRefusal` (`narrowed`), which holds a
-code, a retry mode, `retry_after_s`, `upstream_code`, the data the code's row names and
-the argument the child named, and no field for a message, a problem, a path or a
-`_meta` entry a caller is shown. Its `diagnostics`, the pointer and detail the child
-states, are logged beside a seam gap and never shown. Nothing a child
-wrote as text can reach a caller of `/mcp` past it.
+A child words its refusal for its callers, so its text can name tools `/mcp` does not list.
+`ChildRefusal` has no field for that text, which keeps it from every caller.
 
-The public refusal is built from that value alone (`public_envelope`):
-
-- the message is `PUBLIC_REFUSALS[(child tool, code)].worded(...)`, written in `/mcp`'s
-  terms, with the name of the public tool or op in place of `{name}`. One table holds
-  every code each child tool behind a public tool can refuse with; a code outside it
-  answers `UNMAPPED` and is logged. A macro or `chart` answers with the child's row
-  only when it takes every argument that row names (`Row.arguments`), else with its own
-  (`OP_ROWS`, `row_of`). A calculation that forms no operation states why as a token in
-  its `fix.reason`, and the row of that reason (`REASON_ROWS`) answers in place of the
-  code's;
-- `fix` holds the child's values under the keys the row's `Row.data` names, each a list
-  of ids, labels, numbers, units or columns a caller corrects a call with. `fix.argument`
-  names the caller's own argument the refusal concerns: the public tool's, or the child's
-  when the child is the verb a `run_steps` step names. A place type column and its
-  Data Commons types cross as the levels the places sit at, in nouns (`_place_levels`);
-- `/mcp` shows a model the message alone, so the message states each of those values
-  after the row's own words, one sentence per group of keys (`_PHRASES`), and the
-  argument where the row's words do not name it. No row's message names `fix`;
-- at the boundary (`stamped`), `fix.tool`, or `fix.op` for a `run_steps` op, names the
-  public tool or op and `fix.accepted` lists its arguments; an `argument` outside that
-  list is dropped.
-
-A row marked `Row.prevalidated` holds a code the public tool's own validation is meant
-to refuse before any child call. When one arrives from a child,
-`harness.public_mcp.ops.answers.public_refusal` logs it as a public seam gap. A row whose fault
-no corrected call mends, or whose message calls for another mode than its child can state,
-states its own (`Row.retry_mode`) in place of the child's.
-
-A public refusal states only a code the code registry defines for a caller of a tool
-(`harness.public_mcp.codes.PublicCode`). A child's code whose definition speaks of
-the server's own request, such as `invalid_api_key`, is replaced by its row's
-(`Row.sends`), and a code with neither a row nor a definition by `sent_code`'s rule.
-`harness.public_mcp.ops.answers.public_refusal` keeps the child's own code as
-`upstream_code` in `_meta`.
+`/mcp` shows a model the message alone, so the message states every value of `fix`. No row's words
+name `fix`.
 """
 
 from __future__ import annotations
@@ -75,15 +36,12 @@ from harness.public_mcp.codes import PublicCode, public_code
 
 logger = logging.getLogger(__name__)
 
-# The message of a child refusal whose code the table does not hold. `{retry}` stands
-# for what the refusal's retry mode asks of the caller (`retry_sentence`).
+# For a code the table lacks.
 UNMAPPED = "{name} could not complete this call. {retry}"
 
 
 def retry_sentence(mode: RetryMode | None, retry_after_s: float | None = None) -> str:
-    """What `mode` asks of a caller, in words, with the wait in seconds where it states
-    one: the sentence a message gives in place of the envelope's `retry_mode` and
-    `retry_after_s`, which `/mcp` shows no model."""
+    """What `mode` asks of a caller, in words, since `/mcp` shows no model the envelope's fields."""
     match mode:
         case RetryMode.RETRY_AFTER_DELAY if retry_after_s is not None and retry_after_s > 0:
             return f"Wait {wait_words(retry_after_s)}, then repeat the call."
@@ -99,7 +57,6 @@ def retry_sentence(mode: RetryMode | None, retry_after_s: float | None = None) -
 
 
 def _worded(template: str, *, name: str, mode: RetryMode | None, wait: float | None) -> str:
-    """`template` with `{name}` and `{retry}` filled in."""
     return template.replace("{name}", name).replace("{retry}", retry_sentence(mode, wait)).rstrip()
 
 
@@ -108,23 +65,13 @@ class Row:
     """How a public tool answers one code of one child tool.
 
     Attributes:
-        template: The message, with `{name}` for the public tool or op and `{retry}` for
-            what the refusal's retry mode asks (`retry_sentence`). Read it through
-            `worded`, which fills both.
-        data: The keys of the child's `fix` the public refusal carries, each holding
-            ids, labels, numbers, units or column names.
-        prevalidated: Whether the public tool's own validation refuses the call this
-            code answers before any child call, so its arrival from a child is a gap.
-        arguments: The child tool's arguments the row tells a caller to set or leave out,
-            by a data key or by its message. An op that runs the child answers with this
-            row only when it takes every one of them (`row_of`).
-        sends: The code the public refusal states in place of the child's, for a code
-            whose definition does not hold for a caller of a tool; `None` sends the
-            child's, which `PublicCode` then lists.
-        retry_mode: The retry mode the public refusal states whatever the child's: for a
-            fault no corrected call mends, and for a code whose child can state another
-            mode than the one the message and the code sent call for; `None` keeps the
-            child's.
+        template: The message, read through `worded`, which fills `{name}` and `{retry}`.
+        data: The keys of the child's `fix` the public refusal keeps.
+        prevalidated: Whether the public tool should refuse this call itself, so its arrival is a gap.
+        arguments: The child's arguments the row names. An op answers with the row only if it takes
+            all of them.
+        sends: The code stated in place of a child's that does not hold for a caller of a tool.
+        retry_mode: The mode stated whatever the child's, such as for a fault no corrected call mends.
     """
 
     template: str
@@ -135,12 +82,8 @@ class Row:
     retry_mode: RetryMode | None = None
 
     def worded(self, *, name: str, mode: RetryMode | None = None, wait: float | None = None) -> str:
-        """The message `name` answers with, every placeholder filled."""
         return _worded(self.template, name=name, mode=mode, wait=wait)
 
-
-# ----------------------------------------------------------------------------
-# The messages, by code
 
 _FETCH_AGAIN = (
     "Call get_data again for the same data, repeat the steps that made the frame, and "
@@ -200,8 +143,7 @@ _UNVOUCHED = Row(
     sends="internal_error",
     retry_mode=RetryMode.DO_NOT_RETRY,
 )
-# A code that answers an edit, which a public chart never sends, so its arrival is DFO's
-# fault.
+# Answers an edit, which a public chart never sends, so its arrival is DFO's fault.
 _EDITED = Row(
     template=(
         "The chart service would not store the chart {name} sent. The fault is on DFO's side, "
@@ -215,15 +157,13 @@ _NO_PAIRS = (
     "combine. Check that both frames name the same entities."
 )
 
-# analysis-mcp's refusal of two sides that share no member, which lists at most five members
-# of each side.
+# Two sides that share no member, of each of which analysis-mcp lists at most five.
 _UNPAIRED = Row(
     template=_NO_PAIRS,
     data=("left_members", "left_member_count", "right_members", "right_member_count"),
 )
 
-# The codes every child can answer with: the executor's own, and the platform's
-# shared ones.
+# The codes every child can answer with.
 _COMMON: dict[str, str | Row] = {
     "request_invalid": Row(
         template=(
@@ -252,8 +192,8 @@ _COMMON: dict[str, str | Row] = {
         "A frame passed to {name} was fetched with an option it cannot read again. Call "
         "get_data for the same data without that option and pass the frame it returns."
     ),
-    # dfo-apis waits until the next UTC midnight, hours away, so the row names the reset
-    # in place of a wait, as data-mcp pins the code (`data_mcp.refusals.codes`).
+    # dfo-apis waits until the next UTC midnight, hours away, so the row names the reset in place of
+    # a wait.
     "allowance_exhausted": Row(
         template=(
             "This caller has spent today's allowance for this kind of call. It resets at "
@@ -276,7 +216,6 @@ def _common(*codes: str) -> dict[str, str | Row]:
     return {code: _COMMON[code] for code in codes}
 
 
-# The codes `harness.public_mcp.ops.executor.ChildExecutor` answers any child tool with.
 _EXECUTOR = _common("request_invalid", "internal_error", "capability_unavailable")
 
 _DATA_MESSAGES: dict[str, str | Row] = {
@@ -612,8 +551,7 @@ _PRESENTATION_MESSAGES: dict[str, str | Row] = {
     ),
     # A narrowed call is a changed one, which can store a second chart.
     "timeout": "{name} did not finish before its deadline. Repeat the call unchanged.",
-    # presentation-mcp's `spec_` frame no read is known to hold the rows of: its record
-    # holds an option no read carries, or the frame is lost and cannot be built again.
+    # The record has an option no read takes, or the frame is lost and cannot be built again.
     "rendering_not_recorded": (
         "A frame passed to {name} cannot be read with the same rows: it was fetched with an "
         "option no read carries, or it is no longer held and no record states how to "
@@ -635,8 +573,7 @@ _PRESENTATION_MESSAGES: dict[str, str | Row] = {
         "The chart would break a rule of its type, such as mixing units across series. "
         "Narrow what it draws."
     ),
-    # `edit_conflict` answers a patch, which a public chart never sends; the rows cover
-    # every code `write_component` emits.
+    # Answers a patch, which a public chart never sends.
     "edit_conflict": _EDITED,
     "release_mismatch": (
         "The chart was stored under a release this deployment does not read. Create it again."
@@ -645,7 +582,6 @@ _PRESENTATION_MESSAGES: dict[str, str | Row] = {
         "The chart would draw more values, series or points than one chart holds. "
         "Narrow show, or filter the frame first."
     ),
-    # The `/v2` component and version routes: each code their contract lists, and the codes presentation-mcp states for them itself.
     **_GONE_VERSIONS,
     "component_withdrawn": "This chart was withdrawn. Draw another one from the data.",
     "dataset_unknown": _UNHELD_DEFINITION,
@@ -676,8 +612,7 @@ _PRESENTATION_MESSAGES: dict[str, str | Row] = {
     "rate_limited": "This caller has sent too many requests. {retry}",
     "capacity_exhausted": _BUSY,
     "upstream_unavailable": _BUSY,
-    # `precondition_required` and `authentication_required` answer an edit or a signed-in
-    # visitor's create, which a public chart never sends.
+    # Both answer an edit or a signed-in visitor's create, which a public chart never sends.
     "precondition_required": _EDITED,
     "authentication_required": "Only the chart's owner can change it. Draw another chart.",
     "idempotency_key_reused": Row(
@@ -688,8 +623,7 @@ _PRESENTATION_MESSAGES: dict[str, str | Row] = {
         sends="chart_call_conflict",
         retry_mode=RetryMode.CORRECT_AND_RETRY,
     ),
-    # POST /v2/components and the component PATCH answer 415 to a body sent under
-    # another Content-Type, which presentation-mcp never sends.
+    # Answers a body under another Content-Type, which presentation-mcp never sends.
     "unsupported_media_type": Row(
         template=(
             "The chart service refused the form in which {name} sent the chart. The fault is on "
@@ -698,8 +632,7 @@ _PRESENTATION_MESSAGES: dict[str, str | Row] = {
         sends="internal_error",
         retry_mode=RetryMode.DO_NOT_RETRY,
     ),
-    # presentation-mcp's `stored_unread`: the write stands, and the caller's own component
-    # is named, so the caller reads it.
+    # The write stands, so the caller reads the component it names.
     "component_stored_unread": Row(
         template=(
             "The chart {name} wrote is stored, but it could not be read back just now. "
@@ -718,12 +651,11 @@ _PRESENTATION_MESSAGES: dict[str, str | Row] = {
 }
 
 
-# The verbs that take `place_level`, whose `role_ambiguous` may be about it.
+# `role_ambiguous` may be about the `place_level` these verbs take.
 _PLACE_LEVEL_VERBS = ("rank", "aggregate", "share_of")
 
-# What an op with no `leave_out` of its own answers each refusal of one with. dfo-apis
-# computes a derived frame again from its recipe, so a sum with members left out that made
-# the frame can refuse under any op that reads it.
+# For ops with no `leave_out`. dfo-apis computes a derived frame again from its recipe, so a sum
+# with members left out can refuse under any op that reads its frame.
 _LEFT_OUT_OF_FRAME: dict[str, tuple[str, tuple[str, ...]]] = {
     "left_out_member_absent": (
         "A frame passed to {name} comes from a sum that left a member out, and the data that "
@@ -745,8 +677,7 @@ _LEFT_OUT_OF_FRAME: dict[str, tuple[str, tuple[str, ...]]] = {
     ),
 }
 
-# The rows of a code that differ for some verbs, since the refusal can be about an argument
-# of that verb alone, or the code's own row names an argument the verb does not take.
+# For verbs the refusal concerns alone, or that lack an argument the code's row names.
 _VERB_ROWS: dict[tuple[str, str], Row] = {
     **{
         (verb, "role_ambiguous"): Row(
@@ -774,11 +705,9 @@ _VERB_ROWS: dict[tuple[str, str], Row] = {
 }
 
 
-# The row an op of `OP_ARGUMENTS` answers a code with when the child's row names an
-# argument the op does not take (`row_of`): the child's data less those arguments, and a
-# message naming none of them. A macro's message names the verb its refusal's `fix.verb`
-# holds: the one to call directly for what the macro cannot express (`_instead`), or the
-# one that meets the same refusal (`_same`).
+# For ops that lack an argument the child's row names. A macro's message names the verb in
+# `fix.verb`: the one to call directly (`_instead`), or the one that meets the same refusal
+# (`_same`).
 _OP_MESSAGES: dict[str, tuple[str, tuple[str, ...]]] = {
     "unit_heterogeneous": (
         "The frame holds several units. Filter it to one unit first{instead}.",
@@ -828,9 +757,8 @@ _OP_MESSAGES: dict[str, tuple[str, tuple[str, ...]]] = {
 }
 
 
-# The row of each reason analysis-mcp states for a calculation that forms no operation
-# (`analysis_mcp.derive.compile.Reason`), in place of the row of `op_spec_invalid`, which
-# answers a reason with no row here and an op that lacks an argument the row names.
+# By the reason analysis-mcp states for a calculation that forms no operation. The row of
+# `op_spec_invalid` answers a reason not listed, and an op that lacks an argument the row names.
 REASON_ROWS: Mapping[str, Row] = MappingProxyType(
     {
         "aggregation_unknown": Row(
@@ -968,8 +896,7 @@ REASON_ROWS: Mapping[str, Row] = MappingProxyType(
 )
 
 
-# The verb a caller calls directly for the call each macro sends, which the macro's
-# refusal names in `fix.verb` (`harness.public_mcp.tools.steps.macros`).
+# The verb to call directly for the call each macro sends.
 DIRECT_VERBS: Mapping[str, str] = MappingProxyType(
     {
         "top_n": "rank",
@@ -985,11 +912,10 @@ def _instead(op: str) -> str:
 
 
 def _same(op: str) -> str:
-    """That the macro `op`'s verb refuses the same frame too, for a fault of the frame."""
+    """That `op`'s verb refuses the same frame too, for a fault of the frame."""
     return f" Calling {DIRECT_VERBS[op]} on this frame is refused too." if op in MACROS else ""
 
 
-# The ops whose own row of a code words it in their own arguments.
 _OP_OVERRIDES: dict[tuple[str, str], str] = {
     ("chart", "growth_gap_year"): (
         "No entity has a value at both ends of the window. Set window to years the frame holds."
@@ -1000,7 +926,6 @@ _OP_OVERRIDES: dict[tuple[str, str], str] = {
     ),
 }
 
-# The own rows of each op of `OP_ARGUMENTS`, by op and code.
 OP_ROWS: Mapping[tuple[str, str], Row] = MappingProxyType(
     {
         (op, code): Row(
@@ -1023,11 +948,8 @@ def _rows(messages: Mapping[str, str | Row]) -> dict[str, Row]:
     }
 
 
-# The rows of every refusal `harness.cards.rolling.cards.RollingCards.admit` raises for a
-# create, as `chart` holds each write to the rules for a card whose period follows the
-# latest data (`harness.public_mcp.tools.chart.run._Run.write`), with the retry mode each
-# states there (`harness.public_mcp.tools.chart.readers._WITHHELD_RETRY`). The refusals of
-# a window that is not stated are in `_CHART_WINDOW_ROWS`.
+# The refusals `RollingCards.admit` raises for a create, each with the retry mode `_WITHHELD_RETRY`
+# states. Those of an unstated window are in `_CHART_WINDOW_ROWS`.
 _CHART_WRITE_ROWS: dict[tuple[str, str], Row] = {
     ("write_component", "rolling_replay_pending"): Row(
         template=(
@@ -1061,12 +983,10 @@ _CHART_WRITE_ROWS: dict[tuple[str, str], Row] = {
     ),
 }
 
-# The pseudo-tool whose refusals say that no stored object states the window a frame was
-# fetched with (`harness.public_mcp.tools.chart.run._window_unread`). Its rows are its own, so the
-# rows `presentation-mcp`'s `write_component` states for the same codes keep their words.
+# A pseudo-tool for refusals over a window no stored object states. Its rows are separate so
+# `write_component`'s rows for the same codes keep their words.
 CHART_WINDOW = "chart_window"
 
-# The rows of `chart_window`, each corrected by stating the window's years.
 _CHART_WINDOW_ROWS: dict[tuple[str, str], Row] = {
     (CHART_WINDOW, "frame_unavailable"): Row(
         template=(
@@ -1086,7 +1006,6 @@ _CHART_WINDOW_ROWS: dict[tuple[str, str], Row] = {
     ),
 }
 
-# The row of each code each child tool behind a public tool answers with.
 PUBLIC_REFUSALS: Mapping[tuple[str, str], Row] = MappingProxyType(
     {
         (tool, code): row
@@ -1105,8 +1024,7 @@ PUBLIC_REFUSALS: Mapping[tuple[str, str], Row] = MappingProxyType(
 
 
 def _missing_op_rows() -> list[tuple[str, str]]:
-    """Each op and code whose child row names an argument the op does not take, with no
-    own row in `OP_ROWS`."""
+    """Each op and code whose child row names an argument the op lacks, with no row in `OP_ROWS`."""
     return sorted(
         {
             (op, code)
@@ -1122,16 +1040,15 @@ if _missing := _missing_op_rows():
 
 
 def reason_row(code: str, reason: str | None) -> Row | None:
-    """The row of `reason`, which a child states beside `op_spec_invalid` (`REASON_ROWS`)."""
     return REASON_ROWS.get(reason) if code == "op_spec_invalid" and reason else None
 
 
 def row_of(child: str, code: str, *, name: str, reason: str | None = None) -> Row | None:
-    """The row `name`, a public tool or op, answers the refusal `code` of the child tool
-    `child` with: the row of the `reason` the child states, else the child's row. An op of
-    `OP_ARGUMENTS` that does not take every argument a row names (`Row.arguments`) passes
-    over the reason's row, and answers with its own (`OP_ROWS`) in place of the child's,
-    which the module checks exists for every such op and code."""
+    """The row `name` answers `code` of `child` with: the reason's, else the child's.
+
+    An op that does not take every argument a row names passes over the reason's row, and answers
+    with its `OP_ROWS` row in place of the child's.
+    """
     row = PUBLIC_REFUSALS.get((child, code))
     takes = OP_ARGUMENTS.get(name)
     told = reason_row(code, reason)
@@ -1145,14 +1062,13 @@ def row_of(child: str, code: str, *, name: str, reason: str | None = None) -> Ro
 def sent_code(
     child: str, code: str, *, row: Row | None, mode: RetryMode
 ) -> tuple[PublicCode, RetryMode]:
-    """The code and retry mode a public refusal states for the refusal `code`, in `mode`,
-    of the child tool `child`, which `row` answers: the row's own (`Row.sends`,
-    `Row.retry_mode`) where it states them, else the child's.
+    """The code and retry mode a public refusal states: the row's where it has them, else the
+    child's.
 
-    A code `PublicCode` does not list, and no row replaces, is logged as an error, so
-    that a row gets written. It goes out as `service_unavailable` when the child asks for
-    a wait, since `internal_error` is defined as not retryable, else as
-    `internal_error`, not to retry."""
+    A code with no row that `PublicCode` lacks is logged as an error, so that a row gets written. It
+    goes out as `service_unavailable` when the child asks for a wait, since `internal_error` is
+    defined as not retryable.
+    """
     if row is not None and row.retry_mode is not None:
         mode = row.retry_mode
     sends = row.sends if row is not None and row.sends is not None else public_code(code)
@@ -1172,10 +1088,10 @@ def public_message(
     mode: RetryMode | None = None,
     retry_after_s: float | None = None,
 ) -> str:
-    """The message `name`, a public tool or op, answers the refusal `code` of the
-    child tool `child` with: its row (`row_of`), else `UNMAPPED`, logged for a code
-    `PublicCode` lists, since `sent_code` logs any other. A row that defers to the retry
-    mode states `mode` and `retry_after_s` in words (`retry_sentence`)."""
+    """The message for `code` of `child`: its row's, else `UNMAPPED`.
+
+    `UNMAPPED` is logged here only for a code `PublicCode` lists, since `sent_code` logs any other.
+    """
     row = row_of(child, code, name=name)
     if row is None:
         if public_code(code) is not None:
@@ -1184,10 +1100,7 @@ def public_message(
     return row.worded(name=name, mode=mode, wait=retry_after_s)
 
 
-# ----------------------------------------------------------------------------
-# The narrowed child refusal
-
-# The `fix` keys a public tool writes itself, which no row's data names.
+# Keys a public tool writes itself, which no row's data names.
 RESERVED = frozenset({"tool", "op", "accepted", "argument", "verb", "cause", "step", "problems"})
 _FRACTION = unit_reading(RELATIVE_CHANGE_UNIT)
 _TOKEN = re.compile(r"^[a-z][a-z0-9_]*$")
@@ -1198,23 +1111,9 @@ class ChildRefusal:
     """A child tool's refusal, as a public tool may read it.
 
     Attributes:
-        tool: The child tool that refused.
-        code: Its code, a lower-case token, else `internal_error`.
-        retry_mode: Its retry mode, else `do_not_retry`.
-        retry_after_s: Its `retry_after_s`, a non-negative number, else `None`.
-        upstream_code: The upstream service's own code, a token, else `None`.
-        data: The values of the child's `fix` under the keys its row names
-            (`Row.data`).
-        argument: The argument the child's `fix` names (`argument` or `parameter`),
-            `None` when it names none as one string.
-        reason: The child's `fix.reason`, a token such as `several_periods` that picks the
-            row answering (`REASON_ROWS`), else `None`.
-        diagnostics: What the child states to diagnose the refusal, each where it states
-            it: `pointer`, its `fix.pointer`; `detail`, its `_meta` `detail`, or else its
-            `fix.detail` when that one is empty or absent. It is never shown:
-            `harness.public_mcp.ops.answers.public_refusal` logs it beside a seam gap, each value
-            quoted and cut to `harness.public_mcp.ops.answers._LOGGED_CHARS` (4,000 characters)
-            by `harness.public_mcp.ops.answers._clipped`.
+        data: The child's `fix` values under the keys its row names.
+        reason: A token that picks the row answering (`REASON_ROWS`).
+        diagnostics: The pointer and detail the child states, which are logged and never shown.
     """
 
     tool: str
@@ -1236,10 +1135,7 @@ def narrowed(
     upstream_code: object,
     detail: object = None,
 ) -> ChildRefusal:
-    """`envelope`, the refusal envelope of the child tool `tool`, as a `ChildRefusal`.
-    `upstream_code` and `detail` are the ones the refusal's `_meta` states;
-    with no `detail` there, the envelope's `fix.detail` is read. The envelope's own
-    fields are read by `_child_fields`."""
+    """`envelope` as a `ChildRefusal`. With no `detail`, its `fix.detail` is read."""
     code, retry_mode, retry_after_s, fix = _child_fields(envelope)
     reason = fix.get("reason")
     reason = reason if isinstance(reason, str) and _TOKEN.match(reason) else None
@@ -1263,15 +1159,11 @@ def narrowed(
     )
 
 
-# A child refusal's code, retry mode, wait and fix, as `narrowed` reads them.
 type _ChildFields = tuple[str, RetryMode, float | None, Mapping[str, Any]]
 
 
 def _child_fields(envelope: Mapping[str, Any]) -> _ChildFields:
-    """The code, retry mode, wait and fix of `envelope`: field for field for an
-    envelope `RefusalEnvelope.read` reads whose code is a token and whose wait is
-    absent or finite and not negative, and as `_tolerant_child_fields` reads any
-    other."""
+    """The code, retry mode, wait and fix of `envelope`, whatever its shape."""
     read = RefusalEnvelope.read(envelope)
     if read is None or not _TOKEN.match(read.code) or not _usable_wait(read.retry_after_s):
         return _tolerant_child_fields(envelope)
@@ -1279,15 +1171,11 @@ def _child_fields(envelope: Mapping[str, Any]) -> _ChildFields:
 
 
 def _usable_wait(wait: float | None) -> bool:
-    """Whether `wait`, an envelope's `retry_after_s`, is absent or a finite number of
-    seconds that is not negative."""
     return wait is None or (math.isfinite(wait) and wait >= 0)
 
 
 def _tolerant_child_fields(envelope: Mapping[str, Any]) -> _ChildFields:
-    """`_child_fields` of an envelope of any shape: a code that is not a token is
-    `internal_error`, an unknown retry mode `do_not_retry`, an unusable wait none, and a
-    fix that is not a mapping empty."""
+    """Read a malformed envelope, each unusable field given its safest value."""
     code = envelope.get("code")
     code = code if isinstance(code, str) and _TOKEN.match(code) else "internal_error"
     try:
@@ -1308,8 +1196,6 @@ def _tolerant_child_fields(envelope: Mapping[str, Any]) -> _ChildFields:
 
 
 def _diagnostics(fix: Mapping[str, Any], *, detail: object) -> Mapping[str, str]:
-    """The pointer and detail a child's refusal states, each a non-empty string where it
-    states one (`ChildRefusal.diagnostics`)."""
     stated = {
         "pointer": fix.get("pointer"),
         "detail": detail if isinstance(detail, str) and detail else fix.get("detail"),
@@ -1325,17 +1211,16 @@ def public_envelope(
     name: str,
     argument: str | None = None,
 ) -> dict[str, Any]:
-    """The refusal envelope `name`, a public tool or op, answers `child` with:
-    `{code, retry_mode, retry_after_s?, message, fix}`, its code and mode `sent_code`'s,
-    `fix` holding the row's data and `argument`. A caller-given `argument` wins; the
-    child's is used only when the child is the verb `name` names."""
+    """The refusal envelope `name` answers `child` with.
+
+    The child's `argument` is used only when none is given and the child is the verb `name` names.
+    """
     if argument is None and child.tool == name and name in VERBS:
         argument = child.argument
     row = row_of(child.tool, child.code, name=name, reason=child.reason)
     code, mode = sent_code(child.tool, child.code, row=row, mode=child.retry_mode)
     envelope: dict[str, Any] = {"code": code, "retry_mode": mode.value}
-    # A wait means something only to a caller told to wait and repeat: under any other
-    # mode, the row's or the child's, the envelope drops it, as the message never states it.
+    # A wait means something only to a caller told to wait and repeat.
     if child.retry_after_s is not None and mode is RetryMode.RETRY_AFTER_DELAY:
         envelope["retry_after_s"] = child.retry_after_s
     wait = envelope.get("retry_after_s")
@@ -1346,17 +1231,15 @@ def public_envelope(
     )
     carried = {key: value for key, value in child.data.items() if row is None or key in row.data}
     fix = _whole_lists(row, dict(carried))
-    # A list `_whole_lists` cut is stated by its count. The types `_place_levels`
-    # replaces are stated by their nouns, so they are not counted as dropped.
+    # The types `_place_levels` replaces are stated by their nouns, so they do not count as dropped.
     dropped = frozenset(carried) - frozenset(fix)
     fix = _place_levels(row, fix)
     if argument is not None:
         fix["argument"] = argument
         message += _argument_sentence(argument, message)
     message += _data_sentences(row, fix, dropped=dropped, name=name)
-    # A wait the envelope keeps is stated even where the row's text does not ask for it
-    # (`{retry}`): `/mcp` shows a model the message alone. The row's own words say what
-    # to repeat, so the sentence adds the wait alone. A zero wait states nothing.
+    # The message alone reaches a model, so it states a wait the row's words leave out. A zero wait
+    # states nothing.
     if wait is not None and wait > 0 and row is not None and "{retry}" not in row.template:
         message += f" Wait {wait_words(wait)} first."
     envelope["message"] = message
@@ -1364,20 +1247,11 @@ def public_envelope(
     return envelope
 
 
-# ----------------------------------------------------------------------------
-# The values a public refusal states
-#
-# `/mcp` shows a model a refusal's message alone, so the message states every value its
-# `fix` holds: `public_envelope` writes each one after the row's message, through the
-# phrases below, and no row's message names `fix`.
-
-
 _ARGUMENT_SENTENCE = " The argument concerned is {argument}."
 
 
 def _argument_sentence(argument: str, message: str) -> str:
-    """The sentence naming `argument`, the caller's argument a refusal concerns; empty
-    when `message` already names it."""
+    """The sentence naming `argument`, empty when `message` already names it."""
     if re.search(rf"(?<![\w.]){re.escape(argument)}(?!\w)", message):
         return ""
     return _ARGUMENT_SENTENCE.format(argument=argument)
@@ -1392,8 +1266,7 @@ def _plural(count: int, noun: str) -> str:
 
 
 def _literal(value: Any) -> str:
-    """`value` as a caller types it: a string as it is, a whole number as a word, and
-    anything else as compact JSON."""
+    """`value` as a caller types it."""
     if isinstance(value, str):
         return value
     if _count(value) is not None:
@@ -1402,8 +1275,7 @@ def _literal(value: Any) -> str:
 
 
 def _unit(value: Any) -> str:
-    """A unit as it reads, followed by the form a unit argument takes when that differs:
-    "current prices, US dollars ({"currency":"USD","prices":"current"})"."""
+    """A unit as it reads, followed by the form a unit argument takes when that differs."""
     literal = _literal(value)
     try:
         label = unit_reading(value).label
@@ -1413,8 +1285,7 @@ def _unit(value: Any) -> str:
 
 
 def _candidate(value: Any) -> str:
-    """A candidate a name or a label matches: its label, then its type and its id, the
-    `entity` a call takes where the child states one, else its `dcid`."""
+    """A candidate's label, type and id: the `entity` a call takes when stated, else its `dcid`."""
     if not isinstance(value, Mapping):
         return _literal(value)
     ref = value.get("entity") or value.get("dcid")
@@ -1429,7 +1300,7 @@ def _candidate(value: Any) -> str:
 
 
 def _listing(items: Sequence[str], *, conjunction: Literal["and", "or"] = "and") -> str:
-    """`items` as an English list, split by semicolons when an item holds a comma."""
+    """`items` as an English list, split by semicolons when an item has a comma."""
     if any("," in item for item in items):
         return "; ".join(items)
     return joined(items, conjunction=conjunction)
@@ -1440,11 +1311,8 @@ def _values(value: Any, *, each: Any = _literal) -> str:
     return _listing([each(item) for item in items])
 
 
-# The lists a child cuts to a few items, or may pass on long, each as its items' key, the
-# key of the count of them all, and the key of the flag saying the child cut it. A
-# public refusal names no part of a list: it keeps a list the count shows whole, of at
-# most `LISTED_MOST` items, and drops any other (`_whole_lists`), and its message
-# states the count.
+# Lists a child may cut or pass on long, as the keys of the items, their count and the cut flag. A
+# public refusal states a list whole or by its count alone.
 _CUT_LISTS: tuple[tuple[str, str, str | None], ...] = (
     ("left_members", "left_member_count", None),
     ("right_members", "right_member_count", None),
@@ -1457,9 +1325,7 @@ LISTED_MOST = 8
 
 
 def _whole_lists(row: Row | None, fix: dict[str, Any]) -> dict[str, Any]:
-    """`fix` without each list of `_CUT_LISTS` the row counts that is not whole: its
-    count is not stated, it holds fewer items than its count, it is marked cut, or it
-    holds more than `LISTED_MOST`."""
+    """`fix` without each `_CUT_LISTS` list that is cut, lacks a count or passes `LISTED_MOST`."""
     if row is None:
         return fix
     for items_key, count_key, cut_key in _CUT_LISTS:
@@ -1476,8 +1342,7 @@ def _whole_lists(row: Row | None, fix: dict[str, Any]) -> dict[str, Any]:
     return fix
 
 
-# The noun each place level reads as, in the order a refusal lists them, then the noun of
-# each place type that names no level, which a place at no level reads as. Every noun is
+# In the order a refusal lists them, with the place types that name no level last. Every noun is
 # distinct, so places of distinct types never read as one noun.
 _LEVEL_NOUNS: Mapping[str, str] = MappingProxyType(
     {
@@ -1502,8 +1367,7 @@ _UNLEVELLED_NOUNS: Mapping[str, str] = MappingProxyType(
 _TABLE_NOUNS = frozenset(
     noun.casefold() for noun in (*_LEVEL_NOUNS.values(), *_UNLEVELLED_NOUNS.values())
 )
-# The words of a type name: a run of capitals before a capitalised word or the end (an
-# acronym), a capitalised or lower-case word, or a number.
+# A run of capitals (an acronym), a capitalised or lower-case word, or a number.
 _TYPE_WORDS = re.compile(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+|\d+")
 
 
@@ -1518,10 +1382,11 @@ def _plural_word(word: str) -> str:
 
 
 def _type_noun(place_type: str) -> str:
-    """The plain noun of a place type no table names: its words lower-cased, acronyms
-    and numbers kept, the last word made plural ("AdministrativeArea" reads
-    "administrative areas", "AdministrativeArea3" "administrative areas 3"). A noun
-    that reads as a table's noun is "other" ones, so it stays distinct."""
+    """The plural noun of a place type no table names ("AdministrativeArea" as "administrative
+    areas").
+
+    One that reads as a table's noun is called "other", so it stays distinct.
+    """
     words = [
         w if w.isupper() or w.isdigit() else w.lower() for w in _TYPE_WORDS.findall(place_type)
     ]
@@ -1534,10 +1399,10 @@ def _type_noun(place_type: str) -> str:
 
 
 def _level_nouns(types: Sequence[str]) -> list[str]:
-    """The nouns of the levels the places of `types`, the distinct cells of a place type
-    column, sit at (`levels_of`): a place at no level reads as the noun of each of its
-    types, a table's (`_UNLEVELLED_NOUNS`) or its own (`_type_noun`). Distinct types read
-    as distinct nouns, so places sharing no level read as two nouns or more."""
+    """The nouns of the levels places of `types` sit at, or of the types at no level.
+
+    Places sharing no level read as two nouns or more.
+    """
     nouns: set[str] = set()
     for cell in types:
         levels = levels_of(cell) & _LEVEL_NOUNS.keys()
@@ -1552,9 +1417,7 @@ def _level_nouns(types: Sequence[str]) -> list[str]:
 
 
 def _place_levels(row: Row | None, fix: dict[str, Any]) -> dict[str, Any]:
-    """`fix` with the place type column and its Data Commons types replaced by the
-    levels the places sit at, in nouns (`place_levels`), where the row names them: a
-    model reads the levels and the `place_level` to keep, and filters on no type."""
+    """`fix` with place types replaced by level nouns, since a model filters on no type."""
     if row is None or "place_levels" not in row.data:
         return fix
     types = fix.get("types")
@@ -1568,8 +1431,10 @@ def _place_levels(row: Row | None, fix: dict[str, Any]) -> dict[str, Any]:
 
 
 def _place_level_words(d: Mapping[str, Any], _: str) -> str:
-    """The levels the places sit at; places of one type that names no level, such as
-    World Bank groups, which may contain one another, share none."""
+    """The levels the places sit at.
+
+    Places of one type that names no level, such as World Bank groups, may contain one another.
+    """
     nouns = d["place_levels"]
     if len(nouns) == 1:
         return f" The places are all {nouns[0]}, which share no level."
@@ -1577,7 +1442,6 @@ def _place_level_words(d: Mapping[str, Any], _: str) -> str:
 
 
 def _counted(subject: str, items: Any, count: Any, noun: str) -> str:
-    """`subject` with its `count` of `noun`, and the items when the list is whole."""
     total = _count(count)
     if isinstance(items, list | tuple) and items:
         return f" {subject} holds {_plural(len(items), noun)}: {_values(items)}."
@@ -1670,8 +1534,6 @@ def _has(count: int) -> str:
 
 
 def _window(d: Mapping[str, Any], _: str) -> str:
-    """The ends of a growth window no entity holds both of, and a window that holds
-    values at both ends."""
     start = _literal(d["window_start"]) if "window_start" in d else None
     end = _literal(d["window_end"]) if "window_end" in d else None
     entities = _count(d.get("entity_count"))
@@ -1710,7 +1572,7 @@ def _window(d: Mapping[str, Any], _: str) -> str:
     return said
 
 
-# What each side of a two-frame call is called: a share's sides are its part and whole.
+# What each side of a two-frame call is called.
 _SIDE_NOUNS = {
     "left": "left frame",
     "right": "right frame",
@@ -1731,7 +1593,6 @@ def _operation(d: Mapping[str, Any], _: str) -> str:
 
 
 def _code_label(d: Mapping[str, Any], _: str) -> str:
-    """A label a value names several codes of, with those codes."""
     value = _literal(d["value"]) if "value" in d else "The value"
     column = f" in {_literal(d['column'])}" if "column" in d else ""
     if "candidates" not in d:
@@ -1740,8 +1601,6 @@ def _code_label(d: Mapping[str, Any], _: str) -> str:
 
 
 def _left_out(d: Mapping[str, Any], _: str) -> str:
-    """The name `leave_out` gave, the group whose members are not known, and the rows
-    that count the member already."""
     column = f" in {_literal(d['column'])}" if "column" in d else ""
     said = f" The name is {_literal(d['member'])}{column}."
     if "group" in d:
@@ -1773,8 +1632,6 @@ def _filters(d: Mapping[str, Any], _: str) -> str:
 
 
 def _whole(d: Mapping[str, Any], _: str) -> str:
-    """A group total pooled beside parties it may hold, and those parties when the list
-    is whole (`_whole_lists`)."""
     whole = _literal(d["whole_total"]) if d.get("whole_total") else "A group total"
     kind = f" of the {_literal(d['whole_class'])} parties" if d.get("whole_class") else ""
     said = f" {whole} is a group total{kind}"
@@ -1789,8 +1646,6 @@ def _whole(d: Mapping[str, Any], _: str) -> str:
 
 
 def _matches(d: Mapping[str, Any], _: str) -> str:
-    """The entities a name matches: each, when the child lists them all, else their
-    count (`_whole_lists`) and how to narrow the name."""
     items, count = d.get("candidates"), _count(d.get("candidate_count"))
     if isinstance(items, list | tuple) and items:
         return f" The name matches {_entities(len(items))}: {_values(items, each=_candidate)}."
@@ -1801,10 +1656,9 @@ def _matches(d: Mapping[str, Any], _: str) -> str:
     )
 
 
-# The sentence each data key is stated in. A writer states the keys of its entry it is
-# given: `_data_sentences` calls it when any of them is in a refusal's `fix` and not
-# stated before, or, for an entry whose first key is in `_FIRST_KEY_ONLY`, when that one
-# is. A key such an entry leaves is stated by a later entry.
+# The sentence each data key is stated in. A writer runs when any of its keys is given and not yet
+# stated, or, for `_FIRST_KEY_ONLY`, when its first key is. A later
+# entry states a key such an entry leaves.
 _PHRASES: tuple[tuple[tuple[str, ...], _Writer], ...] = (
     (("left_members", "left_member_count"), _members("left")),
     (("right_members", "right_member_count"), _members("right")),
@@ -1896,17 +1750,18 @@ _PHRASES: tuple[tuple[tuple[str, ...], _Writer], ...] = (
 )
 
 
-# The keys whose entry of `_PHRASES` is written only when they are given: a label a
-# filter value names several codes with, whose column alone is a place-level column.
+# First keys without which their entry is not written, since the entry's `column` is also given
+# alone, as a place-level column.
 _FIRST_KEY_ONLY = frozenset({"value", "member"})
 
 
 def _data_sentences(
     row: Row | None, fix: Mapping[str, Any], *, dropped: frozenset[str], name: str
 ) -> str:
-    """The sentences stating each value of `fix` the row names, in the order of
-    `_PHRASES`. A list `_whole_lists` dropped is given as `None`, so its count, or that
-    there are several, is still stated."""
+    """The sentences stating each value of `fix` the row names.
+
+    A dropped list is given as `None`, so its count, or that there are several, is still stated.
+    """
     if row is None:
         return ""
     data = {key: fix.get(key) for key in row.data if key in fix or key in dropped}
@@ -1951,9 +1806,10 @@ def stamped(
     name: str,
     accepted: Sequence[str],
 ) -> dict[str, Any]:
-    """`envelope`, a refusal a public tool or op answers, with `fix[kind]` naming it and
-    `fix.accepted` listing its arguments, written first; an `argument` it does not
-    accept is dropped, with the sentence `public_envelope` names it in."""
+    """`envelope` with `fix` naming the tool or op and its arguments first.
+
+    An `argument` it does not accept is dropped, with the sentence that names it.
+    """
     fix = {
         key: value
         for key, value in (envelope.get("fix") or {}).items()

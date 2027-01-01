@@ -1,9 +1,4 @@
-"""Fixtures the eval tests run under.
-
-The eval tests drive the harness, so they run under the harness suite's
-autouse guards (`testkit.harness.guards`) and request `helium_studio` and
-`pg_engine` from `testkit.harness.fixtures`.
-"""
+"""The eval tests drive the harness, so they run under the harness suite's autouse guards."""
 
 from __future__ import annotations
 
@@ -15,7 +10,7 @@ from testkit.harness.guards import *  # noqa: F403 -- the autouse guards, found 
 
 @pytest.fixture(autouse=True)
 def _publish_principal(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Set `DATASETS_FIRST_PARTY_PRINCIPAL`, without which `evals.planner_entry.run`
-    refuses to build the stated-scope reader production's planner reads through
-    (`harness.wiring.build_stated_scope_reader`), as the harness suite sets it."""
+    """Without `DATASETS_FIRST_PARTY_PRINCIPAL`, `evals.planner_entry.run` refuses to build the
+    stated-scope reader.
+    """
     monkeypatch.setenv("DATASETS_FIRST_PARTY_PRINCIPAL", "test-publish-principal")

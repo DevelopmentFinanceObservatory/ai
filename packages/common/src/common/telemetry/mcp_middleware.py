@@ -1,20 +1,9 @@
-"""FastMCP middleware that puts a harness turn's Langfuse session on an MCP server's
-spans.
+"""FastMCP middleware that puts a harness turn's Langfuse session, and each call's input and output,
+on an MCP server's spans.
 
-The harness calls its own MCP servers in process, and each call's spans start in the
-server's own context. `common.telemetry.tracing.turn_call_meta` sends the session, user
-and tags in the call's supplied `_meta` (`common.service.supplied_call`), and
-`LangfuseSessionMiddleware` honours them only on the harness's own call
-(`from_harness`, the in-process mark). A call through the public `/mcp/` server never
-has the mark, so an outside client cannot stamp a session on spans.
-
-`LangfuseToolIoMiddleware` puts the harness call's arguments and result on its SERVER
-span as the observation's input and output, on the same trust boundary. The exported
-values carry no component write token (`WRITE_TOKEN_KEY` is dropped at any depth; no
-child writes it in text) and no `goal`, which only orders a digest's `Next:`
-line and goes to Jev alone (`common.moves.jev`).
-
-This module imports fastmcp; `import common` and `common.telemetry.tracing` do not.
+Both act only on a call the harness makes in process, so an outside client cannot stamp a session on
+spans. `import common` and `common.telemetry.tracing` must not import this module, since it imports
+fastmcp.
 """
 
 from __future__ import annotations
@@ -42,31 +31,25 @@ from common.telemetry.uri_redaction import redact_uris
 
 logger = logging.getLogger(__name__)
 
-# The span attributes Langfuse reads as an observation's input and output, each a JSON
-# string.
+# The span attributes Langfuse reads as an observation's input and output, each a JSON string.
 OBSERVATION_INPUT = "langfuse.observation.input"
 OBSERVATION_OUTPUT = "langfuse.observation.output"
 
-# The most characters one attribute holds, the truncation marker included.
+# Characters in one attribute, the truncation marker included.
 IO_ATTRIBUTE_LIMIT = 16 * 1024
 TRUNCATION_MARKER = "...[truncated]"
 
-# The field presentation-mcp returns a component's write token under (top level in a
-# create's payload in `_meta`, `common.mcp.meta_keys.COMPONENT_REPLY_META_KEY`), and the
-# argument a revise sends it back as. The token is a bearer secret granting revises of
-# that component.
+# The field presentation-mcp returns a component's write token under, and the argument a revise
+# sends it back as. The token is a bearer secret granting revises of that component, so no span has
+# it.
 WRITE_TOKEN_KEY = "write_token"
 
 
 def from_harness() -> bool:
-    """Whether the running call is the harness's own, made in process
-    (`common.service.supplied_call.in_process_call`); `False` for a call over HTTP."""
     return in_process_call()
 
 
 def call_meta() -> Mapping[str, Any] | None:
-    """The `_meta` of the running tool call: an in-process call's supplied `_meta`, else
-    the MCP request's; `None` when it carries none."""
     if in_process_call():
         return supplied_call_meta()
     request_context = fastmcp_request_ctx.get()
@@ -74,10 +57,9 @@ def call_meta() -> Mapping[str, Any] | None:
 
 
 def _harness_call_attributes() -> dict[str, Any]:
-    """The `use_call_session` arguments the harness's call carries in its supplied
-    `_meta`: `session_id`, `user_id` and `tags` (under `SESSION_META_KEY`,
-    `USER_META_KEY`, `TAGS_META_KEY`), each present only when well formed. `{}` for a
-    call not the harness's own, whatever its request carries. Never raises."""
+    """The `use_call_session` arguments in the supplied `_meta`, each present only when well formed.
+    `{}` for a call that is not the harness's, whatever its request says. Never raises.
+    """
     try:
         if not from_harness():
             return {}
@@ -103,10 +85,8 @@ def _harness_call_attributes() -> dict[str, Any]:
 
 
 class LangfuseSessionMiddleware(Middleware):
-    """Runs each tool call inside `use_call_session` for the session, user and tags the
-    harness sent in `_meta` (`from_harness`), so the call's SERVER span and everything
-    it opens carry them. Add it before any middleware that can refuse a call, so a
-    refused call's span carries the session too. A call with no session is untouched.
+    """Runs each of the harness's tool calls inside `use_call_session`. Add it before any middleware
+    that can refuse a call, so a refused call's span has the session too.
     """
 
     async def on_call_tool(
@@ -120,9 +100,10 @@ class LangfuseSessionMiddleware(Middleware):
 
 
 def _bounded(text: str) -> str:
-    """`text` with the credentials in its URIs cut out, then cut to `IO_ATTRIBUTE_LIMIT`
-    characters ending in `TRUNCATION_MARKER` when longer. Redacting first spends the
-    limit on what the exporter keeps and keeps the marker off a URL query it would drop."""
+    """`text` with the credentials in its URIs cut out, then cut to `IO_ATTRIBUTE_LIMIT`. Redacting
+    first keeps the truncation marker off a URL query, which the exporter would drop with the
+    marker.
+    """
     text = redact_uris(text)
     if len(text) <= IO_ATTRIBUTE_LIMIT:
         return text
@@ -130,7 +111,6 @@ def _bounded(text: str) -> str:
 
 
 def _without_write_token(value: Any) -> Any:
-    """`value` with every `WRITE_TOKEN_KEY` entry dropped at any depth."""
     if isinstance(value, dict):
         return {
             key: _without_write_token(item) for key, item in value.items() if key != WRITE_TOKEN_KEY
@@ -144,15 +124,15 @@ _GOAL_ARGUMENT = "goal"
 
 
 def _arguments_text(arguments: dict[str, Any] | None) -> str:
-    """The call's arguments as JSON without the write token or the `goal`."""
+    """The `goal` is left out because it only orders a digest's `Next:` line and goes to Jev alone."""
     kept = {key: value for key, value in (arguments or {}).items() if key != _GOAL_ARGUMENT}
     return json.dumps(_without_write_token(kept), ensure_ascii=False, default=str)
 
 
 def _result_text(result: ToolResult) -> str:
-    """The result's structured content as JSON without the write token, else the
-    component payload presentation-mcp's write and describe replies carry in `_meta`
-    (`COMPONENT_REPLY_META_KEY`) likewise, else its text blocks joined by newlines."""
+    """The structured content, else the component payload presentation-mcp's write and describe
+    replies have in `_meta`, both without the write token, else the text blocks.
+    """
     if result.structured_content is not None:
         structured = _without_write_token(result.structured_content)
         return json.dumps(structured, ensure_ascii=False, default=str)
@@ -162,12 +142,10 @@ def _result_text(result: ToolResult) -> str:
 
 
 def _exception_text(exc: Exception) -> str:
-    """A raised call's output: the exception's type and message as JSON."""
     return json.dumps({"error": type(exc).__name__, "message": str(exc)}, ensure_ascii=False)
 
 
 def _set_bounded[T](span: trace.Span, key: str, render: Callable[[T], str], value: T) -> None:
-    """Set `key` on `span` to `render(value)`, bounded. A failure logs at debug."""
     try:
         span.set_attribute(key, _bounded(render(value)))
     except Exception:
@@ -175,8 +153,6 @@ def _set_bounded[T](span: trace.Span, key: str, render: Callable[[T], str], valu
 
 
 def _recording_harness_span() -> trace.Span | None:
-    """The current span when it records and the call is the harness's own, else `None`.
-    Never raises."""
     span = trace.get_current_span()
     if not span.is_recording():
         return None
@@ -188,14 +164,9 @@ def _recording_harness_span() -> trace.Span | None:
 
 
 class LangfuseToolIoMiddleware(Middleware):
-    """Sets `OBSERVATION_INPUT` (the call's arguments as JSON) and `OBSERVATION_OUTPUT`
-    (the result's structured content as JSON, else its text) on the harness's tool call's
-    SERVER span (`from_harness`), the one
-    `harness.pipeline.surface.vouched.VouchedExecutor.raw_call` opens in process; neither carries the
-    write token. A refusal records its refusal, and a call that raises records the
-    exception's type and message before it propagates. A call not the harness's own, or
-    with no recording span, is untouched. Add it before any middleware that can refuse a
-    call, so a refused call records its input.
+    """Sets the harness's tool call's input and output on its SERVER span, without the write token.
+    A call that raises records the exception before it propagates. Add it before any middleware
+    that can refuse a call, so a refused call records its input.
     """
 
     async def on_call_tool(

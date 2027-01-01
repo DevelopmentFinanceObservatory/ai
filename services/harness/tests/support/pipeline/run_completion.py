@@ -1,5 +1,3 @@
-"""A publisher stand-in that fails once, and the replay key of run-completion tests."""
-
 from __future__ import annotations
 
 from common.materialisation.frame_ref import FrameRef
@@ -9,8 +7,6 @@ REPLAY_KEY = "rpk_" + "e" * 64
 
 
 class FlakyPublisher:
-    """Refuses with a wait until `fixed`, then publishes."""
-
     def __init__(self) -> None:
         self.fixed = False
         self.frames: list[FrameRef] = []

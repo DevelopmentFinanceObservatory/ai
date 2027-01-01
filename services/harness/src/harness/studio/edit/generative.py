@@ -1,19 +1,8 @@
-"""The Edit Card's model call (the configured model, JSON-constrained).
+"""The Edit Card's model call: stored intent, frame view and instruction in, a revise patch or a
+recreate intent out. The caller validates what it returns.
 
-`GeminiEdit` is a single constrained-decoding call on google.genai's async
-client: stored intent, frame view and instruction in, a revise patch or a
-recreate intent out. The model generates; `harness.studio.edit` validates and
-executes what it returns, so a malformed generation fails loudly there.
-
-Where a freeform mapping is needed (an intent's select), the schema asks for
-a JSON STRING and the caller parses it: Gemini's constrained decoding requires
-objects to declare their properties.
-
-Each call runs at its `thinking_level` (`EDIT_THINKING_LEVEL`) and inside a
-`chat <model>` span that carries the attributes Pydantic AI puts on the
-orchestrator's and the planner's model calls (`gen_ai.*`, under the agent
-name `EDIT_AGENT_NAME`), the model surface (`harness.agents.models.gemini_wire.surface_attributes`)
-and the usage Langfuse reads from a GenAI span (`harness.agents.models.gemini_wire.record_response`).
+Where a freeform mapping is needed (an intent's select), the schema asks for a JSON string and the
+caller parses it, since Gemini's constrained decoding requires objects to declare their properties.
 """
 
 from __future__ import annotations
@@ -31,8 +20,6 @@ from harness.settings import DEFAULT_EDIT_THINKING_LEVEL, ThinkingLevelName
 
 _JSON_TEMPERATURE = 0.2
 
-# The agent name the Edit Card call's span carries, as `dfo_orchestrator` and
-# `dfo_minimal_planner` name theirs.
 EDIT_AGENT_NAME = "dfo_edit"
 
 _tracer = trace.get_tracer("harness.generative")
@@ -51,20 +38,13 @@ _OPT_STR = types.Schema(type=types.Type.STRING, nullable=True)
 
 
 def _content(**fields: Any) -> str:
-    """The model-call input, as `_schema` is to outputs: named fields, one
-    JSON document."""
     return json.dumps(fields)
 
 
 class _ModelCall:
-    """One JSON-constrained generation. The genai client is built on first
-    use: the server constructs keyless (tests, CI), and a missing key then
-    fails the first turn loudly.
-
-    `timeout_s` bounds the call, genai's own retries included, as the HTTP
-    timeout of its request. The server passes the request's model-time budget
-    (`harness.settings.Settings.turn_model_time_s`). `thinking_level` is the
-    call's reasoning effort (`harness.settings.Settings.edit_thinking_level`).
+    """One JSON-constrained generation. The genai client is built on first use, so the server
+    constructs keyless and a missing key fails the first call. `timeout_s` bounds the call,
+    genai's retries included.
     """
 
     def __init__(
@@ -181,10 +161,6 @@ _RECREATE_KEYS = frozenset({"type", "title", "select", "window", "change", "orde
 
 
 class GeminiEdit(_ModelCall):
-    """The Edit Card model call: stored intent + frame view + instruction ->
-    a revise patch or a recreate intent. The studio edit route validates and
-    executes the result; see `harness.studio`."""
-
     async def __call__(
         self,
         *,

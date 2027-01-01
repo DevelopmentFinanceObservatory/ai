@@ -1,5 +1,3 @@
-"""Studio resume helpers: the resume body, frame decoding and the leaving poster."""
-
 from __future__ import annotations
 
 import asyncio
@@ -11,7 +9,7 @@ from fastapi import FastAPI
 from testkit.harness.studio_routes import AUTH
 from testkit.harness.turn_driver import CONVERSATION
 
-# Every wait in this file is bounded by this, so a turn that hangs fails.
+# Bounds every wait in this file, so a turn that hangs fails.
 DEADLINE_S = 10.0
 
 
@@ -27,10 +25,9 @@ def decoded_frames(chunks: list[bytes]) -> list[dict[str, Any]]:
 async def post_then_leave(
     app: FastAPI, path: str, body: Mapping[str, Any], leave: asyncio.Event
 ) -> list[dict[str, Any]]:
-    """POST `body` to `path` over the ASGI interface and read the stream
-    until `leave` is set, when the client disconnects. Returns the frames
-    read once the response has returned, which it does only after the
-    stream's owner has made its closing write."""
+    """POST `body` to `path` and disconnect the client when `leave` is set. The response returns
+    only after the stream's owner has made its closing write.
+    """
     chunks: list[bytes] = []
     sent = False
 
@@ -71,8 +68,6 @@ async def post_then_leave(
 async def leave_once(
     app: FastAPI, path: str, body: Mapping[str, Any], entered: asyncio.Event
 ) -> list[dict[str, Any]]:
-    """POST `body` and leave once `entered` is set: the client closes the page
-    while the turn waits on a call."""
     leave = asyncio.Event()
     posting = asyncio.ensure_future(post_then_leave(app, path, body, leave))
     await asyncio.wait_for(entered.wait(), timeout=DEADLINE_S)

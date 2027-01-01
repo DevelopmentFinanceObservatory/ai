@@ -1,6 +1,3 @@
-"""The `/mcp` catalogue (`harness.public_mcp.catalogue`), read from the combined server's
-mounted children as `public_tool` lists them."""
-
 from typing import Any
 
 import jsonschema

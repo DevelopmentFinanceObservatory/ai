@@ -1,19 +1,6 @@
-"""Fixture frames: development-finance shapes the verbs need, built the way
-`materialise` builds them, through `Frame.build` alone, so every fixture carries
-the grammar's guarantees (NFC normalisation, finite values, row-key uniqueness).
+"""Fixture frames with the development-finance shapes the verbs need.
 
-`dfo_frame_grammar.Frame.build` requires every row's `value` to be a finite
-`int` or `float` and refuses `status`, which is reserved and always `None` at
-this grammar version. A frame with null-valued observations is therefore not
-buildable. `sparse_coverage_frame` stands in for it: a frame with fewer rows
-than its full entity-by-time grid, that is, missing rows rather than a missing
-value in a present row. Policy language says "skips absent grid cells", not
-"skips nulls", as `dfo_analysis_engine.verbs.aggregate` does.
-
-Every fixture shares one `stat_var` vocabulary (development-finance content:
-ODA disbursements, GNI, in the tens of rows) and is registered under a
-`common.materialisation.trace.MaterialisationTrace` built by `_fixture_trace`,
-standing in for the trace a real `get_data` materialisation carries.
+`Frame.build` refuses a null value, so `sparse_coverage_frame` stands in for one with missing rows.
 """
 
 from __future__ import annotations
@@ -39,8 +26,7 @@ _STAT_VAR_GNI = "dcid:GrossNationalIncome"
 _STAT_VAR_ODA_BILATERAL = "dcid:OdaBilateralGrossDisbursement"
 _STAT_VAR_ODA_IMPUTED_MULTILATERAL = "dcid:OdaImputedMultilateralGrossDisbursement"
 
-# Plausible, not authoritative: these figures give a fixture frame realistic
-# magnitude and answer no real development-finance question. Units are USD.
+# Plausible figures in USD, which answer no real question.
 _ODA_DISBURSED_BY_DONOR_YEAR: dict[tuple[str, str], float] = {
     ("dcid:USA", "2021"): 47_805_000_000.0,
     ("dcid:USA", "2022"): 55_303_000_000.0,
@@ -102,8 +88,6 @@ _ODA_SINGLE_REPORTER_TIME_SERIES: dict[str, float] = {
 
 
 def plain_single_unit_frame() -> Frame:
-    """Five donors, three years, one `stat_var`, one unit: the baseline shape
-    every verb's happy path runs against."""
     return Frame.build(
         role_keys=["reporter"],
         rows=[
@@ -120,9 +104,7 @@ def plain_single_unit_frame() -> Frame:
 
 
 def multi_unit_frame() -> Frame:
-    """The same donor/year grain in two units, ODA in USD alongside ODA as a
-    share of GNI, so a verb that resolves unit before computing has
-    heterogeneity to refuse or disambiguate."""
+    """ODA in USD beside ODA as a share of GNI, so a verb has to refuse or pick a unit."""
     rows = [
         {
             "stat_var": _STAT_VAR_ODA_DISBURSED,
@@ -148,9 +130,6 @@ def multi_unit_frame() -> Frame:
 
 
 def sparse_coverage_frame() -> Frame:
-    """Four recipients across three years with some (recipient, year) cells
-    absent as rows: the closest fixture to a "missing observation" shape (see
-    the module docstring)."""
     return Frame.build(
         role_keys=["recipient"],
         rows=[
@@ -167,9 +146,6 @@ def sparse_coverage_frame() -> Frame:
 
 
 def join_compatible_frame_pair() -> tuple[Frame, Frame]:
-    """Two frames sharing a `(reporter, time_period)` grain over different
-    `stat_var`s, ODA disbursed and GNI, joinable on that grain, for `join`'s
-    refusal and happy-path tests alike."""
     donors_years = tuple(_GNI_BY_DONOR_YEAR)
     oda = Frame.build(
         role_keys=["reporter"],
@@ -200,9 +176,6 @@ def join_compatible_frame_pair() -> tuple[Frame, Frame]:
     return oda, gni
 
 
-# One donor's aid to one recipient in USD, from two datasets. Reported
-# bilateral flows run over 2010-2024 and modelled imputed multilateral shares
-# over 2011-2023.
 _ODA_BILATERAL_FRA_GTM_BY_YEAR: dict[str, float] = {
     str(year): 4_000_000.0 + 250_000.0 * (year - 2010) for year in range(2010, 2025)
 }
@@ -212,10 +185,6 @@ _ODA_IMPUTED_MULTILATERAL_FRA_GTM_BY_YEAR: dict[str, float] = {
 
 
 def two_source_sum_frame_pair() -> tuple[Frame, Frame]:
-    """France's ODA to Guatemala from two datasets, for `sum_of`. The first
-    holds reported bilateral flows (2010-2024) and the second modelled
-    imputed multilateral shares (2011-2023), both in USD, each with its own
-    `provenance` and `measurementMethod`. The periods overlap on 2011-2023."""
     bilateral = Frame.build(
         role_keys=["donor", "recipient"],
         rows=[
@@ -252,8 +221,6 @@ def two_source_sum_frame_pair() -> tuple[Frame, Frame]:
 
 
 def time_series_with_gap_year_frame() -> Frame:
-    """One reporter's series across seven years with 2021 missing, an interior
-    gap `growth` computes across and reports."""
     return Frame.build(
         role_keys=["reporter"],
         rows=[
@@ -270,18 +237,12 @@ def time_series_with_gap_year_frame() -> Frame:
 
 
 def _fixture_ref(name: str) -> FrameRef:
-    """A deterministic `FrameRef` standing in for the pair a real `get_data`
-    materialisation would register this fixture's frame under. Real
-    spec_id and content_version minting happens upstream (apis), so this only
-    satisfies `FrameRef`'s patterns."""
+    """apis mints real ids, so this only satisfies `FrameRef`'s patterns."""
     digest = hashlib.sha256(name.encode()).hexdigest()[:32]
     return FrameRef(spec_id=f"spec_{digest}", content_version=f"cv_{digest}")
 
 
 def _fixture_trace(name: str, frame: Frame) -> MaterialisationTrace:
-    """The `MaterialisationTrace` for `frame`, registered under
-    `_fixture_ref(name)`: a bare materialisation, as a real `get_data` registers,
-    not a toolkit verb result."""
     ref = _fixture_ref(name)
     source_revisions: tuple[Mapping[str, object], ...] = (
         {"source": "fixture_finance_ledger", "revision": "2026-08-01"},
@@ -314,9 +275,6 @@ def _fixture_trace(name: str, frame: Frame) -> MaterialisationTrace:
 
 @dataclass(frozen=True, kw_only=True)
 class SeededFixtures:
-    """The `{spec_id, content_version}` pairs `seed_fixture_store` registered,
-    one field per fixture shape."""
-
     plain_single_unit: dict[str, str]
     multi_unit: dict[str, str]
     sparse_coverage: dict[str, str]
@@ -326,8 +284,6 @@ class SeededFixtures:
 
 
 async def seed_fixture_store(store: MaterialisationStore) -> SeededFixtures:
-    """Register every fixture frame into `store` under a deterministic,
-    session-independent pair via `store.put`, which is idempotent."""
     plain_frame = plain_single_unit_frame()
     multi_frame = multi_unit_frame()
     sparse_frame = sparse_coverage_frame()

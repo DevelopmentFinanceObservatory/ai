@@ -1,8 +1,5 @@
-"""A frozen copy of the seed reader the release before `/v2` Studio runs: its
-`harness.wire.seed` models and `harness.graph.seeds._read_seed`, as of the
-`cc/step-4-ai-identity` head `ede0b339c`. A rollback to that release reads stored seeds
-slots with this code, so a test can ask what it makes of a converted or a restored
-conversation's rows. Do not edit it to follow the live reader.
+"""A frozen copy of the seed reader of the release before `/v2` Studio. A rollback reads stored
+seeds slots with this code. Do not edit it to follow the live reader.
 """
 
 from __future__ import annotations
@@ -29,54 +26,31 @@ from pydantic import (
     model_validator,
 )
 
-# `harness.wire.requests.MAX_SEED_SPEC_BYTES` in that release.
 MAX_SEED_SPEC_BYTES = 1_048_576
 
 logger = logging.getLogger(__name__)
 
-# The bounds on what the harness reads of a seed and of Search's answer for
-# it. A seed comes from a browser, and Search's answer for its identity goes
-# on into session state, tool results and the planner's brief, so each member
-# is held to what the Search API can serve. A seed past one is refused whole
-# (`SeedSpec`, `Seed`), and so is an answer past one (`SpecBlock`).
-#
-# The operations one part carries, and the length of an operation's phrase.
-# The Search API's request model takes at most eight operations on a part,
-# each with a phrase of at most 200 characters, and echoes no more.
+# The bounds on what the harness reads of a seed, which a browser sends, and of Search's answer for
+# it. Both reach session state, tool results and the planner's brief, so one past a bound is refused
+# whole. The Search API takes at most eight operations on a part, each phrase at most 200
+# characters.
 MAX_SEED_OPERATIONS = 8
 MAX_OPERATION_PHRASE_CHARS = 200
-# The sentence Search renders for a part. Search states no cap on it. The
-# longest recorded is 324 characters, for a 40-character question; 2,000 is
-# the most a whole query may hold (apis `search.engine.config`'s
-# `max_query_chars`).
+# Search states no cap on a part's sentence; 2,000 is the most a whole query may have.
 MAX_SEED_SENTENCE_CHARS = 2_000
-# The entities a block resolves: an identity binds at most 1,024 refs under
-# one role (apis `search.models.identity`), which a region's members can
-# reach. The most recorded is 2.
 MAX_SEED_ENTITIES = 1_024
-# Any other string the harness reads: a dcid, a role, a label, a kind. The
-# longest StatVar dcid recorded is 133 characters and Search's own longest
-# text cap on a part is 200 (`_PARSED_MAX_VARIABLE_TEXT_CHARS`).
 MAX_SEED_TEXT_CHARS = 256
-# Any other list the harness reads: a block's slots (15 recorded), its
-# coverage dimensions (3), its role facts (1), and an item's slot values (3)
-# and constraint properties (2).
 MAX_SEED_LIST_ITEMS = 64
-# The roles an identity binds entities under: apis `search.models.identity`
-# caps the `entities` mapping at 16 keys.
 MAX_SEED_ROLES = 16
-# A count or a year the harness prints: a whole number of at most 12 digits.
 MAX_SEED_COUNT = 10**12
 
 
 def _seed_text(path: str, value: object, cap: int = MAX_SEED_TEXT_CHARS) -> None:
-    """Refuse a string member of a seed past `cap` characters; any other type is its reader's to judge."""
     if isinstance(value, str) and len(value) > cap:
         raise ValueError(f"{path} is {len(value):,} characters, past the cap of {cap:,}")
 
 
 def _seed_items(path: str, value: object, cap: int = MAX_SEED_LIST_ITEMS) -> list[Any]:
-    """The items of a list member of a seed, refused past `cap`; empty for any other type."""
     if not isinstance(value, list):
         return []
     if len(value) > cap:
@@ -85,7 +59,6 @@ def _seed_items(path: str, value: object, cap: int = MAX_SEED_LIST_ITEMS) -> lis
 
 
 def _seed_count(path: str, value: object) -> None:
-    """Refuse a whole-number member of a seed past `MAX_SEED_COUNT` either way."""
     if isinstance(value, int) and abs(value) > MAX_SEED_COUNT:
         raise ValueError(f"{path} is a number past the cap of {MAX_SEED_COUNT:,}")
 
@@ -106,14 +79,6 @@ class SeedDefinition(WireModel):
 
     @model_validator(mode="after")
     def _what_the_harness_reads_is_bounded(self) -> SeedDefinition:
-        """Hold the identity members a search reading states to their bounds.
-
-        `harness.pipeline.contracts` reads the window
-        (`common.apis.identity_view`) and lists the
-        `entities` roles and the `shape` kind. The identity as a whole is
-        bounded where it is stored
-        (`data_mcp.definitions.edits.MAX_IDENTITY_BYTES`).
-        """
         at = f"definition.identity.{window_key(self.identity)}"
         window = _seed_mapping(identity_window(self.identity))
         _seed_text(f"{at}.kind", window.get("kind"))
@@ -136,14 +101,8 @@ class SeedDefinition(WireModel):
 
 
 def check_resolved_bounds(resolved: dict[str, Any]) -> None:
-    """Hold every member of a Spec block's `resolved` that the harness reads to its bound.
-
-    The members are the ones `harness.plan.search.envelope.source_from_spec_block`,
-    `harness.pipeline.contracts.graph_envelope` and the search readings
-    (`harness.cards.records.text.SearchReading`) take: the sentence, the entities,
-    the unit and provenance, the coverage, the member counts, the slots, the
-    open entity axes and the headline. A member of another type than Search
-    serves is left to its reader, which refuses or ignores it.
+    """Refuse a Spec block's `resolved` with a member the harness reads past its bound. A member of
+    another type than Search serves is left to its reader.
 
     Raises:
         ValueError: Naming the first member past its bound.
@@ -232,31 +191,23 @@ class SpecBlock(BaseModel):
         return self
 
 
-# The most code points a set's name may span, as apis bounds `EntityGroup.label`.
 MAX_SEED_GROUP_LABEL_CHARS = 120
 
 
-# The most classes a whole total's `whole_of` or its side's `side_classes` names: every
-# `dfo_analysis_engine.vocabulary.place_type.PartyClass`.
 MAX_SEED_PARTY_CLASSES = len(get_args(PartyClass))
 
-# The most members a set's `members` lists, and residual labels its `left_out` names,
-# as apis bounds `EntityGroup.members` and `EntityGroup.left_out`.
 MAX_SEED_GROUP_MEMBERS = 1024
 MAX_SEED_GROUP_LEFT_OUT = 64
 
-# The most characters a set's dcid may span, its `ref`, `entity_type`, `total`,
-# `group_id` and each of its `members`, as apis bounds every identity string
-# (`search.models.identity.IdentityString`).
 MAX_SEED_GROUP_DCID_CHARS = 1024
 
-# One dcid a set names or lists.
 SeedGroupDcid = Annotated[str, Field(max_length=MAX_SEED_GROUP_DCID_CHARS)]
 
 
 def _unposted(default: object) -> WrapValidator:
-    """Read a set's field a resubmit does not post, `default` with a warning where
-    it does not parse, so the field and not the set is lost."""
+    """Read a set's field a resubmit does not post, or `default` with a warning, so the field and
+    not the set is lost.
+    """
 
     def read(value: object, handler: ValidatorFunctionWrapHandler, info: ValidationInfo) -> object:
         try:
@@ -378,9 +329,8 @@ class SeedSpec(BaseModel):
                     raise ValueError(
                         f"resolved.entity_groups.{role} carries unknown keys {unknown}"
                     ) from exc
-                # Only the fields a resubmit posts can fail a set (`SeedEntityGroup`),
-                # each to apis' bound, so a set failing here is one Search would not
-                # take on a resubmit; the seed stands without it.
+                # Only the fields a resubmit posts can fail a set, each to apis' bound, so Search
+                # would not take this one on a resubmit. The seed stands without it.
                 label = group.get("label") if isinstance(group, dict) else None
                 logger.warning(
                     "seed set dropped: role=%s label=%r errors=%s",
@@ -430,7 +380,6 @@ class OperationAxis(StrEnum):
     YEAR = "year"
 
 
-# The bounds the Search API sets on a forecast's `target_year`.
 MIN_TARGET_YEAR = 1000
 MAX_TARGET_YEAR = 2200
 
@@ -449,7 +398,6 @@ class SeedOperation(WireModel):
 
     @model_validator(mode="after")
     def _a_target_year_is_a_forecast_s(self) -> SeedOperation:
-        """Search sets `target_year` on a forecast alone, and refuses it on any other verb."""
         if self.target_year is not None and self.verb is not OperationVerb.FORECAST:
             raise ValueError("target_year is set only on a forecast")
         return self
@@ -463,28 +411,18 @@ class Seed(WireModel):
     operations: list[SeedOperation] = Field(default_factory=list, max_length=MAX_SEED_OPERATIONS)
 
 
-# --- `harness.graph.seeds` in that release ------------------------------------------
-
-
 @dataclass(frozen=True, slots=True)
 class SeedRefusal:
-    """Why a seed cannot be taken: the code and detail its own step fails with."""
-
     code: str
     detail: str
 
 
-# The one member of a seeds-slot entry that stands in for a seed `seeds_slot`
-# could not take, holding its `SeedRefusal` as `{"code", "detail"}`.
+# The member of a seeds-slot entry that stands in for a seed that could not be taken: its
+# `SeedRefusal` as `{"code", "detail"}`.
 _SEED_REFUSED = "refused"
 
 
 def read_seed(index: int, item: object) -> Seed | SeedRefusal:
-    """Seed `index` read as a `Seed`, or why it cannot be.
-
-    Its identity not hashing to its spec_id is `identity_mismatch`; anything
-    else is `seed_invalid`, with the reason.
-    """
     try:
         seed = Seed.model_validate(item)
         caller_definition(seed.spec.definition.model_dump(mode="json"))
@@ -501,7 +439,6 @@ def read_seed(index: int, item: object) -> Seed | SeedRefusal:
 
 
 def slot_seed(index: int, entry: Any) -> Seed | SeedRefusal:
-    """Seeds-slot entry `index` as `read_seed` reads it, or the refusal kept for it."""
     refused = entry.get(_SEED_REFUSED) if isinstance(entry, dict) else None
     if isinstance(refused, dict):
         return SeedRefusal(code=refused["code"], detail=refused["detail"])

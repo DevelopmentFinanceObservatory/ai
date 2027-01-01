@@ -1,5 +1,3 @@
-"""Tests for `harness.agents.models.gemini_agent`, what a Pydantic AI agent on Gemini shares."""
-
 from __future__ import annotations
 
 import base64
@@ -32,8 +30,6 @@ _SIGNED_ANSWER = TextPart("Accra", provider_details=_SIGNATURE)
 def test_the_thought_rule_keeps_the_signed_parts_and_the_answer(
     parts: list[ModelResponsePart], kept: list[ModelResponsePart]
 ) -> None:
-    """Every unsigned thought summary is dropped, a signed thought kept, and a
-    response made only of unsigned thoughts kept whole."""
     ruled = without_unsigned_thoughts(ModelResponse(parts=parts))
 
     assert ruled.parts == kept

@@ -1,6 +1,4 @@
-"""The ranking that cuts a select over the series cap
-(`harness.cards.charts.binding.top_members`) and the members it compares
-(`comparable_members`)."""
+"""The ranking that cuts a select over the series cap, and the members it compares."""
 
 from __future__ import annotations
 
@@ -30,7 +28,6 @@ KENYA = {"financingRecipient": "country/KEN"}
 def _provider_rows(
     values: dict[str, dict[str, float | None]], **extra: Any
 ) -> list[dict[str, Any]]:
-    """Frame rows of aid to Kenya, one per provider and period."""
     return [
         {
             "stat_var": "dcid:aid",
@@ -47,8 +44,8 @@ def _provider_rows(
     ]
 
 
-# Ten providers. A and B are the largest in 2023, the one year at least half
-# of them hold. C and D are the largest in 2024, and E is above D in 2025.
+# A and B are the largest in 2023, the one year at least half have. C and D are the largest in 2024,
+# and E is above D in 2025.
 TEN_PROVIDERS: dict[str, dict[str, float | None]] = {
     "A": {"2023": 100.0, "2024": 1.0},
     "B": {"2023": 90.0, "2024": 2.0},
@@ -60,9 +57,9 @@ TEN_PROVIDERS: dict[str, dict[str, float | None]] = {
 
 
 def test_top_members_ranks_at_the_period_half_the_members_hold() -> None:
-    """The members are ranked at the anchor of the ten, 2023, where the
-    newest period any holds (2025) and the newest the two largest share
-    (2024) each name other members."""
+    """The newest period any has (2025) and the newest the two largest share (2024) each name other
+    members.
+    """
     top = top_members(
         rows=_provider_rows(TEN_PROVIDERS), select=KENYA, dimension="financingProvider", limit=2
     )
@@ -93,9 +90,7 @@ def test_top_members_ranks_at_the_period_half_the_members_hold() -> None:
 def test_top_members_anchors_on_the_compared_members_alone(
     select: dict[str, Any], cells: dict[str, str] | None
 ) -> None:
-    """One of the four compared members reports 2025, so they are ranked at
-    2024. The frame's six other members all hold 2025: counted, seven of ten
-    would hold it and the anchor would move there."""
+    """The other six members all have 2025, so counting them would move the anchor there."""
     rows = _provider_rows(
         {
             "A": {"2024": 4.0, "2025": 9.0},
@@ -110,7 +105,6 @@ def test_top_members_anchors_on_the_compared_members_alone(
 
     assert top is not None
     assert (top.members, top.period) == (["A", "B"], "2024")
-    # D holds no 2024 value, so it is left out of the ranking and of the count of three.
     assert (top.holding, top.unvalued) == (3, ["D"])
     assert top.other_kinds == (0 if cells is None else 6)
 
@@ -160,9 +154,9 @@ def test_a_cut_lists_draws_and_words_its_members_by_one_ranking(
     drawn: str,
     words: str,
 ) -> None:
-    """Changes of either sign rank by size unless the request names an order, and a
-    title already stating this cut, or the one its card keeps, states this one in its
-    place."""
+    """Changes of either sign rank by size unless the request names an order. A title stating the
+    old cut states this one.
+    """
     rows = _provider_rows({member: {"2025": value} for member, value in values.items()})
 
     top = top_members(
@@ -191,8 +185,9 @@ def test_a_cut_lists_draws_and_words_its_members_by_one_ranking(
 def test_a_cut_follows_a_plans_ranking(
     asked: Any, ranked: tuple[str, ...] | None, members: list[str], words: str
 ) -> None:
-    """A member the ranking places comes before one it does not. A cut whose members are
-    out of the order of the values drawn says another measure ranked them."""
+    """A cut whose members are out of the order of the values drawn says another measure ranked
+    them.
+    """
     rows = _provider_rows({member: {"2025": value} for member, value in _CHANGES.items()})
 
     top = top_members(
@@ -277,8 +272,7 @@ def test_top_members_raises_when_the_members_have_no_anchor(
 
 @pytest.mark.parametrize("period", ["2020/2024", "2024", "2024-06"])
 def test_top_members_ranks_at_the_one_period_the_members_hold(period: str) -> None:
-    """Members holding one period between them, a span included, are ranked
-    at it, the only period they hold."""
+    """Also where that period is a span."""
     rows = _provider_rows({"A": {period: 1.0}, "B": {period: 2.0}, "C": {period: 3.0}})
 
     top = top_members(rows=rows, select=KENYA, dimension="financingProvider", limit=2)
@@ -288,7 +282,6 @@ def test_top_members_ranks_at_the_one_period_the_members_hold(period: str) -> No
 
 
 def test_top_members_ranks_no_row_without_a_member() -> None:
-    """A row with no member names nothing a select could list."""
     rows = _provider_rows({"A": {"2024": 1.0}, "B": {"2024": 2.0}})
     rows[1]["financingProvider"] = None
 
@@ -299,8 +292,6 @@ def test_top_members_ranks_no_row_without_a_member() -> None:
 
 
 def test_top_members_matches_a_converted_unit_as_the_select_names_it() -> None:
-    """A stored frame holds a converted unit as a `UnitRequest`. A select
-    names it as the apis service's view does, `currency/prices/base_year`."""
     unit = UnitRequest(currency="USD", prices="constant", base_year=2023)
     rows = _provider_rows({"A": {"2024": 1.0}, "B": {"2024": 2.0}}, unit=unit)
 
@@ -323,9 +314,7 @@ def test_top_members_matches_a_converted_unit_as_the_select_names_it() -> None:
     ],
 )
 def test_top_members_ranks_nothing_across_unlike_values(other: dict[str, Any]) -> None:
-    """Rows that differ on any other coordinate, a unit, a source, a method
-    or a measure, are not one ranking, so nothing is picked, even when each
-    provider appears under one of them only."""
+    """Rows that differ on a unit, a source, a method or a measure are not one ranking."""
     rows = _provider_rows({"A": {"2024": 1.0}, "B": {"2024": 2.0}})
     rows += _provider_rows({"C": {"2024": 3.0}}, **other)
 
@@ -333,9 +322,7 @@ def test_top_members_ranks_nothing_across_unlike_values(other: dict[str, Any]) -
 
 
 def test_comparable_members_keeps_the_parties_of_a_flow_role() -> None:
-    """A group total such as the G7, a residual and a party with no kind are
-    left out of a ranking of donors. A private donor, of kind `party` with
-    its class in a column of its own, ranks beside the others."""
+    """A private donor, of kind `party` with its class in another column, ranks beside the others."""
     cells = {
         "DACOfficialDonors": "total",
         "GroupOfSeven": "total",
@@ -354,9 +341,7 @@ def test_comparable_members_keeps_the_parties_of_a_flow_role() -> None:
 
 
 def test_comparable_members_keeps_the_places_at_the_level_most_share() -> None:
-    """Among countries, a World Bank aggregate, a UN region, a continent and
-    an untyped place are left out. Hong Kong, typed Country among others,
-    stays."""
+    """Hong Kong, typed Country among others, stays."""
     cells = {
         "country/KEN": "Country",
         "country/NGA": "Country",
@@ -379,8 +364,7 @@ def test_comparable_members_keeps_the_places_at_the_level_most_share() -> None:
 def test_window_periods_counts_what_it_can_read_and_states_none_for_the_rest(
     coverage: list[str] | None, periods: int | None
 ) -> None:
-    """A table's limit is an integer over any coverage, the platform judging the rows
-    of one whose periods cannot be counted."""
+    """The platform judges the rows of a table whose periods cannot be counted."""
     view = {"coverage": coverage}
 
     assert window_periods(None, view) == periods
@@ -410,7 +394,7 @@ def test_window_periods_counts_what_it_can_read_and_states_none_for_the_rest(
 def test_a_window_counts_its_periods_as_dfo_apis_counts_them(
     window: dict[str, str], coverage: list[str], periods: int
 ) -> None:
-    """A span frame draws its one span over any window that covers it. A day the
-    calendar lacks bounds a window as dfo-apis' `_day_grain_bounds` bounds it: an
-    end takes its month's last day, and a start moves past it."""
+    """dfo-apis' `_day_grain_bounds` moves a day the calendar lacks: an end takes its month's last
+    day, and a start moves past it.
+    """
     assert window_periods(window, {"coverage": coverage}) == periods

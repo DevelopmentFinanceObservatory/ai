@@ -1,14 +1,9 @@
 """Why dfo-apis refuses a calculation, in the words of the tool that was called.
 
-A `/v2` problem's `detail` is written for a caller of the API: it names the steps, inputs and
-members of a posted definition, which the caller of a tool has never seen. `_CAUSES` words each
-cause of a refused step by what it means and by the change that mends it, with the arguments a
-tool takes for the parts of a change (`names`). It has two readings of a cause: `calculation`,
-for a tool that computes over frames, and `total`, for a fetch that adds up a dataset's series.
-
-A calculation is refused for more than its cause and its `params` say, such as the units of two
-sides. A cause with no `reason` is told by what dfo-apis answered (`quoted`): its `detail`, fenced
-and as it stands. What a name in that text stands for in the call is said after it.
+A `/v2` problem's `detail` names the steps, inputs and members of a posted definition, which the
+caller of a tool has never seen, so `_CAUSES` words each cause by the change that mends it. It has
+one reading for a tool that computes over frames and one for a fetch that adds up series. A cause
+with no `reason` is told by dfo-apis' `detail`, fenced.
 """
 
 from __future__ import annotations
@@ -24,8 +19,7 @@ from common.reading.lists import joined
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class Words:
-    """Why a call is refused, as sentences, and the `edit` that mends it. `at` is the part of the
-    call at fault, a key of the caller's `names`, where the cause itself says which."""
+    """`at` is the part of the call at fault, a key of the caller's `names`."""
 
     reason: str | None = None
     edit: str | None = None
@@ -43,7 +37,7 @@ _ASK_WHICH = "When the question does not say which it wants, ask the user."
 
 
 def _no_member_shared(by: str) -> _Cause:
-    """Two sides without a member in common, whose columns the arguments `by` pair."""
+    """`by` names the arguments that pair the two sides' columns."""
     return _Cause(
         calculation=Words(
             reason="No member of one side is on the other.",
@@ -60,7 +54,6 @@ _FIXED_YEARS = "Write {start} and {end} as years of four digits, such as 2020."
 
 
 def search_again(how: str) -> str:
-    """The edit for data that has to be read `how`, such as "with one unit"."""
     return (
         f"Search for the data again {how}, call get_data on the dataset it finds, and pass that "
         "frame_ref."
@@ -165,7 +158,6 @@ _CAUSES: Mapping[str, _Cause] = {
             edit="Join two different variables.",
         )
     ),
-    # Each names the member, which dfo-apis alone can say.
     "left_out_member_absent": _Cause(
         calculation=Words(
             edit="Pass a frame with a row for each member left out, or drop leave_out from the call."
@@ -218,7 +210,6 @@ _CAUSES: Mapping[str, _Cause] = {
             edit=_OTHER_DENOMINATOR,
         )
     ),
-    # A share is refused for one period, which dfo-apis names.
     "share_of_zero_denominator": _Cause(calculation=Words(edit=_OTHER_DENOMINATOR)),
     "role_ambiguous": _Cause(
         total=Words(
@@ -283,22 +274,20 @@ _CAUSES: Mapping[str, _Cause] = {
 def calculation_words(
     problem: V2Problem, *, names: Mapping[str, str], known_as: Mapping[str, str]
 ) -> Words:
-    """What is said of `problem`, a refused calculation over frames. `names` has the tool's
-    argument for each part an edit names, and `known_as` what each name of the posted definition
-    is in the call, for a reason that dfo-apis alone can give."""
+    """`names` has the tool's argument for each part, and `known_as` what each posted name is in the
+    call.
+    """
     words = cause_words(problem.cause, names=names)
     return replace(words, reason=words.reason or quoted(problem, known_as=known_as))
 
 
 def cause_words(cause: str | None, *, names: Mapping[str, str]) -> Words:
-    """What is said of a calculation refused for `cause` before dfo-apis reads it, as
-    `calculation_words` says it. Empty for a cause without words of its own."""
+    """Empty for a cause without words."""
     return _named((_CAUSES.get(cause or "") or _Cause()).calculation, names)
 
 
 def total_words(cause: str | None, *, names: Mapping[str, str]) -> Words | None:
-    """Why the series of one dataset have no total or breakdown, as a clause, with an edit where
-    one gives a total. `None` for a cause that is no fault a fetch can mend."""
+    """`None` for a cause that is no fault a fetch can mend."""
     words = (_CAUSES.get(cause or "") or _Cause()).total
     return None if words is None else _named(words, names)
 
@@ -308,8 +297,7 @@ def _named(words: Words, names: Mapping[str, str]) -> Words:
 
 
 def quoted(problem: V2Problem, *, known_as: Mapping[str, str] | None = None) -> str:
-    """What dfo-apis says of `problem`, as sentences: its detail, fenced and whole, or its title
-    where it has none. Each name of `known_as` that the detail has is explained after it."""
+    """Each name of `known_as` that the detail has is explained after it."""
     if not problem.detail:
         return f"{(problem.title or problem.code).rstrip('.')}."
     stop = "" if problem.detail.endswith((".", "!", "?")) else "."

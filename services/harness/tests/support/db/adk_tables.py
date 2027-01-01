@@ -1,5 +1,3 @@
-"""The ADK table rename migration fixtures, DDL and table readers."""
-
 from __future__ import annotations
 
 import json
@@ -20,13 +18,7 @@ ADK_TABLES = ("sessions", "events", "app_states", "user_states", "adk_internal_m
 ARCHIVED = {*ADK_TABLES, "adk_ledger_imports"}
 
 
-# ADK's v1 tables as google-adk 2.13 creates them on PostgreSQL, from
-# google-adk's v1 session schema: StorageSession (`sessions`),
-# StorageEvent (`events`, with its foreign key to `sessions` and its index),
-# StorageAppState (`app_states`), StorageUserState (`user_states`) and
-# StorageMetadata (`adk_internal_metadata`). Key columns are varchar(128),
-# `invocation_id` and metadata values varchar(256), JSON columns jsonb and
-# timestamps `timestamp without time zone`.
+# ADK's v1 tables as google-adk 2.13 creates them on PostgreSQL.
 ADK_V1_DDL = (
     "CREATE TABLE adk_internal_metadata "
     '("key" varchar(128) NOT NULL, value varchar(256) NOT NULL, PRIMARY KEY ("key"))',
@@ -62,7 +54,6 @@ def session(cid: str, *, updated: str = UPDATED, app: str = LEDGER_APP) -> str:
 
 
 def imported(cid: str, *, updated: str = UPDATED) -> str:
-    """The ledger row of a session the import copied."""
     return (
         "INSERT INTO adk_ledger_imports (principal, conversation_id, source_digest, "
         f"source_updated_at, imported_digest) VALUES ('p', '{cid}', 'src', '{updated}', 'rows')"
@@ -134,6 +125,4 @@ async def foreign_key_target(engine: AsyncEngine) -> str | None:
 
 
 def through_the_last_migration() -> list[str]:
-    """The shipped migrations from 0005 on, which a start applying 0005 applies
-    in one run."""
     return sorted(path.name for path in MIGRATIONS_DIR.glob("*.sql") if path.name >= MIGRATION)

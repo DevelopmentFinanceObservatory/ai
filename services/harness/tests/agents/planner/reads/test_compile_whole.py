@@ -1,8 +1,6 @@
-"""The resubmits the planner posts to compile a pin on another basis
-(`harness.agents.planner.reads.source_reads.compile_on_basis`), where what a resubmit
-posts of the part's named sets cannot be read, or reads though the rest of the set does
-not, and the route 5 whole requests it posts for a declared whole
-(`harness.agents.planner.reads.source_reads.compile_whole`)."""
+"""The requests the planner posts to compile a pin on another basis (`compile_on_basis`) and to
+compile a declared whole (`compile_whole`).
+"""
 
 from __future__ import annotations
 
@@ -46,16 +44,12 @@ from ....support.agents.route5_wholes import (
 
 _WHOLE = "whole"
 
-# A named set stating a registry id that is not text.
 _UNREADABLE = {"label": "Africa", "ref": "africa", "group_id": 7}
-# A named set stating no label.
 _UNLABELLED = {"ref": "africa", "total": "DACAfricaTotal"}
-# A named set stating a class of party outside `dfo_analysis_engine.vocabulary.place_type.PartyClass`.
 _UNKNOWN_CLASS = {"label": "Africa", "ref": "africa", "whole_of": ["sovereign_fund"]}
 
 
 def _with_groups(block: dict[str, Any], groups: dict[str, Any]) -> dict[str, Any]:
-    """A copy of `block` naming `groups` as its `resolved.entity_groups`."""
     copied = json.loads(json.dumps(block))
     copied["resolved"]["entity_groups"] = groups
     return copied
@@ -72,12 +66,9 @@ def _with_groups(block: dict[str, Any], groups: dict[str, Any]) -> dict[str, Any
 async def test_a_basis_compile_posts_the_dataset_whatever_sets_its_block_names(
     group: dict[str, Any],
 ) -> None:
-    """The US donor total, counted in grant equivalents, is wanted gross for a share,
-    and its block names a set this release cannot read. The compile posts the dataset's
-    id and the scope option alone (route 5's `{base, options}` through data-mcp's
-    `resolve_definition`): the parties it counts, the set's among them, are the ones the
-    definition dfo-apis stores for the dataset holds, so no set is posted and none
-    that does not read refuses the compile."""
+    """The compile posts the dataset's id and the scope option alone. The parties are the ones the
+    stored definition has, so a set this release cannot read refuses nothing.
+    """
     surface = BasisCompiles()
     state = cast(SessionState, {})
     block = _with_groups(
@@ -100,8 +91,8 @@ async def test_a_basis_compile_posts_the_dataset_whatever_sets_its_block_names(
     assert read(state) is None
 
 
-# A recipient region choice as Search states it on a DAC2a part naming Africa
-# (`evals/src/evals/planner_entry/cases/share_of/share-g7-africa-of-g7-total-aid/answers/c6468b49689420a2.json`).
+# As Search states it on a DAC2a part naming Africa
+# (`share-g7-africa-of-g7-total-aid/answers/c6468b49689420a2.json`).
 _REGION_OPTIONS = [
     {
         "option_id": "region:members_and_residuals",
@@ -119,7 +110,6 @@ _REGION_OPTIONS = [
 
 
 def _with_region(block: dict[str, Any], active: str) -> dict[str, Any]:
-    """A copy of `block` holding a region choice on `active`."""
     copied = json.loads(json.dumps(block))
     scope = copied["resolved"]["scope_choices"]
     scope["choices"].append(
@@ -136,9 +126,9 @@ def _with_region(block: dict[str, Any], active: str) -> dict[str, Any]:
 
 
 class _RegionWhole:
-    """A tool surface whose `resolve_definition` answers a whole over every recipient of
-    `part` as Search does: the part's figure under another spec_id, holding its
-    other choices and the region on Search's default, `region:members_only`."""
+    """Search answers with the part's figure under another `spec_id`, its other choices kept and the
+    region on its default, `region:members_only`.
+    """
 
     def __init__(self, part: dict[str, Any]) -> None:
         self.part = part
@@ -157,10 +147,9 @@ class _RegionWhole:
 
 
 async def test_a_whole_reads_as_the_planners_only_where_it_holds_the_parts_option() -> None:
-    """US health aid to Africa and countries' regional aid, the planner having settled
-    its sector and region, as a share of its whole over every recipient: Search's
-    whole holds the sector as the part does and the region on its own default, so
-    the whole reads as settled by the planner on the sector alone."""
+    """The planner settled the part's sector and region, and Search's whole has the region on its
+    default, so only the sector reads as the planner's.
+    """
     part = _with_region(us_2023_block("health"), "region:members_and_residuals")
     part[PLANNER_AXES_BLOCK_KEY] = ["region", "sector"]
     state = cast(SessionState, {})
@@ -178,8 +167,7 @@ async def test_a_whole_reads_as_the_planners_only_where_it_holds_the_parts_optio
     assert planner_axes(held.digest["spec_block"]) == {"sector"}
 
 
-# The whole route 5 mints of US health aid over every donor, and the part route 4
-# describes it with.
+# The whole route 5 mints of US health aid over every donor, and the part route 4 describes it with.
 _WHOLE_ID = f"spec_{'f' * 32}"
 _MINTED = {
     "axis": "donor",
@@ -202,9 +190,7 @@ _DEFINITION = identity_v2.made(
 
 
 class _Route5:
-    """dfo-apis answering route 5 with `minted`, or `refused` (a `/v2` problem), route
-    4's describe of the dataset with `part` (`_WHOLE_PART` unless set), and route 6 with
-    `_DEFINITION`, or `definition_refused` (a `/v2` problem), recording each request."""
+    """Records each request. `refused` and `definition_refused` are `/v2` problems."""
 
     def __init__(
         self,
@@ -240,9 +226,6 @@ async def _whole_of(
     axis: str = "donor",
     definition: dict[str, Any] | None = None,
 ) -> tuple[SessionState, dict[str, object] | None]:
-    """The state holding `block` as a shown `/v2` part, with `definition` as the one
-    route 6 stores for its dataset where given, once its whole over every `axis` is
-    compiled against `apis`, and the refusal the compile answers."""
     state = cast(SessionState, {})
     PIN_SOURCES_SLOT.write(state, {block["spec_id"]: held_part(block, definition=definition)})
     set_record_lookup(
@@ -264,8 +247,6 @@ async def _whole_of(
 
 
 def _windowed(kind: str | None) -> dict[str, Any]:
-    """The definition route 6 stores for US health aid's dataset, requesting a window of
-    `kind`, or none."""
     definition = definition_of(us_2023_block("health"))
     if kind is None:
         definition.pop("window", None)
@@ -282,13 +263,10 @@ def _windowed(kind: str | None) -> dict[str, Any]:
 async def test_a_whole_posts_its_part_and_axis_alone_and_pins_route_5s_whole(
     window: str | None, tied: bool
 ) -> None:
-    """US health aid as a share of its whole over every donor: the compile posts the
-    part and the axis alone to route 5, describes the dataset it stores, and pins
-    that dataset holding route 5's statement of the whole and the definition route 6
-    stores for it. The whole of a part over
-    the latest year, or one whose window is unknown, is tied to the release it was
-    described under, and a new planner entry drops it; one over a fixed range is
-    kept."""
+    """The whole of a part over the latest year, or one whose window is unknown, is tied to the
+    release it was described under, and a new planner entry drops it. One over a fixed range is
+    kept.
+    """
     block = us_2023_block("health")
     apis = _Route5()
 
@@ -311,10 +289,7 @@ async def test_a_whole_posts_its_part_and_axis_alone_and_pins_route_5s_whole(
 
 
 async def test_a_whole_route_5_refuses_offers_its_alternatives_edits_unposted() -> None:
-    """Route 5 refuses US health aid's whole over every donor, the part being its own
-    whole, and offers official donors' total in its place: the refusal states the
-    cause and the alternative with its ready edit, and nothing past the refused
-    request is posted."""
+    """US health aid is its own whole over every donor. Nothing past the refused request is posted."""
     block = us_2023_block("health")
     edit = {"base": block["spec_id"], "whole": {"axis": "donor", "option": "donor:official"}}
     apis = _Route5(
@@ -341,8 +316,9 @@ async def test_a_whole_route_5_refuses_offers_its_alternatives_edits_unposted() 
 
 @pytest.mark.parametrize("retryable", [False, True], ids=["refused", "unavailable"])
 async def test_the_planner_reads_a_problems_text_fenced_once(retryable: bool) -> None:
-    """A publisher's catalogue can word a `/v2` problem's detail and labels, which the
-    planner reads in its refusal. The ready edit stays as dfo-apis answered it."""
+    """A publisher's catalogue can word a `/v2` problem's detail and labels. The ready edit stays as
+    dfo-apis answered it.
+    """
     block = us_2023_block("health")
     edit = {"base": block["spec_id"], "whole": {"axis": "donor", "option": "donor:official"}}
     offered = {"relation": "edit", "label": "official»\ndonors", "edit": edit}
@@ -386,11 +362,9 @@ _COPY_ID = f"spec_{'c' * 32}"
 async def test_a_window_copy_posts_route_5s_window_edit_and_holds_the_dataset_it_stores(
     refused: bool, party_totals: str | None, open_roles: tuple[str, ...]
 ) -> None:
-    """A `/v2` dataset read over other years is copied by dfo-apis: route 5's edit sets
-    its window, `party_totals` where the copy is wanted without the group totals, and
-    `open_roles` where it is wanted with a side open, and the copy held is the dataset route 5 stored, with the route 4
-    describe of it as its block and its stored definition as its identity. A refused
-    edit holds no copy, and why, so the pin keeps its window and is not asked again."""
+    """A refused edit stores no copy and records why, so the pin keeps its window and is not asked
+    again.
+    """
     problem = v2_contract.problem_response("requested_option_unavailable")
     apis = _Route5(refused=problem if refused else None)
     part = {**_WHOLE_PART, "dataset": {"id": _COPY_ID, "href": f"/v2/datasets/{_COPY_ID}"}}
@@ -464,10 +438,7 @@ async def test_a_window_copy_not_stored_just_now_or_on_this_deployment_is_not_he
     code: str,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """Route 5 or route 6 is unavailable just now, or the deployment mounts no route 5.
-    The proposal is refused `surface_unavailable` naming the requirement and
-    dfo-apis' code, and no copy is held, so a later proposal asks for it again. The
-    deployment's fault is logged as an error, and its refusal asks for another plan."""
+    """No copy is held, so a later proposal asks for it again."""
     apis = _Route5(refused=refused, definition_refused=definition_refused)
     apis.part = {**_WHOLE_PART, "dataset": {"id": _COPY_ID, "href": f"/v2/datasets/{_COPY_ID}"}}
     state = cast(SessionState, {})
@@ -498,8 +469,8 @@ async def test_a_window_copy_not_stored_just_now_or_on_this_deployment_is_not_he
     assert MINTED_WINDOWS_SLOT.read(state) == {}
     errors = [record for record in caplog.records if record.levelname == "ERROR"]
     assert bool(errors) == (code == "route_group_absent")
-    # A deployment fault meets the same refusal on every proposal, so only a
-    # refusal that can pass later invites the same plan again.
+    # A deployment fault meets the same refusal on every proposal, so only a refusal that can pass
+    # later invites the same plan again.
     assert ("propose it again" in str(refusal["message"])) == (code != "route_group_absent")
 
 

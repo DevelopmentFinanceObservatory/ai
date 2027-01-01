@@ -1,10 +1,7 @@
-"""`harness.db.price_key_rewrite` over conversations holding price decisions.
+"""`harness.db.price_key_rewrite` over conversations with price decisions.
 
-The frozen old key is pinned by `price_key_rewrite_old_keys.json`: the keys the
-live `part_key` gave, before part keys moved to the measure form of a version 2
-definition, for every spec block the recorded fixtures hold and for `/v2` parts
-read with their definition. Each block is matched by its digest, so a fixture
-edited since stays out of the comparison.
+`price_key_rewrite_old_keys.json` has the keys `part_key` gave before they moved to the definition's
+measure. Blocks are matched by digest, so a fixture edited since is not compared.
 """
 
 from __future__ import annotations
@@ -49,8 +46,6 @@ _ROOT: Final = Path(__file__).parents[4]
 _PINNED: Final = json.loads(
     (Path(__file__).parents[1] / "fixtures/db/price_key_rewrite_old_keys.json").read_text()
 )
-# Where the version 1 blocks are: the v1 envelopes data-mcp's `/v2` answers were
-# projected from, the evals fixtures, and the harness fixtures.
 _RECORDED: Final = (
     "services/data-mcp/tests/fixtures-v2/v1/*.json",
     "evals/src/**/*.json",
@@ -101,8 +96,6 @@ def test_the_old_key_gives_the_keys_the_stored_decisions_hold() -> None:
         for name, block in blocks.items()
         if name in pinned and _digest(block) == pinned[name]["block_sha256"]
     }
-    # The v1 envelopes beside data-mcp's `/v2` projections keep most version 1
-    # blocks (234 of the 292 pinned match).
     assert len(matched) > 200
 
     assert {
@@ -114,8 +107,6 @@ def test_the_old_key_gives_the_keys_the_stored_decisions_hold() -> None:
         keyed = old_part_key(case["spec_id"], block=case["block"], definition=case["definition"])
         assert keyed == case["key"]
 
-
-# --- conversations ---------------------------------------------------------------------
 
 _DAC2A: Final[_Json] = json.loads(
     (Path(__file__).parents[1] / "fixtures/agents/dac2a_inclusive_spec_block.json").read_text()
@@ -141,9 +132,6 @@ _OLD_V2: Final = old_part_key(_V2, block=_v2_view(_V2), definition=_V2_DEFINITIO
 
 
 def test_the_old_key_reads_no_live_identity_view(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The old key names an identity's members itself, so a live view leaving out more
-    members than the window, or reading another requested unit, moves no recorded key."""
-
     def wider(identity: Any) -> dict[str, Any]:
         left_out = {"window", "requested_window", "roles", "entities"}
         return {k: v for k, v in identity.items() if k not in left_out}
@@ -162,7 +150,6 @@ def test_the_old_key_reads_no_live_identity_view(monkeypatch: pytest.MonkeyPatch
 
 
 def _new(spec_id: str, recorded: Recorded) -> str | None:
-    """Each spec_id its own new key."""
     assert recorded.blocks or recorded.definitions
     return "part_" + hashlib.sha256(f"new {spec_id}".encode()).hexdigest()[:32]
 
@@ -174,11 +161,6 @@ async def _seed(
     second_v1: bool = False,
     stamped: bool = False,
 ) -> int:
-    """A conversation holding a version 1 block in a closed turn's record and a
-    `/v2` view in its open turn's specs, read with the definition a fetch kept,
-    and decisions under both old keys and an unmapped key in each map.
-    `second_v1` adds a block of another spec_id measuring what the first does;
-    `stamped` marks the conversation converted, as a key rewrite alone finds it."""
     specs: _Json = {_V1: _DAC2A}
     if second_v1:
         specs[_SECOND_V1] = {**copy.deepcopy(_DAC2A), "spec_id": _SECOND_V1}
@@ -258,14 +240,13 @@ async def _snapshot(engine: AsyncEngine) -> dict[str, list[Any]]:
 
 
 async def _stamped(values: StoredValues) -> Conversion:
-    """A conversation stamped already: the key rewrite alone."""
     return Conversion(ConversionOutcome.STAMPED, values)
 
 
 def _as_program() -> ModuleType:
-    """The job's file loaded a second time under another name, as `python -m` loads it,
-    so `_run` runs what the deployed job runs: a type the job defined and compared with
-    the conversion's, which imports by name, would differ here as it does there."""
+    """The job's file loaded under another name, as `python -m` loads it, so a type it defines and
+    compares with an imported one differs here as it does when deployed.
+    """
     spec = importlib.util.spec_from_file_location("job_as_program", price_key_rewrite.__file__)
     assert spec is not None
     assert spec.loader is not None
@@ -443,9 +424,6 @@ async def test_a_key_whose_spec_id_has_no_new_key_stays(
 async def test_a_conversion_moves_a_version_1_decision_to_its_v2_part_key(
     pg_engine: AsyncEngine, clock: StoreClock
 ) -> None:
-    """The version 1 block converts to the part of the dataset dfo-apis imports it to,
-    and the decision stored under its old key moves, in the same transaction, to the key
-    the harness gives a fresh `/v2` part of that dataset; a second run changes nothing."""
     pk = await _seed(pg_engine, "conv-convert")
     new_key = price_key_rewrite.wired_new_key()
     search = SearchStub()
@@ -540,8 +518,7 @@ async def test_a_transient_conversion_leaves_the_conversation_as_stored(
 async def test_an_apply_that_leaves_a_conversation_unconverted_exits_3(
     pg_engine: AsyncEngine, clock: StoreClock
 ) -> None:
-    """The exit status follows the database's own count, so a conversation the run took
-    for converted, or never read, is reported whatever the run believes."""
+    """The exit status follows the database's count, whatever the run believes."""
     await _seed(pg_engine, "conv-left")
 
     status, summary, _ = await _run(pg_engine, Mode.APPLY)
@@ -552,8 +529,9 @@ async def test_an_apply_that_leaves_a_conversation_unconverted_exits_3(
 async def test_conversations_convert_side_by_side_and_take_turns_on_the_connection(
     pg_engine: AsyncEngine, clock: StoreClock, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The first conversations wait for each other's conversion, so a run that converts
-    fewer at once never ends, and no read or write starts while another is under way."""
+    """The first conversations wait for each other's conversion, so a run that converts fewer at
+    once never ends.
+    """
     bound = 6
     pks = [await _seed(pg_engine, f"conv-{n}", stamped=True) for n in range(bound + 2)]
     full = asyncio.Event()
@@ -566,7 +544,6 @@ async def test_conversations_convert_side_by_side_and_take_turns_on_the_connecti
         if converting == bound:
             full.set()
         await full.wait()
-        # A conversation past the bound would start here.
         await asyncio.sleep(0.1)
         converting -= 1
         return Conversion(ConversionOutcome.STAMPED, values)
@@ -598,8 +575,7 @@ async def test_conversations_convert_side_by_side_and_take_turns_on_the_connecti
 async def test_a_lost_connection_lists_every_conversation_not_visited(
     pg_engine: AsyncEngine, clock: StoreClock, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The first conversation loses the connection while others convert: those stop, and
-    are listed in order with the ones never started."""
+    """Those in progress stop, and are listed in order with the ones never started."""
     bound = price_key_rewrite.CONVERSATIONS_AT_ONCE
     pks = [await _seed(pg_engine, f"conv-{n}", stamped=True) for n in range(bound + 2)]
     full = asyncio.Event()
@@ -639,8 +615,6 @@ async def test_a_lost_connection_lists_every_conversation_not_visited(
 
 
 async def test_the_wired_conversions_hold_two_calls_for_each_conversation_at_once() -> None:
-    """Every conversation a run converts at once describes two datasets together, more
-    calls than a serving process allows itself."""
     imported = recorded_import(_DAC2A["definition"]["identity"])
     assert isinstance(imported, StubDataset)
     blocks = []
@@ -674,9 +648,7 @@ async def test_the_wired_conversions_hold_two_calls_for_each_conversation_at_onc
 async def test_the_job_reads_no_conversation_while_a_migration_runs(
     pg_engine: AsyncEngine, clock: StoreClock
 ) -> None:
-    """The job's snapshot read takes the migrations' advisory lock, as every other
-    transaction of the job does, so no conversation is read, nor converted, until a
-    running migration ends."""
+    """The snapshot read takes the migrations' advisory lock."""
     await _seed(pg_engine, "conv-migrating", stamped=True)
     converted = asyncio.Event()
 

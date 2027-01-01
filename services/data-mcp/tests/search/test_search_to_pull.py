@@ -1,11 +1,4 @@
-"""No signed URL survives a full search -> get_data sequence.
-
-One `Client(mcp)` session, one `httpx2.MockTransport` handler routing by path, walking
-every step a real caller takes: `search` answers a dataset id from route 4, and
-`get_data` reads that dataset's stored version through the `/v2` version routes, whose
-file route redirects to a signed storage URL. The signed URL is the one place a caller
-could be handed storage access, so no tool result may carry it.
-"""
+"""The signed storage URL gives access to storage, so no tool result may contain it."""
 
 from __future__ import annotations
 
@@ -61,8 +54,6 @@ _PARQUET = frame_to_parquet_bytes(
 
 
 def _facts() -> dict[str, Any]:
-    """The facts route 8 serves for the stored version of `_DATASET`, held to the
-    contract's `VersionFacts`."""
     facts = {
         "id": _CV,
         "dataset": {"id": _DATASET, "href": f"/v2/datasets/{_DATASET}"},
@@ -91,8 +82,6 @@ def _facts() -> dict[str, Any]:
 
 @pytest.fixture(autouse=True)
 def _stored_file(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Storage serves the version's file at the signed URL, and a frame store holds the
-    frame `get_data` reads."""
     monkeypatch.setattr(
         version_path,
         "storage_transport",

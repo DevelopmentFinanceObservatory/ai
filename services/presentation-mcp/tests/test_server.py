@@ -1,21 +1,3 @@
-"""Server-scaffold tests: startup wiring, `/healthz`, the safety net, and refusal passthrough.
-
-The lifespan is what actually wires this server: it fetches the platform's
-release over HTTP, admits it, and only then mounts the three tools. Every
-test here drives that lifespan for real, via `fastmcp.Client(mcp)` -- its
-in-memory transport enters the server's own lifespan before the client
-session opens (`fastmcp.client.transports.memory._enter_server_lifespan`),
-so mount/degrade behaviour is exercised exactly as it runs in production,
-not simulated around it.
-
-`presentation_mcp.assembler.client.PlatformAssembler` is the one class substituted per test: either
-the
-real class wired to an `testkit.stub_transport.StubTransport`, or a small fake standing in
-for an unreachable or misbehaving platform. Tool *behaviour* once mounted
-(safety net, refusal passthrough) runs against a `StubAssembler` substituted
-the same way, since it already implements the `Assembler` Protocol.
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -123,8 +105,6 @@ _BASE_URL = server.settings().presentation_public_url
 _KNOWN_TRACE_ID = "0af7651916cd43dd8448eb211c80319c"
 _RENDERER_URI = renderer_uri(_BASE_URL)
 
-# The caller every in-memory client names, as the harness's `x-dfo-caller`
-# header would.
 CALLER = "conversation:u/c1"
 
 Handler = Callable[[httpx2.Request], httpx2.Response]
@@ -133,8 +113,6 @@ Handler = Callable[[httpx2.Request], httpx2.Response]
 def _release_only_transport(
     release: dict[str, Any], settings: Settings, *, invalid: bool = False
 ) -> StubTransport:
-    """Serve the deployment's release on its selected catalogue route."""
-
     def handler(request: httpx2.Request) -> httpx2.Response:
         assert request.url.path == "/internal/presentation/catalogue"
         principal = settings.live_refresh_principal
@@ -149,14 +127,6 @@ def _release_only_transport(
 
 
 def _mock_platform_assembler(release: dict[str, Any], *, invalid: bool = False) -> Any:
-    """A factory dropped in for `presentation_mcp.assembler.client.PlatformAssembler`, backed by a
-    `StubTransport`.
-
-    Matches `PlatformAssembler(settings=settings, auth=auth)`'s call shape; the
-    real class does the rest, so this exercises the real HTTP/retry/refusal path
-    against a served release document rather than a hand-rolled fake.
-    """
-
     def factory(*, settings: Settings, auth: AuthProvider | None = None) -> PlatformAssembler:
         return PlatformAssembler(
             settings=settings,
@@ -168,14 +138,6 @@ def _mock_platform_assembler(release: dict[str, Any], *, invalid: bool = False) 
 
 
 def _stub_platform_assembler(stub: StubAssembler) -> Any:
-    """A factory dropped in for `presentation_mcp.assembler.client.PlatformAssembler`, backed by a
-    `StubAssembler`.
-
-    `StubAssembler` already implements the `Assembler` Protocol -- including
-    `release()` and `aclose()` -- so it is a drop-in substitute for the real
-    HTTP client wherever a test wants mounted tools without touching a wire.
-    """
-
     def factory(*, settings: Settings, auth: AuthProvider | None = None) -> StubAssembler:
         del settings, auth
         return stub
@@ -185,7 +147,6 @@ def _stub_platform_assembler(stub: StubAssembler) -> Any:
 
 @pytest.fixture
 def stub_platform(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Mount the tools over a fresh `StubAssembler`."""
     monkeypatch.setattr(server, "PlatformAssembler", _stub_platform_assembler(StubAssembler()))
 
 
@@ -194,21 +155,19 @@ def _meta(result: CallToolResult | mcp_types.CallToolResult | ToolResult) -> dic
 
 
 def _write_token(result: CallToolResult | mcp_types.CallToolResult | ToolResult) -> str | None:
-    """The write token a create's reply carries, in `_meta` alone, or `None`."""
     return (_meta(result).get(COMPONENT_REPLY_META_KEY) or {}).get("write_token")
 
 
 def _reply(result: CallToolResult | mcp_types.CallToolResult | ToolResult) -> dict[str, Any]:
-    """The payload a write_component or describe_component reply carries in `_meta`,
-    without a create's write token."""
     reply = dict(_meta(result)[COMPONENT_REPLY_META_KEY])
     reply.pop("write_token", None)
     return reply
 
 
 def _assert_text_is_model_text(result: CallToolResult | mcp_types.CallToolResult) -> None:
-    """No text block of a component reply parses as JSON or names the write token, and
-    the token rides nowhere but in the payload in `_meta`."""
+    """No text block parses as JSON or names the write token, which is only in the payload in
+    `_meta`.
+    """
     for block in result.content:
         if isinstance(block, TextContent):
             assert not block.text.lstrip().startswith(("{", "["))
@@ -221,8 +180,6 @@ def _assert_text_is_model_text(result: CallToolResult | mcp_types.CallToolResult
 
 
 def _content_refusal(result: CallToolResult | mcp_types.CallToolResult) -> dict[str, Any]:
-    """A refusal's message, its one text block, with `code`, `retry_mode`, `fix` and
-    `retry_after_s` when set from the envelope its `_meta` states."""
     (block,) = [block for block in result.content if isinstance(block, TextContent)]
     stated = (_meta(result) or {})[REFUSAL_META_KEY]
     envelope = {
@@ -238,15 +195,6 @@ def _all_text(result: CallToolResult) -> str:
 async def _call_result(
     client: Client[Any], name: str, arguments: dict[str, Any], *, expect_error: bool = False
 ) -> CallToolResult:
-    """Call `name` on an open `client` and return the whole result.
-
-    `expect_error` must match the tool's `isError`. A refusal is only
-    readable this way with `raise_on_error=False`, since fastmcp's `Client`
-    otherwise raises a `ToolError` on an `isError` result. Asserts a frame view's
-    text is the words for the view its `structured_content` carries, and that a component
-    reply's text is model text alone (`_assert_text_is_model_text`), its payload in
-    `_meta` named by its `{component_id, revision}`.
-    """
     result = await client.call_tool(name, arguments, raise_on_error=not expect_error)
     assert result.is_error is expect_error
     if expect_error:
@@ -266,10 +214,8 @@ async def _call_result(
 
 @asynccontextmanager
 async def _client(*, caller: str | None = CALLER) -> AsyncIterator[Client[Any]]:
-    """`Client(mcp)` naming `caller`, or no caller for `None`.
-
-    The in-memory transport carries no headers, so `supplied_caller` stands
-    in for `x-dfo-caller`, and the client opens inside its block.
+    """The in-memory transport has no headers, so `supplied_caller` stands in for `x-dfo-caller`,
+    and the client opens inside its block.
     """
     with supplied_caller(caller) if caller is not None else nullcontext():
         async with Client(mcp) as client:
@@ -279,8 +225,6 @@ async def _client(*, caller: str | None = CALLER) -> AsyncIterator[Client[Any]]:
 async def _call(
     name: str, arguments: dict[str, Any], *, expect_error: bool = False
 ) -> dict[str, Any]:
-    """Call `name` in a fresh client session and return its payload: a frame view, a
-    component reply's payload in `_meta` (`_reply`), or its refusal envelope."""
     async with _client() as client:
         result = await _call_result(client, name, arguments, expect_error=expect_error)
     if expect_error or name == "describe_frame":
@@ -289,22 +233,15 @@ async def _call(
 
 
 def _envelope(result: CallToolResult) -> Any:
-    """The resolved envelope a result carries in `_meta`, or `None`."""
     return (result.meta or {}).get(RESOLVED_PAYLOAD_META_KEY)
 
 
 def _assert_model_vocabulary_only(result: CallToolResult) -> None:
-    """Neither the text nor the payload of `result` carries the envelope."""
     assert "resolved_payload" not in _reply(result)
     assert "resolved_payload" not in _all_text(result)
     assert RESOLVED_PAYLOAD_META_KEY not in _all_text(result)
 
 
-# --- mounting from a reachable, admissible release --------------------------
-
-
-# Each admissible release, beside the recorded one: a limit name this deployment
-# does not read is left alone.
 _ADMITTED_RELEASES = {
     "recorded": RELEASE,
     "unknown-limit": RELEASE | {"limits": RELEASE["limits"] | {"MAX_SELECTORS": 64}},
@@ -349,10 +286,10 @@ async def test_tools_mount_from_a_mock_transport_served_release(
 
 
 def _schema_rule_breaks(description: str, schema: Any) -> list[str]:
-    """Where a listed tool breaks the declaration rules: a `$comment`, an
-    empty `required`, a null branch beside a `default` of null, a `$defs`
-    or `$ref`, or a sentence of seven words or more stated twice across
-    `description` and the schema's descriptions."""
+    """Where a listed tool breaks the declaration rules: a `$comment`, an empty `required`, a null
+    branch beside a `default` of null, a `$defs` or `$ref`, or a sentence of seven words or more
+    stated twice.
+    """
     breaks: list[str] = []
     texts = [description]
 
@@ -389,9 +326,6 @@ def _schema_rule_breaks(description: str, schema: Any) -> list[str]:
 
 
 def _release_with_new_schema_notes() -> dict[str, Any]:
-    """`RELEASE` with what a later release document could add in new places:
-    a definition carrying a `$comment`, a property defaulting to null referencing
-    it in two members, and a sentence the two share."""
     release = copy.deepcopy(RELEASE)
     style = {
         "$comment": "A developer note.",
@@ -479,21 +413,16 @@ async def test_on_cloud_run_the_assembler_sends_an_id_token_for_the_apis_origin(
     assert auth.audience == "https://dfo-dev-apis-abc123.a.run.app"
 
 
-# --- record lookup ----------------------------------------------------------------
-
-
 @pytest.mark.parametrize("installed_before", [False, True], ids=["installs", "shared"])
 @pytest.mark.parametrize("bucket", [None, "my-bucket"], ids=["no-bucket", "bucket"])
 async def test_the_lifespan_closes_the_record_lookup_only_when_no_other_service_holds_it(
     monkeypatch: pytest.MonkeyPatch, installed_before: bool, bucket: str | None
 ) -> None:
-    """The client is held with a frame store bucket and without one, and looks frames up
-    only with one."""
     monkeypatch.setattr(server, "PlatformAssembler", _mock_platform_assembler(RELEASE))
     monkeypatch.setattr(server, "install_store_if_unset", lambda **_: None)
     server.settings.set(Settings(frame_store_bucket=bucket))
     if installed_before:
-        # Another service of the process holds the lookup already.
+        # Another service of the process has the lookup already.
         install_record_lookup(base_url="http://apis.test", names_frames=False)
     earlier = record_lookup._installed.client
     try:
@@ -512,10 +441,6 @@ async def test_the_lifespan_closes_the_record_lookup_only_when_no_other_service_
 
 
 def _assembler_that_fails(where: str) -> Any:
-    """A factory for `presentation_mcp.assembler.client.PlatformAssembler` that raises when built
-    (`where` is
-    `build`) or when closed (`close`)."""
-
     def factory(*, settings: Settings, auth: AuthProvider | None = None) -> PlatformAssembler:
         if where == "build":
             raise RuntimeError("assembler build")
@@ -567,12 +492,9 @@ async def test_a_failed_record_lookup_install_degrades_healthz_with_its_own_reas
     ]
 
 
-# --- frame store install failure -----------------------------------------------
-
-
 @pytest.fixture
 def standalone_frame_store(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
-    """Start with no frame store or deriver, as this service would on its own."""
+    """As this service would start alone, with no frame store or deriver."""
     previous = get_store() if store_is_set() else None
     set_store(None)
 
@@ -589,12 +511,8 @@ def standalone_frame_store(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
 
 @pytest.mark.usefixtures("standalone_frame_store")
 async def test_frame_store_install_failure_mounts_nothing_and_degrades_healthz() -> None:
-    """`frame_store_verify_content_version` with no `analysis_mcp` in this
-    process to register a deriver raises `ContentVersionDeriverUnregistered`
-    from `install_store_if_unset` -- this runs ahead of the platform release
-    fetch, so `PlatformAssembler` is never even substituted with a working
-    factory here, and the failure still degrades exactly like every later
-    admission check.
+    """With no `analysis_mcp` in the process, no deriver is registered, so `install_store_if_unset`
+    raises before the release fetch.
     """
     server.settings.set(
         Settings(frame_store_bucket="test-bucket", frame_store_verify_content_version=True),
@@ -623,24 +541,15 @@ async def test_frame_store_install_failure_fails_startup_when_release_is_require
             pass
 
 
-# --- a release document this deployment cannot mount --------------------------
-
-
 def _release_with_corrupted_defs() -> dict[str, Any]:
-    """`RELEASE`, with one member's `$defs` diverging from the rest.
-
-    `tool_schema._shared_defs` asserts all six `intent_schemas_tolerant`
-    members carry an identical `$defs` map; this breaks that invariant the
-    same way a genuinely inconsistent release document would.
-    """
+    """`tool_schema._shared_defs` asserts that all six members have an identical `$defs` map."""
     corrupted = copy.deepcopy(RELEASE)
     corrupted["intent_schemas_tolerant"]["table"]["$defs"] = {}
     return corrupted
 
 
 def _release_with_a_ref(ref: str, defs: dict[str, Any]) -> dict[str, Any]:
-    """`RELEASE` with `defs` added to every member's `$defs` and a line_chart
-    property referring to `ref`, which `declared_schema` cannot inline."""
+    """`declared_schema` cannot inline the `ref`."""
     release = copy.deepcopy(RELEASE)
     members = release["intent_schemas_tolerant"]
     for member in members.values():
@@ -650,12 +559,10 @@ def _release_with_a_ref(ref: str, defs: dict[str, Any]) -> dict[str, Any]:
 
 
 def _release_with_limits(**limits: Any) -> dict[str, Any]:
-    """`RELEASE` with its `limits` updated by `limits`, a `None` value removing the name."""
     merged = RELEASE["limits"] | limits
     return RELEASE | {"limits": {name: cap for name, cap in merged.items() if cap is not None}}
 
 
-# Each release this deployment cannot mount, with the text its refusal names.
 _UNMOUNTABLE_RELEASES = {
     "schema-version-newer": (
         RELEASE | {"schema_version": server.settings().max_schema_version + 1},
@@ -744,14 +651,11 @@ async def test_an_unmountable_release_fails_startup_when_release_is_required(
         get_assembler()
 
 
-# --- an unreachable platform --------------------------------------------------
-
 _TOOL_NAMES = {"write_component", "describe_frame", "describe_component"}
 
 
 def _required(*, base_s: float = 0.01, max_s: float = 0.02, deadline_s: float = 5.0) -> Settings:
-    """Deployed settings, `presentation_release_required` on, with retries
-    shortened so a test runs in well under a second."""
+    """Deployed settings with `presentation_release_required` on and retries shortened."""
     return Settings(
         presentation_release_required=True,
         dfo_caller_principal="caller-principal",
@@ -762,9 +666,6 @@ def _required(*, base_s: float = 0.01, max_s: float = 0.02, deadline_s: float = 
 
 
 class _PlatformDownAtBoot(StubAssembler):
-    """A stub platform whose first `failures` release fetches fail, then
-    answer with `release`."""
-
     def __init__(self, *, failures: int, release: dict[str, Any] | None = None) -> None:
         super().__init__()
         self.failures = failures
@@ -781,8 +682,7 @@ class _PlatformDownAtBoot(StubAssembler):
 async def test_an_unreachable_platform_fails_startup_without_ever_yielding_when_required(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """No request, `tools/list` included, reaches a required server that
-    never mounted its tools: the lifespan raises before it yields."""
+    """No request reaches a required server that never mounted its tools."""
     platform = _PlatformDownAtBoot(failures=10**6)
     monkeypatch.setattr(server, "PlatformAssembler", _stub_platform_assembler(platform))
     server.settings.set(_required(deadline_s=0.1))
@@ -818,8 +718,9 @@ async def test_a_platform_that_answers_on_the_third_attempt_mounts_every_tool_be
 async def test_startup_ends_once_the_chart_worker_is_warm(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Cloud Run throttles an instance's CPU outside requests once startup
-    ends, so a warm-up still running then starves until it times out."""
+    """Cloud Run throttles CPU outside requests once startup ends, so a warm-up still running then
+    starves until it times out.
+    """
     monkeypatch.setattr(
         server, "PlatformAssembler", _stub_platform_assembler(_PlatformDownAtBoot(failures=0))
     )
@@ -891,8 +792,7 @@ async def test_the_retry_backoff_doubles_up_to_its_cap(monkeypatch: pytest.Monke
 async def test_an_unreachable_platform_mounts_nothing_and_degrades_healthz_when_not_required(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Local development's opt-out: one fetch, then a tool-less server
-    that stays tool-less."""
+    """Local development's opt-out."""
     platform = _PlatformDownAtBoot(failures=1)
     monkeypatch.setattr(server, "PlatformAssembler", _stub_platform_assembler(platform))
     server.settings.set(Settings(presentation_release_required=False))
@@ -911,8 +811,7 @@ async def test_startup_without_the_public_url_fails_naming_it(
     monkeypatch: pytest.MonkeyPatch,
     stub_platform: None,
 ) -> None:
-    """Importing the server reads no settings, so the lifespan is where a deployment
-    missing `PRESENTATION_PUBLIC_URL` fails to start."""
+    """Importing the server reads no settings, so the lifespan must fail."""
     monkeypatch.delenv("PRESENTATION_PUBLIC_URL")
     server.settings.set(None)
     try:
@@ -921,9 +820,6 @@ async def test_startup_without_the_public_url_fails_naming_it(
                 pass
     finally:
         server.settings.set(None)
-
-
-# --- tool behaviour once mounted ----------------------------------------------
 
 
 async def test_not_found_refusal_from_describe_component_carries_is_error(
@@ -939,7 +835,6 @@ async def test_not_found_refusal_from_describe_component_carries_is_error(
 async def test_schema_invalid_refusal_from_write_component_carries_is_error(
     stub_platform: None,
 ) -> None:
-    # `frame_ref` dropped from an otherwise-minimal stat_card intent.
     intent = {"type": "stat_card", "select": {"statvar": "health_oda"}}
 
     reply = await _call("write_component", {"intent": intent}, expect_error=True)
@@ -958,9 +853,6 @@ async def test_write_component_round_trips_through_the_mounted_stub(
 
     assert reply["component_id"] == "cmp_1"
     assert reply["revision"] == 1
-
-
-# --- the resolved envelope rides in _meta ------------------------------------
 
 
 async def test_write_component_carries_the_envelope_in_meta_only(
@@ -1091,9 +983,6 @@ _PERIOD = {
 
 
 class _PeriodStatingAssembler(StubAssembler):
-    """The stub, with every write reply stating `_PERIOD` as the platform does, and every
-    component read stating `period_mode` alone, as a platform before the window fields did."""
-
     async def create_component(self, **kwargs: Any) -> Any:
         reply = await super().create_component(**kwargs)
         assert isinstance(reply, WriteReply)
@@ -1111,10 +1000,9 @@ class _PeriodStatingAssembler(StubAssembler):
 async def test_the_period_members_ride_in_meta_and_leave_the_model_surface_unchanged(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A write whose platform reply states the period members answers the same `content`,
-    `structuredContent` and payload as one stating none, and carries the members in `_meta`
-    under `PERIOD_META_KEY` alone. A read's payload is the platform's body whole, the
-    `period_mode` an older platform states included, and carries no period `_meta`."""
+    """They are in `_meta` under `PERIOD_META_KEY` alone. A read's payload is the platform's body
+    whole.
+    """
     intent = RELEASE["minimal_intents"]["line_chart"]
     writes = (
         ("write_component", {"intent": intent}),
@@ -1305,9 +1193,6 @@ async def test_another_caller_describes_a_component_by_its_id(
     assert _reply(described)["component_id"] == "cmp_1"
 
 
-# --- the write token ----------------------------------------------------------
-
-
 async def test_a_revise_without_a_write_token_is_refused_before_the_platform(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -1371,8 +1256,6 @@ async def test_a_revise_with_the_create_token_succeeds_and_a_wrong_one_is_write_
 
 
 async def _token_results_over_http(*, meta: dict[str, Any] | None) -> list[dict[str, Any]]:
-    """A create, a revise, and a describe as raw stateless JSON-RPC results,
-    each request carrying `meta` as its `_meta`."""
     app = mcp.http_app(transport="http", stateless_http=True, json_response=True)
     calls = [
         ("write_component", {"intent": RELEASE["minimal_intents"]["line_chart"]}),
@@ -1432,8 +1315,6 @@ async def test_the_write_token_rides_in_the_payload_alone_and_never_in_a_later_r
         assert "cmw_" not in json.dumps(later)
 
 
-# --- the MCP App --------------------------------------------------------------
-
 _UI = {UI_EXTENSION_ID: {"mimeTypes": [UI_MIME_TYPE]}}
 
 
@@ -1475,8 +1356,7 @@ async def test_the_renderer_loads_the_vendored_prefab_files_from_the_public_url(
 async def test_an_old_renderer_uri_returns_what_the_listed_uri_returns(
     stub_platform: None,
 ) -> None:
-    """A host keeps the URI from when its user added the app, so any
-    `renderer-{version}.html` answers with the current page, MIME type, and CSP."""
+    """A host keeps the URI from when its user added the app."""
     old = "ui://presentation-mcp/renderer-00000000.html"
     assert old != _RENDERER_URI
 
@@ -1497,8 +1377,7 @@ async def test_an_old_renderer_uri_returns_what_the_listed_uri_returns(
 async def test_only_the_current_renderer_uri_may_be_kept_and_shared(
     stub_platform: None,
 ) -> None:
-    """A host may keep the current URI's page for `RENDERER_TTL_MS` and share it
-    between users. An old URI answers with whatever page is current, so it does not."""
+    """An old URI answers with whatever page is current, so a host may not keep it."""
     async with Client(mcp) as client:
         current = await client.read_resource_mcp(_RENDERER_URI)
         stale = await client.read_resource_mcp("ui://presentation-mcp/renderer-00000000.html")
@@ -1522,9 +1401,7 @@ async def test_the_renderer_page_carries_the_view_state_script(
 async def test_the_renderer_declares_the_csp_built_from_the_configured_public_url(
     stub_platform: None,
 ) -> None:
-    """The listing and the read, where MCP Apps hosts look, both carry
-    `renderer_csp` of `settings().presentation_public_url`. What that CSP holds is
-    pinned in test_theme.py."""
+    """MCP Apps hosts look in both the listing and the read."""
 
     async with Client(mcp) as client:
         (listed,) = await client.list_resources()
@@ -1537,9 +1414,6 @@ async def test_the_renderer_declares_the_csp_built_from_the_configured_public_ur
 
 
 def _asset_urls(page: str) -> list[str]:
-    """The URLs `page`'s stylesheet links and script tags load, in page order.
-    A string inside an inline script is script text, which `HTMLParser` leaves
-    unparsed."""
     urls: list[str] = []
 
     class _Tags(HTMLParser):
@@ -1771,9 +1645,9 @@ def _images(result: CallToolResult | ToolResult) -> list[ImageContent]:
 
 @pytest.fixture
 async def chart_worker() -> AsyncIterator[None]:
-    """The server's chart worker, running and warm, for a test that calls
-    `tools._component_reply` outside the lifespan. The warm-up finishes
-    before the test starts, so no render's timeout counts a spawn."""
+    """The server's chart worker, warm before the test starts, so no render's timeout counts a
+    spawn.
+    """
     presentation_mcp_tools.chart_worker().start()
     if (warming := presentation_mcp_tools.chart_worker()._warming) is not None:
         await warming
@@ -1787,7 +1661,6 @@ async def _reply_for(
     views: ViewSupport,
     include_projection: presentation_mcp_tools.IncludeProjection = "auto",
 ) -> ToolResult:
-    """`tools._component_reply` for a create that resolved to `envelope`."""
     reply = {"component_id": "cmp_1", "revision": 1, "resolved_payload": envelope}
     return await presentation_mcp_tools._component_reply(
         reply, tool="write_component", views=views, include_projection=include_projection
@@ -1824,9 +1697,9 @@ async def test_an_undeclared_client_gets_one_png_of_the_chart_after_the_projecti
 async def test_each_client_and_tool_gets_its_shell_in_meta_and_no_structured_content(
     views: ViewSupport, tool: str, attach_image: bool
 ) -> None:
-    """No result carries `structuredContent`. An Apps client, declared or unknown, gets
-    the shell in `_meta`; an image goes only to an undeclared client, on a write or a
-    describe that asks for one, of a card that plots as a chart."""
+    """An Apps client, declared or unknown, gets the shell in `_meta`. An image goes only to an
+    undeclared client, on a write or a describe that asks for one.
+    """
     reply: dict[str, Any] = {
         "component_id": "cmp_1",
         "revision": 1,
@@ -1860,9 +1733,6 @@ async def test_each_client_and_tool_gets_its_shell_in_meta_and_no_structured_con
 async def test_every_component_reply_carries_its_payload_and_handle_in_meta_alone(
     monkeypatch: pytest.MonkeyPatch, views: ViewSupport, envelope: str | None, failing: str | None
 ) -> None:
-    """Each branch of `_component_reply` writes the payload, with a create's write token,
-    under `COMPONENT_REPLY_META_KEY` and the `{component_id, revision}` under
-    `COMPONENT_META_KEY`, and no text block parses as JSON or names the token."""
     if failing is not None:
 
         def _raise(*_: Any, **__: Any) -> Any:
@@ -1926,8 +1796,6 @@ async def test_a_declaring_host_gets_no_image_over_the_wire(
 async def test_a_describe_asking_for_the_image_gets_it_over_the_wire(
     stub_platform: None,
 ) -> None:
-    """A client that declares no views gets a stored chart's PNG from a describe only
-    when the describe asks for it."""
     async with _session(extensions={}) as session:
         await _write_and_describe(session)
         plain = await session.call_tool("describe_component", {"component_id": "cmp_1"})
@@ -1957,8 +1825,6 @@ async def test_include_projection_none_gets_no_image(member: str) -> None:
 
 @pytest.fixture
 def worker_calls(monkeypatch: pytest.MonkeyPatch) -> list[object]:
-    """The component id of each render asked of the server's chart worker,
-    which draws nothing."""
     calls: list[object] = []
 
     async def _render(_: Any, *, component_id: object) -> None:
@@ -2065,8 +1931,7 @@ async def test_a_render_failure_after_the_write_still_succeeds_with_the_envelope
     caplog: pytest.LogCaptureFixture,
     failing: str,
 ) -> None:
-    """The platform has stored the write, so a render failure must not read
-    as a refusal the model would retry into a duplicate."""
+    """The write is stored, and the model would retry a refusal into a duplicate."""
 
     def _raise(*_: Any, **__: Any) -> Any:
         raise KeyError("series")
@@ -2099,12 +1964,6 @@ async def test_a_render_failure_after_the_write_still_succeeds_with_the_envelope
 
 @asynccontextmanager
 async def _session(*, extensions: dict[str, Any] | None) -> AsyncIterator[ClientSession]:
-    """An mcp `ClientSession` on `mcp` naming `CALLER`, initialised declaring `extensions`.
-
-    An MCP Apps host names `io.modelcontextprotocol/ui` among its client
-    capabilities' `extensions`, which `ClientSession` declares on
-    `initialize`.
-    """
     with supplied_caller(CALLER):
         async with FastMCPTransport(mcp).connect_session(
             extensions=extensions,
@@ -2186,8 +2045,9 @@ async def test_a_refusal_carries_its_code_in_meta_with_or_without_a_view(
     extensions: dict[str, Any] | None,
     stub_platform: None,
 ) -> None:
-    """The harness's combined server reads a refusal's code from `_meta`, whatever
-    else the refusal carries. A reply that succeeds carries none."""
+    """The harness's combined server reads a refusal's code from `_meta`. A reply that succeeds has
+    none.
+    """
 
     async with _session(extensions=extensions) as session:
         refused = await session.call_tool("describe_component", {"component_id": "cmp_missing"})
@@ -2204,9 +2064,6 @@ async def test_a_refusal_carries_its_code_in_meta_with_or_without_a_view(
 
 
 class _RefusingAssembler(StubAssembler):
-    """A `StubAssembler` answering every tool call with one `Refusal`, or
-    raising for none, which the safety net turns into `internal_error`."""
-
     def __init__(self, refusal: Refusal | None) -> None:
         super().__init__()
         self._refusal = refusal
@@ -2231,9 +2088,6 @@ class _RefusingAssembler(StubAssembler):
 
 _FRAME_REF = {"spec_id": "spec_1", "content_version": "cv_1"}
 
-# One call per refusal path in `server.py`: a create and a revise through
-# `_component_reply`, describe_component through it too, and describe_frame
-# through the reply helper of `presentation_mcp.tools`.
 _REFUSED_CALLS = {
     "create": ("write_component", {"intent": RELEASE["minimal_intents"]["line_chart"]}),
     "revise": (
@@ -2244,7 +2098,6 @@ _REFUSED_CALLS = {
     "describe_frame": ("describe_frame", {"frame_ref": _FRAME_REF}),
 }
 
-# Each shape a `Refusal` takes, with the envelope fields it answers with.
 _REFUSAL_SHAPES = {
     "no-fix": (
         Refusal(error="not_found", retry=RetryMode.CORRECT_AND_RETRY, detail="Not held."),
@@ -2285,9 +2138,6 @@ _REFUSAL_SHAPES = {
 
 
 def _assert_refusal_envelope(result: CallToolResult) -> dict[str, Any]:
-    """Assert `result` is an error whose `structuredContent` is the refusal
-    envelope, whose one text block is `refusal_text` of it, and whose `_meta`
-    names its code. Return the envelope."""
     assert result.is_error
     envelope = dict(result.structured_content or {})
     assert set(envelope) - {"retry_after_s"} == {"code", "retry_mode", "message", "fix"}
@@ -2389,8 +2239,6 @@ async def test_an_apps_result_carries_the_view_data_and_its_shell_in_meta(
 async def test_a_view_needs_no_tool_call_after_the_result_and_no_shared_session(
     stub_platform: None,
 ) -> None:
-    """A host that opens a new MCP session per request, as ChatGPT does, gets
-    the whole view from the write's result alone."""
     intent = RELEASE["minimal_intents"]["line_chart"]
 
     async with _session(extensions=_UI) as session:
@@ -2454,10 +2302,9 @@ async def test_a_stateless_request_gets_the_apps_shape_and_the_same_text(
     monkeypatch: pytest.MonkeyPatch,
     stub_platform: None,
 ) -> None:
-    """A stateless HTTP request on the 2025-11-25 revision carries no
-    `initialize`, so the server cannot see what the client declared. It gets
-    the Prefab shell and the view state in `_meta`, as a declaring host does, and the
-    projection every client gets."""
+    """A stateless request on the 2025-11-25 revision has no `initialize`, so the server cannot see
+    what the client declared.
+    """
     monkeypatch.setattr(mcp, "auth", None)
     app = mcp.http_app(transport="http", stateless_http=True, json_response=True)
     call = {
@@ -2496,8 +2343,7 @@ async def test_a_stateless_request_gets_the_apps_shape_and_the_same_text(
 async def test_a_2026_request_is_answered_by_the_capabilities_it_declares_without_client_info(
     monkeypatch: pytest.MonkeyPatch, stub_platform: None, extensions: dict[str, Any], apps: bool
 ) -> None:
-    """A 2026-07-28 request declares its capabilities in `_meta`, and client
-    info is optional there. The declaration alone decides the vocabulary."""
+    """Client info is optional on a 2026-07-28 request, so the capabilities in `_meta` decide alone."""
     monkeypatch.setattr(mcp, "auth", None)
     app = mcp.http_app(transport="http", stateless_http=True, json_response=True)
     call = {
@@ -2538,9 +2384,6 @@ async def test_a_2026_request_is_answered_by_the_capabilities_it_declares_withou
 
 @asynccontextmanager
 async def _http_client(app: Any, *, caller: str | None) -> AsyncIterator[Client[Any]]:
-    """A client reaching `app` over streamable HTTP in process, naming `caller`
-    in its `x-dfo-caller` header, or no caller for `None`."""
-
     def factory(**kwargs: Any) -> httpx2.AsyncClient:
         return httpx2.AsyncClient(
             transport=httpx2.ASGITransport(app=app), base_url="http://testserver", **kwargs
@@ -2559,9 +2402,9 @@ async def test_a_component_id_alone_revises_and_describes_on_the_sessionless_rev
     monkeypatch: pytest.MonkeyPatch,
     stub_platform: None,
 ) -> None:
-    """On the 2026-07-28 revision every request is its own connection, and
-    FastMCP's `Context.session_id` is new on each call. The id alone ties the
-    revise and the describe to the write, with no caller header on any request."""
+    """On the 2026-07-28 revision every request is its own connection, and FastMCP's
+    `Context.session_id` is new on each call.
+    """
     monkeypatch.setattr(mcp, "auth", None)
     app = mcp.http_app(path="/mcp")
     intent = RELEASE["minimal_intents"]["line_chart"]
@@ -2592,9 +2435,10 @@ async def test_a_component_id_alone_revises_and_describes_on_the_sessionless_rev
 async def test_a_write_reads_its_caller_from_the_in_process_mark(
     monkeypatch: pytest.MonkeyPatch, harness: bool, scope: dict[str, Any], expected: Caller
 ) -> None:
-    """Only the harness's in-process call (`common.service.supplied_call`) writes as first
-    party, so only Studio's cards go out under the publish principal. A request
-    over HTTP is external whatever its ASGI scope carries."""
+    """Only the harness's in-process call (`common.service.supplied_call`) is first party, so only
+    Studio's cards go out under the publish principal. An HTTP request is external whatever its
+    ASGI scope says.
+    """
     seen: list[Caller] = []
 
     class _SpyAssembler(StubAssembler):
@@ -2629,18 +2473,10 @@ async def test_a_write_reads_its_caller_from_the_in_process_mark(
     assert seen == [expected, expected]
 
 
-# --- healthz custom route ------------------------------------------------------
-
-
 async def test_healthz_custom_route_serves_the_current_health_state(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Pins the route's mechanics -- it serves `server._health` verbatim --
-    independent of the lifespan, which is what actually sets that state (see
-    the mount/degrade tests above). `mcp.http_app`'s ASGI lifespan never runs
-    under a plain `httpx2.ASGITransport`, so driving it here would test
-    nothing this module doesn't already cover elsewhere.
-    """
+    """The lifespan, which sets that state, does not run under `httpx2.ASGITransport`."""
     monkeypatch.setattr(server, "_health", {"status": "ok"})
     app = mcp.http_app(transport="http")
     transport = httpx2.ASGITransport(app=app)
@@ -2652,9 +2488,6 @@ async def test_healthz_custom_route_serves_the_current_health_state(
     assert response.json() == {"status": "ok"}
 
 
-# --- theme custom route --------------------------------------------------------
-
-
 async def _get_theme(name: str) -> httpx2.Response:
     app = mcp.http_app(transport="http")
     transport = httpx2.ASGITransport(app=app)
@@ -2663,7 +2496,7 @@ async def _get_theme(name: str) -> httpx2.Response:
 
 
 async def test_the_theme_route_serves_the_current_css_immutably_and_without_a_token() -> None:
-    """No `Authorization` header: the view's iframe cannot send the bearer."""
+    """The view's iframe cannot send the bearer."""
     response = await _get_theme(f"/theme-{THEME_HASH}.css")
 
     assert response.status_code == 200
@@ -2691,9 +2524,6 @@ async def test_the_theme_url_a_payload_names_resolves_to_the_route() -> None:
     assert response.headers["cache-control"] == "public, max-age=31536000, immutable"
 
 
-# --- renderer and font routes ----------------------------------------------------
-
-
 async def _get_assets(*paths: str) -> list[httpx2.Response]:
     app = Starlette(routes=server.asset_routes())
     transport = httpx2.ASGITransport(app=app)
@@ -2702,10 +2532,10 @@ async def _get_assets(*paths: str) -> list[httpx2.Response]:
 
 
 async def test_every_file_the_page_and_theme_name_is_served_open_and_immutable() -> None:
-    """The page's renderer files and the theme's fonts, by the URLs they carry, under
-    both the MCP server's own routes and `asset_routes`, which the harness mounts.
-    No `Authorization` header: the view's iframe cannot send the bearer. Its origin is
-    opaque, so every file carries `Access-Control-Allow-Origin: *`."""
+    """Under the MCP server's routes and `asset_routes`, which the harness mounts. The view's iframe
+    cannot send the bearer and its origin is opaque, so every file has
+    `Access-Control-Allow-Origin: *`.
+    """
     page = renderer_html(_BASE_URL)
     fonts = [f"/fonts/{name}" for name in re.findall(r'url\("fonts/([^"]+)"\)', THEME_CSS)]
     paths = [url.removeprefix(_BASE_URL) for url in _asset_urls(page)] + fonts
@@ -2755,7 +2585,6 @@ async def test_a_file_outside_the_allowlist_is_not_found(path: str) -> None:
 
 
 async def _platform_refusal(error: PlatformError) -> Refusal:
-    """The refusal `PlatformAssembler` relays for the platform error `error`."""
     config = server.settings()
     async with PlatformAssembler(
         settings=config, transport=_release_only_transport(RELEASE, config)
@@ -2771,7 +2600,6 @@ async def _safety_net_refusal() -> Refusal:
 
 
 def _relayed(code: str) -> Callable[[], Awaitable[Refusal]]:
-    """A platform refusal of `code` naming a field and its legal values."""
     error = PlatformError(
         status=400,
         code=code,
@@ -2783,8 +2611,6 @@ def _relayed(code: str) -> Callable[[], Awaitable[Refusal]]:
     return lambda: _platform_refusal(error)
 
 
-# Every refusal presentation-mcp writes itself, by the tool that answers it, and
-# one relayed from the platform for each code the release's retry table names.
 _REFUSAL_SAMPLES: dict[str, tuple[str, Callable[[], Refusal | Awaitable[Refusal]]]] = {
     "component-id": ("describe_component", lambda: refusals.component_id_refusal("x y")),
     "missing-write-token": (
@@ -2807,7 +2633,7 @@ _REFUSAL_SAMPLES: dict[str, tuple[str, Callable[[], Refusal | Awaitable[Refusal]
     "safety-net": ("describe_frame", _safety_net_refusal),
     "stored-unread": (
         "write_component",
-        # Under the non-native schema these samples list tools with, a `cmp_` id.
+        # The samples list tools under the non-native schema, which takes a `cmp_` id.
         lambda: refusals.stored_unread("cmp_1", "https://apis/v2/components/cmp_1", created=True),
     ),
     "stored-unfixed": (
@@ -2839,8 +2665,6 @@ async def _sample(name: str) -> tuple[str, Refusal]:
 
 
 async def test_every_presentation_code_has_a_refusal_sample() -> None:
-    """The samples cover every code this service writes itself and every code the
-    release's retry table names."""
     package = Path(server.__file__).parent
     written = {
         code
@@ -2852,8 +2676,7 @@ async def test_every_presentation_code_has_a_refusal_sample() -> None:
 
 
 def test_a_pointer_reaches_the_envelope_and_stays_out_of_what_a_retry_merges() -> None:
-    """The harness merges `_meta`'s `values` into a retry, so the pointer is the
-    envelope's alone."""
+    """The harness merges `_meta`'s `values` into a retry, so the pointer is the envelope's alone."""
     refusal = Refusal(
         error="binding_invalid",
         retry=RetryMode.CORRECT_AND_RETRY,
@@ -2877,10 +2700,9 @@ def test_a_pointer_reaches_the_envelope_and_stays_out_of_what_a_retry_merges() -
 async def test_a_presentation_fix_names_only_arguments_and_values_its_tool_accepts(
     sample: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A fix key that is an argument of any presentation tool is one of this tool's,
-    with a value its schema accepts. Display text stays out of the fix, and a
-    `request_invalid` fix names the tool, its accepted arguments, and problems on
-    those arguments."""
+    """A fix key that is an argument of any presentation tool must be one of this tool's. Display
+    text stays out of the fix.
+    """
     monkeypatch.setattr(server, "PlatformAssembler", _mock_platform_assembler(RELEASE))
     tool, refusal = await _sample(sample)
 
@@ -2899,7 +2721,7 @@ async def test_a_presentation_fix_names_only_arguments_and_values_its_tool_accep
             jsonschema.validate(value, properties[key])
     if envelope["code"] == "request_invalid":
         assert fix["tool"] == tool
-        # The public listing, which leaves out what the tool's public shape hides.
+        # The public listing leaves out what the tool's public shape hides.
         hidden = server.PUBLIC_SHAPES[tool].hidden if tool in server.PUBLIC_SHAPES else ()
         assert fix["accepted"] == [name for name in properties if name not in hidden]
         for problem in fix["problems"]:
@@ -2908,8 +2730,6 @@ async def test_a_presentation_fix_names_only_arguments_and_values_its_tool_accep
                 assert field.split(".")[0] in properties, (sample, problem)
 
 
-# `stated` is the message the text carries, a blank line, then the envelope `_meta`
-# states, as compact JSON.
 @pytest.mark.parametrize(
     ("refusal", "view", "stated", "structured", "meta"),
     [
@@ -2987,8 +2807,9 @@ def test_refusal_result_renders_each_branch(
 async def test_the_lifespan_ends_kept_work_while_its_release_is_still_admitted(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Work kept past its caller unwinds in the lifespan's shutdown before the holder is
-    put back, so a read of the admitted release as it unwinds still answers."""
+    """Kept work unwinds before the holder is put back, so its read of the admitted release still
+    answers.
+    """
     monkeypatch.setattr(server, "PlatformAssembler", _mock_platform_assembler(RELEASE))
     seen: list[object] = []
 

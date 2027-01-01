@@ -1,8 +1,5 @@
-"""The labels a version's own rows give their cells, read from its CSV file.
-
-The CSV (`GET /v2/datasets/{id}/versions/{cv}/data?format=csv`) holds each row's cells and
-their labels in `<column>_label` columns, which the canonical frame leaves out. Like
-`nodes.py`, this module returns plain data and leaves every exception to propagate.
+"""The labels a version's rows give their cells, read from its CSV file, since the canonical frame
+leaves them out.
 """
 
 from __future__ import annotations
@@ -30,15 +27,8 @@ async def read_row_labels(
     client: UpstreamClient | None = None,
     storage: httpx2.AsyncBaseTransport | None = None,
 ) -> dict[tuple[str, str], str]:
-    """The label the rows of `version` give each value of `columns`, by `(column, value)`.
-    A column the file does not hold, or holds no labels for, gives none.
-
-    Args:
-        version: The dataset and version ids dfo-apis serves the rows under.
-        columns: The columns to read.
-        deadline: When the read must have ended.
-        client: An explicit upstream client, for a test.
-        storage: The transport of the signed storage URL's read, `None` for the network.
+    """The label of each value of `columns`, by `(column, value)`. A column the file does not have,
+    or has no labels for, gives none.
 
     Raises:
         UpstreamError: dfo-apis refused the call.

@@ -1,5 +1,3 @@
-"""Helpers the search/test_tool tests share with other test modules."""
-
 from __future__ import annotations
 
 from typing import Any

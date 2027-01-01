@@ -1,13 +1,4 @@
-"""Each kind of stop a plan step can meet, run for real and shown on its Activity line.
-
-Every row runs an approved plan through `harness.pipeline.execution.entry.execute_approved_plan`
-against a scripted surface behind `harness.studio.translate.recording.RecordingSurface`,
-as the `execute` node does, keeps the endings the run records
-(`on_step_ended`), and has a `harness.studio.translate.translator.Translator` close the stopped
-step's line from
-them (`harness.pipeline.execution.outcomes.step_endings`, `harness.graph.answer.settled_steps`).
-The line states the sentence the step's own stop calls for.
-"""
+"""Each kind of stop a plan step can meet, as the step's Activity line shows it."""
 
 from __future__ import annotations
 
@@ -73,16 +64,13 @@ _TRANSPORT = failure_sentence("transport_failed", "do_not_retry")
 
 @dataclass
 class _Scenario:
-    """A plan, the surface its run calls, and `execute_approved_plan`'s other arguments."""
-
     plan: Plan
     surface: ScriptedSurface
     run: dict[str, Any] = field(default_factory=dict)
 
 
 class _HangsAfter(ScriptedSurface):
-    """`ScriptedSurface`, whose `get_data` answers its scripted answers once
-    each and then never returns, until cancelled."""
+    """`get_data` gives its scripted answers once each and then never returns, until cancelled."""
 
     def __init__(self, *, answered: int, **rest: Any) -> None:
         super().__init__(**rest)
@@ -98,9 +86,7 @@ class _HangsAfter(ScriptedSurface):
 
 
 class _FaultsOnAttempt(InMemoryRunLedger):
-    """`InMemoryRunLedger`, whose record of the run's `at`th attempt raises
-    `fault()`, as a ledger does when the authorisation expires or the store
-    fails between two attempts."""
+    """The run's `at`th attempt raises `fault()`, as when the store fails between two attempts."""
 
     def __init__(self, *, at: int, fault: Callable[[str], Exception]) -> None:
         super().__init__()
@@ -136,8 +122,7 @@ async def _unreachable_statistics(manifest: Any) -> Any:
 
 
 def _short_budget(request: pytest.FixtureRequest) -> tuple[Any, ...]:
-    """Capabilities whose `get_data` call times out at 50ms, with no retry delay
-    counted: a 200ms step budget for the retrieval, as `test_run.short_budget`."""
+    """A 50ms `get_data` timeout and no retry delay: a 200ms step budget for the retrieval."""
     monkeypatch: pytest.MonkeyPatch = request.getfixturevalue("monkeypatch")
     monkeypatch.setattr("harness.pipeline.execution.records.MAX_RETRY_AFTER_SECONDS", 0.0)
     monkeypatch.setattr("harness.pipeline.execution.records.BACKOFF_SECONDS", 0.0)
@@ -149,7 +134,6 @@ def _short_budget(request: pytest.FixtureRequest) -> tuple[Any, ...]:
 
 
 def _fixtures(request: pytest.FixtureRequest) -> tuple[Plan, dict[str, Any], list[ToolSchema]]:
-    """The one-retrieval approved plan, its manifest and the real schemas."""
     plan = request.getfixturevalue("approved_plan")()
     manifest = request.getfixturevalue("manifest")()
     return plan, manifest, request.getfixturevalue("real_schemas")
@@ -255,8 +239,6 @@ def _rolling(
 
 
 def _expired_before_a_retry(request: pytest.FixtureRequest) -> _Scenario:
-    """`get_data` is refused for a retry, and the authorisation expires as
-    the second attempt is recorded."""
     return _one_step(
         request,
         get_data=[refusal("upstream_timeout", "retry_after_delay")],
@@ -265,7 +247,6 @@ def _expired_before_a_retry(request: pytest.FixtureRequest) -> _Scenario:
 
 
 def _two_terminal_steps(request: pytest.FixtureRequest, second: ToolCallResult) -> _Scenario:
-    """`totals` matches no rows and `population_totals_op` answers `second`."""
     source = request.getfixturevalue("source")
     population_source = request.getfixturevalue("population_source")
     manifest_for = request.getfixturevalue("manifest_for")
@@ -283,12 +264,8 @@ _EMPTY = ok({**RESULT_FRAME, "rows": 0, "stat_var_count": 0})
 _ANCHOR_BEHIND = {"anchor": "2023", "planned_anchor": "2024"}
 
 
-# Each kind of stop a plan step's line closes on: how the run meets it, the
-# step whose line it closes, and the sentence the line states. A transport
-# no attempt gets past states the run's own internal
-# error, and a newest period behind the plan's names its year. A terminal
-# step whose frame does not stand closes failed with its own code, also when
-# another step stopped the run first.
+# How the run meets each stop, the step whose line it closes, and the line's sentence. A terminal
+# step whose frame does not stand closes with its code also when another step stopped the run first.
 _ROWS = [
     pytest.param(_cut_mid_call, "debt", _TRANSPORT, id="budget-cut-off-mid-call"),
     pytest.param(
@@ -417,9 +394,8 @@ _ROWS = [
     ),
 ]
 
-# Each row's outcome and `failed_step`, without run ids
-# (`_outcome_and_replan`), pinned as the first 16 hex digits of their
-# SHA-256. A change to either, to a code or to the prose, moves the digest.
+# Each row's outcome and `failed_step`, without run ids, as the first 16 hex digits of their
+# SHA-256. A change to a code or to the prose moves the digest.
 _BEFORE_ENDINGS = {
     "budget-cut-off-mid-call": "c179d26287161509",
     "statistics-unreachable-after-the-call-answered": "1fd64397ae731429",
@@ -443,8 +419,6 @@ _BEFORE_ENDINGS = {
 
 
 def _translator(surface: RecordingSurface, plan: Plan) -> Translator:
-    """A translator for conversation `c1`, whose plan card shows plan version 1,
-    `plan`, a row for each of its steps."""
     assert plan.workflow is not None
     surface.set_step_labels("c1", card_steps={step.id: step.id for step in plan.workflow.steps})
     conversation = ConversationState(conversation_id="c1")
@@ -469,15 +443,7 @@ async def test_each_kind_of_stop_closes_its_steps_line_with_its_sentence(
     stopped: str,
     sentence: str,
 ) -> None:
-    """The run ends `stopped` as it meets the stop, and its line closes failed
-    with `sentence`, once, on the wire id its first report opened. Every step
-    that reported its start has an ending, so no line is left for the
-    execute node's fallback, and the recorder holds no record of a plan
-    step's call for the translator to read. The outcome alone, read back
-    with no recorded endings, ends each step as the run did, save a call
-    the budget cut or one whose own refusal tells its step. `real_schemas`, read by each
-    scenario, is asked for here, since an async fixture cannot be asked for
-    by name from a running test."""
+    """`real_schemas` is requested here because a running test cannot request an async fixture."""
     del real_schemas
     current_conversation_id.set("c1")
     ran = scenario(request)
@@ -517,9 +483,8 @@ async def test_each_kind_of_stop_closes_its_steps_line_with_its_sentence(
 
     assert set(started) <= set(recorded)
     assert _digest(outcome) == _BEFORE_ENDINGS[request.node.callspec.id]
-    # Read back from the outcome alone, as for a run another caller drove,
-    # each step ends as the run recorded it, save what only the run saw: a
-    # call the budget cut, and a call whose own refusal tells its step.
+    # An outcome read back alone lacks what only the run saw: a call the budget cut, and a call
+    # whose refusal tells its step.
     told_by_the_outcome = {
         e.step_id: (e.status, e.terms and e.terms["code"])
         for e in recorded.values()
@@ -534,8 +499,8 @@ async def test_each_kind_of_stop_closes_its_steps_line_with_its_sentence(
     (line,) = [frame for frame in lines if frame.plan_step_id == stopped]
     assert (line.status, line.detail) == (StepStatus.FAILED, sentence)
     assert line.duration_ms is not None
-    # A call the budget cut is timed from its start, which the 200ms
-    # budget puts well before the cut.
+    # A call the budget cut is timed from its start, which the 200ms budget puts well before the
+    # cut.
     assert all((e.duration_ms or 0) >= 100 for e in recorded.values() if e.status == "cut_off")
     assert [frame.step_id for frame in opening if frame.plan_step_id == stopped] in (
         [],
@@ -546,8 +511,9 @@ async def test_each_kind_of_stop_closes_its_steps_line_with_its_sentence(
 async def test_an_expired_approval_ends_the_run_once_its_wave_is_over(
     request: pytest.FixtureRequest, real_schemas: list[ToolSchema]
 ) -> None:
-    """The approval expires as `pop`'s retrieval is recorded, beside `debt`'s.
-    `totals` rests on `debt` alone and is not called."""
+    """The approval expires as `pop` and `debt` are recorded, so `totals`, over `debt`, is not
+    called.
+    """
     del real_schemas
     ran = _two_terminal_steps(request, _EMPTY)
 
@@ -561,7 +527,6 @@ async def test_an_expired_approval_ends_the_run_once_its_wave_is_over(
 
 
 def _started(step_id: str, *, tool: str) -> StepProgress:
-    """`step_id`'s report of its start, as the `execute` node emits it."""
     return StepProgress(
         step_id=step_id,
         tool=tool,
@@ -575,8 +540,6 @@ def _started(step_id: str, *, tool: str) -> StepProgress:
 
 
 def _outcome_and_replan(outcome: Any) -> dict[str, Any]:
-    """`outcome` and, for a stop, its `failed_step`, as JSON without run ids."""
-
     def scrub(value: Any) -> Any:
         if isinstance(value, dict):
             return {k: scrub(v) for k, v in value.items() if k != "run_id"}
@@ -589,7 +552,6 @@ def _outcome_and_replan(outcome: Any) -> dict[str, Any]:
 
 
 def _digest(outcome: Any) -> str:
-    """`_BEFORE_ENDINGS`'s digest of `outcome`."""
     text = json.dumps(_outcome_and_replan(outcome), sort_keys=True, default=str)
     return hashlib.sha256(text.encode()).hexdigest()[:16]
 
@@ -597,9 +559,7 @@ def _digest(outcome: Any) -> str:
 async def test_a_ledger_fault_after_a_refused_attempt_ends_the_step_on_its_refusal(
     request: pytest.FixtureRequest, real_schemas: list[ToolSchema]
 ) -> None:
-    """`get_data` is refused for a retry, and the ledger fails as the second
-    attempt is recorded. The run raises with no outcome, and `debt` has
-    still ended, refused by its tool's own refusal, for its line to state."""
+    """The run raises with no outcome, and `debt`'s line must still state its tool's refusal."""
     del real_schemas
     refused = refusal("upstream_timeout", "retry_after_delay")
     ran = _one_step(

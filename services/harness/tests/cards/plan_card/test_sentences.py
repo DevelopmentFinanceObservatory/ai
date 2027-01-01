@@ -1,6 +1,3 @@
-"""Tests for `harness.cards.plan_card.sentences`: every code the user can be told about has its
-sentence."""
-
 from __future__ import annotations
 
 import re
@@ -121,7 +118,7 @@ def test_a_kept_decline_reason_says_why_and_claims_no_cause_it_does_not_know(rea
     assert said in step
 
 
-# The words that say what the ask needs or names, whose verb is not the clause's.
+# The verbs here are what the ask needs or names, not the clause's.
 _ASIDE = re.compile(r"\b(?:a series |the figures )?it (?:needs|names)\b")
 _VERB = re.compile(
     r"\b(?:is|are|was|has|have|does|cannot|could|must|matched|covers|ran|calculate|found)\b"
@@ -141,9 +138,9 @@ _VERB = re.compile(
     ],
 )
 def test_a_decline_reason_reads_as_a_whole_sentence_after_because(cause: str) -> None:
-    """A reason with no verb of its own ("no data for a series it needs") reads as broken
-    English in each sentence that says "because", and one too long is left out of the
-    Activity log."""
+    """A reason with no verb reads as broken English after "because", and one too long is left out
+    of the Activity log.
+    """
     assert cause[0].islower() and not cause.endswith(".")
     assert _VERB.search(_ASIDE.sub("", cause))
     assert (
@@ -188,10 +185,9 @@ def test_a_repair_referral_reads_the_compile_issue_it_names() -> None:
 
 
 def test_a_prices_unserved_sentence_names_the_reading_the_orchestrator_searches() -> None:
-    """The planner cannot search, so the sentence the orchestrator reads names
-    the series the plan pins, by its spec_id, not the part the user priced.
-    Whether it may plan again is `plan_done`'s to say, so the sentence does
-    not promise it."""
+    """The planner cannot search, so the sentence names the pinned series by spec_id. Whether it may
+    plan again is `plan_done`'s to say.
+    """
     part, reading = "spec_" + "a" * 32, "spec_" + "b" * 32
     refused = {"code": ProblemCode.PRICES_UNSERVED, "detail": {"part": part, "reading": reading}}
 
@@ -236,9 +232,7 @@ _STEP_ID = "share_health"
 def test_a_reason_names_a_requirement_by_its_readers_name_and_never_by_its_id(
     code: StrEnum, where: dict[str, object], named: bool
 ) -> None:
-    """A requirement the user's reason is about reads by the name the plan
-    card gives it, and with no name it goes unnamed: its id reads as a fault.
-    The planner's sentence keeps the id, which a repair cites."""
+    """The planner's sentence keeps the id, which a repair cites."""
     words = PlanWords(
         names={_REQUIREMENT_ID: "official development assistance"} if named else {},
         inputs={_STEP_ID: ("health_crs", _REQUIREMENT_ID)},
@@ -253,8 +247,7 @@ def test_a_reason_names_a_requirement_by_its_readers_name_and_never_by_its_id(
 
 
 def test_a_switch_the_plan_could_not_read_says_nothing_of_the_datas_coverage() -> None:
-    """An option Search offers for the same data that the revised plan cannot read is a
-    failure of the plan. Any other refusal keeps its reason."""
+    """The data exists, so the failure is the plan's."""
     unmeetable = {"kind": ReferralKind.REQUIREMENT_UNMEETABLE, "requirement_id": None}
     refused = {"code": StopCode.PLAN_NOT_READY, "detail": unmeetable}
     covers = REFERRAL_REASONS[ReferralKind.REQUIREMENT_UNMEETABLE][1:]
@@ -334,12 +327,11 @@ def test_an_unsupported_calculation_says_why_it_cannot_be_made(
 
 
 def test_the_budget_refusal_is_stated_as_a_per_entry_budget_in_the_user_s_terms() -> None:
-    """`MAX_PLAN_ROUNDS` counts the proposals of one entry into the planner, restarts included.
+    """`MAX_PLAN_ROUNDS` counts the proposals of one entry, while the plan's version climbs across
+    entries, so the sentence names the budget.
 
-    The plan's own version can read higher than the count (it climbs across
-    entries), so the sentence names the budget. It makes no claim about what
-    can still be approved: the adapter that writes it has no view of the graph's
-    record, and the graph adds that claim where its record supports it.
+    The adapter has no view of the graph's record, so the sentence does not say what can still be
+    approved.
     """
     text = refusal_sentence(
         {"code": "budget_exhausted", "detail": {"scope": "plan_rounds", "rounds": 4, "version": 9}}
@@ -352,15 +344,12 @@ def test_the_budget_refusal_is_stated_as_a_per_entry_budget_in_the_user_s_terms(
 
 
 def test_the_question_fixed_refusal_is_stated_as_asking_the_other_question_separately() -> None:
-    """A restart while a plan is already recorded spends no budget, so the
-    sentence says the other question goes in its own message."""
     text = refusal_sentence({"code": "question_fixed", "outcome": "refused"})
 
     assert "own message" in text
     assert "budget" not in text
 
 
-# Every vocabulary a failed step's code can come from.
 _FAILURE_SOURCES: tuple[Collection[str], ...] = (
     DataCode,
     AnalysisCode,
@@ -369,17 +358,14 @@ _FAILURE_SOURCES: tuple[Collection[str], ...] = (
     ErrorCode,
     ExecutorCode,
     HarnessCode,
-    # The code `get_data` relays from route 5 for a place it cannot resolve.
     {INVALID_ROLE_REF},
     METHOD_CHOICE_CODES,
     REDISCOVERY_CODES,
     TRANSIENT_CODES,
     COMPILER_PROVABLE_CODES,
     STOP_CODES,
-    # What presentation-mcp answers from `/v2`: its contract's refusals, and its own.
     problem_codes(),
     presentation_refusal_codes(),
-    # The codes a refused plan's step is worded from.
     StopCode,
     ProblemCode,
 )
@@ -388,7 +374,7 @@ _MODES = (None, *RetryMode)
 _FORBIDDEN = re.compile(r"spec_|dcid|scope\.|_component|trace|[{}]", re.IGNORECASE)
 
 
-# The codes no service refuses with any more, whose sentence a stored card's refusal reads.
+# No service refuses with these any more, but a stored card's refusal reads their sentence.
 _RETIRED_CODES = {
     "derived_dataset_unavailable",
     "derived_input_unrecoverable",
@@ -422,11 +408,10 @@ def test_every_enumerable_failure_code_has_a_class() -> None:
 
 
 def test_a_failure_code_sits_in_one_class_and_in_no_other_table() -> None:
-    """A compile issue reaches the user as a referral's `constraint`, read from
-    `COMPILE_REASONS`, so a name the compiler shares with a service is no
-    second sentence for one code. Only a code of `STOP_SENTENCES` has a class
-    beside its template. The class words the step, and the template the agent's
-    reading."""
+    """A compile issue reaches the user through `COMPILE_REASONS`, so a name the compiler shares
+    with a service does not count. `STOP_SENTENCES` is the exception: the class words the step
+    and the template the agent's reading.
+    """
     classed = set(FAILURE_CLASS)
     stop_codes = {str(code) for code in STOP_SENTENCES}
     sentenced = {str(code) for enum in (ReferralKind, UnsupportedOperation) for code in enum}
@@ -460,8 +445,6 @@ def test_a_code_in_no_class_reads_the_sentence_of_its_retry_mode() -> None:
 
 
 def test_only_an_unconfirmed_write_advises_looking_at_the_canvas() -> None:
-    """A transient failure that is not to be retried is told to try again
-    only where its own text says so, and the canvas is named for one code."""
     unconfirmed = HarnessCode.WRITE_UNCONFIRMED
     plain = _CLASS_CODES[FailureClass.TRANSIENT] - set(CODE_SENTENCES)
 
@@ -478,9 +461,9 @@ def test_only_an_unconfirmed_write_advises_looking_at_the_canvas() -> None:
 
 
 def test_a_recipe_no_retry_settles_reads_neither_as_gone_data_nor_a_moments_wait() -> None:
-    """A frozen recipe refuses every replay of the same card, so asking again to
-    fetch the data afresh fails the same way. An unmigrated one waits on an
-    operator's run, which no moment's wait outlasts."""
+    """A frozen recipe refuses every replay of the same card, and an unmigrated one waits on an
+    operator's run.
+    """
     waiting = RetryMode.RETRY_AFTER_DELAY
 
     assert FAILURE_CLASS["recipe_frozen"] is FailureClass.CANNOT_CALCULATE
@@ -501,8 +484,7 @@ def test_a_refused_draft_is_told_apart_from_a_fault_of_the_system(code: ProblemC
 
 
 def test_a_calculation_the_deployment_cannot_run_is_not_blamed_on_the_data() -> None:
-    """`derived_dataset_unavailable` refuses a sum of data that was fetched, so it reads
-    apart from the codes whose data does not support the calculation."""
+    """`derived_dataset_unavailable` refuses a sum of data that was fetched."""
     assert failure_cause("derived_dataset_unavailable") != failure_cause("rollup_not_summable")
 
 
@@ -574,8 +556,6 @@ def test_amounts_a_sentence_cannot_name_leave_the_general_words(
 
 @pytest.mark.parametrize("cause", contract()["x-problem-registry"]["derive_step_invalid"]["causes"])
 def test_each_cause_of_a_refused_calculation_has_words_of_its_kind(cause: str) -> None:
-    """A cause the contract gains is placed by the executor and told to the user, and none
-    reads as a service that did not answer."""
     placed = METHOD_CHOICE_CODES | REDISCOVERY_CODES | COMPILER_PROVABLE_CODES | STOP_CODES
 
     assert cause in placed
@@ -593,8 +573,6 @@ def test_the_retry_mode_advises_where_the_text_does_not() -> None:
 
 
 def _fills(code: str) -> list[Mapping[str, object] | None]:
-    """No fix, then fixes whose fill-in fits, overruns the sentence by one
-    character or more, or holds what the Activity log cuts at or an identifier."""
     key = _FILL_KEYS.get(code)
     if key is None or CODE_SENTENCES[code].filled is None:
         return [None]
@@ -627,7 +605,6 @@ def test_a_failure_sentence_fits_the_activity_log_and_names_nothing_internal(cod
                 assert sentence == plain
 
 
-# The kinds only a stop stored by an earlier release names.
 _STORED_CEILING_KINDS = ("member_cardinality", "candidate_window")
 
 
@@ -656,8 +633,7 @@ _STORED_CEILING_KINDS = ("member_cardinality", "candidate_window")
 def test_a_stop_an_earlier_release_stored_keeps_its_sentence(
     code: str, kind: dict[str, object], sentence: str
 ) -> None:
-    """A turn's cursor and a run's ledger record keep the refusal's `fix`, and the release
-    that carries the turn or run on words it."""
+    """The record keeps the refusal's `fix`, which a later release puts into words."""
     stored = worded_fix(code, {**kind, "detail": "d"})
 
     assert stored == kind
@@ -666,8 +642,7 @@ def test_a_stop_an_earlier_release_stored_keeps_its_sentence(
 
 
 def test_an_over_ceiling_reads_the_sentence_of_the_ceiling_it_names() -> None:
-    """Fewer places or a shorter period bring a request under a ceiling its `fix`
-    names. One that names none reads its class's sentence."""
+    """A `fix` that names no ceiling reads its class's sentence."""
     code = DataCode.OVER_CEILING
     by_kind = {
         kind: {failure_sentence(code, mode, {"ceiling_kind": kind}) for mode in _MODES}
@@ -693,14 +668,12 @@ def test_a_fill_in_reads_only_the_member_its_code_names() -> None:
     assert "Kenya" in failure_sentence("binding_invalid", fix=fix)
     assert "2023" not in failure_sentence("binding_invalid", fix=fix)
     assert failure_sentence("schema_invalid", fix=fix) == failure_sentence("schema_invalid")
-    # A frame data-mcp minted that failed its check is read again narrower. Any
-    # other is the system's fault.
+    # Only a frame data-mcp minted is read again narrower. Any other is the system's fault.
     minted = DataRefusal.frame_integrity_failed(spec_id="spec_x", content_version="v", reason="r")
     assert FAILURE_CLASS[minted.code] is FailureClass.SYSTEM_FAULT
     assert failure_sentence(minted.code, minted.retry_mode, minted.fix) != failure_sentence(
         minted.code, minted.retry_mode
     )
-    # The user is told the latest year the series reach.
     behind = {"anchor": "2022", "planned_anchor": "2023", "remedy": "Ask again."}
     cause = failure_cause(ExecutorCode.ROLLING_ANCHOR_BEHIND_PLAN, behind)
     assert "2022" in cause
@@ -729,10 +702,9 @@ def test_a_harness_refusal_states_its_code_and_retry_mode_as_plain_strings(
 def test_what_the_model_wrote_does_not_ask_the_user_to_change_the_question(
     code: str, user_caused: str
 ) -> None:
-    """The model writes a chart's select and a tool call's arguments, so one
-    refused as to correct reads neither the advice to change the question nor
-    the sentence of another cause: a card the user's request made
-    undrawable, or a fault inside the system."""
+    """The model writes a chart's select and a tool call's arguments, so the user cannot correct
+    them.
+    """
     mode = RetryMode.CORRECT_AND_RETRY
     sentence = failure_sentence(code, mode)
 

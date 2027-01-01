@@ -28,8 +28,7 @@ from harness.plan.terms.operations import (
 from harness.plan.terms.records import GroupBy, RankAmong, Reduction
 from harness.plan.terms.workflow import SelectedSource, ToolId
 
-# What a `population` rank does with the parties a column folds into each entity it
-# ranks, by its reduction (`Build._check_source_width`).
+# What a `population` rank does with the parties a column folds into each entity it ranks.
 _RANK_FOLDS: Mapping[Reduction, str] = {
     Reduction.SUM: "sums them into",
     Reduction.MEAN: "averages them into",
@@ -40,39 +39,13 @@ _RANK_FOLDS: Mapping[Reduction, str] = {
 
 class WidthChecks(BuildBase):
     def _check_source_width(self) -> None:
-        """Report a source resolving entities the requirement never named, folded in or ranked alongside.
+        """Report a source resolving entities the requirement never named, folded into a figure or
+        ranked alongside.
 
-        A retrieval writes no `scope` (see `_retrieve_arguments`), so the
-        frame carries every entity the definition holds. A surplus role
-        column (the source binds a party there the requirement does not name
-        on it, `harness.pipeline.evidence.entities.binds_unnamed`) that no filter has narrowed
-        to the named ones carries those flags through every step
-        (`harness.pipeline.compilation.shapes._carry_columns`), so a reader only reads its own
-        input's shape. Three readers report, each once:
-
-        - an aggregate grouped by no entity, or a whole side of a two-sided
-          step (`_pooled_sides`), whose figure folds the column in;
-        - a `named` rank, which claims to rank exactly the entities a filter
-          kept on its axis, so a column elsewhere on the frame leaks an
-          uninvited entity into the ranking it reduces over;
-        - a `population` rank over a column other than its axis on which the
-          requirement names a party, since its reduction folds the unnamed
-          parties there into each entity it ranks. Its axis is the wider
-          field it states, and a column the requirement names nobody on is one
-          no filter could narrow.
-
-        A `population` rank whose axis names no one column of its input, or
-        that states no reduction, is left to `RANK_AXIS_REQUIRED`,
-        `INPUT_SHAPE_UNSUPPORTED` or `RANK_REDUCTION_REQUIRED`, which report it
-        already. The reason names the column by its role. Where the requirement
-        names a party on the column (`_names_a_party_on`), the repair is the
-        filter to add, under the one role a filter on the read would accept
-        for that column (`_filter_role`), or with no role where none would;
-        elsewhere it is to name on the read the parties the question asks for.
-
-        A growth, an aggregate by entity, a filter and a join keep one row per
-        entity, so the unnamed parties stay rows of their own and none of them
-        is reported.
+        Only a reader that pools them is reported: an aggregate by no entity, a whole side, a
+        `named` rank, which claims to rank exactly the filtered entities, and a `population` rank
+        over a column where the requirement names a party. A step that keeps one row per entity
+        leaves the unnamed parties as visible rows.
         """
         for operation in self.operations.values():
             if not isinstance(operation, RankOperation):
@@ -92,8 +65,7 @@ class WidthChecks(BuildBase):
             resolved = self.shapes.get(operation.input)
             axis = axis_column(resolved.columns, operation.axis) if resolved else None
             if axis is None or operation.reduction is None:
-                # `RANK_AXIS_REQUIRED`, `INPUT_SHAPE_UNSUPPORTED` or
-                # `RANK_REDUCTION_REQUIRED` reports the rank first.
+                # Another issue code reports the rank first.
                 continue
             self._report_source_width(
                 operation.id,
@@ -112,7 +84,6 @@ class WidthChecks(BuildBase):
         named_only: bool = False,
         skip: ResolvedRole | None = None,
     ) -> None:
-        """Report `operation_id` if `_first_unnarrowed_surplus_role` finds a column among `sides`."""
         role = self._first_unnarrowed_surplus_role(sides, named_only=named_only, skip=skip)
         if role is None:
             return
@@ -124,9 +95,8 @@ class WidthChecks(BuildBase):
         phrase_of_column = (
             PLACE_PHRASE if role.place and role.role in (None, role.column) else role.role
         )
-        # A filter keeps named parties, so it is the repair only on a column the
-        # requirement names one on; on any other, the read names the ones the
-        # question asks for first.
+        # A filter keeps named parties, so it is the repair only on a column the requirement names
+        # one on. On any other, the read has to name the ones the question asks for first.
         repair = (
             f"name on {requirement.id!r} the parties on {phrase_of_column!r} the question asks for"
         )
@@ -153,21 +123,12 @@ class WidthChecks(BuildBase):
         named_only: bool = False,
         skip: ResolvedRole | None = None,
     ) -> ResolvedRole | None:
-        """The first surplus column no filter has narrowed that a reader pools among `sides`'
-        own shapes.
+        """The first surplus column no filter has narrowed that a reader pools among `sides`, each
+        an input and the role phrases it is keyed by.
 
-        Each of `sides` is an input and the role phrase its reader keys it
-        by (`_pooled_sides`): the reader keeps one series per member of that
-        column, so a surplus member there stays a row of its own. With
-        `named_only`, the population rank's reading, only a column the
-        requirement names a party on counts (`_names_a_party_on`), and `skip`,
-        a population rank's axis, is the field the rank states. An open axis
-        and a breakdown's codes bind no entity, so neither is ever surplus
-        (`harness.pipeline.compilation.shapes._retrieve_resolved`). Reads
-        `self.shapes[input_id].columns` directly, in the order `sides` names
-        them -- deterministic, and enough for one issue naming one
-        requirement, since a pooling operation with several surplus sides
-        still gets exactly one.
+        A keyed column keeps a surplus member as a row, so it is not pooled. With `named_only`, only
+        a column the requirement names a party on counts. `skip` is a population rank's axis. An
+        open axis or a breakdown binds no entity, so neither is surplus.
         """
         for input_id, keyed in sides:
             resolved = self.shapes.get(input_id)
@@ -182,8 +143,6 @@ class WidthChecks(BuildBase):
         return None
 
     def _names_a_party_on(self, role: ResolvedRole) -> bool:
-        """Whether `role`'s requirement names a party its source binds on `role`'s column
-        (`harness.pipeline.evidence.entities.named_by_column`)."""
         requirement = self.requirements.get(role.requirement_id)
         source = self._source_of(role.requirement_id)
         if not isinstance(requirement, DatasetRequirement) or source is None:
@@ -273,15 +232,11 @@ def _filter_role(
     column: str,
     roles: Sequence[ResolvedRole],
 ) -> str | None:
-    """The `role` a filter on `requirement`'s read, whose columns are `roles`, keeps its
-    parties on `column` by; `None` when no one phrase passes the filter's own checks.
+    """The `role` a filter on the read keeps its parties on `column` by, or `None` when no one
+    phrase passes the filter's checks.
 
-    The phrase is the role every entity of `requirement` on `column` states, or
-    `PLACE_PHRASE` when none states one. It has to be one each of those
-    entities is stated under (`harness.plan.model.plan.stated_under`, as
-    `harness.plan.model.plan.unknown_names` reads a filter's names) and to name `column`
-    alone among `roles` (`harness.plan.shapes.rules.role_named`, as a filter's role is
-    resolved).
+    It has to be a phrase every entity on `column` is stated under, or `PLACE_PHRASE` when none
+    states one, and name `column` alone among `roles`.
     """
     on_column = [
         entity
@@ -302,12 +257,8 @@ def _filter_role(
 def _surplus_labels(
     requirement: DatasetRequirement, source: SelectedSource, column: str
 ) -> list[str]:
-    """The labels of the parties `source` binds on the role `column` that `requirement` does not name there.
-
-    Named is per column, as `surplus` is set (`harness.pipeline.evidence.entities.named_by_column`,
-    which reads a named set as every party it binds on its column), so the
-    labels are those of the one column a step folds. Distinct case-folded, in
-    the source's order.
+    """The labels of the parties `source` binds on `column` that `requirement` does not name there.
+    Named is per column, as `surplus` is set.
     """
     named = named_by_column(requirement, source).get(column, frozenset())
     labels: dict[str, str] = {}
@@ -318,20 +269,9 @@ def _surplus_labels(
 
 
 def _pooled_sides(operation: Operation) -> tuple[tuple[str, tuple[str, ...]], ...]:
-    """Each input `operation` folds into one figure, with the role phrases it keys that input by.
-
-    An aggregate grouped by no entity pools its one input, one totalling by a side
-    (`by`) every other side of it, and a two-sided operation
-    whichever of its sides takes no `entity`. A side of a dividing verb keyed
-    by axes (`keyed_axes`) keeps one row per member of those columns and
-    pools the rest, so its phrases ride along; none pools every column.
-
-    A growth writes the requirement's role columns as `entity_by`, an
-    aggregate grouping by entity writes them as `group_by`, and a filter and
-    a join keep the rows: each leaves one row per entity, so a surplus entity
-    stays visible to the reader and none of them is listed. A pooled total
-    hides it behind a figure presented as the asked entity's. A rank keeps
-    only its axis, and `Build._check_source_width` reports it on its own.
+    """Each input `operation` folds into one figure, with the role phrases it keys that input by. A
+    step that leaves one row per entity is not listed, since a surplus entity stays visible
+    there.
     """
     if isinstance(operation, AggregateOperation):
         if GroupBy.ENTITY not in operation.group_by:

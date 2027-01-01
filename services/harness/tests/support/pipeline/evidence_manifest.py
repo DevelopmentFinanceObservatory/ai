@@ -1,5 +1,3 @@
-"""Manifests, series statistics and traces for the evidence tests."""
-
 from __future__ import annotations
 
 import pyarrow as pa
@@ -32,22 +30,15 @@ class Manifest(BaseModel):
 
 
 def _continuing_method(manifest: Manifest) -> str | None:
-    """The method `manifest.trace.continuations` names, `None` when it names none."""
     continuations = manifest.trace.get("continuations") or []
     return next((entry["method"] for entry in continuations), None)
 
 
 def _trace(*refs: str) -> dict[str, object]:
-    """A manifest `trace` binding the spec to `refs`, in the shape `trace.resolved_stat_vars` sends."""
     return {"resolved_stat_vars": [{"ref": f"dcid:{ref}", "roles": ["recipient"]} for ref in refs]}
 
 
 def _stat(stat_var: str, **overrides: object) -> dict[str, object]:
-    """One series-statistics row, `SeriesStatisticsModel`-shaped: ten annual Kenya
-    observations, 2015-2024, in USD. Fed to `_series_stats`, not to `_manifest` --
-    per-series figures travel to `evidence_from_manifest` as its own `series_stats`
-    argument, separate from the manifest.
-    """
     fields: dict[str, object] = {
         "stat_var": f"dcid:{stat_var}",
         "entities": [{"role": "recipient", "ref": "country/KEN"}],
@@ -62,21 +53,14 @@ def _stat(stat_var: str, **overrides: object) -> dict[str, object]:
 
 
 def _series_stats(*specs: dict[str, object]) -> pa.Table:
-    """`evidence_from_manifest`'s `series_stats` argument, built from `_stat`-shaped dicts."""
     return series_statistics_table([SeriesStatisticsModel.model_validate(spec) for spec in specs])
 
 
 def _manifest(**overrides: object) -> Manifest:
     """A `get_data` manifest for ten annual Kenya observations, 2015 to 2024, in USD.
 
-    `trace` serves `DebtServicePaid` alone by default and states the digest
-    of that one-member family, matching the `source` fixture's approved
-    digest, so a test that does not care about membership does not pick up a
-    finding from it by accident. Carries no per-series
-    statistics of its own: those move separately, through `evidence_from_manifest`'s
-    `series_stats` argument (`_default_series_stats`/`_series_stats`), since
-    the manifest itself carries only `series_count` and a reference to its
-    statistics artifact.
+    By default `trace` has the digest of the `source` fixture's approved family, so a test that does
+    not concern membership gets no finding from it.
     """
     fields: dict[str, object] = {
         "definition": {
@@ -92,9 +76,6 @@ def _manifest(**overrides: object) -> Manifest:
 
 
 def _retrieved_of(manifest: Manifest) -> Retrieved:
-    """The version result `get_data` answers in place of `manifest`: the same dataset,
-    rows and column axes, its citation's sources named in `version.citation` and their
-    refs listed in `version.trace.sources`."""
     spec_id = manifest.definition.spec_id
     sources = manifest.citation.sources
     return Retrieved.model_validate(
@@ -121,12 +102,8 @@ def _retrieved_of(manifest: Manifest) -> Retrieved:
 def evidence_from_manifest(
     manifest: Manifest, *, series_stats: pa.Table | None = None
 ) -> RetrievalEvidence:
-    """The run-time evidence of a retrieval `manifest` describes, with the identity it
-    states, for tests of the checks that read it.
-
-    A version result states no identity: `evidence_from_retrieved` reads the version, and
-    the identity and the series the estimates continue (`trace.continuations`) are added
-    from `manifest`, so a check of drift, scope or a continued series has what it reads.
+    """The evidence of the retrieval `manifest` describes. A version result states no identity and
+    no continued series, so both are added from `manifest` for the checks that read them.
     """
     evidence = evidence_from_retrieved(_retrieved_of(manifest), series_stats=series_stats)
     return evidence.model_copy(

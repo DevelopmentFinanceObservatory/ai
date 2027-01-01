@@ -1,4 +1,4 @@
-"""Turn ask slots: the turn inputs, the pending ask and plan, and the questions and answers of an agent's ask."""
+"""The turn inputs, the pending ask and plan, and the questions and answers of an agent's ask."""
 
 from __future__ import annotations
 
@@ -29,13 +29,10 @@ class CarriedRef(BaseModel):
 
     @classmethod
     def of(cls, *, turn: int, history: str) -> CarriedRef:
-        """The reference to `history`, stored as turn `turn` closed."""
         return cls(turn=turn, sha256=hashlib.sha256(history.encode()).hexdigest())
 
     def history_in(self, carried: Mapping[str, Any] | None) -> str | None:
-        """The `StoredHistory` JSON text of `carried`, a stored carried
-        conversation, when it is the one this names: the same turn and the
-        same text. None otherwise."""
+        """The text in `carried`, when it is the one this names: the same turn and the same text."""
         history = carried.get("history") if carried is not None else None
         if carried is None or carried.get("turn") != self.turn or not isinstance(history, str):
             return None
@@ -106,9 +103,9 @@ class AskOption(BaseModel):
 
 
 def ask_options(options: list[Any]) -> list[dict[str, Any]]:
-    """The `ask_user` options the model sent as `AskOption` dicts. Gemini
-    does not hold a call's arguments to the declaration, so an option sent
-    as its bare label reads here as an option without a spec_id."""
+    """Gemini does not check a call's arguments against the declaration, so an option sent as a bare
+    label reads as an option without a spec_id.
+    """
     return [{"label": option} if isinstance(option, str) else option for option in options]
 
 
@@ -174,32 +171,24 @@ class PendingPlan(BaseModel):
 
 
 def prices_question(question: AskQuestion, parts: Collection[str]) -> AskQuestion:
-    """`question` with no options when it asks the unit of one of `parts`, the
-    readings whose prices are open (`AskQuestion.unit_of`): its answer is a unit,
-    which code offers (`unit_asks`)."""
+    """A question for the unit of one of `parts` has no options: code offers its units."""
     if question.unit_of is None or question.unit_of not in parts:
         return question
     return question.model_copy(update={"options": []})
 
 
 class UnitAsk(NamedTuple):
-    """A unit question's reach: `parts`, the spec_ids of the readings it covers, the
-    one it names first leading, and `offer`, the units every one of them converts into."""
+    """`parts` are the spec_ids the question covers, the one it names first. `offer` is the units
+    all of them convert into.
+    """
 
     parts: tuple[str, ...]
     offer: UnitOffer
 
 
 def unit_asks(questions: Sequence[AskQuestion], state: SessionState) -> list[UnitAsk | None]:
-    """For each of `questions`, the reach of a unit question, `None` for any other
-    question or for one whose parts share no unit both bases serve.
-
-    A unit question is one whose `unit_of` part's prices are open
-    (`harness.turn.slots.units.open_parts`). It covers that part and every other
-    part whose prices are open measuring the same thing (equal `harness.cards.units.price_decisions.part_key`),
-    and offers what all of them convert into
-    (`harness.cards.units.offer.unit_offer`), starting on the prices the
-    question prefers (`AskQuestion.prices`).
+    """For each question, the reach of a unit question, or `None`. It covers every part with open
+    prices that measures the same thing as its `unit_of` part.
     """
     parts_open = open_parts(state)
     specs = ORCHESTRATOR_SPECS_SLOT.read(state)
@@ -234,9 +223,7 @@ def unit_asks(questions: Sequence[AskQuestion], state: SessionState) -> list[Uni
 
 
 def ask_candidates(options: list[AskOption]) -> list[dict[str, str]]:
-    """One question's options as the clarify interrupt's candidates: a count
-    under its own spec_id, so a pick returns it, and any other answer under
-    `o{n}`, its place in the question's list."""
+    """A count goes under its spec_id, so that a pick returns it, and any other answer under `o{n}`."""
     return [
         {"spec_id": option.spec_id or f"o{index + 1}", "label": option.label}
         for index, option in enumerate(options)
@@ -246,11 +233,7 @@ def ask_candidates(options: list[AskOption]) -> list[dict[str, str]]:
 def ask_questions(
     questions: list[AskQuestion], units: Sequence[UnitAsk | None] = ()
 ) -> list[dict[str, Any]]:
-    """`PendingAsk.questions` as the clarify interrupt's payload entries: each
-    under `q{n}`, its place in the call, with its candidates (`ask_candidates`),
-    and `multi_select` when the user may tick several. A unit
-    question of `units`, by place, carries `unit`: the spec_ids it covers
-    (`parts`) and its `offer` as `harness.wire.units.UnitOffer` JSON."""
+    """`PendingAsk.questions` as the clarify interrupt's payload entries, `q{n}` by place."""
     entries = []
     for index, question in enumerate(questions):
         entry: dict[str, Any] = {
@@ -270,15 +253,8 @@ def ask_questions(
 
 
 def resume_answers(result: Any) -> dict[str, dict[str, Any]] | None:
-    """The clarify interrupt's resume value as one answer per question id, or
-    None when the user dismissed the whole pause (`{"skip": True}`).
-
-    The value the `/interrupt` route of `harness.studio.routes` resumes a
-    clarify with is `{"answers": {question id: answer}}`, each answer
-    `{"kind": "option", "spec_id"}`, `{"kind": "options", "spec_ids"}`,
-    `{"kind": "unit", "currency", "prices", "base_year"?}`,
-    `{"kind": "text", "text"}` or `{"kind": "skipped"}`. Any other value,
-    such as the plan card's answer, answers no question.
+    """The clarify interrupt's resume value as one answer per question id, `None` when the user
+    dismissed the pause. Any other value, such as the plan card's answer, answers no question.
     """
     if not isinstance(result, dict):
         return {}

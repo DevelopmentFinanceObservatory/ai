@@ -1,10 +1,7 @@
 """Canonical `Decision`s as a model writes them to `propose_plan`.
 
-The fixtures build canonical `Decision`s, whose `fixes` carries values.
-`propose_plan` takes a `DecisionDraft`, whose `fixes` names fields, and reads
-each value back off the requirements citing it
-(`harness.plan.model.decisions.settle_decisions`). `source_spec_id` is code's to write, so a
-draft never names it.
+A `DecisionDraft`'s `fixes` names fields, and the values are read off the requirements citing it.
+Only code writes `source_spec_id`, so a draft never names it.
 """
 
 from __future__ import annotations
@@ -15,7 +12,6 @@ from harness.plan.model.decisions import Decision, DecisionDraft
 
 
 def drafts(decisions: Iterable[Decision | object]) -> list[object]:
-    """Each `Decision` in `decisions` as its `DecisionDraft`; anything else as it is."""
     return [
         DecisionDraft.model_validate(
             {

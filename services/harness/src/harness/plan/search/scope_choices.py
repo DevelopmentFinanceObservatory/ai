@@ -1,18 +1,4 @@
-"""The scope vocabulary the harness reads a part's scope choices in, and the records it keeps of them.
-
-A `/v2` part states how it was counted on each rule axis as its alternatives
-(`harness.plan.search.alternatives`). This module holds what those readers share: whose
-spending each provider option counts (`PROVIDER_STREAMS`, `scope_money`), the dataset a
-spec block counts from (`block_dataset`), an option id's axis (`option_axis`), an option
-a search's words stated that the part did not apply (`StatedDrop`), and the axes the
-planner's own words settled on a pin (`PLANNER_AXES_BLOCK_KEY`).
-
-`ServedScope` is how the figures a retrieval served were counted, as a stored search
-reading's fetch keeps it from a v1 mint manifest: the entities bound on each role, the
-measure basis and the components. A `/v2` version states none of these, so only a
-stored record holds one. `harness.cards.records.chips.basis_line` reads its components
-(`ServedScope.composite_clause`) in place of the choice they speak for.
-"""
+"""The vocabulary the harness reads a part's scope choices in, and the records it keeps of them."""
 
 from __future__ import annotations
 
@@ -27,13 +13,9 @@ from harness.plan.search.answer import joined_sources, named_facet
 from harness.plan.search.groups import ANSWER_ENTRY_KEY
 from harness.plan.terms.records import StrictModel
 
-# The scope axis of whose spending a part counts.
 PROVIDER_AXIS = "flow_scope"
 
-# The words the plan card's provider rows name each provider option in
-# (`harness.agents.planner.submit.chain._provider_line`), and the question about a stated choice
-# Search left out names it in (`harness.pipeline.translation.stated_drop`). An option missing here is
-# named by the label its provider choice gives it.
+# An option missing here is named by the label its provider choice gives it.
 PROVIDER_OPTION_LABELS: Mapping[str, str] = {
     "flow_scope:bilateral": "bilateral aid only",
     "flow_scope:multilateral": "core contributions to multilateral agencies",
@@ -41,20 +23,14 @@ PROVIDER_OPTION_LABELS: Mapping[str, str] = {
     "flow_scope:contributions": "bilateral aid plus core contributions to multilateral agencies",
 }
 
-# Whose spending a provider option counts: bilateral flows alone, with imputed
-# shares of multilateral spending, with core contributions to multilaterals as a
-# published donor total such as DAC1's counts them, or the core contributions
-# alone (`PROVIDER_STREAMS`).
+# Whose spending a provider option counts. `inclusive` adds imputed shares of multilateral spending,
+# `contributions` core contributions to multilaterals, as DAC1's totals count them.
 ProviderScope = Literal["bilateral", "inclusive", "contributions", "multilateral"]
 
-# A stream of a donor's aid a provider scope counts: its bilateral flows, its core
-# contributions to multilateral organisations in the year it pays them, or its
-# imputed share of what those organisations spend.
+# Core contributions count in the year a donor pays them, the imputed share as organisations spend.
 ProviderStream = Literal["bilateral", "core_contributions", "imputed_multilateral"]
 
-# The streams each provider scope counts, the one statement of how scopes relate.
-# The scopes do not nest by name. Bilateral flows sit in three scopes, and the
-# multilateral scope holds none.
+# The scopes do not nest by name: the multilateral scope has no bilateral flows.
 PROVIDER_STREAMS: Mapping[ProviderScope, frozenset[ProviderStream]] = {
     "bilateral": frozenset({"bilateral"}),
     "inclusive": frozenset({"bilateral", "imputed_multilateral"}),
@@ -62,10 +38,8 @@ PROVIDER_STREAMS: Mapping[ProviderScope, frozenset[ProviderStream]] = {
     "multilateral": frozenset({"core_contributions"}),
 }
 
-# The money each stream counts. Core contributions and the imputed share count one
-# money, the donor's aid through multilaterals, as it is paid in and as the
-# multilaterals spend it. They differ in timing and amount, so neither stream holds
-# the other, yet two figures counting one each count that money twice.
+# Core contributions and the imputed share are one money, as it is paid in and as it is spent.
+# Neither contains the other, yet two figures counting one each count that money twice.
 ProviderMoney = Literal["bilateral", "multilateral"]
 _STREAM_MONEY: Mapping[ProviderStream, ProviderMoney] = {
     "bilateral": "bilateral",
@@ -75,15 +49,13 @@ _STREAM_MONEY: Mapping[ProviderStream, ProviderMoney] = {
 
 
 def holds_streams(scope: ProviderScope, other: ProviderScope) -> bool:
-    """Whether a figure counted on `scope` holds every stream one counted on `other`
-    counts (`PROVIDER_STREAMS`), as the inclusive and contributions scopes hold the
-    bilateral one and the contributions scope the multilateral one."""
+    """Whether a figure counted on `scope` has every stream one counted on `other` has."""
     return PROVIDER_STREAMS[other] <= PROVIDER_STREAMS[scope]
 
 
-# The money a reporter's own flows count, the bilateral stream of every scope: a
-# country's bilateral aid, or either where the reporters may be multilateral
-# organisations, whose outflows spend the core contributions their funders paid them.
+# The money a figure of reporters' own flows counts. It is bilateral, or either kind where the
+# reporters may be multilateral organisations, since their outflows spend the core contributions
+# their funders paid them.
 BILATERAL_REPORTERS: frozenset[ProviderMoney] = frozenset({"bilateral"})
 ANY_REPORTERS: frozenset[ProviderMoney] = frozenset(get_args(ProviderMoney))
 
@@ -91,10 +63,10 @@ ANY_REPORTERS: frozenset[ProviderMoney] = frozenset(get_args(ProviderMoney))
 def scope_money(
     scope: ProviderScope | None, *, own_flows: frozenset[ProviderMoney]
 ) -> frozenset[ProviderMoney]:
-    """The money a figure counted on provider scope `scope` counts (`PROVIDER_STREAMS`,
-    `_STREAM_MONEY`), its reporters' own flows, the bilateral stream, counting
-    `own_flows`: a multilateral's outflows count multilateral money. A scope that is
-    `None`, unstated, may count any money."""
+    """The money `scope` counts, its bilateral stream counting `own_flows`. `None` may count any.
+
+    A multilateral's outflows count multilateral money.
+    """
     if scope is None:
         return ANY_REPORTERS
     return frozenset(
@@ -108,25 +80,18 @@ YearSpan = tuple[int, int]
 
 
 class BlockDataset(NamedTuple):
-    """The dataset a spec block counts from (`block_dataset`): `ref`
-    (`provenance/OECDDAC1`) and `title` ("OECD DAC1"), each `None` when unstated. A block
-    that counts from several states no `ref`, and its `title` lists them."""
+    """The dataset a spec block counts from. One counting from several has a `title` but no `ref`."""
 
     ref: str | None
     title: str | None
 
     @property
     def name(self) -> str | None:
-        """The dataset's name for a reader: its title, else the last part of its ref
-        (`OECDDAC1`), `None` when the block states neither."""
+        """The title, else the last part of the ref (`OECDDAC1`)."""
         return self.title or (self.ref.rsplit("/", 1)[-1] if self.ref else None)
 
 
 def block_dataset(block: Mapping[str, Any] | None) -> BlockDataset:
-    """The dataset `block`, a spec block, counts from (`BlockDataset`): the source name
-    of the `/v2` part it keeps under `ANSWER_ENTRY_KEY` (`named_facet`), by its node
-    and label, neither where the block keeps no part or the part names no source. A part
-    that serves several sources states their joined labels alone (`joined_sources`)."""
     part = (block or {}).get(ANSWER_ENTRY_KEY)
     if not isinstance(part, Mapping):
         return BlockDataset(None, None)
@@ -137,13 +102,11 @@ def block_dataset(block: Mapping[str, Any] | None) -> BlockDataset:
 
 
 def option_axis(option_id: str) -> str:
-    """The axis an `OptionId` names, the part before its colon (`flow_scope` of `flow_scope:inclusive`)."""
     return option_id.split(":", 1)[0]
 
 
 def in_compile_order(option_ids: Iterable[str]) -> tuple[str, ...]:
-    """`option_ids` in the order one compile moves a dataset onto them: whose spending it
-    counts last, over the measure basis the calculation reads."""
+    """The order one compile moves a dataset onto the options: whose spending it counts goes last."""
     return tuple(sorted(option_ids, key=lambda o: (option_axis(o) == PROVIDER_AXIS, o)))
 
 
@@ -151,22 +114,17 @@ AXIS_ABSENT = "axis_absent"
 
 
 def dropped_changed_nothing(cause: str, option_id: str, active: str | None) -> bool:
-    """Whether an entry Search dropped (its departure's `cause`) changed nothing: the
-    part has no choice on its axis (`axis_absent`), or the option that axis holds
-    (`active`, `None` where it has no choice) is the entry's own (`option_id`)."""
+    """Whether an entry Search dropped has no axis on the part, or is the option the axis already
+    has.
+    """
     return cause == AXIS_ABSENT or active == option_id
 
 
 class StatedDrop(NamedTuple):
-    """An entry the words of a search state that Search left out of a part which
-    counts another option on its axis (`harness.plan.search.alternatives.stated_drops`).
+    """An option a search's words state that the part did not apply.
 
-    `requested` is the option the words state, `served` the option the axis holds
-    (`None` where the part has no choice on it), `cause` Search's cause for the drop,
-    `why` the reason the stated option's availability names (`constant_prices` for an
-    inclusive provider asked in constant prices), and `available` whether the part
-    offers the stated option other than unavailable, so a compile of the part on it
-    can count it.
+    `served` is `None` where the part has no choice on the axis. `available` says a compile of the
+    part can count the stated option.
     """
 
     axis: str
@@ -177,36 +135,20 @@ class StatedDrop(NamedTuple):
     available: bool
 
 
-# The axes a share's whole can open, as Search's `whole` request names them: whose
-# spending it counts, or the donor or recipient side of the flow.
 WholeAxis = Literal["flow_scope", "donor", "recipient"]
 
 
-# The key a spec block carries naming the scope axes whose entries the
-# planner's own words settled, so they are the planner's. They are the
-# measure basis or provider scope of a pin compiled to put a calculation's
-# inputs on one basis or one provider scope
-# (`harness.agents.planner.reads.source_reads.compile_on_basis`), and every axis an entry settled
-# on a pin searched for an input the planner pinned no dataset for, posted
-# with the planner's words and no message of the user's
-# (`harness.agents.planner.reads.source_reads.pin_by_search`). The block is the one source of truth.
-# `harness.pipeline.contracts.reading_facts` copies it to the stored reading
-# (`harness.plan.search.scope_choices.planner_axes`), which
-# `harness.plan.search.alternatives.carried_entries`' callers read; `harness.agents.planner.submit.alignment.bases.input_bases` and
-# `harness.agents.planner.submit.chain.scope_choice_decisions` read it off the pin's block. A
-# block Search answers afresh carries none, so a switch on the plan card
-# drops the switched axis from it and keeps the others (`harness.graph.nodes.switch`).
+# The axes of a block the planner's words settled rather than the user's. The block is the one
+# source of truth for them. A block Search answers afresh has none, so a switch drops the switched
+# axis from it and keeps the others.
 PLANNER_AXES_BLOCK_KEY = "_planner_axes"
 
 
 def planner_axes(block: Mapping[str, Any] | None) -> frozenset[str]:
-    """The axes `block`, a spec block, marks as settled by the planner (`PLANNER_AXES_BLOCK_KEY`)."""
     return frozenset((block or {}).get(PLANNER_AXES_BLOCK_KEY) or ())
 
 
 def mark_planner_axes(digest: dict[str, Any], axes: Iterable[str]) -> None:
-    """Mark each spec block of `digest`, a `harness.pipeline.answer_digest.answer_digest`,
-    as settled by the planner on `axes` (`PLANNER_AXES_BLOCK_KEY`); no axes marks nothing."""
     marked = sorted(set(axes))
     if not marked:
         return
@@ -252,14 +194,11 @@ class ServedScope(StrictModel):
     components: tuple[ServedComponent, ...]
 
     def composite_clause(self) -> tuple[ScopeAxis, str] | None:
-        """What a composite frame's served components count, as one basis-line clause, with
-        the axis whose choice it speaks for; `None` for figures served whole.
+        """What a composite frame's components count, with the axis it speaks for, `None` for one
+        served whole.
 
-        Bilateral and imputed components stacked over the same years read "bilateral
-        plus imputed multilateral" with the years served ("2011 to 2024"), on the
-        provider axis. The OECD headline's net and grant-equivalent components read
-        "net to 2017, grant equivalents from 2018", by the last year served net and the
-        first served in grant equivalents, on the measure-basis axis.
+        For example "bilateral plus imputed multilateral" with its years, or "net to 2017, grant
+        equivalents from 2018".
         """
         years = {served.role: years_of(served.periods or ()) for served in self.components}
         if years.keys() == {"bilateral", "imputed"}:

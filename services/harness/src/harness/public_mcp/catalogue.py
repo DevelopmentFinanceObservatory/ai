@@ -1,16 +1,8 @@
-"""The `/mcp` catalogue: every operation a `run_steps` plan can name, its schema and
-signature, and the text a client reads.
+"""The `/mcp` catalogue: every op a `run_steps` plan can name, its schema and signature.
 
-`/mcp` lists seven tools: `search`, `get_data`, `run_steps`, `chart`, `describe`,
-`get_methodology` and `download_data`. `run_steps` carries the analysis operations behind one
-step list instead of one tool each.
-
-The seven analysis verbs take their schemas from the mounted children's tools as
-`harness.public_mcp.server.middleware.public_tool` lists them, so the catalogue cannot
-drift from the server a step finally calls. The macros (`top_n`, `share_of_total`,
-`change_over`, `total_by`) and the chart recipes exist only here, so pydantic models
-below declare them. Signatures, the op enum and the `run_steps` description are
-generated from those schemas at startup; nothing in a signature is typed by hand.
+The analysis verbs take their schemas from the mounted children's tools, and signatures and the
+`run_steps` description are generated from schemas, so the catalogue cannot drift from the server a
+step calls.
 """
 
 import json
@@ -33,42 +25,32 @@ VERBS = ("filter", "aggregate", "rank", "share_of", "growth", "compare", "join")
 MACROS = ("top_n", "share_of_total", "change_over", "total_by")
 CHART = "chart"
 DESCRIBE = "describe"
-# data-mcp's `get_skill` as `/mcp` lists it.
 GET_METHODOLOGY = "get_methodology"
 
-# What `chart` adds to a refusal of a write whose outcome is unknown, and to one that came
-# after its write was stored. presentation-mcp keys a public create on the body it posts,
-# so the identical call answers the chart the first one stored.
+# What `chart` adds to a refusal when the write's outcome is unknown, or after it was stored.
+# presentation-mcp keys a public create on its body, so the identical call answers the stored chart.
 MAYBE_STORED = (
     "The chart may already be stored. If it is, repeating the identical call answers the "
     "same chart, and a changed call can store a second one."
 )
-# The same, after a refusal that asks for no repeat.
 MAYBE_STORED_FINAL = "The chart may already be stored, and a changed call can store a second one."
 STORED = "The chart this call drew is already stored, and a changed call stores a second one."
 
-# The op enum of `run_steps`. `get_data` is a tool of its own: a plan reads frames it
-# returned and never mints one.
+# `get_data` is not an op: a plan reads frames it returned and never mints one.
 OPS = (*VERBS, *MACROS, CHART)
 
-# The tools `/mcp` lists besides `run_steps`, `chart` and `describe`, which mount as the
-# children serve them, under the names `/mcp` lists.
 PASSTHROUGH_TOOLS = ("search", "get_data", GET_METHODOLOGY, "download_data")
-# The child tool each passthrough name `/mcp` gives a child's tool of another name runs.
+# The child tool each renamed passthrough runs.
 RENAMED_TOOLS = {GET_METHODOLOGY: "get_skill"}
-# The data-mcp tools `describe` sends a reference to.
 DATA_TOOLS = ("describe", "get_skill", "sources")
-# The presentation-mcp tools `chart` and `describe` call.
 PRESENTATION_TOOLS = ("describe_frame", "describe_component", "write_component")
 
-# A frame's ids, as a result returns them.
 SPEC_ID = re.compile(r"^(?:spec|ops)_[0-9a-f]{32}$")
 CONTENT_VERSION = re.compile(r"^(?:cv|ocv)_[0-9a-f]{32}$")
 
 
 def frame_pair(value: Any) -> dict[str, str] | None:
-    """`value` as the `{spec_id, content_version}` pair a result returned, `None` when
-    it is anything else: other keys, or an id no result spells."""
+    """`value` as the `{spec_id, content_version}` pair a result returned, else `None`."""
     if not isinstance(value, Mapping) or value.keys() != {"spec_id", "content_version"}:
         return None
     spec_id, content_version = value["spec_id"], value["content_version"]
@@ -84,8 +66,7 @@ def frame_pair(value: Any) -> dict[str, str] | None:
 
 TOOL_ORDER = ("search", "get_data", "run_steps", CHART, DESCRIBE, GET_METHODOLOGY, "download_data")
 
-# What the user wants to find out, which a plan states once, beside its steps; it orders
-# the `Next:` line of each returned step.
+# What the user wants to find out. It orders the `Next:` line of each returned step.
 GOAL_ARGUMENT = "goal"
 
 GLOSS = {
@@ -103,29 +84,22 @@ GLOSS = {
     CHART: "as the chart tool",
 }
 
-# Named in the refusal that needs it, so a signature leaves it out.
+# The refusal that needs it names it.
 HIDDEN_FROM_SIGNATURES = frozenset({"allow_sparse_breakdowns"})
 
-# ----------------------------------------------------------------------------
-# Trimming and signatures
 
 _VOCABULARY = re.compile(r"Closed vocabulary: \[([^\]]*)\]")
-# The place levels a `place_level` argument takes. An enum holding exactly these prints
-# as `place_level`, which the Types line spells out once; any other enum prints its
-# values.
+# An enum of exactly these prints as `place_level`, which the Types line spells out once.
 _PLACE_LEVELS = frozenset(level.value for level in PlaceType)
 
 
 def first_sentence(text: str, *, cap: int = 22) -> str:
-    """The first clause of `text`, cut to `cap` words with a trailing ` ...`
-    (`common.reading.sentences.first_sentence`): the one line the public listing keeps
-    of each description."""
+    """The first clause of `text`, cut to `cap` words with a trailing ` ...`."""
     return common_first_sentence(text, cap=cap, clause=True)
 
 
 def trim_descriptions(schema: Any) -> Any:
-    """`schema` with each description cut to its first sentence and nothing else
-    changed, so it admits exactly the arguments `schema` admits."""
+    """`schema` with only its descriptions cut, so it admits exactly the same arguments."""
     if isinstance(schema, list):
         return [trim_descriptions(item) for item in schema]
     if not isinstance(schema, dict):
@@ -141,14 +115,12 @@ def trim_descriptions(schema: Any) -> Any:
     return out
 
 
-# The schema keywords whose values are argument values, which no trimming touches.
+# Keywords whose values are argument values, which no trimming touches.
 _ARGUMENT_VALUES = frozenset({"const", "default", "enum", "examples"})
 
 
 def trim(schema: Any) -> Any:
-    """`schema` with each description cut to its first sentence; types, enums,
-    patterns, `required` and bounds stay. A "Closed vocabulary: [..]" sentence
-    becomes an enum."""
+    """`trim_descriptions`, with each "Closed vocabulary: [..]" sentence made an enum."""
     if isinstance(schema, list):
         return [trim(item) for item in schema]
     if not isinstance(schema, dict):
@@ -170,7 +142,6 @@ def trim(schema: Any) -> Any:
 
 
 def type_name(schema: dict[str, Any]) -> str:
-    """The short type a signature prints for `schema`."""
     if "enum" in schema:
         return _enum_name(schema["enum"])
     if "const" in schema:
@@ -213,9 +184,7 @@ def _object_name(properties: dict[str, Any]) -> str:
 
 
 def _member(key: str, prop: Any, *, optional: bool = False) -> str:
-    """An object member as a signature prints it: its name, `?` when optional, and the
-    values it takes when its schema lists them (`op:gt|gte|lt|lte|eq|ne`,
-    `kind:"ordered_threshold"`), so a caller never has to guess a closed set."""
+    """An object member as a signature prints it, with the values a closed set takes."""
     name = f"{key}?" if optional else key
     if isinstance(prop, dict) and ("enum" in prop or "const" in prop):
         return f"{name}:{type_name(prop)}"
@@ -239,8 +208,7 @@ def signature(name: str, schema: dict[str, Any], gloss: str, *, hidden: Iterable
 
 
 def discriminator(branches: Any) -> tuple[str, list[str]] | None:
-    """The property every branch fixes with a `const` (a filter predicate's `kind`),
-    and its values in branch order."""
+    """The property every branch fixes with a `const`, and its values in branch order."""
     if not isinstance(branches, list) or not branches:
         return None
     properties = [b.get("properties", {}) if isinstance(b, dict) else {} for b in branches]
@@ -252,9 +220,7 @@ def discriminator(branches: Any) -> tuple[str, list[str]] | None:
 
 
 def _name_forms(text: str, schema: dict[str, Any]) -> str:
-    """Print a discriminated array item with its kind's value and its optional members,
-    as `{kind:"category_match",column,values}`, where `signature` prints
-    `{kind:"category_match",column,values}` for every branch alike, with no `?`."""
+    """Print each kind of a discriminated array item with its value and its optional members marked."""
     for prop in schema.get("properties", {}).values():
         items = prop.get("items", {}) if isinstance(prop, dict) else {}
         branches = items.get("anyOf") or items.get("oneOf")
@@ -279,10 +245,6 @@ def _name_forms(text: str, schema: dict[str, Any]) -> str:
     return text
 
 
-# ----------------------------------------------------------------------------
-# Macro and chart schemas, declared in code
-
-
 class FrameRef(BaseModel):
     """A frame as a result returns it."""
 
@@ -305,7 +267,7 @@ class TopN(BaseModel):
     frame_ref: Frame
     by: str = Field(description=_ROLE)
     n: int = 10
-    # The window and place-level fragments are the live `rank` schema's own.
+    # The window and place-level fragments are the live `rank` schema's.
     window_start: Any = None
     window_end: Any = None
     place_level: Any = None
@@ -348,10 +310,10 @@ type Recipe = Literal["trend", "ranked_bar", "headline", "table"]
 
 
 def recipe_caps(limits: ChartLimits) -> dict[Recipe, int]:
-    """The most series or bars each chart recipe draws under `limits`: a `line_chart`
-    select's most values, and the most series the assembler draws in one component. A
-    table draws fewer when its series over the periods its window draws pass
-    `limits.table_rows` rows (`harness.cards.charts.binding.chart_draws`)."""
+    """The most series or bars each chart recipe draws under `limits`.
+
+    A table draws fewer when its series over its window's periods pass `limits.table_rows`.
+    """
     return {
         "trend": limits.line_chart_series,
         "ranked_bar": limits.series_per_component,
@@ -361,7 +323,6 @@ def recipe_caps(limits: ChartLimits) -> dict[Recipe, int]:
 
 
 def _recipe_description(limits: ChartLimits) -> str:
-    """`ChartArgs.recipe`'s description, stating the caps `limits` sets."""
     caps = recipe_caps(limits)
     return (
         f"trend: over time, up to {caps['trend']} series; ranked_bar: entities at "
@@ -382,14 +343,12 @@ class ChartWindow(BaseModel):
     end: Any = Field(default=None, description="The last year, in the same form.")
 
 
-# What a catalogue builds its `chart` op on (`Catalogue.from_public_tools`): a listed
-# `chart_schema`, `None` for no `chart` op, or `ADMITTED` for the schema over the
-# limits of the release presentation-mcp holds admitted when the catalogue is built.
+# What a catalogue builds its `chart` op on: a listed `chart_schema`, `None` for no `chart` op, or
+# `ADMITTED` for the limits of the release admitted when it is built.
 ADMITTED = "admitted"
 type ChartSource = Mapping[str, Any] | Literal["admitted"] | None
 
-# `ChartArgs.recipe`'s description in the model, which `chart_schema` replaces with
-# `_recipe_description` over the admitted release's limits.
+# Replaced by `chart_schema`, which knows the admitted release's limits.
 _RECIPE_STATED_AT_STARTUP = "<recipe caps: chart_schema states them>"
 
 
@@ -399,7 +358,6 @@ class ChartArgs(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     frame_ref: Frame | None = None
-    # `chart_schema` writes the description, which states the admitted release's limits.
     recipe: Recipe | None = Field(default=None, description=_RECIPE_STATED_AT_STARTUP)
     compare: str | None = Field(
         default=None,
@@ -418,8 +376,7 @@ class ChartArgs(BaseModel):
     )
 
 
-# dfo-apis answers a repeated create with the chart it stored for 24 hours, and stores
-# another after that.
+# dfo-apis replays a repeated create for 24 hours, and stores another chart after that.
 CHART_DESCRIPTION = (
     "Draws a frame as a chart, table or headline card the user sees. The same call made "
     "again within 24 hours returns the same chart. DFO keeps the chart under an id that "
@@ -432,7 +389,6 @@ _MACRO_MODELS: dict[str, type[BaseModel]] = {
     "change_over": ChangeOver,
     "total_by": TotalBy,
 }
-# Which verb's schema supplies each macro's live window and place-level fragments.
 _LIVE_FRAGMENTS = {
     "window_start": "growth",
     "window_end": "growth",
@@ -441,8 +397,7 @@ _LIVE_FRAGMENTS = {
 
 
 def plain_schema(model: type[BaseModel]) -> dict[str, Any]:
-    """`model`'s JSON schema as a model reads it: references inlined, no titles, and
-    an optional member's `anyOf` with null reduced to its one branch with no default."""
+    """`model`'s JSON schema with references inlined, no titles, and no null branches."""
     schema = model.model_json_schema()
     definitions = schema.pop("$defs", {})
     schema.pop("description", None)
@@ -472,9 +427,6 @@ def _plain(node: Any, definitions: Mapping[str, Any]) -> Any:
     return out
 
 
-# ----------------------------------------------------------------------------
-# The catalogue
-
 STEP_SHAPE = "Each step is {id, op, args}, id a-z then up to 15 of a-z, 0-9, _."
 FRAME_BESIDE_OP = {"description": "The step's frame, when args leaves frame_ref out."}
 RUN_STEPS_HEAD = (
@@ -483,7 +435,6 @@ RUN_STEPS_HEAD = (
     + " Ops, with named args:"
 )
 
-# The most graph ids one `describe` call takes.
 MAX_DESCRIBE_IDS = 8
 
 DESCRIBE_DESCRIPTION = (
@@ -533,26 +484,23 @@ DESCRIBE_SCHEMA: dict[str, Any] = {
 
 @dataclass(frozen=True)
 class Catalogue:
-    """The `/mcp` operations and tools, read from the mounted children at startup.
-
-    Build it with `from_public_tools` over the tools `public_tool` lists, or with
-    `read_catalogue` over the mounted children."""
+    """The `/mcp` operations and tools, read from the mounted children at startup."""
 
     schemas: Mapping[str, dict[str, Any]]
     tools: Mapping[str, Tool]
-    # The listed input schema of each child tool `chart` and `describe` call, which the
-    # call each builds is checked against; a tool the children did not list is absent.
+    # The listed input schemas `chart` and `describe` check their child calls against.
     child_schemas: Mapping[str, dict[str, Any]] = field(default_factory=dict)
 
     @classmethod
     def from_public_tools(cls, tools: Iterable[Tool], *, chart: ChartSource = ADMITTED) -> Self:
-        """The catalogue over `tools`, its `chart` op built on `chart`, the listed
-        `chart_schema`. `ADMITTED`, the default, builds it from the limits of the release
-        presentation-mcp holds admitted now. With `None`, or `ADMITTED` and no release
-        admitted, as when presentation-mcp started without its tools, the catalogue has no
-        `chart` op: a `chart` step or `describe("op:chart")` refuses as an unknown op does.
+        """The catalogue over `tools`, its `chart` op built on `chart`.
 
-        Raises `ValueError` naming each verb or tool the mounted children lack."""
+        It has no `chart` op with `None`, or with `ADMITTED` and no release admitted, as when
+        presentation-mcp starts without its tools.
+
+        Raises:
+            ValueError: The mounted children lack a verb or tool, which it names.
+        """
         by_name = {tool.name: tool for tool in tools}
         passthrough = {name: RENAMED_TOOLS.get(name, name) for name in PASSTHROUGH_TOOLS}
         missing = [n for n in (*VERBS, *passthrough.values()) if n not in by_name]
@@ -577,7 +525,6 @@ class Catalogue:
 
     @property
     def ops(self) -> tuple[str, ...]:
-        """The `run_steps` op enum: `OPS`, less `chart` when the catalogue has none."""
         return tuple(op for op in OPS if op in self.schemas)
 
     def op_schema(self, op: str) -> dict[str, Any]:
@@ -585,8 +532,9 @@ class Catalogue:
         return self.schemas[op]
 
     def child_schema(self, tool: str) -> dict[str, Any] | None:
-        """The listed input schema of the child tool `tool`, `None` when the children
-        listed none, as presentation-mcp lists none when it starts degraded."""
+        """The listed input schema of `tool`, `None` when unlisted, as when presentation-mcp is
+        degraded.
+        """
         return self.child_schemas.get(tool)
 
     def signature(self, op: str) -> str:
@@ -647,18 +595,16 @@ async def read_catalogue(
     shape: Callable[[Tool], Tool],
     chart: ChartSource = ADMITTED,
 ) -> Catalogue:
-    """The catalogue over every tool `children` serve, each as `shape` lists it, its
-    `chart` op built on `chart` as `Catalogue.from_public_tools` builds it.
+    """The catalogue over every tool `children` serve, each as `shape` lists it.
 
-    Pass `harness.public_mcp.server.middleware.public_tool` as `shape`, and call this once every
-    child has its tools."""
+    Call this once every child has its tools.
+    """
     tools = [tool for child in children for tool in await child.list_tools(run_middleware=False)]
     return Catalogue.from_public_tools((shape(tool) for tool in tools), chart=chart)
 
 
-# The arguments each op `/mcp` writes itself takes: the macros and `chart`, which answer
-# a refusal of a child tool they run with the child's row only where every argument that
-# row names is one of these (`harness.public_mcp.ops.refusals.row_of`).
+# The arguments of each op `/mcp` writes itself. Such an op answers a child's refusal with the
+# child's row only where it takes every argument the row names.
 OP_ARGUMENTS: Mapping[str, frozenset[str]] = {
     **{
         macro: frozenset(plain_schema(model)["properties"])
@@ -674,10 +620,7 @@ def _admitted_chart_schema() -> dict[str, Any] | None:
 
 
 def chart_schema(limits: ChartLimits) -> dict[str, Any]:
-    """The input schema of the `chart` tool and of a `chart` step: `ChartArgs`' plain
-    schema with `recipe`'s description stating the caps `limits` sets
-    (`_recipe_description`). `/mcp` builds it once, when it starts, from the release
-    presentation-mcp admitted."""
+    """The input schema of `chart`, stating the caps `limits` sets."""
     schema = plain_schema(ChartArgs)
     recipe = schema["properties"]["recipe"]
     recipe["description"] = _recipe_description(limits)
@@ -685,9 +628,10 @@ def chart_schema(limits: ChartLimits) -> dict[str, Any]:
 
 
 def _chart_schema(chart: Mapping[str, Any], live: Mapping[str, dict[str, Any]]) -> dict[str, Any]:
-    """`chart`, the listed `chart_schema`, with its window's `start` and `end` the live
-    `growth` `window_start` and `window_end` fragments, which `describe("op:chart")`
-    shows and a chart is checked against. The listed schema keeps the plain form."""
+    """`chart` with the live `growth` window fragments, which a chart is checked against.
+
+    The listed schema keeps the plain form.
+    """
     schema = dict(chart)
     window = schema["properties"]["window"]
     bounds = {
@@ -720,7 +664,6 @@ def _place_levels(schemas: Mapping[str, dict[str, Any]]) -> list[str]:
 
 
 def compact_json(value: Sequence[Any] | Mapping[str, Any] | str) -> str:
-    """`value` as compact JSON, the form the token count reads."""
     if isinstance(value, str):
         return value
     return json.dumps(value, separators=(",", ":"), ensure_ascii=False)

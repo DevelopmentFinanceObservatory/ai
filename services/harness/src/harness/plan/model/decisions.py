@@ -1,5 +1,3 @@
-"""The decision models, their fixes and scope choices, and the checks that settle decisions against requirements."""
-
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping, Sequence
@@ -55,8 +53,7 @@ from harness.plan.terms.records import (
 
 MAX_DECISION_DESCRIPTION_CHARS = 500
 MAX_DECISION_RATIONALE_CHARS = 800
-# A decision's options list every candidate the planner weighed, among them each
-# candidate a referral offers.
+# A decision lists every candidate the planner weighed, each one a referral offers included.
 MAX_DECISION_OPTIONS = 24
 MAX_OPTION_CHARS = 200
 
@@ -122,7 +119,6 @@ class DecisionFixes(StrictModel):
         min_length=1,
         max_length=MAX_PREDICATES,
     )
-    # Whether a rank compares named entities or the whole population.
     among: RankAmong | None = Field(
         default=None,
     )
@@ -145,12 +141,9 @@ class DecisionFixes(StrictModel):
     limit: Annotated[RankLimit | None, HASHED_WHEN_SET] = Field(
         default=None,
     )
-    # Set only on the decision `propose_plan` writes for the prices the user
-    # chose for a part (`harness.pipeline.prices`): the unit's price basis
-    # alone, so each requirement keeps its own currency and base year. Not a
-    # `FixedField`, so a draft cannot name it, and left out of every dump
-    # while unset.
-    # Price basis of the fixed unit, when only that is fixed.
+    # Set only on the decision `propose_plan` writes for the prices the user chose for a part. It
+    # fixes the price basis alone, so each requirement keeps its currency and base year. It is no
+    # `FixedField`, so a draft cannot name it.
     prices: Annotated[Literal["current", "constant"] | None, HASHED_WHEN_SET] = Field(
         default=None,
         exclude_if=lambda prices: prices is None,
@@ -160,13 +153,11 @@ class DecisionFixes(StrictModel):
 class _Choice(StrictModel):
     """What a `Decision` and a `DecisionDraft` share: the choice, its alternatives and its reason."""
 
-    # Unique within a plan, so a requirement can cite it.
     slot: Identifier
     description: str = Field(
         min_length=1,
         max_length=MAX_DECISION_DESCRIPTION_CHARS,
     )
-    # At least two options; one option is no choice.
     options: tuple[Annotated[str, Field(max_length=MAX_OPTION_CHARS)], ...] = Field(
         max_length=MAX_DECISION_OPTIONS,
     )
@@ -174,10 +165,8 @@ class _Choice(StrictModel):
         min_length=1,
         max_length=MAX_OPTION_CHARS,
     )
-    # The user, or the planner's own default.
     resolved_by: ResolvedBy
-    # One-line reason `chosen` was picked over the other options; for a user's choice, saying so is
-    # enough.
+    # For a user's choice, saying so is enough.
     rationale: str = Field(
         min_length=1,
         max_length=MAX_DECISION_RATIONALE_CHARS,
@@ -185,15 +174,9 @@ class _Choice(StrictModel):
 
     @model_validator(mode="after")
     def _options_are_a_real_alternative(self) -> _Choice:
-        """Reject a `Decision` with fewer than two distinct options.
-
-        A decision whose only option is what was chosen records no decision:
-        the reviewer sees a choice with nothing it was chosen over. The same
-        option listed twice is one option dressed as two. The message tells
-        the caller what to do about it, not only what the rule is, since a
-        caller retrying past this error is prone to inventing a second,
-        uninvestigated option rather than dropping the decision, recording a
-        choice that was never actually weighed, worse than recording none.
+        """Reject fewer than two distinct options. The message says what to do, since a caller
+        retrying past it tends to invent a second option nobody weighed, which is worse than
+        recording no decision.
         """
         if len(self.options) < 2:
             raise ValueError(
@@ -207,14 +190,8 @@ class _Choice(StrictModel):
 
     @model_validator(mode="after")
     def _chosen_is_an_option(self) -> _Choice:
-        """Reject a `Decision` whose `chosen` value isn't one of `options`.
-
-        Catches a typo in `chosen` or `options` edited without updating
-        `chosen` -- either way, a plan that states alternatives and a choice
-        which don't agree with each other shouldn't construct successfully.
-        The comparison is exact: normalizing case or whitespace here would
-        just as easily paper over the same kind of mistake it's meant to
-        catch.
+        """Reject a `chosen` that is not exactly one of `options`. Normalising case or whitespace
+        would hide the mistake this catches.
         """
         if self.chosen not in self.options:
             raise ValueError(
@@ -223,11 +200,8 @@ class _Choice(StrictModel):
         return self
 
 
-# The longest scope choice id, option id and reason code a scope decision
-# holds, and the most year spans a partial option lists. A choice id is a
-# spec_id and an axis (51 characters at most), an option id an axis and a
-# value such as `sector:120+130`, and a partial option covers one span or a
-# few; each limit sits several times above that.
+# A choice id is a `spec_id` and an axis, 51 characters at most. An option id is an axis and a value
+# such as `sector:120+130`.
 MAX_SCOPE_ID_CHARS = 200
 MAX_SCOPE_YEAR_SPANS = 50
 
@@ -262,50 +236,36 @@ class DecisionScope(StrictModel):
     line: Annotated[bool, HASHED_WHEN_SET] = Field(default=False, exclude_if=lambda line: not line)
 
 
-# How a calculation qualifies the answer where its inputs differ on one aligned
-# axis, one caveat per axis (`harness.agents.planner.submit.held.DIFFERENCES`).
+# One caveat per aligned axis on which a calculation's inputs differ.
 DifferenceCaveat = Literal["providers_differ", "bases_differ"]
 
-# How a decision `propose_plan` writes qualifies the answer (`Decision.caveat`): a
-# calculation's inputs differing on an axis, a whole compiled from its part, or a
-# figure counted otherwise than the user's words ask because its dataset does not
-# publish it that way (`scope_unpublished`).
+# `derived_whole` is a whole compiled from its part. `scope_unpublished` is a figure counted
+# otherwise than the user's words ask, because its dataset does not publish it that way.
 DecisionCaveat = Literal[DifferenceCaveat, "derived_whole", "scope_unpublished"]
 
-# The most decisions qualifying the answer one requirement carries: a calculation
-# states at most one per axis its inputs differ on, a whole, a dataset requirement,
-# only `derived_whole`, and any other dataset requirement only `scope_unpublished`.
+# A calculation states at most one caveat per axis its inputs differ on. A dataset requirement
+# states one: `derived_whole` on a whole, `scope_unpublished` on any other.
 MAX_REQUIREMENT_CAVEATS = len(get_args(DifferenceCaveat))
 
 
 class Decision(_Choice):
     """One methodological choice the plan makes explicit."""
 
-    # Requirement fields this decision settles; unset for a rationale only.
     fixes: DecisionFixes | None = Field(
         default=None,
     )
-    # Set only on a decision `propose_plan` writes for a scope choice of a
-    # pinned source (`harness.agents.planner.submit.chain._scope_decisions`). Left out of
-    # every dump while unset, so a plan stating none keeps its serialised
-    # form and its `plan_revision`.
+    # Set only on a decision `propose_plan` writes for a scope choice of a pinned source.
     scope: Annotated[DecisionScope | None, HASHED_WHEN_SET] = Field(
         default=None, exclude_if=lambda scope: scope is None
     )
-    # Set only on a decision `propose_plan` writes for a choice that qualifies
-    # the answer, whose `rationale` says how: a calculation whose inputs count
-    # different providers (`providers_differ`) or are counted on different
-    # measure bases (`bases_differ`), or a total compiled from its part
-    # (`derived_whole`) (`harness.agents.planner.submit.chain._difference_decisions`,
-    # `_whole_decisions`). Absent from `DecisionDraft`, so the planner cannot
-    # set it.
+    # Set only by `propose_plan`, and absent from `DecisionDraft`, so the planner cannot set it.
+    # `rationale` says how the choice qualifies the answer.
     caveat: Annotated[DecisionCaveat | None, HASHED_WHEN_SET] = Field(
         default=None, exclude_if=lambda caveat: caveat is None
     )
 
     @model_validator(mode="after")
     def _scope_states_each_option(self) -> Decision:
-        """Reject a scope decision whose option states do not match its options one for one."""
         if self.scope is not None and len(self.scope.options) != len(self.options):
             raise ValueError(
                 f"a scope decision states {len(self.scope.options)} option states for "
@@ -315,26 +275,19 @@ class Decision(_Choice):
 
     @property
     def active_option_id(self) -> str | None:
-        """The option id of `chosen` on a scope decision; `None` on any other."""
         if self.scope is None:
             return None
         return self.scope.options[self.options.index(self.chosen)].option_id
 
 
 def search_pin_slot(spec_id: str) -> str:
-    """The `Decision.slot` `propose_plan` records its decision for a pin of `spec_id` under.
-
-    `propose_plan` writes that decision itself when a requirement pins a
-    measure offered by a source a search settled on
-    (`harness.agents.planner.submit.chain._measure_decisions`).
-    Derived from `spec_id`, so two pins never collide; `spec_id` already
-    matches `Identifier`'s pattern, so the prefixed slot does too.
+    """The slot of the decision `propose_plan` writes for a pin of `spec_id`. Two pins never
+    collide.
     """
     return f"source_{spec_id}"
 
 
 def is_search_pin(decision: Decision) -> bool:
-    """Whether `decision` is one `propose_plan` wrote for a pin of a source a search settled on."""
     fixes = decision.fixes
     return (
         fixes is not None
@@ -344,16 +297,13 @@ def is_search_pin(decision: Decision) -> bool:
 
 
 def scope_choice_slot(spec_id: str, axis: ScopeAxis) -> str:
-    """The `Decision.slot` `propose_plan` records the scope choice on `axis` of a pin of `spec_id` under.
-
-    Derived from the pin as `search_pin_slot` is, so each source's choices
-    have slots of their own.
+    """The slot of the decision `propose_plan` writes for the scope choice on `axis` of a pin of
+    `spec_id`.
     """
     return f"scope_{axis}_{spec_id}"
 
 
 def is_scope_choice(decision: Decision) -> bool:
-    """Whether `decision` is one `propose_plan` wrote for a scope choice of a pinned source."""
     fixes = decision.fixes
     return (
         decision.scope is not None
@@ -364,11 +314,8 @@ def is_scope_choice(decision: Decision) -> bool:
 
 
 def pin_slot_moves(origin: str, target: str) -> dict[str, str]:
-    """Each slot `propose_plan` may write for a pin of `origin`, mapped to the one a pin of `target` takes.
-
-    The measure decision's (`search_pin_slot`) and one scope decision's per
-    axis (`scope_choice_slot`), so a moved pin renames every decision code
-    wrote for it and every citation of one.
+    """Each slot `propose_plan` may write for a pin of `origin`, mapped to the one a pin of `target`
+    takes, so a moved pin renames every decision code wrote for it.
     """
     moves = {search_pin_slot(origin): search_pin_slot(target)}
     for axis in get_args(ScopeAxis):
@@ -376,9 +323,8 @@ def pin_slot_moves(origin: str, target: str) -> dict[str, str]:
     return moves
 
 
-# The name of each `DecisionFixes` field a `DecisionDraft` may list.
-# `source_spec_id` is absent. A pin needs no decision, and `propose_plan`
-# writes the one a measure pin states (`harness.agents.planner.submit.chain._measure_decisions`).
+# `source_spec_id` is absent: a pin needs no decision, and `propose_plan` writes the one a measure
+# pin states.
 FixedField = Literal[
     "period",
     "unit",
@@ -400,11 +346,8 @@ FixedField = Literal[
 ]
 
 
-# `settle_decisions` builds the `Decision` from a draft, reading each named
-# field's value off the requirements that cite it.
-# The fields a draft names whose value is one member of an enum. A decision fixing one of
-# them alone chooses between that enum's values, and the plan card words each value
-# (`harness.cards.plan_card.titles.FIXED_VALUE_WORDS`).
+# A decision fixing one of these alone chooses between the enum's values, each worded on the plan
+# card by `FIXED_VALUE_WORDS`.
 ENUM_FIXED_FIELDS: Mapping[str, type[StrEnum]] = {
     "stat_vars": StatVarReading,
     "reduction": Reduction,
@@ -417,8 +360,7 @@ ENUM_FIXED_FIELDS: Mapping[str, type[StrEnum]] = {
 class DecisionDraft(_Choice):
     """One methodological choice, as a proposal states it: the fields it fixes, by name."""
 
-    # Requirement fields this decision settles, by name; each value is read off the requirements
-    # citing it. Empty for a rationale only.
+    # Empty for a rationale only.
     fixes: tuple[FixedField, ...] | None = Field(
         default=None,
         max_length=len(get_args(FixedField)),
@@ -426,10 +368,8 @@ class DecisionDraft(_Choice):
 
     @model_validator(mode="after")
     def _options_are_the_fields_values(self) -> DecisionDraft:
-        """Reject an option that is no value of the one enum field this decision fixes (`ENUM_FIXED_FIELDS`).
-
-        The card shows each value in its own words, which a slug such as
-        "among_population" never matches.
+        """Reject an option that is no value of the one enum field this decision fixes, since the
+        card has no words for it.
         """
         if self.fixes is None or len(self.fixes) != 1 or self.fixes[0] not in ENUM_FIXED_FIELDS:
             return self
@@ -448,17 +388,11 @@ def check_population_claims_are_cited(
     decisions_by_slot: dict[str, Decision],
     shapes: Mapping[str, FrameShape],
 ) -> None:
-    """Reject a pooled share no cited decision states structurally.
+    """Reject a pooled share that no cited decision fixes as 'pooled', where each member's figure
+    could divide it instead.
 
-    A keyed share_of stating `denominator_scope='pooled'` over a denominator
-    whose shape (`shapes`) holds several of each `axis` role divides by a total where
-    each member's own figure could, so it needs a cited `Decision` whose own
-    `fixes` states 'pooled'. A share with no such figure, as of one country's
-    GDP or of its own rows (`pools_its_own_axis`), has no other scope to
-    choose. A rank's `among` needs none: its input admits one value
-    (`admitted_among`), and the rank's step states the population it ranks.
-    Every slot in `decision_ids` is already known to name a
-    decision the plan makes.
+    A share with no such figure, as of one country's GDP or of its rows, has no other scope to
+    choose. A rank's `among` is not checked, since its input admits one value.
     """
     for requirement in requirements:
         if not (
@@ -486,19 +420,14 @@ def check_population_claims_are_cited(
 
 
 class FixDisagreement(NamedTuple):
-    """One value a cited decision fixes that the requirement citing it states otherwise."""
-
     field: str
     fixed: Any
     stated: Any
 
 
 def bound_fixes(requirement: EvidenceRequirement, decision: Decision) -> dict[str, Any]:
-    """The values `decision.fixes` states that `requirement`, citing it, is held to, by field.
-
-    A field the decision leaves unset is left out, and so is one the
-    requirement's kind does not declare (`declares`) and `source_spec_id`
-    (`UNCHECKED_FIXES`).
+    """The values `decision` fixes that `requirement`, citing it, is held to. A field the
+    requirement's kind does not declare is left out, and so is `source_spec_id`.
     """
     if decision.fixes is None:
         return {}
@@ -512,8 +441,6 @@ def bound_fixes(requirement: EvidenceRequirement, decision: Decision) -> dict[st
 def fix_disagreements(
     requirement: EvidenceRequirement, decision: Decision
 ) -> list[FixDisagreement]:
-    """Each value of `bound_fixes` that `requirement` states otherwise, tuples compared as sets
-    (`same`)."""
     return [
         FixDisagreement(field, fixed, held(requirement, field))
         for field, fixed in bound_fixes(requirement, decision).items()
@@ -524,10 +451,8 @@ def fix_disagreements(
 def fixes_changes(
     before: DecisionFixes | None, after: DecisionFixes | None
 ) -> list[FixDisagreement]:
-    """Each field whose value `after` states differently from `before`, tuples compared as sets.
-
-    `fixed` is the value `before` states and `stated` the one `after` does,
-    either `None` where it states none.
+    """Each field `after` states differently from `before`: `fixed` is the value in `before`,
+    `stated` the one in `after`.
     """
     empty = DecisionFixes()
     first, second = before or empty, after or empty
@@ -541,14 +466,7 @@ def fixes_changes(
 def check_requirements_honour_their_decisions(
     requirements: Iterable[EvidenceRequirement], decisions_by_slot: Mapping[str, Decision]
 ) -> None:
-    """Reject a requirement stating a value a decision it cites fixes otherwise.
-
-    `propose_plan` upholds this by construction: `settle_decisions` reads a
-    drafted decision's values off its citing requirements, and
-    `harness.agents.planner.submit.chain.admit` drops or refuses a carried decision an
-    amendment contradicts. Every slot in `decision_ids` is already known to
-    name a decision the plan makes.
-    """
+    """Reject a requirement stating a value a decision it cites fixes otherwise."""
     for requirement in requirements:
         for slot in requirement.decision_ids:
             disagreements = fix_disagreements(requirement, decisions_by_slot[slot])
@@ -564,24 +482,11 @@ def check_requirements_honour_their_decisions(
 def settle_decisions(
     drafts: Iterable[DecisionDraft], requirements: Sequence[EvidenceRequirement]
 ) -> list[Decision]:
-    """Build each `Decision` from its draft, reading the fields it fixes off the requirements citing it.
+    """Build each `Decision` from its draft, reading the fields it fixes off the requirements citing
+    it, so the model never restates a value and the two cannot disagree.
 
-    A named field takes the value the citing requirements that declare it
-    state, when they all state the same one. A field none of them states,
-    or that they state differently, is left out. `fixes` is read off the
-    requirements, so the model never restates a value, nothing is refused
-    for it, and every built `Decision` agrees with the requirements citing
-    it (`fix_disagreements`). A draft naming no field that settles builds a
-    `Decision` with no `fixes`.
-
-    A field the citing requirements disagree on is dropped because its
-    reader (`harness.cards.records.text.periods`) only describes the plan and falls
-    back to its default wording.
-
-    Args:
-        drafts: The decisions as `propose_plan` took them.
-        requirements: Every requirement the plan states once the call lands,
-            carried forward or new.
+    A field that no citing requirement states, or that they state differently, is dropped. The plan
+    card then uses its default wording.
     """
     return [
         Decision(
@@ -595,8 +500,9 @@ def settle_decisions(
 def read_fixes(
     requirements: Sequence[EvidenceRequirement], *, slot: str, fields: Iterable[str]
 ) -> DecisionFixes | None:
-    """The value of each of `fields` that the requirements citing `slot` and
-    declaring it all state, or `None` when no field settles (`settle_decisions`)."""
+    """The value of each of `fields` that the requirements citing `slot` agree on, or `None` when
+    they agree on none.
+    """
     citing = [requirement for requirement in requirements if slot in requirement.decision_ids]
     fixed: dict[str, Any] = {}
     for field in dict.fromkeys(fields):
@@ -646,18 +552,13 @@ class ScopeWords(StrictModel):
         default=(), max_length=MAX_SCOPE_MENTIONS
     )
     summing: str | None = Field(default=None, max_length=MAX_SCOPE_ID_CHARS)
-    # Left out of every dump while unset, so a stored plan keeps its revision.
     total: Annotated[bool, HASHED_WHEN_SET] = Field(
         default=False, exclude_if=lambda total: not total
     )
 
 
 def is_code_written(decision: Decision) -> bool:
-    """Whether `propose_plan` wrote `decision` itself: a search pin's measure
-    (`is_search_pin`), a scope choice (`Decision.scope`), a caveat
-    (`Decision.caveat`), or the prices the user chose for a part, the one
-    decision fixing `DecisionFixes.prices` (`harness.pipeline.prices`).
-    Admission rewrites these on every proposal."""
+    """Whether `propose_plan` wrote `decision` itself. Admission rewrites these on every proposal."""
     return (
         decision.scope is not None
         or decision.caveat is not None
@@ -667,11 +568,11 @@ def is_code_written(decision: Decision) -> bool:
 
 
 def content_digest(item: StrictModel) -> str:
-    """The digest of `item`'s whole content. Canonical JSON (RFC 8785) under SHA-256."""
+    """The digest of `item`'s whole content: canonical JSON (RFC 8785) under SHA-256."""
     return canonical_digest(item.model_dump(mode="json"))
 
 
 class UnreadablePickError(ValueError):
-    """A pick stored in a shape this release does not read, such as one an
-    earlier release wrote mid-entry. Read as no pick, it would let the
-    replan change the plan unchecked, so every reader refuses it."""
+    """A pick stored in a shape this release does not read. Read as no pick, it would let the replan
+    change the plan unchecked, so every reader refuses it.
+    """

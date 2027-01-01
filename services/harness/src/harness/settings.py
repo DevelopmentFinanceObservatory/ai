@@ -10,46 +10,32 @@ from common.service.settings import BaseServiceSettings, blank_is_unset
 from pydantic import Field, ValidationInfo, field_validator, model_validator
 from pydantic_settings import NoDecode
 
-# Where `harness.server.create_app` serves presentation-mcp's theme stylesheet,
-# which a view's iframe loads (`PRESENTATION_PUBLIC_URL` names it).
+# Where presentation-mcp's theme stylesheet is served. `PRESENTATION_PUBLIC_URL` must name it.
 PRESENTATION_MCP_MOUNT_PATH = "/mcp/presentation"
-# The combined server (`harness.public_mcp.combined`) that outside MCP
-# clients call.
-# Its MCP endpoint is the prefix itself, `/mcp/`, and it is mounted after the
-# stylesheet mount above so the longer prefix matches first.
+# The combined server for outside MCP clients. It must be mounted after the stylesheet mount above,
+# so the longer prefix matches first.
 COMBINED_MCP_MOUNT_PATH = "/mcp"
 
-# The Gemini thinking levels the orchestrator's reasoning effort can be set to.
 type ThinkingLevelName = Literal["LOW", "MEDIUM", "HIGH"]
 
-# The orchestrator runs at `LOW`: in an 18-turn eval per arm, `LOW` halved the
-# median turn time (79.9 s to 38.0 s) with answer quality inside the spread
-# between two default-level runs.
+# In an eval, `LOW` halved the median turn time with answer quality inside the spread between two
+# default-level runs.
 DEFAULT_ORCHESTRATOR_THINKING_LEVEL: ThinkingLevelName = "LOW"
 
-# The Edit Card call (`harness.studio.edit.generative.GeminiEdit`) runs at `LOW`. Unset,
-# `gemini-4-hydrogen` runs at `HIGH`, which is more than one constrained JSON
-# patch needs.
+# Unset, `gemini-4-hydrogen` runs at `HIGH`, which is more than one constrained JSON patch needs.
 DEFAULT_EDIT_THINKING_LEVEL: ThinkingLevelName = "LOW"
 
-# The model that writes a session's title (`harness.agents.models.title.TitleWriter`).
-# It is free on the Gemini API, up to 30 requests a minute per project, and
-# answers in 1.1 s at the median.
+# Free on the Gemini API, up to 30 requests a minute per project.
 DEFAULT_STUDIO_TITLE_MODEL = "gemma-4-31b-it"
 
-# The model that writes the title when that one fails or its rate limit is
-# spent. It answers in 0.5 s at the median, for about $0.10 per 1,000 titles.
+# Writes the title when the first model fails or its rate limit is spent.
 DEFAULT_STUDIO_TITLE_FALLBACK_MODEL = "gemini-3.5-flash-lite"
 
-# How a follow-up turn's orchestrator reads the earlier turns, the turn's
-# history arm: `digest`, the conversation digest rendered afresh in each turn's
-# opening, or `full`, the previous turn's orchestrator messages carried whole,
-# so the follow-up's first request extends the previous turn's last one
-# (`harness.turn.conversation.state.ConversationState.carried_opening`).
+# How a follow-up turn's orchestrator reads the earlier turns. `digest` renders the conversation
+# digest afresh in each turn's opening. `full` takes over the previous turn's orchestrator messages
+# whole, so the follow-up's first request extends the previous turn's last one.
 type StudioHistory = Literal["digest", "full"]
-# `STUDIO_HISTORY` names one arm for every turn, or `split`, which gives each
-# conversation the arm stored with it, assigned on its first turn under `split`
-# (`harness.turn.conversation.usage.history_arm`).
+# `split` gives each conversation the arm stored with it, assigned on its first turn under `split`.
 type StudioHistorySetting = Literal["digest", "full", "split"]
 DEFAULT_STUDIO_HISTORY: StudioHistorySetting = "split"
 DEFAULT_STUDIO_HISTORY_FULL_SHARE = 0.5
@@ -83,9 +69,7 @@ class HistorySettings(BaseServiceSettings):
         return value
 
 
-# `STUDIO_HISTORY=digest`, built without reading the environment. It is the
-# history a turn begins under when its caller names none
-# (`harness.turn.conversation.state.ConversationState.begin_turn`).
+# Built without reading the environment. A turn begins under it when its caller names no history.
 DIGEST_HISTORY = HistorySettings.model_construct(
     studio_history="digest", studio_history_full_share=DEFAULT_STUDIO_HISTORY_FULL_SHARE
 )
@@ -94,9 +78,9 @@ DIGEST_HISTORY = HistorySettings.model_construct(
 def normalise_thinking_level(
     cls: type[BaseServiceSettings], value: object, info: ValidationInfo
 ) -> object:
-    """The value a `mode="before"` validator on `cls`'s `ThinkingLevelName`
-    field passes on: `low`, ` Low ` and `LOW` all name one level, and a blank
-    value is the field's default."""
+    """A thinking level in any case, with surrounding space, names one level, and a blank value is
+    the field's default.
+    """
     if isinstance(value, str):
         return value.strip().upper() or cls.model_fields[info.field_name or ""].default
     return value
@@ -229,75 +213,53 @@ class Settings(BaseServiceSettings):
     `turn_model_time_s` as its HTTP timeout.
     """
 
-    # The model the orchestrator and the Edit Card call run on. It overrides
-    # `common.service.settings.BaseServiceSettings.model_name`, which the MCP services
-    # carry unused.
+    # The model of the orchestrator and the Edit Card call.
     model_name: str = "gemini-helium"
     database_url: str | None = None
-    # Presence selects the Cloud SQL Connector path over `database_url`'s
-    # plain-URL path (see the class docstring). `project:region:instance`.
+    # Selects the Cloud SQL Connector path over `database_url`. `project:region:instance`.
     session_store_instance_connection_name: str | None = None
-    # Required together with the connection name above; the connector path
-    # needs all three of these fields or none of them.
+    # The connector path requires this, the connection name and the user together.
     session_store_database: str | None = None
     session_store_runtime_db_user: str | None = None
-    # Pooled connections `create_async_engine` opens for the connector-backed
-    # engine (see the class docstring for the budget these defaults sum to).
     session_store_pool_size: int = 2
     session_store_max_overflow: int = 0
-    # Bounds one Cloud SQL Connector dial attempt, matching apis'
-    # DATASET_STORE_CONNECT_TIMEOUT default.
+    # Bounds one Cloud SQL Connector dial attempt.
     session_store_connect_timeout_s: float = 30.0
     mcp_call_timeout_s: float = 60.0
     mcp_list_timeout_s: float = 15.0
-    # The dev-time shared secret for the studio bearer check (`harness.studio.auth`).
-    # Unset means any non-empty token is accepted (the token stays required
-    # either way).
+    # The dev-time shared secret for the studio bearer check. Unset accepts any non-empty token.
     studio_api_token: str | None = None
-    # The orchestrator's reasoning effort (`ORCHESTRATOR_THINKING_LEVEL`),
-    # read case-insensitively. Unset or blank means the default.
     orchestrator_thinking_level: ThinkingLevelName = DEFAULT_ORCHESTRATOR_THINKING_LEVEL
-    # The Edit Card call's reasoning effort (`EDIT_THINKING_LEVEL`), read the
-    # same way.
     edit_thinking_level: ThinkingLevelName = DEFAULT_EDIT_THINKING_LEVEL
-    # Browser origins the server answers CORS preflights for, as a
-    # comma-separated env value (a locally served page testing against the
-    # real agent on another port). Empty sends no CORS headers: the deployed
-    # service is reached same-origin through the website's proxy.
+    # A comma-separated env value, for a locally served page testing against the agent on another
+    # port. Empty sends no CORS headers: the deployed service is reached same-origin through the
+    # website's proxy.
     studio_cors_origins: Annotated[list[str], NoDecode] = Field(default_factory=list)
-    # How many of one plan's wave's tool calls the executor
-    # (`harness.pipeline.execution.entry`) may hold in flight against the MCP
-    # servers at once (`harness.graph.workflow.studio_graph(max_concurrent_steps=...)`);
-    # a wave wider than this queues at the point of call.
+    # How many tool calls of one plan's wave may be in flight at once. A wider wave queues.
     executor_max_concurrent_steps: int = Field(default=4, ge=1)
-    # How long the stream that carried a card waits for the card's retrievals,
-    # sent before the user approves it (`harness.pipeline.early_mint`), before it closes
-    # (`EARLY_MINT_WAIT_S`).
+    # How long a stream that sent a card stays open for the card's retrievals, sent before the user
+    # approves it.
     early_mint_wait_s: float = Field(default=3.0, gt=0, allow_inf_nan=False)
-    # Whether a search that settles one dataset starts its fetch before the model asks
-    # (`harness.tools.early`) (`EARLY_LOAD`).
+    # Whether a search that settles one dataset starts its fetch before the model asks.
     early_load: bool = True
-    # The origin of dfo-apis (`DFO_APIS_URL`).
     dfo_apis_url: str = "http://localhost:8083"
-    # The publish principal the stated-scope reader sends (`DATASETS_FIRST_PARTY_PRINCIPAL`).
+    # The publish principal the stated-scope reader sends.
     datasets_first_party_principal: str | None = None
-    # The combined server's limits for outside callers; see the class docstring.
+    # The combined server's limits for outside callers.
     combined_mcp_requests_per_s: float = Field(default=20.0, gt=0, allow_inf_nan=False)
     combined_mcp_burst: int = Field(default=60, ge=1)
     combined_mcp_max_in_flight: int = Field(default=16, ge=1)
-    # The principal of apis' first-party reads; see the class docstring.
+    # The principal of apis' first-party reads.
     live_refresh_principal: str | None = None
-    # One request's model-call bounds; see the class docstring.
+    # One request's model-call bounds.
     turn_model_time_s: float = Field(default=90.0, gt=0, allow_inf_nan=False)
     turn_model_calls_max: int = Field(default=30, ge=1)
     turn_wall_s: float = Field(default=LONGEST_TURN_S, gt=0, allow_inf_nan=False)
     model_first_chunk_s: float = Field(default=10.0, gt=0, allow_inf_nan=False)
     studio_fallback_model: str | None = "gemini-3.8-flash"
-    # The model that writes a session's title (`STUDIO_TITLE_MODEL`). Blank writes
-    # none.
+    # Blank writes no titles.
     studio_title_model: str | None = DEFAULT_STUDIO_TITLE_MODEL
-    # The model asked when that one fails (`STUDIO_TITLE_FALLBACK_MODEL`). Blank
-    # asks none.
+    # Blank asks no fallback.
     studio_title_fallback_model: str | None = DEFAULT_STUDIO_TITLE_FALLBACK_MODEL
 
     @field_validator(
@@ -314,10 +276,8 @@ class Settings(BaseServiceSettings):
             )
         return value
 
-    # A blank `STUDIO_API_TOKEN=` or `LIVE_REFRESH_PRINCIPAL=` in an env file
-    # leaves the setting unset. A blank `STUDIO_FALLBACK_MODEL=`,
-    # `STUDIO_TITLE_FALLBACK_MODEL=` or `STUDIO_TITLE_MODEL=` turns that fallback
-    # or the titles off.
+    # A blank value in an env file leaves the setting unset, and for a fallback or title model turns
+    # it off.
     _blank_token_is_unset = field_validator(
         "studio_api_token",
         "live_refresh_principal",
@@ -332,8 +292,7 @@ class Settings(BaseServiceSettings):
     def _normalise_thinking_level(cls, value: object, info: ValidationInfo) -> object:
         return normalise_thinking_level(cls, value, info)
 
-    # A blank `DATABASE_URL=` / `SESSION_STORE_*=` in an env file leaves
-    # the field unset, matching `_blank_token_is_unset` above.
+    # A blank value in an env file leaves the field unset.
     _blank_session_backend_field_is_unset = field_validator(
         "database_url",
         "session_store_instance_connection_name",
@@ -373,10 +332,8 @@ class Settings(BaseServiceSettings):
                 "They select two different databases "
                 "(harness.db.engine.build_database) -- unset one of them."
             )
-        # All three fields select the connector path or none of them do. A
-        # partial combination (e.g. the database and user set without the
-        # connection name) would leave `build_database` with no database and
-        # `create_app` refusing, so it is refused here, naming the missing field.
+        # A partial combination would leave `build_database` with no database and `create_app`
+        # refusing, so it is refused here, naming the missing field.
         connector_fields = (
             (
                 "SESSION_STORE_INSTANCE_CONNECTION_NAME",

@@ -9,15 +9,10 @@ dependencies = []
 package = false
 # Relative durations need uv 0.9.17 or later.
 required-version = ">=0.9.17"
-# Hold back releases newer than 3 days, shorter than the 7-day Dependabot
-# cooldown so Dependabot opens a pull request only once uv admits the version.
-# To admit a fresh security fix, add a per-package entry with the timestamp
-# of the fix, then run `uv lock --upgrade-package <name>`:
-#   exclude-newer-package = { <name> = "<RFC 3339 time after the fix's upload>" }
-# or pass `--exclude-newer-package <name>=<RFC 3339 time>` once on the
-# command line. Remove the entry once the release is older than 3 days.
-# The git-rev dependencies (dfo-spec-kit, dfo-analysis-engine) are bumped by
-# hand, outside the gate and Dependabot.
+# Shorter than Dependabot's 7 days, so that uv admits a version before its pull request
+# opens. To take a fresh security fix, add an entry with a time after its upload, run
+# `uv lock --upgrade-package <name>`, and remove the entry once the release is 3 days old:
+#   exclude-newer-package = { <name> = "<RFC 3339 time>" }
 exclude-newer = "3 days"
 
 [tool.uv.workspace]
@@ -33,28 +28,14 @@ dev = [
     "pytest>=9.1.0",
     "pytest-asyncio>=0.24.0",
     "pytest-cov>=7.1.0",
-    # Runs the suite across one worker per core on CI (`-n auto`).
     "pytest-xdist>=3.8.0",
     "pre-commit>=4.6.0",
-    # starlette.testclient imports httpx2 first and falls back to httpx with a
-    # deprecation warning; the fallback is slated for removal. data-mcp also
-    # imports httpx2 directly, as the client it wraps around apis, so this
-    # pin serves both a workspace-wide test dependency and a service one.
+    # starlette.testclient warns when it falls back to httpx.
     "httpx2>=2.13.0",
-    # In-memory span exporter for asserting data-mcp's call/attempt spans in
-    # tests. Otherwise present only as a langfuse transitive.
     "opentelemetry-sdk>=1.42",
-    # Validates data-mcp's search tool request against the published Search
-    # API JSON Schema in its contract test. Otherwise present only as an mcp
-    # transitive.
     "jsonschema>=4.26.0",
-    # Generates data-mcp's Graph API wire models from the committed schema
-    # snapshot (`just graph-models`). Pinned exactly: another release renders
-    # the same schema differently, which the drift test reads as drift.
+    # Pinned exactly, since another release renders the same schema differently.
     "datamodel-code-generator==0.106.0",
-    # Drives presentation-mcp's view page in headless Chromium against the
-    # wheel's bundled Prefab renderer (`-m browser`). CI installs the browser
-    # with `playwright install`.
     "playwright>=1.64",
     "testkit",
     "import-linter>=2.3",
@@ -112,7 +93,6 @@ forbidden_modules = [
     "evals",
 ]
 ignore_imports = [
-    # The harness test doubles and suite guards drive the harness and the MCP services.
     "testkit.harness.** -> harness.**",
     "testkit.harness.** -> data_mcp.**",
     "testkit.harness.** -> analysis_mcp.**",
@@ -241,7 +221,7 @@ source_modules = ["harness"]
 forbidden_modules = ["data_mcp", "analysis_mcp", "presentation_mcp"]
 allow_indirect_imports = true
 ignore_imports = [
-    # The service modules harness may import. A new one is a reviewed line here.
+    # A new line here is for review.
     "harness.** -> analysis_mcp.digest.shared",
     "harness.** -> analysis_mcp.frames.resolution",
     "harness.** -> analysis_mcp.opspec.identity",
@@ -451,23 +431,15 @@ ignore = [
     "ANN401",   # Allow `Any` in typed signatures
 ]
 
-# Allow autofix for all enabled rules
 fixable = ["ALL"]
 unfixable = []
 
 [tool.ruff.lint.per-file-ignores]
-# Tests don't need annotations or pylint-complexity gates. The glob covers
-# this workspace's nested per-package test dirs, e.g. packages/common/tests/
-# and services/harness/tests/, not a single top-level tests/ dir.
 "**/tests/**/*.py" = ["ANN", "PLR2004"]
-# Notebooks: don't require annotations; allow REPL-style patterns.
 "**/*.ipynb" = ["ANN", "F401", "F811", "E402"]
-# Every Studio wire model is a pydantic model through `harness.wire.base.WireModel`,
-# which ruff cannot follow across modules, so list defaults read as mutable class attributes.
+# ruff cannot see through `WireModel` that these are pydantic models.
 "services/harness/src/harness/wire/*.py" = ["RUF012"]
 
-# The harness runs its agents on Pydantic AI and its turns on its own tables;
-# nothing in the workspace imports google-adk.
 [tool.ruff.lint.flake8-tidy-imports.banned-api]
 "google.adk".msg = "google-adk is not a dependency of this workspace"
 "google_adk".msg = "google-adk is not a dependency of this workspace"
@@ -484,22 +456,8 @@ line-ending = "auto"
 [tool.ty.environment]
 python-version = "3.13"
 
-# Single root-level pytest config so the whole workspace's tests collect and
-# run in one invocation (`uv run pytest` from repo root). Without
-# --import-mode=importlib, pytest's default "prepend" import mode collides on
-# same-named test modules across the packages and services (e.g. test_settings.py
-# exists in packages/common, services/harness, and services/data-mcp) with
-# no __init__.py to disambiguate them, causing an "import file mismatch"
-# error at collection time.
-#
-# consider_namespace_packages handles the other half of that problem. No
-# service tests directory has an __init__.py, and every service directory
-# has a hyphen in its name. With this option pytest treats each tests
-# directory as a PEP 420 namespace package and walks past the hyphenated
-# directory, so same-named test modules in different services resolve to
-# distinct dotted names ("services.data-mcp.tests.test_server" vs.
-# "services.presentation-mcp.tests.test_server"), and relative imports such
-# as `from ..support.engine_identity import ...` resolve within their own tree.
+# The only pytest table in the workspace, so that every run uses the root conftest.py.
+# importlib mode and namespace packages let services have test modules of the same name.
 [tool.pytest.ini_options]
 testpaths = [
     "tests",
@@ -515,13 +473,10 @@ python_files = ["test_*.py"]
 addopts = "--import-mode=importlib"
 consider_namespace_packages = true
 asyncio_mode = "auto"
-# Each async fixture runs in the event loop of its own scope. pytest-asyncio
-# warns while this is unset, ahead of a default of "function".
+# pytest-asyncio warns while this is unset.
 asyncio_default_fixture_loop_scope = "fixture-scope"
-# A test still running after faulthandler_timeout seconds dumps every thread's
-# stack and ends the run. The slowest test takes about 3 seconds. pytest
-# disarms the timer for the rest of a test once it has failed, so a hang in a
-# failed test's teardown runs on to CI's timeout-minutes instead.
+# Ends a run whose test hangs, with every thread's stack. pytest disarms it once a test has
+# failed, so CI's timeout-minutes ends a hang in that test's teardown.
 faulthandler_timeout = 120
 faulthandler_exit_on_timeout = true
 markers = [

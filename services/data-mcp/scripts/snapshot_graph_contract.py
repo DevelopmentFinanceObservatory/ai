@@ -1,4 +1,4 @@
-"""Extract the Graph v2 routes and their dependencies from a served OpenAPI document."""
+"""Extract the Graph v2 routes and the components they reference from a served OpenAPI document."""
 
 from __future__ import annotations
 
@@ -24,7 +24,6 @@ def _references(document: object) -> Iterator[str]:
 
 
 def snapshot(document: dict[str, Any]) -> dict[str, Any]:
-    """Retain the Graph paths and only the component definitions they reference."""
     paths = {
         path: operation for path, operation in document["paths"].items() if path.startswith(_PREFIX)
     }

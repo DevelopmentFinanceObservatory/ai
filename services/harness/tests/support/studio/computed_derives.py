@@ -1,15 +1,8 @@
-"""dfo-apis' derived datasets for the harness tests that run a calculation end to end.
+"""dfo-apis' derived datasets for tests that run a calculation end to end, computed by the engine
+dfo-apis' runner runs.
 
-`computed_derives` puts the `/v2` routes analysis-mcp's verbs call (`analysis_mcp.derive`) in
-front of a test's `StoredVersions`: the definition of each stored dataset, the derive, the
-version request that builds it, the version and its rows. A derive is computed when its
-version is first requested, by the engine dfo-apis' own runner runs
-(`dfo_analysis_engine.run.evaluate`) over the rows of the versions it reads.
-
-The engine takes op-specs, and the posted steps are those op-specs compiled
-(`compile_derive`), so the fake keeps the op-specs each body was compiled from and refuses a
-body it has not seen. That the steps say what the op-spec says is held by analysis-mcp's
-own tests, over dfo-apis' recorded answers (`testkit.derives`).
+The engine takes op-specs, so the fake keeps those each posted body was compiled from and refuses a
+body it has not seen. analysis-mcp's tests check that the steps say what the op-spec says.
 """
 
 from __future__ import annotations
@@ -59,7 +52,6 @@ from .stored_versions import StoredVersions, stored_versions
 APIS = "http://apis.fake"
 _STORAGE = "https://storage.test/working"
 _DATASETS = "/v2/datasets"
-# What `ComputedDerives.builds` holds for a calculation of several verbs.
 CALCULATION = "calculate"
 _SLOTS = ("frame_ref", "right_frame_ref", "denominator_frame_ref")
 
@@ -68,11 +60,13 @@ type _Compiled = tuple[Sequence[VerbStep], Mapping[Pair, SourceFrame]]
 
 @dataclass
 class ComputedDerives:
-    """The derived datasets of one test. `builds` holds the verb of each version request that
-    computed one, in order, and `CALCULATION` for a calculation of several. `requested` holds
-    the dataset each version request names, in order, one whose caller went away included.
-    While `held` is clear a build waits for it, and `building` is set once one waits. `by_pair` is whether a calculation that pairs two sides counts its
-    latest year over the years both report, and over every series of both otherwise."""
+    """The derived datasets of one test.
+
+    `builds` has the verb of each version request that computed one, and `requested` the dataset of
+    each version request, including one whose caller went away. While `held` is clear a build waits,
+    and `building` is set once one waits. With `by_pair`, a calculation pairing two sides counts its
+    latest year over the years both report.
+    """
 
     stored: StoredVersions
     builds: list[str] = field(default_factory=list)
@@ -80,10 +74,7 @@ class ComputedDerives:
     held: asyncio.Event = field(default_factory=asyncio.Event)
     building: asyncio.Event = field(default_factory=asyncio.Event)
     by_pair: bool = True
-    # The window a dataset's definition states, where the years its version holds do not
-    # say it.
     windows: dict[str, Mapping[str, Any]] = field(default_factory=dict)
-    # What each computed version says it holds, left out where a test sets none.
     sentence: str | None = None
     _read_as: dict[Pair, Frame] = field(default_factory=dict)
     _compiled: dict[str, _Compiled] = field(default_factory=dict)
@@ -93,7 +84,6 @@ class ComputedDerives:
 
     @property
     def definitions(self) -> list[Mapping[str, Any]]:
-        """The definition of each derived dataset posted, once each."""
         return list(self._bodies.values())
 
     @property
@@ -125,7 +115,6 @@ class ComputedDerives:
     def _read(
         self, request: httpx2.Request, spec_id: str, facts: Mapping[str, Any]
     ) -> httpx2.Response | None:
-        """The answer to a read of the dataset `spec_id` or of its version `facts` states."""
         path, at = request.url.path, f"{_DATASETS}/{spec_id}"
         if path == f"{at}/versions/{facts['id']}":
             frame = self._frame(spec_id, facts["id"])
@@ -146,8 +135,9 @@ class ComputedDerives:
         return httpx2.Response(404) if data is None else httpx2.Response(200, content=data)
 
     def hold(self, ref: FrameRef, frame: Frame) -> None:
-        """Serve `frame` as the stored version `ref`, whose columns of types and kinds dfo-apis
-        reads for a calculation and leaves out of the version's file."""
+        """Serve `frame` as the stored version `ref`. dfo-apis reads its type and kind columns for a
+        calculation and leaves them out of the version's file.
+        """
         self._read_as[ref.spec_id, ref.content_version] = frame
         kept = tuple(
             column for column in frame.columns if not column.endswith(("_type", *KIND_COLUMNS))
@@ -156,11 +146,9 @@ class ComputedDerives:
         self.stored.facts[ref.spec_id] = self._put(ref.spec_id, ref.content_version, canonical)
 
     def rows(self, ref: FrameRef) -> list[dict[str, Any]]:
-        """The rows of a computed version."""
         return self._frame(ref.spec_id, ref.content_version).table.to_pylist()
 
     def _put(self, spec_id: str, version_id: str, frame: Frame, **facts: Any) -> dict[str, Any]:
-        """The facts of the version holding `frame`, whose file is stored."""
         data = frame_to_parquet_bytes(frame)
         self.stored.files[f"{_STORAGE}/{spec_id}/{version_id}.parquet"] = data
         rows = versions.ROWS_ROUTE.format(id=spec_id, cv=version_id)
@@ -187,8 +175,8 @@ class ComputedDerives:
 
     def _described(self, spec_id: str, version_id: str, *, verb: Verb) -> Frame:
         """The version's rows with the columns dfo-apis adds for a calculation, whatever the
-        caller's own read asked for: the kinds of each party, and for a ranking the types of
-        its places."""
+        caller's read asked for: each party's kinds, and for a ranking its places' types.
+        """
         frame = self._read_as.get((spec_id, version_id))
         if frame is None:
             frame = self._frame(spec_id, version_id)
@@ -235,8 +223,9 @@ class ComputedDerives:
     def _evaluated(
         self, steps: Sequence[VerbStep], frames: Mapping[Pair, SourceFrame]
     ) -> Evaluation:
-        """The last of `steps` run over the others and the frames they read, every relative
-        year counted from one latest year."""
+        """The last of `steps` run over the others, every relative year counted from one latest
+        year.
+        """
         roots: dict[int, RootFrame] = {}
         index_of: dict[Pair, int] = {}
         verb = steps[-1].op_spec.verb
@@ -282,9 +271,9 @@ class ComputedDerives:
         steps: Sequence[VerbStep],
         frames: Mapping[Pair, SourceFrame],
     ) -> Evaluation:
-        """`evaluation` with the columns dfo-apis keeps on a rank's and a growth's rows whether
-        or not the call names them: each role that has one member in its input, bound by the
-        definition or left by a filter."""
+        """`evaluation` with the columns dfo-apis keeps on a rank's and a growth's rows whether or
+        not the call names them: each role with one member in its input.
+        """
         op_spec = steps[-1].op_spec
         if len(steps) > 1 or op_spec.verb not in (Verb.RANK, Verb.GROWTH):
             return evaluation
@@ -312,14 +301,12 @@ class ComputedDerives:
         *,
         paired: bool,
     ) -> list[dict[str, Any]]:
-        """The series the latest year is counted over."""
         if paired and self.by_pair:
             return anchor_populations(
                 tree,
                 [{"dataset": {"spec_id": root.ref.spec_id}} for root in roots.values()],
                 root_columns=[root.frame.columns for root in roots.values()],
             )
-        # A filter's columns are each a step, and the step of the year is the last.
         kept = {
             predicate["column"]: predicate["values"]
             for parameters in (() if paired else rolling)
@@ -371,8 +358,6 @@ def _facts_reply(facts: Mapping[str, Any]) -> httpx2.Response:
 
 
 def _unmatched(step: Mapping[str, Any], evaluation: Evaluation) -> list[dict[str, Any]]:
-    """The keys each side of the two-sided `step` holds and the other does not: their names
-    where one column tells them apart, else how many rows they are."""
     if "of" not in step:
         return []
     shape = evaluation.shape
@@ -397,7 +382,6 @@ def _unmatched(step: Mapping[str, Any], evaluation: Evaluation) -> list[dict[str
 
 
 def _dropped_keys(evaluation: Evaluation, side: Sequence[str]) -> dict[str, Any]:
-    """What a warning states of the keys of `side` with no match."""
     dropped = [
         each
         for each in evaluation.exclusions
@@ -415,7 +399,6 @@ def _key(body: Mapping[str, Any]) -> str:
 
 
 def _dataset(status: int, spec_id: str, derive: Derive) -> httpx2.Response:
-    """The derived dataset `derive` makes, as routes 5 and 6 serve it."""
     lines = derive.lines
     stated = as_input(
         *lines.keys,
@@ -436,7 +419,6 @@ def _dataset(status: int, spec_id: str, derive: Derive) -> httpx2.Response:
 
 
 def _window(frame: Frame) -> dict[str, Any]:
-    """The one year `frame` holds, else every year."""
     years = set(frame.table.column("time_period").to_pylist())
     if len(years) > 1:
         return {"kind": "all"}
@@ -445,7 +427,6 @@ def _window(frame: Frame) -> dict[str, Any]:
 
 
 def _definition(frame: Frame, *, window: Mapping[str, Any]) -> dict[str, Any]:
-    """The definition of a dataset holding `frame`: every member of each role by name."""
     roles, _ = parse.observed_shape(frame)
     return identity_v2.made(
         roles={
@@ -459,8 +440,6 @@ def _definition(frame: Frame, *, window: Mapping[str, Any]) -> dict[str, Any]:
 def computed_derives(
     monkeypatch: pytest.MonkeyPatch,
 ) -> Iterator[ComputedDerives]:
-    """dfo-apis for analysis-mcp's verbs and for the reads of a card's frame, over the
-    versions its `stored` holds."""
     derives = ComputedDerives(stored=stored_versions(monkeypatch))
     derives.held.set()
     compiled: Callable[..., Derive | DeriveRefusal] = derive_run.compile_derive

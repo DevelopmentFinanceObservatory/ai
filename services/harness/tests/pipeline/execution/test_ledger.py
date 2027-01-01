@@ -1,9 +1,4 @@
-"""The run ledger's rules: admission by idempotency key and submission digest,
-the status machine, the sealed manifest's check against the authorisation, and
-the completion gate (a run completes only once each derived result is
-published). Run against `InMemoryRunLedger`; the studio-backed ledger shares
-`admit_against` and `advance` and is covered in `tests/turn/test_ledger.py`.
-"""
+"""The run ledger's rules, run against `InMemoryRunLedger`."""
 
 from __future__ import annotations
 
@@ -85,10 +80,8 @@ INPUTS = (
     ManifestEntry(spec_id=GDP, content_version="cv_" + "1" * 32),
 )
 
-# A retryable publication fault that names a wait.
 TIMEOUT = Hold("timeout", "the publisher timed out", retry_after_s=5.0)
 
-# What the admitted runs execute, stored beside each.
 SUBMISSION = {"workflow": WORKFLOW}
 
 
@@ -140,7 +133,6 @@ def ledger(clock: _Clock) -> InMemoryRunLedger:
 
 
 async def _run_to(ledger: InMemoryRunLedger, status: RunStatus) -> RunRecord:
-    """A run admitted and advanced to `status` along the ordinary path."""
     steps: dict[RunStatus, tuple[RunChange, ...]] = {
         RunStatus.ADMITTED: (),
         RunStatus.RUNNING: (Start(),),
@@ -160,9 +152,6 @@ async def _run_to(ledger: InMemoryRunLedger, status: RunStatus) -> RunRecord:
         run = await ledger.record(run.run_id, change)
     assert run.status is status
     return run
-
-
-# --- admission -----------------------------------------------------------------
 
 
 async def test_the_same_key_and_digest_returns_the_recorded_run_as_it_stands(ledger) -> None:
@@ -279,7 +268,6 @@ def test_a_plan_approval_round_trips_through_a_run_record() -> None:
     assert RunRecord.model_validate(run.model_dump(mode="json")) == run
 
 
-# A run record as the ledger stores one admitted under a request authorisation.
 _STORED_REQUEST_RUN = {
     "run_id": "run_15e10ab66c594efb9b4decc70c05b4ec",
     "idempotency_key": "rk_1",
@@ -312,9 +300,6 @@ def test_a_stored_run_admitted_under_a_request_authorisation_loads() -> None:
         "change": ParameterOrigin.MODEL_STATED,
     }
     assert run.model_dump(mode="json")["authorisation"] == _STORED_REQUEST_RUN["authorisation"]
-
-
-# --- the status machine -----------------------------------------------------------
 
 
 async def test_a_run_completes_once_its_derived_result_is_published(ledger) -> None:
@@ -454,9 +439,6 @@ async def test_starting_after_the_authorisation_expires_is_refused(ledger, clock
         await ledger.record(run.run_id, Start())
 
 
-# --- the sealed manifest ------------------------------------------------------------
-
-
 async def test_a_manifest_is_sealed_sorted_and_resealing_it_is_a_no_op(ledger) -> None:
     run = await _run_to(ledger, RunStatus.RUNNING)
 
@@ -526,9 +508,7 @@ async def test_sealing_after_the_authorisation_expires_is_refused(ledger, clock)
 async def test_a_run_carried_on_after_its_seal_reseals_the_versions_its_sources_hold_now(
     ledger,
 ) -> None:
-    """Under the `latest` policy a computation run again may read newer
-    versions of the authorised sources; nothing was published under the
-    earlier seal, so the new one replaces it, with its retrievals."""
+    """Nothing was published under the earlier seal, so the new one replaces it."""
     run = await _run_to(ledger, RunStatus.RUNNING)
     await ledger.record(run.run_id, Seal(INPUTS, retrievals=({"read": "first"},)))
     moved = (INPUTS[0], ManifestEntry(spec_id=GDP, content_version="cv_" + "6" * 32))
@@ -542,8 +522,6 @@ async def test_a_run_carried_on_after_its_seal_reseals_the_versions_its_sources_
     ]
     assert await ledger.retrievals(run.run_id) == [{"read": "again"}]
 
-
-# --- resuming -------------------------------------------------------------------
 
 UNFINISHED = [
     (RunStatus.ADMITTED, "computation_abandoned"),
@@ -599,9 +577,7 @@ _SUMMED = SummedRead(spec_id="spec_" + "1" * 32, content_version="cv_" + "5" * 3
 
 @pytest.mark.parametrize("held", [False, True], ids=["first-outcome", "outcome-held"])
 async def test_a_failed_run_keeps_the_summed_reads_of_the_outcome_it_keeps(ledger, held) -> None:
-    """A run that comes to no outcome before it fails stores the stopped
-    computation's outcome and summed reads. A run that already holds an outcome
-    keeps that outcome and the reads recorded with it."""
+    """The run comes to no outcome before it fails, so the stopped computation's is stored."""
     run = await _run_to(ledger, RunStatus.RUNNING)
     first = ({"kind": "accepted"}, {"totals": (_SUMMED,)})
     if held:
@@ -628,9 +604,6 @@ def test_a_stored_record_from_another_release_loads_with_its_unknown_keys_ignore
     raw["authorisation"]["source_policy"]["added_later"] = 3
 
     assert stored_run(raw) == run
-
-
-# --- the completion gate -------------------------------------------------------------
 
 
 @pytest.mark.parametrize(

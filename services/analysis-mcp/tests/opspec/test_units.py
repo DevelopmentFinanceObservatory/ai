@@ -1,5 +1,3 @@
-"""Labels and series coordinates of a converted unit that states the prices which deflated it."""
-
 from __future__ import annotations
 
 import pytest
@@ -27,8 +25,7 @@ def _naira(*, deflation_basis: DeflationBasis | None) -> UnitRequest:
 def test_a_converted_unit_label_names_the_prices_that_deflated_it(
     deflation_basis: DeflationBasis | None, label: str
 ) -> None:
-    """A DAC2a amount (donor prices) and an IDS amount (recipient prices) in
-    constant 2024 naira read differently."""
+    """The same amount in constant 2024 naira differs by donor or recipient prices."""
     assert converted_unit_label(_naira(deflation_basis=deflation_basis)) == label
 
 
@@ -51,5 +48,4 @@ def test_the_converted_side_of_a_composed_unit_names_its_basis() -> None:
     ],
 )
 def test_a_series_coordinate_names_a_converted_units_basis(unit: UnitRequest, text: str) -> None:
-    """The spelling dfo-apis' assembler groups a converted unit under."""
     assert coordinate_text(unit) == text

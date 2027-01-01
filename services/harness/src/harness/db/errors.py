@@ -1,24 +1,13 @@
-"""What a database error says once it leaves the database layer.
+"""Takes the text out of database errors before they leave the database layer.
 
-PostgreSQL quotes the row a statement failed on, asyncpg the argument it could not
-encode, and SQLAlchemy the statement, so the text of a database error can hold a person's
-words. `withhold_text` takes that text out of the exception itself, so no log, span,
-stored record or answer that renders it later needs a rule of its own. It keeps the
-classes, the SQLSTATE and the schema, table, column and constraint names, `orig`, the
-chain and the stack.
+PostgreSQL quotes the row a statement failed on, asyncpg the argument it could not encode, and
+SQLAlchemy the statement, so the text can have a person's words. The engines do it on SQLAlchemy's
+`handle_error` event, which does not see direct asyncpg use, so that goes through
+`driver_connection`.
 
-It runs at the two ways out of the layer:
-
-- every engine `harness.db.engine` builds calls it from SQLAlchemy's `handle_error`
-  event, before the error is raised;
-- `driver_connection` calls it on what leaves a block that uses asyncpg directly, which
-  that event does not see. A block that catches a driver's error itself passes it to
-  `own_refusal` or prints it by `common.service.failure.describe_failure`.
-
-An error raised while a connection is dialled keeps its text, which names a host, role,
-database or instance and holds no row. The Cloud SQL Connector's also holds the request it
-sent, access token included, which `harness.db.engine` keeps out of its `repr`. Its
-`args` still hold it, so nothing may print them.
+An error raised while a connection is dialled keeps its text, which names a host, role or database
+and no row. The `args` of the Cloud SQL Connector's error have the request with its access token, so
+nothing may print them.
 """
 
 from __future__ import annotations
@@ -35,7 +24,6 @@ from sqlalchemy.exc import StatementError
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 _PACKAGES = ("asyncpg", "sqlalchemy")
-# The attributes of a database error that hold no text of a row or a statement.
 _KEPT = frozenset(
     {
         *("sqlstate", "pgcode", "severity", "severity_en"),
@@ -44,8 +32,8 @@ _KEPT = frozenset(
         *("orig", "code", "connection_invalidated", "hide_parameters", "ismulti"),
     }
 )
-# What `DFA02` says, whose own message names conversations by their public ids, which open
-# a guest's conversation.
+# Replaces the message of `DFA02`, which names conversations by their public ids, and those open a
+# guest's conversation.
 _UNCLEARED_SESSIONS = (
     "ledger session(s) in ADK's `sessions` are neither imported nor kept as of their last ADK "
     "write. deploy/README.md's DFA02 entry gives the query that lists them and the step for each."
@@ -54,8 +42,10 @@ _UNCLEARED_SESSIONS = (
 
 @asynccontextmanager
 async def driver_connection(connection: AsyncConnection) -> AsyncGenerator[Any]:
-    """The asyncpg connection under `connection`. A database error that leaves the block
-    has its text withheld."""
+    """The asyncpg connection under `connection`. A database error that leaves the block has its
+    text withheld. A block that catches a driver's error itself passes it to `own_refusal` or
+    prints it by `describe_failure`.
+    """
     driver = (await connection.get_raw_connection()).driver_connection
     assert driver is not None
     try:
@@ -66,15 +56,19 @@ async def driver_connection(connection: AsyncConnection) -> AsyncGenerator[Any]:
 
 
 def withhold_on_error(context: ExceptionContext) -> None:
-    """The `handle_error` listener of the harness's engines. `sqlalchemy_exception` is
-    `None` for an exception SQLAlchemy raises as it is, such as a timeout."""
+    """The `handle_error` listener. `sqlalchemy_exception` is `None` for an exception SQLAlchemy
+    raises as it is, such as a timeout.
+    """
     withhold_text(context.sqlalchemy_exception or context.original_exception)
 
 
 def own_refusal(exc: BaseException) -> tuple[str, str] | None:
-    """The SQLSTATE and message of a refusal the harness's own SQL raises, `None` for any
-    other error. PostgreSQL raises no SQLSTATE beginning `DFA`, and each `RAISE` that does
-    writes fixed text, counts and object names, `DFA02` apart (`withhold_text`)."""
+    """The SQLSTATE and message of a refusal the harness's SQL raises, `None` for any other error.
+
+    PostgreSQL raises no SQLSTATE beginning `DFA`. Each `RAISE` that does must write only fixed
+    text, counts and object names. `DFA02` is the exception, and `withhold_text` replaces its
+    message.
+    """
     if not (sqlstate := _own_sqlstate(exc)):
         return None
     withhold_text(exc)
@@ -82,19 +76,19 @@ def own_refusal(exc: BaseException) -> tuple[str, str] | None:
 
 
 def _own_sqlstate(exc: BaseException) -> str:
-    """The SQLSTATE of a refusal the harness's own SQL raised, else an empty string."""
     sqlstate = getattr(exc, "sqlstate", None) or ""
     own = isinstance(exc, asyncpg.PostgresError) and sqlstate.startswith("DFA")
     return sqlstate if own else ""
 
 
 def withhold_text(exc: BaseException) -> None:
-    """Take the text out of each database error in `exc`'s chain, and out of each
-    exception one was raised from, such as the encoder's. An exception raised from a
-    database error, or while one was handled, keeps its own. The text is replaced in
-    `args`, so an exception whose `str` reads something else, such as an `OSError` or
-    pydantic's `ValidationError`, keeps it. asyncpg raises no error that quotes a value
-    from either."""
+    """Take the text out of each database error in `exc`'s chain, and out of each exception one was
+    raised from, such as the encoder's.
+
+    An exception raised from a database error, or while one was handled, keeps its text. Only `args`
+    is replaced, so an exception whose `str` reads something else, such as `OSError` or pydantic's
+    `ValidationError`, keeps its text. asyncpg raises no error that quotes a value from either.
+    """
     seen: set[int] = set()
     waiting = [(exc, False)]
     while waiting:
@@ -103,7 +97,6 @@ def withhold_text(exc: BaseException) -> None:
             continue
         seen.add(id(one))
         withheld = under_one or _from_the_database(one)
-        # The driver's error before the error that wraps it, whose text names the same.
         behind = [one.__cause__, getattr(one, "orig", None) if withheld else None]
         waiting += [(each, withheld) for each in behind if isinstance(each, BaseException)]
         if one.__context__ is not None and one.__context__ is not one.__cause__:

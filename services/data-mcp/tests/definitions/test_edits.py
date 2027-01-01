@@ -1,5 +1,3 @@
-"""Tests for definition checks and edits: the definitions a Search envelope carries, the check a caller's definition passes, and an identity over other years."""
-
 from __future__ import annotations
 
 import copy
@@ -33,7 +31,6 @@ _FIXTURES = Path(__file__).parent.parent / "fixtures"
 
 
 def _spec(fixture: str) -> dict[str, Any]:
-    """The definite Spec block of a recorded Search API answer; its identity hashes to its spec_id."""
     return json.loads((_FIXTURES / fixture).read_text())["parts"][0]["spec"]
 
 
@@ -79,7 +76,6 @@ def test_a_caller_definition_that_does_not_hash_to_its_spec_id_is_refused() -> N
 
 
 def _hashed(identity: dict[str, Any]) -> dict[str, Any]:
-    """A `{schema_version, spec_id, identity}` sidecar carrying `identity`."""
     return {
         "schema_version": 1,
         "spec_id": spec_id_for(canonicalize(identity)),
@@ -106,7 +102,6 @@ def test_a_caller_identity_at_the_registry_cap_is_taken() -> None:
 
 
 def test_a_caller_identity_with_no_canonical_form_is_refused() -> None:
-    """RFC 8785 has no form for an integer past 2**53, so no spec_id can be computed."""
     definition = {
         "schema_version": 1,
         "spec_id": "spec_" + "0" * 32,
@@ -123,8 +118,8 @@ def test_a_windowed_identity_hashes_as_the_scope_surgery_would() -> None:
 
     spec_id, identity = windowed_identity(spec["definition"]["identity"], window)
 
-    # The apis service's `apply_scope_surgery` replaces `requested_window` whole and
-    # hashes the result, so this is the spec_id `get_data`'s scope mints.
+    # The `spec_id` `get_data`'s scope mints, since apis replaces `requested_window` whole and
+    # hashes the result.
     expected = {**spec["definition"]["identity"], "requested_window": window}
     assert identity == expected
     assert spec_id == spec_id_for(canonicalize(expected))
@@ -139,12 +134,8 @@ def test_a_windowed_identity_hashes_as_the_scope_surgery_would() -> None:
 def test_a_windowed_identity_is_the_one_dfo_apis_mints_for_the_scoped_seed(
     answer: dict[str, Any],
 ) -> None:
-    """Recorded from the dev apis: `get_data(seed, scope={"window": 2024})`.
-
-    The Kenya mint answered its definition. The every-donor mint refused
-    `entities_unbound` after apis registered the scoped definition, so
-    only its spec_id is recorded: the dev registry answers 422 for that id,
-    and 404 for one it never registered.
+    """Recorded from the dev apis. The every-donor mint refused `entities_unbound`, so only its
+    `spec_id` is recorded.
     """
     window = json.loads((_FIXTURES / "definitions" / "scoped_mint_2024.json").read_text())["window"]
 
@@ -173,15 +164,8 @@ def test_a_windowed_identity_is_the_one_dfo_apis_mints_for_the_scoped_seed(
 def test_an_identity_over_a_range_with_no_end_year_is_the_one_dfo_apis_serves(
     fixture: str, start_year: int, minted: str
 ) -> None:
-    """A range stating `start_year` alone hashes as apis hashes `scope.window` without `end_year`.
-
-    Each `minted` id is what the apis repository at b1bb24896 (dfo-spec-kit adbebda, the
-    commit this repository pins) computes for the fixture's identity under
-    `Scope(window=WindowRange(start_year=start_year))`, by the steps of
-    `datasets_api.kinds.spec_id._served_identity`: `apply_scope_surgery`,
-    whose `window_to_identity` writes no `end_year` key, then
-    `code_index.members.canonical_identity` over the packaged code index,
-    then `spec_registry.recompute_identity(...).spec_id`.
+    """Each `minted` id was computed by the apis repository for the fixture's identity. Its
+    `window_to_identity` writes no `end_year` key.
     """
     seed = _spec(fixture)["definition"]["identity"]
     window = {"kind": "range", "start_year": start_year}

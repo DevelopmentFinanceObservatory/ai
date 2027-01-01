@@ -57,7 +57,6 @@ def _declarations() -> dict[str, dict[str, Any]]:
 
 
 def diff(left: Any, right: Any, path: str = "") -> list[tuple[str, Any, Any]]:
-    """Field-level differences between two JSON values, the recorded on the left."""
     if isinstance(left, dict) and isinstance(right, dict):
         found = []
         for key in sorted(set(left) | set(right), key=str):
@@ -74,7 +73,7 @@ def diff(left: Any, right: Any, path: str = "") -> list[tuple[str, Any, Any]]:
 
 
 def _check(path: Path, produced: Any) -> None:
-    """Hold `produced` against `path`, or write it there on a write run."""
+    """Compares `produced` with `path`, or writes it there on a write run."""
     stored = json.loads(path.read_text()) if path.exists() else None
     if _WRITING and stored != produced:
         path.write_text(json.dumps(produced, indent=2, ensure_ascii=False) + "\n")
@@ -107,8 +106,7 @@ def test_every_recorded_request_sends_the_recorded_declarations(scenario: str) -
 
 
 def test_the_recorded_plan_hand_back_holds_plan_dones_refusal_step() -> None:
-    """The `plan` scenario's hand-back, which its replay reads back, words the
-    refused plan's next step as `plan_done` words it now."""
+    """The replay reads the recorded hand-back, so its words must be the ones `plan_done` gives."""
     hand_back = hand_back_of("plan")
 
     assert hand_back is not None

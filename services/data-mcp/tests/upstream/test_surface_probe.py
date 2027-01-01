@@ -1,5 +1,3 @@
-"""How `UpstreamClient` tells an unmounted Graph surface from a `not_found` for one node."""
-
 import asyncio
 import time
 from collections.abc import Awaitable, Callable, Mapping
@@ -19,12 +17,10 @@ from ..support.upstream_client import _client, _counting_handler, _recording_sle
 
 pytestmark = pytest.mark.usefixtures("native_readers")
 
-# The path the client probes for the public Graph prefix.
 _PROBE = "/v2"
 _ABSENT = off_contract(httpx2.Response(404, content=b"{}"), reason="no route serves the path")
 _UNKNOWN_NODE = problem_response("not_found", trace_id="trace-1")
 _MOUNTED = httpx2.Response(200, json=service_document())
-# An answer that settles nothing about the surface.
 _UNAUTHENTICATED = off_contract(
     httpx2.Response(401, content=b"{}"), reason="Cloud Run refuses the call before dfo-apis"
 )
@@ -39,8 +35,6 @@ async def _read(client: UpstreamClient, *, deadline: CallDeadline | None = None)
 def _answering(
     probe: httpx2.Response,
 ) -> tuple[list[httpx2.Request], Callable[[httpx2.Request], httpx2.Response]]:
-    """The probes made so far, and a handler answering each with `probe` and every other
-    read with `not_found`."""
     probes: list[httpx2.Request] = []
 
     def handler(request: httpx2.Request) -> httpx2.Response:
@@ -55,8 +49,6 @@ def _answering(
 def _yielding(
     probe: httpx2.Response, *, wait: Callable[[], Awaitable[None]]
 ) -> tuple[list[httpx2.Request], Callable[[httpx2.Request], Awaitable[httpx2.Response]]]:
-    """`_answering`, with `wait` awaited inside each probe, and the event loop given up
-    before each reply so that several calls are in flight at once."""
     probes, answer = _answering(probe)
 
     async def handler(request: httpx2.Request) -> httpx2.Response:
@@ -84,8 +76,6 @@ async def test_the_probe_fires_once_and_its_verdict_is_kept(mounted: bool) -> No
 
 
 async def test_concurrent_first_refusals_fire_one_probe() -> None:
-    """The handler yields to the event loop, so several calls reach the unprobed check
-    before any of them records a verdict."""
     probes, handler = _yielding(_ABSENT, wait=lambda: asyncio.sleep(0))
 
     async with _client(handler) as client:
@@ -96,8 +86,7 @@ async def test_concurrent_first_refusals_fire_one_probe() -> None:
 
 
 async def test_concurrent_inconclusive_probes_share_one_round_trip() -> None:
-    """Callers waiting on an inconclusive probe (401) share it instead of each firing
-    their own. A later call, arriving once they have settled, probes again."""
+    """Keeping "surface present" off a 401 would disable the diagnosis for the client's lifetime."""
     probes, handler = _yielding(_UNAUTHENTICATED, wait=lambda: asyncio.sleep(0))
 
     async with _client(handler) as client:
@@ -113,8 +102,6 @@ async def test_concurrent_inconclusive_probes_share_one_round_trip() -> None:
 
 
 async def test_an_inconclusive_probe_leaves_the_verdict_open() -> None:
-    """Keeping "surface present" off a 401 would disable the diagnosis for the client's
-    whole lifetime, so the next call probes again."""
     answers = iter([_UNAUTHENTICATED, _ABSENT])
 
     def handler(request: httpx2.Request) -> httpx2.Response:
@@ -167,8 +154,7 @@ async def test_a_failing_probe_leaves_the_original_refusal_intact() -> None:
 
 
 async def test_the_probe_carries_the_calls_auth_headers() -> None:
-    """An unauthenticated probe would answer 401 rather than 404 once a credential is in
-    place, and read as "the surface is fine"."""
+    """An unauthenticated probe would answer 401 and read as a surface that is served."""
     probes, handler = _answering(_ABSENT)
 
     async def auth() -> Mapping[str, str]:
@@ -182,8 +168,7 @@ async def test_the_probe_carries_the_calls_auth_headers() -> None:
 
 
 async def test_a_verdict_on_one_surface_does_not_settle_another() -> None:
-    """The internal reads probe the public node route, which can be served while a caller
-    of the public prefix is told its surface is absent."""
+    """The public node route can be served while the public prefix is not."""
     probed: list[str] = []
 
     def handler(request: httpx2.Request) -> httpx2.Response:
@@ -207,7 +192,6 @@ async def test_a_verdict_on_one_surface_does_not_settle_another() -> None:
 
 
 async def test_a_dataset_not_found_is_never_probed() -> None:
-    """Every deployment mounts the dataset routes, so a `not_found` there is genuine."""
     path = "/v2/datasets/spec_" + "1" * 32
     calls, handler = _counting_handler(problem_response("not_found"))
 
@@ -267,7 +251,6 @@ async def test_a_probe_that_outlives_the_deadline_leaves_the_refusal_intact() ->
 
 
 async def test_waiting_on_another_callers_probe_ends_with_the_deadline() -> None:
-    """A call queued behind a slow probe gives up at its own deadline, not the probe's end."""
     probing, release = asyncio.Event(), asyncio.Event()
 
     async def held() -> None:
@@ -281,7 +264,6 @@ async def test_waiting_on_another_callers_probe_ends_with_the_deadline() -> None
         await probing.wait()
         with pytest.raises(UpstreamError) as raised:
             await _read(client, deadline=CallDeadline.after(0.1))
-        # The first caller's probe is still running when the second gives up.
         assert not unbounded.done()
         release.set()
         with pytest.raises(UpstreamSurfaceUnavailable):

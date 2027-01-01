@@ -1,10 +1,4 @@
-"""Studio's planner node over the served planner (`harness.agents.host.adapter`).
-
-Each test runs the graph's `plan_start` and `planner` nodes on a recorded task of
-the planner-entry eval (`evals/src/evals/planner_entry`): the orchestrator's searches replay
-from the recording, the model is scripted, and the planner's tools and translation
-answer from the recording. No network.
-"""
+"""Each test replays a recorded task of the planner-entry eval, with the model scripted. No network."""
 
 from __future__ import annotations
 
@@ -157,7 +151,6 @@ from ...support.agents.stated_drop_answers import stated_drop_answer, stated_dro
 
 FIXTURES = Path(__file__).resolve().parents[2] / "fixtures"
 
-# The ranking of the top five, as a redraft keeping the card pick of "5" states it.
 MALAWI_TOP_FIVE = {
     "steps": [
         MALAWI_PROGRAM["steps"][0],
@@ -179,7 +172,6 @@ async def test_a_first_draft_lands_a_new_plan_card_from_the_minimal_planner() ->
     assert plan.status is PlanStatus.PENDING_APPROVAL
     assert done.output["new_plan"] is True and done.output["summary"]
     assert Plan.model_validate_json(turn.state["plan"]) == plan
-    # The planner's instruction, sent in the one form every request takes.
     (request,) = turn.model.requests
     assert request.config.system_instruction == INSTRUCTION
 
@@ -202,7 +194,6 @@ async def test_the_brief_lists_each_skill_with_the_description_its_search_stated
 
 
 def _answer_codes(request: Any) -> list[str]:
-    """The problem codes of the `plan` answers `request` carries in its last message."""
     return [
         problem["code"]
         for part in request.contents[-1].parts or ()
@@ -215,17 +206,11 @@ def _answer_codes(request: Any) -> list[str]:
 async def test_the_brief_cuts_the_oldest_earlier_readings_and_a_pin_reads_them(
     entry: str,
 ) -> None:
-    """Past `MAX_READINGS`, the brief lists this turn's reading and the newest earlier
-    ones, counting the oldest as held back. The cut is the brief's alone: a pin of the
-    oldest reading, held back, lands, and a pin of a spec no reading names is refused.
-    On a resume, the asking entry lists the oldest reading, and the resume holds it
-    back once the asking entry has stored one more reading of the turn; a pin of it
-    still lands."""
+    """The cut is the brief's alone, so a pin of the oldest reading lands though it is held back."""
     turn = await _Turn.open(MALAWI)
     (this,) = turn.state[ORCHESTRATOR_SEARCHES_KEY]
     count = 25 if entry == "first-draft" else MAX_READINGS - 2
-    # The plan's own reading is the oldest earlier one, then readings naming no
-    # spec the plan reads.
+    # The plan's reading is the oldest earlier one. The others name no spec the plan reads.
     earlier = [this, *({**this, "spec_id": f"spec_{n:032x}"} for n in range(count))]
     turn.state[ORCHESTRATOR_PRIOR_LEDGER_KEY] = {"readings": earlier, "warnings": {}}
     turn.state[ORCHESTRATOR_SEARCHES_KEY] = [{**this, "spec_id": "spec_" + "c" * 32}]
@@ -243,8 +228,6 @@ async def test_the_brief_cuts_the_oldest_earlier_readings_and_a_pin_reads_them(
         paused = await turn.run()
         assert isinstance(paused, Pause)
         assert MALAWI_SPEC in turn.brief()
-        # One more reading of the turn, as the asking entry stores a pin it searched
-        # (`harness.agents.host.answers.store_searched_pin_readings`).
         turn.state[ORCHESTRATOR_SEARCHES_KEY].append({**this, "spec_id": "spec_" + "b" * 32})
         done = await turn.resume({}, _text_answer("Since 2015."))
 
@@ -271,8 +254,9 @@ _OTHER_SPEC, _NAMED_SPEC = "spec_" + "0" * 32, "spec_" + "1" * 32
 async def test_an_entry_keeps_the_series_it_plans_with(
     last: str, label: str, kept: tuple[str, ...]
 ) -> None:
-    """The turn's state names the series the orchestrator's brief names and every refused
-    program read, or, once a program or the sound part of one compiles, what that one read."""
+    """The series are those the orchestrator's brief names and every refused program read, or what a
+    program or the sound part of one that compiles read.
+    """
     turn = await _Turn.open(MALAWI)
     turn.state[ORCHESTRATOR_BRIEF_KEY] += f" The user chose this source ({_NAMED_SPEC})."
     unparsed: dict[str, Any] = {"steps": [{"id": "other", "op": "no_such_op"}]}
@@ -294,9 +278,7 @@ async def test_an_entry_keeps_the_series_it_plans_with(
 
 
 async def test_a_spec_the_orchestrators_brief_names_keeps_its_reading_past_the_cut() -> None:
-    """The orchestrator's brief names the spec the user chose, and the planner's brief
-    lists that spec's reading however old, so the model reads what it holds; the
-    reading after it in age is held back."""
+    """The model has to read what the spec the user chose contains, however old its reading."""
     turn = await _Turn.open(MALAWI)
     (this,) = turn.state[ORCHESTRATOR_SEARCHES_KEY]
     earlier = [this, *({**this, "spec_id": f"spec_{n:032x}"} for n in range(MAX_READINGS + 5))]
@@ -324,11 +306,9 @@ async def test_a_spec_the_orchestrators_brief_names_keeps_its_reading_past_the_c
 async def test_a_candidate_live_state_references_keeps_its_reading_past_the_cut(
     entry: str, lands: bool
 ) -> None:
-    """A spec only the oldest reading names, as a candidate, stays listed past
-    `MAX_READINGS` while live state references it: a pin of the plan being changed, on a redraft; a candidate the user picked answering an
-    earlier ask; and on a resume, after the asking entry stored one more reading of the
-    turn, the candidate the user picked or one the held ask offered. A read of a
-    candidate lowers once the user has picked it."""
+    """As a pin of the plan being changed, as the user's pick, or as an option of the ask the entry
+    waits on.
+    """
     turn = await _Turn.open(MALAWI)
     (this,) = turn.state[ORCHESTRATOR_SEARCHES_KEY]
     offered = {
@@ -340,8 +320,6 @@ async def test_a_candidate_live_state_references_keeps_its_reading_past_the_cut(
     picked = {"answers": {"q1": {"kind": "option", "spec_id": MALAWI_SPEC}}}
 
     def readings(earlier: int, *, this_turn: int = 0) -> None:
-        """The offered reading, then `earlier` newer earlier ones and `this_turn` of
-        this turn's, none naming the plan's spec."""
         found = [{**this, "spec_id": f"spec_{n:032x}"} for n in range(earlier + this_turn)]
         turn.state[ORCHESTRATOR_PRIOR_LEDGER_KEY] = {
             "readings": [offered, *found[:earlier]],
@@ -373,13 +351,10 @@ async def test_a_candidate_live_state_references_keeps_its_reading_past_the_cut(
         options = [{"label": "Aid to Malawi", "spec_id": MALAWI_SPEC}]
         ask = {"questions": [{"question": question, "options": options}]}
         await turn.script([[("ask_user", ask)], [("plan", MALAWI_PROGRAM)]])
-        # The asking entry lists every reading, the offered one the oldest of them.
         readings(MAX_READINGS - 2, this_turn=1)
         paused = await turn.run()
         assert isinstance(paused, Pause)
         assert MALAWI_SPEC in turn.brief()
-        # One more reading of the turn, as the asking entry stores a pin it searched
-        # (`harness.agents.host.answers.store_searched_pin_readings`).
         searched = {**this, "spec_id": "spec_" + "b" * 32}
         turn.state[ORCHESTRATOR_SEARCHES_KEY].append(searched)
         typed = _text_answer("The one on aid.")
@@ -418,9 +393,7 @@ async def test_an_ask_pauses_the_entry_once_and_its_answer_lands_the_plan() -> N
 
 
 async def test_a_second_ask_in_one_generation_is_refused_whatever_became_of_the_first() -> None:
-    """Studio's pause carries one question, so an `ask_user` call after another in its
-    response is refused, even where the first was refused and nothing pauses the
-    entry."""
+    """Studio's pause has room for one question."""
     later = {"questions": [{"question": "Should the ranking count loans?"}]}
     turn = await _Turn.open(MALAWI)
     await turn.script(
@@ -442,9 +415,9 @@ async def test_a_second_ask_in_one_generation_is_refused_whatever_became_of_the_
 
 
 async def test_a_turn_paused_on_the_earlier_planners_ask_resumes_on_the_minimal_one() -> None:
-    """A turn paused on the earlier planner's ask, as its store kept it
-    (`fixtures/old_planner_state/paused_on_ask.json`): its pending ask in the state
-    and the pause it showed. The user's answer resumes the minimal planner on it."""
+    """`fixtures/old_planner_state/paused_on_ask.json` is the turn as the earlier planner's store
+    kept it.
+    """
     stored = json.loads((FIXTURES / "old_planner_state" / "paused_on_ask.json").read_text())
     held = stored["state"][PENDING_ASK_STATE_KEY]
     paused = stored["pause"]
@@ -550,7 +523,6 @@ async def test_a_run_that_compiles_nothing_refuses_as_a_plan_not_ready(pending: 
     else:
         assert done.label == "refused"
         assert done.output["code"] == StopCode.PLAN_NOT_READY
-        # What the ask came to, so the orchestrator can say why.
         [said] = done.output["asks_planned"]
         assert (said["could_be_planned"], said["code"]) == (False, "unknown_spec")
 
@@ -578,7 +550,6 @@ async def test_a_pick_of_a_server_default_on_the_card_is_applied_with_no_model_c
     plan = Plan.model_validate_json(turn.state["plan"])
     (default,) = [d for d in plan.decisions if d.slot == "top_donors_n"]
     assert (default.chosen, default.resolved_by) == ("10", ResolvedBy.PLANNER_DEFAULT)
-    # The card lists the default as a row the user can switch.
     assert card_questions(plan)["top_donors_n"]
     assert switchable_decision(default)
 
@@ -626,11 +597,6 @@ async def test_a_pick_on_the_card_outlives_a_later_amendment(
     amended: tuple[str, str],
     fixed: tuple[str, Any],
 ) -> None:
-    """A pick the user made on the card is theirs on every later draft: an amendment
-    whose program states nothing of it keeps it, the server carrying it back onto the
-    step of the same id (`harness.agents.planner.carried.carried_picks`). The plan with the
-    pick keeps its program, edited by the switch, stored beside it
-    (`harness.agents.planner.draft.program.load_program`)."""
     turn = await _Turn.open(task)
     await turn.script([[("plan", program)], [("plan", redraft)]])
     drafted = await turn.run()
@@ -655,9 +621,7 @@ async def test_a_pick_on_the_card_outlives_a_later_amendment(
     assert getattr(cited, fixed[0]) == fixed[1]
 
 
-# The real-data plans whose lowering writes a decision the card can switch: the
-# Malawi ranking's count and the Zambia total's sum or mean of years. Each with the
-# slot, the option picked, the step the decision belongs to and its pick there.
+# The real-data plans whose lowering writes a decision the card can switch.
 _PICK_FIXTURES = {
     "ranking-count": (MALAWI, MALAWI_PROGRAM, "top_donors_n", "5", "top_donors", Picked(n=5)),
     "years-reduction": (
@@ -672,8 +636,6 @@ _PICK_FIXTURES = {
 
 
 async def _switched(fixture: str) -> tuple[_Turn, Plan]:
-    """The fixture's first draft, then a switch of its row on the card, applied by the
-    server (`harness.agents.host.switch_outcome.picked_revision`): the turn and the plan after."""
     task, program, slot, chosen, _, _ = _PICK_FIXTURES[fixture]
     turn = await _Turn.open(task)
     await turn.script([[("plan", program)]] * 4)
@@ -683,7 +645,6 @@ async def _switched(fixture: str) -> tuple[_Turn, Plan]:
         _pick_input(turn, Plan.model_validate_json(turn.state["plan"]), slot, chosen)
     )
     assert isinstance(switched, Next) and switched.label == "ok"
-    # The switch called no model.
     assert len(turn.model.requests) == 1
     return turn, Plan.model_validate_json(turn.state["plan"])
 
@@ -698,7 +659,6 @@ def _decision(lowered: Any, slot: str) -> tuple[str, str] | None:
 
 
 def _with(program: Draft, step_id: str, **update: Any) -> Draft:
-    """`program` with step `step_id` updated."""
     return program.model_copy(
         update={
             "steps": tuple(
@@ -736,11 +696,7 @@ def _with(program: Draft, step_id: str, **update: Any) -> Draft:
 async def test_a_card_pick_travels_on_its_step_through_each_redraft(
     fixture: str, kind: EntryKind, case: str
 ) -> None:
-    """A switch of the card's row is the server's revision of the stored program; the
-    plan after it keeps the edited program, whose step carries the pick
-    (`harness.agents.planner.draft.model.Step.picked`), and the
-    server carries it to each redraft by step id (`carried_picks`). Only the user's
-    words, on an amendment, change or drop a pick."""
+    """Only the user's words, on an amendment, change or drop it."""
     _, _, slot, chosen, step_id, pick = _PICK_FIXTURES[fixture]
     turn, plan = await _switched(fixture)
     program = load_program(turn.state, plan)
@@ -752,7 +708,6 @@ async def test_a_card_pick_travels_on_its_step_through_each_redraft(
         return carried_picks(draft, program, kind=kind, warned=set() if warned is None else warned)
 
     if case == "round-trip":
-        # The program states the pick, and lowers to the plan's own decision.
         assert held.picked == pick
         assert _decision(_lowered(turn, program), slot) == (chosen, "user")
     elif case == "echo-dropped":
@@ -760,12 +715,10 @@ async def test_a_card_pick_travels_on_its_step_through_each_redraft(
         assert (problems, restored) == ([], [step_id])
         assert _decision(_lowered(turn, drafted), slot) == (chosen, "user")
     elif case == "count-restated":
-        # A count equal to the pick, with no pick echoed, restates it.
         drafted, problems, restored = carried(_with(program, step_id, n=5, picked=None))
         assert (problems, restored) == ([], [step_id])
         assert _decision(_lowered(turn, drafted), slot) == (chosen, "user")
     elif case in ("words", "stated-other"):
-        # Another count, or another sum or mean of the years, than the pick.
         other = (
             {"n": 20}
             if pick.n is not None
@@ -778,7 +731,6 @@ async def test_a_card_pick_travels_on_its_step_through_each_redraft(
         assert problems == []
         lowered = _lowered(turn, drafted)
         if pick.n is not None:
-            # The user's words are a plan fact, and the server drops the pick.
             assert [s.picked for s in drafted.steps if s.id == step_id] == [None]
             assert _decision(lowered, slot) is None
             (rank,) = [r for r in lowered.evidence_requirements if r["id"] == step_id]
@@ -786,7 +738,6 @@ async def test_a_card_pick_travels_on_its_step_through_each_redraft(
         else:
             assert _decision(lowered, slot) == (other["picked"].years, "user")
     elif case == "invented":
-        # A pick on a step the program held none on, or another kind than it held.
         target = next((s.id for s in program.steps if s.id != step_id), step_id)
         invented = Picked(years="sum") if target != step_id else Picked(n=3)
         _, problems, _ = carried(_with(program, target, picked=invented))
@@ -796,10 +747,8 @@ async def test_a_card_pick_travels_on_its_step_through_each_redraft(
         _, problems, _ = carried(renamed)
         assert [(p.step, p.code) for p in problems] == [(step_id, "picked_step_dropped")]
         assert chosen in problems[0].say
-        # The model has read the pick named.
         drafted, problems, _ = carried(renamed, {step_id})
         if not words:
-            # Nothing the user said removes it: each draft dropping it is refused.
             assert [(p.step, p.code) for p in problems] == [(step_id, "picked_step_dropped")]
             return
         assert problems == []
@@ -808,8 +757,6 @@ async def test_a_card_pick_travels_on_its_step_through_each_redraft(
             "planner_default"
         ]
     elif case == "wrong-op":
-        # The ranking's id given to a total, which takes no count: the pick is dropped,
-        # and not put back on a step that cannot hold it.
         total = held.model_copy(
             update={"op": Op.AGGREGATE, "by": "donor", "how": "sum", "n": None, "picked": None}
         )
@@ -822,7 +769,6 @@ async def test_a_card_pick_travels_on_its_step_through_each_redraft(
         assert restored == []
         assert [s.picked for s in drafted.steps if s.id == step_id] == [None]
     elif case == "two-rankings":
-        # A second ranking of the same read over other years keeps its own default.
         second = held.model_copy(update={"id": "earlier", "picked": None, "to": "2015"})
         drafted, problems, _ = carried(
             program.model_copy(update={"steps": (*program.steps, second)})
@@ -833,12 +779,10 @@ async def test_a_card_pick_travels_on_its_step_through_each_redraft(
         assert _decision(lowered, "earlier_n") == (str(DEFAULT_TOP_N), "planner_default")
 
 
-# The Malawi ranking renamed, leaving out the card's pick of its count.
 _MALAWI_RENAMED = {
     "steps": [MALAWI_PROGRAM["steps"][0], {**MALAWI_PROGRAM["steps"][1], "id": "leaders"}]
 }
-# The renamed ranking beside more rankings, each holding a pick no step held, whose
-# problems come first and fill the answer's `MAX_PROBLEMS` before the dropped pick.
+# The added rankings' problems fill the answer's `MAX_PROBLEMS`.
 _MALAWI_CROWDED = {
     "steps": [
         *_MALAWI_RENAMED["steps"],
@@ -875,11 +819,9 @@ _MALAWI_CROWDED = {
 async def test_a_dropped_pick_is_named_until_the_model_reads_it(
     script: list[list[tuple[str, dict[str, Any]]]], answered: list[list[str]]
 ) -> None:
-    """An amendment's draft leaving out a picked step is answered naming the pick, and
-    a later draft of the entry leaving it out again, a run resumed on the user's answer
-    included, is taken as the change removing it: once the model has read the pick
-    named. An answer of the response the run ended on, here asking the user, never
-    reaches the model, and neither does a problem past the answer's `MAX_PROBLEMS`."""
+    """Once the model has read the pick named, a draft leaving it out is the change removing it. An
+    answer that never reached the model does not count.
+    """
     turn, plan = await _switched("ranking-count")
     await turn.script(script)
     runs: list[MinimalRun] = []
@@ -901,16 +843,11 @@ async def test_a_dropped_pick_is_named_until_the_model_reads_it(
 
 
 async def test_a_per_axis_pick_on_a_share_reaches_the_amendments_program() -> None:
-    """A plan whose share the user switched to its own denominator projects to a
-    program carrying the pick (`harness.agents.planner.draft.model.Picked.scope`), so an amendment
-    of it
-    starts from that program and keeps the pick."""
     turn = await _Turn.open(FRANCE)
     await turn.script([[("plan", FRANCE_SECTOR_SHARES)]] * 2)
     drafted = await turn.run()
     assert isinstance(drafted, Next) and drafted.label == "ok"
     dumped = Plan.model_validate_json(turn.state["plan"]).model_dump(mode="json")
-    # The plan a per-axis switch that compiled records.
     (slot,) = [d["slot"] for d in dumped["decisions"] if d["slot"].endswith("_total")]
     for decision in dumped["decisions"]:
         if decision["slot"] == slot:
@@ -922,7 +859,6 @@ async def test_a_per_axis_pick_on_a_share_reaches_the_amendments_program() -> No
     for requirement in dumped["evidence_requirements"]:
         if slot in requirement["decision_ids"]:
             requirement["denominator_scope"] = "per_axis"
-    # Its translation is the compiled plan's, which a test without a compile leaves out.
     dumped["translation"] = dumped["workflow"] = None
     plan = Plan.model_validate(dumped)
     turn.state["plan"] = plan.model_dump_json()
@@ -945,7 +881,6 @@ async def test_a_per_axis_pick_on_a_share_reaches_the_amendments_program() -> No
 
 
 def _renamed(program: Draft, old: str, new: str) -> Draft:
-    """`program` with step `old` called `new`, each step reading it renamed too."""
     steps = []
     for step in program.steps:
         update: dict[str, Any] = {"id": new, "picked": None} if step.id == old else {}
@@ -960,14 +895,9 @@ def _renamed(program: Draft, old: str, new: str) -> Draft:
 async def test_a_redraft_dropping_a_picked_step_is_refused_unless_the_user_spoke(
     entry: str,
 ) -> None:
-    """The server's revision for a card switch marks where it recorded the plan, so a
-    later entry of the turn reads whether the user spoke since
-    (`harness.agents.planner.call.user_spoke_since_recorded`), as admission does
-    (`harness.agents.planner.submit.chain._user_decision_refused`). On a repair they said nothing:
-    each
-    redraft leaving out the picked ranking is refused naming the pick. A change typed
-    on the card is the user speaking: the pick is named once, and the second draft
-    leaving it out is admitted."""
+    """A change typed on the card is the user speaking, so the pick is named once and the second
+    draft leaving it out is admitted.
+    """
     turn, plan = await _switched("ranking-count")
     renamed = {
         "steps": [
@@ -1014,13 +944,9 @@ async def test_a_redraft_dropping_a_picked_step_is_refused_unless_the_user_spoke
 async def test_a_plan_holding_picks_no_program_states_is_refused_and_keeps_them(
     monkeypatch: pytest.MonkeyPatch, fixes: str, entry: str
 ) -> None:
-    """A plan holding the user's picks that projects to no program would lose them on
-    a redraft from the card's words, so the entry is refused (`USER_PICK_NOT_HELD`) as
-    an entry's own refusal (`PlannerAdapter._refused`), the plan kept, and no model
-    called. It is refused before the entry writes anything: the session's steps hold
-    no note of the user's change, and a resume on the keep question leaves its slot.
-    A pick is any decision the user resolved that admission does not write itself,
-    one fixing no field included, as the sum they agree to add (`{step}_combine`) is."""
+    """A redraft from the card's words would lose the picks. A pick is any decision the user
+    resolved that admission does not write, such as `{step}_combine`.
+    """
     turn, plan = await _switched("ranking-count")
     if fixes == "nothing":
         plan = plan.model_copy(
@@ -1055,7 +981,6 @@ async def test_a_plan_holding_picks_no_program_states_is_refused_and_keeps_them(
         return answer
 
     monkeypatch.setattr(PlannerAdapter, "__call__", answering)
-    # A stored plan with no program, and none it projects to.
     drop_program(turn.state)
     monkeypatch.setattr(switch_outcome, "program", lambda prior, state: None)
     if entry == "resume":
@@ -1064,7 +989,6 @@ async def test_a_plan_holding_picks_no_program_states_is_refused_and_keeps_them(
         done = await turn.run(opened)
 
     assert isinstance(done, Next) and done.label == "pending_refusal"
-    # The card keeps the plan, with why nothing was recorded.
     assert done.output["refusal_note"]
     assert done.output["version"] == plan.version
     assert len(turn.model.requests) == requests
@@ -1092,10 +1016,7 @@ async def test_a_plan_holding_picks_no_program_states_is_refused_and_keeps_them(
 def test_each_entry_a_prices_switch_opens_notes_it(
     switches: list[tuple[str, bool]], noted: list[str]
 ) -> None:
-    """Admission reads the user's prices off the latest switch of their row
-    (`harness.agents.planner.call.prices_answers`), so each entry a switch opens notes it, a repeat
-    of the latest included; a resumed run of the entry notes it only where the latest
-    switch picked otherwise. A session answer of another shape is passed over."""
+    """A resumed run notes the switch only where the latest one picked otherwise."""
     state: dict[str, Any] = {}
     note_step(state, Step(kind="answer", body={"result": "the user's words"}))
 
@@ -1124,8 +1045,6 @@ def test_each_entry_a_prices_switch_opens_notes_it(
 
 
 async def test_an_amendment_is_noted_once_across_its_entrys_resume() -> None:
-    """The user's change typed on the card is noted as their speaking when the entry
-    opens, and not again when its run resumes on an answer."""
     turn = await _Turn.open(MALAWI)
     ask = {"questions": [{"question": "Which years should the ranking cover?"}]}
     await turn.script([[("plan", MALAWI_PROGRAM)], [("ask_user", ask)], [("plan", MALAWI_PROGRAM)]])
@@ -1136,7 +1055,6 @@ async def test_an_amendment_is_noted_once_across_its_entrys_resume() -> None:
     paused = await turn.run(opened)
     assert isinstance(paused, Pause)
 
-    # The node resumes on the input its entry opened with.
     await turn.resume(opened, _text_answer("The last five years."))
 
     amendments = [
@@ -1148,13 +1066,9 @@ async def test_an_amendment_is_noted_once_across_its_entrys_resume() -> None:
 
 
 async def test_a_per_axis_switch_of_a_pooled_share_is_refused_under_its_row() -> None:
-    """Each sector's share divides by a by-sector total of the same read, whose own figure
-    for each sector divides it by itself
-    (`harness.pipeline.compilation.issues.CompileIssueCode.DEGENERATE_SIDES`). The card
-    lists the
-    pooled decision's other option, and a switch to it is the server's revision,
-    which the compiler refuses: the refusal shows under the row, the plan kept, with
-    no model call."""
+    """Each sector's share divides by a by-sector total of the same read, so each figure divides by
+    itself (`DEGENERATE_SIDES`).
+    """
     turn = await _Turn.open(FRANCE)
     await turn.script([[("plan", FRANCE_SECTOR_SHARES)]])
     drafted = await turn.run()
@@ -1172,10 +1086,7 @@ async def test_a_per_axis_switch_of_a_pooled_share_is_refused_under_its_row() ->
 
 
 async def test_a_pick_the_server_cannot_apply_is_refused_under_its_row() -> None:
-    """A planner decision fixing two fields, the ranking's limit and its direction,
-    which the option's words alone do not state: the server cannot apply the pick,
-    and no model drafts it. The entry ends refused under the switched row, the plan
-    on the card as it was."""
+    """The option's words do not state the ranking's direction."""
     turn, drafted = await _drafted_malawi()
     dumped = drafted.model_dump(mode="json")
     (rank,) = [r for r in dumped["evidence_requirements"] if r["id"] == "top_donors"]
@@ -1196,7 +1107,6 @@ async def test_a_pick_the_server_cannot_apply_is_refused_under_its_row() -> None
     assert Plan.model_validate_json(turn.state["plan"]) == plan
 
 
-# Stored plans with no program on the card, which a switch may open on.
 _LEGACY_PLANS = {
     plan["id"]: plan["plan"]
     for plan in json.loads(
@@ -1224,10 +1134,7 @@ _LEGACY_PLANS = {
 def test_the_server_applies_only_a_pick_a_draft_carries(
     plan_id: str, slot: str, chosen: str, applied: bool
 ) -> None:
-    """The server applies a pick whose field a draft carries on a step
-    (`harness.agents.planner.draft.model.PICKED_FIXES`), so the plan it revises projects with the
-    pick. A
-    growth's kind of change is no such field: its pick is refused."""
+    """A growth's kind of change is not a field a draft states on a step, so its pick is refused."""
     plan = Plan.model_validate(scope_names(_LEGACY_PLANS[plan_id]))
     pick = DecisionPick.on_card(plan, slot=slot, chosen=chosen)
 
@@ -1262,14 +1169,7 @@ def test_the_server_applies_only_a_pick_a_draft_carries(
 async def test_a_refused_card_switch_is_drafted_only_for_a_parts_prices(
     monkeypatch: pytest.MonkeyPatch, priced: bool, final: bool, stage: str, recorded: bool
 ) -> None:
-    """A switch of a planner decision whose revision is refused ends the entry with
-    the refusal, and no model call. So does a switch of a part's prices that any stage
-    but admission refused (`harness.agents.host.answers.RevisionStage`), whatever version
-    of the plan the revision left on record. A switch of a part's prices admission
-    refused short of a final refusal falls through to the planner, and its revision
-    leaves none of its writes for the redraft: the plan, the round count, the compile
-    failures, the declines it earned and the readings it stored are as the entry
-    opened them."""
+    """The revision leaves none of its writes for the redraft."""
     turn, drafted = await _drafted_malawi(MALAWI_TOP_FIVE)
     assert turn.adapter is not None
     plan = _priced(drafted) if priced else drafted
@@ -1280,7 +1180,6 @@ async def test_a_refused_card_switch_is_drafted_only_for_a_parts_prices(
         state = ctx.state
         state["plan"] = None
         if recorded:
-            # A version of the revision on record.
             save_plan(state, plan.model_copy(update={"version": plan.version + 1}))
         PLAN_ROUNDS_SLOT.write(state, 4)
         state[COMPILE_FAILURES_STATE_KEY] = ["revised"]
@@ -1320,10 +1219,9 @@ async def test_a_refused_card_switch_is_drafted_only_for_a_parts_prices(
 async def test_a_pick_of_a_parts_prices_is_set_on_the_unit_and_held_into_the_planners_draft(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The server states the picked prices on each citing requirement's unit. Where
-    admission refuses that, as it does when the pin serves other prices, the planner
-    drafts it with the pick held and the switch of the row among the session's steps,
-    so admission writes the user's prices."""
+    """The pin serves other prices, so the planner drafts the unit and admission writes the user's
+    prices.
+    """
     turn, drafted = await _drafted_malawi()
     assert turn.adapter is not None
     plan = _priced(drafted)
@@ -1371,20 +1269,14 @@ async def test_a_pick_of_a_parts_prices_is_set_on_the_unit_and_held_into_the_pla
 
 
 async def test_a_prices_switch_the_server_applies_holds_into_a_later_repair() -> None:
-    """A switch of a part's prices row is noted among the session's steps as its entry
-    opens, the server's revision applying it included, so a repair entry later in the
-    turn reads the user's prices (`harness.agents.planner.call.prices_chosen`). Its draft states no
-    unit, which a read of a reading never does: lowering writes the unit the user's
-    prices put the read in (`harness.agents.planner.draft.model.user_units`), and admission admits
-    it as
-    theirs."""
+    """The switch is noted as its entry opens, so a repair later in the turn reads the user's
+    prices.
+    """
     turn, drafted = await _drafted_malawi()
     plan = _priced(drafted, "constant")
     turn.state["plan"] = plan.model_dump_json()
     slot = f"user_prices_{MALAWI_SPEC}"
     node_input = _pick_input(turn, plan, slot, CURRENT_PRICES)
-    # Studio records the switch as the answer to the approval card, which the
-    # server's revision reads.
     turn.ctx.transcript.append(
         transcript.pause(kind="approval", interrupt_id="card", round=1, payload={}, message="")
     )
@@ -1418,9 +1310,7 @@ async def test_a_prices_switch_the_server_applies_holds_into_a_later_repair() ->
 async def test_admission_refusing_a_prices_pick_names_its_stage_and_the_planner_drafts_it(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Admission refuses the server's revision of a pick of a part's prices the pin
-    does not serve, and the refusal names admission as its stage
-    (`harness.agents.host.answers.RevisionStage`), so the planner drafts the pick."""
+    """The stage is what lets the planner draft the pick."""
     turn, drafted = await _drafted_malawi()
     assert turn.adapter is not None
     plan = _priced(drafted)
@@ -1450,8 +1340,6 @@ async def test_admission_refusing_a_prices_pick_names_its_stage_and_the_planner_
 
 
 async def test_an_earlier_turns_skill_descriptions_reach_the_brief_through_the_ledger() -> None:
-    """A turn's readings carry the descriptions of the skills they name into the
-    conversation's ledger, so a later turn reading them lists each with its own."""
     turn = await _Turn.open(MALAWI)
     await turn.script([[("plan", MALAWI_PROGRAM)]])
     stated = dict(turn.state[ORCHESTRATOR_SKILL_DESCRIPTIONS_KEY])
@@ -1462,7 +1350,6 @@ async def test_an_earlier_turns_skill_descriptions_reach_the_brief_through_the_l
     conversation.close_turn(final_text="done")
     ledger = conversation.prior_ledger_state()
     assert ledger is not None and ledger["skills"] == stated
-    # The later turn reads the earlier turn's readings and searches nothing itself.
     turn.state[ORCHESTRATOR_PRIOR_LEDGER_KEY] = ledger
     turn.state[ORCHESTRATOR_SEARCHES_KEY] = []
     turn.state[ORCHESTRATOR_SKILL_DESCRIPTIONS_KEY] = {}
@@ -1503,10 +1390,6 @@ async def _skill_page(*_: Any, **__: Any) -> str:
 async def test_studio_shows_a_minimal_run_on_the_status_lines_the_served_planner_drew(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A skill read notes itself on the line running, a `plan` call opens the
-    checking line, a refused draft opens the reworking line, and the compiled one
-    completes the checking line with the data of the plan it recorded, in the words
-    Studio shows for the planner's calls (`harness.studio.translate.details`)."""
     monkeypatch.setattr(minimal_agent, "read_skill_page", _skill_page)
     turn = await _Turn.open(MALAWI)
     await turn.script(
@@ -1526,7 +1409,6 @@ async def test_studio_shows_a_minimal_run_on_the_status_lines_the_served_planner
         PlannerStarted,
         *[PlannerResponse, PlannerAnswers] * 3,
     ]
-    # The second `plan` call of a response is refused unread and changes no line.
     refused = events[4]
     assert [answer.name for answer in refused.answers] == ["plan", "plan"]
     translator = Translator(
@@ -1557,11 +1439,9 @@ async def test_studio_shows_a_minimal_run_on_the_status_lines_the_served_planner
 
 @pytest.mark.parametrize("ending", ["after-an-ask", "last-generation"])
 async def test_a_plan_call_answered_as_the_run_ends_closes_its_status_line(ending: str) -> None:
-    """An ask the user is put ends the run, and a `plan` call after it in the same
-    response runs nothing (`harness.agents.planner.prompt.declaration.NOT_RUN`); a refused draft on
-    the last
-    generation ends the run too (`PlannerAnswers.ended`). Either answer completes the
-    line the call opened and opens no rework line."""
+    """The answer opens no rework line: a `plan` call after an ask runs nothing, and a refused draft
+    on the last generation ends the run.
+    """
     turn = await _Turn.open(MALAWI)
     ask = {"questions": [{"question": "Which years should the ranking cover?"}]}
     if ending == "after-an-ask":
@@ -1599,8 +1479,6 @@ async def test_a_plan_call_answered_as_the_run_ends_closes_its_status_line(endin
 
 
 async def test_a_resume_on_the_minimal_planner_clears_the_keep_question_slot() -> None:
-    """A turn paused on a stored keep question resumes on the served planner: the
-    slot is read once and cleared, and the redraft reads the user's reply."""
     turn = await _Turn.open(MALAWI)
     ask = {"questions": [{"question": "Keep the datasets as published?"}]}
     await turn.script([[("ask_user", ask)], [("plan", MALAWI_PROGRAM)]])
@@ -1638,8 +1516,6 @@ async def test_a_minimal_run_writes_its_responses_and_answers_to_the_transcript(
 async def test_a_minimal_run_traces_each_model_call_with_its_usage(
     exported_spans: Any,
 ) -> None:
-    """Langfuse reads a run as an agent run holding a generation per model call,
-    carrying the call's usage, and a tool call per `plan`."""
     turn = await _Turn.open(MALAWI)
     await turn.script([[("plan", UNKNOWN_READ)], [("plan", MALAWI_PROGRAM)]])
 
@@ -1663,10 +1539,7 @@ async def test_a_minimal_run_traces_each_model_call_with_its_usage(
 async def test_a_call_sent_again_bills_its_generation_both_attempts_under_its_own_role(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A call Gemini ended on a malformed function call is sent again
-    (`harness.agents.models.gemini_wire.GeminiStream`); the run's generation counts the usage of
-    both attempts, each heard by the turn under the minimal planner's role. A call
-    of a tool the planner does not declare is recorded on the run."""
+    """Gemini ended the first attempt on a malformed function call."""
     turn = await _Turn.open(MALAWI)
     await turn.script([[("search", {"query": "ODA to Malawi"})], [("plan", MALAWI_PROGRAM)]])
     answer = turn.model._answer
@@ -1708,8 +1581,6 @@ async def test_a_call_sent_again_bills_its_generation_both_attempts_under_its_ow
 
 
 def _thinking_first(turn: _Turn, signature: bytes | None) -> None:
-    """Have each of `turn`'s scripted generations open with a thought summary in two
-    chunks, the second signed with `signature`."""
     answer = turn.model._answer
 
     async def thinking(index: int) -> Any:
@@ -1728,11 +1599,9 @@ def _thinking_first(turn: _Turn, signature: bytes | None) -> None:
 async def test_a_thought_summary_reaches_the_events_and_spans_as_the_served_planners_did(
     monkeypatch: pytest.MonkeyPatch, exported_spans: Any, signature: bytes | None
 ) -> None:
-    """The run asks for thought summaries at the planner's own level. A summary
-    reaches the call's span whole, with span content on; a signed one is also kept on
-    the response's event, its transcript record and the next request, and an unsigned
-    one is left out of them (`harness.agents.models.gemini_agent.without_unsigned_thoughts`).
-    Studio draws the same lines."""
+    """An unsigned summary is left out of the event and the next request, and still reaches the
+    call's span.
+    """
     monkeypatch.setenv("OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT", "SPAN_ONLY")
     turn = await _Turn.open(MALAWI)
     await turn.script([[("plan", UNKNOWN_READ)], [("plan", MALAWI_PROGRAM)]])
@@ -1784,9 +1653,6 @@ async def test_a_thought_summary_reaches_the_events_and_spans_as_the_served_plan
 async def test_an_entry_stores_searched_pins_and_closes_its_cut_calls_however_it_ends(
     monkeypatch: pytest.MonkeyPatch, raises: bool
 ) -> None:
-    """The run reads the request's wall-clock bound and keeps cut discovery calls in
-    the entry's own `CutCalls`; the entry stores the searched pins and cancels what is
-    still kept on the way out (`PlannerAdapter.__call__`)."""
     turn = await _Turn.open(MALAWI)
     await turn.script([[("plan", MALAWI_PROGRAM)]])
     seen: list[Any] = []
@@ -1830,8 +1696,6 @@ async def test_an_entry_stores_searched_pins_and_closes_its_cut_calls_however_it
 async def test_an_entry_on_a_closed_turn_budget_ends_on_the_bound_that_closed(
     monkeypatch: pytest.MonkeyPatch, when: str
 ) -> None:
-    """A budget closed before the entry sends no request; one that closes as the run
-    ends on a refusal of its own reports the bound (`PlannerAdapter._entry_answer`)."""
     turn = await _Turn.open(MALAWI)
     budget = TurnBudget(model_time_s=90, model_calls_max=10, wall_s=600, first_chunk_s=12)
     if when == "before":
@@ -1862,8 +1726,6 @@ async def test_an_entry_on_a_closed_turn_budget_ends_on_the_bound_that_closed(
 async def test_a_ready_plan_not_awaiting_approval_fails_the_entry(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A run reporting a compiled plan whose status is not `PENDING_APPROVAL` fails the
-    entry loudly (`PlannerAdapterError`) and shows no approvable plan."""
     turn = await _Turn.open(MALAWI)
     await turn.script([[("plan", MALAWI_PROGRAM)]])
     planner = planner_adapter.run_minimal_planner
@@ -1888,9 +1750,7 @@ async def test_a_ready_plan_not_awaiting_approval_fails_the_entry(
 async def test_a_stream_resumed_over_output_no_token_covers_fails_as_a_dropped_stream(
     covered: bool, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """google-genai resumes a dropped stream from its last continuation token. Output
-    after that token would repeat, so the entry fails as a dropped connection the turn
-    may retry (`StreamResumedError`), asks nothing, and logs a warning naming it."""
+    """google-genai resumes from its last continuation token, so output after it would repeat."""
     turn = await _Turn.open(MALAWI)
     await turn.script([[("plan", MALAWI_PROGRAM)]])
 
@@ -1940,9 +1800,6 @@ async def test_a_stream_resumed_over_output_no_token_covers_fails_as_a_dropped_s
 
 
 async def test_an_answered_minimal_ask_elects_the_candidate_the_user_picked() -> None:
-    """The minimal ask's pause carries the candidates it offered, so a revision's
-    readers see the user's pick of one as an elected candidate
-    (`harness.agents.planner.call.elected_spec_ids`)."""
     question = {
         "questions": [
             {
@@ -1991,8 +1848,7 @@ async def test_only_a_first_draft_may_decline_an_ask_no_operation_covers(first: 
 
 
 async def test_a_program_declining_every_ask_ends_the_entry_on_a_final_refusal() -> None:
-    """A program of declines alone goes to admission, whose `nothing_to_plan` ends the
-    entry at once on a final refusal naming the declined asks, with no plan."""
+    """Admission's `nothing_to_plan` is final."""
     turn = await _Turn.open(MALAWI)
     declined = {"steps": [], "declined": [{"ask": 0, "why": "no_operation_covers"}]}
     await turn.script([[("plan", declined)]] * minimal_agent.MAX_PLAN_CALLS)
@@ -2007,8 +1863,6 @@ async def test_a_program_declining_every_ask_ends_the_entry_on_a_final_refusal()
 
 
 async def test_a_translation_failing_the_same_way_twice_ends_the_entry() -> None:
-    """A translation referred back marked `repeated` ends the entry on its closing
-    refusal (`harness.agents.planner.entry_ends.closing_refusal`), with no further translation."""
     turn = await _Turn.open(MALAWI)
     await turn.script([[("plan", MALAWI_PROGRAM)]] * minimal_agent.MAX_PLAN_CALLS)
     referrals: list[dict[str, Any]] = []
@@ -2055,10 +1909,7 @@ async def test_a_translation_failing_the_same_way_twice_ends_the_entry() -> None
 async def test_a_picks_refused_redraft_says_why_under_the_switched_row_in_the_plans_words(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A pick of a part's prices the planner drafts and fails is shown under the row
-    the user switched, with the plan's own words, as a switch the server revised is;
-    the pick's change is the server's sentence, so the entry is no amendment of the
-    user's words."""
+    """The pick's change is the server's sentence, so the entry is no amendment of the user's words."""
     turn = await _Turn.open(MALAWI)
     await turn.script(
         [[("plan", MALAWI_PROGRAM)], *[[("plan", UNKNOWN_READ)]] * minimal_agent.MAX_GENERATIONS]
@@ -2106,9 +1957,7 @@ async def test_the_run_span_names_the_conversation(exported_spans: Any) -> None:
 async def test_an_entry_opens_and_closes_around_its_run(
     monkeypatch: pytest.MonkeyPatch, opening: str
 ) -> None:
-    """The effects of a planner entry around its run (`PlannerAdapter.__call__`),
-    observed at the run's first model request and once the entry ends. The run
-    answers in words, so it ends on `StopCode.PLAN_NOT_READY`."""
+    """Observed at the run's first model request and once the entry ends."""
     turn = await _Turn.open(MALAWI)
     node_input: dict[str, Any] = {}
     if opening == "repair":
@@ -2118,9 +1967,7 @@ async def test_an_entry_opens_and_closes_around_its_run(
         prior = Plan.model_validate_json(turn.state["plan"])
         refusal = {"code": "cross_frame_unit_unbound", "step_id": "top_donors"}
         node_input = {"plan": prior.model_dump(mode="json"), "refusal": refusal}
-        # A drafting record other than the graph's, which the entry reseeds.
         save_plan(turn.state, prior.model_copy(update={"version": prior.version + 5}))
-    # What an earlier entry left, which this one clears or keeps.
     turn.state[COMPILE_FAILURES_STATE_KEY] = ["earlier"]
     PLAN_ROUNDS_SLOT.write(turn.state, 3)
     await turn.script([])
@@ -2170,7 +2017,6 @@ async def test_an_entry_opens_and_closes_around_its_run(
         "declinable": first,
         "earned": frozenset() if first else {UnsupportedOperation.NO_OPERATION_COVERS},
         "pins": True,
-        # A first draft goes on no plan; any other entry on the graph's record.
         "plan": None if first else prior.version,
     }
     assert isinstance(done, Next)
@@ -2182,11 +2028,8 @@ async def test_an_entry_opens_and_closes_around_its_run(
     assert turn.state[PENDING_ASK_STATE_KEY] is None
 
 
-# --- a stated choice Search left out ----------------------------------------------
-
-# dev Search's answer to G7 aid to Africa as "net ODA including imputed multilateral
-# aid" in constant 2024 USD: the bilateral series, the stated flow_scope:inclusive dropped
-# (`provider_not_offered`, why `constant_prices`).
+# Dev Search's answer to G7 aid to Africa in constant 2024 USD: the bilateral series, the stated
+# `flow_scope:inclusive` dropped (`provider_not_offered`, why `constant_prices`).
 _CONSTANT_ENVELOPE: dict[str, Any] = json.loads(
     (FIXTURES / "agents" / "g7_africa_constant_stated_drop.json").read_text()
 )["envelope"]
@@ -2203,8 +2046,6 @@ _CONSTANT_2024 = {"currency": "USD", "prices": "constant", "base_year": 2024}
 
 
 def _g7_read(step_id: str = "aid", recipient: str = "Africa", **fields: Any) -> dict[str, Any]:
-    """G7 aid to `recipient` in words stating flow_scope:inclusive, 1975 to 2024, in
-    constant 2024 USD unless `fields` state another unit, pinning no dataset."""
     return {
         "id": step_id,
         "op": "read",
@@ -2221,16 +2062,14 @@ def _g7_read(step_id: str = "aid", recipient: str = "Africa", **fields: Any) -> 
 
 
 def _by_prices(part: Mapping[str, Any]) -> Mapping[str, Any]:
-    """Search's answer by the unit a part asks for: the live constant-price answer, or,
-    in current prices, the recorded answer applying the stated flow_scope:inclusive."""
+    """Current prices apply the stated `flow_scope:inclusive`."""
     if str(part.get("unit", "")).startswith("constant"):
         return _CONSTANT_BLOCK
     return _G7_BLOCKS["africa_inclusive_stated"]
 
 
 def _two_drops(_: Mapping[str, Any]) -> Mapping[str, Any]:
-    """Hand-built, as no recording holds two: the live constant-price answer with a
-    second stated drop, grant equivalents, which the part does not publish."""
+    """Hand-built, as no recording has two. The part does not publish grant equivalents."""
     block = copy.deepcopy(_CONSTANT_BLOCK)
     scope = block["resolved"]["scope_choices"]
     (provider,) = scope["dropped_entries"]
@@ -2243,8 +2082,7 @@ def _two_drops(_: Mapping[str, Any]) -> Mapping[str, Any]:
 
 
 def _bilateral_not_served(_: Mapping[str, Any]) -> Mapping[str, Any]:
-    """Hand-built, as no recording holds one: the recorded DAC1 total, its stated drop
-    one of flow_scope:bilateral, which the part offers and Search reports `not_served`."""
+    """Hand-built, as no recording has one."""
     block = copy.deepcopy(_G7_BLOCKS["dac1"])
     (dropped,) = block["resolved"]["scope_choices"]["dropped_entries"]
     dropped["entry"]["option_id"] = "flow_scope:bilateral"
@@ -2253,10 +2091,7 @@ def _bilateral_not_served(_: Mapping[str, Any]) -> Mapping[str, Any]:
 
 
 def _dropped_in_constant_prices(block: Mapping[str, Any]) -> dict[str, Any]:
-    """A recorded DAC2a bilateral part as Search answers it asked in constant prices in
-    words stating flow_scope:inclusive: inclusive unavailable, as the live answer holds
-    it, served in the live answer's unit, constant 2024 USD, and the live answer's
-    stated entry dropped."""
+    """As Search answers the part asked in constant prices in words stating `flow_scope:inclusive`."""
     probe = copy.deepcopy(dict(block))
     probe["definition"]["identity"].setdefault("facets", {})["unit"] = copy.deepcopy(
         _CONSTANT_BLOCK["definition"]["identity"]["facets"]["unit"]
@@ -2276,17 +2111,9 @@ def _dropped_in_constant_prices(block: Mapping[str, Any]) -> dict[str, Any]:
 
 
 class _Searching(FixtureSurface):
-    """data-mcp's and analysis-mcp's schemas, `search` answered with route 4's one
-    definite part describing the block `answer` gives for the part posted, each stated
-    entry it dropped a departure (`stated_drop_answer`); each part posted is kept in
-    `searched`, and the definition route 6 stores for each dataset answered in
-    `definitions` (`definition_of`), which `route5_wholes` serves.
-
-    `resolve_definition` answers route 5's edit setting the window or unit of a dataset
-    it answered: the dataset the edited definition is, the same one where the edit sets
-    what the dataset's definition already holds, since route 5 stores one dataset per
-    definition, described with no words read, so stating no departure. A dataset's
-    definition holds the unit its identity's request states."""
+    """Each stated entry the answer dropped is a departure. Route 5 stores one dataset per
+    definition, so an edit that changes nothing answers with the same dataset.
+    """
 
     def __init__(self, schemas: Any, answer: Any) -> None:
         super().__init__(schemas=schemas)
@@ -2327,7 +2154,6 @@ class _Searching(FixtureSurface):
         return ToolCallResult(is_error=False, meta={SEARCH_ANSWER_META_KEY: answer})
 
 
-# The parties the G7 drafts name, as the graph's resolve door resolves them.
 _G7_NAMES = {
     "Group of Seven": ResolvedEntity(
         dcid="GroupOfSeven", name="Group of Seven", entity_type="Grouping"
@@ -2340,7 +2166,6 @@ _G7_NAMES = {
 
 
 async def _g7_names(scope: Mapping[str, Any]) -> dict[str, dict[str, Any]]:
-    """The graph's resolve door over the parties the G7 drafts name (`_G7_NAMES`)."""
     return {
         role: {name: _G7_NAMES[name.strip()] for name in names} for role, names in scope.items()
     }
@@ -2352,10 +2177,6 @@ async def _drop_turn(
     state: Mapping[str, Any] | None = None,
     message: str = _G7_BRIEF,
 ) -> tuple[PlannerHarness, Any, _Searching, ScriptedGenai]:
-    """A turn on the user's `message`, whose planner drafts each of `drafts` in turn, over a surface answering
-    `search` with `answer`: the turn's harness, its adapter, which runs with route 6
-    serving each dataset the surface answered (`route5_wholes`), the surface and the
-    scripted model."""
     surface = _Searching(await validate.tool_schemas(), answer)
     translate = build_translate(
         surface=surface, resolve_entities=_g7_names, anchor_read=entry.no_anchor_read
@@ -2388,7 +2209,6 @@ def _picked(option_id: str) -> dict[str, Any]:
 @pytest.mark.parametrize(
     ("answer", "message", "labels"),
     [
-        # dev Search's own answer: inclusive is not published in constant prices.
         pytest.param(
             _by_prices,
             f"{_G7_AFRICA}bilateral aid plus imputed multilateral aid is not published in "
@@ -2422,10 +2242,9 @@ def _picked(option_id: str) -> dict[str, Any]:
 async def test_a_read_search_answered_without_its_stated_choice_asks_the_user_in_code(
     answer: Any, message: str, labels: list[str]
 ) -> None:
-    """One `plan` draft of a read whose words state a choice Search left out ends the
-    entry asked after one generation: the question, built in code, names every drop
-    and offers the readings a code path reaches, which Studio shows with no free
-    text."""
+    """The question is built in code and offers only the readings a code path reaches, so Studio
+    shows it with no free text.
+    """
     harness, adapter, _, scripted = await _drop_turn(answer, {"steps": [_g7_read()]})
 
     asked = await harness.run(adapter, question=_G7_BRIEF, readings=[])
@@ -2444,8 +2263,6 @@ async def test_a_read_search_answered_without_its_stated_choice_asks_the_user_in
 async def test_prices_only_the_planner_chose_still_offer_the_stated_choice_in_current_ones() -> (
     None
 ):
-    """The user named no prices, so the plan settles those of the served reading, whose
-    label names none."""
     harness, adapter, _, _ = await _drop_turn(
         _by_prices,
         {"steps": [_g7_read()]},
@@ -2460,9 +2277,6 @@ async def test_prices_only_the_planner_chose_still_offer_the_stated_choice_in_cu
 
 
 async def test_a_pick_of_the_served_reading_lands_the_unchanged_read_on_it() -> None:
-    """The user picks the served reading and the planner drafts the read again with
-    its words unchanged: the drop is accepted for the turn, and the plan compiles on
-    the dataset Search answered."""
     draft = {"steps": [_g7_read()]}
     harness, adapter, surface, _ = await _drop_turn(_by_prices, draft, draft)
     await harness.run(adapter, question=_G7_BRIEF, readings=[])
@@ -2482,10 +2296,7 @@ async def test_a_pick_of_the_served_reading_lands_the_unchanged_read_on_it() -> 
 
 @pytest.mark.parametrize("unit", ["unchanged", "current"])
 async def test_a_pick_of_current_prices_lands_only_a_read_in_current_prices(unit: str) -> None:
-    """The user picks the stated option in current prices. A redraft that changes the
-    unit compiles on Search's answer applying the stated option. One that keeps
-    constant prices meets the same drop again, which is not asked twice: the entry
-    closes on the refusal, naming both readings."""
+    """The same drop is not asked twice."""
     redraft = (
         _g7_read()
         if unit == "unchanged"
@@ -2515,7 +2326,6 @@ async def test_a_pick_of_current_prices_lands_only_a_read_in_current_prices(unit
 
 
 def _reading(block: Mapping[str, Any], words: str) -> dict[str, Any]:
-    """The turn's search reading of `block` under `words`, as `search` stores it."""
     return SearchReading(
         text=words,
         status="definite",
@@ -2525,9 +2335,6 @@ def _reading(block: Mapping[str, Any], words: str) -> dict[str, Any]:
 
 
 def _searched(block: Mapping[str, Any]) -> dict[str, Any]:
-    """The state the turn's search answering `block`'s dataset leaves: its part's block
-    (`entry_block` of `stated_drop_part`) and the definition dfo-apis stores for its
-    dataset, which holds the unit its identity's request states."""
     part = stated_drop_part(block)
     unit = block["definition"]["identity"]["facets"]["unit"]["request"]
     return {
@@ -2537,12 +2344,9 @@ def _searched(block: Mapping[str, Any]) -> dict[str, Any]:
 
 
 async def test_a_share_whose_searched_input_left_out_its_stated_choice_asks_the_same() -> None:
-    """G7 aid to Africa, read from the turn's reading, as a share of G7 aid to
-    developing countries, which pins no dataset. Search answers the denominator in the
-    planner's words with the bilateral series, the stated flow_scope:inclusive dropped:
-    the entry asks as a read's drop does, offering the served reading alone, since the
-    numerator pins a constant-price dataset. A pick of it admits the unchanged draft on
-    the held search's dataset, which joins the conversation's readings."""
+    """The denominator pins no dataset and the numerator a constant-price one, so the ask offers the
+    served reading alone.
+    """
     developing = _dropped_in_constant_prices(_G7_BLOCKS["g7_bilateral"])
     readings = [_reading(_CONSTANT_BLOCK, _INCLUSIVE_WORDS)]
     draft = {
@@ -2568,15 +2372,12 @@ async def test_a_share_whose_searched_input_left_out_its_stated_choice_asks_the_
     asked = await harness.run(adapter, question=_G7_BRIEF, readings=readings)
 
     assert asked is None and harness.pause is not None
-    # The numerator pins a constant-price dataset, so the denominator in current
-    # prices is no reading the planner can follow: the served reading alone.
     assert harness.pause.payload["message"] == (
         "For net ODA including imputed multilateral aid from Group of Seven to developing "
         "countries, bilateral aid plus imputed multilateral aid is not published in constant "
         f"prices. Use {_SERVED_LABEL} instead?"
     )
     assert [option["label"] for option in harness.pause.payload["options"]] == [_SERVED_LABEL]
-    # The held search counts another option than its words state: no reading.
     stored = [reading["spec_id"] for reading in harness.live_state()[ORCHESTRATOR_SEARCHES_KEY]]
     assert stored == [_CONSTANT_BLOCK["spec_id"]]
     done = await harness.run(
@@ -2588,6 +2389,5 @@ async def test_a_share_whose_searched_input_left_out_its_stated_choice_asks_the_
     assert plan is not None
     (pinned,) = [r for r in plan.evidence_requirements if r.id == "developing"]
     assert getattr(pinned, "source_spec_id", None) == developing["spec_id"], done
-    # The accepted search is a reading of the conversation like any definite one.
     stored = [reading["spec_id"] for reading in harness.live_state()[ORCHESTRATOR_SEARCHES_KEY]]
     assert stored == [_CONSTANT_BLOCK["spec_id"], developing["spec_id"]]

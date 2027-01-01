@@ -1,5 +1,3 @@
-"""Settings tests: env-driven config over the shared base fields."""
-
 from __future__ import annotations
 
 import pytest
@@ -21,7 +19,7 @@ _ENV_VARS = (
 
 @pytest.fixture(autouse=True)
 def _clean_env(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Build from known principals and a public URL unless the test varies one."""
+    """Known principals and a public URL, unless the test varies one."""
     for var in _ENV_VARS:
         monkeypatch.delenv(var, raising=False)
     monkeypatch.setenv("PRESENTATION_PUBLIC_URL", _PUBLIC_URL)
@@ -143,8 +141,7 @@ def test_a_presentation_public_url_passed_as_an_argument_is_validated_too() -> N
 def test_a_deployment_without_a_caller_principal_fails_naming_the_variable(
     monkeypatch: pytest.MonkeyPatch, value: str | None
 ) -> None:
-    """The public chart keys its write tokens with the principal, so a deployment
-    without it refuses to start."""
+    """The public chart keys its write tokens with the principal."""
     if value is None:
         monkeypatch.delenv("DFO_CALLER_PRINCIPAL")
     else:

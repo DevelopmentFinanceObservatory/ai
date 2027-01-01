@@ -1,5 +1,3 @@
-"""A `PENDING_APPROVAL` plan built through the real `with_translation` transition."""
-
 from __future__ import annotations
 
 from typing import Any
@@ -21,9 +19,8 @@ from .planner_translation import SPEC_KENYA as SPEC
 def _translated_plan(
     decision: Any, requirement: Any, derived_requirement: Any, *, version: int = 1
 ) -> Plan:
-    """A `PENDING_APPROVAL` plan, built through the real `with_translation`
-    transition -- the minimal shape a graph node and `declare_ready` alike
-    accept -- mirroring `services/harness/tests/agents/planner/test_agent.py`'s `_translate` helper.
+    """A `PENDING_APPROVAL` plan built through the real `with_translation` transition, the minimal
+    shape a graph node and `declare_ready` accept.
     """
     made_decision: Decision = decision()
     dataset = requirement()

@@ -1,7 +1,3 @@
-"""Every module outside `common.reading.figures` prints and derives through its public
-layers: none builds a `Printed`, imports a private name, or uses a name the module has
-deleted."""
-
 from __future__ import annotations
 
 import ast
@@ -12,8 +8,7 @@ import pytest
 _ROOT = Path(__file__).resolve().parents[4]
 _FIGURES = _ROOT / "packages/common/src/common/reading/figures.py"
 _MODULE = "common.reading.figures"
-# Names the module once exported as string and number wrappers. A name here that is
-# defined or imported again fails the test.
+# Names the module once exported. One that is defined or imported again fails the test.
 _DELETED = frozenset(
     {
         "figure",
@@ -54,7 +49,6 @@ def _top_level_names(tree: ast.Module) -> set[str]:
 
 
 def violations(path: Path, tree: ast.Module, *, public: set[str]) -> list[str]:
-    """What in `tree` breaks the rule, each as `file:line what`."""
     found: list[str] = []
     where = f"{path.relative_to(_ROOT)}"
     for node in ast.walk(tree):

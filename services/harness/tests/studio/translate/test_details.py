@@ -1,5 +1,3 @@
-"""Tests for `harness.studio.translate.details`: what a search says of a part with no series."""
-
 from __future__ import annotations
 
 import json
@@ -26,7 +24,6 @@ _UNSUPPORTED = "no supported dataset for aid"
 _WITHHELD = "the figures for aid are withheld"
 _UNKNOWN = "the search could not answer for aid"
 
-# What a reader is told for each refusal code route 4 lists.
 _SAID = {
     "no_observations": _NO_DATA,
     "no_member_has_data_at_place": _NO_DATA,
@@ -72,7 +69,6 @@ _SAID = {
 
 
 def _summary(status: str, code: str, warned: tuple[str, ...] = ()) -> dict[str, Any]:
-    """The digest's summary of a part refused with `code`."""
     part = {
         "index": 0,
         "status": status,
@@ -87,7 +83,6 @@ def _summary(status: str, code: str, warned: tuple[str, ...] = ()) -> dict[str, 
 
 
 def test_every_refusal_code_of_the_contract_has_a_row() -> None:
-    """A code dfo-apis adds fails here until it is given a gap and words."""
     route = json.loads(_CONTRACT.read_text())["paths"]["/v2/search/resolve"]["post"]
 
     assert set(route["x-refusal-codes"]) == set(GAPS) == set(_SAID)
@@ -132,8 +127,7 @@ def test_a_part_with_no_series_says_why(
 def test_only_a_part_search_read_in_full_is_absent_to_the_model(
     code: str, warned: tuple[str, ...], category: str
 ) -> None:
-    """The reply rules let the model say there is no data for `absent` alone, and the
-    `no_data` warning is stated beside no other category."""
+    """The reply rules let the model say there is no data for `absent` alone."""
     summary = _summary("no_data", code, warned)
 
     assert summary["category"] == category
@@ -144,7 +138,6 @@ def test_only_a_part_search_read_in_full_is_absent_to_the_model(
 
 
 def test_a_search_s_line_ends_with_the_counts_of_the_years_around_each_part() -> None:
-    """A reply can cite them without a plan. They are kept whole where the line is cut."""
     beside = "1,055 providers have data for 2025 (served), 1,064 for 2024"
     part = {"variable": "aid", "status": "definite", "years_beside": f"years: {beside}"}
     said = [

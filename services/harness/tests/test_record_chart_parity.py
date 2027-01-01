@@ -1,5 +1,6 @@
-"""The chart parity recorder writes to the origin it records from, so it takes none for granted,
-and what it writes is committed, so it holds no principal, token or signed link."""
+"""The chart parity recorder writes to the origin it records from, so the origin must be given. What
+it writes is committed, so it must have no principal, token or signed link.
+"""
 
 from __future__ import annotations
 
@@ -67,8 +68,6 @@ def _recording(
     folder: Path,
     answer: Callable[[httpx2.Request], httpx2.Response],
 ) -> tuple[chart_parity_platform.Platform, list[httpx2.Request]]:
-    """A platform recording `answer`'s replies into `folder`, and the requests that
-    reached it."""
     reached: list[httpx2.Request] = []
 
     async def send(_: object, request: httpx2.Request) -> httpx2.Response:

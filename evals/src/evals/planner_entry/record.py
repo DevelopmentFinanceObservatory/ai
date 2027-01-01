@@ -91,11 +91,9 @@ from evals.planner_entry.validate import (
 
 
 class RecordingResolver:
-    """The orchestrator's `Resolver` over in-process data-mcp, keeping every call and
-    answer. Its arguments are the ones `harness.studio.clients.resolver.McpResolver` sends,
-    and its digest is the one that resolver returns (`entry.search_digest`): the route 6
-    and route 7 reads it makes are made through `live_apis` and kept with the call under
-    `apis`, by `entry.apis_key`, where `entry.RecordedResolver` answers them."""
+    """The orchestrator's `Resolver` over in-process data-mcp, keeping every call and answer, the
+    digest's route 6 and route 7 reads included.
+    """
 
     def __init__(self, client: Any, *, live_apis: LiveApisCall) -> None:
         self._client = client
@@ -118,7 +116,6 @@ class RecordingResolver:
             meta={SEARCH_CONTEXT_META_KEY: meta} if meta is not None else None,
         )
         if result.is_error:
-            # The search tool answers this as an error, and the task is not recorded.
             refusal = dict(result.structured_content or {})
             raise ResolverError(f"search refused: {refusal}", refusal=refusal)
         answer = (result.meta or {}).get(SEARCH_ANSWER_META_KEY)
@@ -150,8 +147,7 @@ class RecordingResolver:
 
 
 def _result(result: Any) -> dict[str, Any]:
-    """A tool result as `harness.pipeline.surface.parent.ParentSurface` hands it on,
-    without `_meta`."""
+    """As `ParentSurface` hands it on, without `_meta`."""
     structured = result.structured_content
     return {
         "is_error": result.is_error,
@@ -161,17 +157,16 @@ def _result(result: Any) -> dict[str, Any]:
 
 
 def _call_result(result: Any) -> dict[str, Any]:
-    """A tool result as `harness.pipeline.surface.parent.ParentSurface` hands it on,
-    `_meta` included, where `search` puts the answer `discover_source` reads, and
-    `resolve_definition` the part a dataset's first year is read from."""
+    """With `_meta`, where `search` puts the answer `discover_source` reads, and
+    `resolve_definition` the part a dataset's first year is read from.
+    """
     return {**_result(result), "meta": dict(result.meta) if result.meta else None}
 
 
 async def _skill_results(client: Any, skill_ids: Sequence[str]) -> dict[str, dict[str, Any]]:
-    """Each skill, and every page of `SKILL.md` and of each file it lists, by the key
-    `entry.RecordedSurface` looks it up under: `get_skill` for a skill's first page,
-    `get_skill_file` for a file, which it maps the planner's `get_skill` calls with a
-    `path` onto. Both are read with data-mcp's `get_skill`."""
+    """Keyed as `entry.RecordedSurface` looks them up: `get_skill` for a skill's first page,
+    `get_skill_file` for a file's pages.
+    """
     results: dict[str, dict[str, Any]] = {}
     for skill_id in dict.fromkeys(skill_ids):
         arguments: dict[str, Any] = {"skill_id": skill_id}
@@ -202,17 +197,12 @@ async def _skill_results(client: Any, skill_ids: Sequence[str]) -> dict[str, dic
     return results
 
 
-# How long a first-year read may take while recording. Production allows
-# `harness.agents.planner.reads.source_reads.FIRST_YEAR_READ_DEADLINE_SECONDS`. A replay answers at
-# once, so a recording keeps whatever Search answers, however long it takes.
+# Longer than production allows a first-year read: a replay answers at once, so a recording keeps
+# whatever Search answers, however long it takes.
 RECORDING_READ_SECONDS = 180.0
 
 
 class _RecordingSurface:
-    """The planner's `ToolSurface` over in-process data-mcp: a call `held` answers is
-    answered from it, and any other is made live and kept in `results`, by the key
-    `entry.RecordedSurface` looks it up under."""
-
     def __init__(self, client: Any, held: Mapping[str, Mapping[str, Any]]) -> None:
         self._client = client
         self._held = held
@@ -235,10 +225,9 @@ class _RecordingSurface:
 async def _first_year_results(
     client: Any, task: Task, recording: Mapping[str, Any]
 ) -> dict[str, dict[str, Any]]:
-    """The answers to each first-year read an entry over `recording` can make that the
-    recording does not hold, read now. The served planner's entry, scripted to draft
-    nothing, leaves the datasets its brief showed the planner in its state
-    (`validate.served_state`), and those are read."""
+    """The served planner's entry, scripted to draft nothing, leaves the datasets its brief showed
+    in its state, and those are read.
+    """
     shown = await served_state(task, recording)
     surface = _RecordingSurface(client, recording["tools"])
     for spec_id in first_year_reads(cast(SessionState, shown.state)):
@@ -258,18 +247,10 @@ async def _proposal_calls(
     wall_s: float,
     live_apis: LiveApisCall | None = None,
 ) -> dict[str, dict[str, Any]]:
-    """The answers to each call `propose_plan` makes while it admits each of `task`'s
-    payloads that the recording's `tools` do not hold, made live, by the key
-    `entry.RecordedSurface` looks each up under, such as dfo-apis' route 5 edit
-    `compile_whole` posts for a `whole_of` and the route 4 describe of the dataset it
-    stores (`entry.apis_key`). A dfo-apis exchange is made through `live_apis`, by default
-    at `DFO_APIS_URL`. Each entry may take `wall_s`.
+    """The answers to each call `propose_plan` makes on `task`'s payloads that `recording` lacks.
 
-    Raises:
-        ProposalRecordError: If an entry errored, ran out of time or accepted no
-            proposal, a live call raised or was refused for now, or a replay over the
-            recording with these answers still misses a call. The message names the
-            payload and the call.
+    Raises `ProposalRecordError` if an entry errored, ran out of time or accepted no proposal, a
+    live call raised or was refused for now, or a replay with these answers still misses a call.
     """
 
     async def live(op: str, arguments: Mapping[str, object]) -> dict[str, Any]:
@@ -286,8 +267,6 @@ async def _proposal_calls(
 
 @contextlib.asynccontextmanager
 async def at_apis(wall_s: float, *, base_url: str | None = None) -> AsyncGenerator[LiveApisCall]:
-    """A `LiveApisCall` to dfo-apis at `base_url`, by default `DFO_APIS_URL`, each
-    exchange bounded by `wall_s`."""
     async with httpx2.AsyncClient(
         base_url=base_url or DataSettings().dfo_apis_url,
         timeout=wall_s,
@@ -308,7 +287,6 @@ async def at_apis(wall_s: float, *, base_url: str | None = None) -> AsyncGenerat
 async def _proposals_recorded(
     task: Task, recording: Mapping[str, Any], surface: RecordedSurface, *, wall_s: float
 ) -> dict[str, dict[str, Any]]:
-    """`_proposal_calls` over `surface`, which makes live each call the recording lacks."""
     payloads = proposed(task)
     payloads += await drafted(task, recording, surface=surface)
     for proposer, payload in payloads:
@@ -339,19 +317,12 @@ class TranslationRecordError(RuntimeError):
 async def _translation_calls(
     client: Any, task: Task, recording: Mapping[str, Any], *, wall_s: float
 ) -> tuple[dict[str, Any], dict[str, dict[str, Any]]]:
-    """Every call the translation of each of `task`'s payloads makes, with each dataset's
-    read in constant prices (`validate.constant_prices`), as the recording's `translation` holds
-    them, and each dfo-apis exchange it makes that the recording's
-    `tools` lack, such as the route 6 read of a dataset discovery found, by the key
-    `entry.RecordedSurface` looks it up under: answered from `recording` where it holds
-    the call under the same arguments, and made now otherwise. Any other call
-    is left out. Each entry may take `wall_s`, a served request's wall-clock bound.
+    """Every call the translation of each of `task`'s payloads makes, as `translation` has them, and
+    each dfo-apis exchange that the recording's `tools` lack.
 
-    Raises:
-        TranslationRecordError: If an entry errored or ran out of time, a live call
-            raised or was refused for now (`TranslationCalls.failures`), or a replay
-            of what was kept still misses a call, such as one the entry's time left
-            unissued. The message names the payload and the call.
+    Each dataset is read in constant prices too. Raises `TranslationRecordError` if an entry errored
+    or ran out of time, a live call raised or was refused for now, or a replay of what was kept
+    still misses a call, such as one the entry's time left unissued.
     """
 
     async def live(op: str, arguments: Mapping[str, object]) -> dict[str, Any]:
@@ -376,8 +347,8 @@ async def _translation_calls(
         if failures := [*calls.failures, *surface.failures]:
             raise TranslationRecordError(f"constant prices: {failures[0]}")
         kept = calls.kept()
-        # A live search's digest reads its datasets' definitions in data-mcp, which a
-        # replay reads through the process's dfo-apis client: those exchanges are made now.
+        # data-mcp reads a live search's dataset definitions itself, but a replay reads them through
+        # the process's dfo-apis client, so those exchanges are made now.
         filling = RecordedSurface({**recording["tools"], **surface.added}, live_apis=apis)
         for proposer, payload in payloads:
             await accepted_run(
@@ -404,9 +375,6 @@ async def _translation_calls(
 
 
 async def record_task(client: Any, task: Task) -> dict[str, Any]:
-    """`task`'s recording: its searches' route 4 answers, every skill they name, each
-    first-year read the planner can make, every call its payloads' proposals make, and
-    every call their translations make."""
     wall_s = Settings().turn_wall_s
     async with at_apis(wall_s) as apis:
         resolver = RecordingResolver(client, live_apis=apis)
@@ -430,7 +398,6 @@ async def record_task(client: Any, task: Task) -> dict[str, Any]:
 
 
 async def _replaying(task: Task) -> dict[str, Any] | None:
-    """`task`'s recording when its searches still replay against it, else `None`."""
     try:
         recording = load_recording(task.id)
         resolver = RecordedResolver(recording["searches"], question=task.question)

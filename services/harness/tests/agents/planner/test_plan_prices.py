@@ -1,14 +1,7 @@
-"""A plan's retrieval of a part in the unit the conversation decided for it.
+"""A plan retrieves a part in the unit the conversation decided for it, and pairs an undecided part
+in that unit.
 
-A trend fetch of US total ODA in current US dollars decides the part
-`default` in constant 2024 US dollars (`harness.turn.price_gate.serve_part`). A
-plan over the same part, proposed through `propose_plan` and translated over
-data-mcp's `search` and `resolve_definition`, retrieves the part in that unit
-(`harness.turn.price_gate.price_plan_reads`): its `get_data` step fetches the
-series the fetch read, over the plan's years. An operation pairing a decided
-part with an undecided one reads both in the decided unit. A unit the plan
-states keeps the plan's retrieval in it, and a part decided as searched, or
-not decided and not paired, is retrieved as searched.
+A unit the plan states stands.
 """
 
 from __future__ import annotations
@@ -187,23 +180,19 @@ _CURRENT_CHOICE = UnitChoice.model_validate({"currency": "USD", "prices": "curre
 _ONE_YEAR = {"window": {"kind": "range", "start_year": 2022, "end_year": 2022}}
 _TREND_YEARS = Period(start=2010, end=2022)
 _LATER = Period(start=2015, end=2022)
-# The years Search found US total ODA over.
 _FOUND_YEARS = Period(start=2010, end=2023)
 
 
 def _provider(dataset: StubDataset) -> str:
-    """The provider node the part of `dataset` names."""
     (provider,) = [name["node"] for name in dataset.part["names"] if name["kind"] == "provider"]
     return provider
 
 
 def _unit_named(dataset: StubDataset) -> str:
-    """The unit node the part of `dataset` names."""
     (unit,) = [name["node"] for name in dataset.part["names"] if name["kind"] == "unit"]
     return unit
 
 
-# The source name dfo-apis' part of an OECD DAC1 dataset states.
 _DAC1_SOURCE = {
     "kind": "source",
     "label": "OECD DAC1",
@@ -213,14 +202,10 @@ _DAC1_SOURCE = {
 
 
 def _sourced(dataset: StubDataset) -> StubDataset:
-    """`dataset`, its part naming its source, OECD DAC1, as dfo-apis' parts do."""
     return replace(dataset, part={**dataset.part, "names": [*dataset.part["names"], _DAC1_SOURCE]})
 
 
 def _total(donor: str) -> StubDataset:
-    """The `/v2` dataset of `donor`'s total ODA, a country code: net disbursements of
-    official development assistance, 2010 to 2023, in current US dollars, US total ODA
-    for `USA` and another part, never fetched, for any other donor."""
     if donor == "USA":
         return _sourced(oda_dataset(_US_TOTAL_ID, US_TOTAL_DEFINITION))
     definition = {**US_TOTAL_DEFINITION, "roles": {"provider": [f"country/{donor}"]}}
@@ -237,8 +222,6 @@ def _total(donor: str) -> StubDataset:
 def _restated(
     dataset: StubDataset, dataset_id: str, definition: Mapping[str, Any], **part: Any
 ) -> StubDataset:
-    """The dataset `dataset_id` whose definition is `definition`, described as `dataset`
-    is, but in `unit_ref` or over `years` where `part` names them (`oda_dataset`)."""
     coverage = dataset.part["coverage"]
     return _sourced(
         oda_dataset(
@@ -253,25 +236,21 @@ def _restated(
 
 
 def _in_unit(dataset: StubDataset, unit: UnitChoice) -> StubDataset:
-    """The dataset route 5 stores for `dataset` read in `unit` (`in_unit`): its series in
-    that unit."""
     stated = unit.model_dump(mode="json", exclude_none=True)
     dataset_id, definition = in_unit(dataset.definition, stated)
     return _restated(dataset, dataset_id, definition, unit_ref=_unit_ref(stated))
 
 
 def _other_window(dataset: StubDataset, period: Period) -> StubDataset:
-    """The dataset route 5 stores for `dataset` over `period` (`over_window`): another
-    id."""
     years = (period.start, period.end)
     dataset_id, definition = over_window(dataset.definition, years)
     return _restated(dataset, dataset_id, definition, years=years)
 
 
 def _without_price_bases(dataset: StubDataset) -> StubDataset:
-    """`dataset` served in its unit alone: its part lists no other unit, and route 7
-    lists each of its currencies with only the price basis in force, so its prices are
-    not the harness's to choose."""
+    """The part lists no other unit and route 7 no other price basis, so its prices are not the
+    harness's to choose.
+    """
     alternatives = [
         alternative
         for alternative in dataset.part["alternatives"]
@@ -298,16 +277,13 @@ _DONORS = ("GBR", "FRA", "DEU")
 
 
 class _Translation:
-    """The surface a plan's translation reads: the real servers' tool schemas,
-    `search` answered with route 4's answer holding a part for each of `found`, held
-    datasets of `resolver`, and
-    `resolve_definition` answered by `resolver`, data-mcp over dfo-apis' `/v2` routes,
-    the one the conversation's fetches read (`_UnitSearch`). An edit setting a unit on
-    a dataset of `refused_donor` when set, storing a definition over `refused_window`
-    when set, is refused with `refusal`, or raises `raises`. An answer to a call that
-    sets no unit describing a dataset of a donor `currencies` names is served in that
-    currency; an answer to a call setting a unit states no scope alternatives with
-    `unscoped`, and is no `definite` part with `undefinite`."""
+    """The surface a plan's translation reads: the real schemas, with `resolve_definition` answered
+    as in the conversation's fetches.
+
+    An edit setting a unit fails only for `refused_donor` and a definition over `refused_window`,
+    where these are set. `currencies` changes only answers to calls that set no unit, and `unscoped`
+    and `undefinite` only answers to calls that set one.
+    """
 
     def __init__(
         self, schemas: list[ToolSchema], found: Sequence[StubDataset], resolver: _UnitSearch
@@ -330,7 +306,6 @@ class _Translation:
         return self.schemas
 
     def _refuses(self, definition: Mapping[str, Any]) -> bool:
-        """Whether a unit edit storing `definition` is refused."""
         return (
             self._translating > 0
             and (
@@ -380,7 +355,6 @@ class _Translation:
 def _answer_part(
     answer: ToolCallResult, change: Callable[[dict[str, Any]], None]
 ) -> ToolCallResult:
-    """`answer`, a `resolve_definition` answer, with `change` made to each part it holds."""
     meta = json.loads(json.dumps(answer.meta))
     for part in (meta.get(SEARCH_ANSWER_META_KEY) or {}).get("parts") or ():
         change(part)
@@ -388,7 +362,6 @@ def _answer_part(
 
 
 def _unscoped(part: dict[str, Any]) -> None:
-    """`part` stating no scope alternatives."""
     part["alternatives"] = [
         alternative
         for alternative in part.get("alternatives") or ()
@@ -397,13 +370,10 @@ def _unscoped(part: dict[str, Any]) -> None:
 
 
 def _undefinite(part: dict[str, Any]) -> None:
-    """`part` not `definite`."""
     part["status"] = "candidates"
 
 
 def _family(dataset: StubDataset) -> StubDataset:
-    """`dataset` as a family of StatVars, its membership unsettled, stating an exact
-    publisher code."""
     code = {
         "about": "code:",
         "kind": "code",
@@ -422,10 +392,6 @@ def _family(dataset: StubDataset) -> StubDataset:
 
 
 class _Conversation:
-    """A conversation that searched and fetched parts, and the planner
-    proposing over its session state, its translation answered by
-    `translation`."""
-
     def __init__(
         self,
         planner: _FakeToolContext,
@@ -453,8 +419,6 @@ class _Conversation:
         amends_version: int | None = None,
         translated: bool = True,
     ) -> dict[str, Any]:
-        """`propose_plan`'s answer to `requirements`, asserted translated
-        unless `translated` is unset."""
         arguments: dict[str, Any] = {
             "evidence_requirements": [r.model_dump(mode="json") for r in requirements]
         }
@@ -464,7 +428,6 @@ class _Conversation:
             arguments |= {"question": "How has US ODA changed?", "decisions": list(decisions)}
         else:
             arguments["amends_version"] = amends_version
-        # dfo-apis' route 6 serves the definition of each dataset the double stores.
         async with serving_apis(self.fetch_search.search):
             answer = await cast(
                 "Awaitable[dict[str, Any]]",
@@ -483,7 +446,6 @@ class _Conversation:
         return plan
 
     def retrieved(self, requirement_id: str) -> str:
-        """The spec_id the plan's `get_data` step for `requirement_id` fetches."""
         plan = self.plan
         assert plan.translation is not None and plan.workflow is not None
         (spec_id,) = [
@@ -500,13 +462,9 @@ class _Conversation:
         return spec_id
 
     def identity(self, spec_id: str) -> Mapping[str, Any]:
-        """The definition of the dataset `spec_id` names, as dfo-apis stores it
-        (`_UnitSearch.definition`): its `unit` and `window` among it."""
         return self.fetch_search.definition(spec_id)
 
     def unit_edits(self, party: str) -> list[dict[str, Any]]:
-        """The units the translation's route 5 edits set on a dataset binding `party`, a
-        country code, in posting order."""
         return [
             unit
             for posted in self.translation.posted
@@ -514,7 +472,6 @@ class _Conversation:
         ]
 
     def binds(self, posted: Mapping[str, Any], party: str) -> bool:
-        """Whether `posted`, an edit's arguments, edits a dataset binding `party`."""
         roles = self.fetch_search.definition(str(posted["spec_id"])).get("roles")
         return f"country/{party}" in json.dumps(roles)
 
@@ -524,7 +481,6 @@ class _Conversation:
         return requirement
 
     def stated_pin(self, requirement_id: str) -> str | None:
-        """The pin `requirement_id` states as the planner reads it."""
         pin = self.requirement(requirement_id).source_spec_id
         return windowed_origins(self.state).get(pin or "", pin)
 
@@ -538,10 +494,9 @@ async def _conversation(
     last: Sequence[ShownMoney] = (),
     unit: str | None = None,
 ) -> _Conversation:
-    """The conversation, whose last money shown is `last`, after a search for `unit` answered by a part
-    describing each of `parts`, `/v2` datasets, a fetch of each spec_id of `fetches` over its scope, and, with
-    `shown`, every part shown to the planner from a search part warning `warnings`; its
-    translation's `search` answers `found`."""
+    """With `shown`, the planner was shown every part, from a search part warning `warnings`.
+    `found` is what its translation's `search` answers.
+    """
     fetch_search = _UnitSearch()
     for dataset in (*parts, *found):
         fetch_search.hold(dataset)
@@ -551,7 +506,6 @@ async def _conversation(
     for spec_id, scope in (fetches or {}).items():
         await tools["fetch"](spec_id, ctx, edit=fetch_edit(scope) if scope is not None else None)
     planner = _FakeToolContext()
-    # The planner runs on the session state the fetch wrote.
     cast("Any", planner).state = ctx.state
     if shown:
         blocks = ctx.state[ORCHESTRATOR_SPECS_KEY]
@@ -646,14 +600,11 @@ def _fr(
 
 
 def _key(dataset: StubDataset) -> str:
-    """The key a decision on the part describing `dataset` is held under: its `/v2`
-    part read with the definition dfo-apis stores for it (`part_key`)."""
     block = entry_block(dataset.part)
     return part_key(dataset.id, block=block, definition_of={dataset.id: dataset.definition}.get)
 
 
 def _decide(state: Any, dataset: StubDataset, decision: dict[str, Any]) -> None:
-    """Hold `decision` on the part describing `dataset`, beside any held."""
     state[ORCHESTRATOR_PRICE_DECISIONS_KEY] = {
         **(state.get(ORCHESTRATOR_PRICE_DECISIONS_KEY) or {}),
         _key(dataset): decision,
@@ -661,8 +612,6 @@ def _decide(state: Any, dataset: StubDataset, decision: dict[str, Any]) -> None:
 
 
 def _decision_of(state: Any, dataset: StubDataset) -> dict[str, Any] | None:
-    """The decision `state` holds on the part describing `dataset`, keyed through the
-    definition on record for it."""
     key = part_key(
         dataset.id,
         block=entry_block(dataset.part),
@@ -678,21 +627,15 @@ _OTHER_YEARS = Period(start=2012, end=2020)
 
 
 def _unit_requested(definition: Mapping[str, Any]) -> Any:
-    """The unit `definition`, a dataset's as dfo-apis stores it, states."""
     return definition.get("unit")
 
 
 def _unit_set(posted: Mapping[str, Any]) -> Any:
-    """The unit `posted`, a route 5 edit's arguments, sets."""
     return (posted.get("set") or {}).get("unit")
 
 
 def _window(period: Period) -> dict[str, Any]:
-    """`period` as a `/v2` definition's window."""
     return {"kind": "range", "from": period.start, "to": period.end}
-
-
-# --- a decided part ----------------------------------------------------------
 
 
 @pytest.mark.parametrize(
@@ -708,16 +651,10 @@ def _window(period: Period) -> dict[str, Any]:
 async def test_a_plan_retrieves_a_trend_part_in_the_unit_its_fetch_decided(
     beside: bool, period: Period, amended: Period | None
 ) -> None:
-    """The fetch over 2010 to 2022 decided constant 2024 US dollars through the
-    part's unit edit, which lands on the part's copy in them where the search showed
-    that copy beside it. The plan retrieves the series the fetch read over the plan's
-    own years, and so does an amendment of its years; the plan states no unit and
-    still pins the part the planner chose."""
     part = _US
     copy_2024 = _in_unit(_US, UnitChoice.model_validate(_CONSTANT_2024))
     shown = (part, copy_2024) if beside else (part,)
     conversation = await _conversation(*shown, fetches={part.id: _TREND})
-    # The series the fetch read, as the turn holds it for the part.
     (fetched,) = [
         entry["spec_id"]
         for entry in conversation.state[PRICE_SERIES_KEY][part.id].values()
@@ -736,11 +673,9 @@ async def test_a_plan_retrieves_a_trend_part_in_the_unit_its_fetch_decided(
 
 
 async def test_a_plan_over_the_fetched_series_window_reuses_its_block() -> None:
-    """The fetch read the part over the years its block holds, 2010 to 2023,
-    and kept the series' block. A plan over those years retrieves that
-    series with no call to data-mcp, as a copy of the part: the plan as the
-    planner states it pins the part, and an amendment carrying the
-    requirement keeps the series."""
+    """The fetch kept the series' block over 2010 to 2023, so a plan over those years makes no call
+    to data-mcp.
+    """
     found_years = {"window": {"kind": "range", "start_year": 2010, "end_year": 2023}}
     conversation = await _conversation(_US, fetches={_US_TOTAL_ID: found_years})
     (series,) = conversation.fetch_search.stored
@@ -764,9 +699,6 @@ async def test_a_plan_over_the_fetched_series_window_reuses_its_block() -> None:
 
 
 async def test_a_carried_requirement_follows_a_later_user_decision() -> None:
-    """The plan read the part in the fetch's default, constant 2024 US
-    dollars. The user then picks constant 2022 US dollars for it, and an
-    amendment carrying the requirement unchanged retrieves it in those."""
     conversation = await _conversation(_US, fetches={_US_TOTAL_ID: _TREND})
     answer = await conversation.propose([_dataset(), _totals()])
     constant_2022 = _CONSTANT_2022
@@ -786,9 +718,6 @@ async def test_a_carried_requirement_follows_a_later_user_decision() -> None:
 
 
 async def test_an_unpinned_requirement_reads_its_found_part_in_the_decided_unit() -> None:
-    """A requirement pinning nothing is searched for, and Search finds the
-    part the fetch decided: the plan retrieves it in the decided unit and
-    still pins nothing."""
     conversation = await _conversation(_US, fetches={_US_TOTAL_ID: _TREND}, found=[_US])
 
     await conversation.propose([_dataset(pin=None), _totals()])
@@ -809,10 +738,9 @@ async def test_an_unpinned_requirement_reads_its_found_part_in_the_decided_unit(
 async def test_a_pin_its_own_search_confirms_reads_the_decided_unit(
     shown: bool, warnings: tuple[str, ...]
 ) -> None:
-    """A pin shown from a search part that dropped part of the ask, and a
-    pin with no identity on record, are each confirmed by the translator's
-    own search, and retrieved in the decided unit over the years Search
-    found it over."""
+    """The search part dropped part of the ask, or the pin has no identity on record, so the
+    translator's search confirms it.
+    """
     conversation = await _conversation(
         _US,
         fetches={_US_TOTAL_ID: _TREND},
@@ -827,17 +755,13 @@ async def test_a_pin_its_own_search_confirms_reads_the_decided_unit(
     assert conversation.translation.searched == 1
     assert _unit_requested(retrieved) == _CONSTANT_2024
     assert retrieved["window"] == _window(_FOUND_YEARS)
-    # The series over the years Search found the part over is the one the
-    # fetch read through its window copy, and the plan states the part it serves.
     (series,) = stored_copies(conversation.fetch_search)
     assert conversation.retrieved("us_oda") == series
     assert conversation.stated_pin("us_oda") == _US_TOTAL_ID
 
 
 async def test_a_part_with_no_held_block_reads_its_decision_by_the_found_identity() -> None:
-    """An earlier turn decided the part; this turn holds no block of it.
-    Search finds the part for an unpinned requirement, and the plan reads the
-    decision by the identity of the source Search stated."""
+    """An earlier turn decided the part and this turn has no block of it."""
     conversation = await _conversation(
         _US, fetches={_US_TOTAL_ID: _TREND}, found=[_US], shown=False
     )
@@ -874,8 +798,6 @@ async def _refused_for_the_statement() -> tuple[_Conversation, list[EvidenceRequ
 async def _refused_for_the_statement_elsewhere() -> tuple[_Conversation, list[EvidenceRequirement]]:
     constant = _in_unit(_US, _CONSTANT_2022)
     conversation = await _conversation(_US, constant)
-    # Only the series us_again moves to is refused, so the stated read's pin,
-    # already in its unit, is found.
     conversation.translation.refused_window = _window(_LATER)
     return conversation, [
         _dataset(unit=Unit(currency="USD", prices="constant", base_year=2022), pin=constant.id),
@@ -912,17 +834,12 @@ async def test_a_unit_no_series_serves_refers_the_plan_back_naming_why(
     requirement_id: str,
     partners: list[str] | None,
 ) -> None:
-    """data-mcp refuses the series a US total ODA read is moved to. The
-    plan is referred back on that read as unmeetable, and is never
-    compiled. Its partners are the reads an operation combines it with
-    whose unit or request form moved it:
+    """The refused plan is not compiled. Its partners are the reads an operation combines it with
+    whose unit or request form moved it.
 
-    - none for a unit the conversation decided, the plan states on the
-      read, or the plan states on another read of the part that no
-      operation combines with it;
-    - the French read by request where the US read, picked in a unit its
-      part offers by ref, moves for its unit and is read by request for
-      the French read's form."""
+    The French read is a partner only where it is read by request, since the US read then moves to
+    that form too.
+    """
     conversation, requirements = await plan_of()
     conversation.translation.refused_donor = "USA"
     conversation.translation.refusal = {"code": "unit_request_unsupported", "message": "no series"}
@@ -940,13 +857,7 @@ async def test_a_unit_no_series_serves_refers_the_plan_back_naming_why(
     assert plan is not None and plan.workflow is None
 
 
-# --- an operation pairing a decided and an undecided part --------------------
-
-
 async def test_a_sum_reads_an_undecided_part_in_the_unit_of_the_decided_one() -> None:
-    """US total ODA is decided in constant 2024 US dollars; UK total ODA
-    was never fetched. A sum of the two reads both in constant 2024 US
-    dollars, and decides the UK part `default` in them."""
     conversation = await _conversation(_US, _UK, fetches={_US_TOTAL_ID: _TREND})
     uk_key = _key(_UK)
     assert price_decision(conversation.state, uk_key) is None
@@ -976,16 +887,12 @@ async def test_a_sum_reads_an_undecided_part_in_the_unit_of_the_decided_one() ->
     assert (decision["source"], decision["unit"]) == ("default", _CONSTANT_2024)
 
 
-# --- one unit over the whole plan --------------------------------------------
-
 _YEAR = Period(start=2022, end=2022)
 _IN_2024 = UnitChoice.model_validate(_CONSTANT_2024)
 _SERVED_CURRENT = _CURRENT_CHOICE.model_dump(mode="json", exclude_none=True)
 
 
 async def _edit(conversation: _Conversation, requirements: Sequence[EvidenceRequirement]) -> None:
-    """The user's edit of the plan on record into `requirements`, readied as an entry of the
-    planner readies it (`on_record`)."""
     prior = conversation.plan
     on_record(
         Proposal(evidence_requirements=[r.model_dump(mode="json") for r in requirements]),
@@ -999,7 +906,6 @@ async def _edit(conversation: _Conversation, requirements: Sequence[EvidenceRequ
 
 @contextmanager
 def user_message(message: str | None, *, earlier: Sequence[str] = ()) -> Iterator[None]:
-    """The user's own message of the turn is `message`, after those of the `earlier` turns."""
     token = current_user_message.set(message)
     before = current_earlier_words.set(tuple(earlier))
     try:
@@ -1010,10 +916,9 @@ def user_message(message: str | None, *, earlier: Sequence[str] = ()) -> Iterato
 
 
 def _in_currency(dataset: StubDataset, currency: str) -> StubDataset:
-    """`dataset` served in `currency` at current prices instead of US dollars: another
-    part, its part listing current `currency` active, then current and constant 2024
-    US dollars with the ready edits storing it in them, and route 7 converting it to
-    `currency` and US dollars alike."""
+    """`dataset` served in `currency` at current prices, listing current and constant 2024 US
+    dollars beside it.
+    """
     served = {"currency": currency, "prices": "current"}
     definition = {**dataset.definition, "unit": served}
     restated = _restated(dataset, minted_id(definition), definition, unit_ref=_unit_ref(served))
@@ -1047,7 +952,6 @@ def _in_currency(dataset: StubDataset, currency: str) -> StubDataset:
 
 
 def _asked_in(dataset: StubDataset) -> StubDataset:
-    """`dataset` as a search whose words fixed its prices describes it."""
     rows = [
         {**row, "settled_by": "asked"} if row.get("axis") == "unit" and row.get("active") else row
         for row in dataset.part["alternatives"]
@@ -1056,7 +960,6 @@ def _asked_in(dataset: StubDataset) -> StubDataset:
 
 
 def _read_units(conversation: _Conversation, *names: str) -> list[Any]:
-    """The unit the plan reads each of the requirements `names` in, the served one named."""
     return [
         _unit_requested(conversation.identity(conversation.retrieved(name))) or _SERVED_CURRENT
         for name in names
@@ -1067,7 +970,6 @@ def _read_units(conversation: _Conversation, *names: str) -> list[Any]:
 async def test_one_year_beside_a_part_held_in_constant_prices_is_read_in_them(
     compared: bool,
 ) -> None:
-    """One year alone would be read in current prices."""
     conversation = await _conversation(_US, _UK, fetches={_US_TOTAL_ID: _TREND})
     over = (
         [_compare("gap", "us_oda", "uk_oda")]
@@ -1081,7 +983,6 @@ async def test_one_year_beside_a_part_held_in_constant_prices_is_read_in_them(
 
 
 async def test_a_year_read_on_its_own_first_follows_the_plan_and_so_do_its_later_reads() -> None:
-    """The UK fetch over one year served current prices, for that turn."""
     conversation = await _conversation(_US, _UK, fetches={_UK.id: _ONE_YEAR, _US_TOTAL_ID: _TREND})
     assert _decision_unit(conversation.state, _UK) == ("default_refused", _CURRENT_CHOICE)
 
@@ -1106,7 +1007,6 @@ async def test_a_year_read_on_its_own_first_follows_the_plan_and_so_do_its_later
 async def test_every_amount_of_a_plan_takes_the_one_unit_that_prevails(
     us: tuple[Any, str] | None, fr: tuple[Any, str] | None, read_in: str
 ) -> None:
-    """No operation combines the amounts, and only the US one covers several years."""
     units = {"2022": _CONSTANT_2022, "2024": _IN_2024, "current": _CURRENT_CHOICE}
     conversation = await _conversation(_US, _UK, _FR)
     for part, held in ((_US, us), (_FR, fr)):
@@ -1145,7 +1045,7 @@ async def test_an_amount_alone_that_has_no_constant_prices_keeps_its_own() -> No
 async def test_an_amount_alone_in_another_currency_leaves_it_only_for_the_users_unit(
     held: str,
 ) -> None:
-    """Else it takes the plan's constant prices in its own currency."""
+    """Otherwise it takes the plan's constant prices in its currency."""
     uk_in_pounds = _in_currency(_UK, "GBP")
     conversation = await _conversation(_US, uk_in_pounds)
     conversation.translation.currencies["GBR"] = "GBP"
@@ -1160,9 +1060,6 @@ async def test_an_amount_alone_in_another_currency_leaves_it_only_for_the_users_
     assert (unit.currency, unit.prices) == ("USD" if held == "by-the-user" else "GBP", "constant")
 
 
-# --- kept as searched -------------------------------------------------------
-
-# A row of the plan the user picked: current prices.
 _PRICES_ROW = {
     "slot": "prices",
     "description": "Which prices to read US ODA in.",
@@ -1188,9 +1085,9 @@ async def test_a_plan_keeps_its_own_unit_and_retrieves_an_undefaulted_part_as_se
     unit: Unit | None,
     decisions: list[dict[str, Any]],
 ) -> None:
-    """A plan row the user picked keeps the unit it states over the part's
-    default; a part whose fetch covered one period (`default_refused`), and a part no
-    fetch decided read over one year, are retrieved as searched, in current US dollars."""
+    """A part whose fetch covered one period (`default_refused`), and one read over one year that no
+    fetch decided, are read as searched.
+    """
     conversation = await _conversation(
         _US, fetches={_US_TOTAL_ID: fetched} if fetched is not None else None
     )
@@ -1214,9 +1111,6 @@ async def test_a_plan_keeps_its_own_unit_and_retrieves_an_undefaulted_part_as_se
 
 
 async def test_every_read_of_a_paired_part_takes_the_unit_it_is_paired_with() -> None:
-    """A sum pairs UK total ODA with US total ODA, decided in constant 2024
-    US dollars. A second requirement reading UK total ODA on its own, over
-    other years, reads it in the same unit: one dataset, one unit."""
     conversation = await _conversation(_US, _UK, fetches={_US_TOTAL_ID: _TREND})
 
     await conversation.propose(
@@ -1235,7 +1129,6 @@ async def test_every_read_of_a_paired_part_takes_the_unit_it_is_paired_with() ->
 
 
 async def test_the_users_pick_for_one_amount_governs_every_amount_of_the_plan() -> None:
-    """The sums share the UK part, and only the French one holds the pick."""
     conversation = await _conversation(_US, _UK, _FR, fetches={_US_TOTAL_ID: _TREND})
     held = _decision_of(conversation.state, _US)
     _decide(conversation.state, _FR, _BY_USER)
@@ -1258,8 +1151,6 @@ async def test_the_users_pick_for_one_amount_governs_every_amount_of_the_plan() 
 
 
 async def test_two_shares_compared_are_each_in_current_prices() -> None:
-    """The user picked constant 2024 US dollars for US total ODA and constant 2022 ones for
-    French. The plan compares the US share of UK ODA with the French share of German ODA."""
     conversation = await _conversation(_US, _UK, _FR, _DE, fetches={_US_TOTAL_ID: _TREND})
     _decide(conversation.state, _US, decided(_IN_2024, source="user"))
     _decide(conversation.state, _FR, decided(_CONSTANT_2022, source="user"))
@@ -1349,7 +1240,6 @@ async def test_a_share_is_in_current_prices_and_the_amount_beside_it_keeps_its_o
     (sentence,) = said
     assert "current prices" in sentence and "price index" in sentence
     assert apart == ()
-    # The copy is no step of the planner's, and the money shown is the amount alone.
     assert copies.keys() <= {r.id for r in authored(recorded).evidence_requirements}
     assert not {r.id for r in authored(recorded).evidence_requirements} & set(copies.values())
     assert [m.shown.unit for m in plan_money(conversation.state, recorded, ())] == [_CONSTANT_2022]
@@ -1376,8 +1266,6 @@ def _grown(name: str) -> GrowthRequirement:
 async def test_a_share_of_a_change_reads_the_amounts_of_the_change(
     divided: str, under: str, words: str
 ) -> None:
-    """The change of US aid as a share, or a ratio, of the change of UK aid, or of UK aid over
-    the years, beside both."""
     conversation = await _conversation(_US, _UK)
     total = AggregateRequirement(
         id="uk_total", input_id="uk_oda", reduction=Reduction.SUM, group_by=()
@@ -1453,8 +1341,7 @@ async def test_a_share_alone_is_in_current_prices_though_its_amounts_were_asked_
 
 
 async def test_a_share_says_why_where_a_search_read_its_amount_in_the_prices_asked() -> None:
-    """Search bound the words to the amount, so they fix no other amount's prices; a share
-    follows them for none."""
+    """Search bound the words to the amount, so they fix no other amount's prices."""
     found = _in_unit(_US, _CONSTANT_2022)
 
     with user_message("The US share of UK aid in constant 2022 US dollars"):
@@ -1517,8 +1404,7 @@ async def test_a_share_in_the_prices_of_the_amounts_beside_it_reads_no_copy() ->
 async def test_a_share_whose_whole_has_no_current_prices_follows_the_amounts_rule(
     divided: str,
 ) -> None:
-    """The reason is given where pricing found the prices lacking. A plan stored before pricing
-    recorded that gives none."""
+    """A plan stored before pricing recorded the reason gives none."""
     whole = _in_unit(_UK, _CONSTANT_2022)
     conversation = await _conversation(_US, whole)
     conversation.translation.refused_donor = "GBR"
@@ -1543,7 +1429,6 @@ async def test_a_share_whose_whole_has_no_current_prices_follows_the_amounts_rul
 
 
 def _stored_before(plan: Plan) -> Plan:
-    """`plan` as a release that did not record the prices of its shares stored it."""
     stored = plan.model_dump(mode="json")
     del stored["money_shares"]
     return Plan.model_validate(stored)
@@ -1591,7 +1476,6 @@ async def test_a_ratio_of_money_is_in_current_prices_as_a_share_is(
         (sentence,) = share_prices(conversation.state, conversation.plan)
 
     assert _read_units(conversation, "us_oda", "fr_oda") == [_SERVED_CURRENT] * 2
-    # What the conversation decided for a part stands for its next read.
     assert _decision_of(conversation.state, _US) == top
     assert "The ratio" in sentence and "current prices" in sentence
     assert ("price index of their own" in sentence) is (top is _BY_USER)
@@ -1621,7 +1505,6 @@ async def test_a_comparison_the_users_pick_cannot_reach_is_refused_with_a_way_on
         "unit_not_served",
     )
     assert {referral["requirement_id"], *referral["partners"]} == {"us_oda", "fr_oda"}
-    # The way on reaches the planner whole, and asks the user nothing no answer settles.
     [problem] = translation_problems(referral, ("us_oda", "fr_oda", "gap"))
     assert referral["unit_refused"]["way_on"] in problem["say"]
     assert "Ask the user" not in problem["say"]
@@ -1642,7 +1525,6 @@ async def test_a_refusal_tells_what_failed_one_amount_its_reason_and_two_whether
     alone = await conversation.propose([_dataset(), _totals()], translated=False)
 
     [problem] = translation_problems(alone["translation"], ("us_oda", "totals"))
-    # The base year that works is told whole.
     assert detail.rstrip(".") in problem["say"]
     told = alone["translation"]["unit_refused"]["gap"]
     assert told == f"{UNIT_REFUSED_REASON}{detail}"
@@ -1688,7 +1570,6 @@ async def test_a_default_not_served_over_new_years_gives_way_to_current_prices(
 async def test_reads_moved_at_once_are_refused_for_the_first_in_the_plan(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The first read's series is refused last."""
     conversation = await _conversation(_US, _UK)
     for part in (_US, _UK):
         _decide(conversation.state, part, decided(_IN_2024, source="user"))
@@ -1782,7 +1663,6 @@ def _constant(year: int) -> UnitChoice:
         ("And in 2015 dollars?", _CURRENT_CHOICE, False),
         ("in constant 2015 dollars", _constant(2024), False),
         ("constant prices, base year 2015", _constant(2024), False),
-        # The words name no prices, whatever the search made of them.
         ("How much aid did Kenya get in 2020 in dollars?", _constant(2020), False),
         ("How much aid did Kenya get in 2020 in dollars?", _CURRENT_CHOICE, False),
         ("aid 2020 USD", _CURRENT_CHOICE, False),
@@ -1829,7 +1709,6 @@ async def test_a_search_replaces_the_users_pick_only_where_their_message_names_i
 async def test_prices_only_a_search_named_give_way_where_an_amount_lacks_them(
     named: bool,
 ) -> None:
-    """The search fixed constant 2022 prices for US aid, which French aid does not have."""
     asked, french = _asked_in(_in_unit(_US, _CONSTANT_2022)), _without_price_bases(_FR)
     with user_message("US aid in constant 2022 dollars" if named else "US and French aid"):
         conversation = await _conversation(asked, french)
@@ -1855,7 +1734,6 @@ async def test_prices_only_a_search_named_give_way_where_an_amount_lacks_them(
 
 
 async def test_a_fetch_of_data_found_in_constant_prices_falls_back_to_current_ones() -> None:
-    """The part is held in constant 2024 prices by default and searched in constant 2022."""
     found = _in_unit(_US, _CONSTANT_2022)
     conversation = await _conversation(found)
     _decide(conversation.state, found, _BY_DEFAULT)
@@ -1883,8 +1761,9 @@ async def test_a_fetch_of_data_found_in_constant_prices_falls_back_to_current_on
 async def test_a_second_read_in_current_prices_is_bounded_and_tells_its_own_failure(
     second: Exception | str, code: str, retry: str | None
 ) -> None:
-    """Data searched in constant 2022 prices and held in constant 2024 by default is read
-    again in current prices once `get_data` refuses the default ones."""
+    """The data is searched in constant 2022 prices, and `get_data` refuses the default constant
+    2024 ones.
+    """
     found = _in_unit(_US, _CONSTANT_2022)
     conversation = await _conversation(found)
     _decide(conversation.state, found, _BY_DEFAULT)
@@ -2000,7 +1879,6 @@ async def test_a_decision_replaced_in_a_turn_is_its_latest() -> None:
 
 
 async def test_the_users_new_words_for_prices_win_over_an_earlier_pick() -> None:
-    """A comparison the pick refused is made once the user asks for it in current prices."""
     french = _without_price_bases(_FR)
     conversation = await _conversation(_US, french)
     conversation.translation.refused_donor = "FRA"
@@ -2048,7 +1926,6 @@ async def test_words_that_fix_the_prices_of_one_amount_leave_the_others_to_the_r
 async def test_the_prices_the_model_searches_in_do_not_change_the_plans(
     found: StubDataset, years: Period
 ) -> None:
-    """Two tries at one question, whose searches the model words differently."""
     with user_message("How did US aid change since 2010?"):
         worded = await _conversation(_asked_in(found))
         plain = await _conversation(_US)
@@ -2063,8 +1940,6 @@ async def test_the_prices_the_model_searches_in_do_not_change_the_plans(
 async def test_the_same_for_several_years_reads_constant_prices_however_it_is_searched(
     worded: bool,
 ) -> None:
-    """After a year's difference in current prices by default, the model may search the years
-    in "current USD", which the user's message does not say."""
     found = [_asked_in(each) if worded else each for each in (_US, _UK)]
     with user_message("Do the same for each year from 2018 to 2022."):
         conversation = await _conversation(
@@ -2154,7 +2029,6 @@ _EACH_YEAR = "Do the same for each year from 2018 to 2022."
 async def test_the_latest_prices_the_user_named_hold_before_those_last_shown(
     earlier: list[str], message: str, shown: UnitChoice, read_in: UnitChoice
 ) -> None:
-    """In a fetch and in a plan, over data whose search names no prices."""
     last = [ShownMoney(unit=shown)]
     with user_message(message, earlier=earlier):
         fetched = await _conversation(_US, fetches={_US.id: _TREND}, last=last)
@@ -2178,7 +2052,6 @@ async def test_the_latest_prices_the_user_named_hold_before_those_last_shown(
 async def test_a_base_year_only_the_model_searched_in_gives_way_to_the_default(
     message: str, read_in: UnitChoice
 ) -> None:
-    """A search in "constant 2022 US dollars" finds the data; a fetch and a plan read it alike."""
     found = _asked_in(_in_unit(_US, _CONSTANT_2022))
     unit = "constant 2022 US dollars"
     with user_message(message):
@@ -2261,8 +2134,6 @@ _NOW_CURRENT = "US aid in constant 2022 dollars\n(then: Use current US dollars)"
 async def test_the_users_newest_choice_of_prices_wins_words_or_pick(
     earlier: list[str], message: str, picked: list[int] | None, read_in: UnitChoice
 ) -> None:
-    """In a fetch and in a plan, over data picked in constant 2022 dollars, and the
-    conversation holds the data in it after."""
     pick = {**decided(_CONSTANT_2022, source="user"), "after": picked}
     with user_message(message, earlier=earlier):
         fetched, planned = await _conversation(_US), await _conversation(_US)
@@ -2306,7 +2177,6 @@ async def test_a_card_drawn_in_later_words_keeps_its_unit_over_an_older_pick() -
 
 
 def _headed(dataset: StubDataset, heading: str) -> StubDataset:
-    """`dataset` whose sentence opens with `heading`, then its years."""
     tokens = [
         {"kind": "measure", "segment": "heading", "text": heading},
         {"kind": "text", "segment": "heading", "text": ", "},
@@ -2328,7 +2198,7 @@ def _headed(dataset: StubDataset, heading: str) -> StubDataset:
 async def test_the_reader_hears_which_amount_lacks_the_prices_they_named(
     words: str, uk: StubDataset, asked: str | None
 ) -> None:
-    """The figures follow the rest of the rule. A later pick for the amount ends it."""
+    """A later pick for the amount ends the notice."""
     uk = _headed(uk, "UK total ODA")
     with user_message(f"US and UK aid {words}"):
         conversation = await _conversation(_headed(_US, "US total ODA"), uk)
@@ -2361,7 +2231,6 @@ async def test_the_reader_hears_which_amount_lacks_the_prices_they_named(
 async def test_the_prices_asked_for_a_part_are_the_newest_of_words_and_pick(
     picked: list[int], names: bool
 ) -> None:
-    """Another part of the same turn keeps the words."""
     conversation = await _conversation(_US, _FR)
     _decide(conversation.state, _US, {**decided(_CONSTANT_2022, source="user"), "after": picked})
     us, fr = (
@@ -2389,8 +2258,9 @@ async def test_amounts_the_user_picked_two_units_for_keep_them_apart() -> None:
 async def test_a_unit_the_user_chose_is_tried_once_where_the_plan_reads_the_data_in_two(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The user picked constant 2022 prices, which the new years are not served in, and the
-    plan reads the same data in current prices too."""
+    """The user's constant 2022 prices are not served for the new years, and the plan also reads the
+    same data in current prices.
+    """
     conversation = await _conversation(_US)
     _decide(conversation.state, _US, _BY_USER)
     conversation.translation.refusal = {"code": "recipe_not_declared", "message": "no deflator"}
@@ -2418,7 +2288,6 @@ async def test_a_unit_the_user_chose_is_tried_once_where_the_plan_reads_the_data
 
 
 async def test_a_plan_may_state_a_unit_beside_an_amount_whose_prices_it_leaves_open() -> None:
-    """UK aid 2010 to 2022, and US aid in constant 2022 dollars."""
     conversation = await _conversation(_US, _UK)
 
     await conversation.propose(
@@ -2434,20 +2303,17 @@ async def test_a_plan_may_state_a_unit_beside_an_amount_whose_prices_it_leaves_o
 
 
 def _shown(conversation: _Conversation) -> list[dict[str, Any]]:
-    """The money the turn records once the plan of `conversation` has run."""
     money = plan_money(conversation.state, conversation.plan, ())
     return with_money((), [each.shown for each in money])
 
 
 def _money(*units: Mapping[str, Any]) -> list[dict[str, Any]]:
-    """Money shown in each of `units`, as a turn record holds it."""
     return [
         ShownMoney(unit=UnitChoice.model_validate(unit)).model_dump(mode="json") for unit in units
     ]
 
 
 def _after(conversation: _Conversation, *units: Mapping[str, Any]) -> None:
-    """The last earlier turn of `conversation` that showed money used `units`, oldest first."""
     state = conversation.state
     earlier = state.get(ORCHESTRATOR_PRIOR_LEDGER_KEY) or {}
     shown = [{"unit": dict(unit)} for unit in units]
@@ -2664,7 +2530,6 @@ async def test_a_fetch_and_a_plan_follow_the_last_money_shown_alike(
 async def test_the_users_own_words_win_over_the_last_money_shown(
     message: str, read_in: UnitChoice
 ) -> None:
-    """The model's words give way to it, in a fetch and in a plan."""
     asked, last = _asked_in(_US), [ShownMoney(unit=_IN_2024)]
     with user_message(message):
         fetched = await _conversation(asked, fetches={asked.id: _ONE_YEAR}, last=last)
@@ -2689,7 +2554,6 @@ async def test_the_unit_of_the_last_money_shown_gives_way_to_current_prices() ->
 
 
 async def test_a_plan_shows_the_money_its_answers_are_in() -> None:
-    """An answer whose step stopped shows none."""
     apart = await _conversation(_US, _FR)
     await apart.propose([_dataset(), _fr(), _compare("gap", "us_oda", "fr_oda")])
     money = plan_money(apart.state, apart.plan, ())
@@ -2890,7 +2754,6 @@ async def test_a_change_of_prices_gives_its_reason_only_where_that_is_plain(
 async def test_an_ask_keeps_its_words_where_its_own_step_serves_the_prices_they_name(
     asks: tuple[str, ...], outputs: list[tuple[str, ...]], by_step: bool
 ) -> None:
-    """The number that tells two steps of one label apart stays on the steps."""
     conversation = await _conversation(_US)
     reads = [("a", _SERVED_CURRENT), ("b", _CONSTANT_2024)]
     await conversation.propose([_dataset(requirement_id=name, unit=unit) for name, unit in reads])
@@ -2905,7 +2768,7 @@ async def test_an_ask_keeps_its_words_where_its_own_step_serves_the_prices_they_
 
 
 async def test_an_edit_of_the_years_titles_the_plan_by_its_step() -> None:
-    """The ask names the years of the first draft, which the edited plan no longer reads."""
+    """The ask names the years of the first draft, which the edited plan does not read."""
     ask = f"US aid, {_TREND_YEARS.start} to {_TREND_YEARS.end}"
     conversation = await _conversation(_US)
     shown = []
@@ -2923,8 +2786,9 @@ async def test_an_edit_of_the_years_titles_the_plan_by_its_step() -> None:
 
 
 async def test_an_ask_keeps_its_words_while_the_plan_reads_the_years_it_was_first_served() -> None:
-    """A change of prices keeps them, a later start does not, and the first years bring them back.
-    An amended plan stored without those years goes by its step."""
+    """A later start drops the words and the first years bring them back. A plan stored without
+    those years goes by its step.
+    """
     ask, label = f"US aid since {_TREND_YEARS.start}", "Fetch US total ODA for USA"
     later = Period(start=_TREND_YEARS.start + 1, end=_TREND_YEARS.end)
     conversation = await _conversation(_US)
@@ -2950,7 +2814,6 @@ async def test_an_ask_keeps_its_words_while_the_plan_reads_the_years_it_was_firs
 
 
 async def test_a_draft_moved_before_it_was_translated_goes_by_its_step() -> None:
-    """The words made the period of the first draft, whose translation was refused."""
     ask = "US aid over the last thirteen years"
     answered = [AskAnswer(ask=0, outputs=("us_oda",))]
     conversation = await _conversation(_US)
@@ -2971,8 +2834,7 @@ async def test_a_draft_moved_before_it_was_translated_goes_by_its_step() -> None
 
 
 async def test_the_first_years_of_an_ask_are_kept_by_its_words() -> None:
-    """An ask that leaves and returns has the years it first had, and two asks of the same words
-    have those of both."""
+    """Two asks of the same words have the first years of both."""
     conversation = await _conversation(_US)
     ASKS_SLOT.write(conversation.state, ["US aid"])
     await conversation.propose([_dataset()], answered=[{"ask": 0, "outputs": ["us_oda"]}])
@@ -3002,7 +2864,6 @@ async def test_the_first_years_of_an_ask_are_kept_by_its_words() -> None:
 
 
 async def test_new_data_in_another_currency_gives_no_untrue_reason() -> None:
-    """French aid searched in euros, after US aid of one year in US dollars."""
     french = _in_currency(_FR, "EUR")
     conversation = await _conversation(french)
     last = ShownMoney(unit=_CURRENT_CHOICE, by_default=True)
@@ -3025,8 +2886,7 @@ async def test_new_data_in_another_currency_gives_no_untrue_reason() -> None:
 async def test_an_edited_plan_keeps_the_prices_it_states(
     picked: bool, read_in: dict[str, Any]
 ) -> None:
-    """A plan of one year in current prices, though the conversation has charted its data in
-    constant ones since, takes more years and a country in current prices."""
+    """The conversation has charted the plan's data in constant prices since."""
     conversation = await _conversation(_US, _UK)
     await conversation.propose([_dataset(period=_YEAR), _totals()])
     assert _read_units(conversation, "us_oda") == [_SERVED_CURRENT]
@@ -3035,7 +2895,6 @@ async def test_an_edited_plan_keeps_the_prices_it_states(
     await _edit(conversation, [_dataset(), _uk(), _compare("gap", "us_oda", "uk_oda")])
 
     assert _read_units(conversation, "us_oda", "uk_oda") == [read_in] * 2
-    # The user knows of the prices they picked.
     assert not PRICES_MOVED_SLOT.read(conversation.state)
 
 
@@ -3059,8 +2918,9 @@ async def test_an_edit_whose_prices_do_not_serve_what_it_adds_says_they_changed(
 async def test_amounts_deflated_by_different_prices_are_combined_in_no_constant_ones(
     monkeypatch: pytest.MonkeyPatch, held: str, operation: str
 ) -> None:
-    """Held in donor and recipient prices by default, both are read in current prices;
-    picked by the user, the plan is refused."""
+    """By default both are read in current prices. Where the user picked the constant ones the plan
+    is refused.
+    """
     combined = {
         "sum": _sum("both", "us_oda", "fr_oda"),
         "comparison": _compare("both", "us_oda", "fr_oda"),
@@ -3118,7 +2978,6 @@ async def test_a_ratio_beside_a_trend_leaves_the_trend_its_prices() -> None:
         _SERVED_CURRENT,
         _CONSTANT_2024,
     ]
-    # A stored plan loads as it is, and gives back the plan the model wrote.
     stored = Plan.model_validate(conversation.plan.model_dump(mode="json"))
     assert stored == conversation.plan
     written = authored(stored)
@@ -3185,8 +3044,6 @@ async def test_a_division_by_no_money_or_by_the_part_itself_keeps_the_held_unit(
 async def test_amounts_one_of_which_has_no_constant_prices_are_read_in_current_ones(
     operation: str,
 ) -> None:
-    """The UK part, which no operation combines with the French one, keeps the constant
-    prices the conversation holds the US part in."""
     unpriced = _without_price_bases(_FR)
     conversation = await _conversation(_US, _UK, unpriced, fetches={_US_TOTAL_ID: _TREND})
     combined = _compare if operation == "compared" else _sum
@@ -3211,7 +3068,6 @@ async def test_amounts_one_of_which_has_no_constant_prices_are_read_in_current_o
 
 
 def _gross_total() -> StubDataset:
-    """US gross aid, whose source names US dollars by another ref than that of `_US`."""
     shape = US_TOTAL_DEFINITION["shape"]
     slots = {**shape["slots"], "nettingBasis": "Gross"}
     definition = {**US_TOTAL_DEFINITION, "shape": {**shape, "slots": slots}}
@@ -3251,7 +3107,6 @@ def _gross(dataset: StubDataset) -> DatasetRequirement:
 async def test_amounts_side_by_side_in_one_table_are_read_in_current_prices(
     gross: StubDataset, pick: dict[str, Any] | None, read_in: list[dict[str, Any]]
 ) -> None:
-    """The table holds US aid net and gross, and a comparison holds UK aid to the US prices."""
     conversation = await _conversation(_US, _UK, gross)
     if pick is not None:
         _decide(conversation.state, _US, pick)
@@ -3348,9 +3203,9 @@ async def test_a_unit_the_plan_states_governs_the_amounts_it_is_combined_with() 
 
 
 async def test_a_decision_whose_unit_cannot_be_read_refers_the_plan_back() -> None:
-    """US total ODA holds a default whose unit the harness cannot read. It
-    stays decided, so the plan is referred back as `serve_part` refuses a
-    fetch of it, and the UK part summed with it is never paired."""
+    """The default stays decided, so the plan is referred back and the UK part summed with it is
+    never paired.
+    """
     conversation = await _conversation(_US, _UK)
     unreadable = {**decided(_CURRENT_CHOICE, source="default"), "unit": {"currency": "USD"}}
     _decide(conversation.state, _US, unreadable)
@@ -3372,8 +3227,7 @@ async def test_a_decision_whose_unit_cannot_be_read_refers_the_plan_back() -> No
 async def test_a_sum_with_a_part_no_series_serves_is_read_in_current_prices_unless_picked(
     held: str,
 ) -> None:
-    """Search refuses the UK part in the constant prices held for the US one. The user's own
-    pick gives way to none: the plan is referred back with a way on, and writes nothing."""
+    """The user's pick does not give way: the plan is referred back and writes nothing."""
     conversation = await _conversation(_US, _UK, fetches={_US_TOTAL_ID: _TREND})
     if held == "by-the-user":
         _decide(conversation.state, _US, _BY_USER)
@@ -3399,9 +3253,7 @@ async def test_a_sum_with_a_part_no_series_serves_is_read_in_current_prices_unle
 
 
 async def test_a_resolve_never_issued_is_referred_as_the_entry_out_of_time() -> None:
-    """The planner entry has no time left to resolve the series of the
-    decided part. The plan is referred back as discovery unavailable, marked
-    `not_issued`, and the repeat guard records nothing."""
+    """The repeat guard records nothing for a resolve that was not issued."""
     conversation = await _conversation(_US, fetches={_US_TOTAL_ID: _TREND})
     conversation.translation.raises = NoTimeLeftError("no time left")
 
@@ -3419,12 +3271,9 @@ async def test_a_resolve_never_issued_is_referred_as_the_entry_out_of_time() -> 
 
 
 async def test_a_moved_read_is_the_series_own_source() -> None:
-    """US total ODA was searched as a family of StatVars stating an exact
-    publisher code; its series in constant 2024 US dollars, resolved over
-    other years, serves one StatVar and states no code. The plan's retrieval
-    reads the series as Search states it: no exact code, and no StatVar
-    reading for the rule to set. A source moved to a series keeps the nodes of
-    the members a step leaves out."""
+    """The part was searched as a family of StatVars stating an exact publisher code. The series
+    serves one `StatVar` and states no code, so the source must drop both.
+    """
     family = _family(_US)
     assert source_of_answer(family.part).exact_codes == ("ODA_TOTAL",)
     conversation = await _conversation(family, fetches={family.id: _TREND})
@@ -3446,9 +3295,6 @@ async def test_a_moved_read_is_the_series_own_source() -> None:
 async def test_a_read_moved_back_to_its_searched_prices_keeps_the_side_the_plan_opened(
     part_opens: bool,
 ) -> None:
-    """The part Search found states no provider, and the plan reads its copy opening that
-    side in other prices. The edit back to the part's prices opens the side again. A part
-    that opens it needs no such edit."""
     window = {"kind": "range", "from": 2020, "to": 2024}
     opened = identity_v2.made(open_roles=["provider"], window=window)
     part = opened if part_opens else identity_v2.made(window=window)
@@ -3470,10 +3316,6 @@ async def test_a_read_moved_back_to_its_searched_prices_keeps_the_side_the_plan_
 
 
 async def test_a_part_decided_as_searched_pairs_its_partner_in_its_served_unit() -> None:
-    """A fetch of US total ODA over one year decided it `default_refused`:
-    it is read as searched, in current US dollars. A sum pairs UK total ODA,
-    undecided, with it, so the UK part is read in current US dollars, as it
-    is searched, and decided `default` in them; the US part is not moved."""
     conversation = await _conversation(_US, _UK, fetches={_US_TOTAL_ID: _ONE_YEAR})
     refused = _decision_of(conversation.state, _US)
     assert refused is not None and refused["source"] == "default_refused"
@@ -3492,10 +3334,7 @@ async def test_a_part_decided_as_searched_pairs_its_partner_in_its_served_unit()
 
 
 async def test_a_resolved_series_is_kept_as_a_fetch_keeps_it() -> None:
-    """The plan's series over other years is resolved, and kept as a fetch
-    serving it keeps it: held for the turn under its part, and its block held
-    with the turn's as the `/v2` part describing it, which states every scope
-    option the series has, so a part listing none is read, not marked unread."""
+    """The block states every scope option the series has, so a part listing none counts as read."""
     conversation = await _conversation(_US, fetches={_US_TOTAL_ID: _TREND})
     conversation.translation.unscoped = True
 
@@ -3515,9 +3354,7 @@ _NAMED_SETS = json.loads(
 
 
 def _dac_origin() -> dict[str, Any]:
-    """The block of "the DAC countries that gave the most humanitarian aid in
-    2023" once converted (`converted_block`): the `/v2` part describing the dataset
-    Search's version 1 block imports to, which lists no unit alternative."""
+    """A converted version 1 block (`converted_block`), which lists no unit alternative."""
     return converted_block(_NAMED_SETS["searches"]["rank-dac-humanitarian-2023"]["spec"])
 
 
@@ -3525,10 +3362,6 @@ _CONSTANT_USD = UnitChoice.model_validate(_CONSTANT_2024)
 
 
 async def test_a_series_of_a_part_listing_no_unit_edit_sets_the_unit_on_its_dataset() -> None:
-    """The series serving the DAC part, whose block lists no unit alternative, in
-    constant 2024 US dollars (`harness.cards.units.series.resolve_series`) is the dataset
-    route 5 stores for `{base, set: {unit}}` on the part's dataset, under the id dfo-apis
-    names."""
     origin = _dac_origin()
     stored = "spec_" + "e" * 32
     surface = _EditEcho(stored)
@@ -3548,9 +3381,6 @@ async def test_a_series_of_a_part_listing_no_unit_edit_sets_the_unit_on_its_data
 
 
 class _EditEcho:
-    """data-mcp's `resolve_definition`: each route 5 edit posted is recorded, and
-    answered with the recorded `/v2` part describing `stored`."""
-
     def __init__(self, stored: str) -> None:
         self.stored = stored
         self.posted: list[dict[str, Any]] = []
@@ -3563,8 +3393,6 @@ class _EditEcho:
         return ToolCallResult(is_error=False, meta={SEARCH_ANSWER_META_KEY: {"parts": [part]}})
 
 
-# A recorded route 4 part (`answer-definite-fetch`), and the unit alternative dfo-apis
-# lists beside it for its constant 2024 reading, with the ready edit between them.
 _V2_PART: dict[str, Any] = json.loads(
     (
         Path(__file__).parents[2]
@@ -3577,8 +3405,6 @@ _V2_CONSTANT_EDIT = {"base": _V2_PART["dataset"]["id"], "set": {"unit": _CONSTAN
 
 
 def _v2_read(*, identity: Mapping[str, Any] | None = None) -> _PlanRead:
-    """A plan's read of the recorded `/v2` part, whose block lists its constant 2024
-    unit alternative, by a source stating `identity` where given."""
     part_json = {
         **_V2_PART,
         "alternatives": [
@@ -3608,10 +3434,7 @@ def _v2_read(*, identity: Mapping[str, Any] | None = None) -> _PlanRead:
 
 
 async def test_a_plan_read_moved_to_a_series_posts_the_parts_unit_edit() -> None:
-    """A plan reads a `/v2` part in constant 2024 US dollars, so its read moves to the
-    series serving it (`harness.turn.price_gate._series_source`): the dataset route 5
-    stores for the ready edit of the part's unit alternative in that unit, posted as
-    dfo-apis offers it, under the id dfo-apis names."""
+    """The edit is posted as dfo-apis offers it, and the series is the dataset it names."""
     stored = "spec_" + "c" * 32
     surface = _EditEcho(stored)
 
@@ -3632,8 +3455,7 @@ async def test_a_plan_read_moved_to_a_series_posts_the_parts_unit_edit() -> None
     assert served.edit == {"base": _V2_PART["dataset"]["id"], "set": {"unit": _CONSTANT_2024}}
 
 
-# A version 1 identity over 2015 to 2020, as the stored records of an earlier build
-# state one.
+# A version 1 identity, as stored records of an earlier build state one.
 _V1_OVER_YEARS: dict[str, Any] = {
     "identity_version": "spec1",
     "shape": {"kind": "stat_var", "id": "ODA"},
@@ -3663,9 +3485,7 @@ _V1_OVER_YEARS: dict[str, Any] = {
 async def test_a_plan_read_back_in_its_searched_unit_sets_the_sources_window(
     identity: dict[str, Any], posted: dict[str, Any] | None
 ) -> None:
-    """A read whose source is the part over other years, back in the unit the part is
-    searched in, is the part with a `/v2` source's window set on route 5, `include`
-    kept on every kind. A version 1 source sets no window."""
+    """The part's window is set on route 5, keeping `include`. A version 1 source sets no window."""
     surface = _EditEcho("spec_" + "d" * 32)
 
     moved = await _series_source(
@@ -3683,9 +3503,7 @@ async def test_a_plan_read_back_in_its_searched_unit_sets_the_sources_window(
 
 
 async def test_a_moved_pin_replaces_the_copy_it_held() -> None:
-    """Admission copied the pin over the plan's years; pricing moves the
-    requirement to the series. The copies held are the ones the plan pins:
-    the series alone."""
+    """Admission copied the pin over the plan's years before pricing moved it to the series."""
     conversation = await _conversation(_US, fetches={_US_TOTAL_ID: _TREND})
 
     await conversation.propose([_dataset(period=_OTHER_YEARS), _totals()])
@@ -3699,16 +3517,12 @@ async def test_a_moved_pin_replaces_the_copy_it_held() -> None:
 async def test_an_edited_plan_keeps_stating_the_dataset_its_priced_copy_was_made_from(
     between: str,
 ) -> None:
-    """Pricing moves the requirement to a copy of its dataset. Each edit of the plan reads
-    that copy again and still states the dataset the planner chose, also where a fetch
-    between the edits served the copy, or dropped it as stale, and where a later turn
-    plans the dataset again."""
+    """A fetch between the edits may have served the copy, or dropped it as stale."""
     conversation = await _conversation(_US)
     await conversation.propose([_dataset(), _totals()])
     copy = conversation.retrieved("us_oda")
     assert copy != _US_TOTAL_ID
     if between == "stale-fetch":
-        # `get_data` answers no read of the copy, so the fetch forgets it.
         price_gate._drop_series(
             conversation.state,
             Served(copy, None, None, price_gate._wanted_link(_US_TOTAL_ID, None, _IN_2024)),
@@ -3739,9 +3553,7 @@ async def test_an_edited_plan_keeps_stating_the_dataset_its_priced_copy_was_made
 
 
 async def test_a_plan_over_the_years_a_fetch_read_states_the_dataset_the_planner_chose() -> None:
-    """A fetch served the part's constant-price series over the years the plan reads. The
-    plan retrieves that series and states the dataset the planner chose, so an edit to
-    other years reads it with no search of the translation's own."""
+    """An edit to other years can then read the dataset with no search by the translation."""
     found_years = {"window": {"kind": "range", "start_year": 2010, "end_year": 2023}}
     conversation = await _conversation(_US, fetches={_US_TOTAL_ID: found_years})
     (series,) = conversation.fetch_search.stored
@@ -3762,9 +3574,6 @@ async def test_a_plan_over_the_years_a_fetch_read_states_the_dataset_the_planner
 
 
 async def test_a_plan_stating_a_dataset_and_its_priced_series_states_the_series_for_both() -> None:
-    """An earlier turn served the series for its dataset, a search of this turn found the
-    series, and the plan states each. Both requirements retrieve the series, whose one pin
-    is the dataset the second states."""
     conversation = await _conversation(_US)
     await conversation.propose([_dataset(), _totals()])
     series = conversation.retrieved("us_oda")
@@ -3791,10 +3600,7 @@ async def test_a_plan_stating_a_dataset_and_its_priced_series_states_the_series_
 
 
 async def test_a_later_round_of_the_entry_reuses_a_resolved_series() -> None:
-    """The first proposal resolves the US series, then is referred back
-    because data-mcp could not be reached for the UK series. The amended
-    proposal in the same planner entry reads the US series with no
-    second resolve."""
+    """The first proposal is referred back because data-mcp could not be reached for the UK series."""
     conversation = await _conversation(_US, _UK, fetches={_US_TOTAL_ID: _TREND})
     constant_2024 = UnitChoice.model_validate(_CONSTANT_2024)
     _decide(conversation.state, _UK, decided(constant_2024, source="user"))
@@ -3815,9 +3621,6 @@ async def test_a_later_round_of_the_entry_reuses_a_resolved_series() -> None:
 
     assert conversation.retrieved("us_oda") in conversation.fetch_search.stored
     assert conversation.unit_edits("USA") == [_CONSTANT_2024]
-
-
-# --- one unit per part, in order --------------------------------------------
 
 
 async def test_a_plan_first_read_of_a_part_decides_the_unit_a_later_fetch_reads() -> None:
@@ -3870,10 +3673,7 @@ async def test_a_plans_default_prices_last_once_its_figures_were_shown(
 
 
 async def test_a_stated_read_holds_its_part_unstated_reads_in_its_unit() -> None:
-    """The plan reads US total ODA, undecided, in constant 2022 US dollars
-    as it states, which Search finds, and again pinned over other years
-    stating no unit. One part is read in one unit: the unstated read takes
-    the stated one, and the part is decided `default` in it."""
+    """One part is read in one unit, so the unstated read takes the one the plan states."""
     conversation = await _conversation(_US, found=[_in_unit(_US, _CONSTANT_2022)])
     constant_2022 = Unit(currency="USD", prices="constant", base_year=2022)
 
@@ -3898,12 +3698,9 @@ async def test_a_stated_read_holds_its_part_unstated_reads_in_its_unit() -> None
 
 
 async def test_reads_of_one_part_under_two_spec_ids_read_its_one_decision() -> None:
-    """A fetch decided US total ODA `default` in constant 2024 US dollars;
-    the user picked constant 2022 US dollars for its spec_id when no block
-    of it was in reach, so the pick is held under the spec_id. The plan
-    reads the part pinned, and through Search over other years under
-    another spec_id: both reads take the user's pick, which is then held
-    under the part's key."""
+    """The user picked when no block of the part was in reach, so the pick is held under the spec_id
+    until a read moves it to the part's key.
+    """
     other = _other_window(_US, _OTHER_YEARS)
     conversation = await _conversation(_US, fetches={_US_TOTAL_ID: _TREND}, found=[other])
     state = conversation.state
@@ -3932,10 +3729,7 @@ async def test_reads_of_one_part_under_two_spec_ids_read_its_one_decision() -> N
 async def test_a_decision_made_while_the_plan_compiled_prices_it_again(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Another `propose_plan` in the same planner response records US total
-    ODA `default` in constant 2024 US dollars while this plan, priced with
-    the part undecided, compiles. The plan is priced again and reads the
-    part in the unit the record holds."""
+    """Another `propose_plan` of the same response records the decision while this plan compiles."""
     conversation = await _conversation(_US)
     constant_2024 = UnitChoice.model_validate(_CONSTANT_2024)
     compiles = 0
@@ -3959,8 +3753,7 @@ async def test_a_decision_made_while_the_plan_compiled_prices_it_again(
 
 
 def test_two_unit_refusals_of_one_translation_are_two_failures() -> None:
-    """The repeat guard tells two refusals of one translation apart by what
-    they refuse."""
+    """The repeat guard tells them apart by what they refuse."""
     translation = Translation(
         operations=(RetrieveOperation(id="us", requirement_id="us_oda", spec_id=_US_TOTAL_ID),),
         terminal=("us",),
@@ -3972,8 +3765,7 @@ def test_two_unit_refusals_of_one_translation_are_two_failures() -> None:
 
 
 async def test_a_series_search_answers_as_no_one_dataset_is_refused_for_that_fault() -> None:
-    """Search answers the series of the part in the unit the user chose with no one dataset:
-    the plan is referred back for that fault, not for another dataset."""
+    """The plan is referred back for that fault, not for another dataset."""
     conversation = await _conversation(_US)
     _decide(conversation.state, _US, _USER_2022)
     from harness.cards.units.series import PART_FAULTS  # noqa: PLC0415 -- see below
@@ -3990,11 +3782,7 @@ async def test_a_series_search_answers_as_no_one_dataset_is_refused_for_that_fau
     assert PART_FAULTS[PartFault.ANOTHER_DATASET].rstrip(".") not in reason
 
 
-# --- every key a plan reads takes one unit and records the first read ------
-
-
 def _currency_of(value: Any, currency: str) -> Any:
-    """`value`, read from a block served in US dollars, served in `currency`."""
     return json.loads(
         json.dumps(value)
         .replace('"USD"', f'"{currency}"')
@@ -4010,9 +3798,7 @@ def _decision_unit(state: Any, block: Mapping[str, Any]) -> tuple[str, UnitChoic
 
 
 async def test_a_plan_read_of_one_year_decides_the_part_as_searched_for_the_turn() -> None:
-    """A plan reads US total ODA over one year, its first read: the part is
-    decided `default_refused` in the current US dollars it is searched in.
-    A trend fetch of it later in the turn reads it as searched too."""
+    """A trend fetch of the part later in the turn reads it as searched too."""
     conversation = await _conversation(_US)
 
     await conversation.propose([_dataset(period=Period(start=2022, end=2022)), _totals()])
@@ -4024,8 +3810,6 @@ async def test_a_plan_read_of_one_year_decides_the_part_as_searched_for_the_turn
 
 
 async def test_a_refused_parts_unstated_read_takes_the_unit_the_plan_states() -> None:
-    """The refused default lasts the turn, and the unit the plan read the part in replaces
-    it, so a later card of the part shows the same prices."""
     constant = _in_unit(_US, _CONSTANT_2022)
     conversation = await _conversation(_US, found=[constant])
     _decide(
@@ -4071,9 +3855,7 @@ async def test_two_undecided_parts_searched_in_different_currencies_are_summed_i
 
 
 async def test_a_part_whose_prices_are_never_open_pairs_an_open_part_in_its_unit() -> None:
-    """French total ODA is served only in constant 2022 US dollars, with no
-    price bases listed; US total ODA, undecided and open, is summed with
-    it. The French part holds its unit, so the US part is read in it."""
+    """French total ODA is served only in constant 2022 US dollars, with no price bases listed."""
     fixed = _without_price_bases(_in_unit(_FR, _CONSTANT_2022))
     conversation = await _conversation(_US, fixed)
 
@@ -4086,9 +3868,6 @@ async def test_a_part_whose_prices_are_never_open_pairs_an_open_part_in_its_unit
 
 
 async def test_a_part_the_plan_reads_only_in_a_stated_unit_is_decided_as_searched() -> None:
-    """The plan reads US total ODA, undecided, only through a requirement
-    stating current US dollars: as a fetch naming its unit does, the part
-    is decided `default_refused` in that unit for the turn."""
     conversation = await _conversation(_US)
 
     await conversation.propose([_dataset(unit=_CURRENT), _totals()])
@@ -4123,9 +3902,7 @@ async def test_amounts_the_user_picked_two_units_for_are_not_summed() -> None:
 
 
 async def test_an_amendment_after_the_users_pick_reads_a_pinned_copy_in_the_pick() -> None:
-    """A plan pinned US total ODA's constant 2024 series over other years,
-    the part's default. The user then picks current US dollars, and an
-    amendment of the plan reads the part in them, not in the copy's unit."""
+    """The plan had pinned the part's constant 2024 copy over other years."""
     conversation = await _conversation(_US, fetches={_US_TOTAL_ID: _TREND})
     answer = await conversation.propose([_dataset(period=_OTHER_YEARS), _totals()])
     copy = conversation.retrieved("us_oda")
@@ -4144,10 +3921,9 @@ async def test_an_amendment_after_the_users_pick_reads_a_pinned_copy_in_the_pick
 async def test_a_decision_moving_during_two_compiles_refers_the_plan_retryably(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Each time the plan compiles, another `propose_plan` in the same
-    planner response records US total ODA in another unit. After the second
-    the plan is referred back as one to propose again, and no plan is
-    recorded."""
+    """Each compile sees the part recorded in another unit by another `propose_plan` of the same
+    response.
+    """
     conversation = await _conversation(_US)
     units = iter([_CONSTANT_2022, UnitChoice.model_validate(_CONSTANT_2024)])
 
@@ -4168,13 +3944,10 @@ async def test_a_decision_moving_during_two_compiles_refers_the_plan_retryably(
     assert plan is not None and plan.translation is None
 
 
-# --- one outcome per state, by fetch and by plan ----------------------------
-
 _USER_2022 = decided(_CONSTANT_2022, source="user")
 
 
 def _seeded(state: Any, seed: str) -> None:
-    """`state` holding the decision `seed` names on US total ODA."""
     key = _key(_US)
     constant_2024 = UnitChoice.model_validate(_CONSTANT_2024)
     held = {
@@ -4192,8 +3965,6 @@ def _seeded(state: Any, seed: str) -> None:
         state[ORCHESTRATOR_PRIOR_LEDGER_KEY] = {PRICES_BEFORE_DECISIONS: True}
 
 
-# By state: the unit a fetch and a plan over the same years read in, and the
-# decision on record after either, (source, unit) or None.
 _OUTCOMES = {
     "undecided": (_CONSTANT_2024, ("default", _CONSTANT_2024)),
     "default": (_CONSTANT_2024, ("default", _CONSTANT_2024)),
@@ -4206,7 +3977,6 @@ _OUTCOMES = {
 
 @pytest.mark.parametrize("seed", list(_OUTCOMES))
 async def test_a_fetch_and_a_plan_read_a_part_by_one_answer(seed: str) -> None:
-    """Each reads the unit the record holds, or records the one it chose."""
     unit, after = _OUTCOMES[seed]
 
     fetched = await _conversation(_US)
@@ -4227,7 +3997,7 @@ async def test_a_fetch_and_a_plan_read_a_part_by_one_answer(seed: str) -> None:
 
 
 async def test_two_units_the_plan_states_go_to_the_compiler() -> None:
-    """The compile's own unit repair answers, and no read moves to one form."""
+    """The compile's unit repair answers, and no read moves."""
     constant = _in_unit(_US, _CONSTANT_2022)
     conversation = await _conversation(constant, _FR)
 
@@ -4247,11 +4017,9 @@ async def test_two_units_the_plan_states_go_to_the_compiler() -> None:
 
 
 async def test_a_conversation_taking_no_default_prices_only_the_users_pick() -> None:
-    """A conversation recorded before price decisions: the user picked
-    constant 2022 US dollars for US total ODA, and French total ODA, open
-    and undecided, takes no default. The plan reads the US part in the
-    user's pick and the French part as discovered, decides nothing, and
-    leaves the sum of two units to the compile's own referral."""
+    """The conversation was recorded before price decisions. The sum of two units is left to the
+    compile's referral.
+    """
     conversation = await _conversation(_US, _FR)
     conversation.state[ORCHESTRATOR_PRIOR_LEDGER_KEY] = {PRICES_BEFORE_DECISIONS: True}
     _decide(conversation.state, _US, _USER_2022)
@@ -4269,9 +4037,6 @@ async def test_a_conversation_taking_no_default_prices_only_the_users_pick() -> 
 
 
 async def test_a_conversation_taking_no_default_reads_a_picked_part_in_the_pick() -> None:
-    """A conversation recorded before price decisions, where the user picked
-    constant 2022 US dollars for US total ODA: a plan over the part reads it
-    in the pick, as every fetch of it does."""
     conversation = await _conversation(_US)
     conversation.state[ORCHESTRATOR_PRIOR_LEDGER_KEY] = {PRICES_BEFORE_DECISIONS: True}
     _decide(conversation.state, _US, _USER_2022)
@@ -4283,10 +4048,7 @@ async def test_a_conversation_taking_no_default_reads_a_picked_part_in_the_pick(
 
 
 async def test_a_conversation_taking_no_default_leaves_an_unpicked_plan_as_discovered() -> None:
-    """A conversation recorded before price decisions: a plan pins the
-    constant 2024 series a fetch once served US total ODA through, and the
-    part was never picked. The plan reads the series it pins, decides
-    nothing, and resolves nothing."""
+    """The plan pins the constant 2024 series a fetch once served the part through."""
     constant_2024 = UnitChoice.model_validate(_CONSTANT_2024)
     series = _in_unit(_US, constant_2024)
     conversation = await _conversation(_US, series)
@@ -4307,12 +4069,9 @@ async def test_a_conversation_taking_no_default_leaves_an_unpicked_plan_as_disco
 async def test_a_conversation_taking_no_default_pairs_two_forms_of_one_unit(
     french_pick: dict[str, Any] | None,
 ) -> None:
-    """A conversation recorded before price decisions: the plan states
-    current US dollars on US total ODA, served by ref, and on French total
-    ODA, pinned to its series requesting them, and compares the two. No US
-    read is picked, and the French pick, where the user made one, governs
-    no read the plan leaves unstated. No read moves, nothing is kept, and the
-    compile pairs the two forms."""
+    """US total ODA is served in current US dollars by ref and the French series by request. The
+    compile pairs the two forms, so no read moves.
+    """
     fr_current = _in_unit(_FR, _CURRENT_CHOICE)
     conversation = await _conversation(_US, fr_current)
     conversation.state[ORCHESTRATOR_PRIOR_LEDGER_KEY] = {PRICES_BEFORE_DECISIONS: True}
@@ -4333,10 +4092,9 @@ async def test_a_conversation_taking_no_default_pairs_two_forms_of_one_unit(
 
 @pytest.mark.parametrize("before_decisions", [True, False], ids=["old", "new"])
 async def test_a_chain_of_reads_in_one_unit_moves_none_of_them(before_decisions: bool) -> None:
-    """The user picked current US dollars for French total ODA, read by request. The plan
-    compares US with UK total ODA, both served in them by ref, then the UK part with the
-    French one. The three are in one unit, so none is read from another series, and Search
-    refusing every other US series stops nothing."""
+    """The US and UK parts are served in the unit by ref and the French one by request, which is one
+    unit, so the refusal of every other US series stops nothing.
+    """
     fr_current = _in_unit(_FR, _CURRENT_CHOICE)
     conversation = await _conversation(_US, _UK, fr_current)
     if before_decisions:
@@ -4364,9 +4122,9 @@ async def test_a_chain_of_reads_in_one_unit_moves_none_of_them(before_decisions:
 
 
 def _unitless(dataset: StubDataset) -> StubDataset:
-    """`dataset` served in no unit the harness reads: its part names a unit node that
-    names no currency and lists no unit, and route 7 lists no currency for it, a part
-    read in no unit."""
+    """`dataset` served in no unit the harness reads: its unit node names no currency, and route 7
+    lists none.
+    """
     part = {
         **dataset.part,
         "names": [
@@ -4412,14 +4170,12 @@ async def test_a_stated_read_out_of_its_unit_moves_by_its_parts_route(
     picked_2022: bool,
     before_decisions: bool,
 ) -> None:
-    """The plan states a unit on US total ODA, pinned to the part served in
-    current US dollars, and reads it alone or beside a part read in no unit. The US
-    read moves to the series route 5 stores for its stated unit, and alone it
-    translates. Where the user picked constant 2022 US dollars and the search showed
-    the part's copy in them beside it, a read stating another unit is requested in
-    that unit on the part itself: the copy serves the pick's unit only. In a
-    conversation recorded before price decisions the read is unpicked, so it keeps
-    its pin and the compile refers it."""
+    """A copy in the user's picked unit serves that unit only, so a read stating another unit is
+    requested on the part itself.
+
+    In a conversation recorded before price decisions the read keeps its pin and the compile refers
+    it.
+    """
     part = _US
     copy_2022 = _in_unit(_US, _CONSTANT_2022)
     partners, requirements = plan_of()
@@ -4449,18 +4205,13 @@ async def test_a_stated_read_out_of_its_unit_moves_by_its_parts_route(
 
 
 async def test_a_stated_only_read_of_a_part_whose_prices_are_never_open_records_nothing() -> None:
-    """The plan reads French total ODA, served with no price bases, only
-    through a requirement stating current US dollars. No read of the part
-    chooses its prices, so nothing is recorded on it."""
+    """No read of the part chooses its prices."""
     unpriced = _without_price_bases(_FR)
     conversation = await _conversation(unpriced)
 
     await conversation.propose([_fr(unpriced, unit=_CURRENT), _totals(input_id="fr_oda")])
 
     assert _decision_of(conversation.state, unpriced) is None
-
-
-# --- one unit in two forms ---------------------------------------------------
 
 
 def _requested(conversation: _Conversation, requirement_id: str) -> Any:
@@ -4476,7 +4227,6 @@ def _compare(requirement_id: str, left: str, right: str) -> ComparisonRequiremen
 
 
 async def test_a_share_of_one_unit_under_two_refs_is_read_as_served() -> None:
-    """Two sources name current US dollars by two refs, which are one unit."""
     total = _restated(_FR, _FR.id, _FR.definition, unit_ref="USDollar")
     conversation = await _conversation(_US, total)
 
@@ -4486,10 +4236,7 @@ async def test_a_share_of_one_unit_under_two_refs_is_read_as_served() -> None:
 
 
 async def test_a_part_read_by_request_beside_its_partner_records_its_own_route() -> None:
-    """US total ODA, undecided, is shown beside its copy in constant 2022 US dollars;
-    French total ODA, which the user picked in them, is read by request. The US part
-    is read once, through a unit edit, and decided `default` on its own route, the unit
-    edit, the copy beside it read by no edit."""
+    """The US part's copy in the user's unit is shown beside it, and is not read."""
     part = _US
     copy_2022 = _in_unit(_US, _CONSTANT_2022)
     fr_constant = _in_unit(_FR, _CONSTANT_2022)
@@ -4498,7 +4245,6 @@ async def test_a_part_read_by_request_beside_its_partner_records_its_own_route()
 
     await conversation.propose([_dataset(), _fr(fr_constant), _sum("both", "us_oda", "fr_oda")])
 
-    # A series of the US part: an edit setting a unit on it, or one of the copy beside it.
     us_series = [
         p
         for p in conversation.translation.posted
@@ -4512,9 +4258,7 @@ async def test_a_part_read_by_request_beside_its_partner_records_its_own_route()
 
 
 async def test_a_part_decided_in_an_unreadable_unit_read_only_as_stated_translates() -> None:
-    """US total ODA holds a default whose unit cannot be read; the plan
-    reads it only through a requirement stating current US dollars. The
-    stated read is read as stated."""
+    """The default's unit cannot be read, and the plan states current US dollars."""
     conversation = await _conversation(_US)
     unreadable = {**decided(_CURRENT_CHOICE, source="default"), "unit": {"currency": "USD"}}
     _decide(conversation.state, _US, unreadable)
@@ -4525,8 +4269,6 @@ async def test_a_part_decided_in_an_unreadable_unit_read_only_as_stated_translat
 
 
 async def test_a_unit_the_plan_states_that_a_part_cannot_take_refers_that_part_back() -> None:
-    """The US part is read as the plan states and again with no unit, and both are summed
-    with a French part listing no price bases."""
     series = _in_unit(_US, _IN_2024)
     unpriced = _without_price_bases(_FR)
     conversation = await _conversation(_US, series, unpriced, fetches={_US_TOTAL_ID: _TREND})
@@ -4552,12 +4294,7 @@ async def test_a_unit_the_plan_states_that_a_part_cannot_take_refers_that_part_b
     assert (referral["requirement_id"], referral["partners"]) == ("fr_oda", ["us_stated"])
 
 
-# --- a plan the planner drafted ----------------------------------------------
-
-
 def _basis_rows(unit_ref: str) -> list[dict[str, Any]]:
-    """The options a part served in the unit `unit_ref` names lists on its `measure_basis`
-    axis, gross disbursements active, as dfo-apis labels them."""
     return [
         {
             "relation": "scope",
@@ -4572,20 +4309,16 @@ def _basis_rows(unit_ref: str) -> list[dict[str, Any]]:
 
 
 def _sentence_in(unit_ref: str, sentence: str) -> str:
-    """`sentence` naming the unit `unit_ref` names, as dfo-apis writes it."""
     unit = "Constant " + unit_ref.rpartition("_")[2] if unit_ref.startswith("Constant") else None
     return sentence.replace("Current", unit) if unit is not None else sentence
 
 
 def _counted(dataset: StubDataset) -> StubDataset:
-    """`dataset`, its part stating how it is counted (`_basis_rows`)."""
     rows = [*dataset.part["alternatives"], *_basis_rows(_unit_named(dataset))]
     return replace(dataset, part={**dataset.part, "alternatives": rows})
 
 
 def _drafted(state: Any, *, years: Period, compared: bool) -> Proposal:
-    """What a draft reading the US and UK parts over `years` lowers to, over the readings
-    `state` holds: the UK's less the US's with `compared`, else each alone."""
     steps: list[dict[str, Any]] = [
         {"id": name, "op": "read", "spec": spec_id, "from": str(years.start), "to": str(years.end)}
         for name, spec_id in (("us", _US.id), ("uk", _UK.id))
@@ -4638,8 +4371,7 @@ async def test_a_draft_may_state_the_unit_its_plan_is_sure_to_read_a_part_in(
 async def test_a_draft_states_the_unit_the_whole_plan_is_read_in(
     compared: bool, other: Period, unit: dict[str, Any], code: str
 ) -> None:
-    """The unit a read of one year may state is the plan's, which a read of several years beside
-    it settles, never the one its own data would be read in alone."""
+    """A read of several years beside it settles the unit a read of one year may state."""
     conversation = await _conversation(_US, _UK)
     over = {"from": str(other.start), "to": str(other.end)}
     year = {"from": str(_YEAR.start), "to": str(_YEAR.end)}
@@ -4656,8 +4388,8 @@ async def test_a_draft_states_the_unit_the_whole_plan_is_read_in(
     with pytest.raises(DraftError) as raised:
         lower(Draft.model_validate({"steps": steps}), Readings.from_state(conversation.state))
 
-    # Whose prices deflate a series no search described is unknown, so a comparison is not
-    # sure to be in constant ones.
+    # Whose prices deflate a series no search described is unknown, so a comparison may not be in
+    # constant ones.
     if compared and unit == _CONSTANT_2024:
         code = "unit_not_in_reading"
     assert code in [problem.code for problem in raised.value.problems if problem.step == "us"]
@@ -4708,12 +4440,10 @@ async def test_a_drafted_plan_reads_each_part_in_the_unit_the_conversation_holds
     decision: dict[str, Any] | None,
     read_in: dict[str, Any] | None,
 ) -> None:
-    """Lowering states no unit nobody chose, so the dataset each `get_data` step names, over
-    which data-mcp derives a sum of it, is the part in the unit its fetch or the user
-    decided, or the one its years call for, and the part as searched where the default was
-    refused.
-    The "Counted as" line states that dataset's basis, whatever unit an earlier fetch was
-    served in, and so do the plan card's steps and choices."""
+    """Lowering states no unit nobody chose. data-mcp derives a sum over the dataset each `get_data`
+    step names, so "Counted as" states that dataset's basis, whatever unit an earlier fetch was
+    served in.
+    """
     described = orchestrator_tools.oda_part
 
     def counted_part(dataset_id: str, *, sentence: str, unit_ref: str, **facts: Any) -> Any:
@@ -4749,7 +4479,6 @@ async def test_a_drafted_plan_reads_each_part_in_the_unit_the_conversation_holds
     unit_ref = _unit_ref(read_in) if read_in is not None else _unit_named(_US)
     basis = _basis_rows(unit_ref)[0]["label"]
     assert line == f"Counted as: {basis}."
-    # The card the user approves names that basis in each place it states one.
     rows = {row["id"]: str(row["description"]) for row in step_rows(conversation.plan)}
     unit = _sentence_in(unit_ref, "Current US dollars")
     assert unit in rows["us"] and unit in rows["uk"]
@@ -4801,7 +4530,7 @@ async def test_an_accepted_plan_in_other_prices_than_asked_says_so(
     pick: dict[str, Any] | None,
     told: str | None,
 ) -> None:
-    """The plan states no unit, as where the planner drops the one it was asked for."""
+    """The plan states no unit, as where the planner drops the one asked for."""
     question = question or "Aid by year"
     french = _without_price_bases(_FR) if beside == "lacks" else _FR
     conversation = await _conversation(_US, french)

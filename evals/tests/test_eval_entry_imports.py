@@ -1,10 +1,4 @@
-"""The eval scripts load on a checkout that sets no `PRESENTATION_PUBLIC_URL`.
-
-`harness.public_mcp.ops` imports presentation-mcp's server, which reads its settings,
-and so that variable, only once it starts or serves a call. Each check runs a fresh
-interpreter, since this process has long since read presentation-mcp's settings; each
-takes a few seconds of imports.
-"""
+"""This process has read presentation-mcp's settings, so each check runs a fresh interpreter."""
 
 from __future__ import annotations
 
@@ -17,7 +11,6 @@ import pytest
 
 
 def _run(args: list[str], *, cwd: Path) -> subprocess.CompletedProcess[str]:
-    """Run this interpreter on `args` from `cwd`, with no `PRESENTATION_PUBLIC_URL`."""
     env = {key: value for key, value in os.environ.items() if key != "PRESENTATION_PUBLIC_URL"}
     return subprocess.run(
         [sys.executable, *args],

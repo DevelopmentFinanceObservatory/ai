@@ -15,19 +15,15 @@ DATASET_ID = re.compile(r"spec_[0-9a-f]{32}")
 VERSION_ID = re.compile(r"cv_[0-9a-f]{32}")
 STRONG_ETAG = re.compile(r'"[\x21\x23-\x7e]*"')
 
-# The version drawing, the one first-party drawing a 308 may send a read on to.
+# The one first-party drawing a 308 may send a read on to.
 VERSION_DRAWING = re.compile(
     r"/internal/presentation/datasets/(?P<dataset>[^/]+)/versions/(?P<version>[^/]+)/drawing"
 )
 
 
 def drawing_redirect(base: httpx2.URL, location: str | None) -> str:
-    """The path and query a version drawing's 308 sends a read on to: `location` resolved
-    against `base`, kept to `base`'s origin and to a version drawing (`VERSION_DRAWING`).
-
-    Raises:
-        ValueError: The 308 names no Location, another origin, or a path that is no
-            version drawing, said in the message, which names no host.
+    """Raises `ValueError` when the 308 names no Location, another origin, or a path that is no
+    version drawing. The message names no host.
     """
     if not location:
         raise ValueError("The drawing answered 308 with no Location.")
@@ -40,7 +36,6 @@ def drawing_redirect(base: httpx2.URL, location: str | None) -> str:
 
 
 def chart_projection(body: Mapping[str, Any]) -> dict[str, Any] | None:
-    """The assembled presentation revision carried by a native chart."""
     payload = body.get("payload")
     chart = payload.get("chart") if isinstance(payload, dict) else None
     if not isinstance(chart, dict):

@@ -1,9 +1,6 @@
-"""`harness.agents.planner.submit.pins.canonical_pins`: a pin the planner writes
-naming an id from before the conversation's conversion to `/v2` datasets.
-
-An aliased pin moves to the `/v2` dataset it became; a pin of a dataset dfo-apis
-refused to import is refused `source_not_offered`, as no later search mends it. Both
-hold through `propose_plan`, whose `admit` runs the move before any other stage.
+"""A pin the planner writes may name an id from before the conversation's conversion to `/v2`
+datasets. A dataset dfo-apis refused to import is `source_not_offered`, as no later search mends
+it.
 """
 
 from __future__ import annotations
@@ -65,16 +62,11 @@ def test_a_pin_of_a_history_only_dataset_is_refused() -> None:
     }
 
 
-# --- through `propose_plan` -----------------------------------------------------------
-
-
 def _proposed(
     spec_id: str,
     decision: Callable[..., Decision],
     requirements: tuple[EvidenceRequirement, ...],
 ) -> tuple[_FakeToolContext, dict[str, object]]:
-    """`propose_plan` pinning `spec_id`, over a conversation converted with `_IDS` whose
-    planner was shown `_V2`."""
     ctx = _FakeToolContext()
     CONVERSATION_IDS_SLOT.write(ctx.state, _IDS)
     PIN_SOURCES_SLOT.write(ctx.state, {_V2: PinSource(settled=True)})

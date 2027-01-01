@@ -1,10 +1,6 @@
-"""Tests for the newest years a translation reads before approval, and the run that follows it.
-
-`harness.agents.planner.translate.tool`'s `propose_operations` reads each group's newest year as the
-run will (`harness.pipeline.execution.entry.read_anchors`), over a surface scripted like the
-executor suite's, and restates a plan whose rolling years count from a later
-year than the data now holds. The run of the approved plan then counts from the
-same year, which `harness.pipeline.execution.run.Run._behind_plan` lets through.
+"""The newest years a translation reads before approval. `propose_operations` must read each group's
+newest year as the run will (`entry.read_anchors`), so the run of the approved plan counts from
+the same year.
 """
 
 from __future__ import annotations
@@ -64,10 +60,7 @@ LAST_FIVE = RollingWindow(
 
 
 class _Context:
-    """A stand-in for a tool call's context: only `.state` is read."""
-
     def __init__(self, plan: Plan, *sources: SelectedSource) -> None:
-        """`sources` settle `plan`'s dataset requirements, one each, in plan order."""
         self.state: dict[str, Any] = {PLAN_STATE_KEY: plan.model_dump_json()}
         datasets = [r for r in plan.evidence_requirements if isinstance(r, DatasetRequirement)]
         for dataset, source in zip(datasets, sources, strict=True):
@@ -92,13 +85,6 @@ class _Context:
 def rolling_draft(
     decision: Callable[..., Decision], requirement: Callable[..., DatasetRequirement]
 ) -> Callable[..., Plan]:
-    """Return a factory for a draft over Kenya's debt service, 2015 to 2024, with no end year.
-
-    `growth` is its growth over `window` and `newest` keeps its newest year,
-    both planned against 2024. `period` states other years for the dataset,
-    and `first_year` the first year it holds on record.
-    """
-
     def _draft(
         *,
         window: RollingWindow = LAST_FIVE,
@@ -127,13 +113,11 @@ def rolling_draft(
 
 
 def _rolled(newest: str) -> dict[str, list[ToolCallResult]]:
-    """A `growth` and a `filter` answer, each counting its relative years from `newest`."""
     frame = {"spec_id": "spec_" + "2" * 32, "content_version": "cv_" + "3" * 32}
     answered = counted_from(ok({**frame, "rows": 1, "stat_var_count": 1}), newest)
     return {"growth": [answered], "filter": [answered]}
 
 
-# The calls a read of `rolling_draft`'s two groups makes.
 _READ = ["get_data", "growth", "filter"]
 
 
@@ -162,10 +146,9 @@ async def test_a_translation_states_its_rolling_years_from_the_newest_year_the_d
     window: tuple[int, int],
     stated: Period | None,
 ) -> None:
-    """Planned against 2024. Where fewer than half the series hold 2024 the
-    plan reaching approval counts from 2023, the answer names the years
-    moved, and the run of it resolves 2023 again and runs; where 2024
-    holds, the plan is recorded as written."""
+    """The plan is written against 2024. Where fewer than half the series have 2024, it counts from
+    2023.
+    """
     draft = rolling_draft(period=stated, first_year=2015 if stated is None else 2010)
     context = _Context(draft, source())
     surface = ScriptedSurface(
@@ -193,7 +176,6 @@ async def test_a_translation_states_its_rolling_years_from_the_newest_year_the_d
         ]
     )
     assert answer.get("restated", []) == moved
-    # The planner reads the moved years beside the verdict.
     assert tool._planner_answer(answer) == {"outcome": "ok"} | (
         {"restated": moved} if moved else {}
     )
@@ -205,18 +187,15 @@ async def test_a_translation_states_its_rolling_years_from_the_newest_year_the_d
     assert isinstance(kept, FilterRequirement)
     assert (growth.window_start, growth.window_end) == window
     assert [p.year for p in kept.predicates if isinstance(p, PeriodThreshold)] == [window[1]]
-    # The approval card reads the plan as recorded, so it states the years the answer names.
     card = {row["id"]: row["description"] for row in step_rows(stored)}
     assert f"from {window[0]} to {window[1]}, following the newest year" in str(card["growth"])
     assert [name for name, _ in surface.calls] == _READ
-    # The compile and the read each list the surface.
     assert surface.listed == 2
 
     _, outcome = await execute_approved_plan(stored.approve(at=datetime.now(UTC)), surface=surface)
 
     assert isinstance(outcome, Accepted), outcome
     assert [anchor.period for anchor in outcome.anchors] == [newest]
-    # The run lists the surface and reads the newest year again for itself.
     assert surface.listed == 3
     read, run = [sent for name, sent in surface.calls if name == "growth"]
     # The run asks for the calculation the read made, which dfo-apis keeps.
@@ -237,9 +216,9 @@ async def test_a_translation_again_stands_on_the_read_of_a_group_left_as_it_was(
     moved: bool,
     restated: bool,
 ) -> None:
-    """A switch or an amendment translates the draft again. A group whose retrievals and
-    requirement are as they were reads as the earlier read did, with no call, and so does the translated plan amended, its years restated from
-    the newest year the first read found. One whose requirement moved reads again."""
+    """A group whose retrievals and requirement are unchanged reads as the earlier read did, with no
+    call. One whose requirement moved reads again.
+    """
     draft = rolling_draft()
     context = _Context(draft, source())
     surface = ScriptedSurface(
@@ -276,7 +255,6 @@ async def test_a_translation_again_stands_on_the_read_of_a_group_left_as_it_was(
     second = await _propose(context, surface)
 
     assert second["outcome"] == "ok", second
-    # The restated plan states the years the first read found, so none move again.
     assert second.get("restated") == (None if restated else first.get("restated"))
     reads = [name for name, _ in surface.calls]
     assert reads == _READ * (2 if moved else 1)
@@ -295,8 +273,7 @@ async def test_a_restatement_a_plan_rule_refuses_goes_back_as_a_compile_issue_na
     manifest: Callable[..., dict[str, Any]],
     real_schemas: list[ToolSchema],
 ) -> None:
-    """Growth from a fixed 2023 to the newest year reads one year once the
-    newest year is 2023, so the plan goes back to the planner unchanged."""
+    """Growth from a fixed 2023 to the newest year reads one year once the newest year is 2023."""
     draft = rolling_draft(window=RollingWindow(window_end=RelativePeriod(offset=0)), start=2023)
     context = _Context(draft, source())
     surface = ScriptedSurface(
@@ -319,8 +296,6 @@ async def test_a_restatement_a_plan_rule_refuses_goes_back_as_a_compile_issue_na
 
 
 class _ChangingSurface(ScriptedSurface):
-    """A `ScriptedSurface` whose `get_data` takes other arguments from its second listing on."""
-
     async def list_tools(self) -> list[ToolSchema]:
         listed = await super().list_tools()
         if self.listed == 1:
@@ -338,8 +313,9 @@ async def test_a_tool_changed_after_the_compile_stops_the_newest_year_read(
     source: Callable[..., SelectedSource],
     real_schemas: list[ToolSchema],
 ) -> None:
-    """The newest-year read lists the surface itself, so a tool that changed since
-    the compile listed it stops the read before any retrieval, as it stops the run."""
+    """The newest-year read lists the surface itself, so it notices a tool that changed since the
+    compile.
+    """
     draft = rolling_draft()
     context = _Context(draft, source())
     surface = _ChangingSurface(
@@ -389,15 +365,13 @@ async def test_a_refused_retrieval_stops_the_translation_with_the_code_the_run_g
 @pytest.mark.parametrize(
     ("served", "kind"),
     [
-        # An upstream service that failed of itself is no fact of the data.
+        # An upstream service that failed by itself is no fact of the data.
         (
             from_upstream_error(
                 UpstreamError(status=502, code="boom", detail="failed"), tool="get_data"
             ),
             ReferralKind.INTERNAL_FAILURE,
         ),
-        # A refusal of the request under a code data-mcp does not map is one
-        # the requirement cannot be met from as asked.
         (
             from_upstream_error(
                 UpstreamError(status=422, code="unmapped_code", detail="refused"), tool="get_data"
@@ -442,9 +416,9 @@ async def test_a_rolling_step_reading_a_left_out_entity_alone_stops_the_translat
     manifest: Callable[..., dict[str, Any]],
     real_schemas: list[ToolSchema],
 ) -> None:
-    """The retrieval holds Kenya's series alone, so Ghana is left out, and the
-    rolling filter keeping Ghana's newest year stops the read as the run stops
-    (`harness.pipeline.execution.run.Run._left_out_narrowing_stops`), before the filter runs."""
+    """The filter keeps Ghana's newest year and the retrieval has Kenya alone, so the read stops as
+    the run does.
+    """
     dataset = requirement(
         entities=[Entity(name="Kenya", role="debtor"), Entity(name="Ghana", role="debtor")],
         period_end_open=True,
@@ -495,10 +469,7 @@ async def test_a_step_reading_a_left_out_entity_stops_a_translation_standing_on_
     manifest: Callable[..., dict[str, Any]],
     real_schemas: list[ToolSchema],
 ) -> None:
-    """The retrieval holds Kenya's series alone. The first translation keeps Kenya's
-    newest year and compiles. An amendment adds a filter keeping Ghana alone; the
-    rolling group is as it was, so its retrieval is not run again, and the Ghana filter
-    stops the translation on the entity the held read records as left out."""
+    """The retrieval is not run again. The held read records Ghana as left out."""
     dataset = requirement(
         entities=[Entity(name="Kenya", role="debtor"), Entity(name="Ghana", role="debtor")],
         period_end_open=True,
@@ -554,8 +525,9 @@ async def test_a_rolling_step_refused_at_translation_stops_it_only_for_the_data(
     refused: ToolCallResult,
     kind: ReferralKind | None,
 ) -> None:
-    """A figure the data cannot give is for the user to decide. A calculation dfo-apis has
-    not finished leaves the plan the years Search states, and its run waits for it."""
+    """A figure the data cannot give is for the user to decide. A calculation not yet finished is
+    waited for by the run.
+    """
     monkeypatch.setattr("harness.pipeline.execution.classify.BACKOFF_SECONDS", 0.0)
     draft = rolling_draft()
     context = _Context(draft, source())
@@ -604,11 +576,9 @@ async def test_a_statistics_check_that_stops_at_translation_goes_back_by_whose_s
     stop_code: str,
     kind: ReferralKind,
 ) -> None:
-    """Statistics that cannot be read now are a later try's to get past, and statistics
-    the run cannot trust are the harness's; only statistics that hold no series for Kenya
-    are the data's, for the user to decide. The failures are injected at the frame read,
-    so `harness.pipeline.execution.statistics.default_fetch_series_stats` reads them as
-    production does."""
+    """Only statistics with no series for Kenya are for the user. The failures are injected at the
+    frame read, so the production reader meets them.
+    """
     if fetch is not None:
         monkeypatch.setattr("harness.pipeline.execution.statistics.frame_series_statistics", fetch)
     draft = rolling_draft()
@@ -641,7 +611,6 @@ async def test_a_read_meeting_a_choice_or_a_stale_source_records_the_plan_as_wri
     real_schemas: list[ToolSchema],
     refused: ToolCallResult,
 ) -> None:
-    """The run asks for the choice, or discovers again, as it does for any plan."""
     context = _Context(rolling_draft(), source())
     surface = ScriptedSurface(schemas=real_schemas, responses={"get_data": [refused]})
 
@@ -664,8 +633,6 @@ async def test_a_read_past_the_entrys_time_records_the_plan_as_written(
     time_left: float,
     calls: list[str],
 ) -> None:
-    """With no time left the read is not started, and a read the entry's time cuts short is
-    dropped; either is recorded on the trace, and the run's own check guards the years."""
     events: list[str] = []
     monkeypatch.setattr(core_, "record_event", lambda name, **_: events.append(name))
     context = _Context(rolling_draft(), source())
@@ -694,9 +661,9 @@ async def test_the_planner_entry_evals_stand_in_read_records_the_plan_as_written
     source: Callable[..., SelectedSource],
     real_schemas: list[ToolSchema],
 ) -> None:
-    """`evals/src/evals/planner_entry/entry.py` replays a translation with
-    `entry.no_anchor_read` as its newest-year read, called as `propose_operations` calls the
-    served one."""
+    """`evals/src/evals/planner_entry/entry.py` passes `entry.no_anchor_read` as its newest-year
+    read, so it must take the same call.
+    """
     context = _Context(rolling_draft(), source())
     surface = ScriptedSurface(schemas=real_schemas, responses={})
     core = build_translator_core(surface=surface, anchor_read=no_anchor_read)
@@ -718,9 +685,7 @@ async def test_a_restatement_refused_names_the_requirement_whose_move_the_rule_r
     manifest_for: Callable[..., dict[str, Any]],
     real_schemas: list[ToolSchema],
 ) -> None:
-    """Both groups count from 2023, GDP's read first. GDP's growth over the last five years
-    moves cleanly; debt's from a fixed 2023 to the newest year reads one year, so the issue
-    is debt's."""
+    """Debt's growth from a fixed 2023 to the newest year reads one year, and GDP's moves cleanly."""
     debt = requirement(period_end_open=True)
     gdp = requirement(id="annual_gdp", measure="gross domestic product", period_end_open=True)
     draft = Plan(

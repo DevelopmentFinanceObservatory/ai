@@ -1,8 +1,5 @@
-"""The replay of recorded minimal-planner drafts (`evals/src/evals/planner_entry/replay_drafts.py`).
-
-Each record replays through the eval's `minimal` entry with a scripted model, every
-tool call and stated-scope read served from the record (`replay_drafts.ReplayedTools`).
-No network.
+"""The replay of recorded minimal-planner drafts (`replay_drafts.py`), with every call served from
+the record.
 """
 
 from __future__ import annotations
@@ -60,9 +57,8 @@ async def test_a_replay_skips_a_second_plan_call_the_planner_refused_unread(
     assert [(row.call, row.stage) for row in rows] == [(0, "lower")]
 
 
-# A record of the current schema keeps the planner's fields under their plain names;
-# one of schema 7 as `minimal_*` under any arm; one of an earlier schema, under the arm
-# it was written under.
+# The current schema keeps the planner's fields under plain names, schema 7 as `minimal_*` under any
+# arm, and earlier ones under the arm.
 @pytest.mark.parametrize(
     ("schema", "arm", "prefix"),
     [(run_types.RECORD_SCHEMA, "baseline", ""), (7, "baseline", "minimal_"), (5, "m0", "m0_")],
@@ -71,9 +67,9 @@ async def test_a_replay_skips_a_second_plan_call_the_planner_refused_unread(
 async def test_a_replay_of_a_record_keeping_no_skill_call_stops_at_the_skill_read(
     tmp_path: Path, schema: int, arm: str, prefix: str
 ) -> None:
-    """A record written before tool calls were kept holds no `get_skill` call's
-    arguments or answer, so a draft sent once the skill was read is unreplayable, and
-    the report asks for a corpus recorded anew."""
+    """Such a record cannot answer a draft sent once the skill was read, so the corpus has to be
+    recorded anew.
+    """
     record = {
         "task": MALAWI,
         "schema": schema,
@@ -91,9 +87,7 @@ async def test_a_replay_of_a_record_keeping_no_skill_call_stops_at_the_skill_rea
     assert replay_drafts.UNKEPT.format(drafts=1) in replay_drafts.report(rows)
 
 
-# Drafts the minimal planner sent in live runs (`minimal_planner_drafts.json`). Each
-# lowers to a plan admission admits only through the lowering rule its `covers`
-# names; without that rule the lowering or admission refuses it.
+# Drafts of live runs, each admitted only through the lowering rule its `covers` names.
 RECORDED_DRAFTS = json.loads((FIXTURES / "agents" / "minimal_planner_drafts.json").read_text())
 
 
@@ -115,14 +109,12 @@ async def test_a_recorded_draft_lowers_to_a_plan_admission_admits(recorded: dict
     projected: list[bool] = []
 
     async def translating(call: Any) -> dict[str, object]:
-        # Every plan admitted states a program a redraft starts from, the user's
-        # picks on its steps (`harness.agents.host.switch_outcome.program_of`).
         admitted = load_plan(call.state)
         assert admitted is not None
         projected.append(switch_outcome.program(admitted, call.state) is not None)
         return await replay_drafts.untranslated(call)
 
-    # Admission posts route 5 window copies the replay's recorded tools never made.
+    # Admission posts window copies the replay's recorded tools never made.
     async with CopyingSurface.from_searches(recording).apis():
         rows = await replay_drafts.replay_record(task, record, recording, translate=translating)
 
@@ -131,7 +123,6 @@ async def test_a_recorded_draft_lowers_to_a_plan_admission_admits(recorded: dict
 
 
 async def test_a_replayed_change_removing_an_ask_goes_as_a_patch_of_the_prior_plan() -> None:
-    """As the minimal planner sends it (`harness.agents.planner.run.on_record`)."""
     entry.quiet_logs()
     task_id = "amend-plan-comparison-uganda-health-education-aid"
     program = await base_program(task_id)
@@ -150,8 +141,6 @@ async def test_a_replayed_change_removing_an_ask_goes_as_a_patch_of_the_prior_pl
     assert rows == [(0, "admission", ("ok",))]
 
 
-# A read whose years Search settles (`harness.agents.planner.run.takes_searched_years`),
-# and Search's answer stating the window, as a live run reads it.
 _OPEN_READ = {
     "id": "oda",
     "op": "read",
@@ -181,8 +170,6 @@ _OPEN_READ_WINDOW = {
 
 
 def _replayed_runs(monkeypatch: pytest.MonkeyPatch) -> list[Any]:
-    """Every run `replay_drafts.replay_record` makes from here on, as the entry
-    ended it."""
     runs: list[Any] = []
     served = replay_drafts.minimal_entry
 
@@ -195,10 +182,9 @@ def _replayed_runs(monkeypatch: pytest.MonkeyPatch) -> list[Any]:
 
 
 def _answered_through_its_door(run: Any) -> None:
-    """`run`, stopped by the replay in its first generation, answered the stop as a
-    failure of the door it read through: its draft holds an answer, the run did not
-    end on the planner's own fault (`agent.TOOL_FAILED`), and it ended in the
-    generation it stopped in (`replay_drafts._Recorded.halted`)."""
+    """The stop reads as a failure of the door the run read through, and not as the planner's fault,
+    and the run ended in the generation it stopped in.
+    """
     assert run.output["code"] != agent.TOOL_FAILED
     assert run.fields["proposals"][0] is not None
     assert len(run.fields["generations"]) == 1
@@ -216,14 +202,10 @@ def _answered_through_its_door(run: Any) -> None:
 async def test_a_replay_serves_each_tool_call_the_run_recorded_verbatim(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, kept: str, stage: str
 ) -> None:
-    """A run keeps each tool call with its arguments and answer
-    (`minimal_entry.ToolLog`), and the replay of its record answers the call with
-    that answer: the read lowers with the years Search answered, as it did live. A
-    call recorded with other arguments stops the draft as `diverged`, a record
-    keeping no call stops it as `unreplayable`, which the pin does not count, and a
-    record holding a call of the draft's generation the run did not make stops it as
-    `diverged`; nothing is answered in the call's place. A stop reaches the planner as
-    a final surface failure, so it never reads as a fault of the planner's own."""
+    """A call recorded with other arguments, or one the run did not make, stops the draft as
+    `diverged`. A record keeping no call stops it as `unreplayable`, which the pin does not
+    count.
+    """
     entry.quiet_logs()
     draft = {
         "steps": [_OPEN_READ, {"id": "top", "op": "top_n", "of": "oda", "by": "donor", "ask": [0]}]
@@ -271,13 +253,10 @@ async def test_a_replay_serves_each_tool_call_the_run_recorded_verbatim(
     assert replay_drafts.UNKEPT.format(drafts=1) not in replay_drafts.report(rows)
 
 
-# A task whose question is the user's words (`Task.user_message_searched`), so a `plan`
-# call reads its stated scope.
 _STATED = "share-g7-africa-of-g7-developing-inclusive"
 
 
 async def _reference_program(task_id: str) -> dict[str, Any]:
-    """The program the reference payload of `task_id` projects to."""
     task = next(task for task in recordings.load_tasks() if task.id == task_id)
     payload = validate.task_payloads(task)[0]
     admitted = await validate.accepted_run(task, recordings.load_recording(task.id), payload)
@@ -286,8 +265,6 @@ async def _reference_program(task_id: str) -> dict[str, Any]:
 
 
 async def _stated_scope_record(read: Any) -> tuple[Any, dict[str, Any]]:
-    """`_STATED`'s entry on its reference program with `read` as the stated-scope
-    reader, and the record a run writes of it."""
     entry.quiet_logs()
     task = next(task for task in recordings.load_every_task() if task.id == _STATED)
     recording = recordings.load_recording(task.recording_id)
@@ -319,11 +296,7 @@ async def _unreadable(texts: Sequence[str]) -> Sequence[TextReading]:
 async def test_a_replay_serves_each_stated_scope_read_the_run_recorded(
     monkeypatch: pytest.MonkeyPatch, kept: str, stage: str
 ) -> None:
-    """A run keeps each read of its stated-scope reader as a call
-    (`minimal_entry.ToolLog.reader`), and the replay answers the read as the record
-    holds it, so admission answers the draft as it did live: here, refused on a read
-    Search could not answer. A record holding no read stops the draft as
-    `unreplayable`, the stop reaching the planner as a reader serving no read."""
+    """The recorded read is one Search could not answer, so the draft is refused on it."""
     run, record = await _stated_scope_record(_unreadable)
     (read,) = [c for c in record["tool_calls"] if c["tool"] == "stated_scope"]
     assert read["raised"]["live_apis"] == {"status": 400, "code": "query_invalid"}
@@ -346,10 +319,6 @@ async def test_a_replay_serves_each_stated_scope_read_the_run_recorded(
 
 
 def test_every_reading_parameter_of_the_adapter_is_a_door_the_replay_replaces() -> None:
-    """Each parameter of the adapter the server builds (`harness.wiring.build_planner`),
-    and of the classes it passes the rest to, is a door (`minimal_entry.DOORS`) or reads
-    nothing outside the run (`minimal_entry.NOT_DOORS`), so a parameter added is named
-    in one of them."""
     served = type(
         build_planner(
             settings=Settings(), agent_settings=AgentSettings(), surface=FixtureSurface(schemas=[])
@@ -371,8 +340,6 @@ def test_every_reading_parameter_of_the_adapter_is_a_door_the_replay_replaces() 
 
 
 async def test_the_replay_passes_the_adapter_every_door(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The replay of a record whose run read its stated scope builds the adapter with
-    each door (`minimal_entry.DOORS`) given."""
     _, record = await _stated_scope_record(_unreadable)
     built: list[dict[str, Any]] = []
 
@@ -395,8 +362,7 @@ async def test_the_replay_passes_the_adapter_every_door(monkeypatch: pytest.Monk
 async def test_an_amendment_records_its_prior_plan_projected_as_the_served_run_projected_it(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """`prior_projected` is read off the served run (`MinimalRun.replanned`):
-    where the adapter cannot state the prior plan as a program, the record says so."""
+    """Where the adapter could not state the prior plan as a program, the record says so."""
 
     def inexpressible(prior: Any, state: Any) -> Any:
         raise InexpressibleError("held back for the test")
@@ -438,9 +404,6 @@ def test_a_replay_fails_only_on_a_regression_from_its_pin(
 async def test_an_ask_the_record_holds_no_arguments_for_stops_the_replay(
     tmp_path: Path,
 ) -> None:
-    """A record written before asks were kept holds no `ask_user` call's arguments, so
-    a draft sent from that generation on is `unreplayable`: the replay asks nothing
-    in the call's place."""
     record = {
         "task": MALAWI,
         "schema": run_types.RECORD_SCHEMA,
@@ -457,8 +420,6 @@ async def test_an_ask_the_record_holds_no_arguments_for_stops_the_replay(
 
 
 async def test_the_replayed_model_answers_nothing_past_the_record() -> None:
-    """A request past the record's last response stops the run, naming the
-    generation: the replay answers nothing in the model's place."""
     model = replay_drafts._Recorded([])
 
     with pytest.raises(replay_drafts.ReplayStoppedError):
@@ -479,10 +440,9 @@ async def test_the_replayed_model_answers_nothing_past_the_record() -> None:
 async def test_a_run_a_raise_ended_keeps_its_rows(
     monkeypatch: pytest.MonkeyPatch, recorded: str | None, stage: str
 ) -> None:
-    """A run that ended on a raise keeps the rows it reached, and the corpus goes on.
-    The draft the raise cut off stops at `raised` where the record ended on the same
-    raise, its type and first line, and at `diverged` where the record holds another
-    raise or none."""
+    """The draft the raise cut off stops at `raised` where the record ended on the same raise, and
+    at `diverged` otherwise.
+    """
     task = next(task for task in recordings.load_every_task() if task.id == MALAWI)
     record = {
         "task": MALAWI,
@@ -514,8 +474,7 @@ async def test_a_run_a_raise_ended_keeps_its_rows(
 
 
 def test_a_record_naming_more_plan_calls_than_drafts_ends_its_script() -> None:
-    """A generation calling `plan` past the record's last draft ends the script there,
-    so the drafts after it are `unreplayable`."""
+    """The drafts after that generation are `unreplayable`."""
     record = {
         "schema": run_types.RECORD_SCHEMA,
         "arm": "baseline",

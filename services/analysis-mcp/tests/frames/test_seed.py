@@ -1,7 +1,3 @@
-"""Fixture frames validate through `Frame.build`, cover the shapes the
-verbs need, and register cleanly into the materialisation store behind the
-`seed_fixture_frames` setting."""
-
 from __future__ import annotations
 
 from analysis_mcp.frames.seed import (
@@ -89,7 +85,6 @@ async def test_seed_fixture_store_writes_every_fixture_under_a_valid_pair_and_is
     distinct_pairs = {(pair["spec_id"], pair["content_version"]) for pair in all_pairs}
     assert len(distinct_pairs) == len(all_pairs), "every fixture gets its own pair"
     for pair in all_pairs:
-        # Raises if the pair's shape doesn't satisfy FrameRef's own patterns.
         FrameRef(**pair)
 
     plain_result = await store.get(FrameRef(**seeded.plain_single_unit))

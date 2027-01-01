@@ -1,5 +1,6 @@
 """Frames of `/v2` datasets that analysis-mcp calculates over, answered by dfo-apis' recorded
-derived datasets (`testkit.derives`)."""
+derived datasets.
+"""
 
 from __future__ import annotations
 
@@ -21,7 +22,6 @@ from testkit.v2_contract import problem_response
 
 _READ = recording("sources").read
 _AID, _TOTALS = _READ
-# Aid from 32 donors to Ghana and Kenya, 2018 to 2022, and to each of the two in total.
 AID_FRAME = {"spec_id": _AID, "content_version": _READ[_AID]}
 TOTALS_FRAME = {"spec_id": _TOTALS, "content_version": _READ[_TOTALS]}
 
@@ -31,7 +31,6 @@ async def _no_token() -> Mapping[str, str]:
 
 
 def _runner(request: httpx2.Request) -> httpx2.Response:
-    """What the version 1 runner's client reads for a `/v2` call: datasets, and labels."""
     if request.url.path == "/api/graph/nodes":
         return httpx2.Response(200, json={"nodes": []})
     if request.url.path == TYPED_NODES_PATH:
@@ -46,11 +45,9 @@ def _runner(request: httpx2.Request) -> httpx2.Response:
 async def recorded_version_frames(
     *, live_refresh_principal: str | None = None
 ) -> AsyncIterator[RecordedDerives]:
-    """dfo-apis for the verbs, over a frame store that holds `AID_FRAME` and `TOTALS_FRAME`."""
     recorded = RecordedDerives()
     store = InMemoryMaterialisationStore()
     set_store(store)
-    # No call reads a stored frame's rows, so both pairs hold the same ones.
     [data] = recording("sources").files.values()
     for ref in (AID_FRAME, TOTALS_FRAME):
         trace = MaterialisationTrace(

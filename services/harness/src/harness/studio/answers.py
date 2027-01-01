@@ -75,7 +75,7 @@ from harness.wire.requests import (
 )
 from harness.wire.units import ApplyChoice, PlacesChange, UnitChoice, UnitOffer
 
-# The wire decision on a plan interrupt, as the record `/interrupt` keeps of it.
+# The wire decision on a plan interrupt, as `/interrupt` records it.
 APPROVAL_DECISION = {
     InterruptDecision.APPROVE: ApprovalDecision.APPROVED,
     InterruptDecision.AMEND: ApprovalDecision.AMENDED,
@@ -83,7 +83,6 @@ APPROVAL_DECISION = {
 }
 
 
-# The answer kinds each question input takes.
 _ANSWER_KINDS: dict[ElicitationInput, frozenset[str]] = {
     ElicitationInput.SINGLE_SELECT: frozenset({"option", "text", "skipped"}),
     ElicitationInput.MULTI_SELECT: frozenset({"options", "text", "skipped"}),
@@ -93,12 +92,10 @@ _ANSWER_KINDS: dict[ElicitationInput, frozenset[str]] = {
 
 
 def _answer_kinds(question: PendingQuestion) -> frozenset[str]:
-    """The answer kinds `question` takes: those of the input its frame sent
-    (`_ANSWER_KINDS`), save free text on a unit question sent as a
-    `single_select`, which offers none. A unit question that lists its whole units
-    as options, as one restored from the conversation row does
-    (`harness.turn.conversation.store.store`), also takes a pick of one, the answer of a page that
-    was sent it as a `single_select`."""
+    """The answer kinds `question` takes in the form its frame sent. A unit question restored from
+    the conversation row also takes a pick of one unit, since a page may have been sent it as a
+    `single_select`.
+    """
     kinds = _ANSWER_KINDS[question.input]
     if question.native_input is ElicitationInput.UNIT:
         return kinds - {"text"}
@@ -110,13 +107,9 @@ def _answer_kinds(question: PendingQuestion) -> frozenset[str]:
 def _answers_refusal(
     questions: tuple[PendingQuestion, ...], answers: dict[str, ElicitationAnswer]
 ) -> str | None:
-    """What is wrong with `answers` to `questions`, or `None`. Valid answers
-    name every question exactly once, each of a kind its question's input
-    takes (`_ANSWER_KINDS`), pick only that question's offered options, name
-    a unit inside a unit question's offer, and skip only a skippable question.
-    A question is checked in the form its frame sent (`PendingQuestion.input`),
-    so a unit or `multi_select` question sent as a `single_select` takes one
-    `option`."""
+    """What is wrong with `answers`, or `None`. Every question is answered exactly once, in the form
+    its frame sent.
+    """
     asked = [question.id for question in questions]
     missing = [question_id for question_id in asked if question_id not in answers]
     extra = sorted(set(answers) - set(asked))
@@ -129,7 +122,6 @@ def _answers_refusal(
 
 
 def _answer_refusal(question: PendingQuestion, answer: ElicitationAnswer) -> str | None:
-    """What is wrong with `answer` to `question` (`_answers_refusal`), or `None`."""
     kinds = _answer_kinds(question)
     if answer.kind not in kinds:
         return f"question {question.id!r} is answered by {sorted(kinds)}, not {answer.kind!r}"
@@ -154,9 +146,7 @@ def _answered_unit(answer: UnitAnswer) -> UnitChoice:
 
 
 def _elicitation_refusal(pending: PendingInterrupt, body: InterruptResponse) -> str | None:
-    """What is wrong with an `answer` or `skip` to an elicitation, or `None`.
-    A skip dismisses a skippable pause and carries nothing. An answer
-    carries `answers` (`_answers_refusal`)."""
+    """What is wrong with an `answer` or `skip` to an elicitation, or `None`."""
     if body.decision is InterruptDecision.SKIP:
         if body.payload is not None or body.answers is not None:
             return "decision 'skip' takes no payload or answers"
@@ -171,16 +161,10 @@ def _elicitation_refusal(pending: PendingInterrupt, body: InterruptResponse) -> 
 def interrupt_refusal(
     pending_by_id: dict[str, PendingInterrupt], body: InterruptResponse
 ) -> JSONResponse | None:
-    """Everything that can be wrong with an interrupt.response, as one HTTP
-    refusal: unknown id, a decision foreign to the interrupt kind, an
-    elicitation's answers (`_elicitation_refusal`), the plan payload
-    discipline (amend carries the text it acts on, the other
-    decisions must not smuggle one), an approve's revision, and a switch's
-    revision and option (`_switch_refusal`).
-
-    An answer naming a plan revision that is not the one awaiting an answer
-    gets that plan's card back (`_stale_plan_refusal`), including when its
-    interrupt is gone because a later card replaced it."""
+    """Everything that can be wrong with an interrupt response, or `None`. An answer naming another
+    plan revision than the one awaiting an answer gets that plan's card back, even when a later
+    card replaced its interrupt.
+    """
     pending = pending_by_id.get(body.interrupt_id)
     if pending is None:
         current = _current_plan(pending_by_id)
@@ -240,17 +224,12 @@ def interrupt_refusal(
 
 
 def _row_unit_offer(pending: PendingInterrupt, choice_id: str) -> UnitOffer | None:
-    """The units the row `choice_id` of `pending`'s plan card offers
-    (`PlanDecision.unit`), `None` for a row offering none or a pause stored
-    with no card."""
     decisions = (pending.card.decisions if pending.card is not None else None) or ()
     return next((d.unit for d in decisions if d.choice_id == choice_id), None)
 
 
 def switch_answer(body: InterruptResponse) -> dict[str, Any]:
-    """What a `switch` answer hands the paused `approve` node under `switch`
-    (`harness.graph.nodes.approve.decide`): the row and option, and the unit a
-    unit row's switch names, when it names one."""
+    """What a `switch` answer hands the paused `approve` node."""
     switch: dict[str, Any] = {"choice_id": body.choice_id, "option_id": body.option_id}
     if body.unit is not None:
         switch["unit"] = body.unit.model_dump(mode="json", exclude_none=True)
@@ -258,18 +237,9 @@ def switch_answer(body: InterruptResponse) -> dict[str, Any]:
 
 
 def _switch_refusal(pending: PendingInterrupt, body: InterruptResponse) -> JSONResponse | None:
-    """What is wrong with a `switch` on a plan card, as one HTTP refusal, or `None`.
-
-    A switch names the revision of the plan the user saw, or is refused
-    409 `plan_revision_stale`. It moves a choice the card shows
-    (`PendingInterrupt.choices`), a scope choice or a planner decision
-    (`harness.agents.host.decision_pick.is_decision_choice`), to an option the card
-    offers as available or partial, other than the active one, or is refused
-    422 `switch_option_unavailable`. A row offering a unit
-    (`PlanDecision.unit`) also takes a switch carrying `unit`, any unit its
-    offer holds other than the one it is in, named by `option_id` as
-    `harness.cards.units.offer.unit_option_id` names it; a `unit` on any other row
-    is refused the same way. `detail` is copy the card shows.
+    """What is wrong with a `switch` on a plan card, or `None`. Another revision is refused 409
+    `plan_revision_stale`, and an option or unit the card does not offer 422
+    `switch_option_unavailable`. `detail` is copy the card shows.
     """
     if body.plan_revision != pending.plan_revision:
         return _stale_plan_refusal(pending)
@@ -311,23 +281,12 @@ def _switch_refusal(pending: PendingInterrupt, body: InterruptResponse) -> JSONR
 
 
 def _chip_label(conversation: ConversationState, pick: ApplyChoice) -> str | JSONResponse:
-    """The label of the option a chip moves to, or the HTTP refusal of a chip that cannot apply.
+    """The label of the option a chip moves to, or its 422 refusal, whose `detail` is copy the
+    client shows.
 
-    A chip applies only on the answer that offered it. It is refused 422
-    `scope_choice_stale` when that answer's turn (`ApplyChoice.turn`) is not
-    the conversation's latest answered turn, or when the newest reading
-    holding its choice (`harness.cards.records.chips.stored_choice`), over the
-    recorded turns and a turn still paused on its plan, is not the reading
-    the chip switches (`ApplyChoice.spec_id`): a plan card's switch in a
-    later turn compiles a new reading of the same choice. The chip is stale
-    too when its choice is already on its option. An option the choice does
-    not offer, or one Search cannot serve, is refused 422
-    `switch_option_unavailable`, as a plan card's switch is. A count chip
-    (`harness.cards.records.chips.is_count_choice`) is read the same way from its
-    count choice (`harness.cards.records.chips.stored_count`). It is stale when the
-    part reads a count other than that of `ApplyChoice.spec_id`, since a
-    later fetch read one of its other counts, and its option must be one of
-    the other counts that reading offers. `detail` is copy the client shows.
+    A chip applies only on the conversation's latest answered turn and while the newest reading with
+    its choice is the one it switches, since a plan card's switch in a later turn compiles a new
+    reading of the same choice.
     """
     answered = [
         number
@@ -359,9 +318,6 @@ def _chip_label(conversation: ConversationState, pick: ApplyChoice) -> str | JSO
 def _scope_chip_refusal(
     readings: list[dict[str, Any]], pick: ApplyChoice, *, latest: bool
 ) -> str | tuple[str, str]:
-    """The label of the option a scope chip moves to, or its refusal's
-    constraint and detail (`_chip_label`). `latest` is whether the chip's
-    answer is the conversation's latest."""
     found = stored_choice(readings, pick.choice_id)
     reading, choice = found if found is not None else (None, None)
     option = choice.alternatives.option(pick.option_id) if choice is not None else None
@@ -386,9 +342,7 @@ def _scope_chip_refusal(
 def _count_chip_refusal(
     readings: list[dict[str, Any]], pick: ApplyChoice, *, latest: bool
 ) -> str | tuple[str, str]:
-    """The label of the other count a count chip moves to, or its refusal's
-    constraint and detail (`_chip_label`). `latest` is whether the chip's
-    answer is the conversation's latest."""
+    """The chip is stale when a later fetch read another of the part's counts."""
     counted = stored_count(readings, pick.choice_id)
     if (
         not latest
@@ -412,23 +366,10 @@ async def card_move(
     listed: RolePlaces | None = None,
     places_gated: bool = False,
 ) -> UnitMove | ChangeMove | JSONResponse | None:
-    """The card change `body` asks of `conversation`, `None` when it asks none,
-    or its HTTP refusal. A unit change (`harness.cards.units.moves.unit_move`) is
-    refused 422 `scope_choice_stale` for a card off the canvas or reading a
-    spec other than the one named, and `unit_not_offered` for a unit its
-    offer does not hold, pointer `/apply_unit`. A change of years or places
-    (`harness.cards.units.moves.change_move`) is refused 422 `scope_choice_stale` the
-    same way, `change_not_offered` for a value outside the card's offer and
-    `change_no_data` for years its data holds none of, pointer
-    `/apply_change`. A change of places reads the places its role can change
-    to through `places`, the places read (route 7), or takes them from `listed`
-    when an earlier check read them, and a door that cannot be read refuses
-    it 503 `transient_unavailable`, `place_options_unavailable`, to retry;
-    an apis that mounts no /v2 datasets routes refuses it 503 `capability_unavailable`,
-    as `/places` does. Any change of places is refused the same way while
-    `places_gated` says cards offer no places, by the deployment's setting or
-    because it learnt apis serves none (`harness.cards.units.place_options.places_offered`).
-    `detail` is copy the client shows."""
+    """The card change `body` asks for, `None` when it asks none, or its HTTP refusal, whose
+    `detail` is copy the client shows. A card off the canvas, or reading another spec than the
+    one named, is `scope_choice_stale`. A failed read of the places is a 503 to retry.
+    """
     if body.apply_unit is not None:
         move: UnitMove | ChangeMove | tuple[str, str] = unit_move(
             conversation.composition,
@@ -479,8 +420,7 @@ async def card_move(
 
 
 def places_unavailable_response(detail: str, *, pointer: str) -> JSONResponse:
-    """The 503 for a read of the places from route 7 that failed or missed its
-    deadline (`harness.cards.units.place_options.read_role_places`): retry shortly."""
+    """The 503 for a read of the places that failed or missed its deadline: retry shortly."""
     return tool_error_response(
         ToolError(
             error=ErrorCode.TRANSIENT_UNAVAILABLE,
@@ -495,7 +435,6 @@ def places_unavailable_response(detail: str, *, pointer: str) -> JSONResponse:
 
 
 def places_refusal(constraint: str, detail: str, *, pointer: str) -> JSONResponse:
-    """A 422 refusal of `GET /api/studio/places`."""
     return tool_error_response(
         ToolError(
             error=ErrorCode.CONSTRAINT_VIOLATION,
@@ -509,9 +448,7 @@ def places_refusal(constraint: str, detail: str, *, pointer: str) -> JSONRespons
 
 
 def change_request_line(move: UnitMove | ChangeMove) -> str:
-    """The history record's text for a card change until it lands:
-    "Change Aid to Kenya to constant 2023 US dollars.", "Change Aid to Kenya
-    to 2010 to 2024."."""
+    """The history record's text for a card change until it lands."""
     if isinstance(move, ChangeMove):
         return f"Change {move.title} to {move.words}."
     words = unit_words(move.unit, move.offer)
@@ -521,11 +458,9 @@ def change_request_line(move: UnitMove | ChangeMove) -> str:
 def canonical_request(
     conversation: ConversationState, body: TurnRequest
 ) -> TurnRequest | JSONResponse:
-    """`body` with each dataset id its chip, unit change or card change names as the
-    dataset `conversation` holds under it (`canonical_id`): a version 1 id its records
-    were converted from names the `/v2` dataset they hold. An id naming a dataset the
-    conversation holds as history only is refused 422 `dataset_history_only`, at the
-    member's pointer: the client searches again."""
+    """`body` with each dataset id the conversation converted replaced by its `/v2` dataset. One it
+    has as history only is refused 422 `dataset_history_only`, and the client searches again.
+    """
     updates: dict[str, Any] = {}
     try:
         if (pick := body.apply_choice) is not None:
@@ -566,7 +501,6 @@ def canonical_request(
 
 
 def absent_card_response() -> JSONResponse:
-    """The 404 for a turn about a card its conversation does not hold."""
     return tool_error_response(
         ToolError(
             error=ErrorCode.NOT_FOUND,
@@ -584,10 +518,10 @@ def absent_card_response() -> JSONResponse:
 def turn_refusal_or_chip(
     conversation: ConversationState, body: TurnRequest
 ) -> JSONResponse | str | None:
-    """The refusal of `body` on `conversation`, else the label of the option
-    its chip moves to (`_chip_label`), or `None` when it applies no chip. A
-    follow-up about a card the conversation does not hold is refused 404:
-    it would run as a plain turn with no card in view."""
+    """The refusal of `body`, or the label its chip moves to. A follow-up about a card the
+    conversation does not have is refused 404, since it would run as a plain turn with no card in
+    view.
+    """
     ref = body.component_ref
     if (
         ref is not None
@@ -607,34 +541,27 @@ def turn_opening(
     *,
     model_name: str,
 ) -> tuple[dict[str, Any], dict[str, Any], str]:
-    """What the turn `body` begins on `conversation`, the working copy the
-    begin-turn save stores, opens its cursor with: its inputs, its state and
-    the user's text its transcript starts on. `model_name` is the
-    orchestrator's model, which a carried conversation must have been
-    written by (`ConversationState.carried_opening`)."""
+    """The inputs, state and text the turn opens with. `model_name` is the orchestrator's, since a
+    conversation taken over whole must have been written by it.
+    """
     focus = (
         body.component_ref.component_id
         if body.component_ref is not None
         and body.component_ref.intent is ComponentRefIntent.FOLLOW_UP
         else None
     )
-    # The agent reads the canvas through `recall` and starts from
-    # counts. The digests are the JSON text the agent reads.
+    # The agent starts from counts and reads the canvas through `recall`.
     digest = conversation.canvas_summary_state(focus=focus)
     history = conversation.conversation_digest_state()
     seeds: list[Any] | dict[str, Any] | None = None
     if isinstance(body.seed_spec, list):
-        # Each seed as the `seed` node takes it, or the refusal its
-        # step fails with.
         seeds = seeds_slot(body.seed_spec)
     elif body.seed_spec is not None:
-        # One reference, the reserved shape: `graph.seed` reports it unused.
+        # One reference, the reserved shape, which `graph.seed` reports unused.
         seeds = body.seed_spec.model_dump(mode="json")
     text = body.message if chip_label is None else f"Count {chip_label}."
-    # On the `full` history arm the orchestrator opens on the previous turn's
-    # conversation where it carried one, with the digest's tail; the planner
-    # reads the whole digest either way. The arm is the one `begin_turn`
-    # fixed for the turn.
+    # On the `full` arm the orchestrator opens on the previous turn's conversation. The planner
+    # reads the whole digest either way.
     arm = conversation.turn.usage.history or "digest"
     carried = (
         conversation.carried_opening(model_name=model_name, loads=loads_as_history)
@@ -663,18 +590,14 @@ def turn_opening(
         ),
     )
     state: dict[str, Any] = {"surface": body.surface.value}
-    # The orchestrator's planner renders the earlier turns' readings;
-    # their blocks stay in the conversation (`current_earlier_blocks`).
+    # The blocks of the earlier turns' readings stay in the conversation (`current_earlier_blocks`).
     ledger = conversation.prior_ledger_state()
     if ledger:
         ORCHESTRATOR_PRIOR_LEDGER_SLOT.write(state, ledger)
-    # The ids an earlier message or card may still name from before the
-    # conversation's conversion, which a pin or a fetch the model writes reads.
+    # An earlier message or card may still name ids from before the conversation's conversion.
     if (ids := conversation_ids(conversation)) is not None:
         CONVERSATION_IDS_SLOT.write(state, ids)
-    # The conversation's licence to read partly reported and projected
-    # years, which the turn's read of the user's words updates and
-    # `keep_turn_records` keeps back.
+    # The licence to read partly reported and projected years.
     if conversation.licence:
         LICENCE_SLOT.write(state, dict(conversation.licence))
     if body.apply_choice is not None:
@@ -684,8 +607,7 @@ def turn_opening(
 
 
 def _current_plan(pending_by_id: dict[str, PendingInterrupt]) -> PendingInterrupt | None:
-    """The plan pause awaiting an answer, or `None`: the latest plan entry
-    no segment is resuming."""
+    """The latest plan entry no segment is resuming, or `None`."""
     return next(
         (
             pending
@@ -697,9 +619,9 @@ def _current_plan(pending_by_id: dict[str, PendingInterrupt]) -> PendingInterrup
 
 
 def _stale_plan_refusal(current: PendingInterrupt) -> JSONResponse:
-    """409 `plan_revision_stale`: the answer names a plan the user is no
-    longer being asked about. The body carries `current`'s card as the
-    stream sent it, for the client to show in place of the one answered."""
+    """With `current`'s card as the stream sent it, for the client to show in place of the one
+    answered.
+    """
     return tool_error_response(
         PlanRevisionStaleError(
             error=ErrorCode.EDIT_CONFLICT,
@@ -714,10 +636,9 @@ def _stale_plan_refusal(current: PendingInterrupt) -> JSONResponse:
 
 
 def _native_answer(question: PendingQuestion, answer: ElicitationAnswer) -> ElicitationAnswer:
-    """`answer` in the form of `question`'s own input. A pick on a unit question,
-    sent as one (`_answer_kinds`) or in another form (`PendingQuestion.native_input`),
-    is the whole unit the option names (`whole_units`), and on a question sent as a
-    `multi_select` one, one tick. Any other answer is itself."""
+    """A pick on a unit question is the whole unit the option names, and one sent for a
+    `multi_select` is one tick.
+    """
     if not isinstance(answer, OptionAnswer):
         return answer
     if ElicitationInput.UNIT in (question.input, question.native_input) and question.unit:
@@ -729,10 +650,6 @@ def _native_answer(question: PendingQuestion, answer: ElicitationAnswer) -> Elic
 
 
 def resume_answer(question: PendingQuestion, answer: ElicitationAnswer) -> dict[str, Any]:
-    """One answer to `question` as the graph reads it
-    (`harness.turn.slots.asks.resume_answers`): a pick names its candidate id,
-    several picks theirs, a unit its parts, each in the form of the
-    question's own input (`_native_answer`)."""
     match _native_answer(question, answer):
         case OptionAnswer(option_id=option_id):
             return {"kind": "option", "spec_id": option_id}
@@ -750,11 +667,7 @@ def resume_answer(question: PendingQuestion, answer: ElicitationAnswer) -> dict[
 
 
 def _answered_lines(pending: PendingInterrupt, answers: dict[str, ElicitationAnswer]) -> list[str]:
-    """The answers the turn's record keeps, readable: an option's label, with
-    its spec_id when the option carries one, the labels of several picks, a
-    unit in words ("Constant 2023 US dollars"), or the user's own words. A
-    lone question's answer stands alone. With several, each follows its
-    question. Skipped questions add nothing."""
+    """With several questions, each answer follows its question. Skipped questions add nothing."""
     lines: list[str] = []
     for question in pending.questions:
         said: str | None
@@ -778,16 +691,11 @@ def _answered_lines(pending: PendingInterrupt, answers: dict[str, ElicitationAns
 
 
 def answer_turn_lines(pending: PendingInterrupt, body: InterruptResponse) -> list[tuple[str, bool]]:
-    """The lines an answer adds to the turn's record, each with whether the
-    user wrote it (`ConversationState.add_to_turn`): an elicitation's
-    answers, a switch's choice, an amendment. The record must carry them or
-    the next turn's digest shows only the un-refined ask. A switch's line
-    names an option's label, which Search would read as scope the user
-    stated, so it is no user's words, nor is the pick of an option of the
-    question about a stated choice Search left out, whose label code wrote
-    (`harness.pipeline.translation.stated_drop`), or of the question whether to go on
-    with some asks (`harness.agents.planner.offer`). An approval, a rejection and a skip add
-    none."""
+    """The lines an answer adds to the turn's record, each with whether the user wrote it. Search
+    reads the user's words as scope the user stated, so a line code worded is marked as not
+    theirs: a switch's option label, or a pick on a choice Search left out or on whether to go on
+    with some asks.
+    """
     if pending.kind == "elicitation":
         if body.decision is InterruptDecision.SKIP:
             return []
@@ -803,8 +711,7 @@ def answer_turn_lines(pending: PendingInterrupt, body: InterruptResponse) -> lis
         case InterruptDecision.SWITCH:
             assert body.choice_id is not None and body.option_id is not None
             if (offer := _row_unit_offer(pending, body.choice_id)) is not None:
-                # A unit row names the unit in one form whether the unit is
-                # one of its options or not (`_switch_refusal`).
+                # The unit in one form, whether or not it is one of the row's options.
                 unit = body.unit or row_units(offer)[body.option_id]
                 label = unit_phrase(unit, offer)
             else:
@@ -819,10 +726,7 @@ def answer_turn_lines(pending: PendingInterrupt, body: InterruptResponse) -> lis
 def composition_refusal(
     manifest: CompositionManifest | None, body: CompositionMutation
 ) -> JSONResponse | None:
-    """Everything that can already be wrong with a composition.mutate on a
-    conversation the store DOES hold: an unknown or mismatched composition
-    id, or a stale `expected_revision`. `None` means the mutation may
-    proceed."""
+    """`None` means the mutation may proceed."""
     bootstrapping = (
         manifest is None
         and body.composition_id is None
@@ -858,8 +762,6 @@ def composition_refusal(
 
 
 def places_not_served_response() -> JSONResponse:
-    """The 503 `capability_unavailable` of a deployment whose cards offer no
-    change of places, by its setting or because apis mounts no /v2 datasets routes."""
     return tool_error_response(
         ToolError(
             error=ErrorCode.CAPABILITY_UNAVAILABLE,

@@ -87,7 +87,6 @@ from evals.planner_entry.reference import PAYLOADS_DIR, record_on
 from evals.planner_entry.score_result import ReferenceFile, reference_path
 
 SETS_DIR = EVAL_DIR / ".results" / "recordings"
-# Where a set lists every pin that moved or found no fresh reading.
 MOVED_FILE = "moved.json"
 SPEC_PREFIX = "spec_"
 
@@ -97,8 +96,6 @@ def today() -> datetime.date:
 
 
 def asked(recording: Mapping[str, Any]) -> list[dict[str, Any]]:
-    """The searches `recording` made, as a replay compares them
-    (`entry.RecordedResolver`): parts and context."""
     return [
         {
             "parts": call.get("parts"),
@@ -109,7 +106,6 @@ def asked(recording: Mapping[str, Any]) -> list[dict[str, Any]]:
 
 
 def releases(searches: Sequence[Mapping[str, Any]]) -> list[str]:
-    """Each graph release the answers of `searches` name, sorted."""
     return sorted(
         {
             release
@@ -122,13 +118,10 @@ def releases(searches: Sequence[Mapping[str, Any]]) -> list[str]:
 async def fresh_recording(
     client: Any, task: Task, *, live_apis: LiveApisCall | None = None
 ) -> dict[str, Any]:
-    """`task`'s searches made now on dev through `client`, as a recording with no
-    tool answers, each search's route 6 and route 7 reads made through `live_apis`, by
-    default dfo-apis at `apis_url`, and kept with it (`record.RecordingResolver`).
+    """`task`'s searches made now on dev, as a recording with no tool answers.
 
-    Raises:
-        entry.TaskStateError: A search answered an error.
-        harness.pipeline.contracts.ResolverError: Search refused a call.
+    Raises `TaskStateError` when a search answered an error, and `ResolverError` when Search refused
+    a call.
     """
     if live_apis is None:
         async with at_apis(Settings().turn_wall_s, base_url=apis_url()) as apis:
@@ -147,8 +140,6 @@ async def fresh_recording(
 
 
 def held_differs(task_id: str, fresh: Mapping[str, Any], held: Path) -> bool:
-    """Whether the recording held under the case folders `held` made other searches
-    than `fresh`."""
     try:
         recording = load_recording(task_id, held)
     except (FileNotFoundError, RecordingMismatchError):
@@ -156,13 +147,9 @@ def held_differs(task_id: str, fresh: Mapping[str, Any], held: Path) -> bool:
     return asked(recording) != asked(fresh)
 
 
-# --- Re-pinning ----------------------------------------------------------------------
-
-
 @dataclass(frozen=True)
 class Reading:
-    """One dataset a search answer offered: its id, the search call and part it came
-    in, and where in the part (`path`); `.dataset` is the part's own."""
+    """One dataset a search answer offered. `.dataset` is the `path` of the part's dataset."""
 
     spec_id: str
     call: int
@@ -170,13 +157,10 @@ class Reading:
     path: str
 
 
-# Where a part states its own dataset, the one a pin names.
 PART_DATASET = ".dataset"
 
 
 def _walk(value: Any, path: str) -> Iterator[tuple[str, str]]:
-    """Every dataset id under `value`, a `/v2` part or a member of one, with its path:
-    each `dataset` reference (`{"id": ...}`) it holds."""
     if isinstance(value, Mapping):
         for key, child in value.items():
             if key == "dataset" and isinstance(child, Mapping) and isinstance(child.get("id"), str):
@@ -189,8 +173,7 @@ def _walk(value: Any, path: str) -> Iterator[tuple[str, str]]:
 
 
 def readings(recording: Mapping[str, Any]) -> list[Reading]:
-    """Every dataset `recording`'s searches offered, in answer order: a part's own
-    before its alternatives and candidates."""
+    """In answer order, a part's dataset before its alternatives and candidates."""
     return [
         Reading(spec_id=spec_id, call=call, part=part, path=path)
         for call, search in enumerate(recording["searches"])
@@ -200,7 +183,6 @@ def readings(recording: Mapping[str, Any]) -> list[Reading]:
 
 
 def _parts(search: Mapping[str, Any]) -> list[Mapping[str, Any]]:
-    """The `/v2` parts a recorded search call answered."""
     return [
         part
         for part in (search.get("answer") or {}).get("parts") or ()
@@ -209,7 +191,6 @@ def _parts(search: Mapping[str, Any]) -> list[Mapping[str, Any]]:
 
 
 def _calls_by_held(held: Mapping[str, Any], fresh: Mapping[str, Any]) -> dict[int, int]:
-    """For each held search call, the fresh call made with the same arguments."""
     fresh_asked = asked(fresh)
     taken: set[int] = set()
     matched = {}
@@ -223,8 +204,6 @@ def _calls_by_held(held: Mapping[str, Any], fresh: Mapping[str, Any]) -> dict[in
 
 
 def _part(recording: Mapping[str, Any], call: int, part: int) -> Mapping[str, Any] | None:
-    """The `/v2` part `part` of search `call` in `recording`; `None` where it answered
-    none there or no dataset."""
     parts = _parts(recording["searches"][call])
     found = parts[part] if part < len(parts) else None
     return found if found is not None and dataset_id(found) is not None else None
@@ -237,15 +216,11 @@ def pinned(
     *,
     texts: Texts,
 ) -> dict[str, Any]:
-    """Where the house policy pins the part `pin` names (`house_policy.resolve_pin`).
+    """Where the house policy pins the part `pin` names.
 
-    A task's pin names a part of its own searches: the part of the held recording
-    whose own dataset is `pin`. The fresh call made with the same arguments
-    answers that part again, and the pin is what the policy reads from it, whatever
-    measure, basis or dataset the held `pin` encodes. Answers `status` `kept`,
-    `moved` (with the fresh `spec_id`) or `failed` (with the `reason`), the
-    `search` and `part` of the fresh recording, `how` the pin was resolved, a row
-    per scope axis (`axes`) and the open policy questions it meets (`tags`).
+    The pin is what the policy reads from the fresh answer to the same search part, whatever
+    measure, basis or dataset the held `pin` encodes. `status` is `kept`, `moved` (with the fresh
+    `spec_id`) or `failed` (with the `reason`).
     """
     old = next((r for r in readings(held) if r.spec_id == pin and r.path == PART_DATASET), None)
     if old is None:
@@ -276,7 +251,6 @@ def pinned(
 
 
 def pinned_specs(payload: Mapping[str, Any]) -> list[str]:
-    """The spec ids `payload`'s evidence requirements pin, in order."""
     return list(
         dict.fromkeys(
             pin
@@ -287,8 +261,7 @@ def pinned_specs(payload: Mapping[str, Any]) -> list[str]:
 
 
 def _swapped(payload: Mapping[str, Any], moved: Mapping[str, str]) -> dict[str, Any]:
-    """`payload` with every mention of each spec id in `moved` swapped for its new
-    one: its pins, and the decisions, slots and text that name them."""
+    """Swaps the ids in the decisions, slots and text too."""
     text = json.dumps(payload)
     for old, new in moved.items():
         text = text.replace(old.removeprefix(SPEC_PREFIX), new.removeprefix(SPEC_PREFIX))
@@ -302,10 +275,9 @@ def repin(
     *,
     texts: Texts,
 ) -> tuple[Task, list[dict[str, Any]]]:
-    """`task` with its reference payload and alternatives re-pinned where the house
-    policy pins each part they pin in `fresh` (`pinned`), and an entry for every
-    pin. A pin that failed is left as it was; its entry names the payloads holding it,
-    which `refresh` stores as failed."""
+    """A pin that failed is left as it was. Its entry names the payloads that have it, which
+    `refresh` stores as failed.
+    """
     payloads = [task.reference_payload, *(alt.payload for alt in task.alternative_payloads)]
     labels = ["reference", *(f"alternative {i}" for i in range(len(task.alternative_payloads)))]
     entries: dict[str, dict[str, Any]] = {}
@@ -332,7 +304,6 @@ def repin(
 
 
 def failed_payloads(entries: Sequence[Mapping[str, Any]]) -> dict[str, str]:
-    """For each payload holding a pin that failed (`pinned`), why, by its label."""
     failed: dict[str, str] = {}
     for entry in entries:
         if entry["status"] == "failed":
@@ -342,7 +313,6 @@ def failed_payloads(entries: Sequence[Mapping[str, Any]]) -> dict[str, str]:
 
 
 def save_repinned(task: Task, out: Path) -> None:
-    """Write `task`'s re-pinned payloads to `<out>/payloads/<task>.json`."""
     directory = out / PAYLOADS_DIR
     directory.mkdir(parents=True, exist_ok=True)
     body = task.model_dump(mode="json", include={"id", "reference_payload", "alternative_payloads"})
@@ -352,8 +322,7 @@ def save_repinned(task: Task, out: Path) -> None:
 
 
 def write_moved(found: Mapping[str, Sequence[Mapping[str, Any]]], out: Path) -> Path:
-    """Merge each task's pin entries in `found` into `<out>/moved.json`, a task with
-    none leaving the file."""
+    """Merges, so a task with no entries leaves the file as it was."""
     path = out / MOVED_FILE
     held = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
     for task_id, entries in found.items():
@@ -369,8 +338,6 @@ def recorded_day(text: str) -> datetime.date:
 
 
 def oldest_day(tasks: Collection[Task], *, cases: Path) -> datetime.date | None:
-    """The UTC day of the oldest recording or reference file `tasks` read from the case
-    folders `cases`, or `None` when they read none."""
     days = []
     for task in tasks:
         path = recording_path(task.recording_id, cases)
@@ -391,10 +358,7 @@ async def refresh(
     concurrency: int,
     held: Path = CASES_DIR,
 ) -> tuple[int, int]:
-    """Record `tasks`' searches and then their references on dev into the set `out`,
-    comparing each recording with the one held under the case folders `held`. Answers
-    how many recordings failed, and how many tasks hold a reference that failed to
-    translate or run, such as one pinning a definition the fresh search does not offer."""
+    """Answers how many recordings failed, and how many tasks have a reference that failed."""
     failed = 0
     gate = asyncio.Semaphore(concurrency)
     recording_tasks = {task.recording_id: task for task in tasks}
@@ -427,8 +391,7 @@ async def refresh(
             file=sys.stderr,
         )
 
-    # Searches go through the live surface's own data-mcp session, which carries the
-    # search context `_meta` `ParentSurface` does not send.
+    # `ParentSurface` does not send the search context in `_meta`, and this session does.
     client = live.data_client
     await asyncio.gather(*(one(client, task_id) for task_id in recording_tasks))
     first_turn = {task.id for task in load_tasks()}
@@ -471,11 +434,9 @@ async def refresh(
 
 
 def _with_reference(task: Task, first_turn: Collection[str]) -> Task | None:
-    """The task whose payloads `task`'s references are recorded from: a first-turn task
-    itself, a plan-change amendment's re-draft as a first draft of its base task, and
-    `None` for an amendment asking a new question and for a task with a
-    first-proposal refusal, which have no result to record: the first has none, the
-    second is scored on its ending (`score_result.expected_ending`)."""
+    """`None` for an amendment asking a new question and for a task with a first-proposal refusal:
+    neither has a result to record.
+    """
     if task.first_proposal_refusal is not None:
         return None
     if task.id in first_turn:
@@ -486,8 +447,6 @@ def _with_reference(task: Task, first_turn: Collection[str]) -> Task | None:
 
 
 def _moved_line(entry: Mapping[str, Any]) -> str:
-    """One `moved.json` entry in a line: the pin, where it went and each axis that
-    moved, or why it failed."""
     if entry["status"] == "failed":
         return f"{entry['pin']}: {entry['reason']}"
     axes = ", ".join(

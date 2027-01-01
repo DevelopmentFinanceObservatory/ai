@@ -1,8 +1,5 @@
-"""The cards a turn is likely to draw: the rule on Jev's
-answers, and the `orchestrate` node asking Jev beside the agent's first model call.
-
-The node runs on its own, over a scripted Gemini client and a Jev reached through
-`httpx2.MockTransport`.
+"""The cards a turn is likely to draw: the rule on Jev's answers, and the `orchestrate` node asking
+Jev beside the agent's first model call.
 """
 
 from __future__ import annotations
@@ -52,8 +49,9 @@ def _answers(
     several: float = 0.1,
     named: dict[str, float] | None = None,
 ) -> JevAnswers:
-    """Jev's answers to `QUESTIONS`. `named` gives the options of that choice that
-    are not zero, and without any the user named no display."""
+    """`named` gives the options of that choice that are not zero. Without any the user named no
+    display.
+    """
     options = QUESTIONS["named"]["criteria"]
     given = named or {"none": 1.0}
     assert given.keys() <= options.keys()
@@ -148,7 +146,6 @@ async def _hangs(request: httpx2.Request) -> httpx2.Response:
 
 
 async def _once_jev_ended(request: Request) -> Reply:
-    """The agent's reply, held until every Jev exchange has ended and been read."""
     del request
     await asyncio.gather(*jev_._exchanges, return_exceptions=True)
     await asyncio.sleep(0)
@@ -167,9 +164,6 @@ async def _run(
     words: str = QUESTION,
     **inputs: Any,
 ) -> list[Any]:
-    """The events of one `orchestrate` entry on `QUESTION`, of which the user wrote
-    `words`, the model answering with `step`. They go to `events` as they come when
-    it is given, and the entry reads and writes `state`."""
     heard: list[Any] = [] if events is None else events
     models = scripted_models(orchestrator=[step])
     node = orchestrate_node(
@@ -202,7 +196,6 @@ def _logged(caplog: pytest.LogCaptureFixture) -> list[dict[str, Any]]:
 
 
 def _everything_logged(caplog: pytest.LogCaptureFixture) -> str:
-    """Every record's message, arguments, traceback and extra fields."""
     return caplog.text + repr([vars(record) for record in caplog.records])
 
 
@@ -250,7 +243,6 @@ async def test_without_jevs_answer_the_turns_events_are_unchanged(
     """A hanging Jev has written no line yet when the run ends."""
     unset = await _run(_REPLY)
     assert await _run(_REPLY) == unset
-    # Two turns without a key write one line.
     assert [line["reason"] for line in _logged(caplog)] == ["no_key"]
     caplog.clear()
     jev(answer)

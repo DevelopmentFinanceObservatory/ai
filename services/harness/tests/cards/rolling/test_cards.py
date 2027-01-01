@@ -1,10 +1,3 @@
-"""`harness.cards.rolling.cards`: the rules every `write_component` passes, as
-`RollingCards.admit` applies them, and the test for a year in a title.
-
-Exact frames use certified timing. Bare datasets and aliases use the public dataset
-document, which `_Datasets` answers.
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -60,7 +53,6 @@ from ...support.cards.rolling_cards import (
 async def _admit(
     cards: RollingCards, intent: dict[str, Any], *, platform: Platform | None = None, **args: Any
 ) -> dict[str, Any]:
-    """The intent `admit` sends for a write of `intent`."""
     platform = platform or Platform()
     admitted = await cards.admit(
         {"intent": intent, **args},
@@ -83,10 +75,6 @@ type _Dataset = tuple[dict[str, Any], dict[str, Any]]
 
 
 class _Datasets:
-    """dfo-apis' dataset and version routes (routes 6 and 10) over `held`: a definition and
-    its version's facts, by dataset id. `failing` answers 503 to both. `asked` lists the
-    paths requested."""
-
     def __init__(self, held: Mapping[str, _Dataset]) -> None:
         self.held = held
         self.definition_refusal: str | None = None
@@ -255,7 +243,6 @@ _WINDOW = {"start": {"anchor": "latest", "offset": -4}, "end": _LATEST}
 def test_a_title_is_refused_for_naming_a_period_the_card_resolved(
     title: str, named: str | None
 ) -> None:
-    """2019 and 2022 were worked out from the latest data; 2015 and 2030 were not."""
     refusal = title_refusal(title, {"2019", "2022"})
 
     if named is None:
@@ -364,8 +351,6 @@ async def test_a_relative_period_is_refused_on_data_defined_to_end_at_a_stated_y
 async def test_a_card_written_after_its_write_is_refused_logs_on_the_callers_logger(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """`written` logs a title refused after its write on the logger it is given, so
-    Studio's refusals stay under `harness.studio.clients.executor`."""
     platform = Platform()
     intent = {
         "type": "line_chart",
@@ -409,8 +394,7 @@ _DATASET_FRAME = FrameRef(spec_id="spec_" + "5" * 32, content_version="cv_" + "b
 async def test_a_window_read_runs_as_shared_work_for_the_surface_of_the_cards(
     surface: str | None, expected: str
 ) -> None:
-    """The read no caller owns names no conversation or turn, as the work a card joins
-    does, and serves the surface the cards are for."""
+    """The work a card joins belongs to no caller, so it names no conversation or turn."""
     wires: list[Wire] = []
 
     async def read() -> Any:
@@ -428,8 +412,7 @@ async def test_a_window_read_runs_as_shared_work_for_the_surface_of_the_cards(
 async def test_a_window_read_has_its_own_limit_whoever_waits_on_it(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A read that never ends is stopped at `WINDOW_READ_LIMIT_S`, even with a caller that
-    waits on it; it keeps no answer and leaves no read in flight."""
+    """A caller waits on the read, and its limit still applies."""
     monkeypatch.setattr(rolling_cards, "WINDOW_READ_LIMIT_S", 0.05)
 
     async def hung() -> Any:

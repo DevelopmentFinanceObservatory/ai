@@ -1,5 +1,4 @@
-"""`deploy/release_pair_check.py` knows every tool the public `/mcp` lists, so a renamed
-or added public tool fails here rather than in the release check."""
+"""A renamed or added public tool must fail here rather than in the release check."""
 
 from __future__ import annotations
 

@@ -1,5 +1,3 @@
-"""The refusal codes presentation-mcp's source states, read from the calls that write them."""
-
 from __future__ import annotations
 
 import ast
@@ -10,15 +8,14 @@ from types import ModuleType
 
 import presentation_mcp
 
-# Each class a refusal is built from, with the keyword that states its code.
 _CODE_KEYWORD = {"Refusal": "error", "PlatformError": "code"}
 
 
 def presentation_refusal_codes(*classes: str) -> set[str]:
-    """Every code presentation-mcp states: the literal or module constant passed to a
-    `Refusal`, or to the `PlatformError` a refusal is made of, or to `classes` alone when
-    some are named. A code read from an apis problem document (`error=exc.code`) is
-    neither, and is left to the platform that wrote it."""
+    """Every code presentation-mcp states, read from its source: each literal or module constant
+    passed to a `Refusal` or `PlatformError`. A code relayed from an apis problem document is
+    left out.
+    """
     modules = [
         importlib.import_module(found.name)
         for found in pkgutil.walk_packages(presentation_mcp.__path__, "presentation_mcp.")

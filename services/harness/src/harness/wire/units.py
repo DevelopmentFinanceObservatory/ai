@@ -1,4 +1,4 @@
-"""Studio wire card-change types: unit, window and place offers and the changes a reader applies."""
+"""The unit, window and place offers of a card, and the changes a reader applies."""
 
 from __future__ import annotations
 

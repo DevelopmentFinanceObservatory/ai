@@ -1,20 +1,5 @@
-"""Re-resolving a part in another unit through Search, in code.
-
-A unit is a currency, a price basis and, for constant prices, a base year.
-`resubmit_unit` posts the route 5 edit that stores the part's dataset in that unit
-(`harness.cards.units.series.read_unit_edit`): the ready edit route 7 states for it,
-else the ready edit of the unit alternative the part's `/v2` answer lists in it, else
-`{base, set: {unit}}`. data-mcp's
-`resolve_definition` posts it and describes the stored dataset on route 4
-(`harness.cards.units.series.edited_part`), and the part in that unit is read from that
-answer under the dataset id dfo-apis names. The harness builds no identity.
-
-A Search refusal comes back as a `UnitRefused` value.
-
-`scope_years` reads, the same way, the years a dataset holds over other places than
-its Search block names: route 5 stores the dataset with those places set
-(`{base, set: {roles}}`) and route 4 states its coverage, which a card whose places
-changed offers.
+"""Re-resolving a part in another unit, or over other places, in code through route 5 and route 4.
+The harness builds no identity: the part is read under the dataset id dfo-apis names.
 """
 
 from __future__ import annotations
@@ -42,8 +27,6 @@ logger = logging.getLogger(__name__)
 
 @dataclass(frozen=True)
 class UnitResubmitted:
-    """The part Search answered for the identity in the new unit, and its spec block."""
-
     spec_id: str
     part: Mapping[str, Any]
     spec: Mapping[str, Any]
@@ -69,19 +52,9 @@ async def resubmit_unit(
     currencies: HeldCurrencies,
     facets: Mapping[str, str] | None = None,
 ) -> UnitResubmitted | UnitRefused:
-    """Resolve the part `block` and `reading` stand for in `unit`, named `label` in a refusal.
-
-    `facets` are the facets the card was drawn with, by axis
-    (`harness.cards.units.card.UnitCard.facets`). Each but the unit is set on the
-    edit posted, so the part in the new unit counts what the card counted.
-
-    `unit` is `{"currency": "EUR", "prices": "constant", "base_year": 2024}`. The edit
-    is `read_unit_edit` of `block`, the part's spec block, or of the reading's dataset where
-    no block is on record, with `currencies`, the conversation's held route 7 currencies
-    by dataset, and the new spec_id the one route 5 stored.
-
-    Returns:
-        `UnitResubmitted` for a definite part, else `UnitRefused`.
+    """Resolve the part `block` and `reading` stand for in `unit`, named `label` in a refusal. Each
+    of `facets`, those the card was drawn with, but the unit is set on the edit, so the new part
+    counts what the card counted.
     """
     held = dict(block)
     if not held.get("spec_id") and reading is not None and reading.spec_id:
@@ -117,8 +90,6 @@ async def resubmit_unit(
 
 
 def _unserved(label: str, error: DefinitionNotResolvedError | PartNotResolvedError) -> str:
-    """That Search cannot serve `label` in the unit asked for, with the engine's reason where
-    `error` states one (`engine_refusal`)."""
     why = engine_refusal(error)
     return f"Search cannot serve {label} in that unit.{f' {why}' if why else ''}"
 
@@ -126,18 +97,12 @@ def _unserved(label: str, error: DefinitionNotResolvedError | PartNotResolvedErr
 async def scope_years(
     surface: ToolSurface, *, base: str, roles: Mapping[str, list[str]]
 ) -> tuple[int, int, tuple[int, ...]] | None:
-    """The first and last year Search holds data for the dataset `base` over `roles`, the
-    places a card's scope names by role, and the years between with none, as Search
-    states them: route 5 stores `{base, set: {roles}}`, each role under the noun the
-    `/v2` definition names it by (`harness.cards.units.card.definition_role`), and
-    route 4 describes it
-    (`harness.cards.units.series.edited_part`), read as
-    `harness.cards.units.changes.years_held` reads a block. `None` when Search refuses,
-    answers no definite part, or states no years."""
+    """The first and last year Search has data for the dataset `base` over `roles`, and the years
+    between with none. `None` when Search refuses, answers no definite part, or states no years.
+    """
     posted = {definition_role(role): list(refs) for role, refs in roles.items()}
     edit = {"base": base, "set": {"roles": posted}}
     try:
-        # Read for its years alone; its block is never held.
         spec = resolved_spec(await edited_part(surface, edit))
     except DefinitionNotResolvedError as exc:
         logger.info("years over the card's places not read: code=%s: %s", exc.code, exc)

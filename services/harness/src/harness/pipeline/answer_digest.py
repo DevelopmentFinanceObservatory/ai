@@ -1,20 +1,7 @@
 """The `search` tool's digest of a `/v2` answer.
 
-`harness.studio.clients.resolver.McpResolver` reads dfo-apis' route 4 answer, which
-data-mcp's `search` puts in `_meta` under `SEARCH_ANSWER_META_KEY`, with `answer_digest`. The digest
-is read from the answer's own members: each part's dataset id as its `spec_id`, its sentence as what it `resolved` to, its
-candidates, or a `no_data` part's nearest alternatives, as `candidates`, its refusal's
-code and detail as `reason` and `message`, its departures, its served years as `window`,
-and the sources its names say it was asked for as `resolved_sources`. The guides it
-names are its `skills`.
-
-A part's `spec_block` and `candidate_blocks` are its dataset's and its offered
-datasets' blocks, each the answer's own entry held whole
-(`harness.plan.search.answer.entry_block`). Each holds the parties and
-places the question's words named that the part bound
-(`harness.plan.search.part_reads.asked_rows`) under `_bound_refs`, so a block
-compiled from it later keeps the rows that still name its places
-(`harness.plan.search.envelope.with_origin_showing_keys`).
+Each part's blocks keep, under `_bound_refs`, the rows of the question's words that the part bound,
+so a block compiled from one later keeps the rows that still name its places.
 """
 
 from __future__ import annotations
@@ -57,7 +44,7 @@ from harness.plan.search.groups import mapping, sequence, text
 from harness.plan.search.part_reads import asked_rows
 from harness.plan.terms.records import EntityKey
 
-# How a caller reacts to a declined answer, by the refusal's `action`.
+# By the refusal's `action`.
 _RETRY_MODES = {
     "retry": RetryMode.RETRY_AFTER_DELAY,
     "fix": RetryMode.CORRECT_AND_RETRY,
@@ -73,36 +60,16 @@ def answer_digest(
     definitions: Mapping[str, Mapping[str, Any]] | None = None,
     currencies: Mapping[str, Sequence[Mapping[str, Any]]] | None = None,
 ) -> dict[str, Any]:
-    """The digest a `harness.tools.search.Resolver` returns for a `/v2` answer.
+    """The digest of a `/v2` answer. The top-level fields read the first part, and `part_digests`
+    has every part's summary.
 
-    The top-level fields read the first part, beside its `spec_block`; `part_digests` holds every part's summary. `skills` holds each guide
-    the answer names with its description from `skill_descriptions`, empty where it
-    has none, in the answer's order.
+    `definitions` and `currencies`, by dataset id, are kept beside the parts' blocks and on no
+    block. `request_parts` are the parts the search asked, in order: the answer does not state
+    `separate` or the words of the rows sent, so they are read from there. An answer to an edit or a
+    described dataset has none.
 
-    `definitions` are the definitions dfo-apis stores for the datasets the parts name
-    (`harness.plan.search.dataset_definition.read_dataset_definition`), by dataset id,
-    where the caller read them: a definite part's `window` is then the window its
-    definition asked for, completed from its coverage (`answer_window`), and the served
-    years alone otherwise. The digest holds them under `definitions`, and `currencies`,
-    the currencies dfo-apis converts each dataset to as route 7 lists them
-    (`harness.plan.search.dataset_definition.read_currency_offer`, each item as JSON),
-    under `currencies`, so `harness.turn.slots.searches.store_search` holds both beside
-    the parts' blocks, the currencies once per dataset and on no block
-    (`harness.turn.slots.units.held_currency_offers`).
-
-    `request_parts` are the parts the search asked, in order, where the caller sent
-    them. The answer states no `separate`: a part's summary is marked `separate` where
-    the request part at its index asked for it, each block's rows (`asked_rows`) take
-    the words of the entity rows that request part sent, and its source mentions
-    (`source_mentions`) the words of the source rows it sent. The prices such a search names
-    are the user's only where a message of theirs names them (`_with_the_users_prices`). An
-    answer to an edit or a described dataset has no request parts, and keeps its marks.
-
-    Raises:
-        ResolverError: The answer is `declined`, with its refusal's code, detail and
-            retry mode.
-        ValueError: `request_parts` is given and the answer holds another number of
-            parts.
+    Raises `ResolverError` when the answer is `declined`, and `ValueError` when it has another
+    number of parts than `request_parts`.
     """
     if answer.get("status") == "declined":
         refusal = mapping(answer.get("refusal"))
@@ -170,12 +137,8 @@ async def recorded_answer_digest(
     request_parts: Sequence[Mapping[str, Any]] | None = None,
     held: PartRecords | None = None,
 ) -> dict[str, Any]:
-    """`answer_digest` of `answer` with the definition and currencies dfo-apis stores for
-    each definite part's dataset, read once (`read_part_records`, two calls a dataset),
-    none of those `held` holds read again.
-
-    Raises:
-        ValueError: As `answer_digest` does.
+    """`answer_digest` with the definition and currencies dfo-apis stores for each definite part's
+    dataset. None that `held` has is read again. Raises `ValueError` as `answer_digest` does.
     """
     parts = answer.get("parts")
     records = await read_part_records(parts if isinstance(parts, list) else [], held=held)
@@ -191,15 +154,11 @@ async def recorded_answer_digest(
 def answer_window(
     part: Mapping[str, Any], definition: Mapping[str, Any] | None
 ) -> dict[str, int | str] | None:
-    """The years `part`, a definite `/v2` part, settles on, as a digest's `window`,
-    and which side settled them, read from `definition`, the definition
-    dfo-apis stores for its dataset.
+    """The years a definite `part` settles on, and which side settled them: `requested` for a range
+    stating both ends, `elected` for the latest year, and `coverage` where the served years fill
+    an open end.
 
-    A `range` window stating both ends is `requested`. A `latest` window names the year
-    the dataset serves, its coverage's last year, as both ends, `elected`. Any other
-    window, or none read, takes its open ends from the years the coverage states it
-    serves (`served_years`), `coverage`. `None` when the coverage states no years and
-    the window does not name both.
+    `None` when the coverage states no years and the window does not name both.
     """
     window = identity_window(definition or {}) or {}
     kind = window.get("kind")
@@ -232,10 +191,10 @@ def _wire_warnings(warnings: list[Mapping[str, Any]]) -> list[dict[str, Any]]:
 
 
 def _category(part: Mapping[str, Any], gap: Gap) -> str:
-    """Why a `no_data` part with `gap` holds nothing: `withheld`, its figures are left out; `unread`,
-    Search ran out of time, could not read a source, or gave a reason the harness does not
-    know; `unresolved`, Search could not read the words; `absent`, it read them and the
-    data holds nothing for them."""
+    """Why a `no_data` part has nothing: `withheld`, its figures are left out; `unresolved`, Search
+    could not read the words; `absent`, it read them and the data has nothing; `unread`, it ran
+    out of time, could not read a source, or gave a reason the harness does not know.
+    """
     match gap:
         case Gap.WITHHELD:
             return "withheld"
@@ -247,8 +206,6 @@ def _category(part: Mapping[str, Any], gap: Gap) -> str:
 def _refused_summary(
     warnings: list[dict[str, Any]], *, code: str, message: str | None
 ) -> dict[str, Any]:
-    """The fields of a part read as `unsupported`, with the harness's `code` warning
-    stating `message` when there is one."""
     added = [{"code": code, "severity": "warn", "message": message}] if message else []
     return {
         "status": "unsupported",
@@ -263,14 +220,12 @@ def _refused_summary(
 def _with_the_users_prices(
     part: Mapping[str, Any], request: Mapping[str, Any]
 ) -> Mapping[str, Any]:
-    """`part`, the answer to `request`, a search in words, its unit `asked` only where the user
-    named those prices (`harness.pipeline.evidence.named_prices.prices_for_data`): current ones, or
-    constant ones, and each base year the search gives. It is `assumed` elsewhere. Another base
-    year that Search served in place of the one the user named stays `asked`.
+    """`part` with its unit `asked` only where a message of the user's names those prices, and
+    `assumed` elsewhere.
 
-    dfo-apis marks a unit `asked` where the words of the search name its prices, and the model
-    writes those words, while a reader of the block takes `asked` prices as the user's
-    (`harness.plan.search.part_reads.prices_bound`)."""
+    dfo-apis marks a unit `asked` where the words of the search name its prices, but the model
+    writes those words, and a reader of the block takes `asked` prices as the user's.
+    """
     named = prices_for_data()
     years = years_in(request.get("unit"))
 
@@ -301,27 +256,13 @@ def _part_summary(
     sent: Sequence[Mapping[str, object]] = (),
     sent_sources: Sequence[Mapping[str, object]] = (),
 ) -> dict[str, Any]:
-    """One `/v2` part, as the digest's `part_digests` names it, its blocks holding the
-    rows it bound for `sent`, the entity rows it was asked with (`asked_rows`), and its
-    source mentions keeping the words of `sent_sources`, the source rows it was asked
-    with (`source_mentions`).
+    """One `/v2` part as `part_digests` has it. `sent` and `sent_sources` are the entity and source
+    rows it was asked with.
 
-    A `no_data` part keeps its status when it refused an ask it could not read
-    (`harness.plan.search.answer.words_unread`) or offers nearest alternatives; any other
-    is read as `unsupported`, with the `no_data` warning where its `category` (`_category`)
-    is `absent` and the `unsupported` one elsewhere. An `unsupported` part states its
-    refusal's code as `reason` and no `category`. Search's `message` is left out of a
-    `no_data` part it did not read, or does not give, in full
-    (`common.mcp.search_gap.UNREAD_IN_FULL`), since it can say there is no data. A `definite`
-    part whose measure Search elected beside other counts carries `counted_as` and
-    `alternatives` (`harness.pipeline.contracts.measure_choice`), as the envelope's
-    part does. A `no_data` part refused `source_ambiguous` or `source_code_ambiguous`
-    lists each wording's sources under `ambiguous_sources`
-    (`harness.plan.search.answer.ambiguous_source_readings`), and one refused
-    `entity_ambiguous` each entity whose words could mean several nodes under
-    `ambiguous_entities` (`_ambiguous_entities`). The warning that a candidate's figures
-    are withheld is on that candidate's entry and not among the part's
-    (`common.mcp.warning_audience.split_withheld`).
+    A `no_data` part keeps its status only when it refused an ask it could not read or offers
+    alternatives, and otherwise reads as `unsupported`. Search's `message` is left out of one it did
+    not read in full, since it can say there is no data. The warning that a candidate's figures are
+    withheld is on that candidate's entry and not among the part's.
     """
     status = str(part.get("status") or "unsupported")
     offered = offered_entries(part)
@@ -419,12 +360,10 @@ def _part_summary(
 def _ambiguous_entities(
     refusal: Mapping[str, Any], *, sent: Sequence[Mapping[str, object]]
 ) -> list[dict[str, Any]]:
-    """Each entity an `entity_ambiguous` `refusal` could not tie to one node
-    (`harness.plan.search.answer.ambiguous_entity_readings`), as the search tool lists
-    it: its `text` and `role`, as the row at its position was sent, and the `label` and
-    `dcid` of each candidate. The rows are `sent`, the entity rows the part was asked
-    with, else those of the refusal's first `edit` re-ask, which keeps every row's words
-    and role."""
+    """Each entity an `entity_ambiguous` refusal could not tie to one node, with its candidates.
+    Without `sent`, the rows come from the refusal's first `edit` re-ask, which keeps every row's
+    words and role.
+    """
     rows = sent or next(
         (
             sequence(parts[0].get("entities"))
@@ -449,6 +388,4 @@ def _ambiguous_entities(
 
 
 def _with_rows(block: dict[str, Any], rows: list[dict[str, Any]]) -> dict[str, Any]:
-    """`block` with `rows`, the rows of the part that carried it, under `_bound_refs`
-    when there are any."""
     return {**block, "_bound_refs": rows} if rows else block

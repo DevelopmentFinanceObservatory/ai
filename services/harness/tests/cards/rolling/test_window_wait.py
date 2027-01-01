@@ -1,5 +1,3 @@
-"""How long a card with a relative period waits for the window its dataset was fetched with."""
-
 from __future__ import annotations
 
 import asyncio
@@ -37,8 +35,7 @@ _INTENT = {
 async def test_a_window_read_that_runs_long_is_refused_and_answers_the_repeat(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The card is withheld to be asked for again, in Studio's words for a window not read
-    yet. The read goes on, so the repeat is written with no second read."""
+    """The read goes on, so the repeat is written with no second read."""
     monkeypatch.setattr(rolling_cards, "WINDOW_WAIT_S", 0.05)
     answer = asyncio.Event()
     asked: list[str] = []

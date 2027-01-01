@@ -53,10 +53,10 @@ from harness.plan.terms.workflow import LeftOutNode, SelectedSource, ToolId, Wor
 
 
 def _sums_away(source: SelectedSource, column: str, *, broken_down: bool) -> bool:
-    """Whether the frame read from `source`, a `/v2` dataset, drops the role `column` its rows
-    are listed by. `get_data` adds the dataset's variables up where the source is read summed
-    or `broken_down`, and that sum keeps apart only the roles the definition binds or opens
-    (`kept_apart`), or the place where it states none."""
+    """Whether the frame read from a `/v2` `source` drops the role `column`. A sum over the
+    dataset's variables keeps apart only the roles the definition binds or opens, or the place
+    where it states none.
+    """
     definition = source.identity
     if definition is None or not is_version_2(definition):
         return False
@@ -68,8 +68,6 @@ def _sums_away(source: SelectedSource, column: str, *, broken_down: bool) -> boo
 def _wholes_and_parts(
     requirements_by_id: Mapping[str, EvidenceRequirement],
 ) -> Iterator[tuple[DatasetRequirement, DatasetRequirement]]:
-    """Each whole of `requirements_by_id` with its part, where it holds the part and
-    the part is no whole itself; the one pairing every whole reader walks."""
     for whole in requirements_by_id.values():
         if not isinstance(whole, DatasetRequirement) or whole.whole_of is None:
             continue
@@ -84,12 +82,8 @@ def wholes_on_their_sources(
     *,
     summed: Collection[str],
 ) -> dict[str, DatasetRequirement]:
-    """Each whole of `requirements_by_id` whose part it holds, read on the source
-    `discovered` holds for it, by requirement id
-    (`harness.plan.model.requirements.whole_on_source`).
-
-    A whole with no source yet reads the side it opens open where `summed`
-    names it, as the plan reads it.
+    """Each whole read on the source `discovered` for it, by requirement id. A whole with no source
+    yet reads the side it opens open where `summed` names it, as the plan reads it.
     """
     return {
         whole.id: whole_on_source(
@@ -107,10 +101,9 @@ def sources_named_by_parts(
     requirements_by_id: Mapping[str, EvidenceRequirement],
     sources: Mapping[str, SelectedSource],
 ) -> dict[str, SelectedSource]:
-    """`sources`, by requirement id, with each whole's source viewed with its part's
-    name facts (`harness.plan.search.groups.named_by_part`), so the whole reads the names it
-    keeps from its part as the part's search bound them. A whole or part with no
-    source stays as it is, and its names read on the whole's own source."""
+    """`sources` with each whole's source viewed with its part's name facts, so the whole reads the
+    names it keeps from its part as the part's search bound them.
+    """
     named = dict(sources)
     for whole, part in _wholes_and_parts(requirements_by_id):
         whole_source, part_source = sources.get(whole.id), sources.get(part.id)
@@ -136,24 +129,19 @@ class BuildBase:
         self.discovered = discovered
         self.capabilities = capabilities
         split = split_of(plan)
-        # The wholes an aggregate `propose_plan` added sums the open side of, and the
-        # parties each such aggregate keeps open, by its requirement id.
+        # The wholes whose open side an aggregate `propose_plan` added sums, and the parties each
+        # such aggregate keeps open.
         self.summed = split.summed
         self.kept_open = split.kept_open
-        # The wholes whose source and the plan's sum over it disagree (`_check_whole_sum`).
+        # The wholes whose source and the plan's sum over it disagree.
         self.unmatched: set[str] = set()
         stated = {r.id: r for r in plan.evidence_requirements}
-        # The requirements as the plan states them, before each whole reads its part's
-        # coverage (`_check_whole_sum`).
         self.plan_requirements = stated
         read = requirements_as_read(plan)
         self.requirements: dict[str, EvidenceRequirement] = read | wholes_on_their_sources(
             read, discovered, summed=self.summed
         )
-        # The sources the requirements' names are read on: a whole's viewed with its
-        # part's name facts (`sources_named_by_parts`), stored as discovered (`workflow`).
         self.named = sources_named_by_parts(stated, discovered)
-        # The members the plan's sums leave out of each retrieval beneath them.
         self.left_out = left_out_beneath(self.requirements.values())
         self.whole_history = split.whole_history
         self.issues: list[CompileIssue] = []
@@ -167,8 +155,6 @@ class BuildBase:
         self._parties: dict[str, Parties | None] = {}
         self.tools: dict[str, tuple[ToolCapability, ToolSchema]] = {}
         self.steps: dict[str, WorkflowStep] = {}
-
-    # -- helpers ---------------------------------------------------------------------
 
     def _issue(
         self,
@@ -195,12 +181,8 @@ class BuildBase:
         return (op for op in self.operations.values() if isinstance(op, RetrieveOperation))
 
     def _root_requirement_id(self, op_id: str) -> str | None:
-        """The one dataset requirement `op_id`'s shape ultimately rests on, or `None` if it rests on more than one.
-
-        Reads `self.shapes[op_id].shape.roots`, which every transform in
-        `harness.plan.shapes.rules` carries or merges forward, so this resolves for a
-        single-input chain and for a two-sided operation whose sides happen
-        to rest on the one retrieval.
+        """The one dataset requirement `op_id`'s shape rests on, or `None` if it rests on more than
+        one.
         """
         resolved = self.shapes.get(op_id)
         if resolved is None or len(resolved.shape.roots) != 1:
@@ -220,8 +202,6 @@ class BuildBase:
         return self._source_of(requirement_id) if requirement_id is not None else None
 
     def _reads_unmatched(self, op_id: str) -> bool:
-        """Whether operation `op_id` reads, directly or through other steps, a whole
-        `_check_whole_sum` found its sum unmatched for, other than retrieving it."""
         if not self.unmatched:
             return False
         seen: set[str] = set()
@@ -239,7 +219,6 @@ class BuildBase:
         return False
 
     def _root_requirement_ids(self, op_id: str) -> tuple[str, ...]:
-        """Every dataset requirement `op_id`'s shape rests on, or none if it has no shape."""
         resolved = self.shapes.get(op_id)
         return resolved.shape.roots if resolved is not None else ()
 
@@ -248,13 +227,9 @@ class BuildBase:
         return self.sources.get(retrieve_id) if retrieve_id is not None else None
 
     def _upstream(self, op_id: str) -> Upstream | None:
-        """The source and dataset requirement a chain rests on, or `None` if either is missing.
-
-        Either can be missing only once an issue has been reported for it:
-        the retrieval was refused a source, the requirement it carries out
-        is not a dataset one, or `op_id`'s shape rests on more than one
-        retrieval (a compare, sum_of, share_of, quotient_of or join reading two sides
-        that do not coincide).
+        """The source and dataset requirement a chain rests on, or `None`. Either can be missing
+        only once an issue has been reported for it, or when the chain rests on more than one
+        retrieval.
         """
         source = self._source_upstream(op_id)
         requirement = self._requirement_upstream(op_id)
@@ -263,27 +238,18 @@ class BuildBase:
         return source, requirement
 
     def _columns_of(self, op_id: str) -> list[str] | None:
-        """The literal columns `op_id`'s own resolved shape carries, or `None` when it has none.
-
-        Reads `self.shapes[op_id].columns` directly -- the operation's own
-        immediate shape, not walked back to a root retrieval -- so a rank or
-        a growth reading a keyed `share_of` writes that share's own columns
-        rather than failing for want of a single retrieval behind it.
+        """The literal columns of `op_id`'s shape, not walked back to a retrieval, so a rank or a
+        growth reading a keyed `share_of` writes that share's columns.
         """
         resolved = self.shapes.get(op_id)
         return None if resolved is None else [role.column for role in resolved.columns]
 
     def _side_identity(self, side: Side) -> tuple[str, SideNames]:
-        """What a side is really of: the retrieval its chain rests on, and the names it keeps per column.
+        """The retrieval a side rests on and the names it keeps per column. Two sides with the same
+        identity set a series against itself however their inputs are named, `retrieve_a` against
+        `filter(retrieve_a)`.
 
-        Two sides with the same identity set a series against itself however
-        their inputs are named -- `retrieve_a` against `filter(retrieve_a)`.
-        Each column the requirement's entities resolve on starts with their
-        names, and every `EntityIn` on the side's single-input chain, then
-        the side's own entity, narrows the columns its names resolve on
-        (`_kept_names`). So two filters of one retrieval keeping Kenya and
-        Uganda are two series, as are France to Kenya and Germany to Uganda.
-        A chain resting on no single retrieval identifies by its input alone.
+        A chain resting on no single retrieval is identified by its input alone.
         """
         requirement_id = self._root_requirement_id(side.input)
         retrieve_id = (
@@ -297,19 +263,12 @@ class BuildBase:
         return retrieve_id, self._kept_names(side, requirement, self.sources.get(retrieve_id))
 
     def _side_series(self, side: Side) -> tuple[object, ...] | None:
-        """The series `side` reads as its retrieval returns it, `None` where its chain
-        computes anything more or rests on no retrieval with a source.
+        """The series `side` reads as its retrieval returns it, or `None` where its chain computes
+        anything more than a filter or a sum by period over one series.
 
-        A chain returns its retrieval's series where every step on it is a
-        filter, whose names `_kept_names` reads, or a sum grouped by period
-        over a frame of one series (every role holding one value, one
-        measure), each year of which is one row its sum is. Two retrievals
-        read one series where discovery selected one dataset for both, whatever years its
-        searches covered (`series_key`), read its StatVars one way and their
-        requirements ask for one period, one unit and one breakdown, however differently
-        those requirements word their measures: "ODA gross disbursements" and
-        "total ODA gross disbursements" that Search resolves to one definition
-        are one series.
+        Two retrievals read one series where discovery selected one dataset for both, whatever years
+        its searches covered or however the requirements word their measures, and they ask for one
+        period, unit and breakdown.
         """
         operation = self.operations.get(side.input)
         seen: set[str] = set()
@@ -347,18 +306,11 @@ class BuildBase:
     def _kept_names(
         self, side: Side, requirement: DatasetRequirement, source: SelectedSource | None
     ) -> SideNames:
-        """The entity names `side` keeps of `requirement`, per column, sorted by column.
+        """The entity names `side` keeps of `requirement`, per column.
 
-        Walks from the side's input back through filters, aggregates,
-        growths and ranks to the retrieval. Each `EntityIn`, and the side's
-        own entity last, narrows only the columns its names resolve on
-        (`_entity_columns`): France as donor narrows the donors and leaves
-        the recipients, and Kenya as `country` narrows the column Ghana as
-        `economy` sits on too. A name the requirement does not state
-        narrows nothing; `unknown_entity` reports it. The members a sum on the
-        chain leaves out are kept apart under `without`, so a total without
-        them is another side than the whole, and the members a filter keeps of
-        an open side under `members`.
+        A name narrows only the columns it resolves on. One the requirement does not state narrows
+        nothing, and `unknown_entity` reports it. The members a sum leaves out are kept under
+        `without`, so a total without them is another side than the whole.
         """
         kept: dict[str, set[str]] = {}
         without: set[str] = set()
@@ -405,16 +357,15 @@ class BuildBase:
     def _left_out_nodes(
         self, operation: AggregateOperation, *, report: bool = False
     ) -> dict[str, tuple[LeftOutNode, ...]] | None:
-        """The graph nodes of the members `operation` leaves out (`_member_nodes`)."""
         return self._member_nodes(operation, operation.without, cannot="leave out", report=report)
 
     def _kept_nodes(
         self, operation: FilterOperation, predicate: MemberIn, *, report: bool = False
     ) -> dict[str, tuple[LeftOutNode, ...]] | None:
-        """The graph nodes of the members `predicate` keeps (`_member_nodes`), or `None`
-        where one is a group. A sum leaving a group out takes out what each member covers,
-        as the API reads it when the sum runs. A filter matches the rows of the refs it is
-        given, so the two would not add up to the whole."""
+        """The graph nodes of the members `predicate` keeps, or `None` where one is a group. A
+        filter matches only the refs it is given, while a sum leaving a group out takes out what
+        each member covers, so the two would not add up to the whole.
+        """
         found = self._member_nodes(operation, predicate.members, cannot="keep", report=report)
         groups = list(
             dict.fromkeys(
@@ -438,8 +389,9 @@ class BuildBase:
         return None
 
     def _gone_beneath(self, op_id: str, column: str) -> frozenset[str]:
-        """The refs the sums on the way to `op_id` leave out of `column`: no row the result
-        still holds there is of one. A `share_of` or `quotient_of` holds its numerator's."""
+        """The refs the sums on the way to `op_id` leave out of `column`. A `share_of` or
+        `quotient_of` has its numerator's.
+        """
         gone: set[str] = set()
         operation = self.operations.get(op_id)
         while operation is not None:
@@ -455,8 +407,6 @@ class BuildBase:
         return frozenset(gone)
 
     def _drops(self, role: ResolvedRole) -> bool:
-        """Whether the frame read for `role`'s requirement carries no column for it
-        (`_sums_away`). The codes of a breakdown are the ones its sum keeps apart."""
         if breakdown_system(role.column) is not None:
             return False
         source = self._source_of(role.requirement_id)
@@ -476,12 +426,10 @@ class BuildBase:
         cannot: str,
         report: bool,
     ) -> dict[str, tuple[LeftOutNode, ...]] | None:
-        """The graph nodes of `members`, which `operation` names, by the column of its input
-        they sit on, or `None` where one has no column there or no node. With `report`, each
-        of those is an issue saying what the operation `cannot` do: `MEMBERS_NOT_READ` for a
-        side the sources do not hold member by member, one the sum read for them drops
-        (`_drops`), or a member a sum beneath left out already, `MEMBER_UNKNOWN` for a name
-        the graph ties to no one member."""
+        """The graph nodes of `members` by the input column they are on, or `None` where one has no
+        column there or no node. With `report`, each of those is an issue saying what the
+        operation `cannot` do.
+        """
         resolved = self.shapes.get(operation.input)
         sources = [
             source
@@ -495,7 +443,7 @@ class BuildBase:
             nodes = [node for source in sources if (node := left_out_node(one, source)) is not None]
             node = next((node for node in nodes if node.ref is not None), None)
             if resolved is None or not sources:
-                # What the sum reads did not compile. Its own issue, where it has one, says why.
+                # What the sum reads did not compile, and its issue says why.
                 if not self.issues:
                     faults.append(
                         (
@@ -554,11 +502,9 @@ class BuildBase:
         return {column: tuple(nodes.values()) for column, nodes in found.items()}
 
     def _topological_order(self) -> list[str]:
-        """Order operations so every input precedes its reader, reporting any cycle once.
-
-        A post-order walk driven, and tie-broken, by the canonical order
-        `_index_operations` fixed, so the result depends on which operations
-        the translation names and not on the order it listed them in.
+        """Order operations so every input precedes its reader, reporting any cycle once. Ties
+        follow the canonical order, so the result does not depend on the order the translation
+        listed them in.
         """
         order: list[str] = []
         state: dict[str, int] = {}  # 1 = on the current path, 2 = placed
@@ -598,18 +544,12 @@ class BuildBase:
         return reachable
 
 
-# The entity names a two-sided step's side keeps, per column the
-# requirement's entities resolve on, sorted by column (`Build._kept_names`).
 type SideNames = tuple[tuple[str, tuple[str, ...]], ...]
 
 
 def _entity_columns(entity: Entity, source: SelectedSource | None) -> tuple[str, ...]:
-    """The columns `entity` resolves on in `source`, as `harness.pipeline.compilation.shapes` reads
-    a requirement's columns.
-
-    A name resolving on nothing, or a source not yet selected, keeps its
-    role phrase, so it narrows only names stated under that phrase; the
-    compile reports it apart (`entity_unresolved`, `source_unusable`).
+    """The columns `entity` resolves on in `source`. A name resolving on nothing keeps its role
+    phrase, so it narrows only names stated under that phrase.
     """
     columns = sorted({member.role for member in named_members(entity, source)}) if source else []
     return tuple(columns) or (f"role:{entity.role or ''}",)

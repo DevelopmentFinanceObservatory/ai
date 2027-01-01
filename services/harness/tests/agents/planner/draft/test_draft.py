@@ -1,15 +1,7 @@
-"""The draft program lowers to the plans the planner entry eval's tasks state.
-
-For every reference and alternative payload in `evals/src/evals/planner_entry/cases`, the
-payload goes through the eval's own entry (`validate.accepted_run`): admission,
-production's translation over the task's recording, and the compiler. Its
-projection, `lower(project(payload))`, goes through the same entry and has to
-compile to the same workflow, step ids aside, since a step the server inserts (a
-place-level filter, a share's whole) takes a name of its own. Two more fields are
-set aside: a source's `searched_as`, which repeats the measure words a pinned read
-takes from its reading, and the unit warnings, which follow whether a read states
-a unit. An aggregate's `group_by` compares as a set. No model, no network; each task
-takes well under a second.
+"""The draft program lowers to the plans the planner entry eval's tasks state. Each payload's
+projection, `lower(project(payload))`, goes through admission, translation over the task's
+recording and the compiler, and has to compile to the payload's workflow. Step ids are set aside,
+since a step the server inserts takes a name of its own. No model, no network.
 """
 
 from __future__ import annotations
@@ -184,12 +176,9 @@ from testkit.v2_contract import base_as_input
 
 from ....support.agents.planner_entry import LEGACY_PLANS, TASKS
 
-# The payloads that do not round-trip, each pinned with its cause: every other
-# payload projects to a draft that lowers to the workflow it compiles to itself.
-# A payload newly failing fails `test_each_payload_lowers_to_its_own_workflow`; one
-# newly round-tripping passes it with a `RoundTripWarning` naming the pin to drop.
-#
-# The payloads the draft cannot state, and why.
+# The payloads the draft cannot state, and why. A payload newly failing fails
+# `test_each_payload_lowers_to_its_own_workflow`. One newly round-tripping passes it with a
+# `RoundTripWarning` naming the pin to drop.
 INEXPRESSIBLE = {
     "aggregate-health-population-oda-germany-by-sector/reference": "series: .* stat_vars",
     "aggregate-health-population-oda-kenya-by-sector/reference": "series: .* stat_vars",
@@ -200,7 +189,6 @@ INEXPRESSIBLE = {
     "share-us-bilateral-of-us-oda-kenya-yearly-and-cumulative/reference": (
         "one provider option per figure"
     ),
-    # The full draft lowers to another plan (`harness.agents.planner.draft.project._same_plan`).
     # A pinned read's open side becomes the reading's block.
     "rank-dac-humanitarian-2023/reference": "another plan: humanitarian_aid ",
     "rank-top-donors-afghanistan-somalia-haiti-2020/reference": "another plan: aid_afghanistan ",
@@ -209,30 +197,27 @@ INEXPRESSIBLE = {
     # A side narrowed to one of several entities becomes a filter before the step.
     "comparison-oda-kenya-uganda/reference": "another plan: ",
     "comparison-us-uk-oda-kenya/reference": "another plan: gap ",
-    # A ranking by a side sums each entity's years where the reference leaves a
-    # one-year window unreduced.
+    # A ranking by a side sums each entity's years where the reference leaves a one-year window
+    # unreduced.
     "rank-germany-aid-targeting-2024/reference": "another plan: ",
     "rank-us-top-recipients-2023/reference": "another plan: ",
-    # The reference holds a decision the draft has no field for: a price basis the
-    # user chose.
+    # The reference has a decision the draft has no field for: a price basis the user chose.
     "growth-dac-countries-cut-oda-2020-2024/reference": "another plan: decisions ",
     "growth-dac-countries-cut-oda-2024-2025/reference": "another plan: decisions ",
 }
 
-# The payloads whose draft is admitted and compiles to another workflow than the
-# reference's, by why: none, since a draft lowering to another plan is inexpressible.
+# The payloads whose draft is admitted and compiles to another workflow: none, since a draft
+# lowering to another plan is inexpressible.
 OTHER_WORKFLOW: dict[str, str] = {}
 
-# The workflow fields naming a step, which a canonical revision renames by position.
 _STEP_ID_KEYS = frozenset({"id", "operation_id", "from_step", "requirement_id", "step_id"})
 
 
 def workflow_revision(workflow: Workflow) -> str:
-    """`workflow`'s content hash with each step named by its position, its sources'
-    `searched_as` and its unit warnings left out, and each aggregate's `group_by`
-    sorted. The names a requirement words its parties with are words too: a
-    warning's `required` names count only by number, and a source's `entity_refs`
-    keep only the refs the source binds nowhere else."""
+    """`searched_as` is left out because it repeats the measure words a pinned read takes from its
+    reading, and unit warnings because they follow whether a read states a unit. The names a
+    requirement words its parties with are words too, so they count only by number.
+    """
     dumped = workflow.model_dump(mode="json")
     dumped["warnings"] = [
         warning for warning in dumped["warnings"] if not warning["code"].startswith("unit_")
@@ -253,10 +238,9 @@ def workflow_revision(workflow: Workflow) -> str:
                 for ref in refs
             ),
         }
-        # The dump leaves out `entity_refs` that are empty.
         if unbound := sorted(set(source.pop("entity_refs", {}).values()) - bound):
             source["entity_refs"] = unbound
-    # An aggregate groups by a set of columns; the order only orders its rows.
+    # An aggregate groups by a set of columns. The order only orders its rows.
     for step in dumped["steps"]:
         if step["tool"]["name"] == "aggregate" and "group_by" in step["args"]:
             step["args"]["group_by"] = sorted(step["args"]["group_by"])
@@ -275,7 +259,6 @@ def workflow_revision(workflow: Workflow) -> str:
 
 
 def arguments(proposal: Proposal) -> dict[str, Any]:
-    """`proposal` as `propose_plan` arguments, fields at their default left out."""
     return {
         field.name: list(value) if isinstance(value, tuple) else value
         for field in dataclasses.fields(proposal)
@@ -284,17 +267,10 @@ def arguments(proposal: Proposal) -> dict[str, Any]:
 
 
 class _WindowCopies(entry.RecordedSurface):
-    """A recorded surface that also stores route 5 copies over windows the recording
-    never asked for, and copies that open a role.
-
-    A read stating only its spec reads the years of its spec block, where the recorded
-    payload stated its own, so admission posts a window edit the recording lacks. The
-    edit is answered as dfo-apis answers it, with the recording's copy of the same base
-    over another window, under an id of its own and with the window asked, and likewise
-    the route 6 definition and route 4 description of that copy. Where the recording holds
-    no copy of the base, the copy is made from the base as `searches`, the recorded
-    searches, define and describe it. A copy over the latest year covers the year its base
-    does, so it is described as they describe the base.
+    """A read stating only its spec reads the years of its spec block, where the payload stated its
+    own, so admission posts a window edit the recording lacks. It is answered with the
+    recording's copy of the same base over another window, under an id of its own, or with a copy
+    made from the base.
     """
 
     def __init__(
@@ -307,7 +283,6 @@ class _WindowCopies(entry.RecordedSurface):
             for part in (search.get("answer") or {}).get("parts") or ()
             if part.get("dataset")
         }
-        # The recorded search answer describing each dataset, by its id.
         self._answered: dict[str, Any] = {
             part["dataset"]["id"]: search["answer"]
             for search in searches
@@ -319,13 +294,10 @@ class _WindowCopies(entry.RecordedSurface):
         }
         self._recorded = results
         self._copies: dict[str, dict[str, Any]] = {}
-        # The recorded copy each stored copy was made from, by the copy's id.
         self.made_from: dict[str, str] = {}
 
     def define(self, copy_id: str, priced: str, defined: Mapping[str, Any], held: str) -> None:
-        """Answer route 6 for `priced`, the stored copy `copy_id` in other prices, with
-        `defined`, the recorded definition of `held`, over the copy's window and with the
-        roles it opens."""
+        """The definition is `held`'s, over the copy's window and with the roles it opens."""
         body = json.loads(json.dumps(defined["body"]).replace(held, priced))
         copied = self._copies[entry.apis_key("GET", f"/v2/datasets/{copy_id}", None)]["body"]
         for kept in {"window", "open_roles"} & copied["definition"].keys():
@@ -348,9 +320,6 @@ class _WindowCopies(entry.RecordedSurface):
         return await super().apis_exchange(request)
 
     def _copy(self, method: str, path: str, body: Any) -> dict[str, dict[str, Any]]:
-        """The exchanges of a copy over the window `body` sets, with the roles it opens, made
-        from a recorded copy of the same base over another window, else from the base
-        itself. Empty where the recording holds neither or `body` is not a window edit."""
         if method != "POST" or path != "/v2/datasets" or not isinstance(body, dict):
             return {}
         base, edits = body.get("base"), body.get("set") or {}
@@ -399,8 +368,7 @@ class _WindowCopies(entry.RecordedSurface):
         return {}
 
     def _recorded_as(self, base: str) -> Iterator[dict[str, Any]]:
-        """Route 5's recorded answers to a window edit of `base`, then `base` itself as
-        route 5 answers for it."""
+        """The edits' answers come first, then `base` itself."""
         for key, answer in self._recorded.items():
             if not key.startswith(f"{entry.APIS_EXCHANGE} POST /v2/datasets {{"):
                 continue
@@ -413,9 +381,9 @@ class _WindowCopies(entry.RecordedSurface):
 
 
 class _CopyPrices(entry.TranslationCalls):
-    """The recorded translation, answering the edit that reads a copy `surface` stored in
-    other prices with the recorded answer to the same edit of the recorded copy it was
-    made from, under a dataset id of its own that `surface` then defines."""
+    """The recorded answer is the one to the same edit of the recorded copy the stored copy was made
+    from, under a dataset id of its own.
+    """
 
     def __init__(
         self,
@@ -449,9 +417,9 @@ class _CopyPrices(entry.TranslationCalls):
 
 
 async def admitted(task: Any, payload: Any, *, copies: bool = False) -> dict[str, Any]:
-    """The entry's state once `propose_plan` admits `payload`, translation not run.
-    With `copies`, route 5 stores a copy over any window the recording lacks one for
-    (`_WindowCopies`)."""
+    """Translation is not run. With `copies`, route 5 stores a copy over any window the recording
+    lacks one for.
+    """
     recording = recordings.load_recording(task.id)
     surface = _WindowCopies(recording.get("tools") or {}) if copies else None
     run = await validate.accepted_run(task, recording, payload, surface=surface)
@@ -462,8 +430,6 @@ async def admitted(task: Any, payload: Any, *, copies: bool = False) -> dict[str
 async def compiled(
     task: Any, payload: Any, translation: Any, *, surface: entry.RecordedSurface | None = None
 ) -> tuple[str, dict[str, Any]]:
-    """The canonical revision of the workflow `payload` compiles to, and the entry's
-    state. The planner's own calls go to `surface`, by default the task's recording."""
     translation.misses.clear()
     run = await validate.accepted_run(
         task, recordings.load_recording(task.id), payload, translation, surface=surface
@@ -477,9 +443,7 @@ async def compiled(
 
 
 class _EveryDonor(entry.RecordedSurface):
-    """A recorded surface that also answers a search across every donor, which the
-    recording never asked for: with the part of its search that names a donor, that donor
-    left open, as the dataset whose recorded definition (route 6) leaves it open."""
+    """It answers with the part of the recorded search that names a donor, that donor left open."""
 
     def __init__(self, recording: dict[str, Any]) -> None:
         super().__init__(recording["tools"])
@@ -518,8 +482,6 @@ class _EveryDonor(entry.RecordedSurface):
         return ToolCallResult(is_error=False, meta={SEARCH_ANSWER_META_KEY: self._every_donor})
 
 
-# What the graph resolves the label of every official donor's total to, which a
-# recording holds only where its own payloads name it.
 _OFFICIAL_DONORS = {
     "official donors (DAC)": {
         "dcid": "DACOfficialDonors",
@@ -541,14 +503,14 @@ async def _planned_draft(
     resolved: Mapping[str, dict[str, str] | None] | None = None,
     nodes: Mapping[EntityKey, tuple[str, ...]] | None = None,
 ) -> tuple[Draft, Readings, Proposal, Plan]:
-    """A draft of `steps` for `asks` over task `task_id`'s recording, the readings and
-    proposal it lowers with, and its compiled plan. A read's `spec` is the start of its
-    reading's spec_id, `ends` gives a reading, by the same, another last year, `opened` names
-    those that run to the newest data, and `latest` those over their latest year alone. The
-    draft is lowered as a `plan` call lowers it. The planner's calls are answered by `surface`
-    of the recording where given, and `resolved` adds names to the recording's resolve door,
-    each with the graph entity it answers or `None`. `nodes` are the graph nodes the user
-    picked for a name. Fails where admission or the compiler refuses."""
+    """The draft is lowered as a `plan` call lowers it. A read's `spec`, and the keys of `ends`,
+    `opened` and `latest`, are the start of a reading's `spec_id`: `ends` gives a reading another
+    last year, `opened` names those that run to the newest data, and `latest` those over their
+    latest year alone.
+
+    `resolved` adds names to the recording's resolve door, and `nodes` are the graph nodes the user
+    picked for a name.
+    """
     entry.quiet_logs()
     [task] = [task for task in TASKS if task.id == task_id]
     recording = recordings.load_recording(task_id)
@@ -603,7 +565,6 @@ async def _planned_draft(
 async def _lowered_plan(
     task_id: str, steps: list[dict[str, Any]], *asks: AskedOutput, **options: Any
 ) -> tuple[Proposal, Plan]:
-    """The proposal and the plan of `_planned_draft`, with its `options`."""
     _, _, proposal, plan = await _planned_draft(task_id, steps, *asks, **options)
     return proposal, plan
 
@@ -611,8 +572,6 @@ async def _lowered_plan(
 async def _compiled_draft(
     task_id: str, spec: str, steps: list[dict[str, Any]], *asks: AskedOutput, **options: Any
 ) -> tuple[Draft, Readings, Proposal, Plan]:
-    """`_planned_draft` of `steps` after a read `oda` of the reading whose spec_id starts
-    `spec`."""
     oda = {"id": "oda", "op": "read", "spec": spec}
     return await _planned_draft(task_id, [oda, *steps], *asks, **options)
 
@@ -624,8 +583,6 @@ async def _lowered_and_compiled(
     *asks: AskedOutput,
     surface: Callable[[dict[str, Any]], entry.RecordedSurface] | None = None,
 ) -> tuple[dict[str, dict[str, Any]], dict[str, Any]]:
-    """The requirements by id, and each compiled step's arguments by id, of a draft of
-    `steps` after a read `oda` of the reading whose spec_id starts `spec` (`_lowered_plan`)."""
     oda = {"id": "oda", "op": "read", "spec": spec}
     proposal, plan = await _lowered_plan(task_id, [oda, *steps], *asks, surface=surface)
     assert plan.workflow is not None
@@ -746,13 +703,11 @@ async def test_the_latest_five_years_are_one_window_that_moves_in_every_shape(
     drawn: int | None,
     opened: bool,
 ) -> None:
-    """Reads that state `last` 5 are admitted and compile under each common step, over
-    readings that end in a year or run to the newest: every read is kept to the same five years, the last of them the earliest of the datasets' own,
-    and a change with no years of its own runs over them. The card's label and the count its
-    chart is titled by (`result_latest_years`) say five."""
+    """Every read is kept to the same five years, the last of them the earliest of the datasets'
+    last years. The card's label and the count its chart is titled by say five.
+    """
     task_id, spec = dataset
     read = {"id": "oda", "op": "read", "spec": spec, "last": 5}
-    # The last step is the answer; a row with no step of its own answers with the read.
     if steps == [{}]:
         draft = [read | {"ask": 0}]
     else:
@@ -801,8 +756,7 @@ async def test_the_latest_five_years_are_one_window_that_moves_in_every_shape(
 async def test_a_change_from_a_fixed_year_is_refused_over_latest_years_alone(
     read: dict[str, Any], keep: str, refused: bool, opened: bool
 ) -> None:
-    """The latest five years leave a fixed first year behind as the data grows, so a change
-    from it is refused; over a read of every year it holds."""
+    """The latest five years leave a fixed first year behind as the data grows."""
     task_id, spec = _FRANCE_AID
     steps = [
         {"id": "oda", "op": "read", "spec": spec, **read},
@@ -837,19 +791,18 @@ _G7_AID = ("aggregate-cumulative-oda-g7-africa", "spec_7a4235e8")
 _IDA_AID = ("rank-top-ida-recipients-2022", "spec_f6ec7f3d")
 
 
-# The last year of the window each task's recording holds a copy over, where that is
-# before the newest year of its data.
+# The last year of the copy each task's recording has, where that is before the newest year of its
+# data.
 _COPIED_TO = {_FRANCE_TO_AFRICA[0]: "2024", _MALAWI_AID[0]: "2024"}
 
 
 def _read(id_: str, task_id: str, spec: str) -> dict[str, Any]:
-    """A read of `spec` over the years task `task_id`'s recording holds."""
     read = {"id": id_, "op": "read", "spec": spec}
     return read | ({"to": _COPIED_TO[task_id]} if task_id in _COPIED_TO else {})
 
 
 def _totalled_across(task_id: str) -> list[PartyRole]:
-    """The side an ask over the task's read totals: IDA's search held every recipient open."""
+    """IDA's search left every recipient open."""
     return ["recipient"] if task_id == _IDA_AID[0] else []
 
 
@@ -897,11 +850,9 @@ def _totalled_across(task_id: str) -> list[PartyRole]:
 async def test_an_answer_read_for_one_country_lists_every_country_it_has(
     aid: tuple[str, str], by: BreakdownWord, total: bool, kept: bool
 ) -> None:
-    """An ask by a side that reads one country there, named as the recipient, the donor or a
-    place with no role, has that country's figure as its whole list, and an agency's figure is
-    the whole list of one agency. A total of every donor
-    drops the donors an ask lists, and the figure of the World, a region or a group of donors
-    drops its countries."""
+    """An agency's figure is the whole list of one agency. The figure of the World, a region or a
+    group of donors drops its countries.
+    """
     task_id, spec = aid
     steps: list[dict[str, Any]] = [_read("read", task_id, spec)]
     if total:
@@ -946,9 +897,7 @@ async def test_a_difference_of_two_totals_answers_an_ask_by_a_side_with_one_coun
     by: BreakdownWord,
     kept: bool,
 ) -> None:
-    """Health aid compared with education aid to one recipient, one ask by recipient: the
-    difference alone answers it, as each draft the planner sent states it. The difference
-    of a region's or a group's totals lists none of its countries."""
+    """The difference of a region's or a group's totals lists none of its countries."""
     task_id, (one, other) = aid
     steps: list[dict[str, Any]] = [
         {"id": "one", "op": "read", "spec": one, **read},
@@ -1032,9 +981,7 @@ async def test_the_draft_a_dropped_side_advises_is_admitted(
     by: BreakdownWord,
     answering: set[str] | None,
 ) -> None:
-    """The advice of an `ask_role_dropped` refusal and the check of a declined breakdown read
-    one test of the side, so the draft the refusal advises is admitted: a set's own figure with
-    its breakdown declined, and a comparison of two parties beside a figure for each."""
+    """One test of the side decides both the refusal and the check of a declined breakdown."""
     if task_id == _UGANDA_PAIR[0]:
         _uganda_served_as(monkeypatch, _UGANDA_PAIR[1][1], "Ghana", "country/GHA")
     ask = AskedOutput(text="figures by year", by=[by])
@@ -1055,8 +1002,6 @@ async def test_the_draft_a_dropped_side_advises_is_admitted(
 
 @pytest.mark.parametrize("fix", [0, 1], ids=["one-total", "each-donor"])
 async def test_the_draft_a_result_scope_refusal_advises_is_admitted(fix: int) -> None:
-    """A read of every donor answers an ask that names no donor, and its refusal's advice
-    is followed to the word: the ask goes to the step added."""
     task_id, spec = _MALAWI_AID
     read = _read("aid", task_id, spec)
     ask = AskedOutput(text="the aid given to Malawi", over=["donor"])
@@ -1100,8 +1045,6 @@ _EACH_DONOR = {"id": "each", "op": "aggregate", "of": "aid", "by": "donor"}
 async def test_a_sum_by_a_side_its_ask_totals_across_is_one_total(
     steps: list[dict[str, Any]], ask: dict[str, Any], answered: list[str], by: str | None
 ) -> None:
-    """The server leaves out the `by` of a lone answer the ask wants totalled, and keeps the
-    list where the ask wants it, holds its total too, or has it ranked."""
     task_id, spec = _MALAWI_AID
     taken, sent, drafted = await _proposed(
         task_id, [_read("aid", task_id, spec), *steps], AskedOutput(text="aid to Malawi", **ask)
@@ -1113,8 +1056,6 @@ async def test_a_sum_by_a_side_its_ask_totals_across_is_one_total(
 
 
 async def test_a_change_of_a_list_its_ask_totals_across_is_refused_with_the_total() -> None:
-    """A step reads the list, so the server leaves it as drafted; the refusal gives the total
-    to compute from, and the change of that total is admitted."""
     task_id, spec = ("rank-donor-each-year-kenya", "spec_af1bf0f")
     read = _read("aid", task_id, spec)
     change = {"id": "change", "op": "change_over", "of": "each", "ask": [0]}
@@ -1132,7 +1073,6 @@ async def test_a_change_of_a_list_its_ask_totals_across_is_refused_with_the_tota
 
 
 async def test_a_difference_of_one_agencys_totals_answers_an_ask_by_donor() -> None:
-    """An agency is no set: its own figure is the whole list, so the comparison needs no word."""
     task_id, spec = _IDA_AID
     reads = [{"id": id_, "op": "read", "spec": spec} for id_ in ("one", "other")]
     ask = AskedOutput(text="the two compared", by=["donor"], over=["recipient"])
@@ -1145,8 +1085,6 @@ async def test_a_difference_of_one_agencys_totals_answers_an_ask_by_donor() -> N
 
 @pytest.mark.parametrize("plain", ["one", "other"])
 async def test_a_group_one_of_two_sources_states_is_read_as_a_group(plain: str) -> None:
-    """One source states DAC countries as a group and the other names them as a plain party: the
-    pair reads the group's own figure whichever comes first."""
     task_id, spec = _DAC_AID
     steps = [{"id": id_, "op": "read", "spec": spec} for id_ in ("one", "other")] + _PAIR_GAP
     ask = AskedOutput(text="the two compared", by=["donor"])
@@ -1176,8 +1114,7 @@ async def test_a_group_one_of_two_sources_states_is_read_as_a_group(plain: str) 
 
 @pytest.mark.parametrize(("held", "declines"), [(["donor"], True), (["donor", "recipient"], False)])
 def test_a_side_a_read_can_keep_is_not_offered_a_decline(held: list[str], declines: bool) -> None:
-    """Admission refuses the decline of a side a read can keep, so the words offer one only for
-    the side none can."""
+    """Admission refuses the decline of a side a read can keep."""
     steps = Draft.model_validate({"steps": _ONE_TOTAL}).steps
     dropped = {"ask": 0, "by": ["donor", "recipient"], "together": ["donor", "recipient"]}
 
@@ -1195,8 +1132,6 @@ def test_a_side_a_read_can_keep_is_not_offered_a_decline(held: list[str], declin
 async def test_one_refusal_names_every_side_an_answer_drops(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A region's own figure totalled by recipient drops the donors, and lists no recipient. One refusal says to keep the
-    donors and decline the rest, and the draft doing both is admitted."""
     task_id, spec = _UGANDA_AID
     _uganda_served_as(monkeypatch, spec, "Africa (DAC)", "africa")
     ask = AskedOutput(text="aid from each donor to each recipient", by=["donor", "recipient"])
@@ -1263,9 +1198,9 @@ async def _proposed(
     *,
     declined: Sequence[Mapping[str, Any]] = (),
 ) -> tuple[dict[str, Any], dict[str, Any], tuple[Step, ...]]:
-    """Admission's answer to a draft of `steps` for `ask` over task `task_id`'s recording, with
-    the lowered arguments and the draft's steps. A read's `spec` is the start of its reading's
-    spec_id."""
+    """With the lowered arguments and the draft's steps. A read's `spec` is the start of its
+    reading's `spec_id`.
+    """
     entry.quiet_logs()
     [task] = [task for task in TASKS if task.id == task_id]
     recording = recordings.load_recording(task_id)
@@ -1289,7 +1224,6 @@ async def _proposed(
 
 
 def _uganda_served_as(monkeypatch: pytest.MonkeyPatch, spec: str, name: str, node: str) -> None:
-    """Serve the flow to Uganda whose spec_id starts `spec` as one to `name`, the node `node`."""
     served = validate.served_state
 
     def renamed(value: Any, *, inside: bool = False) -> Any:
@@ -1318,8 +1252,7 @@ def _uganda_served_as(monkeypatch: pytest.MonkeyPatch, spec: str, name: str, nod
 def _two_flows(
     health: str, education: str, side: str, *, by: tuple[BreakdownWord, ...] = ()
 ) -> Readings:
-    """Two readings of aid by every donor, one to each named recipient of a comma list, for an
-    ask that lists its answer `by` those sides."""
+    """One flow to each named recipient of a comma list."""
 
     def aid(spec: str, names: str) -> Reading:
         parties = tuple(Party(name=name, role=side) for name in names.split(", "))
@@ -1344,7 +1277,6 @@ _ONE_TOTAL = [_HEALTH, {"id": "health_total", "op": "aggregate", "of": "health",
 def _dropped(
     proposal: Proposal, by: BreakdownWord, *, over: tuple[BreakdownWord, ...] = ()
 ) -> dict[int, tuple[BreakdownWord, ...]]:
-    """What admission's `ask_role_dropped` refusal of `proposal` names, empty where it is taken."""
     try:
         _admitted(proposal, "q", by=(by,), over=over)
     except ValidationError as refused:
@@ -1388,9 +1320,9 @@ _BURDEN = {"id": "burden", "op": "share_of", "of": "gap", "per": "gdp", "how": "
 def test_the_join_in_place_of_a_comparison_leaves_out_the_steps_reading_it(
     readers: list[dict[str, Any]], joined: list[int], declined: list[int], kept: list[str]
 ) -> None:
-    """No step reads a join, so the draft holding the fix is admitted only without the ones
-    that read the comparison. The join answers the asks its two sides answer in full, and the
-    words decline one that rests on another read, unless a step left in the draft answers it."""
+    """No step reads a join. The words decline an ask that rests on another read, unless a step left
+    in the draft answers it.
+    """
     draft = Draft.model_validate({"steps": [*_TWO_TOTALS, _GAP, *readers]})
     readings = _two_flows("Kenya", "Kenya", "recipient")
     gdp = Reading(spec_id=_THIRD_SPEC, window=(2015, 2023), parties=(Party(name="Kenya"),))
@@ -1426,8 +1358,7 @@ def test_the_join_in_place_of_a_comparison_leaves_out_the_steps_reading_it(
 
 @pytest.mark.parametrize("count", [8, 40], ids=["said-whole", "past-the-cap"])
 def test_a_cut_of_the_words_for_a_join_loses_only_steps_to_leave_out(count: int) -> None:
-    """What to change is said whole past `SAY_CHARS`, up to `REMEDY_CHARS`: beyond it the
-    names in the middle go, and the decline to add stays."""
+    """The names in the middle go, and the decline to add stays."""
     long = [f"a_long_step_name_that_takes_much_room_{number}" for number in range(count)]
     chain = [
         {"id": id_, "op": "filter", "of": of, "keep": ["Kenya"], "by": "recipient"}
@@ -1463,7 +1394,6 @@ def test_a_cut_of_the_words_for_a_join_loses_only_steps_to_leave_out(count: int)
 def test_the_fix_of_a_dropped_side_is_a_draft_admission_takes(
     steps: list[dict[str, Any]], names: str, by: BreakdownWord
 ) -> None:
-    """The refusal's fix, put in place of the steps it names, is lowered and admitted."""
     draft = Draft.model_validate({"steps": steps})
     readings = _two_flows(names, names, "recipient", by=(by,))
     proposal = lower(draft, readings)
@@ -1490,8 +1420,7 @@ def test_the_fix_of_a_dropped_side_is_a_draft_admission_takes(
 
 
 async def test_an_ask_by_a_side_no_read_holds_is_taken_with_its_breakdown_declined() -> None:
-    """GDP has no donors: the refusal names the decline to add, and the draft holding it is
-    admitted and compiled."""
+    """GDP has no donors."""
     task_id, spec = _GHANA_GDP
     steps = [{"id": "gdp", "op": "read", "spec": spec, "ask": [0]}]
     ask = AskedOutput(text="figures by year", by=["donor"])
@@ -1507,7 +1436,6 @@ async def test_an_ask_by_a_side_no_read_holds_is_taken_with_its_breakdown_declin
             ]
         },
         ("gdp", "oda"),
-        # Another ask's read holds donors, which gives this one none.
         Draft.model_validate({"steps": [*steps, {**_ODA, "ask": [1]}]}).steps,
     )
     decline = json.loads(re.findall(r"\{.*\}", problem["say"])[0])
@@ -1517,7 +1445,6 @@ async def test_an_ask_by_a_side_no_read_holds_is_taken_with_its_breakdown_declin
 
 
 def _left_to_the_model(draft: Draft, readings: Readings) -> None:
-    """Fails where the server applies a fix of `draft` itself, on any entry."""
     for kind in ("amendment", "repair", "pick"):
         found, settled, left = lower_settling(draft, readings, kind=kind)
         assert isinstance(found, list)
@@ -1548,8 +1475,7 @@ _ALONE = {"id": "alone", "op": "aggregate", "of": "all", "ask": [1]}
 def test_a_read_beside_one_of_the_latest_years_is_offered_their_count(
     years: dict[str, Any], extra: list[dict[str, Any]], held: str, opened: bool
 ) -> None:
-    """A step over two results has one window. The read without a count is the model's to
-    settle, told the years it holds, with the read as it would count them as the fix."""
+    """A step over two results has one window, so the model has to settle the read without a count."""
     readings = _named_oda_readings()
     [reading] = readings.readings.values()
     reading = dataclasses.replace(reading, open_end=opened)
@@ -1558,7 +1484,7 @@ def test_a_read_beside_one_of_the_latest_years_is_offered_their_count(
     oda, whole, answer = _PAIR
     draft = Draft.model_validate({"steps": [oda, whole | years, *extra, answer]})
     counted = {"id": "all", "op": "read", "spec": _OTHER_SPEC, "last": 5}
-    # A read an ask is answered from besides keeps its years, and the step takes a second one.
+    # A read that also answers an ask keeps its years, and the step takes a second one.
     alone = bool(extra) or "ask" in years
     fix = [counted | {"id": "all_latest"}, answer | {"per": "all_latest"}] if alone else [counted]
 
@@ -1614,9 +1540,9 @@ _SUM_OF_ALL = {"id": "each", "op": "aggregate", "of": "all", "over": "years"}
 def test_the_server_sets_no_years_on_a_read_beside_a_counted_one(
     window: tuple[int, int], between: list[dict[str, Any]], added: int | None, opened: bool
 ) -> None:
-    """The latest five years as a share of all since 2000 is another figure once both sides
-    hold five years, so the model settles it in every shape. Where the count takes in years
-    before the reading's first, the problem says so."""
+    """The latest five years as a share of all since 2000 is another figure once both sides have
+    five years.
+    """
     readings = _named_oda_readings()
     [reading] = readings.readings.values()
     reading = dataclasses.replace(reading, open_end=opened)
@@ -1645,7 +1571,6 @@ def test_the_server_sets_no_years_on_a_read_beside_a_counted_one(
 def test_the_text_on_unshared_years_is_whole_with_long_step_ids(
     extra: list[dict[str, Any]],
 ) -> None:
-    """Both meanings reach the model where the ids of the steps are 35 characters long."""
     readings = _named_oda_readings()
     [reading] = readings.readings.values()
     other = dataclasses.replace(reading, spec_id=_OTHER_SPEC, window=(2022, 2024))
@@ -1663,8 +1588,9 @@ def test_the_text_on_unshared_years_is_whole_with_long_step_ids(
 
 
 def _corrected(steps: list[dict[str, Any]], fix: Sequence[Mapping[str, Any]]) -> Draft:
-    """The draft of `steps` as a model that takes `fix` writes it: the reads it adds first,
-    then every other step of the fix in its step's place, or before the step that reads it."""
+    """The fix's added reads come first, then each other step in its step's place, or before the
+    step that reads it.
+    """
     fixes = {str(step["id"]): dict(step) for step in fix}
     held = {step["id"] for step in steps}
     added = [step for name, step in fixes.items() if name not in held]
@@ -1686,8 +1612,9 @@ def _corrected(steps: list[dict[str, Any]], fix: Sequence[Mapping[str, Any]]) ->
 def test_a_read_that_answers_besides_keeps_its_years_beside_a_second(
     extra: list[dict[str, Any]], between: list[dict[str, Any]], added: list[str]
 ) -> None:
-    """The fix adds a read of the latest years for the step pairing them, by way of any step
-    between, and the read that answers the other ask holds all its years."""
+    """The fix adds a read of the latest years for the step pairing them, and the other read keeps
+    all its years.
+    """
     readings = _named_oda_readings()
     [reading] = readings.readings.values()
     other = dataclasses.replace(reading, spec_id=_OTHER_SPEC, window=(2000, 2024))
@@ -1714,8 +1641,7 @@ def test_a_read_that_answers_besides_keeps_its_years_beside_a_second(
 @pytest.mark.parametrize("order", [(5, 3), (3, 5)], ids=["more-first", "fewer-first"])
 @pytest.mark.parametrize("summed", [0, 1, 2], ids=["year-by-year", "one-side-summed", "summed"])
 def test_a_read_paired_twice_takes_the_largest_count(order: tuple[int, int], summed: int) -> None:
-    """Matching years leaves each step its own number. Where the years are summed first, each
-    step needs a read of its own count."""
+    """Where the years are summed first, each step needs a read of its own count."""
     readings = _named_oda_readings()
     [reading] = readings.readings.values()
     other = dataclasses.replace(reading, spec_id=_OTHER_SPEC, window=(2000, 2024))
@@ -1744,8 +1670,9 @@ def test_a_read_paired_twice_takes_the_largest_count(order: tuple[int, int], sum
 
 
 def test_a_read_of_the_latest_years_beside_fixed_ones_is_told_to_fix_its_own() -> None:
-    """A read with no reading has fixed years, so the counted read beside it states as many
-    fixed years, to the last year both hold."""
+    """A read with no reading has fixed years, so the counted read beside it states as many fixed
+    years.
+    """
     oda, _, answer = _PAIR
     people = {"id": "all", "op": "read", "measure": "population", "who": [{"name": "Kenya"}]}
     draft = Draft.model_validate({"steps": [oda, people | {"from": "2000", "to": "2023"}, answer]})
@@ -1764,8 +1691,9 @@ def test_a_read_of_the_latest_years_beside_fixed_ones_is_told_to_fix_its_own() -
 async def test_an_answer_beside_an_earlier_source_leaves_the_other_its_newest_year(
     opened: bool,
 ) -> None:
-    """Aid over its latest five years ends in its own newest year, though aid per person ends
-    where population does. The plan reads aid for each, and is admitted."""
+    """Aid over its latest five years ends in its newest year, though aid per person ends where
+    population does.
+    """
     task_id, spec = _FRANCE_AID
     ratio = {"op": "share_of", "of": "oda", "per": "people", "how": "ratio", "over": "none"}
     proposal, plan = await _lowered_plan(
@@ -1793,9 +1721,6 @@ async def test_an_answer_beside_an_earlier_source_leaves_the_other_its_newest_ye
 
 
 def test_a_choice_on_a_copied_step_is_made_on_the_step_it_stands_for() -> None:
-    """A ranking that answers an ask and is compared with a source ending earlier is lowered
-    twice. A card switch of either count edits the one ranking the program holds, and both
-    take the user's pick."""
     readings = _oda_readings(open_end=True)
     [reading] = readings.readings.values()
     earlier = dataclasses.replace(reading, spec_id=_OTHER_SPEC, window=(2015, 2023))
@@ -1824,8 +1749,7 @@ def test_a_choice_on_a_copied_step_is_made_on_the_step_it_stands_for() -> None:
 def _derive_sent(
     workflow: Workflow, result: str, *, opened: Sequence[str] = ()
 ) -> tuple[Derive, list[Mapping[str, Any]]]:
-    """The one derived definition a run of `workflow` sends for its step `result`, and the
-    definitions of the datasets it reads, each with the roles `opened`."""
+    """With the definitions of the datasets it reads, each with the roles `opened`."""
     refs = {
         step.id: FrameRef(spec_id=f"spec_{index:032x}", content_version="cv_" + "0" * 32)
         for index, step in enumerate(workflow.steps)
@@ -1859,9 +1783,9 @@ _KENYA_HEALTH = "spec_17281b51ed6e48cf7a393689c4f0b24e"
 
 
 async def test_a_ratio_in_the_latest_year_is_sent_with_no_year_by_name() -> None:
-    """Aid per person in the latest year, over two readings each of its own latest year and a
-    draft that names none. The definition sent counts one latest year for both sides, and the
-    datasets it reads have no last year."""
+    """The definition counts one latest year for both sides, and the datasets it reads have no last
+    year.
+    """
     task_id, spec = _FRANCE_AID
     ratio = {"op": "share_of", "of": "oda", "per": "people", "how": "ratio", "over": "none"}
 
@@ -1887,7 +1811,7 @@ async def test_a_ratio_in_the_latest_year_is_sent_with_no_year_by_name() -> None
     ] * 2
     assert re.search(r"\b(19|20)\d\d\b", json.dumps(derive.steps)) is None
     assert [definition["window"].get("to") for definition in definitions] == [None, None]
-    # Today both sides count from the last year of the one that ends earlier.
+    # Both sides count from the last year of the one that ends earlier.
     counted = [r for r in proposal.evidence_requirements if r["kind"] == "filter"]
     assert {p["year"] for r in counted for p in r["predicates"]} == {2023}
 
@@ -1908,10 +1832,6 @@ _TOP_DONORS = {"op": "top_n", "of": "aid", "by": "donor", "n": 10}
 async def test_one_latest_read_is_searchs_own_dataset(
     steps: list[dict[str, Any]], sides: str
 ) -> None:
-    """Health aid to Kenya in the latest year. The total reads the dataset Search found, whose
-    definition says latest, with no copy over other years. That definition opens no provider,
-    so a sum of its variables holds no donor: a list by donor, ranked or not, reads its copy
-    with the providers open, over the same latest year. No step names a year."""
     read = {"id": "aid", "op": "read", "spec": _KENYA_HEALTH}
     drafted = [read, *steps]
     drafted[-1] = drafted[-1] | {"ask": [0]}
@@ -1940,8 +1860,7 @@ async def test_one_latest_read_is_searchs_own_dataset(
 
 @pytest.mark.parametrize("opened", [False, True], ids=["fixed", "open"])
 async def test_a_draft_with_a_second_read_of_the_latest_years_is_admitted(opened: bool) -> None:
-    """The fix of a read that answers besides compiles: two reads of one reading, one of every
-    year and one of the latest five."""
+    """One read has every year and the other the latest five."""
     task_id, spec = _FRANCE_AID
     people = {"op": "read", "spec": "spec_53ff69d7e"}
     ratio = {"op": "share_of", "of": "oda", "per": "people_latest", "how": "ratio", "over": "none"}
@@ -1983,8 +1902,7 @@ def test_a_change_runs_over_the_years_the_step_before_it_keeps(
     moves: bool | None,
     opened: bool,
 ) -> None:
-    """A change with no years of its own takes those a ranking's `last` or a filter's years
-    leave, and each end follows the newest year only where that step's does."""
+    """Each end follows the newest year only where the step before it does."""
     read = {"id": "oda", "op": "read", "spec": _SPEC} | ({"last": last} if last else {})
     kept = between | {"id": "kept", "of": "oda"}
     change = {"id": "change", "op": "change_over", "of": "kept", "ask": [0]}
@@ -2013,9 +1931,6 @@ def test_a_change_runs_over_the_years_the_step_before_it_keeps(
 def test_a_change_over_counted_years_takes_them(
     years: dict[str, str], code: str | None, fixed: bool
 ) -> None:
-    """A change over a read of its latest five years may start `5 years before latest`, the
-    count said the other way, which the server drops. Any other year outside them is the
-    model's to settle."""
     read = {"id": "oda", "op": "read", "spec": _SPEC, "last": 5}
     change = {"id": "change", "op": "change_over", "of": "oda", "ask": [0]}
     draft = Draft.model_validate({"steps": [read, change | years]})
@@ -2031,7 +1946,7 @@ def test_a_change_over_counted_years_takes_them(
 
 
 class RoundTripWarning(UserWarning):
-    """A pinned payload that now round-trips."""
+    """A payload pinned as inexpressible round-trips."""
 
 
 def test_the_pins_name_seventeen_payloads_of_the_corpus() -> None:
@@ -2052,7 +1967,7 @@ async def test_each_payload_lowers_to_its_own_workflow(task: Any) -> None:
     for payload in validate.task_payloads(task):
         label = f"{task.id}/{payload.label}"
         expected, state = await compiled(task, payload, translation)
-        # A sum the user was asked about carries their pick into the turn.
+        # A sum the user was asked about brings their pick into the turn.
         picks = {"combine": COMBINE_OPTION} if payload.refusal else {}
         readings = Readings.from_state(state, picks=picks)
         pinned = (
@@ -2083,12 +1998,10 @@ async def test_each_payload_lowers_to_its_own_workflow(task: Any) -> None:
 
 @pytest.mark.parametrize("task", TASKS, ids=[task.id for task in TASKS])
 async def test_a_pinned_read_stating_only_its_spec_is_admitted(task: Any) -> None:
-    """Each pinned read of each payload's draft, its years dropped too, keeps the
-    payload admissible: the reading's spec block supplies every other read field.
-    Dropped years can ask route 5 for a copy over a window the recording lacks, which
-    `_WindowCopies` stores. A reading over its latest year alone that is newer than the
-    year the payload states is another year than the read beside it names, so the draft is
-    refused naming that read."""
+    """The reading's spec block supplies every other read field. A reading over its latest year
+    alone may be newer than the year the payload states, and the draft is then refused naming
+    that read.
+    """
     entry.quiet_logs()
     for payload in validate.task_payloads(task):
         if f"{task.id}/{payload.label}" in INEXPRESSIBLE:
@@ -2183,8 +2096,7 @@ def test_a_threshold_stating_no_number_is_a_bad_value(keep: str) -> None:
 def test_a_share_of_states_the_side_its_per_totals_across(
     over: str | None, lowered_over: list[str] | None
 ) -> None:
-    """A share_of's `over` lowers to the share's own `over`, `none` to an empty one, and
-    projects back to the same step."""
+    """`none` lowers to an empty `over`."""
     readings = _named_oda_readings()
     spec = next(iter(readings.readings))
     draft = Draft.model_validate(
@@ -2331,8 +2243,7 @@ def test_a_named_set_is_a_party_of_its_reading_and_so_is_each_party_beside_it(
     total: str | None,
     parties: list[Party],
 ) -> None:
-    """The reading names the set once, by its total or for its members, and every party that is none of its
-    members, so a read of the whole dataset names all it holds."""
+    """A reading names a set once, by its total or for its members."""
     dac = ResolvedGroup(
         role="origin", label="DAC countries", ref="DAC", total=total, members=("country/FRA",)
     )
@@ -2355,10 +2266,9 @@ def test_a_named_set_is_a_party_of_its_reading_and_so_is_each_party_beside_it(
 def test_a_pinned_read_stating_who_stays_pinned_and_a_party_it_lacks_goes_to_the_model(
     text: str | None, who: tuple[Party, ...], settled: list[tuple[str, str, str]]
 ) -> None:
-    """A read of a reading takes its parties from the reading. Naming one the reading
-    names, the server drops `who` and reads the reading as it stands. Naming one it
-    does not, the server changes nothing: the model is told which party the reading
-    lacks, and the fix it is offered still reads the pinned spec."""
+    """Where the reading does not name the party, the server changes nothing, and the fix offered
+    still reads the pinned spec.
+    """
     spec = "spec_00000000000000000000000000000000"
     reading = dataclasses.replace(_oda_readings().readings[spec], text=text)
     readings = Readings(question="q", asks=(Ask(text="a"),), readings={spec: reading})
@@ -2382,11 +2292,9 @@ def test_a_pinned_read_stating_who_stays_pinned_and_a_party_it_lacks_goes_to_the
             "who",
             "party_not_in_reading",
         )
-        # The parties named in words, as a reader lists them.
         assert "names Kenya, not France and Ghana;" in problem["say"]
         assert problem["fix"] == [pinned]
-        # The fix's read keeps the pinned spec, and a filter of it keeps the donor the
-        # reading does not name but holds, as the problem says to.
+        # The reading does not name the donor but has it, so a filter of the pinned read keeps it.
         assert "in a filter of oda" in problem["say"]
         fixed = Step.model_validate(pinned)
         assert lower(Draft(steps=(fixed,)), readings)
@@ -2415,8 +2323,9 @@ def _oda_readings(*, open_end: bool = False, **fields: Any) -> Readings:
 
 
 def _named_oda_readings() -> Readings:
-    """`_oda_readings` with its reading naming its donor too, so it holds no side open:
-    a step over two results takes it as either side."""
+    """It names its donor too, so no side is open and a step over two results takes it as either
+    side.
+    """
     readings = _oda_readings()
     spec, reading = next(iter(readings.readings.items()))
     named = dataclasses.replace(
@@ -2479,8 +2388,6 @@ def _year_kept(op: str, year: int, offset: int) -> dict[str, Any]:
 def test_a_read_of_its_latest_years_counts_them_from_the_newest_year(
     stated: dict[str, Any], start: int, back: int, across: tuple[str, ...]
 ) -> None:
-    """The server keeps the years by a filter whose two ends move with the newest year,
-    and every step reads through it."""
     readings = _oda_readings()
     (spec, reading), *_ = readings.readings.items()
     held = dataclasses.replace(reading, across=across)
@@ -2588,8 +2495,7 @@ def test_a_read_ending_before_its_reading_starts_is_asked_for_its_first_year() -
     ids=["open_read", "fixed_read"],
 )
 def test_a_growth_between_latest_bounds_rolls(to: str, rolling: dict[str, Any] | None) -> None:
-    """Over a read running to the newest data the bound follows it; over a fixed read
-    it stays the year it resolves to."""
+    """Over a fixed read the bound stays the year it resolves to."""
     draft = Draft(
         steps=(
             Step(id="oda", op="read", spec="spec_00000000000000000000000000000000", to=to),
@@ -2667,8 +2573,6 @@ def test_a_pinned_read_declares_the_provider_the_words_state(
 
 @pytest.mark.parametrize("n", [None, DEFAULT_TOP_N, 3])
 def test_a_ranking_projects_the_number_it_was_drafted_with(n: int | None) -> None:
-    """A number left out is the planner's default, a decision of its own on the plan;
-    one stated, even the default's number, is the user's and keeps its place."""
     draft = Draft(
         steps=(
             Step(id="oda", op="read", spec="spec_00000000000000000000000000000000"),
@@ -2735,9 +2639,6 @@ def test_a_step_lowers_the_users_pick_it_carries_as_their_decision(
     fixed: tuple[str, Any],
     decided: tuple[str, str] | None,
 ) -> None:
-    """A pick on a step (`Step.picked`) lowers to the user's decision on the
-    requirement the step lowers to; a count the step states is a plan fact with no
-    decision; neither is the planner's default."""
     base = readings()
     spec = next(iter(base.readings))
     draft = Draft.model_validate(
@@ -2892,8 +2793,7 @@ def test_a_read_that_differs_in_several_fields_hears_of_each_at_once(
 def test_a_constant_unit_stated_on_a_read_only_a_share_uses_asks_for_no_other_series(
     shown: bool, changed: bool, how: str
 ) -> None:
-    """A share of a change reads its amounts in the prices of the change, so a read under it
-    follows the plan's prices."""
+    """A share of a change reads its amounts in the prices of the change."""
     readings = _named_oda_readings()
     oda = readings.readings[_ODA["spec"]]
     whole = dataclasses.replace(oda, spec_id=f"spec_{'1' * 32}")
@@ -2969,13 +2869,11 @@ def test_a_stated_unit_is_taken_beside_another_read_only_where_both_are_read_in_
 
 
 def _unmarked() -> Readings:
-    """Zambia's debt service, its ask not marked across years."""
     base = _across_years()
     return dataclasses.replace(base, asks=(Ask(text="debt service"),))
 
 
 def _members() -> Readings:
-    """Zambia's debt service read across every creditor, its ask marked across years."""
     base = _across_years()
     (reading,) = base.readings.values()
     return dataclasses.replace(
@@ -2992,11 +2890,10 @@ def _members() -> Readings:
 def test_a_pick_lowering_does_not_use_is_said_never_dropped(
     readings: Callable[[], Readings], years: dict[str, str], kind: str
 ) -> None:
-    """A sum or mean of the years picked on a step whose total lowering does not write
-    (an ask no longer marked across years, one year, or a read held open on a side)
-    is a `picked_not_used` problem: an amendment drops it as the server's own fix,
-    recorded among the fields the server set, and a repair or a pick's replan sees it
-    named."""
+    """The pick is unused where the ask is not marked across years, over one year, or over a read
+    held open on a side. An amendment drops it as the server's fix, and a repair or a pick's
+    replan sees it named.
+    """
     base = readings()
     spec = next(iter(base.readings))
     draft = Draft.model_validate(
@@ -3035,10 +2932,7 @@ def test_a_switch_edits_the_step_its_site_names(
     field: str,
     value: Any,
 ) -> None:
-    """Lowering names the step each decision slot it writes belongs to (`Site`); a
-    switch sets the pick on that step (`edited`), whose lowering writes the option
-    on the requirement as the user's decision. An option the pick cannot hold
-    edits nothing."""
+    """An option the pick cannot state edits nothing."""
     base = readings()
     spec = next(iter(base.readings))
     draft = Draft.model_validate(
@@ -3060,9 +2954,7 @@ def test_a_switch_edits_the_step_its_site_names(
 
 @pytest.mark.parametrize("read", [False, True], ids=["sum-answers", "sum-read-by-a-share"])
 def test_a_sum_is_offered_apart_only_where_no_step_reads_it(read: bool) -> None:
-    """Lowering names a sum's choice of adding its two series as a site the server
-    edits only where no step reads the sum: taking out a sum another step reads
-    would break that step, so the card offers no such switch."""
+    """Taking out a sum another step reads would break that step."""
     base = _named_oda_readings()
     spec = next(iter(base.readings))
     steps: list[dict[str, Any]] = [
@@ -3088,8 +2980,6 @@ def test_a_sum_is_offered_apart_only_where_no_step_reads_it(read: bool) -> None:
 
 
 def test_showing_a_sum_apart_keeps_an_inputs_own_years_or_edits_nothing() -> None:
-    """An input of a sum holding a sum or mean of years other than the one the user
-    picked for the sum keeps it: the edit of showing them apart applies to nothing."""
     base = _across_years()
     spec = next(iter(base.readings))
     draft = Draft.model_validate(
@@ -3114,7 +3004,7 @@ def test_showing_a_sum_apart_keeps_an_inputs_own_years_or_edits_nothing() -> Non
 
 
 def test_a_stored_program_is_read_back_for_its_plan_alone() -> None:
-    """A program is kept against the plan it compiled to, and no other plan reads it."""
+    """A program is kept against the plan it compiled to."""
     base = _oda_readings()
     draft = Draft.model_validate({"steps": [_ODA, _TOP]})
     found = lowered(draft, base)
@@ -3142,7 +3032,6 @@ def test_a_stored_program_is_read_back_for_its_plan_alone() -> None:
     assert load_program(state, plan) == draft
     assert load_program(state, plan.model_copy(update={"version": 2})) is not None
     assert load_program(state, plan_of(5)) is None
-    # Each field the program lowers to moves the key.
     for changed in (
         {"question": "another question"},
         {
@@ -3156,9 +3045,9 @@ def test_a_stored_program_is_read_back_for_its_plan_alone() -> None:
 
 
 def test_a_default_count_fixing_more_than_the_limit_is_no_count_the_draft_leaves_out() -> None:
-    """A draft leaves a count out only where the planner's default decision fixes the
-    limit alone, as lowering writes it; one fixing the direction too is no default of
-    lowering's, so the draft states the count and leaves the planner's decision out."""
+    """Lowering's default decision fixes the limit alone. One that fixes the direction too is no
+    default of lowering's.
+    """
     draft = Draft.model_validate({"steps": [_ODA, _TOP]})
     lowered = lower(draft, _oda_readings())
     decisions = tuple(
@@ -3187,15 +3076,12 @@ def test_a_decline_the_draft_cannot_state_is_inexpressible() -> None:
     assert project(lowered, _oda_readings()).declined == draft.declined
     with pytest.raises(InexpressibleError, match="names its ask only in words"):
         project(dataclasses.replace(lowered, declined=unreferred), _oda_readings())
-    # A code the draft cannot hold lowers to another decline.
     recoded = tuple({**d, "code": "operation_unsupported"} for d in lowered.declined)
     with pytest.raises(InexpressibleError, match="another plan: declined "):
         project(dataclasses.replace(lowered, declined=recoded), _oda_readings())
 
 
 def test_a_plan_adding_a_sum_the_user_agreed_to_projects_with_their_pick() -> None:
-    """The prior plan's own decision records the pick; the turn that amends it holds
-    no answer of the user's."""
     draft = Draft(
         steps=(
             Step(id="oda", op="read", spec="spec_00000000000000000000000000000000"),
@@ -3286,8 +3172,7 @@ def test_a_removed_ask_keeps_a_step_that_answered_it_when_a_kept_step_reads_it()
 def test_a_narrowed_side_drops_or_is_inexpressible(
     who: tuple[Any, ...], steps: list[str] | None
 ) -> None:
-    """A side narrowed to the one entity its read holds drops the narrowing; one
-    narrowed among several lowers to a filter before the step, another plan."""
+    """One narrowed among several lowers to a filter before the step, which is another plan."""
     years = {"period": {"start": 2015, "end": 2022}}
     proposal = Proposal(
         question="q",
@@ -3427,9 +3312,6 @@ async def test_a_total_a_change_reads_keeps_its_years(
     years: tuple[str, str],
     between: list[dict[str, Any]],
 ) -> None:
-    """A total that answers an ask across years and that a change reads, directly or
-    through a filter, stays a total per year, with no total of its years beside it. One
-    stated with `over='years'` is one figure."""
     start, end = years
     read = between[-1]["id"] if between else "yearly"
     requirements, steps = await _lowered_and_compiled(
@@ -3459,8 +3341,7 @@ async def test_a_total_a_change_reads_keeps_its_years(
 async def test_a_total_leaving_a_donor_out_is_planned_with_its_changes_over_it(
     name: str, ref: str, group: bool
 ) -> None:
-    """A total without one of its donors, and its change in dollars and percent, read
-    that total alone: the sum names who it leaves out, and every step's words say so."""
+    """Every step's words say who the sum leaves out."""
     draft, readings, proposal, plan = await _compiled_draft(
         "rank-donor-each-year-kenya",
         "spec_af1bf0f",
@@ -3601,8 +3482,6 @@ _BOTH_CONGOS = ("country/COD", "country/COG")
 
 
 def _asked_which_congo(*answers: str) -> tuple[Plan, Referral, dict[str, Any]]:
-    """A plan whose sum leaves out "Congo", the referral of that name, and the state of a
-    session that asked the user about it and was answered with each of `answers`."""
     plan = Plan(
         question="Aid to Uganda without Congo",
         decisions=[],
@@ -3664,7 +3543,6 @@ def test_only_the_users_own_pick_settles_an_ambiguous_name_left_out(
     total = plan.requirement("rest")
 
     def stating(*dcids: str, kept: tuple[str, ...] | None = None) -> Plan:
-        """The plan leaving out the nodes `dcids`, beside a filter keeping `kept`, else them."""
         without, members = (
             tuple(LeftOut(name="Congo", role="donor", dcid=one) for one in stated or (None,))
             for stated in (dcids, dcids if kept is None else kept)
@@ -3690,7 +3568,6 @@ def test_only_the_users_own_pick_settles_an_ambiguous_name_left_out(
     assert list(left_out_nodes(later).values()) == [("country/COD",)]
     held = stating("country/COD")
     assert _left_out_dcid_unpicked(held, after, held) is None
-    # One name means the same bodies in the sum and in the filter.
     assert _left_out_dcid_unpicked(stating("country/COD", kept=()), after, held) is not None
 
 
@@ -3750,8 +3627,9 @@ _WITHOUT_HEALTH = {"without": [{"name": "health", "role": "sector"}], "ask": [0]
 def test_a_sum_without_a_sector_reads_its_own_rows_beside_a_list_by_sector(
     steps: list[dict[str, Any]], apart: bool
 ) -> None:
-    """The sum reads its sectors at the level the sector it leaves out is on, and the list
-    keeps the level the question asks for."""
+    """The sum reads its sectors at the level of the sector it leaves out, and the list keeps the
+    level the question asks for.
+    """
     rest = {"id": "rest", "op": "aggregate", "of": "oda", **_WITHOUT_HEALTH}
 
     lowered = _by_id([*steps, rest], _sector_readings())
@@ -3831,8 +3709,6 @@ _US_RESOLVED = {"dcid": "country/USA", "name": "United States", "entity_type": "
 
 
 async def test_a_total_by_a_side_lists_every_member_but_those_it_leaves_out() -> None:
-    """The donors that cut the most besides the United States, each one's share of all aid,
-    and the total of those listed."""
     draft, readings, proposal, plan = await _compiled_draft(
         "rank-donor-each-year-kenya",
         "spec_af1bf0f",
@@ -3868,8 +3744,6 @@ async def test_a_total_by_a_side_lists_every_member_but_those_it_leaves_out() ->
 
 @pytest.mark.parametrize("asked", [(0, 1, 2, 3), (0,), (1,), (2,)], ids=str)
 def test_a_read_is_no_output_of_an_ask_its_total_answers(asked: tuple[int, ...]) -> None:
-    """A read marked with every ask is on no card where a total of it answers the ask, in the
-    whole draft and in the part for one ask alone."""
     asks = tuple(Ask(text=str(n), by=("donor",) if n == 3 else ()) for n in range(4))
     readings = dataclasses.replace(_with((_EACH_AFRICAN,), ("donor",)), asks=asks)
     change = {"op": "change_over", "from": "2015", "to": "2024", "change": "absolute"}
@@ -3903,8 +3777,6 @@ def test_a_read_is_no_output_of_an_ask_its_total_answers(asked: tuple[int, ...])
 
 
 async def test_the_total_by_an_open_side_keeps_that_side_alone() -> None:
-    """Each donor's total, its change and the largest cuts, over a read that leaves the
-    donor open: every step from the total on holds a row per donor."""
     draft, readings, proposal, plan = await _compiled_draft(
         "rank-donor-each-year-kenya",
         "spec_af1bf0f",
@@ -3928,8 +3800,7 @@ async def test_the_total_by_an_open_side_keeps_that_side_alone() -> None:
 
 @pytest.mark.parametrize("of", ["oda", "each"], ids=["the-read", "a-total-by-donor"])
 async def test_a_filter_keeps_a_member_of_an_open_side(of: str) -> None:
-    """The United States' part of a drop: its row of a read naming no donor, or of the
-    total by donor, against the total of all."""
+    """The row of a read naming no donor, or of the total by donor, against the total of all."""
     draft, readings, proposal, plan = await _compiled_draft(
         "rank-donor-each-year-kenya",
         "spec_af1bf0f",
@@ -3966,8 +3837,7 @@ async def test_a_filter_keeps_a_member_of_an_open_side(of: str) -> None:
 async def test_the_part_of_a_change_down_to_a_name_adds_up_every_body_it_fits(
     monkeypatch: pytest.MonkeyPatch, totalled: bool
 ) -> None:
-    """Aid with and without the World Bank, and how much of the change is down to it, where
-    the user picked two bodies for the name: the share takes the change in their total."""
+    """The user picked two bodies for the name, so the share takes the change in their total."""
     key = EntityKey(name="World Bank", role="donor")
     bodies = ("country/USA", "country/FRA")
     monkeypatch.setattr(pins, "left_out_picks", lambda *_: {key: bodies})
@@ -4074,8 +3944,6 @@ def test_a_total_states_its_side_where_the_parties_named_would_not_give_it(
 
 
 def test_with_and_without_a_donor_is_one_plan_over_a_read_naming_no_donor() -> None:
-    """Aid to many countries with and without the United States, its part of the change,
-    each donor's share, and the donors that cut the most, all of the one read."""
     asks = [
         Ask(text="all"),
         Ask(text="without the US"),
@@ -4183,9 +4051,9 @@ def test_a_total_that_cannot_leave_a_member_out_is_a_problem(
 async def test_a_total_beside_its_change_puts_its_years_to_one_figure(
     task_id: str, stated: dict[str, Any], change_asks: list[int], source: str, reduction: str
 ) -> None:
-    """A total a change reads answers its ask by one figure for its years: by the
-    reduction it states, over the rows it reads itself, or by a sum of its years shown on
-    the card as a choice, or the user's pick."""
+    """The figure is the reduction the total states, a sum of its years shown on the card as a
+    choice, or the user's pick.
+    """
     spec, window, over = {
         "growth-uk-oda-kenya": ("spec_1ca8549", ("2015", "2022"), []),
         "rank-donor-each-year-kenya": ("spec_af1bf0f", ("2018", "2022"), ["donor"]),
@@ -4215,7 +4083,6 @@ async def test_a_total_beside_its_change_puts_its_years_to_one_figure(
     assert "time_period" not in steps["yearly_total"].get("group_by", [])
 
 
-# What three recipients received from every donor.
 _FROM_ALL = {"id": "all", "op": "read", "measure": "ODA", "across": ["donor"]} | {
     "who": [{"name": name, "role": "recipient"} for name in ("Kenya", "Uganda", "Tanzania")],
     "from": "2021",
@@ -4227,8 +4094,6 @@ _FROM_ALL = {"id": "all", "op": "read", "measure": "ODA", "across": ["donor"]} |
 async def test_a_share_naming_the_same_parties_on_both_sides_answers_each(
     over: str | None,
 ) -> None:
-    """Official donors' ODA to three recipients over the ODA each of the three received
-    from every donor is one share per recipient, which answers an ask by recipient."""
     requirements, steps = await _lowered_and_compiled(
         "quotient-keyed-oda-per-person-three",
         "spec_1a1653a",
@@ -4250,8 +4115,7 @@ async def test_a_share_naming_the_same_parties_on_both_sides_answers_each(
 
 
 async def test_the_total_offered_for_a_side_read_whole_keeps_the_parties_both_sides_name() -> None:
-    """A share of a read holding every donor's ODA to three recipients is answered with a
-    fix that totals the donors for each recipient, which compiles as sent."""
+    """The fix totals the donors for each recipient, and compiles as sent."""
     ask = AskedOutput(text="share of ODA by recipient", by=["recipient"], over=["donor"])
     share = {"id": "share", "op": "share_of", "of": "oda", "per": "all", "how": "share"}
     share |= {"over": "donor", "ask": [0]}
@@ -4275,7 +4139,6 @@ _US, _UK = Party(name="United States", role="donor"), Party(name="United Kingdom
 _KENYA, _ETHIOPIA, _GHANA = (
     Party(name=name, role="recipient") for name in ("Kenya", "Ethiopia", "Ghana")
 )
-# A group read by member, the same group read as one total, and another group.
 _AFRICANS, _ASIANS = (
     Party(name=name, role="recipient", members=True) for name in ("Africa", "Asia")
 )
@@ -4314,9 +4177,7 @@ _TWO_PLACES = (Party(name="Kenya"), Party(name="Ethiopia"))
         ),
         # The ask lists each recipient, one among them.
         ((_US, _KENYA), (_KENYA,), [], ("part", "all"), "donor", ("recipient", "pooled")),
-        # The share totals its denominator across the side both name.
         ((_US, _KENYA, _ETHIOPIA), (_KENYA, _ETHIOPIA), [], ("part", "all"), "recipient", None),
-        # Two sides both name: one share for each pair.
         (
             (_US, _UK, _KENYA, _ETHIOPIA),
             (_US, _UK, _KENYA, _ETHIOPIA),
@@ -4325,7 +4186,6 @@ _TWO_PLACES = (Party(name="Kenya"), Party(name="Ethiopia"))
             None,
             (["donor", "recipient"], "per_axis"),
         ),
-        # The ask lists each recipient, so a group read by member is split.
         ((_US, _AFRICANS), (_AFRICANS,), [], ("part", "all"), "donor", ("recipient", "per_axis")),
         # One total of the group is one figure.
         ((_US, _AFRICA), (_AFRICA,), [], ("part", "all"), "donor", ("recipient", "pooled")),
@@ -4351,9 +4211,9 @@ def test_a_share_is_keyed_by_every_side_its_part_holds_apart(
     over: str | None,
     key: tuple[str | list[str], str] | None,
 ) -> None:
-    """A share answers each party on every side its part holds several of or the ask lists:
-    over its own whole where the two inputs hold the same ones, and over the one figure of a
-    whole that is one."""
+    """A share divides over its own whole where the two inputs have the same parties, and over the
+    one figure of a whole that is one.
+    """
     readings = Readings(
         question="q",
         asks=(Ask(text="share", by=("recipient",)),),
@@ -4406,8 +4266,7 @@ def test_a_share_of_a_group_is_split_only_where_the_program_or_an_ask_says(
     axis: str | None,
     over: str | None,
 ) -> None:
-    """The health share of US aid to Africa is one figure, though both reads hold Africa's
-    members, unless both sides are totalled by recipient or the ask lists each."""
+    """The health share of US aid to Africa is one figure, though both reads have Africa's members."""
     parties = (_US, _AFRICANS) if group else (_US, _KENYA, _ETHIOPIA)
     readings = Readings(
         question="q",
@@ -4450,8 +4309,6 @@ def test_the_asks_lowering_reads_hold_the_breakdowns_the_brief_states() -> None:
 def test_the_change_of_a_group_s_shares_answers_each_member(
     across_years: bool, ranked: bool
 ) -> None:
-    """The change in the share one series takes of another, both read for each member of
-    one group from every donor, answers an ask by recipient, one marked across years too."""
     question = "How did the health share of aid change for each African country?"
     readings = Readings(
         question=question,
@@ -4489,8 +4346,6 @@ def test_the_change_of_a_group_s_shares_answers_each_member(
 
 @pytest.mark.parametrize("by", [None, "recipient"], ids=["as-read", "totalled-by-recipient"])
 def test_a_group_s_share_over_years_answers_each_member(by: str | None) -> None:
-    """A share of two reads of one group's members, put to one figure over the years, divides
-    each member's total by its own."""
     readings = _named_sides((_US, _AFRICANS), (_AFRICANS,))
     asks = (Ask(text="share", across_years=True, by=() if by else ("recipient",)),)
     readings = dataclasses.replace(readings, asks=asks)
@@ -4512,7 +4367,6 @@ def test_a_group_s_share_over_years_answers_each_member(by: str | None) -> None:
 
 
 def _two_sides(window: tuple[int, int], *asks: Ask, whole_across: tuple[str, ...] = ()) -> Readings:
-    """Readings of one donor's flows to two recipients, and of what the two received."""
     return Readings(
         question="q",
         asks=asks,
@@ -4598,7 +4452,6 @@ _SHARE_CHANGE |= {"ask": [0]}
             "loses recipient and donor at total.",
             None,
         ),
-        # Of two outputs, the one that keeps the more sides is the one to change.
         (
             [
                 {"id": "total", "op": "aggregate", "of": "part", "ask": [0]},
@@ -4629,8 +4482,7 @@ def test_a_dropped_side_is_said_with_the_step_that_lost_it_and_why(
     said: str,
     mended: dict[str, dict[str, Any]] | None,
 ) -> None:
-    """The refusal names the ask, the side and the step, gives a share the reason lowering
-    left it unkeyed, and offers an edit only where the draft holding it is admitted."""
+    """An edit is offered only where the draft with it is admitted."""
     readings = Readings(
         question="q",
         asks=(Ask(text="q"),),
@@ -4674,7 +4526,6 @@ def test_a_dropped_side_is_said_with_the_step_that_lost_it_and_why(
 
 
 def test_a_share_answering_a_marked_ask_beside_its_change_is_told_to_leave_it() -> None:
-    """The change of a share answers an ask across years, so the share takes the ask off."""
     readings = _two_sides((2024, 2025), Ask(text="q", across_years=True))
     share = {"id": "share", "op": "share_of", "of": "part", "per": "all", "how": "share"}
     draft = Draft.model_validate({"steps": [_PART, _ALL, share | {"ask": [0]}, _SHARE_CHANGE]})
@@ -4715,8 +4566,7 @@ def test_a_share_answering_a_marked_ask_beside_its_change_is_told_to_leave_it() 
 def test_a_share_that_would_be_added_up_takes_no_key(
     window: tuple[int, int], across_years: bool, after: dict[str, Any] | None, axis: str | None
 ) -> None:
-    """A share of the parties both sides name is keyed by them unless its years, or its
-    parties, are put together after it. The unkeyed share of several is refused."""
+    """The unkeyed share of several parties is refused."""
     share = {"id": "share", "op": "share_of", "of": "part", "per": "all", "how": "share"}
     share |= {"over": "donor"}
     last = [share, {"id": "last", "of": "share", **after}] if after else [share]
@@ -4763,9 +4613,9 @@ def test_a_share_that_would_be_added_up_takes_no_key(
 def test_a_change_keeps_no_years_of_a_total_that_would_mislead_beside_it(
     steps: list[dict[str, Any]], codes: set[str]
 ) -> None:
-    """A total a change reads stays one figure where one step needs its years for a change and
-    one figure for its ask, or where keeping them would leave yearly shares to add up or a
-    share of an average, and the change of one figure is a problem."""
+    """Keeping the years would leave yearly shares to add up, or a share of an average. The change
+    of one figure is then a problem.
+    """
     change = {"id": "change", "op": "change_over", "of": "total", "ask": [1]}
     draft = Draft.model_validate({"steps": [_PART, _ALL, *steps, change]})
     asks = (Ask(text="share", across_years=True), Ask(text="change", across_years=True))
@@ -4789,9 +4639,6 @@ def test_a_change_keeps_no_years_of_a_total_that_would_mislead_beside_it(
 def test_a_total_over_years_stands_beside_the_yearly_total_a_change_reads(
     reader: dict[str, Any], marked: bool
 ) -> None:
-    """Where one step compares a total's years and another gives one figure over them, the
-    change keeps the yearly total and the other step reads a sum over the years. The part
-    answering either ask alone is the one the whole draft lowers to."""
     steps = [
         {"id": "total", "op": "aggregate", "of": "part"},
         {"id": "whole", "op": "aggregate", "of": "all"},
@@ -4829,8 +4676,7 @@ def test_a_total_over_years_stands_beside_the_yearly_total_a_change_reads(
 def test_only_a_share_s_total_of_a_side_keeps_the_parties_apart(
     step: dict[str, Any], by: str | None
 ) -> None:
-    """The total offered for a side read whole is one figure per year, save for a share,
-    which answers each of the parties both its sides name."""
+    """A share answers each of the parties both its sides name."""
     draft = Draft.model_validate(
         {"steps": [_PART, _ALL, {"id": "last", "of": "part", "ask": [0], **step}]}
     )
@@ -4883,9 +4729,9 @@ def test_a_sum_of_two_results_takes_total_for_sum() -> None:
 
 
 def test_reads_sent_apart_are_the_draft_s_first_steps() -> None:
-    """The `plan` tool sends reads under `reads`, which a draft holds before the steps
-    computed from them, a read whether or not it states its op; `wire_form` writes a
-    draft back in that shape."""
+    """The `plan` tool sends reads under `reads`, and a draft has them before the steps computed
+    from them.
+    """
     flat = Draft.model_validate({"steps": [_ODA, _TOP]})
     reads = {key: value for key, value in _ODA.items() if key != "op"}
 
@@ -4895,7 +4741,6 @@ def test_reads_sent_apart_are_the_draft_s_first_steps() -> None:
     assert wire_form(apart) == {"reads": [reads], "steps": [_TOP]}
     assert Draft.model_validate(wire_form(apart)) == flat
     assert lower(apart, _oda_readings()) == lower(flat, _oda_readings())
-    # `reads` sent as null is no reads.
     assert Draft.model_validate({"reads": None, "steps": [_ODA, _TOP]}) == flat
 
 
@@ -4907,8 +4752,6 @@ def test_reads_sent_apart_are_the_draft_s_first_steps() -> None:
 def test_a_draft_of_declines_alone_declines_every_ask(
     declined: list[int], problems: list[tuple[str, str, str]]
 ) -> None:
-    """A draft with no steps is a plan declining every ask; one leaving an ask
-    undeclined is a problem, since no step answers that ask."""
     draft = Draft.model_validate(
         {"steps": [], "declined": [{"ask": ask, "why": "no data"} for ask in declined]}
     )
@@ -4923,8 +4766,7 @@ def test_a_draft_of_declines_alone_declines_every_ask(
         assert [d["ask_ref"] for d in proposal.declined] == declined
 
 
-# The first drafts of two recorded runs whose two-sided step takes a read of every
-# donor as one side: a difference of two sector reads, and a share of the whole.
+# From two recorded runs whose two-sided step takes a read of every donor as one side.
 _OPEN_TWICE = {"id": "oda_2", "op": "read", "spec": "spec_00000000000000000000000000000000"}
 
 
@@ -4956,15 +4798,14 @@ _GDP_TOTAL = [
             ["oda", "oda_2"],
             {"of": "oda_total", "per": "oda_2_total"},
         ),
-        # Both sides one read: one total, which both take.
         (
             [],
             {"id": "part", "op": "share_of", "of": "oda", "per": "oda", "how": "share"},
             ["oda"],
             {"of": "oda_total", "per": "oda_total"},
         ),
-        # A side the server totals over its years for each party (`same_years`), as
-        # the other side is one figure per party, still reads every donor.
+        # The server totals the other side over its years for each party (`same_years`), and it
+        # still reads every donor.
         (
             _GDP_TOTAL,
             {"id": "gap", "op": "compare", "of": "oda", "with": "gdp_sum", "how": "difference"},
@@ -4999,8 +4840,6 @@ _WORLD_GDP = {"id": "world", "op": "read", "spec": _WORLD_SPEC}
 
 
 def _place_readings(*, oda_across: tuple[str, ...] = ("donor",)) -> Readings:
-    """`_oda_readings`, its ODA read across `oda_across`, beside two readings of
-    every country and one of the World alone, over the same years."""
     readings = _oda_readings()
     oda = dataclasses.replace(readings.readings[_ODA["spec"]], across=oda_across)
     countries = {
@@ -5027,8 +4866,7 @@ def _requirement(proposal: Proposal, kind: str) -> dict[str, Any]:
     ("before", "step", "kind", "keys"),
     [
         # The three drafts of `test_a_side_reading_every_member_whole_is_a_problem_its_fix_totals`
-        # over the place axis: a share of two reads matches country to country, and a
-        # share of one read is each country's share of its total.
+        # over the place axis.
         (
             [_GDP, _GDP_2],
             {"id": "part", "op": "share_of", "of": "gdp", "per": "gdp_2", "how": "share"},
@@ -5041,15 +4879,13 @@ def _requirement(proposal: Proposal, kind: str) -> dict[str, Any]:
             "share_of",
             {"axis": "country", "denominator_scope": "pooled"},
         ),
-        # A share of the ten largest over their own read, as rank-france's top_10_shares:
-        # each one's share of the total of every country.
+        # Each one's share of the total of every country.
         (
             [_GDP, {"id": "top", "op": "top_n", "of": "gdp", "by": "country", "n": 10}],
             {"id": "part", "op": "share_of", "of": "top", "per": "gdp", "how": "share"},
             "share_of",
             {"axis": "country", "denominator_scope": "pooled"},
         ),
-        # Each donor's ODA over its own GDP, the total by donor saying whose figure divides it.
         (
             [_GDP, _ODA_BY_DONOR],
             {"id": "part", "op": "share_of", "of": "each", "per": "gdp", "how": "ratio"},
@@ -5068,7 +4904,6 @@ def _requirement(proposal: Proposal, kind: str) -> dict[str, Any]:
             "quotient_of",
             {"axis": "country", "denominator_axis": "country"},
         ),
-        # Every country over the one World figure.
         (
             [_GDP, _WORLD_GDP],
             {"id": "part", "op": "share_of", "of": "gdp", "per": "world", "how": "ratio"},
@@ -5096,10 +4931,9 @@ def _requirement(proposal: Proposal, kind: str) -> dict[str, Any]:
 def test_a_step_over_every_country_answers_per_member(
     before: list[dict[str, Any]], step: dict[str, Any], kind: str, keys: dict[str, str]
 ) -> None:
-    """A share or quotient whose numerator reads every country, or whose denominator
-    does, answers member by member: on the numerator's side, matched to the
-    denominator's or over its one figure. A share over one total states no choice where its
-    denominator holds no figure of each member's own. Admission takes each plan."""
+    """Each member is matched to the denominator's figure for it, or divided by its one figure. A
+    share over one total states no choice where its denominator has no figure for each member.
+    """
     draft = Draft.model_validate({"steps": [_ODA, *before, {**step, "ask": [0]}]})
 
     proposal = lower(draft, _place_readings())
@@ -5114,8 +4948,8 @@ def test_a_step_over_every_country_answers_per_member(
 @pytest.mark.parametrize(
     ("before", "step", "oda_across"),
     [
-        # Two reads of every country cannot be paired member by member, and their
-        # totals answer another question.
+        # Two reads of every country cannot be paired member by member, and their totals answer
+        # another question.
         (
             [_GDP, _GDP_2],
             {"id": "gap", "op": "compare", "of": "gdp", "with": "gdp_2", "how": "difference"},
@@ -5133,8 +4967,6 @@ def test_a_step_over_every_country_answers_per_member(
 def test_a_step_over_every_country_it_cannot_key_is_a_problem_with_no_fix(
     before: list[dict[str, Any]], step: dict[str, Any], oda_across: tuple[str, ...]
 ) -> None:
-    """A two-sided step over every country that cannot answer per member is refused
-    with no fix: totalling its sides would answer another question."""
     draft = Draft.model_validate({"steps": [_ODA, *before, {**step, "ask": [0]}]})
 
     with pytest.raises(DraftError) as raised:
@@ -5145,8 +4977,7 @@ def test_a_step_over_every_country_it_cannot_key_is_a_problem_with_no_fix(
 
 
 def test_a_total_of_every_country_over_one_figure_stays_one_figure() -> None:
-    """An aggregate of a read of every country sums the countries away, so a ratio of
-    it over the World figure is one figure, keyed on no side."""
+    """The aggregate sums the countries away, so the ratio is keyed on no side."""
     draft = Draft.model_validate(
         {
             "steps": [
@@ -5174,10 +5005,9 @@ def test_a_total_of_every_country_over_one_figure_stays_one_figure() -> None:
     _admitted(proposal, "q")
 
 
-# Steps between a keyed quotient and a ranking of it that keep its per-unit figures.
-# Admission refuses a rank over the last two for other reasons: an aggregate grouping
-# by entity sums the open countries away, and a rank over a limited rank ranks
-# neither the named members nor every member.
+# Admission refuses a rank over the last two for other reasons: an aggregate grouping by entity sums
+# the open countries away, and a rank over a limited rank ranks neither the named members nor every
+# member.
 @pytest.mark.parametrize(
     ("between", "admits"),
     [
@@ -5216,9 +5046,7 @@ def test_a_total_of_every_country_over_one_figure_stays_one_figure() -> None:
 def test_a_rank_over_a_keyed_quotient_ranks_its_countries(
     between: list[dict[str, Any]], admits: bool
 ) -> None:
-    """A top-n over a quotient matched country to country, or over a step keeping its
-    unit, ranks the quotient's countries by their mean, since per-person figures add up
-    to no per-person figure."""
+    """They are ranked by their mean, since per-person figures add up to no per-person figure."""
     ranked = between[-1]["id"] if between else "per"
     draft = Draft.model_validate(
         {
@@ -5244,8 +5072,7 @@ def test_a_rank_over_a_keyed_quotient_ranks_its_countries(
 
 
 def test_a_filter_keeping_a_party_no_read_names_is_a_problem() -> None:
-    """A filter keeps a party by the name a read under it states, or as a member of a side
-    its input holds open: over a total of that side it keeps neither."""
+    """Over a total of a side, the filter keeps no member of it."""
     kept = {"id": "kept", "op": "filter", "of": "oda", "ask": [0]}
     total = {"id": "total", "op": "aggregate", "of": "oda"}
     donor = {**kept, "of": "total", "keep": ["Saudi Arabia"]}
@@ -5273,8 +5100,6 @@ _READER = {"id": "change", "op": "change_over", "of": "kept", "change": "absolut
 
 
 def _sector_readings() -> Readings:
-    """`_oda_readings` with its reading open by sector, listing health among its sectors
-    as a spec block labels them."""
     readings = _oda_readings()
     reading = dataclasses.replace(
         readings.readings[_ODA["spec"]], sector=True, sectors=("education", "health")
@@ -5285,16 +5110,13 @@ def _sector_readings() -> Readings:
 @pytest.mark.parametrize(
     ("steps", "fix"),
     [
-        # A total by sector the draft lacks: added in the filter's place, answering
-        # its ask, and the step reading the filter pointed at it.
+        # A total by sector the draft lacks is added in the filter's place, answering its ask.
         (
             [{**_KEPT, "of": "oda"}, _READER],
             [{**_BY_SECTOR, "ask": [0]}, {**_READER, "of": "oda_by_sector"}],
         ),
-        # One the draft holds before the filter: the filter's ask moves to it.
+        # One the draft has before the filter: the filter's ask moves to it.
         ([_BY_SECTOR, {**_KEPT, "of": "oda"}], [{**_BY_SECTOR, "ask": [0]}]),
-        # One the draft holds after a step reading the filter: a new total, which
-        # that step can read.
         (
             [
                 {**_KEPT, "of": "oda"},
@@ -5306,7 +5128,6 @@ def _sector_readings() -> Readings:
                 {**_READER, "of": "oda_by_sector_", "ask": [0]},
             ],
         ),
-        # An id the draft already uses for another step: the total takes a free one.
         (
             [{"id": "oda_by_sector", "op": "aggregate", "of": "oda"}, {**_KEPT, "of": "oda"}],
             [{**_BY_SECTOR, "id": "oda_by_sector_", "ask": [0]}],
@@ -5317,9 +5138,7 @@ def _sector_readings() -> Readings:
 def test_a_filter_keeping_a_sector_of_its_read_is_replaced_by_a_total_by_sector(
     steps: list[dict[str, Any]], fix: list[dict[str, Any]]
 ) -> None:
-    """A sector's code is no party a filter keeps. A filter reading a read open by
-    sector, keeping sectors its reading lists, is replaced by that read totalled by
-    sector, and the draft sent back with the fix in the filter's place lowers."""
+    """A sector's code is no party a filter keeps."""
     readings = _sector_readings()
 
     with pytest.raises(DraftError) as raised:
@@ -5366,7 +5185,7 @@ def test_a_filter_keeping_a_sector_of_its_read_is_replaced_by_a_total_by_sector(
             ],
             "keep them in a filter of oda",
         ),
-        # A sector the reading's list does not hold: what to do, and no fix.
+        # The reading does not list this sector.
         ([{**_KEPT, "of": "oda", "keep": ["Health", "Mining"]}], "for each, total by sector"),
     ],
     ids=[
@@ -5380,9 +5199,7 @@ def test_a_filter_keeping_a_sector_of_its_read_is_replaced_by_a_total_by_sector(
 def test_a_filter_keeping_an_unnamed_member_otherwise_is_told_what_to_do(
     steps: list[dict[str, Any]], said: str
 ) -> None:
-    """Over a computed step, or keeping a name that is not a sector the reading lists,
-    the problem says what to do and offers no fix, which would replace the steps the
-    filter reads or answer a party's ask with every sector."""
+    """A fix would replace the steps the filter reads, or answer a party's ask with every sector."""
     with pytest.raises(DraftError) as raised:
         lower(Draft.model_validate({"steps": [_ODA, *steps]}), _sector_readings())
 
@@ -5404,10 +5221,10 @@ def test_a_filter_keeping_an_unnamed_member_otherwise_is_told_what_to_do(
 def test_a_filter_on_sectors_is_left_out_only_where_its_read_adds_them_up(
     purpose: Any, between: list[dict[str, Any]], dropped: bool
 ) -> None:
-    """A read of the sectors its definition names is their total with no filter. One of a
-    single sector, or of every sector, totals more than the filter keeps. The reading lists no
-    sectors: over the one side it holds open, the names go forward as members of it, and over
-    several the filter is refused."""
+    """A read of one sector, or of every sector, totals more than the filter keeps. Over the one
+    side the read leaves open, the names go forward as members of it, and over several the filter
+    is refused.
+    """
     source = SelectedSource(
         spec_id=_ODA["spec"],
         sentence="aid",
@@ -5450,8 +5267,7 @@ def test_a_filter_on_sectors_is_left_out_only_where_its_read_adds_them_up(
 
 
 def test_a_read_of_a_measure_naming_no_party_is_a_problem() -> None:
-    """A read of a measure names who it is about, or the sides it reads member by
-    member; sector is no party."""
+    """Sector is no party."""
     read = {"id": "health", "op": "read", "measure": "ODA for health", "from": "2015", "to": "2024"}
 
     for stated in ({}, {"across": ["sector"]}):
@@ -5573,16 +5389,15 @@ def test_each_sector_is_a_share_of_the_total_of_every_sector(
     assert by_id["oda"]["breakdown"] == {"dimension": "sector", "level": 0}
 
 
-# The lowering faults the replay of the S6 drafts found (`evals/src/evals/planner_entry/replay_drafts.py`),
-# each a program admission refused as `invalid_plan`.
+# Each is a program admission refused as `invalid_plan` in the replay of the S6 drafts
+# (`replay_drafts.py`).
 
 
 @pytest.mark.parametrize(
     "ranked", [True, False], ids=["ranked_by_sector", "answering_the_ask_itself"]
 )
 def test_sector_read_member_by_member_is_the_reads_breakdown(ranked: bool) -> None:
-    """rank-sectors-kenya and series-oda-by-sector-kenya: an unpinned read with
-    `across: ["sector"]`, ranked by sector or answering the ask itself."""
+    """rank-sectors-kenya and series-oda-by-sector-kenya."""
     read_step = {
         "id": "oda",
         "op": "read",
@@ -5695,8 +5510,7 @@ def test_a_decline_takes_its_reason_from_what_the_entry_was_told(
 
 
 def test_a_total_over_a_result_without_parties_keeps_no_entity() -> None:
-    """aggregate-health-population-oda-germany-by-sector: years totalled over yearly
-    totals, which no longer carry the parties."""
+    """aggregate-health-population-oda-germany-by-sector: the yearly totals do not have the parties."""
     reading = _one_reading(window=(2018, 2023), parties=(Party(name="Germany", role="donor"),))
     readings = Readings(
         question="q",
@@ -5756,8 +5570,7 @@ def test_a_ranking_runs_on_the_one_side_its_reads_carry(party: Party, by: str, a
     ids=["total", "ranking", "shares"],
 )
 def test_a_reading_of_one_sector_is_broken_down_by_sector(step: dict[str, Any]) -> None:
-    """Education aid by sector: the reading holds education alone, and the plan reads it by
-    sector at the level compile sets."""
+    """The reading has education alone."""
     source = SelectedSource(
         spec_id=_ODA["spec"],
         sentence="aid",
@@ -5803,8 +5616,9 @@ def test_a_share_over_sector_of_a_read_totals_its_sectors() -> None:
 
 
 def test_a_share_of_a_total_across_years_totals_its_denominator_too() -> None:
-    """share-two-donors-of-kenya-oda: the numerator totalled over the years, the
-    denominator a read of every year."""
+    """share-two-donors-of-kenya-oda: the numerator totalled over the years, the denominator a read
+    of every year.
+    """
     parties = (Party(name="Kenya", role="recipient"), Party(name="DAC", role="donor"))
     readings = Readings(
         question="q",
@@ -5902,8 +5716,9 @@ def test_a_requirement_the_server_adds_takes_an_id_no_step_holds(
     ids=["share-of-a-total", "change"],
 )
 def test_a_step_over_counted_years_round_trips(answer: dict[str, Any]) -> None:
-    """The whole kept to its part's years folds into the share, and a change's first year
-    that the read's count gives is left out."""
+    """The whole kept to its part's years folds into the share, and a change's first year that the
+    read's count gives is left out.
+    """
     read = {"id": "oda", "op": "read", "spec": _SPEC, "last": 5}
     draft = Draft.model_validate({"steps": [read, answer | {"id": "answer", "ask": [0]}]})
     readings = _oda_readings(open_end=True)
@@ -5913,8 +5728,9 @@ def test_a_step_over_counted_years_round_trips(answer: dict[str, Any]) -> None:
 
 @pytest.mark.parametrize("last", [None, 5], ids=["every-year", "latest-years"])
 def test_the_note_on_summed_years_survives_a_plan_read_back(last: int | None) -> None:
-    """The total of the years lowering writes for an ask that names no way folds into the
-    step it totals, so lowering the draft again writes it and its choice of a mean."""
+    """The total of the years lowering writes for an ask folds into the step it totals, so lowering
+    the draft again writes it and its choice of a mean.
+    """
     readings = _across_years()
     [spec] = readings.readings
     draft = Draft.model_validate({"steps": [_DEBT | {"spec": spec, "last": last}]})
@@ -5928,7 +5744,6 @@ def test_the_note_on_summed_years_survives_a_plan_read_back(last: int | None) ->
 
 
 def _kenya_and_total() -> Readings:
-    """US aid to Kenya and US aid in total, for an ask put to one figure over the years."""
     donor = Party(name="United States", role="donor")
     kenya = Party(name="Kenya", role="recipient")
     return Readings(
@@ -5983,8 +5798,6 @@ _OVER_YEARS = {"id": "summed", "op": "aggregate", "of": "kenya", "over": "years"
 def test_a_share_over_years_divides_the_totals_of_its_sides(
     steps: list[dict[str, Any]], whole_of: bool
 ) -> None:
-    """The whole of a part is Search's own total of it, over the same years. The plan reads back
-    as a draft that lowers to it again."""
     readings = _kenya_and_total()
     draft = Draft.model_validate({"steps": [*steps[:-1], steps[-1] | {"id": "share", "ask": [0]}]})
 
@@ -6016,7 +5829,6 @@ def test_a_share_of_the_whole_scope_names_its_axis_as_v2_does(over: str) -> None
 
 
 def _named_sides(part: tuple[Party, ...], whole: tuple[Party, ...]) -> Readings:
-    """An ask across years, with `_PART` and `_ALL` naming the parties of each side."""
     return Readings(
         question="q",
         asks=(Ask(text="share", across_years=True),),
@@ -6032,7 +5844,6 @@ def _named_sides(part: tuple[Party, ...], whole: tuple[Party, ...]) -> Readings:
 def _share_draft(
     share: dict[str, Any], *, per: bool, totalled: tuple[str, ...], over: dict[str, str]
 ) -> Draft:
-    """`share` of `_PART`, and of `_ALL` where `per`, each side `totalled` by the draft first."""
     sides = {"of": _PART, **({"per": _ALL} if per else {})}
     totals = {
         side: {"id": f"{read['id']}_sum", "op": "aggregate", "of": read["id"], **over}
@@ -6158,9 +5969,6 @@ def test_a_division_keeps_the_sides_asked_for_whatever_its_years(
     totalled: tuple[str, ...],
     window: tuple[int, int],
 ) -> None:
-    """US and UK aid to Kenya, or to Kenya and Ethiopia, over each recipient's own figure. One
-    division cannot match recipients and leave donors over one figure, so each recipient has
-    its own."""
     named = _named_sides(part, whole)
     readings = dataclasses.replace(
         named,
@@ -6211,8 +6019,6 @@ def test_a_percentage_of_another_measure_pairs_its_parties_as_a_ratio_does(
     how: str,
     window: tuple[int, int],
 ) -> None:
-    """Aid as a percentage of GDP and aid per dollar of it differ in unit alone: each party
-    over its own GDP, whoever else the GDP is read for."""
     named = _named_sides(part, whole)
     readings = dataclasses.replace(
         named,
@@ -6302,8 +6108,7 @@ def test_a_division_matches_the_parties_its_whole_holds(
     by: tuple[BreakdownWord, ...],
     key: tuple[str, str | None, str | None] | None,
 ) -> None:
-    """A side is divided by its own figure wherever the whole names its parties, and a side of
-    one party takes no key from the others. A ranked division cannot be split by recipient."""
+    """A side of one party takes no key from the others."""
     readings = dataclasses.replace(_named_sides(part, whole), asks=(Ask(text="share", by=by),))
     draft = Draft.model_validate({"steps": [_PART, _ALL, *steps[:-1], steps[-1] | {"ask": [0]}]})
 
@@ -6388,7 +6193,6 @@ _SHAPES: dict[str, dict[str, Any]] = {
     _DEBT_LABEL: _FLOW | {"population_type": "Debt"},
 }
 _SHAPES[_PER_PERSON_LABEL] = _SHAPES[_GDP_LABEL] | {"measurement_denominator": {"unresolved": True}}
-# The nodes each party is read at, a group read by member at its members'.
 _NODES = {
     "United States": ("country/USA",),
     "United Kingdom": ("country/GBR",),
@@ -6401,7 +6205,7 @@ _NODES = {
     "Africa": ("country/ETH", "country/KEN", "country/UGA"),
     "DAC": ("country/FRA", "country/GBR", "country/USA"),
 }
-# A side as a definition names it, and as a source's entities do, by a draft's word for it.
+# A draft's word for a side, and the name a definition and a source's entities give it.
 _ROLES = {"donor": "provider", "recipient": "recipient", "country": "place"}
 _COLUMNS = {"donor": "origin", "recipient": "destination", "country": "observationAbout"}
 _FRENCH = Party(name="France", role="donor")
@@ -6410,7 +6214,6 @@ _PER_RECIPIENT = (("recipient", "country"),)
 
 
 def _source(label: str, parties: tuple[Party, ...], opened: tuple[str, ...]) -> SelectedSource:
-    """The source of a read of `label` for `parties`, with the sides `opened` left open."""
     nodes = [(party.role or "country", node) for party in parties for node in _NODES[party.name]]
     roles: dict[str, list[str]] = {}
     for side, node in nodes:
@@ -6437,7 +6240,6 @@ def _measured(
     whole: tuple[str, tuple[Party, ...], tuple[str, ...]],
     by: tuple[BreakdownWord, ...] = (),
 ) -> Readings:
-    """`_named_sides` with the source and the open sides of each side's measure."""
     named = _named_sides(part[1], whole[1])
     return dataclasses.replace(
         named,
@@ -6504,8 +6306,9 @@ def test_a_division_not_sure_whose_figure_divides_is_refused_with_no_total(
     said: str,
     how: str,
 ) -> None:
-    """Two sides pair where one holds the parties of the other. Any other pair is refused, never
-    guessed or pooled, whatever the measures are called, for a share as for a ratio."""
+    """Two sides pair where one has the parties of the other. Any other pair is refused, never
+    guessed or pooled.
+    """
     draft = Draft.model_validate({"steps": [_PART, _ALL, _DIVIDED | {"how": how, "ask": [0]}]})
 
     with pytest.raises(DraftError) as raised:
@@ -6522,10 +6325,9 @@ _MEMBERS = (Party(name="Africa", members=True),)
 _DAC = (Party(name="DAC", role="donor", members=True),)
 _DONORS = (_US, _UK, _FRENCH)
 
-# What divides each party of the part: `own`, its own figure of the whole; `one`, the whole's one
-# party; `total`, the whole added up; or `None`, which is refused. The first is for a whole that
-# counts what the part does, as GDP over GDP, and the second for another measure, as debt over GDP
-# or a donor's health aid over its aid.
+# What divides each party: `own`, its figure of the whole, `one`, the whole's one party, `total`,
+# the whole added up, or `None`, which is refused. The first outcome is for a whole that counts what
+# the part does, as GDP over GDP, and the second for another measure, as debt over GDP.
 _DIVIDES: dict[str, tuple[tuple[Party, ...], tuple[Party, ...], str | None, str | None]] = {
     "one/itself": (_KENYAN, _KENYAN, "own", "own"),
     "several/one-of-them": (_THREE, _KENYAN, "one", None),
@@ -6562,8 +6364,9 @@ _DIVIDES: dict[str, tuple[tuple[Party, ...], tuple[Party, ...], str | None, str 
 def test_what_divides_each_party_of_a_part(
     shape: str, same: bool, by: tuple[BreakdownWord, ...], how: str
 ) -> None:
-    """Every shape of two results on one side, for a share as for a ratio. A refusal says what the
-    draft can do, the total first, and a total of every country is its ready fix."""
+    """A refusal says what the draft can do, the total first, and a total of every country is its
+    ready fix.
+    """
     part, whole, *divides = _DIVIDES[shape]
     expected = divides[0 if same else 1]
     side = (*part, *whole, Party(name="any"))[0].role or "country"
@@ -6599,8 +6402,9 @@ def test_what_divides_each_party_of_a_part(
 
 
 def test_gdp_per_person_and_gdp_are_two_measures() -> None:
-    """dfo-apis serves GDP per capita under GDP's own shape but for a denominator it states as
-    unresolved, so that member alone tells the two apart."""
+    """dfo-apis serves GDP per capita under GDP's shape but for a denominator it states as
+    unresolved, so only that member tells the two apart.
+    """
     readings = _measured((_PER_PERSON_LABEL, _THREE, ()), (_GDP_LABEL, _KENYAN, ()))
 
     with pytest.raises(DraftError) as raised:
@@ -6699,9 +6503,7 @@ def test_the_drafts_of_recorded_questions(
     by: tuple[BreakdownWord, ...],
     outcome: set[str] | None,
 ) -> None:
-    """Drafts the planner sent for "US aid and UK aid as a share of Kenya's GDP, by donor", "aid per
-    person from the US and the UK to Kenya and Ethiopia" and "in which year was French aid to Kenya
-    lowest": each is admitted as sent, or is told to answer with each year's figure."""
+    """Each is admitted as sent, or is told to answer with each year's figure."""
     held = {
         "us": (_US, _KENYA),
         "uk": (_UK, _KENYA),
@@ -6789,7 +6591,6 @@ def test_each_way_a_refusal_names_to_say_whose_figure_divides_is_planned(
     key: tuple[str, str] | None,
     how: str,
 ) -> None:
-    """The receiving side comes first, and a draft that follows it is planned at once."""
     readings = _measured((_AID_LABEL, part, across), (_GDP_LABEL, (), ("country",)))
     share = _DIVIDED | {"how": how, "ask": [0]}
     with pytest.raises(DraftError) as raised:
@@ -6873,8 +6674,6 @@ def test_a_division_the_draft_says_the_pairs_of_is_planned(
 
 @pytest.mark.parametrize("how", ["share", "ratio"])
 def test_the_fix_of_an_open_donor_side_keeps_each_recipient(how: str) -> None:
-    """Aid to two countries, from every donor, over the GDP of those two: the total the refusal
-    offers keeps each recipient apart, whose own GDP divides it."""
     readings = _measured(
         (_AID_LABEL, (_KENYA, _ETHIOPIA), ("donor",)), (_GDP_LABEL, _PLACES[:2], ())
     )
@@ -6904,7 +6703,7 @@ def test_the_fix_of_an_open_donor_side_keeps_each_recipient(how: str) -> None:
 def test_a_share_of_one_total_offers_its_members_own_figure_only_where_it_holds_one(
     part: tuple[Party, ...], whole: tuple[Party, ...], options: list[list[str]]
 ) -> None:
-    """Each choice the card offers can be planned: a donor has no GDP among one recipient's."""
+    """A donor has no GDP among one recipient's."""
     readings = _measured((_HEALTH_LABEL, part, ()), (_AID_LABEL, whole, ()))
     share = _DIVIDED | {"how": "share", "ask": [0]} | ({"over": "donor"} if options else {})
 
@@ -7011,7 +6810,6 @@ def test_yearly_shares_are_not_added_over_years(after: dict[str, Any]) -> None:
 def test_yearly_rates_are_averaged_and_yearly_amounts_added(
     source: Callable[..., SelectedSource], unit: str
 ) -> None:
-    """A series published as a per cent, ranked, totalled, and put to one figure by the server."""
     base = _across_years()
     [spec] = base.readings
     held = source(unit_ref=unit, unit_label=unit)
@@ -7108,8 +6906,6 @@ def test_a_ranking_of_shares_kept_by_year_takes_their_mean(
 
 
 def test_a_country_filter_as_a_stored_plan_states_it_folds_into_its_read() -> None:
-    """A stored plan states the place-level filter lowering writes with its defaults
-    filled in, which still folds into the read it follows."""
     steps = (
         Step(id="gdp", op="read", spec="spec_00000000000000000000000000000000"),
         Step(id="top", op="top_n", of="gdp", by="country", n=3, ask=(0,)),
@@ -7130,7 +6926,6 @@ def test_a_country_filter_as_a_stored_plan_states_it_folds_into_its_read() -> No
 
 
 def test_a_share_of_the_whole_of_a_read_over_every_country_round_trips() -> None:
-    """The share reads the place-level filter after the read; the whole is the read's."""
     reading = Reading(
         spec_id="spec_00000000000000000000000000000000",
         text="ODA",
@@ -7197,8 +6992,7 @@ def test_a_join_of_reads_over_every_country_reads_their_country_filters() -> Non
 def test_a_total_a_join_reads_keeps_the_party_the_join_matches_on(
     answer: dict[str, Any], group_by: list[str]
 ) -> None:
-    """Kenya's own spending beside the total of every donor's ODA to Kenya: the join
-    matches Kenya on each side, so the total keeps it. A comparison matches the years."""
+    """The join matches Kenya on each side. A comparison matches the years."""
     readings = _oda_readings()
     [oda] = readings.readings.values()
     spending = Reading(
@@ -7292,8 +7086,7 @@ def test_a_share_of_a_read_that_did_not_lower_adds_no_problem_of_its_own() -> No
     assert [p.code for p in raised.value.problems] == ["unknown_spec"]
 
 
-# The source and unit dev Search names for World Development Indicators GDP, as a `/v2`
-# part names them.
+# As a `/v2` part names them.
 _WDI = {
     "about": "source:",
     "kind": "source",
@@ -7316,9 +7109,9 @@ type Searched = tuple[dict[str, Any], dict[str, dict[str, Any]]]
 
 
 def _gdp_every_place(*, places: int | None = 210) -> Searched:
-    """Dev Search's "GDP across 210 places in 2022", asked with no place, as a `/v2`
-    answer and the definition dfo-apis stores for its dataset: the place role left open,
-    the part counting `places` members on it, or none with `None`."""
+    """Dev Search's "GDP across 210 places in 2022": the place role is left open, and the part
+    counts `places` members on it, or none with `None`.
+    """
     part: dict[str, Any] = {
         "index": 0,
         "status": "definite",
@@ -7339,9 +7132,9 @@ def _gdp_every_place(*, places: int | None = 210) -> Searched:
 
 
 def _guatemala_latest() -> Searched:
-    """Dev Search's Guatemala GDP and total population, each in the latest year with
-    data, 2025, as a `/v2` answer and the definitions dfo-apis stores for its datasets,
-    each asking for the latest year."""
+    """Dev Search's Guatemala GDP and total population, each asking for the latest year with data,
+    2025.
+    """
     guatemala = {
         "about": "where:",
         "kind": "place",
@@ -7373,13 +7166,13 @@ def _guatemala_latest() -> Searched:
 
 
 def _searched(searched: Searched, question: str) -> Readings:
-    """The readings of `_searched_state`."""
     return Readings.from_state(_searched_state(searched, question))
 
 
 def _searched_state(searched: Searched, question: str) -> dict[str, Any]:
-    """The state a turn holds once the orchestrator stored `searched`, a `/v2` answer
-    with the definitions dfo-apis stores for its datasets."""
+    """As the orchestrator stores a `/v2` answer with the definitions dfo-apis stores for its
+    datasets.
+    """
     answer, definitions = searched
     digest = answer_digest(answer, skill_descriptions={}, definitions=definitions)
     state: dict[str, Any] = {ORCHESTRATOR_BRIEF_KEY: question}
@@ -7398,10 +7191,10 @@ def _admitted(
     across_years: bool = False,
     first_years: Mapping[str, int] | None = None,
 ) -> Plan:
-    """The plan `proposal` states for `asks`, or the one ask `question` makes, broken down by `by`,
-    its decisions settled off the requirements citing them, as `propose_plan` settles them.
-    `across_years` marks the first ask across years, and `first_years` gives reads the first
-    year their dataset holds."""
+    """Decisions are settled off the requirements citing them, as `propose_plan` settles them.
+    `across_years` marks the first ask across years, and `first_years` gives reads the first year
+    their dataset has.
+    """
     requirements = [
         TypeAdapter(EvidenceRequirement).validate_python(r) for r in proposal.evidence_requirements
     ]
@@ -7445,9 +7238,7 @@ def test_a_reading_is_open_by_sector_where_its_members_sum_over_the_purpose(
 
 
 def test_a_reading_of_every_place_ranks_its_countries() -> None:
-    """Search's "GDP across 210 places in 2022", asked with no place, names no party
-    and holds its place axis open: the read covers every country, through the
-    place-level filter, which the rank reads, so no region or World total ranks."""
+    """The rank reads through the place-level filter, so no region or World total ranks."""
     question = "Which countries had the largest GDP in 2022?"
     readings = _searched(_gdp_every_place(), question)
     [(spec, reading)] = readings.readings.items()
@@ -7476,8 +7267,7 @@ def test_a_reading_of_every_place_ranks_its_countries() -> None:
 def test_an_ask_by_country_is_answered_by_the_side_its_reading_holds_open(
     side: str, ranked: bool
 ) -> None:
-    """A reading holding every debtor or recipient open lowers across that party, and one
-    over every place across `country`, through the place-level filter: each lists countries."""
+    """A reading over every place lowers across `country`, through the place-level filter."""
     readings = Readings(
         question="q",
         readings={_GDP_SPEC: _one_reading(window=(2022, 2022), parties=(), across=(side,))},
@@ -7494,7 +7284,7 @@ def test_an_ask_by_country_is_answered_by_the_side_its_reading_holds_open(
 
 
 def test_aid_per_person_answers_an_ask_by_country() -> None:
-    """A quotient's result is keyed by its numerator's side alone, here the recipients."""
+    """A quotient's result is keyed by its numerator's side alone."""
     readings = _place_readings(oda_across=("recipient",))
     aid = dataclasses.replace(readings.readings[_ODA["spec"]], parties=())
     readings = dataclasses.replace(readings, readings={**readings.readings, _ODA["spec"]: aid})
@@ -7517,12 +7307,9 @@ def test_aid_per_person_answers_an_ask_by_country() -> None:
 def test_a_plan_over_every_place_converts_only_as_lowering_writes_it(
     across: list[str], filtered: bool, refused: str | None
 ) -> None:
-    """A plan reading every country of a reading over every place converts to the
-    draft that lowers to it. One that ranks the read past its place-level filter
-    ranks every place, regions and World among them, so it lowers to another plan,
-    and so does a read whose `across` holds no place word. A read stating neither
-    entities nor `across` is no requirement (`DatasetRequirement`), so no plan was
-    stored with one."""
+    """A plan that ranks the read past its place-level filter ranks regions and World too, so it
+    lowers to another plan.
+    """
     question = "Which countries had the largest GDP in 2022?"
     readings = _searched(_gdp_every_place(), question)
     [spec] = readings.readings
@@ -7545,10 +7332,9 @@ def test_a_plan_over_every_place_converts_only_as_lowering_writes_it(
 
 
 def test_a_reading_whose_open_place_axis_holds_one_place_reads_no_countries() -> None:
-    """A place axis Search left open holding one place, such as the worldwide total
-    `Earth`, is that place alone: the read covers no countries and keeps no place level.
-    The dev answer is "GDP across 210 places in 2022" with its open place axis cut to
-    one member; no recorded dev answer leaves one place open."""
+    """The worldwide total `Earth` is such a place. No recorded dev answer leaves one place open, so
+    the open axis of "GDP across 210 places in 2022" is cut to one member.
+    """
     readings = _searched(_gdp_every_place(places=1), "What was GDP in 2022?")
     [spec] = readings.readings
     draft = Draft(steps=(Step(id="gdp", op="read", spec=spec, ask=(0,)),))
@@ -7560,8 +7346,7 @@ def test_a_reading_whose_open_place_axis_holds_one_place_reads_no_countries() ->
 
 
 def test_a_reading_whose_open_place_axis_is_uncounted_is_refused_by_name() -> None:
-    """A place axis Search left open and counts no members on reads every country, and
-    the compiler refuses it by name: the source cannot show it holds every country."""
+    """The source cannot show it has every country."""
     question = "What was GDP in 2022?"
     readings = _searched(_gdp_every_place(places=None), question)
     [(spec, reading)] = readings.readings.items()
@@ -7602,9 +7387,7 @@ def test_the_brief_names_a_latest_reading_by_its_latest_year() -> None:
 def test_a_latest_reading_is_read_in_its_latest_year_unless_the_draft_names_one(
     years: dict[str, str], moves: bool
 ) -> None:
-    """Search's Guatemala GDP and population, each the "latest year with data", state
-    no headline: the year each mint writes is their window, so GDP per person lowers on it. It
-    follows the newest year where the draft names no year."""
+    """The readings state no headline, so the year each mint writes is their window."""
     question = "What is Guatemala's latest GDP per person?"
     readings = _searched(_guatemala_latest(), question)
     gdp, population = readings.readings
@@ -7645,9 +7428,7 @@ _UNREAD = None
 async def test_a_follow_up_keeps_the_latest_year_unless_the_user_named_it(
     turns: list[tuple[int, ...] | None], latest: bool
 ) -> None:
-    """A draft that writes the latest year as 2025, on its read and its ranking, reads the
-    dataset that follows the latest year, unless the words of a turn of the conversation name
-    2025. The figure shown is of 2025 either way."""
+    """The draft writes the latest year as 2025. The figure shown is of 2025 either way."""
     state = _searched_state(_guatemala_latest(), "Top three by GDP in 2025")
     years = {"from_": "2025", "to": "2025"}
     draft = Draft(
@@ -7735,10 +7516,10 @@ def test_years_that_end_at_the_newest_follow_it_unless_the_user_named_them(
     step: dict[str, Any],
     expected: dict[str, Any] | None,
 ) -> None:
-    """Over data that runs on, 2015 to 2025 today, beside a reading fixed at 2023 to 2025. A
-    first year stays unless the draft of `before`, which this one changes, counted it.
-    `expected` is what the read states of its years besides a first year kept, `None` where
-    the draft stays as it is."""
+    """A first year stays unless the draft of `before`, which this one changes, counted it.
+    `expected` is what the read states of its years besides a first year kept, `None` where the
+    draft stays as it is.
+    """
     spec, fixed = "spec_" + "1" * 32, "spec_" + "2" * 32
     readings = Readings(
         question="q",
@@ -7790,9 +7571,9 @@ def test_a_share_of_one_latest_read_counts_no_years() -> None:
 
 @pytest.mark.parametrize("named_on", ["a-paired-read", "a-step-over-it", "held-back-years"])
 def test_a_latest_reading_stays_in_the_year_the_question_fixes(named_on: str) -> None:
-    """GDP in the latest year, 2025, keeps that year by name beside population asked for in
-    2025, under a step that names 2025, and where it was asked for with held-back years, which
-    data that moves leaves out."""
+    """Data that moves leaves out held-back years, so a reading asked for with them keeps its year
+    by name.
+    """
     answer, definitions = _guatemala_latest()
     if named_on == "a-paired-read":
         year = {"kind": "range", "from": 2025, "to": 2025}
@@ -7830,8 +7611,9 @@ def test_a_latest_reading_stays_in_the_year_the_question_fixes(named_on: str) ->
 def test_a_reading_with_no_settled_years_is_read_on_stated_years(
     years: dict[str, str], outcome: str | tuple[int, int]
 ) -> None:
-    """A reading Search settled no years for is listed, so it is no `unknown_spec`: the
-    read states its years, which `latest` cannot be with no year known."""
+    """The reading is listed, so it is no `unknown_spec`. `latest` cannot be stated with no year
+    known.
+    """
     spec = "spec_11111111111111111111111111111111"
     readings = Readings(
         question="q",
@@ -7848,7 +7630,6 @@ def test_a_reading_with_no_settled_years_is_read_on_stated_years(
 
 
 def _structured(value: Any) -> list[str]:
-    """Every string `value` holds as a value or a map key."""
     if isinstance(value, str):
         return [value]
     if isinstance(value, dict):
@@ -7862,11 +7643,9 @@ def _structured(value: Any) -> list[str]:
 async def test_every_legacy_plan_on_a_card_converts_through_its_recorded_imports(
     legacy: dict[str, Any],
 ) -> None:
-    """A plan the old planner left on a card converts as its conversation loads
-    (`harness.turn.conversation.store.convert.converted`), dfo-apis answering each import
-    as its recorded answer does: every pin stating a version 1 identity names the `/v2`
-    dataset the import names, its identity the imported definition, and an id the plan
-    names only in free text stays as written."""
+    """The plan converts as its conversation loads, and dfo-apis' recorded answers give each import.
+    An id the plan names only in free text stays as written.
+    """
     plan = legacy["plan"]
     identities = version_1_identities([plan])
     recorded = recorded_imports()
@@ -7903,15 +7682,11 @@ async def test_every_legacy_plan_on_a_card_converts_through_its_recorded_imports
         assert any(spec_id in text and text != spec_id for text in structured), spec_id
 
 
-# The readings and pin sources of an entry over many earlier turns, resolved
-# through one index of the earlier turns' ledger.
-
 _FIXTURES = Path(__file__).resolve().parents[3] / "fixtures"
 _BLOCK = json.loads((_FIXTURES / "agents" / "dac2a_inclusive_spec_block.json").read_text())
 _OTHER_BLOCK = json.loads(
     (_FIXTURES / "agents" / "crs_inclusive_bound_purpose_spec_block.json").read_text()
 )
-# The stored planner states holding a search reading.
 _STORED_STATES = [
     path
     for path in sorted((_FIXTURES / "old_planner_state").glob("*.json"))
@@ -7924,17 +7699,14 @@ def _spec(number: int) -> str:
 
 
 def _history(turns: int) -> tuple[ConversationState, dict[str, Any]]:
-    """A conversation of `turns` earlier turns, one reading each, and the session
-    state of the turn after them, whose own search reads two more. Every tenth
-    turn from the fourth asks for the latest year, so contributes no block; every
-    tenth from the sixth reads again, with another block and asking for other
-    parties, the spec_id the fifth turn before it read; every tenth from the
-    eighth offers two candidates; every tenth from the tenth reads a source only
-    as a nearest match, which settles nothing. Three turns after them read nothing
-    and link a series to a part (`unit_defaults`): two with different blocks, the
-    newer of which an earlier turn's block of the series is, and the newest with no
-    block; the middle one also links the first turn's series with a block of its
-    own."""
+    """Every tenth turn from the fourth asks for the latest year, so contributes no block. From the
+    sixth, one reads again the `spec_id` the fifth turn before it read, with another block. From
+    the eighth, one offers two candidates. From the tenth, one reads a source only as a nearest
+    match, which settles nothing.
+
+    Three turns after them read nothing and link a series to a part (`unit_defaults`), two with
+    different blocks and the newest with none.
+    """
     conversation = ConversationState(conversation_id="conversation")
     for turn in range(turns):
         spec_id = _spec(turn - 5 if turn % 10 == 5 else turn)
@@ -7975,7 +7747,7 @@ def _history(turns: int) -> tuple[ConversationState, dict[str, Any]]:
                 "price_decisions": {},
             }
         )
-    # This turn searches one spec_id an earlier turn read and one of its own.
+    # This turn searches one `spec_id` an earlier turn read and one of its own.
     searched = [_spec(1), _spec(50_000)]
     state = {
         ORCHESTRATOR_BRIEF_KEY: "question",
@@ -7994,8 +7766,7 @@ def _history(turns: int) -> tuple[ConversationState, dict[str, Any]]:
 
 
 def _earlier_turn(stored: Path) -> tuple[ConversationState, dict[str, Any]]:
-    """The session state `stored` holds, its turn's searches moved to an earlier
-    turn of the conversation, which stored their blocks."""
+    """Its turn's searches are moved to an earlier turn, which stored their blocks."""
     state = json.loads(stored.read_text())["state"]
     conversation = ConversationState(conversation_id="conversation")
     conversation.turns.append(
@@ -8021,16 +7792,14 @@ def _stored_as_is(stored: Path) -> tuple[ConversationState, dict[str, Any]]:
     ]
 
 
-# The series the last turns of `_history` link to a part and no reading names.
 _LINKED = 60_000
 
 
 def _earlier_block_alone(conversation: ConversationState, spec_id: str) -> Any:
-    """The block an earlier turn stored for `spec_id`, found by a scan of the turns
-    alone: the block the turn of the newest reading naming it stored, none when that
-    reading asks for the latest year; for a spec_id no reading holds as its own and
-    no reading kept a block of, the newest dict block of a turn linking it as a
-    series (`unit_defaults`)."""
+    """Found by a scan of the turns alone. The newest reading naming the `spec_id` decides, and
+    gives none when it asks for the latest year. For a `spec_id` no reading names, it is the
+    newest dict block of a turn linking it as a series.
+    """
     readings = [
         (record, SearchReading.model_validate(reading))
         for record in conversation.turns
@@ -8056,13 +7825,9 @@ def _earlier_block_alone(conversation: ConversationState, spec_id: str) -> Any:
 def _per_lookup(
     conversation: ConversationState, state: dict[str, Any]
 ) -> tuple[dict[str, Reading], dict[str, PinSource]]:
-    """The readings and pin sources of `state` as each was resolved one spec_id at a
-    time, each reading with the definition on record for its dataset
-    (`definitions_on_record`): the newest settling reading of a spec_id found by a scan
-    from the newest,
-    an earlier turn's block by a scan of the turns from the newest, the block the
-    turn of the newest reading naming the spec_id stored unless that reading asks
-    for the latest year."""
+    """Each resolved one `spec_id` at a time by a scan from the newest turn, the slow way the index
+    has to agree with.
+    """
     raws = conversation_readings(state)
     parsed = [SearchReading.model_validate(raw) for raw in raws]
     prior = parsed[: len(ORCHESTRATOR_PRIOR_LEDGER_SLOT.read(state).get("readings", ()))]
@@ -8120,9 +7885,6 @@ _STATES = [
 def test_readings_and_pin_sources_resolve_as_each_spec_id_did_alone(
     build: Callable[[], tuple[ConversationState, dict[str, Any]]],
 ) -> None:
-    """Resolved through one index of the earlier turns, the readings and pin
-    sources are those a resolution of each spec_id on its own gives, over the
-    stored states and over 300 earlier readings."""
     conversation, state = build()
     expected_readings, expected_sources = _per_lookup(conversation, state)
     assert expected_readings
@@ -8135,8 +7897,6 @@ def test_readings_and_pin_sources_resolve_as_each_spec_id_did_alone(
 
     assert readings.readings == expected_readings
     assert sources == expected_sources
-    # Every block an earlier turn holds, a series only linked included, and one
-    # no turn holds.
     asked = {_spec(70_000)} | {
         spec_id
         for record in conversation.turns
@@ -8157,8 +7917,6 @@ def test_readings_and_pin_sources_resolve_as_each_spec_id_did_alone(
 
 
 async def _prepared(state: dict[str, Any]) -> object:
-    """The served planner's run over `state` up to its first model call: its pin
-    sources, its brief and the run it drives, which here drives nothing."""
     return await minimal_agent.run_minimal_planner(
         state,
         client=cast(Any, None),
@@ -8191,10 +7949,9 @@ async def test_an_entry_over_many_turns_reads_their_ledger_once(
     read: Callable[[dict[str, Any]], Awaitable[object]],
     indexed: int,
 ) -> None:
-    """The served planner's preparation, its brief, pin sources and lowering's
-    readings together, validates each stored reading once and indexes the earlier
-    turns once, whatever the number of earlier readings it resolves; so do
-    `Readings.from_state` alone and the pin sources alone, which index nothing."""
+    """Each stored reading is validated once and the earlier turns indexed once, whatever the number
+    of readings resolved.
+    """
     conversation, state = _history(60)
     stored = len(conversation_readings(state))
     validate = SearchReading.model_validate.__func__  # type: ignore[attr-defined]
@@ -8221,8 +7978,7 @@ async def test_an_entry_over_many_turns_reads_their_ledger_once(
     finally:
         current_earlier_blocks.reset(token)
 
-    # The session's readings, and, where the index is built, the earlier turns'
-    # as it reads them.
+    # The session's readings and, where the index is built, the earlier turns'.
     assert counts == {
         "validated": stored
         + indexed * sum(len(record.get("readings") or ()) for record in conversation.turns),

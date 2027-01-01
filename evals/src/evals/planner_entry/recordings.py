@@ -21,19 +21,15 @@ RECORDING_SCHEMA = 2
 
 
 def cases_of(root: Path) -> Path:
-    """The case folders of a set rooted at `root`: the committed set's (`EVAL_DIR`) or
-    a dated one `refresh.py` writes."""
     return root / "cases"
 
 
-# One folder per first-turn task, `<kind>/<task id>/`, holding `task.json`,
-# `recording.json`, the `answers/` the recording names and, where it has references,
-# `reference.json`; under it `amendments/<amendment id>/` holds each amendment of the
-# task, its `amendment.json` and any `reference.json`.
+# One folder per first-turn task, `<kind>/<task id>/`, with its amendments under
+# `amendments/<amendment id>/`.
 CASES_DIR = cases_of(EVAL_DIR)
 
 
-# Every requirement kind a plan states, in the order reports list them.
+# In the order reports list them.
 KINDS = (
     "dataset",
     "aggregate",
@@ -46,9 +42,6 @@ KINDS = (
     "join",
     "filter",
 )
-
-
-# --- Tasks ---------------------------------------------------------------------------
 
 
 class _Strict(BaseModel):
@@ -123,19 +116,15 @@ class Amendment(_Strict):
 
     @property
     def asks_new(self) -> bool:
-        """Whether the task asks a new question, which a run hands back."""
         return self.new_question_in is not None
 
     @property
     def accepted(self) -> frozenset[str]:
-        """The values of `new_question_in` a run may name, empty on a task that
-        amends the plan."""
+        """Empty on a task that amends the plan."""
         stated = self.new_question_in
         return frozenset([stated] if isinstance(stated, str) else stated or ())
 
     def handed_back(self, source: str) -> str | None:
-        """The words a turn hands back when the planner names `source`: the text of
-        the message it names, `None` for `none`."""
         return {"amendment": self.text, "answer": self.answer}.get(source)
 
     @model_validator(mode="after")
@@ -202,17 +191,15 @@ class Task(_Strict):
 
     @property
     def recording_id(self) -> str:
-        """The task whose recording a run replays: the base task of an amendment
-        task, which shares its searches and skills, or the one `recorded_as` names,
-        else this one."""
+        """An amendment task shares its base task's searches and skills, so it replays that
+        recording.
+        """
         if self.amendment is not None:
             return self.amendment.base
         return self.recorded_as or self.id
 
     @property
     def across_years_numbers(self) -> tuple[int, ...]:
-        """The numbers of the asks marked `across_years`, as `Plan.asks_across_years`
-        holds them."""
         return tuple(
             number
             for number, ask in enumerate(self.asks)
@@ -221,13 +208,10 @@ class Task(_Strict):
 
     @property
     def asks_across_years(self) -> bool:
-        """Whether any ask is marked `across_years`."""
         return bool(self.across_years_numbers)
 
     def selects_kinds(self, kinds: Collection[str]) -> bool:
-        """Whether a plan using `kinds` selects this task's kinds: every `required_kinds`
-        kind, at least one `required_one_of` kind when the task lists any, and nothing
-        outside `acceptable_kinds`."""
+        """Every required kind, at least one of `required_one_of` if any, and none not acceptable."""
         used = set(kinds)
         return (
             bool(used)
@@ -237,7 +221,6 @@ class Task(_Strict):
 
 
 def load_tasks(cases: Path = CASES_DIR) -> list[Task]:
-    """Every task in `cases`, by kind in `KINDS` order and then by id."""
     tasks = [
         Task.model_validate_json(path.read_text(encoding="utf-8"))
         for path in sorted(cases.glob("*/*/task.json"))
@@ -249,9 +232,7 @@ def load_tasks(cases: Path = CASES_DIR) -> list[Task]:
 def load_amendment_tasks(
     cases: Path = CASES_DIR, tasks: Sequence[Task] | None = None
 ) -> list[Task]:
-    """Every amendment task in `cases`, by id. A file holds `id` and the
-    `amendment`; the rest of the task is its base task's (`Amendment.base`), whose
-    searches, brief and asks the turn ran before the user amended the card."""
+    """A file has only `id` and `amendment`. The rest of the task is its base task's."""
     by_id = {task.id: task for task in (tasks if tasks is not None else load_tasks())}
     loaded = []
     paths = cases.glob("*/*/amendments/*/amendment.json")
@@ -266,10 +247,10 @@ def load_amendment_tasks(
 
 
 def plan_change_task(task: Task) -> Task:
-    """The first-turn task a plan-change amendment's re-draft is proposed in: the base
-    task's searches and brief under the amendment's id, without the asks the change
-    removes, its reference payload the re-draft and no alternatives, replaying the
-    base task's recording (`recorded_as`)."""
+    """The first-turn task that a plan-change amendment's re-draft is proposed in.
+
+    It leaves out the asks the change removes, and replays the base task's recording.
+    """
     amendment = task.amendment
     assert amendment is not None and amendment.reference_payload is not None
     return task.model_copy(
@@ -284,8 +265,7 @@ def plan_change_task(task: Task) -> Task:
 
 
 def plan_changes_on(task: Task) -> list[Task]:
-    """The re-draft tasks (`plan_change_task`) of each plan-change amendment of `task`,
-    whose recording holds the calls their proposals and translations make."""
+    """The recording of `task` has the calls these tasks' proposals and translations make."""
     return [
         plan_change_task(amendment)
         for amendment in load_amendment_tasks()
@@ -296,22 +276,13 @@ def plan_changes_on(task: Task) -> list[Task]:
 
 
 def load_every_task() -> list[Task]:
-    """Every first-turn task (`load_tasks`), then every amendment task."""
     first_turns = load_tasks()
     return [*first_turns, *load_amendment_tasks(tasks=first_turns)]
 
 
-# --- Recordings ----------------------------------------------------------------------
-
-
 @functools.cache
 def _case_paths() -> Mapping[str, Path]:
-    """Each task's and amendment's folder under `CASES_DIR`, by id, read from the
-    folder names alone.
-
-    Raises:
-        ValueError: Two folders carry one id.
-    """
+    """Raises `ValueError` when two folders have one id."""
     found: dict[str, Path] = {}
     for marker in (
         *sorted(CASES_DIR.glob("*/*/task.json")),
@@ -324,12 +295,7 @@ def _case_paths() -> Mapping[str, Path]:
 
 
 def case_dir(task_id: str, cases: Path = CASES_DIR) -> Path:
-    """The folder of task or amendment `task_id` under `cases`, at the path its
-    committed folder holds under `CASES_DIR`.
-
-    Raises:
-        KeyError: No committed folder is named `task_id`.
-    """
+    """Raises `KeyError` when no committed folder is named `task_id`."""
     return cases / _case_paths()[task_id]
 
 
@@ -347,15 +313,11 @@ def _write_json(path: Path, value: Any) -> None:
 
 
 def answer_id(call: str, answer: Mapping[str, Any]) -> str:
-    """The content address of one recorded tool answer, its file name in a case's
-    `answers/`, so the same call answered the same way is stored under one name
-    whichever tasks recorded it."""
+    """A content address, so the same call answered the same way is stored under one name."""
     return hashlib.sha256(_canonical({"call": call, "answer": answer}).encode()).hexdigest()[:16]
 
 
 def _read_answers(task_id: str, names: Sequence[str], case: Path) -> dict[str, Any]:
-    """The answers `names` address in the `answers/` of the case folder `case`, by the
-    call each answers."""
     answers: dict[str, Any] = {}
     for name in names:
         path = case / "answers" / f"{name}.json"
@@ -369,8 +331,6 @@ def _read_answers(task_id: str, names: Sequence[str], case: Path) -> dict[str, A
 
 
 def _store_answers(answers: Mapping[str, Any], case: Path) -> list[str]:
-    """Write each of `answers`, by the call it answers, to the `answers/` of the case
-    folder `case` under its `answer_id`; the names, sorted."""
     store = case / "answers"
     store.mkdir(parents=True, exist_ok=True)
     names = []
@@ -382,18 +342,12 @@ def _store_answers(answers: Mapping[str, Any], case: Path) -> list[str]:
 
 
 def _named_answers(body: Mapping[str, Any]) -> list[str]:
-    """Every stored answer a recording file names: its tool answers, then its
-    translation's."""
     return [*body["answers"], *(body.get("translation") or {}).get("answers", [])]
 
 
 def load_recording(task_id: str, cases: Path = CASES_DIR) -> dict[str, Any]:
-    """The recording of `task_id`, its tool answers read back in under `tools`, and its
-    translation's under `translation["calls"]`. A translation that read no node holds no
-    `nodes`, so a replay asking for one misses it.
-
-    Refuses a recording written under another schema, one naming an answer its case's
-    `answers/` lacks, and an answer whose content does not match its address.
+    """Refuses a recording of another schema, one naming an answer its `answers/` lacks, and an
+    answer whose content does not match its address.
     """
     case = case_dir(task_id, cases)
     recording = json.loads((case / "recording.json").read_text(encoding="utf-8"))
@@ -410,14 +364,9 @@ def load_recording(task_id: str, cases: Path = CASES_DIR) -> dict[str, Any]:
 
 
 def save_recording(task_id: str, recording: Mapping[str, Any], cases: Path = CASES_DIR) -> None:
-    """Write `recording` into the task's case folder under `cases`: each tool answer,
-    and each answer its translation read, to its `answers/` under its `answer_id`, and
-    `recording.json` naming the answers it holds. A rerun that records the same
-    answers writes the same files."""
     case = case_dir(task_id, cases)
     body = {key: value for key, value in recording.items() if key != "tools"}
     if (translation := recording.get("translation")) is not None:
-        # A translation that read no node omits `nodes`.
         nodes = translation.get("nodes") or {}
         body["translation"] = {
             "answers": _store_answers(translation["calls"], case),
@@ -429,10 +378,9 @@ def save_recording(task_id: str, recording: Mapping[str, Any], cases: Path = CAS
 
 
 def stray_recordings(task_ids: Collection[str], cases: Path = CASES_DIR) -> list[Path]:
-    """Recording files under `cases` of no task in `task_ids`, then the answers in each
-    case's `answers/` its own recording does not name, or all of them where the
-    recording is of no task in `task_ids`: what a removed task or a re-record leaves
-    behind."""
+    """What a removed task or a re-record leaves behind: recordings of no task in `task_ids`, and
+    answers that no recording of a task there names.
+    """
     recordings = sorted(cases.glob("*/*/recording.json"))
     named = {
         path.parent: set(_named_answers(json.loads(path.read_text(encoding="utf-8"))))

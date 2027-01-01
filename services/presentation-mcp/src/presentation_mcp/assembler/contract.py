@@ -1,12 +1,6 @@
-"""The platform contract: what this service needs from the assembler.
-
-Interface and boundary types only, no implementation. Intents, patches, and
-the describe replies are opaque mappings, forwarded without being read, with
-two exceptions. `get_frame_view` reads `frame_ref`'s `spec_id` and
-`content_version` to build the platform request, and `server.py` lifts
-`resolved_payload` out of a `get_component` reply into the tool result's
-`_meta`. Refusals are return values, not exceptions; exceptions mean
-malfunction and are `server.py`'s concern.
+"""What this service needs from the platform. Intents, patches and describe replies are opaque,
+except for a `frame_ref`'s pair and a reply's `resolved_payload`. A refusal is a return value,
+and an exception means a malfunction.
 """
 
 from __future__ import annotations
@@ -18,13 +12,10 @@ from typing import Any, Literal, Protocol
 
 from common.mcp.refusal import RetryMode
 
-# The key under which a describe_frame view or a create's reply names the
-# version its frame_ref asked for and the one built in its place, when the
-# platform no longer holds the one asked for and the call set
-# `rebuild_lost_frames`.
+# The key under which a reply names the version its `frame_ref` asked for and the one built in its
+# place.
 FRAME_NOTE_KEY = "frame_note"
 
-# The members of a platform write or read reply that `period_members` reads.
 PERIOD_KEYS: tuple[str, ...] = (
     "period_mode",
     "period_start",
@@ -41,14 +32,10 @@ _PERIOD_GRAINS: frozenset[str] = frozenset({"year", "month", "day"})
 
 
 def period_members(body: Mapping[str, Any]) -> dict[str, Any]:
-    """The period members a platform write or read reply states, each kept only when it is
-    one this service knows: `period_mode` when it is `fixed` or `rolling`, `period_start` and
-    `period_end` when both are strings, `latest_periods` when it is a positive int, and
-    `period_grain` when it is `year`, `month` or `day`. A member the reply leaves out, sets to
-    null or states otherwise, a list or an object included, is left out."""
+    """The period members `body` states. One in a form this service does not know is left out."""
     members: dict[str, Any] = {}
     mode, grain = body.get("period_mode"), body.get("period_grain")
-    # A list or a dict cannot be tested against a set, so each value is a string first.
+    # A list or a dict cannot be tested against a set.
     if isinstance(mode, str) and mode in _PERIOD_MODES:
         members["period_mode"] = mode
     start, end = body.get("period_start"), body.get("period_end")
@@ -63,7 +50,6 @@ def period_members(body: Mapping[str, Any]) -> dict[str, Any]:
     return members
 
 
-# The four limits `ChartLimits` reads from the release document's `limits` table.
 _LIMIT_NAMES = (
     "MAX_LINE_CHART_SERIES",
     "MAX_SERIES_PER_COMPONENT",
@@ -74,12 +60,7 @@ _LIMIT_NAMES = (
 
 @dataclass(frozen=True, kw_only=True)
 class ChartLimits:
-    """dfo-apis' four chart limits, which every chart the harness counts is
-    held within (`harness.cards.charts.binding.over_limits`): the series a `line_chart`
-    draws (`MAX_LINE_CHART_SERIES`), the series one component draws
-    (`MAX_SERIES_PER_COMPONENT`), the rows a `table` draws, series times
-    periods (`MAX_TABLE_ROWS`), and the periods one series draws
-    (`MAX_POINTS_PER_SERIES`)."""
+    """dfo-apis' four chart limits. A table's rows are series times periods."""
 
     line_chart_series: int
     series_per_component: int
@@ -88,11 +69,9 @@ class ChartLimits:
 
     @classmethod
     def from_mapping(cls, limits: Mapping[str, Any]) -> ChartLimits:
-        """The table a release document's `limits` states, keyed by limit name.
-
-        Names other than the four are ignored. Raises `ValueError` naming the
-        limit when one of the four is missing or is not a positive int (a bool
-        is not one)."""
+        """Raises `ValueError` naming a limit that is missing or is not a positive int. A bool is
+        not one.
+        """
         caps: list[int] = []
         for name in _LIMIT_NAMES:
             cap = limits.get(name)
@@ -111,10 +90,6 @@ class ChartLimits:
 
 @dataclass(frozen=True, kw_only=True)
 class AdmittedRelease:
-    """What this service keeps of the release it admitted at startup: its
-    `catalog_version`, which each write reply is checked against, and its chart
-    `limits`."""
-
     catalog_version: str
     limits: ChartLimits
 
@@ -128,85 +103,59 @@ class Caller(StrEnum):
 
 @dataclass(frozen=True, kw_only=True)
 class Refusal:
-    """A structured refusal, built by the assembler.
-
-    `error` stays an open string: the assembler owns the code vocabulary,
-    and an enum here would turn every new refusal into a contract change.
+    """A structured refusal. `error` is an open string, since an enum would make every new refusal
+    of the platform a contract change.
     """
 
     error: str
     retry: RetryMode
     detail: str
-    # How a corrected call can succeed, e.g. the legal values for a refused
-    # binding. Absent when there is nothing to correct.
+    # How a corrected call can succeed, such as the legal values.
     fix: str | Mapping[str, Any] | None = None
-    # A JSON Pointer naming the offending field. For a binding refusal this
-    # points into the platform's internal normalized shape, not the intent
-    # as submitted; it is passed through as received either way.
+    # A JSON Pointer to the offending field. For a binding refusal it points into the platform's
+    # normalised shape, not the intent as submitted.
     pointer: str | None = None
-    # The query parameter or header a `/v2` problem names in place of a pointer, such as
-    # `dimension`.
+    # The query parameter or header a `/v2` problem names in place of a pointer.
     parameter: str | None = None
-    # Seconds to wait before repeating the call unchanged, on a
-    # `retry_after_delay` refusal that names a wait.
     retry_after_s: float | None = None
 
 
 @dataclass(frozen=True, kw_only=True)
 class WriteReply:
-    """The reply to a successful create or revise.
-
-    Every field but `resolved_payload` and `description` is model vocabulary.
+    """The reply to a create or revise. Every field but `resolved_payload` and `description` is for
+    the model.
     """
 
     component_id: str
     revision: int
-    # What the component now shows. The shape is per component type.
     fact_summary: Mapping[str, Any]
-    # Edits only: each edited field, as {"field": ..., "prior": ..., "new":
-    # ...} (or just {"field": ...} when the value isn't disclosed). Empty on
-    # a create.
+    # Each edited field as `{"field", "prior", "new"}`, or `{"field"}` when the value is not
+    # disclosed.
     changed: tuple[Mapping[str, Any], ...] = ()
-    # The platform's resolved revision, the stamped envelope
-    # `{schema_version, catalog_version, component_id, revision, provenance, component}`,
-    # verbatim. Not model vocabulary. `server.py` moves it into the tool
-    # result's `_meta`. `None` when the platform's reply carried none.
+    # The platform's stamped revision, as it came, for the tool result's `_meta`.
     resolved_payload: Mapping[str, Any] | None = None
-    # Creates only: the component's write token (`cmw_...`), which the
-    # platform returns once and requires on every revise. Model vocabulary on
-    # a create result alone. `server.py` keeps it out of `_meta` and out of
-    # the Prefab shell. `None` on a revise.
+    # Creates only. The platform returns it once and requires it on every revise. It is kept out of
+    # the Prefab shell.
     write_token: str | None = None
     warnings: list[dict[str, Any]] | None = None
     caller_text: Mapping[str, Any] | None = None
     tokenless: bool | None = None
     native_component: Mapping[str, Any] | None = None
-    # Creates only: the sentence naming the version the intent's frame_ref
-    # asked for and the one built in its place, when the platform no longer
-    # held the one asked for. Model vocabulary, under
-    # `FRAME_NOTE_KEY`. `None` otherwise.
+    # Creates only: names the version asked for and the one built in its place.
     frame_note: str | None = None
-    # Whether the span of periods the revision draws stays put (`fixed`) or
-    # moves with newer data (`rolling`), the window it draws, that window's
-    # grain, and for a window of the latest N periods that count, as the
-    # platform states them (`period_members`). `server.py` moves them into
-    # the tool result's `_meta` under `PERIOD_META_KEY`, out of the model
-    # vocabulary. Each is `None` when the platform's reply carried no value
-    # this service knows.
+    # The span of periods the revision draws, which moves with newer data when `rolling`. It goes
+    # into `_meta`, not to the model.
     period_mode: PeriodMode | None = None
     period_start: str | None = None
     period_end: str | None = None
     latest_periods: int | None = None
     period_grain: PeriodGrain | None = None
-    # What the card shows and how its figures were made, as the platform composed it for
-    # this revision, verbatim. Not model vocabulary: it rides in the reply's `_meta`
-    # payload and no text states it. `None` when the platform gave none.
+    # What the card shows and how its figures were made, in the platform's words. It goes into
+    # `_meta`, and no text states it.
     description: Mapping[str, Any] | None = None
 
 
 class Assembler(Protocol):
-    """The five calls this service makes on the platform."""
-
     async def create_component(
         self,
         *,
@@ -215,15 +164,11 @@ class Assembler(Protocol):
         rebuild_lost_frames: bool = False,
         content_keyed: bool = False,
     ) -> WriteReply | Refusal:
-        """Resolve a complete intent against its frame and mint revision 1.
+        """Mint revision 1 from a complete intent.
 
-        With `content_keyed`, `frame_ref` must be a whole `{spec_id, content_version}`
-        pair, else the create refuses `frame_ref_incomplete`, so an identical create
-        returns the component the first one stored.
-
-        With `rebuild_lost_frames`, a version whose files the platform no longer holds is
-        built again, and the reply names both pairs under `FRAME_NOTE_KEY` when they
-        differ.
+        With `content_keyed`, `frame_ref` must be a whole pair, so that an identical create returns
+        the component the first one stored. With `rebuild_lost_frames`, a version the platform no
+        longer has is built again.
         """
         ...
 
@@ -235,10 +180,9 @@ class Assembler(Protocol):
         write_token: str,
         caller: Caller,
     ) -> WriteReply | Refusal:
-        """Merge a patch into the stored intent, re-resolve, mint the next revision.
-
-        `write_token` is the token an older component was created with. A `/v2` component
-        has none: the platform reads the call's visitor credential.
+        """Merge a patch into the stored intent and mint the next revision. `write_token` is an
+        older component's. A `/v2` component has none, since the platform reads the visitor
+        credential.
         """
         ...
 
@@ -250,16 +194,8 @@ class Assembler(Protocol):
         query: str | None = None,
         rebuild_lost_frames: bool = False,
     ) -> Mapping[str, Any] | Refusal:
-        """What the frame holds: dimensions, values, coverage.
-
-        Reads `frame_ref["spec_id"]` and `frame_ref["content_version"]` to
-        address the platform request. A `spec_` id with no content_version
-        reads its newest version, which the view names. With
-        `rebuild_lost_frames`, a pair the platform no longer holds is built
-        again as `create_component` builds it, and the view names both
-        pairs under `FRAME_NOTE_KEY` when they differ.
-        `dimension` narrows the view to one dimension's values. `query`
-        filters those values.
+        """What the frame has: dimensions, values and coverage. A `spec_` id with no
+        `content_version` reads its newest version, which the view names.
         """
         ...
 
@@ -268,21 +204,10 @@ class Assembler(Protocol):
         *,
         component_id: str,
         revision: int | None = None,
-    ) -> Mapping[str, Any] | Refusal:
-        """A stored intent and its facts, current or at an older revision.
-
-        The platform's body also carries that revision's `resolved_payload`
-        envelope, which `server.py` moves into the tool result's `_meta`.
-        """
-        ...
+    ) -> Mapping[str, Any] | Refusal: ...
 
     async def release(self) -> Mapping[str, Any]:
-        """The catalog release the assembler is running.
-
-        Its `schema_version` is checked against this deployment's admission
-        bound at startup, and its `intent_schemas_tolerant` is what the tool
-        schemas are assembled from. Not model-facing: raises on failure
-        rather than returning a `Refusal`, the one call on this Protocol
-        that does.
+        """The catalog release the assembler is running. It raises on failure, where the other calls
+        return a `Refusal`.
         """
         ...

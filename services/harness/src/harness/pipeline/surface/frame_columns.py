@@ -1,41 +1,13 @@
 """Bind what a compiled plan says of its frames to the frame a retrieval returns.
 
-The compiler names a role column the way the approved source's entities do
-(`SelectedSource.entities[*].role`): a flow axis (`origin`, `destination`) on a
-flow dataset, the declared role (`observationAbout`) otherwise. The frame
-`get_data` registers names its columns by the dataset's declared observation
-properties (`financingProvider`, `financingRecipient`) and adds a
-`stat_var_<code system>` column for each open family slot. The source does not
-carry either set, so the executor learns the frame's columns from `get_data`'s
-result once a retrieval returns (`frame_columns`). Before each step downstream
-of it runs, the executor rewrites the step's column-naming arguments
-(`bound_arguments`) and derives the role keys the step must declare
-(`bound_role_keys`).
+The compiler names a role column as the approved source does (a flow axis such as `origin`), and the
+frame by the dataset's declared properties (`financingProvider`), which the source does not state.
+So the executor learns the columns from `get_data`'s result and respells each later step's
+arguments. Only the spelling changes: a role the frame has no column for raises `UnboundColumnError`
+before the call.
 
-How many StatVars a frame holds is a property of the minted frame too: a
-family retrieval holds one per family member the source has data for, and
-one when it asks for the family summed. The executor reads the count off
-each step's result (`get_data` and every analysis verb declare
-`stat_var_count`) and bounds it: a summed retrieval's by one, and each later
-step's by the count of the frame it reads (`bound_stat_var_count`).
-
-Only a column's spelling changes. The roles a step reads, groups and keys by
-are the ones the plan was approved with, and a role the frame carries no
-column for raises `UnboundColumnError` before the call.
-
-`_COLUMN_SITES` lists every argument `harness.pipeline.compilation.program.arguments` writes a role
-column into, per tool. `tests/pipeline/execution/test_wide_frame.py` compiles and runs every
-verb over a flow frame and fails if a flow-axis name reaches a call, so a
-column-naming argument missing from the table shows there. The same table
-says which arguments narrow a frame to named entities (`entity_narrowings`),
-which the executor reads to refuse a step that reads only entities a
-retrieval left out.
-
-A rolling step also names columns in `rolling.population`, and those are
-columns of the workflow's retrieved frames, whichever frame the step reads.
-`bound_populations` spells each entry the way the retrievals of its dataset
-spell it, and `bound_arguments` refuses a rolling step it is given no
-retrievals for.
+`_COLUMN_SITES` must list every argument the compiler writes a role column into.
+`test_wide_frame.py` fails if a flow-axis name reaches a call.
 """
 
 from __future__ import annotations
@@ -53,50 +25,35 @@ from pydantic import JsonValue
 
 from harness.plan.terms.workflow import ToolId
 
-# The frame parameter every analysis tool reads its first (or only) input
-# through. A two-sided tool that leaves its second frame parameter out reads
-# this one on both sides, as `compare`, `sum_of`, `share_of` and `quotient_of`
-# document.
+# The parameter every analysis tool reads its first input through. A two-sided tool that leaves its
+# second frame parameter out reads this one on both sides.
 FRAME_PARAMETER = "frame_ref"
 
-# The argument that marks a `growth`, `rank` or `filter` call as rolling, and
-# the member of it listing the populations the newest period is taken over.
 ROLLING_PARAMETER = "rolling"
 _POPULATION = "population"
-# The member of a pairing population holding the populations of its two sides
-# (`dfo_analysis_engine.spec.rolling`).
 _PAIR = "pair"
-# The members of one population that are keyed by column name.
 _POPULATION_COLUMN_MEMBERS = ("bindings", "levels")
 
 
 class UnboundColumnError(ValueError):
-    """A step names a role the frame it reads carries no column for."""
+    """A step names a role the frame it reads has no column for."""
 
 
 @dataclass(frozen=True, slots=True)
 class FrameColumns:
-    """The role columns one retrieved frame carries, and the column behind each compiled name.
-
-    `role_keys` is the frame's own, in `normalize_role_keys` order. `columns`
-    maps every role column the compiler may have written for this retrieval
-    to the frame column carrying it, or to `None` when the frame carries
-    none.
+    """The role columns one retrieved frame has. `columns` maps every role column the compiler may
+    have written to the frame's, or to `None` when the frame has none.
     """
 
     role_keys: tuple[str, ...]
     columns: Mapping[str, str | None]
 
     def column(self, name: str) -> str:
-        """`name` as this frame spells it.
-
-        A name outside `columns` is not a role column the compiler wrote
-        (`time_period` in a `group_by`, `value` in a threshold) and comes
-        back unchanged.
+        """`name` as this frame spells it. A name outside `columns`, such as `time_period` in a
+        `group_by`, is no role column and comes back unchanged.
 
         Raises:
-            UnboundColumnError: If `name` is a role the frame carries no
-                column for.
+            UnboundColumnError: If `name` is a role the frame has no column for.
         """
         if name not in self.columns:
             return name
@@ -115,19 +72,9 @@ def frame_columns(
     axis_by_column: Mapping[str, str | None],
     compiled: Iterable[str],
 ) -> FrameColumns:
-    """Bind each of `compiled` to a column of a frame carrying `role_keys`.
-
-    A compiled name the frame carries as a column binds to itself. Otherwise
-    it binds to the one role column whose flow axis (`axis_by_column`, from
-    the manifest's coverage dimensions) it names. An axis two columns share
-    binds neither, and a name that is neither a column nor an axis binds to
-    `None`.
-
-    Args:
-        role_keys: The frame's role columns, as `get_data` reports them.
-        axis_by_column: Each coverage dimension's label and flow axis.
-        compiled: Every role column the compiler may have written for the
-            retrieval.
+    """Bind each of `compiled` to a column of a frame with `role_keys`: to the column of that name,
+    else to the one role column on the flow axis it names. An axis two columns share binds
+    neither.
     """
     keys = normalize_role_keys(role_keys)
     by_axis = columns_on_axes(axis_by_column, keys)
@@ -149,14 +96,8 @@ def frame_columns(
 def columns_on_axes(
     axis_by_column: Mapping[str, str | None], columns: Iterable[str]
 ) -> dict[str, str | None]:
-    """The one column of `columns` on each flow axis `axis_by_column` states.
-
-    An axis two of `columns` share maps to `None`, since neither can stand for
-    it. A column outside `columns`, and one stating no axis, map nothing.
-
-    Args:
-        axis_by_column: Each coverage dimension's label and flow axis.
-        columns: The role columns a retrieval carries.
+    """The one column of `columns` on each flow axis. An axis two of them share maps to `None`,
+    since neither can stand for it.
     """
     present = set(columns)
     by_axis: dict[str, str | None] = {}
@@ -180,11 +121,8 @@ class _Form(Enum):
 
 @dataclass(frozen=True, slots=True)
 class _ColumnSite:
-    """One argument naming role columns, and the frame parameter whose columns it names.
-
-    A two-sided verb names each side's columns in an argument, or a part of
-    one, of its own: a join's `join_keys` and `right_keys`' keys on the left
-    frame, and `right_keys`' values on the right.
+    """One argument naming role columns, and the frame parameter whose columns it names. A join's
+    `right_keys` name the left frame's columns in its keys and the right frame's in its values.
     """
 
     parameter: str
@@ -196,9 +134,7 @@ def _analysis(name: str) -> ToolId:
     return ToolId(server="analysis-mcp", name=name)
 
 
-# The arguments of a dividing verb, `share_of` or `quotient_of`: each side's
-# entity binding, the numerator's key columns, and `denominator_by`, whose keys
-# are the numerator's columns and whose values are the denominator's.
+# `denominator_by`'s keys are the numerator's columns and its values the denominator's.
 _DIVIDING_SITES = (
     _ColumnSite("numerator_entity", _Form.ENTITIES, FRAME_PARAMETER),
     _ColumnSite("denominator_entity", _Form.ENTITIES, "denominator_frame_ref"),
@@ -232,8 +168,7 @@ _COLUMN_SITES: Mapping[ToolId, tuple[_ColumnSite, ...]] = {
     _analysis("quotient_of"): _DIVIDING_SITES,
 }
 
-# The verbs whose output keeps every role column of their input. Every other
-# verb's output role columns are the ones its arguments name.
+# Every other verb's output role columns are the ones its arguments name.
 _KEEPS_INPUT_ROLES: frozenset[ToolId] = frozenset({_analysis("filter")})
 
 
@@ -246,22 +181,13 @@ def bound_arguments(
 ) -> dict[str, JsonValue]:
     """`arguments` with every role column they name spelled the way the frame read spells it.
 
-    Args:
-        tool: The step's tool.
-        arguments: The step's arguments, frames resolved.
-        frames: The columns of the frame bound to each of the step's frame
-            parameters. `None` stands for a frame whose columns are unknown
-            (a retrieval whose result carried no `role_keys`), whose names
-            pass unchanged. A frame parameter the step leaves out reads
-            `FRAME_PARAMETER`'s frame.
-        roots: The columns of each retrieved frame the step's newest period is
-            taken over (`harness.pipeline.compilation.rolling.AnchorGroup.roots`), by the
-            `spec_id` its retrieval was approved for. A rolling step's
-            population is spelled against these (`bound_populations`).
+    In `frames`, `None` stands for a frame whose columns are unknown, whose names pass unchanged. A
+    rolling step also needs `roots`, the columns of each retrieved frame its newest period is taken
+    over, by `spec_id`, since its population names columns of those frames whichever frame the step
+    reads.
 
     Raises:
-        UnboundColumnError: If an argument names a role its frame carries no
-            column for, or if the step is rolling and `roots` is left out.
+        UnboundColumnError: If a role has no column in its frame, or a rolling step has no `roots`.
     """
     rewritten = dict(arguments)
     for site in _COLUMN_SITES.get(tool, ()):
@@ -288,21 +214,15 @@ def bound_arguments(
 
 @dataclass(frozen=True, slots=True)
 class EntityNarrowing:
-    """A step's narrowing of the frame it reads through `frame` to the rows of
-    named entities: those whose role column `column` holds one of `refs`."""
-
     frame: str
     column: str
     refs: frozenset[str]
 
 
 def entity_narrowings(tool: ToolId, arguments: Mapping[str, JsonValue]) -> list[EntityNarrowing]:
-    """Each narrowing to named entities that `arguments`, as compiled, make:
-    a side's entity binding, and a filter's `category_match` predicate.
-
-    Columns are spelled the way the approved source spells its roles. A
-    `category_match` on a column no entity sits on (`unit`, a type
-    column) is listed too, and its values match no entity's ref.
+    """Each narrowing to named entities that `arguments` make: a side's entity binding, and a
+    filter's `category_match`. One on a column no entity sits on, such as `unit`, is listed too,
+    and matches no entity's ref.
     """
     narrowings: list[EntityNarrowing] = []
     for site in _COLUMN_SITES.get(tool, ()):
@@ -330,7 +250,6 @@ def entity_narrowings(tool: ToolId, arguments: Mapping[str, JsonValue]) -> list[
 
 
 def rolling_population(arguments: Mapping[str, JsonValue]) -> list[JsonValue] | None:
-    """The population a step's `arguments` carry, or `None` when they carry none."""
     rolling = arguments.get(ROLLING_PARAMETER)
     population = rolling.get(_POPULATION) if isinstance(rolling, dict) else None
     return population if isinstance(population, list) else None
@@ -339,28 +258,15 @@ def rolling_population(arguments: Mapping[str, JsonValue]) -> list[JsonValue] | 
 def bound_populations(
     populations: Sequence[JsonValue], *, roots: Mapping[str, Sequence[FrameColumns | None]]
 ) -> list[JsonValue]:
-    """`populations` with every column spelled the way the retrieved frames spell it.
+    """`populations` with every column spelled the way the retrieved frames spell it, in the
+    canonical order, which depends on the column names.
 
-    An entry names columns of the retrievals of its own dataset, so it is read
-    against those frames, whichever frame the step carrying it is bound to.
-    A pairing's sides are bound the same way, and each of its keys against
-    the frames that key is read from (`_key_frames`). The result is in the
-    canonical spelling and order (`dfo_analysis_engine.spec.rolling.canonical_populations`),
-    which depend on the column names.
-
-    Args:
-        populations: The compiled `rolling.population` of a step.
-        roots: The columns of each retrieved frame the newest period is taken
-            over, by the `spec_id` its retrieval was approved for. `None`
-            stands for a frame whose columns are unknown, whose names pass
-            unchanged.
+    An entry is read against the retrievals of its dataset, whichever frame the step is bound to.
 
     Raises:
-        UnboundColumnError: If an entry names a dataset no retrieval fetched,
-            a role a retrieved frame carries no column for, a role two
-            retrievals of one dataset spell differently, two roles one
-            frame column carries, or a key the frames it is read from spell
-            differently.
+        UnboundColumnError: If an entry names a dataset no retrieval fetched, a role a
+            frame has no column for, a role or key two frames spell differently, or two
+            roles one frame column has.
     """
     return list(
         canonical_populations(_bound(population, roots=roots) for population in populations)
@@ -370,7 +276,6 @@ def bound_populations(
 def _bound(
     population: JsonValue, *, roots: Mapping[str, Sequence[FrameColumns | None]]
 ) -> dict[str, Any]:
-    """One entry of `bound_populations`."""
     assert isinstance(population, dict)
     if _PAIR in population:
         left, right = _pair_sides(population)
@@ -410,7 +315,6 @@ def _bound(
 
 
 def _pair_sides(population: Mapping[str, JsonValue]) -> tuple[list[JsonValue], list[JsonValue]]:
-    """The left and right sides a pairing `population` holds under `_PAIR`."""
     pair = population[_PAIR]
     assert isinstance(pair, list)
     left, right = pair
@@ -421,7 +325,6 @@ def _pair_sides(population: Mapping[str, JsonValue]) -> tuple[list[JsonValue], l
 def _frames_of(
     population: Mapping[str, JsonValue], *, roots: Mapping[str, Sequence[FrameColumns | None]]
 ) -> Sequence[FrameColumns | None]:
-    """The retrieved frames of the dataset a flat `population` names."""
     spec_id = population["spec_id"]
     sides = roots.get(spec_id) if isinstance(spec_id, str) else None
     if not sides:
@@ -434,13 +337,12 @@ def _frames_of(
 def _key_frames(
     name: str, side: Sequence[JsonValue], *, roots: Mapping[str, Sequence[FrameColumns | None]]
 ) -> list[FrameColumns | None]:
-    """The retrieved frames a pairing's key `name` is read from on one `side`: the frames of each flat population
-    on the side, and on a pairing nested there, the frames of its left side,
-    and of its right side too unless `name` is one of its keys, which its
-    right side holds under the column the nested pairing maps it to. Of a
-    nested pairing's frames, those that carry `name` are read, or all of them
-    when none does, so the spelling of a role only one inner side has is that
-    side's."""
+    """The retrieved frames a pairing's key `name` is read from on one `side`.
+
+    On a nested pairing they are its left side's, and its right side's too unless `name` is one of
+    its keys, which the right side has under another column. Of those, the frames that have `name`
+    are read, or all when none does.
+    """
     frames: list[FrameColumns | None] = []
     for population in side:
         assert isinstance(population, dict)
@@ -467,27 +369,9 @@ def bound_role_keys(
 ) -> tuple[str, ...]:
     """The role keys a step must declare, given the frame it reads.
 
-    A filter keeps every role column its input carries, so it must declare
-    `input_role_keys`, the keys the step that produced its input declared.
-    Every other verb's output role columns are the ones its arguments name,
-    which the compiler predicted as `expected` in its own spelling; each is
-    spelled the way `frame` spells it. A verb keeps each of those roles'
-    enrichment columns (`dfo_analysis_engine.vocabulary.place_type.enrichment_columns`: its type, and a
-    party's kind, class and whole columns) that its input carries
-    (`dfo_analysis_engine.kernel.common.frame_keeping_role_types`), so the keys
-    take them too when `input_role_keys` holds them. With neither known,
-    `expected` stands as compiled. A `/v2` result may leave the enrichment columns out
-    (`harness.pipeline.execution.artifacts.holds_the_keys`).
-
-    Args:
-        tool: The step's tool.
-        expected: The step's compiled `expected_role_keys`.
-        frame: The columns of the frame bound to `FRAME_PARAMETER`.
-        input_role_keys: The role keys that frame was declared with.
-
-    Raises:
-        UnboundColumnError: If `expected` names a role `frame` carries no
-            column for.
+    A filter keeps every role column of its input. Any other verb declares the `expected` columns as
+    `frame` spells them, and each one's enrichment columns (type, kind, class and whole) that its
+    input has. A `/v2` result may leave those out.
     """
     if tool in _KEEPS_INPUT_ROLES and input_role_keys is not None:
         return normalize_role_keys(input_role_keys)
@@ -522,29 +406,10 @@ def _one_unless_grouped(arguments: Mapping[str, JsonValue], input_count: int | N
     return input_count if grouped else 1
 
 
-# The most distinct StatVars each verb's non-empty result holds, from its
-# arguments and the StatVar count of its `FRAME_PARAMETER` input, as
-# dfo-apis' analysis engine computes it:
-#
-# - `get_data` reads no input. Asked to sum a family (`stat_vars="sum"`),
-#   apis collapses every member into one series under the family's own
-#   ref; otherwise the frame holds what the definition binds, unbounded here.
-# - `growth` and `rank` read one StatVar and stamp it on every row. Over a
-#   retrieval holding several, dfo-apis' analysis runner sums the family into
-#   one first, or refuses `stat_var_unresolved` naming the fix
-#   (`harness.plan.shapes.rules.FrameShape.summed_on_read`).
-# - `share_of` reads one per side the same way and writes every row under its
-#   own StatVar.
-# - `aggregate` does the same unless `group_by` names `stat_var`, which keeps
-#   one group per StatVar of its input.
-# - `join` reads one per side the same way and writes each side's rows under
-#   that side's StatVar, so its result holds two, or one when both sides
-#   carry the same StatVar under different units or facets.
-# - `filter` keeps a subset of its input's rows.
-# - `compare` writes one series under its own StatVar, one row per period.
-# - `sum_of` writes one series under its own StatVar, one row per period.
-# - `quotient_of` reads one per side the same way and writes every row, one
-#   per key and period, under its own StatVar.
+# The most distinct `StatVar`s each verb's non-empty result has, as dfo-apis' analysis engine
+# computes it. `None` from a `get_data` that sums no family: its frame has what the definition
+# binds. A `join` has two, or one when both sides have the same `StatVar` under different units or
+# facets.
 _MOST_STAT_VARS: Mapping[ToolId, Callable[[Mapping[str, JsonValue], int | None], int | None]] = {
     ToolId(server="data-mcp", name="get_data"): _one_when_summed,
     _analysis("aggregate"): _one_unless_grouped,
@@ -565,27 +430,14 @@ def bound_stat_var_count(
     *,
     input_stat_var_count: int | None,
 ) -> int | None:
-    """The most distinct StatVars a non-empty result of `tool` may declare.
-
-    Such a result declares at least one, so a bound of 1 fixes the count.
-    `None` when the bound is the input's count and that count is unknown (a
-    retrieval whose result carried no `stat_var_count`), and for a
-    retrieval that does not sum its family.
-
-    Args:
-        tool: The step's tool, `get_data` or one of the analysis verbs.
-        arguments: The step's arguments as sent.
-        input_stat_var_count: The distinct StatVars the step that produced
-            the frame bound to `FRAME_PARAMETER` declared.
-
-    Raises:
-        KeyError: If `tool` is not a verb `_MOST_STAT_VARS` covers.
+    """The most distinct `StatVar`s a non-empty result of `tool` may declare. It declares at least
+    one, so a bound of 1 fixes the count. `None` when the bound is the input's count and that is
+    unknown, and for a retrieval that does not sum its family.
     """
     return _MOST_STAT_VARS[tool](arguments, input_stat_var_count)
 
 
 def _spelling(name: str, *, sides: Sequence[FrameColumns | None]) -> str:
-    """`name` as every frame in `sides` spells it, which must be one spelling."""
     spellings = {name if side is None else side.column(name) for side in sides}
     if len(spellings) > 1:
         raise UnboundColumnError(
@@ -597,10 +449,8 @@ def _spelling(name: str, *, sides: Sequence[FrameColumns | None]) -> str:
 
 
 def _rewrite(value: JsonValue, form: _Form, column: Callable[[str], str]) -> JsonValue:
-    """`value` with the column names `form` locates passed through `column`.
-
-    A value not of the shape `form` expects is returned unchanged, for the
-    tool's own schema check to refuse.
+    """A value not of the shape `form` expects is returned unchanged, for the tool's schema check to
+    refuse.
     """
     if form is _Form.NAMES and isinstance(value, list):
         return [column(item) if isinstance(item, str) else item for item in value]

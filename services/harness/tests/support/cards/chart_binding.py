@@ -1,11 +1,9 @@
-"""The coverage rows of the chart-binding tests."""
-
 from __future__ import annotations
 
 import pytest
 
-# Each coverage a frame's view can state, with the periods a table of it draws rows at;
-# `None` for one no `time_period` spells or of mixed grains.
+# Each coverage a frame's view can state, with the periods a table of it draws rows at, or `None`
+# for one no `time_period` spells or of mixed grains.
 COVERAGES = [
     pytest.param(["2015", "2020"], 6, id="years"),
     pytest.param(["2015-01", "2020-06"], 66, id="months"),

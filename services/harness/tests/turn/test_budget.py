@@ -1,8 +1,5 @@
-"""Tests for `harness.turn.budget`: one request's bounds on its model calls.
-
-Each call is a scripted stream: a text chunk, or `_STALL`, which waits until
-the call is cut or cancelled. The bounds are fractions of a second, so a cut
-fires at once, and the wall bound reads a fake clock.
+"""`harness.turn.budget`, over scripted streams in which `_STALL` waits until the call is cut or
+cancelled. The wall bound reads a fake clock.
 """
 
 from __future__ import annotations
@@ -36,8 +33,6 @@ _FLASH = "gemini-3.8-flash"
 
 
 class _Calls:
-    """Each invocation opens the next scripted stream and counts it."""
-
     def __init__(self, *scripts: list[str | None]) -> None:
         self.opened = 0
         self._scripts = list(scripts)
@@ -152,7 +147,6 @@ async def test_a_first_chunk_timeout_switches_the_request_to_the_fallback_model(
     assert budget.fallback_waited_s is not None
     assert budget.fallback_waited_s >= budget.first_chunk_s
     assert heard == [ModelSwitched(model=_FLASH, waited_s=budget.fallback_waited_s)]
-    # The late call and its fallback count as one call.
     assert budget.model_calls == 1
     assert budget.closed is None
     assert [event.name for event in span.events] == ["dfo.model.fallback"]
@@ -198,7 +192,6 @@ async def test_a_call_that_delivered_a_chunk_is_not_resent_and_the_budget_cuts_i
     assert calls.opened == 1
     assert not budget.retry_spent
     sentence = _closed(StopCode.TURN_MODEL_TIME_SPENT)
-    # The closing shows the sentence after the streamed text.
     assert texts == ["thinking", f"\n\n{sentence}"]
     assert budget.closed == {"code": StopCode.TURN_MODEL_TIME_SPENT, "detail": {}}
     assert span.status.status_code is StatusCode.ERROR
@@ -206,9 +199,9 @@ async def test_a_call_that_delivered_a_chunk_is_not_resent_and_the_budget_cuts_i
 
 @pytest.mark.parametrize("fallback_model", [None, _FLASH], ids=["resend", "fallback"])
 async def test_a_second_call_in_the_request_gets_no_retry(fallback_model: str | None) -> None:
-    """The first call that misses the deadline is resent or switched. A later
-    call that misses it, on the fallback model or not, waits under the budget
-    alone."""
+    """Only the request's first late call is resent or switched. A later one waits under the budget
+    alone.
+    """
     budget = _budget(first_chunk_s=0.02, model_time_s=0.2, fallback_model=fallback_model)
     first = _Calls([_STALL], ["a"])
     second = _Calls([_STALL], ["never sent"])
@@ -221,8 +214,7 @@ async def test_a_second_call_in_the_request_gets_no_retry(fallback_model: str | 
                 await _texts(first)
         texts = await _texts(second)
 
-    # The second call's stall outlasts its first-chunk deadline, so only the
-    # budget ends it.
+    # The stall outlasts the call's first-chunk deadline, so only the budget ends it.
     assert second.opened == 1
     assert texts[-1] == _closed(StopCode.TURN_MODEL_TIME_SPENT)
     assert budget.model_time_spent >= 0.2
@@ -253,10 +245,9 @@ async def test_a_spent_budget_ends_on_its_sentence_with_no_model_call(
 
 
 async def test_model_time_leaves_out_what_the_caller_does_between_chunks() -> None:
-    """A caller that streams runs its own work while the generator waits at
-    its yield, so only the waits on the stream count. A caller that spends 100 s
-    after each chunk, more than the whole budget, neither cuts the call nor
-    spends any model time."""
+    """Only the waits on the stream count, so a caller that spends more than the whole budget after
+    each chunk cuts nothing.
+    """
     clock = _Clock()
     budget = _budget(model_time_s=90.0, clock=clock)
     texts = []
@@ -278,7 +269,6 @@ async def test_the_wall_bound_counts_time_outside_model_calls() -> None:
 
     with _current(budget):
         assert await _texts(calls) == ["a"]
-        # A tool call ran for ten minutes between the two model calls.
         clock.now += 600.0
         texts = await _texts(calls)
 
@@ -330,10 +320,7 @@ async def test_the_span_records_the_first_chunk_and_the_gaps_after_it() -> None:
 
 
 async def test_the_span_records_thought_tokens_and_when_thought_and_text_first_arrived() -> None:
-    """A call that thinks before it answers stamps when its first thought and
-    its first text arrived, counted as the first chunk is, on the stream's
-    waits alone, so the 10 s the caller spends on each chunk is left out, and
-    the thought tokens its usage reports."""
+    """Arrivals count the stream's waits alone, without the 10 s the caller spends on each chunk."""
     clock = _Clock()
     budget = _budget(clock=clock, model_time_s=60.0)
 

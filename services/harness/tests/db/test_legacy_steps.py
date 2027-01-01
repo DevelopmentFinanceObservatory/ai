@@ -1,11 +1,5 @@
-"""Stored plans, submissions and run records rewritten from the legacy step shape.
-
-`fixtures/plan/legacy_compiled_plans.json` holds 108 plans the planner-entry eval's
-recordings compile to, each with its workflow as the compiler wrote it while a
-step named its tool as `{server, name}`, and the revision that code computed.
-`harness.db.legacy_steps` rewrites each step to name its op by its bare name, and
-recomputes from legacy rows the revision, run key and submission digest they
-were stored under.
+"""Stored plans, submissions and run records rewritten from the legacy step shape, in which a step
+named its tool as `{server, name}`.
 """
 
 from __future__ import annotations
@@ -126,11 +120,7 @@ def _requirement_of(kind: str) -> tuple[dict[str, Any], int] | None:
     return None
 
 
-# --- the compiler's output in the op shape --------------------------------------
-
-
 def _compiled(entry: dict[str, Any]) -> CompileResult:
-    """What today's compiler makes of `entry`'s plan over the sources it stored."""
     plan = Plan.model_validate(scope_names(entry["plan"]))
     stored = plan.workflow
     assert stored is not None and plan.translation is not None
@@ -148,8 +138,6 @@ def _compiled(entry: dict[str, Any]) -> CompileResult:
 
 
 def _compiled_in_the_op_shape(entry: dict[str, Any]) -> dict[str, Any]:
-    """The workflow today's compiler writes for `entry`'s plan, its steps' `tool`
-    read as `op`."""
     result = _compiled(entry)
     assert result.workflow is not None, result.issues
     compiled = result.workflow.model_dump(mode="json")
@@ -168,8 +156,9 @@ def _compiled_in_the_op_shape(entry: dict[str, Any]) -> dict[str, Any]:
 def _with_live_arguments(
     workflow: dict[str, Any], pinned: list[bool], schemas: Mapping[str, ToolSchema]
 ) -> dict[str, Any]:
-    """`workflow` with the pins of each step not marked in `pinned` left out, and
-    the arguments of such a step its op's live schema no longer takes."""
+    """`workflow` without the pins of each step not in `pinned`, and without the arguments its op's
+    live schema does not take.
+    """
     steps = []
     for step, keep in zip(workflow["steps"], pinned, strict=True):
         if keep:
@@ -185,10 +174,8 @@ def _with_live_arguments(
 
 
 def test_a_captured_plan_compiles_to_its_migrated_workflow() -> None:
-    # A step's pins and arguments are compared where its pins still match the live
-    # schema; a step whose pins no longer match keeps the pins it was stored with,
-    # and is compared on the arguments its op still takes: `get_data` took
-    # `without_party_totals` while the compiler wrote it.
+    # A step whose pins do not match the live schema keeps the stored ones and is compared on the
+    # arguments its op still takes: the compiler once wrote `without_party_totals` for `get_data`.
     schemas = _live_schemas()
     failed = []
     undecided_sums = []
@@ -196,8 +183,8 @@ def test_a_captured_plan_compiles_to_its_migrated_workflow() -> None:
         stored_steps = entry["plan"]["workflow"]["steps"]
         migrated = cast("dict[str, Any]", migrate_plan(entry["plan"])["workflow"])
         compiled = _compiled_in_the_op_shape(entry)
-        # The family check reads `/v2` definitions, so a sum of two version 1 families gains
-        # a warning no stored plan holds.
+        # The family check reads `/v2` definitions, so a sum of two version 1 families gains a
+        # warning no stored plan has.
         warnings = compiled["warnings"]
         compiled["warnings"] = [w for w in warnings if w["code"] != "sum_overlap_undecided"]
         if compiled["warnings"] != warnings:
@@ -225,12 +212,10 @@ def test_a_captured_plan_compiles_to_its_migrated_workflow() -> None:
     } == {"spec1"}
 
 
-# --- what migration keeps --------------------------------------------------------
-
-
 def test_a_stored_plan_submits_the_requirements_it_was_approved_with() -> None:
-    """A share is worked out in current prices, and one whose amounts were approved and read in
-    constant prices stays the work its run was admitted as."""
+    """A share is worked out in current prices, but one approved and read in constant prices stays
+    the work its run was admitted as.
+    """
     moved = []
     for entry in _CORPUS:
         plan = Plan.model_validate(scope_names(entry["plan"]))
@@ -268,7 +253,7 @@ def test_a_stored_plan_accepting_a_provider_difference_keeps_the_revision_it_was
     entry, index = found
     accepting = copy.deepcopy(entry["plan"])
     accepting["evidence_requirements"][index]["accept_provider_difference"] = True
-    # The content its writer hashed: the flag held only once set.
+    # The writer hashed the flag only once it was set.
     content = revision_content(
         Plan.model_validate(scope_names(entry["plan"])),
         exclude={"status", "approved_revision", "approved_at"},
@@ -290,7 +275,6 @@ def test_a_retired_provider_flag_at_its_default_keeps_the_revision(kind: str) ->
 
 
 def _old_shapes() -> list[tuple[str, dict[str, Any]]]:
-    """Captured plans rewritten to hold the default an earlier release's field held."""
     shapes = []
     across = _requirement_of("dataset")
     assert across is not None
@@ -338,7 +322,6 @@ def test_migration_rewrites_only_the_tool_names_and_a_second_pass_changes_nothin
 
 
 def test_each_frozen_tool_still_live_runs_on_its_frozen_server() -> None:
-    # A retired tool leaves the live surface and stays in the frozen table.
     frozen = legacy_steps._LEGACY_SERVERS
     live = {name: schema.server for name, schema in _live_schemas().items() if name in frozen}
 
@@ -346,11 +329,7 @@ def test_each_frozen_tool_still_live_runs_on_its_frozen_server() -> None:
     assert {name: frozen[name] for name in live} == live
 
 
-# --- the frozen shapes ---------------------------------------------------------------
-
-
 def _members(annotation: object) -> list[object]:
-    """`annotation` without its aliases, `Annotated` wrappers and unions."""
     while isinstance(annotation, TypeAliasType):
         annotation = annotation.__value__
     origin = get_origin(annotation)
@@ -366,7 +345,6 @@ def _models(annotation: object) -> list[type[BaseModel]]:
 
 
 def _live_shape(annotation: object) -> str | None:
-    """The shape `legacy_steps._SHAPES` writes for a field declared as `annotation`."""
     if models := _models(annotation):
         return "|".join(model.__name__ for model in models)
     for member in _members(annotation):
@@ -383,7 +361,6 @@ def _live_shape(annotation: object) -> str | None:
 
 
 def _live_models() -> list[type[BaseModel]]:
-    """Every model a stored plan, submission or run record holds today."""
     found: list[type[BaseModel]] = []
     pending = [Plan, Submission, RunRecord, *_models(RunOutcome)]
     while pending:
@@ -403,7 +380,6 @@ def _shape_names(shape: str) -> set[str]:
 
 
 def _frozen_shape_holds(held: str | None, live: str | None) -> bool:
-    """Whether a frozen field shape names every model the live one names."""
     if live is None or held is None:
         return live is None and held is None
     same_container = held[0] + held[-1] == live[0] + live[-1]
@@ -411,7 +387,6 @@ def _frozen_shape_holds(held: str | None, live: str | None) -> bool:
 
 
 def _literals(annotation: object) -> set[object]:
-    """The values the `Literal` types in `annotation` allow, as stored JSON holds them."""
     return {
         value.value if isinstance(value, Enum) else value
         for member in _members(annotation)
@@ -421,7 +396,7 @@ def _literals(annotation: object) -> set[object]:
 
 
 def test_the_frozen_shapes_hold_every_live_model_field_and_default() -> None:
-    # A field a live model drops stays frozen; one it adds must be frozen too.
+    # A field a live model drops stays frozen, and one it adds must be frozen too.
     shapes, tags, when_set = legacy_steps._SHAPES, legacy_steps._TAGS, legacy_steps._WHEN_SET
     models = _live_models()
     unioned = {model.__name__ for model in _models(RunOutcome)}
@@ -466,9 +441,6 @@ def test_the_migration_reads_no_live_model() -> None:
     assert imported == {("pydantic", "JsonValue")}
 
 
-# --- verifying a stored run's key and digest -------------------------------------
-
-
 _PRINCIPAL = "user-1"
 _CONVERSATION = "conversation-1"
 
@@ -476,8 +448,6 @@ _CONVERSATION = "conversation-1"
 def _stored_run(
     entry: dict[str, Any], *, conversation_id: str
 ) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:
-    """The plan, submission and run record a run of `entry`'s plan stores under ledger
-    conversation id `conversation_id`, as JSON."""
     approved = Plan.model_validate(scope_names(entry["plan"])).approve(
         at=datetime(2026, 11, 30, tzinfo=UTC)
     )
@@ -543,7 +513,6 @@ def test_a_run_under_a_request_authorisation_has_its_key_recomputed() -> None:
         parameter_origins={},
         at=at,
     ).model_dump(mode="json")
-    # The key the request writer stored: the principal's, for the recipe and digest.
     stored_key = idempotency_key(
         caller=_PRINCIPAL,
         conversation_id=conversation_id,
@@ -555,8 +524,7 @@ def test_a_run_under_a_request_authorisation_has_its_key_recomputed() -> None:
     assert legacy_key(record, principal="user-2", conversation_id=conversation_id) != stored_key
 
 
-# Run keys computed once by `harness.pipeline.execution.ledger.idempotency_key`, one per kind of
-# authorisation, for `_GOLDEN_CONVERSATION`.
+# Run keys computed once by `idempotency_key`, one per kind of authorisation.
 _GOLDEN_CONVERSATION = "user-1/conversation-1"
 _GOLDEN_KEYS = [
     pytest.param(
@@ -587,8 +555,8 @@ def test_a_run_key_is_recomputed_by_its_writers_formula(
 def test_the_live_run_key_still_matches_the_frozen_formula(
     authorisation: dict[str, Any], task: str, key: str
 ) -> None:
-    # A change to `idempotency_key` moves every stored run's key: the frozen formula
-    # in `legacy_steps` keeps reading the old ones.
+    # A change to `idempotency_key` moves every stored run's key, and the frozen formula keeps
+    # reading the old ones.
     del authorisation
     live = idempotency_key(caller="user-1", conversation_id=_GOLDEN_CONVERSATION, task=task)
 
@@ -609,16 +577,11 @@ def test_a_run_under_an_unknown_authorisation_has_no_key() -> None:
     assert _SECRET not in str(raised.value)
 
 
-# --- run records ------------------------------------------------------------------
-
-
 _FRAME = {"spec_id": "ops_" + "a" * 32, "content_version": "ocv_" + "b" * 32}
 _FAILURE = {"code": "needs_choice", "message": "pick one", "retry_mode": "never"}
 
 
 def _outcomes(*, legacy: bool) -> list[dict[str, Any]]:
-    """An accepted run's outcome and a stopped one holding every other tool holder."""
-
     def named(tool: str) -> dict[str, Any]:
         server = "data-mcp" if tool == "get_data" else "analysis-mcp"
         return {"tool": {"server": server, "name": tool}} if legacy else {"op": tool}
@@ -695,9 +658,6 @@ def test_a_run_record_is_checked_for_depth_and_not_for_hashable_values() -> None
     migrated = migrate_run_record(held)
 
     assert migrated["outcome"]["steps"][1]["op"] == "sum_of"
-
-
-# --- what neither shape reads ----------------------------------------------------
 
 
 def _unreadable_plans() -> list[tuple[str, UnreadableCode, dict[str, Any] | str]]:
@@ -952,11 +912,7 @@ def test_an_unreadable_plan_error_survives_pickling() -> None:
     assert (copied.path, copied.code, str(copied)) == (error.path, error.code, str(error))
 
 
-# --- the legacy call identity stays in one module --------------------------------
-
-
 def _legacy_identity_sites(source: str) -> list[int]:
-    """Lines of `source` that call `ToolId(` or read `.tool.server` or `.tool.name`."""
     sites = []
     for node in ast.walk(ast.parse(source)):
         if isinstance(node, ast.Call) and isinstance(node.func, ast.Name):

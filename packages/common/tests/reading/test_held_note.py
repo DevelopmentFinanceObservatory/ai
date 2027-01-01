@@ -1,5 +1,3 @@
-"""Tests for `common.reading.held_note`."""
-
 from __future__ import annotations
 
 import pytest
@@ -19,7 +17,6 @@ from common.reading.held_note import (
 
 
 def _held_lines(manifests: list[dict[str, object]]) -> list[str]:
-    """The data line of each run the `manifests` state."""
     return [fact.line for fact in held_runs(manifests)]
 
 
@@ -121,8 +118,6 @@ def test_served_note_words_partial_and_projected_runs(run: HeldBack, sentence: s
 
 
 def test_held_lines_say_each_run_a_manifest_states_once() -> None:
-    """Lines come from `coverage.held_back` alone. The `incomplete_after`
-    entries dfo-apis states inside a served run add nothing."""
     manifest = {
         "coverage": {
             "window": {"start_year": 2020, "end_year": 2030},
@@ -172,9 +167,7 @@ def test_held_lines_say_each_run_a_manifest_states_once() -> None:
     ],
 )
 def test_a_served_run_ends_where_the_read_ends(run: HeldBack, end: int, line: str) -> None:
-    """dfo-apis states a run whole whatever the window. A read of 2020 to
-    2027 serving IDS's 2026 to 2030 projections holds 2026 to 2027 alone,
-    while a run left out keeps its span."""
+    """dfo-apis states a run whole whatever the window, and a run left out keeps its span."""
     manifest = {
         "coverage": {
             "window": {"start_year": 2020, "end_year": end},
@@ -214,14 +207,11 @@ def test_a_served_run_ends_where_the_read_ends(run: HeldBack, end: int, line: st
 def test_a_drawn_run_is_reached_where_it_overlaps_the_drawn_window(
     period: dict[str, str], drawn: dict[str, str | None], reached: bool
 ) -> None:
-    """A window stating its end alone reaches a drawn run only where the run
-    starts by that end."""
+    """A window stating its end alone reaches a drawn run only where the run starts by that end."""
     assert reaches({**period, "served": True}, drawn=drawn) is reached
 
 
 def test_two_projected_sources_each_state_their_own_run() -> None:
-    """A frame drawing IMF 2025 to 2029 and IDS 2026 to 2030 states each run
-    under its own source and years, whatever `incomplete_after` marks."""
     imf = HeldBack(
         kind="projected",
         served=True,
@@ -250,8 +240,6 @@ def test_two_projected_sources_each_state_their_own_run() -> None:
 
 
 def test_a_served_partial_run_of_two_years_is_stated_whole_and_reached_from_its_last_year() -> None:
-    """A served partial run of 2024 to 2025 is one fact of both years, so a card
-    drawing 2025 alone reaches it."""
     manifest = {
         "coverage": {
             "window": {"start_year": 2015, "end_year": 2025},
@@ -267,8 +255,7 @@ def test_a_served_partial_run_of_two_years_is_stated_whole_and_reached_from_its_
 
 
 def test_a_run_one_read_drew_and_another_left_out_is_stated_once_as_drawn() -> None:
-    """Aid to Kenya in 2025 against its 2015 to 2024 average: the 2025 read
-    serves the partial year and the 2015 to 2024 read reaches it left out."""
+    """The first read serves the partial year and the second leaves it out."""
     share = {"basis": "value", "share": 0.001, "against": 2024}
     drew = {
         "coverage": {
@@ -290,9 +277,6 @@ def test_a_run_one_read_drew_and_another_left_out_is_stated_once_as_drawn() -> N
 
 
 def test_held_period_notes_say_each_card_run_once_and_a_drawn_run_silences_it_left_out() -> None:
-    """Card runs give one sentence per run (kind and source) across cards: the
-    drawn ones first, and a run one card left out is not said where another
-    card drew it, whatever name each card gives the source."""
     partial_drawn = {
         "status": "partial",
         "start": "2025",

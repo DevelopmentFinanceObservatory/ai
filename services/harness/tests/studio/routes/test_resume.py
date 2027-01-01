@@ -1,10 +1,8 @@
 """`POST /api/studio/resume` and `GET /api/studio/state`.
 
-A client that leaves a running turn takes the drive with it: the stream's
-owner cancels the segment, the closing write clears the lease, and the turn
-stays open at its cursor. These tests leave a turn that way over the ASGI
-interface, as a browser closing the page does, then read the conversation's
-state and carry the turn on with `/resume`.
+A client that leaves a running turn takes the drive with it: the closing write clears the lease and
+the turn stays open at its cursor. These tests leave a turn that way, as a browser closing the page
+does.
 """
 
 from __future__ import annotations
@@ -87,7 +85,6 @@ from ...support.studio.studio_resume import (
 
 WIRE_FIXTURES = Path(__file__).parents[2] / "wire_fixtures" / "studio"
 
-# The principal `AUTH`'s bearer token resolves to.
 PRINCIPAL = "u_" + hashlib.sha256(b"test-token").hexdigest()[:16]
 
 
@@ -96,8 +93,7 @@ def _text(text: str) -> types.Part:
 
 
 class _HangOnce:
-    """A search that hangs on its first call, as a slow upstream does while
-    the client leaves, and refuses any later one."""
+    """Hangs on its first call and refuses any later one."""
 
     def __init__(self) -> None:
         self.entered = asyncio.Event()
@@ -111,8 +107,7 @@ class _HangOnce:
 
 
 class _StepHangsOnce(ScriptedSurface):
-    """`ScriptedSurface`, but the first plan step's call hangs until the
-    client leaves; every later call answers as `ScriptedSurface` does."""
+    """The first plan step's call hangs until the client leaves."""
 
     def __init__(self) -> None:
         super().__init__()
@@ -146,11 +141,7 @@ def _events(frames: list[dict[str, Any]]) -> list[str]:
 async def test_a_resume_carries_a_turn_its_client_left_on_to_its_pause(
     pg_engine: AsyncEngine,
 ) -> None:
-    """The client leaves while the turn's first search hangs. The turn stays
-    running with no lease, and the state read says so. `/resume` runs the
-    node at the cursor again and the turn reaches its plan card, which the
-    state read then returns as the open pause, with the frames it was sent
-    as."""
+    """The first search hangs, so the turn is running with no lease."""
     searching = _HangOnce()
     app, _ = orchestrator_app(
         search_call("aid to Kenya"), plan_call("q with forks"), resolver=searching, engine=pg_engine
@@ -188,10 +179,7 @@ async def test_a_resume_carries_a_turn_its_client_left_on_to_its_pause(
 async def test_a_resume_drops_the_answer_its_departed_client_left_resuming(
     pg_engine: AsyncEngine,
 ) -> None:
-    """The client approves the plan and leaves while its first step runs,
-    which keeps the answered entry resuming. `/resume` marks it under its
-    own segment, so the turn's close drops it, and the turn's reply reaches
-    the state read."""
+    """`/resume` marks it under its segment so that the turn's close drops it."""
     surface = _StepHangsOnce()
     app, _ = orchestrator_app(
         plan_call("q with forks"),
@@ -233,14 +221,7 @@ async def test_a_resume_drops_the_answer_its_departed_client_left_resuming(
 async def test_an_approval_the_turn_took_before_its_client_left_reaches_the_page(
     pg_engine: AsyncEngine, recorded: bool
 ) -> None:
-    """The client approves the plan and leaves once its first step runs,
-    after the `approve` node took the approval, so the page may never have
-    read `plan.approved`. The state read's open turn carries it, `/resume`
-    sends it once, and the read's closed turn carries it, each as the
-    approved card stated it. A turn whose departed segment stored no
-    `plan.approved` (`unrecorded`, as when its instance died before its
-    closing write) has it rebuilt from the answered card, since the cursor
-    shows the approval taken."""
+    """The page may never have read `plan.approved`. One not stored (`unrecorded`) is rebuilt."""
     surface = _StepHangsOnce()
     app, _ = orchestrator_app(
         plan_call("q with forks"),
@@ -280,8 +261,6 @@ async def test_an_approval_the_turn_took_before_its_client_left_reaches_the_page
 async def test_the_state_read_shows_a_live_lease_and_resume_waits_for_it(
     pg_engine: AsyncEngine,
 ) -> None:
-    """While a segment holds the turn, the state read says the lease is live
-    and for how long, and `/resume` is refused as busy with a retry time."""
     searching = _HangOnce()
     app, _ = orchestrator_app(search_call("aid to Kenya"), resolver=searching, engine=pg_engine)
     leave = asyncio.Event()
@@ -307,10 +286,7 @@ async def test_the_state_read_shows_a_live_lease_and_resume_waits_for_it(
 async def test_closed_since_returns_the_turns_after_the_one_the_client_holds(
     pg_engine: AsyncEngine,
 ) -> None:
-    """Each closed turn after `since` comes back with its message and reply,
-    oldest first, at most three, beside `closed_total`. A page that reads
-    again from the last turn it got until it holds `closed_total` gets every
-    turn once, in order."""
+    """At most three a read, oldest first, until the page has `closed_total`."""
     replies = ("One.", "Two.", "Three.", "Four.", "Five.", "Six.", "Seven.")
     messages = ("first", "second", "third", "fourth", "fifth", "sixth", "seventh")
     app, _ = orchestrator_app(*(_text(reply) for reply in replies), engine=pg_engine)
@@ -385,9 +361,7 @@ async def test_a_resume_of_a_turn_that_is_not_open_and_running_is_refused(
 async def test_a_resume_sends_the_approved_plan_its_departed_client_never_got(
     pg_engine: AsyncEngine,
 ) -> None:
-    """The client approves the plan and leaves once the turn accepted the
-    answer, before the `approve` node took it, so no `plan.approved` went
-    out. `/resume` runs that node and sends the approved plan once."""
+    """The `approve` node never took the answer, so no `plan.approved` went out."""
     app, _ = orchestrator_app(
         plan_call("q with forks"),
         _text("Planned and run."),
@@ -436,11 +410,7 @@ async def test_a_resume_sends_the_approved_plan_its_departed_client_never_got(
 async def test_a_resume_carries_on_an_answer_its_client_left_before_the_turn_took_it(
     pg_engine: AsyncEngine,
 ) -> None:
-    """The client approves and leaves after `/interrupt` recorded the answer
-    and before the turn accepted it, so the cursor still stands paused with
-    its only entry resuming. The state read shows the turn running with no
-    lease and no pause to answer, and `/resume` carries the answer on as a
-    retry of it would."""
+    """The cursor still stands paused with its only entry resuming."""
     app, _ = orchestrator_app(
         plan_call("q with forks"),
         _text("Planned and run."),
@@ -488,8 +458,7 @@ async def test_a_resume_carries_on_an_answer_its_client_left_before_the_turn_too
 
 
 def _entry(interrupt_id: str, *, answered: bool = False, framed: bool = True) -> PendingInterrupt:
-    """A plan pause's entry, holding the frame it was sent as unless it is
-    one stored before entries kept their frames (`framed` false)."""
+    """`framed` is false for an entry stored before entries kept their frames."""
     return PendingInterrupt(
         adk_id=interrupt_id,
         kind="plan",
@@ -501,8 +470,7 @@ def _entry(interrupt_id: str, *, answered: bool = False, framed: bool = True) ->
     )
 
 
-# Each state the read can report, and what the page then does: `resume` for
-# `running` with no live lease, `wait` for a live lease, `answer` the pause,
+# The state read and what the page then does: `resume`, `wait` for a live lease, `answer` the pause,
 # or `append` the closed turn.
 _READ_TABLE = [
     pytest.param(TurnStatus.RUNNING, None, (), False, None, "running", "resume", id="left-running"),
@@ -589,10 +557,6 @@ def test_every_state_the_read_reports_has_one_page_action(
     status: str,
     action: str,
 ) -> None:
-    """The contract's table of page actions, over every state the read
-    reports: a `running` turn with no live lease is resumed, a live lease is
-    waited out, a `paused` turn carries the pause to answer, and a closed
-    turn is in `closed_since`."""
     state = ConversationState(conversation_id=CONVERSATION, turn_index=1, trace_id="tr_1")
     if recorded:
         state.close_turn(final_text="Done.")
@@ -620,10 +584,7 @@ def test_every_state_the_read_reports_has_one_page_action(
 
 
 async def test_a_resume_sends_a_pause_whose_entry_was_never_stored(pg_engine: AsyncEngine) -> None:
-    """The turn pauses on its plan card and the closing write that stores the
-    card's entry saves nothing. Once the lease lapses, the read reports the
-    turn running with no pause, and `/resume` sends the pause again from the
-    cursor, after which the read shows it to answer."""
+    """The closing write that stores the card's entry saves nothing."""
     clock = await StoreClock.start(pg_engine)
     store = StudioStore(pg_engine, **clock.store_kwargs)
     app, _ = orchestrator_app(plan_call("q with forks"), store=store)
@@ -657,10 +618,7 @@ async def test_a_resume_sends_a_pause_whose_entry_was_never_stored(pg_engine: As
 async def test_a_pause_stored_without_its_frames_is_sent_again_on_resume(
     pg_engine: AsyncEngine,
 ) -> None:
-    """A pause whose entry was stored before entries kept their frames gives
-    the page no card to draw. The read reports the turn running with no
-    pause, and `/resume` translates the pause again from the cursor and
-    stores its frames, after which the read shows it to answer."""
+    """Such an entry has no card to draw, so the pause is translated again from the cursor."""
     app, _ = orchestrator_app(plan_call("q with forks"), engine=pg_engine)
     async with studio_client(app) as client:
         plan = (await stream(client, "/api/studio/turn", turn_body("q with forks")))[-1]
@@ -689,9 +647,7 @@ async def test_a_pause_stored_without_its_frames_is_sent_again_on_resume(
 
 
 async def test_a_closed_turn_carries_the_cards_it_made(pg_engine: AsyncEngine) -> None:
-    """A page that never got a turn's frames draws its cards from the state
-    read: each card the turn made comes with its stored type, title, revision
-    and fact summary."""
+    """A page that never got a turn's frames draws its cards from the state read."""
     app, _ = orchestrator_app(
         search_call("life expectancy in Kenya"),
         fetch_call(),
@@ -734,7 +690,6 @@ def test_a_closed_turn_reads_the_status_its_record_states(
     assert record_status(record) is status
 
 
-# The pause's entry, by how it stands against the cursor's pause `int_1`.
 _ENTRIES: dict[str, tuple[PendingInterrupt, ...]] = {
     "no-entry": (),
     "awaiting": (_entry("int_1"),),
@@ -745,9 +700,8 @@ _ENTRIES: dict[str, tuple[PendingInterrupt, ...]] = {
 
 _CLOSED_DONE = TurnStanding(Standing.CLOSED, TurnStatus.DONE)
 
-# Where an unrecorded turn with no live lease stands, by its cursor and the
-# pause's entry. A recorded turn with no live lease stands closed as its
-# record states, and a live lease holds any turn.
+# By the cursor and the pause's entry, for an unrecorded turn with no live lease. A record closes
+# the turn as it states, and a live lease holds any turn.
 _UNRECORDED_UNHELD: dict[tuple[TurnStatus | None, str], TurnStanding] = {
     **{(None, entry): TurnStanding(Standing.CLOSED, TurnStatus.ABANDONED) for entry in _ENTRIES},
     **{(TurnStatus.RUNNING, entry): TurnStanding(Standing.RESUMABLE) for entry in _ENTRIES},
@@ -780,7 +734,6 @@ def _standing_cells() -> list[Any]:
         if lease:
             expected = TurnStanding(Standing.HELD)
         elif recorded:
-            # The record states the turn failed, whatever the cursor says.
             expected = TurnStanding(Standing.CLOSED, TurnStatus.FAILED)
         else:
             expected = _UNRECORDED_UNHELD[cursor, entry]
@@ -814,11 +767,7 @@ def test_every_turn_the_store_can_hold_has_one_standing(
     entry: str,
     expected: TurnStanding,
 ) -> None:
-    """`turn_standing` over the product of the cursor's status, whether the
-    turn is recorded, whether a lease is live, and the pause's entry. The
-    state read and `/resume` both map the standing, so the read's status and
-    the resume's answer agree on every cell: `running` is resumed or waited
-    out, and `paused` or a closed status refuses the resume."""
+    """The state read and `/resume` both map this standing, so every cell must agree."""
     state = ConversationState(conversation_id=CONVERSATION, turn_index=1, trace_id="tr_1")
     if recorded:
         state.close_turn(final_text="", error="capability_unavailable")
@@ -839,8 +788,6 @@ def test_every_turn_the_store_can_hold_has_one_standing(
 
 
 class _BrokenSurface(ScriptedSurface):
-    """A tool surface whose every call fails, as a lost analysis-mcp does."""
-
     async def call_tool(
         self,
         *,
@@ -878,8 +825,7 @@ async def _closed_done(engine: AsyncEngine) -> tuple[FastAPI, Callable[[], Await
 async def _recorded_over_an_open_cursor(
     engine: AsyncEngine,
 ) -> tuple[FastAPI, Callable[[], Awaitable[None]]]:
-    """A row holding a turn recorded `failed` with its cursor left running,
-    which `load` closes as the record states."""
+    """`load` closes the cursor as the record states."""
     app, _ = orchestrator_app(
         plan_call("q with forks"), tool_surface=_BrokenSurface(), engine=engine
     )
@@ -1007,12 +953,7 @@ async def test_the_state_read_and_resume_agree_on_each_standing(
     lease_live: bool,
     resumed: str,
 ) -> None:
-    """Through the real store and routes, a turn of each standing reads the
-    status the contract's table gives it, and `/resume` answers what that
-    status tells the page to expect: a stream for `running` with no live
-    lease, a retry for a live lease, and `edit_conflict` for `paused` or a
-    closed turn. A turn recorded with its cursor left open reads closed as
-    its record states, and the resume's load closes the cursor so."""
+    """The resume's load closes the cursor."""
     app, release = await setup(pg_engine)
     try:
         stored = await app.state.studio.store.peek(PRINCIPAL, CONVERSATION)
@@ -1044,10 +985,7 @@ async def test_the_state_read_and_resume_agree_on_each_standing(
 async def test_a_closing_write_that_records_a_failed_turn_closes_its_cursor(
     pg_engine: AsyncEngine,
 ) -> None:
-    """A segment records its turn failed with the turn's cursor still open,
-    as a node whose own close could not be written leaves it. The closing
-    write that commits the record closes the cursor `failed` in the same
-    transaction, with the record's code as its error."""
+    """Both are closed in one transaction."""
     app, _ = orchestrator_app(plan_call("q with forks"), engine=pg_engine)
     async with studio_client(app) as client:
         await stream(client, "/api/studio/turn", turn_body("q with forks"))
@@ -1067,9 +1005,6 @@ async def test_a_closing_write_that_records_a_failed_turn_closes_its_cursor(
 
 
 async def test_every_stream_names_the_turn_it_carries(pg_engine: AsyncEngine) -> None:
-    """`/turn`, `/interrupt` and `/resume` each answer with the index of the
-    turn the stream carries in the turn index header, the `turn.index` a
-    state read gives that turn."""
     searching = _HangOnce()
     app, _ = orchestrator_app(
         _text("One."),
@@ -1106,10 +1041,7 @@ async def test_every_stream_names_the_turn_it_carries(pg_engine: AsyncEngine) ->
 async def test_a_stop_records_its_turn_cancelled_only_with_the_cursor_closed(
     pg_engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A Stop on a paused turn no segment holds saves the turn's record
-    `cancelled` and closes its cursor in one transaction. When the close of
-    the cursor fails, the record is not stored either, so the turn stays
-    open, record and cursor, for the retried Stop, which closes both."""
+    """The record is not stored either, so a retried Stop closes both."""
     app, _ = orchestrator_app(plan_call("q with forks"), engine=pg_engine)
     real_stop = claim_module.stop_turn_on
 
@@ -1142,10 +1074,7 @@ _CANCEL = {"kind": "turn.cancel", "schema_version": 1, "conversation_id": CONVER
 async def test_a_stop_naming_an_earlier_turn_leaves_the_latest_one_open(
     pg_engine: AsyncEngine,
 ) -> None:
-    """A Stop names the turn its page ran (`turn_index`). Sent once turn 2
-    has paused on its plan, a Stop for turn 1 stops nothing: the route
-    answers 200 `turn_moved` naming turn 2, and turn 2 stays paused. A Stop
-    for turn 2 closes it `cancelled`."""
+    """The Stop names turn 1 (`turn_index`), and turn 2 has since paused on its plan."""
     app, _ = orchestrator_app(_text("One."), plan_call("q with forks"), engine=pg_engine)
     async with studio_client(app) as client:
         await stream(client, "/api/studio/turn", turn_body("first"))
@@ -1172,8 +1101,7 @@ async def test_a_title_is_sent_and_stored_however_the_turn_ends(
     caplog: pytest.LogCaptureFixture,
     ending: str,
 ) -> None:
-    """The next instance reads the title from the conversation's row, and its
-    turn, which stays on the topic, keeps it and writes none."""
+    """The next instance reads the title from the conversation's row."""
     caplog.set_level(logging.INFO, logger="harness.studio.session_title")
     jev(title_scores(moved=0.0))
     written = asyncio.Event()
@@ -1233,8 +1161,6 @@ async def test_a_turn_carried_on_after_its_client_left_is_titled_once(
     caplog: pytest.LogCaptureFixture,
     titled: bool,
 ) -> None:
-    """The resumed segment reads the title as stored. When the turn wrote it,
-    the segment neither writes one nor asks whether to."""
     jev(title_scores())
     caplog.set_level(logging.INFO, logger="harness.studio.session_title")
     asked: list[str] = []
@@ -1320,8 +1246,7 @@ async def _until_logged(caplog: pytest.LogCaptureFixture, count: int = 1) -> Non
 async def test_a_turn_left_while_it_plans_is_titled_by_the_segment_that_carries_it_on(
     pg_engine: AsyncEngine, jev: Callable[[Answer], Any], caplog: pytest.LogCaptureFixture
 ) -> None:
-    """The client leaves before Jev answers, and the resumed segment opens at the
-    planner, past the agent's first run."""
+    """The resumed segment opens past the agent's first run."""
     caplog.set_level(logging.INFO, logger="harness.studio.session_title")
     planning, answering = asyncio.Event(), asyncio.Event()
     scores = title_scores()
@@ -1368,8 +1293,7 @@ async def test_a_turn_an_instance_without_titles_began_is_carried_on_with_its_ow
     caplog: pytest.LogCaptureFixture,
     declared: bool,
 ) -> None:
-    """That instance moved the row on a turn and left the title's keys as they were.
-    One that did not know `session_title` stored the client's list without it."""
+    """One left the title's keys as they were, and another stored no `session_title`."""
     caplog.set_level(logging.INFO, logger="harness.studio.session_title")
     jev(title_scores())
     asked: list[tuple[str, list[str], str | None]] = []
@@ -1410,8 +1334,7 @@ async def test_a_turn_an_instance_without_titles_began_is_carried_on_with_its_ow
 async def test_a_title_reads_no_recap_and_no_clarification(
     pg_engine: AsyncEngine, jev: Callable[[Answer], Any], caplog: pytest.LogCaptureFixture
 ) -> None:
-    """The first turn opens with a recap and asks the user a question, and the second
-    is an ordinary follow-up."""
+    """The first turn opens with a recap and asks a question. The second is a follow-up."""
     caplog.set_level(logging.INFO, logger="harness.studio.session_title")
     bodies = jev(title_scores())
     asked: list[Any] = []
@@ -1502,7 +1425,6 @@ async def test_a_seeded_turns_title_does_not_wait_for_the_seeds(
 async def test_a_client_that_declares_no_session_title_costs_no_request_and_gets_none(
     pg_engine: AsyncEngine, jev: Callable[[Answer], Any], caplog: pytest.LogCaptureFixture
 ) -> None:
-    """A title an earlier client's turn was given stays out of its state read."""
     caplog.set_level(logging.INFO, logger="harness.studio.session_title")
     bodies = jev(title_scores())
 
@@ -1586,9 +1508,7 @@ async def test_a_stalled_title_leaves_the_card_prediction_its_place(
 async def test_a_stop_naming_an_earlier_turn_leaves_a_streaming_turn_running(
     pg_engine: AsyncEngine,
 ) -> None:
-    """Another instance streams turn 2 under a live lease. A Stop for turn 1
-    stops nothing and is answered 200 `turn_moved` naming turn 2, and no
-    Stop is live. A Stop for turn 2 is recorded on the lease."""
+    """The Stop for turn 1 is answered 200 `turn_moved`, and no Stop is live."""
     app, _ = orchestrator_app(_text("One."), engine=pg_engine)
     other = StudioStore(pg_engine)
     async with studio_client(app) as client:
@@ -1622,13 +1542,10 @@ async def test_a_stop_naming_an_earlier_turn_leaves_a_streaming_turn_running(
 async def test_a_stop_landing_between_a_claim_and_its_next_turn_cancels_the_turn_it_names(
     pg_engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch, taken: bool, closed: str
 ) -> None:
-    """Turn 1 is paused on its plan, with no lease, when a `/turn` claims the
-    lease for turn 2. A Stop naming turn 1 lands on that lease before the
-    claim's save begins turn 2, so it is recorded naming turn 1. The save
-    then closes turn 1 `cancelled`, cursor and record, and turn 2's model
-    reads it so, and turn 2 runs to its answer. A Stop turn 1's `StopScope`
-    already answered (its cursor's `stop_taken_id`), as a re-offered plan
-    records one, is spent, and turn 1 closes `abandoned` as with no Stop."""
+    """The Stop lands on the lease of turn 2's `/turn` before its save, and names turn 1.
+
+    One turn 1's `StopScope` already answered is spent, so turn 1 closes `abandoned`.
+    """
     app, _ = orchestrator_app(plan_call("q with forks"), _text("Two."), engine=pg_engine)
     store: StudioStore = app.state.studio.store
     claim = store.claim_turn_lease
@@ -1670,8 +1587,7 @@ async def test_a_stop_landing_between_a_claim_and_its_next_turn_cancels_the_turn
 def _stored_state(
     cards: list[dict[str, Any]], *, entry: dict[str, Any], on_canvas: bool = True
 ) -> ConversationState:
-    """A conversation holding one card, `cmp_new`, stored as `entry`, whose
-    turns' records name it as `cards` gives, one record a turn."""
+    """`cards` names the card in each turn's record, one record a turn."""
     state = ConversationState(conversation_id=CONVERSATION, trace_id="tr_1")
     state.components = {"cmp_new": {"type": "line_chart", "title": "Aid", "revision": 1, **entry}}
     state.turns = [{"user": "q", "assistant": "a", "cards": [card]} for card in cards]
@@ -1699,14 +1615,12 @@ def _stored_state(
 
 
 def _converted_block() -> dict[str, Any]:
-    """The block of `spec_1`, a `/v2` part served in current US dollars whose unit axis
-    lists constant US dollars from 2000 to 2023, so it converts into both price bases."""
+    """Constant US dollars from 2000 to 2023, so it converts into both price bases."""
     return v2_block(constant_usd(2000), constant_usd(2023), spec_id="spec_1")
 
 
 def test_a_stored_card_on_the_canvas_offers_its_unit_change() -> None:
-    """The control for the test below: the same card on the canvas, its
-    spec's block readable, offers its units from current US dollars."""
+    """The control for the refusals of a stored card's unit change."""
     state = _stored_state(
         [{"component_id": "cmp_new", "action": "created"}],
         entry={"unit_card": {"spec_id": "spec_1", "args": {}}},
@@ -1721,9 +1635,7 @@ def test_a_stored_card_on_the_canvas_offers_its_unit_change() -> None:
 
 
 def test_a_card_names_the_card_it_replaced_only_on_the_turn_that_swapped_it() -> None:
-    """A card a unit change swapped in names the old card on the turn that
-    swapped it. A later turn that revised it lists it at its current
-    revision with no `replaces`, so a page does not swap it in again."""
+    """A page would otherwise swap it in again."""
     state = _stored_state(
         [
             {"component_id": "cmp_new", "action": "recreated"},
@@ -1751,10 +1663,7 @@ _CURRENT_USD = {"currency": "USD", "prices": "current"}
 def test_a_stored_card_offers_no_unit_change_it_cannot_make(
     block: dict[str, Any] | None, on_canvas: bool
 ) -> None:
-    """A stored card whose spec's block cannot be read gives the card with
-    no `unit_change`, and `apply_unit` refuses it `unit_not_offered`. One off
-    the canvas gives none either, and `apply_unit` refuses it
-    `scope_choice_stale`."""
+    """The block is unreadable (`unit_not_offered`) or the card gone (`scope_choice_stale`)."""
     state = _stored_state(
         [{"component_id": "cmp_new", "action": "created"}],
         entry={"unit_card": {"spec_id": "spec_1", "args": {}}},
@@ -1766,7 +1675,6 @@ def test_a_stored_card_offers_no_unit_change_it_cannot_make(
     pick = ApplyUnit(component_id="cmp_new", spec_id="spec_1", turn=1, unit=_CURRENT_USD)
 
     assert (card.component_id, card.unit_change) == ("cmp_new", None)
-    # A block that reads but converts no unit.
     state.turn.specs = {"spec_1": {"definition": {"spec_id": "spec_1", "identity": {}}}}
     moved = unit_move(
         state.composition,
@@ -1798,9 +1706,7 @@ async def _cursor_statuses(engine: AsyncEngine) -> list[str]:
 def test_a_carried_answers_refusal_is_the_resumes_own(
     status: int, error: str, answered: str
 ) -> None:
-    """`/resume` delegates a carried answer to the `/interrupt` retry. A
-    refusal of that retry other than a busy lease is the resume's own 409
-    `edit_conflict` on `/turn_index`, which tells the page to read again."""
+    """`/resume` leaves a carried answer to the `/interrupt` retry. The 409 says to read again."""
     refused = JSONResponse(content={"error": error, "retry": "do_not_retry"}, status_code=status)
 
     response = _carried_answer(refused, 1)
@@ -1826,9 +1732,7 @@ _PAST_THE_CAP = "w" * (MAX_INTERRUPT_TEXT_CHARS + 1)
     ],
 )
 def test_a_carried_answer_stored_past_the_word_cap_is_carried_whole(answer: dict[str, Any]) -> None:
-    """The cap on a request's own words (`MAX_INTERRUPT_TEXT_CHARS`) holds for new
-    input only: an answer `/interrupt` stored past the cap is rebuilt for `/resume`
-    in full."""
+    """`MAX_INTERRUPT_TEXT_CHARS` limits new input only."""
     pending = PendingInterrupt(
         adk_id="int_1", kind="plan", resuming_segment="seg_left", answer=answer
     )
@@ -1841,10 +1745,7 @@ def test_a_carried_answer_stored_past_the_word_cap_is_carried_whole(answer: dict
 
 
 async def test_a_follow_up_sent_from_two_pages_begins_one_turn(pg_engine: AsyncEngine) -> None:
-    """Two pages each send the question turn 1 handed back, both naming turn 1
-    as the turn it follows (`after_turn`). The first begins turn 2; the second
-    finds the latest turn moved and is refused 409 `edit_conflict` with
-    `constraint_id` `turn_moved`, beginning no turn."""
+    """Both name turn 1 in `after_turn`, and the second finds the latest turn moved."""
     app, _ = orchestrator_app(_text("One."), _text("Two."), _text("Three."), engine=pg_engine)
     async with studio_client(app) as client:
         await stream(client, "/api/studio/turn", turn_body("first"))
@@ -1868,10 +1769,7 @@ async def test_a_follow_up_sent_from_two_pages_begins_one_turn(pg_engine: AsyncE
 async def test_the_after_turn_check_reads_the_row_under_the_claims_lock(
     pg_engine: AsyncEngine,
 ) -> None:
-    """An instance that loaded the conversation at turn 1 claims a turn after
-    turn 1 once another instance has begun and ended turn 2. Its loaded copy
-    still says turn 1, and the claim, which reads the row under its lock, is
-    refused `TurnMoved` naming turn 2."""
+    """Its loaded copy still says turn 1 after another instance ran turn 2."""
     app, _ = orchestrator_app(_text("One."), _text("Two."), engine=pg_engine)
     async with studio_client(app) as client:
         await stream(client, "/api/studio/turn", turn_body("first"))

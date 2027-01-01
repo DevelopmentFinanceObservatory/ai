@@ -1,18 +1,9 @@
-"""An input alignment moved onto a compiled spec_id keeps its own identity.
+"""An input that alignment moves onto a compiled `spec_id` keeps its own identity. `spec_id`s are
+canonical over the definition, so another requirement may pin the same one, and each keeps who
+settled each axis, which pin it was moved from, and which row of the plan card governs it.
 
-Alignment compiles an input of a calculation onto the options its other inputs are
-counted on, and Search answers the compile with a spec_id, canonical over the
-identity, that another requirement may pin as its own. Each requirement keeps its
-own provenance whatever spec_id it shares: who settled each axis, which pin it was
-moved from, and which row of the plan card governs it.
-
-Two calculations carry these tests. "How does US gross ODA compare with its
-average?" compares a total the user stated gross with an average Search left on
-net, so alignment compiles the average's input on gross, onto the spec_id of the
-user's own gross pin. "How does US ODA compare with France's multilateral ODA?"
-moves the US total onto DAC1's multilateral row, which Search answers with the
-spec_id it gives US multilateral ODA, so a later share of that ODA over the total
-pins the same spec_id directly.
+In one comparison the average's input compiles onto the user's gross pin. In the other the US total
+compiles onto DAC1's multilateral row, the `spec_id` of US multilateral ODA.
 """
 
 from __future__ import annotations
@@ -80,13 +71,8 @@ from ....support.agents.planner_aligned import (
 from ....support.agents.planner_tools import call_planner_tool, planner_tools
 from ....support.agents.route5_wholes import held_part
 
-# --- a gross total compared with a net average ------------------------------------
-
 
 async def _compiled(ctx: _FakeToolContext) -> Workflow:
-    """The plan `ctx` holds, each input discovered from its pin with no call to Search,
-    translated and compiled against data-mcp's and analysis-mcp's schemas from the
-    source discovery recorded for each requirement."""
     plan = load_plan(ctx.state)
     assert plan is not None
     refused = _SearchRefused()
@@ -112,8 +98,6 @@ async def _compiled(ctx: _FakeToolContext) -> Workflow:
 
 
 def _basis_rows(plan: Plan) -> dict[str, tuple[ResolvedBy, frozenset[str]]]:
-    """The plan card's measure-basis rows, by row id, each with who settled it and the
-    dataset requirements citing it."""
     datasets = [r for r in plan.evidence_requirements if isinstance(r, DatasetRequirement)]
     return {
         choice_id(plan, d): (
@@ -128,9 +112,7 @@ def _basis_rows(plan: Plan) -> dict[str, tuple[ResolvedBy, frozenset[str]]]:
 async def test_a_gross_total_compared_with_a_net_average_compiles_both_on_gross(
     decision: DecisionFactory,
 ) -> None:
-    """The proposal compiles the average's input on gross through the ready edit its
-    net part lists, and the workflow reads both inputs from the gross pin. The user's
-    gross pin keeps the part they were shown, its basis theirs."""
+    """The user's gross pin keeps the part they were shown, its basis theirs."""
     ctx = _FakeToolContext()
     plan = await gross_and_net_average_parts(ctx, decision)
 
@@ -161,9 +143,7 @@ async def test_a_gross_total_compared_with_a_net_average_compiles_both_on_gross(
 async def test_the_card_shows_the_averages_basis_as_the_planners_and_the_totals_as_the_users(
     decision: DecisionFactory,
 ) -> None:
-    """The total's gross basis is the user's, read off the search their words settled,
-    and the average's is the planner's, which alignment moved off its net pin. The
-    card lists two basis rows, each governing its own input."""
+    """The total's basis was settled by the user's words, and the average's by alignment."""
     ctx = _FakeToolContext()
     plan = await gross_and_net_average_parts(ctx, decision)
 
@@ -185,18 +165,11 @@ async def test_the_card_shows_the_averages_basis_as_the_planners_and_the_totals_
     ]
 
 
-# --- US ODA compared with France's multilateral ODA ---------------------------------
-
-
 def _show_parts(ctx: _FakeToolContext, *blocks: dict[str, Any]) -> None:
-    """Hold the dataset of each of `blocks` as a settled `/v2` part the planner was
-    shown this entry (`held_part`)."""
     PIN_SOURCES_SLOT.write(ctx.state, {block["spec_id"]: held_part(block) for block in blocks})
 
 
 def _proposing() -> Callable[..., Any]:
-    """`propose_plan` over a Search that compiles the US total onto the multilateral
-    row (`_multilateral_compiles`)."""
     return functools.partial(
         call_planner_tool,
         planner_tools(surface=cast(ToolSurface, _multilateral_compiles()))["propose_plan"],
@@ -206,13 +179,10 @@ def _proposing() -> Callable[..., Any]:
 async def test_a_direct_pin_sharing_an_aligned_compiles_spec_id_keeps_its_own_row(
     decision: DecisionFactory,
 ) -> None:
-    """An earlier plan compared the US total with France's multilateral ODA, which moved
-    the total onto DAC1's multilateral row, and Search answered that compile with the
-    spec_id it gives US multilateral ODA. The amended plan reads US multilateral ODA,
-    pinned to that row directly, as a share of the total, restated on the compile it
-    was moved to. Read as the total's compile, the direct pin would be counted as the
-    total and the share divide one series by itself. Each side keeps its own row:
-    the total goes back to its own pin."""
+    """The amended plan pins US multilateral ODA directly, as a share of the total an earlier plan
+    moved onto that row. Read as the total's compile, the direct pin would be counted as the
+    total and the share divide one series by itself.
+    """
     ctx = _FakeToolContext()
     france = _french_dac1(_US_MULTILATERAL)
     _show_parts(ctx, _US_MULTILATERAL, _US_TOTAL, france)
@@ -254,11 +224,9 @@ async def test_a_direct_pin_sharing_an_aligned_compiles_spec_id_keeps_its_own_ro
 async def test_a_compile_leaves_the_shown_pins_as_the_planner_was_shown_them(
     decision: DecisionFactory,
 ) -> None:
-    """The planner was shown the US total and France's multilateral ODA, not US
-    multilateral ODA. Comparing them compiles the total onto DAC1's multilateral row,
-    under US multilateral ODA's spec_id. The compile is no source the planner was
-    shown, so the shown pins keep their keys: a later direct pin of that spec_id
-    finds no shown source to read the compile's provenance from."""
+    """The compile is no source the planner was shown, so a later direct pin of its `spec_id` must
+    find no shown source to read the compile's provenance from.
+    """
     ctx = _FakeToolContext()
     france = _french_dac1(_US_MULTILATERAL)
     _show_parts(ctx, _US_TOTAL, france)
@@ -281,17 +249,14 @@ async def test_a_compile_leaves_the_shown_pins_as_the_planner_was_shown_them(
     assert set(PIN_SOURCES_SLOT.read(ctx.state)) == shown
 
 
-# --- a carried sum re-pinned ----------------------------------------------------------
-
-
 def test_propose_plan_reads_a_carried_sum_s_earlier_datasets_off_the_plan_it_amends(
     decision: DecisionFactory,
     pinning_decision: Callable[..., Decision],
     requirement: RequirementFactory,
 ) -> None:
-    """The user agreed to add aid and debt. The amendment re-pins `debt`, under the
-    same id, to a third dataset: the earlier plan's sum read IDS, so the sum now adds
-    a pair the user was never asked about."""
+    """The user agreed to add aid and debt. The re-pinned `debt` reads a third dataset, so the sum
+    adds a pair the user was never asked about.
+    """
     tools = planner_tools()
     ctx = _FakeToolContext()
     ctx.records.extend(_combination_asked({"spec_id": COMBINE_OPTION}))
@@ -349,9 +314,7 @@ def test_propose_plan_reads_a_carried_sum_s_earlier_datasets_off_the_plan_it_ame
 async def test_an_amendment_dropping_the_comparison_reads_the_average_on_its_own_net_pin(
     decision: DecisionFactory,
 ) -> None:
-    """The user drops the comparison and keeps the average. Nothing aligns the average
-    any more, so it goes back to its net pin, and the card's basis row for it says net:
-    the gross row alignment wrote for it goes with the alignment."""
+    """Nothing aligns the average any more, so the gross row alignment wrote for it goes too."""
     ctx = _FakeToolContext()
     plan = await gross_and_net_average_parts(ctx, decision)
 
@@ -383,11 +346,7 @@ async def test_an_amendment_dropping_the_comparison_reads_the_average_on_its_own
 async def test_a_new_plan_reads_a_pin_on_an_old_compile_as_its_own(
     decision: DecisionFactory,
 ) -> None:
-    """The replaced plan moved its `second` onto the gross pin. A new plan whose own
-    `second` pins gross directly reads gross, through its amendments too: the old
-    plan's alignment of an input with that id says nothing of the new plan's pin.
-    The new plan is the first draft of a later `plan` call of the turn, which finds
-    the plan state cleared (`harness.agents.host.adapter`)."""
+    """The old plan's alignment of an input with the same id says nothing of the new plan's pin."""
     ctx = _FakeToolContext()
     await gross_and_net_average_parts(ctx, decision)
     ctx.state[PLAN_STATE_KEY] = None
@@ -432,10 +391,9 @@ async def test_a_new_plan_reads_a_pin_on_an_old_compile_as_its_own(
 async def test_a_pending_source_choice_admits_its_offered_pin_alignment_moves(
     decision: DecisionFactory,
 ) -> None:
-    """Search found two sources for the average and the user is to pick one. The
-    planner pins the net source the choice offered, and alignment moves the average
-    onto gross, a source the choice never offered. The pin the planner states is the
-    offered one, so the choice holds it."""
+    """Alignment moves the average onto gross, a source the choice never offered. The pin the
+    planner states is the offered one.
+    """
     ctx = _FakeToolContext()
     plan = await gross_and_net_average_parts(ctx, decision)
     save_referral(

@@ -1,5 +1,3 @@
-"""The rank positions a change of position goes between."""
-
 from __future__ import annotations
 
 from collections.abc import AsyncIterator, Mapping
@@ -56,8 +54,9 @@ def _frame(values: Mapping[str, float]) -> Frame:
 async def test_positions_are_those_of_the_ranking_the_change_was_computed_from(
     monkeypatch: pytest.MonkeyPatch, built: str, held: tuple[str, ...], places: str
 ) -> None:
-    """Both versions of the ranking give the same change, so the change alone does not tell
-    which one it was computed from."""
+    """Both versions of the ranking give the same change, so the change alone does not tell which
+    one it was computed from.
+    """
     rankings = {_READ: {"2020": 5.0, "2023": 2.0}, _BUILT: {"2020": 6.0, "2023": 3.0}}
     store = InMemoryMaterialisationStore()
     set_store(store)

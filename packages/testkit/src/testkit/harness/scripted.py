@@ -1,14 +1,5 @@
 """Deterministic stand-ins for the studio's injected dependencies, for tests and the scripted eval.
-
-Each answers from fixed data with no LLM, no MCP call and no upstream:
-`ScriptedExecutor` (the agent's and the canvas's tool calls),
-`ScriptedPlannerModel` (the planner), `ScriptedSurface` (an approved
-plan's steps) and `scripted_publish_result` (the completion gate's
-publisher). Every frame is the one Kenyan life-expectancy series.
-
-A real planner runs on a scripted model through `scripted_client`, a
-google-genai client whose streamed calls answer from a script, which
-`harness.agents.host.adapter.PlannerAdapter` takes as its `client`.
+Each answers from fixed data with no LLM, no MCP call and no upstream.
 """
 
 from __future__ import annotations
@@ -45,7 +36,6 @@ SCRIPTED_SPEC = "spec_" + "f" * 32
 SCRIPTED_CV = "cv_" + "f" * 32
 _FRAME_REF = {"spec_id": SCRIPTED_SPEC, "content_version": SCRIPTED_CV}
 
-# The one-series fact summary a Kenyan card carries.
 _FACT_SUMMARY = {
     "component_id": "cmp_scripted0001",
     "revision": 1,
@@ -72,8 +62,7 @@ _FACT_SUMMARY = {
 }
 
 
-# The replayed cards state no partial period, since no dfo-apis mint stands behind
-# them to say so (a minted card states `freshness.partial_period`).
+# The replayed cards state no partial period, since no dfo-apis mint stands behind them to say so.
 _PROVENANCE = {
     "inputs": [_FRAME_REF],
     "sources": [
@@ -95,8 +84,6 @@ _PROVENANCE = {
 }
 
 
-# The envelope's own provenance block, in the platform's resolved-revision
-# shape (`inputs` is set per card).
 _ENVELOPE_SOURCE_REF = "src_wdi"
 _ENVELOPE_PROVENANCE = {
     "execution_ref": None,
@@ -125,14 +112,13 @@ _Y_LABEL = "Life expectancy"
 
 
 async def scripted_publish_result(frame: FrameRef) -> FramePublished:
-    """Publish every frame at once, under a replay key read off its content
-    version: there is no apis to publish to."""
+    """Publish every frame at once, under a replay key read off its content version, since there is
+    no apis to publish to.
+    """
     return FramePublished(replay_key=f"rpk_{frame.content_version.removeprefix('ocv_')}")
 
 
 def _points(first: float, last: float, *, start: int, end: int) -> list[dict[str, Any]]:
-    """One point a year from `start` to `end`, on a straight line from
-    `first` to `last`, matching the fact summary's `point_count`."""
     span = end - start
     return [
         {"period": str(start + step), "value": round(first + (last - first) * step / span, 1)}
@@ -141,9 +127,6 @@ def _points(first: float, last: float, *, start: int, end: int) -> list[dict[str
 
 
 def _resolved_component(*, title: str, fact_summary: dict[str, Any]) -> dict[str, Any]:
-    """The envelope's `component` for a scripted card, a line chart drawn
-    from `fact_summary`'s series and window, in the shape of dfo-spec-kit's
-    catalogue fixtures."""
     window = fact_summary["window"]
     series: list[dict[str, Any]] = [
         {
@@ -169,8 +152,6 @@ def _resolved_component(*, title: str, fact_summary: dict[str, Any]) -> dict[str
 def _component(
     component_id: str, *, title: str, frame_ref: dict[str, Any] | None
 ) -> dict[str, Any]:
-    """A scripted `component.created` body: the resolved revision in
-    `payload`, beside the harness's own fact summary and provenance."""
     resolved_ref = frame_ref or _FRAME_REF
     fact_summary = _FACT_SUMMARY
     catalog_version = "2026.8.0"
@@ -194,7 +175,6 @@ def _component(
 
 
 def _scripted_view() -> dict[str, Any]:
-    """The describe_frame result for a scripted frame: one series."""
     return {
         "outcome": "ok",
         "frame_refs": [],
@@ -208,10 +188,6 @@ def _scripted_view() -> dict[str, Any]:
 
 
 class ScriptedExecutor:
-    """Fixed results for `get_data`, `describe_frame` and a new card's
-    `write_component`. `get_data` carries no component of its own: a card
-    comes only from `write_component`, and every card is a line chart."""
-
     async def __call__(
         self, *, tool: str, args: dict[str, Any], on_progress: ProgressCallback | None = None
     ) -> dict[str, Any]:
@@ -237,8 +213,6 @@ class ScriptedExecutor:
                     frame_ref=intent.get("frame_ref"),
                 ),
                 "summary": "created",
-                # The grant a later Edit Card patch revises this card with
-                # (`common.telemetry.mcp_middleware.WRITE_TOKEN_KEY`).
                 WRITE_TOKEN_KEY: "cmw_scripted0002",
             }
         raise ValueError(f"no scripted answer for {tool!r}")
@@ -254,14 +228,12 @@ class ModelRequest:
 
     @property
     def system_text(self) -> str:
-        """The system instruction's text (`instruction_text`)."""
         return instruction_text(self.config.system_instruction)
 
 
 def instruction_text(instruction: object) -> str:
-    """The text of a request's system instruction. Every model call goes through
-    `harness.agents.models.gemini_wire.GeminiStream`, which sends the instruction as one string
-    (`harness.agents.models.gemini_wire.in_canonical_form`); a request with none reads as no text.
+    """The text of a request's system instruction, empty without one. `GeminiStream` sends the
+    instruction as one string.
 
     Raises:
         TypeError: If the instruction is in another shape.
@@ -273,20 +245,12 @@ def instruction_text(instruction: object) -> str:
     return instruction
 
 
-# What a scripted client answers a model call with.
 type ScriptedAnswer = Callable[[ModelRequest], types.Part]
 
 
 def scripted_client(answer: ScriptedAnswer) -> Client:
-    """A google-genai client whose every streamed call answers with `answer(request)`.
-
-    The answer streams as one chunk, a model turn of that one part finished with
-    `STOP` and the usage of `SCRIPTED_USAGE`, as every real Gemini call reports
-    one (a `full`-arm chain whose calls report none resets). Everything else a model class reads off a client is a
-    real `Client`'s, so the planner takes it as `harness.agents.host.adapter.PlannerAdapter`'s
-    `client`, and the orchestrator's model as its genai client
-    (`harness.agents.models.gemini_model.gemini_model`), each driven by one script over
-    the requests it puts on the wire.
+    """A google-genai client whose every streamed call answers with `answer(request)`, as one chunk.
+    Each call reports usage because a `full`-arm chain whose calls report none resets.
     """
     client = Client(api_key="scripted")
 
@@ -305,14 +269,12 @@ def scripted_client(answer: ScriptedAnswer) -> Client:
         )
         return _one_chunk(answer(request))
 
-    # The client is this function's own, so its one streaming method is replaced
-    # outright.
+    # The client belongs to this function, so its one streaming method is replaced outright.
     client.aio.models.generate_content_stream = stream
     return client
 
 
-# The usage every scripted call reports: a plausible small prompt, far under
-# `CARRIED_HISTORY_TOKEN_CAP`.
+# Far under `CARRIED_HISTORY_TOKEN_CAP`.
 SCRIPTED_USAGE = types.GenerateContentResponseUsageMetadata(
     prompt_token_count=1_000, candidates_token_count=20, total_token_count=1_020
 )
@@ -331,12 +293,8 @@ async def _one_chunk(part: types.Part) -> AsyncIterator[types.GenerateContentRes
 
 
 class ScriptedPlannerModel:
-    """A `PlannerModel` with no model.
-
-    Drafts the canned plan `testkit.harness.scripted_plan.scripted_plan` builds. A
-    re-entry -- a replan after a refusal, or a user amendment -- redrafts the
-    same steps as the next version rather than reasoning about which one it
-    is, since there is no model to reason with.
+    """A `PlannerModel` with no model. A replan or an amendment redrafts the same steps as the next
+    version.
     """
 
     async def __call__(
@@ -354,9 +312,6 @@ class ScriptedPlannerModel:
         answer: dict[str, Any] | None = None,
         restart: bool = False,
     ) -> dict[str, Any]:
-        # No model runs, so nothing is recorded or emitted, and no ask is
-        # ever answered. It drafts the same canned plan whatever the
-        # readings name, and keeps no record of its own for `restart` to clear.
         del ctx, readings, refusal, amendment, canvas_digest, conversation_digest, pick, answer
         del restart
         plan = scripted_plan(question, spec_id=None)
@@ -380,27 +335,14 @@ class ScriptedPlannerModel:
         picked: Collection[str] = (),
         units: Mapping[str, Unit] | None = None,
     ) -> dict[str, Any]:
-        """Refuse: the canned plan pins no source, so no switch reaches it."""
+        """The canned plan pins no source, so no switch reaches it."""
         del ctx, prior_plan, evidence_requirements, inherits, picked, units
         return {"refused": {"text": "The scripted planner revises no plan.", "code": None}}
 
 
 class ScriptedSurface:
-    """A `ToolSurface` over `testkit.harness.scripted_plan`'s own declared schemas.
-
-    `list_tools()` answers `SCRIPTED_TOOL_SCHEMAS` verbatim -- the same
-    objects `scripted_plan`'s workflow is compiled against -- so a canned
-    plan's `input_schema_hash`/`output_schema_hash`/`implementation_version`
-    pins always match what this surface declares. `call_tool` answers by
-    `(op, arguments)`: a fixed manifest for `get_data`, and for
-    `aggregate` the fixed result `scripted_plan.scripted_aggregate_result`
-    states. Any other tool is unavailable.
-
-    `get_data_progress` holds the reports a `get_data` call hands its
-    caller's `on_progress`, in order, before it answers, standing in for
-    data-mcp's reports while it waits on a background operation. It is
-    empty unless a caller scripts it. A raising callback fails nothing
-    (`harness.pipeline.surface.tool_surface.deliver_progress`).
+    """A `ToolSurface` that declares the same schemas `scripted_plan`'s workflow is compiled
+    against, so the plan's hash and version pins always match.
     """
 
     def __init__(self, *, get_data_progress: Sequence[ProgressReport] = ()) -> None:

@@ -1,5 +1,3 @@
-"""`POST /api/studio/erase`."""
-
 from __future__ import annotations
 
 import asyncio
@@ -39,7 +37,6 @@ async def _erase(client: httpx2.AsyncClient, *ids: str, **body: Any) -> dict[str
 
 
 async def _tables_naming(engine: AsyncEngine, *words: str) -> set[str]:
-    """Every table of the test's schema with a row that holds one of `words`."""
     async with engine.connect() as conn:
         tables = await conn.scalars(
             text("SELECT tablename FROM pg_tables WHERE schemaname = current_schema()")
@@ -55,8 +52,7 @@ async def _tables_naming(engine: AsyncEngine, *words: str) -> set[str]:
 
 
 async def _copy_everywhere(engine: AsyncEngine, conversation_id: str, words: str) -> None:
-    """Store `words` for the conversation in each table no foreign key ties to it: a
-    rewrite's record of it and ADK's archived sessions, its own and a turn's."""
+    """In the tables no foreign key ties to it: a rewrite's record and ADK's archived sessions."""
     async with engine.begin() as conn:
         pk = await conn.scalar(
             text("SELECT id FROM conversations WHERE conversation_id = :id"),
@@ -97,7 +93,7 @@ async def _copy_everywhere(engine: AsyncEngine, conversation_id: str, words: str
 
 @pytest.fixture
 async def archived_engine(pg_engine: AsyncEngine) -> AsyncEngine:
-    """`pg_engine` with ADK's tables archived, as a database older than them holds them."""
+    """As a database older than ADK's current tables has them."""
     async with pg_engine.begin() as conn:
         for statement in ADK_V1_DDL:
             await conn.execute(text(statement))
@@ -159,7 +155,7 @@ async def test_a_running_turn_keeps_its_conversation_until_it_ends(pg_engine: As
     app, _ = orchestrator_app(
         search_call("zebra"), resolver=Hanging(), engine=pg_engine, settings=SETTINGS
     )
-    # A second instance, which holds no lock of the conversation and reads its lease.
+    # It holds no lock of the conversation and reads its lease.
     other, _ = orchestrator_app(engine=pg_engine, settings=SETTINGS)
     leave = asyncio.Event()
     posting = asyncio.ensure_future(

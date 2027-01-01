@@ -1,29 +1,11 @@
 """The labels of breakdown and entity cells, for text a model or a reader sees.
 
-A breakdown column `stat_var_<axis>` holds the code each row sums within, written by
-dfo-apis as the code's label or its dcid (`CRSPurposeCode15220`). Text shows a dcid cell
-as its label with the dcid after it, so a reader still holds the value a selection or
-filter binds, and a label cell as it is. A caller may also name the frame's place and
-party role columns (`entity_columns`, picked out by `entity_role_columns`: the roles a
-spec identity places on the place or a flow axis,
-`dfo_analysis_engine.vocabulary.place_type.IDENTITY_KEY_AXES`); text shows such a cell as the
-node's name with the dcid after it (`Ukraine (country/UKR)`).
+A cell with a dcid shows its label with the dcid after it, so a reader still has the value that a
+selection or filter binds. A breakdown cell's label comes only from a `code` node of its axis, and
+an entity cell's only from one of `ENTITY_KINDS`. Any other cell keeps its value.
 
-`label_cells` reads the dcid cells through `POST /api/graph/nodes`, in batches of
-`NODE_BATCH_DCIDS`. A breakdown cell's label comes only from a `code` node of the cell's
-own axis (`code.property`), an entity cell's only from a place, party or group node
-(`ENTITY_KINDS`); any other cell keeps its value. The graph names a code with its system
-after it (`... (CRS Purpose)`), and the label drops that suffix. A label comes from the
-graph, so `cell_text` escapes and caps it (`common.mcp.echoed_text`).
-
-Each service passes its own `ReadNodes`, its client's post of one batch. At most
-`MAX_LABELLED_CELLS` distinct dcids are read per call, breakdown codes before entity
-cells, in separate batches, all bounded by one deadline (default
-`LABELS_READ_DEADLINE_S` from the read's start). A batch that fails, answers invalid or
-runs past the deadline labels none of its cells and costs no other batch its labels, so
-text falls back to those cells' values. Failed batches are counted in
-`CellLabels.unread_batches` and in one warning. A failure outside `EXPECTED_READ_ERRORS`
-and the caller's own also logs an error with its traceback, so a bug shows.
+Labels are optional: a batch that fails or runs past the deadline labels none of its cells, and
+costs no other batch its labels.
 """
 
 from __future__ import annotations
@@ -51,7 +33,6 @@ MAX_LABELLED_CELLS = 4 * NODE_BATCH_DCIDS
 
 _TRUNCATED = "...(truncated)"
 
-# The node kinds whose label names an entity cell: place kinds, party kinds, groups.
 ENTITY_KINDS = frozenset(
     {
         "country",
@@ -65,17 +46,12 @@ ENTITY_KINDS = frozenset(
     }
 )
 
-# A label only names a cell, so a slow graph costs the labels and leaves the answer's
-# own deadline to the answer.
+# A label only names a cell, so a slow graph costs the labels and not the answer's deadline.
 NODES_READ_TIMEOUT_S = 2.5
-# How long `label_cells` waits for all its batches: one read's `NODES_READ_TIMEOUT_S`,
-# which bounds only the wait for the response, and 0.5 s for the identity token, the
-# connection and a batch queued behind the others (a warm path takes under 0.1 s).
+# The extra time is for the identity token, the connection and a batch queued behind the others.
 LABELS_READ_DEADLINE_S = NODES_READ_TIMEOUT_S + 0.5
 
-# Read failures from a slow graph or network fault, counted in one warning. A service
-# adds its client's error types (`label_cells(expected=...)`); any other failure is a bug
-# and logs an error with its traceback.
+# Slow graph or network faults. Any other failure is a bug and logs an error.
 EXPECTED_READ_ERRORS: tuple[type[Exception], ...] = (TimeoutError, httpx2.HTTPError, ApisAuthError)
 
 type Cell = tuple[str, str]
@@ -88,16 +64,12 @@ def breakdown_axis(column: str) -> str | None:
 
 
 def entity_role_columns(columns: Iterable[str]) -> tuple[str, ...]:
-    """Those of a frame's `columns` that are place or party roles, whose cells hold
-    entity dcids (`IDENTITY_KEY_AXES`); enrichment columns and open roles are not."""
+    """Leaves out enrichment columns and open roles."""
     return tuple(column for column in dict.fromkeys(columns) if column in IDENTITY_KEY_AXES)
 
 
 def cell_text(label: str | None, value: str) -> str:
-    """The text of a cell holding `value`: its `label` with the value after it, else the
-    value, each escaped and capped (`common.mcp.echoed_text`). A label and its value share the
-    `MAX_LABEL_CHARS` cap, the value first, so a long label is cut and the value a selection
-    binds is shown whole."""
+    """Cuts a long label, and shows the value a selection binds whole."""
     shown = truncate_value(value)
     if label is None:
         return shown
@@ -111,10 +83,7 @@ def cell_text(label: str | None, value: str) -> str:
 
 @dataclass(frozen=True)
 class CellLabels:
-    """The label of each breakdown cell read as a code of its axis and each entity cell
-    read as a named entity, by `(column, value)`, and how many of the read's batches
-    labelled nothing because they failed or ran past the deadline (`unread_batches`), so
-    a caller can tell a cell whose batch was not read from one the graph does not name."""
+    """`unread_batches` tells a cell that was not read from one the graph does not name."""
 
     labels: Mapping[Cell, str] = field(default_factory=dict)
     unread_batches: int = 0
@@ -123,8 +92,6 @@ class CellLabels:
         return self.labels.get((column, value))
 
     def text(self, column: str, value: str) -> str:
-        """The text a cell shows (`cell_text`): its label with its value after it where
-        one was read (`basic education (CRSPurposeCode11220)`), else its value."""
         return cell_text(self.label(column, value), value)
 
 
@@ -140,9 +107,9 @@ def _labellable(cell: Cell, entity_columns: Collection[str]) -> bool:
 
 
 def code_label(node: Mapping[str, Any], *, axis: str, stated: str | None = None) -> str | None:
-    """The label of `node`, when it is a code of `axis`, without
-    the ` (<code system>)` the graph adds after it, or None for any other node. `stated`,
-    the label a dataset's own rows give the code, stands in place of the node's."""
+    """`None` for any node but a code of `axis`. `stated`, the dataset's label, wins over the
+    node's.
+    """
     code = node.get("code")
     label = node.get("label") if stated is None else stated
     if node.get("kind") != "code" or not isinstance(code, Mapping) or not isinstance(label, str):
@@ -157,8 +124,7 @@ def code_label(node: Mapping[str, Any], *, axis: str, stated: str | None = None)
 
 
 def entity_label(node: Mapping[str, Any]) -> str | None:
-    """The label of `node`, when it is a place, party or
-    group (`ENTITY_KINDS`), or None for any other node."""
+    """`None` for a node of no `ENTITY_KINDS`."""
     label = node.get("label")
     if node.get("kind") not in ENTITY_KINDS or not isinstance(label, str):
         return None
@@ -174,17 +140,10 @@ async def label_cells(
     deadline_at: float | None = None,
     expected: tuple[type[Exception], ...] = (),
 ) -> CellLabels:
-    """The labels of those of `cells` that are code dcids of their breakdown axis, or
-    place, party or group dcids of one of `entity_columns`.
+    """Reads breakdown cells first, so entity cells never crowd out a code.
 
-    Only the first `max_cells` distinct dcids are read, in concurrent batches of
-    `NODE_BATCH_DCIDS`: breakdown cells in the order `cells` names them, then entity
-    cells in batches of their own, so entity cells never crowd out a code. Every batch
-    reads by `deadline_at`, an instant on the running loop's clock, by default
-    `LABELS_READ_DEADLINE_S` from now. A batch that failed or ran past it, queued or
-    reading, labels nothing and counts in `CellLabels.unread_batches`. One warning counts
-    them, and a failure outside `EXPECTED_READ_ERRORS` and `expected` also logs an error.
-    Cancelling the call cancels every batch.
+    `deadline_at` is an instant on the running loop's clock. `expected` adds the client's error
+    types to `EXPECTED_READ_ERRORS`.
     """
     wanted = [cell for cell in dict.fromkeys(cells) if _labellable(cell, entity_columns)]
     codes = [bare_dcid(value) for column, value in wanted if breakdown_axis(column) is not None]
@@ -235,8 +194,6 @@ async def _read_batches(
     deadline_at: float,
     expected: tuple[type[Exception], ...],
 ) -> tuple[list[Sequence[Mapping[str, Any]]], int]:
-    """The answers of the `batches` that `read_nodes` read, each by `deadline_at` on its
-    own, and how many read none, with one warning counting them."""
     timeout_s = max(deadline_at - asyncio.get_running_loop().time(), 0.0)
 
     async def read(batch: list[str]) -> Sequence[Mapping[str, Any]] | str:

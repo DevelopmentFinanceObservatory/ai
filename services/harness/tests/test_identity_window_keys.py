@@ -1,19 +1,9 @@
 """No source file names an identity's members but `common.apis.identity_view`.
 
-A version 1 identity and a version 2 one state their members under different names and
-shapes (`requested_window` against `window`, `entities` against `roles`, `facets.unit`
-against `unit`, `slots` inside `shape`), so a reader naming a member reads one version
-only. Every reader goes through the view (`engine_view`, `dataset_view`).
-
-So no module but the view names `requested_window` at all, and none uses `window`,
-`entities`, `slots`, `facets`, `open_roles` or `shape` as a member key of an expression
-that reads as an identity, one whose text names `identity`, a dict literal stating
-`identity_version`, or a comprehension over such an expression, unless the expression is
-the view, or in a local edit that writes version 1 members (`_V1_EDITS`). A frozen
-reader (`_FROZEN`) may name any member.
-
-`requested_window` is the one member name banned outright. The others are also members
-of resolved blocks, scopes and Search requests (`open_roles` is a search part's member).
+Version 1 and version 2 identities state their members under different names, so a reader naming a
+member reads one version only. `requested_window` is banned outright. The other names are also
+members of resolved blocks, scopes and Search requests, so they are banned only as keys of an
+expression that reads as an identity.
 """
 
 from __future__ import annotations
@@ -29,12 +19,9 @@ _ACCESSOR = _ROOT / "packages/common/src/common/apis/identity_view.py"
 _V1 = "requested_window"
 _MEMBERS = frozenset({"window", "entities", "slots", "facets", "open_roles", "shape"})
 
-# The views a member key may be read on.
 _VIEWS = frozenset({"engine_view", "dataset_view"})
 
-# The local edits that write version 1 members, by file. Each runs on a version 1
-# identity only: it refuses a version 2 one (`EditNeedsServer`, or `_scope_over`'s
-# version check), or only such an edit calls it (`open_roles_left_open`).
+# The local edits that write version 1 members, by file. Each runs on a version 1 identity only.
 _V1_EDITS = {
     "services/data-mcp/src/data_mcp/definitions/edits.py": {"unit_identity"},
     "services/harness/src/harness/cards/units/card.py": {"_scope_over", "open_roles_left_open"},
@@ -42,9 +29,8 @@ _V1_EDITS = {
     "services/harness/src/harness/cards/units/series.py": {"series_identity"},
 }
 
-# The frozen readers, by file: each computes keys stored decisions hold and must read
-# the members as they were read when those keys were written, so a change to the view
-# cannot move them. They may name any member, `requested_window` included.
+# The frozen readers, by file. They compute keys that stored decisions have, so a change to the view
+# must not move them.
 _FROZEN = {
     "services/harness/src/harness/db/price_key_rewrite.py": {
         "_old_priceless",
@@ -63,7 +49,6 @@ def _member(node: ast.AST | None) -> bool:
 
 
 def _names_identity(node: ast.AST | None) -> bool:
-    """Whether `node` reads as an identity and is not its view."""
     if node is None or "identity" not in ast.unparse(node).lower():
         return False
     head = node
@@ -75,7 +60,6 @@ def _names_identity(node: ast.AST | None) -> bool:
 
 
 def _docstrings(tree: ast.Module) -> set[int]:
-    """The ids of the docstring constants in `tree`, which may name either member."""
     found = set()
     for node in ast.walk(tree):
         if isinstance(node, ast.Module | ast.ClassDef | ast.FunctionDef | ast.AsyncFunctionDef):
@@ -108,7 +92,6 @@ def _function_of(node: ast.AST, parents: dict[int, ast.AST]) -> str | None:
 
 
 def _member_key_sites(tree: ast.Module, parents: dict[int, ast.AST]) -> list[ast.AST]:
-    """The nodes using a member name as a key of an expression reading as an identity."""
     found: list[ast.AST] = []
     for node in ast.walk(tree):
         if isinstance(node, ast.Subscript) and _member(node.slice):
@@ -137,8 +120,6 @@ def _member_key_sites(tree: ast.Module, parents: dict[int, ast.AST]) -> list[ast
 def _sites(
     source: str, *, edits: frozenset[str] = frozenset(), frozen: frozenset[str] = frozenset()
 ) -> list[int]:
-    """The lines of `source` naming an identity's member outside the view, but in a
-    function of `edits`, or anywhere in a function of `frozen`."""
     tree = ast.parse(source)
     skipped = _docstrings(tree)
     parents = _parents(tree)

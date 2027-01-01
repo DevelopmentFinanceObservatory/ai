@@ -1,5 +1,4 @@
-"""The public parent's admission limits: tool costs, in-flight slots, the call limits and
-the external-call budget."""
+"""The public parent's admission limits: tool costs, in-flight slots, call limits and budget."""
 
 from __future__ import annotations
 
@@ -42,25 +41,20 @@ from harness.public_mcp.catalogue import CHART, MAYBE_STORED
 from harness.public_mcp.codes import PublicCode
 from harness.settings import Settings
 
-# The logger name is fixed: readers select `/mcp`'s request lines by it.
+# The name is fixed: readers select `/mcp`'s request lines by it.
 logger = logging.getLogger("harness.combined_mcp")
 
-# The wait a caller is told before repeating a call the in-flight cap refused. A call
-# runs for up to `EXTERNAL_CALL_LIMIT_S`, and most finish within a few seconds.
+# A call can run to the call limit, and most finish within a few seconds.
 _IN_FLIGHT_RETRY_AFTER_S = 5.0
 
-# The longest an extension method or a `resources/list` runs. Each makes one Skills
-# API GET, which data-mcp does not cache, so this sits well above a slow read and
-# well below the call limit. Omitting the token bucket holds because the in-flight
-# count and this limit bound the reads a caller can have open, and a host lists once
-# per session.
+# For one Skills API GET, which data-mcp does not cache. This limit and the in-flight count bound
+# the open reads, so they draw no token.
 _SKILLS_READ_LIMIT_S = 10.0
 
 
 @dataclass(frozen=True, slots=True)
 class AdmissionCost:
-    """What one tool call takes from the shared limits before it runs: `slots` of the
-    in-flight count, held until it returns, and `tokens` from the token bucket."""
+    """What one tool call takes from the in-flight count and the token bucket before it runs."""
 
     slots: int = 1
     tokens: int = 1
@@ -75,13 +69,10 @@ UNIT_COST = AdmissionCost()
 
 @dataclass(frozen=True, slots=True)
 class ToolCost:
-    """A tool's admission cost: `most`, the most one call to it can take, and `of`,
-    which reads a call's cost from the arguments its caller sent, before they are
-    validated against the tool's input schema. Without `of`, every call costs `most`.
+    """A tool's admission cost: `most`, and `of`, which prices a call from its unvalidated
+    arguments.
 
-    `build_public_parent` refuses a cost whose `most` does not fit the shared limits,
-    since every call to that tool would be refused. A call `of` prices over `most`
-    raises `ValueError`.
+    Without `of`, every call costs `most`. A call `of` prices over `most` raises `ValueError`.
     """
 
     most: AdmissionCost
@@ -96,23 +87,18 @@ class ToolCost:
         return cost
 
 
-# The cost of a tool that runs one piece of work: one slot and one token, whatever the
-# arguments.
 UNIT_TOOL_COST = ToolCost(most=UNIT_COST)
 
 
 @dataclass(frozen=True, slots=True)
 class PublicLimits:
-    """The admission limits the public parent draws from: one in-flight count and one
-    token bucket."""
+    """The one in-flight count and token bucket the public parent draws from."""
 
     in_flight: InFlightSlots
     bucket: TokenBucketRateLimiter
 
     @classmethod
     def from_settings(cls, settings: Settings) -> PublicLimits:
-        """Limits sized by `settings`' `combined_mcp_max_in_flight`,
-        `combined_mcp_requests_per_s` and `combined_mcp_burst`."""
         return cls(
             in_flight=InFlightSlots(max_in_flight=settings.combined_mcp_max_in_flight),
             bucket=TokenBucketRateLimiter(
@@ -123,8 +109,9 @@ class PublicLimits:
 
 
 def check_costs_fit(costs: Mapping[str, ToolCost], limits: PublicLimits) -> None:
-    """Raise `ValueError` naming the first tool in `costs` whose most takes more
-    in-flight slots than `limits` holds or more tokens than its bucket holds."""
+    """Raise `ValueError` for a tool whose `most` passes `limits`, since every call would be
+    refused.
+    """
     max_in_flight = limits.in_flight.max_in_flight
     burst = limits.bucket.capacity
     for tool, cost in costs.items():
@@ -143,7 +130,6 @@ def check_costs_fit(costs: Mapping[str, ToolCost], limits: PublicLimits) -> None
 def _cost_of(
     costs: Mapping[str, ToolCost], context: MiddlewareContext[mt.CallToolRequestParams]
 ) -> AdmissionCost:
-    """The admission cost of the call `context` carries."""
     return costs.get(context.message.name, UNIT_TOOL_COST)(context.message.arguments or {})
 
 
@@ -155,9 +141,7 @@ def refusal(
     fix: dict[str, Any],
     retry_after_s: float | None = None,
 ) -> ToolResult:
-    """A refusal the parent writes itself, built by
-    `common.mcp.refusal_result.refusal_result` as the children's `to_tool_result` build
-    theirs, in its public form (`envelope_in_meta`)."""
+    """A refusal the parent writes itself, in its public form."""
     return envelope_in_meta(
         refusal_result(
             RefusalEnvelope(
@@ -172,15 +156,11 @@ def refusal(
 
 
 def envelope_in_meta(result: ToolResult) -> ToolResult:
-    """`result`, a refusal, as a public parent answers it: with no `structuredContent`,
-    and its envelope in `_meta` under `REFUSAL_META_KEY`.
+    """`result`, a refusal, with its envelope in `_meta` and no `structuredContent`.
 
-    A `structuredContent` holding the envelope, with `code` and `retry_mode`, is merged
-    under the entry `_meta` already states, whose keys win: its `code` is the one every
-    reader takes. Any other `structuredContent`, such as presentation-mcp's notice view,
-    is dropped, and the entry `_meta` states stands alone. The content is kept as it
-    is: the refusal's message alone (`common.mcp.refusal.refusal_text`), so a model
-    reads only the message."""
+    An envelope in `structuredContent` is merged under the entry `_meta` already has, whose keys
+    win. Any other, such as presentation-mcp's notice view, is dropped.
+    """
     meta = dict(result.meta or {})
     structured = result.structured_content
     if isinstance(structured, Mapping) and "code" in structured and "retry_mode" in structured:
@@ -189,27 +169,16 @@ def envelope_in_meta(result: ToolResult) -> ToolResult:
 
 
 def external_deadline_s(call_limit_s: float) -> float:
-    """The deadline of a call through the server, which ends `EXTERNAL_CALL_MARGIN_S`
-    before `call_limit_s` (half of it for a limit under twice the margin), so the
-    refusal of what ran to the deadline reaches the caller before `CallLimit` cancels the
-    call. `get_data`'s budget and the chart's default deadline both follow it."""
+    """A deadline that ends before `call_limit_s`, so a refusal reaches the caller before the limit."""
     return max(call_limit_s - EXTERNAL_CALL_MARGIN_S, call_limit_s / 2)
 
 
 class ExternalCallBudget(Middleware):
-    """Runs each tool call under `EXTERNAL_CALL_BUDGET` with the deadline `deadline_s`,
-    which `get_data` reads to size its own. Studio's in-process call keeps the
-    direct budget.
-
-    That deadline ends `EXTERNAL_CALL_MARGIN_S` before the call limit, so `get_data`'s
-    own refusal at its deadline reaches the caller before `CallLimit` cancels the
-    call."""
+    """Runs each tool call under the external budget, whose deadline `get_data` sizes its budget by."""
 
     def __init__(self, *, deadline_s: float) -> None:
-        # The deadline is the server's own, never longer than its limit, so the standard
-        # budget's reserves are scaled to fit it (all of them, so the standard deadline
-        # keeps the standard reserves). `CallBudget` raises for a deadline no budget fits,
-        # when the server is built.
+        # The budget's reserves are scaled to fit the server's deadline. `CallBudget` raises at
+        # build time for a deadline no budget fits.
         standard = EXTERNAL_CALL_BUDGET
         assert standard.deadline_s is not None
         scale = deadline_s / standard.deadline_s
@@ -230,11 +199,9 @@ class ExternalCallBudget(Middleware):
 
 
 class InFlightSlots:
-    """The count of calls running on this instance, out of `max_in_flight`.
+    """The count of calls running on this instance.
 
-    The check and the count's update run on the event loop with no await between
-    them, so concurrent calls need no lock. Every public parent in a process holds
-    the same one (`PublicLimits`).
+    The check and the update have no await between them, so concurrent calls need no lock.
     """
 
     def __init__(self, *, max_in_flight: int) -> None:
@@ -242,19 +209,16 @@ class InFlightSlots:
         self.count = 0
 
     def fits(self, slots: int = 1) -> bool:
-        """Whether `slots` more fit beside the calls running."""
         return self.count + slots <= self.max_in_flight
 
     def full_prose(self) -> str:
-        """The sentence a refusal over the cap opens with."""
         return (
             f"This server is already running as many calls as it runs at once "
             f"({self.max_in_flight})."
         )
 
     def refused(self, *, retry: str) -> MCPError:
-        """The `-32603` a JSON-RPC request over the cap fails with; `retry` opens
-        the sentence naming the wait."""
+        """The JSON-RPC error over the cap. `retry` opens the sentence naming the wait."""
         return MCPError(
             code=INTERNAL_ERROR,
             message=f"rate_limited: {self.full_prose()} {retry} after "
@@ -263,7 +227,6 @@ class InFlightSlots:
 
     @contextmanager
     def slot(self, slots: int = 1) -> Generator[None]:
-        """Count the block as `slots` calls in flight."""
         self.count += slots
         try:
             yield
@@ -272,17 +235,10 @@ class InFlightSlots:
 
 
 class InFlightLimit(Middleware):
-    """Refuses a tool call whose slots do not fit in `slots`, and a resource read or
-    resource listing while it is full.
+    """Refuses a call, resource read or listing that does not fit in the slots.
 
-    The token bucket limits how often calls start; this limits how many run at
-    once on this instance. A tool call holds the slots its `ToolCost` in `costs`
-    names. Over the cap, a tool call refuses `rate_limited` and a resource read fails
-    with a `ResourceError` marked `rate_limited`. A resource listing fails with
-    `-32603` marked the same way, as does an extension method, which takes its slot
-    through `guard_extension_method`. FastMCP answers any other exception a listing
-    raises with fixed text. None waits for a slot, since a queued call would spend
-    its own time limit waiting.
+    None waits for a slot, since a queued call would spend its time limit waiting. A listing fails
+    with an `MCPError`, since FastMCP answers any other exception there with fixed text.
     """
 
     def __init__(self, *, slots: InFlightSlots, costs: Mapping[str, ToolCost]) -> None:
@@ -338,13 +294,10 @@ class InFlightLimit(Middleware):
 def guard_extension_method(
     handler: ExtensionRequestHandler, *, method: str, in_flight: InFlightSlots
 ) -> ExtensionRequestHandler:
-    """`handler` run as middleware runs a resource read: in a request span, in a slot of
-    `in_flight`, and within `_SKILLS_READ_LIMIT_S`.
+    """`handler` in a request span, a slot and a time limit, since middleware sees no extension
+    method.
 
-    Over the in-flight cap it fails at once with `-32603`, as does a call the
-    limit stops. An exception that is not an `MCPError`, which the handler
-    raises with text written for the caller, fails with fixed `internal_error`
-    text, and the exception is logged under a trace id.
+    An exception other than `MCPError` fails with fixed text and is logged under a trace id.
     """
 
     async def guarded(ctx: ServerRequestContext[Any, Any], params: Any) -> Any:
@@ -383,13 +336,9 @@ def _extension_method_stopped(method: str) -> MCPError:
 
 
 class ToolCallRateLimit(Middleware):
-    """Draws each tool call's tokens from `bucket`, and refuses a call whose tokens
-    the bucket does not hold `rate_limited`. The call draws all of them or none.
+    """Draws each tool call's tokens from the bucket every caller shares, all of them or none.
 
-    The bucket is shared by every caller on this instance. Only `tools/call`
-    draws on it. Initialize, `tools/list`, resource reads and pings pass
-    untouched, since a host sends several of them around each tool call, and
-    a session DELETE never reaches middleware.
+    Only `tools/call` draws, since a host sends several other requests around each tool call.
     """
 
     def __init__(self, *, bucket: TokenBucketRateLimiter, costs: Mapping[str, ToolCost]) -> None:
@@ -418,23 +367,11 @@ class ToolCallRateLimit(Middleware):
 
 
 class CallLimit(Middleware):
-    """Cancels a tool call or resource read still running after `limit_s` seconds,
-    and a resource listing after `_SKILLS_READ_LIMIT_S`.
+    """Cancels a tool call or resource read after `limit_s`, and a listing after
+    `_SKILLS_READ_LIMIT_S`.
 
-    A tool call over the limit refuses `service_unavailable` with
-    `retry_after_delay`, naming the tool and the limit, as data-mcp refuses
-    work its own deadline left no time for. A resource read over it fails with
-    a `ResourceError` marked `service_unavailable`, and a listing with `-32603`
-    marked the same way.
-
-    A listing's one slow part is data-mcp's read of the skill catalogue, the
-    same Skills API read an extension method makes, so it shares that
-    method's limit and stays well inside the upstream client's 120 s retry budget.
-
-    Cancelling unwinds the call. The upstream client's connection pool closes
-    the connection a cancelled request held, and a `get_data` version build
-    dfo-apis started keeps running there as a job. Work a tool handed to
-    a thread runs to its end, and its result is dropped.
+    A cancelled request's upstream connection closes. A version build dfo-apis started keeps running
+    there, and work handed to a thread runs to its end with its result dropped.
     """
 
     def __init__(self, *, limit_s: float) -> None:
@@ -503,11 +440,9 @@ class CallLimit(Middleware):
     async def _within_limit[T](
         self, call: Awaitable[T], *, limit_s: float | None = None
     ) -> T | _Stopped:
-        """`call`'s result, or `_Stopped` when the limit cancelled it. `limit_s`
-        defaults to this middleware's call limit.
+        """`call`'s result, or `_Stopped` when the limit cancelled it.
 
-        A `TimeoutError` the call raised itself, rather than the limit's, is
-        re-raised.
+        A `TimeoutError` the call raised itself is re-raised.
         """
         timeout = asyncio.timeout(self._limit_s if limit_s is None else limit_s)
         try:
@@ -520,4 +455,4 @@ class CallLimit(Middleware):
 
 
 class _Stopped:
-    """What `CallLimit._within_limit` returns for a call the limit cancelled."""
+    """A call the limit cancelled."""

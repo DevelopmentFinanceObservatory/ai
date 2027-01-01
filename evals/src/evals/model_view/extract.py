@@ -1,10 +1,6 @@
-"""The ids a call hands later calls, read from machine handles before text.
+"""The ids a call hands later calls, read from `_meta` before text.
 
-Each tool's handles come from `_meta`: `get_data`'s frame pair
-(`FRAME_REF_META_KEY`), each `run_steps` step's handle (`STEPS_META_KEY`) and a chart's
-`{component_id, revision}` (`COMPONENT_META_KEY`). A base reply with no such key prints the frame line (`common.mcp.frame_line`), which is
-read instead. The public `search` loses its envelope
-at the parent, so its `spec_` ids come from the digest text.
+The public `search` loses its envelope at the parent, so its `spec_` ids come from the digest text.
 """
 
 from __future__ import annotations
@@ -29,7 +25,6 @@ type Handles = dict[str, tuple[Any, str]]
 
 
 def handles(call: Call) -> Handles:
-    """Each handle `call`'s result offers, as `(value, source)`. A refusal offers none."""
     if call.status != "ok":
         return {}
     reader = _READERS.get(call.tool)
@@ -37,8 +32,7 @@ def handles(call: Call) -> Handles:
 
 
 def id_checks(call: Call) -> list[IdCheck]:
-    """Whether each copied handle of `call` appears verbatim in what every simulated
-    host's model reads, so a text block one host drops does not count as visible."""
+    """Checked per simulated host, so a text block one host drops does not count as visible."""
     views = [model_view(call, rule) for rule in HOST_RULES]
     return [
         IdCheck(
@@ -54,8 +48,7 @@ def id_checks(call: Call) -> list[IdCheck]:
 
 
 def _leaves(path: str, value: Any) -> list[tuple[str, str]]:
-    """Each string inside `value`, with its dotted path from `path`; a list's items
-    keep the path of the list."""
+    """Each string inside `value` with its dotted path. A list's items keep the list's path."""
     if isinstance(value, Mapping):
         return [leaf for key, item in value.items() for leaf in _leaves(f"{path}.{key}", item)]
     if isinstance(value, list):
@@ -71,8 +64,6 @@ def _search(call: Call) -> Handles:
 
 
 def _get_data(call: Call) -> Handles:
-    """The frame pair, from `_meta` when it carries one, else from the frame line the
-    reply prints."""
     frame = (call.meta or {}).get(FRAME_REF_META_KEY)
     pair: tuple[str, str] | None = None
     source = "meta"

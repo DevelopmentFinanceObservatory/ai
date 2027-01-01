@@ -1,12 +1,3 @@
-"""Unit tests for `tests.support.outcome_metric.matches_subset`.
-
-Model-free: this pins the matcher's own rules (keys the expectation leaves
-out are not compared, lists match by position and length, `sources` in any
-order) independently of whether the eval set's cases are internally
-consistent. `test_eval_outcomes.py` proves each case's expected outcome is
-reachable.
-"""
-
 from __future__ import annotations
 
 from .support.outcome_metric import matches_subset
@@ -40,9 +31,8 @@ def test_matches_subset_rejects_a_differing_value() -> None:
 
 
 def test_matches_subset_compares_sources_in_any_order_but_steps_in_order() -> None:
-    # The compiler emits sources in a canonical order of its own; a case
-    # states which were selected, not how the compiler sorts them. Steps
-    # are the tool sequence under test, so their order still counts.
+    # The compiler emits sources in a canonical order. Steps are the tool sequence under test, so
+    # their order counts.
     expected = {
         "steps": [{"tool": "data-mcp.get_data"}, {"tool": "analysis-mcp.aggregate"}],
         "sources": [{"spec_id": DEBT_SPEC}, {"spec_id": OTHER_SPEC}],
@@ -61,8 +51,6 @@ def test_matches_subset_compares_sources_in_any_order_but_steps_in_order() -> No
 
 
 def test_matches_subset_still_counts_sources() -> None:
-    # Unordered is not "a subset of": every actual source has to be one the
-    # case named, and each expected one has to match a distinct actual one.
     assert not matches_subset(
         {"sources": [{"spec_id": DEBT_SPEC}]},
         {"sources": [{"spec_id": DEBT_SPEC}, {"spec_id": OTHER_SPEC}]},

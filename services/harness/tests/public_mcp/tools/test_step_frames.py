@@ -35,8 +35,6 @@ async def test_a_frame_named_beside_a_steps_arguments_is_read_as_one_of_them() -
 
 
 class _UnreadStore(InMemoryMaterialisationStore):
-    """A store whose backend fails every read of a mint record."""
-
     async def get_mint_record(self, ref: FrameRef) -> Any:
         raise OSError("the store is down")
 
@@ -50,7 +48,7 @@ def unread_store() -> Iterator[None]:
 
 @pytest.mark.usefixtures("unread_store")
 async def test_a_frame_whose_record_went_unread_states_the_failed_read() -> None:
-    """The macros refuse with it to be called again, and do not say the frame is not held."""
+    """The macros refuse with it, to be called again, and do not say the frame is missing."""
     assert await frame_state(_FRAME) == RecordVerdict(verdict=Verdict.RETRY, service="frame-store")
 
 

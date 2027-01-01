@@ -1,5 +1,3 @@
-"""`SeriesEvidence`, `evidence_from_source` and the series checks."""
-
 from __future__ import annotations
 
 import contextlib
@@ -57,7 +55,6 @@ class SeriesEvidence(StrictModel):
 
 
 def evidence_from_source(source: SelectedSource) -> RetrievalEvidence:
-    """The evidence a discovered source offers before anything is retrieved."""
     return RetrievalEvidence(
         origin="discovery",
         spec_id=source.spec_id,
@@ -79,33 +76,21 @@ def evidence_from_source(source: SelectedSource) -> RetrievalEvidence:
 
 
 def source_stated_unit(source: SelectedSource) -> Unit | None:
-    """The whole unit `source` states it is served in: the unit in force its `/v2` part
-    states (`SelectedSource.unit_in_force`), else the unit its definition binds by
-    request (`requested_unit`). The definition is read only where the part leaves the
-    unit unstated: a part with no other unit lists no unit option, a part whose served
-    currency or price basis it does not state names none on its active one, and an entry
-    a part offers states none. `None` where neither states a unit."""
     if source.unit_in_force is not None:
         return Unit.model_validate(source.unit_in_force.model_dump())
     return requested_unit(source.identity)
 
 
 def _stated(unit: Unit | None) -> StatedUnit | None:
-    """`unit` as a `StatedUnit` that names no deflation basis."""
     return None if unit is None else StatedUnit.model_validate(unit.model_dump())
 
 
 def requested_unit(identity: Mapping[str, JsonValue] | None) -> Unit | None:
-    """The unit a definition binds by request (`facets.unit.request`, or `unit` in an
-    identity version 2 definition), which its frame is
-    converted to on fetch.
+    """The unit a definition binds by request, which its frame is converted to on fetch.
 
-    A request states a currency, a price basis and a base year. Whose prices
-    deflate a constant-price conversion is a fact of the conversion, which the
-    converted frame's unit cells state (`StatedUnit.deflation_basis`). `None`
-    when the definition binds no unit by request, or binds one that is not a
-    single `Unit`, such as a currency named by entity role, which resolves per
-    row. An identity version 2 definition states it as its `unit`.
+    `None` when it binds none, or one that is not a single `Unit`, such as a currency named by
+    entity role, which resolves per row. Whose prices deflate a constant-price conversion is stated
+    by the converted frame's unit cells alone.
     """
     facets = engine_view(identity or {}).get("facets")
     unit = facets.get("unit") if isinstance(facets, Mapping) else None
@@ -123,27 +108,14 @@ def evidence_from_retrieved(
 ) -> RetrievalEvidence:
     """The evidence a `get_data` version result gives about what was retrieved.
 
-    `series_stats` is the per-series statistics of the frame the retrieval read,
-    already read by the caller (`harness.pipeline.execution.records.FetchSeriesStats`),
-    so this function does no I/O of its own. Entities and the unit come from it, the
-    window from the earliest first and latest last period across it, each read over the
-    columns and their distinct values rather than series by series; `None` or a table
-    with no rows leaves those unknown, and the checks that read `series` treat both the
-    same as unavailable, per `series_issues`.
-
-    The dataset is `version.dataset.id`, which the drift check compares with the approved
-    dataset id, with the dataset it adds up where it is a sum or a breakdown
-    (`RetrievedCalculation.summed`). A `/v2` dataset id names its definition, so the result states no
-    identity, and none is compared. Provenance is the version's sources
-    (`version.trace.sources`), their node ids joined with `"; "`, labelled by the
-    sources its citation names. `axis_by_column` comes from `version.dimensions`, each
-    name with its flow axis.
+    Entities, unit and window come from `series_stats`. `None` or a table with no rows leaves them
+    unknown, which `series_issues` reports as unavailable. A `/v2` dataset id names its definition,
+    so the result states no identity.
     """
     version = retrieved.version
     read = _series_units(series_stats) if series_stats is not None else _SeriesUnits()
     _log_unreadable_units(version.dataset.id, read)
-    # The version is the record of what was retrieved, so a unit that could not
-    # be read leaves the unit unknown even beside readable ones.
+    # A unit that could not be read leaves the unit unknown even beside readable ones.
     unit = next(iter(read.units)) if len(read.units) == 1 and not read.unreadable else None
     return RetrievalEvidence(
         origin="manifest",
@@ -176,20 +148,16 @@ def evidence_from_retrieved(
 
 
 def read_source_unit(source: SelectedSource) -> UnitReading:
-    """What `source`'s own unit states, read as `check_evidence` reads it: by the
-    unit id's structure, then by the unit's text for whatever that leaves unstated."""
     evidence = evidence_from_source(source)
     return read_unit(evidence, describe_unit(evidence))
 
 
 def series_rank(finding: EvidenceIssue) -> tuple[bool, float, str, tuple[str, ...]]:
-    """Where the series `finding` is about sorts among others, largest first.
+    """Sorts the series of findings, largest first.
 
-    A series is as large as its largest absolute value in any period
-    (`EvidenceIssue.magnitude`), so a series of net repayments, negative
-    throughout, ranks by how far it reaches below zero, and a series that
-    stops early keeps the size it reached before. Series of equal size, or
-    of none stated, sort by StatVar and then by their entities' refs.
+    A series is as large as its largest absolute value in any period, so a series of net repayments
+    ranks by how far it reaches below zero, and one that stops early keeps the size it reached
+    before.
     """
     size = finding.magnitude
     refs = tuple(entity.ref for entity in finding.entities)
@@ -197,18 +165,10 @@ def series_rank(finding: EvidenceIssue) -> tuple[bool, float, str, tuple[str, ..
 
 
 def unlabelled_series_cells(findings: Iterable[EvidenceIssue], *, limit: int) -> list[Cell]:
-    """The `(role, dcid)` cells, at most `limit`, of the entities the series
-    findings among `findings` name with no label, the largest series' first
-    (`series_rank`).
+    """The `(role, dcid)` cells, at most `limit`, of the unlabelled entities the series findings
+    name, the largest series' first, since an answer names the largest series that fall short.
 
-    A ref is looked up only if the nodes route accepts it once its `dcid:`
-    marker is stripped. A breakdown cell (`stat_var_crsPurpose`) holds the
-    code's dcid (dfo-apis `datasets_api.decode`), and its role says which
-    axis's code it names (`common.reading.breakdown_labels.code_label`).
-
-    An answer names the largest series that fall short
-    (`harness.graph.answer`), so a lookup bounded this way still labels the
-    series it names.
+    A ref is looked up only if the nodes route accepts it without its `dcid:` marker.
     """
     cells: dict[Cell, None] = {}
     for finding in sorted(
@@ -225,9 +185,6 @@ def unlabelled_series_cells(findings: Iterable[EvidenceIssue], *, limit: int) ->
 def with_series_labels(
     findings: Iterable[EvidenceIssue], labels: Mapping[Cell, str]
 ) -> list[EvidenceIssue]:
-    """`findings` with each series entity that has no label labelled by its
-    `(role, dcid)` cell in `labels` (`unlabelled_series_cells`)."""
-
     def labelled(entity: SeriesEntity) -> SeriesEntity:
         label = labels.get((entity.role, bare_dcid(entity.ref)))
         if entity.label is not None or label is None:
@@ -251,41 +208,17 @@ def series_issues(
 ) -> list[EvidenceIssue]:
     """Per-series coverage: the requirement's period, one observation per year.
 
-    Each series is held to the period on its own, so one entity's reach
-    cannot stand in for another's. The manifest exposes each series' first
-    and last period and its count, so a count short of the span means years
-    are missing without saying which; a count above it means a grain finer
-    than annual, or a facet the series did not split on. Missing years take
-    the severity the requirement's `coverage` asks for; missing statistics
-    are mandatory metadata the manifest failed to carry, and a grain that is
-    not annual is never what was asked for, so both are errors whatever it
-    says. A period with an open end runs on to the newest year the retrieval
-    holds (`held_period`), and a series covering the period as stated but
-    stopping before that year is a `WARNING` whatever `coverage` says, since
-    it meets the requirement.
+    Each series is held to the period alone, so one entity's reach cannot stand in for another's. A
+    count short of the span means missing years, with the severity `coverage` asks for. A count
+    above it means a grain finer than annual, an error whatever `coverage` says. That reading needs
+    a series to have one entity per role: a producer that merged entities would be refused here as a
+    grain error.
 
-    Reading a count above the span as a finer grain rests on one series
-    covering one entity per role. `compute_series_statistics` in apis'
-    `dfo-data-tools` groups frame rows by every column but time_period,
-    value and status, so two entities of the same role land in separate
-    entries and a single entry's count is one entity's observations. A
-    producer that merged entities into one entry would present a whole
-    population's observations as one series and refuse it here as a grain
-    error, which is what a ranking over a definition's full population
-    would look like.
-
-    A `window_short` or `coverage_gaps` finding carries its series'
-    entities (`EvidenceIssue.entities`), each with the label `approved`
-    gives its ref, and its largest absolute value (`EvidenceIssue.magnitude`), so
-    an answer can say whose series falls short and name the largest. The
-    executor labels the entities `approved` names none for, such as the
-    members of an open population (`unlabelled_series_cells`).
+    A series that covers the stated period but stops before the newest year of an open-ended one is
+    a `WARNING`, since it meets the requirement.
     """
     if evidence.series is None or not evidence.series.num_rows:
-        # `None` (the manifest carries no statistics at all) and a table with
-        # no rows are the same gap: mandatory metadata is missing, and a
-        # check that cannot run is not a passed one, whatever
-        # `coverage.on_missing` says.
+        # A check that cannot run is not a passed one, whatever `coverage.on_missing` says.
         return [
             EvidenceIssue(
                 code=EvidenceIssueCode.STATISTICS_UNAVAILABLE,
@@ -307,7 +240,6 @@ def series_issues(
             issues.append(
                 EvidenceIssue(
                     code=EvidenceIssueCode.WINDOW_SHORT,
-                    # A series covering the period as stated meets it.
                     severity=Severity.WARNING if met else coverage_severity(requirement),
                     requirement_id=requirement.id,
                     detail=(
@@ -361,15 +293,11 @@ def series_issues(
     return issues
 
 
-# --- Version results: reading a `get_data` result into evidence ------------
-
-
 def _facet_unit(value: object) -> str | StatedUnit | None:
-    """The unit a series' facet states: a bare ref, a `{ref, label}` block,
-    or the frame grammar's `{currency, prices, base_year, deflation_basis}`
-    object, its basis kept and its other members ignored. An object whose
-    `currency`, `prices` or `base_year` the grammar rejects is read through its
-    `ref` or `label`, and states no unit when it has neither."""
+    """The unit a series' facet states: a bare ref, a `{ref, label}` block, or the frame grammar's
+    unit object. An object the grammar rejects is read through its `ref` or `label`, and states
+    no unit when it has neither.
+    """
     if isinstance(value, str):
         return value or None
     if not isinstance(value, dict):
@@ -382,13 +310,11 @@ def _facet_unit(value: object) -> str | StatedUnit | None:
 
 
 def _year_of(period: str) -> int | None:
-    """The calendar year a period string starts with, or `None` when it has none."""
     head = period[:4]
     return int(head) if head.isdigit() else None
 
 
 def _window_of(series: pa.Table | None) -> Period | None:
-    """The span from the earliest first to the latest last year across `series`."""
     if series is None:
         return None
     first = scalar_kernel("min", _years(_column(series, "first_period"))).as_py()
@@ -399,26 +325,21 @@ def _window_of(series: pa.Table | None) -> Period | None:
 
 
 def _column(series: pa.Table, name: str) -> pa.Array:
-    """Column `name` of `series` as one array."""
     return series.column(name).combine_chunks()
 
 
 def _years(periods: pa.Array) -> pa.Array:
-    """`_year_of` of each period, read once per distinct period."""
     distinct = array_kernel("unique", periods)
     years = pa.array([_year_of(period) for period in distinct.to_pylist()], pa.int64())
     return array_kernel("take", years, array_kernel("index_in", periods, value_set=distinct))
 
 
 def _series_stat_vars(series: pa.Table) -> tuple[str, ...]:
-    """The distinct stat_vars `series` carries, bare and sorted."""
     distinct = array_kernel("unique", _column(series, "stat_var")).to_pylist()
     return tuple(sorted({bare_dcid(one) for one in distinct}))
 
 
 def _series_entities(series: pa.Table) -> tuple[ResolvedEntity, ...]:
-    """Every entity `series` names, in first-seen order with repeats dropped;
-    several series share one."""
     named = array_kernel("list_flatten", _column(series, "entities"))
     distinct = array_kernel("take", named, unit_codes(named).first_rows)
     return tuple(
@@ -430,13 +351,11 @@ def _series_entities(series: pa.Table) -> tuple[ResolvedEntity, ...]:
 class _SeriesUnits(NamedTuple):
     """What the facets of a series table state as their unit.
 
-    `units` holds the readable ones. `mixed_deflation` is set when stated units
-    that share a currency, price basis and base year, but state two or more
-    distinct `deflation_basis` values the frame grammar names (`DEFLATION_BASES`),
-    merged into one. A basis beside none, or beside one the grammar does not
-    name, merges without setting it. `unreadable` holds the full JSON of each
-    distinct unit that could not be read, and `unreadable_stat_var` the stat_var
-    of the first series that states the first of them."""
+    `mixed_deflation` is set when units alike in currency, price basis and base year state two or
+    more distinct `deflation_basis` values of `DEFLATION_BASES`. `unreadable` has the JSON of each
+    unit that could not be read, and `unreadable_stat_var` the `StatVar` of the first series that
+    states the first of them.
+    """
 
     units: frozenset[str | StatedUnit] = frozenset()
     mixed_deflation: bool = False
@@ -445,7 +364,6 @@ class _SeriesUnits(NamedTuple):
 
 
 def _series_units(series: pa.Table) -> _SeriesUnits:
-    """The units the facets of `series` state, read once per distinct facet."""
     facets = _column(series, "facet")
     distinct = array_kernel("unique", facets).to_pylist()
     units: set[str | StatedUnit] = set()
@@ -466,7 +384,6 @@ def _series_units(series: pa.Table) -> _SeriesUnits:
 
 
 def _log_unreadable_units(spec_id: SpecId, read: _SeriesUnits) -> None:
-    """One WARNING for a retrieval whose facets state units that could not be read."""
     if read.unreadable:
         logger.warning(
             "%d facet units of source %s could not be read, first on stat_var %s: %s",
@@ -478,12 +395,12 @@ def _log_unreadable_units(spec_id: SpecId, read: _SeriesUnits) -> None:
 
 
 def _collapse_bases(units: set[str | StatedUnit]) -> tuple[set[str | StatedUnit], bool]:
-    """`units` with the stated units that share a currency, price basis and base
-    year merged into one, and whether the merge joined two or more distinct
-    `deflation_basis` values the frame grammar names (`DEFLATION_BASES`). A
-    group whose members state different bases, or a basis beside none or an
-    unnamed one, merges into a unit that names none, because the basis is
-    wording and the series still state one currency and price basis."""
+    """`units` with those alike in currency, price basis and base year merged, and whether the merge
+    joined two or more distinct named bases.
+
+    A group whose bases differ merges into a unit that names none, because the basis is wording and
+    the series still state one currency and price basis.
+    """
     groups: dict[tuple[str, str, int | None], list[StatedUnit]] = {}
     for unit in units:
         if isinstance(unit, StatedUnit):
@@ -503,17 +420,11 @@ def _collapse_bases(units: set[str | StatedUnit]) -> tuple[set[str | StatedUnit]
 def _series_off_period(
     series: pa.Table, period: Period, *, labels: Mapping[str, str]
 ) -> Iterator[SeriesEvidence]:
-    """The series whose reach misses `period` or whose count differs from its
-    span, in the order of their head rows: the only ones `series_issues`
-    reports on.
+    """The series whose reach misses `period` or whose count differs from its span.
 
-    A series' rows (`RetrievalEvidence.series`) are read together: it reaches
-    from its rows' earliest first year to their latest last year, and counts
-    their observations summed, so a series and the estimates continuing it are
-    held to the period as one. A series with a first or last period that
-    names no year is left out, since neither check can run on it. The rest
-    are selected column by column, and only the selected series become
-    `SeriesEvidence`, each entity labelled by `labels`, keyed by bare dcid.
+    A series' rows are read together, so a series and the estimates continuing it are held to the
+    period as one. A series with a first or last period that names no year is left out, since
+    neither check can run on it.
     """
     unskipped = pc.ScalarAggregateOptions(skip_nulls=False)
     folded = (

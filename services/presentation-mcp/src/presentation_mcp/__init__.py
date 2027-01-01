@@ -1,1 +1,1 @@
-"""presentation_mcp — presentation-layer MCP for the DFO chat+canvas surface."""
+"""The presentation MCP of the DFO chat and canvas."""

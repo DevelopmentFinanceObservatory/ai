@@ -1,44 +1,8 @@
-"""The checks a proposed plan passes before it is recorded, over any session.
+"""The checks a proposed plan passes before it is recorded, over any `SessionView`.
 
-`admit` runs the whole chain a `propose_plan` call runs, in order: the lists
-it states (`_Patch`), which plan it means (`resolve_intent`) and that plan
-as the model wrote it (`authored`), the pins naming an id from before the
-conversation's conversion to `/v2` datasets (`canonical_pins`), the pins it
-moves back from their windowed copies (`unwindowed_pins`), requirements that
-read one another in a cycle (`check_acyclic`), the `across_years`
-it ignores outside an amendment entry (`_across_years_read`), the rules that
-read no pin and so refuse before any Search read (a referral the user has not
-answered, and drafts and requirements that do not name each other once each:
-`_referral_unanswered`, `_draft_unreferenced`), the inputs of each
-calculation put on one measure basis and provider scope (`aligned_bases`), the decisions it
-settles (`settle_decisions`), the measure decisions and then the
-scope decisions written on the model's behalf (`_measure_decisions`,
-`_scope_decisions`), the carried decisions it
-contradicts (`_contradicted_carried_decisions`: a planner's is dropped
-unless another requirement still rests on it), the carried planner
-decisions it leaves uncited (`_uncited_carried_decisions`), a user's
-decision it drops or changes with no word from the user since the plan was
-recorded (`_user_decision_refused`), a decision of its own restating
-the measure a pin decides (`_measure_fixed_by_pin`), the `Plan` it
-builds under the first years on record (`_first_years_on_record`), that
-plan split so a dataset read from its first year serves only the steps
-rolling from their start (`split_of`), the pins it windows
-(`_window_pins`), and what a built plan may not record
-(`unrecordable`). It answers the refusal that stops the chain first, or an
-`Admission` carrying the plan to record. `submit` records an admission and
-answers `ok`, which is all `propose_plan`
-(`propose`) does with its call.
-A `Proposer` names the tool the proposal came through, so every `action` a
-refusal carries calls a tool the model was given.
-
-The chain reads the session through a `SessionView`: the state slots
-`harness.plan.state` and the translator keep, what the user answered and was asked
-(read off the session's history by whatever implements the view), and the
-two writes the chain makes, an `unsupported` answer and the admitted plan.
-`CallSession` is the view over a planner tool call.
-
-Every refusal is a typed `problem` of `harness.pipeline.results`. Translation is the
-caller's.
+Rules that do not depend on alignment run before any Search read, so a plan they refuse costs none.
+Alignment settles the pins, decisions are derived on them, and only then is the `Plan` built and
+each pin moved to its period.
 """
 
 from __future__ import annotations
@@ -324,9 +288,9 @@ logger = logging.getLogger(__name__)
 
 
 class PartyTotalsKept(Exception):  # noqa: N818 -- a refusal of the plan, not a fault
-    """Raised by `_window_pins` where a rank or an aggregate reads a pin whose
-    definition keeps the group totals of its open party roles, and dfo-apis holds no
-    copy that leaves them out: `kept` names each such copy, with why it has none."""
+    """A rank or an aggregate reads a pin that keeps its open roles' group totals, and dfo-apis has
+    no copy without them. `kept` names each such copy and why there is none.
+    """
 
     def __init__(self, kept: Sequence[MintedWindow], requirement_ids: Sequence[str]) -> None:
         super().__init__(kept, requirement_ids)
@@ -335,9 +299,9 @@ class PartyTotalsKept(Exception):  # noqa: N818 -- a refusal of the plan, not a 
 
 
 class SideNotOpened(Exception):  # noqa: N818 -- a refusal of the plan, not a fault
-    """Raised by `_window_pins` where a step reads member by member a side its pin's definition
-    does not open, and dfo-apis holds no copy that opens it: `closed` gives each such
-    answer by the requirement pinning the dataset."""
+    """A step reads member by member a side its pin's definition does not open, and dfo-apis has no
+    copy that opens it. `closed` gives each such answer by the requirement pinning the dataset.
+    """
 
     def __init__(self, closed: Mapping[str, MintedWindow]) -> None:
         super().__init__(closed)
@@ -346,11 +310,7 @@ class SideNotOpened(Exception):  # noqa: N818 -- a refusal of the plan, not a fa
 
 @dataclass(frozen=True)
 class Proposal:
-    """What one proposal states, as `propose_plan` takes its arguments.
-
-    The lists arrive as the caller received them, unvalidated: `admit`
-    validates them first (`_Patch`).
-    """
+    """What one proposal states. The lists are as the caller received them, unvalidated."""
 
     question: str | None = None
     answer_mode: AnswerMode | None = None
@@ -365,12 +325,10 @@ class Proposal:
     amends_version: int | None = None
 
 
-# The most failing fields one `propose_plan` refusal names. A plan can fail on
-# dozens at once, and the model corrects the first few before it proposes again.
+# The model corrects the first few before it proposes again.
 _MAX_REPORTED_ERRORS = 10
 
 
-# The proposer of `propose_plan`, the call a plan is admitted under (`harness.agents.planner.tools.propose`).
 PROPOSE_PLAN = Proposer(call="propose_plan")
 
 
@@ -380,23 +338,13 @@ def submit(
     *,
     proposer: Proposer,
 ) -> dict[str, object]:
-    """Check `proposal` against `view` and record it, answering as `propose_plan` does.
-
-    Returns `ok` with `status` `"draft"`, the new `version`, the
-    `previous_version` it amended (`None` on a first draft) and the
-    `question` as stored, or the refusal `admit` answered, recording
-    nothing but an `unsupported` answer. `proposer` is the tool `proposal`
-    came through.
-    """
+    """Check `proposal` against `view` and record it. A refusal records no plan."""
     admitted = admit(view, proposal, proposer=proposer)
     if not isinstance(admitted, Admission):
         return admitted
     view.record_admission(admitted)
     plan = admitted.plan
-    # The answer carries only what the model cannot read off its own call:
-    # the question as stored, and the `version` and predecessor
-    # `Plan.amend` assigns, which a later patch names as `amends_version`. The decisions and requirements sent are not echoed,
-    # since translation reads the plan from session state.
+    # Only what the model cannot read off its call: translation reads the plan from session state.
     return ok(
         status=plan.status.value,
         version=plan.version,
@@ -411,25 +359,15 @@ def admit(  # noqa: PLR0911 -- one return per stage of the chain that can refuse
     *,
     proposer: Proposer,
 ) -> Admission | dict[str, object]:
-    """Run the chain over `proposal`, answering the plan to record or the refusal that stops it.
+    """The plan to record, or the refusal that stops the chain.
 
-    The planner reads the user's own words only in an entry the user's
-    amendment opened (`AMENDMENT_ENTRY_SLOT`). Only there does
-    `proposal.across_years` count: each step it names takes a licence to
-    combine its years (`period_licences_held`). Elsewhere it is
-    ignored (`_across_years_read`).
-    `proposer` is the tool every refusal's `action` names. Writes nothing
-    but an `unsupported` answer (`SessionView.record_unsupported`) and the
-    asks a `PERIOD_REDUCTION_UNSTATED` refusal names
-    (`SessionView.record_reduction_refused`).
+    `across_years` counts only in an entry the user's amendment opened, the one place the planner
+    reads the user's words. It writes only an `unsupported` answer, an optional decline, and the
+    asks of a `PERIOD_REDUCTION_UNSTATED` refusal.
     """
     try:
-        # A `Proposal` holds its lists as raw dicts, as lowering or a stored
-        # call wrote them, so an item that fails validation (e.g. a
-        # Decision's `chosen` not in `options`), or a value that isn't a list
-        # at all, reaches here unconverted. Validating here turns either case
-        # into a retryable tool problem, keeping unvalidated dicts out of a
-        # Plan and the exception out of the turn.
+        # The lists are raw dicts, or no list at all. Validating here turns a fault into a problem
+        # the model can retry.
         patch = _Patch.model_validate(
             {
                 "decisions": proposal.decisions,
@@ -443,11 +381,9 @@ def admit(  # noqa: PLR0911 -- one return per stage of the chain that can refuse
             }
         )
     except ValidationError as exc:
-        # The call's own requirements, which validation has refused, so any
-        # shape: a value that is no list states none.
+        # Validation has refused these, so they may have any shape.
         stated = raw if isinstance(raw := proposal.evidence_requirements, list) else []
         readings = SourceReadings.of_shown(held_sources(view.state))
-        # The plan the proposal amends, as the chain below resolves it.
         intent = _intent(view, proposal)
         amended = intent[0] if not isinstance(intent, dict) else None
         return base_year_refusal(
@@ -494,10 +430,10 @@ def admit(  # noqa: PLR0911 -- one return per stage of the chain that can refuse
     held_copies = WINDOWED_PINS_SLOT.read(view.state)
     minted_windows = MINTED_WINDOWS_SLOT.read(view.state)
     to_origin = {copy.spec_id: copy.windowed_from for copy in held_copies.values()}
-    # Alignments belong to the plan this call amends. A fresh plan states its own pins.
+    # Alignments belong to the plan this call amends. A fresh plan states its pins anew.
     held_alignments = ALIGNMENTS_SLOT.read(view.state) if previous is not None else {}
-    # A pin naming an id from before the conversation's conversion names the
-    # `/v2` dataset it became, moved as a windowed copy's pin moves back.
+    # A pin naming an id from before the conversation's conversion names the `/v2` dataset it
+    # became.
     aliased, history_only = canonical_pins(
         patch.evidence_requirements, CONVERSATION_IDS_SLOT.read(view.state)
     )
@@ -525,13 +461,12 @@ def admit(  # noqa: PLR0911 -- one return per stage of the chain that can refuse
     evidence_requirements = _stated_source_given_way(evidence_requirements, referral, view)
     written = _requirements_after(previous, evidence_requirements, removed_evidence_requirements)
     try:
-        # Every stage below walks what each requirement reads, down to its datasets.
+        # Every stage below walks what each requirement reads, which a cycle would never end.
         check_acyclic({requirement.id: requirement for requirement in written})
     except ValueError as exc:
         return _invalid_data(exc, proposer)
-    # A rank stating no `among` takes the one its input admits, before any
-    # decision reads its value off it, each whole-history read from its first
-    # year on record as the plan will read it.
+    # A rank stating no `among` takes the one its input admits, before any decision reads it. A
+    # whole history is read from its first year on record, as the plan will read it.
     evidence_requirements = ranks_among_settled(
         evidence_requirements,
         graph=written,
@@ -540,17 +475,11 @@ def admit(  # noqa: PLR0911 -- one return per stage of the chain that can refuse
         ),
     )
     written = _requirements_after(previous, evidence_requirements, removed_evidence_requirements)
-    # The refusals that hold whatever the requirements pin come before the
-    # Search reads alignment asks for, so a plan they refuse costs none, and
-    # everything after alignment reads the pins the reads settle. Alignment
-    # moves only the pins of dataset inputs. Steps keep the years they
-    # combine, and every requirement its id and inputs. A pending referral
-    # also outranks an overridden user decision, since answering it may
-    # change the patch.
-    # Between the user's turns, their decisions stand as they made them. A
-    # pick on the plan card is no word of the user's: its entry holds the
-    # rest of the card as the planner wrote it, whatever the session records
-    # (`_outside_pick`), before admission derives anything of its own.
+    # These refusals do not depend on alignment, so they come before its Search reads. A pending
+    # referral outranks an overridden user decision, since answering it may change the patch.
+    #
+    # A pick on the plan card is no word of the user's: the rest of the card stays as the planner
+    # wrote it, checked before admission derives anything.
     try:
         pick = view.decision_pick()
     except UnreadablePickError:
@@ -608,24 +537,18 @@ def admit(  # noqa: PLR0911 -- one return per stage of the chain that can refuse
     if isinstance(realigned, dict):
         return realigned
     evidence_requirements, targets, records = realigned
-    # A carried input alignment is restated too, so an input it does not move this
-    # call has its decisions derived on the pin it states.
+    # A carried input is restated too, so its decisions are derived on the pin it states.
     own = {requirement.id for requirement in evidence_requirements}
     evidence_requirements = [
         *evidence_requirements,
         *(r for r in written if r.id in held_alignments and r.id not in own),
     ]
-    # Every requirement is pinned as stated, each search's pin taken. The
-    # decisions below change citations alone, and the requirements alignment
-    # moves are pinned to their compiles once every decision is derived.
+    # Moved requirements are pinned to their compiles once every decision is derived.
     aligned_after = _requirements_after(
         previous, evidence_requirements, removed_evidence_requirements
     )
     wholes = {rid: pin for rid, pin in targets.items() if pin.whole_axis is not None}
     moved = {rid: pin for rid, pin in targets.items() if pin.whole_axis is None}
-    # A whole Search leaves open on the side it opens is summed by a step of its own,
-    # derived again on every admission, since the plan it amends is read without one
-    # (`statement`).
     sums = _whole_sums(wholes, aligned_after)
     settled, evidence_requirements = _without_replaced_whole_decisions(
         settle_decisions(drafts, aligned_after),
@@ -675,8 +598,6 @@ def admit(  # noqa: PLR0911 -- one return per stage of the chain that can refuse
     answers = view.prices_answers()
     chosen = held_prices(view, previous)
     if left := rows_left(view, answers, previous):
-        # A requirement reading a member that left its unit row stops citing
-        # the row, so the row's unit is the one its other requirements state.
         evidence_requirements = without_held_unit_citations(
             requirements_after, evidence_requirements, held=left
         )
@@ -697,8 +618,8 @@ def admit(  # noqa: PLR0911 -- one return per stage of the chain that can refuse
         compiled=compiled_counts(view.state),
     )
     if unread := unread_measures(chosen, requirements_after, parts=shown_parts):
-        # A pin with no definition on record is read before the user's prices are
-        # weighed against it (`source_reads.read_scope`).
+        # A pin with no definition on record is read before the user's prices are weighed against
+        # it.
         return scope_unread_problem(
             [
                 ScopeRead(spec_id=item.pin, requirement_id=item.requirement_id, step_id=item.slot)
@@ -722,8 +643,6 @@ def admit(  # noqa: PLR0911 -- one return per stage of the chain that can refuse
         requirements_after = _requirements_after(
             previous, evidence_requirements, removed_evidence_requirements
         )
-    # Each part of a unit answer a requirement reads is absorbed by its row,
-    # on the record of the plan this proposal amends; a fresh plan starts one.
     unit_rows = absorbed(
         absorbed_rows(view.state) if previous is not None else {},
         answers.chosen,
@@ -739,8 +658,6 @@ def admit(  # noqa: PLR0911 -- one return per stage of the chain that can refuse
         requirements_after = _requirements_after(
             previous, evidence_requirements, removed_evidence_requirements
         )
-    # The user's whole unit answer owns the unit of every requirement it
-    # holds, so none of those cites a decision of the planner's fixing a unit.
     stated_decisions = _decisions_after(previous, settled, removed=removed_decisions)
     held_units = units_the_user_holds(
         requirements_after, stated_decisions, whole_units=whole_unit_slots(chosen)
@@ -758,8 +675,6 @@ def admit(  # noqa: PLR0911 -- one return per stage of the chain that can refuse
         gone = {slot for slots in held_units.values() for slot in slots} - cited
         settled = [decision for decision in settled if decision.slot not in gone]
         if previous is not None and gone:
-            # Code removes the carried ones, so none reads as the user's
-            # decision dropped, and the plan amended holds none of them.
             previous = previous.model_copy(
                 update={"decisions": tuple(d for d in previous.decisions if d.slot not in gone)}
             )
@@ -815,9 +730,8 @@ def admit(  # noqa: PLR0911 -- one return per stage of the chain that can refuse
     ) or _shared_decision_contradicted(contradicted, proposer)
     if blocked is not None:
         return blocked
-    # The pins are checked once no read is pending that moves them: a pin wanting
-    # dfo-apis' copy over its window (`WindowsUnminted`) is admitted again once the
-    # copy is minted, and checked then.
+    # Checked once no read is pending that moves the pins: a pin waiting for its copy is checked
+    # when the copy is stored.
     pins_checked = functools.partial(
         _measure_fixed_by_pin,
         patch.decisions,
@@ -828,9 +742,7 @@ def admit(  # noqa: PLR0911 -- one return per stage of the chain that can refuse
     )
     if held is not None:
         settled = [*(d for d in settled if d.slot != held.slot), held]
-    # Each requirement alignment moves is pinned to its compile last, its
-    # decisions those of the pin it states, so a requirement pinning that
-    # compile directly shares none of them.
+    # Last, so a requirement pinning the same compile directly shares none of these decisions.
     entries = {
         requirement.id: aligned_input(requirement, targets[requirement.id])
         for requirement in requirements_after
@@ -839,9 +751,6 @@ def admit(  # noqa: PLR0911 -- one return per stage of the chain that can refuse
         and requirement.source_spec_id != targets[requirement.id].spec_id
     }
     answered = patch.answered or (previous.answered if previous is not None else ())
-    # Read off the pins as stated: the source of an aligned one may not be on record.
-    # A switch the server applies keeps the plan's own breakdowns, which leave out what an
-    # earlier read showed to be whole: the source it pins may state no names.
     in_code = previous is not None and view.revised_in_code()
     listed = (
         previous.ask_breakdowns
@@ -852,7 +761,7 @@ def admit(  # noqa: PLR0911 -- one return per stage of the chain that can refuse
     declining = _breakdowns_declined(patch.declined)
     carried = _breakdowns_declined(previous.declined) if previous is not None else set()
     if not in_code:
-        # An answer sent with no decline takes a carried one out (`Plan.amend`).
+        # An answer sent with no decline takes a carried one out.
         carried -= {answer.ask for answer in patch.answered} - declining
     whole = sets_read_whole(breakdowns, answered, requirements_after, sources, declined=carried)
     as_stated = requirements_after
@@ -878,7 +787,6 @@ def admit(  # noqa: PLR0911 -- one return per stage of the chain that can refuse
         elif question is None:
             raise ValueError("a first draft states the `question` it answers")
         else:
-            # A first draft stating no mode takes the one its requirements define.
             plan = Plan(
                 question=question,
                 answer_mode=answer_mode or answer_mode_of(evidence_requirements),
@@ -914,15 +822,11 @@ def admit(  # noqa: PLR0911 -- one return per stage of the chain that can refuse
             stated = with_breakdown_declines(stated, whole)
         check_asks_keep_their_parties(stated, read_whole=whole)
         check_shares_state_their_whole(stated, previous=previous)
-        # `Plan` validation compares the sides of a share by name; the
-        # pins resolve them to graph refs, so an alias divides by itself too.
         check_wholes_span_their_totals(
             stated, refs=entity_refs(view, sources), admitting=True, previous=previous
         )
         split = split_of(stated)
-        # The recorded plan carries the copies, and `Plan` validation checks
-        # they are the split of `stated` before `_window_pins` gives each pin
-        # its window.
+        # Validation checks the copies are the split of `stated` before each pin gets its window.
         materialized = (
             Plan.model_validate(
                 {
@@ -960,11 +864,8 @@ def admit(  # noqa: PLR0911 -- one return per stage of the chain that can refuse
     except (ValidationError, ValueError) as exc:
         if (fixed := pins_checked()) is not None:
             return fixed
-        # The plan-level rules: unique slots and ids, every citation naming
-        # a decision, every decision cited, the length and count limits on
-        # each field, a non-blank question, and the size limit on the whole. A removal naming an item
-        # the plan does not state is a `ValueError` from `Plan.amend` itself,
-        # and a first draft with no `question` is one raised above.
+        # A removal naming an item the plan does not state, and a first draft with no `question`,
+        # are `ValueError`s too.
         cause = _unsupported_cause(exc)
         if cause is not None:
             outputs = {
@@ -1010,9 +911,8 @@ def admit(  # noqa: PLR0911 -- one return per stage of the chain that can refuse
     )
     if blocked is not None:
         return blocked
-    # The plan keeps the first years its split reads. A plan reading no
-    # whole history carries no `first_years`, so they leave its
-    # `plan_revision` unchanged.
+    # A plan reading no whole history keeps no `first_years`, which would change its
+    # `plan_revision`.
     whole = set(split_of(plan).first_years_read)
     plan = plan.model_copy(
         update={
@@ -1021,10 +921,6 @@ def admit(  # noqa: PLR0911 -- one return per stage of the chain that can refuse
             )
         }
     )
-    # The copies this plan pins. A copy that only a replaced plan pinned is
-    # let go, so however many drafts and amendments the turn makes, the
-    # state holds at most one copy per dataset requirement of the recorded
-    # plan.
     return Admission(
         plan=plan,
         rounds=rounds,
@@ -1036,9 +932,6 @@ def admit(  # noqa: PLR0911 -- one return per stage of the chain that can refuse
 
 
 def _intent(view: SessionView, proposal: Proposal) -> tuple[Plan | None, int] | dict[str, object]:
-    """The plan `proposal` amends, `None` for a fresh plan, with the round
-    count it brings the entry to, or the refusal of its intent
-    (`resolve_intent`)."""
     return resolve_intent(
         load_plan(view.state),
         amends_version=proposal.amends_version,
@@ -1055,30 +948,13 @@ def _draft_unreferenced(
     user_spoke: bool,
     proposer: Proposer,
 ) -> dict[str, object] | None:
-    """The `INVALID_PLAN` refusal of the parts of `patch` that do not name each other once each, or `None`.
+    """The `INVALID_PLAN` refusal of drafts and requirements that do not name each other once each.
 
-    `admit` asks it before any Search read the plan waits on, so it reads no
-    pin (`check_references`). `requirements` are those the plan
-    states as the model wrote them: the patch's own on a first draft, every
-    requirement once the patch lands on an amendment (`previous`), where
-    `Plan.amend` keeps one item per slot, id and decline key, so only a first
-    draft can repeat one.
-
-    Code adds and drops decisions and citations once the pins are known, so
-    only what it cannot change is checked. The decisions every citation must
-    name are the drafts, those `previous` carries, and any of a slot code
-    writes (`slot_code_writes`), cited or not. Code drops a citation only of
-    one of those. The decisions a requirement must cite are the drafts, less
-    any code may cite or drop: one under a slot code writes, which code may
-    cite or replace by its own, a cited one fixing the measure, which may
-    give way to a compiled whole's (`_without_replaced_whole_decisions`), and
-    one an amendment removes (`Plan.amend`). A carried decision left uncited
-    is swept or kept for the user (`_uncited_carried_decisions`,
-    `_user_decision_refused`). Until the user speaks again (`user_spoke`), a
-    draft restating a decision of theirs `previous` records is left to
-    `_user_decision_refused` too, which answers its lost citation as the
-    user's decision dropped. So `Plan` validation refuses whatever this
-    refuses.
+    It runs before any Search read, so it checks only what code cannot change once the pins are
+    known. Code may cite, drop or replace a decision under a slot it writes, and a cited one fixing
+    the measure. A carried decision left uncited is swept or kept for the user later. Until the user
+    speaks again (`user_spoke`), a draft restating a decision of theirs is left to
+    `_user_decision_refused`. `Plan` validation refuses whatever this refuses.
     """
     cited = {slot for requirement in requirements for slot in requirement.decision_ids}
     amends = previous is not None
@@ -1138,11 +1014,8 @@ class _Patch(BaseModel):
 
     @model_validator(mode="after")
     def _roles_are_party_words(self) -> _Patch:
-        """Reject an entity `role` outside `PARTY_ROLES`, naming the word it stands for when one does.
-
-        A place word is no role: a place the measure is about states none,
-        and an axis names its dimension by a place word all the same
-        (`roles_named`).
+        """Reject an entity `role` outside `PARTY_ROLES`. A place the measure is about states no
+        role.
         """
         refused = []
         for requirement in self.evidence_requirements:
@@ -1167,8 +1040,6 @@ class _Patch(BaseModel):
 
     @model_validator(mode="after")
     def _wholes_state_no_coverage(self) -> _Patch:
-        """Reject a whole stating `entities` or `across`, which its part settles
-        (`stated_coverage_fault`)."""
         faults = [
             fault
             for requirement in self.evidence_requirements
@@ -1180,49 +1051,23 @@ class _Patch(BaseModel):
         return self
 
 
-# The longest field name in an error location the refusal carries. A location names
-# a field the plan declares, except where the model supplied an unknown key, which
-# arrives as a name of any length.
 _MAX_LOC_ELEMENT_CHARS = 80
 
 
 def _cut_loc_element(element: str | int) -> str | int:
-    """Return `element` with a string cut to `_MAX_LOC_ELEMENT_CHARS`, an index unchanged."""
     return cut_user_text(element, _MAX_LOC_ELEMENT_CHARS) if isinstance(element, str) else element
 
 
 def _invalid_data(exc: ValueError, proposer: Proposer) -> dict[str, object]:
-    """Return the `INVALID_PLAN` problem for data a plan's own rules refused.
+    """The problem for data a plan's rules refused.
 
-    A `ValidationError` is reported as each failing field's path, the rule it
-    broke and the rule's limit, for the first `_MAX_REPORTED_ERRORS`
-    fields and a count of the rest. The refused value is left out: the response lands in
-    the model's next request, so echoing it would spend the space the refusal
-    exists to protect and repeat it in the history on every retry. A location
-    can still carry model-supplied text (an unknown key on a requirement), so
-    each string in it is cut at `_MAX_LOC_ELEMENT_CHARS`. A `Decision`
-    validator's message echoes `chosen` and `options`, which their own
-    length caps bound. A plan rule's typed error raised outside validation
-    answers as it does inside (`_rule_refused`); any other `ValueError` is a
-    plan rule stated in words, so its text is the message. A rule that refused what the system cannot do
-    (`UnsupportedPlanError`) is no malformed draft, so it answers `unsupported`.
-    An ask left unaccounted for (`AsksUnaccountedError`) answers
-    `_asks_unaccounted`, and a party an answer drops (`AskRoleDroppedError`)
-    answers `_ask_role_dropped`, and a share dividing a member by itself
-    (`WholeIsItsMemberError`) answers `_whole_is_its_member`, and one leaving
-    unstated what its whole totals across (`ShareWholeUnstatedError`)
-    answers `_share_whole_unstated`, and decisions no
-    requirement cites (`DecisionsUncitedError`) answer `_decisions_uncited`. A rolling period a rule refused
-    (`RollingPlanError`) answers `_rolling_refused`, which names the rule, and a share or
-    quotient over different years (`YearsApartError`) answers `_years_apart`. A rule
-    that refused given requirements (`RequirementRefusedError`) has an empty `loc`, so
-    its error carries their ids (`_refused_requirements`).
+    A `ValidationError` gives each failing field's path, rule and limit. The refused value is left
+    out: the response is in the model's next request and in the history of every retry. A location
+    can still have the model's text in it, so it is cut. A rule's typed error gets its typed
+    problem, and one the system cannot serve answers `unsupported`.
 
-    `exc.errors()` carries a `loc` tuple and, for a `model_validator` failure,
-    the raised exception itself in `ctx["error"]`. Neither is JSON on its own,
-    so `to_jsonable_python(..., serialize_unknown=True)` renders both as plain
-    JSON (a list, a string) rather than `problem()`'s own validation rejecting
-    the detail it was just handed.
+    `exc.errors()` may have a tuple and the raised exception in it, neither of which is JSON, so
+    `to_jsonable_python` renders both.
     """
     if isinstance(exc, RollingPlanError):
         return _rolling_refused(exc)
@@ -1263,10 +1108,9 @@ def _invalid_data(exc: ValueError, proposer: Proposer) -> dict[str, object]:
 
 
 def _refused_requirements(raised: object) -> dict[str, object]:
-    """What `raised` says of the requirements it refuses, for a problem's `detail`: their
-    ids, the rule's own words as `reason`, and, for a side read whole, the party nobody
-    named and the dataset requirement reading each of its members. Empty for an error
-    naming none."""
+    """What `raised` says of the requirements it refuses, for a problem's `detail`. Empty for an
+    error naming none.
+    """
     if not isinstance(raised, RequirementRefusedError):
         return {}
     named: dict[str, object] = {
@@ -1279,7 +1123,6 @@ def _refused_requirements(raised: object) -> dict[str, object]:
 
 
 def _rule_refused(raised: object, proposer: Proposer) -> dict[str, object] | None:
-    """The typed problem for `raised` when it is an error a plan rule raised, else `None`."""
     match raised:
         case DecisionsUncitedError():
             refused = _decisions_uncited(raised)
@@ -1301,10 +1144,6 @@ def _rule_refused(raised: object, proposer: Proposer) -> dict[str, object] | Non
 
 
 def _decisions_uncited(exc: DecisionsUncitedError) -> dict[str, object]:
-    """Return the `INVALID_PLAN` problem for decisions no requirement cites.
-
-    `detail.uncited` names their slots.
-    """
     return problem(
         ProblemCode.INVALID_PLAN,
         f"Invalid plan data: {exc}. Cite each on the requirements it fixes, or drop it.",
@@ -1314,11 +1153,7 @@ def _decisions_uncited(exc: DecisionsUncitedError) -> dict[str, object]:
 
 
 def _years_apart(exc: YearsApartError) -> dict[str, object]:
-    """Return the `INVALID_PLAN` problem for a share or quotient over different years.
-
-    `detail.issue` is the reason a decline of its asks keeps (`YEARS_APART_REASON`), and
-    `detail.requirement_id` the share or quotient.
-    """
+    """The `INVALID_PLAN` problem for a share or quotient over different years."""
     return problem(
         ProblemCode.INVALID_PLAN,
         f"Invalid plan data: {exc}",
@@ -1328,14 +1163,7 @@ def _years_apart(exc: YearsApartError) -> dict[str, object]:
 
 
 def _rolling_refused(exc: RollingPlanError) -> dict[str, object]:
-    """Return the `INVALID_PLAN` problem for a rolling period a plan rule refused.
-
-    `detail.issue` is the rule (`RollingIssue`),
-    `detail.requirement_ids` the requirements to change, and `detail.fault`,
-    under `rolling_needs_open_period`, which part of it holds
-    (`OpenPeriodFault`). `detail.spec_id` is the pinned
-    dataset whose first year is missing, when that is the fault.
-    """
+    """The `INVALID_PLAN` problem for a rolling period a plan rule refused."""
     detail: dict[str, Any] = {
         "issue": exc.issue.value,
         "requirement_ids": list(exc.requirement_ids),
@@ -1353,12 +1181,6 @@ def _rolling_refused(exc: RollingPlanError) -> dict[str, object]:
 
 
 def _party_totals_kept(exc: PartyTotalsKept, proposer: Proposer) -> dict[str, object]:
-    """Return the `PARTY_TOTALS_KEPT` problem for the pins `_window_pins` refused.
-
-    `detail.requirement_id` names the first requirement for the refusal's sentence
-    (`harness.cards.plan_card.sentences`), and `detail.kept` each pin, the requirement
-    pinning it, and why dfo-apis holds no copy of it without the group totals.
-    """
     named = "; ".join(
         f"{requirement_id!r} pins {held.origin}: {held.reason or 'no copy was stored'}"
         for requirement_id, held in zip(exc.requirement_ids, exc.kept, strict=True)
@@ -1386,12 +1208,6 @@ def _party_totals_kept(exc: PartyTotalsKept, proposer: Proposer) -> dict[str, ob
 
 
 def _side_not_opened(exc: SideNotOpened, proposer: Proposer) -> dict[str, object]:
-    """Return the `SIDE_NOT_OPENED` problem for the pins `_window_pins` refused.
-
-    `detail.requirement_id` names the first requirement for the refusal's sentence
-    (`harness.cards.plan_card.sentences`), and `detail.closed` each pin, the requirement
-    pinning it, the roles its copy was to open, and why there is no such copy.
-    """
     closed = [
         {
             "requirement_id": requirement_id,
@@ -1416,7 +1232,6 @@ def _side_not_opened(exc: SideNotOpened, proposer: Proposer) -> dict[str, object
 
 
 def _unsupported_cause(exc: ValueError) -> UnsupportedPlanError | None:
-    """The `UnsupportedPlanError` a plan rule raised under `exc`, if one did."""
     if not isinstance(exc, ValidationError):
         return None
     for error in exc.errors(include_url=False, include_input=False):
@@ -1427,11 +1242,6 @@ def _unsupported_cause(exc: ValueError) -> UnsupportedPlanError | None:
 
 
 def _asks_unaccounted(exc: AsksUnaccountedError, proposer: Proposer) -> dict[str, object]:
-    """Return the `ASKS_UNACCOUNTED` problem for a plan that drops or doubles an ask.
-
-    The `action` names each ask left unaccounted for and leaves the outputs
-    that answer it to the model.
-    """
     return problem(
         ProblemCode.ASKS_UNACCOUNTED,
         f"{exc}. Answer an ask in `answered` with the ids of the requirements whose results "
@@ -1452,7 +1262,6 @@ def _asks_unaccounted(exc: AsksUnaccountedError, proposer: Proposer) -> dict[str
 
 
 def _breakdowns_declined(declined: Iterable[Decline]) -> set[int]:
-    """The asks `declined` declines the breakdown of."""
     return {
         decline.ask_ref
         for decline in declined
@@ -1466,8 +1275,7 @@ def _with_sides_read_whole(
     breakdowns: Sequence[AskBreakdown],
     whole: Mapping[int, Collection[BreakdownWord]],
 ) -> AskRoleDroppedError:
-    """`exc`, which `Plan` validation raised on the plan's shape alone, naming too each side of
-    `whole` (`sets_read_whole`), so that one refusal states every side an answer drops."""
+    """`exc` naming each side of `whole` too, so one refusal states every side an answer drops."""
     listed = {breakdown.ask: breakdown.by for breakdown in breakdowns}
     dropped = {
         ask: tuple(
@@ -1481,7 +1289,6 @@ def _with_sides_read_whole(
 
 
 def _role_dropped_cause(exc: ValueError) -> AskRoleDroppedError | None:
-    """The `AskRoleDroppedError` a plan rule raised as `exc` or inside it, `None` for another."""
     if isinstance(exc, AskRoleDroppedError):
         return exc
     if not isinstance(exc, ValidationError):
@@ -1493,15 +1300,12 @@ def _role_dropped_cause(exc: ValueError) -> AskRoleDroppedError | None:
 def _ask_role_dropped(
     exc: AskRoleDroppedError, *, held: Mapping[int, Sequence[str]] = MappingProxyType({})
 ) -> dict[str, object]:
-    """Return the `ASK_ROLE_DROPPED` problem for a plan whose answer drops a party its ask breaks down by.
+    """The `ASK_ROLE_DROPPED` problem for a plan whose answer drops a party its ask breaks down by.
 
-    `detail.dropped` holds each ask's number and the parties its answer
-    drops, with every party one output has to keep as `together` for an
-    ask that breaks down by several, and as `held` those a read under the answer can keep
-    (`harness.agents.planner.submit.pins.sides_held`), which no decline of the breakdown
-    covers; an ask with none may decline it. The requirement that loses a party is
-    `requirement_id` and what it loses `lost`, where a step under the answer keeps it. A dropped `country` is kept by places
-    named with no role, since no entity's `role` takes that word.
+    `together` is every party one output has to keep, for an ask that breaks down by several. `held`
+    are those a read under the answer can keep, which no decline of the breakdown covers; an ask
+    with none may decline it. A dropped `country` is kept by places named with no role, since no
+    entity's `role` takes that word.
     """
     words = {word for roles in exc.dropped.values() for word in roles}
     if COUNTRY not in words:
@@ -1543,14 +1347,7 @@ def _ask_role_dropped(
 
 
 def _whole_is_its_member(exc: WholeIsItsMemberError) -> dict[str, object]:
-    """Return the `WHOLE_IS_ITS_MEMBER` problem for a share or quotient dividing a member by itself.
-
-    Keeping the party open always passes the rule, so the refusal never
-    leaves the planner without a plan it admits. A party no source holds
-    open is then translation's to report, and its answer earns the decline
-    of the ask when it names a code. `detail` names the step, the ask, the
-    party, the denominator's dataset requirement and the entities it names.
-    """
+    """The `WHOLE_IS_ITS_MEMBER` problem. Keeping the party open always passes the rule."""
     party = exc.party
     return problem(
         ProblemCode.WHOLE_IS_ITS_MEMBER,
@@ -1571,10 +1368,6 @@ def _whole_is_its_member(exc: WholeIsItsMemberError) -> dict[str, object]:
 
 
 def _share_whole_unstated(exc: ShareWholeUnstatedError) -> dict[str, object]:
-    """Return the `SHARE_WHOLE_UNSTATED` problem for a share or quotient leaving its whole's parties unstated.
-
-    `detail` names the step and the ask it answers.
-    """
     return problem(
         ProblemCode.SHARE_WHOLE_UNSTATED,
         f"{exc}. State them in its `over`: name the side its denominator totals across, "
@@ -1589,15 +1382,12 @@ def _share_whole_unstated(exc: ShareWholeUnstatedError) -> dict[str, object]:
 def _removed_asks_refused(
     patch: _Patch, previous: Plan | None, view: SessionView
 ) -> dict[str, object] | None:
-    """Return the `INVALID_PLAN` refusal of a patch's `removed_asks`, or of its answer to a dropped ask, or `None`.
+    """The `INVALID_PLAN` refusal of a patch's `removed_asks`, or of its answer to a dropped ask, or
+    `None`.
 
-    Only the user's own amendment of a recorded plan (`AMENDMENT_ENTRY_SLOT`)
-    removes an ask, so `removed_asks` is refused elsewhere, as is an ask the
-    same patch answers or declines. `Plan` validation refuses a number past
-    the asks the brief lists. Outside such an entry a patch may neither
-    answer nor decline an ask `previous` records as dropped while the asks
-    stay the same: a replan cannot put back what the user took out, and only
-    their own amendment restores it, by answering it.
+    Only the user's amendment of a recorded plan removes an ask, and only their amendment restores
+    one, by answering it. A replan cannot put back what the user took out, so elsewhere a patch may
+    neither answer nor decline a dropped ask while the asks stay the same.
     """
     accounted = {answer.ask for answer in patch.answered} | {
         decline.ask_ref for decline in patch.declined if decline.ask_ref is not None
@@ -1644,13 +1434,7 @@ def _removed_asks_refused(
 def refused_in_force(
     state: SessionState, readings: Iterable[Mapping[str, Any] | SearchReading]
 ) -> frozenset[str]:
-    """Every spec_id the executor refused since the entry's first draft that no later search lifted
-    (`refusals_in_force`).
-
-    A search settles a spec_id as a reading of the conversation (`readings`),
-    or as a Search call the planner made for a pin
-    (`SPEC_SEARCHED_SLOT`), each at the time it was made.
-    """
+    """Every spec_id refused since the entry's first draft that no later search lifted."""
     refused = load_refused_specs(state)
     if not refused:
         return frozenset()
@@ -1663,13 +1447,8 @@ def refused_in_force(
 def _refused_spec_pinned(
     requirements: Sequence[EvidenceRequirement], refused: frozenset[str]
 ) -> dict[str, object] | None:
-    """Return the `SOURCE_REFUSED` refusal of a requirement pinning a spec_id the executor refused, or `None`.
-
-    `requirements` are those the plan states once the patch lands, carried
-    ones included, with each pin as the planner states it. The executor's
-    refusals since the entry's first draft that no later search lifted
-    (`refused`, `refused_in_force`) are left out of the pin sources and named
-    in the brief, so a pin of one would fail the same way again.
+    """The `SOURCE_REFUSED` refusal of a requirement pinning a spec_id the executor refused, or
+    `None`. A pin of one would fail the same way again. `requirements` include carried ones.
     """
     for requirement in requirements:
         if (
@@ -1694,21 +1473,14 @@ def _refused_spec_pinned(
 def _refused_spec_retrieved(
     plan: Plan, written: Sequence[EvidenceRequirement], refused: frozenset[str]
 ) -> dict[str, object] | None:
-    """Return the `SOURCE_REFUSED` refusal of a pin `plan` retrieves as a spec_id the executor refused, or `None`.
+    """The `SOURCE_REFUSED` refusal of a pin `plan` retrieves as a spec_id the executor refused, or
+    `None`.
 
-    `plan` is the plan as it would be recorded. A pin moves there to its
-    windowed copy over the requirement's period (`_window_pins`) or to the
-    compile alignment pins it to (`_aligned_requirements`), and that recorded
-    pin is the spec_id an executor refusal names. Both moves are pure
-    functions of the stated pin and what the requirement reads, so a refused
-    one comes back unless the requirement changes. A calculation input the
-    planner states no pin for is pinned to the one dataset Search settles on
-    (`aligned_bases`), which the harness cannot steer away from a refused
-    spec_id, and Search settles the same words the same way. The refusal
-    names the requirement as the planner states it in `written`, a rolling
-    copy by the requirement it copies, and the pin it states, which
-    `_refused_spec_pinned` has already passed, or says it states none.
-    `refused` is as `_refused_spec_pinned` takes it.
+    An executor refusal names the recorded pin, which is the stated one moved to its windowed copy
+    or its compile. Both moves are pure functions of the stated pin and what the requirement reads,
+    so a refused one comes back unless the requirement changes. Search settles an unpinned input's
+    words the same way each time too. The refusal names the requirement and pin as the planner
+    states them in `written`.
     """
     if not refused:
         return None
@@ -1748,19 +1520,13 @@ def _refused_spec_retrieved(
 def _referral_unanswered(
     existing: Plan | None, referral: Referral | None, view: SessionView
 ) -> dict[str, object] | None:
-    """Return the refusal for a `propose_plan` call over a referral the user has not
-    answered, or `None` to let the call through.
+    """The refusal for a proposal over a referral the user has not answered, or `None` to let it
+    through.
 
-    A first draft, with no plan recorded, is never held.
-
-    A patch replaces a requirement whole, and a proposal clears the referral, so a
-    plan proposed over an `unsupported_ask` or `requirement_unmeetable`
-    referral would drop what the referral names and go on to translate. Which node a
-    name a sum leaves out means is the user's too (`left_out_unasked`). Every
-    other kind is the planner's to settle, so the call goes through. The
-    refusal points at the tool that asks the user, since `propose_plan` is
-    what it stops. `referral` is the pending one as the planner reads it
-    (`_authored_referral`).
+    A patch replaces a requirement whole and a proposal clears the referral, so a plan over an
+    `unsupported_ask` or `requirement_unmeetable` referral would drop what it names. Which node a
+    name a sum leaves out means is the user's to say too. Every other kind is the planner's to
+    settle. A first draft is never stopped.
     """
     if (
         existing is None
@@ -1783,19 +1549,13 @@ def _referral_unanswered(
 def _stated_source_given_way(
     requirements: Sequence[EvidenceRequirement], referral: Referral | None, view: SessionView
 ) -> list[EvidenceRequirement]:
-    """`requirements`, with the stated `source` dropped from a requirement that pins the source the user chose.
+    """`requirements`, with the stated `source` dropped from one that pins the source the user
+    chose.
 
-    A pending `requirement_unmeetable` referral (`referral`, as
-    `_authored_referral` gives it) marked `source_mismatch` hands a requirement back because the source it states names none of the
-    sources discovery found, and offers those. A pin of one of them that the
-    user picked, answering an ask raised after the referral
-    (`SessionView.answers_since_referral`), names the exact source they chose, so the
-    stated source gives way to it. Left in place, it would refuse that source
-    as the evidence check's `SOURCE_MISMATCH` and refer the plan back the
-    same way. Any other pin keeps the stated source, including one the planner
-    settled itself after a free-text answer and one the user picked before the
-    referral, so the compiler still refuses a source the user neither named
-    nor chose.
+    A `source_mismatch` referral hands a requirement back because no source found matches the one it
+    states. A pin the user picked answering an ask raised since then names their exact source. The
+    stated source left in place would refuse it and refer the plan back again. Any other pin keeps
+    the stated source, so the compiler still refuses a source the user neither named nor chose.
     """
     if referral is None or not referral.source_mismatch:
         return list(requirements)
@@ -1812,13 +1572,7 @@ def _stated_source_given_way(
 
 
 def _authored_referral(view: SessionView, recorded: Plan | None) -> Referral | None:
-    """The session's pending referral as the planner reads it, naming each requirement by the id the model wrote.
-
-    The referral saved in session state keys on the ids of `recorded`, the
-    plan on record, where a copy the split added names its own
-    (`authored_answer`). `admit` reads it once and hands it
-    to each check that reads the referral.
-    """
+    """The pending referral, naming each requirement by the id the model wrote."""
     referral = load_referral(view.state)
     if (
         referral is None
@@ -1832,13 +1586,6 @@ def _authored_referral(view: SessionView, recorded: Plan | None) -> Referral | N
 
 
 def _across_years_read(patch: _Patch, *, in_amendment_entry: bool) -> _Patch:
-    """`patch` with its `across_years` emptied where the planner reads none of the user's own words.
-
-    There the orchestrator holds them, and its (across years) mark on an ask
-    is the only statement that the user asked for one figure over the years.
-    A step that combines its years with no licence from such an ask, or from
-    the plan on record, is refused `PERIOD_REDUCTION_UNSTATED`.
-    """
     if in_amendment_entry or not patch.across_years:
         return patch
     return patch.model_copy(update={"across_years": []})
@@ -1846,13 +1593,7 @@ def _across_years_read(patch: _Patch, *, in_amendment_entry: bool) -> _Patch:
 
 @dataclass(frozen=True)
 class MeasureChoice:
-    """How a flow is counted, as the decision `propose_plan` writes for a pin of one of its measures states it.
-
-    `options` are the measure search elected, then each it offers counting
-    the flow another way (`harness.plan.terms.workflow.MeasureAlternative`, axis
-    `what`), by label, and `spec_ids` the spec_id of each in the same order.
-    `chosen` is the label of the one pinned.
-    """
+    """How a flow is counted: `options` are labels, the one Search elected first."""
 
     options: tuple[str, ...]
     spec_ids: tuple[str, ...]
@@ -1866,27 +1607,16 @@ def measure_choices(
     offered: Iterable[SelectedSource] = (),
     sources: SourceReadings | None = None,
 ) -> dict[str, MeasureChoice]:
-    """The measure choice a pin of each spec_id states, for every measure a settled source shown offers.
+    """The measure choice a pin of each spec_id states, for every measure a settled source offers.
 
-    Families from the prior compiled plan are retained on an amendment, and
-    a source a pending referral offers in place of a pin (`offered`,
-    `Referral.offered`) counts as settled: discovery
-    found it, so its `elected_measure` is search's own. Each overrides the
-    last, and a shown source with the same id takes precedence.
+    `offered` sources count as settled, since discovery found them. Of `compiled`, `offered` and
+    `shown`, a later one overrides an earlier. A source settled only as another count of one takes
+    the choice of the source that offered it, since its block names its measure as if Search had
+    elected it.
 
-    A settled source whose block elects a measure (`SelectedSource.elected_measure`)
-    and offers another way of counting it maps to the
-    choice with its own label chosen, and each of those others to the same
-    choice with that one's label chosen. A source settled only as another
-    count of one (`PinSource.other_count_of`) takes its choice from the
-    source that offered it, since its own block names its own measure as
-    if search had elected it, and states none when that source is not
-    shown. A label over `MAX_OPTION_CHARS`, a
-    repeated one and any past `MAX_DECISION_OPTIONS` are left out, and a
-    source left with one option offers no choice. Price alternatives (axis
-    `unit`) count the flow the same way in other prices and offer no choice here.
-    Each shown block is read through `sources`, the proposal's readings of
-    `shown`, or readings of its own when none are given.
+    Labels over `MAX_OPTION_CHARS`, repeated, or past `MAX_DECISION_OPTIONS` are left out, and one
+    option is no choice. Price alternatives (axis `unit`) count the flow the same way and offer
+    none.
     """
     if sources is None:
         sources = SourceReadings.of_shown(shown)
@@ -1909,8 +1639,7 @@ def measure_choices(
         options, spec_ids = tuple(labels), tuple(labels.values())
         choices[spec_id] = MeasureChoice(options=options, spec_ids=spec_ids, chosen=elected.label)
         for label, measure in labels.items():
-            # A source search elected states its own choice, whatever
-            # another source offers it as.
+            # An elected source states its choice, whatever another source offers it as.
             choices.setdefault(
                 measure, MeasureChoice(options=options, spec_ids=spec_ids, chosen=label)
             )
@@ -1922,10 +1651,9 @@ def _aligned_requirements(
     entries: Mapping[str, AlignedInput],
     on_record: Mapping[str, PinSource],
 ) -> list[EvidenceRequirement]:
-    """`requirements` with each one `entries` names pinned to its compile, the source
-    fields it stated cleared (`repinned`) by the codes the compile's
-    block or `/v2` part on record (`on_record`) is exactly (`pin_exact_codes`). Only
-    the requirement moves. The decisions it cites stay on the pin it states."""
+    """`requirements` with each one `entries` names pinned to its compile. The decisions it cites
+    stay on the pin it states.
+    """
     return [
         repinned(requirement, entry.spec_id, pin_exact_codes(entry.spec_id, on_record))
         if isinstance(requirement, DatasetRequirement)
@@ -1936,17 +1664,9 @@ def _aligned_requirements(
 
 
 def _moved_patch(patch: _Patch, to_origin: Mapping[str, str]) -> _Patch:
-    """`patch` with every pin `to_origin` names, and every slot code wrote for one, moved to the pin it maps to.
-
-    `admit` moves an id from before the conversation's conversion to the `/v2`
-    dataset it became (`canonical_pins`), and each pin of a windowed copy back to
-    the pin it copies. The planner reads the plan on record (`shown_plan`),
-    where `_window_pins` moved pins and slots to the copies. `admit` applies
-    the patch to the plan as `statement` gives it, where they name the pins
-    the planner stated. So a requirement's pin and citations
-    (`unwindowed_pins`), a draft's slot, and a removed slot each move back
-    to the pin the copy was made from, and `_window_pins` moves them to the
-    copy again.
+    """`patch` with every pin `to_origin` names, and every slot code wrote for one, moved to the pin
+    it maps to. The planner reads a recorded plan whose pins and slots name windowed copies, and
+    the patch applies to the plan as it stated it.
     """
     if not to_origin:
         return patch
@@ -1970,13 +1690,7 @@ def _first_year_on_record(
     shown: Mapping[str, PinSource],
     read: Mapping[str, FullHistory | None],
 ) -> FullHistory | None:
-    """What is on record about every year the dataset `pin` holds; `None` when nothing is.
-
-    Read from the Search answer the planner was shown for `pin`
-    (`full_history`, or `answer_full_history` for a `/v2` part), or else from what
-    `propose_plan` read for it over no window (`read`, `FULL_HISTORIES_SLOT`). A
-    first year outside the years a plan states (`Year`) is none.
-    """
+    """What is on record about every year `pin` has: the Search answer, else what `read` has."""
     source = shown.get(pin)
     if source is not None and source.answer is not None:
         history = answer_full_history(source.answer, source.definition)
@@ -1992,7 +1706,6 @@ _YEAR = TypeAdapter(Year)
 
 
 def _is_year(year: int) -> bool:
-    """Whether `year` is one a plan can state (`Year`)."""
     try:
         _YEAR.validate_python(year)
     except ValidationError:
@@ -2006,15 +1719,8 @@ def _first_years_on_record(
     shown: Mapping[str, PinSource],
     read: Mapping[str, FullHistory | None],
 ) -> list[FirstYear]:
-    """The first year on record for each pinned dataset requirement of `requirements` stating `period_end_open`.
-
-    A plan reads a dataset's whole history from that year
-    (`whole_history_split`), so a requirement gets one only
-    where the frame can hold it: Search counted no more rows for every
-    year than one frame may hold (data-mcp's `max_frame_rows`), or counted
-    none, and then `get_data` itself refuses one too large
-    (`over_ceiling`). A requirement with none that the split reads from
-    its first year is refused (`_first_year_refusal`).
+    """The first year on record of each pinned requirement stating `period_end_open`, where a frame
+    can hold every year. Where Search counted no rows, `get_data` refuses one too large.
     """
     ceiling = data_mcp_settings().max_frame_rows
     years = []
@@ -2030,7 +1736,6 @@ def _first_years_on_record(
 
 
 def _first_year_unknown_cause(exc: ValueError) -> RollingPlanError | None:
-    """The `OpenPeriodFault.FIRST_YEAR_UNKNOWN` refusal plan validation raised under `exc`, if it did."""
     raised: list[object] = [exc]
     if isinstance(exc, ValidationError):
         raised = [error.get("ctx", {}).get("error") for error in exc.errors(include_url=False)]
@@ -2046,13 +1751,10 @@ def _first_year_unknown_cause(exc: ValueError) -> RollingPlanError | None:
 def _no_source_on_record(
     requirement_id: str, pin: str | None, *, cause: str | None
 ) -> RollingPlanError:
-    """The refusal of `requirement_id`, stating `period_end_open`, whose pin `pin` has no identity on record (`identity_or_refusal`).
+    """The refusal of a requirement stating `period_end_open` whose pin has no identity on record.
 
-    Where the pin's block carries a definition that cannot be put on
-    record, `cause` is why, the refusal names it, and asks for fixed years:
-    no pin of that dataset can be retrieved with no end year. Otherwise no
-    search recorded a definition of the pin, and no block the session holds
-    for it carries one.
+    With `cause`, the pin's definition cannot be put on record, so the refusal asks for fixed years:
+    no pin of that dataset can be retrieved with no end year.
     """
     if cause is not None:
         message = (
@@ -2088,18 +1790,13 @@ def _first_year_refusal(
     read: Mapping[str, FullHistory | None],
     definition_lookup: Callable[[str], RecordedDefinition | None] | None,
 ) -> RollingPlanError:
-    """`refused`, a requirement read from a first year the plan holds none for, restated to match what the session read.
+    """`refused`, a requirement whose dataset has no first year in the plan, restated to match what
+    the session read.
 
-    `refused.spec_id` is the pin, as the planner named it. With none, or
-    one with no identity on record (`identity_on_record`), the requirement
-    names no dataset whose years can be read
-    (`OpenPeriodFault.NO_SOURCE_ON_RECORD`). Otherwise the first year is
-    unknown before the dataset was read over no window (`refused` as it
-    is, which `with_source_reads` answers by reading it),
-    `FIRST_YEAR_READ_FAILED` when that read's answer stated none (`read`
-    holds the pin with `None`), and `RollingIssue.FRAME_TOO_LARGE` when the
-    history is past the rows one frame may hold
-    (`_first_years_on_record`).
+    It is `NO_SOURCE_ON_RECORD` for a pin with no identity, and `refused` as it is before the
+    dataset was read over no window, which `with_source_reads` answers by reading it. After that it
+    is `FIRST_YEAR_READ_FAILED` when the read stated none (`read` has the pin with `None`), or
+    `FRAME_TOO_LARGE`.
     """
     (requirement_id,) = refused.requirement_ids
     pin = refused.spec_id
@@ -2150,14 +1847,7 @@ def _first_year_refusal(
 def _open_window(
     requirement: DatasetRequirement, *, whole_history: Mapping[str, int]
 ) -> dict[str, object]:
-    """The window with no end year a pinned `requirement` stating `period_end_open` is retrieved over.
-
-    It starts at the requirement's own first year, unless the plan reads the
-    dataset's whole history there (`HistorySplit.whole_history`,
-    each such requirement by id with its dataset's first year on record):
-    then it starts at that year, and the frame holds every year the dataset
-    holds.
-    """
+    """The window with no end year, from the requirement's first year or the dataset's."""
     first_year = whole_history.get(requirement.id)
     if first_year is None:
         return period_window(requirement.period, end_open=True)
@@ -2165,12 +1855,6 @@ def _open_window(
 
 
 def first_year_identity(pin: str, state: SessionState) -> Mapping[str, Any] | None:
-    """The identity a first-year read of `pin` reads; `None` when none is on record.
-
-    It is on record as `admit` finds it: the blocks `state` holds
-    (`held_sources`) and the discovery log's definitions
-    (`DiscoveryLog.recorded_definition`).
-    """
     recorded = identity_on_record(
         pin,
         shown=held_sources(state),
@@ -2180,17 +1864,7 @@ def first_year_identity(pin: str, state: SessionState) -> Mapping[str, Any] | No
 
 
 def first_year_reads(state: SessionState) -> list[str]:
-    """The spec_id of each dataset on record whose first year `propose_plan`
-    can still read in `state` (`read_full_history` takes it), found through the
-    lookups `first_year_identity` reads.
-
-    `propose_plan` reads a pinned dataset's first year
-    (`read_full_history`) when a requirement rolls from its start and
-    nothing on record states that year (`_first_year_refusal`), once per dataset. Which dataset
-    it reads depends on the plan, so this is every dataset whose block `state` holds
-    (`held_sources`) that has an identity on record
-    (`first_year_identity`), has not been read, and whose block states no first year.
-    """
+    """Each dataset on record whose first year `propose_plan` can still read."""
     held = held_sources(state)
     read = FULL_HISTORIES_SLOT.read(state)
     definition_lookup = load_log(state).recorded_definition
@@ -2211,16 +1885,11 @@ def _pin_verdicts(
     recorded_warnings: Mapping[CompileKey, tuple[str, ...]],
     entries: Mapping[str, AlignedInput],
 ) -> tuple[PinVerdict, ...]:
-    """The verdict on the pin of each pinned dataset requirement of `plan` (`PinVerdict`).
+    """The verdict on each pinned dataset requirement's pin.
 
-    A pin answers a narrower question than the one asked when its record
-    says so (`narrowed_pin`): the compile `entries`
-    pinned its requirement to among `compiled`, by the codes
-    `recorded_warnings` holds for it (`compile_warnings`), else
-    the search part it was shown from among `shown`
-    (`PIN_SOURCES_SLOT`), else the compiles answered as it.
-    `_window_pins` moves no such pin, and the translator reads the verdict
-    recorded with the plan, so the two never disagree.
+    A pin answers a narrower question than the one asked when its compile's recorded warnings say
+    so, else the search part it was shown from, else the compiles answered as it. The translator
+    reads the verdict recorded with the plan, so the two never disagree.
     """
     return tuple(
         PinVerdict(
@@ -2240,15 +1909,9 @@ def _pin_verdicts(
 
 
 def _verdicts_on_final_pins(verdicts: Sequence[PinVerdict], plan: Plan) -> tuple[PinVerdict, ...]:
-    """`verdicts`, each stamped with the pin its requirement holds in `plan`, the plan `_window_pins` returned.
-
-    `_pin_verdicts` judges the pin as the planner stated it. A requirement
-    `_window_pins` moves to a copy, or to a dataset on record that the copy
-    equals (which mints no `WindowedPin`), is pinned to something else by the
-    time the translator reads the verdict, so the verdict names the pin the
-    plan holds, which the translator compares with the requirement's. A copy
-    `_party_totals_split` made for the readers across a requirement's parties takes
-    its origin's verdict, stamped with its own id and pin.
+    """`verdicts`, each stamped with the pin its requirement has in `plan`, once pins moved to their
+    copies. The translator compares that pin with the requirement's. A party copy takes its
+    origin's verdict under its id and pin.
     """
     pinned = {
         requirement.id: requirement.source_spec_id
@@ -2261,7 +1924,6 @@ def _verdicts_on_final_pins(verdicts: Sequence[PinVerdict], plan: Plan) -> tuple
         )
         for verdict in verdicts
     ]
-    # A copy for the readers across parties shares its origin's pin before the move.
     by_origin = {verdict.requirement_id: verdict for verdict in verdicts}
     stamped.extend(
         origin.model_copy(
@@ -2283,16 +1945,12 @@ def _party_totals_split(
     definition_lookup: Callable[[str], RecordedDefinition | None] | None,
     narrowed: Collection[str],
 ) -> Plan:
-    """`plan` with each pinned dataset requirement that keeps party totals and is read both
-    across its parties and by a side naming one entity copied for its readers across
-    parties (`party_totals_split`, `Plan.party_copies`).
+    """`plan` with a copy, for its readers across parties, of each pinned requirement that keeps
+    party totals and that a side naming one entity also reads.
 
-    The two readers want opposite datasets: one reading across the parties wants the
-    copy leaving group totals out, so it counts no member twice, and the side wants the
-    pin, whose versions hold the row it names even where that is a group's own total.
-    Whether the definition on record keeps the totals (`keeps_party_totals`) decides,
-    read as `_window_pins` reads it. A pin in `narrowed` keeps its own window and is
-    not copied.
+    Reading across the parties wants group totals left out, so no member counts twice. The side
+    wants the pin, which has the row it names even where that is a group's total. A pin in
+    `narrowed` is not copied.
     """
     across = read_across_parties(plan.evidence_requirements)
     named = named_party_reads(plan.evidence_requirements)
@@ -2323,22 +1981,19 @@ def _party_totals_split(
     )
 
 
-# The role a `/v2` definition opens for each side of a flow.
 _SIDE_ROLES: Mapping[Party, str] = {"giving": "provider", "receiving": "recipient"}
 
 
 def _roles_read_apart(
     plan: Plan, *, sources: SourceReadings, narrowed: Collection[str]
 ) -> dict[str, set[str]]:
-    """The `/v2` roles each pin of `plan` has to hold member by member, by pin: those of the
-    sides its requirement reads whole (`across`), over variables fetched summed
-    (`_fetched_summed`), that a step over it names members of (`members_beneath`) or needs a
-    row per member of (`roles_apart`), or that an answer lists: a result answering an ask
-    (`answering_results`), a read itself included, states one figure per member of each side
-    it still holds open. A read that is not summed lists every member its
-    dataset holds, so it asks for none. Requirements sharing a pin share its roles, so a read
-    of everyone and one that leaves members out stay one dataset. A requirement in `narrowed`
-    keeps its pin."""
+    """The `/v2` roles each pin has to have member by member, by pin: of the sides its requirement
+    reads whole, over variables fetched summed, that a step names members of or needs a row per
+    member of, or that an answer lists.
+
+    A read that is not summed lists every member already. Requirements sharing a pin share its
+    roles, so they stay one dataset. One in `narrowed` keeps its pin.
+    """
     split = split_of(plan)
     shapes = frame_shapes(plan)
     named = members_beneath(plan.evidence_requirements)
@@ -2380,9 +2035,7 @@ def _roles_read_apart(
 
 
 def _fetched_summed(requirement: DatasetRequirement, source: SelectedSource | None) -> bool:
-    """Whether `get_data` adds up the variables of the dataset `requirement` pins: a breakdown
-    adds them within each code, and a family is read as `stat_var_reading_of` settles. With no
-    readable `source`, only a reading the requirement states says so."""
+    """Whether `get_data` adds up the variables of the dataset `requirement` pins."""
     if requirement.breakdown is not None:
         return True
     reading = (
@@ -2396,9 +2049,6 @@ def _fetched_summed(requirement: DatasetRequirement, source: SelectedSource | No
 def _side_roles(
     requirement: DatasetRequirement, words: Collection[str], source: SelectedSource | None
 ) -> set[str]:
-    """The `/v2` role of the side each of `words`, some of `requirement`'s `across`, covers:
-    the open axis of `source` it is matched to (`open_axes_for`), as a place word may cover a
-    side of a flow, else the side the word names. A place is no side a definition opens."""
     axes = open_axes_for(requirement.across, source.open_entity_axes) if source else ""
     if isinstance(axes, str):
         found = {_SIDE_ROLES.get(party) for word in words if (party := across_party(word))}
@@ -2409,10 +2059,7 @@ def _side_roles(
 
 
 def _open_roles(identity: Mapping[str, Any], named: Collection[str]) -> tuple[str, ...]:
-    """The `open_roles` of a copy of the `/v2` definition `identity` that holds each role of
-    `named` member by member: its own and those it neither binds nor opens. Empty where it
-    states them all (`kept_apart`). A sum over the dataset's variables keeps the stated roles
-    alone, though the dataset lists rows for others."""
+    """The `open_roles` of a copy of `identity` that has each role of `named` member by member."""
     missing = set(named) - set(kept_apart(identity))
     return (*open_roles(identity), *sorted(missing)) if missing else ()
 
@@ -2427,116 +2074,21 @@ def _window_pins(
     narrowed: Collection[str],
     sources: SourceReadings | None = None,
 ) -> tuple[Plan, list[WindowedPin]]:
-    """`plan` with each pin whose identity is on record moved to dfo-apis' copy of its dataset over the requirement's own period.
-
-    A pin's dataset carries the years of the search that found it, the
-    window of the question that search answered. A plan's retrieval mints
-    the pinned spec_id as it is (`_retrieve_arguments` of
-    `harness.pipeline.compilation.program.arguments`). So a dataset requirement whose pin
-    is over another period is pinned instead to the dataset route 5 stores for the edit
-    setting its window to the requirement's (`dataset_window`), and so is the decision
-    that fixes the pin. `minted` holds each such copy
-    (`harness.plan.state.plan_slots.MINTED_WINDOWS_SLOT`) once
-    `harness.agents.planner.reads.source_reads.mint_window` posted the edit, with the
-    route 4 block describing it (`WindowedPin.block`), from which discovery reads its
-    source with no further call. No identity is built here. A pin is over the
-    requirement's period when its definition on record, which states
-    `"identity_version": 2`, has that `window`.
-
-    The definition on record is the one a search in the conversation recorded
-    (`recorded_identity`), else the one `definition_lookup`
-    answers, the discovery log's
-    (`DiscoveryLog.recorded_definition`) under
-    `admit`, else the one the pin's block in `shown` carries, which is how a
-    pin compiled in code is on record (`identity_on_record`).
-    One of a `latest` window is copied like any other: the edit replaces the
-    window whole.
-
-    A pin whose definition keeps the group totals of its open party roles
-    (`keeps_party_totals`) is copied with `party_totals: left_out` in the same edit
-    wherever a step reads across its requirement's parties, directly or through other
-    steps (`read_across_parties`): a rank would place a group total among its
-    members, and an aggregate, or the whole a share or a quotient divides by, would
-    count each member twice. Where a side naming one entity reads that requirement
-    too, the readers across its parties read a copy of it first
-    (`_party_totals_split`), so only the copy moves and the side keeps the row it
-    names, which may be a group's own total. The copy is wanted even when the pin is
-    over the requirement's period already, so the approved plan names a dataset whose
-    versions hold no group totals. A pin that keeps them and that no such step reads
-    keeps them, and one that leaves them out, dfo-apis' default, needs no edit for
-    them. Where dfo-apis refused such a
-    copy, or its answer could not be read, the plan is refused (`PartyTotalsKept`):
-    the pin's own versions would put each group total among the parties.
-
-    A pin fetched summed whose definition does not state a side that a step names members
-    of or needs a row per member of, or that an answer lists (`_roles_read_apart`), is
-    copied with that side in `open_roles` in the same edit, even over the requirement's own
-    period. Where dfo-apis stored no copy that opens it, the plan is refused
-    (`SideNotOpened`).
-
-    The pin of a requirement in `narrowed` answers a narrower question than
-    the one asked (`_pin_verdicts`) and keeps its own window, since the
-    translator honours no copy of it and searches. Such a pin costs no
-    refusal for an identity it lacks.
-
-    A copy whose spec_id is itself a dataset on record in `shown`, the
-    same dataset over the requirement's period, is that dataset: the
-    requirement pins it, and it is recorded as no copy, so no later
-    proposal reads it as the pin it was copied from. A decision is moved to
-    a copy's slots only where no other decision holds them or moves to
-    them, so two pins of one dataset over two windows never share a slot.
-
-    A requirement stating `period_end_open` is pinned to a copy over
-    a range with no end year (`_open_window`), which apis ends at the
-    current year at every mint, so its retrieval reaches years published
-    after the plan. `shown` are the blocks on record: the datasets the
-    planner was shown this entry and each compiled pin
-    (`held_sources`). A pinned one needs an identity on
-    record (`identity_on_record`). An unpinned one is searched for from its
-    first year on (`harness.pipeline.translation.discovery`), and Search answers with a
-    definition that has no end year; plan validation refuses one the plan
-    reads from its dataset's first year, since only a dataset on record
-    has one (`_first_year_refusal`).
-
-    A requirement stating `period_latest` keeps a pin whose own window is the latest
-    year, so it is read as Search found it, with no copy.
-
-    Returns the moved plan and every copy it pins, each a `WindowedPin`.
-
-    A window of fixed years that reaches a held-back run the plan licenses
-    opts into its class with `include` (`licensed_include`, over
-    the runs the pin's block states), so the copy's window states it and the
-    retrieval asks apis for those rows. No other window carries it. The block is
-    resolved by `include_block` over `shown` and `copies`, the windowed copies
-    the session holds, which are the blocks and copies translation discovery
-    resolves it over, so the translator reads the `include` this wrote.
-
-    One decision fixing the pin of requirements over different periods
-    cannot name every copy with its one `source_spec_id`. That decision
-    keeps the pin it fixes, and each of those requirements its own copy,
-    since the translator reads a requirement's pin and ignores its
-    decision's (`harness.pipeline.translation.discovery`).
-
-    A copy over a window alone that dfo-apis refused leaves the pin its own window,
-    as a pin with no definition on record keeps it.
+    """`plan` with each pin on record moved to dfo-apis' copy over its requirement's period, and the
+    copies. A retrieval reads the pinned spec_id as it is, over the years of the search that
+    found it. A `narrowed` pin keeps its window.
 
     Raises:
-        RollingPlanError: If a pinned requirement stating `period_end_open`
-            has no identity on record, or dfo-apis refused its copy.
-        WindowsUnminted: If a pin needs a copy over a window `minted` holds no
-            answer for, naming every such copy.
-        PartyTotalsKept: If `minted` holds no copy, only a refusal, of a pin a step
-            reads across the parties of without the group totals its definition keeps,
-            naming every such pin. A copy still to mint is asked for first.
-        SideNotOpened: If `minted` holds no copy that opens a side a step reads member by
-            member.
+        RollingPlanError: No identity or copy for a requirement stating `period_end_open`.
+        WindowsUnminted: A pin needs a copy `minted` has no answer for; raised before the two below.
+        PartyTotalsKept: No copy leaves the group totals out.
+        SideNotOpened: No copy opens a side read member by member.
     """
     plan = _party_totals_split(
         plan, shown=shown, definition_lookup=definition_lookup, narrowed=narrowed
     )
     whole_history = split_of(plan).whole_history
     collapsed = read_across_parties(plan.evidence_requirements)
-    # A copy for the readers across parties is named by the requirement the model wrote.
     named_as = {copy.copy_id: copy.origin_id for copy in plan.party_copies}
     wanted: dict[str, WindowWanted] = {}
     pinning: dict[str, str] = {}
@@ -2558,8 +2110,8 @@ def _window_pins(
         if recorded is None:
             if requirement.period_end_open:
                 raise _no_source_on_record(requirement.id, pin, cause=on_record.reason)
-            # The pin keeps its own window. The translator honours its block
-            # where that covers the requirement's period, and searches otherwise.
+            # The translator honours the pin's block where it covers the period, and searches
+            # otherwise.
             logger.debug(
                 "pin not windowed, no identity on record: requirement=%s pin=%s",
                 requirement.id,
@@ -2612,7 +2164,7 @@ def _window_pins(
             continue
         if held.windowed is None:
             if totals is not None:
-                # Its own versions would rank or sum each group total as a party.
+                # The pin's versions would rank or sum each group total as a party.
                 kept[named_as.get(requirement.id, requirement.id)] = held
                 continue
             if requirement.period_end_open:
@@ -2623,7 +2175,8 @@ def _window_pins(
             continue
         pinning[requirement.id] = pin
         retrieved[requirement.id] = held.windowed.spec_id
-        # A copy that is a dataset on record is that dataset, not a copy.
+        # A copy that is a dataset on record is recorded as no copy, so no later proposal moves it
+        # back to another pin.
         if held.windowed.spec_id not in shown:
             minted_copies.setdefault(held.windowed.spec_id, held.windowed)
     if wanted:
@@ -2643,8 +2196,7 @@ def _window_pins(
     slots: dict[str, str] = {}
     for decision in plan.decisions:
         pin = decision.fixes.source_spec_id if decision.fixes is not None else None
-        # An axis alignment moved for one requirement fixes the pin it states
-        # (`_moved_axis_decisions`).
+        # An axis alignment moved for one requirement fixes the pin it states.
         if pin is None or pin not in origins or _moved_for_one(decision):
             continue
         pinned = targets.get(decision.slot, set())
@@ -2657,9 +2209,7 @@ def _window_pins(
     held_slots = {decision.slot for decision in plan.decisions} - slots.keys()
     taken = Counter(slots.values())
     for slot, target in list(slots.items()):
-        # Two pins of one dataset over two windows move to one copy, or one to
-        # the other: each decision keeps its pin and slot, and each
-        # requirement its own pin.
+        # Two pins of one dataset may move to one copy. Each decision then keeps its pin and slot.
         if target in held_slots or taken[target] > 1:
             del slots[slot]
             del decision_pins[slot]
@@ -2691,40 +2241,12 @@ def _measure_decisions(
     measures: Mapping[str, MeasureChoice],
     user_settled: Mapping[str, UserChoice] = {},
 ) -> tuple[list[Decision], list[EvidenceRequirement]]:
-    """Add the decision a pin of a measure a shown source offers states, and cite it.
+    """`decisions` and `evidence_requirements` with the measure decision each pin in `measures`
+    states, cited.
 
-    A pin of a spec_id in `measures` chooses how the flow is counted, so
-    this writes that choice as a `Decision` on the model's behalf
-    (`_measure_decision`). Its options are the measure search elected and
-    the others counting the flow another way, by label, and it chooses the
-    pinned one's. The user settled it (`resolved_by=user`) when the pin is
-    in `user_settled`, else the planner did. Each requirement pinning such a
-    spec_id cites the decision, under the slot `search_pin_slot` derives
-    from the pin. A requirement still citing a decision written here for a
-    pin it no longer states has that citation dropped, so a re-pin needs no
-    edit of `decision_ids`.
-
-    Only a requirement in this call's own `evidence_requirements` is
-    examined, never one carried unchanged from `previous`; `previous.decisions`
-    is read only to check whether an existing citation already covers the
-    pin. A requirement whose citations do not yet cover the pin gets the
-    citation added even when the decision's slot is already known
-    elsewhere. Only the append to `decisions` is skipped then.
-
-    Args:
-        decisions: This `propose_plan` call's own decisions, before they are
-            merged with any prior plan.
-        evidence_requirements: Likewise, this call's own requirements.
-        previous: The plan this call amends, or `None` on a first draft.
-        measures: The measure choice a pin of each spec_id states
-            (`measure_choices`).
-        user_settled: The spec_ids of `measures` whose measure the user
-            chose, each with how they chose it (`_user_settled_measures`).
-
-    Returns:
-        `decisions` with each new measure decision appended, and
-        `evidence_requirements` with each pin of a measure citing its
-        decision.
+    The user settled it when the pin is in `user_settled`, else the planner did. Only this call's
+    requirements are examined. A citation of a decision written here for a pin the requirement no
+    longer states is dropped, so a re-pin does not have to edit `decision_ids`.
     """
     known = {decision.slot: decision for decision in (previous.decisions if previous else ())}
     known.update({decision.slot: decision for decision in decisions})
@@ -2747,7 +2269,6 @@ def _measure_decisions(
         return pin
 
     def _stale_citation(requirement: EvidenceRequirement, slot: str) -> bool:
-        """Whether `slot` is a decision this function wrote for a pin `requirement` no longer states."""
         cited = known.get(slot)
         return (
             isinstance(requirement, DatasetRequirement)
@@ -2793,9 +2314,6 @@ class UserChoice(StrEnum):
 def _measure_decision(
     slot: str, pin: str, choice: MeasureChoice, *, user: UserChoice | None
 ) -> Decision:
-    """The decision `_measure_decisions` writes for a pin of `pin`, one
-    measure of `choice`; `user` says how the user chose it, `None` when
-    they did not."""
     elected = choice.options[0]
     if user is UserChoice.PICKED:
         rationale = f"The user chose {choice.chosen}."
@@ -2819,17 +2337,11 @@ def _measure_decision(
 def _user_settled_measures(
     measures: Mapping[str, MeasureChoice], view: SessionView, shown: Mapping[str, PinSource]
 ) -> dict[str, UserChoice]:
-    """The spec_ids of `measures` whose measure the user chose, with how.
-
-    The user picked one answering an `ask_user_question` call: the
-    orchestrator's `ask_user` offers each measure under its own spec_id, so
-    a pick names it (`SessionView.elected_spec_ids`). A typed answer or an
-    amendment at approval names no spec_id, so the measure it leads to
-    stays the planner's. The user's question named the measure of a
-    settled source in `shown` whose `/v2` part says so (`measure_named_by_words`):
-    its measure name is `asked` among the other measures it offers. A source settled
-    as another count of one (`PinSource.other_count_of`) names its own measure in
-    its part, so its part says nothing of the question."""
+    """The spec_ids of `measures` whose measure the user chose, with how: by picking one in an ask,
+    or by the question's words, where the source's `/v2` part says so. A typed answer names no
+    spec_id, so its measure stays the planner's. The part of a source settled as another count
+    says nothing of the question.
+    """
     chosen = dict.fromkeys(view.elected_spec_ids() & measures.keys(), UserChoice.PICKED)
     for spec_id, source in shown.items():
         if spec_id in chosen or spec_id not in measures:
@@ -2850,13 +2362,8 @@ def _user_settled_rewrites(
     measures: Mapping[str, MeasureChoice],
     user_settled: Mapping[str, UserChoice],
 ) -> list[Decision]:
-    """Each measure decision `previous` records as the planner's that the user has since settled, as theirs.
-
-    `_measure_decisions` writes a measure decision when a
-    requirement first pins the measure, so a pick answering an ask raised
-    after that leaves the planner's decision standing on the same pin. Only
-    a decision some requirement of the patched plan (`requirements`) cites,
-    and that this call's `decisions` do not restate, is rewritten.
+    """Each measure decision `previous` records as the planner's that the user has since settled, as
+    theirs. Only one the patched plan cites and this call does not restate is rewritten.
     """
     if previous is None:
         return []
@@ -2879,19 +2386,14 @@ def _user_settled_rewrites(
     return rewritten
 
 
-# Why the planner moved an input's choice on each axis it aligns (`aligned_bases`).
 _ALIGNED_REASONS: dict[str, str] = {
     "measure_basis": "so that every input of the calculation is on one basis",
     "flow_scope": "so that every input of the calculation counts the same spending",
 }
 
-# The rationale of a scope decision Search's default settled. The planner
-# reads it. The plan card hides the reason of such a decision
-# (`DecisionScope.provenance`), since it says only that nobody chose
-# (`harness.studio.translate.translator`).
+# The plan card hides this reason, since it says only that nobody chose.
 SEARCH_DEFAULT_RATIONALE = "Search's default for this question."
 
-# What each scope decision asks, by the axis its choice settles.
 _SCOPE_QUESTIONS: dict[str, str] = {
     "sector": "Which sector codes the figures count.",
     "region": "Which places the region's figures count.",
@@ -2901,17 +2403,8 @@ _SCOPE_QUESTIONS: dict[str, str] = {
 
 
 def scope_choice_decisions(shown: Mapping[str, PinSource]) -> dict[str, tuple[Decision, ...]]:
-    """The scope decisions a pin of each spec_id of `shown` states, in the order Search lists its choices.
-
-    `admit` passes the blocks on record (`held_sources`): a
-    requirement the planner pins directly to a compile it was not shown, which
-    it can only have from the compiled sources, reads the compile's rows, the
-    axes the compile moved marked as the planner's.
-
-    Read from the source's `/v2` part or its block's scope record
-    (`harness.plan.search.alternatives.held_scope`); a source stating neither states
-    none. Each rule axis is one decision (`_scope_decision`), when it states one; an
-    axis the block marks as the planner's (`PLANNER_AXES_BLOCK_KEY`) is the planner's
+    """The scope decisions a pin of each spec_id of `shown` states, in Search's order, one for each
+    rule axis that states one. An axis the block marks as the planner's is the planner's
     decision.
     """
     decisions: dict[str, tuple[Decision, ...]] = {}
@@ -2931,7 +2424,6 @@ def scope_choice_decisions(shown: Mapping[str, PinSource]) -> dict[str, tuple[De
     return decisions
 
 
-# What settled an axis on a `/v2` part, as a scope decision's provenance.
 _PROVENANCE_OF: Mapping[str, ChoiceProvenance] = {
     "asked": "explicit",
     "carried": "carried",
@@ -2950,25 +2442,15 @@ def _scope_decision(
     *,
     planner: Collection[str] = frozenset(),
 ) -> Decision | None:
-    """The decision a pin of `pin` states for `axis`, a rule axis of `held`, or `None`
-    when it states none.
+    """The decision a pin of `pin` states for `axis`, or `None`.
 
-    It states one when another option than the active one can be served, whole or for
-    some years, or is blocked only by another choice (`conflicts_with`), which the user
-    can reach by changing that choice. Its options are the axis's labels, unavailable
-    ones included, so the card can say why each is out of reach. A choice a `Decision`
-    cannot state, its labels repeated or past a limit of the plan's, states none.
+    It states one when another option can be served at least for some years, or is blocked only by
+    another choice, or when alignment moved the axis. Unavailable options are listed, so the card
+    can say why each is out of reach. Repeated labels, or ones past a plan limit, state none.
 
-    What settled the axis is `held`'s (`HeldScope.settled_by`): a switch on the plan
-    card is `switched`, else the active option's `settled_by`. An axis `planner` names,
-    the axes the planner's own words or alignment settled (`PLANNER_AXES_BLOCK_KEY`),
-    settled other than by default, is the planner's; one it moved to align a
-    calculation's inputs (`switched` with `planner`, `aligned_bases`) says so and is
-    stated whatever else the pin could be served on. A choice the words Search was sent
-    settled is stated as what the figure is counted as, since those words may be the
-    assistant's. That rationale, and one giving the choice as the user's, leaves out the
-    prices a basis label ends in (`_LABELLED_PRICES`), which the words that settled the
-    basis do not settle.
+    A choice Search's words settled reads as what the figure is counted as, since the words may be
+    the assistant's. That rationale, and one giving the user's choice, leaves out a basis label's
+    prices, which those words do not settle.
     """
     active = axis.active
     if active is None or axis.axis not in _SCOPE_QUESTIONS:
@@ -3034,36 +2516,24 @@ def _scope_decision(
 
 
 def _moved_axis_slot(requirement_id: str, axis: str) -> str:
-    """The `Decision.slot` of the decision saying alignment counts the requirement
-    `requirement_id` on another option of `axis` (`_moved_axis_decisions`).
-
-    A slot of a pin's own scope decision (`scope_choice_slot`)
-    holds a spec_id, which starts `spec_`, so the two never meet."""
+    """The slot of the decision saying alignment moved `requirement_id` on `axis`. A pin's scope
+    slot has a spec_id, which starts `spec_`, so the two never meet.
+    """
     return derived_slot(f"scope_{axis}_of_", requirement_id)
 
 
 def _moved_for_one(decision: Decision) -> bool:
-    """Whether `decision` states an axis alignment moved for one requirement
-    (`_moved_axis_decisions`): a scope decision under no pin's own slot."""
     return decision.scope is not None and not is_scope_choice(decision)
 
 
 def _moved_axis_decisions(
     moved: Mapping[str, AlignedPin], *, lines: Mapping[str, _RowWords] = {}
 ) -> dict[str, tuple[Decision, ...]]:
-    """The decision each input alignment moves (`aligned_bases`) states for each axis
-    it moves on, by requirement id, `moved` holding each one's compile.
+    """The decision each input alignment moves states for each axis it moves on, by requirement id.
 
-    Each is the scope decision the compile's choice on that axis states
-    (`_scope_decision`), its block marking the axis as the planner's, so it
-    reads "Counted as gross disbursements so that every input of the
-    calculation is on one basis", under a slot of the requirement's own
-    (`_moved_axis_slot`). It fixes the pin the requirement states, which every
-    other decision the requirement cites fixes too, so a requirement pinning
-    the compile directly cites the compile's own rows and shares none of these.
-    The requirement cites it in place of its pin's decision on that axis
-    (`_scope_decisions`). An input `lines` holds words for (`_provider_line`) reads
-    them on the provider axis.
+    It fixes the pin the requirement states, as its other decisions do, under a slot of the
+    requirement's. So a requirement pinning the compile directly shares none of these. `lines` are
+    the words its provider axis reads.
     """
     decisions: dict[str, tuple[Decision, ...]] = {}
     for requirement_id, pin in moved.items():
@@ -3099,77 +2569,18 @@ def _scope_decisions(
     unpublished: Mapping[str, Decision] = {},
     recorded: Collection[str] = (),
 ) -> tuple[list[Decision], list[EvidenceRequirement]]:
-    """Add the scope decisions each pin in this call's requirements states, and cite them.
+    """`decisions` and `evidence_requirements` with the scope decisions each pin states, cited.
 
-    Runs after the model's decisions and the measure decisions
-    (`_measure_decisions`), so those come first under the cap. Each dataset
-    requirement of `evidence_requirements` pinning a spec_id of `scopes`
-    cites that pin's scope decisions; one citing a scope decision, or a
-    whole's (`_whole_decisions`), for a pin it does not state has that
-    citation dropped, as does a declared whole (`DatasetRequirement.whole_of`)
-    citing a scope decision and a requirement declaring none citing a
-    whole's. An input alignment moves (`moved`) cites the decision it
-    states for each axis it moves on (`_moved_axis_decisions`) in place of
-    its pin's on that axis, and every requirement drops a citation of such
-    a decision it does not state. An input `lines` holds words for reads them on its
-    provider row: the decision alignment moved it to on that axis, else its pin's own
-    provider row, which a switch on the plan card moves. An input of `unpublished`
-    cites that caveat, and drops a citation of one it no longer states. Every
-    dataset requirement the plan carries with a provider record is derived again
-    with this call's, so its row follows the plan's figures. Each calculation
-    of `calculations`, this call's or
-    one `previous` carries, cites the decisions it states
-    (`_difference_decisions`), restated where their words changed,
-    and one citing such a decision it no longer states has that citation
-    dropped. A carried calculation whose citations change is patched. A
-    decision whose slot is
-    new is written while the plan holds fewer than `MAX_PLAN_DECISIONS`;
-    past that it is neither written nor cited, and the basis line still
-    states its choice. A decision qualifying the answer (`Decision.caveat`)
-    is always written and is not counted, as `Plan` counts it. The count is
-    every slot without a caveat this call states and every
-    slot of `previous` it does not remove that stays: one a requirement
-    still cites once this call's citations are patched, the scope decisions
-    of this call's pins among them, or a user's, which
-    `_uncited_carried_decisions` may keep. A planner's decision no
-    requirement cites any more, such as a re-pinned dataset's scope
-    decision, is swept and not counted. The count never falls short of the
-    plan's own, so the cap never refuses. One `previous` records as Search's
-    default is restated when Search now says otherwise, unless this call
-    states its slot; a user's stands. Code writes the decisions of `wholes`
-    and `calculations`, so a decision of this call's on one of their slots is
-    dropped and code's is written or kept.
+    It runs after the model's and the measure decisions, so those come first under
+    `MAX_PLAN_DECISIONS`. Past the limit a decision is neither written nor cited. A caveat is always
+    written and not counted, as `Plan` counts. The count includes every carried slot that may stay,
+    so it never falls short of the plan's.
 
-    Args:
-        decisions: This call's decisions, the measure decisions included.
-        evidence_requirements: This call's own requirements.
-        previous: The plan this call amends, or `None`.
-        scopes: The scope decisions a pin of each spec_id states
-            (`scope_choice_decisions`).
-        wholes: The decision each whole compiled from its part states, by
-            requirement id (`_whole_decisions`).
-        moved: The compile each input alignment moves is pinned to, by
-            requirement id (`aligned_bases`).
-        lines: The words of each dataset input's provider row that the row's own
-            sentence does not give (`_provider_line`), by requirement id.
-        unpublished: The caveat each dataset input states where the user's words
-            name an option its dataset does not publish (`_unpublished_caveat`), by
-            requirement id.
-        recorded: The dataset requirements with a provider record
-            (`_provider_records`), carried ones among them.
-        calculations: The provider-scope and measure-basis decisions each
-            comparison, share, quotient or sum states, by requirement id, empty
-            for one stating none (`_difference_decisions`).
-        removed: The slots this call removes.
-
-    Returns:
-        `decisions` with each new or restated scope decision appended, and
-        `evidence_requirements` citing them, with each carried calculation
-        whose citations changed.
+    Citations of a scope, moved-axis, whole's or calculation's decision that no longer applies are
+    dropped. Carried calculations and provider rows are derived again, since an input re-pinned
+    under them can change their words. A user's decision stands.
     """
-    # Code writes the decisions qualifying the answer and the rows of the axes
-    # alignment moves, so a draft of the planner's restating one of their slots
-    # gives way to code's.
+    # Code writes these, so a planner's draft restating one of their slots gives way.
     derived_slots = {
         *(
             derived.slot
@@ -3188,9 +2599,7 @@ def _scope_decisions(
     known = {decision.slot: decision for decision in (*carried, *decisions)}
     stated = {decision.slot for decision in decisions}
     restated = {requirement.id for requirement in evidence_requirements}
-    # A calculation the plan carries states its decisions again too, since an
-    # input re-pinned under it can change what they say, and so does a dataset
-    # requirement it carries with a provider record, whose row follows the figures.
+    # Derived again too, since an input re-pinned under them can change what they say.
     own_count = len(evidence_requirements)
     noted = {*lines, *unpublished, *recorded}
     evidence_requirements = [
@@ -3206,10 +2615,9 @@ def _scope_decisions(
         ),
     ]
     aligned = _moved_axis_decisions(moved, lines=lines)
-    # An input whose provider row reads a line and that alignment leaves on its
-    # pin's provider option reads it on its pin's own provider row, the one a switch
-    # on the card moves; one moved onto another provider option reads it on its
-    # moved row, or nowhere. A pin two such inputs state reads the first one's line.
+    # An input alignment leaves on its pin's provider option reads its line on the pin's provider
+    # row, which a switch on the card moves. One moved on that axis reads it on its moved row, or
+    # nowhere. A pin two such inputs state reads the first one's line.
     scopes = dict(scopes)
     lined: set[str] = set()
     for requirement in evidence_requirements:
@@ -3237,17 +2645,15 @@ def _scope_decisions(
             stated_here = unpublished.get(requirement.id)
             return stated_here is None or stated_here.slot != decision.slot
         if decision.scope is not None and not is_scope_choice(decision):
-            # A moved axis's decision, which only the input it was derived for cites.
             return decision.slot not in {d.slot for d in aligned.get(requirement.id, ())}
         return (
             (is_scope_choice(decision) or decision.caveat == "derived_whole")
             and decision.fixes is not None
             and (
                 decision.fixes.source_spec_id != requirement.source_spec_id
-                # A declared whole states no scope row, and only a declared
-                # whole states the whole's decision.
+                # A declared whole states no scope row, and only a declared whole states the whole's
+                # decision.
                 or (decision.caveat == "derived_whole") == (requirement.whole_of is None)
-                # A moved input's own pin does not settle the axis it moves on.
                 or (decision.scope is not None and decision.scope.axis in moved_axes(requirement))
             )
         )
@@ -3334,11 +2740,9 @@ def _scope_decisions(
 
 
 def _scope_words(record: StatedScopeRecord | None, previous: Plan | None) -> ScopeWords | None:
-    """The provider options the user's words name, which the plan card's lines are
-    judged against (`provider_records`): those of this turn's words where they name an
-    option or ask for a total (`record`, `TextReading.mentions`, `TextReading.total`),
-    else those the plan this call amends (`previous`) holds. A first plan whose words
-    name none holds none, read; `None` where no words were read at all."""
+    """The provider options the user's words name: this turn's where they name one or ask for a
+    total, else those of the plan this call amends. `None` where no words were read at all.
+    """
     turn = record.readings.get(record.words) if record is not None else None
     held = previous.scope_words if previous is not None else None
     if turn is None:
@@ -3354,28 +2758,16 @@ def _scope_words(record: StatedScopeRecord | None, previous: Plan | None) -> Sco
 
 
 class _RowWords(NamedTuple):
-    """The words a provider row reads: `text`, and whether it is the card's line
-    where the figure and the user's words part (`DecisionScope.line`)."""
-
     text: str
     line: bool
 
 
 def _provider_line(record: ProviderRecord) -> _RowWords | None:
-    """The words `record`'s provider row reads in place of the sentence its scope
-    decision gives it (`_scope_decision`), `None` where that sentence stands.
+    """The words `record`'s provider row reads in place of its scope decision's sentence, or `None`.
 
-    A row the user settled reads the user's choice. Otherwise the row reads, in
-    order: that the words name an option the dataset does not publish and what the
-    figure is counted as, with no offer to change it, since the card cannot switch to
-    it, and the reply states it too (`_unpublished_caveat`); else, for a declared
-    option the words do not name, that the planner chose it; and for a row declaring
-    none, that the words name an option the pin offers and no figure is counted on.
-    A declared option the words name, to which alignment moved the pin, reads that
-    the user's question asked for it. With no words read, a declaration moved onto
-    its option keeps the sentence of an axis the planner settled: an input of a
-    calculation the one alignment gives, and a lone figure that the plan's wording
-    asked for the option, since no other input is aligned with it.
+    A row the user settled reads their choice. An option the words name and the dataset does not
+    publish is stated with no offer to change it, since the card cannot switch to it. With no words
+    read, a declaration moved onto its option keeps the planner's sentence.
     """
     if record.settled in ("switched", "chosen"):
         return None
@@ -3413,10 +2805,7 @@ def _provider_line(record: ProviderRecord) -> _RowWords | None:
 
 
 def _unpublished_caveat(record: ProviderRecord) -> Decision | None:
-    """The decision qualifying the answer where the user's words name a provider
-    option `record`'s dataset does not publish (`ProviderRecord.unpublished`), so the
-    reply says the figure is counted otherwise; `None` where they name none, or the
-    user settled the row."""
+    """The caveat where the user's words name a provider option the dataset does not publish."""
     if not record.unpublished or record.settled in ("switched", "chosen"):
         return None
     basis = record.basis
@@ -3441,7 +2830,6 @@ def _unpublished_caveat(record: ProviderRecord) -> Decision | None:
 
 
 def _worded(decision: Decision, words: _RowWords | None) -> Decision:
-    """`decision`, a provider row, reading `words` in place of its own sentence."""
     if words is None or decision.scope is None:
         return decision
     return decision.model_copy(
@@ -3453,20 +2841,13 @@ def _worded(decision: Decision, words: _RowWords | None) -> Decision:
 
 
 def _option_label(basis: InputBasis, option_id: str) -> str:
-    """How the plan card names provider option `option_id` of `basis`'s choice: by
-    `PROVIDER_OPTION_LABELS`, else by the label the choice gives it."""
     return PROVIDER_OPTION_LABELS.get(option_id) or basis.label(option_id)
 
 
 def stated_compile_unanswered(
     realignment: Realignment, *, shown: Mapping[str, PinSource], cause: str
 ) -> dict[str, object]:
-    """The `SURFACE_UNAVAILABLE` refusal for a pin Search did not compile, and can
-    later, on the provider option its requirement declares (`Realignment.stated`).
-    `cause` is the code Search answered, kept in `detail` only. The same plan proposed
-    again can be served. A compile Search refuses for good is recorded instead
-    (`record_stated_uncompiled`), and `declared_claims` refuses
-    the pin as one that cannot count the option."""
+    """The `SURFACE_UNAVAILABLE` refusal for a stated option Search did not compile yet."""
     (option_id,) = [o for o in realignment.option_ids if option_axis(o) == PROVIDER_AXIS]
     label = _provider_label(realignment.spec_id, option_id, shown=shown)
     return problem(
@@ -3482,11 +2863,9 @@ def stated_compile_unanswered(
 def stated_alone_unanswered(
     realignment: Realignment, *, option_id: str, shown: Mapping[str, PinSource], cause: str
 ) -> dict[str, object]:
-    """The `SURFACE_UNAVAILABLE` refusal for a pin Search would not compile on its
-    calculation's options together (`Realignment.stated_option`), and did not
-    compile, though it can later, on `option_id` alone, the provider option its
-    requirement declares. `cause` is the code Search
-    answered, kept in `detail` only, whose `basis` names `option_id` alone."""
+    """The `SURFACE_UNAVAILABLE` refusal for `option_id` alone, once Search refused all options
+    together.
+    """
     label = _provider_label(realignment.spec_id, option_id, shown=shown)
     return problem(
         ProblemCode.SURFACE_UNAVAILABLE,
@@ -3502,8 +2881,6 @@ def stated_alone_unanswered(
 
 
 def _provider_label(pin: str, option_id: str, *, shown: Mapping[str, PinSource]) -> str:
-    """The label `pin`'s provider options give `option_id`, read as alignment reads
-    the pin (`origin_of`), else the id itself."""
     origin = origin_of(pin, SourceReadings.of_shown(shown))
     held = origin.axes.get(PROVIDER_AXIS) if origin is not None else None
     return held.label(option_id) if held is not None else option_id
@@ -3512,18 +2889,11 @@ def _provider_label(pin: str, option_id: str, *, shown: Mapping[str, PinSource])
 def _whole_sums(
     wholes: Mapping[str, AlignedPin], requirements: Sequence[EvidenceRequirement]
 ) -> tuple[WholeSum, ...]:
-    """The aggregate each compiled whole of `wholes` takes over the side it opens
-    (`WholeSum`), in plan order.
+    """The aggregate each compiled whole takes over the side it opens, in plan order.
 
-    Route 5 states how it took the whole (`AlignedPin.whole`): a side bound to one
-    total, as DAC2a binds developing countries, is read as it is, and one left open
-    and summed over its members (`SUM_OF_MEMBERS`), as the CRS does over every
-    donor, is summed. Route 5's definition of the whole leaves that side open where it
-    says so. The compiler holds the plan's sum to
-    the same axes on the whole's source, which every answer for its spec_id
-    states (`Build._check_whole_sum`), and refers the whole
-    back where they disagree. An open side is summed by period under the first
-    free id of `{whole}_sum`, `{whole}_sum_2` and on (`whole_sum`).
+    Only a whole left open to be summed over its members takes one. A side bound to one published
+    total is read as it is. The compiler checks the same axes on the whole's source, and refers the
+    whole back where they disagree.
     """
     by_id = {requirement.id: requirement for requirement in requirements}
     taken = set(by_id)
@@ -3562,26 +2932,12 @@ def _without_replaced_whole_decisions(
     after: Sequence[EvidenceRequirement],
     wholes: Collection[str],
 ) -> tuple[list[Decision], list[EvidenceRequirement]]:
-    """`decisions` and `evidence_requirements` less each planner decision only the
-    wholes `wholes` cite, by requirement id, that fixes the whole's measure,
-    and those citations.
+    """`decisions` and `evidence_requirements` less each planner decision fixing the measure that
+    only `wholes` cite, and its citations.
 
-    A planner decision fixing a total's measure chose the dataset it reads,
-    and the total is compiled from its part's own dataset, so the
-    decision can say something false of the plan, as "Source for total aid
-    denominator: dac1 total aid" over a CRS whole. `_whole_decisions` states
-    the whole in its place. A planner fixes no provider scope, measure basis
-    or sector, since Search's choices state those, and the scope decisions
-    written for them stay. Any other decision, such as the year a
-    whole reads, stays cited by the whole, as do a user's decision and one a
-    requirement other than those wholes cites. Citations are
-    read over `after`, the plan's requirements once the patch applies, so a
-    requirement the patch carries counts as well as one it states.
-
-    The candidates are this call's `decisions` and those of the plan it
-    amends (`carried`) it does not restate, so a whole restated with
-    `whole_of` drops a citation an earlier turn wrote, and
-    `_uncited_carried_decisions` then removes the decision.
+    Such a decision chose the dataset of a total now compiled from its part's dataset, so it can be
+    false of the plan. Scope decisions, a user's, and one another requirement cites stay. Citations
+    are read over `after`, so carried requirements count. The candidates include `carried` ones.
     """
     citers: dict[str, set[str]] = {}
     for requirement in after:
@@ -3624,20 +2980,11 @@ def _whole_decisions(
     *,
     shown: Mapping[str, PinSource],
 ) -> dict[str, tuple[Decision, ...]]:
-    """The decision each whole compiled from its part (`AlignedPin.whole_axis`) states,
-    by the whole's requirement id, `wholes` holding each one's compile.
+    """The caveat each whole compiled from its part states, by the whole's requirement id.
 
-    It says, in reader words, that the share (or quotient, as the calculation
-    reading the whole is one) divides by the total route 5 minted from its
-    part's own dataset (`AlignedPin.whole`, `_whole_total`), and what both sides
-    count alike (`_whole_shares`), naming the part's dataset by its title where
-    that fits the rationale's limit (`_fitting_rationale`). The part is the pin
-    the whole was compiled from (`AlignedPin.origin`), the one alignment moved
-    its part to, its block read off `shown`, the blocks on record
-    (`harness.plan.state.standing.held_sources`). It is the planner's, qualifies the answer
-    (`Decision.caveat` `derived_whole`), and is cited by the whole's requirement
-    as a scope decision is (`_scope_decisions`). A whole holding no route 5
-    whole, which `declared_wholes` never returns, states none.
+    It says what the calculation divides by and what both sides count alike, with the part's dataset
+    title where that fits. The part is the pin the whole was compiled from, which alignment may have
+    moved.
     """
     by_id = {requirement.id: requirement for requirement in requirements}
     decisions: dict[str, tuple[Decision, ...]] = {}
@@ -3666,7 +3013,7 @@ def _whole_decisions(
         if len(chosen) > MAX_OPTION_CHARS:
             chosen = f"the {total}"
 
-        # The dataset and the part's name, from the fullest to the shortest.
+        # From the fullest name to the shortest.
         titled_side = _side_name(part_block, part_held)
         side = _side_name(part_block, part_held, titled=False)
         named = (
@@ -3702,31 +3049,26 @@ def _whole_decisions(
     return decisions
 
 
-# What a whole and its part can count alike, by the axis the whole widens
-# (`DatasetWhole.axis`), besides the providers (`_whole_shares`).
+# What a whole and its part can count alike besides the providers, by the axis the whole widens.
 _WHOLE_ALIKE: Mapping[str, tuple[str, ...]] = {
     "flow_scope": ("donors", "recipients", "sectors", "measure basis"),
     "donor": ("recipients", "sectors", "measure basis"),
     "recipient": ("donors", "sectors", "measure basis"),
 }
-# The role column each party side of `_WHOLE_ALIKE` reads, and the scope axis each
-# other name reads (`_dataset_holds`).
+# The role column each party side of `_WHOLE_ALIKE` reads. Any other name is a scope axis.
 _ALIKE_COLUMNS: Mapping[str, str] = {"donors": "origin", "recipients": "destination"}
 _ALIKE_AXES: Mapping[str, str] = {"sectors": "sector", "measure basis": "measure_basis"}
 
 
 def _whole_origin(pin: AlignedPin) -> _HeldOrigin | None:
-    """The whole `pin` holds as alignment reads a pin (`held_origin`): the `/v2` part
-    describing it, `None` where its block holds none."""
     return held_origin(pin.spec_id, SourceReadings(lambda _: pin.block))
 
 
 def _whole_total(whole: DatasetWhole) -> str:
-    """The total route 5 minted (`whole`), as its caveat names it: on the provider axis
-    the option the whole counts, "total counting bilateral plus core contributions",
-    and the side it moved beside it, ", for all recipients (DAC)"; a side's published
-    total by the option it takes, "total for official donors (DAC)"; a side summed
-    over its members "sum over every donor"."""
+    """The total dfo-apis made, as its caveat names it: "total counting bilateral plus core
+    contributions, for all recipients (DAC)", "total for official donors (DAC)" or "sum over
+    every donor".
+    """
     if whole.axis == PROVIDER_AXIS:
         total = f"total counting {whole.option.label}"
         if _rebound_axis(whole) is None or whole.rebind is None:
@@ -3738,9 +3080,7 @@ def _whole_total(whole: DatasetWhole) -> str:
 
 
 def _rebound_axis(whole: DatasetWhole) -> str | None:
-    """The donor or recipient axis route 5 moved beside the axis it widened
-    (`DatasetWhole.rebind`), as DAC2a's provider whole moves the recipients to all
-    recipients; `None` where it moved none, or one this release does not name."""
+    """The donor or recipient axis moved beside the one the whole widened, or `None`."""
     if whole.rebind is None:
         return None
     axis = option_axis(whole.rebind.id)
@@ -3748,16 +3088,11 @@ def _rebound_axis(whole: DatasetWhole) -> str | None:
 
 
 def _active_provider(held: _HeldOrigin | None) -> ScopeAlternative | None:
-    """The provider option `held`, a part as `held_origin` reads it, is counted on;
-    `None` where it holds none."""
     axis = held.axes.get(PROVIDER_AXIS) if held is not None else None
     return axis.active if axis is not None else None
 
 
 def _option_of(held: _HeldOrigin | None, option_id: str | None) -> ScopeAlternative | None:
-    """The provider option `option_id` names among those `held`, a part as
-    `held_origin` reads it, lists, `None` where either is missing or it lists no such
-    option."""
     axis = held.axes.get(PROVIDER_AXIS) if held is not None else None
     if axis is None or option_id is None:
         return None
@@ -3770,19 +3105,12 @@ def _whole_shares(
     part_held: _HeldOrigin | None,
     whole_held: _HeldOrigin | None,
 ) -> str:
-    """What a whole and its part count alike, as the end of its caveat's rationale:
-    ", so both sides count the same donors, recipients, measure basis and providers."
-    `whole` is route 5's statement of the whole, `part_block` the part's spec block,
-    and `part_held` and `whole_held` the part and the whole as `held_origin` reads
-    them. It names only what the part's dataset has (`_dataset_holds`), so a DAC1
-    donor total names no recipients or sectors, and never the side route 5 moved
-    beside the widened axis (`DatasetWhole.rebind`), which the total names
-    (`_whole_total`), and the providers only where both are counted on the same
-    provider option. Where they count different options, or one states none, it says
-    what each counts (`_providers_counted`, which says nothing where neither option
-    reads), and where they share nothing else it says they count different providers
-    only where both state one. Where nothing is known alike and neither states a
-    provider option, it says nothing of what they count."""
+    """What a whole and its part count alike, as the end of its caveat's rationale.
+
+    It names only what the part's dataset has, and never the side moved beside the widened axis,
+    which the total names. Providers are named as alike only where both are counted on one provider
+    option. Otherwise it says what each counts, or nothing where neither states an option.
+    """
     rebound = _rebound_axis(whole)
     moved = WHOLE_COLUMNS[rebound] if rebound is not None else None
     alike = [
@@ -3799,8 +3127,8 @@ def _whole_shares(
     named = joined(alike, oxford=False)
     if same or (part is None and counted is None):
         return f", so both sides count the same {named}." if named else "."
-    # A part listing no provider options of its own names its option as the
-    # whole's lists label it: both list every option of the provider axis.
+    # A part listing no provider options takes the whole's label: both list every option of the
+    # axis.
     providers = _providers_counted(
         whole_option, _option_of(part_held, part) or _option_of(whole_held, part)
     )
@@ -3813,9 +3141,6 @@ def _whole_shares(
 
 
 def _providers_counted(whole: ScopeAlternative | None, part: ScopeAlternative | None) -> str | None:
-    """The sentence saying which providers a whole and its part count, `whole` and
-    `part` the provider options they hold, `None` for one that states none; no
-    sentence where neither states one."""
     if whole is None and part is None:
         return None
     if whole is None:
@@ -3831,11 +3156,7 @@ def _providers_counted(whole: ScopeAlternative | None, part: ScopeAlternative | 
 
 
 def _dataset_holds(held: _HeldOrigin | None, name: str) -> bool:
-    """Whether the dataset of the part `held`, as `held_origin` reads it, has what
-    `name` of `_WHOLE_ALIKE` counts: a party side the part binds parties on
-    (`bound_parties`) or states open (its `/v2` definition's `open_roles`, each a public
-    role, read as the column it fills by `role_column`), or an axis the part lists
-    options on."""
+    """Whether the part's dataset has what `name` of `_WHOLE_ALIKE` counts."""
     column = _ALIKE_COLUMNS.get(name)
     if column is not None:
         if held is None:
@@ -3855,16 +3176,10 @@ def _card_names(
     scope_decisions: Mapping[str, Sequence[Decision]],
     sources: SourceReadings,
 ) -> PlanWords:
-    """How the plan card names each retrieval of `requirements`, by requirement
-    id (`plan_words`), read off the plan they state once this
-    call lands, not compiled yet: `decisions`, and each retrieval citing the scope
-    decisions its pin states (`scope_decisions`, `scope_choice_decisions`), as
-    `_scope_decisions` cites them, since its sector decision names it where Search
-    states no concept. Each retrieval reads the source of the block its pin was
-    shown with (`sources`), and is named afresh as the card of the compiled plan
-    names it (`card_rows`), whatever the card it revises
-    named it. Retrievals named alike are numbered in the order the plan states
-    them, as the card numbers them (`card_order`)."""
+    """How the plan card will name each retrieval, by requirement id, read off the plan before it is
+    compiled. Names must match the compiled plan's card, so retrievals named alike are numbered
+    in the card's order.
+    """
     datasets = [
         requirement.model_copy(
             update={
@@ -3882,9 +3197,6 @@ def _card_names(
         for requirement in requirements
         if isinstance(requirement, DatasetRequirement)
     ]
-    # The card names a retrieval off the retrievals and decisions alone. The
-    # calculations are left out, since the plan is not validated yet and one can
-    # still read a requirement the patch removed.
     draft = Plan.model_construct(
         decisions=(*decisions, *(d for held in scope_decisions.values() for d in held)),
         evidence_requirements=tuple(datasets),
@@ -3892,13 +3204,10 @@ def _card_names(
     return plan_words(draft, pinned=pinned_sources(datasets, sources))
 
 
-# The lead of a provider difference stated because an input whose dataset states no
-# provider scope sits beside one declaring its option (`_difference_decisions`).
 _UNRECORDED_PROVIDER_LEAD = (
     "One input's dataset does not say which providers it counts, so the inputs may "
     "count different providers' spending."
 )
-# The caveats a calculation's own decisions carry (`_difference_decisions`).
 _CALCULATION_CAVEATS = frozenset(difference.caveat for difference in DIFFERENCES.values())
 
 
@@ -3910,39 +3219,14 @@ def _difference_decisions(
     plan_decisions: Sequence[Decision] = (),
     scope_decisions: Mapping[str, Sequence[Decision]] | None = None,
 ) -> dict[str, tuple[Decision, ...]]:
-    """The decisions each comparison, share, quotient or sum states about its inputs'
-    provider scopes and measure bases (`DIFFERENCES`), by its requirement id.
+    """The caveats each comparison, share, quotient or sum states where its inputs count different
+    provider scopes or measure bases, by requirement id. One that states none has an empty entry,
+    so a carried calculation loses a caveat that no longer applies.
 
-    Every such calculation (`PROVIDER_ALIGNED`) has an entry, empty when it
-    states none, so a calculation the plan carries is restated as one it
-    states (`_scope_decisions`). On each axis it reads each group of its
-    inputs (`input_groups`) apart, and names the inputs of every group that
-    differs: a comparison of two shares compares numerators with numerators
-    and denominators with denominators, each share stating its own. It states
-    one when two inputs' records hold different options on the axis, as when
-    the user set its inputs to different ones or alignment kept two sides
-    apart (`_alignment_targets`); on the provider axis the options are compared by
-    the scope they count (`Option.provider_scope`). On the provider axis an input
-    whose dataset has no provider choice takes part only where it measures a flow
-    (`_states_a_flow`), whose providers are then unrecorded; GNI or population takes
-    no part. There it states one too where an input declares its option
-    (`DatasetRequirement.scope_options`) and another is unrecorded, since nothing
-    says the second counts the same providers, led by `_UNRECORDED_PROVIDER_LEAD`. The decision says
-    so in reader words, one sentence per input naming what it counts, or
-    that its dataset does not say (`_difference_sentence`), each input read
-    on the compile alignment moves it to (`moved_to`, by requirement id),
-    else its pin, and named
-    as the plan card names it on the plan `requirements`, `plan_decisions`
-    and the scope decisions of their pins (`scope_decisions`) state
-    (`_card_names`); where that passes the
-    rationale's limit, each input is named without its dataset title, and
-    where that still does, the first sentence is followed by how many inputs
-    the calculation reads (`_fitting_rationale`). It is the planner's,
-    qualifies the answer (`Decision.caveat`), and is cited by the calculation
-    (`_scope_decisions`). A declared whole (`DatasetRequirement.whole_of`) is
-    left out of a group holding its part: Search counts it on the options it
-    offers for the whole, and the whole's own caveat says what it and its
-    part count (`_whole_shares`).
+    Each group of inputs is read apart: of two shares, numerators are compared with numerators. An
+    input measuring a flow whose dataset has no provider choice is unrecorded, and a caveat is
+    stated where another input declares its option. A declared whole is left out of its part's
+    group, since its caveat says what both count.
     """
     pinned = [
         (requirement, sources.block(pin), held_origin(pin, sources))
@@ -3950,7 +3234,6 @@ def _difference_decisions(
         if isinstance(requirement, DatasetRequirement)
         and (pin := moved_to.get(requirement.id, requirement.source_spec_id)) is not None
     ]
-    # The card's names are read only once a difference needs its inputs named.
     words: PlanWords | None = None
     whole_parts = {
         requirement.id: requirement.whole_of.part
@@ -3969,11 +3252,9 @@ def _difference_decisions(
             continue
         stated: list[Decision] = []
         for axis, difference in DIFFERENCES.items():
-            # An input whose dataset has a choice on the axis takes part. On the
-            # provider axis, so does one with none that measures a flow
-            # (`_states_a_flow`), whose providers are then unknown (`None`); GNI or
-            # population takes no part. On another axis, an input whose dataset
-            # states no scope at all is unknown.
+            # On the provider axis, an input with no choice that measures a flow has unknown
+            # providers (`None`). On another axis, one whose dataset states no scope at all is
+            # unknown.
             held = [
                 (requirement, block, _active_option(origin, axis))
                 for requirement, block, origin in pinned
@@ -3985,8 +3266,8 @@ def _difference_decisions(
                 or (axis != PROVIDER_AXIS and origin is None)
             ]
             differing: set[str] = set()
-            # Whether two inputs' records differ, and whether a group is stated only
-            # for an input with no record beside a declared one.
+            # Whether two records differ, and whether a group is stated only for an unrecorded input
+            # beside a declared one.
             recorded = unrecorded = False
             for group in groups[step.id]:
                 members = group.members - {
@@ -4057,19 +3338,13 @@ def _difference_decisions(
     return decisions
 
 
-# The population types of a statistical variable counting money a provider gives or
-# lends: a flow, as aid or lending is, or a position, as debt owed is. A series of
-# another, such as GNI's economic activity or a population's people, counts no
-# provider's spending.
 _PROVIDED_MONEY_POPULATIONS = frozenset({"FinancialFlow", "FinancialPosition"})
 
 
 def _states_a_flow(definition: Mapping[str, Any] | None) -> bool:
-    """Whether a part's dataset, whose stored definition is `definition`, measures money
-    a provider gives or lends, by the population type its shape states
-    (`_PROVIDED_MONEY_POPULATIONS`), however its parties are spelled. A dataset with no
-    definition on record, or one stating no population type, might, so it is read as
-    one that does."""
+    """Whether a dataset measures money a provider gives or lends. One with no definition on record
+    or no population type might, so it is read as one that does.
+    """
     shape = engine_view(definition or {}).get("shape")
     population = shape.get("population_type") if isinstance(shape, Mapping) else None
     return not isinstance(population, str) or (
@@ -4078,18 +3353,13 @@ def _states_a_flow(definition: Mapping[str, Any] | None) -> bool:
 
 
 def _counted_as(option: ScopeAlternative | None, axis: str) -> object:
-    """What an input holding `option` active on `axis` counts, for telling inputs
-    apart (`_difference_decisions`): the provider scope it counts on the provider
-    axis, the option itself on any other, `None` where it states none."""
     if option is None:
         return None
     return option.provider_scope if axis == PROVIDER_AXIS else option.id
 
 
 def _fitting_rationale(*forms: str) -> str:
-    """The first of `forms`, a caveat's rationale from its fullest form to its
-    shortest, within `MAX_DECISION_RATIONALE_CHARS`, else the last, so a
-    caveat too long for its fullest form takes the shortest and stays."""
+    """The first of `forms`, fullest first, within `MAX_DECISION_RATIONALE_CHARS`, else the last."""
     return next((form for form in forms if len(form) <= MAX_DECISION_RATIONALE_CHARS), forms[-1])
 
 
@@ -4102,14 +3372,10 @@ def _difference_sentence(
     named: bool = False,
     titled: bool = True,
 ) -> str | None:
-    """One sentence saying what an input counts on `difference`'s axis: "<name>
-    counts <provider label>, from <dataset>." with `name` the input's name on the
-    plan card (`_card_names`) and `option` the option its pin holds active, or that
-    its dataset does not say. The dataset is left out where Search names none
-    (`_dataset_title`), or without `titled`, the short form a long rationale falls
-    back to. Where `named`, the card's name already states the option on this
-    axis (`PlanWords.options`), so the sentence says only where the input comes
-    from, "<name> comes from <dataset>.", and is `None` where that is left out."""
+    """One sentence saying what an input counts on `difference`'s axis, or that its dataset does not
+    say. Where the card's name already states the option (`named`), it says only where the input
+    comes from, and is `None` without `titled` or a dataset name.
+    """
     concept = f"{name[:1].upper()}{name[1:]}"
     title = _dataset_title(block) if titled else None
     if named:
@@ -4125,25 +3391,17 @@ def _difference_sentence(
 
 
 def _active_option(held: _HeldOrigin | None, axis: str) -> ScopeAlternative | None:
-    """The option `held`, a part as `held_origin` reads it, is counted on on `axis`,
-    `None` where it states none."""
     options = held.axes.get(axis) if held is not None else None
     return options.active if options is not None else None
 
 
 def _dataset_title(block: Mapping[str, Any] | None) -> str | None:
-    """The name of the dataset `block`'s figures count from (`BlockDataset.name`),
-    `None` when Search names none or no block is held."""
     return block_dataset(block).name
 
 
 def _side_name(
     block: Mapping[str, Any] | None, held: _HeldOrigin | None, *, titled: bool = True
 ) -> str | None:
-    """A share side's name for the reader, `block` its spec block and `held` the part
-    as `held_origin` reads it: the option it is counted on on the sector axis, else,
-    with `titled`, the dataset it counts from (`_dataset_title`), `None` when none is
-    stated."""
     sector = held.axes.get(SECTOR_AXIS) if held is not None else None
     active = sector.active if sector is not None else None
     if active is not None:
@@ -4151,8 +3409,7 @@ def _side_name(
     return _dataset_title(block) if titled else None
 
 
-# The `DatasetWhole.kind` of a whole route 5 leaves open on its widened side, to be
-# summed over its members.
+# The `DatasetWhole.kind` of a whole left open on its widened side, to be summed over its members.
 SUM_OF_MEMBERS = "sum_of_members"
 
 
@@ -4167,27 +3424,13 @@ def _uncited_carried_decisions(
 ) -> list[str]:
     """The slot of each decision `previous` records that no requirement of the patched plan cites.
 
-    `previous` validated, so every decision it records was cited. One the
-    patched plan no longer cites lost its last citation to this patch, which
-    unpinned, re-pinned, rewrote or removed every requirement resting on it.
-    It goes with them, so the model never names a decision only to remove
-    it. A slot this call restates or removes is left as the call says, since
-    a decision the call states is the model's to cite. A user's decision is
-    swept only once the user has spoken since `previous` (`user_spoke`),
-    since the patch then acts on their new words; before that
-    `_user_decision_refused`, or `_outside_pick` for a pick on the plan
-    card, refuses the patch instead. A replan for a pick (`picked`) also
-    sweeps a user's decision code wrote (`is_code_written`), such as the
-    scope Search read off their words for a pin the replan no longer reads:
-    it went with the requirements the pick replaced.
+    Such a decision lost its last citation to this patch and goes with the requirements resting on
+    it, so the model never has to remove it. One this call restates or removes is left as the call
+    says.
 
-    Args:
-        previous: The plan this call amends, or `None`.
-        decisions: This call's own decisions, synthesized ones included.
-        requirements: Every requirement the patched plan states.
-        removed: The slots this call removes.
-        user_spoke: Whether the user has spoken since `previous` was recorded.
-        picked: Whether this call replans for a pick on the plan card.
+    A user's decision is swept only once they have spoken since `previous` (`user_spoke`). Before
+    that, the patch is refused instead. A replan for a pick (`picked`) also sweeps a user's decision
+    code wrote, as the scope Search read off their words for a pin it replaces.
     """
     if previous is None:
         return []
@@ -4207,10 +3450,8 @@ def _uncited_carried_decisions(
 
 
 class _Contradiction(NamedTuple):
-    """A carried decision fixing a value a requirement citing it now states otherwise.
-
-    `backing` is every other requirement still citing the decision that it
-    binds (`bound_fixes`) and that agrees with it.
+    """A carried decision fixing a value a requirement citing it now states otherwise. `backing` is
+    every other requirement it binds that cites it and agrees with it.
     """
 
     decision: Decision
@@ -4227,25 +3468,12 @@ def _contradicted_carried_decisions(
     removed: Collection[str],
     user_spoke: bool,
 ) -> list[_Contradiction]:
-    """Each decision `previous` records, carried unchanged, that a requirement still citing it contradicts.
+    """Each decision carried unchanged from `previous` that a requirement still citing it
+    contradicts, with the first such requirement and field. A patch replaces a requirement whole,
+    so it can move a value a carried decision fixes.
 
-    A patch replaces a requirement whole, so it can move a value (a period,
-    say) a carried decision fixes. A decision this call states or removes is
-    left out: `settle_decisions` read a stated one's values off the patched
-    requirements. Only the requirements citing the decision are read: one
-    the patch moved off it by citing another decision no longer rests on it.
-    A user's decision is read only once the user has spoken since
-    `previous` (`user_spoke`); before that it is `_user_decision_refused`'s.
-    Each decision is named
-    once, with the first requirement contradicting it and the first field
-    (`fix_disagreements`).
-
-    Args:
-        previous: The plan this call amends, or `None`.
-        decisions: This call's own decisions, synthesized ones included.
-        requirements: Every requirement the patched plan states.
-        removed: The slots this call removes.
-        user_spoke: Whether the user has spoken since `previous` was recorded.
+    A user's decision is read only once they have spoken since `previous` (`user_spoke`); before
+    that `_user_decision_refused` answers.
     """
     if previous is None:
         return []
@@ -4282,13 +3510,7 @@ def _without_citations(
     *,
     slots: frozenset[str],
 ) -> list[EvidenceRequirement]:
-    """`patch` with every requirement of `requirements` citing one of `slots` restated without those citations.
-
-    `requirements` is every requirement the patched plan states. One `patch`
-    states is replaced in place; a carried one is appended, so `Plan.amend`
-    replaces it. The decisions left uncited go with
-    `_uncited_carried_decisions`.
-    """
+    """`patch` with every requirement citing one of `slots` restated without those citations."""
     rewritten = {
         requirement.id: requirement.model_copy(
             update={
@@ -4316,16 +3538,9 @@ def _user_decision_refused(
 ) -> dict[str, object] | None:
     """The refusal for a patch that drops or changes a decision the user made, or `None`.
 
-    `admit` calls it only when the user has said nothing since `previous`
-    was recorded, so nothing the patch does can rest on their words. Every
-    `resolved_by=user` decision `previous` records then stands as the user
-    made it: not removed (`removed`), cited by some requirement of the
-    patched plan (`requirements`), and, as this call states it
-    (`decisions`) or carries it, with the same `chosen`, `resolved_by` and
-    `fixes`, which no requirement citing it contradicts. How the patch got
-    there (a moved value, a renamed requirement, a dropped citation, a
-    restatement) does not matter. `USER_DECISION_DROPPED` answers a removal
-    or a lost last citation, `USER_DECISION_CONTRADICTED` any change.
+    Valid only when the user has said nothing since `previous` was recorded, so nothing the patch
+    does can rest on their words. Each decision of theirs must then stay, be cited, keep its
+    `chosen`, `resolved_by` and `fixes`, and be contradicted by no requirement citing it.
     """
     if previous is None:
         return None
@@ -4345,13 +3560,8 @@ def _user_decision_refused(
 def _user_decision_change(
     decided: Decision, standing: Decision, citing: Sequence[EvidenceRequirement]
 ) -> tuple[str | None, FixDisagreement] | None:
-    """The first way `standing` departs from the user's `decided`, and the requirement showing it, or `None`.
-
-    `chosen` and `resolved_by` first, then each field `fixes` states
-    (`fixes_changes`), then a requirement citing it that states
-    a value it fixes otherwise (`fix_disagreements`). The
-    requirement is the first of `citing` stating the moved field otherwise
-    than the user decided, `None` when none does.
+    """The first way `standing`, or a requirement citing it, departs from the user's `decided`, and
+    the requirement showing it. That is `None` when the change is in the decision alone.
     """
     for name in ("chosen", "resolved_by"):
         if getattr(standing, name) != getattr(decided, name):
@@ -4374,11 +3584,7 @@ def _user_decision_change(
 
 
 def _user_decision_dropped(decision: Decision, *, removed: bool) -> dict[str, object]:
-    """The `USER_DECISION_DROPPED` refusal for a patch dropping `decision`.
-
-    `detail` names the decision's `slot`, what the user `chose`, and whether
-    the patch `removed` it or left no requirement citing it.
-    """
+    """The `USER_DECISION_DROPPED` refusal. `removed` tells a removal from a lost last citation."""
     how = "names it in `removed_decisions`" if removed else "leaves no requirement citing it"
     return problem(
         ProblemCode.USER_DECISION_DROPPED,
@@ -4395,13 +3601,7 @@ def _user_decision_dropped(decision: Decision, *, removed: bool) -> dict[str, ob
 def _user_decision_contradicted(
     decision: Decision, requirement_id: str | None, disagreement: FixDisagreement
 ) -> dict[str, object]:
-    """The `USER_DECISION_CONTRADICTED` refusal for a patch changing what the user decided.
-
-    `detail` names the decision's `slot`, the `field` (a `fixes` field,
-    `chosen` or `resolved_by`), the value the user `decided`, the value the
-    patch `stated`, and the `requirement_id` stating it, `None` when the
-    change is the decision's own.
-    """
+    """The `USER_DECISION_CONTRADICTED` refusal. `requirement_id` may be `None`."""
     field, fixed, stated = disagreement
     decided = to_jsonable_python(fixed)
     now = to_jsonable_python(stated)
@@ -4428,15 +3628,9 @@ def _user_decision_contradicted(
 def _shared_decision_contradicted(
     contradicted: Sequence[_Contradiction], proposer: Proposer
 ) -> dict[str, object] | None:
-    """The `SHARED_DECISION_CONTRADICTED` refusal for the first of `contradicted` other requirements still rest on, or `None`.
-
-    `admit` drops a planner's decision a patch contradicts, with its
-    citations. One that still binds another requirement citing it (a period
-    and a rank's `among`, say) would take that requirement's backing with
-    it, so the patch is refused instead. `detail` names the decision's
-    `slot`, the `field`, the value it `decided`, the value the patch
-    `stated`, the `requirement_id` stating it, and the requirements
-    `still_cited_by`. Its `action` calls `proposer` to restate the decision.
+    """The `SHARED_DECISION_CONTRADICTED` refusal for the first of `contradicted` other requirements
+    still rest on, or `None`. Dropping the decision, as `admit` does with any other, would take
+    their backing with it.
     """
     contradiction = next((c for c in contradicted if c.backing), None)
     if contradiction is None:
@@ -4475,22 +3669,12 @@ def _measure_fixed_by_pin(
     measures: Mapping[str, MeasureChoice],
     proposer: Proposer,
 ) -> dict[str, object] | None:
-    """The `MEASURE_FIXED_BY_PIN` refusal for the first of `drafts` restating a pin's measure, or `None`.
+    """The `MEASURE_FIXED_BY_PIN` refusal for the first of `drafts` restating a pin's measure, or
+    `None`.
 
-    A draft listing `measure` in `fixes` restates the flow when a requirement
-    citing it also cites another decision `propose_plan` wrote for that
-    requirement's own pin (`is_search_pin`, from `_measure_decisions`), so
-    the plan would list the flow twice. `decisions` are every decision the
-    patched plan holds, this call's settled ones and the carried ones it
-    keeps. A draft restating the pin's own decision, or cited by a
-    requirement whose pin has no such decision beside it, is let through.
-    Only this call's own `drafts` are read: a decision carried unchanged
-    from the plan being amended stands, and `Plan` validation never refuses
-    one, so a stored plan holding one still loads. `detail` names the
-    draft's `slot`, the `requirement_id` citing it, the pinned `spec_id`,
-    the `measure_decision` recording the choice, the measure `chosen`, and
-    the spec_id of each count the source offers by label (`counts`, from
-    `measures`). Its `action` calls `proposer` to restate `decisions`.
+    A draft fixing `measure` lists the flow twice when a requirement citing it also cites the
+    decision written for its pin. A carried decision is not checked, and `Plan` validation does not
+    refuse one either, so a stored plan with one still loads.
     """
     by_slot = {decision.slot: decision for decision in decisions}
     for draft in drafts:
@@ -4526,7 +3710,6 @@ def _measure_fixed(
     measures: Mapping[str, MeasureChoice],
     proposer: Proposer,
 ) -> dict[str, object]:
-    """The `MEASURE_FIXED_BY_PIN` refusal of `draft`, which `requirement` cites beside `pinned`, its pin's flow decision."""
     pin = requirement.source_spec_id
     choice = measures.get(pin) if pin is not None else None
     counts = dict(zip(choice.options, choice.spec_ids, strict=True)) if choice else {}
@@ -4568,26 +3751,14 @@ def _outside_pick(
 ) -> dict[str, object] | None:
     """The refusal for a replan that changes the plan card outside the user's `pick`, or `None`.
 
-    `decisions` and `requirements` are the plan as the planner wrote it,
-    before admission derives citations, caveats or pins of its own. The
-    replan holds the scope the card gave it (`DecisionPick.on_card`) when:
+    `decisions` and `requirements` are the plan as the planner wrote it. The replan passes when:
 
-    - every requirement `pick.kept_requirements` names is stated with the
-      same content, its id and citations included (`requirement_digest`);
-    - every decision `pick.kept_decisions` names is stated unchanged, cited,
-      and contradicted by no requirement citing it;
-    - at least one requirement replaces the card's that cited the picked
-      decision (C), and the figures they end in (`requirement_roots`) do
-      not read everything C's did (`requirement_readings`): a member of C
-      may survive unchanged, as the donors a ranking reads do when only its
-      limit moves, or as the numerator of a share that replaces it, but C
-      may not end where it ended;
-    - every replacing requirement cites each decision of
-      `pick.cited_by_every`, and some replacing requirement each of
+    - every kept requirement has the same content, and every kept decision is unchanged, cited and
+      not contradicted;
+    - a requirement replaces the card's that cited the picked decision, and the new figures do not
+      read all that those did, though one of those may survive as an input;
+    - every replacing requirement cites each of `pick.cited_by_every`, and some one each of
       `pick.cited_by_any`.
-
-    The refusal is `_pick_not_held`, naming the requirement or decision the
-    replan broke.
     """
     code_written = {decision.slot for decision in decisions if is_code_written(decision)}
     by_slot = {decision.slot: decision for decision in decisions}
@@ -4645,16 +3816,10 @@ def _picked_decision(
     requirements: Sequence[EvidenceRequirement],
     proposer: Proposer,
 ) -> Decision | dict[str, object]:
-    """The decision of `decisions` holding the user's `pick` on the plan card, as theirs, or the refusal.
+    """The decision stating the user's `pick`, recorded as theirs, or the refusal.
 
-    The plan holds it when it states a decision under the pick's slot whose
-    `chosen` is the picked label and whose `fixes`, read off the
-    requirements citing it (`settle_decisions`), are set, and, where the
-    replan keeps the plan's shape (`_same_shape`), whose citing
-    `requirements` no longer read what the card's decision fixed
-    (`_fixes_kept`). That decision is
-    recorded `resolved_by=user`. Any other plan is refused (`_pick_not_held`).
-    What the rest of the plan may change is `_outside_pick`'s.
+    It is under the pick's slot with the picked label and some `fixes`. Where the replan keeps the
+    plan's shape, its requirements must also no longer read what the card's decision fixed.
     """
     stated = next((decision for decision in decisions if decision.slot == pick.slot), None)
     if stated is None:
@@ -4671,27 +3836,18 @@ def _picked_decision(
 
 
 def _same_shape(pick: DecisionPick, requirements: Sequence[EvidenceRequirement]) -> bool:
-    """Whether the requirements replacing the card's that cited the pick end in
-    figures of the kinds C's did (`pick.replaced_kinds`, `requirement_roots`).
-
-    A pick that changes the shape, a share for a total or a total back for a
-    share, is judged by `_outside_pick` alone: the fields the card's option
-    fixed can keep their values across such a change.
+    """Whether the replacing requirements end in figures of the same kinds as the card's. Where the
+    shape changes, as a share for a total, the fields the card's option fixed can keep their
+    values.
     """
     replacing = [r for r in requirements if r.id not in pick.kept_requirements]
     return {r.kind for r in requirement_roots(replacing)} == set(pick.replaced_kinds)
 
 
 def _fixes_kept(pick: DecisionPick, requirements: Sequence[EvidenceRequirement]) -> bool:
-    """Whether the requirements citing the pick's slot still settle every field
-    the card's decision fixed (`pick.origin_fixes`) to the card's value
-    (`read_fixes`): the picked option then changes nothing the card's showed.
-
-    Only the card's fields are read, so a field the picked decision lists
-    beside them changes nothing here. A card field the citing requirements
-    no longer agree on has changed, as the entities do when a share replaces
-    a total, and a field both options fix alike, such as the unit beside
-    them, does not hold the pick back.
+    """Whether the requirements citing the pick's slot still settle every field the card's decision
+    fixed to the card's value, so the pick changes nothing. A field they no longer agree on has
+    changed. One both options fix alike does not hold the pick back.
     """
     origin = pick.origin_fixes
     read = read_fixes(
@@ -4708,13 +3864,9 @@ def _pick_not_held(
     *,
     stated: Decision | None = None,
 ) -> dict[str, object]:
-    """The `USER_PICK_NOT_HELD` refusal for a replan for `pick` that `states` something else.
-
-    The message says what the replan may change. `action` calls `proposer`
-    to restate it. `detail` names the pick's `slot`, the picked label
-    (`chosen`), the label the plan `stated` for it when that is the fault,
-    and the requirement id or decision slot the replan broke (`kept`), `None`
-    when it is the picked decision or the replacement as a whole.
+    """The `USER_PICK_NOT_HELD` refusal for a replan that `states` something else. `broken` is the
+    requirement id or slot it broke, `None` when the fault is the picked decision or the
+    replacement as a whole.
     """
     slot, chosen = pick.slot, pick.chosen
     every = ", ".join(repr(cited) for cited in pick.cited_by_every)
@@ -4745,8 +3897,6 @@ def _pick_not_held(
 def _decisions_after(
     previous: Plan | None, decisions: Sequence[Decision], *, removed: Collection[str]
 ) -> list[Decision]:
-    """Every decision the plan holds once this call's patch lands: `previous`'s
-    less those `removed` and those `decisions` restate, then `decisions`."""
     restated = {decision.slot for decision in decisions}
     carried = previous.decisions if previous is not None else ()
     return [
@@ -4760,10 +3910,7 @@ def _requirements_after(
     requirements: Sequence[EvidenceRequirement],
     removed: Collection[str],
 ) -> list[EvidenceRequirement]:
-    """Every requirement the plan states once this call's patch lands, in `Plan.amend`'s order.
-
-    A removal naming no requirement is left for `Plan.amend` to refuse.
-    """
+    """Every requirement the plan states once this call's patch lands, in `Plan.amend`'s order."""
     by_id = {
         requirement.id: requirement
         for requirement in (previous.evidence_requirements if previous else ())

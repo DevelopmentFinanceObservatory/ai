@@ -1,5 +1,3 @@
-"""One skill's files, and a fixture that serves chosen skills as data-mcp's packaged guides."""
-
 from __future__ import annotations
 
 import hashlib
@@ -34,12 +32,10 @@ def digest_of(text: str) -> str:
 def skill_files(
     *, content_text: str = SKILL_MD, references: Mapping[str, str] = REFERENCES
 ) -> SkillFiles:
-    """A skill's files by path: `content_text` as its `SKILL.md`, and `references`."""
     return {"SKILL.md": content_text, **references}
 
 
 def skill_md(skill_id: str, *, metadata: str | None = None) -> str:
-    """A `SKILL.md` for `skill_id`, with `metadata` as the YAML value of that front matter key."""
     mark = "" if metadata is None else f"metadata: {metadata}\n"
     return f"---\nname: {skill_id}\ndescription: About {skill_id}.\n{mark}---\n\n# {skill_id}\n"
 
@@ -51,12 +47,7 @@ ADVERTISED = '{dfo-advertised: "true"}'
 def serve_skills(
     monkeypatch: pytest.MonkeyPatch, tmp_path_factory: pytest.TempPathFactory
 ) -> Iterator[ServeSkills]:
-    """A function that makes `skills`, each skill's files by its id, the packaged guides.
-
-    The files go through the service's own loader. The loader refuses a guide FastMCP
-    cannot read, so `altered` gives the fields to change on a skill's loaded entry, by
-    its id. With no arguments the one skill is `SKILL_ID`.
-    """
+    """The service's loader refuses a guide FastMCP cannot read."""
     load_bundle = skills_client._guide_bundle
 
     def serve(

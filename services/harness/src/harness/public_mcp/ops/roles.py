@@ -1,10 +1,7 @@
-"""The role words a `run_steps` op takes in place of a column name.
+"""The role words a `run_steps` op takes in place of a column name, in lower case.
 
-A model names a side of a flow as a user does, "donor" or "recipient", where the frame
-names it by its column, `financingProvider` or `financingRecipient`. `ROLE_WORDS` maps
-each such word, lower case, to the columns it can name, in the order an op tries them
-against the frame's columns. `harness.public_mcp.ops.stated.resolve` reads it: a word equal to
-a column names that column before any role word is read.
+Each maps to the columns it can name, in the order an op tries them. A word equal to a column names
+that column first.
 """
 
 ROLE_WORDS: dict[str, tuple[str, ...]] = {

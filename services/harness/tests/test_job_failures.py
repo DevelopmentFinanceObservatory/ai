@@ -1,5 +1,6 @@
-"""No one-off job of the harness prints a stored value when it fails, nor, however it ends,
-a conversation's public id, which opens a guest's conversation."""
+"""No one-off job of the harness prints a stored value when it fails, nor ever a conversation's
+public id, which opens a guest's conversation.
+"""
 
 from __future__ import annotations
 
@@ -34,9 +35,8 @@ from .test_langfuse_export import TABLE_ID, FakeBigQuery, reader_for, recorded_l
 MARKER = "why_did_alices_clinic_close"
 SOURCE = Path(harness.__file__).parent
 README = Path(__file__).parents[3] / "deploy" / "README.md"
-# The web service, which is no job.
 SERVICE = {"harness.server"}
-# Jobs the notes run from an earlier release's image, which this one does not hold.
+# Jobs the notes run from an earlier release's image, which this one does not have.
 RETIRED = {"harness.adk_import", "harness.recipe_backfill"}
 
 
@@ -213,7 +213,6 @@ async def test_a_job_the_database_refuses_prints_the_sqlstate_and_no_row(
     assert MARKER not in printed
 
 
-# A public id as the website makes one.
 PUBLIC_ID = "3b0e5c1e-7d52-4b60-9f6b-6a1f0c9d2e47"
 _NOW = datetime(2026, 10, 21, 12, 0, tzinfo=UTC)
 
@@ -223,7 +222,6 @@ async def _stamped(*args: object, **kwargs: object) -> Any:
 
 
 async def _archive(engine: AsyncEngine, tmp_path: Path, out: TextIO) -> object:
-    """Refuses with DFA07, over a turn left open on ADK."""
     async with engine.begin() as conn:
         for table in (
             "CREATE TABLE sessions (app_name text, user_id text, id text, state jsonb, "
@@ -236,7 +234,6 @@ async def _archive(engine: AsyncEngine, tmp_path: Path, out: TextIO) -> object:
 
 
 async def _export_langfuse(engine: AsyncEngine, tmp_path: Path, out: TextIO) -> object:
-    """Loads observations whose session is the conversation."""
     recorded = recorded_langfuse([])
 
     def handle(request: httpx2.Request) -> httpx2.Response:
@@ -262,8 +259,6 @@ async def _export_references(engine: AsyncEngine, tmp_path: Path, out: TextIO) -
     )
 
 
-# The jobs' default streams are the ones `sys` held at import, which `capsys` does not see.
-# Each job run over a database holding a conversation, and whether it prints a line about it.
 _RUNS: dict[str, tuple[Callable[[AsyncEngine, Path, TextIO], Awaitable[object]], bool]] = {
     "harness.db.plan_rewrite": (
         lambda engine, _, out: plan_rewrite.run(engine, mode=plan_rewrite.Mode.DRY_RUN, out=out),
@@ -318,8 +313,9 @@ async def test_no_job_prints_a_public_id(
     capsys: pytest.CaptureFixture[str],
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """The conversation is busy, holds an open turn, and has a card lineage that does not
-    decode, so each job that names conversations names it."""
+    """The conversation is busy, has an open turn, and has a card lineage that does not decode, so
+    each job that names conversations names it.
+    """
     run, names_it = _RUNS[name]
     async with pg_engine.begin() as conn:
         pk = (

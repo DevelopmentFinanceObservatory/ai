@@ -1,37 +1,15 @@
 #!/usr/bin/env bash
-# Decides whether a deploy run moves the service onto the image of this
-# commit, against the commit the service serves now. build-deploy.yml runs it
-# after the Google Cloud login and before the build, and runs the later steps
-# only when it writes `deploy=true` to GITHUB_OUTPUT.
+# Writes `deploy=true` or `deploy=false` to GITHUB_OUTPUT: whether the service lacks a
+# change of this commit to a file that the image or the deploy steps use.
 #
-# The serving commit is the tag of the image of the service's latest ready
-# revision (`status.latestReadyRevisionName`), the newest revision that
-# started. The service template is not read: when a newer revision
-# fails to start, the template names its image while the older one serves.
+# It compares the whole trees of this commit and the serving one, so a run that replaced a
+# waiting run deploys that run's change too. A serving commit that contains this one skips,
+# so a re-run of an old run cannot roll the service back.
 #
-# - EVENT is workflow_dispatch: deploy.
-# - No ready revision, or a serving image whose tag is no 40-character
-#   commit: deploy.
-# - The serving commit contains this commit (the same commit included): skip,
-#   so a re-run of an older run cannot roll the service back.
-# - Otherwise compare the trees of the serving commit and this commit. Skip
-#   when they differ only in paths outside the image and the deploy steps (the
-#   excluded paths below), and deploy otherwise. The comparison spans every
-#   push since the serving commit, so a run that replaced a pending run still
-#   deploys the image change that run carried.
+# The serving commit is the image tag of the latest ready revision. The service template is
+# not read, since it names the image of a newer revision that failed to start.
 #
-# Env:
-#   EVENT        github.event_name -- required
-#   SERVICE_AI   Cloud Run service (vars.SERVICE_AI) -- required
-#   REGION       Cloud Run region (vars.REGION) -- required
-#   PROJECT_ID   GCP project id (vars.PROJECT_ID) -- required
-#   GITHUB_SHA   commit being deployed -- required
-#   GITHUB_OUTPUT  file the decision is appended to -- required
-#
-# Runs in a clone holding the history of both commits (checkout with
-# fetch-depth: 0), and fetches the serving commit when the clone lacks it.
-# Exits 1, with an `::error::`, when the serving commit cannot be found, and
-# fails on any gcloud or git error.
+# Needs a checkout with the full history.
 
 set -euo pipefail
 
@@ -42,12 +20,8 @@ set -euo pipefail
 : "${GITHUB_SHA:?GITHUB_SHA is required}"
 : "${GITHUB_OUTPUT:?GITHUB_OUTPUT is required}"
 
-# Paths that never reach the image or the deploy steps. Each stays out of
-# deploy/Dockerfile.ai's COPY lines: the image takes pyproject.toml, uv.lock
-# and each member's pyproject.toml and src/, and .dockerignore shapes the
-# build context, so all of those deploy. A path added to the repository
-# deploys until it is listed here. `glob` makes `*` stop at `/`, so `*.md`
-# names root Markdown files alone and Markdown under src/ deploys.
+# Paths that never reach the image or the deploy steps. A new path deploys until it is
+# listed here. `glob` makes `*` stop at `/`, so Markdown under src/ still deploys.
 EXCLUDED=(
   ':(exclude,glob)docs/**'
   ':(exclude,glob)mkdocs.yml'

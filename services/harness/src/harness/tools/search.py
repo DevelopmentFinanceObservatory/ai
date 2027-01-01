@@ -1,4 +1,4 @@
-"""The orchestrator's `search` tool, the resolver it calls and the search context it passes."""
+"""The orchestrator's `search` tool."""
 
 from __future__ import annotations
 
@@ -30,11 +30,9 @@ from harness.turn.slots.units import held_part_records, prices_in_words
 if TYPE_CHECKING:
     from harness.tools.build import ToolContext
 
-# Skills a search result names, as shown to the model; the rest are counted.
+# Skills a search result names to the model. The rest are counted.
 _SKILLS_SHOWN = 5
 
-# Beside the skills a result names: load them in the same response as `fetch`,
-# which costs no extra model call.
 SKILLS_NOTE = (
     "Load the relevant ones with get_skill alongside fetch, so you have more context "
     "before formulating your reply."
@@ -42,12 +40,13 @@ SKILLS_NOTE = (
 
 
 def _model_reading(reading: dict[str, Any]) -> dict[str, Any]:
-    """`reading` as the model reads it: a copy holding only the warnings a model reads
-    (`common.mcp.warning_audience.for_model`). The stored reading keeps every
-    warning, which harness code reads. A part Search refused, `unsupported` or
-    `no_data` it could not read (`category` `unresolved`) or that ran out of time, keeps
-    only the warnings that explain a refusal, as data-mcp's search digest shows it; a
-    `no_data` part read as `unsupported` here has a `category` and is no refusal."""
+    """A copy with only the warnings a model reads, since harness code reads every warning of the
+    stored one.
+
+    A part Search refused or that ran out of time keeps only the warnings that explain a refusal, as
+    data-mcp's digest shows it. A `no_data` part read as `unsupported` here has a `category` and is
+    no refusal.
+    """
     if not reading.get("warnings"):
         return reading
     status, category = reading.get("status"), reading.get("category")
@@ -58,12 +57,8 @@ def _model_reading(reading: dict[str, Any]) -> dict[str, Any]:
 
 
 class Resolver(Protocol):
-    """Stands in for data-mcp `search`: the search parts -> the search digest
-    (`harness.pipeline.answer_digest.answer_digest`).
-
-    `context` is the conversation the search is made in (`_search_context`). `held` is
-    what the conversation already holds of the datasets' records
-    (`harness.turn.slots.units.held_part_records`), which the digest does not read again.
+    """Stands in for data-mcp `search`. `held` is what the conversation has of the datasets'
+    records, which the digest does not read again.
     """
 
     async def __call__(
@@ -76,14 +71,8 @@ class Resolver(Protocol):
 
 
 def _search_context(state: SessionState) -> SearchContext:
-    """The conversation a parsed search is made in: the user's message for the
-    turn (`current_user_message`) and the entries carried from how every earlier
-    search counted its part, the earlier turns' readings
-    (`ORCHESTRATOR_PRIOR_LEDGER_KEY`) and then this turn's
-    (`ORCHESTRATOR_SEARCHES_KEY`), oldest first (`carried_entries`), less
-    the axes the planner's own words settled on a reading (`planner_axes`).
-
-    A reading of a `/v2` part holds its scope alternatives (`SearchReading.scope_options`).
+    """The user's message and the entries carried from how every earlier search counted its part,
+    oldest first, less the axes the planner's words settled on a reading.
     """
     held: list[tuple[str, HeldScope, Collection[str]]] = []
     for reading in conversation_readings(state):
@@ -103,8 +92,7 @@ def _search_context(state: SessionState) -> SearchContext:
 def build_search(
     ctx: ToolContext, *, start_early_load: StartEarlyLoad | None = None
 ) -> FunctionType:
-    """The orchestrator's `search` tool over `ctx`. `start_early_load` is called with
-    the parts of each result as `search` returns it (`harness.tools.early`)."""
+    """`start_early_load` is called with the parts of each result as `search` returns it."""
     resolver = ctx.resolver
 
     async def search(
@@ -215,12 +203,9 @@ def build_search(
                 held=held_part_records(call.state),
             )
         except ResolverError as exc:
-            # The service's own code and retry mode word the user's line for
-            # the failed search.
             return service_failed(exc.refusal, exc.refusal.get("message") or str(exc))
-        # Search answers parts in the order asked, so a digest names the part
-        # at its own position when the counts agree. When they do not, no
-        # digest is tied to a part, and none records parties asked.
+        # Digests come in the order the parts were asked, so a digest names a part by position only
+        # when the counts agree. Otherwise none is tied to a part, and none records parties asked.
         digests = digest.get("part_digests") or []
         tied = len(parts) == len(digests)
         readings = store_search(
@@ -234,8 +219,6 @@ def build_search(
                 prices_in_words(call.state, part["spec_id"], part["spec_block"])
         add_next_steps(readings)
         found: dict[str, Any] = {"parts": [_model_reading(reading) for reading in readings]}
-        # The digest's `skills`: every skill the result names, as
-        # `{"id", "description"}`, most specific first.
         skills = digest.get("skills") or []
         if skills:
             found["skills"] = skills[:_SKILLS_SHOWN]

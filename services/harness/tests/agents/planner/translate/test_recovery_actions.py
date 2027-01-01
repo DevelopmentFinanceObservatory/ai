@@ -1,16 +1,5 @@
-"""Regression: every advertised recovery `Action` is a complete, executable call.
-
-A `return_to_planner` Action's `arguments` carries `reason`, and the
-requirement or repair its kind names, so a caller that calls
-`return_to_planner` with an Action's `arguments` as the whole call is
-accepted rather than hitting an uncaught `TypeError`. This package's own
-design says a tool answers with a typed problem instead of raising
-(`tool.py`'s module docstring).
-
-One test per Action-producing path drives the tool that produces it, then
-replays the Action exactly as advertised: its `arguments`, plus a value for
-every name `needs` lists. Each asserts the replayed call is accepted
-(`outcome: "referred"`).
+"""Every advertised recovery `Action` is a complete call: replayed with its `arguments` and a value
+for each name in `needs`, it is accepted.
 """
 
 from __future__ import annotations
@@ -91,7 +80,6 @@ from ....support.agents.v2_flow_parts import FlowDataset
 from ....support.plan.requirement_builders import aggregate_of, share_of
 from ....support.plan.split_plan import stored_split_plan
 
-# The translation tests' fixtures these tests take, found by name.
 context_holding = translation_fixtures.context_holding
 data_server = translation_fixtures.data_server
 draft = translation_fixtures.draft
@@ -120,7 +108,6 @@ def _discovered(
     status: DiscoveryStatus,
     requirement_id: str = "annual_debt_service",
 ) -> None:
-    """Seed the log as a discovery answer of `status` naming `sources` would have."""
     plan = Plan.model_validate_json(context.state[PLAN_STATE_KEY])
     requirement = plan.requirement(requirement_id)
     assert isinstance(requirement, DatasetRequirement)
@@ -138,13 +125,6 @@ def _discovered(
 async def _replay_action(
     core: TranslatorCore, action: dict[str, Any], context: Any, **needs_values: Any
 ) -> dict[str, Any]:
-    """Call `return_to_planner` exactly as `action` advertises it.
-
-    `action["arguments"]` as the call's keyword arguments, plus a value for
-    every name `action["needs"]` lists -- what a model follows the Action
-    hint to do, not a test reaching past it into `return_to_planner`'s own
-    full signature.
-    """
     kwargs = dict(action.get("arguments") or {})
     for name in action.get("needs", ()):
         kwargs[name] = needs_values[name]
@@ -154,8 +134,7 @@ async def _replay_action(
 async def test_budget_exhausted_action_refers(
     surface: ParentSurface, draft: DraftFactory, context_holding: ContextHolding
 ) -> None:
-    # One requirement alone reaches its own per-requirement ceiling well
-    # before the revision's larger total, so that is what stops it here.
+    # The per-requirement ceiling is well below the revision's total, so it is what stops this.
     context = context_holding(draft())
     core = _core(surface)
     for _ in range(DISCOVERY_CALL_BUDGET_PER_REQUIREMENT):
@@ -264,8 +243,7 @@ async def test_pinned_source_not_found_action_refers(
     referred = await _replay_action(core, result["action"], context)
 
     assert referred["outcome"] == "referred"
-    # The fresh search answered `definite` with another source: the referral
-    # offers it, so a re-pin to it is one the pending choice accepts.
+    # The pending choice accepts a re-pin only to a source the referral offers.
     assert [c["spec_id"] for c in referred["referral"]["candidates"]] == [SPEC_KENYA]
 
 
@@ -278,8 +256,7 @@ async def test_pinned_source_not_found_carries_every_stale_pin_of_the_revision(
     derived_requirement: DerivedRequirementFactory,
     context_holding: ContextHolding,
 ) -> None:
-    # Two pins a moved period left stale: one referral offers each the source
-    # found in its place, so one planner round repairs both.
+    # One referral offers both, so one planner round repairs both.
     first = requirement(decision_ids=["measure", "first"], source_spec_id=SPEC_OTHER)
     second = requirement(
         id="second_debt_service", decision_ids=["measure", "second"], source_spec_id=SPEC_THIRD
@@ -322,9 +299,8 @@ async def test_pinned_source_not_found_action_carries_the_logs_candidates(
     derived_requirement: DerivedRequirementFactory,
     context_holding: ContextHolding,
 ) -> None:
-    # The fresh search is ambiguous and neither real candidate is the pinned
-    # id: the referral carries both, by their real spec ids, rather than the
-    # dead end a bare "not found" would leave the planner with.
+    # The pinned id is neither candidate, and a bare "not found" would leave the planner nothing to
+    # choose.
     pinned = requirement(measure="aid disbursements", source_spec_id=SPEC_KENYA)
     context = context_holding(
         draft(
@@ -343,9 +319,8 @@ async def test_pinned_source_not_found_action_carries_the_logs_candidates(
     assert {c["spec_id"] for c in referred["referral"]["candidates"]} == {SPEC_OTHER, SPEC_THIRD}
 
 
-# The France to Africa turn: the pin (fb3c) is France's aid to Africa, its
-# recipients closed to the group; the fresh search, sent with `across:
-# recipient` and no Africa, answers France's aid to all 266 recipients.
+# The pin is France's aid to Africa. The fresh search is sent with `across: recipient` and no
+# Africa, and answers all 266 recipients.
 SPEC_AFRICA = "spec_fb3cc27e" + "0" * 24
 SPEC_EVERY_RECIPIENT = "spec_4c330b1c" + "0" * 24
 _FRANCE = {"role": "origin", "label": "France", "ref": "country/FRA"}
@@ -370,14 +345,11 @@ _AFRICA = FlowDataset(
 def _answering_server(
     dataset: FlowDataset, searched: list[Any] | None = None, *, stub: SearchStub
 ) -> FastMCP:
-    """A `data-mcp` whose `search` keeps every ask in `searched` and answers route 4's
-    `definite` part describing `dataset`, which `stub`, dfo-apis' routes, holds."""
     stub.hold(dataset.stored())
     server = FastMCP(name="data-mcp")
 
     @server.tool(name="search")
     async def search(parts: list[dict[str, Any]]) -> ToolResult:
-        """Find what data exists for the ask."""
         if searched is not None:
             searched.append(parts)
         answer = {"status": "definite", "release": "b" * 64, "parts": [dataset.part]}
@@ -417,8 +389,8 @@ async def test_a_source_dropping_the_pinned_group_is_withheld_and_cannot_be_pinn
     if held_by == "shown":
         PIN_SOURCES_SLOT.write(context.state, {SPEC_AFRICA: _AFRICA.pin()})
     else:
-        # The G7 turn: an earlier proposal, naming Africa and stating no
-        # `across`, had the translator find the pin's source itself.
+        # An earlier proposal, naming Africa and stating no `across`, had the translator find the
+        # pin's source.
         found = DiscoveryRecord(
             revision="earlier",
             tool="search",
@@ -474,10 +446,8 @@ async def test_a_source_dropping_the_pinned_group_is_withheld_and_cannot_be_pinn
     assert refused is not None
     assert refused["code"] == ProblemCode.SOURCE_NOT_OFFERED.value
 
-    # Unpinned, asking `search` for what it asked before, the requirement would
-    # have the fresh search settle on the withheld source, whatever order it
-    # names its entities in and whichever word it uses for the open role; the
-    # repair passes.
+    # Unpinned and asking what it asked before, the requirement would have the fresh search settle
+    # on the withheld source.
     def unpinned(
         entities: list[Entity], across: str | None, source: str | None = named_source
     ) -> Plan:
@@ -512,8 +482,7 @@ async def test_a_source_dropping_the_pinned_group_is_withheld_and_cannot_be_pinn
                 )
                 is not None
             )
-    # A different named table changes the search too, so the translator may
-    # try it rather than rejecting the proposal before discovery runs.
+    # A different named table changes the search too, so discovery may try it.
     assert (
         _choice_not_offered(
             unpinned(france, "recipient", "DAC2a"), load_referral(context.state), context
@@ -527,8 +496,6 @@ async def test_a_source_dropping_the_pinned_group_is_withheld_and_cannot_be_pinn
     )
 
 
-# Follow-ups of "Japan's ODA to Kenya" pinned to a source that leaves open the
-# side a named party sits on, and the sources a fresh search answers.
 SPEC_DONORS_TO_KENYA = "spec_d8a6cf4c" + "0" * 24
 SPEC_THREE_DONORS = "spec_3d0e5a77" + "0" * 24
 SPEC_JAPAN_EVERYWHERE = "spec_5e7a2b10" + "0" * 24
@@ -596,13 +563,10 @@ async def test_a_pin_leaving_open_a_named_side_keeps_its_closed_sides_on_the_sea
     derived_requirement: DerivedRequirementFactory,
     context_holding: ContextHolding,
 ) -> None:
-    # The pin binds no party on the side a name sits on, so discovery
-    # searches again. A side the pin closes and the requirement names nothing
-    # on, the recipient Kenya for "Japan's ODA" pinned to every donor's aid to
-    # Kenya, goes on that search. A source that drops it is withheld and
-    # cannot be pinned, and the repair names Kenya. A side the requirement
-    # names a party on is its own: Japan named out of the three donors or the
-    # DAC countries the pin holds, Japan's aid to Kenya is offered.
+    # A side the pin closes and the requirement does not name goes on the fresh search. A source
+    # that drops it is withheld, and the repair names it.
+    #
+    # On a side the requirement names a party on, the requirement's party stands.
     def japan(spec_id: str) -> Plan:
         return draft(
             decisions=[pinning_decision(spec_id)],
@@ -655,11 +619,7 @@ async def test_a_share_whole_pinned_to_its_numerators_donor_keeps_no_donor_on_th
     requirement: RequirementFactory,
     context_holding: ContextHolding,
 ) -> None:
-    # "The United States' share of ODA to Kenya" with the whole pinned to US
-    # aid to every recipient. Kenya sits on the side the pin leaves open, so
-    # discovery searches again. Keeping the pin's donor would divide the US by
-    # itself, so the search sends Kenya alone, every donor's aid to Kenya is
-    # offered, and no repair names the United States.
+    # Keeping the pin's donor would divide the US by itself, so the search sends Kenya alone.
     us_everywhere = FlowDataset(
         "spec_0b2e6c18" + "0" * 24,
         "The United States' gross disbursements to 266 recipients",
@@ -718,9 +678,6 @@ async def test_a_share_whole_pinned_to_its_numerators_donor_keeps_no_donor_on_th
     )
 
 
-# The planner-entry eval's recorded Kenya answers, as `/v2` parts: the DAC
-# official-donors total Search binds when no donor is named, and the 143 providers it
-# leaves open when the donor side is asked for open.
 _KENYA = {"role": "destination", "label": "Kenya", "ref": "country/KEN"}
 _DAC_TOTAL = FlowDataset(
     "spec_e511b06cd1033739fdaf8f1d028368d3",
@@ -738,8 +695,7 @@ _DONOR_OPEN = FlowDataset(
     open_counts={"origin": 143},
     years=(2018, 2022),
 )
-# Search's asked name for the United States: the words "United States" bound to
-# `country/USA`, which the source's own names label "United States of America".
+# The source's names label `country/USA` "United States of America", unlike the words asked.
 _US_ASKED = {"role": "origin", "label": "United States", "ref": "country/USA", "asked": True}
 
 
@@ -762,8 +718,7 @@ _NAME_THE_TOTAL = (
 )
 
 
-# The DAC total pin with its donor side bound to the members of one group ("DAC
-# members"), read as members.
+# The donor side is bound to a group read as members.
 _DAC_MEMBERS_PIN = FlowDataset(
     _DAC_TOTAL.spec_id,
     _DAC_TOTAL.sentence,
@@ -798,14 +753,10 @@ async def test_a_pin_closing_the_side_a_reader_reads_per_member_gives_way_to_the
     requirement: RequirementFactory,
     context_holding: ContextHolding,
 ) -> None:
-    # The pin is the DAC official-donors total and `across` asks for every
-    # donor. A ranking reads each donor, so the donor-open source search finds
-    # is offered and the pin gives way to it: naming the total would leave one
-    # donor to rank. A total over donors sums the side away, so the pin's
-    # scope is the figure asked for, the open source is withheld, and the
-    # repair names the total. A ranking over a side the pin holds to the
-    # members of one group ranks those members, so the open source is
-    # withheld and the repair names the group for its members.
+    # A ranking needs each donor, so the total gives way to the open source.
+    #
+    # A total over donors is the pin's scope, and a ranking over a pin of one group's members ranks
+    # those members, so there the open source is withheld.
     dac_total = pin.spec_id
     donor_open = _DONOR_OPEN.spec_id
 
@@ -856,10 +807,8 @@ async def test_a_pin_closing_the_side_a_reader_reads_per_member_gives_way_to_the
     assert (refused is None) == (repair is None)
 
 
-# The pins a share's whole may carry. Search bound "United States" to
-# `country/USA`, which the source labels "United States of America", so the
-# numerator's donor matches the pin by ref alone. Each covers the years the
-# requirement asks for exactly, so discovery reads the pin's own block.
+# Search bound "United States" to `country/USA`, labelled "United States of America", so the
+# numerator's donor matches the pin by ref alone. Each pin covers exactly the years asked for.
 _US_TO_KENYA = FlowDataset(
     "spec_cab592cba40ca753825cc796a8b8a39b",
     "United States' gross disbursements to Kenya",
@@ -934,16 +883,11 @@ async def test_a_pin_on_the_whole_gives_way_only_where_it_holds_the_numerators_m
     requirement: RequirementFactory,
     context_holding: ContextHolding,
 ) -> None:
-    # The whole of a donor's share of ODA to Kenya, every donor's total by
-    # year, is pinned to a source holding the donor side closed. Pinned to
-    # the numerator's own donor, the US figure under "US share of ODA to
-    # Kenya", the share would divide the donor by itself, so the pin gives
-    # way to the donor-open source and no repair names the donor. Pinned to
-    # G7 under "Germany's share of G7 ODA", G7 is the whole the user named,
-    # so the open source is withheld and the repair keeps G7. A numerator
-    # narrowed to one entity of its requirement names that entity alone, so
-    # the US read out of the US and the UK, over the two of them, and Germany
-    # read out of the G7 members the pin binds, over G7, keep its scope too.
+    # Pinned to the numerator's donor, the share would divide the donor by itself, so the pin gives
+    # way. Pinned to G7, the whole the user named, it stays.
+    #
+    # A numerator narrowed to one entity names that entity alone, so a pin over the US and the UK,
+    # or the G7 members, stays too.
     spec_id = pin.spec_id
     donor_open = _DONOR_OPEN.spec_id
     kenya = Entity(name="Kenya", role="recipient")
@@ -1003,8 +947,6 @@ async def test_a_pin_on_the_whole_gives_way_only_where_it_holds_the_numerators_m
 def test_a_copy_of_a_whole_history_is_judged_by_its_origins_readers(
     decision: DecisionFactory, requirement_id: str
 ) -> None:
-    # `last_five`, a growth, reads `debt_history`, the copy the split added;
-    # the plan as the model wrote it has `last_five` read `debt`.
     assert _sums_its_sides_away(stored_split_plan(decision), requirement_id) is False
 
 
@@ -1018,7 +960,6 @@ async def test_requirement_unmeetable_action_refers(
 ) -> None:
     constant = requirement(unit=Unit(currency="USD", prices="constant", base_year=2015))
     context = context_holding(draft(evidence_requirements=[constant, derived_requirement()]))
-    # A source in current prices cannot serve a requirement in constant ones.
     _discovered(context, source(unit_ref="SDG_CU_USD"), status=DiscoveryStatus.DEFINITE)
     core = _core(FixtureSurface(schemas=real_schemas))
 
@@ -1032,8 +973,6 @@ async def test_requirement_unmeetable_action_refers(
     assert referred["outcome"] == "referred"
 
 
-# A breakdown by sector of a family whose `/v2` definition binds its purpose slot
-# to health (120) and population (130).
 def _by_sector(
     draft: DraftFactory,
     source: SourceFactory,
@@ -1067,8 +1006,9 @@ async def test_a_node_door_that_does_not_answer_is_transient(
     derived_requirement: DerivedRequirementFactory,
     context_holding: ContextHolding,
 ) -> None:
-    """The breakdown's level waits on the hierarchy read, so a failed read ends the
-    proposal as a surface failure, before compile can call the source unusable."""
+    """A failed read ends the proposal as a surface failure, before compile can call the source
+    unusable.
+    """
     context = _by_sector(draft, source, requirement, derived_requirement, context_holding)
 
     async def down(dcids: Any) -> Any:
@@ -1091,8 +1031,7 @@ async def test_a_code_climb_the_entrys_time_cuts_short_is_transient(
     derived_requirement: DerivedRequirementFactory,
     context_holding: ContextHolding,
 ) -> None:
-    """The first level answers and the second never does: the climb stops at the
-    time the planner entry had left, not at the upstream client's own timeout."""
+    """The climb stops at the time the planner entry had left, not at the upstream client's timeout."""
     context = _by_sector(draft, source, requirement, derived_requirement, context_holding)
     batches: list[list[str]] = []
 
@@ -1121,7 +1060,6 @@ async def test_a_code_climb_the_entrys_time_cuts_short_is_transient(
 
 
 def _code_node(dcid: str, parent: str) -> CodeNode:
-    """`dcid` as the graph's node door answers a CRS purpose code with children."""
     return CodeNode.model_validate(
         {
             "built_from": {},
@@ -1151,7 +1089,6 @@ async def test_a_code_the_graph_holds_no_path_to_leaves_the_source_unusable(
     derived_requirement: DerivedRequirementFactory,
     context_holding: ContextHolding,
 ) -> None:
-    """The conftest's node door holds no node, so neither code has a path."""
     context = _by_sector(draft, source, requirement, derived_requirement, context_holding)
     core = _core(FixtureSurface(schemas=real_schemas))
 
@@ -1171,9 +1108,7 @@ async def test_no_operation_covers_action_refers(
     source: SourceFactory,
     context_holding: ContextHolding,
 ) -> None:
-    # No row in the capability table covers any operation kind, so
-    # `_check_capabilities` reports `no_capability`, a capability gap the
-    # action refers as unsupported, naming the requirement.
+    # No row in the capability table covers any operation kind.
     context = context_holding(draft())
     source_selected = source()
     _discovered(context, source_selected, status=DiscoveryStatus.DEFINITE)

@@ -1,10 +1,4 @@
-"""The parts of the question the plan leaves out, numbered after the asks an entry plans.
-
-The brief lists them (`harness.agents.planner.prompt.brief`), so a draft says by number which of
-them its steps now answer, as after a change that brings one back or a call that puts one in
-other words. `EntryAsks.taken` puts those among the asks the plan accounts for, and the rest
-stay left out (`harness.turn.slots.keys.ORCHESTRATOR_LEFT_ASKS_SLOT`).
-"""
+"""The parts of the question the plan leaves out, numbered after the asks an entry plans."""
 
 from __future__ import annotations
 
@@ -25,11 +19,6 @@ from harness.turn.slots.keys import ORCHESTRATOR_LEFT_ASKS_SLOT
 
 @dataclass
 class EntryAsks:
-    """The asks an entry opened on, with their breakdowns and which are across years, and the
-    asks left out (`left`), as `ORCHESTRATOR_LEFT_ASKS_SLOT` holds them. `numbers` holds
-    each left-out ask the last draft answers, by its number in the brief, with its number among
-    the asks of the plan."""
-
     asks: tuple[str, ...]
     breakdowns: tuple[AskBreakdown, ...]
     across_years: tuple[int, ...]
@@ -46,14 +35,14 @@ class EntryAsks:
         )
 
     def listed(self) -> dict[int, Mapping[str, Any]]:
-        """Each left-out ask by its number in the brief, as many as a plan has room for."""
         room = max(MAX_PLAN_ASKS - len(self.asks), 0)
         return dict(enumerate(self.left[:room], start=len(self.asks)))
 
     def taken(self, state: dict[str, Any], draft: Draft) -> Draft:
-        """`draft` numbered as the plan it makes: the asks of `state` become the entry's own
-        and, after them, each left-out ask a step answers. A draft owes a left-out ask
-        nothing, so one it declines or removes is struck."""
+        """`draft` numbered as the plan it makes: the asks of `state` become the entry's and, after
+        them, each left-out ask a step answers. A draft owes a left-out ask nothing, so one it
+        declines or removes is struck.
+        """
         listed = self.listed()
         if not listed:
             return draft
@@ -73,8 +62,6 @@ class EntryAsks:
         )
 
     def answered(self, draft: Draft, asks: Collection[int]) -> set[int]:
-        """The left-out asks, by number, that a step of `draft` serving one of `asks` answers,
-        where `draft` numbers its asks as the brief does."""
         serves = asks_served(draft)
         return {
             ask
@@ -85,15 +72,15 @@ class EntryAsks:
         }
 
     def leave(self, state: dict[str, Any], answered: Collection[int]) -> None:
-        """Keep in `state` the asks left out less those `answered`, by number."""
         if answered:
             listed = self.listed()
             kept = [each for number, each in listed.items() if number not in answered]
             ORCHESTRATOR_LEFT_ASKS_SLOT.write(state, [*kept, *self.left[len(listed) :]])
 
     def settle(self, state: dict[str, Any], *, planned: bool) -> None:
-        """Leave in `state` the asks the entry came to: where its last draft is the plan
-        (`planned`), the ones it answers, the rest still left out; else those it opened on."""
+        """Leave in `state` the asks the entry came to. Unless its last draft is the plan
+        (`planned`), they are the ones it opened on.
+        """
         if planned:
             self.leave(state, self.numbers)
         elif self.left:
@@ -115,8 +102,6 @@ class EntryAsks:
 def as_briefed(
     problems: Sequence[dict[str, Any]], numbers: Mapping[int, int]
 ) -> list[dict[str, Any]]:
-    """`problems` with the asks each names, and those the steps of its fix answer, numbered as
-    the brief lists them, where `numbers` are those `EntryAsks.taken` gave the left-out ones."""
     briefed = {taken: listed for listed, taken in numbers.items()}
 
     def renumbered(held: Mapping[str, Any], key: str) -> dict[str, Any]:
@@ -131,8 +116,6 @@ def as_briefed(
 
 
 def as_drafted(draft: Draft, numbers: Mapping[int, int]) -> Draft:
-    """`draft` with the asks its steps answer numbered as the brief lists them, as `as_briefed`
-    numbers those of a problem."""
     briefed = {taken: listed for listed, taken in numbers.items()}
     steps = tuple(
         step.model_copy(update={"ask": tuple(briefed.get(ask, ask) for ask in step.ask)})

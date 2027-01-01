@@ -1,7 +1,5 @@
-"""`frame_to_parquet_bytes`/`frame_from_verified_parquet_bytes` preserve
-`derive_frame_content_version`'s own output, not just a frame's canonical
-bytes -- the identity a durable store's read path must hand back
-unchanged to the next hop that resolves this frame as its own input.
+"""The Parquet codec preserves the `derive_frame_content_version` of a frame, the identity a durable
+store's read path must return unchanged to the next hop.
 """
 
 from __future__ import annotations

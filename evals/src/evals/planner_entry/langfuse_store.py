@@ -64,25 +64,19 @@ from evals.planner_entry.summarise import (
 )
 
 DATASET = "harness-planner-entry-v1"
-# "DFO website" on Langfuse Cloud EU: the project the `dfo-dev-langfuse-*` keys in `.env`
-# name, where the apis service's search evals keep their experiments too.
+# "DFO website" on Langfuse Cloud EU, which the apis service's search evals use too.
 PROJECT_ID = "cmqpekjoj046iad0e8b3r8psp"
-# How long a push waits for Langfuse to show everything it sent, and how often it looks.
 VISIBLE_WITHIN_S = 180.0
 LOOK_EVERY_S = 5.0
-# Item runs a push sends at once.
 CONCURRENCY = 8
 _PAGE = 100
-# The token counts a task is scored on, as `summarise.Run` names them.
 TOKENS = ("input_tokens", "cached_tokens", "output_tokens", "thinking_tokens")
 
 
 def connect() -> Langfuse:
-    """A client for `PROJECT_ID` from the `LANGFUSE_*` keys, refused when a key is missing
-    or names another project.
+    """Refuses keys that are missing or name another project.
 
-    It sends on a tracer provider of its own, so the planner's spans in the same process
-    stay unsent.
+    It has a separate tracer provider, so the planner's spans in the same process stay unsent.
     """
     settings = AgentSettings()
     keys = {
@@ -103,7 +97,6 @@ def connect() -> Langfuse:
 
 
 def check_project(client: Langfuse) -> None:
-    """Refuse a client whose keys name any project but `PROJECT_ID`."""
     found = [project.id for project in client.api.projects.get().data]
     if found != [PROJECT_ID]:
         raise SystemExit(
@@ -113,15 +106,13 @@ def check_project(client: Langfuse) -> None:
 
 
 def digest(value: Any) -> str:
-    """A digest of `value` as JSON, which what a pull reads back must match."""
+    """What a pull reads back must match this digest."""
     canonical = json.dumps(value, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
     return hashlib.sha256(canonical.encode()).hexdigest()
 
 
 def experiment_name(run: str, records: Sequence[Mapping[str, Any]]) -> str:
-    """`<run>/<arm> <revision> <experiment> <records>` for one arm's records from the run
-    directory named `run`, refused unless they share one experiment (`run.experiment`).
-    `<records>` is the start of their digest."""
+    """Refuses records that do not share one experiment."""
     treatments = sorted({(r["arm"], r["revision"], r["experiment"]) for r in records})
     if len(treatments) != 1:
         raise SystemExit(
@@ -135,14 +126,10 @@ def experiment_name(run: str, records: Sequence[Mapping[str, Any]]) -> str:
 
 
 def scores(records: Sequence[Mapping[str, Any]], task: Task) -> list[Evaluation]:
-    """A task's scores over its runs as the summary counts them: one per repetition, the
-    last that is not an error (`summarise.latest`), left out when it errored or missed its
-    recording (`summarise.left_out_reason`).
+    """A task's scores over its runs as the summary counts them.
 
-    `runs_scored` and `runs_left_out` count them. The outcomes are the shares of scored
-    runs whose first proposal was accepted and whose kinds pass, or on a task with a
-    `first_proposal_refusal`, the share that ended in that refusal and an ask. The costs
-    are means over the scored runs, and the tokens over those whose usage is known.
+    On a task with a `first_proposal_refusal`, the outcome is the share that ended in that refusal
+    and an ask. Costs are means over the scored runs, and tokens over those whose usage is known.
     """
     chosen = list(latest(records).values())
     runs = [reduce_run(record, task) for record in chosen if left_out_reason(record) is None]
@@ -163,17 +150,12 @@ def scores(records: Sequence[Mapping[str, Any]], task: Task) -> list[Evaluation]
     ]
 
 
-# --- The dataset ---------------------------------------------------------------------
-
-
 def item_id(task_id: str) -> str:
-    """A task's dataset item id. Langfuse wants an item id unique across a project's datasets."""
+    """Langfuse wants an item id unique across a project's datasets."""
     return f"{DATASET}:{task_id}"
 
 
 def task_item(task: Task) -> dict[str, Any]:
-    """A task's dataset item: what the orchestrator handed the planner, and the digest of
-    everything a run of the task shows it."""
     return {
         "input": {"question": task.question, "brief": task.brief, "asks": task.asks},
         "metadata": {
@@ -185,7 +167,7 @@ def task_item(task: Task) -> dict[str, Any]:
 
 
 def dataset_items(client: Langfuse, tasks: Iterable[Task]) -> dict[str, DatasetItem]:
-    """Each task's item in `DATASET`, written where Langfuse lacks it or holds another."""
+    """Writes an item where Langfuse lacks it or has another."""
     try:
         held = {item.id: item for item in client.get_dataset(DATASET).items}
     except NotFoundError:
@@ -203,15 +185,8 @@ def dataset_items(client: Langfuse, tasks: Iterable[Task]) -> dict[str, DatasetI
     return items
 
 
-# --- Reading an experiment back ------------------------------------------------------
-
-
 @dataclass(frozen=True)
 class Pushed:
-    """One task's item run in Langfuse: its records, the `records.jsonl` line of each, the
-    count of tasks and records its arm pushed and their digest, and its trace and score
-    names."""
-
     lines: tuple[int, ...]
     records: tuple[dict[str, Any], ...]
     digest: str
@@ -221,14 +196,12 @@ class Pushed:
 
 
 def task_run(task_id: str, numbered: Mapping[int, Mapping[str, Any]]) -> dict[str, Any]:
-    """The output of `task_id`'s item run: its records among `numbered`, by line."""
     lines = [line for line, record in numbered.items() if record["task"] == task_id]
     return {"task": task_id, "lines": lines, "records": [numbered[line] for line in lines]}
 
 
 def _item_runs(client: Langfuse, name: str) -> Iterable[Any]:
-    """Every item run Langfuse shows under the experiment `name`, page by page, or none
-    when `DATASET` does not exist."""
+    """Yields nothing when `DATASET` does not exist."""
     try:
         dataset = client.api.datasets.get(dataset_name=DATASET)
     except NotFoundError:
@@ -250,14 +223,12 @@ def _item_runs(client: Langfuse, name: str) -> Iterable[Any]:
 
 
 def pushed(client: Langfuse, name: str) -> dict[str, Pushed]:
-    """The item runs Langfuse shows under the experiment `name`, by task, each refused
-    unless its output is the task's JSON object and its records match the digest pushed
-    with them.
+    """The item runs Langfuse shows under the experiment `name`, by task.
 
-    A run at level ERROR is a task that raised (`Error: ...` is its output), which
-    `_push_arm` deletes before it sends; it is skipped here, so a good run of the same
-    task beside it is the one read and a task with only a failed run is absent. Any
-    other run that is not the task's object is refused by item run id and trace id."""
+    A run at level ERROR is a task that raised. It is skipped, so a good run of the same task beside
+    it is the one read. Any other run is refused unless its output is the task's JSON object and its
+    records match the digest pushed with them.
+    """
     found: dict[str, Pushed] = {}
     for item in _item_runs(client, name):
         if item.level == "ERROR":
@@ -290,8 +261,7 @@ def pushed(client: Langfuse, name: str) -> dict[str, Pushed]:
 
 
 def pull(client: Langfuse, name: str) -> list[dict[str, Any]]:
-    """The records pushed under the experiment `name`, in their `records.jsonl` order,
-    refused unless Langfuse shows every task and record the arm pushed."""
+    """The records in `records.jsonl` order, refused unless Langfuse shows all the arm pushed."""
     held = pushed(client, name)
     if not held:
         raise SystemExit(f"Langfuse holds no runs under {name!r} in {DATASET}")
@@ -314,14 +284,12 @@ def pull(client: Langfuse, name: str) -> list[dict[str, Any]]:
     return check_schema(records)
 
 
-# --- Pushing a run -------------------------------------------------------------------
-
-
 def push(
     client: Langfuse, run_dir: Path, *, tasks: Sequence[Task], wait_s: float = VISIBLE_WITHIN_S
 ) -> list[str]:
-    """Push the records in `run_dir`, one experiment per arm, and return the experiments'
-    names. Langfuse is read back until it shows every task and score, for up to `wait_s`."""
+    """Pushes one experiment per arm and returns their names, once Langfuse shows every task and
+    score or refusing after `wait_s`.
+    """
     records = read_records([run_dir / "records.jsonl"])
     by_id = {task.id: task for task in tasks}
     ran = sorted({r["task"] for r in records})
@@ -346,14 +314,12 @@ def _push_arm(
     tasks: Mapping[str, Task],
     wait_s: float,
 ) -> None:
-    """Send what Langfuse lacks of one arm's records, `numbered` by line, one item run per
-    task, then wait for it.
+    """Send what Langfuse lacks of one arm's records, one item run per task, then wait for it.
 
-    The push starts by deleting the failed runs the experiment holds (`_clear_failed_runs`),
-    so a task that raised in an earlier push, however that push ended, is sent again. A
-    short `run_experiment` result list means a task raised: Langfuse still shows its run,
-    at level ERROR, and the push stops there, leaving that run for the next push to clear.
-    A send that raises nothing but never arrives is caught by `_await_visible`."""
+    Failed runs are deleted first, so a task that raised in an earlier push is sent again. A short
+    `run_experiment` result list means a task raised. The push stops there and leaves that run for
+    the next push to clear.
+    """
     outputs = {
         task_id: task_run(task_id, numbered)
         for task_id in dict.fromkeys(r["task"] for r in numbered.values())
@@ -425,9 +391,7 @@ def _push_arm(
 
 
 def _clear_failed_runs(client: Langfuse, name: str, *, wait_s: float) -> None:
-    """Delete the traces of the experiment's item runs at level ERROR, which the SDK sets
-    when a task raises, and wait for up to `wait_s` until Langfuse no longer lists them,
-    so that the tasks they stood for read as missing."""
+    """Waits until Langfuse no longer lists the failed runs, so that their tasks read as missing."""
     failed = {item.trace_id for item in _item_runs(client, name) if item.level == "ERROR"}
     if not failed:
         return
@@ -446,8 +410,6 @@ def _clear_failed_runs(client: Langfuse, name: str, *, wait_s: float) -> None:
 def _await_visible(
     client: Langfuse, name: str, expected: Mapping[str, list[Evaluation]], *, wait_s: float
 ) -> None:
-    """Return once Langfuse shows every task in `expected` with its scores, or refuse
-    after `wait_s`."""
     deadline = time.monotonic() + wait_s
     while True:
         held = pushed(client, name)

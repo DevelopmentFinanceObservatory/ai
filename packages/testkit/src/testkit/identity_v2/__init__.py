@@ -1,16 +1,9 @@
 """Version 2 identities for tests, taken from the dfo-apis contract.
 
-`definition.schema.json`, `derived.schema.json` and `vectors.json` are copies of the
-files of those names in dfo-apis `contract/identity-v2/` at `SOURCE_REV`. A test builds
-a version 2 identity from a vector (`vector`) and edits it through `edited`, which
-refuses an edit the schema does not admit, so a version 2 identity in a test is one
+The JSON files beside this module are copies of dfo-apis' `contract/identity-v2/` at `SOURCE_REV`,
+except `engine.json`, which pairs definitions with the engine form dfo-apis' `engine_definition`
+expands them to. `edited` refuses an edit the schema does not admit, so an identity in a test is one
 apis could have issued.
-
-`engine.json` pairs each definition vector, and five further definitions it states
-itself (stat_var shapes, `set` and `exact` bindings, the `place` role, a
-`national_currency` facet, qualifier and denominator), with the engine form dfo-apis'
-`dfo_apis.stores.specs.definition.engine_definition` expands it to at `SOURCE_REV`,
-written by running that function over them (`engine_definition_of`, `engine_form`).
 """
 
 from __future__ import annotations
@@ -41,26 +34,20 @@ def _vectors() -> dict[str, dict[str, Any]]:
 
 
 def vector_names() -> tuple[str, ...]:
-    """The names of the contract's vectors, in file order."""
     return tuple(_vectors())
 
 
 def vector(name: str) -> dict[str, Any]:
-    """A fresh copy of the identity the contract vector `name` posts."""
     return copy.deepcopy(_vectors()[name]["definition"])
 
 
 def vector_spec_id(name: str) -> str:
-    """The spec_id apis issues for the contract vector `name`."""
     return _vectors()[name]["id"]
 
 
 def validate(identity: Any) -> None:
-    """Check `identity` against the contract's schema for its kind: the derived schema
-    for an identity stating `steps`, else the definition schema.
-
-    Raises:
-        jsonschema.ValidationError: If the schema does not admit `identity`.
+    """Check `identity` against the derived schema when it states `steps`, else the definition
+    schema. Raises `jsonschema.ValidationError`.
     """
     derived = isinstance(identity, dict) and "steps" in identity
     schema = _schema("derived.schema.json" if derived else "definition.schema.json")
@@ -68,11 +55,8 @@ def validate(identity: Any) -> None:
 
 
 def edited(name: str, **members: Any) -> dict[str, Any]:
-    """The contract vector `name` with `members` in place of its own, checked against
-    the schema.
-
-    Raises:
-        jsonschema.ValidationError: If the schema does not admit the edited identity.
+    """The contract vector `name` with `members` replaced. Raises `jsonschema.ValidationError` if
+    the schema does not admit the result.
     """
     identity = {**vector(name), **members}
     validate(identity)
@@ -80,8 +64,9 @@ def edited(name: str, **members: Any) -> dict[str, Any]:
 
 
 def made(**members: Any) -> dict[str, Any]:
-    """The contract vector `no-family` with `members` in place of its own, checked
-    against the schema. Its `window` stays only where `members` states one."""
+    """The contract vector `no-family` with `members` replaced. Its `window` stays only where
+    `members` states one.
+    """
     identity = edited("no-family", **members)
     return identity if "window" in members else without_window(identity)
 
@@ -98,17 +83,13 @@ def _engine_forms() -> dict[str, dict[str, Any]]:
 
 
 def engine_names() -> tuple[str, ...]:
-    """The names of the definitions `engine.json` pairs with an engine form."""
     return tuple(_engine_pairs())
 
 
 def engine_definition_of(name: str) -> dict[str, Any]:
-    """A fresh copy of the definition `name` of `engine.json`: the vector of that
-    name, or the definition the pair states itself."""
     pair = _engine_pairs()[name]
     return copy.deepcopy(pair["definition"]) if "definition" in pair else vector(name)
 
 
 def engine_form(name: str) -> dict[str, Any]:
-    """A fresh copy of the engine form dfo-apis expands the definition `name` to."""
     return copy.deepcopy(_engine_forms()[name])

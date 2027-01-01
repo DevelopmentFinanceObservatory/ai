@@ -1,5 +1,3 @@
-"""Tests for `common.apis.held_back`."""
-
 from __future__ import annotations
 
 import logging
@@ -100,6 +98,5 @@ def test_a_malformed_entry_is_dropped_with_a_warning_and_the_rest_kept(
 def test_a_window_reaches_a_left_out_run_from_the_year_before_it(
     start_year: int, last_year: int | None, reached: bool
 ) -> None:
-    """dfo-apis states every run its source holds whatever the window. A window ending at
-    or after the year before a run starts reaches it, and so does one stating no end."""
+    """dfo-apis states every run its source has whatever the window."""
     assert reaches_left_out(start_year, last_year=last_year) is reached

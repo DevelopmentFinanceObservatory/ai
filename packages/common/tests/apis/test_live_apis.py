@@ -1,5 +1,3 @@
-"""`common.apis.client`: each route's request and its parsing of answers and refusals."""
-
 from __future__ import annotations
 
 import json
@@ -45,8 +43,6 @@ _REFUSED_BODY = "a body outside the contract, which the client refuses"
 
 
 class Calls:
-    """The requests a handler saw, and an optional answer per request."""
-
     def __init__(self, *answers: httpx2.Response | Exception) -> None:
         self.requests: list[httpx2.Request] = []
         self._answers = list(answers)
@@ -92,15 +88,6 @@ def body_of(request: httpx2.Request) -> Any:
     return json.loads(request.content)
 
 
-# A dataset version's manifest as dfo-apis served it, the `definition` of which is the
-# `VersionDefinition` answer's own.
-# `GET /api/datasets/{spec_id}/{content_version}/definition`'s answer for that version.
-
-
-# post_dataset_edit and describe_dataset
-
-# A route 4 answer dfo-apis' client scenarios record (`answer-definite-fetch`), whose
-# part offers each available scope option it does not count on with its ready edit.
 V2_ANSWER: dict[str, Any] = json.loads(
     (Path(__file__).parents[1] / "fixtures" / "dfo_apis_v2_answer.json").read_text()
 )
@@ -305,7 +292,6 @@ async def test_an_unknown_base_dataset_is_no_absent_route_group(code: str) -> No
 
 
 def _option_page(kind: str, *items: dict[str, Any], **members: Any) -> dict[str, Any]:
-    """A route 7 page of `items`, each of `kind`, held to the contract's `OptionPage`."""
     held = [{"kind": kind, "edits": [], **item} for item in items]
     page = {"items": held, "partial": False, **members}
     v2_contract.check_body("OptionPage", page)
@@ -313,7 +299,6 @@ def _option_page(kind: str, *items: dict[str, Any], **members: Any) -> dict[str,
 
 
 async def test_read_base_year_options_asks_route_7_for_the_currency_page_by_page() -> None:
-    # The edit names a dataset id of the contract's form; `SPEC` is a short stand-in.
     edit = {
         "base": "spec_" + "c" * 32,
         "set": {"unit": {"currency": "EUR", "prices": "constant", "base_year": 2015}},
@@ -351,8 +336,9 @@ async def test_read_base_year_options_asks_route_7_for_the_currency_page_by_page
 async def test_amount_options_whose_withdrawals_were_not_checked_are_not_read(
     code: str, read: str
 ) -> None:
-    """An empty list beside `observations_withdrawn` is the list of a withdrawn dataset. One
-    beside `withdrawal_check_failed` is no list at all."""
+    """An empty list beside `observations_withdrawn` is the list of a withdrawn dataset. One beside
+    `withdrawal_check_failed` is no list at all.
+    """
     page = _option_page("entity", partial=True, warnings=[{"code": code, "severity": "warn"}])
     calls = Calls(ok(page))
 
@@ -371,7 +357,6 @@ async def test_amount_options_whose_withdrawals_were_not_checked_are_not_read(
 
 @pytest.mark.parametrize("partial", [True, False])
 async def test_places_are_listed_where_the_withdrawals_were_not_checked(partial: bool) -> None:
-    """A role's page under `withdrawal_check_failed` names every place."""
     kenya = {"id": "country/KEN", "label": "Kenya", "edits": []}
     warning = {"code": WITHDRAWAL_CHECK_FAILED, "severity": "warn"}
     calls = Calls(ok(_option_page("entity", kenya, partial=partial, warnings=[warning])))
@@ -384,7 +369,6 @@ async def test_places_are_listed_where_the_withdrawals_were_not_checked(partial:
 
 @pytest.mark.parametrize("read", ["currency", "base_year", "role"])
 async def test_options_the_engine_refuses_are_asked_for_once(read: str) -> None:
-    """A 422 whose action is `stop` is raised with dfo-apis' reason and never repeated."""
     detail = "No base year works for constant prices in this currency."
     refusal = {
         "type": "https://docs.developmentfinance.org/codes/rate_coverage_gap",
@@ -458,9 +442,6 @@ async def test_describe_dataset_answer_with_no_parts_is_invalid() -> None:
     assert raised.value.code == RESPONSE_INVALID
 
 
-# read_place_options
-
-
 @pytest.mark.parametrize(
     ("limit", "pages", "listed", "truncated"),
     [
@@ -473,9 +454,6 @@ async def test_describe_dataset_answer_with_no_parts_is_invalid() -> None:
 async def test_read_place_options_reads_route_7_for_the_role_until_its_limit(
     limit: int, pages: int, listed: list[str], truncated: bool
 ) -> None:
-    """Route 7 is read page by page for the role, and stops once more places than
-    `limit` are listed, which it reports as truncated. A read is partial when a page of it
-    is."""
     first = _option_page(
         "entity",
         {"id": "country/KEN", "label": "Kenya", "coverage": {"from": 2000, "to": 2023}},
@@ -557,9 +535,6 @@ async def test_read_place_options_page_outside_the_contract_is_invalid(answer: o
             await client.read_place_options(dataset_id=SPEC, role="recipient", limit=10)
 
     assert raised.value.code == RESPONSE_INVALID
-
-
-# failures
 
 
 @pytest.mark.parametrize(

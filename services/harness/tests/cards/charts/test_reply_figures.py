@@ -1,6 +1,3 @@
-"""`harness.cards.charts.reply_figures`: what a drawn card holds and the values a reply may
-state of it, read from the drawn payload of a write reply."""
-
 from __future__ import annotations
 
 from typing import Any
@@ -25,7 +22,6 @@ from ...support import drawn_cards
 from ...support.resolved_revision import resolved_revision
 
 KENYA = {"country/KEN": {"2000": 52.0, "2010": 58.0, "2024": 63.8}}
-# Uganda has no 2010 value and Tanzania starts in 2005 and ends lower.
 THREE = {
     **KENYA,
     "country/UGA": {"2000": 47.0, "2010": None, "2024": 68.3},
@@ -37,7 +33,6 @@ RANKED = {
     "country/KEN": {"2023": 63.6},
     "country/NGA": {"2023": 54.5},
 }
-# Two places share the largest value and two the smallest.
 TIED = {
     "country/AAA": {"2024": 5.0},
     "country/BBB": {"2024": 5.0},
@@ -45,9 +40,7 @@ TIED = {
     "country/DDD": {"2024": 1.0},
     "country/EEE": {"2024": 1.0},
 }
-# Kenya as a card draws it newest first.
 NEWEST_FIRST = {"country/KEN": dict(reversed(KENYA["country/KEN"].items()))}
-# Twenty-four places at one period, drawn highest first: P00 holds 100 and P23 holds 77.
 WIDE = {f"country/P{number:02d}": {"2023": 100.0 - number} for number in range(24)}
 
 
@@ -58,7 +51,6 @@ def _result(envelope: dict[str, Any], codes: Any, **asked: Any) -> dict[str, Any
 
 
 def _stated(result: dict[str, Any]) -> list[tuple[Any, ...]]:
-    """Each figure as (series, value, period), and its mark where it has one."""
     return [
         (
             figure["series"],
@@ -105,7 +97,6 @@ def _stated(result: dict[str, Any]) -> list[tuple[Any, ...]]:
         pytest.param(
             "bar_chart",
             RANKED,
-            # Nigeria is new to the canvas, so the card is a new card.
             {"on_canvas": ["s_sen", "s_ken"]},
             [
                 ("SEN", 68.7, "2023", "largest"),
@@ -118,7 +109,6 @@ def _stated(result: dict[str, Any]) -> list[tuple[Any, ...]]:
         pytest.param(
             "line_chart",
             THREE,
-            # One by the frame's code, one by its label, in another case.
             {"state_values_for": ["country/KEN", "uga"]},
             [("KEN", 63.8, "2024"), ("UGA", 68.3, "2024")],
             {},
@@ -183,7 +173,7 @@ def _stated(result: dict[str, Any]) -> list[tuple[Any, ...]]:
         pytest.param(
             "line_chart",
             THREE,
-            # Each series is dated by its own first period, and Tanzania starts in 2005.
+            # Tanzania starts in 2005, and each series is dated by its first period.
             {"state_values_for": ["country/KEN", "country/TZA"], "state_span": True},
             [
                 ("KEN", 52.0, "2000"),
@@ -274,7 +264,7 @@ def _stated(result: dict[str, Any]) -> list[tuple[Any, ...]]:
         ),
         pytest.param(
             "line_chart",
-            # A month ends before the year holding it does.
+            # A month ends before the year containing it does.
             {"country/KEN": {"2024": 61.0, "2024-06": 60.5, "2023": 60.0}},
             {"state_span": True},
             [("KEN", 60.0, "2023"), ("KEN", 61.0, "2024")],
@@ -331,7 +321,6 @@ def test_reply_figures_follow_what_the_chart_asks_to_state(
     unit = resolved_revision(member)["component"]["series"][0]["unit"]
     assert all(figure["unit"] == unit for figure in result["reply_figures"])
     if len(series) == 1 and figures and "state_period" not in asked:
-        # The card's last period is the period of its one series' last figure.
         assert result["holds"]["last_period"] == figures[-1][2]
 
 
@@ -380,8 +369,6 @@ def test_series_with_no_unit_do_not_rank_against_each_other() -> None:
 
 
 def test_a_point_with_a_null_value_is_no_value() -> None:
-    """Senegal's only point holds a null value, so it has none to give and
-    the other two rank without it."""
     envelope = drawn_cards.chart("bar_chart", RANKED)
     envelope["component"]["series"][0]["points"] = [{"period": "2023", "value": None}]
 
@@ -393,9 +380,7 @@ def test_a_point_with_a_null_value_is_no_value() -> None:
 
 
 def test_figures_of_a_card_of_24_series_cover_every_series_it_draws() -> None:
-    """The platform's summary lists twelve of the 24 series. A series past
-    the twelfth still gives its figure, the smallest is the smallest of 24,
-    and a cut card says what its extremes were chosen among."""
+    """The platform's summary lists twelve of the 24 series."""
     reply = drawn_cards.write_reply(drawn_cards.chart("bar_chart", WIDE), drawn_cards.stored(WIDE))
     assert len(reply["fact_summary"]["series"]) == drawn_cards.FACT_SUMMARY_SERIES_CAP
     series = drawn_series(reply["payload"]["component"], reply["fact_summary"])
@@ -456,8 +441,6 @@ def test_a_cut_card_says_which_members_it_kept(
 
 
 def test_a_direction_count_covers_all_24_series_of_a_card() -> None:
-    """Sixteen of 24 table series end higher than they began and eight lower,
-    whichever period a series' rows begin with."""
     series = {
         f"country/P{number:02d}": dict(
             sorted(
@@ -486,8 +469,6 @@ def test_a_card_states_no_direction_where_one_series_covers_its_years() -> None:
 
 
 def test_one_series_states_its_extremes_and_its_largest_moves() -> None:
-    """A question on the peak or the largest fall of one series reads its answer from the card.
-    Points drawn newest first give the same answer, and years of one value are all named."""
     series = {
         "country/KEN": {"2024": 5.0, "2023": 9.0, "2022": 2.2, "2021": 9.0, "2020": 8.3},
         "country/UGA": {"2020": 1.0, "2024": 40.0},
@@ -580,9 +561,9 @@ def _placed(series: list[DrawnSeries], frame: FrameColumns) -> list[DrawnSeries]
 
 
 def test_a_series_past_the_summarys_twelfth_is_named_by_its_code_through_the_frames_rows() -> None:
-    """The summary states the coordinates of twelve series, so a code naming
-    one of the other twelve is left unmatched, not called absent, until
-    the frame's rows place the series by the points it draws."""
+    """The summary states the coordinates of twelve series, so a code naming another is unmatched,
+    not absent, until the frame's rows place it.
+    """
     reply = drawn_cards.write_reply(drawn_cards.chart("bar_chart", WIDE), drawn_cards.stored(WIDE))
     series = drawn_series(reply["payload"]["component"], reply["fact_summary"])
     asked = ["country/P19", "country/ZZZ"]
@@ -597,8 +578,7 @@ def test_a_series_past_the_summarys_twelfth_is_named_by_its_code_through_the_fra
 
 
 def test_a_drawn_series_two_frame_series_could_be_keeps_no_coordinates() -> None:
-    """P12 and P13 hold one value at the card's period, so neither's points
-    say which frame series it is, and a code naming one stays unmatched."""
+    """P12 and P13 have one value at the card's period, so their points do not say which is which."""
     tied = WIDE | {"country/P12": {"2023": 5.0}, "country/P13": {"2023": 5.0}}
     reply = drawn_cards.write_reply(drawn_cards.chart("bar_chart", tied), drawn_cards.stored(tied))
     series = drawn_series(reply["payload"]["component"], reply["fact_summary"])
@@ -636,7 +616,6 @@ def test_a_stat_card_and_a_table_give_figures_with_their_periods(
 
 
 def test_a_stat_card_of_a_series_on_the_canvas_gives_no_figure() -> None:
-    """A stat card's payload names no series, so its id is the summary's."""
     result = _result(resolved_revision("stat_card"), ["country/ETH"], on_canvas=["s_eth"])
 
     assert result["reply_figures"] == []
@@ -658,11 +637,7 @@ _PEACE = "civilian peace-building, conflict prevention and resolution"
 def test_a_name_finds_a_breakdown_cell_by_its_value_or_its_label(
     name: str, label: str, placed: bool
 ) -> None:
-    """A cell holding a code dcid is named by the dcid, by its label or by both,
-    and one holding a label by the label: a coordinate of a placed series, or a
-    cell of a table series that states no coordinates, which `labelled` names by
-    its text. The two series hold other units, so the card states no extremes and
-    the figures are the named series' alone."""
+    """The two series have other units, so the card states no extremes."""
     labels = CellLabels({("stat_var_crsPurpose", "CRSPurposeCode15220"): _PEACE})
     series = [
         DrawnSeries(
@@ -693,9 +668,7 @@ def test_a_name_finds_a_breakdown_cell_by_its_value_or_its_label(
 def test_a_bare_label_two_codes_share_selects_both_series_each_under_its_own_name(
     placed: bool,
 ) -> None:
-    """Two codes the graph labels alike are two series: the bare label names both, and
-    each figure keeps the series it came from, a placed series by its own label and a
-    table series by its text, whose dcid tells the two apart."""
+    """The dcid in a table series' text tells the two apart."""
     codes = ("CRSPurposeCode15220", "CRSPurposeCode15230")
     labels = CellLabels({("stat_var_crsPurpose", code): _PEACE for code in codes})
     series = [

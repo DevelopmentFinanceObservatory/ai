@@ -1,9 +1,3 @@
-"""The session's title: when a segment asks for one, what Jev and the model are
-sent, what the work emits, and that it raises nothing.
-
-`start_title` runs on its own with a scripted title writer.
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -40,8 +34,6 @@ STORED = "Remittances to Ghana"
 
 
 class Writer:
-    """A title writer that answers `TITLE`, or raises `fault`, once `release` is set."""
-
     def __init__(self, title: str | None = TITLE, *, fault: Exception | None = None) -> None:
         self.asked: list[tuple[str, list[str], str | None]] = []
         self.release = asyncio.Event()
@@ -61,8 +53,6 @@ class Writer:
 def _conversation(
     *, title: str | None = None, history: Sequence[str] = (), turn: int | None = None
 ) -> ConversationState:
-    """A conversation whose open turn, `turn` or the one after `history`, is asked by
-    a client that shows titles."""
     turn_index = len(history) + 1 if turn is None else turn
     return ConversationState(
         conversation_id="c",
@@ -79,7 +69,6 @@ def _conversation(
 async def _run(
     writer: Writer | None, conversation: ConversationState, message: str = QUESTION, **inputs: Any
 ) -> list[Any]:
-    """What one segment's title work emits, each `SessionTitled` translated at once."""
     events: list[Any] = []
     work: TitleWork | None = None
 
@@ -96,7 +85,6 @@ async def _run(
 
 
 async def _settled() -> None:
-    """Wait for every Jev exchange and title still running."""
     while running := [task for task in LIFECYCLE._kept if not task.done()]:
         await asyncio.wait(running)
     await asyncio.sleep(0)
@@ -160,8 +148,6 @@ async def test_a_stored_title_is_rewritten_when_the_topic_moved_or_it_names_no_m
     measure: float,
     rewritten: bool,
 ) -> None:
-    """The questions of ten earlier turns are not judged again. A title that is kept
-    costs two requests and five scores."""
     bodies, writer = jev(title_scores(moved=moved, measure=measure)), Writer()
     history = [f"Remittances to country {number}?" for number in range(10)]
 
@@ -276,7 +262,6 @@ async def test_a_forks_questions_are_judged_with_its_first_and_only_the_fit_ones
 async def test_a_turn_carried_on_judges_a_forks_questions_once_more_and_reads_none_twice(
     jev: Jev,
 ) -> None:
-    """The first segment's verdict was stored and its writer cut."""
     jev(title_scores())
     writer, conversation = Writer(), _conversation()
     conversation.keep_title_questions([(0, "Aid"), (1, "And now?")], alone=False)
@@ -349,8 +334,7 @@ async def test_a_failing_model_leaves_the_verdict_and_finishes_nothing(
 async def test_a_question_whose_prompt_is_blocked_finishes_the_title_and_is_kept_from_the_next(
     jev: Jev, caplog: pytest.LogCaptureFixture, title: str | None, turn: int, sent: str | None
 ) -> None:
-    """The questions before it are dropped too, since Gemini may have blocked any
-    of them."""
+    """The earlier questions are dropped too, since Gemini may have blocked any of them."""
     jev(title_scores())
     conversation = _conversation(title=title, turn=turn)
     conversation.title_questions = [{"turn": 1, "words": "Aid"}]
@@ -441,8 +425,6 @@ async def test_a_fault_in_starting_the_title_is_logged_and_not_raised(
 async def test_a_title_its_segment_ends_before_is_late_and_leaves_jevs_exchange_running(
     jev: Jev, caplog: pytest.LogCaptureFixture, waiting: str
 ) -> None:
-    """The segment ends while Jev or the model still answers, or before the
-    title's frame went out."""
     asked, answer = asyncio.Event(), asyncio.Event()
     scores = title_scores()
 

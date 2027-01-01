@@ -18,8 +18,6 @@ from harness.plan.terms.workflow import SelectedSource
 
 
 def stored_source(plan: Plan, requirement_id: str) -> SelectedSource | None:
-    """The source `plan`'s workflow stores for the step retrieving `requirement_id`,
-    `None` before compile or where no step retrieves it."""
     if plan.workflow is None:
         return None
     step_id = next(
@@ -34,9 +32,9 @@ def stored_source(plan: Plan, requirement_id: str) -> SelectedSource | None:
 
 
 def rests_on_stale_whole(plan: Plan, state: SessionState) -> bool:
-    """Whether a whole of `plan` (`DatasetRequirement.whole_of`) is pinned, or
-    retrieved, from a whole pin an earlier release compiled (`stale_whole_pins`),
-    or from a copy of one over another window (`windowed_origins`)."""
+    """Whether a whole of `plan` rests on a pin an earlier release compiled, or a windowed copy of
+    one.
+    """
     stale = stale_whole_pins(state)
     if not stale:
         return False
@@ -61,14 +59,8 @@ def keep_found_sources(
 ) -> None:
     """Drop each found source's block `plan` cannot pin, as it is recorded.
 
-    Kept are the block of each requirement's pin, of the pin each compile in
-    `alignments` was compiled from (`AlignedInput.origin`), of the pin each
-    copy in `windowed_pins` copies (`WindowedPin.windowed_from`), and of each
-    source in `offered`: those a referral of `plan` can still offer from the
-    discovery log with no search made for it in that translation
-    (`harness.pipeline.translation.discovery.log.DiscoveryLog.offered_for`). Translation of `plan`
-    holds the blocks each search it makes offers. Writes nothing when
-    nothing drops.
+    `offered` are the sources a referral of `plan` can still offer with no search made for them in
+    that translation, so their blocks are kept.
     """
     held = FOUND_SOURCES_SLOT.read(state)
     pinned = {
@@ -87,25 +79,21 @@ def keep_found_sources(
 
 
 def load_plan(state: SessionState) -> Plan | None:
-    """Return the plan held in session `state`, or `None` when none is (`stored_plan`)."""
     return stored_plan(PLAN_SLOT.read(state), state_key=PLAN_STATE_KEY)
 
 
 def save_plan(state: SessionState, plan: Plan) -> None:
-    """Record `plan` as the one session `state` holds."""
     PLAN_SLOT.write(state, plan.model_dump_json())
 
 
 def decision_pick(state: SessionState) -> DecisionPick | None:
-    """The pick on the plan card that the planner's current entry holds
-    (`DECISION_PICK_STATE_KEY`), or `None`.
+    """The option the user picked on the plan card, which the current entry has to state.
 
     Raises:
-        UnreadablePickError: If the slot holds a pick this release cannot read.
+        UnreadablePickError: If the slot has a pick this release cannot read.
     """
     return pick_of(DECISION_PICK_SLOT.read(state))
 
 
 def save_decision_pick(state: SessionState, pick: DecisionPick | None) -> None:
-    """Record the pick the planner's current entry holds, or clear it with `None`."""
     DECISION_PICK_SLOT.write(state, None if pick is None else pick.model_dump(mode="json"))

@@ -1,285 +1,49 @@
 # data-mcp
 
-Data MCP provides data discovery, dataset retrieval, graph description, and skill tools over the Model Context Protocol.
+data-mcp is the MCP server for finding and reading DFO data. It searches, reads datasets, explains graph identifiers, lists sources, links downloads and serves the DFO guides. dfo-apis does the work behind each tool.
 
-## Overview
+The tools are registered in `server.py`, and each tool's description, arguments and result are in its module. The harness runs this server in its process. Outside clients reach it through the combined server at `/mcp/` (`harness.public_mcp.combined`), which lists some tools differently and leaves out `resolve_definition` and `read_version_types`.
 
-The service connects LLM agents to the upstream data platform. It translates user queries into dataset definitions, mints concrete datasets into parquet artifacts, materialises frames into shared memory, and explains graph identifiers.
+## Decisions
 
-## Exposed tools
+- **dfo-apis keeps every dataset's definition, and this service keeps none.** A `scope`, a sum or a breakdown in `get_data` makes another dataset there, so the `spec_id` in the answer can differ from the one in the call.
+- **Callers take the frame reference from `frame_ref`.** The pair in the manifest names the version in dfo-apis. It can differ, because dfo-apis gives every rendering of a version one `content_version`, and the frame store only inserts. A frame with extra columns, as with `place_types`, is therefore stored under a pair derived from its options (`common.materialisation.frame_name`).
+- **The search envelope travels in `_meta`.** The harness reads it there. The combined server drops it and the structured content, so the text has to say everything an outside client needs.
+- **An outside `get_data` call ends before the combined server would cancel it.** Its deadline is 42 s against the server's 45 s, so the caller gets a refusal that says what to do. The build continues in dfo-apis, and the same call made again picks it up. `upstream/deadline.py` has both budgets.
+- **`download_data` only reads.** It never starts a build, so it refuses a bare `spec_id`, whose newest version can need one. The link opens until the version's `expires_at`, about 30 days after the build, or for as long as DFO keeps the version.
+- **Skill listings name only the skills marked for every conversation.** Hosts such as Claude keep the name and description of each listed skill in the model's context. A guide is listed when its front matter has `metadata: {dfo-advertised: "true"}`. Any other guide is read by id, which a `search` result gives.
+- **A guide whose front matter FastMCP cannot parse is left out of the listings**, because FastMCP's client refuses the whole list over one bad entry. The log warns once for each guide and reason.
+- **The harness registers the skills extension (SEP-2640) on the combined server**, because the extensions of a mounted server do not reach the server that mounts it.
+- **A later page of a guide file needs the digest of the first.** The text of a page names the exact next call, so a reader never joins pages of two revisions.
 
-### search
+## Skill reads in the log
 
-The `search` tool finds datasets and indicators matching a structured query. It accepts split query parts, queries the upstream search API, and returns a text digest, a small structured answer, and the upstream envelope in the result's `_meta`.
+Each skill read writes one INFO line with `event` `skill.read`, whose fields are under `jsonPayload` in Cloud Logging (`skills/read_log.py`). A file read in pages logs once, for its first page. `skill_id` and `path` are null on most refusals, since a refused id is unconfirmed caller text.
 
-#### Parameters
+## Update the bundled guides
 
-- `parts`: List of 1 to 6 `SearchPart` objects. Each part contains `variable` (string, 1 to 200 characters) and optional fields `entities` (list of `SearchEntity` objects with `text`, optional `role`, optional `members`, and an optional `name` or `dcid`), `time` (string, 1 to 100 characters), `unit` (string, 1 to 100 characters), and `sources` (list of 1 to 8 `SearchSource` objects with `text`, 1 to 120 characters, and optional `exclude` and `ref` (1 to 200 characters)).
-- `variable` and each entity's `text` take the caller's own words. `role` and `time` are matched against a fixed grammar. `role` names which side of a flow the entity sits on: a word for where something originates resolves to "from", a word for where it is directed resolves to "to". `time` takes a bare year, a range ("2015 to 2020"), an open start ("since 2015"), or "latest". A `role_text_not_recognised` or `time_text_not_parsed` warning means that field needs rephrasing in the grammar.
-- An entity whose `text` names a set of places (a continent, a subregion, or a group such as the European Union) takes `members: true` to ask for each member as its own series: "African countries" is `{"text": "Africa", "members": true}`. Without it the set reads as one place where the data holds a figure for it, and as its members where it holds none. The flag has no effect on a single place, and the wire request carries it only when true.
-- `sources` holds each publisher or dataset the user names for a part, in the user's words, with `exclude: true` for one the user asks to leave out: "aid to Kenya, not from CRS" is `{"text": "CRS", "exclude": true}`. Each reaches apis as a part's `sources` entry, with `exclude` as `polarity` (`include` or `exclude`). apis resolves the words against every source it holds, so the tool description lists none. A lender or recipient the flow runs to or from is an entity with its role, not a source. Words apis cannot resolve come back as `no_data` with reason `source_not_resolved`, and words that name several sources as `source_ambiguous`. Ask which candidate the user means, then retry the same source entry with its chosen `ref`, retaining `text` and `exclude`.
-- An entity's `name` or `dcid` says which entity its `text` means, so two entities written alike stay two rows: "aid from Congo to Congo" sends `{"text": "Congo", "role": "from", "name": "Democratic Republic of the Congo"}` and `{"text": "Congo", "role": "to", "name": "Republic of the Congo"}`. A row carrying both is refused before the call, as apis refuses it with `request_invalid`. A `no_data` part with reason `entity_ambiguous` lists each ambiguous entity by number, with its role and each candidate's label, dcid, and kind; the agent asks the user which one is meant and resends that row with the candidate's `dcid`, retaining `text` and `role`.
+The image contains the public guides and the FAQ that Studio's `explain_dfo` reads, so a change to a guide reaches users with a release of this repository. They come from [DevelopmentFinanceObservatory/skills](https://github.com/DevelopmentFinanceObservatory/skills) under its CC BY 4.0 licence. Do not edit them here. `skills/guides/UPSTREAM.json` records the revision and the file digests.
 
-A compound ask splits into one part per measured variable.
-
-```json
-{
-  "parts": [
-    { "variable": "aid", "entities": [{ "text": "Kenya", "role": "to" }] },
-    { "variable": "malaria deaths", "entities": [{ "text": "Kenya" }] }
-  ]
-}
-```
-
-#### Return format
-
-Returns a `ToolResult` with the following items.
-
-- Text content with a digest carrying one block per part, each categorised as `definite`, `candidates`, `no_data`, or `unsupported`; the envelope's own status is `mixed` when parts disagree.
-- Every request asks the upstream door for option coverage. A `definite` block lists each facet axis's other observed values as `<dcid> (<label>)`, keyed by the axis name `get_data`'s `facets` scope takes.
-- A `no_data` block counts the stat variables the check confirmed and found empty (`elected_count`), naming none. Where the ask holds a term Search could not apply, it says none matches every term, and it leaves the count out where Search could not read all the data.
-- Every spec_id the digest offers is followed by what it measures: Search's measure label (`resolved.shape.label`), how many StatVars it holds (`resolved.stat_vars.member_count`, "at least" that many when `member_count_exact` is false), the axes they vary along (the open slots of `resolved.slots`), and the publisher codes of the family (`resolved.stat_vars.source_codes`), with the bound source's label once before the codes that source issues. No member StatVar is named.
-- An `unsupported` block names the field the caller cannot bind, in plain words, and states the next step. Its warnings are limited to ones about the caller's own input.
-- Beneath the blocks, every skill the specs the digest shows call for, each by id and description, for `get_skill` to load. Ids appear in order of first appearance across those specs, each spec's most specific first. A skill only an unshown spec names, such as a third nearby spec or an equivalent reading, is left out. Studio's planner digest reads every skill the envelope carries, through `common.mcp.skills.ordered_skill_ids`.
-- Structured content holding the small answer this server returns to the harness. It states what the digest states, as data: the envelope's `status`, then per part a `label` (the part's `variable`), the part's `status`, its `specs` (each a `spec_id`, a `label` carrying the rendered sentence, and the measure line's facts as `measure`, `member_count`, `member_count_exact`, `varies_by` and `source_codes` (a list of `code` with its `source` label when known) when Search states them; the spec of a `definite` part, the candidates shown on a `candidates` part, the nearby specs a `no_data` part suggests), and the part's `warnings` when it has any. The ids of the skills the digest lists sit beside `parts` as `skills`, and the envelope's diagnostics warnings as `warnings`. Each warning is a `code` and a `message`. The envelope's `kind` is repeated when it states one. It stays under a kilobyte for a single-part answer.
-- An envelope whose `kind` is not `resolution` refuses `upstream_error` with `do_not_retry`, since Search answers other kinds only on its raw-text door, which `search` does not call. An envelope with no `kind`, or a null one, is a resolution, and a resolution with no parts is refused the same way.
-- `_meta["org.one.dfo/search_envelope"]` holding the full JSON response envelope from the upstream resolution door, after its definitions were stored. Calling code reads the envelope there. The combined server at `/mcp/` drops the envelope and the structured content, renders the digest again from the envelope, and answers an outside client with text and host `_meta` only.
-
-A refusal keeps its own structured content, the teaching payload `code`, `retry_mode`, `message` and `fix`, and carries no envelope. `upstream_code`, `retry_after_s` and `capability_version` appear in it only when set. A `default_facet_undefined` or `facet_not_available` refusal carries apis' `detail` and its `issues` in `fix`, each with its axis, alternatives, and own `code` and `detail`; `default_facet_undefined` adds `retryable` and, from `get_data`, the `spec_id` and `entities` it was minting. Its `retry_mode` is `retry_after_delay` when apis marks it retryable, `correct_and_retry` when an issue lists alternatives, and `do_not_retry` otherwise, and its message says which in words. A refusal that relays a `/v2` problem takes its `retry_mode` from the problem's `action`, whatever its code: `retry_after_delay` for `retry`, with the wait dfo-apis states, `correct_and_retry` for `fix`, and `do_not_retry` for `stop`.
-
-### get_data
-
-The `get_data` tool reads the latest version of a dataset through dfo-apis' `/v2` routes, registers its frame in the shared store, and returns a frame reference for analysis tools with a digest.
-
-A call for the dataset as stored reads it as it stands (`data_mcp.get_data.version_path`). A `scope` is an edit of the dataset, which dfo-apis stores as another base dataset (`data_mcp.get_data.scope`). `stat_vars` `"sum"` and a `breakdown` are calculations over the dataset, edited first when the call sets a `scope` too, which dfo-apis stores as a derived dataset (`data_mcp.get_data.asked`). The call then reads the latest version of the dataset it arrived at, so the returned `spec_id` names that dataset. A sum of a dataset with one StatVar reads the dataset itself. A calculation over a dataset that names no role keeps its places apart where dfo-apis gives it the column `place`; where dfo-apis refuses that column, the calculation is posted a second time as one total a year.
-
-A background call from the harness (`data_mcp.get_data.admission`) stores the same dataset and sends its version request with `Prefer: wait=0`, so dfo-apis starts building a version it does not store, and answers `minted` or `queued` at once (`version_path.request_in_background`).
-
-A `/v2` problem refuses with its reason in the tool's own arguments: `/set/window` is `scope.window`, `/set/facets/measurement_method` is `scope.facets.measurementMethod`, and a step is `breakdown` or `stat_vars`. A calculation dfo-apis cannot add up refuses `request_invalid` with the reason and an edit that `get_data` takes, or `rollup_not_summable` where the cause has none.
-
-#### Parameters
-
-- `spec_id`: String matching the pattern `^spec_[0-9a-f]{32}$`.
-- `scope`: Optional `GetDataScope` object containing optional `entities` (dictionary mapping role names to lists of entity names or `dcid:`-marked dcids), `window` (`kind`, `start_year`, `end_year` and `include`), and `facets` (`provenance`, `measurementMethod` or `unit`, each `{"ref": ...}`, where a null `ref` binds the figures that state no value; `unit` also takes a conversion, `{"currency", "prices", "base_year"}`, and `{"national_currency": {"role": ...}}`). Each member given replaces that whole member. A role takes any name of its side, so `donor`, `origin` and `financingProvider` are `provider`, and a role the dataset does not have refuses `request_invalid`. A provider or recipient the dataset named and `entities` leaves out is opened, which lists every one without the totals for groups such as all donors, and the digest says so.
-- `stat_vars`: `"separate"`, the default, returns one series per StatVar. `"sum"` adds them up for each year, provider, recipient or place.
-- `place_types`: Optional, default `false`. Adds `observationAbout_type`, each place's Data Commons types sorted and comma-joined (`Country`, `AdministrativeArea1,State`, `Place` for Earth, `ProvisionalNode` for a World Bank group), through the mint's `options.enrichment: "default"`. apis adds the enrichment the version's own role columns take to every default column, and lists the columns it resolved to in the artifact's `rendering`, which names the frame. A decoded `stat_var_<code system>` column stays. A frame with a flow party role gets each party's type, kind, class and whole-population mark instead (`financingProvider_type`, `financingRecipient_type` and the party cells `party_kind`, `party_class` and `party_whole`), whatever roles the spec binds or leaves open, and an untyped role adds nothing. A spec that names no place covers every place with data at every level, and a `filter` on this column keeps one level before a rank or a total. The frame carries the column as a role, and a place with no type reads `untyped`. The combined server outside clients reach removes `place_types` from the public `get_data` and sets it on every call, so the public `get_data` always adds these columns.
-- `breakdown`: Optional `{code_system, level}`, for example `{"code_system": "crsPurpose", "level": 0}`. Adds every StatVar into its code's ancestor at that depth of the code hierarchy, per year, provider, recipient or place. `stat_var_<code_system>` names that ancestor. It goes with `stat_vars` `"separate"`; beside `"sum"` it refuses `request_invalid` at `/stat_vars`. A dataset that lists no code of the system refuses `request_invalid` at `/breakdown/code_system`. A dataset that holds one code is broken down at a level below that code (`data_mcp.get_data.code_levels`). At the code's own level, or below it when the hierarchy ends there, it has one group: the answer is the dataset's own rows, its series not added up, with a note and no `stat_var_<code_system>` column. A level above the code refuses at `/breakdown/level`.
-- Countries, subregions, continents, continental unions, places below a country, organisations such as the World Bank, DAC aggregates and membership groups (G7, the European Union) resolve as scope entities; a region or a group binds its member countries. "World" resolves to the world as one place. `entity_ambiguous` fires only when a name matches two or more distinct entities' own canonical or alias names, for example "Congo". Each candidate's `entity` is its dcid behind a `dcid:` marker (`dcid:country/COD`), and a `scope.entities` value carrying the marker is sent as that dcid with no resolve call, so a bare dcid such as `GroupOfSeven` passes as well as `country/COD`. An unmarked `namespace/id` such as `country/KEN`, as other tools' output shows dcids, is also sent as a dcid; any other value is a name. A not-held entity refuses `entity_not_found` with `fix.not_held` and no `entity_type`; a group or region with no member country refuses the same way and names its kind in `entity_type`.
-
-#### Return format
-
-Returns a `ToolResult` with the following items.
-
-- Text content with a digest of retrieved series, coverage details, and the frame reference pair `{spec_id, content_version}`. The coverage line states the requested window beside the served one when they differ, and a coverage-scope warning renders before the frame reference and the statistics. A recognised unit code (the SDG price-basis family, or this deployment's own currency and constant-price refs) reads in plain words beside its code, for example `SDG_CU_USD_M` as "current prices, US dollars, millions". A frame whose `stat_var` column holds the family ref `dcid:<spec_id>` summed its family: the acknowledgement line names the family, by the version description's title, else by the cited sources, and says its StatVars were summed into one total series per provider, recipient, or entity, read from the role columns in `coverage.dimensions`. Each statistics block for the `dcid:<spec_id>` series is headed as the family's summed total. The result's `summed_stat_var_count` counts the trace's StatVars with rows, and `summed_stat_var_label` is the description's title, or `null`. The result's `entity_labels` maps each place dcid the call's `scope.entities` resolved to its name, empty for a call that resolved none; the harness labels a card's places by it. A stored version's `stat_vars_summed` warning renders outside the five-warning budget.
-- For a sum or a breakdown, `derived` in the structured content: the `dataset_id` and `version_id`, the version of each input the build read (`inputs`, with `moved` where it is newer than the one dfo-apis named before the build), the frame's `columns`, line `keys` and `unit`, `resolved_periods`, `members_left_out`, `warnings`, and `added_up`, the roles of the data it was made from that the total does not keep apart, each with the count of its members. The `sentence`, `citation` and `dimensions` of the total are those of its `version`. The frame's stored trace keeps the inputs, periods and warnings (`MaterialisationTrace.derivation`). When an input moved, the digest says that the total uses the newer data.
-- Structured content containing the stripped manifest model, with the frame reference beside it as `frame_ref`. The manifest's own `{spec_id, content_version}` names apis' materialisation, which its artifacts are read under. A frame read with `place_types` is held under a `content_version` of its own (see Frame materialisation), so callers take the frame reference from `frame_ref`.
-
-A refusal of a mint says what dfo-apis said, what it offers instead, and what to call next in this server's own names. `fix.detail` and `fix.alternatives` carry dfo-apis' text, and `fix.pointer` the argument at fault. dfo-apis' `action` sets the retry mode. A code without a refusal of its own refuses `upstream_error` with that code as `upstream_code`.
-
-A result over one of dfo-apis' limits refuses `over_ceiling`. This server's own limits refuse `over_ceiling` with `fix.ceiling_kind` (`rows`, `bytes` or `requests`), which a narrower `scope` brings the request under. A `stat_vars` `"sum"` over StatVars dfo-apis cannot add into one total refuses `rollup_not_summable`, and a definition whose StatVars the graph defines inconsistently refuses `member_not_resolvable`. The `fix.remedy` of both is a sentence for the end user.
-
-### describe
-
-The `describe` tool explains graph identifiers found in search and retrieval digests.
-
-#### Parameters
-
-- `ids`: List of 1 to 8 dcid strings, the bound enforced in the tool's published schema. A leading `dcid:` prefix is accepted and stripped before validation.
-
-#### Return format
-
-Returns a `ToolResult` with the following items.
-
-- Text content with formatted summaries for each resolved node type, including statistical variables, provenance sources, entities, and general graph concepts. Labels return in English, whatever language the query was in. A node whose types are all enumeration types renders a line stating it is a classification value that may differ from the entity the caller meant, and that a place resolves through `search`.
-- Structured content containing the dictionary of resolved node models. A classification-value node's entry carries `is_classification_value`.
-
-### get_skill
-
-The `get_skill` tool loads one skill a `search` result named, by id, or with `path` one of its files. It reads apis' Skills API (`GET /api/skills/{skill_id}`) through `data_mcp.skills.client`. With `path` it reads one file of the skill verbatim, from `GET /api/skills/{skill_id}/resources/{path}`, through `read_skill_file`. Every call a page names is a `get_skill` call.
-
-#### Parameters
-
-- `skill_id`: String of lower-case letters and digits in hyphen-separated words, at most 64 characters, as named in a search result.
-- `path`: Optional. A file's bundle-relative path exactly as listed, such as `references/core-oda.md`, or `SKILL.md`. Left out, the tool loads the skill.
-- `offset`: Where a page of the file at `path` starts, in characters. Defaults to 0. Past 0 without a `path` refuses `request_invalid` at `/path`.
-- `digest`: The file digest a previous page's closing line names. Required when `offset` is past 0.
-
-#### Return format
-
-Returns a `ToolResult` with the following items.
-
-- Without `path`, text content with the first page of the skill's `SKILL.md` verbatim, front matter included, then its other files with their sizes and the `get_skill` call that reads one. A `SKILL.md` past 32,000 characters stops at a line break, with a closing line naming the `get_skill` call, with `path` `SKILL.md`, that reads the rest.
-- One `resource_link` block per file after `SKILL.md`, at `skill://{skill_id}/{path}`.
-- Structured content holding the skill's SEP-2640 entry: `uri` (`skill://{skill_id}/SKILL.md`), `frontmatter`, and `resources` as the full manifest of `uri`, `digest` and `size`. A skill whose front matter FastMCP cannot parse returns no structured content.
-- With `path`, text content with one page of the file, and no `resource_link` blocks. A page holds at most 32,000 characters from `offset` and ends at the last line break in its second half, or at 32,000 characters when there is none. A page that stops short of the end closes with a line naming the exact next call, with its `offset` and `digest="sha256:…"`. The digest sits in the text because the combined server strips structured content.
-- With `path`, structured content `{uri, path, size, digest, offset, next_offset}`, with `next_offset` null on the last page.
-
-### Skill read log line
-
-Each logical skill read writes one INFO line from the `data_mcp.skills.read_log` logger. The JSON fields are:
-
-- `event`: `skill.read`.
-- `skill_id` and `path`: the skill and file the Skills API served, `SKILL.md` for a load and `_manifest` for a manifest read. Both are set when the API served the file; `skill_id` alone is set on `skill_resource_not_found` and `upstream_version_changed`, where the skill exists but the caller received no file; both are null on every other refusal, since a refused id or path is caller text the API did not confirm.
-- `kind`: `load` for `get_skill` without a path, `skills/get` and `SKILL.md`; `manifest` for a `skill://{id}/_manifest` resource read; `file` for any other path, including `_manifest` passed to the tool.
-- `outcome`: `ok`, or the refusal code.
-- `surface`: `studio` when `common.telemetry.mcp_middleware.from_harness()` holds (the harness's in-process call), else `external`.
-- `caller`: `current_caller()`.
-- `turn`: `current_turn()` on every call `from_harness()` accepts, null otherwise.
-- `client`: `current_mcp_client()`.
-- `via`: `tool` for `get_skill`, `resource` for a `skill://` read, `extension` for `skills/get`.
-
-A paged file read logs once, from its offset-0 call; the calls that read on log nothing.
-
-### Skill refusals
-
-`get_skill` refuses with these codes.
-
-- `skill_not_found`: no skill has the id. The fix is an id a search result named.
-- `skill_resource_not_found`: the skill has no file at `path`. The fix is `get_skill`, which lists the files.
-- `upstream_version_changed`: a continuation's `digest` is not the file's current digest, because an apis replica rebuilt its index between pages. The refusal names the call that reads the file again from offset 0.
-- `request_invalid`: a malformed id, path or digest, an `offset` past 0 with no `digest`, which refuses before any read and names the call that reads the file from offset 0, or an `offset` at or past the end of the file.
-- `capability_unavailable`: the deployment does not mount the Skills API. The client's probe of `/api/skills/healthz` tells this from an unknown id.
-- `service_unavailable`: the Skills API has not finished building its index.
-
-### sources
-
-The `sources` tool answers a question about the data itself, which `search` cannot because such a question names no indicator to resolve. With no `ref` it reads the Graph API's source catalogue (`GET /api/graph/sources`); with a `ref` it reads one dataset's documentation (`GET /api/graph/documentation/{dcid}`).
-
-#### Parameters
-
-- `ref`: Optional string, 1 to 512 characters, one or more `/`-separated segments of letters, digits, `_`, `.` or `-`: a dataset's ref as the catalogue names it. Unset for the catalogue.
-
-#### Return format
-
-Returns a `ToolResult` with the following items.
-
-- With no `ref`, text content with the catalogue grouped by publisher: an opening line with the dataset and publisher counts per data commons, then one heading per publisher and one line per dataset carrying its label, its ref in brackets, its years covered, update cadence and licence type when stated, and the first sentence of its description, cut at 240 characters. A publisher whose datasets are served through DFO's own version instead gets one counted line. Either result stays under `RESULT_CAP_CHARS` (32,000): a catalogue over it drops the description sentences and says so, and anything still over is cut at a line break with a count of the lines left out. The structured content carries the dataset count, the publishers' labels and, when the descriptions were dropped, `descriptions_left_out`.
-- With a `ref`, text content with that dataset's documentation: its name and ref, publisher and data commons, description, licence with cadence and update dates, coverage (years, granularity, currency), citation, methodology (cut at 6,000 characters with a line saying so), every data note, every step of how DFO transforms it, its count of releases with the newest, its source and download links, and closing lines naming in plain words what the door holds but could not read (from its `document_errors`, with the door's reason) and what is not published for it (from its `gaps`, less the unreadable members). The structured content carries the ref, name, publisher, licence type, years covered, the raw `gaps` and the unreadable members.
-
-A ref the deployment does not hold refuses `node_not_held`; a ref that names a node that is not a source refuses `request_invalid` with the door's own detail; a malformed ref is refused before any read. A deployment that does not mount the Graph API's source doors refuses `capability_unavailable`.
-
-### download_data
-
-The `download_data` tool returns the link to a file a dfo-apis `/v2` dataset version already holds. It only reads: it never asks dfo-apis to build a version, pin a file or render an export, and it spends no allowance. The tool reads the version's facts (`GET /v2/datasets/{id}/versions/{cv}`, route 10), which name each file's link, and its retention from the version list (`GET /v2/datasets/{id}/versions?version=`, route 9). It puts the link's path on `DFO_SITE_ORIGIN`, so the link reads `https://developmentfinance.org/v2/datasets/<spec_id>/versions/<content_version>/data?format=csv`. A GET on the link answers 302 to a storage URL signed for five minutes once the file is stored. The CSV and Parquet are stored at build, and the version's facts give their bytes and SHA-256. The xlsx and the bundle are written after the build, so for those the tool asks the link first without following its redirect: a `503 file_pending` refuses `operation_still_processing` with the wait dfo-apis states, and the result links nothing. No signed URL reaches its result. The link needs no key and opens until the version's `expires_at`, about 30 days after the version is built, or while DFO keeps the version.
-
-#### Parameters
-
-- `frame_ref`: the `{spec_id, content_version}` pair of a `get_data` result. A pair `get_data` fetched with options, such as the type columns, is held under a pair of its own; its record in the frame store names the version, and the tool links that version's file. A bare `spec_` id refuses `frame_ref_incomplete` before any read, since the newest version of a dataset can need a build.
-- `format`: `csv` (default), `xlsx` or `parquet`.
-- `bundle`: Optional, default `false`. `true` links the zip that holds the CSV with `README.md`, `datapackage.json`, `CITATION.cff`, `SOURCES.md` and `codes.csv`.
-
-#### Return format
-
-Returns a `ToolResult` with the following items.
-
-- Text content with the file name, format, rows, size, SHA-256, link, how long the link opens, the `{spec_id, content_version}` pair of the version the file holds as a `Frame:` line, the sources and the licence.
-- A `resource_link` block to the link, with the file's media type and size.
-- Structured content `{url, file_name, media_type, bytes, rows, sha256, licences, kept, permanent, expires_at, frame_ref, exported_frame_ref}`. `frame_ref` is the pair the caller passed and `exported_frame_ref` the version the file holds.
-
-Refusals use the shared envelope. A computed frame (an `ops_` id), and a `spec_` pair no `/v2` version holds, such as one fetched before the `/v2` cutover, refuse `frame_not_held` with `correct_and_retry`; the message names the next step, and `fix` is `{"kind": "computed"}` or `{"kind": "no_version", "next_step": "get_data"}`. A version dfo-apis held and no longer serves (`version_expired`, `version_replaced`) or no longer holds refuses `frame_unavailable` with `refresh_then_retry`, the upstream code in `upstream_code`, and a withdrawn one with nothing in its place refuses `version_withdrawn` with `do_not_retry`. A frame store or dfo-apis read that fails refuses `service_unavailable`. Every other code maps as it does for `get_data`.
-
-### resolve_definition
-
-The `resolve_definition` tool resolves one identity again through the upstream Search API's `dataset_resubmit` door, so the caller reads Search's own answer for it. A caller passing the Spec's `entity_groups` has them posted beside the identity, so Search names a set a role's places were asked for as again. The harness calls it, in process, for each Search result a Studio turn starts from and for a seed's identity over the years a plan retrieves (`windowed_identity`), and takes every label, sentence and population fact the turn uses from the answer. The combined server outside clients reach does not list it (`harness.public_mcp.combined.PUBLIC_TOOLS`).
-
-#### Parameters
-
-- `spec_id`: String, `spec_` and 32 lowercase hex characters.
-- `identity`: The definition's identity, which must hash to `spec_id` and take at most 65,536 bytes as compact JSON.
-
-The request posts one `identity` entry, and Search derives the population from the identity. A resubmit whose member walk reads a family's whole subject set runs up to the apis service's 90 s deadline, so the call waits up to 95 s for a response and 100 s in all (`RESUBMIT_READ_TIMEOUT_S`, `RESUBMIT_CALL_BUDGET_S`).
-
-#### Return format
-
-Returns a `ToolResult` whose structured content is `{"spec_id": ..., "status": ...}`, the envelope's status, and whose `_meta["org.one.dfo/search_envelope"]` holds the upstream envelope, after every definition it carries was stored as `search` stores them. A `definite` part whose spec carries the same spec_id is the identity resolving as it did; the caller judges any other answer. An identity that does not hash to its spec_id, is past the cap, or has no RFC 8785 form refuses `request_invalid` at `/identity` and posts nothing. An upstream refusal or an unusable envelope refuses as `search` does, and a store that cannot take the write refuses `service_unavailable` with `retry_after_delay`. An identity that holds open a role the StatVars Search elects do not declare refuses `open_role_unavailable` with `correct_and_retry`, `fix.pointer` at the identity's `open_roles` and `fix.next_step` `search`. The same identity refuses every time, and a fresh `search` asking for the role elects a source that breaks the measure down by it where one exists.
-
-## Exposed resources
-
-### skill://{skill_id}/...
-
-`data_mcp.skills.resources.SkillsProvider` serves every skill file as a resource, in the layout FastMCP's skill client helpers read. It reads apis' Skills API through `data_mcp.skills.client` at read time.
-
-#### URIs
-
-- `skill://{skill_id}/SKILL.md`: the skill's `SKILL.md` verbatim. The front matter's `description` is the resource's description.
-- `skill://{skill_id}/_manifest`: JSON `{"skill": id, "files": [{"path", "size", "hash"}]}`, where `hash` is the Skills API's file digest.
-- `skill://{skill_id}/{path*}`: one file of the skill, a URI template listed by `resources/templates/list`.
-
-`resources/list` names the `SKILL.md` and `_manifest` resources of each skill `skills/list` names (`data_mcp.skills.client.listed_skills`): one whose front matter marks it for every conversation with `metadata: {dfo-advertised: "true"}` (`data_mcp.skills.client.SkillSummary.advertised`) and which FastMCP can parse. Hosts such as Claude keep every listed skill's name and description in the model's context, so a model learns of any other skill when a `search` result names it. A direct read, or a read through the template, serves any skill by id, advertised or not. Each read carries the media type the Skills API reports for the file.
-
-A failed read raises a resource error written as `<code>: <prose>`, with the codes listed under "Skill refusals". A `resources/list` whose Skills API read fails lists no skills and logs why.
-
-## Skills over MCP extension
-
-`data_mcp.skills.extension.SkillsExtension` implements the Skills over MCP extension (SEP-2640, `io.modelcontextprotocol/skills`) with two methods.
-
-- `skills/list`: returns each skill `data_mcp.skills.client.listed_skills` names, an advertised skill whose front matter `listed_skill_entry` accepts, as SEP-2640 entries, from one read of `GET /api/skills`. Each entry's front matter comes from the list entry's `frontmatter_text`, the `SKILL.md` front matter block verbatim. FastMCP's `Client.list_skills` refuses the whole list over one entry it cannot validate, so a skill whose `frontmatter_text` is null, does not parse, fails FastMCP's `SkillFrontmatter` rules, or names a skill other than its id is left out, and warned of once per skill id and reason in the process.
-- `skills/get`: takes `{"uri": "skill://{skill_id}/SKILL.md"}` and returns that skill's entry under `skill`, from one read of `GET /api/skills/{skill_id}`. It serves any skill by id.
-
-Each entry's `frontmatter`, on both methods and in the `get_skill` tool's structured content, is the skill's `SKILL.md` front matter parsed as FastMCP's `Client.read_skill` parses it (the whole file on `skills/get` and `get_skill`, the list door's front matter block on `skills/list`), so `version: 1.10` reads the number `1.1` and `dfo-advertised: true` the boolean `true`, where the Skills API serves the strings `"1.10"` and `"true"`. `read_skill` refuses a skill whose entry front matter differs from its own parse of the file. A `SKILL.md` whose front matter block FastMCP cannot parse (a YAML date, a description past 1,024 characters, a `name` other than the id, no block) builds no entry: `skills/get` fails for it with `-32603` and `upstream_error`, and `get_skill` returns its text and file links with no structured content. Each is warned of once per skill id and reason in the process. One leading byte order mark is ignored when the block is cut, as FastMCP decodes `SKILL.md` as `utf-8-sig`.
-
-Both results carry `resultType: "complete"`, `ttlMs` (the `Cache-Control: max-age` of the Skills API door read, in milliseconds), and `cacheScope: "public"`. The extension's settings are empty. A host reads a listed file with `resources/read` against the `skill://` resources, so the digests it checks are the Skills API's own.
-
-On `skills/get` a malformed URI or an unknown skill fails with `-32602`. Every other failure, every `skills/list` failure included, an unmounted Skills API or an index still building among them, fails with `-32603`. The message reads `<code>: <prose>`, as a resource error does, so `skill_not_found: No skill has the id 'x'.` answers an unknown skill.
-
-A mounted server's extensions do not reach the server that mounts it, so the harness registers the extension on the combined server at `/mcp/` (`harness.public_mcp.combined`). That server wraps each method in its request span, its in-flight cap, and a time limit.
-
-## Frame materialisation
-
-When `get_data` mints a dataset, `data_mcp.frames.register` downloads the parquet artifact, verifies its SHA-256 digest, checks row counts from parquet metadata against `max_frame_rows`, and parses the bytes into a `Frame` object.
-
-The frame and its lineage trace are stored in `common.materialisation` under a `FrameRef(spec_id, content_version)` key. Downstream analysis tools in `analysis-mcp` resolve this frame reference directly from the shared store.
-
-apis keeps one `content_version` for every rendering of a materialisation, so a mint with `options.columns` and one without come back under one pair, and the store is insert-only. `common.materialisation.frame_name.frame_ref_for` gives each rendering its own key. A frame with the default columns keeps the manifest's pair, so a frame stored under it before renderings had their own key still resolves. A frame with extra columns is held under `cv_` and the first 32 hex digits of the SHA-256 of the RFC 8785 form of `{"columns": [...], "content_version": ...}`, with the columns sorted. The artifact is still fetched under the manifest's pair.
-
-## Dataset definitions
-
-dfo-apis holds every dataset's definition, and this service keeps none. A version 1 `spec_id` is the SHA-256 hash of its identity's RFC 8785 form. `data_mcp.definitions.edits` checks a definition a stored conversation hands in (`caller_definition`, which also holds it to the 65,536 bytes apis registers), and edits a version 1 identity: `windowed_identity` replaces its `requested_window` and returns the spec_id that hashes from the result.
-
-## Call budgets
-
-`get_data` shares its deadline across the version request, the job read, the file reads, the frame store write and rendering under a `CallBudget` (`data_mcp.upstream.deadline`), which the call's entry point selects through a context variable.
-
-- `DIRECT_CALL_BUDGET`, the default: a 165 s deadline (`Settings.get_data_deadline_s`) and a 125 s mint cap, which outlasts apis' 120 s synchronous mint timeout, so a synchronous mint always answers inside it.
-- `EXTERNAL_CALL_BUDGET`: the harness's combined server (`/mcp/`) sets this for every tool call. Its 42 s deadline ends 3 s before the combined server stops any call at 45 s (`EXTERNAL_CALL_LIMIT_S`, `EXTERNAL_CALL_MARGIN_S`), so `get_data`'s own refusal arrives first. Its 32 s mint cap falls short of apis' 120 s synchronous mint timeout: a mint that runs longer refuses `service_unavailable` and keeps running upstream, and a large mint that apis moves to a background operation refuses `operation_still_processing`, which a repeat call with the same arguments picks up.
-
-## Configuration
-
-Settings load from environment variables using `data_mcp.settings.Settings`.
-
-| Environment variable                 | Default                 | Description                                                                |
-| ------------------------------------ | ----------------------- | -------------------------------------------------------------------------- |
-| `DFO_APIS_URL`                       | `http://localhost:8083` | Base URL for upstream APIs                                                 |
-| `UPSTREAM_CONNECT_TIMEOUT_S`         | `5.0`                   | Upstream connection timeout in seconds                                     |
-| `UPSTREAM_READ_TIMEOUT_S`            | `50.0`                  | Upstream read timeout in seconds                                           |
-| `UPSTREAM_RETRY_BUDGET_S`            | `120.0`                 | Wall-clock retry budget for upstream requests                              |
-| `UPSTREAM_MAX_ATTEMPTS`              | `3`                     | Maximum retry attempts for upstream calls                                  |
-| `UPSTREAM_BACKOFF_BASE_S`            | `1.0`                   | Base backoff duration in seconds                                           |
-| `MAX_FRAME_ROWS`                     | `250000`                | Maximum row count accepted during frame materialisation                    |
-| `ARTIFACT_FETCH_BUDGET_S`            | `60.0`                  | Wall-clock budget for artifact retrieval                                   |
-| `GET_DATA_DEADLINE_S`                | `165.0`                 | Wall-clock deadline for a `get_data` call under `DIRECT_CALL_BUDGET`       |
-| `DFO_SITE_ORIGIN`                    | `None`                  | Public site origin for download links; required on Cloud Run               |
-| `DFO_CALLER_PRINCIPAL`               | `None`                  | Secret sent beside an `ip:`, `user:` or `conversation:` caller to dfo-apis |
-| `PORT`                               | `8080`                  | Port for the streamable HTTP transport                                     |
-
-## Running tests
-
-Run the test suite with pytest from the workspace root or the service directory.
+Copy a revision from a local checkout whose `origin` is that repository, then check it:
 
 ```bash
-pytest services/data-mcp/tests
+python3 services/data-mcp/scripts/sync_guides.py /path/to/skills <commit>
+python3 services/data-mcp/scripts/sync_guides.py /path/to/skills <commit> --check
 ```
 
-## Bundled guides
+## Settings
 
-data-mcp serves the
-public Markdown guides bundled in the image. The files are sourced from
-[DevelopmentFinanceObservatory/skills](https://github.com/DevelopmentFinanceObservatory/skills)
-and carry its CC BY 4.0 license. `skills/guides/UPSTREAM.json` in the package
-records the exact source revision and file digests.
+`.env.example` explains the settings a local run needs, such as `DFO_APIS_URL` and the principals. On Cloud Run the service does not start without `DFO_SITE_ORIGIN`, which download links are built on. These are not in `.env.example`:
 
-Update them offline from an official local checkout with
-`python3 services/data-mcp/scripts/sync_guides.py /path/to/skills <commit>`.
-Pass `--check` to verify the committed copy against that revision. Only
-public guide Markdown, the license, and the FAQ for Studio's `explain_dfo`
-tool are packaged. The FAQ sits outside the public guide catalogue.
+| Variable                                                                      | Default   | Meaning                                                                                                                                  |
+| ----------------------------------------------------------------------------- | --------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET_DATA_DEADLINE_S`                                                         | 165       | Time for one `get_data` call from the harness. It has to be over 50 and at most 170, so that it ends before the harness's 180 s timeout. |
+| `ARTIFACT_FETCH_BUDGET_S`                                                     | 60        | Time to fetch the files of a version, within that deadline.                                                                              |
+| `MAX_FRAME_ROWS`                                                              | 250,000   | The most rows of a frame. It cannot be more than `FRAME_ROWS_IN_FLIGHT_MAX`.                                                             |
+| `UPSTREAM_CONNECT_TIMEOUT_S`, `UPSTREAM_READ_TIMEOUT_S`                       | 5, 50     | Timeouts of one request. The read timeout has to be longer than the 45 s a search may take in dfo-apis.                                  |
+| `UPSTREAM_RETRY_BUDGET_S`, `UPSTREAM_MAX_ATTEMPTS`, `UPSTREAM_BACKOFF_BASE_S` | 120, 3, 1 | Time for all attempts of one call together, their number, and the first pause.                                                           |
+| `SEARCH_SENDS_CONVERSATION_CONTEXT`                                           | `true`    | `false` makes each search read its parts alone, without the scope the conversation has settled.                                          |
+
+Set `FRAME_STORE_BUCKET` on a deployment only once the bucket has its lifecycle rule (infra), since nothing else deletes old frames.
+
+Run the tests with `just test-data-mcp`.

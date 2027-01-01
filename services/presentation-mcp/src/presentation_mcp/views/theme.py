@@ -1,52 +1,12 @@
-"""The website Studio card look, carried by every view's payload by URL.
+"""The website Studio card look, which every view's payload names by URL. Some hosts pass the
+payload to the model, so inline CSS would cost model context on every view.
 
-Prefab's renderer takes its styling only from the payload's `css` and
-`stylesheets`, and some hosts (ChatGPT) pass a tool result's
-`structuredContent` to the model, so 7 KB of inline CSS would cost model
-context on every view. `themed_app` therefore builds each `PrefabApp` with
-`stylesheets=[theme_url(base_url)]` and no `css`: the payload names the theme
-and the renderer's iframe fetches it. The theme's `@font-face` rules name the
-Outfit and DM Mono files by URLs relative to the stylesheet, so the fonts load
-from beside it.
+`THEME_HASH` is in the URL, so that a changed theme is a new URL and the current one can be cached
+for a year.
 
-presentation-mcp serves the CSS itself, at `/theme-<THEME_HASH>.css` beside
-`/healthz` (`server.theme_css`). `THEME_HASH` is a short sha256 of
-`THEME_CSS`, so a changed theme is a new URL and the current URL is cached
-for a year. A view saved in an old chat still names an old hash. The route
-answers it with the current CSS and `no-cache`. The route is open without
-the MCP bearer token, since the iframe cannot send one. `base_url` is the
-address at which the service's routes are reachable from a browser
-(`Settings.presentation_public_url`). Its origin is the one origin in the
-renderer's CSP (`renderer_csp`).
-
-The renderer resource is `renderer_html(base_url)`: a page of about 500 bytes
-that loads `renderer.js` and `renderer.css` from this service, at
-`<base_url>/prefab-<version>/`, the files of Prefab's npm `dist/app/` vendored
-in the package at the installed prefab-ui version (`views.assets`), plus the
-inline hydration script in
-`view_hydration.js`, which repairs each tool result the host sends, merges
-the data it carries in its `_meta` into the view's state, and re-reads a
-component whose result arrived with no view, or draws a notice. The re-read calls
-the tool that reads a component on the surface the page was read from: this
-server's own `describe_component` (`OWN_REREAD`), or `/mcp`'s `describe`
-(`PUBLIC_REREAD`, `renderer_html(base_url, public=True)`), whose reply carries the
-view's shell in `_meta` under `VIEW_SHELL_META_KEY`. Prefab's renderer can load
-Pyodide from jsDelivr, but only for a partial tool input carrying a `code` argument,
-which no DFO tool has, and the CSP admits no other origin.
-
-Prefab's own CSS is Tailwind v4 in `@layer`s, so the unlayered `THEME_CSS`
-wins over every layered rule. Its selectors stay on Prefab's theme tokens
-(`:root`), Recharts' public `recharts-*` class names, and the `dfo-*` classes
-`app_view` sets through `css_class`. The series palette is Python
-(`SERIES_COLOURS`, `SERIES_COLOURS_LIGHT`): `app_view` writes the hex values
-into each chart series and legend swatch. Views force light mode, so there is
-no dark variant.
-
-Colours, sizes and weights are the website's Default Studio theme and its
-card and chart styles. The info icon and the DFO logo are the website's
-`info.svg` and `logo.svg`, inlined as `data:` masks, which the MCP Apps default CSP admits under
-`img-src`, so they cost no
-request.
+Prefab's CSS is in `@layer`s, so the unlayered `THEME_CSS` wins. Its selectors must stay on Prefab's
+theme tokens, Recharts' `recharts-*` classes and the `dfo-*` classes. Views force light mode, so
+there is no dark variant.
 """
 
 from __future__ import annotations
@@ -67,8 +27,7 @@ from prefab_ui.components import Component
 
 from presentation_mcp.views.assets import prefab_base
 
-# The website's default series palette, in series order, and each colour's
-# lighter half for the legend's checkered swatch.
+# The website's default series palette, and each colour's lighter half for the legend's swatch.
 SERIES_COLOURS = ("#6467de", "#f6935a", "#f46f58", "#bb6fdc", "#662d6e", "#463138")
 SERIES_COLOURS_LIGHT = ("#8285e7", "#f9b170", "#f78f76", "#cf94e8", "#7f4487", "#5e474f")
 
@@ -79,7 +38,6 @@ _INFO_ICON = (
     '<circle cx="4.99924" cy="5" r="3.58713"/></g></svg>'
 )
 
-# Drawn by the theme's "Built with" mark and by `chart_image`'s footer.
 DFO_LOGO = (
     '<svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 58 22">'
     '<path fill="currentColor" d="M.394 21.395V.413h8.841c6.572 0 11.375 4.125 11.375 10.49 '
@@ -98,9 +56,8 @@ def _svg_url(svg: str) -> str:
     return f'url("data:image/svg+xml;base64,{base64.b64encode(svg.encode()).decode()}")'
 
 
-# The Unicode ranges of the fonts' Latin and Latin Extended files, as
-# Fontsource splits them, so a page downloads the Extended file only for a
-# character in its range.
+# The Unicode ranges of the fonts' files as Fontsource splits them, so that a page downloads the
+# Extended file only when it needs it.
 _LATIN = (
     "U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,"
     "U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD"
@@ -111,9 +68,7 @@ _LATIN_EXT = (
     "U+2C60-2C7F,U+A720-A7FF"
 )
 
-# `(family, weight, file stem)` for each font face, its file under `fonts/` the
-# stem with `-latin` or `-latin-ext` in its place. Outfit is one variable font
-# covering every weight the theme sets.
+# `(family, weight, file stem)`. Outfit is one variable font with every weight the theme sets.
 _FACES = (
     ("Outfit", "100 900", "outfit-{subset}-wght-normal"),
     ("DM Mono", "400", "dm-mono-{subset}-400-normal"),
@@ -122,8 +77,7 @@ _FACES = (
 
 
 def _font_faces() -> str:
-    """An `@font-face` rule per face and subset, each naming its woff2 file
-    relative to the stylesheet, which sits beside `fonts/`."""
+    """The file URLs are relative to the stylesheet, which is served beside `fonts/`."""
     rules = []
     for family, weight, stem in _FACES:
         for subset, ranges in (("latin-ext", _LATIN_EXT), ("latin", _LATIN)):
@@ -363,7 +317,6 @@ THEME_HASH = hashlib.sha256(THEME_CSS.encode()).hexdigest()[:12]
 
 
 def theme_url(base_url: str) -> str:
-    """The URL the theme stylesheet is served from under `base_url`."""
     return f"{base_url.rstrip('/')}/theme-{THEME_HASH}.css"
 
 
@@ -376,20 +329,15 @@ def _origin(url: str) -> str:
 
 
 def renderer_csp(base_url: str) -> dict[str, list[str]]:
-    """The renderer resource's CSP, keyed as `prefab_ui.renderer.get_renderer_csp`
-    keys it: the origin of `base_url`, which serves the page's renderer files, the
-    theme stylesheet, and its fonts. `fastmcp.apps.ResourceCSP` accepts the dict
-    as keyword arguments.
+    """The renderer resource's CSP, which admits only the origin of `base_url`.
+    `fastmcp.apps.ResourceCSP` takes it as keyword arguments. Prefab loads Pyodide from jsDelivr only
+    for a tool input with a `code` argument, which no DFO tool has.
     """
     return {"resource_domains": [_origin(base_url)]}
 
 
 def themed_app(view: Component, *, base_url: str, state: dict[str, Any] | None = None) -> PrefabApp:
-    """A light-mode `PrefabApp` of `view` naming the theme stylesheet under
-    `base_url` by URL.
-
-    Every view is built here, so none can reach a renderer without its styling.
-    """
+    """Every view is built here, so that none reaches a renderer without its styling."""
     return PrefabApp(
         view=view,
         state=state,
@@ -398,15 +346,10 @@ def themed_app(view: Component, *, base_url: str, state: dict[str, Any] | None =
     )
 
 
-# The placeholder in `view_hydration.js` that `_hydration_script` replaces with
-# the script's config object.
 _CONFIG_PLACEHOLDER = "__DFO_CONFIG__"
 
-# The call the view's page reads a stored component with: the tool, the argument
-# that takes the component id, and the arguments sent beside it and its revision. On
-# this server it is `describe_component`, asking for no Markdown table; on `/mcp` it is
-# `describe`, which takes the id as `ref` and lists `describe_component` under no
-# name.
+# The call the view's page reads a stored component with. `/mcp` lists no `describe_component`, so
+# there it is `describe`, which takes the id as `ref`.
 OWN_REREAD: dict[str, Any] = {
     "tool": "describe_component",
     "id": "component_id",
@@ -414,19 +357,15 @@ OWN_REREAD: dict[str, Any] = {
 }
 PUBLIC_REREAD: dict[str, Any] = {"tool": "describe", "id": "ref", "extra": {}}
 
-# How long the view waits for its own re-read before it draws the notice. The public server's
-# `CallLimit` (`harness.public_mcp.server.admission`) stops every call from an outside client
-# at `EXTERNAL_CALL_LIMIT_S`, 45 s (`common.service.call_limit`), so a reply comes before this
-# or not at all.
+# Above `EXTERNAL_CALL_LIMIT_S`, at which the public server stops a call, so a reply comes before
+# this or not at all.
 _REREAD_DEADLINE_MS = 60_000
 
-# What the view draws when the host's result has no view and no re-read can
-# supply one. Every client also gets the result's text, which the model reads.
+# Drawn when the result has no view and no re-read can supply one.
 _HYDRATION_NOTICE = "This view could not load here."
 
 
 def _hydration_source() -> str:
-    """`view_hydration.js`, checked to hold one config placeholder and no `</script`."""
     source = (
         files("presentation_mcp").joinpath("views", "view_hydration.js").read_text(encoding="utf-8")
     )
@@ -439,9 +378,6 @@ _HYDRATION_SOURCE = _hydration_source()
 
 
 def _hydration_config(base_url: str, *, public: bool = False) -> dict[str, Any]:
-    """The config `view_hydration.js` reads, its re-read the public surface's
-    (`PUBLIC_REREAD`) when `public` is set, else this server's own (`OWN_REREAD`). Its
-    notice shell names the stylesheet under `base_url`."""
     # `app_view` imports this module for `themed_app`.
     from presentation_mcp.views.app_view import (  # noqa: PLC0415 -- breaks an import cycle
         notice_view,
@@ -458,22 +394,15 @@ def _hydration_config(base_url: str, *, public: bool = False) -> dict[str, Any]:
 
 
 def _hydration_script(config: dict[str, Any]) -> str:
-    """`view_hydration.js` as an inline `<script>` element, `config` filled in.
-
-    The config is JSON with `<` escaped, so no value in it can close the element.
-    """
+    """The config is JSON with `<` escaped, so that no value in it can close the element."""
     filled = json.dumps(config).replace("<", "\\u003c")
     return f"<script>\n{_HYDRATION_SOURCE.replace(_CONFIG_PLACEHOLDER, filled)}</script>\n"
 
 
 def _with_hydration_script(page: str, script: str) -> str:
-    """`page` with `script` ahead of its first script, or before `</head>`
-    when that comes first, so the hydration listener is registered before any
-    of Prefab's code runs.
-
-    Prefab's bundled page, which the browser tests can load, inlines its renderer
-    in a module script that itself contains `</head>`, so the first `</head>` can
-    fall inside that script.
+    """The script goes before the page's first script, so that the hydration listener is registered
+    before any of Prefab's code runs. Prefab's bundled page has `</head>` inside a module script,
+    so the first `</head>` can come too late.
     """
     anchors = [index for index in (page.find("<script"), page.find("</head>")) if index >= 0]
     if not anchors:
@@ -484,7 +413,6 @@ def _with_hydration_script(page: str, script: str) -> str:
     return page[:at] + script + page[at:]
 
 
-# Prefab's own external page (`prefab_ui.renderer`), its files under `{base}`.
 _RENDERER_PAGE = """\
 <!doctype html>
 <html lang="en">
@@ -503,26 +431,21 @@ _RENDERER_PAGE = """\
 
 
 def renderer_page(base_url: str) -> str:
-    """Prefab's renderer page loading `renderer.js` and `renderer.css` from the
-    vendored files under `base_url` (`assets.prefab_base`), with no DFO script."""
     return _RENDERER_PAGE.format(base=prefab_base(base_url))
 
 
 @functools.cache
 def renderer_html(base_url: str, *, public: bool = False) -> str:
-    """The renderer page, `renderer_page(base_url)`, with the hydration script
-    ahead of Prefab's module script. The script's notice names the theme
-    stylesheet under `base_url`, and its re-read calls `/mcp`'s `describe` when
-    `public` is set, else this server's own `describe_component`."""
+    """The renderer page with the hydration script. `public` is for the page `/mcp` serves, whose
+    re-read calls `/mcp`'s `describe`.
+    """
     script = _hydration_script(_hydration_config(base_url, public=public))
     return _with_hydration_script(renderer_page(base_url), script)
 
 
 def renderer_uri(base_url: str) -> str:
-    """The renderer resource's URI, named by a hash of Prefab's version,
-    `renderer_csp(base_url)`, and both pages `renderer_html(base_url)` returns,
-    this server's own and the public one, so a host that caches UI resources by URI
-    fetches a changed page or CSP.
+    """The renderer resource's URI, with a hash of Prefab's version, the CSP and both pages, so that
+    a host that caches by URI fetches a changed one.
     """
     csp = json.dumps(renderer_csp(base_url), sort_keys=True)
     pages = f"{renderer_html(base_url)}\n{renderer_html(base_url, public=True)}"

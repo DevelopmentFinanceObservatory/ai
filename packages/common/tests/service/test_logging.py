@@ -10,8 +10,7 @@ from common.service.logging import JSON_FIELDS, _CloudRunFormatter, configure_lo
 
 @pytest.fixture(autouse=True)
 def _reset_configured_flag():
-    """`configure_logging` is idempotent via a module-level flag; reset it
-    between tests so each test observes its own call."""
+    """`configure_logging` is idempotent through a module-level flag."""
     common_logging.configured = False
     yield
     common_logging.configured = False
@@ -129,8 +128,6 @@ def _cyclic_list() -> list[object]:
 
 @pytest.mark.parametrize("cycle", [_cyclic_dict, _cyclic_list], ids=["dict", "list"])
 def test_cloud_run_formatter_logs_a_record_whose_fields_hold_a_cycle(cycle):
-    """Fields that refer to themselves are left out. The record still logs its
-    own keys."""
     logger = logging.getLogger("test.cloud_run_formatter")
     record = logger.makeRecord(
         logger.name,

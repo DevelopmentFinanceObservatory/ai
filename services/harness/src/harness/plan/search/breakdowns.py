@@ -1,5 +1,4 @@
-"""How a retrieval broken down by a classification reads its source: the code system it keeps,
-the level its codes roll up to, and the column they sit in."""
+"""How a retrieval broken down by a classification reads its source."""
 
 from __future__ import annotations
 
@@ -14,21 +13,17 @@ from harness.plan.search.families import (
 from harness.plan.terms.records import Breakdown, BreakdownDimension
 from harness.plan.terms.workflow import SelectedSource
 
-# The code system behind each breakdown dimension: the `get_data` breakdown's
-# `code_system`, the axis a source's family varies along for it, and the
-# `stat_var_<code system>` column its rolled-up codes sit in.
+# Also the axis a source's family varies along, and the suffix of its `stat_var_` frame column.
 BREAKDOWN_CODE_SYSTEMS: Mapping[BreakdownDimension, str] = {
     BreakdownDimension.SECTOR: "crsPurpose",
 }
 
 
 def breakdown_column(breakdown: Breakdown) -> str:
-    """The frame column a retrieval broken down by `breakdown` names each row's code in."""
     return f"stat_var_{BREAKDOWN_CODE_SYSTEMS[breakdown.dimension]}"
 
 
 def breakdown_system(column: str) -> str | None:
-    """The code system `column` holds codes of (`breakdown_column`), `None` for any other column."""
     return next(
         (system for system in BREAKDOWN_CODE_SYSTEMS.values() if column == f"stat_var_{system}"),
         None,
@@ -36,10 +31,9 @@ def breakdown_system(column: str) -> str | None:
 
 
 def leaf_code(dimension: BreakdownDimension, source: SelectedSource) -> str | None:
-    """The one code of `dimension`'s code system that `source`'s definition names, where the
-    graph holds no code below it (`SelectedSource.leaf_codes`), else `None`. Such a source is
-    one group, with nothing to break its total down by. `None` too where the definition binds
-    a slot in a form no reader reads."""
+    """The one code `source`'s definition names, where the graph has no code below it to break down
+    by.
+    """
     try:
         codes = bound_codes(source, BREAKDOWN_CODE_SYSTEMS[dimension])
     except UnreadSlotBindingError:
@@ -48,15 +42,11 @@ def leaf_code(dimension: BreakdownDimension, source: SelectedSource) -> str | No
 
 
 def unsplit_code(dimension: BreakdownDimension, source: SelectedSource) -> str | None:
-    """The one code of `dimension`'s code system that `source`'s definition names, where the
-    graph holds codes below it and `source` shows that all its amounts sit under one code: it
-    holds one StatVar (`is_family`), or its slot admits one code (`SelectedSource.slot_codes`).
-    Its total then has no parts. `None` for any other source.
+    """The one code `source`'s definition names, where all its amounts are under that code alone.
 
-    A list of axes without the system's shows nothing. A stored part can predate the listing of
-    axes the definition binds (`OpenAxis.bound`), and reads as one whose StatVars share a code.
-    `None` too where the hierarchy read recorded no path for the code, and where the definition
-    binds a slot in a form no reader reads."""
+    The graph has codes below it, but the source's total has no parts. A list of axes without the
+    system's shows nothing, since a stored part can predate `OpenAxis.bound`.
+    """
     code_system = BREAKDOWN_CODE_SYSTEMS[dimension]
     try:
         codes = bound_codes(source, code_system)
@@ -74,25 +64,13 @@ def unsplit_code(dimension: BreakdownDimension, source: SelectedSource) -> str |
 def breakdown_level(
     breakdown: Breakdown, source: SelectedSource, *, left_out: Collection[str] = ()
 ) -> int | None:
-    """The level a retrieval of `source` broken down by `breakdown` reads.
+    """The level a retrieval of `source` broken down by `breakdown` reads, `None` when none is
+    known.
 
-    With no code of the breakdown's code system named in the source's
-    identity, the level is the plan's own. Named codes set a floor, read from
-    their paths (`SelectedSource.code_paths`). dfo-apis groups no code at a
-    level above its own unless the source names the whole group, so the floor
-    is the deepest level of the codes under no other named code: health (120)
-    and population (130) read level 1, and basic health care (12220) and
-    population policy (13010) read level 3, where population policy stands at
-    its own level 2. Where one code holds all the others, or is alone, the
-    floor is the level below it: health reads level 2, its subsectors. A level
-    the plan states deeper than the floor is kept.
-    So is the level of the deepest of `left_out`, the codes a sum over the retrieval
-    leaves out, which need rows of their own: leaving health (120) out reads level 1,
-    where it stands apart from the rest of social infrastructure.
-    `None` when the source names one code the graph holds nothing below (`leaf_code`),
-    when a named code, or one left out, has no path recorded, or when the source's definition binds a slot
-    in a form no reader reads (`UnreadSlotBindingError`): no level is known to break its
-    total down.
+    dfo-apis groups no code above its level unless the source names the whole group, so named codes
+    set a floor. Where one code has all the others below it, or is alone, the floor is the level
+    below. A code of `left_out` needs rows apart from the rest, so the level is at least its level
+    too.
     """
     try:
         codes = bound_codes(source, BREAKDOWN_CODE_SYSTEMS[breakdown.dimension])
@@ -117,9 +95,10 @@ def breakdown_level(
 def breakdown_read(
     breakdown: Breakdown, source: SelectedSource, *, left_out: Collection[str] = ()
 ) -> tuple[str, int]:
-    """The code system and the level a retrieval of `source` asks `get_data` to break its
-    total down by for `breakdown` and the codes `left_out`: the level `breakdown_level` sets, or the plan's own where
-    that is unknown, a source compile refuses."""
+    """The code system and level to ask `get_data` for.
+
+    An unknown level falls back to the plan's, for a source compile refuses.
+    """
     level = breakdown_level(breakdown, source, left_out=left_out)
     return (
         BREAKDOWN_CODE_SYSTEMS[breakdown.dimension],

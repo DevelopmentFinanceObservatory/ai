@@ -20,8 +20,8 @@ from harness.public_mcp.ops.refusals import stamped
 
 RUN_STEPS = "run_steps"
 MAX_STEPS = 12
-# The arguments that name a frame, in any op. `chart`'s `show` names one too, the
-# ranked result whose members it draws, or lists the values to draw (`_VALUES_OR_FRAME`).
+# `chart`'s `show` names a frame too, the ranked result whose members it draws, or lists the values
+# to draw.
 FRAME_ARGUMENTS = (
     "frame_ref",
     "right_frame_ref",
@@ -29,31 +29,21 @@ FRAME_ARGUMENTS = (
     "whole_frame_ref",
     "show",
 )
-# The frame arguments a list of values may stand in for, which passes as it is.
 _VALUES_OR_FRAME = frozenset({"show"})
 
 _STEP_ID = re.compile(r"^[a-z][a-z0-9_]{0,15}$")
 _STEP_KEYS = frozenset({"id", "op", "args", "frame_ref"})
 GOAL = "goal"
-# The keys a plan takes, in the order a `steps_invalid` refusal's `fix.accepted` lists.
+# In the order a `steps_invalid` refusal's `fix.accepted` lists them.
 _PLAN_KEYS = ("steps", "return", GOAL)
-# What a resolved frame argument is checked as, so a step reference passes its op's
-# schema.
+# Stands in for a step reference, so the argument passes its op's schema.
 _PLACEHOLDER = {"spec_id": "ops_" + "0" * 32, "content_version": "ocv_" + "0" * 32}
-# The longest problem text and refusal message an answer carries. A step line's lead is
-# the first `LEAD_CHARS` of its digest's first line, within which a digest header names
-# what must reach it.
+# The longest problem text and refusal message in an answer.
 PROBLEM_CHARS = 300
-
-
-# ----------------------------------------------------------------------------
-# Validation
 
 
 @dataclass(frozen=True)
 class StepRef:
-    """A frame argument naming an earlier step's output."""
-
     step: str
 
 
@@ -71,26 +61,19 @@ class Plan:
     returns: list[str] = field(default_factory=list)
 
 
-# The codes of a plan's problems. `request_invalid` is an invalid argument.
-# `frame_ref_incomplete` is a frame the plan lacks, passed as less than the whole pair a
-# result returned or asked of a `get_data` step, and is fixed by fetching the frame first.
-# `op_unknown` is an op the server does not run.
+# `frame_ref_incomplete` is a frame the plan lacks, passed as less than the whole pair or asked of a
+# `get_data` step, and is fixed by fetching the frame first.
 REQUEST_INVALID: PublicCode = "request_invalid"
 FRAME_REF_INCOMPLETE: PublicCode = "frame_ref_incomplete"
 OP_UNKNOWN: PublicCode = "op_unknown"
-# The code of the refusal that lists them.
 _STEPS_INVALID: PublicCode = "steps_invalid"
 
-# One problem of a plan. `step` is the step it is in, by its id, or as `steps[i]` when its
-# id is malformed, repeated or a plan key, and `None` for the plan's own keys. `field` is
-# the field within that step, or the plan's own key. `say` is what is wrong and `code` its
-# code. A problem in a step whose op is known also names it (`op`).
+# `step` is the step's id, or `steps[i]` when its id is malformed, repeated or a plan key, and
+# `None` for the plan's keys. A problem in a step whose op is known also names it (`op`).
 type Problem = dict[str, Any]
 
 
 def _step_where(step_id: object, index: int, by_place: Collection[str]) -> str:
-    """The name a problem gives a step: its id when that is a valid id no plan key
-    takes, else its place in the list."""
     named = isinstance(step_id, str) and _STEP_ID.match(step_id) and step_id not in by_place
     return step_id if named and isinstance(step_id, str) else f"steps[{index}]"
 
@@ -98,20 +81,16 @@ def _step_where(step_id: object, index: int, by_place: Collection[str]) -> str:
 def _problem(
     at: str, say: str, *, step: str | None = None, code: PublicCode = REQUEST_INVALID
 ) -> Problem:
-    """One problem, `{step, field, say, code}`, its field `at`."""
     return {"step": step, "field": at, "say": say, "code": code}
 
 
 def _where(found: Mapping[str, Any]) -> str:
-    """Where a problem is, as one path of its step and its field."""
     step = found.get("step")
     return f"{step}.{found['field']}" if step else str(found["field"])
 
 
 @dataclass(frozen=True, slots=True)
 class _Fault:
-    """What is wrong with one frame argument, and its code."""
-
     say: str
     code: PublicCode = REQUEST_INVALID
 
@@ -119,9 +98,7 @@ class _Fault:
 def validate_plan(
     arguments: Mapping[str, Any], *, catalogue: Catalogue, ops: Collection[str]
 ) -> tuple[Plan, list[Problem]]:
-    """`arguments` as a `Plan`, and every problem found in them (`Problem`), each in a
-    step also naming the `op` of that step when it is one. `ops` are the ops this server
-    runs."""
+    """`arguments` as a `Plan`, and every problem found in them. `ops` are the ops this server runs."""
     problems: list[Problem] = [
         _problem(key, f"run_steps takes {', '.join(sorted(_PLAN_KEYS))}")
         for key in arguments
@@ -192,8 +169,6 @@ def _checked_step(
 ) -> tuple[dict[str, Any], list[Problem]]:
     sent = {key: value for key, value in sent.items() if key != GOAL}
     step_id, op, args = sent.get("id"), sent.get("op"), sent.get("args")
-    # A step's problems name it by its id, or by its place when the id cannot name it
-    # alone.
     where = _step_where(step_id, index, by_place)
     if isinstance(args, dict):
         args = {key: value for key, value in args.items() if key != GOAL}
@@ -226,8 +201,7 @@ def _checked_step(
             _problem("op", f"{op!r} is not an op this server runs", step=where, code=OP_UNKNOWN)
         )
         return step, problems
-    # Every problem of a step whose op this server runs names the op, so a reader of
-    # the refusal's envelope knows which op's schema each failed.
+    # So a reader of the refusal's envelope knows which op's schema each problem is about.
     for found in problems:
         found["op"] = op
     if args is None and "frame_ref" in sent:
@@ -242,7 +216,6 @@ def _checked_step(
     checked = dict(args)
     for key in FRAME_ARGUMENTS:
         if key not in args or (
-            # A list of values, or none, as the `chart` tool takes them.
             key in _VALUES_OR_FRAME and (args[key] is None or isinstance(args[key], list))
         ):
             continue
@@ -265,7 +238,6 @@ def _checked_step(
 def _frame_argument(
     value: Any, *, earlier: set[str], later: set[str]
 ) -> tuple[FrameArgument | None, _Fault | None]:
-    """A frame argument as a pair or a `StepRef`, or what is wrong with it."""
     if isinstance(value, str):
         return _named_frame(value, earlier=earlier, later=later)
     if not isinstance(value, dict):
@@ -295,8 +267,6 @@ def _frame_argument(
 def _named_frame(
     value: str, *, earlier: set[str], later: set[str]
 ) -> tuple[StepRef | None, _Fault | None]:
-    """A frame argument given as a string: an earlier step's id, or what is wrong with
-    it."""
     if value in earlier:
         return StepRef(value), None
     if value in later:
@@ -331,10 +301,10 @@ def _returns(value: Any, steps: Sequence[Mapping[str, Any]]) -> tuple[list[str],
 
 
 def schema_problems(schema: Mapping[str, Any], args: Any, *, prefix: str) -> list[Problem]:
-    """Every Draft 2020-12 error of `args` against `schema`, each a `request_invalid`
-    `Problem` in no step, its field under `prefix`. A missing required argument's field
-    names it, and so does each argument the schema does not take. A value matching none of a discriminated union's forms is reported against
-    the form its discriminator names, or as an unknown discriminator value."""
+    """Every Draft 2020-12 error of `args` against `schema`, its field under `prefix`. A value
+    matching no form of a discriminated union is reported against the form its discriminator
+    names.
+    """
     problems = []
     errors = Draft202012Validator(schema).iter_errors(args)
     for error in sorted(errors, key=lambda e: [str(part) for part in e.path]):
@@ -364,8 +334,6 @@ def schema_problems(schema: Mapping[str, Any], args: Any, *, prefix: str) -> lis
 
 
 def _unexpected(instance: Mapping[str, Any], schema: Mapping[str, Any]) -> list[str]:
-    """The keys of `instance` that `schema`, an object refusing additional properties,
-    neither lists nor matches by pattern."""
     listed = schema.get("properties", {})
     patterns = list(schema.get("patternProperties", {}))
     return [
@@ -397,9 +365,9 @@ def _form_problem(error: SchemaError, path: str) -> tuple[str, str]:
 
 
 def steps_invalid(problems: list[Problem]) -> ToolResult:
-    """The `steps_invalid` refusal of a plan: every problem, one line each. An op's
-    signature is in the listing and its full input schema in `describe("op:<name>")`,
-    so the refusal repeats neither."""
+    """The refusal repeats no op's signature or schema, which the listing and
+    `describe("op:<name>")` give.
+    """
     lines = "\n".join(f"{_where(p)}: {p['say']}" for p in problems)
     noun = "problem" if len(problems) == 1 else "problems"
     return refusal_result(

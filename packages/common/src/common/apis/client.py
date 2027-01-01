@@ -1,38 +1,12 @@
 """One async client for the apis routes live Studio shares use.
 
-Native dataset, component and search readers share the client. A service with no
-client of its own sends version and derive calls through `request`.
+An `/internal/` call is proved by its principal or by the workload's ID token. No principal
+appears in an exception message, an attribute or a `repr`.
 
-The datasets principal (`DATASETS_FIRST_PARTY_PRINCIPAL`) grants the first-party stated
-scope read. The live refresh principal (`LIVE_REFRESH_PRINCIPAL`) grants exact
-references and the other `/internal/` calls. Both are sent in `PRINCIPAL_HEADER`, where
-set, beside the workload's own ID token, which proves an `/internal/` call by itself. Such
-a call with neither raises `LiveApisNotConfigured` before any request is made. Neither value appears
-in an exception message, an attribute or a `repr`.
-
-Every call also carries the headers of the `auth` hook, once per call: the Cloud
-Run ID token from `common.apis.auth.apis_auth_provider`, which Cloud Run IAM in
-front of dfo-apis checks. A hook that raises `ApisAuthError` fails the call
-with `LiveApisTransportError` before any request is made, as an unreachable
-dfo-apis does.
-
-A refusal is a `/v2` problem document. `LiveApisError` carries its members.
-
-A 404 from a `/v2` route whose group dfo-apis does not mount raises
-`ApisRouteGroupAbsent`, code `route_group_absent`, naming the setting that mounts it
-(`common.apis.errors.absent_route_group`), which no retry mends.
-
-A call that ends in a transport failure (`httpx2.TransportError`) raises
-`LiveApisTransportError`, which is retried. One whose body does not decode or whose
-redirects loop raises `LiveApisUnreadableAnswerError`, code `response_invalid`, which is not.
-Both carry no status.
-
-Every call returns the same answer on a repeat, as a refresh behind single-flight does, so transport
-failures and `retryable` 5xx, 408 and 429 answers are retried up to `max_attempts`,
-each after a jittered backoff. A `/v2` problem that names a wait is repeated no sooner, and
-not at all when the wait is longer than the backoff or than the time left in the call
-(`common.http.retry_pause_s`, `common.service.call_limit.current_call_deadline`): it is
-raised with the wait in `LiveApisError.retry_after_s`.
+Every call returns the same answer on a repeat, so transport failures and `retryable` 5xx, 408 and
+429 answers are retried. A `/v2` problem that names a wait is repeated no sooner, and not at all
+when the wait is longer than the backoff or the time left in the call: it is raised with the wait in
+`LiveApisError.retry_after_s`.
 """
 
 from __future__ import annotations
@@ -88,7 +62,6 @@ from common.service.caller import is_v2_path, vouched_caller_headers
 
 logger = logging.getLogger(__name__)
 
-# apis' principal header (`principal_header`, default `x-dfo-principal`).
 PRINCIPAL_HEADER = "x-dfo-principal"
 
 _DATASET_PATH = "/v2/datasets/{dataset_id}"
@@ -112,10 +85,7 @@ async def _guard_native_request(request: httpx2.Request) -> None:
 
 
 class LiveApisClient:
-    """Typed calls to the apis routes live Studio shares use.
-
-    Use as an async context manager, or call `aclose`.
-    """
+    """Use as an async context manager, or call `aclose`."""
 
     def __init__(
         self,
@@ -133,27 +103,13 @@ class LiveApisClient:
         backoff_base_s: float = 1.0,
         sleep: Callable[[float], Awaitable[None]] = default_sleep,
     ) -> None:
-        """Build a client for the apis service at `base_url` (`DFO_APIS_URL`).
+        """`first_party` means every call is this service's, made for no visitor, as a job's are and
+        those whose answer is kept for every visitor. Its `/v2` calls then have the service-token
+        proof. Without it dfo-apis counts a call that names no caller against the anonymous
+        allowance.
 
-        Args:
-            base_url: Origin of apis.
-            datasets_principal: `DATASETS_FIRST_PARTY_PRINCIPAL`, for the first-party scope
-                read.
-            live_refresh_principal: `LIVE_REFRESH_PRINCIPAL`, for refreshes.
-            caller_principal: `DFO_CALLER_PRINCIPAL`, which vouches for the caller a call
-                names.
-            first_party: Whether every call is this service's own, made for no visitor, as a
-                job's are and those whose answer is kept for every visitor. Its `/v2` calls
-                then carry the service-token proof, which dfo-apis counts against the
-                first-party allowance. Without it dfo-apis counts a `/v2` call that names no
-                caller against the anonymous allowance.
-            auth: Async credential hook, called once per call. Adds nothing by default.
-            transport: An `httpx2` transport, `httpx2.MockTransport` in tests.
-            connect_timeout_s: Connection deadline of each attempt.
-            read_timeout_s: Read deadline of each attempt.
-            max_attempts: Attempts of one call, retries included.
-            backoff_base_s: The first retry waits up to this long, each later one twice as long.
-            sleep: Backoff sleep, replaced in tests.
+        `caller_principal` vouches for the caller a call names. `backoff_base_s` is the longest
+        first wait, which doubles with each retry.
         """
         self._datasets_principal = datasets_principal
         self._live_refresh_principal = live_refresh_principal
@@ -178,17 +134,14 @@ class LiveApisClient:
         await self.aclose()
 
     async def aclose(self) -> None:
-        """Release the connection pool."""
         await self._client.aclose()
 
     @property
     def is_closed(self) -> bool:
-        """Whether `aclose` has released the connection pool, after which a call raises."""
         return self._client.is_closed
 
     @property
     def read_timeout_s(self) -> float:
-        """The read timeout of a call that passes no `timeout` (`request`)."""
         return self._read_timeout_s
 
     async def request(
@@ -205,15 +158,7 @@ class LiveApisClient:
         headers: Mapping[str, str] | None = None,
         redirects: bool = False,
     ) -> httpx2.Response:
-        """One call as `common.apis.versions.ApisSender` sends it, with the headers that name
-        the current caller to dfo-apis (`vouched_caller_headers`), which `_send` adds on a
-        `/v2` path. `deadline` bounds the whole
-        call, its token, attempts and backoff included.
-
-        Raises:
-            LiveApisError: dfo-apis refused the call.
-            LiveApisTransportError: No answer arrived by `deadline`.
-        """
+        """`deadline` bounds the whole call, its token, attempts and backoff included."""
         named = headers
         if not is_v2_path(path):
             vouched = vouched_caller_headers(self._caller_principal, path=path)
@@ -235,16 +180,11 @@ class LiveApisClient:
         except TimeoutError as exc:
             raise LiveApisTransportError(detail=f"{method} {route} outlasted its call") from exc
 
-    # Refresh and render routes, called with the live-refresh principal.
-
     async def check_refresh_grant(self) -> None:
-        """Check the refresh grant before admitting work. The saved-recipe route checks the
-        grant, then answers `version_unknown` for ids it can tell are none without a database
-        or graph read, so a slow or unreachable graph does not keep the process from starting.
+        """Check the refresh grant before admitting work.
 
-        Raises:
-            LiveApisError: dfo-apis refused the principal, or gave no answer.
-            RuntimeError: The route found a recipe under ids that name none.
+        The saved-recipe route refuses ids that name none without a database or graph read, so a
+        slow graph does not keep the process from starting.
         """
         path = RECIPE_ROUTE.format(dataset_id="none", version_id="none")
         try:
@@ -256,14 +196,8 @@ class LiveApisClient:
         raise RuntimeError("The saved-recipe reader answered for ids that name no recipe")
 
     async def check_mounted_routes(self) -> None:
-        """Check that dfo-apis serves its graph and component routes, two groups it can leave
-        out. Each read misses or misstates a parameter, so a served route refuses it
-        `request_invalid` before it reads the graph or the database, and one left out answers
-        `not_found`.
-
-        Raises:
-            LiveApisError: A route is not served, refused the principal, or gave no answer.
-            RuntimeError: A route answered a read it should refuse.
+        """Each read has a wrong parameter, so a served route refuses it `request_invalid` before it
+        reads the graph or the database, and one left out answers `not_found`.
         """
         reads: tuple[tuple[str, dict[str, Any]], ...] = (
             (_GRAPH_CODES_PATH, {}),
@@ -280,26 +214,13 @@ class LiveApisClient:
                 raise RuntimeError(f"GET {path} answered a read it should refuse")
 
     async def read_saved_frame(self, frame: FrameRef) -> FrameRef:
-        """Resolve a saved frame through the refresh-granted exact-reference route."""
         return await read_saved_frame(self, frame)
-
-    # No credential.
 
     async def read_dataset(
         self, *, dataset_id: str, follow_redirects: bool = True
     ) -> dict[str, Any]:
-        """The dataset `dataset_id`, read from its `/v2` route (`GET /v2/datasets/{id}`,
-        route 6), with its `definition`: a base definition or a derived one, each stating
-        `"identity_version": 2`. A dataset registered under a version 1 identity that no id
-        map moves has none. An identity version 1 id the id map holds answers 308
-        to its version 2 dataset, which the call follows. A bare `ops_` id must redirect
-        to a canonical `spec_` id. The route reads the stored dataset alone, so the call
-        starts no work on apis.
-
-        Raises:
-            LiveApisError: apis refused the call, `dataset_unknown`, `not_found` or
-                `dataset_not_carried_over` for an id it holds no dataset under included,
-                or answered a body outside the contract (`response_invalid`).
+        """Route 6. A dataset under a version 1 identity that no id map moves has no `definition`.
+        An id the map has answers 308 to its version 2 dataset, which the call follows.
         """
         path = _DATASET_PATH.format(dataset_id=segment(dataset_id))
         response = await self._send("GET", path, redirects=follow_redirects)
@@ -320,8 +241,7 @@ class LiveApisClient:
         return dataset
 
     async def read_dataset_definition(self, *, dataset_id: str) -> dict[str, Any]:
-        """The stored definition of the dataset `dataset_id`. Raises as `read_dataset` does,
-        and `response_invalid` for a dataset with no public definition."""
+        """Raises `response_invalid` for a dataset with no public definition."""
         definition = (await self.read_dataset(dataset_id=dataset_id)).get("definition")
         if definition is None:
             raise LiveApisError(
@@ -335,17 +255,8 @@ class LiveApisClient:
     async def read_dataset_version(
         self, *, dataset_id: str, content_version: str
     ) -> dict[str, Any]:
-        """The facts of the `/v2` dataset version `content_version` of `dataset_id`
-        (`GET /v2/datasets/{id}/versions/{cv}`, route 10), which name the version by its
-        `id` and its dataset by the `id` of its `dataset` reference (`dataset_ref_id`). A
-        redirect raises with its status: a `cv_` the id map has as a pinned version's
-        answers 308. The route reads the stored version alone, so the call starts no work
-        on apis.
-
-        Raises:
-            LiveApisError: apis refused the call, `version_unknown` for a pair it holds
-                no version under included, answered a redirect, or answered a body outside
-                the contract (`response_invalid`).
+        """Route 10. A redirect raises with its status: a pinned version's `cv_` in the id map
+        answers 308.
         """
         path = _DATASET_VERSION_PATH.format(
             dataset_id=segment(dataset_id), content_version=segment(content_version)
@@ -357,20 +268,7 @@ class LiveApisClient:
         return facts
 
     async def import_dataset(self, *, definition: Mapping[str, Any]) -> dict[str, Any]:
-        """The identity version 2 dataset dfo-apis imports the identity version 1
-        `definition` to, posted to the first-party `/internal/datasets/imports` as
-        `{"import": definition}`, which answers the dataset with its `id` and its
-        `definition`, stating `"identity_version": 2`:
-        200 for a version 1 id its id map holds, and for one already imported, else 201.
-        The import runs dfo-apis' cutover importer and makes no model call.
-
-        Raises:
-            LiveApisNotConfigured: the call has nothing to prove it first-party.
-            LiveApisError: apis refused the import, a 422 `no_family`, `placement_error`,
-                `pinned_variable` or `merge_unverified` for a definition its importer
-                holds included, or answered a body outside the contract
-                (`response_invalid`).
-        """
+        """Import the version 1 `definition` to an identity version 2 dataset, with no model call."""
         response = await self._send(
             "POST",
             _IMPORTS_PATH,
@@ -390,63 +288,19 @@ class LiveApisClient:
         return dataset
 
     async def read_currency_options(self, *, dataset_id: str) -> list[dict[str, Any]]:
-        """Each currency dfo-apis' unit conversion converts the dataset `dataset_id` to,
-        read from `/v2` route 7 (`GET /v2/datasets/{id}/options?axis=currency`), every
-        page of it: each item is `{kind, id, label}`, of kind `currency`, the ISO 4217
-        code and its plural noun, with `roles` naming the roles whose one bound entity
-        has it as national currency, `current` and `constant`, its conversion at each price basis
-        (`coverage`, at constant prices `base_years`, a list of `{from, to}` spans, and
-        `base_year`), where it converts, and `edits`, each `{label, change, prices, edit}`,
-        `edit` the route 5 body stating that price basis. Empty for a dataset whose figures are
-        withdrawn.
-        An identity version 1 id the id map holds answers 308 to its version 2 dataset,
-        which the call follows.
-
-        Raises:
-            LiveApisError: apis refused the call, `not_found` for a derived dataset
-                included, could not check whether the figures were withdrawn
-                (`withdrawal_check_failed`), or answered a body outside the contract
-                (`response_invalid`): a page with no `items` list or an item that is no
-                object.
+        """Route 7. Empty for a dataset whose figures are withdrawn. Raises `LiveApisError` with
+        `withdrawal_check_failed` when that could not be checked.
         """
         return await self._read_options(dataset_id, {"axis": "currency"})
 
     async def read_base_year_options(
         self, *, dataset_id: str, currency: str
     ) -> list[dict[str, Any]]:
-        """Each base year a constant-price request for the dataset `dataset_id` in
-        `currency` converts at, read from `/v2` route 7
-        (`GET /v2/datasets/{id}/options?axis=base_year&currency=`), every page of it: each
-        item is `{kind, id, label}`, of kind `base_year`, its id and label the year,
-        with `edits`, holding the route 5 edit stating constant prices in `currency` at
-        that base year, empty where route 5 refuses it, and `active`, true on the base year of the unit in force. An identity
-        version 1 id the id map has answers 308 to its version 2 dataset, which the call
-        follows.
-
-        Raises:
-            LiveApisError: apis refused the call, `request_invalid` for a currency the
-                dataset does not convert to included, could not check whether the figures
-                were withdrawn (`withdrawal_check_failed`), or answered a body outside the
-                contract (`response_invalid`).
-        """
+        """Route 7. `edits` is empty where route 5 refuses the year."""
         return await self._read_options(dataset_id, {"axis": "base_year", "currency": currency})
 
     async def read_place_options(self, *, dataset_id: str, role: str, limit: int) -> PlaceListing:
-        """The places the dataset `dataset_id` can bind on `role` (`provider`, `recipient`
-        or `place`), read from `/v2` route 7 (`GET /v2/datasets/{id}/options?axis=`) page
-        by page until `limit` are read, whether more were listed, and whether a page read
-        was `partial`, which another read may list in full. Each item is
-        `{kind, id, label}`, of kind `entity`, the node and its label, with `coverage` (`from`, `to`) over the
-        dataset's window and `edits`, whose `set` entry holds the route 5 `edit` that
-        picks it with the dataset as base;
-        route 7 lists only places with data there. A version 1 id the id map holds
-        answers 308 to its version 2 dataset, which the call follows.
-
-        Raises:
-            LiveApisError: apis refused the call, `request_invalid` for a role the
-                dataset does not take and `not_found` for a derived dataset included,
-                or answered a body outside the contract (`response_invalid`).
-        """
+        """The places with data on `role` (route 7). `partial` says another read may list more."""
         items: list[dict[str, Any]] = []
         partial = False
         async with aclosing(self._option_pages(dataset_id, {"axis": role})) as pages:
@@ -462,7 +316,6 @@ class LiveApisClient:
     async def _read_options(
         self, dataset_id: str, query: Mapping[str, str]
     ) -> list[dict[str, Any]]:
-        """Every item of route 7 for `dataset_id` asked with `query`, page by page."""
         return [
             item
             async for page, _ in self._option_pages(dataset_id, query)
@@ -472,13 +325,12 @@ class LiveApisClient:
     async def _option_pages(
         self, dataset_id: str, query: Mapping[str, str]
     ) -> AsyncGenerator[tuple[dict[str, Any], bool]]:
-        """Each page of route 7 for `dataset_id` asked with `query`, in order, with
-        whether another follows it. A page naming a page token an earlier page named is
-        outside the contract, since reading on would ask for the same pages without end.
-        A currency or base year page that warns `withdrawal_check_failed` lists nothing a
-        later read may list, so it raises as a failure that can pass. A role's page under
-        that warning lists every place, and one that warns `observations_withdrawn` lists
-        what there is."""
+        """Each page of route 7, and whether another follows it.
+
+        A repeated page token is refused, since reading on would never end. A currency or base year
+        page that warns `withdrawal_check_failed` lists nothing a later read may list, so it raises
+        as a failure that can pass. A role's page under that warning lists every place.
+        """
         path = _DATASET_OPTIONS_PATH.format(dataset_id=segment(dataset_id))
         token: str | None = None
         seen: set[str] = set()
@@ -517,17 +369,7 @@ class LiveApisClient:
                 return
 
     async def post_dataset_edit(self, *, edit: DatasetEdit) -> dict[str, Any]:
-        """The dataset `edit` stores, posted to `/v2` route 5 (`POST /v2/datasets`) as
-        `DatasetEdit.body` writes it, which answers the dataset with its `id`: 201 when
-        stored now, 200 when already stored. A route 4 answer's ready edit
-        (`{base, options}` or `{base, set, clear}`) is validated into a `DatasetEdit`
-        before it is posted. An edit of scope options makes no model call on apis.
-
-        Raises:
-            LiveApisError: apis refused the edit, `requested_option_unavailable` or
-                `conflicting_requested_options` for options it cannot apply included,
-                or answered a body outside the contract (`response_invalid`).
-        """
+        """Route 5. An edit of scope options makes no model call on apis."""
         response = await self._send("POST", _DATASETS_PATH, json=edit.body())
         dataset = json_object(response, "dataset")
         if text(dataset.get("id")) is None:
@@ -535,20 +377,8 @@ class LiveApisClient:
         return dataset
 
     async def post_dataset_whole(self, *, base: str, whole: Mapping[str, Any]) -> dict[str, Any]:
-        """The dataset counting the whole of the dataset `base` on one axis, posted to
-        `/v2` route 5 (`POST /v2/datasets`) as `{"base": base, "whole": whole}` and
-        nothing else, which answers the dataset with its `id` and the `whole` it
-        minted (`axis`, `kind`, `option`, and `rebind` where another side moved): 201
-        when stored now, 200 when already stored. `whole` is `{axis}`, or
-        `{axis, option}` as a refusal's alternative edit names it. It makes no model call
-        on apis.
-
-        Raises:
-            LiveApisError: apis refused the whole, a 422 `requested_option_unavailable`
-                or `conflicting_requested_options` with its `cause` and the edits it
-                offers in its place (`alternatives`) included, or answered a body
-                outside the contract (`response_invalid`): one with no `id` or no
-                `whole`.
+        """Route 5. `whole` is `{axis}`, or `{axis, option}` as a refusal's alternative edit names
+        it.
         """
         response = await self._send(
             "POST", _DATASETS_PATH, json={"base": base, "whole": dict(whole)}
@@ -559,15 +389,8 @@ class LiveApisClient:
         return dataset
 
     async def describe_dataset(self, *, dataset_id: str) -> dict[str, Any]:
-        """The one-part answer describing the dataset `dataset_id`, read from `/v2`
-        route 4 with a base body (`POST /v2/search/resolve`, `{"base": dataset_id}`),
-        which makes no model call. A base the engine cannot serve answers 200 with
-        one `unsupported` part.
-
-        Raises:
-            LiveApisError: apis refused the call, `dataset_unknown` for an id it holds no
-                dataset under included, or answered a body outside the contract
-                (`response_invalid`): one holding no `parts` list.
+        """Route 4 with a base body, which makes no model call. A base the engine cannot serve
+        answers 200 with one `unsupported` part.
         """
         response = await self._send("POST", _ANSWER_PATH, json={"base": dataset_id})
         answer = json_object(response, "answer")
@@ -576,15 +399,12 @@ class LiveApisClient:
         return answer
 
     async def read_stated_scopes(self, *, texts: Sequence[str]) -> tuple[StatedScopeReading, ...]:
-        """Read the scope each text states using Search's publish-granted internal route."""
         response = await self._send(
             "POST",
             _STATED_SCOPE_INTERNAL_PATH,
             json={"texts": list(texts)},
         )
         return parse_stated_scopes(response, count=len(texts))
-
-    # Wire.
 
     async def _send(
         self,
@@ -598,15 +418,7 @@ class LiveApisClient:
         attempts: int | None = None,
         redirects: bool = False,
     ) -> httpx2.Response:
-        """Issue one call, retrying a transport failure, a `retryable` 5xx, or a
-        `retryable` 408 or 429 (`TRANSIENT_STATUSES`), each after a jittered backoff
-        and no sooner than the wait the answer names (`_pause_s`), up to `attempts`, else
-        `max_attempts`. `read_timeout_s` bounds each attempt's read in place of the client's.
-        A `/v2` call names the caller it serves (`vouched_caller_headers`), whose allowance
-        dfo-apis counts it against.
-
-        Returns the 2xx response, or with `redirects` a redirect, unfollowed.
-        """
+        """Returns the 2xx response, or with `redirects` a redirect, unfollowed."""
         attempts = self._max_attempts if attempts is None else attempts
         v2 = is_v2_path(path)
         if v2:
@@ -640,8 +452,7 @@ class LiveApisClient:
             await self._sleep(pause_s)
 
     def _pause_s(self, error: LiveApisError, *, attempt: int) -> float | None:
-        """The wait before the repeat after `attempt` failed with `error`, or `None` when
-        the wait `error` names outlasts the backoff or the call's deadline."""
+        """`None` when the wait `error` names outlasts the backoff or the call's deadline."""
         stated_s = error.retry_after_s
         pause_s = retry_pause_s(attempt=attempt, base_s=self._backoff_base_s, stated_s=stated_s)
         deadline = current_call_deadline()
@@ -650,17 +461,9 @@ class LiveApisClient:
         return pause_s if pause_s < deadline.remaining() else None
 
     async def _with_auth(self, headers: Mapping[str, str] | None, *, path: str) -> dict[str, str]:
-        """`headers` plus the auth hook's.
-
-        The auth hook's headers win over a header of the same name in `headers`. On a `/v2`
-        or `/internal/` path the hook's `Authorization` moves to `TOKEN_HEADER`, since
-        `Authorization` there is the visitor's. An `/internal/` call carries its proof
-        (`first_party_headers`). A `/v2` call carries the service-token proof only from a
-        `first_party` client.
-
-        Raises:
-            LiveApisTransportError: the hook could not mint a token.
-            LiveApisNotConfigured: an `/internal/` call has nothing to prove it.
+        """The hook's headers win. On a `/v2` or `/internal/` path its `Authorization` moves to
+        `TOKEN_HEADER`, since `Authorization` there is the visitor's. Only a `first_party` client
+        sends the service-token proof on `/v2`.
         """
         v2, internal = is_v2_path(path), path.startswith("/internal/")
         try:
@@ -721,7 +524,6 @@ class LiveApisClient:
 
 
 def parse_stated_scopes(response: httpx2.Response, *, count: int) -> tuple[StatedScopeReading, ...]:
-    """Read the ordered scope answers, one for each submitted text."""
     readings = json_object(response, "stated scope answer").get("readings")
     if not isinstance(readings, list) or len(readings) != count:
         raise invalid(response, "stated scope answer")
@@ -732,20 +534,15 @@ def parse_stated_scopes(response: httpx2.Response, *, count: int) -> tuple[State
 
 
 def live_refresh_headers(auth: Mapping[str, str], *, principal: str | None) -> dict[str, str]:
-    """`first_party_headers` for the routes that take `LIVE_REFRESH_PRINCIPAL`: apis'
-    refresh, render and `/internal/` routes but the stated scope read."""
+    """For apis' refresh, render and `/internal/` routes but the stated scope read."""
     return first_party_headers(auth, principal=principal, setting="LIVE_REFRESH_PRINCIPAL")
 
 
 def first_party_headers(
     auth: Mapping[str, str], *, principal: str | None, setting: str
 ) -> dict[str, str]:
-    """The headers that prove a call this service's own: the ID token among `auth`, the
-    auth hook's headers, as the service token, and `principal`, the shared secret `setting`
-    holds, where it is set. dfo-apis takes either until it takes the token alone.
-
-    Raises:
-        LiveApisNotConfigured: there is neither, so dfo-apis would refuse the call.
+    """dfo-apis takes the token or the shared secret until it takes the token alone. Raises
+    `LiveApisNotConfigured` when there is neither.
     """
     token = service_token_headers(auth)
     held = {PRINCIPAL_HEADER: principal} if principal and principal.strip() else {}

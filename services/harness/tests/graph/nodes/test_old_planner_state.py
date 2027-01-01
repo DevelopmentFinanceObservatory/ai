@@ -1,19 +1,7 @@
 """Turns stored by the planner that proposed through `propose_plan`, as Studio loads them.
 
-Each fixture under `fixtures/old_planner_state` is a planner node's state and
-transcript as that planner left them, captured from its last build: a turn paused
-on its ask (`paused_on_ask.json`) and a turn that drafted a plan with no program
-stored beside it, awaiting approval (`plan_without_program.json`). Both hold version
-1 spec blocks, so the load that meets them converts the conversation
-(`harness.turn.conversation.store.convert.converted`), dfo-apis answering each import
-as its recorded answer does, and closes the open turn `abandoned`: its pause is
-dropped, so neither the ask nor the plan card can be answered, and the turn's
-readings are kept on the `/v2` datasets their blocks import to. No network.
-
-`fixtures/turn/unit_pauses.json` holds the `turn_state` rows of two pauses that offer units, as the
-version 1 release stores them, each currency's base years as `base_year_min` and
-`base_year_max`: a unit question (`unit_question`) and a plan card with a unit row
-(`plan_card_with_a_unit_row`).
+They have version 1 spec blocks, so the load converts the conversation and closes the open turn
+`abandoned`, keeping its readings.
 """
 
 from __future__ import annotations
@@ -46,9 +34,6 @@ MALAWI_SPEC = "spec_5620a71d7e0ecac900dda6ef6fb85124"
 
 
 def _stored(fixture: str, pause: PendingInterrupt) -> StoredValues:
-    """The conversation the fixture's turn is open in, as its rows hold it: the turn's
-    user message, readings and `pause` in `turn_state`, and its cursor's state and
-    spec blocks (`turn_specs` rows) as the open turn."""
     stored = json.loads((FIXTURES / fixture).read_text())
     state: dict[str, Any] = stored["state"]
     conversation = ConversationState(conversation_id="conversation")
@@ -56,7 +41,7 @@ def _stored(fixture: str, pause: PendingInterrupt) -> StoredValues:
     conversation.turn.readings = list(state[ORCHESTRATOR_SEARCHES_KEY])
     conversation.pending = {pause.adk_id: pause}
     places = stored_in()
-    # A conversation stored before Studio read `/v2` holds no conversion stamp.
+    # A conversation stored before Studio read `/v2` has no conversion stamp.
     turn_state = {
         key: value
         for key, value in serialize_durable(conversation).items()
@@ -72,7 +57,6 @@ def _stored(fixture: str, pause: PendingInterrupt) -> StoredValues:
 
 
 def _loaded(values: StoredValues) -> ConversationState:
-    """`values` as the conversation state a load reads from them."""
     conversation = ConversationState(conversation_id="conversation")
     apply_delta(
         conversation,
@@ -103,10 +87,6 @@ def _loaded(values: StoredValues) -> ConversationState:
 async def test_a_turn_the_old_planner_left_open_closes_abandoned_at_load(
     fixture: str, pause: PendingInterrupt
 ) -> None:
-    """The load converts the conversation and closes the open turn `abandoned`, its
-    pause dropped, so the old planner's ask cannot be answered nor its plan card
-    approved, changed or picked on; the turn's record keeps its reading on the `/v2`
-    dataset dfo-apis' recorded import names."""
     values = _stored(fixture, pause)
     assert _loaded(values).pending
 
@@ -128,9 +108,7 @@ async def test_a_turn_the_old_planner_left_open_closes_abandoned_at_load(
 async def test_a_pause_that_offers_units_by_first_and_last_base_year_loads_and_closes(
     pause: str,
 ) -> None:
-    """The conversation converts, its open turn closed `abandoned`, and each offer of
-    the pause loads with its base years as one span and is stored again in that form
-    alone."""
+    """The base years load as one span and are stored again in that form alone."""
     turn_state = json.loads((FIXTURES.parent / "turn" / "unit_pauses.json").read_text())[pause]
     assert '"base_year_min": 1970, "base_year_max": 2024' in json.dumps(turn_state["pending"])
     held = _stored("paused_on_ask.json", PendingInterrupt(adk_id="ask", kind="elicitation"))

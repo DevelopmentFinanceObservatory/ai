@@ -40,17 +40,15 @@ from pathlib import Path
 
 from common.apis.auth import mints_tokens
 
-# The secrets the recorded requests carry (`chart_parity.PRINCIPALS`).
+# Must match `chart_parity.PRINCIPALS`.
 _PRINCIPALS = ("LIVE_REFRESH_PRINCIPAL", "DFO_CALLER_PRINCIPAL")
 _TESTS = Path(__file__).resolve().parents[2]
 _WORKSPACE = _TESTS.parents[2]
 _FIXTURE = _TESTS / "fixtures" / "cards" / "chart_parity"
-# The definitions of the datasets the frames are fetched from, by id.
 _DEFINITIONS = _WORKSPACE / "services" / "data-mcp" / "tests" / "fixtures-v2" / "imports.json"
 
 
 def _store_datasets(origin: str) -> None:
-    """Store each dataset `chart_parity` names, under its id."""
     definitions = json.loads(_DEFINITIONS.read_text())["datasets"]
     named = re.findall(
         r"spec_[0-9a-f]{32}", Path(__file__).with_name("chart_parity.py").read_text()
@@ -89,7 +87,7 @@ def main() -> int:
             raise SystemExit(f"dfo-apis does not answer at {origin}")
     _store_datasets(origin)
     if args.fresh:
-        # The recording's own two members, whatever else a named folder holds.
+        # Only the recording's two members go, since a named folder may have other files.
         shutil.rmtree(into / "bodies", ignore_errors=True)
         (into / "replies.json").unlink(missing_ok=True)
     env = {

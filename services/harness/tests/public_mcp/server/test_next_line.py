@@ -1,6 +1,4 @@
-"""`harness.public_mcp.server.next_line`: the public parent renders the `Next:` line of the moves a
-child's
-result carries in `_meta`, as its offer projects them, within the call's deadline."""
+"""The public parent renders the `Next:` line from the moves in a child's `_meta`."""
 
 from __future__ import annotations
 
@@ -31,7 +29,6 @@ FRAME = {
     "spec_id": "spec_9f2e41a7c03b58d2a4c1f6b2e8d35790",
     "content_version": "cv_f4a81c22d9075e3ba61c2ee98f83b405",
 }
-# The `_meta` entry a child writes (`common.moves.rules.moves_meta`).
 MOVES = {
     "frame_ref": FRAME,
     "moves": [{"op": "filter"}, {"op": "write_component"}],
@@ -40,24 +37,19 @@ DIGEST = "Retrieved ODA from 30 donors to Kenya, 2015-2022."
 
 
 async def _as_carried(carried: FrameMoves) -> Sequence[Move]:
-    """Each move offered as the child names it."""
     return carried.offered()
 
 
 async def _renamed(carried: FrameMoves) -> Sequence[Move]:
-    """`filter` offered as itself and `write_component` as `chart`."""
     names = {"filter": "filter", "write_component": "chart"}
     return [Move(move.verb, name=names[move.verb]) for move in carried.offered()]
 
 
 async def _filter_alone(carried: FrameMoves) -> Sequence[Move]:
-    """`filter` offered, and every other move left out."""
     return [move for move in carried.offered() if move.verb == "filter"]
 
 
 def _child(meta: Mapping[str, Any] | None = None, *, error: bool = False) -> FastMCP:
-    """A child whose `frame` tool answers `DIGEST` carrying `meta`, `MOVES` by default,
-    beside an entry of another key."""
     child = FastMCP("child")
     carried = {MOVES_META_KEY: MOVES if meta is None else meta, "org.one.dfo/other": 1}
 
@@ -85,7 +77,7 @@ async def _call(parent: FastMCP, **arguments: Any) -> CallToolResult:
 
 
 def _carried(result: CallToolResult) -> dict[str, Any]:
-    """`result`'s `_meta` less the server information FastMCP adds to every result."""
+    """FastMCP adds the server information to every result."""
     return {
         key: value
         for key, value in (result.meta or {}).items()
@@ -169,8 +161,7 @@ def _asking_jev(monkeypatch: pytest.MonkeyPatch, transport: httpx2.MockTransport
 
 
 class _Deadline(Middleware):
-    """Runs each call under `deadline`, as the combined server's outermost middleware
-    does (`data_mcp.upstream.deadline.use_call_budget`)."""
+    """Stands in for the combined server's outermost middleware."""
 
     def __init__(self, deadline: CallDeadline) -> None:
         self.deadline = deadline

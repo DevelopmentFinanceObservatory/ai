@@ -1,5 +1,3 @@
-"""The words of a refused calculation, by the cause dfo-apis states."""
-
 from __future__ import annotations
 
 import pytest

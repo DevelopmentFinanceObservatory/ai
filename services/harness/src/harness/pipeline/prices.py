@@ -1,33 +1,10 @@
-"""The prices the user chose for a part answering an ask, held on the plan as their decision.
+"""The prices the user chose for a part answering an ask, recorded on the plan as their decision.
 
-A part is a search reading whose prices were open (`harness.cards.units.prices.open_prices`). The
-orchestrator's unit question names its part (`unit_of`), and code offers it a unit
-(`harness.turn.slots.asks.unit_asks`). The planner reads the user's answers off the answered
-interrupt, one per part (`harness.agents.planner.call.prices_chosen`).
-
-`prices_decisions` writes each pick as a `resolved_by=user` decision fixing
-the price basis alone (`DecisionFixes.prices`), cited by every dataset
-requirement the planner pinned to one of the part's series (`Parts.series`),
-so each keeps its own currency and base year. A requirement alignment moves
-is read on the pin it states (`harness.agents.planner.submit.chain.admit` derives every
-decision before it pins the compile). It refuses a plan in which
-one of those leaves its unit out, states other prices or pins a series in
-other prices, naming the unit to state: the base year comes from the
-requirement's own pin, or from the series it is told to move to. With no
-series shown in constant prices the user kept, the planner's entry ends, so
-the orchestrator can search for one. Once recorded, the decision stands as
-every user decision does (`harness.agents.planner.submit.chain._user_decision_refused`).
-
-A unit question's answer names a whole unit, and the series the agent
-fetches for the part in it (`PricesChoice.unit`): the chosen unit, or the
-unit the series is served in when Search refused the chosen one. A
-requirement pinning a series measuring what that series measures states
-that unit whole and pins a series served in it, or is refused, told to
-state the unit and pin that series.
-
-`base_year_refusal` gives the same instruction for a unit in constant prices
-with no base year on such a requirement. A requirement reading no part the
-user priced is left as it was.
+A prices answer fixes the price basis alone, so each requirement keeps its currency and base year. A
+unit question's answer names a whole unit, which a requirement states whole. A plan that leaves the
+unit out, states other prices or pins a series in others is refused, and the refusal names the unit
+to state. With no series in the constant prices the user kept, the planner's entry ends, so the
+orchestrator can search for one.
 """
 
 from __future__ import annotations
@@ -74,48 +51,34 @@ from harness.plan.terms.workflow import SelectedSource
 from harness.plan.texts import ASK_USER_NAME, PLANNER_ASK
 
 _LABELS: dict[PriceBasis, str] = {"current": CURRENT_PRICES, "constant": CONSTANT_PRICES}
-# Each measurement qualifier a series states its prices by.
 BASES: dict[str, PriceBasis] = {"Nominal": "current", "RealValue": "constant"}
 
-# What the decision for a part's prices is recorded under, the part's spec_id after it.
 PRICES_SLOT_PREFIX = "user_prices_"
-# What the decision for the whole unit a unit question's answer holds its
-# parts to is recorded under, the question's lead part after it (`unit_slot`).
 UNIT_SLOT_PREFIX = "user_unit_"
-# The prefixes of every decision recording the prices the user chose, which code alone writes.
 USER_PRICES_SLOT_PREFIXES = (PRICES_SLOT_PREFIX, UNIT_SLOT_PREFIX)
 
-# The fixed choices of the planner's ask a prices refusal sends it to, by
-# the prices each picks. A pick sets the part's prices
-# (`harness.agents.planner.call.prices_chosen`).
 PRICES_OPTIONS: tuple[dict[str, str], ...] = tuple(
     {"id": f"prices:{basis}", "label": f"{label[:1].upper()}{label[1:]}"}
     for basis, label in _LABELS.items()
 )
 PRICES_PICKS: dict[str, PriceBasis] = {f"prices:{basis}": basis for basis in _LABELS}
-# The prices each option of a part's prices decision states, by its label
-# (`Decision.options`), as a switch of the card row picks them.
 PRICES_BY_LABEL: dict[str, PriceBasis] = {label: basis for basis, label in _LABELS.items()}
 
 
 def prices_slot(part: str) -> str:
-    """The `Decision.slot` of the prices the user chose for `part`."""
     return f"{PRICES_SLOT_PREFIX}{part}"
 
 
 def unit_slot(group: str) -> str:
-    """The `Decision.slot` of the whole unit a unit question's answer holds
-    its parts to, the question led by part `group` (`PricesChoice.group`)."""
     return f"{UNIT_SLOT_PREFIX}{group}"
 
 
 def decision_slots(choices: Mapping[str, PricesChoice]) -> dict[str, str]:
-    """The slot of the decision recording each part's choice in `choices`, by the part.
+    """The slot of the decision recording each part's choice.
 
-    The parts on one unit row (`PricesChoice.group`), every one served in the
-    whole unit its question chose, share one decision under `unit_slot`.
-    Every other choice, a part Search refused to read in that unit among
-    them, keeps a decision of its own under `prices_slot`.
+    The parts on one unit row, served in the whole unit its question chose, share one decision. Any
+    other choice, such as a part Search refused to read in that unit, keeps a decision under
+    `prices_slot`.
     """
     return {
         part: (
@@ -128,11 +91,9 @@ def decision_slots(choices: Mapping[str, PricesChoice]) -> dict[str, str]:
 
 
 def whole_unit_slots(choices: Mapping[str, PricesChoice]) -> frozenset[str]:
-    """The slots of the unit rows recording a whole unit the user chose
-    (`decision_slots`): each choice's that names a `unit` and sits on a row
-    (`PricesChoice.group`). A bare prices answer, current or constant, names
-    no unit, and a part Search refused to read in the unit chosen keeps a
-    prices row of its own stating the unit it is served in."""
+    """The slots of the unit rows recording a whole unit the user chose. A bare prices answer names
+    no unit, and a part Search refused to read in the chosen unit keeps a prices row.
+    """
     slots = decision_slots(choices)
     return frozenset(
         slots[part]
@@ -142,10 +103,9 @@ def whole_unit_slots(choices: Mapping[str, PricesChoice]) -> frozenset[str]:
 
 
 def plan_unit(plan: Plan, slot: str) -> Unit | None:
-    """The whole unit `plan` holds the parts of the unit row under `slot`
-    (`unit_slot`) to: the one `unit` every dataset requirement citing the
-    slot states. `None` when none cites it, one states no unit, or they
-    state different units."""
+    """The one `unit` every dataset requirement citing `slot` states. `None` when none cites it, one
+    states no unit, or they differ.
+    """
     units = {
         requirement.unit
         for requirement in plan.evidence_requirements
@@ -157,25 +117,19 @@ def plan_unit(plan: Plan, slot: str) -> Unit | None:
     return unit
 
 
-# The session-state slot holding, by each unit row's slot (`unit_slot`),
-# the parts of the unit question's answer the row has absorbed, each with
-# the ids of the dataset requirements that read it when admission wrote the
-# row (`absorbed_rows`, `absorbed`), for the plan on record and the plans it
-# amends. Admission alone writes it: an amendment adds to the record of the
-# plan it amends, and a fresh plan starts a record of its own, so ids from
-# an earlier plan never count. A switch of the card moves pins and keeps
-# requirement ids, so what a row absorbed stays true across switches.
+# The parts each unit row has absorbed, by the row's slot, each with the ids of the requirements
+# that read it when admission wrote the row.
+#
+# Admission alone writes it: an amendment adds to the record of the plan it amends, and a fresh plan
+# starts a new one, so ids from an earlier plan never count. A switch of the card keeps requirement
+# ids, so what a row absorbed stays true across switches.
 UNIT_ROWS_STATE_KEY = "planner:unit_rows"
 UNIT_ROWS_SLOT: Final[Slot[Mapping[str, Any] | None]] = Slot(UNIT_ROWS_STATE_KEY)
 
-# Each unit row's absorbed parts, by the row's slot, each with the ids of
-# the requirements that read it.
 type AbsorbedRows = Mapping[str, Mapping[str, tuple[str, ...]]]
 
 
 def absorbed_rows(state: SessionState) -> dict[str, dict[str, tuple[str, ...]]]:
-    """What `UNIT_ROWS_STATE_KEY` holds; empty when unset. An entry not in
-    its shape is left out."""
     stored = UNIT_ROWS_SLOT.read(state)
     rows: dict[str, dict[str, tuple[str, ...]]] = {}
     for slot, parts in (stored or {}).items() if isinstance(stored, Mapping) else ():
@@ -190,7 +144,6 @@ def absorbed_rows(state: SessionState) -> dict[str, dict[str, tuple[str, ...]]]:
 
 
 def save_absorbed_rows(state: SessionState, rows: AbsorbedRows) -> None:
-    """Record `rows` as `UNIT_ROWS_STATE_KEY`."""
     UNIT_ROWS_SLOT.write(
         state,
         {slot: {part: list(ids) for part, ids in parts.items()} for slot, parts in rows.items()},
@@ -202,11 +155,9 @@ def absorbed(
     answered: Mapping[str, PricesChoice],
     readings: Mapping[str, tuple[str, ...]],
 ) -> dict[str, dict[str, tuple[str, ...]]]:
-    """`rows` with each part of a unit question's answer (`answered`, the
-    choices `prices_chosen` gives, `PricesChoice.group`) that some
-    requirement reads (`readings`, `part_readings`) absorbed by its row,
-    with the ids of the requirements reading it. A part read again is
-    recorded with this reading's ids, and no part leaves its row."""
+    """`rows` with each part of a unit question's answer that some requirement reads absorbed by its
+    row. A part read again is recorded with this reading's ids, and no part leaves its row.
+    """
     merged = {slot: dict(parts) for slot, parts in rows.items()}
     for part, ids in readings.items():
         choice = answered.get(part)
@@ -217,12 +168,10 @@ def absorbed(
 
 
 class PricesAnswers(NamedTuple):
-    """What the user answered on prices, read off a planner call's steps in
-    one walk (`harness.agents.planner.call.prices_answers`): `chosen`, the choices by part
-    (`harness.agents.planner.call.prices_chosen`); `fresh`, the parts of `chosen` set since
-    the plan on record was recorded (`harness.agents.planner.call.PLAN_READ_STATE_KEY`);
-    and `released`, whether the user typed a message or amended the plan
-    card since then, which releases its unit rows (`plan_held_choices`)."""
+    """What the user answered on prices: `chosen`, the choices by part; `fresh`, the parts set since
+    the plan on record was recorded; and `released`, whether the user typed a message or amended
+    the plan card since then, which releases its unit rows.
+    """
 
     chosen: Mapping[str, PricesChoice]
     fresh: frozenset[str] = frozenset()
@@ -230,12 +179,10 @@ class PricesAnswers(NamedTuple):
 
 
 class AnsweredPart(NamedTuple):
-    """A part a unit question's answer put on a unit row: `group`, the row's
-    lead part (`unit_slot`), `spec_id`, the series the agent fetches for the
-    part, and `unit`, the unit that series is served in
-    (`harness.turn.slots.units.ServedUnit`). `reread` is the series and unit a
-    switch of the row read the part as while the plan did not read it
-    (`harness.turn.slots.units.units_reread`), `None` when no switch did."""
+    """A part a unit question's answer put on the unit row led by `group`, with the series `spec_id`
+    fetched for it and the `unit` that series is served in. `reread` is the series and unit a
+    switch of the row read the part as while the plan did not read it.
+    """
 
     group: str
     spec_id: str
@@ -250,12 +197,10 @@ def unabsorbed_parts(
     *,
     rows: AbsorbedRows,
 ) -> list[str]:
-    """The parts of `members`, the parts a unit question's answer put on the
-    unit row under `slot`, that the row `plan` states has not absorbed. A
-    part the row absorbed is one `rows` records under the slot whose
-    requirements still cite the row, every part on state recorded before
-    rows were (no entry for the slot); the pins of those requirements stand
-    for it."""
+    """The `members` of the unit row under `slot` that the row has not absorbed. An absorbed part's
+    requirements still cite the row, and their pins stand for it. A row with no entry in `rows`
+    is state recorded before rows were, and has absorbed every part.
+    """
     recorded = rows.get(slot)
     if recorded is None:
         return []
@@ -276,36 +221,14 @@ def plan_held_choices(
     rows: AbsorbedRows = MappingProxyType({}),
     fresh: Collection[str] = (),
 ) -> dict[str, PricesChoice]:
-    """`choices` with every unit row `plan` states holding its members to the row's unit.
+    """`choices` with every unit row `plan` states holding its members to the row's unit: the one in
+    `units`, which a switch of the row picked, else the one its citing requirements state.
 
-    A unit row's choices (`PricesChoice.group`) seed the plan that first
-    states the row. Once `plan` states the row (slot `unit_slot`), its unit
-    U is the one `units` holds for the slot, the unit a switch of the row
-    picked, else the one its citing requirements state (`plan_unit`), and
-    every member of the row with a series in U holds U, whether or not
-    `choices` still holds a choice for it, as in a switch's revision of the
-    row after the user typed a message. Outside such a revision, a message
-    the user typed or an amendment of the card since the plan was recorded
-    releases the row, and `harness.agents.planner.submit.held._user_prices` does not call
-    this:
-
-    - each distinct pin of the requirements citing the row, as that pin;
-    - each part the unit question's answer put on the row (`answered`) that
-      the row has not absorbed (`unabsorbed_parts`), as the series fetched
-      for it when that series is served in U, else as the series a switch
-      of the row read it as in U (`AnsweredPart.reread`), the series
-      fetched kept as one of the part's (`PricesChoice.former`). A part
-      with neither holds nothing.
-
-    Two answers stand over the row. A member answered since the plan was
-    recorded (`fresh`) holds that answer, and the pins of the requirements
-    that read it when the row absorbed it (`rows`) are held to nothing;
-    the row holds every other member (`row_members_left`). An answer that
-    puts a member back on the row, a new unit answer, or one on a row whose
-    members are not recorded, holds the whole row as answered. And a pin a
-    choice outside the row holds, as a bare prices answer the user gave on
-    it after a refusal, keeps that choice. A row `plan` does not state, or
-    whose requirements state no one unit, keeps the choices `choices` gives it.
+    Each pin of those requirements holds the unit, and so does each answered part the row has not
+    absorbed, as its series served in that unit, whether or not `choices` still has a choice for it.
+    Two answers stand over the row: a member answered since the plan was recorded (`fresh`) takes
+    that answer and leaves the row, and a pin that a choice outside the row prices keeps that
+    choice.
     """
     held = dict(choices)
     for decision in plan.decisions:
@@ -357,11 +280,10 @@ def row_members_left(
     rows: AbsorbedRows = MappingProxyType({}),
     fresh: Collection[str] = (),
 ) -> dict[str, frozenset[str]]:
-    """The unit row slots each requirement of `plan` stops citing, by its id:
-    the rows a member answered since the plan was recorded left
-    (`plan_held_choices`), for each requirement that read the member when
-    its row absorbed it (`rows`). The row's unit is then the one its other
-    requirements state (`plan_unit`), and the row stays switchable."""
+    """The unit row slots each requirement of `plan` stops citing, by its id, where it read a member
+    that an answer since the plan was recorded took off the row. The row stays switchable on its
+    other requirements.
+    """
     left: dict[str, set[str]] = {}
     for decision in plan.decisions:
         slot = decision.slot
@@ -382,10 +304,10 @@ def _members_left(
     rows: AbsorbedRows,
     fresh: Collection[str],
 ) -> frozenset[str] | None:
-    """The members of the unit row under `slot` an answer since the plan was
-    recorded (`fresh`) took off it, or `None` when an answer holds the
-    whole row as answered (`plan_held_choices`): one that puts a member on
-    the row, or one on a row whose members `rows` does not record."""
+    """The members an answer since the plan was recorded took off the unit row, or `None` when an
+    answer holds the whole row as answered: one that puts a member on the row, or one on a row
+    whose members `rows` does not record.
+    """
     group = slot.removeprefix(UNIT_SLOT_PREFIX)
     live = [part for part, choice in choices.items() if choice.group == group]
     members = [part for part, answer in answered.items() if answer.group == group]
@@ -400,19 +322,13 @@ def _members_left(
 
 
 class PricesChoice(NamedTuple):
-    """The prices the user picked for a part, the spec_id of the series the agent
-    fetches for it, where the turn recorded one, and whether they answered the
-    planner's own prices question on the part (`asked`), which is not asked
-    twice.
+    """The prices the user picked for a part, with the series `spec_id` fetched for it, and whether
+    they answered the planner's prices question on it (`asked`), which is not asked twice.
 
-    A unit question's answer also names the whole `unit`, currency and base
-    year with the prices, that the series `spec_id` is served in: the series
-    the agent fetches for the part (`harness.turn.slots.units.units_served`), and
-    the `group`, the lead part of the unit row the part sits on
-    (`harness.turn.slots.units.ServedUnit.row`), `None` for a part on none.
-    `former` is the series the answer fetched for a part the plan does not
-    read, once a switch of its row read the part as `spec_id` in another
-    unit (`plan_held_choices`): still a series of the part."""
+    A unit question's answer also names the whole `unit` that series is served in, and the `group`,
+    the lead part of its unit row. `former` is the series fetched for a part the plan does not read,
+    once a switch of its row read the part as `spec_id`: still a series of the part.
+    """
 
     prices: PriceBasis
     spec_id: str | None = None
@@ -423,20 +339,15 @@ class PricesChoice(NamedTuple):
 
     @property
     def label(self) -> str:
-        """The prices in words, as the prices question offered them."""
         return _LABELS[self.prices]
 
     @property
     def held_currency(self) -> str | None:
-        """The currency the choice holds the part to: a whole `unit`'s; `None`
-        when it names none."""
         return self.unit.currency if self.unit is not None else None
 
     @property
     def words(self) -> str:
-        """What the user chose in words: the prices, with the base year and
-        currency of a whole `unit`, "constant 2020 prices in EUR". The prices
-        decision's `chosen`."""
+        """What the user chose in words, as in "constant 2020 prices in EUR"."""
         if self.unit is None:
             return self.label
         year = f" {self.unit.base_year}" if self.unit.base_year is not None else ""
@@ -447,26 +358,12 @@ class PricesChoice(NamedTuple):
 class Parts:
     """What the prices rules read of the datasets on record.
 
-    `source_of` and `block_of` answer a spec_id's source and block, `None`
-    when none is held. `shown` is every spec_id the planner was shown, and
-    `searched` those a search settled on as readings of their own, not
-    fetched as another count of one (`of_shown`); `None` reads every shown
-    series so. `priced` are the parts the user chose prices for,
-    `fetched` the part each series fetched for a part in a currency the
-    user chose is fetched for, by that series, and `held` the currency a
-    whole unit the user chose holds each part to (`priced_by`). `definitions`
-    looks up the version 2 definition on record for a dataset, which a part's
-    measure is read from (`measure`); `None` reads none, so no part has a measure.
-    `compiled` looks up the datasets the planner compiled from a part on other scope
-    options (`harness.turn.slots.units.compiled_counts`), which the part offers as
-    other counts (`offers`); `None` reads none.
+    A part's series are the part, each series `fetched` for it, each other count it offers in its
+    place, and each shown series measuring what one of those measures in the part's currency, or in
+    the currency of the user's whole unit (`held`), in any prices, less any another reading owns.
 
-    A part's series are the part, each series fetched for it, each other count
-    it offers in its place (`offers`), and each
-    shown series measuring what one of those measures in the part's
-    currency, or in the currency the user's whole unit holds it to, in any
-    prices (`same_measure`), such as one a later search found, each less
-    any series another reading owns (`owner_of`).
+    `searched` are the shown series a search settled on, not fetched as another count of one.
+    Without it every shown series is a reading.
     """
 
     source_of: Callable[[str], SelectedSource | None]
@@ -490,21 +387,12 @@ class Parts:
         definitions: Callable[[str], Mapping[str, Any] | None] | None = None,
         compiled: Callable[[str], Sequence[str]] | None = None,
     ) -> Parts:
-        """The parts of the datasets `shown` to the planner, read through
-        `source_of` and `block_of`: each settled one is a reading of its own
-        unless it was fetched as another count of one (`PinSource.other_count_of`).
+        """The parts of the datasets `shown` to the planner.
 
-        A dataset a requirement pins (`pinned`) that the planner was not shown,
-        a pin compiled for another input that the planner pins directly, or a
-        source translation's discovery found that a referral offers in place
-        of a pin (`harness.plan.state.standing.held_sources`), is a reading of its own too,
-        its measure read off the block `block_of` holds for it. So the
-        user's prices choice on that measure holds it. A pin compiled from a shown
-        part on other scope options is that part's other count (`offers`), as a
-        series fetched as another count is, so the user's prices choice on the part
-        holds it. `definitions` looks up the version 2 definition on record for a
-        dataset (`measure`), and `compiled` the datasets compiled from a part on
-        other scope options (`offers`)."""
+        A dataset a requirement pins that the planner was not shown is a reading too, so the user's
+        prices choice on its measure holds it. A pin compiled from a shown part on other scope
+        options is that part's other count, so the choice on the part holds it.
+        """
         pinned_only = [
             spec_id
             for spec_id in dict.fromkeys(pinned)
@@ -530,11 +418,10 @@ class Parts:
         )
 
     def priced_by(self, choices: Mapping[str, PricesChoice]) -> Parts:
-        """These parts, with the parts `choices` prices marked, and the series
-        fetched for each part a choice holds to a currency
-        (`PricesChoice.held_currency`), whose currency may differ from the part's,
-        with that currency. A fetched series that is itself a part `choices`
-        prices stays that part's alone, so no series belongs to two parts."""
+        """These parts with those `choices` prices marked, and the currency each choice holds its
+        fetched series to. A fetched series that is itself a priced part stays that part's alone,
+        so no series belongs to two parts.
+        """
         return replace(
             self,
             priced=frozenset(choices),
@@ -553,17 +440,14 @@ class Parts:
         )
 
     def unit_of(self, spec_id: str) -> UnitReading:
-        """What the unit of the series `spec_id` states (`source_unit`), nothing when no source is held."""
         source = self.source_of(spec_id)
         return source_unit(source) if source is not None else UnitReading()
 
     def offers(self, part: str) -> tuple[str, ...]:
-        """The series `part`, a `/v2` part (`answered_part`), offers in its place as
-        another count, each once: the dataset each of its alternatives names (a
-        `measure` alternative's, or a source option's `dataset`), and the dataset each
-        scope option's ready edit stored when the planner posted it (`compiled`). A
-        block keeping no `/v2` part offers none. A unit option's edit stores the same
-        count in other prices, which `same_measure` reads among the shown series."""
+        """The series a `/v2` `part` offers in its place as another count: the dataset of each
+        alternative, and the one each scope option's ready edit stored. A unit option's edit
+        stores the same count in other prices, which `same_measure` reads among the shown series.
+        """
         answer = answered_part(self.block_of(part))
         if answer is None:
             return ()
@@ -578,12 +462,9 @@ class Parts:
         return tuple(one for one in dict.fromkeys((*listed, *compiled)) if one != part)
 
     def offered(self, part: str) -> list[str]:
-        """`part` and each series it offers in its place (`offers`)."""
         return [part, *self.offers(part)]
 
     def series(self, part: str) -> frozenset[str]:
-        """`part`, each series fetched for it (`fetched`), and every series it
-        reaches (`_reached`) that no other reading owns (`owner_of`)."""
         return frozenset(
             {
                 part,
@@ -593,10 +474,6 @@ class Parts:
         )
 
     def _reached(self, reading: str) -> list[str]:
-        """Every series `reading` offers (`offered`), and every shown series
-        measuring what one of those measures in its own currency, or in the
-        currency a whole unit the user chose holds it to (`held`), as
-        `same_measure` reads it."""
         currencies = [self.unit_of(reading).currency]
         if (held := self.held.get(reading)) is not None and held not in currencies:
             currencies.append(held)
@@ -612,25 +489,22 @@ class Parts:
         ]
 
     def _measures(self, reading: str) -> list[str]:
-        """Every shown series measuring what `reading` measures in its currency,
-        any window or prices (`same_measure`)."""
         return self.same_measure(reading, self.unit_of(reading).currency)
 
     @cached_property
     def _readings(self) -> tuple[str, ...]:
-        """The series a search settled on (`searched`) not in constant prices.
-        A constant series is one found for a reading's prices."""
+        """The series a search settled on that are not in constant prices. A constant series is one
+        found for a reading's prices.
+        """
         searched = self.shown if self.searched is None else self.searched
         return tuple(one for one in searched if self.unit_of(one).prices != "constant")
 
     def _part_of(self, reading: str) -> str:
-        """The reading whose part `reading` is: the first priced reading
-        measuring what it measures (`_measures`), whatever the shown order,
-        else the first such reading. Readings differing only in window are
-        one part; another count or currency is another measure, save the
-        currency a whole unit the user chose holds a part to (`held`), a
-        part in constant prices included: a reading measuring what that part
-        measures in that currency is that part's, so the user's unit holds it."""
+        """The reading whose part `reading` is: the first priced reading measuring what it measures,
+        whatever the shown order, else the first such reading. Readings differing only in window
+        are one part. Another count or currency is another measure, save the currency the user's
+        whole unit holds a part to.
+        """
         holder = next(
             (
                 one
@@ -646,15 +520,13 @@ class Parts:
         return next((one for one in ordered if one in self.priced), ordered[0])
 
     def owner_of(self, spec_id: str) -> str | None:
-        """The one reading whose part `spec_id` belongs to: a priced reading
-        itself, any other reading the part it is one of (`_part_of`); else
-        the readings measuring what it measures, then those reaching it through
-        another count they offer
-        (`_reached`), each time a priced one of them first. `None` when no
-        reading reaches it. So a gross part and a net part of one flow pair
-        never claim each other's series, and a constant series goes to the
-        reading the user priced. A series fetched for a part in a currency
-        the user chose (`fetched`) is that part's."""
+        """The one reading whose part `spec_id` belongs to, `None` when none reaches it: the
+        readings measuring what it measures come before those reaching it through another count,
+        each time a priced one first.
+
+        So a gross and a net part of one flow pair never claim each other's series, and a constant
+        series goes to the reading the user priced.
+        """
         if spec_id in self.fetched:
             return self.fetched[spec_id]
         if spec_id in self._readings:
@@ -668,10 +540,6 @@ class Parts:
         return None
 
     def current_of(self, part: str, pin: str) -> str | None:
-        """The series of `part` measuring what `pin` measures in current prices:
-        the part or a count it offers (`offered`), and no other reading owns
-        (`owner_of`), whose measure (`measure`) equals the pin's; `None` when
-        none does."""
         wanted = self.measure(pin)
         if wanted is None:
             return None
@@ -685,23 +553,19 @@ class Parts:
         )
 
     def measures_alike(self, one: str, other: str) -> bool:
-        """Whether `one` and `other` measure the same thing, window, unit and
-        prices left out (`measure`): both are known and equal."""
+        """Whether `one` and `other` measure the same thing, window, unit and prices left out. Two
+        unknown measures are not alike.
+        """
         measure = self.measure(one)
         return measure is not None and measure == self.measure(other)
 
     def measure(self, spec_id: str) -> dict[str, Any] | None:
-        """What `spec_id` measures, its window and prices left out (`measure_of`): the
-        version 2 definition on record for its dataset (`definitions`), the one route 6
-        stores for a `/v2` dataset or the one dfo-apis imports a version 1 dataset to.
-        `None` when none is on record."""
         return measure_of(self.definitions(spec_id) if self.definitions is not None else None)
 
     def same_measure(self, series: str, currency: str | None) -> list[str]:
-        """Each shown series but `series` measuring what `series` measures, in
-        `currency` and any prices: its identity equals the one of `series`
-        (`measure`), so
-        provenance and measurement method match, and its unit states `currency`."""
+        """Each other shown series measuring what `series` measures, in `currency` and any prices.
+        Provenance and measurement method match too.
+        """
         wanted = self.measure(series)
         if wanted is None:
             return []
@@ -715,15 +579,11 @@ class Parts:
 
     @cached_property
     def _identities(self) -> dict[str, dict[str, Any] | None]:
-        """What each shown series measures, its prices left out (`measure`)."""
         return {spec_id: self.measure(spec_id) for spec_id in self.shown}
 
     def constant_found(
         self, series: str, currency: str | None, *, part: str
     ) -> tuple[str, UnitReading] | None:
-        """A shown series of `part` (`series`) measuring what `series` measures
-        in `currency` at constant prices of a stated base year (`same_measure`),
-        such as one a later search found, with its unit; `None` when none is shown."""
         held = self.series(part)
         for spec_id in self.same_measure(series, currency):
             if spec_id not in held:
@@ -735,11 +595,10 @@ class Parts:
 
 
 def answer_measure_key(part: Mapping[str, Any], definition: Mapping[str, Any] | None) -> str | None:
-    """What the `/v2` part `part`, whose dataset's stored definition is `definition`,
-    measures, its window and prices left out, with its currency, as one comparable key:
-    two parts with equal keys measure the same thing, as `Parts.same_measure` reads it,
-    and take one prices choice. The definition's measure key with the source the part
-    and definition state (`source_of_answer`); `None` when no definition was read."""
+    """What the `/v2` `part` measures, its window and prices left out, with its currency, as a
+    comparable key. Parts with equal keys take one prices choice, as `Parts.same_measure` reads
+    them. `None` when no definition was read.
+    """
     if definition is None:
         return None
     try:
@@ -750,17 +609,14 @@ def answer_measure_key(part: Mapping[str, Any], definition: Mapping[str, Any] | 
 
 
 def source_measure_key(source: SelectedSource) -> str | None:
-    """The measure key of the dataset `source` was read from, from `source` alone
-    (`identity_measure_key`)."""
     return identity_measure_key(source.identity, source)
 
 
 def identity_measure_key(identity: object, source: SelectedSource | None) -> str | None:
-    """The measure key of a part whose definition is `identity`, an identity
-    version 2 definition, and whose source is `source`: what the definition
-    measures (`measure_of`), with the currency `source_unit` reads, or with no
-    source the currency the definition's `unit` requests (`None` with none).
-    `None` when `identity` is no version 2 definition."""
+    """The measure key of an identity version 2 definition, with the currency `source_unit` reads,
+    or with no source the currency the definition's `unit` requests. `None` for any other
+    identity.
+    """
     measure = measure_of(identity)
     if measure is None:
         return None
@@ -772,24 +628,17 @@ def identity_measure_key(identity: object, source: SelectedSource | None) -> str
     return json.dumps([measure, currency], sort_keys=True)
 
 
-# The members of a version 2 definition that state no part of its measure: its
-# window, the unit it asks for, and the taxonomy family its shape places it in.
+# The members of a version 2 definition that state no part of its measure.
 _NOT_MEASURE = frozenset({"identity_version", "window", "unit", "family"})
 
 
 def measure_of(definition: object) -> dict[str, Any] | None:
-    """What the identity version 2 definition `definition` measures: the definition
-    with its window, its unit, its measurement qualifier and its unit facet left out,
-    since they state the window and the prices, and its taxonomy family, which its
-    shape places it in. A slot or facet is kept only where it names a value, a role's
-    places and a set binding's refs are sorted, and an empty `slots`, `roles` or
-    `facets` is left out, so two definitions stating one measure in another order
-    read as one.
+    """What an identity version 2 definition measures, in a form where two definitions stating one
+    measure in another order read as one. Its window, prices and taxonomy family are left out.
 
-    A version 1 identity reads as no measure: dfo-apis' import gives the version 2
-    definition it measures as (`harness.turn.conversation.store.convert`),
-    which the harness does not restate. `None` when `definition` is no version 2
-    definition."""
+    `None` for any other definition: dfo-apis' import gives the version 2 definition a version 1
+    identity measures as, which the harness does not restate.
+    """
     if not isinstance(definition, Mapping) or not is_version_2(definition):
         return None
     measure = {k: v for k, v in definition.items() if k not in _NOT_MEASURE}
@@ -812,8 +661,6 @@ def measure_of(definition: object) -> dict[str, Any] | None:
 
 
 def _v2_shape(shape: Mapping[str, Any]) -> dict[str, Any]:
-    """A version 2 shape with its measurement qualifier, each slot naming no value
-    (`_names`) and an empty `slots` left out."""
     kept = {k: v for k, v in shape.items() if k not in ("measurement_qualifier", "slots")}
     slots = shape.get("slots")
     if isinstance(slots, Mapping) and (
@@ -826,23 +673,20 @@ def _v2_shape(shape: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def _names(binding: object) -> bool:
-    """Whether the public binding `binding` names a value: neither unbound nor absent."""
     return binding is not None and binding != {"absent": True}
 
 
 def _sorted_binding(binding: object) -> object:
-    """`binding` with the refs of a set binding sorted."""
     if isinstance(binding, Mapping) and isinstance(refs := binding.get("set"), list):
         return {**binding, "set": sorted(refs)}
     return binding
 
 
 def source_unit(source: SelectedSource) -> UnitReading:
-    """What `source`'s unit states outside its label: the whole unit it states it is
-    served in (`source_stated_unit`: its `/v2` part's unit in force, else the unit its
-    definition binds by request). Where neither states one, a part that names its unit
-    only by its node, its unit id's structure, else its measure's
-    `measurement_qualifier` for the prices, and its unit's label for the currency."""
+    """What `source`'s unit states: the whole unit it is served in, else its unit id's structure,
+    then its measure's `measurement_qualifier` for the prices and its unit's label for the
+    currency.
+    """
     stated = source_stated_unit(source)
     if stated is not None:
         return UnitReading(stated.currency, stated.prices, stated.base_year)
@@ -859,10 +703,9 @@ def source_unit(source: SelectedSource) -> UnitReading:
 
 
 def shares_of_money(plan: Plan) -> dict[str, frozenset[UnitReading]]:
-    """The units of the amounts each share of money in `plan`, a compiled plan, is worked out
-    from, by the share's requirement id: a ratio of two amounts of money among them, one pricing
-    recorded (`harness.plan.model.plan.share_ids`) or one of a change over time
-    (`divides_change`)."""
+    """The units of the amounts each share of money in `plan` is worked out from, by requirement id.
+    A quotient counts where pricing recorded it as a share or it divides a change over time.
+    """
     by_id = {requirement.id: requirement for requirement in plan.evidence_requirements}
     recorded = share_ids(plan)
 
@@ -890,10 +733,10 @@ def shares_of_money(plan: Plan) -> dict[str, frozenset[UnitReading]]:
 
 
 class _Wanted(NamedTuple):
-    """What a requirement reading a priced part states to honour the user's
-    choice: `unit`, and `pin` when it moves to another series of the part;
-    `unit` is `None` when no series shown serves those prices. `exact` when
-    the requirement states `unit` whole, currency and base year included."""
+    """What a requirement reading a priced part states to honour the user's choice: `unit`, and
+    `pin` when it moves to another series of the part. `unit` is `None` when no series shown
+    serves those prices. `exact` when the requirement states `unit` whole.
+    """
 
     unit: Unit | None
     pin: str | None = None
@@ -905,16 +748,9 @@ def wanted(
 ) -> _Wanted:
     """The unit, and the series, a requirement pinning `pin` states in `choice`'s prices.
 
-    The pin's own unit gives the currency, when the requirement states none,
-    else the part's, and the base year of constant prices. A requirement
-    pinned to a series of the part not in constant prices moves, for constant
-    prices, to the series the user picked when it pins the part itself, or
-    else to a series a search found measuring what the pin measures in those
-    prices and that currency (`Parts.constant_found`), with that series' base
-    year. One pinned to a series in constant prices moves for current prices
-    to the series of the part measuring the same (`Parts.current_of`).
-
-    A choice naming a whole unit holds some pins to it whole (`_whole_unit`).
+    For constant prices a pin not in them moves: to the series the user picked when the pin is the
+    part itself, else to one a search found measuring the same in that currency, with that series'
+    base year. For current prices a constant pin moves to the series of the part measuring the same.
     """
     whole = _whole_unit(pin, part, choice, parts)
     return whole if whole is not None else _prices_wanted(pin, currency, part, choice, parts)
@@ -923,7 +759,6 @@ def wanted(
 def _prices_wanted(
     pin: str | None, currency: str | None, part: str, choice: PricesChoice, parts: Parts
 ) -> _Wanted:
-    """`wanted` for the prices of `choice` alone."""
     own = parts.unit_of(pin) if pin is not None else UnitReading()
     currency = choice.held_currency or currency or own.currency or parts.unit_of(part).currency
     if currency is None:
@@ -942,17 +777,14 @@ def _prices_wanted(
 
 
 def _whole_unit(pin: str | None, part: str, choice: PricesChoice, parts: Parts) -> _Wanted | None:
-    """What a requirement pinning `pin` states for a choice on `part` naming a
-    whole unit (`PricesChoice.unit`), `None` when the choice names none or
-    `pin` is none of the part's series (`Parts.series`) and does not measure
-    what the series fetched for the part measures (`Parts.measures_alike`).
+    """What a requirement states for a choice naming a whole unit. `None` when the choice names
+    none, or `pin` is none of the part's series and does not measure what the series fetched for
+    it measures.
 
-    The requirement states the unit whole. The pin stands when it is the
-    series fetched or is served in the unit; it moves to that series when it
-    is the part itself, which that series reads in the unit, or measures
-    what that series measures; and it stands, held to the unit, when it is
-    another of the part's series. The part's own pin needs no block for the
-    series fetched, which a re-read may leave unheld."""
+    The pin stands when it is served in the unit, and moves to the fetched series when it is the
+    part or measures what that series measures. Another of the part's series stands, held to the
+    unit.
+    """
     if choice.unit is None or choice.spec_id is None or pin is None:
         return None
     if pin == choice.spec_id or _served_in(parts.unit_of(pin), choice.unit):
@@ -965,7 +797,6 @@ def _whole_unit(pin: str | None, part: str, choice: PricesChoice, parts: Parts) 
 
 
 def _served_in(reading: UnitReading, unit: Unit) -> bool:
-    """Whether a series whose unit reads `reading` is served in `unit`."""
     return (reading.currency, reading.prices, reading.base_year) == (
         unit.currency,
         unit.prices,
@@ -976,10 +807,10 @@ def _served_in(reading: UnitReading, unit: Unit) -> bool:
 def _constant_series(
     pin: str, part: str, choice: PricesChoice, parts: Parts, currency: str
 ) -> tuple[str, int] | None:
-    """The series in constant prices a requirement pinning `pin` moves to, with
-    its base year: the one the user picked, when `pin` is the part itself, else
-    one of the part's series a search found measuring what `pin` measures in
-    `currency` (`Parts.constant_found`)."""
+    """The series in constant prices a requirement moves to, with its base year: the one the user
+    picked, when `pin` is the part itself, else one a search found measuring what `pin` measures
+    in `currency`.
+    """
     reading = parts.unit_of(choice.spec_id) if choice.spec_id is not None else UnitReading()
     if (
         pin == part
@@ -1009,15 +840,9 @@ def _refusal(
 ) -> dict[str, object]:
     """The refusal naming what a requirement reading `part` states to honour `choice`.
 
-    `detail` names the decision's `slot` (`decision_slots`), what the user `chose`, the `part`
-    and the `requirement_id`, and the `unit` to state and the series to
-    `pin`, when one is named. With no unit to state, no series shown serves
-    the prices, and the planner asks the user which prices to go on in,
-    offering `PRICES_OPTIONS`. Once the user has answered that question on
-    the part and kept constant prices, only a search can find a series in
-    them, and the planner has none: `PRICES_UNSERVED` ends the planner's
-    entry, naming the series the requirement pins as `reading`, and the
-    orchestrator reads why (`harness.cards.plan_card.sentences`).
+    With no unit to state, the planner asks the user which prices to go on in. Once the user has
+    answered that and kept constant prices, only a search can find a series in them, and the planner
+    has none: `PRICES_UNSERVED` ends its entry.
     """
     detail: dict[str, Any] = {
         "slot": slot,
@@ -1069,28 +894,13 @@ def prices_decisions(
     parts: Parts,
     propose: str,
 ) -> tuple[list[Decision], list[EvidenceRequirement]] | dict[str, object]:
-    """The user's prices `choices`, by part, as their decisions, with `patch` citing them, or the refusal of the plan.
+    """The user's `choices` as their decisions, with `patch` citing them, or the refusal of the
+    plan.
 
-    `requirements` is every requirement of the patched plan, `patch` this
-    call's own. A dataset requirement reads a part when the pin the planner
-    states, or a declared whole's part's (`DatasetRequirement.whole_of`),
-    whose dataset admission compiles the whole from, is the part's series
-    or one the part offers in its place (`Parts.series`). Each part that some requirement reads states
-    one decision fixing `prices`, which each of those cites, its `chosen`
-    what the user chose in words (`PricesChoice.words`). The parts on one
-    unit row state one decision between them (`decision_slots`), cited by
-    every requirement reading any of them, which includes one no part reads
-    by its series that cites the row already or measures what a part of it
-    measures (`_row_readers`). A
-    requirement citing one that `patch` does not state is appended, so
-    `Plan.amend` replaces it. A part no requirement reads states nothing.
-
-    The refusal is `USER_DECISION_DROPPED` when such a requirement states no
-    unit, and `USER_DECISION_CONTRADICTED` when it states other prices,
-    another currency than the choice holds (`PricesChoice.held_currency`),
-    another base year than a whole unit the user chose, or pins a series
-    that cannot serve them (`_refusal`, `wanted`). `propose`
-    is the tool a refusal naming a unit calls.
+    A requirement reads a part when its pin, or the pin of the part a declared whole is compiled
+    from, is one of the part's series. The parts on one unit row state one decision between them. A
+    requirement that cites one and is not in `patch` is appended, so `Plan.amend` replaces it. A
+    part no requirement reads states nothing.
     """
     parts = parts.priced_by(choices)
     slot_of = decision_slots(choices)
@@ -1181,11 +991,9 @@ def prices_decisions(
 class _Readings:
     """Which dataset requirements read each part `prices_decisions` prices.
 
-    `pin` is the series a requirement reads: the pin it states, or a declared
-    whole's part's (`DatasetRequirement.whole_of`), whose dataset admission
-    compiles the whole from. `row_of` holds the unit row part each
-    requirement no part reads by its series reads (`_row_readers`), and
-    `by_part` every requirement each part reads, by its series or so.
+    `pin` is the series a requirement reads: its pin, or for a declared whole its part's, whose
+    dataset the whole is compiled from. `row_of` has the unit row part read by each requirement that
+    no part reads by its series.
     """
 
     pin: Callable[[DatasetRequirement], str | None]
@@ -1200,8 +1008,6 @@ class _Readings:
         *,
         parts: Parts,
     ) -> _Readings:
-        """The readings of `requirements` by the parts `choices` prices, read
-        through `parts` with those choices marked (`Parts.priced_by`)."""
         by_id = {requirement.id: requirement for requirement in requirements}
 
         def read_pin(requirement: DatasetRequirement) -> str | None:
@@ -1245,8 +1051,6 @@ def part_readings(
     *,
     parts: Parts,
 ) -> dict[str, tuple[str, ...]]:
-    """The id of each dataset requirement of `requirements` that reads each
-    part `choices` prices, by the part, as `prices_decisions` reads them."""
     read = _Readings.of(choices, requirements, parts=parts.priced_by(choices))
     return {
         part: tuple(requirement.id for requirement in reading)
@@ -1255,9 +1059,6 @@ def part_readings(
 
 
 class UnreadMeasure(NamedTuple):
-    """A dataset requirement whose pin's measure is unread (`unread_measures`):
-    `requirement_id`, its `pin`, and `slot`, the prices decision it may read."""
-
     requirement_id: str
     pin: str
     slot: str
@@ -1269,14 +1070,10 @@ def unread_measures(
     *,
     parts: Parts,
 ) -> list[UnreadMeasure]:
-    """Each dataset requirement of `requirements` whose pin's measure is unread, in
-    order: no part `choices` prices reads it (`part_readings`), and its pin holds a
-    `/v2` part (`answered_part`) whose dataset has no definition on record
-    (`Parts.measure`). Whether such a pin measures what a priced part measures is
-    unknown until route 6's definition of its dataset is read, so it reads as unread
-    and never as measuring something else, which would drop the user's prices from
-    it. `slot` is the decision of the first part `choices` prices
-    (`decision_slots`). Empty when `choices` prices no part."""
+    """Each dataset requirement no priced part reads and whose pin's measure is unknown, since no
+    definition of its dataset is on record. It reads as unread and never as measuring something
+    else, which would drop the user's prices from it.
+    """
     if not choices:
         return []
     parts = parts.priced_by(choices)
@@ -1306,17 +1103,12 @@ def _row_readers(
     slot_of: Mapping[str, str],
     parts: Parts,
 ) -> dict[str, tuple[str, bool]]:
-    """The part of a unit row (`PricesChoice.group`) each of `requirements`
-    no part reads by its series (`series_of`) reads, by the requirement's id,
-    with whether the requirement cites the row.
+    """The unit row part read by each requirement that no part reads by its series, and whether it
+    cites the row.
 
-    One already citing the row's slot (`slot_of`) reads its first part,
-    whatever series a count or scope switch of the plan card moved it to,
-    and states the row's unit whole on that pin.
-    One citing none reads the first part of a row whose series measures what
-    its pin measures (`Parts.measures_alike`), such as the part pinned again
-    in the unit it is served in, which `_whole_unit` moves to the series in
-    the row's unit. A requirement reading no row is left out.
+    One citing the row reads its first part, whatever series a switch of the card moved it to, and
+    states the row's unit whole. One citing none reads the first part whose series measures what its
+    pin measures, such as the part pinned again in the unit it is served in.
     """
     rows = {
         part: choice
@@ -1355,15 +1147,8 @@ def base_year_refusal(
     parts: Parts,
     propose: str,
 ) -> dict[str, object] | None:
-    """The refusal of a requirement reading a part the user priced whose `unit`
-    states constant prices with no base year, or `None`.
-
-    `requirements` are the requirements the proposal states, as the call
-    passed them. The refusal names what `prices_decisions` would for the
-    requirement (`wanted`): the unit with its own pin's base year, the
-    series to move to, or, with neither, the question for the user. A
-    requirement reading no part the user priced answers `None`, so its
-    proposal is refused as any invalid plan is.
+    """The refusal of a requirement reading a part the user priced whose `unit` states constant
+    prices with no base year, or `None`. It names what `prices_decisions` would.
     """
     parts = parts.priced_by(choices)
     for error in exc.errors(include_url=False, include_input=False):

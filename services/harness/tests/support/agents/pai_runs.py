@@ -1,9 +1,5 @@
-"""Drives the Pydantic AI orchestrator over a scripted google-genai client.
-
-`run_scenario` replays one of the four turns `fixtures/orchestrator_requests`
-recorded: the same model replies, the same search result, the same hand-back.
-It returns every request the client was sent and every event the run yielded,
-so a test can hold them against the recording.
+"""Replays the turns recorded in `fixtures/orchestrator_requests` on the Pydantic AI orchestrator,
+over a scripted google-genai client.
 """
 
 from __future__ import annotations
@@ -41,7 +37,6 @@ DIGESTS = {
     "canvas_digest": json.dumps({"cards": 2, "hidden": 0}),
     "conversation_digest": json.dumps([{"turn": 1, "asked": "Kenya's GDP"}]),
 }
-# The model replies of each recorded turn, as the recorder scripted them.
 SCENARIOS: dict[str, list[Any]] = {
     "answer": [
         reply(
@@ -107,9 +102,6 @@ def recorded(scenario: str) -> list[dict[str, Any]]:
 
 
 def _life_expectancy() -> dict[str, Any]:
-    """dfo-apis' route 4 answer for life expectancy in Kenya
-    (`testkit.harness.scripted_tools.definite_envelope`), its part stating the words it
-    was asked as, as the recorded search result reads them."""
     answer = definite_envelope()
     answer["parts"][0]["question"] = "Life expectancy in Kenya"
     return answer
@@ -120,7 +112,6 @@ async def _no_executor(**kwargs: Any) -> Any:
 
 
 def hand_back_of(scenario: str) -> HandBack | None:
-    """The hand-back the recording's last request showed as the deferred call's result."""
     tool = {"plan": "plan", "ask": "ask_user", "ask_search": "ask_user"}.get(scenario)
     if tool is None:
         return None
@@ -142,10 +133,6 @@ async def run_scenario(
     store: bool = True,
     hand_back: HandBack | None = None,
 ) -> tuple[ScriptedGenai, list[OrchestratorEvent], dict[str, Any]]:
-    """Run `scenario`'s turn on the Pydantic AI orchestrator: its first run, and
-    when it hands off, a second run from the stored history, serialised to JSON
-    and back when `store`. The second run reads `hand_back`, by default the one
-    the recording showed (`hand_back_of`)."""
     scripted = ScriptedGenai(list(replies))
     tools = build_orchestrator_tools(
         resolver=CannedSearch(_life_expectancy(), _life_expectancy()), executor=_no_executor

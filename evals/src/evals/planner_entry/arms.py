@@ -1,13 +1,7 @@
 """The arms a run can set against the baseline.
 
-An arm runs a planner entry (`entry`, an `entry.Entry`) and may change what that
-planner is shown: each of its `edits` rewrites each request the planner's google-genai
-client is sent (`entry.RequestEdit`). Every arm runs the served planner's entry
-(`minimal_entry.minimal_entry`) unless it names another, so an arm with only edits
-tries a declaration or instruction change before it is written into the planner. A
-planner that writes another output shape plugs in as an arm with an entry of its own,
-which returns an `entry.EntryRun`. `run.py ARM` runs the arm, `BASELINE` and `REPLICA`
-together, interleaved, into one run directory, the only input `decide.py` reads.
+An arm runs the served planner's entry unless it names another, so an arm with only `edits` tries a
+declaration or instruction change before it is written into the planner.
 """
 
 from __future__ import annotations
@@ -29,8 +23,6 @@ async def served(
     *,
     settings: EntrySettings,
 ) -> EntryRun:
-    """The served planner's entry (`minimal_entry.minimal_entry`), read when a run of
-    it starts (`entry.eval_module`)."""
     entry = eval_module("minimal_entry").minimal_entry
     return await entry(task, recording, surface, settings=settings)
 

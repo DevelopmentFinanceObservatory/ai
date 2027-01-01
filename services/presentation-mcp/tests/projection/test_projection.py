@@ -1,12 +1,5 @@
-"""Text projection tests: one golden per catalogue member, the summary rules, the
-bounds, and escaping.
-
-Inputs are dfo-spec-kit's catalogue fixtures (`stub_assembler.resolved_revision`).
-Each fixture's projection is pinned whole in `fixtures/projection/<fixture>.txt`,
-a `.txt` so the Markdown formatter leaves it byte-exact. The bound tests
-build the largest payloads the catalogue admits, with four-byte characters
-and Markdown-active characters in every string, and hold the projection to
-`MAX_PROJECTION_BYTES`.
+"""Each catalogue fixture's projection is pinned whole in `fixtures/projection/<fixture>.txt`, a
+`.txt` so the Markdown formatter leaves it byte-exact.
 """
 
 from __future__ import annotations
@@ -41,11 +34,7 @@ from presentation_mcp.projection.projection import (
 from ..support.stub_assembler import resolved_revision
 
 MEMBERS = ("line_chart", "bar_chart", "table", "stat_card", "note_narration", "source_card")
-# The catalogue's payloads whose unit is a quotient of two measures.
 COMPOSED_UNIT_PAYLOADS = ("stat_card_composed_unit", "table_composed_unit")
-# Cards that keep lineage alone in their provenance: two with a description,
-# whose sources, freshness, caveats and citation it holds, and a narration
-# note, which states none.
 LINEAGE_ONLY_PAYLOADS = (
     "line_chart_description",
     "source_card_description",
@@ -154,8 +143,7 @@ def test_markdown_active_characters_in_payload_text_are_escaped() -> None:
 
 @pytest.mark.parametrize("member", ["stat_card", "bar_chart"])
 def test_a_relative_growth_projects_in_per_cent(member: str) -> None:
-    """A stat card's headline and a bar's value read a value in `RelativeChange` as a
-    per cent through `common.reading.figures`, so 0.3158 reads "31.6%"."""
+    """A value in `RelativeChange` is a fraction, so 0.3158 reads "31.6%"."""
     envelope = resolved_revision(member)
     component = envelope["component"]
     if member == "stat_card":
@@ -248,10 +236,9 @@ def test_a_difference_of_per_cent_kind_values_projects_in_percentage_points(
     unit_line: str | None,
     change: str,
 ) -> None:
-    """A described card's steps name the step that computed its values. A `compare` or
-    an absolute `growth` of values in `RelativeChange` or a percent unit, `Percent` and
-    `SDG_PERCENT` each with or without `dcid:`, is a difference, which reads in
-    percentage points, named once; a relative growth reads in per cent."""
+    """A `compare` or an absolute `growth` of values in `RelativeChange` or a percent unit is a
+    difference in percentage points. A relative growth reads in per cent.
+    """
     envelope = resolved_revision("line_chart_description")
     component = envelope["component"]
     for one in component["series"]:
@@ -297,7 +284,6 @@ _CONSTANT_USD = {
 
 
 def _priced(member: str, unit: dict[str, Any]) -> dict[str, Any]:
-    """`member`'s catalogue card with every value in `unit`."""
     envelope = resolved_revision(member)
     component = envelope["component"]
     if member == "stat_card":
@@ -335,8 +321,6 @@ def _priced(member: str, unit: dict[str, Any]) -> dict[str, Any]:
     ],
 )
 def test_a_money_summary_states_its_price_basis(member: str, current: str, constant: str) -> None:
-    """The same card in current and in constant prices reads differently: each summary
-    names the price basis and base year its figures print no words for."""
     at_current = text_projection(_priced(member, _CURRENT_USD))
     at_constant = text_projection(_priced(member, _CONSTANT_USD))
 
@@ -346,8 +330,6 @@ def test_a_money_summary_states_its_price_basis(member: str, current: str, const
 
 
 def test_a_described_unit_ref_states_the_price_basis_its_description_holds() -> None:
-    """A series whose unit is a ref with no basis of its own reads the basis and base
-    year the description states beside the ref."""
     envelope = resolved_revision("line_chart_description")
     for one in envelope["component"]["series"]:
         one["unit"] = "US dollars"
@@ -364,7 +346,6 @@ def test_a_described_unit_ref_states_the_price_basis_its_description_holds() -> 
 
 
 def test_money_with_no_stated_basis_adds_no_unit_line() -> None:
-    """A currency with no price basis prints its sign and nothing more."""
     envelope = _priced("bar_chart", {"currency": "USD", "magnitude": "millions"})
     envelope["component"]["series"][0]["unit"] = "USDollar"
 
@@ -385,8 +366,9 @@ def test_bars_in_different_price_bases_name_each_basis_on_its_line() -> None:
 
 
 def test_a_table_points_to_download_data_with_the_frame_it_draws() -> None:
-    """A table's summary says what it holds and names the frame download_data takes for
-    its values; it gives no instruction a caller cannot follow."""
+    """A table's summary names the frame `download_data` takes, and gives no instruction a caller
+    cannot follow.
+    """
     envelope = resolved_revision("table")
     (frame,) = envelope["provenance"]["inputs"]
 
@@ -399,8 +381,7 @@ def test_a_table_points_to_download_data_with_the_frame_it_draws() -> None:
 
 
 def test_a_table_over_a_computed_frame_names_no_download_data_call() -> None:
-    """download_data holds no file of a computed (`ops_`) frame, so a table drawn on one
-    names no call for its values; a dataset frame beside it is still named alone."""
+    """`download_data` has no file of a computed (`ops_`) frame."""
     envelope = resolved_revision("table")
     (frame,) = envelope["provenance"]["inputs"]
     computed = {"spec_id": "ops_" + "1" * 32, "content_version": frame["content_version"]}
@@ -421,8 +402,9 @@ def test_a_table_over_a_computed_frame_names_no_download_data_call() -> None:
 
 
 def test_a_table_with_one_value_in_every_dimension_column_is_by_period() -> None:
-    """A column constant across the rows names the table's subject, so the rows are
-    periods; its label, here an internal dimension name, stays out of the size."""
+    """A column constant across the rows names the table's subject, so the rows are periods. Its
+    label is an internal dimension name, which stays out of the size.
+    """
     envelope = resolved_revision("table")
     component = envelope["component"]
     component["columns"][0] = {"key": "variable", "label": "Variable"}
@@ -436,7 +418,6 @@ def test_a_table_with_one_value_in_every_dimension_column_is_by_period() -> None
 
 
 def test_a_table_counts_the_units_it_lists() -> None:
-    """Two readings that share a label are one unit in the count and in the list."""
     envelope = _priced("table", _CURRENT_USD)
     rows = envelope["component"]["rows"]
     rows[0]["unit"] = _CURRENT_USD
@@ -535,8 +516,7 @@ def test_unit_text_words_every_unit_form_whole_on_one_line(unit: object, text: s
     ],
 )
 def test_number_text_keeps_every_digit_of_a_plain_value(value: float, text: str) -> None:
-    """A value in a unit that is not read as a per cent keeps the digits the payload
-    holds, so a small quotient or rate never reads as 0."""
+    """A small quotient or rate must not read as 0."""
     assert number_text(value) == text
 
 
@@ -567,9 +547,9 @@ def test_number_text_keeps_every_digit_of_a_plain_value(value: float, text: str)
 def test_a_value_reading_reads_per_cents_and_points_to_one_decimal(
     value: float, unit: object, points_of: str | None, text: str
 ) -> None:
-    """A relative growth is a fraction, moved two places before rounding to one decimal,
-    so 0.3158 reads "+31.6%"; points round alike; a value that rounds to zero reads "0"
-    with no sign; a value in any other unit keeps its digits."""
+    """A relative growth is a fraction, moved two places before rounding. A value that rounds to
+    zero reads "0" with no sign.
+    """
     assert value_reading(unit, points_of).text(value) == text
 
 
@@ -599,10 +579,10 @@ def test_a_value_reading_reads_per_cents_and_points_to_one_decimal(
 def test_change_text_reads_the_change_in_the_headlines_terms(
     derivation: str, value: float, unit: object, text: str
 ) -> None:
-    """A difference of two values of a per-cent kind, by its ref with or without
-    `dcid:` or by `SDG_PERCENT`'s label "Percentage", is in percentage points to two
-    decimals, a fraction's moved two places, so a share moving from 0.33 to 0.37 reads
-    "+0.04"; a percent change is in per cent already, to one decimal."""
+    """A difference of two per-cent values is in percentage points to two decimals, so a share
+    moving from 0.33 to 0.37 reads "+0.04". A percent change is in per cent already, to one
+    decimal.
+    """
     change = {"derivation": derivation, "value": value, "basis": ["2020", "2022"]}
 
     assert change_text(change, unit) == f"{text} ({derivation.replace('_', ' ')}, 2020 to 2022)"
@@ -727,7 +707,6 @@ def test_a_non_https_source_url_is_left_out() -> None:
 
 
 def _ranked_bar(*, limit: int, kept: int, order: str = "descending") -> dict[str, Any]:
-    """The catalogue's bar chart of three recipients, described as a ranking."""
     envelope = resolved_revision("bar_chart")
     description = copy.deepcopy(resolved_revision("line_chart_description")["description"])
     description["title"] = "Net disbursements to Kenya for official development assistance, 2024"
@@ -802,7 +781,6 @@ def test_a_title_starts_lowercase_unless_it_opens_with_a_name_or_an_acronym(
             "disbursements in 2024 for Ethiopia, Ghana and Kenya",
             id="bar",
         ),
-        # A price base year is not the year the bars show.
         pytest.param(
             "bar_chart",
             "value_axis",
@@ -858,8 +836,6 @@ def test_bars_up_to_the_cap_each_print_largest_first() -> None:
 
 
 def test_bars_in_one_unit_print_at_one_exponent() -> None:
-    """Bars within ten times of the largest print at its scale word and the finest
-    exponent among them, so 45.0 beside 9.87 reads 45.00."""
     envelope = _many_series("bar_chart", 2)
     for one, value in zip(envelope["component"]["series"], (45.0, 9.87), strict=True):
         one["points"] = [{**one["points"][0], "value": value}]
@@ -940,9 +916,6 @@ def test_only_presentation_fields_leave_the_values_unchanged(
     changed = [{"field": field} for field in fields]
 
     assert values_unchanged(component_type, changed) is unchanged
-
-
-# --- bounds -------------------------------------------------------------------
 
 
 def _worst_series(member: str, *, series: int, points: int) -> dict[str, Any]:

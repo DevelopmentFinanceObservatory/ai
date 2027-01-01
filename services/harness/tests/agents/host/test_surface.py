@@ -1,10 +1,4 @@
-"""Tests for the planner the adapter builds with translation attached, and `harness.agents`.
-
-Each planner test reads the planner from the model's side, through the first request
-that a scripted google-genai client (`ScriptedGenai`) receives from it. Whether the
-planner's model acts on the `translation` verdict `propose_plan` returns is a
-semantic judgement, which no test here covers.
-"""
+"""Each planner test reads the first request a scripted client receives."""
 
 from __future__ import annotations
 
@@ -35,8 +29,6 @@ def _adapter(
     surface: ToolSurface | None = None,
     agent_settings: AgentSettings | None = None,
 ) -> PlannerAdapter:
-    """The adapter over `surface` (an empty fixture surface by default), its model
-    calls answered by `scripted`."""
     return PlannerAdapter(
         settings=Settings(),
         agent_settings=agent_settings if agent_settings is not None else AgentSettings(),
@@ -48,16 +40,12 @@ def _adapter(
 async def _first_request(
     adapter: PlannerAdapter, scripted: ScriptedGenai, harness: PlannerHarness | None = None
 ) -> Request:
-    """The first request the planner `adapter` makes of its model, answered with
-    text, which the planner is told once to follow with a tool call before it ends
-    the entry."""
     scripted.replies.extend([reply(text_part("No plan.")), reply(text_part("No plan."))])
     await (harness or PlannerHarness()).run(adapter, question="kenya debt", readings=[])
     return scripted.requests[0]
 
 
 def _declared(request: Request) -> list[str]:
-    """The names of the tools `request` declares, in order."""
     return [
         declaration.name or ""
         for tool in request.generate_config.tools or []
@@ -68,8 +56,7 @@ def _declared(request: Request) -> list[str]:
 async def test_the_served_translation_resolves_through_the_graph_and_reads_the_newest_year(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The planner's translation takes the real resolve door and newest-year read, the
-    two `evals/src/evals/planner_entry` replaces through `build_translate`'s keywords."""
+    """The planner-entry eval replaces these two through `build_translate`'s keywords."""
     built: dict[str, Any] = {}
     real_core = core.build_translator_core
 
@@ -85,14 +72,14 @@ async def test_the_served_translation_resolves_through_the_graph_and_reads_the_n
 
     assert built["resolve_entities"] is definitions.graph_resolve
     assert built["anchor_read"] is core.read_within_entry
-    # `graph_resolve` reads `data_mcp.upstream.resolution` when called, so the conftest's
-    # stand-in for the graph answers here.
+    # `graph_resolve` reads `data_mcp.upstream.resolution` when called, so the conftest's stand-in
+    # answers here.
     outcomes = await definitions.graph_resolve({"names": ["Kenya"]})
     assert outcomes == {"names": {"Kenya": resolution.NotFound(near_matches=[])}}
 
 
 async def test_the_planner_declares_plan_without_a_tool_for_translation() -> None:
-    """Translation runs inside `plan`, so the model is declared no `translate` tool."""
+    """Translation runs inside `plan`."""
     scripted = ScriptedGenai([])
     harness = PlannerHarness()
 
@@ -131,25 +118,19 @@ async def test_the_planner_runs_the_model_its_setting_pins() -> None:
 
 
 async def test_defaults_to_the_pinned_model() -> None:
-    """Covers the branch that reads `AgentSettings` when no settings are passed."""
     scripted = ScriptedGenai([])
 
     assert (await _first_request(_adapter(scripted), scripted)).model == "gemini-helium"
 
 
 def test_the_studio_surface_covers_data_and_analysis_mcp_by_name() -> None:
-    """Both, because a plan retrieves before it computes. Building it opens no connection."""
     surface = build_studio_surface(settings=Settings())
 
     assert isinstance(surface, ParentSurface)
-    # Reads the private mapping because `list_tools()` is the only public
-    # alternative and it calls each server.
     assert list(surface._servers) == ["data-mcp", "analysis-mcp"]
 
 
 def test_a_studio_call_carries_its_capability_row_else_the_configured_default() -> None:
-    """`get_data`, `search`, `describe` and an analysis-mcp verb carry their pinned rows. A
-    presentation-mcp tool has no row, so the configured default covers it; a listing carries the configured listing deadline."""
     deadlines = studio_deadlines(settings=Settings(mcp_call_timeout_s=42.0, mcp_list_timeout_s=7.0))
     surface = build_studio_surface(
         settings=Settings(mcp_call_timeout_s=42.0, mcp_list_timeout_s=7.0)
@@ -166,7 +147,6 @@ def test_a_studio_call_carries_its_capability_row_else_the_configured_default() 
         "write_component": 42.0,
     }
     assert deadlines.list_timeout_s == 7.0
-    # The surface carries the same deadlines the served request path reads.
     assert surface._call_timeouts == deadlines.call_timeouts
     assert surface._default_call_timeout_s == 42.0
     assert surface._list_timeout_s == 7.0

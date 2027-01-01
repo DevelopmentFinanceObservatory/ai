@@ -1,4 +1,4 @@
-"""`ResultBoundMiddleware` refuses a tool result too large for one server-sent event."""
+"""A tool result can be too large for one server-sent event."""
 
 from __future__ import annotations
 

@@ -1,6 +1,4 @@
-"""The reader of a `/v2` part's scope alternatives, the stated options it left out and
-whether its words named its measure, over route 4 answers dfo-apis' client scenarios
-record (`tests/fixtures/answers_v2`)."""
+"""The scope alternatives of a `/v2` part, over recorded route 4 answers."""
 
 from __future__ import annotations
 

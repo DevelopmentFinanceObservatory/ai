@@ -1,15 +1,8 @@
-"""No source file catches the failure of a window edit and goes on.
+"""No source file catches the failure of a window edit and goes on, which could keep the identity's
+unedited window in use.
 
-A window edit of a version 2 identity has one handler,
-`data_mcp.definitions.edits.unapplied_window`, which refuses. A `try` or a
-`contextlib.suppress` around a window edit, or around a direct `edited_spec_id` hash of an
-edited identity, that catches that refusal, or the errors it descends from, could keep
-the identity's own window in use, so none may exist in any
-workspace member's source. Neither may a `try` around a function that makes a window edit
-(a wrapper) whose handlers catch the refusal under a wider type before naming it. A caller
-handles the refusal around the wrapper, by name (`WindowEditNeedsServer`), and stops
-there. `NeedsServer`, the edit the handler takes, is named only in `writes.py`, so no
-caller can branch on it.
+A caller handles the refusal by name (`WindowEditNeedsServer`) around a function that makes the
+edit, and stops there. `NeedsServer` is named only in `writes.py`, so no caller can branch on it.
 """
 
 from __future__ import annotations
@@ -22,16 +15,14 @@ import pytest
 _ROOT = Path(__file__).resolve().parents[3]
 _WRITES = _ROOT / "services/data-mcp/src/data_mcp/definitions/edits.py"
 
-# The functions that make a window edit.
 _WINDOW_EDITS = frozenset(
     {"window_edit", "edit_of", "windowed_identity", "windowed_pin", "unapplied_window"}
 )
 
-# The hash of an edited identity, which a window edit could take directly. A unit edit
-# takes it too, so a function calling it is no wrapper of a window edit.
+# A window edit could take this hash directly. A unit edit takes it too, so a function calling it is
+# no wrapper of a window edit.
 _HASH = "edited_spec_id"
 
-# The handler types that catch a refused window edit.
 _CATCHING = frozenset(
     {
         "WindowEditNeedsServer",
@@ -43,11 +34,10 @@ _CATCHING = frozenset(
     }
 )
 
-# The refusal's own name, which a handler around a wrapper catches it by.
 _BY_NAME = frozenset({"WindowEditNeedsServer"})
 
-# Wrappers a `try` in a file may catch under a wider type, each with the reason no
-# refused window edit reaches that handler.
+# Wrappers a `try` in a file may catch under a wider type, each with the reason no refused window
+# edit reaches that handler.
 _REVIEWED = {
     "services/harness/src/harness/turn/conversation/state.py": {
         # `copied_sources` passes over a version 2 candidate before `window_edit`.
@@ -55,7 +45,6 @@ _REVIEWED = {
     },
 }
 
-# The edit only `writes.py` names.
 _WRITES_ONLY = "NeedsServer"
 
 
@@ -93,7 +82,6 @@ def _functions(tree: ast.Module) -> dict[str, set[str]]:
 
 
 def wrappers(trees: list[ast.Module]) -> frozenset[str]:
-    """The functions in `trees` whose own body makes a window edit."""
     return frozenset(
         name
         for tree in trees
@@ -103,9 +91,9 @@ def wrappers(trees: list[ast.Module]) -> frozenset[str]:
 
 
 def module_wrappers(tree: ast.Module, wrapping: frozenset[str]) -> frozenset[str]:
-    """`wrapping` with each function of `tree` that calls one of them or another such
-    function of `tree`. Calls are followed by name within the module only, where a name
-    is one function."""
+    """`wrapping` with each function of `tree` that calls one of them, directly or not. Calls are
+    followed by name within the module only.
+    """
     calls = _functions(tree)
     reaching = set(wrapping) | _WINDOW_EDITS
     while new := {name for name, called in calls.items() if called & reaching} - reaching:
@@ -114,7 +102,6 @@ def module_wrappers(tree: ast.Module, wrapping: frozenset[str]) -> frozenset[str
 
 
 def _catches_wider_first(handlers: list[ast.ExceptHandler]) -> bool:
-    """Whether a handler catches the refusal under a wider type before one names it."""
     for handler in handlers:
         caught = _caught(handler)
         if _BY_NAME & set(caught):
@@ -134,10 +121,6 @@ def _suppressed(item: ast.withitem) -> bool:
 
 
 def _sites(tree: ast.Module, *, wrapping: frozenset[str] = frozenset()) -> list[int]:
-    """The line of each place in `tree` that could go on past a refused window edit:
-    a `try` around an edit whose handlers catch the refusal, a `try` around a wrapper in
-    `wrapping` that catches it under a wider type first, a `suppress` around either, and
-    a name of `NeedsServer`."""
     sites = []
     for node in ast.walk(tree):
         if isinstance(node, ast.Try | ast.TryStar):

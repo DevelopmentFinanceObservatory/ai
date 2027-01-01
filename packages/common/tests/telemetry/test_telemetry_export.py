@@ -1,10 +1,5 @@
-"""End-to-end telemetry tests against a local stand-in for Langfuse.
-
-The real Langfuse SDK, tracer provider and span filter run; only the server is
-fake. A local HTTP server answers the credentials check and records every OTLP
-trace export, and the tests assert on the spans that arrived on the wire. The
-unit tests in `test_telemetry.py` mock the client, so they cannot see whether a
-span is exported at all.
+"""The real Langfuse SDK and span filter run against a local server. A mocked client cannot show
+whether a span is exported.
 """
 
 from __future__ import annotations
@@ -63,11 +58,6 @@ _PROJECTS_BODY = {
 
 @dataclass
 class FakeLangfuse:
-    """A local Langfuse: `projects_status` is what the credentials check gets,
-    `exports` holds the decoded body of every OTLP trace export and
-    `export_headers` its request headers, and an export blocks until
-    `release_exports` is set while `hang_exports` is true."""
-
     base_url: str
     projects_status: int = 200
     hang_exports: bool = False
@@ -135,7 +125,6 @@ def fake_langfuse(isolated_telemetry, monkeypatch: pytest.MonkeyPatch) -> Iterat
     try:
         yield state
     finally:
-        # Shutting the client down flushes it, which needs the server up.
         state.release_exports.set()
         LangfuseResourceManager.reset()
         server.shutdown()
@@ -150,8 +139,7 @@ def _join_auth_check_thread() -> None:
 
 
 def _attribute(span: Span, key: str) -> object:
-    """The attribute's value. The SDK JSON-encodes `langfuse.*.metadata.*` values, so
-    they are decoded here."""
+    """The SDK JSON-encodes `langfuse.*.metadata.*` values."""
     for attribute in span.attributes:
         if attribute.key == key:
             value = getattr(attribute.value, attribute.value.WhichOneof("value"))
@@ -169,15 +157,12 @@ def _array_attribute(span: Span, key: str) -> list[str] | None:
 
 
 def _child_span(name: str) -> None:
-    """Open and close a span with a `gen_ai` attribute, the kind Pydantic AI and
-    fastmcp emit, which Langfuse's default filter exports."""
+    """A `gen_ai` attribute makes Langfuse's default filter export the span."""
     with trace.get_tracer("test.child").start_as_current_span(name) as child:
         child.set_attribute("gen_ai.system", "test")
 
 
 def _one_turn(external_id: str) -> None:
-    """Run a child span inside one `turn.segment`, then write the turn's
-    `turn` outcome."""
     with turn_segment(external_id):
         _child_span("generate_content gemini-x")
     record_turn_outcome(external_id, request="q", response="a")
@@ -194,8 +179,8 @@ def _assert_turn_root_exported(fake: FakeLangfuse, external_id: str) -> None:
     assert {span.trace_id.hex() for span in spans} == {expected_trace_id}
     for root in (segment, turn):
         assert _attribute(root, "langfuse.observation.metadata.dfo.external_id") == external_id
-        # The seeded trace id comes from a synthetic remote parent that is
-        # never exported, so each root is identified by Langfuse's own marker.
+        # The seeded trace id comes from a synthetic remote parent that is never exported, so
+        # Langfuse's marker identifies each root.
         assert _attribute(root, "langfuse.internal.is_app_root") is True
     assert child.parent_span_id == segment.span_id
 
@@ -215,9 +200,6 @@ def test_turn_root_span_is_exported_with_the_trace_id_derived_from_the_wire_id(
 def test_turn_root_span_is_exported_when_the_credentials_check_returns_503(
     fake_langfuse: FakeLangfuse, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """The exporter is attached as soon as the client exists and the backend
-    stays `langfuse` after a failing credentials check, so the turn root and
-    its children are exported."""
     fake_langfuse.projects_status = 503
 
     with caplog.at_level("WARNING"):
@@ -309,10 +291,7 @@ def test_a_turn_segment_ended_with_attributes_exports_them_on_langfuse(
 
 
 async def test_a_turns_otlp_spans_share_one_synthetic_parent(isolated_telemetry) -> None:
-    """On the OTLP backend two segments of one turn, its outcome, and an
-    early-mint root opened after its segment ended are children of one
-    remote parent span, so a trace viewer shows them as siblings under one
-    missing root and not as four roots."""
+    """A trace viewer then shows them as siblings under one missing root."""
     exporter = InMemorySpanExporter()
     provider = TracerProvider()
     provider.add_span_processor(SimpleSpanProcessor(exporter))
@@ -349,9 +328,6 @@ async def test_a_turns_otlp_spans_share_one_synthetic_parent(isolated_telemetry)
 async def test_an_early_mint_under_an_ended_inner_span_roots_only_once_its_segment_ends(
     isolated_telemetry,
 ) -> None:
-    """A mint offered under an inner span of the segment records under the
-    live segment while the segment runs, though the inner span has ended,
-    and opens its own root only once the segment has ended."""
     exporter = InMemorySpanExporter()
     provider = TracerProvider()
     provider.add_span_processor(SimpleSpanProcessor(exporter))
@@ -386,8 +362,6 @@ async def test_an_early_mint_under_an_ended_inner_span_roots_only_once_its_segme
 async def test_an_early_mint_after_a_segment_the_sampler_dropped_opens_no_root(
     isolated_telemetry,
 ) -> None:
-    """A segment the sampler dropped records nothing and counts as live, so a
-    mint that ends after it opens no root, which would be dropped too."""
     exporter = InMemorySpanExporter()
     provider = TracerProvider(sampler=ALWAYS_OFF)
     provider.add_span_processor(SimpleSpanProcessor(exporter))
@@ -413,12 +387,7 @@ async def test_an_early_mint_after_a_segment_the_sampler_dropped_opens_no_root(
 async def test_a_turn_continued_in_a_second_task_exports_as_one_trace(
     fake_langfuse: FakeLangfuse, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """A turn whose segments run in two tasks and whose outcome is written in
-    a third (a turn paused for approval and resumed by a separate request) is
-    one trace: each segment is a root, the spans and events of each task nest
-    under that task's segment, and the `turn` outcome is a root of its own.
-    The turn's Langfuse session id reaches the spans of both segments and
-    stops with each segment's block."""
+    """A turn paused for approval is resumed by a separate request."""
     init_telemetry(service_name="harness")
     _join_auth_check_thread()
 
@@ -459,7 +428,6 @@ async def test_a_turn_continued_in_a_second_task_exports_as_one_trace(
     (plan_call,) = [span for span in spans if span.name == "plan_call"]
     (execute_call,) = [span for span in spans if span.name == "execute_call"]
     assert plan_call.parent_span_id != execute_call.parent_span_id
-    # Every span but the roots has a parent inside the trace.
     assert sorted(
         span.name for span in spans if _attribute(span, "langfuse.internal.is_app_root") is True
     ) == ["turn", "turn.segment", "turn.segment"]
@@ -490,8 +458,7 @@ def test_a_segment_whose_block_raises_still_ends_and_exports_at_level_error(
         "turn.segment",
     ]
     (segment,) = [span for span in fake_langfuse.spans() if span.name == "turn.segment"]
-    # Only the class name is exported, since exception text may carry what the
-    # trace must not.
+    # Only the class name is exported, since exception text may contain what the trace must not.
     assert _attribute(segment, "langfuse.observation.level") == "ERROR"
     assert _attribute(segment, "langfuse.observation.status_message") == "RuntimeError"
 
@@ -499,8 +466,7 @@ def test_a_segment_whose_block_raises_still_ends_and_exports_at_level_error(
 async def test_flush_telemetry_exports_queued_spans_without_waiting_for_the_interval(
     fake_langfuse: FakeLangfuse, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The SDK's batch worker wakes every `LANGFUSE_FLUSH_INTERVAL` seconds;
-    with a five-minute interval only `flush_telemetry` can deliver the spans."""
+    """With a five-minute batch interval only `flush_telemetry` can deliver the spans."""
     monkeypatch.setenv("LANGFUSE_FLUSH_INTERVAL", "300")
     init_telemetry(service_name="harness")
     _join_auth_check_thread()
@@ -534,7 +500,7 @@ async def test_flush_telemetry_returns_at_its_bound_when_the_server_hangs(
     assert elapsed < 2.0
     assert fake_langfuse.spans() == []  # still blocked in the export
 
-    # Released, the abandoned flush completes in the background and frees the gate.
+    # The abandoned flush completes in the background and frees the gate.
     fake_langfuse.release_exports.set()
     for thread in threading.enumerate():
         if thread.name == telemetry._FLUSH_THREAD_NAME:
@@ -549,10 +515,9 @@ async def test_flush_telemetry_returns_at_its_bound_when_the_server_hangs(
 async def test_a_flush_requested_during_a_running_one_is_served_before_it_finishes(
     fake_langfuse: FakeLangfuse, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A turn that ends after the running flush has drained the queue, but
-    before that flush releases single-flight, still has its spans exported
-    without waiting for the batch interval. The test parks the running flush
-    in exactly that window."""
+    """The running flush is parked after it has drained the queue and before it releases
+    single-flight.
+    """
     monkeypatch.setenv("LANGFUSE_FLUSH_INTERVAL", "300")
     init_telemetry(service_name="harness")
     _join_auth_check_thread()
@@ -579,13 +544,11 @@ async def test_a_flush_requested_during_a_running_one_is_served_before_it_finish
 
     with turn_segment("tr_export0009"):
         _child_span("second_call")
-    # Waits for the running flush, parked here, until its own bound.
     await asyncio.wait_for(flush_telemetry(timeout_seconds=0.1), timeout=2)
     assert "second_call" not in {span.name for span in fake_langfuse.spans()}
 
     leave_window.set()
-    # The first caller wakes when its pass ends; the second pass, which the
-    # withdrawn second caller asked for, still runs before the thread ends.
+    # The second pass still runs before the thread ends.
     await asyncio.wait_for(running, timeout=30)
     for thread in threading.enumerate():
         if thread.name == telemetry._FLUSH_THREAD_NAME:
@@ -597,7 +560,6 @@ async def test_a_flush_requested_during_a_running_one_is_served_before_it_finish
 
 
 def _spans_with_an_unexported_parent(spans: list[Span]) -> list[Span]:
-    """The spans whose parent was not exported."""
     exported = {span.span_id for span in spans}
     return [span for span in spans if span.parent_span_id not in exported]
 
@@ -605,10 +567,7 @@ def _spans_with_an_unexported_parent(spans: list[Span]) -> list[Span]:
 async def test_an_agent_librarys_spans_export_under_the_segment_and_bare_spans_do_not(
     fake_langfuse: FakeLangfuse,
 ) -> None:
-    """An instrumentor's spans carrying `gen_ai.*` attributes export under the
-    Langfuse default filter, `invoke_agent` as a child of the segment. A span
-    with no such attribute, from that instrumentor's scope or any other, is
-    dropped."""
+    """The default filter drops a span with no `gen_ai.*` attribute, whatever its scope."""
     init_telemetry(service_name="harness")
     _join_auth_check_thread()
 
@@ -627,8 +586,6 @@ async def test_an_agent_librarys_spans_export_under_the_segment_and_bare_spans_d
     (turn,) = [span for span in spans if span.name == "turn.segment"]
     (agent,) = [span for span in spans if span.name == "invoke_agent orchestrator"]
     assert agent.parent_span_id == turn.span_id
-    # The only parent that was never exported is the SDK's synthetic one for
-    # the segment.
     assert _spans_with_an_unexported_parent(spans) == [turn]
 
 
@@ -681,10 +638,9 @@ def test_a_request_span_that_records_nothing_exports_at_the_default_level(
 def test_a_request_span_exports_no_whole_credential_uri_from_the_error_it_raised(
     fake_langfuse: FakeLangfuse,
 ) -> None:
-    """fastmcp raises `NotFoundError("Unknown resource: '<uri>'")` for a read
-    it cannot route, and the SDK records that text in the span's status
-    description and exception event. A `dfo://artifact` URI is a bearer
-    credential, so the export keeps its scheme and host alone."""
+    """fastmcp puts the URI of a read it cannot route in the error text, and a `dfo://artifact` URI
+    is a bearer credential.
+    """
     init_telemetry(service_name="harness")
     _join_auth_check_thread()
 
@@ -705,9 +661,7 @@ def test_a_request_span_exports_no_whole_credential_uri_from_the_error_it_raised
 def test_a_resource_read_span_exports_a_presigned_urls_path_without_its_query(
     fake_langfuse: FakeLangfuse,
 ) -> None:
-    """fastmcp sets a read's URI on its span as `mcp.resource.uri`. An AWS
-    presigned URL there reads the object until it expires, so the export keeps
-    its path and drops its query."""
+    """An AWS presigned URL reads the object until it expires, so its query is dropped."""
     path = "https://dfo-exports.s3.eu-west-1.amazonaws.com/working/abc.csv"
     presigned = (
         f"{path}?X-Amz-Algorithm=AWS4-HMAC-SHA256"
@@ -756,9 +710,9 @@ def test_an_observation_output_exports_a_presigned_urls_path_without_its_query(
 def test_the_langfuse_export_carries_the_sdks_credentials_and_headers(
     fake_langfuse: FakeLangfuse,
 ) -> None:
-    """`init_telemetry` hands the SDK its own exporter, so it sets the
-    credentials and SDK headers the SDK's default exporter would, and the
-    ingestion-version header the SDK asks of a custom exporter."""
+    """An exporter given to the SDK has to set what the SDK's default one would, and the
+    ingestion-version header.
+    """
     init_telemetry(service_name="harness")
     _join_auth_check_thread()
 
@@ -775,11 +729,9 @@ def test_the_langfuse_export_carries_the_sdks_credentials_and_headers(
 
 
 def _sdk_default_exporter() -> OTLPSpanExporter:
-    """The OTLP exporter the Langfuse SDK builds for a client given no
-    `span_exporter`, read off a client on its own tracer provider. The SDK and
-    OpenTelemetry expose neither the processor list nor the exporter's
-    settings, so this reads their private attributes; a rename fails the test
-    that uses it."""
+    """The SDK exposes neither the processor list nor the exporter's settings, so this reads private
+    attributes.
+    """
     provider = TracerProvider()
     Langfuse(tracer_provider=provider)
     (processor,) = [
@@ -805,9 +757,7 @@ def _sdk_default_exporter() -> OTLPSpanExporter:
 def test_the_langfuse_exporter_matches_the_one_the_sdk_builds_by_default(
     fake_langfuse: FakeLangfuse, monkeypatch: pytest.MonkeyPatch, env: dict[str, str]
 ) -> None:
-    """`_langfuse_exporter` copies the SDK's defaults and adds the v4
-    ingestion header, so an SDK upgrade that changes the endpoint, headers,
-    timeout, compression or request-size cap it would use fails here."""
+    """An SDK upgrade that changes the exporter's settings fails here."""
     for name in (
         "LANGFUSE_OTEL_COMPRESSION",
         "OTEL_EXPORTER_OTLP_TRACES_COMPRESSION",
@@ -843,12 +793,8 @@ def test_the_langfuse_exporter_sends_no_compression_when_the_setting_says_none(
     assert exporter._exporter._compression.value == "none"
 
 
-# --- one Langfuse session per conversation ------------------------------------
-
-
 def _library_child_span(name: str) -> None:
-    """A span like a model call's `generate_content`: a separate tracer, with the
-    per-turn conversation id an agent framework sets."""
+    """A span like a model call's, with the per-turn conversation id an agent framework sets."""
     with trace.get_tracer("an.agent.library").start_as_current_span(name) as span:
         span.set_attribute("gen_ai.conversation.id", "conv-1#t1")
 
@@ -856,8 +802,6 @@ def _library_child_span(name: str) -> None:
 def test_a_turn_with_a_session_id_exports_it_on_the_turn_and_on_spans_a_library_opens(
     fake_langfuse: FakeLangfuse,
 ) -> None:
-    """The session, user and tags a turn's segment and outcome are given reach
-    both and every span a library opens under the segment."""
     init_telemetry(service_name="harness")
     _join_auth_check_thread()
 
@@ -921,9 +865,6 @@ def test_a_turn_without_a_session_id_exports_no_langfuse_session(
 def test_a_turn_exports_its_request_and_response_on_the_outcome_observation_alone(
     fake_langfuse: FakeLangfuse,
 ) -> None:
-    """The turn's request and response go on `turn`, the outcome observation,
-    and on neither the segment nor its children. The outcome sets the trace's
-    input and output to them too, for trace-level views and evaluators."""
     init_telemetry(service_name="harness")
     _join_auth_check_thread()
 
@@ -972,12 +913,9 @@ def test_a_turn_closed_with_an_error_exports_its_outcome_at_level_error(
     status_message: str | None,
     status: str | None,
 ) -> None:
-    """A turn ended with an error code marks the outcome observation `ERROR`,
-    naming the code in its status message and its `dfo.turn_error` metadata,
-    and `WARNING` for a Stop's `cancelled` and a newer turn's `abandoned`,
-    which no failure ended. A clean turn leaves it at the default level with no `dfo.turn_error`. A
-    pause is a `turn.pause` observation, never a `turn`, and says so in
-    `dfo.turn_status` too, which a close leaves out."""
+    """No failure ended a Stop or an abandoned turn, so they are `WARNING`. A pause is a
+    `turn.pause` observation.
+    """
     init_telemetry(service_name="harness")
     _join_auth_check_thread()
 
@@ -1003,8 +941,6 @@ def test_a_turn_closed_with_an_error_exports_its_outcome_at_level_error(
 
 
 def test_a_turn_closed_twice_exports_two_outcomes(fake_langfuse: FakeLangfuse) -> None:
-    """Each close writes its own `turn` observation on the one trace, and
-    nothing merges them."""
     init_telemetry(service_name="harness")
     _join_auth_check_thread()
 
@@ -1021,9 +957,6 @@ def test_a_turn_closed_twice_exports_two_outcomes(fake_langfuse: FakeLangfuse) -
         Langfuse.create_trace_id(seed="tr_export0021")
     }
     assert turns[0].span_id != turns[1].span_id
-
-
-# --- the session across an MCP call ------------------------------------------
 
 
 def test_turn_call_meta_carries_the_session_the_turn_exports(fake_langfuse: FakeLangfuse) -> None:
@@ -1119,13 +1052,9 @@ def test_use_call_session_without_a_session_leaves_spans_unmarked(
     assert all(_attribute(span, "langfuse.trace.name") is None for span in spans)
 
 
-# --- MCP calls through a real fastmcp client ---------------------------------
-
-
 @pytest.fixture
 def fresh_mcp_tracer() -> Iterator[None]:
-    """Clear the `mcp` SDK's import-time tracer, a `ProxyTracer` that keeps the
-    first provider it resolved, so its spans reach this test's provider."""
+    """The `mcp` SDK's `ProxyTracer` keeps the first provider it resolved."""
     proxy = mcp_otel._tracer
     assert isinstance(proxy, trace.ProxyTracer)
     proxy._real_tracer = None
@@ -1138,11 +1067,9 @@ def fresh_mcp_tracer() -> Iterator[None]:
 async def test_mcp_calls_through_fastmcp_export_no_span_whose_parent_is_missing(
     fake_langfuse: FakeLangfuse, fresh_mcp_tracer: None
 ) -> None:
-    """A real fastmcp `Client` lists and calls a tool on an in-process server,
-    once outside a turn and once inside a segment. Every exported span's
-    parent is exported, except for two roots. One is the segment, whose parent
-    is the SDK's synthetic one. The other is the client span of the call
-    outside the turn, which has none. The listings export nothing."""
+    """Two roots are exempt: the segment, whose parent is the SDK's synthetic one, and the call
+    outside the turn.
+    """
     init_telemetry(service_name="harness")
     _join_auth_check_thread()
     server = FastMCP("probe")
@@ -1162,7 +1089,6 @@ async def test_mcp_calls_through_fastmcp_export_no_span_whose_parent_is_missing(
     spans = fake_langfuse.spans()
     by_id = {span.span_id: span for span in spans}
     (segment,) = [span for span in spans if span.name == "turn.segment"]
-    # Control: each call's client, `mcp` SDK and server spans all arrived.
     for trace_id in {span.trace_id for span in spans}:
         names = sorted(span.name for span in spans if span.trace_id == trace_id)
         expected = ["MCP send tools/call echo", "tools/call echo", "tools/call echo"]

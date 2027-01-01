@@ -1,26 +1,11 @@
-"""The refusal text an MCP tool result carries in `content`.
+"""The refusal an MCP tool result has, as prose in `content` and as an envelope in `_meta`.
 
-data-mcp, analysis-mcp, presentation-mcp and the harness's combined server return
-refusals whose `content` is prose: the message says what failed and the call to send
-next, with every id and value from the fix the model copies. `refusal_text` renders it,
-`refusal_code` reads a code from `structuredContent`, `detail_sentence` turns an upstream
-`detail` fragment into a sentence, and `REPOST_RECOVERS_CODES` are the codes the same
-request sent once more can get past.
+`structuredContent` cannot serve for the envelope, since presentation-mcp answers an MCP Apps host
+with a view there. This module imports no MCP library, so that `harness.wire` and
+`harness.pipeline.contracts` stay leaves.
 
-Every refusal carries its envelope, code, retry mode and fix, in `_meta` under
-`REFUSAL_META_KEY` (`refusal_meta`), where the combined server and Studio read it;
-`structuredContent` cannot serve, since presentation-mcp answers an MCP Apps host with a
-view there, and hosts keep `_meta` out of the model's context.
-
-`RetryMode` is the closed set of ways a caller reacts, and `RefusalEnvelope` is one
-refusal's fields. This module imports no MCP library, so `harness.wire` and
-`harness.pipeline.contracts` stay leaves; `common.mcp.refusal_result.refusal_result`
-builds the tool result.
-
-An exception no typed handling anticipated answers `internal_error`. Its text can hold
-a bucket path, a URL or a service account, so the reply carries none of it:
-`log_unexpected_error` logs the exception under the trace id and
-`internal_error_message` is the fixed text that answers.
+An unexpected exception's text can contain a bucket path, a URL or a service account, so it is
+logged and the reply is a fixed text.
 """
 
 from __future__ import annotations
@@ -57,8 +42,6 @@ class RetryMode(StrEnum):
     DO_NOT_RETRY = "do_not_retry"
 
 
-# How a caller reacts to a `/v2` problem, by the `action` it is relayed with
-# (`relayed_problem`).
 RETRY_MODE_BY_ACTION: Mapping[Action, RetryMode] = {
     "retry": RetryMode.RETRY_AFTER_DELAY,
     "fix": RetryMode.CORRECT_AND_RETRY,
@@ -66,45 +49,37 @@ RETRY_MODE_BY_ACTION: Mapping[Action, RetryMode] = {
 }
 
 
-# The codes of a refused service credential. The contract's action for them is `fix`, but the
-# credential is the calling service's own, and no argument of a tool call mends it. dfo-apis
-# also answers `unauthenticated` to a build too large for an anonymous caller, which a narrower
-# definition mends, and names that request in the problem's `next`.
+# The contract's action for these is `fix`, but the credential is the calling service's, and no
+# argument of a tool call mends it. dfo-apis also answers `unauthenticated` to a build too large for
+# an anonymous caller, which a narrower definition mends, and names that request in `next`.
 _CREDENTIAL_CODES = frozenset({"unauthenticated", "invalid_api_key"})
 
 
-# The longest a Studio turn runs, in seconds (`harness.settings.Settings.turn_wall_s`).
+# Must match `harness.settings.Settings.turn_wall_s`.
 LONGEST_TURN_S = 600.0
 
 
 def _outlasts_the_turn(problem: V2Problem) -> bool:
-    """Whether the call `problem` refused cannot pass within the turn that made it: the wait
-    it names is longer than a turn runs, or a day's allowance is used up."""
+    """True also for a day's allowance that is used up."""
     wait = problem.retry_after_s
     return problem.code == ALLOWANCE_EXHAUSTED or (wait is not None and wait > LONGEST_TURN_S)
 
 
 def _relayed_action(problem: V2Problem) -> Action:
-    """What a tool's refusal tells its caller to do about `problem`: its own `action`, or
-    `stop` for a refused credential, which no corrected call mends, unless its `next` names
-    a request, and for a retry that cannot pass this turn (`_outlasts_the_turn`)."""
+    """`stop` for a refused credential with no `next`, and for a hopeless retry."""
     refused_credential = problem.code in _CREDENTIAL_CODES and not problem.next
     hopeless_retry = problem.action == "retry" and _outlasts_the_turn(problem)
     return "stop" if refused_credential or hopeless_retry else problem.action
 
 
 def fenced_detail(detail: str) -> str:
-    """A `/v2` problem's `detail`, fenced and capped to `MAX_DETAIL_CHARS`
-    (`common.mcp.echoed_text.fenced_value`): a model reads it, and a publisher's catalogue
-    can word it."""
+    """Fenced because a model reads it, and a publisher's catalogue can word it."""
     return fenced_value(detail, limit=MAX_DETAIL_CHARS)
 
 
 def fenced_alternatives(
     alternatives: Iterable[Mapping[str, Any]],
 ) -> tuple[dict[str, Any], ...]:
-    """A `/v2` problem's `alternatives`, each with its `label` fenced and capped to
-    `MAX_LABEL_CHARS` (`common.mcp.echoed_text.fenced_value`) and the rest as answered."""
     return tuple(
         {**entry, "label": fenced_value(label)}
         if isinstance(label := entry.get("label"), str)
@@ -114,9 +89,7 @@ def fenced_alternatives(
 
 
 def relayed_problem(problem: V2Problem) -> V2Problem:
-    """`problem` as a tool's refusal relays it: its text fenced (`fenced_detail`,
-    `fenced_alternatives`), and its action the one that helps the caller
-    (`_relayed_action`). `document` stays as answered."""
+    """`document` stays as answered."""
     return replace(
         problem,
         action=_relayed_action(problem),
@@ -130,9 +103,6 @@ _RETRY_MODE_BY_VALUE: Mapping[str, RetryMode] = {mode.value: mode for mode in Re
 
 @dataclass(frozen=True, kw_only=True)
 class RefusalEnvelope:
-    """The refusal a DFO MCP tool answers with. `structured` is its
-    `structuredContent`; `common.mcp.refusal_result.refusal_result` renders the result."""
-
     code: str
     retry_mode: RetryMode
     message: str
@@ -141,8 +111,6 @@ class RefusalEnvelope:
     upstream_code: str | None = None
 
     def structured(self) -> dict[str, Any]:
-        """`code`, `retry_mode`'s value, `message` and `fix`, then `retry_after_s` and
-        `upstream_code` when not `None`."""
         return (
             {
                 "code": self.code,
@@ -156,15 +124,9 @@ class RefusalEnvelope:
 
     @classmethod
     def read(cls, structured: Mapping[str, object] | None) -> Self | None:
-        """`structured` as an envelope when it is one, else `None`. It is one when
-        `code` is a non-empty `str`, `retry_mode` a `str` naming a `RetryMode`,
-        `message` a `str`, `fix` a `dict`, `retry_after_s` absent, `None`, or an int
-        or float that is not a bool, and `upstream_code` absent, `None` or a `str`.
-        Values are kept as given: an int wait stays an int and `fix` is the same
-        dict. Other keys are ignored.
-
-        Each harness reader of a tool's refusal takes this path first and keeps its
-        own tolerant reading for a payload that is not an envelope."""
+        """`None` for a payload that is no envelope. Values are kept as given, and other keys are
+        ignored.
+        """
         if not isinstance(structured, Mapping):
             return None
         code = structured.get("code")
@@ -198,54 +160,41 @@ UPSTREAM_ERROR = "upstream_error"
 
 
 def is_upstream_error_without_wait(code: str, retry_after_s: float | None) -> bool:
-    """Whether a refusal under `code` is an `upstream_error` naming no wait, which is
-    `do_not_retry` whatever a code table says: the upstream marked it non-retryable or
-    answered with nothing usable, and its message says a repeat is unlikely to help."""
+    """`do_not_retry` whatever a code table says: the upstream gave nothing that a repeat would
+    mend.
+    """
     return code == UPSTREAM_ERROR and retry_after_s is None
 
 
-# The `fix.kind` of a refusal whose code alone does not say whose failure it is; every
-# server sets it from here. On `upstream_error` it says the upstream service failed of
-# itself (a 5xx, an answer with no problem document, no answer, or an unusable
-# response); without it the server refused the request under a code it does not map.
+# The `fix.kind` of a refusal whose code alone does not say whose failure it is. On `upstream_error`
+# it says the upstream service failed of itself. Without it, the server refused the request under a
+# code it does not map.
 SERVICE_FAILURE = "service_failure"
-# On `frame_integrity_failed`: the frame data-mcp minted under one content version reads
-# back wrong, and a narrower scope mints another. Any other stored frame that fails its
-# check is the store's fault.
+# On `frame_integrity_failed`: a frame data-mcp minted reads back wrong, and a narrower scope mints
+# another. Any other stored frame that fails its check is the store's fault.
 MINTED_FRAME = "minted_frame"
-# On `rollup_not_summable`: two of the series share amounts, so their total surely counts
-# those twice. It is the cause dfo-apis states for any calculation that does.
+# On `rollup_not_summable`: two of the series share amounts, so their total counts those twice.
 SERIES_COUNTED_TWICE = "series_counted_twice"
 
-# On a ceiling refusal: the build is over what dfo-apis makes for a caller who is not signed
-# in. It is the cause dfo-apis states for one.
+# On a ceiling refusal: the build is over what dfo-apis makes for a caller who is not signed in.
 BUILD_OVER_ANONYMOUS_CAP = "build_over_anonymous_cap"
 
-# The codes a request sent once more, unchanged, can get past.
-# `upstream_version_changed` comes from a read of a source's newest version whose upstream
-# refreshed twice while it loaded; dfo-apis caches rate tables by refresh date, so the
-# next request reads the new version. A ref pinned to a gone version refuses with another
-# code. Each caller sends the request once more at once and answers a second refusal as it
-# stands.
+# The same request sent once more, unchanged, can get past these. `upstream_version_changed` is a
+# source that refreshed twice while its newest version loaded, and a ref pinned to a gone version
+# refuses with another code. A second refusal is answered as it stands.
 REPOST_RECOVERS_CODES = frozenset({"upstream_version_changed"})
 
 
 def refusal_text(message: str, *, preamble: str | None = None) -> str:
-    """`message`, the whole of a refusal's text.
-
-    `preamble`, when given, comes first, followed by a blank line. A partial
-    success names what resolved before the refusal says what did not.
-    """
+    """`preamble` names what a partial success resolved."""
     return f"{preamble}\n\n{message}" if preamble else message
 
 
-# The most validation errors a refusal names one by one; past it they are counted.
 _MAX_RENDERED_VALIDATION_ERRORS = 20
 
 
 def _flat(annotation: Any) -> list[Any]:
-    """The union members `annotation` stands for: an alias and a union flattened, an
-    `Annotated` kept."""
+    """Keeps an `Annotated`."""
     if hasattr(annotation, "__value__"):
         return _flat(annotation.__value__)
     if get_origin(annotation) in (Union, UnionType):
@@ -254,8 +203,7 @@ def _flat(annotation: Any) -> list[Any]:
 
 
 def _members(annotation: Any, seen: frozenset[type] = frozenset()) -> list[Any]:
-    """The types `annotation` stands for: `_flat` with `Annotated` removed and a
-    `RootModel` replaced by its root. A `RootModel` already in `seen` adds no members."""
+    """A `RootModel` already in `seen` adds no members, which ends a recursive model."""
     members: list[Any] = []
     for member in _flat(annotation):
         if get_origin(member) is Annotated:
@@ -283,7 +231,6 @@ def _models(candidates: list[Any]) -> list[type[BaseModel]]:
 
 
 def _tags(model: type[BaseModel]) -> set[str]:
-    """The values of `model`'s `Literal` fields, which name a discriminated union member."""
     return {
         str(value)
         for field in model.model_fields.values()
@@ -294,7 +241,6 @@ def _tags(model: type[BaseModel]) -> set[str]:
 
 
 def _alias_paths(field: FieldInfo, name: str) -> list[tuple[str | int, ...]]:
-    """The paths a payload can give `field` under: its name, alias and validation alias."""
     paths: list[tuple[str | int, ...]] = [(name,)]
     if field.alias:
         paths.append((field.alias,))
@@ -312,11 +258,11 @@ class _Sentinel(BaseModel):
 
 
 def _union_tags(members: list[Any]) -> tuple[str, ...]:
-    """The tag pydantic puts in a location for each of `members`, in order. Tags
-    (`int`, `list[int]`, `literal['x','y']`, a model's class name) are not derivable from
-    the annotation, so they are read by validating an object no member accepts and taking
-    the first location part of each error. Empty when the errors do not pair with the
-    members one to one."""
+    """The tag pydantic puts in a location for each of `members`, in order.
+
+    Tags are not derivable from the annotation, so they are read from the errors of an object no
+    member accepts. Empty when the errors do not pair with the members one to one.
+    """
     probed = tuple(members)
     if len(probed) < 2:
         return ()
@@ -342,16 +288,10 @@ def _probe(probed: tuple[Any, ...]) -> tuple[str, ...]:
 
 
 def _location(model: object, loc: tuple[int | str, ...]) -> str:
-    """`loc` as dotted text. A part renders as it is only when the model's
-    annotations name it: a field or alias of a model on the path, the tag pydantic
-    gives a union member (`_union_tags`), a list or tuple index, or the exact
-    `[key]` marker.
-    Every other part renders as `<key>`.
+    """`loc` as dotted text, with `<key>` for every part the model's annotations do not name.
 
-    Such a part is a key of the caller's payload, which can be a link or other
-    text that must not reach a refusal, or a part the path cannot follow. It
-    renders as `<key>` and the path below it keeps going through a mapping's
-    value type, or ends when the path cannot be followed.
+    Such a part can be a key of the caller's payload, which may be a link or other text that must
+    not reach a refusal.
     """
     candidates: list[Any] = [model]
     parts: list[str] = []
@@ -442,17 +382,11 @@ def render_validation_errors_without_input(
     *,
     cap: int | None = _MAX_RENDERED_VALIDATION_ERRORS,
 ) -> str:
-    """Render `exc`'s errors, raised validating `model`, a model or a union of them, as `location: type` pairs.
+    """`exc`'s errors as `location: type` pairs, with nothing of the payload.
 
-    `location` is `_location`, with each key of the caller's payload as `<key>`.
-    `type` is the error's type code (`missing`, `int_parsing`, `value_error`), which
-    the schema fixes. The pairs hold neither pydantic's message, which can embed the
-    input in its text or its ctx, nor `input_value`, nor the docs link, so no shape
-    of `model` or validator can put the payload in the result. An error with no
-    location renders as its type alone. Past `cap` errors, by default
-    `_MAX_RENDERED_VALIDATION_ERRORS`, the pairs give way to their count and their
-    types, so a payload with many failing fields cannot blow up the string and no
-    list is printed in part; a log line passes `cap=None` to keep every pair.
+    pydantic's message and `input_value` can embed the input, so neither is printed. Past `cap`
+    errors the pairs give way to their count and types. A log line passes `cap=None` to keep every
+    pair.
     """
     errors = exc.errors(include_url=False, include_input=False)
     if cap is not None and len(errors) > cap:
@@ -467,13 +401,9 @@ def render_validation_errors_without_input(
 
 
 def shape_mismatch_detail(what: str, exc: Exception, model: type[BaseModel] | None = None) -> str:
-    """The `detail` of a refusal for an upstream `what`, such as "mint response", that
-    did not match the shape this service expects: how many fields failed, since the
-    field paths and pydantic's codes concern the upstream response and change nothing a
-    caller can do. The paths go to the log alone, which no model reads: rendered
-    without input (`render_validation_errors_without_input`) when `model` names the
-    shape, else as pydantic's locations and type codes, without input or docs link. An
-    exception that is not a `ValidationError` logs its own text."""
+    """The paths concern the upstream response and change nothing a caller can do, so they are
+    logged.
+    """
     if not isinstance(exc, ValidationError):
         logger.warning("%s did not match its shape: %s: %s", what, type(exc).__name__, exc)
         return f"the {what} did not match the shape this service expects"
@@ -492,17 +422,13 @@ def shape_mismatch_detail(what: str, exc: Exception, model: type[BaseModel] | No
 
 
 def unparsed_detail(what: str, exc: Exception) -> str:
-    """The `detail` of a refusal for an upstream `what`, such as "mint response body",
-    that could not be read as JSON. The decoder's text names a line and column of a
-    body no caller sees, so it goes to the log alone."""
+    """The decoder's text names a place in a body no caller sees, so it is logged alone."""
     logger.warning("%s could not be read as JSON: %s", what, exc)
     return f"the {what} could not be read as JSON"
 
 
 def detail_sentence(detail: str) -> str:
-    """`detail`, an upstream fragment, as its own sentence, with a capital first letter and a
-    closing stop. A fragment that opens with an identifier, a first word holding `_` or
-    `.` such as `frame_ref`, keeps it as written. An empty fragment stays empty."""
+    """A fragment that opens with an identifier, such as `frame_ref`, keeps its first letter."""
     text = detail.strip()
     if not text:
         return text
@@ -512,9 +438,6 @@ def detail_sentence(detail: str) -> str:
 
 
 def refusal_meta(*, code: str, upstream_code: str | None = None) -> dict[str, Any]:
-    """The `_meta` of a refusal with `code`: `{"code": code}` under
-    `REFUSAL_META_KEY`, with `upstream_code` added when the refusal names the
-    code behind it, an upstream service's or a child tool's own."""
     refusal = {"code": code}
     if upstream_code is not None:
         refusal["upstream_code"] = upstream_code
@@ -522,35 +445,24 @@ def refusal_meta(*, code: str, upstream_code: str | None = None) -> dict[str, An
 
 
 def refusal_code(structured: Mapping[str, Any] | None) -> str | None:
-    """The code of the refusal envelope in `structured`, or `None` when it
-    names none."""
     if (envelope := RefusalEnvelope.read(structured)) is not None:
         return str(envelope.code)
     return _tolerant_code(structured)
 
 
 def _tolerant_code(structured: Mapping[str, Any] | None) -> str | None:
-    """`refusal_code` of a payload that is not a `RefusalEnvelope`: any truthy code,
-    as text."""
+    """Any truthy code, for a payload that is not a `RefusalEnvelope`."""
     body = structured or {}
     code = body.get("code")
     return str(code) if code else None
 
 
 def log_unexpected_error(log: logging.Logger, what: str) -> None:
-    """Log the exception being handled at ERROR, with its traceback and the
-    trace id (`common.telemetry.tracing.current_trace_id`).
-
-    Call it inside the `except` block, so the record carries the exception.
-    `what` says what failed, such as the tool's name.
-    """
+    """Call it inside the `except` block, so that the record has the exception."""
     log.exception("%s raised an unexpected error trace_id=%s", what, current_trace_id())
 
 
 def internal_error_message(*, subject: str) -> str:
-    """The fixed text of an `internal_error` reply: `subject` failed on the
-    server, and the failure can be reported with the time of the call and the
-    name of what was called."""
     return (
         f"{subject} failed on the server with an unexpected error. Repeating the "
         "same call is unlikely to help. Report it with the time of the call and "

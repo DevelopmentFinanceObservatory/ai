@@ -64,9 +64,7 @@ from harness.plan.terms.workflow import SelectedSource
 
 
 def answer_requirement(plan: Plan, shown: Plan) -> str | None:
-    """The requirement `answer_step` carries out, the last answering one in
-    `_step_order` of `shown`, `plan` folded (`shown_plan`), or `None` before
-    compile."""
+    """The requirement `answer_step` carries out, or `None` before compile."""
     if plan.translation is None or plan.workflow is None:
         return None
     answering = answering_results(plan)
@@ -77,9 +75,7 @@ def answer_requirement(plan: Plan, shown: Plan) -> str | None:
 
 
 def _step_order(shown: Plan) -> list[str]:
-    """The requirement ids of `shown`, compiled, in the order its workflow runs the
-    steps carrying them out, the order `step_rows` follows, and any requirement no
-    step carries out after them."""
+    """The requirement ids in the order the workflow runs their steps, then any no step carries out."""
     assert shown.translation is not None and shown.workflow is not None
     operations_by_id = {operation.id: operation for operation in shown.translation.operations}
     stepped = [operations_by_id[step.operation_id].requirement_id for step in shown.workflow.steps]
@@ -87,20 +83,12 @@ def _step_order(shown: Plan) -> list[str]:
 
 
 def card_summary(plan: Plan) -> str | None:
-    """One sentence saying what the answer counts, for whom, when and from which source.
+    """One sentence saying what the answer counts, for whom, when and from which source, or `None`
+    before compile.
 
-    Read off the retrievals the answering requirement reads (`datasets_of`),
-    each as `_Counted` states it. A share names its numerator's retrievals,
-    then "as a share of" its denominator's, and a quotient "divided by". So does
-    a step reading one input over a share or quotient, such as a rank of
-    shares or a total of quotients (`_ratio_beneath`). `None` too where the
-    answer is a comparison, sum or join over ratios (`_reads_ratio`): the
-    retrievals it reads would name each ratio's numerator alone and lose the
-    "share of", so the card shows its title only. A fact
-    every retrieval shares, the basis, the years or the source, is stated
-    once at the head; a retrieval then reads by its concept and its parties,
-    or "the total" for its parties when it names no concept. `None` before
-    compile.
+    `None` too where the answer is a comparison, sum or join over ratios: the retrievals it reads
+    would name each ratio's numerator alone and lose the "share of". A fact every retrieval shares
+    is stated once, at the head.
     """
     shown = shown_plan(plan)
     requirement_id = answer_requirement(plan, shown)
@@ -126,8 +114,8 @@ def card_summary(plan: Plan) -> str | None:
     facts = [fact for side in counted for fact in side]
     if len(facts) == 1:
         (only,) = facts
-        # A basis whose label holds a comma ("gross disbursements, current USD")
-        # closes it before the concept.
+        # A basis whose label has a comma ("gross disbursements, current USD") closes it before the
+        # concept.
         comma = "," if "," in only.basis else ""
         what = f"{only.basis}{comma} for {only.concept}" if only.concept else only.basis
         said = [what, only.who, *left_out, only.years, only.source]
@@ -163,8 +151,9 @@ def card_summary(plan: Plan) -> str | None:
 
 
 def _ratio_beneath(requirement: EvidenceRequirement, plan: Plan) -> EvidenceRequirement:
-    """The share or quotient `requirement` reads through steps reading one input each
-    (an aggregate, growth, rank or filter), else `requirement` itself."""
+    """The share or quotient `requirement` reads through steps of one input each, else
+    `requirement`.
+    """
     current = requirement
     while not isinstance(current, ShareOfRequirement | QuotientRequirement):
         inputs = inputs_of(current)
@@ -175,7 +164,6 @@ def _ratio_beneath(requirement: EvidenceRequirement, plan: Plan) -> EvidenceRequ
 
 
 def _reads_ratio(requirement: EvidenceRequirement, plan: Plan) -> bool:
-    """Whether a share or quotient lies anywhere beneath `requirement`."""
     return any(
         isinstance(plan.requirement(input_id), ShareOfRequirement | QuotientRequirement)
         or _reads_ratio(plan.requirement(input_id), plan)
@@ -195,14 +183,8 @@ class _Counted(typing.NamedTuple):
 
 
 def _counted(requirement: DatasetRequirement, plan: Plan) -> _Counted:
-    """What `requirement` counts, as `card_summary` states it.
-
-    The basis is the one its basis decision chose, else its source's
-    `measure_label`, else the planner's `measure`; the concept is what its source
-    covers (`_covered_concept`). The parties are those its
-    source reads (`who`). The source is named by the tables Search says its
-    figures are published in (`SelectedSource.published_tables`), else by its
-    provenance label.
+    """What `requirement` counts. Search's labels for its source come before the planner's
+    `measure`.
     """
     governor = governing(requirement, plan)
     source = selected_source(requirement.id, plan)
@@ -229,9 +211,6 @@ def _counted(requirement: DatasetRequirement, plan: Plan) -> _Counted:
 
 
 def _covered_concept(sector: Decision | None, source: SelectedSource | None) -> str | None:
-    """What a retrieval covers within its measure, as `card_summary` names it: Search's
-    `concept_label` for its `source`, whether or not a decision settled it, else the
-    option its `sector` decision holds, as Search labelled it; `None` with neither."""
     if source is not None and source.concept_label is not None:
         return source.concept_label
     return sector.chosen if sector is not None else None
@@ -243,15 +222,9 @@ def who(
     *,
     sources: Mapping[str, SelectedSource] | None = None,
 ) -> str:
-    """The parties `requirement` reads, by the side of the flow each is on.
-
-    "from United States to 129 recipients": the entities it names; a set's
-    members as its region decision counts them, when one governs it; the
-    named set its source binds on a side it names nobody on
-    (`SelectedSource.groups`); and on a side still empty, how many members
-    the source holds on its open axis there. Entities on no side of a flow
-    read "for Kenya". A plan not compiled reads its source off `sources`
-    (`steps.source`).
+    """The parties `requirement` reads, by the side of the flow each is on: "from United States to
+    129 recipients". A side it names nobody on reads as the set its source binds there, else the
+    count of members.
     """
     region = governing(requirement, plan).get("region")
     picked = source(requirement.id, plan, sources)
@@ -266,9 +239,7 @@ def who(
 
 
 def _source_parties(source: SelectedSource, sides: dict[str | None, list[str]]) -> None:
-    """Name each side of the flow `sides` leaves empty from `source`: the named
-    set it binds there (`SelectedSource.groups`), else how many members it
-    holds on its open axis there, when two or more."""
+    """Name each side of the flow `sides` leaves empty from `source`."""
     for side, label in side_groups(source):
         if not sides[side]:
             sides[side].append(label)
@@ -281,8 +252,6 @@ def _source_parties(source: SelectedSource, sides: dict[str | None, list[str]]) 
 
 
 def _sides_phrase(sides: Mapping[str | None, Sequence[str]]) -> str:
-    """The parties `sides` names, by the side of the flow each is on: "from
-    United States to Kenya", "for Kenya"."""
     joined = {side: joined_once(names) for side, names in sides.items() if names}
     return " ".join(
         f"{preposition} {joined[side]}"
@@ -298,13 +267,9 @@ def _entity_whole_concept(
     sector: str | None,
     measure: str,
 ) -> str:
-    """What a declared whole fetches,
-    as the plan card names it (`concept`), by `concept_name`'s order: the concept
-    Search states for the whole's `source`, else for its part's `part`, else
-    the `sector` option the whole was counted on, else the label Search
-    composed for `source`'s measure, which differs from the part's where
-    Search counted the whole on another series, else `part`'s, else
-    `measure`."""
+    """What a declared whole fetches. Its measure label is its source's before its part's, since
+    Search may count the whole on another series.
+    """
     sources = [held for held in (source, part) if held is not None]
     return concept_name(
         measure,
@@ -320,17 +285,15 @@ def joined_once(names: Sequence[str]) -> str:
 
 
 def _sentence_case(text: str) -> str:
-    """`text` with its first letter raised and a full stop at its end."""
     return full_stop(f"{text[0].upper()}{text[1:]}")
 
 
 def full_stop(text: str) -> str:
-    """`text` stripped, ending in a full stop."""
     stated = text.strip()
     return stated if stated.endswith(".") else f"{stated}."
 
 
-# Each scope choice's short name on the plan card, by the axis it settles.
+# By the axis it settles.
 CHOICE_NAMES: dict[str, str] = {
     "sector": "Sector",
     "region": "Region",
@@ -338,25 +301,15 @@ CHOICE_NAMES: dict[str, str] = {
     "flow_scope": "Provider",
 }
 
-# A planner slug: lower-case words joined by underscores, with no space.
+# A planner slug: lower-case words joined by underscores.
 _SLUG = re.compile(r"[a-z][a-z0-9]*(?:_[a-z0-9]+)+")
 
 
 def card_choice_text(
     text: str, plan: Plan, *, options: Sequence[str], decision: Decision | None = None
 ) -> str:
-    """An option a decision chose or offers, as the card shows it.
-
-    An option the planner wrote as a value of a field `decision` fixes
-    ("population" for `among`) reads as the card's words for that value
-    (`fixed_value_words`). Any other reads as `card_decision_text` reads
-    it, except that a text the planner opened with a
-    scope option's id ("sector:120+130 health") names only that option, so
-    the whole text reads as the option's label, the words Search gives it,
-    unless another of `options`, the texts the decision chose and offers,
-    would then read alike: each such text keeps the planner's words after
-    the id ("<label> health for the numerator", "<label> health for the
-    total").
+    """A text the planner opened with a scope option's id reads as the option's label. Where another
+    of `options` would then read alike, each such text keeps the planner's words after the id.
     """
     if decision is not None and (words := fixed_value_words(text, plan, decision)) is not None:
         return words
@@ -370,27 +323,13 @@ def card_choice_text(
 
 
 def _choice_alone(text: str, plan: Plan, decision: Decision | None) -> str:
-    """`text`, already named, as `card_choice_text` shows it with no other
-    option reading alike: the label of the scope option it opens with, else
-    its words."""
     if (labelled := _option_labelled(text, plan, decision)) is not None:
         return labelled[0]
     return _unslugged(text)
 
 
 def card_decision_text(text: str, plan: Plan, *, decision: Decision | None = None) -> str:
-    """A decision's question, reason or caveat as the card shows it.
-
-    Each spec_id is named (`with_source_names`). A text the planner opened
-    with a scope option's id reads with that id as the option's label and
-    the rest as the planner wrote it: "flow_scope:inclusive because the user
-    asked for it" reads "<label> because the user asked for it". Two sources
-    can give one option id different labels, so the label is the one
-    `decision`, the decision the text is of, gives the option where it is a
-    scope decision offering it, else the one the first scope decision of
-    `plan` offering it gives. A slug the planner wrote for an option
-    ("crs_total") reads as words ("crs total").
-    """
+    """Each spec_id, option id and slug is replaced by words."""
     named = with_source_names(text, plan).strip()
     if (labelled := _option_labelled(named, plan, decision)) is not None:
         label, rest = labelled
@@ -399,11 +338,9 @@ def card_decision_text(text: str, plan: Plan, *, decision: Decision | None = Non
 
 
 def _option_labelled(text: str, plan: Plan, decision: Decision | None) -> tuple[str, str] | None:
-    """The label of the scope option whose id `text` opens with, and the text
-    after that id (`card_decision_text`); `None` when `text` opens with no
-    scope option's id. The label is the one `decision` gives the option,
-    where it is a scope decision offering it, else the one the first scope
-    decision of `plan` offering it gives."""
+    """The label of the scope option whose id `text` opens with, and the rest. Two sources can give
+    one option id different labels, so `decision`'s label comes before the plan's first.
+    """
     for held in (decision, *plan.decisions):
         if held is None or held.scope is None:
             continue
@@ -414,17 +351,13 @@ def _option_labelled(text: str, plan: Plan, decision: Decision | None) -> tuple[
 
 
 def _unslugged(text: str) -> str:
-    """`text` as words when it is a slug the planner wrote ("crs_total")."""
     return text.replace("_", " ") if _SLUG.fullmatch(text) else text
 
 
-# The price bases a unit states (`Unit.prices`, `DecisionFixes.prices`).
 _PRICES: tuple[str, ...] = typing.get_args(Unit.model_fields["prices"].annotation)
 
-# The values each `DecisionFixes` field holding an enum or a `Literal` takes,
-# by field name: an enum's members, a `Literal`'s values, and "<field>.<name>"
-# for one a field's model, or each model of its tuple, states
-# ("predicates.level", the `level` of each `PlaceLevel`).
+# The values each enum or `Literal` field of `DecisionFixes` takes. "<field>.<name>" is a field of
+# its model, or of each model of its tuple, such as "predicates.level".
 FIXED_ENUMS: Mapping[str, tuple[str, ...]] = {
     "stat_vars": tuple(StatVarReading),
     "reduction": tuple(Reduction),
@@ -441,9 +374,7 @@ FIXED_ENUMS: Mapping[str, tuple[str, ...]] = {
 
 
 def _fixed_held(fixes: DecisionFixes, field: str) -> object:
-    """What `fixes` holds for `field`, a `FIXED_ENUMS` name: the field's
-    value, or for a nested name, the value its model states, or the values
-    the items of its tuple stating it hold; `None` when none does."""
+    """What `fixes` has for `field`, a `FIXED_ENUMS` name, `None` when it has nothing."""
     outer, _, inner = field.partition(".")
     held = getattr(fixes, outer)
     if not inner or held is None:
@@ -454,18 +385,14 @@ def _fixed_held(fixes: DecisionFixes, field: str) -> object:
 
 
 class _Words(typing.NamedTuple):
-    """The card's words for one value a decision can fix: `fallback`, true of
-    the value in every plan, and `build`, which words it from the plan and
-    the decision fixing it, or returns `None` where the plan cannot say more."""
+    """`fallback` is true in every plan. `build` returns `None` where the plan cannot say more."""
 
     fallback: str
     build: Callable[[Plan, Decision], str | None] | None = None
 
 
 class _Ranked(typing.NamedTuple):
-    """What one rank compares: its `party` in the plural, the `source` it reads
-    them from, how many that source holds (`count`) and the entities the
-    filter narrowing its axis keeps (`kept`)."""
+    """What one rank compares. `kept` are the entities the filter narrowing its axis keeps."""
 
     party: str
     source: str | None
@@ -474,7 +401,6 @@ class _Ranked(typing.NamedTuple):
 
 
 def _citing[R: EvidenceRequirement](plan: Plan, decision: Decision, kind: type[R]) -> list[R]:
-    """The requirements of `plan` of `kind` that cite `decision`."""
     return [
         r
         for r in plan.evidence_requirements
@@ -483,12 +409,10 @@ def _citing[R: EvidenceRequirement](plan: Plan, decision: Decision, kind: type[R
 
 
 def _agreed[T](values: Sequence[T]) -> T | None:
-    """The one value every entry of `values` holds; `None` when they differ or there are none."""
     return values[0] if values and all(value == values[0] for value in values) else None
 
 
 def _ranked(requirement: RankRequirement, plan: Plan) -> _Ranked:
-    """What `requirement` compares, its count as `_sentence_rank` counts it."""
     role = axis_role(requirement, plan)
     datasets = datasets_of(requirement, plan)
     covering = next((d for d in datasets if role is not None and role in d.across), None)
@@ -514,9 +438,7 @@ def _ranked(requirement: RankRequirement, plan: Plan) -> _Ranked:
 
 
 def _kept_on_axis(requirement: RankRequirement, role: str | None, plan: Plan) -> tuple[str, ...]:
-    """The names the filter nearest `requirement` keeps on its axis: the
-    `EntityIn` of `role`, or of no role, a `named` rank compiles only behind.
-    Empty when no filter upstream narrows the axis."""
+    """The names the nearest filter keeps on the rank's axis, empty when none narrows it."""
     pending = [requirement.input_id]
     while pending:
         upstream = plan.requirement(pending.pop(0))
@@ -534,8 +456,7 @@ def _kept_on_axis(requirement: RankRequirement, role: str | None, plan: Plan) ->
 
 
 def _ranks(plan: Plan, decision: Decision) -> tuple[list[_Ranked], str] | None:
-    """What each rank citing `decision` compares, and the party they all
-    rank ("entities" where they differ); `None` when no rank cites it."""
+    """What each rank compares, and the party they all rank, "entities" where they differ."""
     ranked = [_ranked(r, plan) for r in _citing(plan, decision, RankRequirement)]
     if not ranked:
         return None
@@ -543,8 +464,7 @@ def _ranks(plan: Plan, decision: Decision) -> tuple[list[_Ranked], str] | None:
 
 
 def _rank_population(plan: Plan, decision: Decision) -> str | None:
-    """`RankAmong.POPULATION` in words: every member the ranks' source holds,
-    named and counted only where every rank citing `decision` agrees."""
+    """Named and counted only where every rank citing `decision` agrees."""
     if (ranks := _ranks(plan, decision)) is None:
         return None
     ranked, party = ranks
@@ -558,10 +478,7 @@ def _rank_population(plan: Plan, decision: Decision) -> str | None:
 
 
 def _rank_named(plan: Plan, decision: Decision) -> str | None:
-    """`RankAmong.NAMED` in words: the entities the narrowing filter keeps,
-    where every rank citing `decision` keeps the same ones. A `named` rank
-    compiles only behind such a filter, so with none the option means
-    entities picked by name."""
+    """A `named` rank compiles only behind a filter that keeps the entities it names."""
     if (ranks := _ranks(plan, decision)) is None:
         return None
     ranked, party = ranks
@@ -573,14 +490,11 @@ def _rank_named(plan: Plan, decision: Decision) -> str | None:
     return f"only {party} picked by name"
 
 
-# The most entities `_rank_named` names one by one before counting them.
+# The most entities named one by one before they are counted.
 _NAMED_SHOWN = 3
 
 
 def _denominator_words(scope: DenominatorScope) -> Callable[[Plan, Decision], str | None]:
-    """`scope` in words, as each keyed share citing the decision divides
-    (`_share_divides_by`), where they all divide alike."""
-
     def words(plan: Plan, decision: Decision) -> str | None:
         shares = [s for s in _citing(plan, decision, ShareOfRequirement) if s.axis is not None]
         divides = [_share_divides_by(share, scope, plan) for share in shares]
@@ -592,12 +506,10 @@ def _denominator_words(scope: DenominatorScope) -> Callable[[Plan, Decision], st
 def _share_divides_by(
     requirement: ShareOfRequirement, scope: DenominatorScope, plan: Plan
 ) -> str | None:
-    """What keyed share `requirement` divides each key by under `scope`, as
-    an option names it, with the denominator's measure: "each divided by its
-    own total of GNI", "each divided by one total of GNI", "each divided by
-    the total of GNI for Kenya". `None` where a step before the denominator
-    drops rows, which only its quoted step label names
-    (`denominator_scope_phrase`)."""
+    """What keyed share `requirement` divides each key by under `scope`: "each divided by its own
+    total of GNI". `None` where a step before the denominator drops rows, which only its quoted
+    step label names.
+    """
     denominator = plan.requirement(requirement.denominator.input_id)
     measure = measure_of(denominator, plan)
     if scope is DenominatorScope.PER_AXIS:
@@ -610,12 +522,7 @@ def _share_divides_by(
 
 
 def _by_party(plan: Plan, decision: Decision) -> str | None:
-    """`GroupBy.ENTITY` in words: by each dimension every aggregate citing
-    `decision` keeps when it groups by entity
-    (`harness.plan.shapes.rules.sides_kept`): each
-    named party, a breakdown by its dimension ("sector"), and the places
-    named with no role as "each place named". `None` where the aggregates
-    keep different ones, or none cites `decision`."""
+    """`None` where the aggregates citing `decision` keep different dimensions."""
     shapes = frame_shapes(plan)
     kept = _agreed(
         [
@@ -635,10 +542,7 @@ def _by_party(plan: Plan, decision: Decision) -> str | None:
 
 
 def _spliced(plan: Plan, decision: Decision) -> str | None:
-    """`StatVarReading.SUM` in words for a family the mint splices by years
-    (`SelectedSource.splices_components`), as `_reading_clause` words it: "spliced
-    into one series" where every source of a dataset requirement citing
-    `decision` splices its family; `None` otherwise, or where none cites it."""
+    """`None` unless every source citing `decision` splices its family."""
     if plan.workflow is None:
         return None
     cited = {r.id for r in _citing(plan, decision, DatasetRequirement)}
@@ -653,9 +557,7 @@ def _spliced(plan: Plan, decision: Decision) -> str | None:
 
 
 def _by_breakdown(plan: Plan, decision: Decision) -> str | None:
-    """`GroupBy.BREAKDOWN` in words: by the dimension every aggregate citing
-    `decision` reads a breakdown of (`steps.breakdown_of`), as the step sentence
-    names it; `None` where they read different ones or none."""
+    """`GroupBy.BREAKDOWN` in words, `None` where the aggregates read different breakdowns or none."""
     breakdown = _agreed(
         [breakdown_of(r, plan) for r in _citing(plan, decision, AggregateRequirement)]
     )
@@ -663,16 +565,12 @@ def _by_breakdown(plan: Plan, decision: Decision) -> str | None:
 
 
 def place_level_words(level: PlaceType, *, role: str | None = None) -> str:
-    """What a filter keeping `level` on `role` keeps, as a decision option
-    reads it: "only donor countries", or "only countries" with no role."""
     kept = pluralize(level_noun(level))
     return f"only {singular(role)} {kept}" if role else f"only {kept}"
 
 
 def _place_level_built(level: PlaceType) -> Callable[[Plan, Decision], str | None]:
-    """`level` in words on the role every `PlaceLevel` of it the decision
-    fixes narrows (`place_level_words`); `None` where they name different
-    roles or none."""
+    """`None` where the decision's filters name different roles."""
 
     def words(plan: Plan, decision: Decision) -> str | None:
         fixed = decision.fixes.predicates if decision.fixes is not None else None
@@ -684,18 +582,15 @@ def _place_level_built(level: PlaceType) -> Callable[[Plan, Decision], str | Non
     return words
 
 
-# The card's words for a price basis, which a unit and a decision fixing
-# prices alone (`DecisionFixes.prices`) share.
+# Shared by a unit and a decision fixing prices alone.
 _PRICE_WORDS: Mapping[str, _Words] = {
     "current": _Words("current prices"),
     "constant": _Words("constant prices, inflation removed"),
 }
 
-# The card's words for each value a decision option can fix, by the
-# `FIXED_ENUMS` field holding it, so an option the planner wrote as the value
-# itself ("population") never reads as that value. Keyed by field, since two
-# fields can share a value ("sum" in `stat_vars` and `reduction`). Lower
-# case, as every option text the card shows is.
+# The card's words for each value a decision option can fix, so an option written as the value
+# ("population") never reads as it. Keyed by field, since two fields can share a value, as "sum"
+# does.
 FIXED_VALUE_WORDS: Mapping[str, Mapping[str, _Words]] = {
     "stat_vars": {
         StatVarReading.SUM: _Words("summed into one series", _spliced),
@@ -742,17 +637,8 @@ FIXED_VALUE_WORDS: Mapping[str, Mapping[str, _Words]] = {
 
 
 def fixed_value_words(text: str, plan: Plan, decision: Decision) -> str | None:
-    """The card's words (`FIXED_VALUE_WORDS`) for option `text` of `decision`
-    when the planner wrote it as a value of a field `decision` fixes: the
-    words built from the plan, else the value's fallback. `None` for any
-    other text, so the planner's words stand.
-
-    `text` names a value when, read as a slug ("highest first" as
-    `highest_first`, "Country" as `country`), it is one of the values of
-    exactly one field `decision` fixes, or of a field nested in one
-    (`FIXED_ENUMS`). `decision.chosen` must name a value that field holds,
-    and any other option a value it does not hold, so the words never
-    contradict what the plan computes.
+    """`decision.chosen` must name a value the field has, and any other option a value it does not
+    have, so the words never contradict what the plan computes.
     """
     fixes = decision.fixes
     if fixes is None:
@@ -783,15 +669,9 @@ def concept_name(
     sector: str | None,
     measure_label: str | None,
 ) -> str:
-    """What a retrieval fetches, in the reader's words: the one naming rule the
-    plan card (`concept`) and the caveats `propose_plan` writes
-    (`harness.agents.planner.submit.chain._card_names`) share.
-
-    Search's `concept_label` for the source ("health", "official development
-    assistance"), which states no basis, codes, provider scope or dataset.
-    A source stating none, as in a recorded Search without the field, is
-    named by the labels Search composed, as Search wrote them: the `sector` option its sector choice
-    holds, else its `measure_label`. Otherwise the planner's `measure`.
+    """What a retrieval fetches, in the reader's words: the one naming rule the plan card and the
+    caveats `propose_plan` writes share. `concept_label` states no basis, codes, provider scope
+    or dataset.
     """
     return concept_label or sector or measure_label or measure
 
@@ -802,19 +682,9 @@ def concept(
     *,
     sources: Mapping[str, SelectedSource] | None = None,
 ) -> str:
-    """What `requirement` fetches, in the reader's words, as `_concepts` names it
-    (`concept_name`), read off the scope decisions it cites and its source.
-
-    A declared whole (`DatasetRequirement.whole_of`) is its part with one
-    axis widened, and ignores the planner's `measure`. It is named off its
-    own source, Search's answer for the whole, and its part's
-    (`_entity_whole_concept`), on the sector option the whole cites, else
-    its part's, else by its part's `measure`; the parties it reads (`who`,
-    `steps.parties`) name the population its source holds there. A whole whose
-    part is no dataset requirement, which admission refuses
-    (`harness.plan.model.requirements.whole_of_fault`), is named as any requirement is, off its
-    own source, else by its own `measure`. A plan not compiled reads its
-    source off `sources` (`steps.source`)."""
+    """A declared whole is its part with one axis widened, so it ignores the planner's `measure` and
+    is named off its source and its part's.
+    """
     part = plan.requirement(requirement.whole_of.part) if requirement.whole_of is not None else None
     if isinstance(part, DatasetRequirement):
         sector = governing(requirement, plan).get("sector") or governing(part, plan).get("sector")
@@ -835,12 +705,8 @@ def concept(
 
 
 def with_source_names(text: str, plan: Plan) -> str:
-    """`text` with each spec_id in it replaced by the name of the source it identifies.
-
-    A source the plan's workflow retrieves is named by its provenance label,
-    else the tables its figures are published in, else its sentence; any other spec_id becomes "another source". A
-    decision a model wrote can name a source by its spec_id in `chosen`,
-    `options` or `rationale`, and the card and the plan record state no id.
+    """A model can name a source by its spec_id, and the card states no id. An id the plan does not
+    retrieve reads "another source".
     """
     sources = plan.workflow.sources if plan.workflow is not None else ()
     names = {

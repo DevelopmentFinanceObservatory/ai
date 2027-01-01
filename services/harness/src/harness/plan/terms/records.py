@@ -1,11 +1,4 @@
-"""Value types every plan record is built from.
-
-`harness.plan.model.plan`, `harness.plan.terms.operations` and `harness.plan.terms.workflow` all
-build on these, so they live below all three: a `StrictModel` base, the identifier and
-year types the records reference each other with, `Period`, which a
-requirement states and a discovered source reports, and `EvidenceIssue`, the
-finding a workflow carries about a requirement it was approved against.
-"""
+"""Value types every plan record is built from, kept below the plan, operations and workflow."""
 
 from __future__ import annotations
 
@@ -31,14 +24,10 @@ from pydantic_core import CoreSchema
 
 
 def _strip_titles(schema: JsonSchemaValue) -> None:
-    """Remove every `title` pydantic wrote into one definition's schema.
+    """Remove the titles pydantic writes, which tell a model nothing the property names do not.
 
-    A title repeats the property or class name it sits above, spelled out for
-    display ("decision_ids" becomes "Decision Ids"), so it tells a model
-    reading the schema nothing the name it is keyed by does not. Every model in
-    this package carries this as `json_schema_extra`, and pydantic runs it over
-    each definition as that definition is finished, before `$defs` is
-    assembled, so nothing reads a title back.
+    Pydantic runs it over each definition before `$defs` is assembled, so nothing reads a title
+    back.
     """
     if isinstance(schema, dict):
         schema.pop("title", None)
@@ -49,33 +38,24 @@ def _strip_titles(schema: JsonSchemaValue) -> None:
             _strip_titles(value)
 
 
-# A name a plan uses to refer to one of its own parts -- a decision's slot, a
-# requirement's id, an operation's id. Lower-case identifiers, so a reference
-# compares exactly.
+# Lower-case, so a reference compares exactly.
 MAX_IDENTIFIER_CHARS = 64
 Identifier = Annotated[str, Field(pattern=rf"^[a-z][a-z0-9_]{{0,{MAX_IDENTIFIER_CHARS - 1}}}$")]
 
-# The longest entity name and role phrase a plan or an operation states, and the
-# most entities one field lists. A name is the entity in the question's own words
-# and a role is a short relational phrase, so both sit several times above any
-# value in the plans the translator eval set
-# (`services/harness/tests/fixtures/plan/harness-translator-v1.evalset.json`) records. The plan renders them
-# in full into the planner's brief, which is what these limits bound. The entity
-# count is data-mcp's own limit. `get_data` takes 50 entity names per call
-# (`_MAX_ENTITY_NAMES` in `data_mcp/get_data/tool.py`), so a plan can state any
-# requirement the tool can carry out, including one that names all 27 EU members.
+# The brief renders names and roles in full, which these limits bound. The entity count is the 50
+# names `get_data` takes per call (`_MAX_ENTITY_NAMES` in `data_mcp/get_data/tool.py`), so a plan
+# can state any requirement the tool can carry out.
 MAX_ENTITY_NAME_CHARS = 200
 MAX_ENTITY_ROLE_CHARS = 100
 MAX_ENTITIES = 50
 
-# What a division gives a figure for each of: the members of one role dimension, named by its
-# phrase, or of two, a flow's giver and receiver, as the pair of their phrases.
+# A division gives a figure for each member of one role dimension, or of a flow's giver and receiver
+# as a pair of phrases.
 RolePhrase = Annotated[str, Field(min_length=1, max_length=MAX_ENTITY_ROLE_CHARS)]
 KeyPhrases = RolePhrase | tuple[RolePhrase, RolePhrase]
 
 
 def key_phrases(axis: str | Sequence[str] | None) -> tuple[str, ...]:
-    """The phrases a division's `axis` or `denominator_axis` states, none where it is unset."""
     if axis is None:
         return ()
     return (axis,) if isinstance(axis, str) else tuple(axis)
@@ -84,16 +64,14 @@ def key_phrases(axis: str | Sequence[str] | None) -> tuple[str, ...]:
 def share_denominator_axis(
     axis: KeyPhrases | None, denominator_axis: KeyPhrases | None, scope: DenominatorScope | None
 ) -> KeyPhrases | None:
-    """What a share keys its denominator by: its `denominator_axis`, else its `axis`, where it
-    divides `per_axis`, and `None` where every key divides by one total."""
+    """What a share keys its denominator by, `None` where every key divides by one total."""
     return (denominator_axis or axis) if scope is DenominatorScope.PER_AXIS else None
 
 
 def check_denominator_axis(
     axis: KeyPhrases | None, denominator_axis: KeyPhrases | None, *, matched: bool = True
 ) -> None:
-    """Raise `ValueError` for a division whose `denominator_axis` is stated and pairs with no
-    `axis`, or whose keys divide by one total (`matched` false)."""
+    """Raise `ValueError` for a `denominator_axis` that pairs with no `axis`, or over one total."""
     paired = len(key_phrases(denominator_axis))
     if paired and (paired != len(key_phrases(axis)) or not matched):
         raise ValueError(
@@ -103,29 +81,17 @@ def check_denominator_axis(
         )
 
 
-# A calendar year, as a requirement states its period.
 Year = Annotated[int, Field(ge=1900, le=2100)]
 
-# How many years a `PeriodIn` lists: as many as `EntityIn` lists names.
 MAX_LISTED_YEARS = MAX_ENTITIES
 
-# How many places a rank keeps, as a rank requirement and its operation state
-# it. A component draws at most the series the admitted release's
-# `MAX_SERIES_PER_COMPONENT` allows (`harness.cards.charts.limits.limits`), while the
-# narration reads a longer ranking, and a question past 100 places asks for a listing
-# rather than a ranking.
+# A question past 100 places asks for a listing rather than a ranking.
 MAX_RANK_LIMIT = 100
 RankLimit = Annotated[int, Field(ge=1, le=MAX_RANK_LIMIT)]
 
-# A dataset definition's id as data-mcp's `search` mints it: a hash of the
-# definition's canonical identity, which is what makes one stable enough to
-# approve.
+# A hash of the definition's canonical identity, which makes it stable enough to approve.
 SpecId = Annotated[str, Field(pattern=r"^spec_[0-9a-f]{32}$")]
 
-# Whether one of a Search part's scope choice options can be served
-# (`harness.plan.search.scope_choices`). A plan's scope decision states it too
-# (`harness.plan.model.decisions.DecisionScope`), beside the choice's axis
-# (`data_mcp.search.scope.ScopeAxis`).
 OptionStatus = Literal["available", "partial", "unavailable"]
 
 
@@ -142,11 +108,10 @@ class StrictModel(BaseModel):
 
 
 def rejected_fields(errors: Iterable[ValidationError]) -> list[str]:
-    """The fields `errors` reject, each as its dotted path, sorted and named once.
+    """The fields `errors` reject, each as its dotted path without list indices, sorted and named
+    once.
 
-    A list index is left out of a path, so one field rejected in several
-    entries is one name. A path names a field and never its value, so a
-    caller may log it for stored state whose content it must not log.
+    A path never has the value, so it may be logged for stored state whose content may not.
     """
     return sorted(
         {
@@ -166,11 +131,9 @@ def warn_left_out(
     detail: str = "",
     counts: Sequence[int] = (),
 ) -> None:
-    """Log on `logger` that a reader left `entries` stored entries out of `state_key`.
+    """Log that a reader left `entries` stored entries out of `state_key`, with no stored value.
 
-    The warning names the state key and the fields `errors` reject
-    (`rejected_fields`), and no stored value. `detail` is a `%d` format that
-    breaks `entries` down, filled from `counts`.
+    `detail` is a `%d` format that breaks `entries` down, filled from `counts`.
     """
     noun = "entry" if entries == 1 else "entries"
     breakdown = f" ({detail})" if detail else ""
@@ -220,19 +183,13 @@ class Period(StrictModel):
         return self
 
     def covers(self, other: Period) -> bool:
-        """Whether every year of `other` lies within this period."""
         return self.start <= other.start and other.end <= self.end
 
     def overlaps(self, other: Period) -> bool:
-        """Whether this period and `other` share at least one year."""
         return self.start <= other.end and other.start <= self.end
 
 
-# --- Calculation vocabulary ---------------------------------------------------
-#
-# Shared by the plan's derived requirements and the translator's operations, so
-# that an operation's fields compare with a requirement's without a translation
-# table. Each names what analysis-mcp computes; the compiler writes the columns.
+# Shared by requirements and operations, so their fields compare without a translation table.
 
 
 class TitlelessEnum(StrEnum):
@@ -352,39 +309,27 @@ class DenominatorScope(TitlelessEnum):
     POOLED = "pooled"
 
 
-# --- Rolling periods ----------------------------------------------------------
-#
-# A requirement states its years as calendar years, read from the data Search
-# found. `RelativePeriod` says beside a year that it follows the newest period
-# the data holds, so a card drawn from the plan moves as new years arrive. The
-# year stays on the record as the reading at planning time, and every rule that
-# compares years reads it.
+# A relative period stands beside a calendar year, which stays on the record as the reading at
+# planning time. Every rule that compares years reads that year.
 
-# The furthest back a relative period reaches, which is the span `Year` allows.
+# The span `Year` allows.
 MIN_ROLLING_OFFSET = -200
 
 
 class RollingIssue(TitlelessEnum):
     """Why a plan's rolling periods cannot be recorded, as `RollingPlanError` names it."""
 
-    # A period that follows the newest data reads a dataset retrieved with a
-    # closed end, or one that cannot be retrieved with an open one.
+    # The dataset read has a closed end, or cannot be retrieved with an open one.
     NEEDS_OPEN_PERIOD = "rolling_needs_open_period"
-    # Rolling years a run reads from one newest year stand for different
-    # newest years, or for one after the last year the datasets they read
-    # hold, so the years stated beside them are not the ones it reads.
+    # Rolling years a run reads from one newest year imply different ones, or one the data lacks.
     YEARS_DISAGREE = "rolling_years_disagree"
-    # A first year that follows the newest data meets a fixed last year, so
-    # newer data leaves no year (`harness.plan.shapes.roles.years_run_out`), or newer
-    # data takes a growth window's first or last year out of its input
-    # (`harness.plan.shapes.roles.growth_endpoint_leaves`).
+    # Newer data leaves no year between a rolling first year and a fixed last one, or takes a growth
+    # window's endpoint out of its input.
     YEARS_RUN_OUT = "rolling_years_run_out"
-    # A two-sided step pairs a side whose years follow the newest year with
-    # a side open to each series' newest year that the newest year is not
-    # resolved over (`harness.plan.shapes.roles.anchor_misses`).
+    # A two-sided step has a side open to each series' newest year, over which the newest year of
+    # the other side is not resolved.
     SIDE_UNANCHORED = "rolling_side_unanchored"
-    # A filter's `ne` follows the newest data, or removes a year from years
-    # newer data moves (a dataset retrieved with `period_end_open`).
+    # A filter's `ne` follows the newest data, or removes a year from years newer data moves.
     EXCLUSION_ROLLS = "rolling_exclusion"
     # The dataset's whole history holds more rows than one frame may.
     FRAME_TOO_LARGE = "rolling_frame_too_large"
@@ -393,27 +338,19 @@ class RollingIssue(TitlelessEnum):
 class OpenPeriodFault(TitlelessEnum):
     """Which part of `RollingIssue.NEEDS_OPEN_PERIOD` holds."""
 
-    # The dataset the relative period reads does not state `period_end_open`.
     DATASET_CLOSED = "dataset_closed"
-    # The dataset is pinned to no definition on record, so it is found by a
-    # search over its stated years.
+    # The dataset is pinned to no definition on record, so a search over its stated years finds it.
     NO_SOURCE_ON_RECORD = "no_source_on_record"
-    # No Search answer on record states the first year the dataset holds.
     FIRST_YEAR_UNKNOWN = "first_year_unknown"
-    # The read of the dataset over no window did not complete, or its answer
-    # states no first year.
+    # The read over no window did not complete, or states no first year.
     FIRST_YEAR_READ_FAILED = "first_year_read_failed"
 
 
 class RollingPlanError(ValueError):
     """A plan rule refused a rolling period.
 
-    `issue` names the rule, `requirement_ids` the requirements to change, and
-    `fault` the part of `RollingIssue.NEEDS_OPEN_PERIOD` that holds, so
-    `propose_plan` (`harness.agents.planner.tools.propose`) answers with a code a caller can
-    branch on.
-    `spec_id` is the pinned dataset whose first year is missing, under
-    `OpenPeriodFault.FIRST_YEAR_UNKNOWN` and `FIRST_YEAR_READ_FAILED`.
+    `requirement_ids` are the requirements to change. `spec_id` is the pinned dataset whose first
+    year is missing.
     """
 
     def __init__(
@@ -433,17 +370,16 @@ class RollingPlanError(ValueError):
 
 
 class RequirementRefusedError(ValueError):
-    """A plan rule refused the requirements `requirement_ids`, for what its message says."""
-
     def __init__(self, message: str, *, requirement_ids: Sequence[str]) -> None:
         super().__init__(message)
         self.requirement_ids = tuple(requirement_ids)
 
 
 class SideReadWholeError(RequirementRefusedError):
-    """A step reads a side whole over a result holding every member of a party nobody named
-    (`harness.plan.shapes.roles.open_on_whole_side`): `party` is that party, and
-    `dataset_id` the dataset requirement that reads each of its members."""
+    """A step reads a side whole over every member of a party nobody named.
+
+    `dataset_id` is the dataset requirement that reads each member of `party`.
+    """
 
     def __init__(
         self, message: str, *, requirement_ids: Sequence[str], party: str, dataset_id: str
@@ -468,7 +404,6 @@ class RelativePeriod(StrictModel):
     )
 
     def latest_implied_by(self, year: int) -> int:
-        """The newest year under which this relative period is `year`."""
         return year - self.offset
 
 
@@ -501,12 +436,7 @@ def check_rolling_window(
     window_end: int | None,
     error: Callable[[str], Exception],
 ) -> None:
-    """Raise `error(fault)` when `rolling` names a bound of a window that states no years.
-
-    The newest year each relative bound stands for is checked across the
-    plan, every rolling year a run reads together against one newest year
-    (`harness.plan.model.requirements.check_rolling_years_agree`).
-    """
+    """Raise `error(fault)` when `rolling` names a bound of a window that states no years."""
     if rolling is not None and (window_start is None or window_end is None):
         raise error("its `rolling` names a bound of a window it does not state")
 
@@ -548,11 +478,9 @@ class PeriodThreshold(TaggedModel):
     def _keeps_the_newest_year_reachable(self) -> PeriodThreshold:
         """Refuse `gt` at offset 0, which keeps only the years after the newest.
 
-        The run's newest year is the newest at least half the series hold
-        (`harness.pipeline.execution.run`), so the years after it belong to the fewer series
-        reporting past it, and to none when every series ends on it.
-        Offsets are 0 or less, so no other rolling bound sets a first
-        year after the newest.
+        The run's newest year is the newest at least half the series have, so later years belong to
+        the few series past it, or to none. Offsets are 0 or less, so no other bound sets such a
+        first year.
         """
         if self.op == "gt" and self.rolling is not None and self.rolling.offset == 0:
             raise ValueError(
@@ -577,7 +505,7 @@ class PeriodIn(TaggedModel):
     @field_validator("years")
     @classmethod
     def _sorted_once(cls, years: tuple[int, ...]) -> tuple[int, ...]:
-        """The years in order, each once, so one set states one predicate."""
+        """In order and each once, so one set states one predicate."""
         return tuple(sorted(set(years)))
 
 
@@ -641,7 +569,6 @@ class MemberIn(TaggedModel):
 
     @property
     def role(self) -> str:
-        """The side the members are on."""
         return self.members[0].role
 
     @property
@@ -713,12 +640,8 @@ Predicate = Annotated[
 ]
 
 
-# --- Evidence findings --------------------------------------------------------
-#
-# What `harness.pipeline.evidence.check.check_evidence` reports about one requirement. Defined
-# here rather than in the compiler because a `Workflow` carries the non-blocking
-# findings it was approved with, and `harness.plan.terms.workflow` cannot import the
-# compiler back. `harness.pipeline.evidence.check` re-exports all three.
+# Defined here because a `Workflow` has the findings it was approved with, and cannot import the
+# compiler.
 
 
 class Severity(TitlelessEnum):
@@ -757,26 +680,18 @@ class EvidenceIssueCode(TitlelessEnum):
     SOURCE_PIN_MISMATCH = "source_pin_mismatch"
     SOURCE_MISMATCH = "source_mismatch"
     SOURCE_UNVERIFIED = "source_unverified"
-    # What a retrieval's own manifest reports, once a run has one to read.
     SOURCE_DRIFT = "source_drift"
-    # No check reports these two codes: a `/v2` dataset id names its definition, so
-    # `SOURCE_DRIFT` covers a moved binding. A run recorded while a v1 mint's trace
-    # stated the definition's binding (`STAT_VAR_MEMBERSHIP_DRIFT`) or the digest of
-    # its family (`STAT_VAR_FAMILY_MOVED`) holds them among its evidence findings, so
-    # the members stay for a saved session to load.
+    # No check reports these two codes. Saved sessions may have them, so the members stay for those
+    # to load.
     STAT_VAR_MEMBERSHIP_DRIFT = "stat_var_membership_drift"
     STAT_VAR_FAMILY_MOVED = "stat_var_family_moved"
-    # No check reports this code. A run recorded while `get_data` answered a
-    # described identity under a second spec_id holds it among its evidence
-    # findings (`harness.pipeline.execution.outcomes.EvidenceRecord.gaps`), so the member stays
-    # for a saved session to load.
+    # No check reports this code. Saved sessions may have it, so the member stays for those to load.
     SOURCE_SUBSTITUTED = "source_substituted"
     ROWS_EMPTY = "rows_empty"
     STATISTICS_UNAVAILABLE = "statistics_unavailable"
     COVERAGE_GAPS = "coverage_gaps"
     GRAIN_AMBIGUOUS = "grain_ambiguous"
-    # What the compiler finds of a sum whose sides it cannot show apart
-    # (`harness.plan.search.families.family_overlap`). dfo-apis decides when it builds the sum.
+    # The compiler cannot show the sum's sides apart. dfo-apis decides when it builds the sum.
     SUM_OVERLAP_UNDECIDED = "sum_overlap_undecided"
 
 
@@ -811,8 +726,8 @@ class EvidenceIssue(StrictModel):
         default=None,
         description="What was required, when this finding compares an expectation to an observation.",
     )
-    # `stat_var`, `entities` and `magnitude` are left out of a dump while unset, which
-    # keeps the findings a model reads, and every stored one, unchanged.
+    # Left out of a dump while unset, as `entities` and `magnitude` are, so stored findings are
+    # unchanged.
     stat_var: Annotated[str | None, HASHED_WHEN_SET] = Field(
         default=None,
         exclude_if=lambda stat_var: stat_var is None,
@@ -899,29 +814,21 @@ class EntityKey(StrictModel):
     role: str | None = None
 
 
-# What parts the fields of an `entity_pick` id, and the nodes of one that names several.
 _PICK_SEPARATOR = "|"
 
 
 def entity_pick(requirement_id: str, entity: EntityKey, choice: str) -> str:
-    """The id an ask offers a candidate under for the reading about `entity` in `requirement_id`.
+    """The id an ask offers a candidate under, such as "flows|donor|Congo|country/COD".
 
-    The requirement, then the entity's role, then its name, then `choice`,
-    the candidate's node or the group name it is restated as
-    (`EntityCandidate.restate_as`), so an answer naming it says which entity
-    of which requirement the user settled as well as how:
-    "flows|donor|Congo|country/COD" and "flows|recipient|Congo|country/COD"
-    are two different answers, and a later referral about the same
-    requirement offers the same ids for the same readings. An entity with no
-    role leaves its field empty. A choice of several nodes at once
-    (`AmbiguousEntityReading.with_all`) names each in a field of its own.
+    It names the requirement, the role and the name, so an answer says which entity was settled and
+    a later referral offers the same ids for the same readings. `choice` is the candidate's node,
+    several of them, or the group name it is restated as.
     """
     return _PICK_SEPARATOR.join((requirement_id, entity.role or "", entity.name, choice))
 
 
 class PickedEntity(NamedTuple):
-    """What an id of `entity_pick` names. `choices` holds several nodes where the user
-    picked all of them."""
+    """What an id of `entity_pick` names, with several `choices` where the user picked all of them."""
 
     requirement_id: str
     entity: EntityKey
@@ -929,7 +836,6 @@ class PickedEntity(NamedTuple):
 
 
 def picked_entity(pick: str) -> PickedEntity | None:
-    """What `pick` names where `entity_pick` built it, `None` for any other id."""
     match pick.split(_PICK_SEPARATOR):
         case [requirement_id, role, name, choice, *more]:
             entity = EntityKey(name=name, role=role or None)
@@ -955,9 +861,10 @@ class AmbiguousEntityReading(StrictModel):
     member: bool = Field(default=False, exclude_if=lambda member: not member)
 
     def with_all(self) -> AmbiguousEntityReading:
-        """This reading with one more candidate, all of its others at once, where it has
-        several. A name a sum leaves out or a filter keeps takes it. A read's party does not,
-        since it is one node a name."""
+        """This reading with one more candidate, all of its others at once, where it has several.
+
+        Only a name a sum leaves out or a filter keeps takes it: a read's party is one node a name.
+        """
         if len(self.candidates) < 2:
             return self
         number = len(self.candidates)
@@ -969,7 +876,6 @@ class AmbiguousEntityReading(StrictModel):
         return self.model_copy(update={"candidates": (*self.candidates, every)})
 
     def picked_under(self, requirement_id: str) -> AmbiguousEntityReading:
-        """This reading with each candidate's `pick` naming it within `requirement_id` (`entity_pick`)."""
         return self.model_copy(
             update={
                 "candidates": tuple(

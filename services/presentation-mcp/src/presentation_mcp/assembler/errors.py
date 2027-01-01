@@ -1,10 +1,4 @@
-"""Errors raised by `PlatformAssembler` for apis presentation-surface call failures.
-
-Two classes: a parsed or classified RFC 9457 problem, and the transport
-failure that never got a response. `assembler/client.py`'s `request()` raises one of
-these on every non-2xx or unreachable call; its callers translate them into
-the `Refusal` the `Assembler` Protocol returns.
-"""
+"""Errors of the platform client's calls."""
 
 from __future__ import annotations
 
@@ -15,16 +9,11 @@ from common.apis.v2_problem import Action
 
 
 class PlatformError(Exception):
-    """An apis service presentation call failed with a parsed or classified RFC 9457 problem.
+    """A presentation call failed.
 
-    `code` is only ever read off the wire, so an unmapped code and a body
-    that never parsed as a problem document (both leave `code` as `None`)
-    stay distinguishable from one another. `action` is what a `/v2` problem says to do next, `None` for any other failure, and
-    `retry_after_s` the wait it names. `pointer` is the body member a problem is about and
-    `parameter` the query parameter or header, which a `/v2` problem names in place of a
-    pointer. `validator` is the strong entity tag a problem about a stored component states,
-    in `ETag` or its `current` member: the component is stored whatever the problem says,
-    and an owner's change to it can send the tag as `If-Match`.
+    `code` is only read off the wire, so it is `None` for a body that is no problem document.
+    `validator` is the entity tag a problem about a stored component states: the component is stored
+    whatever the problem says, and its owner can send the tag as `If-Match`.
     """
 
     def __init__(
@@ -57,9 +46,7 @@ class PlatformError(Exception):
 
 
 class PlatformTransportError(PlatformError):
-    """Raised when a call never got a response, e.g. a connection error or a
-    read timeout. `status` and `code` stay `None`.
-    """
+    """A call never got a response, so `status` and `code` are `None`."""
 
     def __init__(self, *, detail: str) -> None:
         super().__init__(status=None, code=None, retryable=True, detail=detail)

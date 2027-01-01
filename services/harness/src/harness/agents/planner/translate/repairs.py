@@ -1,6 +1,4 @@
-"""The repairs a translate issue permits, the actions a referral or compile failure takes, and
-the refusals a run reports back to the planner.
-"""
+"""The repairs, actions and refusals a stopped translation reports back to the planner."""
 
 from __future__ import annotations
 
@@ -44,12 +42,7 @@ logger = logging.getLogger(__name__)
 
 
 def other_stale_pins(plan: Plan, log: DiscoveryLog, requirement_id: str) -> tuple[StalePin, ...]:
-    """Every dataset requirement of `plan` but `requirement_id` whose pin discovery did not find.
-
-    Read off `log` (`DiscoveryLog.stale_pin_sources`), each with the sources
-    found in its place, in the plan's order, less those withheld for
-    dropping its pinned source's scope (`DiscoveryLog.scope_kept`).
-    """
+    """Leaves out the sources withheld for dropping the pinned source's scope."""
     stale: list[StalePin] = []
     for requirement in plan.evidence_requirements:
         if (
@@ -75,19 +68,8 @@ def other_stale_pins(plan: Plan, log: DiscoveryLog, requirement_id: str) -> tupl
 
 
 def referral_payload(referral: Referral) -> dict[str, object]:
-    """Return `referral` as the planner reads it: its `outcome`, and each candidate,
-    its own and each stale pin's, rendered by `compact_source`.
-
-    `no_data`'s candidates are the nearest series discovery found, not a
-    source the planner may pin without a fresh search: rendered without
-    `spec_id` so the only way one reaches a pinnable choice is a real
-    `source_ambiguous` or `pinned_source_not_found` referral. `budget_spent`
-    and `not_issued` appear only when set, the cases the planner adapter ends
-    the entry on, and `source_mismatch` and `stop_code` likewise. `withheld`
-    appears only when a source is withheld, each rendered without its
-    `spec_id` beside the scope it drops, since no pin may name it,
-    `repair` only when one is stated, and `ambiguous_entities` only on an
-    `entity_name_ambiguous` referral.
+    """The candidates of `no_data` may not be pinned without a fresh search, and no pin may name a
+    withheld source, so both are rendered without `spec_id`.
     """
     selectable = referral.kind is not ReferralKind.NO_DATA
     excluded = {"candidates", "stale_pins", "withheld"}
@@ -125,7 +107,6 @@ def referral_payload(referral: Referral) -> dict[str, object]:
 
 
 def _withheld_payload(withheld: Sequence[WithheldSource]) -> list[dict[str, object]]:
-    """Each withheld source as the planner reads it: described without its `spec_id`, beside the scope it drops."""
     return [
         compact_source(one.source, selectable=False) | {"dropped": list(one.dropped)}
         for one in withheld
@@ -155,7 +136,6 @@ class IssueResolution(StrEnum):
 
 
 def issue_resolution(code: CompileIssueCode) -> IssueResolution:
-    """The one resolution every compile issue code maps to."""
     match code:
         case (
             CompileIssueCode.SOURCE_UNSELECTED
@@ -229,13 +209,12 @@ def issue_resolution(code: CompileIssueCode) -> IssueResolution:
             assert_never(code)
 
 
-# The repair of a breakdown by sector of a source that has no sectors to list.
+# For a source that has no sectors to list.
 _TOTAL_WHOLE = (
     "leave `breakdown` out of the dataset requirement and total it whole, and decline an ask "
     "for its sectors"
 )
-# What the planner may change for each `IssueResolution.REPAIR` code. The
-# issue's own reason says what was found.
+# What the planner may change for each `IssueResolution.REPAIR` code.
 _PERMITTED_REPAIRS: Mapping[CompileIssueCode, str] = {
     CompileIssueCode.INPUT_SHAPE_UNSUPPORTED: (
         "change the calculation, or the requirement it reads, so its input has a shape the "
@@ -298,8 +277,8 @@ _PERMITTED_REPAIRS: Mapping[CompileIssueCode, str] = {
         "state the rolling years from the newest year the reason names, changing what the "
         "rule it quotes refuses, or drop `rolling` for fixed years"
     ),
-    # The calculation is unknown here, so this offers the per-year pooling every
-    # reader takes; the issue's reason adds one figure where its reader takes one.
+    # The calculation is unknown here, so this offers the per-year pooling every reader takes. The
+    # issue's reason adds one figure where its reader takes one.
     CompileIssueCode.ENTITY_REQUIRED: (
         "name the entity each side reads, among those its requirement names on one side of "
         f"the flow, or {pooling_remedy(one_figure=False)}"
@@ -367,33 +346,22 @@ _PERMITTED_REPAIRS: Mapping[CompileIssueCode, str] = {
 }
 
 
-# The `unsupported` answer an `IssueResolution.UNMEETABLE` code also stands
-# for. Two sides that can never share a unit leave the user the choice of
-# what to change, and if the answer is to show them apart, the plan declines
-# the operation that paired them.
+# Two sides that can never share a unit leave the user to choose what to change. If the answer is to
+# show them apart, the plan declines the operation that paired them.
 _DECLINES_EARNED: Mapping[CompileIssueCode, UnsupportedOperation] = {
     CompileIssueCode.FRAME_UNITS_IRRECONCILABLE: UnsupportedOperation.NO_OPERATION_COVERS,
 }
 
 
 def permitted_repair(code: CompileIssueCode) -> str:
-    """What the planner may change for `code`, an `IssueResolution.REPAIR` code."""
     return _PERMITTED_REPAIRS[code]
 
 
 def _referral_action(
     issue: CompileIssue, resolution: IssueResolution, requirement_of: Mapping[str, str]
 ) -> Action:
-    """The `return_to_planner` call that closes on `issue`.
-
-    A repair or a gap names the requirement the failing operation carries
-    out (`requirement_of`), or else the requirement the issue names. An issue
-    naming neither is a fault, and closes as one. An unmeetable requirement
-    whose stated source the source found does not name is marked
-    `source_mismatch`, so the referral offers the sources discovery found.
-    An unmeetable issue that also earns a decline (`_DECLINES_EARNED`) says
-    so in its reason, which the planner reads to decline the ask, and names the
-    requirement of the operation that paired the two sides (`unreconciled`).
+    """The `return_to_planner` call that closes on `issue`. An issue naming no requirement to repair
+    closes as a fault. `source_mismatch` makes the referral offer the sources discovery found.
     """
     about = requirement_of.get(issue.operation_id or "") or issue.requirement_id
     if resolution is IssueResolution.UNMEETABLE and issue.requirement_id is not None:
@@ -435,14 +403,6 @@ def _referral_action(
 def _compile_failure_action(
     issues: Sequence[CompileIssue], *, requirement_of: Mapping[str, str]
 ) -> Action:
-    """Return what to call next to move past a failed `propose_operations`.
-
-    Every issue maps to one `IssueResolution`. The first issue of the most
-    preferred resolution present decides, so a source to discover again is
-    fixed before anything is referred, and a fault is reported before a
-    repair the fault would make moot. `requirement_of` maps each operation
-    id of the translation to the requirement it carries out.
-    """
     resolution, issue = _deciding_issue(issues)
     # The codes alone: the issue's reason can quote the question.
     logger.warning(
@@ -457,11 +417,9 @@ def _compile_failure_action(
 
 
 def _deciding_issue(issues: Sequence[CompileIssue]) -> tuple[IssueResolution, CompileIssue]:
-    """The issue `_compile_failure_action` closes on, with its resolution.
-
-    The first issue of the most preferred resolution present, where an
-    issue that earns a decline (`_DECLINES_EARNED`) goes before others of
-    its resolution, so the decline is recorded with the referral.
+    """A source to discover again is fixed before anything is referred, and a fault is reported
+    before a repair it would make moot. An issue that earns a decline goes before others of its
+    resolution, so the decline is recorded with the referral.
     """
     order = list(IssueResolution)
     resolved = [(issue_resolution(issue.code), issue) for issue in issues]
@@ -472,17 +430,11 @@ def _deciding_issue(issues: Sequence[CompileIssue]) -> tuple[IssueResolution, Co
 
 
 def _earned_decline(issues: Sequence[CompileIssue]) -> UnsupportedOperation | None:
-    """The `unsupported` answer the referral `issues` close on also stands for, if any."""
     return _DECLINES_EARNED.get(_deciding_issue(issues)[1].code)
 
 
 def surface_unlisted(exc: ToolSurfaceUnavailableError) -> dict[str, object]:
-    """The problem for a tool surface that could not be listed.
-
-    `SURFACE_UNAVAILABLE` when a later attempt can succeed; `OPERATION_UNSUPPORTED`
-    when the error says none can, such as a fault reading a server that a retry
-    meets again.
-    """
+    """The problem differs by whether a later attempt can succeed."""
     if exc.retryable:
         return problem(ProblemCode.SURFACE_UNAVAILABLE, str(exc), outcome=Outcome.REFUSED)
     return problem(
@@ -495,11 +447,7 @@ def surface_unlisted(exc: ToolSurfaceUnavailableError) -> dict[str, object]:
 def not_compiled(
     result: CompileResult, translation: Translation, state: SessionState
 ) -> dict[str, object]:
-    """The `COMPILE_FAILED` problem for `result`'s issues, with the action that moves past them.
-
-    A decline the closing issue earns (`_earned_decline`) is recorded as
-    optional, for the rest of the planner entry.
-    """
+    """Also records a decline the closing issue earns as optional."""
     if (declinable := _earned_decline(result.issues)) is not None:
         record_optional_decline(state, declinable)
     return problem(
@@ -518,9 +466,7 @@ def not_compiled(
 
 
 def left_out_ambiguous(plan: Plan, readings: Sequence[AmbiguousEntityReading]) -> dict[str, object]:
-    """The problem for names a sum of `plan` leaves out, or a filter keeps, that each fit
-    several graph nodes. Its `action` refers the plan back on the first such step as
-    `entity_name_ambiguous`, whose readings hold the nodes each name could mean."""
+    """The problem for names a sum leaves out, or a filter keeps, that each fit several graph nodes."""
     unsettled = {reading.entity for reading in readings}
     step, does, names = next(
         (step.id, "leaves out" if isinstance(step, AggregateRequirement) else "keeps", names)
@@ -550,22 +496,15 @@ def left_out_ambiguous(plan: Plan, readings: Sequence[AmbiguousEntityReading]) -
                 "reason": reason,
             },
         ),
-        # What the repeat guard tells one refusal from another by
-        # (`harness.pipeline.translation.mechanical._failure_fingerprint`).
+        # The repeat guard tells one refusal from another by this.
         detail={"refusal": {"requirement_id": step, "reason": reason}},
     )
 
 
 def unit_not_served(refused: UnitNotServed) -> dict[str, object]:
-    """The problem for a retrieval that cannot be read in the unit its plan needs
-    it in (`harness.turn.price_gate.price_plan_reads`). Its `action` refers the
-    plan back with `unit_not_served` as `stop_code`. A resolve the planner
-    entry had no time left to issue is `surface_unavailable` referred as
-    `discovery_unavailable` marked `not_issued`, as discovery refers one
-    (`harness.pipeline.translation.discovery.discover_source._unavailable`); one Search or data-mcp could not
-    answer is `surface_unavailable`. Neither is a compile failure, so the
-    repeat guard (`harness.pipeline.translation.mechanical._seen_before`) never counts them.
-    Any other is `requirement_unmeetable` on the requirement."""
+    """A resolve that got no answer, or had no time left, is `surface_unavailable`: no compile
+    failure, so the repeat guard never counts it.
+    """
     code = HarnessCode.UNIT_NOT_SERVED.value
     arguments: dict[str, JsonValue] = {"reason": refused.reason, "stop_code": code}
     if refused.partners:
@@ -591,8 +530,7 @@ def unit_not_served(refused: UnitNotServed) -> dict[str, object]:
         detail={
             "code": code,
             "requirement_id": refused.requirement_id,
-            # What the repeat guard tells one refusal of a translation from
-            # another by (`harness.pipeline.translation.mechanical._failure_fingerprint`).
+            # The repeat guard tells one refusal from another by this.
             "refusal": {
                 "requirement_id": refused.requirement_id,
                 "reason": refused.reason,
@@ -605,16 +543,9 @@ def unit_not_served(refused: UnitNotServed) -> dict[str, object]:
 def restated_to_the_data(
     plan: Plan, translation: Translation, workflow: Workflow, read: Sequence[AnchorRead]
 ) -> tuple[Plan, Translation] | CompileResult:
-    """`plan` and `translation` stating each group's rolling years from the newest year `read` found before it.
-
-    A group whose newest year is the one its rolling years state, or later,
-    keeps its years, since every plan rule holds of them moved later and the
-    run reads them so (`harness.pipeline.execution.run.Run._behind_plan`). So does a group
-    `read` holds a stop for. A group behind moves to its newest year
-    (`harness.plan.model.plan.restated_to_anchors`, `restated_translation`). A plan
-    rule that refuses the moved plan comes back as a `ROLLING_ANCHOR_BEHIND`
-    issue on the requirement the rule names, in the first group whose move
-    alone the rules refuse (`_refused_move`).
+    """Move each group behind its stated year to the newest year `read` found. A group at or after
+    it keeps its years, since every plan rule is still true of them moved later. A plan rule that
+    refuses the moved plan comes back as a `ROLLING_ANCHOR_BEHIND` issue.
     """
     steps = {step.id: step for step in workflow.steps}
     requirement_of = {op.id: op.requirement_id for op in translation.operations}
@@ -662,11 +593,7 @@ def _refused_move(
     *,
     anchors: Callable[[Sequence[AnchorRead]], Mapping[str, int]],
 ) -> tuple[AnchorRead, ValueError]:
-    """The first group of `behind` whose move alone a plan rule refuses, with the refusal.
-
-    Where every group moves alone and only their moves together are
-    refused, `refused` stands, on the first group behind.
-    """
+    """The first group refused alone, or the first behind where only the moves together are."""
     for group in behind:
         try:
             restated_to_anchors(plan, anchors=anchors([group]))
@@ -676,7 +603,6 @@ def _refused_move(
 
 
 def _named_requirements(refusal: ValueError) -> tuple[str, ...]:
-    """The requirements a plan rule's `RollingPlanError` under `refusal` names, if one raised it."""
     raised: list[object] = [refusal]
     if isinstance(refusal, ValidationError):
         raised = [error.get("ctx", {}).get("error") for error in refusal.errors(include_url=False)]
@@ -691,7 +617,6 @@ def _named_requirements(refusal: ValueError) -> tuple[str, ...]:
 def _anchor_behind(
     group: AnchorRead, refusal: str, *, operation_id: str, requirement_id: str
 ) -> CompileIssue:
-    """The `ROLLING_ANCHOR_BEHIND` issue for `group`'s years stated from its newest year, refused for `refusal`."""
     assert isinstance(group.result, AnchorResult)
     newest = group.result.period
     return CompileIssue(
@@ -709,13 +634,7 @@ def _anchor_behind(
 def restatement_not_compiled(
     result: CompileResult, translation: Translation, workflow: Workflow, read: Sequence[AnchorRead]
 ) -> CompileResult:
-    """`result`, the failed compile of a restated translation, its issues told as `ROLLING_ANCHOR_BEHIND`.
-
-    Only years moved, so each issue is the restatement's. It is told on the
-    group behind holding its operation, or else the first group behind,
-    with that group's newest year and the compiler's own words, on the
-    requirement its operation carries out.
-    """
+    """Told as `ROLLING_ANCHOR_BEHIND`, since only years moved."""
     operation_of = {step.id: step.operation_id for step in workflow.steps}
     requirement_of = {op.id: op.requirement_id for op in translation.operations}
     behind = [group for group in read if group.behind]
@@ -744,23 +663,12 @@ def restatement_not_compiled(
 def run_would_stop(
     stop: Refused, *, workflow: Workflow, translation: Translation
 ) -> dict[str, object]:
-    """The `RUN_WOULD_STOP` problem for a read of the newest year that stopped where the run would.
-
-    `detail` holds the step the run's caller would be told it failed at
-    (`harness.pipeline.execution.outcomes.failed_step`, the stop that decides its remedy):
-    its `step_id`, the run's own `code` and `message`, and the requirement
-    that step carries out. Its `action` refers the plan back with that code
-    as `stop_code`, by whose stop it is (its `cause`,
-    `harness.pipeline.execution.outcomes.stop_cause`). That is `surface_unavailable` when a later
-    try can get past it, an internal failure when it is the harness's,
-    and as `requirement_unmeetable` on that requirement when it is the
-    data's, for the user to decide otherwise. A data stop that names no
-    requirement is an internal failure too. The stop is logged with its
-    code.
+    """The referral goes by whose stop it is: `surface_unavailable` when a later try can get past
+    it, an internal failure when it is the harness's or names no requirement, and
+    `requirement_unmeetable` when it is the data's, for the user to decide.
     """
     failed = failed_step(stop)
     code, step_id = str(failed["code"]), failed["step_id"]
-    # The stop that `failed_step` names.
     named = next((each for each in (stop, *stop.also_stopped) if each.step_id == step_id), stop)
     requirement_id = getattr(named, "requirement_id", None)
     if requirement_id is None and step_id is not None:
@@ -802,7 +710,6 @@ def run_would_stop(
 
 
 def _rule_refusal(exc: ValueError) -> str:
-    """What the plan rule that raised `exc` says, without pydantic's framing."""
     if isinstance(exc, ValidationError):
         return "; ".join(error["msg"] for error in exc.errors(include_url=False))
     return str(exc)

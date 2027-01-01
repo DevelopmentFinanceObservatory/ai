@@ -1,30 +1,5 @@
-"""`search` through dfo-apis' `/v2` answer route (`POST /v2/search/resolve`).
-
-`data_mcp.search.tool.search` sends its parts here. `to_answer_request` writes the
-route's `parts` body, one v2 part per `SearchPart`, member by member (`PART_MEMBERS`,
-`ENTITY_MEMBERS`, `SOURCE_MEMBERS`). An entity's role word becomes the route's role
-(`ROLE_WORDS`); a word outside that table has no v2 role, so its row goes without one,
-as the v1 door reads it, and the digest carries v1's `role_text_not_recognised` warning on
-that part (`unrecognised_role_warnings`). The conversation context (`SearchContext`) goes
-as the route's `context`: the user's message and the carried scope entries, within the
-limits the v1 door applies (`context_member`).
-
-`ask_answer` posts the body for the buffered JSON answer, with the upstream client's
-auth, timeouts and retries. A `/v2` problem is read off its body and refused as
-`from_upstream_error` refuses a v1 problem of the same code, its `pointer` rebased onto
-the tool's own arguments (`argument_pointer_of`).
-
-`answer_result` renders the answer with `data_mcp.search.digest_v2.collect_v2` and the
-digest's own `render`. Guide descriptions come from the Skills API list route, which does
-not depend on the answer. dfo-apis writes a definition row for every dataset id the
-answer names, so data-mcp registers nothing, and `get_data`
-reads those ids through the `/v2` version routes (`data_mcp.get_data.version_path`).
-
-The coverage line prints the served years ("data for 2000 to 2023") for a part whose
-request named no closed range of years (`years_asked`), as the v1 digest does, and for a
-part whose answer states a `year_unavailable` departure about the years. A closed range is
-a `time` of the form `YYYY` or `YYYY to YYYY`; an open range, `latest`, or no `time` names
-the served years, as v1's digest names them beside any ask but a closed range.
+"""`search` through dfo-apis' `/v2` answer route (`POST /v2/search/resolve`). dfo-apis writes a
+definition row for every dataset id the answer names, so nothing is registered here.
 """
 
 from __future__ import annotations
@@ -74,7 +49,7 @@ PART_MEMBERS: Mapping[str, str] = {
     "source_code": "code",
     "separate": "separate",
 }
-"""Every `SearchPart` field and the v2 part member that carries it."""
+"""Every `SearchPart` field and the v2 part member for it."""
 
 ENTITY_MEMBERS: Mapping[str, str] = {
     "text": "text",
@@ -83,10 +58,10 @@ ENTITY_MEMBERS: Mapping[str, str] = {
     "name": "name",
     "dcid": "node",
 }
-"""Every `SearchEntity` field and the v2 entity row member that carries it."""
+"""Every `SearchEntity` field and the v2 entity row member for it."""
 
 SOURCE_MEMBERS: Mapping[str, str] = {"text": "text", "ref": "node", "exclude": "exclude"}
-"""Every `SearchSource` field and the v2 source row member that carries it."""
+"""Every `SearchSource` field and the v2 source row member for it."""
 
 ROLE_WORDS: Mapping[str, str] = {
     **dict.fromkeys(
@@ -120,30 +95,26 @@ ROLE_WORDS: Mapping[str, str] = {
     "debtor": "debtor",
     "borrower": "debtor",
 }
-"""The role words of dfo-apis' parsed door (`ROLE_TEXT_AXES` there), casefolded, and the v2
-role each states: a debt party as itself, any other word as its flow side."""
+"""The role words of dfo-apis' parsed door (`ROLE_TEXT_AXES` there), casefolded, and the v2 role
+each states: a debt party as itself, any other word as its flow side.
+"""
 
-# The tool argument each v2 part member is written from, the inverse of the tables above.
 _ARGUMENT_OF_PART_MEMBER = {member: field for field, member in PART_MEMBERS.items()}
 _ARGUMENT_OF_ROW_MEMBER = {
     "entities": {member: field for field, member in ENTITY_MEMBERS.items()},
     "sources": {member: field for field, member in SOURCE_MEMBERS.items()},
 }
 
-# The flow side of each role `ROLE_WORDS` states.
 _FLOW_SIDE = {
     "provider": "provider",
     "creditor": "provider",
     "recipient": "recipient",
     "debtor": "recipient",
 }
-# The `time` forms that name a closed range of years.
 _CLOSED_YEARS = re.compile(r"\d{4}(?: to \d{4})?")
 
 
 class UnstatableArgumentError(ValueError):
-    """A `search` argument the `/v2` answer route has no member for."""
-
     def __init__(self, detail: str, *, pointer: str) -> None:
         super().__init__(detail)
         self.pointer = pointer
@@ -152,12 +123,7 @@ class UnstatableArgumentError(ValueError):
 def to_answer_request(
     parts: Sequence[SearchPart], *, context: SearchContext | None = None
 ) -> dict[str, Any]:
-    """The route's `parts` body for `parts`, member by member (`PART_MEMBERS`), with
-    `context` as its `context` member when it states anything (`context_member`).
-
-    Raises:
-        UnstatableArgumentError: a field holds a value no v2 member states.
-    """
+    """Raises `UnstatableArgumentError` when a field has a value no v2 member states."""
     body: dict[str, Any] = {"parts": [_part(part, index) for index, part in enumerate(parts)]}
     if context is not None and (member := context_member(context)):
         body["context"] = member
@@ -165,10 +131,9 @@ def to_answer_request(
 
 
 def context_member(context: SearchContext) -> dict[str, Any]:
-    """`context` as the route's `context` member: the user's message, its last
-    `MAX_USER_MESSAGE_CHARS` characters, since a turn's amendments and answers are
-    appended to it, and the `MAX_CARRIED_ENTRIES` newest carried entries, the list being
-    oldest first. Empty when `context` states neither."""
+    """The user's message is cut to its last characters, since a turn's amendments and answers are
+    appended to it, and the carried entries to the newest, the list being oldest first.
+    """
     member: dict[str, Any] = {}
     if context.user_message is not None:
         member["user_message"] = context.user_message[-MAX_USER_MESSAGE_CHARS:]
@@ -212,8 +177,7 @@ def _part(part: SearchPart, index: int) -> dict[str, Any]:
 
 
 def _open_role(word: str, pointer: str) -> str:
-    """The v2 role a v1 role word lists member by member (`ROLE_WORDS`). dfo-apis elects the
-    table by this word, so a debt party goes as itself."""
+    """dfo-apis elects the table by this word, so a debt party goes as itself."""
     role = ROLE_WORDS.get(word.casefold())
     if role is None:
         raise UnstatableArgumentError(
@@ -240,8 +204,9 @@ def _entity(entity: SearchEntity, pointer: str) -> dict[str, Any]:
 
 
 def unrecognised_role_warnings(parts: Sequence[SearchPart]) -> list[list[dict[str, Any]]]:
-    """Per part, the v1 door's `role_text_not_recognised` warning for each entity whose role
-    word is outside `ROLE_WORDS`. The entity goes to the route without a role."""
+    """The entity goes to the route without a role, so the digest has to say its role word was not
+    read.
+    """
     return [
         [
             {
@@ -262,8 +227,9 @@ def unrecognised_role_warnings(parts: Sequence[SearchPart]) -> list[list[dict[st
 
 
 def years_asked(parts: Sequence[SearchPart]) -> list[bool]:
-    """Per part, whether the request's `time` names a closed range of years (`YYYY` or
-    `YYYY to YYYY`, of `TIME_FORMS`), the one ask v1's digest reads served years against."""
+    """Per part, whether `time` names a closed range of years. The digest leaves the served years
+    out only beside such a range, when they equal it.
+    """
     return [
         part.time is not None and _CLOSED_YEARS.fullmatch(part.time.strip()) is not None
         for part in parts
@@ -283,8 +249,7 @@ def _source(source: SearchSource, pointer: str) -> dict[str, Any]:
 def _check_every_field_stated(
     model: BaseModel, members: Mapping[str, str], *, pointer: str
 ) -> None:
-    """Refuse a field the member table does not carry, so a field added to the tool's
-    input reaches the route or refuses, and is never dropped."""
+    """A field added to the tool's input reaches the route or refuses, and is never dropped."""
     for field in type(model).model_fields:
         if field not in members and getattr(model, field) is not None:
             raise UnstatableArgumentError(
@@ -300,8 +265,6 @@ async def ask_answer(
     read_timeout_s: float | None = None,
     tool: str = "search",
 ) -> dict[str, Any] | ToolResult:
-    """POST `body` to the answer route for the buffered JSON answer, or the refusal
-    `ToolResult` the tool `tool` returns in its place."""
     try:
         response = await get_client().request(
             "POST",
@@ -336,18 +299,14 @@ def refusal_for_error(
     tool: str = "search",
     pointer_of: Callable[[str], str] | None = None,
 ) -> ToolRefusal:
-    """`tool`'s refusal of a failed `/v2` call to `route`, its method and path
-    (`v2_problem.refusal_for_v2_error`), a problem's `pointer` rebased onto the tool's
-    arguments by `pointer_of` (`argument_pointer_of` when `None`)."""
+    """`route` is the method and path. `pointer_of` is `argument_pointer_of` when `None`."""
     return refusal_for_v2_error(
         exc, tool=tool, route=route, pointer_of=pointer_of or argument_pointer_of
     )
 
 
 def argument_pointer_of(pointer: str) -> str:
-    """A pointer into the route's body as a pointer into `search`'s arguments:
-    `/parts/0/code` is `/parts/0/source_code`, `/parts/0/entities/1/node` is
-    `/parts/0/entities/1/dcid`. A pointer outside the parts is kept as it is."""
+    """A pointer outside the parts is kept as it is."""
     steps = pointer.split("/")
     if len(steps) < 4 or steps[1] != "parts":
         return pointer
@@ -360,11 +319,9 @@ def argument_pointer_of(pointer: str) -> str:
 
 
 async def skill_descriptions(answer: Mapping[str, Any]) -> dict[str, str]:
-    """Each guide the answer names mapped to its description, from the Skills API list
-    route, for `_meta` (`SEARCH_SKILL_DESCRIPTIONS_META_KEY`), where Studio's answer
-    digest reads them (`harness.studio.clients.resolver`); the digest `search` writes
-    lists the guides by id alone. Empty when the answer names none or the list cannot be
-    read."""
+    """For `_meta` alone, where Studio's answer digest reads them. Empty when the answer names no
+    guide or the list cannot be read.
+    """
     if not answer.get("guides"):
         return {}
     try:
@@ -388,12 +345,7 @@ def answer_result(
     descriptions: Mapping[str, str],
     parts: Sequence[SearchPart] = (),
 ) -> ToolResult:
-    """The tool's result for `answer`: the digest in `content`, the small answer in
-    `structuredContent` (`structured_answer`), and the answer in `_meta`, beside the
-    description of each guide it names that has one. `parts` is the request: a part's
-    unrecognised role words add their warning to the answer's part
-    (`unrecognised_role_warnings`), and the parts that gave no `time` are marked in
-    `_meta` for the digest (`years_asked`)."""
+    """`parts` is the request, for the warnings on its role words and the years it asked for."""
     answer = _with_role_warnings(answer, unrecognised_role_warnings(parts))
     asked = years_asked(parts)
     content = render(collect_v2(answer, years_asked=asked))
@@ -414,8 +366,7 @@ def answer_result(
 def _with_role_warnings(
     answer: Mapping[str, Any], warnings: Sequence[Sequence[dict[str, Any]]]
 ) -> Mapping[str, Any]:
-    """`answer` with each request part's warnings added to the answer part at the same
-    position; `answer` itself when there are none or the answer has fewer parts."""
+    """By position. `answer` itself when it has fewer parts."""
     answered = list(answer.get("parts") or [])
     if not any(warnings) or len(answered) < len(warnings):
         return answer
@@ -429,11 +380,9 @@ def _with_role_warnings(
 
 
 def structured_answer(answer: Mapping[str, Any]) -> dict[str, Any]:
-    """The small model-facing answer: the answer's `status`, per part its `label` (its
-    `question`), `status`, the datasets a model can pass to `get_data` under the digest's
-    caps, each with its sentence as `label`, its departures' `code` and `text`, and its
-    warnings' `code` and `message`; then the guide ids as `skills`, and the answer's own
-    warnings."""
+    """The small model-facing answer: statuses, the datasets a model can pass to `get_data` under
+    the digest's caps, departures, warnings and guide ids.
+    """
     structured: dict[str, Any] = {
         "status": answer.get("status"),
         "parts": [_structured_part(part) for part in answer.get("parts") or []],
@@ -473,8 +422,7 @@ def _structured_part(part: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def _offered(part: Mapping[str, Any]) -> list[Mapping[str, Any]]:
-    """What the digest offers for `part`, in its order and under its caps: a definite
-    part itself, the candidates, or a no-data part's readings with data."""
+    """In the digest's order and under its caps."""
     status = part.get("status")
     if status == "definite":
         return [part] if part.get("dataset") else []

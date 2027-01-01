@@ -1,10 +1,3 @@
-"""Tests for `harness.pipeline.surface.skills`: the planner's one skill tool, `get_skill`.
-
-It calls data-mcp's `get_skill` through the surface it was built over, and answers
-with data-mcp's text, a refusal's included. It records each page or file read
-without an error in session state.
-"""
-
 from __future__ import annotations
 
 import functools
@@ -25,8 +18,6 @@ from ...support.agents.planner_tools import call_planner_tool, planner_tools
 
 
 class _RecordingSurface:
-    """A `ToolSurface` that records each call and answers with one fixed result."""
-
     def __init__(self, answer: ToolCallResult | Exception) -> None:
         self.answer = answer
         self.calls: list[tuple[str, dict[str, object]]] = []
@@ -49,7 +40,6 @@ class _RecordingSurface:
 
 
 def _tools(surface: _RecordingSurface) -> dict[str, Any]:
-    """Each tool's function, called with a tool context over an empty state."""
     tool_context = SimpleNamespace(
         state={},
         records=[],

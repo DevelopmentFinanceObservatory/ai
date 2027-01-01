@@ -1,9 +1,3 @@
-"""Chart worker tests: the render runs in a worker process, a slow render
-and a dead worker leave the result without an image, a render that
-overruns or is cancelled kills its worker, a warm worker follows every
-one killed, the event loop runs on while a worker is slow to read a
-request or to write a reply, and no worker starts once `stop` has run."""
-
 from __future__ import annotations
 
 import asyncio
@@ -40,7 +34,6 @@ async def worker() -> AsyncIterator[ChartWorker]:
 
 
 async def _worker_pid(worker: ChartWorker) -> int:
-    """The pid of the worker, once it has drawn a chart."""
     assert await worker.render(resolved_revision("line_chart"), component_id="cmp_0")
     process = worker._process
     assert process is not None
@@ -49,8 +42,6 @@ async def _worker_pid(worker: ChartWorker) -> int:
 
 
 async def _warmed_pid(worker: ChartWorker) -> int:
-    """The pid of the worker the last warm-up left running, with no render
-    asked of it."""
     warming = worker._warming
     assert warming is not None
     await warming
@@ -71,8 +62,6 @@ def _gone(pid: int) -> bool:
 
 @contextlib.asynccontextmanager
 async def _heartbeat() -> AsyncIterator[list[float]]:
-    """A task that ticks on the event loop every 10 ms while the block runs,
-    and the time of each tick."""
     ticks: list[float] = []
 
     async def _tick() -> None:
@@ -90,10 +79,9 @@ async def _heartbeat() -> AsyncIterator[list[float]]:
 def _chart_worker_records(
     caplog: pytest.LogCaptureFixture, *, level: int
 ) -> list[logging.LogRecord]:
-    """The chart worker's records at `level`. The warm-up logs at INFO from a
-    background task, and the root logger's level, which the server's lifespan
-    sets to INFO in the same pytest session, decides whether `caplog` sees
-    those, so a test names the level it means."""
+    """The root logger's level, which the server's lifespan sets to INFO in the same session,
+    decides what `caplog` sees, so a test names the level it means.
+    """
     return [r for r in caplog.records if r.name == chart_worker.__name__ and r.levelno == level]
 
 
@@ -162,8 +150,7 @@ async def test_a_render_waiting_past_the_timeout_goes_without_its_image(
     assert lock is not None
     envelope = resolved_revision("line_chart")
 
-    # The short timeout covers only the render that waits on the held lock,
-    # so the render that reads the pid afterwards draws under the fixture's.
+    # The short timeout covers only the render that waits on the held lock.
     with monkeypatch.context() as patch:
         patch.setattr(worker, "_timeout_s", 0.1)
         async with lock:
@@ -225,9 +212,8 @@ async def test_a_cancelled_render_kills_its_worker_and_a_warm_one_follows(
 async def test_a_reply_whose_body_comes_late_ends_at_the_timeout_and_the_loop_runs_on(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    # The worker here is a process that serves nothing, and the test holds the
-    # far end of its socket: the header of a reply is there to read from the
-    # start, and its body follows 20 timeouts later.
+    # The worker is a process that serves nothing, and the test has the far end of its socket. A
+    # reply's header is there from the start, and its body follows 20 timeouts later.
     sock, far_end = socket.socketpair()
     process = multiprocessing.get_context("spawn").Process(
         target=time.sleep, args=(60.0,), daemon=True
@@ -263,9 +249,8 @@ async def test_a_reply_whose_body_comes_late_ends_at_the_timeout_and_the_loop_ru
 async def test_a_request_the_worker_does_not_read_ends_at_the_timeout_and_the_loop_runs_on(
     worker: ChartWorker, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
-    # A stopped worker reads nothing, so a request larger than the socket's
-    # buffer cannot all be written. The timer ends a write that outlasts 20
-    # timeouts, by killing the worker.
+    # A stopped worker reads nothing, so a request larger than the socket's buffer cannot all be
+    # written. The timer kills the worker after 20 timeouts.
     stopped = await _worker_pid(worker)
     os.kill(stopped, signal.SIGSTOP)
     unblock = threading.Timer(10.0, os.kill, (stopped, signal.SIGKILL))
@@ -315,8 +300,7 @@ async def test_a_render_cancelled_while_it_waits_its_turn_keeps_the_worker(
 async def test_a_warm_up_whose_worker_dies_starts_no_second_warm_up(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
-    # `sys.exit` raises `SystemExit` in the worker, which ends its process
-    # before it replies.
+    # `SystemExit` ends the worker's process before it replies.
     monkeypatch.setattr(chart_worker, "_warm", sys.exit)
     running = ChartWorker(timeout_s=5.0, warm=True)
 
@@ -398,8 +382,6 @@ async def test_stop_during_a_hung_render_kills_the_worker_within_its_bound(
 async def test_stop_while_a_worker_is_starting_starts_none_and_keeps_its_bound(
     warm: bool, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
-    # `_spawn` awaits the connection of its streams before it starts the
-    # process, and `stop` runs inside that await.
     connecting = asyncio.Event()
     connect = asyncio.open_connection
     start = SpawnProcess.start
@@ -440,8 +422,7 @@ async def test_stop_while_a_worker_is_starting_starts_none_and_keeps_its_bound(
 async def test_stop_during_a_hung_render_kills_the_worker_by_the_shutdown_deadline(
     worker: ChartWorker, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The process's shutdown deadline bounds the wait for the worker to exit, below
-    `_STOP_WAIT_S`, so the harness's shutdown fits Cloud Run's 10 s."""
+    """The deadline is below `_STOP_WAIT_S`, so the harness's shutdown fits Cloud Run's 10 s."""
     pid = await _worker_pid(worker)
     lock = worker._lock
     assert lock is not None

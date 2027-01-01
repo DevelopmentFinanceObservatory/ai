@@ -1,5 +1,3 @@
-"""Builders for the Studio apply-unit tests: search stand-ins, changers and request bodies."""
-
 from __future__ import annotations
 
 import copy
@@ -52,14 +50,11 @@ from ..pipeline.version_results import version_facts, version_result
 from ..resolved_revision import resolved_revision
 from .studio_app import COMPONENT, VIEW, france_kenya_converted
 
-# The version 1 search envelope for France's aid to Kenya, which
-# `tests/studio/test_full_history.py` still answers its first turn with.
 ENVELOPE = france_kenya_converted()
 
 
-# The identity data-mcp serves a `get_data` of France's gross disbursements to Kenya
-# for bilateral ODA under, as a mint manifest states it in `definition.identity`
-# (`fixtures/studio/mint_manifest_recent_years.json`).
+# The identity of a `get_data` of France's gross bilateral ODA to Kenya, as the mint manifest in
+# `fixtures/studio/mint_manifest_recent_years.json` states it.
 SERVED_IDENTITY: dict[str, Any] = {
     "identity_version": "spec1",
     "shape": {
@@ -80,7 +75,6 @@ SERVED_IDENTITY: dict[str, Any] = {
 }
 
 
-# The dataset France's aid to Kenya is: the id of the identity it is served under.
 SPEC = spec_id_for(canonicalize(SERVED_IDENTITY))
 
 
@@ -104,8 +98,6 @@ def _component(
     title: str,
     window: tuple[int, int] = (2015, 2023),
 ) -> dict[str, Any]:
-    """The platform's card `component_id` on frame `ref`, titled `title`,
-    drawing the years `window`."""
     component = copy.deepcopy(COMPONENT)
     component["component_id"] = component_id
     component["payload"] = resolved_revision(
@@ -113,14 +105,12 @@ def _component(
     )
     component["fact_summary"]["component_id"] = component_id
     component["fact_summary"]["window"] = {"start": str(window[0]), "end": str(window[1])}
-    # A stat card draws the last year of its window, as the platform's
-    # assembler draws one.
+    # The platform's assembler draws a stat card on the last year of its window.
     component["payload"]["component"]["period"] = str(window[1])
     component["provenance"]["inputs"] = [dict(ref)]
     return component
 
 
-# The coverage entries of a France to Kenya retrieval.
 RECIPIENTS = {
     "label": "financingRecipient",
     "count": 1,
@@ -140,10 +130,6 @@ def written_component(
     identity: Mapping[str, Any] | None = None,
     entity_labels: Mapping[str, str] | None = None,
 ) -> dict[str, Any]:
-    """A `write_component` outcome for that card, with the lineage of the one
-    `get_data` retrieval it draws: a version of `ref`'s dataset, whose dimensions name
-    the recipients' noun and no provider's. `identity` is the identity a scoped read
-    served under, which a version result does not state, so it is not read."""
     del identity
     dimensions = [{"name": d["label"], **d} for d in (RECIPIENTS, _PROVIDERS)]
     manifest = version_result(
@@ -167,7 +153,6 @@ def written_component(
     }
 
 
-# The type of the cards these tests draw: a chart over a range of years.
 TYPE = "line_chart"
 
 
@@ -190,7 +175,6 @@ def described_component(
     }
 
 
-# The name of each place the fakes serve, by ref.
 _PLACE_NAMES = {
     "country/TGO": "Togo",
     "country/KEN": "Kenya",
@@ -200,22 +184,16 @@ _PLACE_NAMES = {
 }
 
 
-# The identity key of each side the France to Kenya identity binds, by the role noun a
-# route 5 `set.roles` names it with (`harness.cards.units.card.definition_role`).
+# The identity key of each side, by the role noun a route 5 `set.roles` names it with.
 _ROLE_KEYS = {"provider": "origin", "recipient": "destination"}
 
 
-# The side of the flow each frame column a served identity keys its places by
-# (`harness.cards.units.card.role_column`) stands for.
 _COLUMN_SIDES = {card_unit.role_column(side): side for side in ("origin", "destination")}
 
 
 _CURRENT_USD = {"currency": "USD", "prices": "current"}
 
 
-# The units France's aid to Kenya is listed in on its unit axis, as the recorded
-# answer's unit conversion serves it: current US dollars, and constant US dollars at
-# base years 2000 to 2023.
 _UNITS = (
     _CURRENT_USD,
     {"currency": "USD", "prices": "constant", "base_year": 2000},
@@ -224,22 +202,18 @@ _UNITS = (
 
 
 def _unit_label(unit: Mapping[str, Any]) -> str:
-    """`unit`, in US dollars, as dfo-apis labels a unit option."""
     if unit.get("prices") == "constant":
         return f"Constant {unit['base_year']} US dollars"
     return "Current US dollars"
 
 
 def _unit_node(unit: Mapping[str, Any]) -> str:
-    """The unit node a `/v2` part names for `unit`, a route 5 `set.unit`."""
     if unit.get("prices") == "constant":
         return f"Constant{unit['currency']}_{unit['base_year']}"
     return f"Currency{unit['currency']}"
 
 
 def _edited_identity(identity: Mapping[str, Any], body: Mapping[str, Any]) -> dict[str, Any]:
-    """`identity` with what the route 5 edit `body` sets on it: the unit it requests,
-    and the places each role noun binds on that side."""
     edited = copy.deepcopy(dict(identity))
     edit_set = body.get("set") or {}
     if isinstance(unit := edit_set.get("unit"), Mapping):
@@ -252,11 +226,9 @@ def _edited_identity(identity: Mapping[str, Any], body: Mapping[str, Any]) -> di
     return edited
 
 
-# The years Search serves France's aid to Kenya, `SPEC`, over.
 _SPEC_YEARS = (1978, 2024)
 
 
-# The measure France's aid to Kenya serves, as the part's measure name labels it.
 MEASURE = "Gross disbursements"
 
 
@@ -266,11 +238,9 @@ def _part_for(
     years: tuple[int, int] = (2010, 2024),
     measure: str = MEASURE,
 ) -> dict[str, Any]:
-    """The route 4 part describing `dataset_id` as France's aid to Kenya over `years`,
-    one row a year, measuring `measure`, its places renamed to the ones `identity`
-    binds on each side where it binds one other place, in the unit `identity` requests,
-    else current US dollars, listing each other unit of `_UNITS` with the ready route 5
-    edit storing `dataset_id` in it."""
+    """The route 4 part describing `dataset_id` as France's aid to Kenya over `years`, one row a
+    year, in the places and unit `identity` binds. It lists each other unit with its ready edit.
+    """
     places = {"origin": "country/FRA", "destination": "country/KEN"}
     for key, refs in (identity.get("entities") or {}).items():
         side = IDENTITY_KEY_AXES.get(key) or _COLUMN_SIDES.get(key, key)
@@ -287,8 +257,8 @@ def _part_for(
         rows=years[1] - years[0] + 1,
         years=years,
     )
-    # dfo-apis names the recipient before the provider here, as its answer for
-    # Nigeria's education and health aid does.
+    # dfo-apis names the recipient before the provider here, as in its answer for Nigeria's
+    # education and health aid.
     part["names"] = [
         {"kind": "measure", "label": measure, "node": "amount", "origin": "asked"},
         {
@@ -334,9 +304,6 @@ def _part_for(
 
 
 def in_units(part: Mapping[str, Any]) -> dict[str, Any]:
-    """`part`, a route 4 part, served in current US dollars and listing each other unit
-    of `_UNITS` with the ready route 5 edit storing its dataset in it, as `_part_for`
-    lists them."""
     dataset = str(part["dataset"]["id"])
     units = _part_for({}, dataset)
     served = copy.deepcopy(dict(part))
@@ -352,10 +319,9 @@ def in_units(part: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def usd_currency(dataset_id: str, base_years: tuple[int, int] | None = None) -> dict[str, Any]:
-    """Route 7's `axis=currency` item for US dollars of `dataset_id`, served in current US
-    dollars: current prices active with no edit, and constant prices over `base_years`,
-    by default the base years `_UNITS` spans, completing an unnamed one to the latest,
-    with its edit."""
+    """Route 7's US dollars item for a dataset in current US dollars: current prices active with no
+    edit, and constant prices over `base_years`, completing an unnamed one to the latest.
+    """
     if base_years is None:
         years = [unit["base_year"] for unit in _UNITS if unit["prices"] == "constant"]
         base_years = (min(years), max(years))
@@ -374,15 +340,13 @@ def usd_currency(dataset_id: str, base_years: tuple[int, int] | None = None) -> 
     }
 
 
-# The identity each retrieval a `Changer` served a fetch under stands for, by its
-# spec_id, a hash of that identity, which every `Search` describes as a dataset of its
-# own, as dfo-apis describes a retrieval a mint stored.
 _SERVED: dict[str, dict[str, Any]] = {}
 
 
 class _ServingStub(SearchStub):
-    """`SearchStub`, holding each retrieval a `Changer` served (`_SERVED`) the first time
-    route 4 is asked to describe it, as `describe` describes it."""
+    """`SearchStub`, which takes each retrieval in `_SERVED` the first time route 4 is asked to
+    describe it.
+    """
 
     def __init__(
         self,
@@ -405,7 +369,6 @@ class _ServingStub(SearchStub):
 
 
 def stored_id(body: Mapping[str, Any]) -> str:
-    """The id `Search`'s route 5 stores the edit `body` under: a hash of the body."""
     digest = hashlib.sha256(json.dumps(body, sort_keys=True).encode()).hexdigest()
     return f"spec_{digest[:32]}"
 
@@ -442,10 +405,6 @@ class Search:
         )
 
     def _imports(self) -> dict[str, StubDataset]:
-        """Route 5's import of France's aid to Kenya: the dataset dfo-apis' recorded
-        answer imports it to (`recorded_import`), standing for the France to Kenya
-        identity as `SPEC` does, so route 5 stores its edits too, and listing on route 7
-        the currencies `currencies` names for it."""
         imported = recorded_import(SERVED_IDENTITY)
         assert isinstance(imported, StubDataset)
         self.identities[imported.id] = copy.deepcopy(dict(SERVED_IDENTITY))
@@ -459,23 +418,15 @@ class Search:
         return self.search.edited()
 
     def stored(self, body: Mapping[str, Any]) -> str:
-        """The id route 5 stored the edit `body` under."""
         return stored_id(body)
 
     def definition(self, spec_id: str) -> Mapping[str, Any] | None:
-        """The `/v2` definition route 6 stores for the dataset `spec_id`. It is
-        `DEFINITION` (France's aid to Kenya) under each edit that stored it (`_edited`),
-        and `None` for a dataset it does not hold."""
         return self.definitions.get(spec_id)
 
     def identity(self, spec_id: str) -> Mapping[str, Any] | None:
-        """The identity the dataset `spec_id` stands for, a retrieval a `Changer` served
-        included; `None` for one it does not hold."""
         return self.identities.get(spec_id) or _SERVED.get(spec_id)
 
     def part_for(self, identity: Mapping[str, Any], dataset_id: str) -> dict[str, Any]:
-        """The route 4 part describing `dataset_id`, which stands for `identity`
-        (`_part_for`)."""
         return _part_for(identity, dataset_id)
 
     def _edit(self, body: Mapping[str, Any]) -> StubDataset | None:
@@ -517,7 +468,7 @@ def apply_body(component_id: str, spec_id: str, unit: Mapping[str, Any]) -> dict
         "kind": "turn.request",
         "schema_version": 1,
         "conversation_id": CONVERSATION,
-        # The client's own count; the route reads no turn from it.
+        # The client's count, from which the route reads no turn.
         "apply_unit": {"component_id": component_id, "spec_id": spec_id, "turn": 7, "unit": unit},
     }
 
@@ -545,12 +496,10 @@ YEARS = {"kind": "window", "start_year": 2010, "end_year": 2024}
 def _served_identity(
     identity: Mapping[str, Any], scope: Mapping[str, Any] | None
 ) -> dict[str, Any]:
-    """The identity data-mcp serves a `get_data` of `identity`'s spec over
-    `scope` under, as a recorded mint manifest states it in
-    `definition.identity` (`fixtures/studio/mint_manifest_recent_years.json`): the
-    spec's identity with the scope's places, window and facets bound, its
-    places keyed by the frame column each role is served in. With no scope
-    it is the spec's own identity."""
+    """The identity a `get_data` of `identity`'s spec over `scope` is served under: the scope's
+    places, window and facets bound, places keyed by frame column. With no scope it is
+    `identity`.
+    """
     served = copy.deepcopy(dict(identity))
     if not scope:
         return served
@@ -567,22 +516,14 @@ def _served_identity(
 
 
 class Changer:
-    """The executor of a chain of changes on one card: each reads the card it
-    is asked of, fetches a frame for each `get_data` call, and redraws the card
-    as the next id, drawing the years the fetch's scope names, else the years
-    the card drew.
+    """The executor of a chain of changes on one card: each reads the card, fetches a frame for each
+    `get_data` call, and redraws the card as the next id.
 
-    A fetch of a copy `WindowCopies` stored is served under the copy's own spec_id,
-    as a fetch of the dataset it copies over the scope its edit set
-    (`WINDOW_COPIES`, `asked`). A fetch of a
-    spec whose identity it knows (the first card's, or a dataset
-    `search` stores) is served under that identity with the fetch's scope
-    bound (`_served_identity`), whose spec_id it hashes to, as a recorded mint
-    manifest's does, and every `Search` describes it as a dataset of its own
-    (`_SERVED`); the redrawn card's lineage states that identity. A
-    fetch of any other spec is served under a spec_id of its own, with no
-    identity. A fetch of a spec in `stale`, or of a copy of one, is refused once as a definition
-    data-mcp does not hold."""
+    A copy `WindowCopies` stored is served under the copy's spec_id. A spec with a known identity is
+    served under that identity with the scope bound, and any other under a new spec_id with no
+    identity. A spec in `stale`, or a copy of one, is refused once as a definition data-mcp does not
+    have.
+    """
 
     def __init__(self, *, rows: int = 12, search: Search | None = None) -> None:
         self.stale: set[str] = set()
@@ -593,9 +534,7 @@ class Changer:
         self.type = TYPE
         self.window = (2015, 2023)
         self.search = search
-        # The identity each served spec_id hashes from, by spec_id.
         self.served: dict[str, dict[str, Any]] = {}
-        # The spec_id of each frame a card was redrawn on, in order.
         self.redrawn: list[str] = []
 
     def _identity(self, spec_id: str) -> Mapping[str, Any] | None:
@@ -649,13 +588,10 @@ class Changer:
         return [call["args"] for call in self.calls if call["tool"] == "get_data"]
 
     def asked(self) -> list[dict[str, Any]]:
-        """Each `get_data` call's arguments, a copy over a window named as the dataset
-        it copies with that window in its scope (`as_asked`)."""
         return [as_asked(args) for args in self.fetched()]
 
 
 def change_move(title: str, change: Any) -> ChangeMove:
-    """A change of France's aid to Kenya, drawn 2015 to 2023, titled `title`."""
     block = spec_block()
     shown = {"destination": ["country/KEN"], "origin": ["country/FRA"]}
     card = UnitCard(spec_id=SPEC, args={"stat_vars": "sum"}, roles={"destination": False})
@@ -690,14 +626,10 @@ def change_move(title: str, change: Any) -> ChangeMove:
 
 
 class Places:
-    """Route 7's places. It lists the places of the kind each role binds, fails when
-    `down`, and refuses the dataset and role when `refuses`, as `refusal` where given."""
-
     def __init__(
         self, *, down: bool = False, refuses: bool = False, refusal: LiveApisError | None = None
     ) -> None:
         self.asked: list[str] = []
-        # The dataset each read listed places for, in order.
         self.datasets: list[str] = []
         self.down = down
         self.refuses = refuses
@@ -729,10 +661,6 @@ UGANDA = {"kind": "places", "role": "destination", "entities": ["country/UGA"]}
 
 
 def default_series(facets: Mapping[str, Any] | None = None) -> str:
-    """The series a trend fetch of the France to Kenya part over `facets`
-    serves it through in constant 2023 US dollars, the default: the dataset route 5
-    stores for the edit of `SPEC` setting that unit and `facets`, each bound to its
-    ref."""
     edit_set: dict[str, Any] = {"unit": CONSTANT_2023}
     if facets is not None:
         edit_set["facets"] = {
@@ -742,28 +670,21 @@ def default_series(facets: Mapping[str, Any] | None = None) -> str:
     return stored_id({"base": SPEC, "set": edit_set})
 
 
-# The definition dfo-apis stores for `SPEC` (route 6): France's gross disbursements to
-# Kenya for bilateral ODA, over every year it holds.
 DEFINITION: dict[str, Any] = {**FK_DEFINITION, "window": {"kind": "all"}}
 
 
 def answer(
     part: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Route 4's answer to "aid from France to Kenya": one `definite` part, `part`, by
-    default the one describing `SPEC` in current US dollars over the years Search serves
-    it (`_part_for`)."""
     described = dict(part) if part is not None else _part_for(SERVED_IDENTITY, SPEC, _SPEC_YEARS)
     return {"status": "definite", "release": RELEASE, "parts": [{**described, "index": 0}]}
 
 
 class Answers:
-    """A resolver answering each search with the next of `answers`, `/v2` answers (by
-    default `answer()`), digested as `harness.studio.clients.resolver.McpResolver`
-    digests one, with the definition route 6 stores for each part's dataset and the
-    currencies route 7 lists for it, as `search` holds them where given, else `SPEC`'s
-    `DEFINITION` and no currencies, each part's rows bound for the entity rows the call's
-    `parts` sent. `calls` records each call's arguments."""
+    """A resolver answering each search with the next of `answers`, digested as
+    `harness.studio.clients.resolver.McpResolver` digests one. `calls` records each call's
+    arguments.
+    """
 
     def __init__(self, *answers: Mapping[str, Any], search: Search | None = None) -> None:
         self._answers = [dict(one) for one in answers] or [answer()]
@@ -805,9 +726,6 @@ class Answers:
 def spec_part(
     unit: Mapping[str, Any] | None = None, *, converts: bool = True, measure: str = MEASURE
 ) -> dict[str, Any]:
-    """`SPEC`'s route 4 part over the years Search serves it, measuring `measure`, in
-    `unit`, by default current US dollars, listing each other unit of `_UNITS` with its
-    ready route 5 edit where it `converts`, else the unit it is served in alone."""
     identity: dict[str, Any] = copy.deepcopy(dict(SERVED_IDENTITY))
     if unit is not None:
         identity["facets"] = {"unit": {"state": "value", "request": dict(unit)}}
@@ -822,28 +740,26 @@ def spec_part(
 def spec_block(
     unit: Mapping[str, Any] | None = None, *, converts: bool = True, measure: str = MEASURE
 ) -> dict[str, Any]:
-    """`SPEC`'s block as a search keeps it (`entry_block`) of its part `spec_part`."""
     part = spec_part(unit, converts=converts, measure=measure)
     return entry_block(part)
 
 
-# Each copy over a window `WindowCopies` stored, by id: the dataset it copies and the
-# window, as a `get_data` scope states one.
+# Each copy `WindowCopies` stored, by id: the dataset it copies and the window, as a `get_data`
+# scope states one.
 WINDOW_COPIES: dict[str, tuple[str, dict[str, Any]]] = {}
 
-# The role key a `get_data` scope names each `/v2` definition role noun's places under.
 _SCOPE_ROLES = {"provider": "origin", "recipient": "destination", "place": "observationAbout"}
 
 
 def as_asked(args: Mapping[str, Any]) -> dict[str, Any]:
-    """`args`, a `get_data` call's arguments, where it reads a copy `WindowCopies`
-    stored, as the read of the dataset it copies under the scope the copy's edit set;
-    else `args` as they stand."""
+    """`args` of a `get_data` call, with a copy `WindowCopies` stored read as its dataset under the
+    copy's scope.
+    """
     copied = WINDOW_COPIES.get(str(args.get("spec_id")))
     if copied is None:
         return dict(args)
     base, scope = copied
-    # A copy of a copy reads its base's scope with its own members over it.
+    # A copy of a copy reads its base's scope with its members over it.
     under = as_asked({"spec_id": base})
     held = {**(under.get("scope") or {}), **(args.get("scope") or {})}
     for member, value in scope.items():
@@ -854,9 +770,6 @@ def as_asked(args: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def _edit_scope(edit_set: Mapping[str, Any]) -> dict[str, Any]:
-    """The `get_data` scope a route 5 `set` stands for, with its roles as `entities` under
-    their scope role keys, `dcid:`-marked, its facets by ref and its window as a
-    requested window."""
     scope: dict[str, Any] = {}
     if roles := edit_set.get("roles"):
         scope["entities"] = {
@@ -871,9 +784,10 @@ def _edit_scope(edit_set: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def _edited(edit: Mapping[str, Any], base: Mapping[str, Any] = DEFINITION) -> dict[str, Any]:
-    """`base`, a `/v2` definition, by default `DEFINITION`, under the route 5 `edit`,
-    with `set` merging roles and facets by key and replacing the window and unit, a unit
-    dropping `facets.unit`, and `clear` returning the paths it names to unstated."""
+    """`base`, a `/v2` definition, under the route 5 `edit`. `set` merges roles and facets by key
+    and replaces the window and unit, a unit drops `facets.unit`, and `clear` unsets the paths it
+    names.
+    """
     definition = copy.deepcopy(dict(base))
     edit_set = edit.get("set") or {}
     for member in ("roles", "facets"):
@@ -894,16 +808,11 @@ def _edited(edit: Mapping[str, Any], base: Mapping[str, Any] = DEFINITION) -> di
 
 
 class WindowCopies:
-    """dfo-apis' `/v2` routes a Studio change of years or places reads
-    (`harness.pipeline.window_copy.read_as_stored`): route 6 serves `DEFINITION`, over
-    every year, for each dataset but a copy; route 5 stores an edit setting `roles`,
-    `facets` or `window`, with any `clear`, as a copy under an id hashing the body
-    (`WINDOW_COPIES`), which route 6 serves `DEFINITION` under that edit for and route
-    4 describes as France's aid to the places it binds over its years (`_part_for`).
-    Any other edit answers 422. `posted` holds each route 5 body, in order.
-    `definitions`, where given, is route 6's definition of each dataset it holds, which
-    route 6 serves in place of `DEFINITION` and route 5 copies from (`Search.definition`).
-    `described`, where given, changes each part route 4 describes a copy with, in place.
+    """dfo-apis' `/v2` routes for a Studio change of years or places.
+
+    Route 5 stores an edit of roles, facets or window as a copy under an id hashing the body, and
+    any other edit answers 422. Route 6 serves `definitions` where given, otherwise `DEFINITION`.
+    `described` changes the part of each copy in place.
     """
 
     def __init__(
@@ -918,8 +827,6 @@ class WindowCopies:
         self._definitions = definitions
 
     def _held(self, dataset: str) -> Mapping[str, Any]:
-        """Route 6's definition of `dataset`, which is a copy's under its edit, else the
-        one `definitions` holds, else `DEFINITION`."""
         if (edit := self._edits.get(dataset)) is not None:
             return _edited(edit, self._held(str(edit["base"])))
         held = self._definitions(dataset) if self._definitions is not None else None
@@ -956,7 +863,6 @@ class WindowCopies:
             described = search_answer({**part, "index": 0}, release=RELEASE)
             return httpx2.Response(200, json=described)
         if request.method == "GET" and path.startswith("/v2/datasets/"):
-            # Route 7 lists US dollars for each dataset.
             asked = path.removeprefix("/v2/datasets/").removesuffix("/options")
             served = (
                 {"items": [{"kind": "currency", **usd_currency(asked)}], "partial": False}

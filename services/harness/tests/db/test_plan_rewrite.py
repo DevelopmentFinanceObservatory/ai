@@ -1,13 +1,7 @@
-"""`harness.db.plan_rewrite` over conversations the harness's own writers stored.
+"""`harness.db.plan_rewrite` over conversations the harness's writers stored.
 
-Each conversation holds a corpus plan approved and run, written as the harness
-writes it: the turn record, approval, approved-plan frame and paused plan
-interrupt `StudioStore.save` stores, the `run_plans` row, run, submission and key
-(`store_plan_on`, `admit_on`), a turn whose state holds the plan under the keys
-`approve` and the planner store it by (escaped JSON strings), the `plan_done`
-hand-back naming the plan by its 12-character prefix, and the user's opening
-message. `_MOVED` is a target form that changes one step's argument, so the
-plan's revision moves; `_RECORD` reshapes a run record and moves no revision.
+`_MOVED` changes one step's argument, so the plan's revision moves. `_RECORD` reshapes a run record
+and moves no revision.
 """
 
 from __future__ import annotations
@@ -81,9 +75,6 @@ from ..support.studio.store_clock import StoreClock
 
 
 def _resumes(was: int, becomes: int) -> Callable[[Json], Json]:
-    """A target setting a run record's `resumes` to `becomes` where it is `was`,
-    which moves no revision, digest or key."""
-
     def rewrite(record: Json) -> Json:
         return {**record, "resumes": becomes} if record.get("resumes") == was else record
 
@@ -101,9 +92,6 @@ async def _one(engine: AsyncEngine, sql: str, **params: Any) -> Any:
 async def _all(engine: AsyncEngine, sql: str) -> list[Any]:
     async with engine.connect() as conn:
         return list((await conn.execute(text(sql))).all())
-
-
-# --- the rewrite --------------------------------------------------------------------
 
 
 async def test_a_moved_revision_is_rewritten_everywhere_and_its_run_rekeyed(
@@ -131,8 +119,7 @@ async def test_a_moved_revision_is_rewritten_everywhere_and_its_run_rekeyed(
         pg_engine, "SELECT state::text, node_input::text, version FROM turn_cursors"
     )
     (lease,) = await _one(pg_engine, "SELECT lease_segment_id FROM conversations")
-    # `run_plans.plan` is the jsonb column whose writers store a plan as a JSON
-    # string; its `approved_revision` sits inside that string.
+    # `run_plans.plan` is a jsonb column whose writers store a plan as a JSON string.
     stored = json.loads(plan)
     assert revision == legacy_revision(stored) == plan_revision(Plan.model_validate(stored))
     assert stored["approved_revision"] == revision
@@ -174,7 +161,6 @@ async def test_at_this_release_nothing_moves_and_every_byte_stays(
     await seed(pg_engine, clock, "conversation-request", request=True)
     await seed(pg_engine, clock, "conversation-imported", imported=True)
     before = await plan_snapshot(pg_engine)
-    # A conversation the rewrite leaves as it is needs no check after it.
     monkeypatch.setattr(plan_rewrite, "_check_after", None)
 
     for mode in (Mode.COUNT, Mode.DRY_RUN, Mode.APPLY):
@@ -315,7 +301,7 @@ async def test_two_plans_landing_on_one_revision_are_a_collision(
     other = Plan.model_validate(entry_naming("rank")["plan"])
     async with pg_engine.begin() as conn:
         await store_plan_on(conn, seeded.pk, plan_revision(other), other.model_dump_json())
-    # A form no stored row names yet, so only the map itself collides.
+    # No stored row names this form yet, so only the map itself collides.
     one_form = reading_rewrite(None, SPEC)(other.model_dump(mode="json"))
     before = await plan_snapshot(pg_engine)
 
@@ -334,8 +320,8 @@ async def test_two_plans_landing_on_one_revision_are_a_collision(
 async def test_a_rewrite_that_moves_a_plan_the_map_does_not_name_is_refused(
     pg_engine: AsyncEngine, clock: StoreClock
 ) -> None:
-    # A stays-put plan whose question names the moving plan's prefix: the
-    # substitution changes its hashed text, so its revision moves unmapped.
+    # The plan stays put but its question names the moving plan's prefix, so the substitution
+    # changes its hashed text and its revision moves unmapped.
     seeded = await seed(pg_engine, clock, "conversation-1")
     moving = entry_naming("sum_of")["plan"]
     staying = copy.deepcopy(entry_naming("rank")["plan"])
@@ -355,7 +341,6 @@ async def test_a_rewrite_that_moves_a_plan_the_map_does_not_name_is_refused(
 
     assert (status, summary["remainder"]) == (1, {"revision_mismatch": [seeded.pk]})
     assert [line["outcome"] for line in lines] == ["skipped"]
-    # The rewritten rows fail where the staying plan's own revision moved.
     assert lines[0]["details"] == [
         {
             "reason": "revision_mismatch",
@@ -626,8 +611,8 @@ async def test_a_database_fault_is_named_and_only_a_lost_connection_ends_the_swe
     status: int,
     outcomes: list[tuple[str, Any]],
 ) -> None:
-    # On a lost connection, the class asyncpg raises depends on when it sees the
-    # socket close, so those rows match any class.
+    # The class asyncpg raises on a lost connection depends on when it sees the socket close, so
+    # those rows match any class.
     seeded = [await seed(pg_engine, clock, f"conversation-{n}") for n in (1, 2)]
     before = await plan_snapshot(pg_engine)
     write = plan_rewrite._write
@@ -695,17 +680,14 @@ async def test_an_unlock_on_a_dead_connection_keeps_the_sweeps_status(
         status, summary, _ = await run_rewrite(pg_engine, Mode.APPLY, targets=MOVED)
 
     assert (status, summary["rewritten"]) == (0, 1)
-    # The sweep's own records: seeding logs through other modules' loggers.
     swept = [record for record in caplog.records if record.name == plan_rewrite.__name__]
     assert [record.levelno for record in swept] == [logging.WARNING]
-    # The pool hands on a working connection.
     assert (await _one(pg_engine, "SELECT 1"))[0] == 1
 
 
 async def test_a_release_target_is_applied_once_and_its_rows_pass_the_check(
     pg_engine: AsyncEngine, clock: StoreClock, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # A target that moves its own output again, set as a release sets it.
     await seed(pg_engine, clock, "conversation-1")
 
     def asked(plan: Json) -> Json:
@@ -737,7 +719,6 @@ async def test_a_carried_conversation_keeps_the_hash_its_turn_opens_on(
 
 
 def _reapprove_card(plan: Plan) -> Json:
-    """The card `execute` offers `plan` again on (`_not_run`)."""
     ctx = NodeCtx(
         key=TurnKey(PRINCIPAL, "conversation-1", 0),
         inputs={},
@@ -760,7 +741,6 @@ async def test_a_plan_card_is_read_as_its_plan_and_moves_with_it(
     seeded = await seed(pg_engine, clock, "conversation-1")
     (state,) = await _one(pg_engine, "SELECT state::text FROM turn_cursors")
     card = _reapprove_card(Plan.model_validate_json(json.loads(state)["plan"]))
-    # As `approve` pauses on the card: its input and its pause's payload.
     async with pg_engine.begin() as conn:
         await conn.execute(
             text(
@@ -793,9 +773,6 @@ async def test_a_plan_card_is_read_as_its_plan_and_moves_with_it(
         "refusal_note": REAPPROVE_NOTE,
     }
     assert plan_revision(plan_from_payload(payload)) == revision
-
-
-# --- what an apply records -------------------------------------------------------
 
 
 @pytest.mark.parametrize(
@@ -843,8 +820,6 @@ async def test_drop_backup_removes_the_tables_and_refuses_one_conversation(
 async def test_drop_backup_refuses_while_a_conversation_is_not_converted(
     pg_engine: AsyncEngine,
 ) -> None:
-    """A load converting a conversation records it in the tables `--drop-backup`
-    drops, so they stay while any conversation lacks the conversion's stamp."""
     assert plan_rewrite.CONVERSION_STAMP == KEY_CONVERTED
     async with pg_engine.begin() as conn:
         await conn.execute(
@@ -881,10 +856,10 @@ _GONE: Final = "f" * 64
     [
         pytest.param(f"see {_GONE}", {"revision_mismatch": 1}, id="moved revision"),
         pytest.param(f"see {_GONE[:12]}", {"revision_mismatch": 1}, id="moved prefix"),
-        # Written as `\u201c` and `\u201d`, which join the prefix into a longer
-        # hex run in the raw text.
+        # Written as escapes of the curly quotes, which join the prefix into a longer hex run in the
+        # raw text.
         pytest.param(f"\u201c{_GONE[:12]}\u201d", {"revision_mismatch": 1}, id="quoted prefix"),
-        # Written as `\f`, whose `f` completes a moved prefix in the raw text.
+        # Written as a form feed escape, whose `f` completes a moved prefix in the raw text.
         pytest.param("\x0c" + "f" * 11, {}, id="form feed"),
         pytest.param(None, {}, id="new prefix"),
     ],
@@ -1077,7 +1052,6 @@ def test_a_plan_problem_names_the_containers_its_plan_was_found_through(
 
 
 def _sum_of_card() -> tuple[Json, Json]:
-    """A corpus plan as stored, and the card `_not_run` offers it on."""
     plan = Plan.model_validate(entry_naming("sum_of")["plan"])
     return plan.model_dump(mode="json"), _reapprove_card(plan)
 
@@ -1237,9 +1211,6 @@ async def test_a_conversation_that_is_gone_is_reported(
     assert [(line["conversation"], line["conversation_id"]) for line in lines] == [(404, None)]
 
 
-# --- substitution ----------------------------------------------------------------
-
-
 _OLD, _NEW = "a" * 64, "b" * 64
 _P, _Q = _OLD[:12], _NEW[:12]
 _LOOKUP = {_OLD: _NEW, _P: _Q}
@@ -1286,9 +1257,8 @@ def test_a_token_written_with_escapes_is_refused() -> None:
 
 
 def test_the_frozen_workflow_digest_equals_the_live_models_over_the_corpus() -> None:
-    # No fixture or test holds a digest the removed direct-recipe writer
-    # stored, so this pins the frozen walk to the writer's formula over
-    # today's `Workflow`.
+    # No fixture has a digest the removed direct-recipe writer stored, so this pins the frozen walk
+    # to that writer's formula.
     for entry in CORPUS:
         workflow = entry["plan"]["workflow"]
         written = hashlib.sha256(

@@ -1,25 +1,9 @@
-"""How a source binding a family of StatVars is read, summed or separately.
-
-The spec blocks come from `tests/fixtures/turn/family_spec_blocks.json`: single-part
-`search` envelopes recorded from apis, cut to the fields a source reads
-and converted to the wire that lists no members. Each slot carries `summable`
-as apis serves it. A test that needs a slot the recordings lack edits a
-copy of a recorded block and says what it changed. Each block is read as a
-conversation holding it reads it once converted to `/v2`
-(`tests.support.pipeline.converted_blocks.converted_source`).
+"""How a source binding a family of StatVars is read, summed or separately, over `search` envelopes
+recorded from apis.
 
 A source is one StatVar exactly when `search` states it serves one
-(`resolved.stat_vars.served_count`). The three blocks that elected their
-family's root, keyed on a place, state a served count of one; the CRS
-families state their served count, or none where the recorded walk was
+(`resolved.stat_vars.served_count`). The CRS families state no count where the recorded walk was
 capped.
-
-The compile-level tests state the plans that whole questions call for and
-check the retrieval's `stat_vars` argument, the aggregate by period that
-totals a summed flow across the recipients it leaves open, and the
-compile-time refusal of a single-measure verb over a family read separately,
-and a breakdown by sector: the retrieval's `breakdown`, and the aggregate and
-rank that read its `stat_var_crsPurpose` column.
 """
 
 from __future__ import annotations
@@ -95,13 +79,10 @@ _BLOCKS: dict[str, Any] = json.loads(
 
 
 def _block(name: str) -> dict[str, Any]:
-    """A deep copy of one recorded spec block, safe to edit."""
     return copy.deepcopy(_BLOCKS[name]["parts"][0]["spec"])
 
 
 def _retrieval(source: SelectedSource, stat_vars: str | None = None) -> dict[str, Any]:
-    """The `get_data` arguments a retrieval of `source` writes: its spec_id, and the
-    reading when it states one."""
     args: dict[str, Any] = {"spec_id": source.spec_id}
     if stat_vars is not None:
         args["stat_vars"] = stat_vars
@@ -113,8 +94,6 @@ def _source(name: str) -> SelectedSource:
 
 
 def _sources(envelope: dict[str, Any]) -> list[SelectedSource]:
-    """The source of each spec block `envelope`'s parts hold, its reading or each
-    candidate, as a converted conversation reads it (`converted_source`)."""
     return [
         converted_source(spec)
         for part in envelope["parts"]
@@ -123,9 +102,6 @@ def _sources(envelope: dict[str, Any]) -> list[SelectedSource]:
 
 
 def _one_confirmed(name: str) -> dict[str, Any]:
-    """A recorded block whose `resolved.stat_vars` confirms one member and settles no
-    membership, as `search` states it when one member of the binding has data for the
-    roles asked and its walk did not finish."""
     block = _block(name)
     block["resolved"]["stat_vars"].update(member_count=1, served_count=None)
     return block
@@ -139,19 +115,15 @@ def _slot(block: dict[str, Any], prop: str) -> dict[str, Any]:
     )
 
 
-# --- The rule over recorded blocks ----------------------------------------------
-
-
 def test_every_recorded_envelope_reads_into_sources() -> None:
     for name, envelope in _BLOCKS.items():
         assert _sources(envelope), name
 
 
 def test_french_education_grants_sum_over_three_summable_open_axes() -> None:
-    """crsPurpose and crsTypeOfFinance are bound to one hierarchical code each
-    (education, grants), which admitted its descendants, so both are open; the
-    modality is unbound. The flow type and financial flow type are each bound
-    to one flat value, so closed, and the place and time slots name no member."""
+    """Education and grants each bind a code that admitted its descendants, so both axes are open,
+    as is the unbound modality.
+    """
     source = _source("france_education_grants")
 
     assert is_family(source)
@@ -164,7 +136,7 @@ def test_french_education_grants_sum_over_three_summable_open_axes() -> None:
 
 
 def test_a_family_whose_membership_search_did_not_settle_is_still_a_family() -> None:
-    # 1,554 members confirmed, and the walk capped: no served count.
+    # The walk was capped, so there is no served count.
     source = _source("germany_bilateral_oda")
 
     assert source.served_count is None
@@ -174,7 +146,6 @@ def test_a_family_whose_membership_search_did_not_settle_is_still_a_family() -> 
 
 
 def test_an_inapplicable_slot_is_no_axis() -> None:
-    # dac2aAidType is unbound but listed in `inapplicable_slots`.
     source = _source("germany_oda_to_kenya")
 
     assert "dac2aAidType" not in {axis.property for axis in source.open_axes}
@@ -182,8 +153,9 @@ def test_an_inapplicable_slot_is_no_axis() -> None:
 
 
 def test_male_and_female_population_stays_separate_over_its_set_bound_sex() -> None:
-    """A non-CRS family: `gender` is bound to the set {Male, Female} and no code
-    system declares it summable. Every other slot is inapplicable."""
+    """`gender` is bound to the set {Male, Female} and no code system declares it summable. Every
+    other slot is inapplicable.
+    """
     source = _source("male_female_population_nigeria")
 
     assert is_family(source)
@@ -197,10 +169,7 @@ def test_male_and_female_population_stays_separate_over_its_set_bound_sex() -> N
 def test_one_served_stat_var_is_no_family_however_many_candidates_search_counted(
     name: str,
 ) -> None:
-    """Each serves one StatVar, the family's root. `member_count` counts the three
-    candidates confirmed at the place, and does not make the source a family.
-    Every slot of these is inapplicable, so a rule reading the count as a family
-    would sum each over no axis at all."""
+    """`member_count` counts the candidates at the place, which does not make the source a family."""
     for source in _sources(_BLOCKS[name]):
         assert (source.served_count, source.stat_var_member_count) == (1, 3)
         assert not is_family(source)
@@ -224,13 +193,8 @@ def test_every_recorded_source_is_a_family_unless_search_serves_one_stat_var() -
     }
 
 
-# --- A family `search` confirmed one member of -----------------------------------------
-
-
 def test_a_family_confirming_one_member_without_a_served_count_is_summed() -> None:
-    """France's education grants with one member confirmed and no membership
-    settled: the mint may serve more, and the open axes, all summable, read it
-    summed."""
+    """The mint may serve more than the one confirmed member."""
     source = converted_source(_one_confirmed("france_education_grants"))
 
     assert is_family(source)
@@ -240,7 +204,6 @@ def test_a_family_confirming_one_member_without_a_served_count_is_summed() -> No
 
 
 def test_a_family_confirming_one_member_stays_separate_over_an_unsummable_axis() -> None:
-    # The recording binds nettingBasis to Gross; unbound, it pairs gross and net.
     block = _one_confirmed("germany_oda_to_kenya")
     _slot(block, "nettingBasis")["binding"] = {"kind": "unbound"}
 
@@ -251,14 +214,11 @@ def test_a_family_confirming_one_member_stays_separate_over_an_unsummable_axis()
 
 
 def test_a_source_carrying_no_identity_is_a_family_by_its_served_count() -> None:
-    # A block read with no definition stored for its dataset.
     source = block_source(converted_block(_block("france_education_grants")))
 
     assert source.identity is None and is_family(source)
     assert not is_family(source.model_copy(update={"served_count": 1}))
 
-
-# --- A binding `search` states one served member of -----------------------------------
 
 _PLACE_OPEN_BLOCK: dict[str, Any] = json.loads(
     (
@@ -276,8 +236,6 @@ _DONOR_OPEN_BLOCK: dict[str, Any] = json.loads(
 
 
 def _place_open(**stat_vars: object) -> dict[str, Any]:
-    """The recorded place-open block, confirming one member as a floor, with no
-    membership settled unless `stat_vars` overrides it."""
     block = copy.deepcopy(_PLACE_OPEN_BLOCK)
     block["resolved"]["stat_vars"].update({"served_count": None} | stat_vars)
     return block
@@ -290,7 +248,6 @@ def _donor_open(*, confirmed: int, served: int | None) -> dict[str, Any]:
 
 
 def _stating_no_summable(block: dict[str, Any]) -> dict[str, Any]:
-    """`block` as an apis service that predates `Slot.summable` serves it: no slot states one."""
     for slot in block["resolved"]["slots"]:
         slot.pop("summable", None)
     return block
@@ -328,10 +285,6 @@ def test_a_count_search_states_as_true_is_read_as_no_count() -> None:
 def test_a_floor_of_one_with_its_place_left_open_is_a_family_the_card_states_no_reading_for() -> (
     None
 ):
-    """Health spending per person with no country named. `search` confirms
-    one member as a floor and settles no membership, so the retrieval reads
-    it as a family and states `separate`, and the card, which names one
-    indicator varying along no axis, states no reading clause."""
     source = converted_source(_place_open())
 
     read = stat_var_reading(source, None)
@@ -344,7 +297,6 @@ def test_a_floor_of_one_with_its_place_left_open_is_a_family_the_card_states_no_
 
 
 def _summable_expenditure_type(block: dict[str, Any]) -> dict[str, Any]:
-    """`block` with its `expenditureType` slot unbound and summable, an open axis of the binding."""
     slot = _slot(block, "expenditureType")
     slot["binding"] = {"kind": "unbound"}
     slot["summable"] = True
@@ -361,11 +313,9 @@ def test_a_floor_of_one_over_a_summable_axis_is_summed(
     requested: StatVarReading | None,
     set_by: ReadingSetBy,
 ) -> None:
-    """One member confirmed over a binding `search` counts as at least one, with
-    an open axis the family sums over: the binding may hold more, so the
-    retrieval asks for the sum, whether the plan states it or the rule does.
-    The requirement names no place, so a filter keeps the countries before
-    the total and the retrieval asks for place types."""
+    """The binding may have more than the one confirmed member. No place is named, so a filter keeps
+    the countries first.
+    """
     source = converted_source(_summable_expenditure_type(_place_open()))
     health = _dataset(
         "health",
@@ -413,15 +363,12 @@ def test_a_floor_of_one_over_a_summable_axis_is_summed(
     ("block", "clause"),
     [
         pytest.param(_place_open(), None, id="one-confirmed-no-open-axis"),
-        # Search confirms members at probe places, so a retrieval over every
-        # place can hold others, and no served count states the family's size.
         pytest.param(
             _place_open(member_count=3, member_count_exact=True),
             "kept as separate indicators by default",
             id="three-confirmed",
         ),
-        # Search counts the members it confirmed as a floor, so the mint may
-        # serve more or fewer of them.
+        # Search counts the confirmed members as a floor, so the mint may serve more or fewer.
         pytest.param(
             _place_open(member_count=27),
             "kept as separate indicators by default",
@@ -453,9 +400,6 @@ def test_a_family_read_separately_states_its_clause_unless_it_counts_one_indicat
     assert _reading_clause(read) == clause
 
 
-# --- The rule over edited copies of recorded blocks ---------------------------------
-
-
 def test_an_open_slot_listed_unresolved_is_not_summable() -> None:
     block = _block("france_education_grants")
     block["resolved"]["unresolved_slots"] = ["crsPurpose"]
@@ -467,7 +411,6 @@ def test_an_open_slot_listed_unresolved_is_not_summable() -> None:
 
 
 def test_an_open_netting_basis_leaves_a_crs_family_separate() -> None:
-    # The recording binds nettingBasis to Gross; unbound, it pairs gross and net.
     block = _block("germany_oda_to_kenya")
     _slot(block, "nettingBasis")["binding"] = {"kind": "unbound"}
 
@@ -500,7 +443,6 @@ def test_a_binding_kind_the_reader_does_not_know_is_an_open_unsummable_axis() ->
 
 
 def test_a_family_with_no_open_axis_reads_separately() -> None:
-    # Nothing to sum over: every slot's own binding is a single unexpanded value.
     block = _block("france_education_grants")
     for slot in block["resolved"]["slots"]:
         slot.pop("expansion", None)
@@ -582,9 +524,6 @@ def test_one_indicator_with_only_a_bound_axis_states_no_reading_clause() -> None
     assert _reading_clause(read) is None
 
 
-# --- Who sets the reading -----------------------------------------------------------
-
-
 @pytest.mark.parametrize("requested", list(StatVarReading))
 def test_the_plan_s_reading_overrides_the_rule(requested: StatVarReading) -> None:
     read = stat_var_reading(_source("germany_bilateral_oda"), requested)
@@ -605,9 +544,6 @@ def test_a_single_stat_var_source_has_no_reading_whatever_the_plan_asks() -> Non
 
     assert read.stat_var_reading is None
     assert read.stat_var_reading_set_by is None
-
-
-# --- Compile-level: whole questions ---------------------------------------------
 
 
 _WHAT = Decision(
@@ -695,9 +631,6 @@ def _step_args(result: CompileResult, step_id: str) -> dict[str, Any]:
 def test_chart_germany_s_bilateral_oda_sums_the_family_then_totals_each_year(
     compile_question: Callable[..., CompileResult],
 ) -> None:
-    """ "Chart Germany's bilateral ODA since 2000": the recipient is left open,
-    so the summed frame keeps one row per recipient and year, and the chart
-    reads the aggregate summing each year."""
     source = _source("germany_bilateral_oda")
     oda = _dataset("oda", [Entity(name="Germany", role="donor")], Period(start=2000, end=2026))
 
@@ -722,8 +655,6 @@ def test_chart_germany_s_bilateral_oda_sums_the_family_then_totals_each_year(
 def test_germany_s_bilateral_oda_from_2005_filters_the_summed_frame_then_totals_each_year(
     compile_question: Callable[..., CompileResult],
 ) -> None:
-    """ "Take Germany's bilateral ODA since 2000, keep only the years from 2005
-    onwards for every recipient, and chart it"."""
     source = _source("germany_bilateral_oda")
     oda = _dataset("oda", [Entity(name="Germany", role="donor")], Period(start=2000, end=2026))
     from_2005 = FilterRequirement(
@@ -757,9 +688,6 @@ def test_germany_s_bilateral_oda_from_2005_filters_the_summed_frame_then_totals_
     "block",
     [
         pytest.param(lambda: _source("france_education_grants"), id="family"),
-        # One member confirmed and no membership settled: the retrieval asks
-        # apis for the family's sum, so the frame holds one StatVar whichever
-        # members hold data, and the yearly total reads it.
         pytest.param(
             lambda: converted_source(_one_confirmed("france_education_grants")),
             id="one-member-confirmed",
@@ -769,7 +697,6 @@ def test_germany_s_bilateral_oda_from_2005_filters_the_summed_frame_then_totals_
 def test_total_education_grants_from_france_sum_the_family_then_total_each_year(
     compile_question: Callable[..., CompileResult], block: Callable[[], SelectedSource]
 ) -> None:
-    """ "total education grants from France in 2020-2024"."""
     source = block()
     grants = _dataset(
         "grants",
@@ -799,7 +726,6 @@ def test_total_education_grants_from_france_sum_the_family_then_total_each_year(
 def test_chart_germany_s_oda_to_kenya_retrieves_the_sum_as_the_answer(
     compile_question: Callable[..., CompileResult],
 ) -> None:
-    """ "Chart Germany's ODA to Kenya since 2000": both roles named, no verb."""
     source = _source("germany_oda_to_kenya")
     oda = _dataset(
         "oda",
@@ -827,12 +753,8 @@ def _gross_and_net_kenya() -> SelectedSource:
 @pytest.mark.parametrize(
     ("source", "requested", "passed"),
     [
-        # Germany's bilateral ODA: the rule sums the family, one series a year.
         pytest.param(_source("germany_bilateral_oda"), None, True, id="summed-by-the-rule"),
-        # An open netting basis: the rule keeps gross and net apart, so a sum by
-        # year folds two series into one figure a year.
         pytest.param(_gross_and_net_kenya(), None, False, id="separate-by-the-rule"),
-        # The plan's own reading overrides the rule, as the compiler reads it.
         pytest.param(_gross_and_net_kenya(), StatVarReading.SUM, True, id="summed-by-the-plan"),
         pytest.param(
             _source("germany_bilateral_oda"),
@@ -840,16 +762,12 @@ def _gross_and_net_kenya() -> SelectedSource:
             False,
             id="separate-by-the-plan",
         ),
-        # One StatVar has no reading: one series.
         pytest.param(_source("life_expectancy_ghana"), None, True, id="one-stat-var"),
     ],
 )
 def test_a_yearly_sum_passes_its_input_through_only_where_the_compiler_reads_one_series(
     source: SelectedSource, requested: StatVarReading | None, passed: bool
 ) -> None:
-    """A sum by year over a dataset naming one entity per role leaves its input's
-    frame as it is only where the retrieval reads one series, its StatVars read as
-    the compiler reads them (`stat_var_reading`)."""
     dataset = _dataset(
         "oda",
         [Entity(name="Germany", role="donor")],
@@ -869,9 +787,7 @@ def test_a_yearly_sum_passes_its_input_through_only_where_the_compiler_reads_one
 def test_a_total_over_a_family_the_rule_leaves_separate_is_refused_at_compile_time(
     compile_question: Callable[..., CompileResult],
 ) -> None:
-    """An open netting basis pairs gross and net flows, so the rule keeps the
-    StatVars apart, and an aggregate over them is refused before any call,
-    where analysis-mcp's `stat_var_unresolved` would refuse it at run time."""
+    """analysis-mcp would refuse the aggregate only at run time (`stat_var_unresolved`)."""
     source = _gross_and_net_kenya()
     oda = _dataset(
         "oda",
@@ -892,17 +808,14 @@ def test_a_total_over_a_family_the_rule_leaves_separate_is_refused_at_compile_ti
     (issue,) = result.issues
     assert issue.code is CompileIssueCode.INPUT_SHAPE_UNSUPPORTED
     assert issue.operation_id == "yearly_total"
-    # Search confirmed 474 StatVars and settled no membership; the count is the 474.
     assert source.stat_var_member_count == 474
     assert "aggregate reads a single measure; got 474" in issue.reason
-    # Summing would refuse `rollup_not_summable`, so the reason omits that advice.
+    # Summing would be refused with `rollup_not_summable`, so the reason omits that advice.
     assert "cannot be summed over nettingBasis" in issue.reason
     assert "stat_vars='sum'" not in issue.reason
 
 
 def _gross_and_net_kenya_counting(*, confirmed: int | None, served: int | None) -> SelectedSource:
-    """Germany's ODA to Kenya over an open netting basis, its `resolved.stat_vars`
-    stating `confirmed` members and `served` StatVars."""
     block = _block("germany_oda_to_kenya")
     _slot(block, "nettingBasis")["binding"] = {"kind": "unbound"}
     block["resolved"]["stat_vars"].update(member_count=confirmed, served_count=served)
@@ -931,9 +844,6 @@ def _compile_yearly_oda_to_kenya(
 def test_a_flow_search_serves_one_member_of_feeds_a_single_measure_verb(
     compile_question: Callable[..., CompileResult],
 ) -> None:
-    """One member served: the frame holds one StatVar and the yearly total
-    reads it, though the open netting basis would keep a family separate. The
-    source is no family and states no reading."""
     source = _gross_and_net_kenya_counting(confirmed=1, served=1)
 
     result = _compile_yearly_oda_to_kenya(compile_question, source)
@@ -943,7 +853,6 @@ def test_a_flow_search_serves_one_member_of_feeds_a_single_measure_verb(
     assert _step_args(result, "oda_op") == _retrieval(source)
 
 
-# How the planner is told to repair a family it cannot sum over one axis.
 _ONE_VALUE_REPAIR = (
     "so read one series: set the requirement's `source_code` to the code of one series of "
     "the family, or ask the user for one value for it"
@@ -955,9 +864,9 @@ def test_a_family_whose_membership_is_unsettled_read_separately_is_refused_at_co
     compile_question: Callable[..., CompileResult],
     confirmed: int | None,
 ) -> None:
-    """One member confirmed, or none counted, and no membership settled: more
-    members may hold data, so the aggregate is refused as it is for a family
-    counted whole, and the reason states no count the source cannot support."""
+    """More members may have data than were confirmed, so the reason states no count the source
+    cannot support.
+    """
     source = _gross_and_net_kenya_counting(confirmed=confirmed, served=None)
 
     result = _compile_yearly_oda_to_kenya(compile_question, source)
@@ -974,10 +883,9 @@ def test_a_family_whose_membership_is_unsettled_read_separately_is_refused_at_co
 def test_a_summable_family_the_plan_reads_separately_reaches_the_runner_whole(
     compile_question: Callable[..., CompileResult],
 ) -> None:
-    """The plan reads France's education grants separately and totals them. The
-    source shows 68 StatVars, each open axis summable, so the analysis runner sums
-    the family when the aggregate reads the retrieval (`FrameShape.summed_on_read`):
-    the compiler passes the plan and the retrieval stays separate."""
+    """Each open axis is summable, so the analysis runner sums the family when the aggregate reads
+    it (`FrameShape.summed_on_read`).
+    """
     source = _source("france_education_grants")
     grants = _dataset(
         "grants",
@@ -1004,9 +912,9 @@ def test_a_summable_family_the_plan_reads_separately_reaches_the_runner_whole(
 def test_a_summable_family_read_separately_and_filtered_is_refused_at_compile_time(
     compile_question: Callable[..., CompileResult],
 ) -> None:
-    """A filter between the retrieval and the total stores a recipe the runner
-    reads unsummed, so the total still reads 68 measures and is refused with the
-    advice to read the family summed."""
+    """A filter between the retrieval and the total stores a recipe the runner reads unsummed, so
+    the total still reads 68 measures.
+    """
     source = _source("france_education_grants")
     grants = _dataset(
         "grants",
@@ -1046,8 +954,6 @@ def test_a_summable_family_read_separately_and_filtered_is_refused_at_compile_ti
 def test_a_family_of_two_the_plan_reads_separately_is_refused_at_compile_time(
     compile_question: Callable[..., CompileResult],
 ) -> None:
-    """Male and female population, read separately and totalled: apis may
-    not sum over sex, so the reason asks for one value of it."""
     source = _source("male_female_population_nigeria")
     people = _dataset(
         "people",
@@ -1077,8 +983,6 @@ def test_a_family_of_two_the_plan_reads_separately_is_refused_at_compile_time(
 def test_a_separate_reading_of_a_single_stat_var_source_feeds_an_aggregate(
     compile_question: Callable[..., CompileResult],
 ) -> None:
-    """`stat_vars` has no effect on a source binding one StatVar, so a plan
-    reading it separately compiles its total and writes no reading."""
     source = _source("life_expectancy_ghana")
     life = _dataset(
         "life",
@@ -1119,7 +1023,6 @@ def _compile_explicit_total(
     source: SelectedSource,
     entities: Sequence[Entity],
 ) -> CompileResult:
-    """A yearly total over `source`'s family, the plan stating `stat_vars='sum'`."""
     oda = _dataset(
         "oda",
         entities,
@@ -1142,8 +1045,6 @@ def _compile_explicit_total(
 def test_an_explicit_total_is_written_as_the_plan_s_reading(
     compile_question: Callable[..., CompileResult],
 ) -> None:
-    """The plan states `sum` over a family summable along every open axis:
-    the compiler writes it, and the source records the plan set it."""
     source = _source("germany_bilateral_oda")
 
     result = _compile_explicit_total(
@@ -1158,9 +1059,6 @@ def test_an_explicit_total_is_written_as_the_plan_s_reading(
 def test_an_explicit_total_over_an_unsummable_axis_is_refused_at_compile_time(
     compile_question: Callable[..., CompileResult],
 ) -> None:
-    """The question asks for "the total" of a family with an open netting
-    basis: the plan states `sum`, which `get_data` would refuse
-    `rollup_not_summable`, so compile refuses it before the user approves."""
     source = _gross_and_net_kenya()
 
     result = _compile_explicit_total(
@@ -1256,8 +1154,6 @@ def test_a_single_stat_var_source_writes_no_reading(
     assert _step_args(result, "life_op") == _retrieval(source)
 
 
-# --- A breakdown by sector ------------------------------------------------------
-
 _TOP_SECTORS = Breakdown(dimension=BreakdownDimension.SECTOR, level=0)
 
 _EVERY_SECTOR = Decision(
@@ -1276,7 +1172,6 @@ def _compile_top_sectors(
     source: SelectedSource,
     breakdown: Breakdown = _TOP_SECTORS,
 ) -> CompileResult:
-    """ "Which sectors received the most of Germany's ODA to Kenya in 2024?"."""
     oda = _dataset(
         "oda",
         [Entity(name="Germany", role="donor"), Entity(name="Kenya", role="recipient")],
@@ -1320,8 +1215,6 @@ def _compile_top_sectors(
 def test_a_breakdown_by_sector_retrieves_sector_totals_and_ranks_them_by_their_column(
     compile_question: Callable[..., CompileResult],
 ) -> None:
-    """The retrieval asks for the family summed within each top-level purpose code,
-    and the aggregate and the rank name the `stat_var_crsPurpose` column it lands in."""
     source = _source("germany_oda_to_kenya")
 
     result = _compile_top_sectors(compile_question, source)
@@ -1336,14 +1229,13 @@ def test_a_breakdown_by_sector_retrieves_sector_totals_and_ranks_them_by_their_c
     assert keys["by_sector_op"] == keys["top_op"] == ("stat_var_crsPurpose",)
 
 
-# Paths from the root of the CRS purpose hierarchy, as the graph's
-# `specializationOf` parents give them.
+# Paths from the root of the CRS purpose hierarchy, as the graph's `specializationOf` parents give
+# them.
 _HEALTH_PATH = ("CRSPurposeCode100", "CRSPurposeCode120")
 _POPULATION_PATH = ("CRSPurposeCode100", "CRSPurposeCode130")
 _BASIC_HEALTH_CARE_PATH = (*_HEALTH_PATH, "CRSPurposeCode122", "CRSPurposeCode12220")
 
 
-# The CRS purpose codes the graph holds nothing below.
 _LEAVES = ("CRSPurposeCode12220",)
 
 
@@ -1354,13 +1246,9 @@ def _naming_sectors(
     binding: str = "value",
     expanded: bool = True,
 ) -> SelectedSource:
-    """Germany's ODA to Kenya with its purpose slot bound to `codes`, and the paths and
-    leaves the hierarchy read found for them.
-
-    Several codes bind as a set, as Search binds "health and population ODA". One code
-    binds as `binding`: Search binds health alone as one value its expansion widens to
-    general health (121), and basic health care (12220), a leaf, as one value with no
-    expansion, which closes the slot. `expanded` false states no expansion."""
+    """Search binds several codes as a set, and one as `binding`. A leaf such as basic health care
+    (12220) has no expansion, which closes the slot.
+    """
     block = _block("germany_oda_to_kenya")
     identity_slot = next(
         slot
@@ -1423,11 +1311,9 @@ def test_a_breakdown_reads_the_level_its_named_sectors_part_at(
     stated: int,
     level: int,
 ) -> None:
-    """ "Health and population ODA to Kenya by sector": the two share social
-    infrastructure (100) at the top level, so a breakdown there is one total; it reads
-    level 1, where they are two sectors. "Health ODA by sector" reads health's subsectors.
-    "Population and basic health care ODA by sector" reads the lowest level, since the
-    source holds only part of the health sector above basic health care."""
+    """Health and population share social infrastructure (100) at the top level, so they are two
+    sectors only at level 1.
+    """
     source = (
         _naming_sectors(
             codes,
@@ -1466,8 +1352,6 @@ def test_a_breakdown_over_a_slot_the_definition_binds_to_a_set_is_served(
     expanded: bool,
     level: int,
 ) -> None:
-    """Health and population ODA lists its purpose as an axis its definition binds: no
-    choice is open on it, and its members still differ on it."""
     named = _naming_sectors(
         codes, {code: _PATHS[code] for code in codes}, binding="set", expanded=expanded
     )
@@ -1498,8 +1382,6 @@ def test_a_breakdown_of_a_sector_with_none_below_it_is_a_repair(
     listed: bool,
     stated: int,
 ) -> None:
-    """ "Basic health care ODA by sector": no code sits below basic health care, so it has a
-    breakdown at no level, whether or not the source lists the purpose as an axis."""
     code = "CRSPurposeCode12220"
     source = _naming_sectors((code,), {code: _PATHS[code]}, binding=binding, expanded=False)
     if not listed:
@@ -1537,8 +1419,9 @@ def test_a_breakdown_of_a_divided_sector_is_a_repair_where_its_amounts_sit_under
     shown: dict[str, Any],
     code: CompileIssueCode,
 ) -> None:
-    """Health has sectors below it. A source that lists no purpose axis has all its amounts
-    under one code only where its one series, or the one code its slot admits, shows it."""
+    """A source listing no purpose axis has one code only where its one series, or the one code its
+    slot admits, shows it.
+    """
     named = tuple(f"CRSPurposeCode{one}" for one in codes)
     paths = {one: _PATHS[one] for one in named} if pathed else {}
     source = _naming_sectors(named, paths, expanded=False)
@@ -1550,8 +1433,9 @@ def test_a_breakdown_of_a_divided_sector_is_a_repair_where_its_amounts_sit_under
 
 
 def test_a_part_stored_before_bound_axes_were_listed_is_not_said_to_hold_one_code() -> None:
-    """Education aid to Kenya as dfo-apis answered it before it listed the axes a definition
-    binds: its 89 variables state 15 purpose codes, and it lists no purpose axis."""
+    """dfo-apis answered this before it listed the axes a definition binds, so it lists no purpose
+    axis for 15 purpose codes.
+    """
 
     def axis(prop: str, distinct: int) -> dict[str, Any]:
         return {"axis": prop, "values": [], "distinct": distinct, "unstated": 0, "summable": True}
@@ -1597,7 +1481,6 @@ def test_a_part_stored_before_bound_axes_were_listed_is_not_said_to_hold_one_cod
 
 
 def _unread_purpose(source: SelectedSource) -> SelectedSource:
-    """`source` with its purpose slot bound in a form no reader reads."""
     identity: dict[str, Any] = copy.deepcopy(dict(source.identity or {}))
     identity["shape"]["slots"]["crsPurpose"] = {"absent": False}
     return source.model_copy(update={"identity": identity})
@@ -1607,8 +1490,9 @@ def _unread_purpose(source: SelectedSource) -> SelectedSource:
 def test_a_breakdown_whose_named_sectors_have_no_path_is_unusable(
     compile_question: Callable[..., CompileResult], unread: bool
 ) -> None:
-    """With the graph holding no path to health, or a purpose slot bound in a form no
-    reader reads, no level of the breakdown is known."""
+    """No level of the breakdown is known without a path to health, or with a purpose slot bound in
+    a form no reader reads.
+    """
     source = _naming_sectors(
         ("CRSPurposeCode120", "CRSPurposeCode130"),
         {"CRSPurposeCode130": _POPULATION_PATH},
@@ -1625,8 +1509,6 @@ def test_a_breakdown_whose_named_sectors_have_no_path_is_unusable(
 def test_a_breakdown_over_a_source_that_does_not_vary_by_sector_is_unusable(
     compile_question: Callable[..., CompileResult],
 ) -> None:
-    """Germany's ODA to Kenya with its purpose slot cut from the recorded block: its
-    StatVars state no purpose code, so it has no sector to break down by."""
     block = _block("germany_oda_to_kenya")
     block["resolved"]["slots"].remove(_slot(block, "crsPurpose"))
     source = converted_source(block)
@@ -1638,15 +1520,13 @@ def test_a_breakdown_over_a_source_that_does_not_vary_by_sector_is_unusable(
     ]
 
 
-# --- A family a declared composite sums ----------------------------------------------
-
 _FIXTURES = Path(__file__).parent.parent.parent / "fixtures" / "agents"
 
 
 def _composite(name: str, *, sums_components: bool = True) -> dict[str, Any]:
-    """The spec block apis serves for a composite identity, recorded whole as
-    `tests/fixtures/agents/<name>.json`; with `sums_components` false, as an apis
-    service that predates `resolved.stat_vars.sums_components` serves it."""
+    """With `sums_components` false, the block is as an apis service that predates the field serves
+    it.
+    """
     block = json.loads((_FIXTURES / f"{name}.json").read_text())
     if not sums_components:
         del block["resolved"]["stat_vars"]["sums_components"]
@@ -1654,17 +1534,14 @@ def _composite(name: str, *, sums_components: bool = True) -> dict[str, Any]:
 
 
 def _dac2a_inclusive(*, sums_components: bool = True) -> dict[str, Any]:
-    """US net ODA to Kenya in 2019 on DAC2a's inclusive scope, bilateral plus
-    imputed multilateral: every slot of the family is bound, and the mint
-    serves and adds its two component lines."""
+    """Bilateral plus imputed multilateral: every slot is bound, and the mint adds the two component
+    lines.
+    """
     return _composite("dac2a_inclusive_spec_block", sums_components=sums_components)
 
 
 def _dac2a_inclusive_to_every_recipient(*, sums_components: bool = True) -> dict[str, Any]:
-    """`_dac2a_inclusive` with its recipient left open: Kenya cut from the
-    entities it resolves and from its definition's identity, and the
-    recipient side counted at 140 parties, as Search counts an open side
-    (`role_axis_facts`). The 140 is this test's, not a recorded count."""
+    """The recipient side's count of 140 is this test's, not a recorded one."""
     block = _dac2a_inclusive(sums_components=sums_components)
     resolved = block["resolved"]
     resolved["entities"] = [e for e in resolved["entities"] if e["role"] != "destination"]
@@ -1678,8 +1555,6 @@ def _dac2a_inclusive_to_every_recipient(*, sums_components: bool = True) -> dict
 
 
 def test_a_composite_family_with_every_slot_bound_is_summed_by_the_rule() -> None:
-    """The mint adds the two lines DAC2a's inclusive scope is made of, so the
-    family reads as one figure though no open axis is left to sum over."""
     source = converted_source(_dac2a_inclusive())
 
     read = stat_var_reading(source, None)
@@ -1691,8 +1566,7 @@ def test_a_composite_family_with_every_slot_bound_is_summed_by_the_rule() -> Non
 
 
 def test_a_block_without_the_composite_flag_reads_as_it_did() -> None:
-    """Pins unchanged behaviour: a family of two with no open axis and no
-    `sums_components` reads separately, and the source states no flag."""
+    """With no open axis and no `sums_components`, a family of two reads separately."""
     source = converted_source(_dac2a_inclusive(sums_components=False))
 
     assert source.sums_components is None
@@ -1700,10 +1574,9 @@ def test_a_block_without_the_composite_flag_reads_as_it_did() -> None:
 
 
 def test_an_expanded_aid_type_keeps_a_composite_family_separate() -> None:
-    """Pins unchanged behaviour: the aid-type binding expanded to the codes
-    below it, as a hierarchical value does, opens an axis the slot declares
-    unsummable, so the family reads separately even where the mint adds its
-    components. The added code is this test's edit of the recorded block."""
+    """The expansion opens an axis the slot declares unsummable. The added code is this test's edit
+    of the recorded block.
+    """
     block = _dac2a_inclusive()
     _slot(block, "dac2aAidType")["expansion"] = {"added": [{"ref": "DAC2aAidType106"}]}
 
@@ -1715,9 +1588,7 @@ def test_an_expanded_aid_type_keeps_a_composite_family_separate() -> None:
 
 @pytest.mark.parametrize("sums_components", [True, False], ids=["flag", "no-flag"])
 def test_crs_inclusive_health_aid_with_its_purpose_bound_is_summed(sums_components: bool) -> None:
-    """Pins unchanged behaviour: US aid to Kenya for health policy, 2015 to 2020,
-    on the CRS inclusive scope. The modality and type of finance are open and
-    summable, so the rule sums the family with or without the flag."""
+    """The open axes are summable, so the rule sums the family with or without the flag."""
     source = converted_source(
         _composite("crs_inclusive_bound_purpose_spec_block", sums_components=sums_components)
     )
@@ -1743,8 +1614,6 @@ _EVERY_RECIPIENT = Decision(
 def _compile_top_recipients(
     compile_question: Callable[..., CompileResult], source: SelectedSource
 ) -> CompileResult:
-    """ "Which countries received the most US aid in 2019, counting imputed
-    multilateral aid?"."""
     oda = _dataset(
         "oda",
         [Entity(name="United States", role="donor")],
@@ -1778,8 +1647,6 @@ def _compile_top_recipients(
 def test_a_rank_over_recipients_of_a_composite_family_reads_its_sum(
     compile_question: Callable[..., CompileResult],
 ) -> None:
-    """The plan leaves the reading unset, so the rule sums the two component
-    lines and the rank reads one measure. The card says the sum is the default."""
     source = converted_source(_dac2a_inclusive_to_every_recipient())
 
     result = _compile_top_recipients(compile_question, source)
@@ -1798,8 +1665,6 @@ def test_a_rank_over_recipients_of_a_composite_family_reads_its_sum(
 def test_a_rank_over_recipients_of_a_composite_family_without_the_flag_is_refused(
     compile_question: Callable[..., CompileResult],
 ) -> None:
-    """Pins unchanged behaviour: without `sums_components` the rule keeps the two
-    lines apart, and the rank, which reads one measure, is refused at compile."""
     source = converted_source(_dac2a_inclusive_to_every_recipient(sums_components=False))
 
     result = _compile_top_recipients(compile_question, source)
@@ -1810,7 +1675,7 @@ def test_a_rank_over_recipients_of_a_composite_family_without_the_flag_is_refuse
 
 
 def _stated_sum(stat_vars: dict[str, Any], resolved: dict[str, Any]) -> None:
-    """Leave the recorded block's `sums_components` as Search states it."""
+    """Leave the block's `sums_components` as Search states it."""
 
 
 def _no_flag(stat_vars: dict[str, Any], resolved: dict[str, Any]) -> None:
@@ -1875,13 +1740,9 @@ def test_a_family_with_no_open_axis_reads_summed_only_where_its_components_sum(
     edit: Callable[[dict[str, Any], dict[str, Any]], None],
     codes: list[CompileIssueCode],
 ) -> None:
-    """The plan states `sum` over a family with no open axis. apis collapses the
-    members only where the source declares they sum or are spliced by years,
-    and refuses any other sum `rollup_not_summable`, so compile refuses it
-    before the fetch, as it refuses a source whose slots were never read. A
-    family counted exactly at one member has nothing to collapse, so it is
-    not refused; one counted at one as a floor is. Each edit is this test's,
-    of the recorded DAC2a inclusive block."""
+    """apis refuses any other sum with `rollup_not_summable`. A family counted exactly at one has
+    nothing to collapse, but one counted at one as a floor may. Each edit is this test's.
+    """
     block = _dac2a_inclusive()
     resolved = block["resolved"]
     edit(resolved["stat_vars"], resolved)
@@ -1898,10 +1759,9 @@ def test_a_family_with_no_open_axis_reads_summed_only_where_its_components_sum(
 
 
 def test_a_spliced_family_reads_as_one_series_and_says_it_is_spliced() -> None:
-    """A family the mint splices by years, as it serves the ONE headline ODA
-    series, reads as one figure by the rule, and the card says it is spliced
-    from its indicators. The splice flag is this test's edit of the recorded
-    DAC2a inclusive block."""
+    """The ONE headline ODA series is served spliced. The flag is this test's edit of the DAC2a
+    block.
+    """
     block = _dac2a_inclusive()
     _spliced(block["resolved"]["stat_vars"], block["resolved"])
     source = converted_source(block)
@@ -1924,8 +1784,6 @@ def test_the_cards_sum_option_says_how_the_family_becomes_one_series(
     edit: Callable[[dict[str, Any], dict[str, Any]], None],
     words: str,
 ) -> None:
-    """The decision fixing `stat_vars='sum'` reads as the source collapses the
-    family: spliced by years, or summed."""
     block = _dac2a_inclusive()
     edit(block["resolved"]["stat_vars"], block["resolved"])
     source = converted_source(block)

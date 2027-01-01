@@ -139,7 +139,6 @@ from evals.planner_entry.run_types import (
 
 MINIMUM_TASKS = 60
 
-# The words a question or brief names a unit in: a currency, or a price basis.
 UNIT_WORDS = re.compile(
     r"US dollars?|\bUSD\b|\bdollars?\b|\beuros?\b|current prices|constant prices|constant \d{4}",
     re.IGNORECASE,
@@ -149,7 +148,6 @@ MINIMUM_REFUSAL_TASKS = 2
 Step = list[tuple[str, dict[str, Any]]]
 
 
-# The usage every scripted generation reports, chunk and whole answer alike.
 SCRIPTED_USAGE = types.GenerateContentResponseUsageMetadata(
     prompt_token_count=1000,
     cached_content_token_count=600,
@@ -159,25 +157,21 @@ SCRIPTED_USAGE = types.GenerateContentResponseUsageMetadata(
 
 
 class ScriptedModel:
-    """Answers each streamed generation `client` is sent with the next step of
-    `script`, as one chunk carrying `SCRIPTED_USAGE`; past its end, with text. Keeps
-    every request it was sent in `requests`.
+    """Answers each streamed generation with the next step of `script`, and past its end with text.
 
-    `client` is a google-genai client of its own, so the planner's model on either
-    runner, and the turn budget it keeps to, run as they do against the API.
+    `client` is a separate google-genai client, so the planner's model and its turn budget run as
+    they do against the API.
     """
 
     def __init__(self, script: Sequence[Step] = ()) -> None:
         self.script = list(script)
         self.requests: list[ModelRequest] = []
         self.client = Client(api_key="scripted")
-        # The client is this object's own, so its streamed call is the script's.
         self.client.aio.models.generate_content_stream = self.open
 
     async def open(
         self, *, model: str, contents: Any, config: Any = None
     ) -> AsyncIterator[types.GenerateContentResponse]:
-        """The stream answering one request."""
         self.requests.append(
             ModelRequest(
                 model=model,
@@ -217,9 +211,7 @@ def _kinds(payload: Mapping[str, Any]) -> set[str]:
 
 @dataclass(frozen=True)
 class Payload:
-    """One plan a task states: what `propose_plan` is sent, the refusal it answers
-    first if any, what the accepted plan does with its years, and the asks it is
-    admitted under where they are not the task's (`entry.Alternative.asks`)."""
+    """One plan a task states. `asks` are those it is admitted under when they are not the task's."""
 
     label: str
     body: Mapping[str, Any]
@@ -229,7 +221,6 @@ class Payload:
 
 
 def task_payloads(task: Task) -> list[Payload]:
-    """`task`'s reference payload, then each alternative."""
     reference = Payload(
         "reference", task.reference_payload, task.first_proposal_refusal, task.period_reduction
     )
@@ -249,8 +240,7 @@ _SCHEMAS: list[ToolSchema] = []
 
 
 async def tool_schemas() -> list[ToolSchema]:
-    """The real data-mcp and analysis-mcp tool schemas, as the harness lists them,
-    listed once per process."""
+    """Listed once per process."""
     if not _SCHEMAS:
         _SCHEMAS.extend(await list_tool_schemas((data_mcp, analysis_mcp)))
     return _SCHEMAS
@@ -258,9 +248,6 @@ async def tool_schemas() -> list[ToolSchema]:
 
 @dataclass(frozen=True)
 class Served:
-    """The session state the served planner's entry left (`state`), with what its
-    tools could not answer (`surface_misses`)."""
-
     state: dict[str, Any]
     surface_misses: list[str]
 
@@ -271,11 +258,7 @@ async def served_state(
     *,
     surface: PlannerTools | None = None,
 ) -> Served:
-    """The state the served planner's entry on `task` leaves when its model drafts
-    nothing (`minimal_entry.served_run`): the orchestrator's searches and hand-off
-    replayed from `recording`, the entry opened, and the datasets its brief shows the
-    planner recorded. `surface` answers the planner's tool calls, by default one over
-    the recording's `tools`."""
+    """The state the served planner's entry on `task` leaves when its model drafts nothing."""
     surface = surface if surface is not None else RecordedSurface(recording.get("tools") or {})
     served = await eval_module("minimal_entry").served_run(
         task,
@@ -294,10 +277,9 @@ async def constant_prices(
     calls: TranslationCalls,
     surface: RecordedSurface,
 ) -> None:
-    """Ask `calls` for each dataset `task`'s brief shows the planner in constant prices of
-    the currency it is served in, as `harness.turn.price_gate.price_plan_reads` asks for a
-    plan over several years, and `surface` for the definition of the dataset each answers.
-    A dataset served in constant prices, or offering none, asks nothing."""
+    """As production's price gate asks for a plan over several years. A dataset already in constant
+    prices, or offering none, asks nothing.
+    """
     state = cast(SessionState, (await served_state(task, recording)).state)
     currencies = held_currency_offers(state)
     async with surface.apis():
@@ -318,12 +300,7 @@ async def constant_prices(
 
 @dataclass(frozen=True)
 class Admitted:
-    """`accepted_run`'s proposals of one payload: the session state they left, each
-    planner tool call made with its arguments and answer (`calls`, `name`, `args`,
-    `response`), the plan admission recorded (`plan`, before translation), what
-    translation answered for it (`translation`), the fault the proposals raised
-    (`error`), whether they ran past their time (`timed_out`), and the calls the
-    planner's tools could not answer (`surface_misses`)."""
+    """`accepted_run`'s proposals of one payload. `plan` is the plan before translation."""
 
     state: dict[str, Any]
     calls: list[dict[str, Any]]
@@ -343,16 +320,11 @@ async def accepted_run(
     timeout_s: float = 60.0,
     surface: RecordedSurface | None = None,
 ) -> Admitted:
-    """`payload` proposed in the served planner's entry on `task` over `recording`
-    (`served_state`), through `harness.agents.planner.tools.propose_and_translate`, the function the
-    planner's `plan` tool sends each lowered draft to, on the call that tool serves
-    (`harness.agents.planner.run.DraftCall`). A payload refused for a sum the user was not
-    asked about is proposed again once the user, asked, picks adding them, the
-    refusal, the ask and the pick kept as the served planner keeps them. With
-    `translation`, the recorded plan is translated over those calls; without, the
-    proposal is admitted and not translated
-    (`harness.agents.planner.tools.propose_reading_sources`). With `surface`, the planner's tool
-    calls go to it. The proposals are cut after `timeout_s`."""
+    """`payload` proposed through the function the served planner's `plan` tool calls.
+
+    A payload refused for a sum the user was not asked about is proposed again once the scripted
+    user picks adding them. Without `translation`, the plan is admitted and not translated.
+    """
     surface = surface if surface is not None else RecordedSurface(recording.get("tools") or {})
     if payload.asks is not None:
         task = task.model_copy(update={"asks": list(payload.asks)})
@@ -376,8 +348,7 @@ async def accepted_run(
         return await translate(call)
 
     async def propose(number: int) -> dict[str, Any]:
-        # The served planner's `plan` tool readies the state for a first draft
-        # (`harness.agents.planner.run.on_record`).
+        # As the served planner's `plan` tool does before a first draft.
         PLAN_ROUNDS_SLOT.write(state, 0)
         clear_plan(state)
         call = DraftCall(state, call_id=f"propose_{number}")
@@ -405,8 +376,7 @@ async def accepted_run(
         first = await propose(1)
         if first.get("code") != ProblemCode.COMBINATION_UNASKED.value:
             return
-        # As the served planner keeps them (`harness.agents.planner.run`): the refusal, the
-        # ask about the sum, and the user's pick of adding them.
+        # Kept as the served planner keeps them: the refusal, the ask and the user's pick.
         note_step(state, SessionStep(kind="response", name=PROPOSE_PLAN.call, body=first))
         ask = {
             "message": "Do these two datasets add up without counting a flow twice?",
@@ -463,8 +433,6 @@ async def accepted_run(
 
 
 def proposed(task: Task) -> list[tuple[Task, Payload]]:
-    """Each plan an entry over `task`'s recording proposes, with the task it is proposed
-    in: `task`'s own payloads, then each plan-change re-draft on it."""
     return [
         (proposer, payload)
         for proposer in (task, *plan_changes_on(task))
@@ -475,13 +443,9 @@ def proposed(task: Task) -> list[tuple[Task, Payload]]:
 async def drafted(
     task: Task, recording: Mapping[str, Any], *, surface: RecordedSurface | None = None
 ) -> list[tuple[Task, Payload]]:
-    """Each plan `proposed(task)` names as the served planner sends it: the lowering
-    of the draft it projects to (`harness.agents.planner.draft.project.project`), over
-    the readings its entry over `recording` admits it on, where that lowering states
-    another payload. A lowering states each pinned read's parties by its reading's
-    labels, "Africa (DAC)" where the task says "Africa", so its translation resolves
-    other names. A plan the draft cannot state, or one its entry does not admit,
-    names none. With `surface`, the entries' calls go to it."""
+    """A lowering states each pinned read's parties by its reading's labels, "Africa (DAC)" where
+    the task says "Africa", so its translation resolves other names.
+    """
     found: list[tuple[Task, Payload]] = []
     for proposer, payload in proposed(task):
         run = await accepted_run(proposer, recording, payload, surface=surface)
@@ -504,13 +468,11 @@ async def drafted(
 
 
 def _stored(value: Any) -> Any:
-    """`value` through JSON, as the turn store keeps a state."""
+    """As the turn store keeps a state."""
     return json.loads(json.dumps(value, allow_nan=False))
 
 
 async def propose(task: Task, payload: Payload, translation: TranslationCalls) -> list[str]:
-    """Every fault in proposing `payload` for `task` (`accepted_run`), and in
-    translating the plan it accepts over `translation` (`translation_faults`)."""
     run = await accepted_run(task, load_recording(task.recording_id), payload, translation)
     faults = _faults(run, payload.body, payload.refusal, payload.years)
     if faults or run.plan is None:
@@ -519,9 +481,7 @@ async def propose(task: Task, payload: Payload, translation: TranslationCalls) -
 
 
 def translation_faults(run: Admitted, translation: TranslationCalls) -> list[str]:
-    """Every fault in the translation of the plan `run` accepted: each call its
-    recording holds no answer for, else the referral it ended on, by kind, the issue
-    code that closed it (`constraint`) and the requirement it names."""
+    """Each call the recording has no answer for, else the referral the translation ended on."""
     if translation.misses:
         return [f"no recording for {key}" for key in dict.fromkeys(translation.misses)]
     answer = run.translation or {}
@@ -570,7 +530,6 @@ def _faults(
 
 
 async def check_task(task: Task, *, graph_projection: Mapping[str, Any] | None = None) -> list[str]:
-    """Every fault in `task`: its fields, its kinds, and each plan it states."""
     faults = []
     required, acceptable = set(task.required_kinds), set(task.acceptable_kinds)
     if unknown := sorted((required | acceptable) - set(KINDS)):
@@ -603,8 +562,8 @@ async def check_task(task: Task, *, graph_projection: Mapping[str, Any] | None =
     translation = TranslationCalls(held, schemas=await tool_schemas())
     for payload in task_payloads(task):
         label, kinds = payload.label, _kinds(payload.body)
-        # A payload under asks of its own answers a reading the task's asks do not
-        # state, so it says nothing of the kinds a run on those asks may use.
+        # A payload with separate asks answers a reading the task's asks do not state, so it says
+        # nothing of the kinds a run on those asks may use.
         if payload.asks is None:
             witnessed |= kinds
         if not required <= kinds:
@@ -616,13 +575,12 @@ async def check_task(task: Task, *, graph_projection: Mapping[str, Any] | None =
             faults += [f"{label}: {fault}" for fault in await propose(task, payload, translation)]
         except Exception as exc:
             faults.append(f"{label}: {type(exc).__name__}: {exc}")
-    # The recording holds the calls each plan-change re-draft on this task makes too.
+    # The recording has the calls of each plan-change re-draft too.
     for view in plan_changes_on(task):
         translation.misses.clear()
         faults += [f"{view.id}: {fault}" for fault in await _redraft_faults(view, translation)]
-    # And the calls of each plan as the served planner lowers its draft, which can name
-    # parties by their readings' labels, "Africa (DAC)" where the payload says "Africa".
-    # A payload that faulted already says the task is broken, so none is lowered then.
+    # A lowered draft can name parties by their readings' labels, so the recording has those calls
+    # too. A payload that faulted already says the task is broken, so none is lowered then.
     try:
         lowered = [] if faults else await drafted(task, load_recording(task.recording_id))
     except Exception as exc:
@@ -672,8 +630,6 @@ async def check_task(task: Task, *, graph_projection: Mapping[str, Any] | None =
 
 
 async def check_amendment(task: Task) -> list[str]:
-    """Every fault in amendment task `task`. On a task asking a new question,
-    `check_new_question`. On a plan change, `check_plan_change`."""
     amendment = task.amendment
     assert amendment is not None
     if not amendment.asks_new:
@@ -682,12 +638,10 @@ async def check_amendment(task: Task) -> list[str]:
 
 
 async def check_new_question(task: Task) -> list[str]:
-    """Every fault in amendment task `task` asking a new question: the served planner,
-    scripted to ask about the amendment first where the task scripts an answer, then
-    to read it as a new question, has to end `new_question`, handing back the words of
-    the message it takes (`harness.agents.planner.carried`, `harness.agents.planner.run`): the
-    user's answer on a run that resumed on one, else the amendment. The task's `new_question_in` has
-    to accept that message, or no served run names the message right."""
+    """The served planner, scripted to read the amendment as a new question, has to hand back the
+    words of a message `new_question_in` accepts: the user's answer on a run that resumed on one,
+    else the amendment. Otherwise no served run names the message right.
+    """
     amendment = task.amendment
     assert amendment is not None
     script: list[Step] = [[("plan", {"steps": [], "new_question": True})]]
@@ -720,18 +674,12 @@ async def check_new_question(task: Task) -> list[str]:
 
 
 async def check_plan_change(task: Task) -> list[str]:
-    """Every fault in plan-change task `task`'s re-draft: proposed as a first draft of
-    its base task, less the asks the change removes (`entry.plan_change_task`), over
-    the base task's recording, `propose_plan` accepts it, with the kinds it states, and
-    its translation compiles from the calls the recording holds (`propose`). The base
-    task's recording holds them (`record.py`), and `check_task` counts them as asked."""
     view = plan_change_task(task)
     held = load_recording(view.recording_id).get("translation") or {}
     return await _redraft_faults(view, TranslationCalls(held, schemas=await tool_schemas()))
 
 
 async def _redraft_faults(view: Task, translation: TranslationCalls) -> list[str]:
-    """Every fault in proposing and translating `view`'s re-draft (`propose`)."""
     (payload,) = task_payloads(view)
     try:
         return [f"re-draft: {fault}" for fault in await propose(view, payload, translation)]
@@ -740,8 +688,6 @@ async def _redraft_faults(view: Task, translation: TranslationCalls) -> list[str
 
 
 def coverage_faults(tasks: Sequence[Task]) -> list[str]:
-    """What the set lacks or leaves lying: tasks, a kind nothing requires, a kind with no
-    neighbour task, refusal tasks, and recorded files no task uses."""
     faults = []
     if len(tasks) < MINIMUM_TASKS:
         faults.append(f"{len(tasks)} tasks, at least {MINIMUM_TASKS} wanted")
@@ -760,7 +706,6 @@ def coverage_faults(tasks: Sequence[Task]) -> list[str]:
 
 
 def _in_layout(parts: Sequence[str]) -> bool:
-    """Whether a file at `parts` under `cases/` is one the case layout holds."""
     match tuple(parts):
         case (_, _, "task.json" | "recording.json" | "reference.json"):
             return True
@@ -773,11 +718,7 @@ def _in_layout(parts: Sequence[str]) -> bool:
 
 
 def layout_faults(cases: Path = CASES_DIR) -> list[str]:
-    """Each file under `cases` the case layout refuses: a case or amendment folder not
-    named for the task or amendment its file names, a task filed under another kind,
-    an amendment filed under another base, and a file where the layout holds none.
-    Names starting with `.`, such as the `.DS_Store` a file browser leaves, are left
-    alone."""
+    """Names starting with `.`, such as the `.DS_Store` a file browser leaves, are left alone."""
     faults = []
     for path in sorted(cases.rglob("*")):
         parts = path.relative_to(cases).parts
@@ -829,7 +770,6 @@ def _retired_graph_links(value: object) -> Iterator[str]:
 
 
 def graph_recording_faults(cases: Path = CASES_DIR, *, tasks: set[str] | None = None) -> list[str]:
-    """List saved Graph calls that must be recorded before the v1 readers are removed."""
     faults = []
     for path in sorted(cases.rglob("*.json")):
         parts = path.relative_to(cases).parts
@@ -852,7 +792,7 @@ async def check_all(
     coverage: bool = True,
     graph_projections: Mapping[str, Any] | None = None,
 ) -> dict[str, list[str]]:
-    """Each task's faults, by id, with the set's coverage faults under `""`."""
+    """The set's coverage faults are under `""`."""
     faults: dict[str, list[str]] = {}
     for task in tasks:
         found = await check_task(task, graph_projection=(graph_projections or {}).get(task.id))
@@ -874,8 +814,6 @@ def _print(task: Task, faults: list[str]) -> None:
 
 
 async def first_message(task: Task) -> str:
-    """The user content of the served planner's first request for `task`, its brief,
-    as a live run sends it."""
     model = ScriptedModel()
     recording = load_recording(task.recording_id)
     await eval_module("minimal_entry").minimal_entry(
@@ -948,7 +886,6 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(f"GAP   {gap}")
     by_kind = Counter(task.kind for task in tasks)
     print("filed per kind: " + ", ".join(f"{kind}={by_kind[kind]}" for kind in KINDS))
-    # Amendment tasks are counted beside the first-turn ones, since each fails apart.
     total = len(tasks) + len(amendments)
     failed = len([key for key in faults if key])
     print(f"{total} tasks ({len(amendments)} amendments): {total - failed} pass, {failed} fail")

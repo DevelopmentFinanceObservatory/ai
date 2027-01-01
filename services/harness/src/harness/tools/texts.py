@@ -1,11 +1,10 @@
-"""The model-facing wording the orchestrator's tools share: the hydrogen parameter descriptions and the refusal and next-step texts."""
+"""Model-facing wording the orchestrator's tools share."""
 
 from __future__ import annotations
 
 from harness.cards.charts.limits import LINE_CHART_SERIES, SERIES_PER_COMPONENT, TABLE_ROWS
 
-# `Chart.select_json`'s description as written for `gemini-4-hydrogen`
-# (`HYDROGEN_PARAM_DESCRIPTIONS`).
+# `Chart.select_json`'s description for `gemini-4-hydrogen`.
 HYDROGEN_SELECT_JSON_DESCRIPTION = (
     "a JSON object binding the frame's view to the series to draw. Each key is a "
     "dimension the view lists, and its value one value the view lists for it, or "
@@ -28,8 +27,7 @@ HYDROGEN_SELECT_JSON_DESCRIPTION = (
     "members from a ranking you asked for, at most as many as the chart draws."
 )
 
-# The parameter descriptions written for `gemini-4-hydrogen`, which replace each
-# tool's own (`harness.agents.orchestrator.declarations`), by dotted path.
+# Descriptions for `gemini-4-hydrogen` by dotted path, replacing each tool's.
 HYDROGEN_PARAM_DESCRIPTIONS: dict[str, dict[str, str]] = {
     "make_charts": {"charts.select_json": HYDROGEN_SELECT_JSON_DESCRIPTION},
 }
@@ -37,19 +35,14 @@ HYDROGEN_PARAM_DESCRIPTIONS: dict[str, dict[str, str]] = {
 
 ANSWER_NOW = "Answer with what you have, and say plainly what you could not do."
 
-# What a `plan` call past its turn's budget adds, since the next turn has the whole budget.
+# For a `plan` call past its budget, since the next turn has the whole budget.
 ASK_AGAIN = "Tell the user that it can be tried again by asking."
 
 
-# What a fetch result says of the held-back classes it left out of the window.
 LEFT_OUT = {"partial": "partly reported", "projected": "projected"}
 
 
-# The next search for a part Search found no data for or could not support is
-# sent as `next_step`, by its cause. The causes are
-# a place or group the data does not hold (`entity_not_resolved`), a phrase the data
-# does not record (`qualifier_not_bound`), and a window outside the years it covers
-# (the `year_unavailable` departure).
+# The `next_step` for a part Search found no data for or could not support, by cause.
 NEXT_STEP_UNRESOLVED_ENTITY = (
     "Search this measure again without the place or group it could not use, or with the "
     "nearest place or group the data holds."

@@ -1,43 +1,10 @@
 """The toolkit's trace schema.
 
-`upstream_trace` carries the upstream `materialise` pipeline's `ManifestTrace`
-verbatim as an opaque JSON mapping: no `dfo-data-tools` import and no
-redefinition of any field `ManifestTrace` owns (graph revision, source
-revisions, resolved stat vars, facets, frame grammar version, materialiser
-build, capability version). `data_mcp.frames.register` populates it from a real
-`ManifestTrace.to_dict()` on every `get_data` mint; `analysis_mcp.frames.seed`
-populates it with a fixture shaped the same way.
-
-Everything past `upstream_trace` is what only the toolkit knows:
-
-- `frame_content_version`: the stored output frame's own frame-grammar `cv_`,
-  derived once when this result is written
-  (`analysis_mcp.frames.resolution.derive_frame_content_version`).
-- `op_spec_hash`: which op-spec produced this result.
-- `execution_record`: the replay witness. `kind="op_spec_canonical"` and
-  `content` is the canonical JCS serialisation of the fully expanded
-  op-spec, byte for byte `analysis_mcp.opspec.identity.canonicalize_op_spec`'s
-  output. The engine renders no SQL, so the canonical op-spec makes a result
-  replayable; the `kind` tag leaves room for another engine to populate the
-  field without a schema change.
-- `applied_policy`: the null/coverage policy actually applied. Every field
-  is optional, since each verb's policy decides what it fills in (see
-  `AppliedPolicy`).
-- `exclusions`: every row this result's verb narrowed away, and why
-  (`dfo_analysis_engine.run.artifact.Exclusion`). `()` when nothing was dropped.
-- `steps`: the step record of this result's own operation
-  (`dfo_analysis_engine.spec.steps.Step`), its inputs naming the frames it read.
-  dfo-apis' analysis runner builds the step where its engine result meets
-  its trace. No identity field reads it.
-- `time`: whether this result's `time_period` names a genuine single
-  observation (`dfo_analysis_engine.run.artifact.Observation`, the default) or stands
-  for a collapsed span of more than one real period
-  (`dfo_analysis_engine.run.artifact.Interval`).
-- The identity fields: `op_spec_hash` (above), `content_version` (the
-  toolkit's `ocv_` family, distinct from frame-grammar's `cv_`),
-  `input_content_versions` (the `cv_` content versions `content_version` was
-  minted from, so a stored result traces back to its inputs without
-  re-deriving them from `upstream_trace`), and `execution_identity`.
+`upstream_trace` is the upstream pipeline's `ManifestTrace` as an opaque JSON mapping, so no field
+it owns is defined again here. `execution_record.content` must be `canonicalize_op_spec`'s bytes
+exactly: that is what makes a result replayable. `content_version` is of the toolkit's `ocv_`
+family, and `frame_content_version` and `input_content_versions` of the frame grammar's `cv_`
+family.
 """
 
 from __future__ import annotations
@@ -52,10 +19,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from analysis_mcp.opspec.identity import OP_SPEC_HASH_PATTERN, TOOLKIT_CONTENT_VERSION_PATTERN
 
-# Duplicates `identity._INPUT_CONTENT_VERSION_PATTERN`, which is private to
-# `identity.py`. Both describe the `cv_` family `dfo_frame_grammar` mints,
-# whether an input came from a Datasets snapshot's `frame_ref` or from
-# resolving a chained verb result's `frame_ref` to its stored frame.
+# Duplicates the pattern of this name that is private to `identity.py`.
 _INPUT_CONTENT_VERSION_PATTERN = r"^cv_[0-9a-f]{32}$"
 
 
