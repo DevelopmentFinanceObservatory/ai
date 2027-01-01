@@ -15,7 +15,8 @@ import yaml
 _SCRIPT = Path(__file__).resolve().parents[1] / ".github" / "scripts" / "deploy_needed.sh"
 
 # Each call is logged one argv per line. `run services describe` prints the file in $STUB_DIR
-# named for the field its `--format` asks for (`latest_ready` or `template_image`), and
+# named for the field its `--format` asks for (`latest_ready`, `latest_created` or
+# `template_image`), and
 # `run revisions describe REV` prints $STUB_DIR/revisions/REV, and fails when it is absent, as
 # gcloud does for an unknown revision. A service field with no file prints nothing, as gcloud's
 # `value()` does for a missing field.
@@ -29,6 +30,7 @@ done
 if [ "$1 $2 $3" = "run services describe" ]; then
   case "$format" in
     'value(status.latestReadyRevisionName)') cat "$STUB_DIR/latest_ready" 2>/dev/null ;;
+    'value(status.latestCreatedRevisionName)') cat "$STUB_DIR/latest_created" 2>/dev/null ;;
     'value(spec.template.spec.containers[0].image)') cat "$STUB_DIR/template_image" 2>/dev/null ;;
   esac
   exit 0
@@ -108,6 +110,7 @@ def _serve(
     (stub / "revisions").mkdir(parents=True, exist_ok=True)
     (stub / "registry").mkdir(exist_ok=True)
     (stub / "latest_ready").write_text("ai-00001\n")
+    (stub / "latest_created").write_text("ai-00001\n")
     (stub / "revisions" / "ai-00001").write_text(f"{_REGISTRY}@sha256:{_DIGEST}\n")
     labels = None if commit is None else {"org.opencontainers.image.revision": commit}
     config = {"os": "linux", "config": {"Env": ["PORT=8080"], "Labels": labels}}
@@ -248,6 +251,20 @@ def test_the_latest_ready_revision_decides_and_the_template_is_ignored(repo: Pat
     _serve(tmp_path / "stub", serving, template=f"{_REGISTRY}:{failed}")
 
     assert _run(repo, tmp_path / "stub", this)[:2] == (0, "true")
+
+
+def test_reverting_a_deploy_whose_revision_did_not_start_deploys(repo: Path, tmp_path: Path):
+    """The failed deploy left the jobs and the template on its image, which only a deploy moves
+    back. A re-run of the serving commit's own run still skips."""
+    serving = _git(repo, "rev-parse", "HEAD")
+    _commit(repo, "packages/common/src/common/core.py")
+    _git(repo, "revert", "--no-edit", "HEAD")
+    this = _git(repo, "rev-parse", "HEAD")
+    _serve(tmp_path / "stub", serving)
+    (tmp_path / "stub" / "latest_created").write_text("ai-00002\n")
+
+    assert _run(repo, tmp_path / "stub", this)[:2] == (0, "true")
+    assert _run(repo, tmp_path / "stub", serving)[:2] == (0, "false")
 
 
 def test_a_serving_image_that_names_no_commit_deploys(repo: Path, tmp_path: Path):

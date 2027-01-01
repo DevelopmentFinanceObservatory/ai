@@ -21,7 +21,9 @@
 #   when they differ only in paths outside the image and the deploy steps (the
 #   excluded paths below), and deploy otherwise. The comparison spans every
 #   push since the serving commit, so a run that replaced a pending run still
-#   deploys the image change that run carried.
+#   deploys the image change that run carried. Equal trees still deploy when a
+#   newer revision failed to start, since that deploy moved the jobs and the
+#   service template to its image, and a revert of it must move them back.
 #
 # Env:
 #   EVENT        github.event_name -- required
@@ -112,7 +114,7 @@ image="$(gcloud run revisions describe "$revision" \
   --region="$REGION" --project="$PROJECT_ID" \
   --format='value(spec.containers[0].image)')"
 if ! commit="$(label_commit "$image" || { sleep "${RETRY_SECONDS:-10}"; label_commit "$image"; })"; then
-  echo "::error::Could not read $image, which revision $revision serves, from the registry, so the run cannot tell whether $GITHUB_SHA is newer. Run it again, or dispatch the workflow to deploy anyway."
+  echo "::error::Could not read $image, which revision $revision serves, from the registry, so the run cannot tell whether $GITHUB_SHA is newer. Run it again. If the image is gone, dispatch the workflow, or on v2, which has no dispatch, point the service at a newer image by hand."
   exit 1
 fi
 if ! [[ "$commit" =~ ^[0-9a-f]{40}$ ]]; then
@@ -141,6 +143,13 @@ fi
 rc=0
 git diff --quiet "$commit" "$GITHUB_SHA" -- . "${EXCLUDED[@]}" || rc=$?
 if [ "$rc" -eq 0 ]; then
+  created="$(gcloud run services describe "$SERVICE_AI" \
+    --region="$REGION" --project="$PROJECT_ID" \
+    --format='value(status.latestCreatedRevisionName)')"
+  if [ "$created" != "$revision" ]; then
+    echo "::notice::Revision $created is newer than $revision and did not start, so this run deploys."
+    decide true
+  fi
   echo "::notice::Revision $revision serves $commit, and nothing the image or the deploy steps use changed between it and $GITHUB_SHA, so this run does not deploy."
   decide false
 fi
