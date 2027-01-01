@@ -861,7 +861,7 @@ async def test_every_listed_tool_has_a_title_and_explicit_annotations(
 
     # Every tool states readOnly, destructive and openWorld as booleans, as the
     # directories require. `chart`, and `run_steps` by a chart step, store a component
-    # the caller can share, so each is a non-destructive, idempotent write. The rest
+    # the caller can share, so each is a non-destructive write that is not idempotent. The rest
     # are read-only, so idempotentHint, which means something only on a tool that
     # writes, is left unset.
     hints = {}

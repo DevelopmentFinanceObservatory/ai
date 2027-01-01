@@ -707,15 +707,22 @@ def test_the_command_line_refuses_without_a_database(monkeypatch: pytest.MonkeyP
     assert price_key_rewrite.main([]) == 2
 
 
-def test_the_command_line_refuses_without_the_principal_an_import_needs(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+@pytest.mark.parametrize(("account", "status"), [(None, 2), ("job@example.test", 0)])
+def test_the_command_line_runs_only_with_a_proof_an_import_needs(
+    account: str | None, status: int, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    async def run(*_: object, **__: object) -> int:
+        return 0
+
+    monkeypatch.setattr(price_key_rewrite, "run", run)
     monkeypatch.setattr(price_key_rewrite, "wired_new_key", lambda: _new)
     monkeypatch.setenv("DATABASE_URL", "postgresql+asyncpg://nobody@127.0.0.1:1/none")
     monkeypatch.delenv("LIVE_REFRESH_PRINCIPAL", raising=False)
+    if account:
+        monkeypatch.setenv("APIS_SERVICE_ACCOUNT", account)
+        monkeypatch.setenv("APIS_ID_TOKEN_AUDIENCE", "https://apis.a.run.app")
 
-    assert price_key_rewrite.main([]) == 2
-    assert "LIVE_REFRESH_PRINCIPAL" in capsys.readouterr().err
+    assert price_key_rewrite.main([]) == status
 
 
 def test_the_maps_are_where_the_live_writers_store_decisions() -> None:

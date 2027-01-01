@@ -458,9 +458,6 @@ async def test_describe_dataset_answer_with_no_parts_is_invalid() -> None:
     assert raised.value.code == RESPONSE_INVALID
 
 
-# dfo-apis' reading of "net bilateral ODA" (`POST /api/search/stated-scope`).
-
-
 # read_place_options
 
 

@@ -1,14 +1,13 @@
 """One async client for the apis routes live Studio shares use.
 
 Native dataset, component and search readers share the client. A service with no
-client of its own sends version and derive calls through `request`. Rollback adapters
-under `common.apis.legacy` use the same transport.
+client of its own sends version and derive calls through `request`.
 
 The datasets principal (`DATASETS_FIRST_PARTY_PRINCIPAL`) grants the first-party stated
 scope read. The live refresh principal (`LIVE_REFRESH_PRINCIPAL`) grants exact
-references and legacy refreshes. Both are sent in `PRINCIPAL_HEADER`, where set, beside
-the workload's own ID token, which proves an `/internal/` call by itself. Such a call with
-neither raises `LiveApisNotConfigured` before any request is made. Neither value appears
+references and the other `/internal/` calls. Both are sent in `PRINCIPAL_HEADER`, where
+set, beside the workload's own ID token, which proves an `/internal/` call by itself. Such
+a call with neither raises `LiveApisNotConfigured` before any request is made. Neither value appears
 in an exception message, an attribute or a `repr`.
 
 Every call also carries the headers of the `auth` hook, once per call: the Cloud
