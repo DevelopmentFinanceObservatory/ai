@@ -257,6 +257,10 @@ def source() -> Callable[..., SelectedSource]:
             "coverage_window": Period(start=2010, end=2024),
             "identity": {"stat_var": "DebtServicePaid"},
         }
+        spec_id = overrides.get("spec_id", SPEC_KENYA)
+        if spec_id != SPEC_KENYA:
+            # A dataset id is its definition's: another id is another series.
+            fields["identity"] = {**fields["identity"], "provenance": spec_id}
         return SelectedSource(**(fields | overrides))
 
     return _source

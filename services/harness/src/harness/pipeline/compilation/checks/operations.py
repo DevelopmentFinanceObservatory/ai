@@ -570,8 +570,8 @@ class OperationChecks(BuildBase):
         ):
             frame, by_role = left_identity
             read = (
-                f"{frame!r} and {right_identity[0]!r}, which read one series ({series[0]})"
-                if one_series and series is not None
+                f"{frame!r} and {right_identity[0]!r}, which read one series"
+                if one_series
                 else repr(frame)
             )
             names = sorted({name for _, kept in by_role for name in kept})

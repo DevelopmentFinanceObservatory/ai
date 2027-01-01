@@ -326,6 +326,7 @@ from testkit.harness.turn_driver import unconnected_store
 
 from ...support.agents.basis_alignment import (
     HEALTH,
+    HEALTH_GROSS,
     TOTAL,
     TOTAL_BILATERAL,
     TOTAL_GROSS,
@@ -4771,6 +4772,39 @@ def _share_of_health(
         tool_context=ctx,
         **intent,
     )
+
+
+async def test_a_dataset_the_user_picked_keeps_its_basis_and_the_other_input_moves_to_it(
+    decision: DecisionFactory,
+) -> None:
+    """US health aid counted net over the US total counted gross, which the user picked
+    when asked. Health aid, the narrower part, moves to gross, and the total stays as
+    picked."""
+    surface = BasisCompiles()
+    ctx = _FakeToolContext()
+    other = f"spec_{'7' * 32}"
+    show_parts(
+        ctx,
+        basis_block(HEALTH, narrow=True, active="measure_basis:net"),
+        basis_block(TOTAL, narrow=False, active="measure_basis:gross"),
+        basis_block(other, narrow=False, active="measure_basis:grant_equivalent"),
+    )
+    ctx.records = _measure_ask_events(TOTAL, offered=(other, TOTAL))
+
+    result = await _share_of_health(
+        functools.partial(call_planner_tool, planner_tools(surface=surface)["propose_plan"]),
+        ctx,
+        decision(),
+    )
+
+    assert result["outcome"] == Outcome.OK.value, result
+    plan = load_plan(ctx.state)
+    assert plan is not None
+    assert [
+        (r.id, _read_from(ctx, r.source_spec_id))
+        for r in plan.evidence_requirements
+        if isinstance(r, DatasetRequirement)
+    ] == [("health", HEALTH_GROSS), ("total", TOTAL)]
 
 
 async def test_a_share_of_a_donor_total_counts_the_total_on_the_narrower_parts_basis(
@@ -9714,18 +9748,18 @@ def test_a_part_with_no_scope_record_counts_the_recipients_its_definition_binds(
     )
 
 
-def test_an_origin_whose_part_names_no_dataset_is_its_pin() -> None:
-    """Two pins whose parts name no dataset are two origins, each its own pin, so
-    alignment reads them as separate series."""
+def test_an_origin_with_no_dataset_or_definition_on_record_is_its_pin() -> None:
+    """Two pins whose parts name no dataset and whose definitions were not read are two
+    series, each its own pin, so alignment keeps them apart."""
     parts = {}
     for spec_id in ("spec_" + "1a" * 16, "spec_" + "2b" * 16):
         block = {**_us_health_to_africa(), "spec_id": spec_id}
         held = held_part(block)
         answer = {key: value for key, value in (held.answer or {}).items() if key != "dataset"}
-        held = held.model_copy(update={"answer": answer})
+        held = held.model_copy(update={"answer": answer, "definition": None})
         origin = held_origin(spec_id, SourceReadings.of_shown({spec_id: held}))
         assert origin is not None
-        parts[spec_id] = origin.part
+        parts[spec_id] = origin.series
 
     assert parts == {spec_id: spec_id for spec_id in parts}
 
@@ -16688,13 +16722,26 @@ _WHOLE_PIN = "spec_" + "2" * 32
 type _Donor = tuple[str, str | None]
 
 
-def _labelled_block(spec_id: str, donors: Sequence[_Donor]) -> dict[str, Any]:
-    """A search block for `spec_id` resolving Kenya and each donor of `donors` with a ref."""
+def _labelled_block(spec_id: str, donors: Sequence[_Donor], source: str) -> dict[str, Any]:
+    """A search block for `spec_id`, a dataset of `source`, resolving Kenya and each donor of
+    `donors` with a ref."""
     entities = [{"role": "destination", "ref": "country/KEN", "label": "Kenya"}]
     entities += [
         {"role": "origin", "ref": ref, "label": name} for name, ref in donors if ref is not None
     ]
-    return {"spec_id": spec_id, "resolved": {"entities": entities}}
+    parties: dict[str, list[str]] = {}
+    for entity in entities:
+        parties.setdefault("provider" if entity["role"] == "origin" else "recipient", []).append(
+            entity["ref"]
+        )
+    identity = identity_v2.made(
+        roles=parties, facets={"provenance": source}, window={"kind": "all"}
+    )
+    return {
+        "spec_id": spec_id,
+        "definition": {"identity": identity},
+        "resolved": {"entities": entities},
+    }
 
 
 @pytest.mark.parametrize(
@@ -16774,8 +16821,11 @@ def test_a_share_compares_its_whole_to_its_part_by_ref_where_the_pins_resolve_on
         PIN_SOURCES_SLOT.write(
             ctx.state,
             {
-                spec_id: held_part(_labelled_block(spec_id, donors))
-                for spec_id, donors in ((_PART_PIN, part), (_WHOLE_PIN, whole))
+                spec_id: held_part(_labelled_block(spec_id, donors, source))
+                for spec_id, donors, source in (
+                    (_PART_PIN, part, "provenance/OECDDCRS"),
+                    (_WHOLE_PIN, whole, "provenance/OECDDAC2A"),
+                )
             },
         )
     period = Period(start=2015, end=2024)
@@ -20174,41 +20224,47 @@ def _inclusive_health(spec_id: str) -> dict[str, Any]:
 
 
 @pytest.mark.parametrize(
-    ("bilateral", "inclusive", "code"),
+    ("bilateral", "inclusive", "years", "code"),
     [
         pytest.param(
             lambda b: b,
             lambda: _education_block("health_inclusive", spec_id=_EDUCATION_INCLUSIVE),
+            (2023, 2023),
             Outcome.OK.value,
             id="disjoint-sectors",
         ),
         pytest.param(
-            lambda b: _windowed(b, 2015, 2018),
-            lambda: _windowed(_inclusive_health(_EDUCATION_INCLUSIVE), 2020, 2023),
-            Outcome.OK.value,
+            lambda b: _windowed(b, 2015, 2023),
+            lambda: _windowed(_inclusive_health(_EDUCATION_INCLUSIVE), 2015, 2023),
+            (2018, 2023),
+            ProblemCode.INVALID_PLAN.value,
             id="disjoint-years",
         ),
         pytest.param(
             lambda b: _to_recipients(b, ["country/KEN"]),
             lambda: _to_recipients(_inclusive_health(_EDUCATION_INCLUSIVE), ["country/GHA"]),
+            (2023, 2023),
             Outcome.OK.value,
             id="disjoint-recipients",
         ),
         pytest.param(
             lambda b: b,
             lambda: _inclusive_health(_EDUCATION_INCLUSIVE),
+            (2023, 2023),
             ProblemCode.OPERATION_UNSUPPORTED.value,
             id="one-sector",
         ),
         pytest.param(
-            lambda b: _windowed(b, 2015, 2020),
+            lambda b: _windowed(b, 2015, 2018),
             lambda: _windowed(_inclusive_health(_EDUCATION_INCLUSIVE), 2020, 2023),
+            (2023, 2023),
             ProblemCode.OPERATION_UNSUPPORTED.value,
-            id="overlapping-years",
+            id="one-year-from-searches-over-other-years",
         ),
         pytest.param(
             lambda b: _to_recipients(b, ["country/KEN"]),
             lambda: _to_recipients(_inclusive_health(_EDUCATION_INCLUSIVE), ["africa"]),
+            (2023, 2023),
             ProblemCode.OPERATION_UNSUPPORTED.value,
             id="a-region-holding-the-recipient",
         ),
@@ -20218,19 +20274,22 @@ def test_a_sum_accepting_a_provider_difference_counts_flows_twice_only_where_the
     decision: DecisionFactory,
     bilateral: Callable[[dict[str, Any]], dict[str, Any]],
     inclusive: Callable[[], dict[str, Any]],
+    years: tuple[int, int],
     code: str,
 ) -> None:
     """US bilateral health aid plus US aid with imputed multilateral flows, each
     declaring its own provider option. The inclusive figure holds the bilateral
     flows only where the two meet on every axis: one donor, a sector, a recipient
-    and a year in common. US bilateral health aid plus US inclusive education aid
-    counts no flow twice and is served; so is a sum over years or recipient
-    countries apart. Over one sector, overlapping years or a region holding the
-    recipient, it is refused."""
+    and a year read in common, whatever years the search that found each pin covered.
+    US bilateral health aid plus US inclusive education aid counts no flow twice and is
+    served; so is a sum over recipient countries apart. Two figures read over years apart
+    count none twice either, and are refused as a sum sharing no year. Over one sector
+    and year, or a region holding the recipient, it is refused."""
     ctx = _FakeToolContext()
     left = bilateral(json.loads(json.dumps(us_2023_block("health"))))
     right = inclusive()
     show_parts(ctx, left, right)
+    read = [Period(start=year, end=year) for year in years]
 
     result = call_planner_tool(
         planner_tools()["propose_plan"],
@@ -20239,11 +20298,11 @@ def test_a_sum_accepting_a_provider_difference_counts_flows_twice_only_where_the
         decisions=drafts([decision()]),
         evidence_requirements=[
             _us_dataset(_PART, "US bilateral aid to health", left["spec_id"]).model_copy(
-                update={"scope_options": _keeping_its_own(left)}
+                update={"scope_options": _keeping_its_own(left), "period": read[0]}
             ),
             _us_dataset(
                 "other_aid", "US aid with imputed multilateral", right["spec_id"]
-            ).model_copy(update={"scope_options": _keeping_its_own(right)}),
+            ).model_copy(update={"scope_options": _keeping_its_own(right), "period": read[1]}),
             SumOfRequirement(
                 id=_SUM,
                 decision_ids=["measure"],
@@ -20256,12 +20315,11 @@ def test_a_sum_accepting_a_provider_difference_counts_flows_twice_only_where_the
 
     assert result.get("outcome") == code or result.get("code") == code, result
     if code == Outcome.OK.value:
-        year = Period(start=2023, end=2023)
         assert _pins(ctx) == [
-            (_PART, held_copy_id(left, year)),
-            ("other_aid", held_copy_id(right, year)),
+            (_PART, held_copy_id(left, read[0])),
+            ("other_aid", held_copy_id(right, read[1])),
         ]
-    else:
+    elif code == ProblemCode.OPERATION_UNSUPPORTED.value:
         assert result["detail"]["basis"]["step_id"] == _SUM
         assert load_plan(ctx.state) is None
 

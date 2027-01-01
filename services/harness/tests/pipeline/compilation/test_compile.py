@@ -3548,10 +3548,23 @@ def test_two_filters_of_one_retrieval_are_degenerate_only_when_they_keep_the_sam
 
 
 @pytest.mark.parametrize(
-    ("part_measure", "part_spec", "degenerate"),
+    ("part_measure", "part_spec", "identities", "degenerate"),
     [
-        pytest.param("ODA gross disbursements", SPEC_KENYA, True, id="one-series"),
-        pytest.param("ODA gross disbursements to health", SPEC_OTHER, False, id="two-series"),
+        pytest.param("ODA gross disbursements", SPEC_KENYA, (None, None), True, id="one-series"),
+        pytest.param(
+            "ODA gross disbursements to health", SPEC_OTHER, (None, None), False, id="two-series"
+        ),
+        # Searches over other years found one series under two ids.
+        pytest.param(
+            "ODA gross disbursements",
+            SPEC_OTHER,
+            (
+                identity_v2.made(window={"kind": "range", "from": 1970, "to": 2024}),
+                identity_v2.made(window={"kind": "range", "from": 2000, "to": 2024}),
+            ),
+            True,
+            id="one-series-from-two-windows",
+        ),
     ],
 )
 def test_a_share_whose_part_and_whole_resolve_to_one_series_is_degenerate(
@@ -3560,6 +3573,7 @@ def test_a_share_whose_part_and_whole_resolve_to_one_series_is_degenerate(
     source: SourceFactory,
     part_measure: str,
     part_spec: str,
+    identities: tuple[dict[str, Any] | None, dict[str, Any] | None],
     degenerate: bool,
 ) -> None:
     # The United States' ODA to Kenya over its "total ODA gross
@@ -3601,13 +3615,14 @@ def test_a_share_whose_part_and_whole_resolve_to_one_series_is_degenerate(
     )
     plan = _draft([decision()], [part, whole, by_year, share])
     resolved = (UNITED_STATES, _KENYA)
+    stated = [{} if identity is None else {"identity": identity} for identity in identities]
 
     result = build(
         plan,
         build_translation(plan, {"part": part_spec, "whole": SPEC_KENYA}),
         discovered={
-            "part": source(spec_id=part_spec, entities=resolved),
-            "whole": source(entities=resolved),
+            "part": source(spec_id=part_spec, entities=resolved, **stated[0]),
+            "whole": source(entities=resolved, **stated[1]),
         },
     )
 
@@ -12375,7 +12390,12 @@ def test_an_ask_by_country_reads_both_sides_of_a_pair(
     other, places = _by_country(requirement, source, on=right, across=["country"])
     discovered = {
         "aid": found,
-        "other": places.model_copy(update={"spec_id": SPEC_OTHER}),
+        "other": places.model_copy(
+            update={
+                "spec_id": SPEC_OTHER,
+                "identity": {**(places.identity or {}), "provenance": SPEC_OTHER},
+            }
+        ),
     }
     pair: EvidenceRequirement
     paired: Operation

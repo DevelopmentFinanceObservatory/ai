@@ -7,16 +7,16 @@ from __future__ import annotations
 import functools
 import logging
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from itertools import chain
 from typing import Any, Literal, NamedTuple, Protocol, cast
 
-import rfc8785
-from common.apis.identity_view import engine_view, identity_window
+from common.apis.identity_view import engine_view
 from pydantic import JsonValue
 
 from harness.agents.planner.submit.alignment.pins import (
     ALIGNED_AXES,
+    BASIS_AXIS,
     MIXED,
     NARROWING_SLOTS,
     PROVIDER_ALIGNED,
@@ -93,9 +93,10 @@ from harness.plan.state.plan_slots import (
     PinSource,
     PinVerdict,
     WindowedPin,
+    series_key,
 )
 from harness.plan.state.slot import SessionState
-from harness.plan.terms.records import Breakdown, StatVarReading
+from harness.plan.terms.records import Breakdown, Period, StatVarReading
 from harness.plan.terms.workflow import SelectedSource
 
 # What a combination ask asks about: the `sum_of` requirement's id and the
@@ -316,6 +317,17 @@ class SourceReadings:
             self._blocks[spec_id] = self._block_of(spec_id)
         return self._blocks[spec_id]
 
+    def series(self, spec_id: str) -> str:
+        """The series the dataset `spec_id` holds, whatever years it was asked for
+        (`series_key`). The years a requirement reads are its own (`Reads.period`):
+        `_window_pins` puts each pin on them after alignment."""
+        shown = self.answered(spec_id)
+        part = (shown.answer if shown is not None else None) or answered_part(self.block(spec_id))
+        return series_key(
+            shown.definition if shown is not None else None,
+            dataset=dataset_id(part or {}) or spec_id,
+        )
+
     def get(self, spec_id: str) -> SelectedSource | None:
         """The source `spec_id`'s `/v2` part and stored definition state: read through
         the block that keeps the part (`readable_source`), which carries the rows the
@@ -364,7 +376,7 @@ class InputBasis:
     is the pin as alignment reads it on every axis (`_Origin`), and `reads`
     what the requirement reads of it (`Reads`), which alignment sees before
     `_window_pins` puts each pin on its own period, so two inputs holding one
-    `held.part`, one option on every axis and one `reads` read one series.
+    `held.series`, one option on every axis and one `reads` read one series.
     `wanted` is the provider option the requirement declares, which it is counted on
     whatever calculation reads it (`declared_claims`); `None` for any other input.
 
@@ -415,7 +427,7 @@ class Reads(NamedTuple):
     each recipient's aid and the recipients' total read different series.
     """
 
-    period: tuple[str, bool]
+    period: tuple[Period, bool]
     entities: frozenset[frozenset[tuple[str, str]] | str]
     across: frozenset[str]
     breakdown: Breakdown | None
@@ -426,7 +438,7 @@ class Reads(NamedTuple):
         """What `requirement` reads, its names resolved against `source`, its pin's
         source, `None` where its block is not held or not readable."""
         return cls(
-            period=(requirement.period.model_dump_json(), requirement.period_end_open),
+            period=(requirement.period, requirement.period_end_open),
             entities=frozenset(
                 frozenset((member.role, member.ref) for member in members)
                 if source is not None and (members := own_parties(entity, source))
@@ -436,6 +448,13 @@ class Reads(NamedTuple):
             across=frozenset(requirement.across),
             breakdown=requirement.breakdown,
             stat_vars=reading(requirement, source),
+        )
+
+    def years_meet(self, other: Reads) -> bool:
+        """Whether the two read a year in common, an open end reaching every later year."""
+        (period, is_open), (theirs, is_theirs_open) = self.period, other.period
+        return (is_open or theirs.start <= period.end) and (
+            is_theirs_open or period.start <= theirs.end
         )
 
 
@@ -465,32 +484,26 @@ class _Flows:
     record in common. Other slots,
     such as DAC1's aid type, where the total line holds the bilateral one, or
     the netting basis, which counts one flow gross and net, are left out.
-    `years` are the first and last year its identity requests, the last
-    `None` for a window open at its end, and `years` is `None` for a window
-    stating no range.
+    The years a sum adds are those its requirements read (`Reads.years_meet`).
     """
 
     donors: frozenset[str]
     recipients: frozenset[str]
     slots: Mapping[str, frozenset[str] | None]
-    years: tuple[int, int | None] | None
 
     @classmethod
     def of_definition(
         cls, definition: Mapping[str, Any] | None, part: Mapping[str, Any] | None
     ) -> _Flows:
         """The flows of a `/v2` dataset whose stored definition is `definition`, which
-        `part` answers: the parties its roles bind, the codes each CRS code-system slot
-        it binds admits (`NARROWING_SLOTS`, read by `definition_slot_codes`), and the
-        years its window requests. The CRS purpose, type of finance and cooperation
+        `part` answers: the parties its roles bind and the codes each CRS code-system slot
+        it binds admits (`NARROWING_SLOTS`, read by `definition_slot_codes`). The CRS purpose, type of finance and cooperation
         modality give each record one code, and sibling codes add up to their parent,
         so they are the summable slots a `/v2` definition binds. A definition not on
         record states nothing, which keeps two parts together. A definition binding a
         slot in a form no reader reads (`UnreadSlotBindingError`) leaves the codes of
         every summable slot unknown, which keeps them together too."""
         roles = _definition_roles(definition)
-        window = identity_window(definition or {}) or {}
-        start, end = window.get("start_year"), window.get("end_year")
         try:
             codes = definition_slot_codes(definition, part or {}) or {}
         except UnreadSlotBindingError:
@@ -503,18 +516,15 @@ class _Flows:
                 for prop, admitted in codes.items()
                 if prop in NARROWING_SLOTS
             },
-            years=(start, end if isinstance(end, int) else None)
-            if window.get("kind") == "range" and isinstance(start, int)
-            else None,
         )
 
     def meet(self, other: _Flows) -> bool:
         """Whether one flow can lie in both parts: no axis keeps them apart.
 
         Two parts are apart on donors or recipients when both bind countries
-        alone with none in common (`countries_apart`), on a
+        alone with none in common (`countries_apart`), and on a
         summable slot both bind to known codes sharing none, as grants and
-        loans are, and on years when both request ranges that share none.
+        loans are.
         Anything a part leaves open or does not state, and a slot whose codes
         are unknown, keeps them together.
         """
@@ -526,10 +536,7 @@ class _Flows:
             theirs = other.slots.get(slot)
             if codes is not None and theirs is not None and codes.isdisjoint(theirs):
                 return False
-        if self.years is None or other.years is None:
-            return True
-        (start, end), (other_start, other_end) = self.years, other.years
-        return (end is None or other_start <= end) and (other_end is None or start <= other_end)
+        return True
 
 
 def _definition_rank(definition: Mapping[str, Any] | None) -> int:
@@ -568,17 +575,18 @@ class _Origin:
     `axes` holds the part's options on each axis. `rank` is how narrow its part is
     (`_definition_rank`), `flows` where the part's flows lie (`_Flows`) and
     `own_flows` the money its reporters' own flows count, read on first use, since
-    only the provider axis reads it. `part` is the dataset's own id, the `pin` where
-    its part names none, and `actives` the option each of its axes holds. Those two
-    together are what the origin compiles to, and `series` the series that is
-    (`Series`).
+    only the provider axis reads it. `series` is the series its dataset holds
+    (`SourceReadings.series`) and `actives` the option each of its axes holds. `picked`
+    says the user picked the dataset answering an ask, which settles what it measures.
     """
 
     pin: str
+    series: str
     block: Mapping[str, Any] | None
     held: HeldScope
     answer: Mapping[str, Any] | None = None
     definition: Mapping[str, Any] | None = None
+    picked: bool = False
 
     @functools.cached_property
     def axes(self) -> dict[str, AxisAlternatives]:
@@ -599,19 +607,11 @@ class _Origin:
             return ANY_REPORTERS
         return frozenset().union(*(_donor_money(donor) for donor in donors))
 
-    @property
-    def part(self) -> str:
-        return dataset_id(self.answer or {}) or self.pin
-
     @functools.cached_property
     def actives(self) -> tuple[tuple[str, str], ...]:
         return tuple(
             (axis.axis, axis.active.id) for axis in self.axes.values() if axis.active is not None
         )
-
-    @functools.cached_property
-    def series(self) -> Series:
-        return Series.of_dataset(self.part)
 
     def settled(self, axis: str) -> str | None:
         """What settled `axis` (`HeldScope.settled_by`): `SWITCHED` for a switch or a
@@ -622,7 +622,10 @@ class _Origin:
         """Whether the user stated the option `axis` holds (`InputBasis.stated`): what
         settled it is the question's words, a switch or an earlier choice, on an axis
         the block does not mark as the planner's, or the provider option the words
-        Search searched picked (settled as `asked`)."""
+        Search searched picked (settled as `asked`). A dataset the user picked states the
+        measure basis it is counted on."""
+        if axis == BASIS_AXIS and self.picked:
+            return True
         how = self.settled(axis)
         if how in (None, "assumed", "held"):
             return False
@@ -635,53 +638,35 @@ class _Origin:
         for does."""
         return self.settled(axis) == SWITCHED and axis not in planner_axes(self.block)
 
-
-@dataclass(frozen=True)
-class Series:
-    """The series a pin compiles to: `core`, every field of its compiled identity
-    (`CompiledScope.identity`) but the facets and the years (`dataset_of`), as
-    canonical JSON, and `facets`, the value of each facet its read takes, by axis.
-    A pin's years are those of the search that found it, which alignment runs
-    before re-windowing (`_window_pins`), so the years read are compared apart
-    (`Reads.period`).
-
-    A facet's value is the one Search resolved for the read (`resolved.facets`),
-    bound or the fallback the data picks, else the one the identity binds. So
-    multilateral ODA searched with its source named, which binds DAC1's
-    provenance, and total ODA compiled onto the multilateral row, which leaves it
-    to the fallback that picks DAC1, are one series under two spec_ids, while CRS
-    health aid and the same aid with imputed multilateral flows, which binds a
-    composite provenance, are two. The order of slots, of a set's codes and of a
-    role's entities does not change the series.
-    """
-
-    core: bytes
-    facets: frozenset[tuple[str, object]]
-
-    @classmethod
-    def of_dataset(cls, dataset: str) -> Series:
-        """The series of the `/v2` dataset `dataset`: its id, the hash of its whole
-        definition, facets and years included."""
-        return cls(core=rfc8785.dumps({"dataset": dataset}), facets=frozenset())
+    def chosen_earlier(self, axis: str) -> bool:
+        """Whether the option `axis` holds is a choice the user made earlier in the
+        conversation. An option settled as `asked` is not known to be: the assistant
+        writes the words Search was sent."""
+        return self.settled(axis) == "carried" and axis not in planner_axes(self.block)
 
 
 class _Input(NamedTuple):
     """One dataset requirement's pin as alignment reads it on every axis (`read_inputs`):
-    the spec_id it states, that pin as read (`held`), `None` where it carries no
-    choice on an aligned axis (`ALIGNED_AXES`), and what the requirement reads of
-    it (`reads`)."""
+    the spec_id it states, the series that holds (`SourceReadings.series`), that pin as
+    read (`held`), `None` where it carries no choice on an aligned axis
+    (`ALIGNED_AXES`), and what the requirement reads of it (`reads`)."""
 
     pin: str
+    series: str
     held: _Origin | None
     reads: Reads
 
 
 def read_inputs(
-    requirements: Sequence[EvidenceRequirement], *, sources: SourceReadings
+    requirements: Sequence[EvidenceRequirement],
+    *,
+    sources: SourceReadings,
+    picked: Collection[str] = (),
 ) -> dict[str, _Input]:
     """Each pinned dataset requirement among `requirements`, its pin as
     `input_bases` reads it on every axis, by requirement id. Each pin is parsed
-    once, its block and source read off `sources`."""
+    once, its block and source read off `sources`. `picked` are the datasets the user
+    picked answering an ask (`ReferralAnswers.picked_ever`)."""
     held: dict[str, _Origin | None] = {}
     inputs: dict[str, _Input] = {}
     for requirement in requirements:
@@ -689,9 +674,13 @@ def read_inputs(
             continue
         pin = requirement.source_spec_id
         if pin not in held:
-            held[pin] = origin_of(pin, sources)
+            origin = origin_of(pin, sources)
+            held[pin] = origin and replace(origin, picked=pin in picked)
         inputs[requirement.id] = _Input(
-            pin=pin, held=held[pin], reads=Reads.of(requirement, sources.get(pin))
+            pin=pin,
+            series=sources.series(pin),
+            held=held[pin],
+            reads=Reads.of(requirement, sources.get(pin)),
         )
     return inputs
 
@@ -705,6 +694,7 @@ def held_origin(pin: str, sources: SourceReadings) -> _Origin | None:
     if answer is not None:
         return _Origin(
             pin=pin,
+            series=sources.series(pin),
             block=block,
             held=part_held(answer, block),
             answer=answer,
@@ -1158,7 +1148,38 @@ def half_declared(
         )
 
 
-_Settled = Literal["switched", "stated", "declared", "aligned", "default"]
+def searched_declarations(
+    requirements: Sequence[EvidenceRequirement],
+    bases: Mapping[str, InputBasis],
+    *,
+    searched: Collection[str],
+) -> dict[str, str]:
+    """The provider option each input of `searched` declares, by requirement id: the one
+    option the other inputs of its share, quotient or comparison declare
+    (`_contrasted_inputs`), where its dataset can be counted that way.
+
+    The words' option is declared on a read once its dataset is known to offer it
+    (`harness.agents.planner.draft.lower_reads`), and the dataset of these inputs is known
+    only from the search admission made for them."""
+    declared = {
+        requirement.id: requirement.provider_option
+        for requirement in requirements
+        if isinstance(requirement, DatasetRequirement)
+    }
+    found: dict[str, str] = {}
+    for members in _contrasted_inputs(requirements, bases.keys()).values():
+        options = {option for rid in members if (option := declared[rid]) is not None}
+        if len(options) != 1:
+            continue
+        (option_id,) = options
+        for rid in members & set(searched):
+            option = bases[rid].choice.option(option_id)
+            if declared[rid] is None and option is not None and option.status != "unavailable":
+                found.setdefault(rid, option_id)
+    return found
+
+
+_Settled = Literal["switched", "chosen", "declared", "aligned", "search"]
 _Words = Literal["named", "not_named", "not_read"]
 
 
@@ -1171,10 +1192,10 @@ class ProviderRecord:
 
     `basis` is the requirement's provider choice before alignment, `declared` the
     option it declares (`DatasetRequirement.scope_options`), `counted` the option it
-    is counted on once alignment has moved it. `settled` says who settled that: the
-    user's switch on the plan card, the user's own entry (`InputBasis.stated`), the
-    planner's declaration, alignment beside the calculation's other inputs, or
-    Search's default. `words` says how the user's words (`Plan.scope_words`) stand to
+    is counted on once alignment has moved it. `settled` says who settled `counted`: the
+    user's switch on the plan card or earlier choice (`_Origin.chosen_earlier`), while
+    the figure is counted on it, the planner's declaration, alignment beside the
+    calculation's other inputs, or Search, by default or from the words it was sent. `words` says how the user's words (`Plan.scope_words`) stand to
     `counted`: they name it, name other options and not it, or were never read.
     `offered` are the options the words name that no figure of the plan is counted
     on and the card can switch to (`_reachable`), and `unpublished` those the pin
@@ -1272,16 +1293,17 @@ def provider_records(
         basis = bases[requirement.id]
         counted_on = own[requirement.id]
         declared = requirement.provider_option
-        if _switched_by_user(basis):
+        unmoved = counted_on == basis.active
+        if unmoved and _switched_by_user(basis):
             settled: _Settled = "switched"
-        elif basis.stated:
-            settled = "stated"
+        elif unmoved and basis.held.chosen_earlier(PROVIDER_AXIS):
+            settled = "chosen"
         elif declared is not None:
             settled = "declared"
-        elif counted_on != basis.active:
+        elif not unmoved:
             settled = "aligned"
         else:
-            settled = "default"
+            settled = "search"
         wanted = (
             []
             if requirement.id in summed
@@ -1524,6 +1546,15 @@ def pinned(requirement: EvidenceRequirement, pins: Mapping[str, str]) -> Evidenc
     """`requirement` pinned to the dataset `pins` names for it, or as it stands."""
     if isinstance(requirement, DatasetRequirement) and requirement.id in pins:
         return requirement.model_copy(update={"source_spec_id": pins[requirement.id]})
+    return requirement
+
+
+def declaring_option(
+    requirement: EvidenceRequirement, options: Mapping[str, str]
+) -> EvidenceRequirement:
+    """`requirement` declaring the provider option `options` gives it, or as it stands."""
+    if isinstance(requirement, DatasetRequirement) and requirement.id in options:
+        return requirement.model_copy(update={"scope_options": (options[requirement.id],)})
     return requirement
 
 

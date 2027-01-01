@@ -3224,11 +3224,7 @@ def _scope_decisions(
             continue
         lined.add(pin)
         scopes[pin] = tuple(
-            _worded(d, line)
-            if d.scope is not None
-            and d.scope.axis == PROVIDER_AXIS
-            and d.resolved_by is ResolvedBy.PLANNER_DEFAULT
-            else d
+            _worded(d, line) if d.scope is not None and d.scope.axis == PROVIDER_AXIS else d
             for d in scopes.get(pin, ())
         )
 
@@ -3381,7 +3377,7 @@ def _provider_line(record: ProviderRecord) -> _RowWords | None:
     calculation the one alignment gives, and a lone figure that the plan's wording
     asked for the option, since no other input is aligned with it.
     """
-    if record.settled in ("switched", "stated"):
+    if record.settled in ("switched", "chosen"):
         return None
     basis = record.basis
     counted = _option_label(basis, record.counted)
@@ -3421,7 +3417,7 @@ def _unpublished_caveat(record: ProviderRecord) -> Decision | None:
     option `record`'s dataset does not publish (`ProviderRecord.unpublished`), so the
     reply says the figure is counted otherwise; `None` where they name none, or the
     user settled the row."""
-    if not record.unpublished or record.settled in ("switched", "stated"):
+    if not record.unpublished or record.settled in ("switched", "chosen"):
         return None
     basis = record.basis
     named = _option_label(basis, record.unpublished[0])
