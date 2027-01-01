@@ -443,7 +443,9 @@ _ANALYSIS_MESSAGES: dict[str, str | Row] = {
         "The frame mixes period grains, such as years and months, so no "
         "operation can read its periods."
     ),
-    "comparison_periods_disjoint": "The two frames passed to {name} share no period.",
+    "comparison_periods_disjoint": (
+        "The two frames passed to {name} cover different periods. Read the same years on both sides."
+    ),
     "growth_gap_year": Row(
         template=(
             "No entity has a value at both ends of the window. Set "
@@ -471,7 +473,7 @@ _ANALYSIS_MESSAGES: dict[str, str | Row] = {
         "The two frames passed to {name} read one StatVar under different facet values."
     ),
     "share_of_grain_mismatch": (
-        "The part and the whole share no period, so {name} has nothing to divide."
+        "The part and the whole of {name} cover different periods. Read the same years on both sides."
     ),
     "filter_predicate_type_mismatch": (
         "A predicate of {name} does not fit the column it applies to."
