@@ -9,7 +9,7 @@ from typing import Any, Literal
 
 from common.reading.figures import SeriesPoint, UnitReading, series_summary
 from common.reading.lists import joined
-from common.reading.share_amounts import ShareAmounts
+from common.reading.share_amounts import ShareAmounts, stated_unit
 
 type Points = tuple[SeriesPoint, SeriesPoint, SeriesPoint, SeriesPoint]
 
@@ -104,12 +104,14 @@ def series_lines(
     amounts: ShareAmounts | None = None,
 ) -> list[str]:
     """One line for each series `listed_series` lists, headed by its label, and by its unit where
-    they have several. `unit` is how the rows' one unit prints. The facts state a unit by its label
-    alone, which prints no symbol or scale. `relative` is that of `series_summary`. A lone series
-    has no label unless `names_one`. `amounts` adds, for a share, the two amounts behind its first
-    and its latest value."""
+    they have several. `unit` is how the rows' one unit prints, read from the facts when not given.
+    Of several, each is stated by its label alone, which prints no symbol or scale. `relative` is
+    that of `series_summary`. A lone series has no label unless `names_one`. `amounts` adds, for a
+    share, the two amounts behind its first and its latest value."""
     listed = listed_series(facts, cap=cap)
     several = len({entry.get("unit") for entry, _ in listed}) > 1
+    if unit is None and not several:
+        unit = stated_unit(facts.get("unit"))
     lines = []
     for entry, (first, latest, lowest, highest) in listed:
         stated = entry.get("unit")

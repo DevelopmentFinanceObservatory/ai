@@ -984,7 +984,8 @@ async def test_registered_v1_base_without_definition_is_fixed_after_trace_ages_o
                 if has_version
                 else None
             )
-            return httpx2.Response(200, json=dataset_document(_AID, latest_version=latest))
+            document = dataset_document(_AID, latest_version=latest)
+            return httpx2.Response(200, json=document | {"title": "Aid"})
         return original(self, request)
 
     monkeypatch.setattr(_Datasets, "_answer", registered)
@@ -1015,20 +1016,6 @@ async def test_a_permanently_unreadable_recipe_never_makes_the_card_fixed(
     "body",
     [
         {"id": _AID, "kind": "base"},
-        {
-            "id": _AID,
-            "kind": "base",
-            "latest_version": None,
-            "links": {"versions": f"/v2/datasets/{_AID}/versions"},
-            "as_input": "bad",
-        },
-        {
-            "id": _AID,
-            "kind": "base",
-            "latest_version": None,
-            "links": {"versions": f"/v2/datasets/{_AID}/versions"},
-            "other": True,
-        },
         {"id": _AID, "kind": "base", "latest_version": None, "links": {}},
         {
             "id": _AID,

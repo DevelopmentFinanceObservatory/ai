@@ -43,6 +43,15 @@ ONE_YEAR_MEMBERS = "one_year_members"
 LEAVE_OUT_NOTES = "leave_out_notes"
 
 
+_GRAVITY = ("degraded", "warn", "info")
+
+
+def gravity(severity: str | None) -> int:
+    """The rank of a warning of `severity` where not all fit: the lowest shows first. An unknown
+    severity ranks as `warn`."""
+    return _GRAVITY.index(severity if severity in _GRAVITY else "warn")
+
+
 class Audience(StrEnum):
     """Who reads a warning: the model, or only the harness and its logs."""
 

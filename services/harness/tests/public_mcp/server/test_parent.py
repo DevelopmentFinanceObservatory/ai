@@ -32,6 +32,7 @@ from common.mcp.meta_keys import MOVES_META_KEY
 from common.moves.rules import FrameMoves, Move
 from common.service import auth as mcp_auth
 from common.service.call_limit import EXTERNAL_CALL_LIMIT_S
+from common.service.caller import supplied_caller
 from common.service.settings import readers
 from data_mcp.frames.parse import frame_from_parquet_bytes
 from data_mcp.get_data import version_path
@@ -47,6 +48,7 @@ from harness.public_mcp.catalogue import PASSTHROUGH_TOOLS, RENAMED_TOOLS, compa
 from harness.public_mcp.combined import PUBLIC_TOOLS, build_combined_mcp
 from harness.public_mcp.server.admission import (
     AdmissionCost,
+    CallerShares,
     ExternalCallBudget,
     PublicLimits,
     ToolCost,
@@ -628,6 +630,50 @@ async def test_a_call_draws_the_tokens_its_cost_names_or_none(
     assert [answer.is_error for answer in answers] == [False, True, False, False]
     assert envelope_of(answers[1])["code"] == "rate_limited"
     assert started == ["unit", "unit", "unit"]
+
+
+async def test_one_caller_leaves_half_the_tokens_to_the_others(
+    running_lifespan: Callable[..., Any],
+    mounted_mcp_transport: Callable[..., StreamableHttpTransport],
+) -> None:
+    """Of a bucket of eight, a caller draws four, then is refused while another still runs.
+    What the shared bucket refuses is not counted against the caller."""
+    limits = PublicLimits.from_settings(
+        Settings(mcp_api_token=TOKEN, combined_mcp_requests_per_s=0.001, combined_mcp_burst=8)
+    )
+    app, _, _ = _costed_parent(limits, AdmissionCost(tokens=3))
+
+    async with running_lifespan(app):
+
+        async def call(caller: str) -> Any:
+            with supplied_caller(caller):
+                async with Client(mounted_mcp_transport(app, "/", token=TOKEN)) as client:
+                    return await client.call_tool("heavy", {}, raise_on_error=False)
+
+        answers = [await call(caller) for caller in ("ip:a", "ip:a", "ip:b", "ip:c")]
+        limits.bucket.tokens = 8
+        answers.append(await call("ip:c"))
+
+    assert [answer.is_error for answer in answers] == [False, True, False, True, False]
+    own, shared = envelope_of(answers[1]), envelope_of(answers[3])
+    assert own["code"] == shared["code"] == "rate_limited"
+    assert own["retry_after_s"] > shared["retry_after_s"]
+
+
+def test_a_callers_share_refills_and_is_forgotten_once_full(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    now = 1000.1
+    monkeypatch.setattr("harness.public_mcp.server.admission.time.monotonic", lambda: now)
+    shares = CallerShares(capacity=4, refill_rate=2)
+
+    assert shares.draw("a", 4) == 0
+    assert shares.draw("a", 3) == 1.5
+    now += 1.6
+    assert shares.draw("a", 3) == 0
+    now += 2
+    assert shares.draw("b", 1) == 0
+    assert set(shares._held) == {"b"}
 
 
 @pytest.mark.parametrize(

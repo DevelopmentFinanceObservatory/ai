@@ -159,9 +159,9 @@ class Settings(BaseServiceSettings):
     (`harness.public_mcp.server.admission.AdmissionCost`). Initialize,
     `tools/list`, resource reads and pings do not draw on it. It is one bucket
     for every caller, a service-wide ceiling on spend.
-    A holder of `MCP_API_TOKEN` can name any caller, so a bucket per caller
-    would let one client pass the limit by changing a header. Every caller
-    therefore shares, and can exhaust, one limit. A tool call over it refuses
+    A holder of `MCP_API_TOKEN` can name any caller, so no limit per caller
+    replaces it. The website names each client's own, and one named caller
+    draws at most half of the bucket. A tool call over either refuses
     `rate_limited`. `search` spends a Gemini call in apis on every request,
     which is what the bucket protects. The
     defaults, 20 a second with a burst of 60, are the values production runs,
