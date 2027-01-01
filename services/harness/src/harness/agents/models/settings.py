@@ -8,16 +8,11 @@ from pydantic import ValidationInfo, field_validator
 
 from harness.settings import ThinkingLevelName, normalise_thinking_level
 
-# The planner's model, pinned to a concrete version so an eval score is
-# attributable to one model: under a floating alias, a score that moves between
-# two runs could mean a changed instruction or a repointed alias. It names the
-# same model as the harness's `MODEL_NAME` default
-# (`harness.settings.Settings.model_name`), since Studio refuses any other
-# (`harness.agents.models.surface.check_studio_models`).
+# Pinned to a concrete version so an eval score is attributable to one model: under a floating
+# alias, a score that moves could mean a changed instruction or a repointed alias. It must name the
+# same model as `harness.settings.Settings.model_name`, since Studio refuses any other.
 _PINNED_AGENT_MODEL = "gemini-helium"
 
-# The planner's reasoning effort when `PLANNER_THINKING_LEVEL` is unset. See
-# `agent_thinking_config` for the measurement behind `LOW`.
 DEFAULT_PLANNER_THINKING_LEVEL: ThinkingLevelName = "LOW"
 
 
@@ -45,17 +40,9 @@ class AgentSettings(BaseServiceSettings):
         return normalise_thinking_level(cls, value, info)
 
 
-# `gemini-3.8-flash` takes a `thinking_level` of `LOW`, `MEDIUM` or `HIGH`
-# (`MINIMAL` is a flash-lite-only value it rejects); unset, it reasons at a much
-# larger default. The planner runs every generation at `PLANNER_THINKING_LEVEL`,
-# read once at start-up and `LOW` by default. Measured on `gemini-3.8-flash`
-# against the real planner brief, `LOW` reproduces the unset default's validity
-# outcome on both a well-formed and a malformed draft, at roughly 1/14 to 1/46
-# the wall time and near-zero reasoning tokens. `include_thoughts=True` puts the
-# model's thought summary on the response, so a trace shows what a generation
-# reasoned rather than only a token count.
-# `harness.agents.models.gemini_agent.without_unsigned_thoughts` keeps that
-# summary out of the model's later requests and the turn's transcript.
+# Unset, `gemini-3.8-flash` reasons at a much larger default. `LOW` gives the same validity on the
+# planner's brief at a fraction of the wall time. `MINIMAL` is a flash-lite-only value it rejects.
+# `include_thoughts=True` shows in a trace what a generation reasoned; `without_unsigned_thoughts`
+# keeps that out of later requests and the transcript.
 def agent_thinking_config(level: ThinkingLevelName) -> types.ThinkingConfig:
-    """The planner's thinking config at `level`, with thought summaries on."""
     return types.ThinkingConfig(thinking_level=types.ThinkingLevel(level), include_thoughts=True)

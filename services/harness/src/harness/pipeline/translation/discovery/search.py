@@ -1,5 +1,3 @@
-"""Searching for a requirement's source and reading the roles and parties it names."""
-
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
@@ -9,7 +7,6 @@ from harness.plan.terms.parties import across_party, party_role
 
 
 def _unit_phrase(unit: Unit | SearchUnit) -> str:
-    """The unit as `search` takes it: currency and price basis, with the base year when constant."""
     if unit.base_year is not None:
         return f"constant {unit.base_year} {unit.currency}"
     return f"{unit.prices} {unit.currency}"
@@ -21,28 +18,13 @@ def search_part(
     *,
     kept: Sequence[Mapping[str, object]] = (),
 ) -> dict[str, object]:
-    """One `search` part, built from `requirement`'s own fields plus `variable`.
+    """One `search` part, built from `requirement`'s fields plus `variable`, with the `kept` parties
+    after the requirement's.
 
-    Sends the named entities, and the side of a flow `across` covers as an
-    open role (`requirement_open_roles`). A `source`, the publisher or dataset
-    the question names in the user's own words, goes as one included
-    `sources` entry, with its chosen reference and exclusion flag when stated.
-    A publisher's series code goes as the part's `source_code`.
-
-    An entity's role goes as the `PARTY_ROLES` word it stands for
-    (`party_role`), each a word of `search`'s role lexicon. A role standing
-    for none, which only a plan read back from session state can hold, goes
-    unstated.
-
-    An entity with `members` set asks for each member of the set it names
-    (`"members": true`). A set named without it goes as one entity, which
-    search binds to the set's own published figure where the source has one.
-
-    An entity with a `dcid` sends it beside its words, so search binds that
-    graph node and keeps two entities written alike apart.
-
-    `kept` are entities sent after the requirement's own, the parties a
-    pin set aside holds its other sides to (`kept_scope`).
+    A role that stands for no `PARTY_ROLES` word, which only a stored plan can have, goes unstated.
+    A set named without `members` goes as one entity, which search binds to the set's published
+    figure where there is one. A `dcid` goes beside an entity's words, so two entities written alike
+    stay apart.
     """
     entities: list[Mapping[str, object]] = []
     for entity in requirement.entities:
@@ -83,16 +65,12 @@ def search_part(
 
 
 def requirement_open_roles(requirement: DatasetRequirement) -> list[str]:
-    """The roles `search` is asked to hold open for `requirement`, one per `across` word naming a side of a flow.
+    """The roles `search` is asked to leave open for `requirement`, one per `across` word naming a
+    side of a flow. Search then elects a source that breaks the measure down by them over one
+    that only totals them.
 
-    Each role goes as the `PARTY_ROLES` word its `across` word stands for, in
-    `across` order, so "lenders" asks for every creditor. Search then elects a
-    source that breaks the measure down by those roles over one that only
-    totals them, and counts each role's members. A word naming the place, a
-    population narrower than a party ("bilateral donor"), or two words of one
-    side names no role `search` holds open, and nothing is sent for it. No
-    entity binds a side sent, because `DatasetRequirement` refuses an entity
-    in a party its `across` covers.
+    Nothing is sent for the place, a population narrower than a party ("bilateral donor"), or two
+    words of one side.
     """
     return [
         role
@@ -102,7 +80,6 @@ def requirement_open_roles(requirement: DatasetRequirement) -> list[str]:
 
 
 def requirement_parties(requirement: DatasetRequirement) -> tuple[tuple[str, ...], tuple[str, ...]]:
-    """The flow parties a `search` for `requirement` names, its entities' roles,
-    and those it holds open (`requirement_open_roles`)."""
+    """The flow parties a `search` for `requirement` names, and those it leaves open."""
     asked = tuple(entity.role for entity in requirement.entities if entity.role)
     return asked, tuple(requirement_open_roles(requirement))

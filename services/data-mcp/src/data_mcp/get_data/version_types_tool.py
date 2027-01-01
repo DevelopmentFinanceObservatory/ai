@@ -1,14 +1,8 @@
 """The `read_version_types` tool: one stored version of a dataset, with its places' types.
 
-The harness calls it to read the types of the members of a frame a chart cuts, whose
-rows carry none (`harness.cards.charts.rows.member_kinds`). It reads the version the
-chart draws, by its pair, through the version read (`GET /v2/datasets/{id}/versions/{cv}`,
-route 10) and the version's Parquet and CSV files (route 11), and registers the frame
-with the enrichment columns (`version_path.with_place_types`). A version is immutable,
-so the types are those of the rows the chart draws, whatever version is latest now.
-
-It is the harness's: the combined server outside clients reach lists only its public
-tools (`harness.public_mcp.combined.PUBLIC_TOOLS`), which leave it out.
+The harness uses it for the types of the members of a frame a chart cuts. A version is immutable, so
+the types are those of the rows the chart draws, whatever version is latest. It must stay out of the
+public tools.
 """
 
 from __future__ import annotations
@@ -26,7 +20,6 @@ from data_mcp.upstream.deadline import current_call_budget
 
 TOOL = "read_version_types"
 
-# A stored version's id, as route 10 names it.
 CONTENT_VERSION_PATTERN = r"^cv_[0-9a-f]{32}$"
 
 

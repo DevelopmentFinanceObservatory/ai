@@ -1,9 +1,5 @@
-"""`compile_derive`: the steps each verb becomes, the definitions it shares with dfo-apis'
-mapper of version 1 recipes, and each refusal.
-
-`fixtures/ops_recipe_definitions.json` holds recipe bodies as dfo-apis stores them, each
-beside the definition `ops_decompile.decompile` maps it to. Every root there has the lines of
-`_SECTORS`.
+"""`fixtures/ops_recipe_definitions.json` has recipe bodies as dfo-apis stores them, each beside the
+definition `ops_decompile.decompile` maps it to.
 """
 
 from __future__ import annotations
@@ -54,8 +50,7 @@ from testkit.v2_contract import as_input, contract
 
 _FIXTURES = Path(__file__).parent.parent / "fixtures"
 _CALLS: list[dict[str, Any]] = json.loads((_FIXTURES / "verb_call_arguments.json").read_text())
-# A version 1 recipe could sum a root at a breakdown level itself. `get_data` stores that sum
-# as a dataset of its own, so no unit of verbs compiles to such a recipe's definition.
+# `get_data` stores such a sum as a dataset of its own, so no verb calls compile to this recipe.
 _RECIPES: list[dict[str, Any]] = [
     case
     for case in json.loads((_FIXTURES / "ops_recipe_definitions.json").read_text())
@@ -74,7 +69,6 @@ def _lines(*keys: str, **fields: Any) -> Lines:
 
 
 def _after(steps: Sequence[Mapping[str, Any]], inputs: Mapping[str, Lines]) -> Lines:
-    """The lines of the last of `steps` over `inputs`."""
     lines = dict(inputs)
     for step in steps:
         lines[step["as"]] = step_lines(step, lines)
@@ -86,12 +80,9 @@ def _dataset(digit: str) -> dict[str, str]:
 
 
 def _result(index: int) -> dict[str, str]:
-    """The frame reference the call at `index` of a unit gives its result."""
     return {"spec_id": f"ops_{index:032x}", "content_version": "ocv_" + "0" * 32}
 
 
-# Aid by donor and recipient, a debt of one recipient, population of three places, and aid by
-# sector to one recipient.
 _AID, _DEBT, _PEOPLE, _SECTOR = (_dataset(digit) for digit in "adef")
 _FRAMES = {
     "a": _lines("provider", "recipient"),
@@ -135,7 +126,6 @@ def _frame(digit: str, lines: Lines | None = None, **fields: Any) -> SourceFrame
 def _compiled(
     *calls: Call, frames: Mapping[tuple[str, str], SourceFrame] | None = None
 ) -> Derive | DeriveRefusal:
-    """The unit `calls`, compiled for its last call's result."""
     steps = [
         VerbStep(
             ref=FrameRef(**_result(index)),
@@ -166,7 +156,6 @@ def _aggregate(name: str, source: str, *by: Any, operation: str = "sum") -> dict
 
 
 def _added(name: str, source: str, *by: Any, operation: str = "sum") -> dict[str, Any]:
-    """An `aggregate` that no call asks for, which no coverage floor refuses."""
     return {**_aggregate(name, source, *by, operation=operation), "allow_sparse": True}
 
 
@@ -282,7 +271,6 @@ _BY_RECIPIENT: Call = (
             [_rank("step0", "in0", 2022)],
             id="rank-of-a-year",
         ),
-        # The other side has the donors, and is still one total.
         pytest.param(
             [("share_of", {"frame_ref": _AID, "numerator_by": ["origin"]})],
             [_share("step0", "in0", "in0", by="provider", match="pooled")],
@@ -314,7 +302,6 @@ _BY_RECIPIENT: Call = (
             ],
             id="keyed-share",
         ),
-        # The other side has the recipient for one member, which is no key.
         pytest.param(
             [
                 (
@@ -368,13 +355,11 @@ _BY_RECIPIENT: Call = (
             [_share("step0", "in0", "in0", by=["provider", "recipient"], match="keyed")],
             id="share-by-two-keys",
         ),
-        # A total of every donor and recipient, whichever two columns key the parts.
         pytest.param(
             [("share_of", {"frame_ref": _AID, "numerator_by": ["origin", "destination"]})],
             [_share("step0", "in0", "in0", by=["provider", "recipient"], match="pooled")],
             id="pooled-share-by-two-keys",
         ),
-        # `on` runs from the left side to the right, and `by` from the input to `of`.
         pytest.param(
             [
                 _BY_RECIPIENT,
@@ -400,7 +385,6 @@ _BY_RECIPIENT: Call = (
             ],
             id="compare-by-a-renamed-key",
         ),
-        # One recipient is no key of its side, so the pairing is stated.
         pytest.param(
             [
                 _BY_RECIPIENT,
@@ -415,7 +399,6 @@ _BY_RECIPIENT: Call = (
             ],
             id="sum-by-one-member",
         ),
-        # A difference is the right side less the left.
         pytest.param(
             [
                 (
@@ -570,7 +553,6 @@ def test_each_unit_becomes_these_steps(calls: list[Call], steps: list[dict[str, 
     assert isinstance(derive, Derive), derive
     assert derive.steps == steps
     assert derive.body == {"derive": {"inputs": derive.inputs, "steps": steps}}
-    # dfo-apis refuses a step no later one reads.
     read = {step[side] for step in steps for side in ("input", "of") if side in step}
     assert {step["as"] for step in steps[:-1]} <= read
 
@@ -593,7 +575,6 @@ _LINES_2022 = _where_step("step0", "in0", column="period", comparison="=", value
 @pytest.mark.parametrize(
     ("call", "steps"),
     [
-        # A sum over a span is the default, which the definition leaves out.
         (_ranked(limit=3, aggregation="sum", **_WINDOW), [_rank("step0", "in0", _SPAN)]),
         (
             _ranked(limit=3, aggregation="max", **_LAST_THREE),
@@ -701,7 +682,6 @@ def test_a_rank_of_one_year_of_rates_reads_each_line_s_own_value() -> None:
         frames=_frames(**year),
     )
 
-    # The mean of the one value a line has. The engine refuses the default, a sum.
     assert isinstance(derive, Derive), derive
     assert derive.steps[1] == _rank("step1", "step0", "all", "all", operation="mean")
 
@@ -719,7 +699,6 @@ _PER_PERSON = ComposedUnit(
 def test_values_with_no_sum_are_reduced_to_the_pairs_by_a_mean(
     values: Values | None, unit: ComposedUnit | None
 ) -> None:
-    """No build adds them up, and each group has one."""
     frame = _frame("a", replace(_FRAMES["a"], values=values), rows=RowFacts(unit=unit))
     sides = {
         "left_entity": {"origin": "country/DEU"},
@@ -750,7 +729,6 @@ def test_a_side_with_more_keys_than_the_pairs_is_reduced_to_them() -> None:
     )
 
     assert isinstance(derive, Derive), derive
-    # A step that adds no rows has no coverage floor to waive.
     assert derive.steps == [
         _filter("step0", "in0", "recipient", "country/KEN"),
         _aggregate("step1", "step0", "crsPurpose"),
@@ -777,8 +755,6 @@ def _level(name: str, source: str, column: str, **members: Any) -> dict[str, Any
             ],
             id="rank",
         ),
-        # The level is of a party the call names, whatever class or type stands before it, and then
-        # of the party of a type.
         pytest.param(
             (
                 "aggregate",
@@ -847,7 +823,6 @@ def _level(name: str, source: str, column: str, **members: Any) -> dict[str, Any
             ],
             id="rank-of-a-class-within-a-party",
         ),
-        # A keyed total has the level of its own column, and a pooled one that of its places.
         pytest.param(
             (
                 "share_of",
@@ -888,7 +863,6 @@ def test_a_step_two_others_read_is_written_once_under_one_input() -> None:
 
     derive = _compiled(
         _BY_RECIPIENT,
-        # The same sum under another name, as a second verb of the unit would state it.
         _BY_RECIPIENT,
         ("share_of", {**share, "numerator_entity": {"destination": "country/KEN"}}),
     )
@@ -917,8 +891,6 @@ def test_a_verb_the_result_does_not_read_neither_shows_nor_refuses() -> None:
     assert (second.reason, second.step) == (Reason.SEVERAL_PERIODS, steps[1].ref)
 
 
-# --- The mapper of version 1 recipes ---------------------------------------------------
-
 _SECTORS = _lines("recipient", "sector", columns={"provider"})
 _OP_SPEC: TypeAdapter[Any] = TypeAdapter(OpSpec)
 
@@ -926,7 +898,6 @@ _OP_SPEC: TypeAdapter[Any] = TypeAdapter(OpSpec)
 def _recipe_unit(
     recipe: Mapping[str, Any],
 ) -> tuple[list[VerbStep], dict[tuple[str, str], SourceFrame]]:
-    """A stored recipe body as the verbs that computed it, over the frames its roots name."""
     steps: list[VerbStep] = []
     frames: dict[tuple[str, str], SourceFrame] = {}
 
@@ -934,7 +905,6 @@ def _recipe_unit(
         if "root" in node:
             root = recipe["roots"][node["root"]]
             dataset = root["dataset"]
-            # Two readings of one dataset version are two frames.
             ref = {"spec_id": dataset["spec_id"], "content_version": f"cv_{node['root']:032x}"}
             frames[ref["spec_id"], ref["content_version"]] = SourceFrame(
                 dataset_id=dataset["spec_id"],
@@ -965,8 +935,6 @@ def test_a_calculation_and_its_mapped_recipe_have_one_definition(case: dict[str,
     mapped = {key: case["definition"][key] for key in ("inputs", "steps")}
     assert canonicalize(derive.body["derive"]) == canonicalize(mapped)
 
-
-# --- The class and the type of a party ---------------------------------------------------------
 
 _CLASS, _TYPE = "financingProvider_party_class", "financingProvider_type"
 _OFFICIAL = {"kind": "category_match", "column": _CLASS, "values": ["official"]}
@@ -1107,8 +1075,8 @@ def test_a_class_or_type_is_read_by_a_sum_or_a_filter_before_any_other_step(
     assert derive.body["derive"]["steps"] == steps
 
 
-# Two official donors, a private one, and a total of official ones whose members are not known, so
-# a sum that reads no class counts it beside them.
+# The members of the total are not known, so a sum that reads no class counts it beside the two
+# official donors.
 _DONOR, _WORD = "financingProvider", "provider_party_class"
 _GIVEN = Frame.build(
     role_keys=[_DONOR, f"{_DONOR}_party_kind", _WORD],
@@ -1173,7 +1141,6 @@ def _shares(frame: Frame, whole: Frame, *by: str) -> Frame:
 
 
 def _computed(steps: Sequence[Mapping[str, Any]]) -> Frame:
-    """What the engine gives for `steps` over `_GIVEN`."""
     frames = {"in0": _GIVEN}
     for step in steps:
         source, by = frames[step["input"]], step.get("by", ())
@@ -1236,9 +1203,6 @@ def test_a_class_has_the_figures_the_engine_gives_for_the_same_call(
     assert {row[0] for row in found} == {"official", "private"}
 
 
-# --- Refusals ----------------------------------------------------------------------------
-
-
 _RATE: Call = (
     "quotient_of",
     {"frame_ref": _AID, "denominator_frame_ref": _DEBT, "numerator_by": ["origin"]},
@@ -1263,7 +1227,6 @@ _MANY = {f"key{index}": f"key{index}" for index in range(9)}
 @pytest.mark.parametrize(
     ("calls", "reason"),
     [
-        # Forms `/v2` has no step for.
         (
             [
                 _ranked(
@@ -1288,25 +1251,20 @@ _MANY = {f"key{index}": f"key{index}" for index in range(9)}
             ],
             Reason.STAT_VAR,
         ),
-        # A level of a place, over a frame of donors and recipients.
         (
             [("aggregate", {"frame_ref": _AID, "aggregation": "sum", "place_level": "Country"})],
             Reason.COLUMN_UNKNOWN,
         ),
         ([_ranked(rank_by=["financingProvider_party_whole"], **_YEAR)], Reason.PARTY_ATTRIBUTE),
-        # A class has a line for each of its donors until a sum adds them.
         ([_ranked(rank_by=[_CLASS], **_YEAR)], Reason.SEVERAL_SERIES),
-        # The class of a party a sum dropped.
         (
             [_BY_RECIPIENT, ("filter", {"frame_ref": _result(0), "predicates": [_OFFICIAL]})],
             Reason.COLUMN_UNKNOWN,
         ),
-        # The class of a party the dataset left out is read once the dataset opens it.
         (
             [("aggregate", {"frame_ref": _SECTOR, "aggregation": "sum", "group_by": [_CLASS]})],
             Reason.ROLE_NOT_OPEN,
         ),
-        # A join by a class matches one line for each of them, and a side here has its donors too.
         (
             [
                 _BY_CLASS,
@@ -1317,9 +1275,7 @@ _MANY = {f"key{index}": f"key{index}" for index in range(9)}
             ],
             Reason.SEVERAL_SERIES,
         ),
-        # A class says no party to keep at a level, and the frame has no place.
         ([_ranked(rank_by=[_CLASS], place_level="Country", **_YEAR)], Reason.COLUMN_UNKNOWN),
-        # A sum leaves out parties, and no class of them.
         (
             [
                 (
@@ -1340,10 +1296,8 @@ _MANY = {f"key{index}": f"key{index}" for index in range(9)}
             ],
             Reason.RANK_PER_SPAN,
         ),
-        # A rank of several years for each line states how to reduce them.
         ([_ranked(limit=3)], Reason.SEVERAL_PERIODS),
         ([_ranked(limit=3, **_WINDOW)], Reason.SEVERAL_PERIODS),
-        # Positions are no amounts, and rates have no sum.
         ([_POSITIONS, _ranked(frame_ref=_result(0), **_YEAR)], Reason.POSITIONS),
         ([_POSITIONS, ("share_of", {"frame_ref": _result(0)})], Reason.POSITIONS),
         (
@@ -1360,13 +1314,11 @@ _MANY = {f"key{index}": f"key{index}" for index in range(9)}
             ],
             Reason.POSITIONS,
         ),
-        # A change in positions is no amount either.
         (
             [_POSITIONS, _MOVED, _ranked(frame_ref=_result(1), limit=3)],
             Reason.POSITIONS,
         ),
         ([_POSITIONS, _MOVED, ("share_of", {"frame_ref": _result(1)})], Reason.POSITIONS),
-        # A join has the columns it matches on and no other.
         (
             [
                 ("join", {"frame_ref": _AID, "right_frame_ref": _DEBT}),
@@ -1409,7 +1361,6 @@ _MANY = {f"key{index}": f"key{index}" for index in range(9)}
             ],
             Reason.RATE_SUM,
         ),
-        # Shares of one year add up, and those of several years do not.
         (
             [
                 _PART,
@@ -1488,7 +1439,6 @@ _MANY = {f"key{index}": f"key{index}" for index in range(9)}
         ([("filter", {"frame_ref": _result(9), "predicates": []})], Reason.FRAME_UNKNOWN),
         ([("filter", {"frame_ref": _AID, "predicates": []})], Reason.NO_STEP),
         ([("join", {"frame_ref": _AID, "right_frame_ref": _AID})], Reason.JOIN_WITH_ITSELF),
-        # A donor column the definition leaves unbound is on the frame and in no step's reach.
         (
             [
                 (
@@ -1502,7 +1452,6 @@ _MANY = {f"key{index}": f"key{index}" for index in range(9)}
             ],
             Reason.ROLE_NOT_OPEN,
         ),
-        # Growth, a rank with no aggregation and a comparison add up no series.
         ([("growth", {"frame_ref": _AID, "entity_by": ["origin"], **_WINDOW})], "several_series"),
         ([_ranked(rank_by=["origin"], **_YEAR)], Reason.SEVERAL_SERIES),
         ([("sum_of", {"frame_ref": _AID, "right_frame_ref": _DEBT})], Reason.SEVERAL_SERIES),
@@ -1558,8 +1507,6 @@ def test_a_frame_too_deep_or_at_two_versions_is_refused(
     assert ("Call get_data on" in refusal.detail) is (reason is None)
 
 
-# --- Frames that nest too deep ---------------------------------------------------------------
-
 _YEARLY = {"group_by": ["origin", "destination", "time_period"], "aggregation": "sum"}
 _ALL_DONORS = {"group_by": ["destination", "time_period"], "aggregation": "sum"}
 _HEALTH, _EDUCATION = _AID, _SECTOR
@@ -1573,8 +1520,6 @@ type _Made = dict[str, tuple[SourceFrame, Derive]]
 
 
 def _apart(*calls: Call, frames: Mapping[tuple[str, str], SourceFrame]) -> _Made:
-    """The frame and the definition of each of `calls` made on its own, as the tools make them: every result is a
-    dataset of its own, `spec_` and the call's index, that the later calls read."""
     held, made = dict(frames), {}
     for index, (op, arguments) in enumerate(calls):
         ref = FrameRef(**_result(index))
@@ -1599,8 +1544,6 @@ def _apart(*calls: Call, frames: Mapping[tuple[str, str], SourceFrame]) -> _Made
 
 
 def _tree(derive: Derive, made: _Made, name: str | None = None) -> Any:
-    """What `derive` computes, every dataset of `made` in it replaced by its
-    own steps, down to the versions of base datasets."""
     name = name or derive.steps[-1]["as"]
     step = next((step for step in derive.steps if step["as"] == name), None)
     if step is None:
@@ -1612,7 +1555,6 @@ def _tree(derive: Derive, made: _Made, name: str | None = None) -> Any:
     return {key: value for key, value in step.items() if key != "as"} | reads
 
 
-# Variables summed, donors summed, and health plus education, each a dataset of its own.
 _BOTH_SECTORS: list[Call] = [
     ("aggregate", {"frame_ref": _HEALTH, **_YEARLY}),
     ("aggregate", {"frame_ref": _EDUCATION, **_YEARLY}),
@@ -1637,14 +1579,11 @@ _NARROWED = {"kind": "ordered_threshold", "column": "value", "op": "gt", "value"
 @pytest.mark.parametrize(
     "calls",
     [
-        # A donor's share of health and education aid: one side at depth 2, the whole at 3.
         [("share_of", {"frame_ref": _result(5), "denominator_frame_ref": _result(4)})],
-        # Both sides at depth 3, which share what they read.
         [
             ("filter", {"frame_ref": _result(5), "predicates": [_NARROWED]}),
             ("share_of", {"frame_ref": _result(6), "denominator_frame_ref": _result(4)}),
         ],
-        # One frame on both sides, and as the input of a longer chain.
         [
             (
                 "share_of",
@@ -1687,8 +1626,6 @@ def test_only_a_frame_too_deep_to_be_an_input_is_written_out() -> None:
 
 
 def _deep(digit: str, *steps: dict[str, Any], **versions: str) -> SourceFrame:
-    """The frame `digit` at `MAX_DEPTH`: `steps` over the dataset `spec_read` at each of
-    `versions`, by input name."""
     rows = RowFacts(unbound=frozenset({"recipient"}))
     inputs = {
         name: SourceFrame(
@@ -1717,7 +1654,6 @@ def test_a_written_out_frame_states_every_version_it_was_built_from() -> None:
 
     assert isinstance(alone, Derive)
     assert isinstance(both, Derive)
-    # Bare ids, which follow later data.
     assert set(alone.inputs.values()) == {"spec_read", _DEBT["spec_id"]}
     assert set(alone.versions["in0"]) == {"cv_1"}
     assert (both.inputs, {*both.versions["in0"]}) == ({"in0": "spec_read"}, {"cv_1", "cv_2"})
@@ -1746,13 +1682,11 @@ def test_a_calculation_too_long_to_write_out_says_how_to_shorten_it() -> None:
     assert isinstance(within, Derive)
     assert isinstance(refusal, DeriveRefusal)
     assert refusal.reason is Reason.TOO_MANY_STEPS
-    # A second call would bring the same steps again.
     assert "two calls" not in refusal.detail
     assert "get_data" in refusal.detail
 
 
 def _sums(count: int) -> tuple[list[Call], dict[tuple[str, str], SourceFrame]]:
-    """A chain of sums over `count` datasets."""
     refs = [
         {"spec_id": f"spec_{index:032x}", "content_version": f"cv_{index:032x}"}
         for index in range(count)
@@ -1779,7 +1713,6 @@ def _above(*floors: int) -> Call:
 
 
 def _doubled(times: int) -> list[Call]:
-    """A series added to itself `times` times over, two nodes more at each step."""
     refs = [_DEBT, *map(_result, range(times))]
     return [("sum_of", {"frame_ref": ref, "right_frame_ref": ref}) for ref in refs[:-1]]
 
@@ -1804,11 +1737,7 @@ def test_a_derive_past_a_bound_is_refused(within: Any, over: Any, reason: Reason
     assert (refusal.reason, refusal.step) == (reason, None)
 
 
-# --- Recorded calls ------------------------------------------------------------------------
-
-
 def _named_columns(op_spec: Any) -> tuple[set[str], set[str]]:
-    """The role columns an op-spec names on its `frame_ref` side and on its other side."""
     stated = op_spec.model_dump(mode="json")
     left: set[str] = set()
     for name in ("group_by", "entity_by", "rank_by", "partition_by", "numerator_by", "join_keys"):
@@ -1828,10 +1757,9 @@ def _named_columns(op_spec: Any) -> tuple[set[str], set[str]]:
 
 
 def _recorded(call: dict[str, Any]) -> str:
-    """What a recorded call compiles to. The recording holds no fact of its frames, so each has
-    the columns the call names as keys, the unit the call pins, whose build says whether it adds up,
-    and one year when the call
-    ranks it by neither a year nor an aggregation."""
+    """The recording has no fact of its frames, so each is given the columns the call names, the
+    unit it pins, and one year when it ranks by neither a year nor an aggregation.
+    """
     if "refused" in call["sent"]:
         return "no op-spec"
     op_spec: Any = op_spec_of(call["op"], call["arguments"])
@@ -1884,12 +1812,9 @@ def test_the_recorded_calls_compile_or_are_refused_by_name() -> None:
     assert outcomes == {
         "compiled": 155,
         "no op-spec": 43,
-        # Joins that name no key, over frames whose columns the recording does not hold.
         Reason.COLUMN_UNKNOWN: 5,
-        # A frame paired with itself by two of its own columns.
         Reason.SEVERAL_SERIES: 2,
         Reason.SEVERAL_VERSIONS: 1,
-        # A filter with no predicate.
         Reason.NO_STEP: 1,
     }
 
@@ -1913,9 +1838,6 @@ def test_several_series_are_named_by_the_columns_of_the_side_that_has_them() -> 
     assert "financingProvider" in refusal.fix["differing_columns"]
     assert "origin" not in refusal.fix["differing_columns"]
     assert refusal.fix["several_in"] == _AID["spec_id"]
-
-
-# --- Lines ---------------------------------------------------------------------------------
 
 
 @pytest.mark.parametrize("unit", [UnitRequest("USD", "constant", 2020), None])
@@ -1959,13 +1881,11 @@ def test_a_derived_dataset_has_the_lines_its_compile_gave() -> None:
             ("origin", "destination"),
             set(),
         ),
-        # A column of the frame that no step can name, and one the frame does not have.
         (
             as_input("recipient", unstated=["provider"]),
             ("destination", "origin", "observationAbout"),
             {"provider", "place"},
         ),
-        # What a later contract may state.
         (
             as_input(columns=[{"name": "place", "state": "other"}]),
             ("observationAbout",),

@@ -1,6 +1,3 @@
-"""A follow-up on data dfo-apis withdrew since an earlier turn used it
-(`harness.turn.conversation.withdrawals`), over the Studio routes."""
-
 from __future__ import annotations
 
 import asyncio
@@ -50,8 +47,6 @@ _READ = {"spec_id": SCRIPTED_SPEC, "content_version": SCRIPTED_CV}
 
 
 class _Apis:
-    """dfo-apis, which withdrew the versions `gone` holds."""
-
     def __init__(self) -> None:
         self.gone: set[str] = set()
         self.asked: list[tuple[str, str]] = []
@@ -70,7 +65,6 @@ def _sent(request: Request) -> str:
 
 
 async def _card_lineage(engine: AsyncEngine, *, retrieval: str) -> None:
-    """The lineage of `_CARD`, a calculation on `retrieval`."""
     async with engine.begin() as conn:
         await conn.execute(
             text(
@@ -88,8 +82,7 @@ async def _card_lineage(engine: AsyncEngine, *, retrieval: str) -> None:
 async def test_a_follow_up_reads_no_figure_of_data_withdrawn_since(
     pg_engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch, arm: str
 ) -> None:
-    """The second turn used no data of its own and may repeat the first's figure, so both
-    answers go. The turn that learnt of the withdrawal is read by the one after it."""
+    """The second turn used no data and may repeat the first's figure, so both answers go."""
     monkeypatch.setenv("STUDIO_HISTORY", arm)
     apis = _Apis()
     app, model = orchestrator_app(
@@ -235,8 +228,6 @@ async def test_only_a_withdrawal_counts_as_one(status: int, code: str, withdrawn
 
 
 def _state() -> ConversationState:
-    """Turn 1 drew a card, turn 2 changed its years into another card, and turn 3 learnt that
-    the first card's data was withdrawn."""
     titled = {"title": "Kenya reached 63.6"}
     state = ConversationState(
         conversation_id="c",

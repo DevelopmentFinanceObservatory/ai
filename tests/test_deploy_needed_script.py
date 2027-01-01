@@ -1,6 +1,6 @@
 """`.github/scripts/deploy_needed.sh`, run with `gcloud` stubbed on PATH against a temporary git
-repository: whether a deploy run moves the service onto its commit, judged against the commit
-of the image the latest ready revision serves."""
+repository.
+"""
 
 from __future__ import annotations
 
@@ -12,11 +12,8 @@ import pytest
 
 _SCRIPT = Path(__file__).resolve().parents[1] / ".github" / "scripts" / "deploy_needed.sh"
 
-# Each call is logged one argv per line. `run services describe` prints the file in $STUB_DIR
-# named for the field its `--format` asks for (`latest_ready` or `template_image`), and
-# `run revisions describe REV` prints $STUB_DIR/revisions/REV, and fails when it is absent, as
-# gcloud does for an unknown revision. A service field with no file prints nothing, as gcloud's
-# `value()` does for a missing field.
+# Prints the files in $STUB_DIR. As gcloud does, it fails for an unknown revision and prints nothing
+# for a missing service field.
 _GCLOUD = """#!/usr/bin/env bash
 printf '%s ' "$@" >> "$STUB_LOG"
 echo >> "$STUB_LOG"
@@ -66,7 +63,6 @@ def _git(repo: Path, *args: str) -> str:
 
 
 def _commit(repo: Path, *paths: str) -> str:
-    """Commit a change to each of `paths` and return the new commit."""
     for path in paths:
         file = repo / path
         file.parent.mkdir(parents=True, exist_ok=True)
@@ -87,8 +83,9 @@ def repo(tmp_path: Path) -> Path:
 
 
 def _serve(stub: Path, image: str | None, *, template: str | None = None) -> None:
-    """Make revision `ai-00001` the latest ready revision, serving `image` (no ready revision
-    when `None`), with the service template naming `template`."""
+    """Make `ai-00001` the latest ready revision, serving `image` (no ready revision when `None`),
+    with the service template naming `template`.
+    """
     (stub / "revisions").mkdir(parents=True, exist_ok=True)
     if image is not None:
         (stub / "latest_ready").write_text("ai-00001\n")
@@ -98,8 +95,9 @@ def _serve(stub: Path, image: str | None, *, template: str | None = None) -> Non
 
 
 def _run(repo: Path, stub: Path, sha: str, *, event: str = "push") -> tuple[int, str | None, int]:
-    """Run the script for commit `sha` and return its exit status, the `deploy` value it wrote
-    (`None` when it wrote none), and how many gcloud calls it made."""
+    """Returns the exit status, the `deploy` value written (`None` for none), and the number of
+    gcloud calls.
+    """
     bin_dir = stub / "bin"
     bin_dir.mkdir(parents=True, exist_ok=True)
     gcloud = bin_dir / "gcloud"
@@ -150,7 +148,7 @@ def test_a_dispatch_deploys_without_reading_the_service(repo: Path, tmp_path: Pa
 def test_a_serving_commit_that_contains_this_one_skips(
     repo: Path, tmp_path: Path, serving_ahead: bool
 ):
-    """A re-run of an older run, or of the run that deployed, cannot roll the service back."""
+    """A re-run of an older run cannot roll the service back."""
     this = _commit(repo, "services/harness/src/harness/app.py")
     serving = _commit(repo, "services/harness/src/harness/app.py") if serving_ahead else this
     _serve(tmp_path / "stub", f"{_REGISTRY}:{serving}")
@@ -182,10 +180,9 @@ def test_a_serving_commit_that_contains_this_one_skips(
 def test_an_older_serving_commit_deploys_only_for_an_image_or_deploy_change(
     repo: Path, tmp_path: Path, path: str, deploy: str
 ):
-    """The excluded pathspecs match with `glob`: `*.md` names root Markdown alone, so Markdown
-    under src/ deploys; `packages/*/tests/**` names every member's tests and `tests/**` the
-    workspace's own; `packages/testkit/**` names the test kit; and dot paths under `.github/`
-    match."""
+    """The excluded pathspecs match with `glob`, so `*.md` names root Markdown alone and Markdown
+    under src/ deploys.
+    """
     serving = _git(repo, "rev-parse", "HEAD")
     this = _commit(repo, path)
     _serve(tmp_path / "stub", f"{_REGISTRY}:{serving}")
@@ -196,8 +193,9 @@ def test_an_older_serving_commit_deploys_only_for_an_image_or_deploy_change(
 def test_a_test_only_push_that_replaced_a_pending_image_change_deploys_it(
     repo: Path, tmp_path: Path
 ):
-    """A0 serves; push A changes src and waits; push B changes tests alone and replaces A's
-    pending run. B's run compares against A0, so A's change deploys."""
+    """Push B changes tests alone and replaces A's pending run. It compares against the serving
+    commit, so A's change deploys.
+    """
     a0 = _git(repo, "rev-parse", "HEAD")
     _commit(repo, "packages/common/src/common/core.py")
     b = _commit(repo, "packages/common/tests/test_core.py")
@@ -217,8 +215,9 @@ def test_a_diverged_serving_commit_with_an_image_difference_deploys(repo: Path, 
 
 
 def test_the_latest_ready_revision_decides_and_the_template_is_ignored(repo: Path, tmp_path: Path):
-    """A newer revision that failed to start leaves the template naming its image while the
-    older one serves. A retry of a commit between the two deploys."""
+    """A newer revision that failed to start leaves the template naming its image while the older
+    one serves.
+    """
     serving = _git(repo, "rev-parse", "HEAD")
     this = _commit(repo, "packages/common/src/common/core.py")
     failed = _commit(repo, "packages/common/src/common/core.py")

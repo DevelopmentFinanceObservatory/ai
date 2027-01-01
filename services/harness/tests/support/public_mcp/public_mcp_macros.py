@@ -1,5 +1,3 @@
-"""Frames, a recording executor and mint records for the `run_steps` macro tests."""
-
 from __future__ import annotations
 
 import json
@@ -18,8 +16,6 @@ RECIPIENT = "financingRecipient"
 
 
 def state_source(state: FrameState | None) -> Callable[[Mapping[str, str]], Any]:
-    """A `StateOf` that reads `state` for every frame."""
-
     async def state_of(frame: Mapping[str, str]) -> FrameState | None:
         return state
 
@@ -31,9 +27,6 @@ def ops_frame(n: int) -> dict[str, str]:
 
 
 class RecordingExecutor:
-    """An executor answering each tool from `answers`, a frame each call otherwise, and
-    recording every call it ran."""
-
     def __init__(self, answers: Mapping[str, Any] | None = None) -> None:
         self.answers = dict(answers or {})
         self.calls: list[tuple[str, dict[str, Any]]] = []
@@ -46,8 +39,7 @@ class RecordingExecutor:
         if isinstance(answer, OpResult):
             return answer
         if isinstance(answer, dict):
-            # A view, sent as JSON text and as `structuredContent`, as `describe_frame`
-            # sends one.
+            # `describe_frame` sends a view both as JSON text and as `structuredContent`.
             text = json.dumps(answer)
             return OpResult(
                 op=tool,
@@ -71,8 +63,6 @@ RENDERING = {"spec_id": ETH["spec_id"], "content_version": "cv_" + "a" * 32}
 
 
 def rendering_record(frame: Mapping[str, str], digest: str | None) -> MintRecord:
-    """The mint record of a rendering of `ETH`'s dataset version fetched with columns,
-    read from the file `digest` names."""
     return MintRecord(
         frame=FrameRef.model_validate(frame),
         dataset=FrameRef.model_validate(ETH),

@@ -1,5 +1,3 @@
-"""Tests for `describe_nodes` over the typed node batch: envelopes, batching and dedup."""
-
 from __future__ import annotations
 
 from typing import Any
@@ -40,9 +38,6 @@ async def _describe_one(payload: dict[str, Any]) -> Any:
     return outcomes[payload["ref"]]
 
 
-# The envelopes
-
-
 @pytest.mark.parametrize("fixture_name", NODE_FIXTURES)
 async def test_each_fixture_round_trips_as_its_kind(fixture_name: str) -> None:
     payload = load_node_fixture(fixture_name)
@@ -63,7 +58,6 @@ async def test_a_node_with_a_null_label_still_describes(fixture_name: str) -> No
 
 
 async def test_a_stat_var_with_no_availability_still_describes() -> None:
-    # A failed profile read or an unloaded coverage index serves `availability: null`.
     payload = load_node_fixture("node_stat_var")
     payload["stat_var"] = {**payload["stat_var"], "availability": None}
 
@@ -74,7 +68,6 @@ async def test_a_stat_var_with_no_availability_still_describes() -> None:
 
 
 def _off_contract_batch(detail: dict[str, Any], *, reason: str) -> SyncHandler:
-    """Answer one item holding `detail`, which the pinned contract does not admit."""
     item = {**typed_node_item(detail), "detail": detail}
     reply = httpx2.Response(200, json={"mode": "batch", "items": [item]})
     return lambda _request: off_contract(reply, reason=reason)
@@ -106,9 +99,6 @@ async def test_an_answer_with_fewer_entries_than_dcids_raises_value_error() -> N
 
     with pytest.raises(ValueError, match="zip"):
         await _describe(handler, ["country/KEN", "country/UGA"])
-
-
-# The requests
 
 
 async def test_eight_dcids_come_back_keyed_by_dcid_from_one_request() -> None:

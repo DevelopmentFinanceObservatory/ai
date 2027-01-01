@@ -47,19 +47,14 @@ logger = logging.getLogger(__name__)
 
 # Words for the period axis, which no column names.
 _TIME_WORDS = frozenset({"time_period", "time", "period", "periods", "year", "years", "date"})
-# The most values of a dimension a refusal lists.
 LISTED_VALUES = 10
-# The longest value a chart's select names, the write grammar's bound on a select value
-# (`intent.v0.json`, 1 to 200 characters). A value outside it fails the platform's schema
-# check, which the chart reads as DFO's fault, so `_shown` refuses it as the caller's.
+# The write grammar's bound on a select value (`intent.v0.json`). The platform would fail a longer
+# one in its schema check, which the chart reads as DFO's fault.
 _SELECT_VALUE_CHARS = 200
 
 
 class ChildRefusedError(Exception):
-    """A call the chart made refused: `result` is its answer, a child's refusal or one a
-    reader the chart shares with `run_steps` words for it
-    (`harness.public_mcp.tools.steps.labels.LabelResolver`), and `argument` the chart's
-    argument a child call read, `None` for none."""
+    """A call the chart made refused. `argument` is the chart's argument it read, if any."""
 
     def __init__(self, result: OpResult, *, argument: str | None = None) -> None:
         super().__init__(result.code)
@@ -70,12 +65,11 @@ class ChildRefusedError(Exception):
 async def frame_view(
     frame: Mapping[str, str], executor: OpExecutor, *, argument: str | None = None
 ) -> FrameView:
-    """The view `describe_frame` gives of `frame`, which the chart's `argument` names,
-    `None` for a frame no argument names, such as a ranked one.
+    """The view `describe_frame` gives of `frame`, which the chart's `argument` names.
 
     Raises:
         ChildRefusedError: `describe_frame` refused.
-        ChartRefusalError: `describe_frame` answered in a shape it cannot read.
+        ChartRefusalError: The view cannot be read.
     """
     read = await executor.call("describe_frame", {"frame_ref": dict(frame)})
     if not read.ok:
@@ -93,7 +87,6 @@ async def frame_view(
 
 
 def resolve_role(word: str, view: FrameView) -> str:
-    """`word`, a column of the frame or a role word naming one, as that column."""
     column = resolve(word, list(view.dimensions))
     if not isinstance(column, PickRefusal):
         return column
@@ -106,8 +99,8 @@ def resolve_role(word: str, view: FrameView) -> str:
 
 
 def bind(view: FrameView, *, recipe: str, compare: str | None) -> str | None:
-    """The dimension drawn as series: the one named, else the only plural one, else the
-    one that names each series by itself (`stat_var` first).
+    """The dimension drawn as series: the one named, else the only plural one, else a determining
+    one.
 
     A time word names the period axis, which is no column, so it binds nothing.
 
@@ -147,25 +140,21 @@ def bind(view: FrameView, *, recipe: str, compare: str | None) -> str | None:
 
 
 def one_series(view: FrameView) -> dict[str, Any]:
-    """The select of a chart naming no compare: the frame's one StatVar, else `{}`,
-    which asks `harness.cards.charts.intent.decide` for every series."""
+    """The select of a chart naming no compare: the frame's one `StatVar`, else `{}` for every
+    series.
+    """
     stat_var = view.dimensions.get("stat_var")
     return {"stat_var": stat_var.values[0]} if stat_var and stat_var.values else {}
 
 
 def check_window(window: Mapping[str, Any] | None) -> None:
-    """Refuse a window end counted from the latest whose offset is no whole number.
-
-    Raises:
-        ChartRefusalError: `window_invalid`.
-    """
+    """Refuse a window end counted from the latest whose offset is no whole number."""
     for end in (window or {}).values():
         if not (isinstance(end, Mapping) and end.get("anchor") == "latest"):
             continue
         offset = end.get("offset", 0)
         if not isinstance(offset, int) or isinstance(offset, bool):
-            # Quoted as the caller sent it, a string in quotes (`quoted_value`) and any
-            # other value as JSON, each capped; `fix` holds what the message states.
+            # A string is quoted as the caller sent it, and any other value is JSON, each capped.
             if isinstance(offset, str):
                 sent = quoted_value(offset)
                 stated = sent[1:-1]
@@ -184,13 +173,11 @@ def check_window(window: Mapping[str, Any] | None) -> None:
 
 @dataclass(frozen=True, kw_only=True)
 class Drawn:
-    """What a chart draws: the `write_component` `intent`, the `compare` it binds, the
-    `note` on how its values were chosen, and the change it asked for, in the
-    derivation the series' unit states it in (`asked_change`,
-    `harness.cards.charts.facts.ChartIntent.asked_change`), with why `decide` dropped it
-    (`change_dropped`). A headline written with a change carries the intent of the
-    same card without it (`unchanged_intent`), which a write the platform refuses
-    that change on sends."""
+    """What a chart draws.
+
+    `change_dropped` says why `decide` dropped the change asked for. `unchanged_intent` is the same
+    card without its change, sent when the platform refuses that change.
+    """
 
     intent: dict[str, Any]
     unchanged_intent: dict[str, Any] | None = None
@@ -204,7 +191,6 @@ class Drawn:
 def intent_of(
     request: ChartRequest, view: FrameView, decided: ChartIntent, *, title: str | None
 ) -> dict[str, Any]:
-    """The `write_component` intent of the card `decide` gave."""
     intent: dict[str, Any] = {
         "type": request.type,
         "frame_ref": dict(view.frame),
@@ -218,24 +204,21 @@ def intent_of(
     return intent
 
 
-# The faults placing a chart meets that a later attempt may not: memory running short
-# for a frame's rows, and a connection or a read that failed or ran out.
+# Faults a later attempt may not meet.
 _TRANSIENT = (pa.ArrowMemoryError, MemoryError, ConnectionError, TimeoutError)
 
 
 async def placed_or_fault(
     deciding: Awaitable[ChartIntent | ChartRefusal | None], *, view: FrameView
 ) -> ChartIntent | ChartRefusal | None:
-    """What `deciding` gives, or for a fault raised placing the chart, logged with its
-    trace, the refusal `placement_fault`, which the table words `chart_not_drawn`, not
-    to repeat, as Studio's `make_charts` refuses that chart alone. A fault a later
-    attempt may not meet (`_TRANSIENT`), memory running short included, is
-    `placement_transient`, worded `service_unavailable`, to repeat after a wait."""
+    """What `deciding` gives, with a fault raised while placing the chart logged and refused.
+
+    Only a `_TRANSIENT` fault asks the caller to repeat.
+    """
     try:
         return await deciding
     except (ChartRefusalError, ChildRefusedError):
-        # A read's own refusal, such as a recipe not yet worked out or a read past
-        # the reserve, reaches the caller as it is.
+        # A read's refusal reaches the caller as it is.
         raise
     except _TRANSIENT as fault:
         logger.warning("chart: placing a chart on %s met %r", view.frame, fault)
@@ -254,15 +237,11 @@ def note(
     span: str | None,
     window_named: bool,
 ) -> str:
-    """How a chart's values were chosen, when that is not every value it was asked for:
-    a cut names which members it kept (`harness.cards.charts.cuts.Ranking`), how many of
-    how many it drew, by the role noun of the dimension it cut
-    (`common.reading.role_nouns.role_nouns`), and the period it ranked them at, and a
-    headline whose change was dropped for a value that is not positive says so; any
-    other dropped change is DFO's own default left out, as the caller asked for none. A
-    window left out on a frame of the one `span` (`ChartIntent.window_dropped`) is said
-    after it, only when the call named that window (`window_named`; a revise's stored
-    one is no call's)."""
+    """How a chart's values were chosen, when that is not every value it was asked for.
+
+    A dropped change is named only for a value that is not positive, as any other was DFO's default
+    and not asked for. A dropped window is named only when the call stated it.
+    """
     dropped = decided.window_dropped is not None and window_named
     lead = ""
     if decided.cut is not None:
@@ -290,12 +269,7 @@ def note(
 
 
 def named_by_select(values: list[str], compare: str) -> list[str]:
-    """`values`, each of 1 to `_SELECT_VALUE_CHARS` characters, as a select names a value.
-
-    Raises:
-        ChartRefusalError: `show_not_in_frame` for a value outside that length, which no
-            chart can draw whether or not the frame holds it.
-    """
+    """`values`, refused when one is outside the length a select can name."""
     unnamable = [value for value in values if not 0 < len(value) <= _SELECT_VALUE_CHARS]
     if unnamable:
         raise ChartRefusalError(
@@ -309,28 +283,15 @@ def named_by_select(values: list[str], compare: str) -> list[str]:
 
 
 def decide_refused(decided: ChartRefusal, *, recipe: str, view: FrameView) -> ChartRefusalError:
-    """`decide`'s refusal in the chart's words, by the rule that refused it
-    (`_REFUSAL_WORDS`); a rule the table holds no words for refuses with decide's own
-    code, message, fix and retry mode."""
+    """`decide`'s refusal in the chart's words, or in its own for a rule with none here."""
     words = _REFUSAL_WORDS.get(decided.rule)
     if words is not None:
         return words(decided, recipe, view)
     return decided_words(decided.refusal)
 
 
-# `decide`'s refusals in the chart's words, by the rule that refused
-# (`harness.cards.charts.facts.RefusalRule`), from the facts the refusal carries: a list over
-# the cap as `show_over_cap`, offering to leave `show` out only where `decide` found a cut
-# would follow (`ChartRefusal.cuts_without_show`); a moving chart over the cap, and a
-# compare past it with nothing to bind beside it, as `show_over_cap`, naming `show`; a
-# headline naming no one value as `headline_needs_one_series`; an empty select no select
-# names every series of as `chart_dimension_unbound`, with `fix.dimensions` mapping each
-# plural dimension to its first values as `bind` gives it; an empty select whose rows
-# could not be read as `service_unavailable`, to repeat after `words.READS_RETRY_S`; a decision
-# past its reads as `chart_not_drawn`, not to repeat; a type a frame of one span cannot
-# draw as `frame_holds_one_span`, naming `recipe` and the recipes that draw it. A shape
-# the platform refuses (`select_shape`) keeps decide's own words, as does a window a
-# frame of one span holds nothing of, which names `window`.
+# By the rule that refused. Leaving `show` out is offered only where `decide` found a cut would
+# follow.
 _REFUSAL_WORDS: dict[str, Callable[[ChartRefusal, str, FrameView], ChartRefusalError]] = {
     "headline_unshown": unshown_words,
     "compare_unbindable": unbindable_words,
@@ -347,8 +308,7 @@ _REFUSAL_WORDS: dict[str, Callable[[ChartRefusal, str, FrameView], ChartRefusalE
 
 
 def component_reply(result: OpResult) -> dict[str, Any]:
-    """The payload a `write_component` or `describe_component` reply carries in `_meta`
-    (`COMPONENT_REPLY_META_KEY`), empty for a refusal or a reply carrying none."""
+    """The payload a component reply has in `_meta`, empty for a refusal or a reply with none."""
     reply = (result.meta or {}).get(COMPONENT_REPLY_META_KEY)
     return dict(reply) if result.ok and isinstance(reply, Mapping) else {}
 
@@ -356,10 +316,8 @@ def component_reply(result: OpResult) -> dict[str, Any]:
 def checked_pair(value: Any, *, argument: str = "frame_ref") -> dict[str, str]:
     """`value` as the `{spec_id, content_version}` pair a result returned.
 
-    Raises:
-        ChartRefusalError: `frame_ref_incomplete` for a spec_id with no content_version,
-            which would draw whichever version is newest when the chart is drawn, so the
-            same call could return another chart; `frame_invalid` for anything else.
+    A spec_id alone is refused as `frame_ref_incomplete`: it would draw whichever version is newest,
+    so the same call could return another chart.
     """
     if (pair := frame_pair(value)) is not None:
         return pair
@@ -379,8 +337,6 @@ def checked_pair(value: Any, *, argument: str = "frame_ref") -> dict[str, str]:
 
 
 def _spec_id_alone(value: Any) -> bool:
-    """Whether `value` names a frame by its spec_id alone: the bare id, or a pair whose
-    content_version is missing or null."""
     if isinstance(value, Mapping):
         if value.get("content_version") is not None or set(value) - {"spec_id", "content_version"}:
             return False
@@ -389,14 +345,9 @@ def _spec_id_alone(value: Any) -> bool:
 
 
 def require_resolved(written: OpResult, arguments: Mapping[str, Any]) -> None:
-    """Withhold a reply that stored a card but carries no resolved revision to draw it from,
-    as Studio does (`harness.studio.clients.executor.McpExecutor`).
+    """Refuse a reply that stored a card but has no resolved revision to draw it from.
 
-    The stored card's `component_id` goes back in `fix`, where the reply names one, which
-    `describe` reads. The log names the component and the intent's frame.
-
-    Raises:
-        ChartRefusalError: `resolved_revision_unavailable`.
+    The stored card's `component_id` goes back in `fix`, for `describe` to read.
     """
     envelope = (written.meta or {}).get(RESOLVED_PAYLOAD_META_KEY)
     if not written.ok or (
@@ -416,9 +367,6 @@ def require_resolved(written: OpResult, arguments: Mapping[str, Any]) -> None:
 
 
 def _withheld_message(handle: Mapping[str, str]) -> str:
-    """The message of a stored card withheld for want of a resolved revision, naming its
-    `component_id` where `handle` holds one, since `/mcp` shows a model the message
-    alone."""
     withheld = "The platform returned no resolved revision, so the chart was withheld."
     component_id = handle.get("component_id")
     if component_id is None:
@@ -430,9 +378,7 @@ def _withheld_message(handle: Mapping[str, str]) -> str:
 
 
 def component_of(written: OpResult) -> dict[str, str] | None:
-    """The `{component_id}` a `write_component` reply names, `None` for a refusal or a
-    reply naming none, read from the payload presentation-mcp carries in `_meta`
-    (`component_reply`). The write token stays out: `/mcp` hands none out."""
+    """The `{component_id}` a reply names, without the write token, which `/mcp` hands to no one."""
     component_id = component_reply(written).get("component_id")
     if isinstance(component_id, str) and (
         COMPONENT_ID_PATTERN.fullmatch(component_id) or COMPONENT_ID.fullmatch(component_id)
@@ -442,9 +388,7 @@ def component_of(written: OpResult) -> dict[str, str] | None:
 
 
 def without_write_token(value: Any) -> Any:
-    """`value`, a reply's `_meta` or `structuredContent`, with every `write_token` entry
-    dropped at any depth (`WRITE_TOKEN_KEY`), so no `/mcp` answer carries the token of a
-    chart it wrote."""
+    """`value` with every `write_token` entry dropped at any depth."""
     if isinstance(value, Mapping):
         return {
             key: without_write_token(item) for key, item in value.items() if key != WRITE_TOKEN_KEY

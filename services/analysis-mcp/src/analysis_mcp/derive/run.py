@@ -1,15 +1,7 @@
 """A verb call over `/v2` frames, computed as one derived dataset.
 
-`run_derived` reads the facts of each frame the call names (`analysis_mcp.derive.sources`),
-compiles the call to one derive (`compile_derive`), opening a role it names that a dataset's
-definition leaves unstated (`analysis_mcp.derive.sources.opened`), builds it (`common.apis.derive`) and
-answers a `DerivedAnswer`, or the refusal in the call's own words. The answer's pair,
-`{derived dataset id, version}`, is what a later call names it by. Its frame goes into the
-frame store as `get_data` puts a version's, so a chained call, a chart and a card read it
-back the same way. A frame the store does not take is read from dfo-apis by the same pair.
-
-Several verbs that read each other's results compile to one derive too, whose version states
-the one year they all count from.
+Several verbs that read each other's results compile to one derive too, whose version states the one
+year they all count from.
 """
 
 from __future__ import annotations
@@ -78,14 +70,9 @@ from analysis_mcp.opspec.types import PlaceLevel
 
 logger = logging.getLogger(__name__)
 
-# The bound on putting a built frame in the store, which the answer does not need.
 STORE_WRITE_TIMEOUT_S = 5.0
-# The bound on reading a stored frame for words the answer can do without, such as the ranking a
-# change of position was computed from.
 POSITIONS_TIMEOUT_S = 5.0
-# The bound on reading the amounts of a share past the rows that its facts preview.
 AMOUNTS_TIMEOUT_S = 5.0
-# The time kept for writing the answer.
 ANSWER_RESERVE_S = 0.5
 
 
@@ -96,11 +83,11 @@ class SavedRead:
     ref: FrameRef
 
 
-# What a frame of a call was read from: its dataset version, or, for a bare dataset id, which
-# is read at its latest version, the dataset as `GET /v2/datasets/{id}` serves it.
+# A bare dataset id, read at its latest version, is the dataset as `GET /v2/datasets/{id}` serves
+# it.
 type Read = FrameRef | SavedRead | Mapping[str, Any]
 
-# The pair the call's own result is compiled under. No frame and no verb under it has it.
+# No frame and no verb under it has this pair.
 _RESULT = FrameRef(spec_id="spec_" + "0" * 32, content_version="cv_" + "f" * 32)
 
 
@@ -113,9 +100,7 @@ async def run_derived(
     deadline: CallDeadline,
     under: Sequence[VerbStep] = (),
 ) -> DerivedAnswer | ToolRefusal:
-    """The answer of `op_spec` over the `/v2` frames `versions` names: by the pair the
-    op-spec holds, what each was read from (`Read`). `under` are the verbs whose results it
-    reads, each after the ones it reads itself, computed with it as one derived dataset."""
+    """`under` are the verbs whose results `op_spec` reads, each after the ones it reads itself."""
     words: CallWords | None = None
     try:
         async with asyncio.timeout(max(deadline.remaining(), 0.0)):
@@ -146,8 +131,7 @@ async def run_derived(
 
 
 def _by_argument(op_spec: OpSpecVariant, by_pair: Mapping[Pair, Source]) -> dict[str, Source]:
-    """The source of each frame argument of `op_spec` by the argument's name, and by a number
-    each source that only a verb under it reads."""
+    """A source that only a verb under `op_spec` reads goes by a number."""
     left = dict(by_pair)
     named = {
         name: by_pair[pair]
@@ -166,9 +150,7 @@ async def _compiled(
     apis: DerivedApis,
     deadline: CallDeadline,
 ) -> tuple[Derive | DeriveRefusal, Mapping[Pair, Source]]:
-    """The last of `steps` over `by_pair`, compiled, with the sources it reads. A role that a
-    step names and a base dataset leaves unstated is opened on that dataset, and the refusal
-    stands where no edit opens it."""
+    """A role that a step names and a base dataset leaves unstated is opened on that dataset."""
     while True:
         compiled = compile_derive(
             steps,
@@ -292,10 +274,12 @@ async def _computed(
 
 
 def _ranking_read(version: DerivedVersion, words: CallWords) -> FrameRef | None:
-    """The ranking the changes of position in `version` were computed from: the one the call
-    names, or the version the build read where that ranking has changed since. `None` where the
-    calculation holds the steps of the ranking and read later data than it, since no version of
-    the ranking is known to have those positions, and where a verb under the call ranks."""
+    """The ranking the changes of position were computed from: the one the call names, or the
+    version the build read where it has changed since.
+
+    `None` where the ranking's steps are written into the calculation and read later data than it,
+    since no version of it is known to have those positions, and where a verb under the call ranks.
+    """
     if "frame_ref" not in words.sources:
         return None
     named = words.sources["frame_ref"].frame
@@ -309,8 +293,7 @@ def _ranking_read(version: DerivedVersion, words: CallWords) -> FrameRef | None:
 
 
 def _time_for(limit_s: float, deadline: CallDeadline) -> float:
-    """The bound of work the answer can do without: `limit_s`, or what the call has left
-    beyond the time its answer takes."""
+    """For work the answer can do without."""
     return max(min(limit_s, deadline.remaining() - ANSWER_RESERVE_S), 0.0)
 
 
@@ -340,7 +323,6 @@ def _keep_source(
 
 
 async def _store(version: DerivedVersion, rows: DerivedRows, *, timeout_s: float) -> None:
-    """Put the frame in the store under the version's pair, marked as a `/v2` version's."""
     ref = FrameRef(spec_id=version.dataset_id, content_version=version.version_id)
     trace = MaterialisationTrace(
         upstream_trace=dict(version.facts.get("trace") or {}),

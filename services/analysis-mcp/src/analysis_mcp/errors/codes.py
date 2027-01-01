@@ -1,5 +1,3 @@
-"""The refusal codes of the analysis tools and the retry mode each one carries."""
-
 from __future__ import annotations
 
 from enum import StrEnum
@@ -63,8 +61,7 @@ class ToolErrorCode(StrEnum):
     SERVICE_UNAVAILABLE = "service_unavailable"
     ALLOWANCE_EXHAUSTED = "allowance_exhausted"
     RENDERING_NOT_RECORDED = "rendering_not_recorded"
-    # dfo-apis no longer serves the version a frame was read from: its file aged out, a
-    # corrected version replaced it, or its publisher withdrew it.
+    # Its file aged out, a corrected version replaced it, or its publisher withdrew it.
     VERSION_EXPIRED = "version_expired"
     VERSION_REPLACED = "version_replaced"
     VERSION_WITHDRAWN = "version_withdrawn"
@@ -72,26 +69,10 @@ class ToolErrorCode(StrEnum):
     INTERNAL_ERROR = "internal_error"
 
 
-# `do_not_retry` codes share one shape: nothing about the call's arguments
-# was wrong, so retrying unchanged reaches the identical failure.
-# `non_finite_result`/`internal_error`: no specific argument to change.
-# `mixed_time_grain`: the frame `frame_ref` names is fixed between calls.
-# `frame_integrity_failed`: a corrupted or tampered stored object, so the
-# identical frame_ref reaches the identical bytes.
-# `rolling_grain_unsupported`: the root frames' periods are fixed between calls.
-# `derived_input_ordinal` is `correct_and_retry`: `growth` retries with
-# `change="absolute"` over the identical frame_ref, `rank` retries over the
-# frame_ref the per-period rank read, and `share_of` and `quotient_of` retry
-# with a frame_ref that is not a per-period rank's own output. A different
-# input fixes it, as for `derived_input_unusable`.
-# `allowance_exhausted`: the day's allowance starts again at the next UTC midnight, which no
-# caller waits for.
-# `service_unavailable` is `retry_after_delay`: the identical call succeeds
-# once the wait it names has passed.
-# Every other code names something a caller can change (a different
-# frame_ref, a supported aggregation, a narrower group_by, a unit pin).
-# `RetryMode.REFRESH_THEN_RETRY` (the data the call read changed upstream: find
-# it again, then retry) has no entry here; only a refusal of dfo-apis takes it.
+# `DO_NOT_RETRY` is for a code no change of the arguments mends, so the identical call fails again.
+# `ALLOWANCE_EXHAUSTED` is one, since no caller waits for the next UTC midnight.
+#
+# `RetryMode.REFRESH_THEN_RETRY` has no entry here: only a refusal of dfo-apis takes it.
 RETRY_MODE_BY_CODE: dict[ToolErrorCode, RetryMode] = {
     ToolErrorCode.OP_SPEC_INVALID: RetryMode.CORRECT_AND_RETRY,
     ToolErrorCode.STAT_VAR_UNRESOLVED: RetryMode.CORRECT_AND_RETRY,
@@ -152,6 +133,5 @@ RETRY_MODE_BY_CODE: dict[ToolErrorCode, RetryMode] = {
     ToolErrorCode.INTERNAL_ERROR: RetryMode.DO_NOT_RETRY,
 }
 if set(RETRY_MODE_BY_CODE) != set(ToolErrorCode):
-    # A `raise`, since `python -O` strips asserts and this import-time guard
-    # holds under `-O`.
+    # A `raise`, since `python -O` strips asserts.
     raise AssertionError("every ToolErrorCode needs exactly one RETRY_MODE_BY_CODE entry")

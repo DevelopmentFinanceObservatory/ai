@@ -86,8 +86,9 @@ async def test_a_changed_applied_file_is_refused(
 async def test_a_missing_applied_file_is_refused_unless_a_later_release_applied_it(
     pg_empty_engine: AsyncEngine, tmp_path: Path
 ) -> None:
-    """An image older than the database runs beside the later release. An
-    image that lost a file of its own does not start."""
+    """An older image may run beside a later release. One that lost a file of its own does not
+    start.
+    """
     _write(tmp_path, "0001_first.sql", "CREATE TABLE a (x int);")
     _write(tmp_path, "0002_second.sql", "CREATE TABLE b (x int);")
     await apply_pending(pg_empty_engine, directory=tmp_path)
@@ -131,8 +132,6 @@ async def test_a_statement_past_the_timeout_fails_and_leaves_the_lock_free(
 async def test_a_lock_wait_past_the_timeout_fails_as_a_lock_timeout(
     pg_empty_engine: AsyncEngine, tmp_path: Path
 ) -> None:
-    """A migration statement waiting on a lock that live traffic holds gives
-    up after the lock timeout, well inside the statement's own bound."""
     async with pg_empty_engine.begin() as conn:
         await conn.execute(text("CREATE TABLE held (x int)"))
     _write(tmp_path, "0001_alter.sql", "ALTER TABLE held ADD COLUMN y int;")
@@ -166,12 +165,9 @@ async def test_two_concurrent_appliers_apply_each_file_once(
 async def test_a_file_that_outlasts_the_engines_command_timeout_still_applies(
     pg_database_url: str, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """A migration file whose statements each pass `statement_timeout`, but
-    together take longer than the runtime engine's `command_timeout`, applies:
-    the file goes as one call, which waits `MIGRATION_CALL_TIMEOUT_S` in
-    place of the engine's bound. The engine's bound is shrunk below the
-    file's two sleeps, and the shipped files, which the database already
-    holds, are copied beside the new one."""
+    """The file goes as one call, which waits `MIGRATION_CALL_TIMEOUT_S` in place of the engine's
+    `command_timeout`.
+    """
     monkeypatch.setattr(engine_module, "COMMAND_TIMEOUT_S", 0.3)
     for path in MIGRATIONS_DIR.glob("*.sql"):
         _write(tmp_path, path.name, path.read_text())
@@ -179,7 +175,6 @@ async def test_a_file_that_outlasts_the_engines_command_timeout_still_applies(
     database = engine_module.build_database(settings=Settings(database_url=pg_database_url))
     assert database is not None
     try:
-        # The control: the same file sent with the engine's own bound times out.
         async with database.engine.connect() as conn:
             driver = (await conn.get_raw_connection()).driver_connection
             assert driver is not None

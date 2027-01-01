@@ -1,6 +1,3 @@
-"""Tests for what `refusal_for_v2_error` tells a model about a `/v2` problem: the argument
-at fault, the platform's own words, and the code each problem refuses under."""
-
 from __future__ import annotations
 
 import json
@@ -89,7 +86,6 @@ def test_an_unavailable_service_is_named_with_the_platforms_detail() -> None:
         "detail": "«registry write pool exhausted»",
     }
     assert "registry write pool exhausted" in refusal.message
-    # Unset, which tells it from the `upstream_error` fallback.
     assert refusal.upstream_code is None
 
 

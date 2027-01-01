@@ -1,6 +1,3 @@
-"""The reason a plan gives for a count that Search's words settled
-(`harness.agents.planner.submit.chain.scope_choice_decisions`)."""
-
 import json
 from pathlib import Path
 
@@ -9,16 +6,15 @@ from harness.pipeline.surface.context import current_user_message
 from harness.plan.search.answer import entry_block
 from harness.plan.state.plan_slots import PinSource
 
-# US total ODA from 2018 to 2022 as dfo-apis answered the search text "total ODA grant
-# equivalents", which the assistant wrote for a question naming no basis.
+# As dfo-apis answered "total ODA grant equivalents", search text the assistant wrote for a question
+# naming no basis.
 _PART = json.loads(
     (Path(__file__).parents[3] / "fixtures/turn/oda-grant-equivalents-us.part.json").read_text()
 )
 
 
 def test_a_count_that_searchs_words_settled_is_not_credited_to_the_user() -> None:
-    """The user's message holds the words of the count and turns it down, so the plan
-    states what the figure is counted as, and no asking."""
+    """The user's message has the words of the count and turns it down."""
     source = PinSource(block=entry_block(_PART), answer=_PART, settled=True)
     token = current_user_message.set("Total ODA, but not in grant equivalents")
     try:

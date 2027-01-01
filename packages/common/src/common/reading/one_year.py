@@ -1,9 +1,5 @@
-"""A change between two years that rests on members with a figure in one of them alone:
-its facts (`OneYearChange`), and the words for them (`one_year_lines`).
-
-`analysis_mcp.digest.one_year` decides which changes are stated and computes every
-figure, and an analysis warning carries the facts. The analysis digest and the harness
-each word them here, naming a change by what its own reader knows it by.
+"""The facts of, and the words for, a change between two years that rests on members with a figure
+in one of them alone.
 """
 
 from __future__ import annotations
@@ -16,7 +12,6 @@ from common.materialisation.frame_ref import FrameRef
 from common.reading.lists import listed
 
 MAX_STATED = 3
-"""The most changes `one_year_lines` words; it counts the rest."""
 
 
 class _Facts(BaseModel):
@@ -83,8 +78,9 @@ class OneYearChange(_Facts):
 def one_year_lines(
     changes: Sequence[OneYearChange], *, names: Mapping[str, str] | None = None
 ) -> list[str]:
-    """The words for each of the first `MAX_STATED` of `changes`, named by its frame's name
-    in `names`, by `spec_id`, where it has one, then one line counting the rest."""
+    """`names` maps a `spec_id` to its frame's name. One last line counts the changes past
+    `MAX_STATED`.
+    """
     lines = [
         _text(change, of=f" in {name}" if (name := (names or {}).get(change.frame.spec_id)) else "")
         for change in changes[:MAX_STATED]

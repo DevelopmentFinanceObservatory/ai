@@ -1,7 +1,3 @@
-"""The `search` tool: the `/v2` answer route's body, its transport and refusals, and the
-digest it renders from the recorded `/v2` answers in `tests/fixtures-v2/`.
-"""
-
 from __future__ import annotations
 
 import json
@@ -58,8 +54,6 @@ _ANSWER_REQUEST = Draft202012Validator({**_CONTRACT, "$ref": "#/components/schem
 
 
 def _valid_answer_names() -> list[str]:
-    """One generated answer per shape: answer status, part statuses, and whether it names
-    guides."""
     by_shape: dict[tuple[Any, ...], str] = {}
     for row in _MANIFEST["rows"]:
         if row["status"] != "valid":
@@ -89,7 +83,6 @@ async def _call(
 
 
 def _answering(answer: dict[str, Any]) -> tuple[list[httpx2.Request], Handler]:
-    """Route 4 answers `answer`; native Skills uses the packaged guides."""
     seen: list[httpx2.Request] = []
 
     def handler(request: httpx2.Request) -> httpx2.Response:
@@ -102,7 +95,6 @@ def _answering(answer: dict[str, Any]) -> tuple[list[httpx2.Request], Handler]:
 
 
 def _recorded_answers() -> list[str]:
-    """Each file of the folder that is an answer: all but the three that describe them."""
     described_by = {"manifest.json", "equality.json", "imports.json"}
     return sorted({path.name for path in _FIXTURES.glob("*.json")} - described_by)
 
@@ -166,7 +158,6 @@ async def test_the_tool_posts_a_contract_body_and_renders_the_digest_of_the_answ
     ]
     assert result.meta.get(SEARCH_SKILL_DESCRIPTIONS_META_KEY) == (descriptions or None)
     if answer.get("guides"):
-        # The digest lists the ids and never the descriptions.
         shown = [g for p in answer["parts"] for g in p.get("guides") or []]
         assert not shown or shown[0] in text_of(result).rsplit("Methodology guides: ", 1)[-1]
         assert all(description not in text_of(result) for description in descriptions.values())
@@ -369,8 +360,6 @@ _CARRIED_SECTOR = {
 async def test_the_conversation_context_goes_as_the_context_member(
     monkeypatch: pytest.MonkeyPatch, setting: str | None, sent: bool
 ) -> None:
-    """Unset, `search_sends_conversation_context` posts the context the call's `_meta`
-    carries as the route's `context`; off, the body carries the parts alone."""
     if setting is None:
         monkeypatch.delenv("SEARCH_SENDS_CONVERSATION_CONTEXT", raising=False)
     else:
@@ -438,8 +427,6 @@ async def test_a_problem_refuses_as_the_v1_path_refuses_the_same_code(
     retryable: bool,
     extra: dict[str, Any],
 ) -> None:
-    """The v1 side is the refusal `from_upstream_error` gives the v1 problem of the same
-    code, status and `retryable`, as the v1 door's client read it."""
     v2_problem = problem(code, detail="because", **extra)
     assert (v2_problem["status"], v2_problem["action"]) == (status, action)
     retry_after = extra.get("retry_after")

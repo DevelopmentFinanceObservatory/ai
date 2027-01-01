@@ -1,10 +1,4 @@
-"""A network-blocking pytest fixture for offline test modules.
-
-`no_network` is an autouse-ready pytest fixture: import it into a test module
-(`from testkit.net import no_network`) to make every test in that module refuse
-outbound network sockets, so "no network call" is a fact the suite enforces rather
-than a claim about how a test happens to be written.
-"""
+"""A network-blocking pytest fixture, for a test module to import by name."""
 
 from __future__ import annotations
 
@@ -19,12 +13,8 @@ _NETWORK_BLOCKED_MESSAGE = "network access is blocked in this test suite"
 
 @pytest.fixture(autouse=True)
 def no_network(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
-    """Refuse outbound network sockets for the duration of a test.
-
-    Blocks `socket.socket` for `AF_INET`/`AF_INET6`, plus `socket.create_connection`
-    and `socket.getaddrinfo`. `AF_UNIX` is left alone: asyncio's event loop opens an
-    `AF_UNIX` socketpair for its own self-pipe, and blocking `socket.socket` outright
-    breaks it.
+    """`AF_UNIX` is left alone: asyncio's event loop opens an `AF_UNIX` socketpair for its
+    self-pipe, and blocking `socket.socket` outright breaks it.
     """
     real_socket = socket.socket
 

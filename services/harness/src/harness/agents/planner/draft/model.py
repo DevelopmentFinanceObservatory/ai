@@ -1,31 +1,9 @@
-"""A draft program, and its lowering to the `propose_plan` arguments the server admits.
+"""A draft program: a flat list of steps in the shared op vocabulary, plus the asks it declines.
 
-A draft is a flat list of steps in the shared op vocabulary: `read`, `aggregate`,
-`top_n`, `share_of_total`, `share_of`, `change_over`, `compare`, `join` and
-`filter`, plus the asks it declines. The model writes which reading each read uses
-(or the measure and parties when no reading fits), the ops, the side an op runs
-over, years only where the question names them, and which ask each step answers.
-
-`lower(draft, readings)` writes everything else, as a pure function of the draft and
-what the turn already holds (`Readings`): the question, `answer_mode`, every
-`Decision` and the `decision_ids` citing it, `answered`; for a pinned read its
-parties, open sides, measure, period and open end, from the reading's spec
-block; rank `among` and `reduction`, the year a ranking reads, a growth window, the
-place-level filter before a step over every country, the sector breakdown a
-by-sector step needs, a share's `whole_of` total and its pooled denominator, and
-the keys of a per-entity quotient. Its result is a `harness.agents.planner.submit.chain.Proposal`,
-so admission, translation and compiling run on it unchanged.
-
-`lowered(draft, readings)` is `lower` with the decision slots it writes, each with
-the step a card switch of the slot edits and how (`Site`). `store_program` keeps the
-draft a plan was compiled from beside it in the turn's state, under `PROGRAM_STATE_KEY`,
-and `load_program` reads it back for that plan alone. A card switch of a slot with a
-site edits the stored draft and lowers it again (`switched`), so the plan's decisions
-are always lowering's own.
-
-`project(proposal, readings)` is the inverse of `lower`, for stored plans that keep
-no draft: the smallest draft that lowers to the same
-requirements, or `InexpressibleError` naming what the draft vocabulary cannot say.
+The model writes only what it must decide: which reading each read uses, the ops, the sides, years
+the question names, and which ask each step answers. Lowering writes everything else, as a pure
+function of the draft and what the turn already has (`Readings`). A card switch edits the stored
+draft and lowers it again, so a plan's decisions are always lowering's.
 """
 
 from __future__ import annotations
@@ -178,9 +156,8 @@ class Picked(_Model):
     scope: Literal["pooled", "per_axis"] | None = None
 
 
-# The requirement field the decision lowering writes for each pick of `Picked` fixes,
-# and fixes alone: a ranking's limit, the reduction of a total of years, a share's
-# denominator. A card pick on any other field is no pick a draft carries.
+# The requirement field the decision for each pick of `Picked` fixes, and fixes alone. A card pick
+# on any other field is no pick a draft can state.
 PICKED_FIXES: Mapping[str, str] = {
     "n": "limit",
     "years": "reduction",
@@ -188,8 +165,6 @@ PICKED_FIXES: Mapping[str, str] = {
 }
 
 
-# The ops a step's pick of each kind lands on (`Picked`): a count on a ranking, the
-# years on any step but a ranking, and the share's denominator on a share.
 PICK_OPS: Mapping[str, frozenset[Op]] = {
     "n": frozenset({Op.TOP_N}),
     "years": frozenset(Op) - {Op.TOP_N},
@@ -219,8 +194,7 @@ class Step(_Model):
         default=None, validation_alias=AliasChoices("from_", "from"), serialization_alias="from"
     )
     to: str | None = None
-    # How many of the latest years a read or a ranking takes, in place of `from_` and `to`:
-    # the server counts them back from the newest year, here and at each later run.
+    # Counted back from the newest year, here and at each later run.
     last: int | None = Field(default=None, ge=1, le=1 - MIN_ROLLING_OFFSET)
     how: str | None = None
     change: str | None = None
@@ -230,14 +204,12 @@ class Step(_Model):
     code: str | None = None
     source: str | None = None
     picked: Picked | None = None
-    # The parties, groups or sectors an aggregate's sum leaves out, each on its side.
     without: tuple[Without, ...] = ()
 
     @field_validator("without", mode="before")
     @classmethod
     def _names_and_sides(cls, value: Any) -> Any:
-        """Each member left out as an object. `members` says nothing of a member left out, so
-        it is dropped."""
+        """Each member left out as an object, without `members`, which says nothing here."""
         stated = [value] if isinstance(value, str | Mapping) else value
         if not isinstance(stated, list | tuple):
             return value
@@ -258,12 +230,10 @@ class Step(_Model):
     @field_validator("how", mode="before")
     @classmethod
     def _how_in_plain_words(cls, value: Any, info: ValidationInfo) -> Any:
-        """`average`, `total` and the like as the values they name on the step's op."""
         words = _HOW_WORDS.get(info.data.get("op"), {})
         return words.get(value, value) if isinstance(value, str) else value
 
 
-# Plain words for a reduction, as an op's `how` takes them.
 _HOW_WORDS: Mapping[Op | None, Mapping[str, str]] = {
     Op.AGGREGATE: {
         "average": "mean",
@@ -278,7 +248,6 @@ _HOW_WORDS: Mapping[Op | None, Mapping[str, str]] = {
 }
 
 
-# The read fields a reading supplies, so a read naming a spec states none of them.
 READING_FIELDS = ("measure", "who", "across", "unit", "code", "source")
 
 
@@ -301,18 +270,12 @@ class Draft(_Model):
     steps: tuple[Step, ...] = ()
     declined: tuple[Declined, ...] = ()
     removed_asks: tuple[int, ...] = ()
-    # The reads as the `plan` tool sends them, which validation folds into `steps`: a
-    # draft holds none here. Only `reads` sent as something other than a list reaches
-    # this field, which refuses it.
     reads: tuple[Step, ...] = Field(default=(), max_length=0, exclude=True, repr=False)
 
     @model_validator(mode="before")
     @classmethod
     def _number_unnamed_steps(cls, data: Any) -> Any:
-        """Fold `reads` into `steps` (`raw_steps`), and name each step that states no
-        `id` `step_<n>`, its place in that list, so a step nothing reads, such as the
-        last, needs none. `reads` sent as null is absent; sent as anything else but a
-        list, it stays, and fails."""
+        """Fold `reads` into `steps`, and name each step with no `id` by its place in that list."""
         if isinstance(data, Mapping) and "reads" in data and data["reads"] is None:
             data = {key: value for key, value in data.items() if key != "reads"}
         if not isinstance(data, Mapping) or (raw := raw_steps(data)) is None:
@@ -340,9 +303,6 @@ class Draft(_Model):
 
 
 def raw_steps(args: Mapping[str, Any]) -> list[Any] | None:
-    """The steps a `plan` call's `args` send, in the order a draft holds them: each of
-    `reads`, a read unless it states another `op`, then each of `steps`. `None` where
-    `args` sends neither as a list."""
     reads, steps = args.get("reads"), args.get("steps")
     if not isinstance(reads, list | tuple) and not isinstance(steps, list | tuple):
         return None
@@ -354,8 +314,6 @@ def raw_steps(args: Mapping[str, Any]) -> list[Any] | None:
 
 
 def wire_form(draft: Draft) -> dict[str, Any]:
-    """`draft` in the shape the `plan` tool takes: its reads under `reads`, with no
-    `op`, its other steps under `steps`, then its declines and removed asks."""
     body = draft.model_dump(mode="json", by_alias=True, exclude_defaults=True)
     steps = body.pop("steps", [])
     reads = [
@@ -373,10 +331,6 @@ def wire_form(draft: Draft) -> dict[str, Any]:
 
 @dataclass(frozen=True)
 class Ask:
-    """One ask the brief lists, whether it puts several years to one figure, the parties
-    its answer lists one by one (`harness.plan.model.asks.AskBreakdown.by`), and those it
-    totals across (`over`)."""
-
     text: str
     across_years: bool = False
     by: tuple[BreakdownWord, ...] = ()
@@ -385,11 +339,6 @@ class Ask:
 
 @dataclass(frozen=True)
 class Reading:
-    """What lowering reads of one search reading: its spec id, the words it was
-    searched by, the years it holds, whether its window runs to the newest data or is the one
-    latest year, and, from its spec block, the parties it names and the sides it holds
-    open."""
-
     spec_id: str
     text: str | None = None
     window: tuple[int, int] | None = None
@@ -398,26 +347,18 @@ class Reading:
     parties: tuple[Party, ...] = ()
     across: tuple[str, ...] = ()
     providers: ProviderChoice | None = None
-    # Whether the members of the spec block sum over the CRS purpose, so the reading
-    # can be broken down by sector, and the sectors its block lists for that
-    # breakdown, by label: possibly not every sector, since a block may cut the list.
+    # The sectors its block lists, possibly not every one, since a block may cut the list.
     sector: bool = False
     sectors: tuple[str, ...] = ()
-    # The source the spec block states, read with the definition on record for its
-    # dataset (`harness.plan.search.envelope.readable_source`), which resolves a read's
-    # party names to graph refs and states the entity axes it leaves open, and the party
-    # word of each of its role columns.
+    # Resolves a read's party names to graph refs and states the entity axes it leaves open.
     source: SelectedSource | None = None
     words: Mapping[str, str] = field(default_factory=dict)
-    # The base years constant prices are offered at, in words, on a reading served in
-    # constant prices (`harness.cards.units.offer.served_base_years`).
+    # The base years constant prices are offered at, in words, on a reading served in them.
     base_years: str | None = None
 
 
 @dataclass(frozen=True)
 class ProviderOption:
-    """One way a reading's source can count whose spending a figure is."""
-
     option_id: str
     scope: str | None = None
     available: bool = True
@@ -425,15 +366,10 @@ class ProviderOption:
 
 @dataclass(frozen=True)
 class ProviderChoice:
-    """The provider options a reading's spec block offers, and the one it is counted on."""
-
     active: str
     options: tuple[ProviderOption, ...] = ()
 
 
-# The steps of the session a draft entry keeps itself (`session_steps`), as a served
-# turn's transcript holds them for the readers of what the user answered
-# (`harness.agents.planner.call.Step`).
 SESSION_STEPS_KEY = "planner:draft_session_steps"
 SESSION_STEPS_SLOT: Final[Slot[tuple[Any, ...], Sequence[Any]]] = Slot(
     SESSION_STEPS_KEY, load=tuple_of_list
@@ -441,9 +377,6 @@ SESSION_STEPS_SLOT: Final[Slot[tuple[Any, ...], Sequence[Any]]] = Slot(
 
 
 def session_steps(state: Mapping[str, Any]) -> tuple[SessionStep, ...]:
-    """The steps of its session a draft entry's `state` holds, each numbered by its
-    place among them (`SessionStep.record`): the clock the plan on record's
-    `harness.agents.planner.call.PLAN_READ_STATE_KEY` is read on in a draft session."""
     return tuple(
         SessionStep(
             kind=held["kind"],
@@ -458,7 +391,6 @@ def session_steps(state: Mapping[str, Any]) -> tuple[SessionStep, ...]:
 
 
 def note_step(state: dict[str, Any], step: SessionStep) -> None:
-    """Add `step` to the steps of its session `state` holds."""
     held = {"kind": step.kind, "call_id": step.call_id, "args": step.args, "body": dict(step.body)}
     if step.name is not None:
         held["name"] = step.name
@@ -466,11 +398,7 @@ def note_step(state: dict[str, Any], step: SessionStep) -> None:
 
 
 def note_name_referral(state: dict[str, Any], translation: Mapping[str, Any]) -> None:
-    """Note the response whose `translation` refers a name that fits several nodes to the
-    user, where it does. A pick answers a referral the session's steps hold
-    (`harness.agents.planner.call.answers_since_referral`), so the user's pick of a node is
-    read against this one. `members` are the names in it that a step leaves out or keeps,
-    which a draft states alike once their nodes are picked."""
+    """Note a referred name, since a user's pick answers a referral the session's steps have."""
     if translation.get("kind") == ReferralKind.ENTITY_NAME_AMBIGUOUS:
         named = {key: translation.get(key) for key in ("kind", "requirement_id")}
         members = [
@@ -484,9 +412,6 @@ def note_name_referral(state: dict[str, Any], translation: Mapping[str, Any]) ->
 
 @dataclass(frozen=True)
 class _SessionCall:
-    """The steps a draft entry holds, and its session state, as the readers of a
-    planner call read them."""
-
     held: tuple[SessionStep, ...]
     state: Mapping[str, Any] = field(default_factory=dict)
 
@@ -495,9 +420,6 @@ class _SessionCall:
 
 
 def combine_picks(state: Mapping[str, Any]) -> dict[str, str]:
-    """The user's pick on each sum they were asked to add, by the decision slot a
-    compare step's sum cites (`{step id}_combine`), read as admission reads it
-    (`harness.agents.planner.call.combination_picks`) off the steps `state` holds."""
     picks, _ = combination_picks(cast(PlannerCall, _SessionCall(session_steps(state))))
     return {
         f"{requirement_id}_combine": option
@@ -507,9 +429,6 @@ def combine_picks(state: Mapping[str, Any]) -> dict[str, str]:
 
 
 def picked_candidates(state: Mapping[str, Any]) -> dict[str, str]:
-    """Each candidate the user picked answering an ask, by spec id, with the label it
-    was offered under, read as admission reads a pick
-    (`harness.agents.planner.call.elected_spec_ids`) off the steps `state` holds."""
     steps = session_steps(state)
     labels = {
         str(candidate["spec_id"]): str(candidate.get("label") or candidate["spec_id"])
@@ -523,20 +442,14 @@ def picked_candidates(state: Mapping[str, Any]) -> dict[str, str]:
 
 
 def standing_picks_of(state: Mapping[str, Any]) -> tuple[str, ...]:
-    """The ids the user picked answering an ask and has not taken back, in the order they
-    picked them, read as admission reads them (`harness.agents.planner.call.standing_picks`)
-    off the steps `state` holds."""
     return tuple(standing_picks(cast(PlannerCall, _SessionCall(session_steps(state), state))))
 
 
 def user_units(state: Mapping[str, Any], plan: Plan | None = None) -> dict[str, dict[str, Any]]:
-    """The unit admission holds a read of each part the user chose prices for to, by
-    the part's spec id, as admission's own function reads it
-    (`harness.agents.planner.submit.held.held_units`): over the steps `state` holds, against `plan`,
-    the plan admission reads the draft against, as the planner states it
-    (`harness.agents.planner.submit.pins.statement`). A part whose prices only another series
-    serves, or that no series shown serves, has none: its read states no unit, and
-    admission says what it needs."""
+    """The unit of each part the user chose prices for, by spec id, as admission's function reads it
+    against `plan`, which must be the plan admission reads the draft against. A part only another
+    series serves has none: admission says what it needs.
+    """
     if plan is not None:
         state = {**state, PLAN_STATE_KEY: plan.model_dump_json()}
     session = cast(Any, state)
@@ -552,9 +465,8 @@ def user_units(state: Mapping[str, Any], plan: Plan | None = None) -> dict[str, 
         part: unit.model_dump(mode="json", exclude_none=True)
         for part, unit in held_units(view, previous).items()
     }
-    # A read the user's prices or unit row put in a unit keeps the unit `plan`
-    # states for it where admission holds it to none, as after an amendment releases
-    # the row: the plan's stated unit wins over the earlier pick.
+    # A read keeps the unit `plan` states for it where admission requires none, as after an
+    # amendment releases the row: the plan's unit wins over the earlier pick.
     for requirement in previous.evidence_requirements if previous is not None else ():
         if (
             isinstance(requirement, DatasetRequirement)
@@ -572,9 +484,7 @@ def user_units(state: Mapping[str, Any], plan: Plan | None = None) -> dict[str, 
 def left_out_nodes(
     state: Mapping[str, Any], plan: Plan | None = None
 ) -> dict[EntityKey, tuple[str, ...]]:
-    """The graph nodes the user picked for each name a sum leaves out or a filter keeps: those
-    the plan `state` holds, else `plan`, states, and over them the user's picks, as admission reads both
-    (`harness.agents.planner.submit.pins.left_out_picks`)."""
+    """The graph nodes picked for each name: the plan's, and over them the user's picks."""
     session = cast(Any, state)
     view = CallSession(cast(PlannerCall, _SessionCall(session_steps(state), state)))
     held = load_plan(session) or plan
@@ -582,18 +492,12 @@ def left_out_nodes(
 
 
 def _picked_reading(spec_id: str, label: str, block: Mapping[str, Any]) -> SearchReading:
-    """The reading of `block`, the candidate `spec_id` the user picked, as a search
-    stores a definite part's (`harness.turn.slots.searches.store_search`): its years the
-    years the `/v2` entry the block keeps is served across, its measure the label it was
-    offered under (`harness.pipeline.contracts.chosen_part`)."""
     return SearchReading.from_part(
         {**chosen_part(block, variable=label), "status": "definite", "spec_id": spec_id}
     )
 
 
-# The unit a plan settles each drafted read in, with Search's words for it
-# (`harness.turn.price_gate.drafted_units`), over the reads, those an operation holds to one
-# unit, and those a join sets side by side.
+# The unit a plan settles each drafted read in.
 type PlanUnits = Callable[
     [Sequence[DraftedRead], Sequence[Container[str]], Sequence[Container[str]]],
     Mapping[str, tuple[UnitChoice, str | None]],
@@ -602,38 +506,21 @@ type PlanUnits = Callable[
 
 @dataclass(frozen=True)
 class Readings:
-    """What the turn holds that lowering reads: the brief's question and asks, the
-    readings by spec id, the user's picks, the one provider option the user's words
-    state, if any, and the options Search refused to compile on a pin, as
-    `(spec_id, option_id)`.
-
-    `picks` are the answers the user gave in this entry, by the decision slot they
-    answer. A pick on the plan card travels on the step it belongs to
-    (`Step.picked`)."""
-
     question: str
     asks: tuple[Ask, ...] = ()
     readings: Mapping[str, Reading] = field(default_factory=dict)
     picks: Mapping[str, str] = field(default_factory=dict)
     stated: StatedOption | None = None
     uncompiled: frozenset[tuple[str, str]] = frozenset()
-    # The spec ids a part with no spec of its own offers the user to pick among.
     candidates: frozenset[str] = frozenset()
-    # The unit each part the user chose prices for is read in, by spec id
-    # (`user_units`), which the server writes on a read of it.
     units: Mapping[str, Mapping[str, Any]] = field(default_factory=dict)
-    # The unit the plan would settle each read in, asked only for a read that states one.
+    # Asked only for a read that states a unit.
     plan_units: PlanUnits = lambda _reads, _combined, _tabled: {}
-    # Why Search gave no series for a read, by each ask that rests on it
-    # (`READ_GAPS_SLOT`), and the codes an `unsupported` answer earned in the entry.
     gaps: Mapping[int, str] = field(default_factory=dict)
     earned: frozenset[UnsupportedOperation] = frozenset()
-    # The code the plan being changed declines each ask under, and the reasons kept
-    # beside that plan (`DECLINE_REASONS_SLOT`).
+    # The code and reasons the plan being changed declines each ask with.
     declines: Mapping[int, UnsupportedOperation] = field(default_factory=dict)
     decline_reasons: Mapping[int, str] = field(default_factory=dict)
-    # The graph nodes the user picked for a name a step leaves out or keeps, by the name and
-    # its side (`left_out_nodes`), which the server writes on it.
     nodes: Mapping[EntityKey, tuple[str, ...]] = field(default_factory=dict)
 
     @classmethod
@@ -645,16 +532,12 @@ class Readings:
         plan: Plan | None = None,
         held: HeldReadings | None = None,
     ) -> Readings:
-        """The readings a planner entry's session state holds, newest per spec id,
-        each read from the block a pin of it reads
-        (`harness.agents.planner.reads.reading_pins.pin_sources`): an earlier turn's from the block
-        its own turn stored. A candidate the user picked answering an ask is a reading of its own
-        block (`picked_candidates`). The user's combination picks among the entry's own steps
-        (`combine_picks`) come with `picks` over them. The units of the parts the user chose prices
-        for are read against `plan`, else the plan `state` holds (`user_units`). `held` are the
-        readings `state` holds as the entry's preparation took them
-        (`harness.agents.planner.reads.reading_pins.HeldReadings`), read from `state` when not
-        given."""
+        """The readings a planner entry's state has, newest per spec id, each read from the block a
+        pin of it reads: an earlier turn's from the block that turn stored.
+
+        `plan` is what the user's units are read against, else the plan in `state`. `picks` are laid
+        over the user's combination picks.
+        """
         session = dict(state)
         marked = set(ASKS_ACROSS_YEARS_SLOT.read(session))
         parties = {each.ask: each for each in ASK_BREAKDOWNS_SLOT.read(session)}
@@ -670,9 +553,6 @@ class Readings:
         held = held if held is not None else HeldReadings.from_state(session)
         parsed = held.readings
         named = list(dict.fromkeys(i for reading in parsed for i in named_spec_ids(reading)))
-        # Each spec block as a pin of it reads it: an earlier turn's reading the
-        # block its own turn stored, through one index of the earlier turns,
-        # any other this turn's.
         sources = pin_sources(session, held, named)
         earlier = held.blocks
         definitions = definitions_on_record(session)
@@ -687,7 +567,6 @@ class Readings:
                 if block is not None:
                     blocks[spec_id] = block
             candidates |= {c.spec_id for c in reading.candidates if c.spec_id}
-        # A candidate the user picked is a reading of its own block.
         for spec_id, label in picked_candidates(session).items():
             source = sources.get(spec_id)
             block = source.spec_block(spec_id, earlier) if source is not None else None
@@ -725,7 +604,6 @@ class Readings:
         )
 
 
-# The party words for each side of a flow, by the kind of flow a spec block reads.
 _AID_WORDS = {"origin": "donor", "destination": "recipient"}
 
 
@@ -738,15 +616,7 @@ def _reading(
     definition: Mapping[str, Any] | None,
     currencies: HeldCurrencies,
 ) -> Reading:
-    """What lowering reads of `reading`, its spec block and `definition`, the
-    definition on record for its dataset
-    (`harness.turn.slots.units.definitions_on_record`): the window the definition asks
-    for, the parties and sets the source the block keeps binds, read with the
-    definition so it states the entity axes the part leaves open, the party words
-    the definition's slots call for (`_party_words`), whether the part leaves the
-    CRS purpose open (`_sector_open`), and, for a part served in constant prices, the base
-    years `currencies`, the conversation's held map, offers them at. A `/v2` part names no
-    sector options, so a reading leaves `sectors` unset."""
+    """What lowering reads of `reading`. A `/v2` part names no sectors, so `sectors` is unset."""
     window = None if reading.window is None else (reading.window.start, reading.window.end)
     if block is None:
         return Reading(spec_id=str(reading.spec_id), text=reading.text, window=window)
@@ -772,20 +642,17 @@ def _reading(
     )
 
 
-# The column of the place a measure is about, and the `across` word that reads it
-# member by member: a read across it reads countries only, through the place-level
-# filter lowering puts after it (`_finish_read`).
+# The column of the place a measure is about, and the `across` word that reads it member by member.
+# Such a read is of countries only, through the filter lowering puts after it.
 PLACE_COLUMN = "observationAbout"
 PLACE_WORD = "country"
 
 
 def _open_sides(reading: SearchReading, words: Mapping[str, str]) -> tuple[str, ...]:
-    """The party word of each axis `reading` holds open: a flow side by `words`, and the
-    place axis, where the reading names no place, as `country`. A place axis holding one
-    place, such as the one member `Earth` for a worldwide total, is that place alone and
-    open on no side. One Search did not count stays `country`, which the compiler
-    refuses by name, since it cannot show the axis holds every country
-    (`harness.pipeline.evidence.entities.open_axes_for`)."""
+    """The party word of each axis `reading` leaves open. A place axis with one place, such as
+    `Earth` for a worldwide total, is open on no side. One Search did not count stays `country`,
+    which the compiler refuses by name, since it cannot show the axis has every country.
+    """
     sides = {**words, PLACE_COLUMN: PLACE_WORD}
     return tuple(
         sides[axis.column]
@@ -794,22 +661,16 @@ def _open_sides(reading: SearchReading, words: Mapping[str, str]) -> tuple[str, 
     )
 
 
-# The property a CRS part's sector codes are read on.
 _SECTOR_PROPERTY = "crsPurpose"
 
 
 def _sector_open(source: SelectedSource | None) -> bool:
-    """Whether `source` can be broken down by CRS purpose: its members sum over the axis
-    (`SelectedSource.open_axes`), which its definition leaves open or binds to several codes,
-    or to one code and those below it."""
     return source is not None and any(
         axis.property == _SECTOR_PROPERTY and axis.summable for axis in source.open_axes
     )
 
 
 def _provider_choice(spec_id: str, block: Mapping[str, Any]) -> ProviderChoice | None:
-    """The provider choice `block` carries, `None` where it carries none: its provider
-    options (`harness.plan.search.alternatives.held_scope`)."""
     scope = held_scope(spec_id, block)
     held = scope.alternatives.axis(PROVIDER_AXIS) if scope is not None else None
     active = held.active if held is not None else None
@@ -829,10 +690,9 @@ def _provider_choice(spec_id: str, block: Mapping[str, Any]) -> ProviderChoice |
 
 
 def _party_words(definition: Mapping[str, Any] | None) -> dict[str, str]:
-    """The party word for each flow column: creditor and debtor for a dataset whose
-    definition's shape lists a debt table's slots (an `ids` property), else donor and
-    recipient. The dataset decides, since the words a search was asked by can name aid
-    roles for a debt measure."""
+    """The party word for each flow column: creditor and debtor for a debt table, else donor and
+    recipient. The dataset's shape decides, since a debt measure can be searched by aid words.
+    """
     slots = engine_view(definition or {}).get("slots")
     debt = isinstance(slots, list) and any(
         str(slot.get("property")).startswith("ids") for slot in slots if isinstance(slot, Mapping)
@@ -841,13 +701,11 @@ def _party_words(definition: Mapping[str, Any] | None) -> dict[str, str]:
 
 
 def _source_parties(source: SelectedSource | None, words: Mapping[str, str]) -> tuple[Party, ...]:
-    """The parties `source` binds: a named set once by its label, with `members` when
-    it binds the set's members rather than its total, else each entity by label. A
-    party beside the set, neither the set's own node nor one of its members, is a party
-    of its own ("Africa (DAC)" and India). A column holding several sets, such as
-    official and private donors' totals beside Saudi Arabia for "all donors", binds each
-    entity as a party of its own, since no one set's members are its entities. A
-    place a measure is about takes no role."""
+    """The parties `source` binds: a named set once by its label, with `members` when it binds the
+    set's members rather than its total, else each entity by label. A column with several sets
+    binds each entity as a party, since no one set's members are its entities. A place a measure
+    is about takes no role.
+    """
     if source is None:
         return ()
     by_column: dict[str, list[ResolvedGroup]] = {}
@@ -921,18 +779,16 @@ _HOW: dict[Op, tuple[str, ...]] = {
     Op.COMPARE: ("difference", "sum"),
 }
 STEP_DEFAULTS = {name: info.default for name, info in Step.model_fields.items()}
-# The codes a decline takes. `harness.agents.planner.draft.lower` settles the code of a
-# decline whose `why` is a reason in words, and admission judges whether it is earned.
+# The codes a decline takes. Admission judges whether one is earned.
 DECLINE_CODES = frozenset(code.value for code in UnsupportedOperation)
 
-# The rank limit the server applies when a top_n states none, and the options its
-# decision shows.
+# The rank limit the server applies when a top_n states none, and its decision's options.
 DEFAULT_TOP_N = 10
 TOP_N_OPTIONS = ("5", "10")
 SECTOR = "sector"
 YEARS = "years"
-# The `over` of a share_of whose `per` totals across no party, as a sector's share of all
-# aid from one donor to one recipient.
+# The `over` of a share_of whose `per` totals across no party, as a sector's share of all aid from
+# one donor to one recipient.
 NO_PARTY = "none"
 COUNTRY_LEVEL = "Country"
 _PLACE_LEVELS = frozenset(
@@ -947,20 +803,18 @@ _PLACE_LEVELS = frozenset(
         "EurostatNUTS3",
     }
 )
-# Each place level by the word a draft may write for it, in any case.
 PLACE_LEVEL_WORDS = {level.lower(): level for level in _PLACE_LEVELS}
 VALUE_OPS = {">": "gt", ">=": "gte", "<": "lt", "<=": "lte", "=": "eq", "!=": "ne"}
 THRESHOLD = re.compile(r"^(year\s*)?(>=|<=|!=|>|<|=)\s*(-?[\d.eE+]+)$")
-# The newest year, or a year counted back from it (`before_latest`).
 LATEST = re.compile(r"^(?:(\d+) years? before )?latest$")
 # A first year counted back from the newest, `latest-4` among them, which no field takes.
 _COUNTED_BACK = re.compile(r"^(?:latest-[1-9]\d*|[1-9]\d* years? before latest)$")
 
 
 def year_of(text: str, *, latest: int | None) -> int | None:
-    """The year a draft states as `2019`, `latest` or `5 years before latest`, `latest`
-    being the newest year there is; `None` where `text` states none, or names the newest with
-    `latest` unknown."""
+    """The year a draft states as `2019`, `latest` or `5 years before latest`. `None` where it
+    states none, or needs a `latest` that is unknown.
+    """
     if text.isdigit():
         return int(text)
     if (match := LATEST.match(text)) is not None and latest is not None:
@@ -969,7 +823,6 @@ def year_of(text: str, *, latest: int | None) -> int | None:
 
 
 def before_latest(years: int) -> str:
-    """The year `years` before the newest, as a draft states it."""
     if years == 0:
         return "latest"
     return f"{years} year{'' if years == 1 else 's'} before latest"
@@ -980,8 +833,6 @@ def inputs(step: Step) -> list[str]:
 
 
 def asks_served(draft: Draft) -> dict[str, tuple[int, ...]]:
-    """The asks each step of `draft` serves, by step id: those it answers, and those of
-    every step that reads its result."""
     serves: dict[str, set[int]] = {}
     for step in reversed(draft.steps):
         asks = serves.setdefault(step.id, set())
@@ -992,8 +843,9 @@ def asks_served(draft: Draft) -> dict[str, tuple[int, ...]]:
 
 
 def check(draft: Draft) -> dict[str, Step]:
-    """The steps by id, or `DraftError` naming every structural problem. A step reads
-    only steps before it, so a draft holds no cycle."""
+    """The steps by id, or `DraftError` naming every structural problem. A step reads only steps
+    before it, so a draft has no cycle.
+    """
     problems: list[Problem] = []
     steps: dict[str, Step] = {}
     for step in draft.steps:
@@ -1012,7 +864,6 @@ def check(draft: Draft) -> dict[str, Step]:
 
 
 def _field_problems(step: Step) -> list[Problem]:
-    """The fields `step` sets that its op does not take, lacks, or sets to a value it refuses."""
     allowed = _OP_FIELDS[step.op] | {"id", "op", "ask", "picked"}
     problems = [
         Problem(step.id, name.rstrip("_"), "field_not_taken", f"{step.op} takes no {name}")
@@ -1051,9 +902,9 @@ def _field_problems(step: Step) -> list[Problem]:
 
 
 def _counted_years(step: Step) -> list[Problem]:
-    """The problem of a read or a ranking that states its latest years other than by
-    `last` alone: a first year counted back to run to the newest, which can hold one year
-    more or fewer than the question names, or `last` beside `from` or `to`."""
+    """The problem of a step that states its latest years other than by `last` alone: a first year
+    counted back to run to the newest can give one year more or fewer than the question names.
+    """
     if step.last is not None:
         if step.from_ is None and step.to is None:
             return []
@@ -1069,16 +920,12 @@ def _counted_years(step: Step) -> list[Problem]:
 
 
 def share_over(step: Step) -> dict[str, list[str]]:
-    """The `over` a share_of `step` lowers to: none where it states none, an empty one for
-    `NO_PARTY`, else its one party."""
     if step.over is None:
         return {}
     return {"over": [] if step.over == NO_PARTY else [step.over]}
 
 
 def threshold_value(match: re.Match[str]) -> int | float | None:
-    """The number a `keep` threshold states: a year for a `year` one, else a finite
-    value; `None` where it states none."""
     years, _, text = match.groups()
     try:
         value = int(text) if years else float(text)

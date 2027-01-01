@@ -1,9 +1,6 @@
 """Every `ToolSurface.call_tool` names its op by its catalogue name, `op: str`.
 
-The guard reads the harness's `src`, the repo's `evals` and the scripted
-harness doubles in `testkit.harness`. An MCP client or FastMCP server shares the
-method name and takes the tool name positionally, which only the files listed for it
-may call.
+Only the files listed for it may call the MCP method of the same name.
 """
 
 import ast
@@ -20,7 +17,6 @@ _EVALS = Path(evals.__file__).parent
 _TESTKIT = Path(testkit.harness.__file__).parents[2]
 
 _SURFACE_PARAMETERS = ("op", "arguments", "on_progress")
-# MCP clients and FastMCP servers, which take the tool name positionally.
 _POSITIONAL_CALLS = {
     "harness/pipeline/surface/vouched.py",
     "harness/public_mcp/ops/executor.py",
@@ -29,16 +25,12 @@ _POSITIONAL_CALLS = {
     "studio/source_facts.py",
     "testkit/harness/data_mcp_definitions.py",
 }
-# Floors on what the guard reads; fewer means a surface or a caller left its
-# sight, such as one renamed from `call_tool`.
+# Floors on what the guard reads: fewer means a surface or a caller left its sight.
 _MIN_DEFINITIONS = 15
 _MIN_CALLS = 19
 
-# The files under `src` that may name `ToolId`: the workflow terms that define it
-# and the plan, compilation and execution code that reads a step's tool.
-# `harness.pipeline.execution.run` keeps `ToolId` for the step it runs
-# (`_record_attempt`). Every other file under `src/harness` and the planner-entry
-# and Studio evals calls or implements the surface by op and names no `ToolId`.
+# The files under `src` that may name `ToolId`: the workflow terms that define it and the plan,
+# compilation and execution code that reads a step's tool.
 _MAY_NAME_TOOL_ID = frozenset(
     {
         "harness/db/legacy_steps.py",
@@ -56,8 +48,6 @@ _MAY_NAME_TOOL_ID = frozenset(
 
 
 def _no_tool_id() -> Iterator[Path]:
-    """Every file under `src/harness`, `evals/src/evals/planner_entry`, `evals/src/evals/studio` and
-    `testkit.harness` outside `_MAY_NAME_TOOL_ID`."""
     for path in sorted((_SRC / "harness").rglob("*.py")):
         if path.relative_to(_SRC).as_posix() not in _MAY_NAME_TOOL_ID:
             yield path
@@ -66,8 +56,6 @@ def _no_tool_id() -> Iterator[Path]:
 
 
 def _faults(source: str, path: str) -> tuple[list[str], int, int]:
-    """The `call_tool` definitions and calls in `source` that break the surface's
-    shape, as `line: reason`, and how many surface definitions and calls it holds."""
     faults: list[str] = []
     definitions = calls = 0
     for node in ast.walk(ast.parse(source)):
@@ -115,7 +103,6 @@ def _sources() -> Iterator[tuple[Path, str]]:
 
 
 def _names_tool_id(source: str) -> list[int]:
-    """Lines of `source` that import or name `ToolId`."""
     return sorted(
         {
             node.lineno

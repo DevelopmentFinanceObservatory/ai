@@ -1,28 +1,8 @@
 """The tools `server` registers: the nine verbs and `calculate`, computed by dfo-apis.
 
-Each verb tool takes the arguments, signature and docstring of its signature
-module (`analysis_mcp.tools.aggregate.aggregate` and the rest), builds the op-spec from
-them (`op_spec_of`, which the harness reads too), and computes it as a derived dataset
-(`analysis_mcp.runner.pipeline.run_on_runner`). An argument
-that forms no op-spec refuses `op_spec_invalid` before any call. A frame
-argument naming a dataset id alone is read at the dataset's newest version
-(`analysis_mcp.runner.frames.newest_ref`), and one naming any other id alone refuses
-`frame_ref_incomplete`. `rank`, `aggregate` and `share_of` also take
-`place_level`, which no signature module has: it filters each input to one level
-of place. `compare`
-takes `sum_of`'s form under `operation="sum"`, and `share_of` takes
-`quotient_of`'s under `operation="quotient"`. The form picks the op-spec, so each
-keeps its own result and refusals, and on the public server, which
-lists neither `sum_of` nor `quotient_of`, a digest headed by the public tool and
-its `operation`. A share whose sides hold two
-units refuses with `fix` naming the quotient form. A window bound or a
-`time_period` threshold given as a relative year (`op_spec.RelativeYear`) goes
-to dfo-apis as it is, which fills it from the latest year of the call's data. A `growth`,
-`rank` or `filter` stating a `rolling` overlay needs an `anchor_key`, checked by
-`op_spec.with_anchor_key`. The key reaches no request.
-
-`calculate` computes several verbs over `/v2` frames as one derived dataset
-(`analysis_mcp.runner.pipeline.run_calculation`) and answers as the last of them does.
+Each tool has the arguments and docstring of its module in `analysis_mcp.tools`. `compare` also does
+`sum_of`'s work and `share_of` `quotient_of`'s, picked by `operation`, since the public server lists
+neither `sum_of` nor `quotient_of`. An `anchor_key` is checked and reaches no request.
 """
 
 from __future__ import annotations
@@ -91,8 +71,6 @@ _SHARE_PLACE_LEVEL_DESCRIPTION = (
 
 
 def _place_level(description: str) -> inspect.Parameter:
-    """The `place_level` argument `rank`, `aggregate` and `share_of` take beside their
-    signature modules' own."""
     return inspect.Parameter(
         "place_level",
         inspect.Parameter.KEYWORD_ONLY,
@@ -102,15 +80,13 @@ def _place_level(description: str) -> inspect.Parameter:
 
 
 def _bare(ref: Any) -> str | None:
-    """The `spec_id` of a frame argument that names one with no `content_version`."""
     if isinstance(ref, Mapping) and "spec_id" in ref and "content_version" not in ref:
         return str(ref["spec_id"])
     return None
 
 
 def frame_ref_incomplete(arguments: Arguments) -> ToolRefusal | None:
-    """Refuse a bare id that cannot resolve on the enabled dataset route.
-    The op-spec validates the remaining frame arguments."""
+    """Refuse a bare id that no dataset route can resolve."""
     for name in _FRAME_ARGUMENTS:
         spec_id = _bare(arguments.get(name))
         if spec_id is None or spec_id.startswith("spec_"):
@@ -121,8 +97,8 @@ def frame_ref_incomplete(arguments: Arguments) -> ToolRefusal | None:
     return None
 
 
-# An argument no calculation reads: a derived dataset counts its relative years from its
-# own data. The public server forces it on (`server.PUBLIC_SHAPES`).
+# An argument no calculation reads: a derived dataset counts its relative years from its data. The
+# public server forces it on.
 FOLLOWS_TREE = "rolling_follows_tree"
 _FOLLOWS_TREE_TYPE = Annotated[
     bool,
@@ -136,16 +112,13 @@ _FOLLOWS_TREE_TYPE = Annotated[
 
 
 def _newest_specs(arguments: Arguments) -> tuple[str, ...]:
-    """The Specs the bare frame arguments in `arguments` name, each once."""
     named = (_bare(arguments.get(name)) for name in _FRAME_ARGUMENTS)
     return tuple(dict.fromkeys(spec_id for spec_id in named if spec_id is not None))
 
 
 def _held_newest(arguments: Arguments) -> dict[str, Any]:
-    """`arguments` with each bare `spec_` frame argument held as `newest_ref`.
-
-    Raises:
-        pydantic.ValidationError: a bare id is malformed.
+    """Each bare `spec_` frame argument becomes its `newest_ref`. Raises `pydantic.ValidationError`
+    for a malformed one.
     """
     held = dict(arguments)
     for name in _FRAME_ARGUMENTS:
@@ -155,8 +128,8 @@ def _held_newest(arguments: Arguments) -> dict[str, Any]:
     return held
 
 
-# An argument no calculation reads: dfo-apis builds a dataset version again by itself. The
-# public server forces it on (`server.PUBLIC_SHAPES`).
+# An argument no calculation reads: dfo-apis builds a dataset version again by itself. The public
+# server forces it on.
 REBUILD_LOST_FRAMES = "rebuild_lost_frames"
 _REBUILD_LOST_FRAMES_TYPE = Annotated[
     bool,
@@ -172,9 +145,9 @@ _REBUILD_LOST_FRAMES_TYPE = Annotated[
 
 
 def _latest_year_told(arguments: Arguments, refusal: ToolRefusal) -> ToolRefusal:
-    """A `refusal` of dfo-apis with advice the call's tool can follow. A call with no
-    `anchor_key` that refuses `rolling_anchor_unresolved` is told of its derived inputs, whose
-    stored recipes the call computes again, or else of the years it stated."""
+    """A call with no `anchor_key` that refuses `rolling_anchor_unresolved` is told of its derived
+    inputs, or else of the years it stated, which are what it can change.
+    """
     if (
         refusal.code != ToolErrorCode.ROLLING_ANCHOR_UNRESOLVED
         or arguments.get("anchor_key") is not None
@@ -189,7 +162,6 @@ def _latest_year_told(arguments: Arguments, refusal: ToolRefusal) -> ToolRefusal
     return ToolRefusal.latest_year_unresolved(fix=refusal.fix, derived=derived)
 
 
-# The arguments every verb tool takes beside its signature module's own.
 _FLAGS = (
     inspect.Parameter(
         FOLLOWS_TREE, inspect.Parameter.KEYWORD_ONLY, default=False, annotation=_FOLLOWS_TREE_TYPE
@@ -204,19 +176,11 @@ _FLAGS = (
 
 
 def _with_flags(signed: Tool) -> inspect.Signature:
-    """The signature a verb tool binds its call to: `signed`'s, with `_FLAGS` added."""
     signature = inspect.signature(signed)
     return signature.replace(parameters=[*signature.parameters.values(), *_FLAGS])
 
 
 def _on_runner(op: str) -> Tool:
-    """The registered tool for `op`, which keeps the docstring of the op's signature
-    module and lists its signature (`_Op.signature`), with `place_level` before the
-    flags where the op takes it. A call binds its arguments (`bind_arguments`),
-    refuses a frame argument naming an id other than a `spec_` id alone
-    (`frame_ref_incomplete`), builds its op-spec from the bound arguments
-    (`build_op_spec`), checks a rolling call's `anchor_key` against it
-    (`op_spec.with_anchor_key`), and computes it on the runner."""
     registered = _OPS[op]
     signed = registered.signed
     signature = registered.signature
@@ -257,12 +221,8 @@ def _on_runner(op: str) -> Tool:
 
 
 def _anchored(op_spec: OpSpecVariant, arguments: Arguments) -> OpSpecVariant:
-    """`op_spec`, once the call's `anchor_key` is checked against it where the op-spec
-    can state a `rolling` overlay (`op_spec.with_anchor_key`).
-
-    Raises:
-        pydantic.ValidationError: the key is malformed, is missing from a rolling
-            call, or is given to a fixed one.
+    """Raises `pydantic.ValidationError` when the key is malformed, is missing from a rolling call,
+    or is given to a fixed one.
     """
     if isinstance(op_spec, GrowthOpSpec | RankOpSpec | FilterOpSpec):
         return with_anchor_key(op_spec, arguments["anchor_key"])
@@ -270,19 +230,11 @@ def _anchored(op_spec: OpSpecVariant, arguments: Arguments) -> OpSpecVariant:
 
 
 def op_spec_of(op: str, arguments: Arguments) -> OpSpecVariant:
-    """The op-spec a call of the verb tool `op` with `arguments` sends, before its
-    `anchor_key` is checked (`op_spec.with_anchor_key`): the arguments bound by name
-    (`bind_arguments`), then built (`build_op_spec`).
-
-    Every verb tool builds its op-spec with `build_op_spec`, so what a call computes
-    is read from that one function: `compare` sends `sum_of`'s op-spec under
-    `operation="sum"`, and `share_of` sends `quotient_of`'s under
-    `operation="quotient"`.
+    """The op-spec a call of `op` sends, before its `anchor_key` is checked.
 
     Raises:
         KeyError: `op` is no verb tool.
-        ArgumentsUnboundError: `arguments` name a parameter the tool does not take,
-            or leave out one it requires.
+        ArgumentsUnboundError: the signature cannot bind `arguments`.
         pydantic.ValidationError: `arguments` state no valid op-spec, or a bare
             frame id is malformed.
     """
@@ -290,19 +242,12 @@ def op_spec_of(op: str, arguments: Arguments) -> OpSpecVariant:
 
 
 class ArgumentsUnboundError(TypeError):
-    """Arguments a verb tool's signature cannot bind: they name a parameter the tool
-    does not take, or leave out one it requires. The message is `inspect`'s."""
+    """Arguments a verb tool's signature cannot bind. The message is `inspect`'s."""
 
 
 def bind_arguments(op: str, /, *args: Any, **kwargs: Any) -> dict[str, Any]:
-    """A call of the verb tool `op` bound to its signature, its defaults filled.
-
-    `place_level` is dropped for the ops that take it, since it filters the inputs
-    on the runner and is no op-spec field.
-
-    Raises:
-        KeyError: `op` is no verb tool.
-        ArgumentsUnboundError: the signature cannot bind the arguments.
+    """`arguments` by name, with defaults. `place_level` is dropped, since it is no op-spec field.
+    Raises `KeyError` when `op` is no verb tool, and `ArgumentsUnboundError`.
     """
     registered = _OPS[op]
     if registered.place_level_description is not None:
@@ -316,14 +261,8 @@ def bind_arguments(op: str, /, *args: Any, **kwargs: Any) -> dict[str, Any]:
 
 
 def build_op_spec(op: str, arguments: Arguments) -> OpSpecVariant:
-    """The op-spec of the verb tool `op` from `arguments` as `bind_arguments`
-    returns them, with each bare `spec_` frame argument held at the Spec's newest
-    version.
-
-    Raises:
-        KeyError: `op` is no verb tool.
-        pydantic.ValidationError: `arguments` state no valid op-spec, or a bare
-            frame id is malformed.
+    """Takes `arguments` as `bind_arguments` returns them. Raises `KeyError` when `op` is no verb
+    tool, and `pydantic.ValidationError`.
     """
     return _OPS[op].build(_held_newest(arguments))
 
@@ -344,7 +283,6 @@ def _aggregate(a: Arguments) -> AggregateOpSpec:
 
 
 def _slice_pair_fields(a: Arguments) -> dict[str, Any]:
-    """The `_SlicePairOpSpec` fields a `compare` or `sum_of` call's arguments state."""
     return {
         "frame_ref": a["frame_ref"],
         "right_frame_ref": a["right_frame_ref"],
@@ -361,7 +299,6 @@ def _sum_of(a: Arguments) -> SumOfOpSpec:
 
 
 def _compare(a: Arguments) -> CompareOpSpec | SumOfOpSpec:
-    """`compare`'s op-spec, or `sum_of`'s under `operation="sum"` (`compare_op_spec`)."""
     return compare_op_spec({**_slice_pair_fields(a), "operation": a["operation"]})
 
 
@@ -415,7 +352,6 @@ def _two_sided[T: ShareOfOpSpec | QuotientOfOpSpec](op_spec: type[T]) -> Callabl
 
 
 def _share_of(a: Arguments) -> ShareOfOpSpec | QuotientOfOpSpec:
-    """`share_of`'s op-spec, or `quotient_of`'s under `operation="quotient"`."""
     return _two_sided(QuotientOfOpSpec if a["operation"] == "quotient" else ShareOfOpSpec)(a)
 
 
@@ -432,10 +368,6 @@ def _join(a: Arguments) -> JoinOpSpec:
 
 @dataclass(frozen=True, slots=True)
 class _Op:
-    """One verb tool: its signature module's function `signed`, the signature its
-    calls bind to (`_with_flags`), its op-spec builder, and the description of its
-    `place_level` argument when it takes one."""
-
     signed: Tool
     signature: inspect.Signature
     build: Callable[[Arguments], OpSpecVariant]
@@ -456,8 +388,6 @@ def _op(
     )
 
 
-# Each verb tool by its registered name. Its registration (`_on_runner`),
-# `bind_arguments` and `build_op_spec` read it.
 _OPS: dict[str, _Op] = {
     Verb.AGGREGATE: _op(
         tools_aggregate.aggregate, _aggregate, place_level_description=_PLACE_LEVEL_DESCRIPTION
@@ -510,5 +440,5 @@ async def calculate(calls: list[tools_calculate.VerbCall]) -> ToolResult:
 
 
 def _result_ref(index: int) -> FrameRef:
-    """The pair the calls after the one at `index` name its result by. No frame has it."""
+    """No frame has this pair."""
     return FrameRef(spec_id=f"spec_{index:032x}", content_version="cv_" + "0" * 32)

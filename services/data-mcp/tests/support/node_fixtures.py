@@ -1,12 +1,5 @@
-"""Loader for the node envelope fixtures.
-
-Each fixture is one node envelope of apis' Graph wire: `node_stat_var`, `node_group`,
-`node_continent` and `node_country` are the response examples of apis'
-`src/graph_api/README.md`, served by the app its `tests/graph_api` fixtures build;
-`node_source` and `node_other` follow the same schema, and `node_code` is a CRS purpose
-code as dev's `POST /api/graph/nodes` answers it, its description and synonyms shortened. Every fixture validates through the
-generated `data_mcp.upstream.graph_wire` models, so a schema change that a fixture no longer meets
-fails the tests that load it.
+"""The response examples of apis' `src/graph_api/README.md`, and dev's answer for `node_code`. Each
+validates through the generated `graph_wire` models.
 """
 
 from __future__ import annotations
@@ -36,26 +29,20 @@ NODE_FIXTURES = (
 
 
 def load_node_fixture(name: str) -> dict[str, Any]:
-    """Load one node envelope payload by its file stem, e.g. `"node_stat_var"`."""
     return json.loads((_FIXTURES_DIR / f"{name}.json").read_text())
 
 
 def node_fixture(name: str, **overrides: Any) -> HeldNode:
-    """The validated envelope of fixture `name`, with `overrides` replacing its members."""
     return NodeResponse.model_validate({**load_node_fixture(name), **overrides}).root
 
 
 def country_node(dcid: str) -> dict[str, Any]:
-    """The `node_country` envelope relabelled as `dcid`."""
     return {**load_node_fixture("node_country"), "ref": dcid, "label": dcid}
 
 
 def nodes_handler(
     entry_for: Callable[[str], dict[str, Any]], requests: list[list[str]] | None = None
 ) -> SyncHandler:
-    """Answer each node batch request with `entry_for(dcid)` per requested dcid, in order,
-    recording each batch's dcids in `requests` when given."""
-
     def handler(request: httpx2.Request) -> httpx2.Response:
         dcids = json.loads(request.content)["dcids"]
         if requests is not None:
@@ -66,7 +53,6 @@ def nodes_handler(
 
 
 def typed_node_item(entry: dict[str, Any]) -> dict[str, Any]:
-    """The typed Graph item enclosing these recorded node facts."""
     if entry.get("status") == "not_held":
         return {"id": entry["ref"], "status": "not_held"}
     kind = {"continent": "place", "country": "place", "stat_var": "indicator"}.get(

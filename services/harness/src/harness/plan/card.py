@@ -1,10 +1,5 @@
-"""The plan card: the payload the `approve` node pauses on.
-
-A card is the plan as `Plan.model_dump(mode="json")` writes it, with the keys
-in `PLAN_CARD_KEYS` beside its fields. Every node that offers a plan for
-approval builds its card with `plan_card`, so these are the only keys a card
-adds. Readers take them out before reading the rest as a plan
-(`harness.studio.translate`, `harness.db.plan_rewrite`).
+"""The plan card: a plan's fields with the keys in `PLAN_CARD_KEYS` beside them. Readers take those
+keys out before reading the rest as a plan, so a card may add no other.
 """
 
 from __future__ import annotations
@@ -14,9 +9,7 @@ from typing import Any, Final
 
 from harness.plan.model.plan import Plan, plan_revision
 
-# The keys every card holds beside its plan.
 PLAN_CARD_REQUIRED_KEYS: Final = frozenset({"summary", "revision"})
-# Every key a card can hold beside its plan.
 PLAN_CARD_KEYS: Final = PLAN_CARD_REQUIRED_KEYS | frozenset(
     {"refusal_note", "restarted", "new_plan", "moved", "switch_failed"}
 )
@@ -32,14 +25,10 @@ def plan_card(
     moved: Sequence[Mapping[str, Any]] | None = None,
     switch_failed: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """The card offering `plan`: its fields, `summary`, and `revision`
-    (`plan_revision(plan)`), which the user's approval names.
+    """The card offering `plan`, with the `revision` the user's approval names.
 
-    `refusal_note` is the sentence Studio shows before the card. `restarted`
-    marks a draft whose version counts from 1 again, `new_plan` a first draft
-    that starts a new line of plan versions. `moved` names the scope choices a
-    switch moved and `switch_failed` the switch that did not apply. Each is
-    written only when given (`moved` even when empty), true or non-empty.
+    `restarted` marks a draft whose version counts from 1 again, `new_plan` a first draft that
+    starts a new line of versions. `moved` is written even when empty.
     """
     card: dict[str, Any] = {
         **plan.model_dump(mode="json"),

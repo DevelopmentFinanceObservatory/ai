@@ -1,24 +1,6 @@
 """Serve the `dfo` skill on `/mcp` beside the Skills API's skills.
 
-The skill is built from the `/mcp` catalogue (`generate.build_skill`) on first use and
-kept while the server reads the same catalogue. Every way a client reads a skill answers
-the `dfo` id here
-and passes any other id to data-mcp, which reads apis' Skills API:
-
-- `describe("skill:dfo")` (`DfoSkillExecutor`, around the executor `describe` runs
-  its child calls through) loads `SKILL.md` and lists its other files, each read with
-  `describe("skill:dfo/<path>")`.
-- `skill://dfo/...` resources (`DfoSkillResources`, a server transform): `resources/list`
-  names `skill://dfo/SKILL.md` and `skill://dfo/_manifest` after the Skills API's
-  skills, and a read of any `skill://dfo/` path is answered here.
-- `skills/list` and `skills/get` (`DfoSkillsExtension`): the list names `dfo` first,
-  then the Skills API's advertised skills; `skills/get` answers `dfo`'s entry.
-
-Each read logs one `skill.read` line (`data_mcp.skills.read_log`), as data-mcp's do.
-
-`get_methodology`, data-mcp's `get_skill` as `/mcp` lists it, reads the methodology
-guides alone: `MethodologyCalls` refuses it the `dfo` id and names `get_methodology` in
-place of `get_skill` in what a guide read through it or through `describe` prints.
+Every way a client reads a skill answers the `dfo` id here and passes any other id to data-mcp.
 """
 
 from __future__ import annotations
@@ -83,13 +65,10 @@ from harness.public_mcp.tools.describe import SKILL_PREFIX
 logger = logging.getLogger(__name__)
 
 GET_SKILL = "get_skill"
-# The tool name in a call line or pointer data-mcp prints for a skill, `get_skill`
-# alone, which `/mcp` lists as `get_methodology`.
+# The name data-mcp prints, which `/mcp` lists as `get_methodology`.
 _GET_SKILL_NAME = re.compile(r"\bget_skill\b")
-# The warning a listing logs when the Skills API advertises a skill with the id `dfo`,
-# which the parent's own skill hides from the listing.
+# Logged when the Skills API advertises a `dfo` skill, which the parent's hides.
 SOURCE_SKILL_SHADOWED = "dfo_skill_source_skill_shadowed"
-# How long a `skills/get` caller may keep the `dfo` entry.
 MAX_AGE_S = 300
 _MANIFEST_MEDIA_TYPE = "application/json"
 
@@ -97,9 +76,7 @@ type CatalogueSource = Callable[[], Awaitable[Catalogue]]
 
 
 class DfoSkill:
-    """The `dfo` skill over the catalogue `catalogue` reads, built on first use and
-    again when `catalogue` answers a different catalogue, as after a restart of the
-    server that reads it."""
+    """The `dfo` skill, built on first use and again when `catalogue` answers a different one."""
 
     def __init__(self, *, catalogue: CatalogueSource) -> None:
         self._catalogue = catalogue
@@ -112,19 +89,15 @@ class DfoSkill:
         return self._built[1]
 
     async def skill(self) -> Skill:
-        """The skill as data-mcp's skill helpers read one."""
         return (await self.bundle()).as_skill()
 
 
 def is_dfo_call(tool: str, arguments: Mapping[str, Any] | None) -> bool:
-    """Whether a call of `tool` with `arguments` reads the `dfo` skill."""
     return tool == GET_SKILL and (arguments or {}).get("skill_id") == SKILL_ID
 
 
 def _without_source_dfo[T](listed: Sequence[T], *, uri_of: Callable[[T], str]) -> list[T]:
-    """`listed` without the entries of a Skills API skill whose id is `dfo`, which the
-    parent's own skill hides, so a listing names `skill://dfo/SKILL.md` once. Logs one
-    `SOURCE_SKILL_SHADOWED` warning when it drops any."""
+    """`listed` without a Skills API skill named `dfo`, so a listing names `dfo` once."""
     kept = [
         entry
         for entry in listed
@@ -135,14 +108,8 @@ def _without_source_dfo[T](listed: Sequence[T], *, uri_of: Callable[[T], str]) -
     return kept
 
 
-# ----------------------------------------------------------------------------
-# get_skill
-
-
 async def get_dfo_skill(skill: DfoSkill, arguments: Mapping[str, Any]) -> ToolResult:
-    """`get_skill`'s answer for the `dfo` skill, as data-mcp's `get_skill` answers a
-    skill the Skills API serves: `SKILL.md`'s first page and the other files, or with
-    `path` one page of one file."""
+    """`get_skill`'s answer for the `dfo` skill, in the form data-mcp gives for any other."""
     if (refusal := _argument_refusal(arguments)) is not None:
         return to_tool_result(refusal)
     path, offset, digest = (
@@ -187,7 +154,6 @@ async def get_dfo_skill(skill: DfoSkill, arguments: Mapping[str, Any]) -> ToolRe
 
 @cache
 def _get_skill_validator() -> Validator:
-    """A validator of data-mcp's own `get_skill` input schema."""
     return Draft202012Validator(Tool.from_function(data_mcp_get_skill).parameters)
 
 
@@ -200,7 +166,6 @@ def _argument_refusal(arguments: Mapping[str, Any]) -> ToolRefusal | None:
 
 
 def _render(bundle: SkillBundle) -> str:
-    """`SKILL.md`'s first page, its closing line when it goes on, then the file list."""
     main = bundle.main
     page = page_of(main.text, 0)
     rendered = page.text
@@ -298,12 +263,11 @@ def _read_file(bundle: SkillBundle, *, path: str, offset: int, digest: str | Non
 
 
 class MethodologyCalls(Middleware):
-    """`get_methodology` on `/mcp`: a call for the `dfo` id refuses `request_invalid`
-    naming `describe("skill:dfo")`, which reads the guide to the tools, and each guide a
-    call of `get_methodology`, or of `describe` on a `skill:` reference, returns names
-    `get_methodology` wherever data-mcp's result names `get_skill`,
-    as does the error a `skill://` read raises for the caller. Every other call passes
-    on unchanged."""
+    """Points `get_methodology` callers away from the `dfo` id, and renames `get_skill` in answers.
+
+    data-mcp's results and the errors written for the caller name its tool `get_skill`, which `/mcp`
+    does not list.
+    """
 
     @override
     async def on_call_tool(
@@ -340,16 +304,14 @@ class MethodologyCalls(Middleware):
         try:
             return await call_next(context)
         except ResourceError as exc:
-            # An error with a cause is one fastmcp wrapped, which the parent answers
-            # with fixed text (`RefuseRaisedErrors`).
+            # An error with a cause is one fastmcp wrapped, which the parent answers with fixed
+            # text.
             if exc.__cause__ is not None or parse_skill_uri(str(context.message.uri)) is None:
                 raise
             raise ResourceError(_GET_SKILL_NAME.sub(GET_METHODOLOGY, str(exc))) from None
 
 
 def _naming_get_methodology(result: ToolResult) -> ToolResult:
-    """`result` with `get_methodology` in place of each `get_skill` its text blocks,
-    structured content and `_meta`, where a refusal's envelope sits, name."""
     content = [
         block.model_copy(update={"text": _GET_SKILL_NAME.sub(GET_METHODOLOGY, block.text)})
         if isinstance(block, TextContent)
@@ -375,8 +337,7 @@ def _renamed(value: Any) -> Any:
 
 
 class DfoSkillExecutor:
-    """An `OpExecutor` that answers `get_skill` for the `dfo` skill and runs every
-    other call on `inner`, so `describe("skill:dfo")` reads the same skill."""
+    """Answers `get_skill` for the `dfo` skill and runs every other call on `inner`."""
 
     def __init__(self, *, skill: DfoSkill, inner: OpExecutor) -> None:
         self._skill = skill
@@ -388,13 +349,8 @@ class DfoSkillExecutor:
         return await self._inner.call(tool, arguments)
 
 
-# ----------------------------------------------------------------------------
-# skill:// resources
-
-
 class _DfoSkillResource(Resource):
-    """One `skill://dfo/` path: a file of the skill, its manifest, or a path the skill
-    lacks, which refuses when read."""
+    """One `skill://dfo/` path. A path the skill lacks refuses when read."""
 
     path: str
     _skill: DfoSkill = PrivateAttr()
@@ -423,7 +379,6 @@ class _DfoSkillResource(Resource):
 
 
 def _manifest(bundle: SkillBundle) -> str:
-    """The manifest in FastMCP's shape, as data-mcp's `skill://{id}/_manifest` reads."""
     files = [{"path": f.path, "size": f.size, "hash": f.digest} for f in bundle.files]
     return json.dumps({"skill": SKILL_ID, "files": files}, indent=2)
 
@@ -448,8 +403,7 @@ def _resource(skill: DfoSkill, path: str) -> Resource:
 
 
 class DfoSkillResources(Transform):
-    """Serves `skill://dfo/...` on the server it transforms and lists the skill's
-    `SKILL.md` and manifest after every other resource."""
+    """Serves `skill://dfo/...` and lists the skill after every other resource."""
 
     def __init__(self, *, skill: DfoSkill) -> None:
         self._skill = skill
@@ -472,14 +426,8 @@ class DfoSkillResources(Transform):
         return _resource(self._skill, parsed[1])
 
 
-# ----------------------------------------------------------------------------
-# Skills over MCP
-
-
 class DfoSkillsExtension(SkillsExtension):
-    """data-mcp's `SkillsExtension` with the `dfo` skill: `skills/list` names it first,
-    and `skills/get` answers its `SKILL.md` URI. `guard` wraps each routed handler as
-    the registering server needs."""
+    """data-mcp's `SkillsExtension` with the `dfo` skill first. `guard` wraps each routed handler."""
 
     def __init__(self, *, skill: DfoSkill, guard: HandlerGuard) -> None:
         super().__init__()

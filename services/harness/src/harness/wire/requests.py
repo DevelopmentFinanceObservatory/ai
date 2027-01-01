@@ -1,4 +1,6 @@
-"""Studio wire requests: turn, interrupt, composition, cancel and resume bodies and their size limits."""
+"""The bodies of the turn, interrupt, composition, cancel and resume requests, and their size
+limits.
+"""
 
 from __future__ import annotations
 
@@ -50,48 +52,32 @@ class PromptSource(StrEnum):
 
 
 def _known_prompt_source(value: object) -> PromptSource | None:
-    """`value` as a `PromptSource`, or None for anything else, so a value the
-    harness does not know leaves the turn untagged and the request standing."""
+    """A value the harness does not know leaves the turn untagged and the request standing."""
     known = {source.value for source in PromptSource}
     return PromptSource(value) if isinstance(value, str) and value in known else None
 
 
-# A Search API resolution has at most six parts, and a Studio handoff seeds
-# one per definite part.
 MAX_SEEDS = 6
 
-# The largest `/api/studio/turn` body the route reads (`harness.studio.routes.router`'s
-# `_BoundedTurnRoute`): six version one seeds at `MAX_SEED_SPEC_BYTES` each, and room for
-# the rest of the request. A seed that names a dataset id needs far less, so the bound
-# can shrink when `harness.wire.seed.VersionOneSeed` is removed.
+# Six version one seeds, and room for the rest of the request. It can shrink when `VersionOneSeed`
+# is removed.
 MAX_TURN_REQUEST_BYTES = MAX_SEEDS * MAX_SEED_SPEC_BYTES + 65_536
 
-# The most characters of the user's own words an interrupt carries: an amendment
-# (`InterruptResponse.payload`) or a free-text answer (`TextAnswer.text`). The planner's
-# brief reads the first 2,000 characters of each (`harness.plan.model.text.MAX_QUESTION_CHARS`,
-# cut by `harness.agents.planner.prompt.brief.render_brief`), so this leaves room for any amendment
-# a person types.
+# The planner's brief reads only the first `MAX_QUESTION_CHARS`, so this leaves room for any
+# amendment a person types.
 MAX_INTERRUPT_TEXT_CHARS = 16_000
 
-# The validation context key under which an interrupt `/interrupt` stored is rebuilt
-# (`harness.studio.routes.resume._answer_again`). `MAX_INTERRUPT_TEXT_CHARS` holds for a request's
-# own words, and a stored answer is carried whole, whatever its length.
+# The validation context key for an interrupt rebuilt from storage, which the word cap does not
+# apply to.
 STORED_INTERRUPT = "stored_interrupt"
 
-# The most free-text answers one interrupt carries: one per question of an
-# elicitation (`ElicitationRequest.questions`).
 _MAX_TEXT_ANSWERS = 3
 
-# The largest `/api/studio/interrupt` body the route reads (`harness.studio.routes.router`'s
-# `_BoundedInterruptRoute`): room for a free-text answer to each question at the cap,
-# each character escaped as a JSON surrogate pair at worst (12 bytes), and for the
-# rest of the request.
+# Each character may be a JSON surrogate pair at worst, which is 12 bytes.
 MAX_INTERRUPT_REQUEST_BYTES = _MAX_TEXT_ANSWERS * MAX_INTERRUPT_TEXT_CHARS * 12 + 65_536
 
 
 def _within_word_cap(value: str | None, info: ValidationInfo) -> str | None:
-    """`value`, refused `string_too_long` past `MAX_INTERRUPT_TEXT_CHARS` unless it is
-    rebuilt from what `/interrupt` stored (`STORED_INTERRUPT`)."""
     stored = isinstance(info.context, dict) and info.context.get(STORED_INTERRUPT) is True
     if value is not None and len(value) > MAX_INTERRUPT_TEXT_CHARS and not stored:
         raise PydanticCustomError(
@@ -102,17 +88,15 @@ def _within_word_cap(value: str | None, info: ValidationInfo) -> str | None:
     return value
 
 
-# The user's own words in an interrupt: an amendment or a free-text answer. The schema
-# states the cap, which `_within_word_cap` applies.
+# An amendment or a free-text answer. The schema states the cap, which `_within_word_cap` applies.
 UserWords = Annotated[
     str,
     AfterValidator(_within_word_cap),
     WithJsonSchema({"type": "string", "maxLength": MAX_INTERRUPT_TEXT_CHARS}),
 ]
 
-# The most `client_features` values a request may declare. A client names the
-# question forms it renders, a handful; one this release does not know is ignored
-# (`declared_features`), so the cap leaves room for later forms.
+# A client names a handful, and one this release does not know is ignored, so the cap leaves room
+# for later forms.
 MAX_CLIENT_FEATURES = 16
 
 
@@ -128,7 +112,6 @@ class ClientFeature(StrEnum):
 
 
 def declared_features(values: list[str]) -> frozenset[ClientFeature]:
-    """The features among `values` this release knows; an unknown value is ignored."""
     known = {feature.value for feature in ClientFeature}
     return frozenset(ClientFeature(value) for value in values if value in known)
 
@@ -218,9 +201,8 @@ class TurnRequest(WireModel):
     seed_spec: (
         Annotated[list[dict[str, Any]], Field(min_length=1, max_length=MAX_SEEDS)] | SpecRef | None
     ) = None
-    # False: components are still created (and stream as component.created)
-    # but are NOT appended to the composition; the client adds them later
-    # with a composition.mutate "add" op (the Auto-add toggle).
+    # When false, components are still created and streamed, and the client adds them to the
+    # composition later.
     auto_add: bool = True
     apply_choice: ApplyChoice | None = None
     apply_unit: ApplyUnit | None = None
@@ -236,9 +218,6 @@ class TurnRequest(WireModel):
 
     @model_validator(mode="after")
     def _a_chip_comes_alone(self) -> TurnRequest:
-        """Refuse a request with none of `message`, `apply_choice`,
-        `apply_unit` and `apply_change`, two of the three chips together, and
-        a chip beside message text, `authored`, seeds or a card reference."""
         chips = [
             name
             for name, value in (
@@ -286,13 +265,10 @@ class InterruptDecision(StrEnum):
     AMEND = "amend"
     REJECT = "reject"
     ANSWER = "answer"
-    # Elicitation only, and only when the frame set `skippable`. The user
-    # dismisses the whole pause and no question is answered. The orchestrator's
-    # ask closes the turn. The planner's ask counts it as the user declining
-    # to choose, and the planner plans on without a pick of theirs.
+    # Elicitation only, and only when the frame set `skippable`. No question is answered. The
+    # orchestrator's ask closes the turn, and the planner plans on without a pick.
     SKIP = "skip"
-    # Plan only. The user moves one scope choice to another of its options;
-    # the plan is revised in code and offered again. It approves nothing.
+    # Plan only. The plan is revised in code and offered again. It approves nothing.
     SWITCH = "switch"
 
 
@@ -382,28 +358,26 @@ class InterruptResponse(WireModel):
     conversation_id: str
     interrupt_id: str
     decision: InterruptDecision
-    # The amendment text of a plan's `amend`. An elicitation opened before
-    # the frame carried `questions` also takes its one answer here: an
-    # offered option id, or free text.
+    # The text of a plan's `amend`. An elicitation opened before the frame had `questions` also
+    # takes its one answer here.
     payload: UserWords | None = None
-    # An elicitation's `answer`: each question id of the frame to its answer.
+    # An elicitation's `answer`, by question id.
     answers: dict[str, ElicitationAnswer] | None = None
-    # A plan's `switch`: the scope choice or planner decision, the option it
-    # moves to, and the revision of the plan the user switched on. An `approve` may carry the
-    # revision alone.
+    # A plan's `switch`: the choice, its new option, and the revision the user switched on. An
+    # `approve` may state the revision alone.
     choice_id: str | None = Field(default=None, min_length=1)
     option_id: str | None = Field(default=None, min_length=1)
     plan_revision: str | None = Field(default=None, min_length=1)
-    # A `switch` of a row offering a unit: the unit the user picked.
+    # A `switch` of a row offering a unit.
     unit: UnitChoice | None = None
     client_features: list[str] | None = Field(default=None, max_length=MAX_CLIENT_FEATURES)
-    # Whether the stream holds a removal's canvas update (`TurnRequest`).
     hold_removals: bool = Field(default=False, strict=True)
 
     @model_validator(mode="after")
     def _switch_members_come_with_switch(self) -> InterruptResponse:
-        """Refuse a `switch` missing one of its three members, and any other
-        decision carrying one or a `unit`, save an `approve`'s `plan_revision`."""
+        """Refuse a `switch` missing a member, and any other decision with one, except an
+        `approve`'s `plan_revision`.
+        """
         members = {
             "choice_id": self.choice_id,
             "option_id": self.option_id,
@@ -477,19 +451,15 @@ class SetCardMetaOp(WireModel):
     meta: CardMeta
 
 
-# Discriminated on `op`, so each operation carries exactly its own fields --
-# an `add` without `component_id`, or a `pin` smuggling `order`, is refused
-# at the boundary.
+# Discriminated on `op`, so that an `add` without `component_id`, or a `pin` with `order`, is
+# refused at the boundary.
 MutationOperation = Annotated[
     AddOp | ReorderOp | RemoveOp | PinOp | UnpinOp | SetLayoutHintsOp | SetCardMetaOp,
     Field(discriminator="op"),
 ]
 
 
-# The largest `/api/studio/composition` body the route reads (`harness.studio.routes.router`'s
-# `_BoundedCompositionRoute`): 1 MiB. The largest request a client sends removes or
-# pins blocks of one canvas, an operation per block. A `remove` or `pin` names one
-# component id in about 60 bytes of JSON, so the cap holds about 17,000 of them.
+# An operation is about 60 bytes, so this is far more than one canvas needs.
 MAX_COMPOSITION_REQUEST_BYTES = 1_048_576
 
 
@@ -507,23 +477,18 @@ class CompositionMutation(WireModel):
     kind: Literal["composition.mutate"]
     schema_version: Literal[1]
     conversation_id: str
-    # Optional: omitted targets the conversation's current
-    # composition -- and, for `add` ops, bootstraps an empty one when the
-    # conversation has no canvas yet (auto_add=false's first component).
+    # Omitted targets the current composition. An `add` then creates an empty one when there is
+    # none.
     composition_id: str | None = None
     operations: list[MutationOperation] = Field(min_length=1)
     expected_revision: int | None = Field(default=None, ge=1)
 
 
-# The largest `/api/studio/cancel` and `/api/studio/resume` bodies the routes read
-# (`harness.studio.routes.router`'s `_BoundedCancelRoute` and `_BoundedResumeRoute`): 4 KiB. Each
-# request is its kind, its schema version, a conversation id and a turn index,
-# optional on a cancel, about 100 bytes.
+# These requests are about 100 bytes.
 MAX_CANCEL_REQUEST_BYTES = 4_096
 MAX_RESUME_REQUEST_BYTES = 4_096
 
-# The largest turn index a `turn.cancel` may name: Postgres's `int`, which the
-# store compares it with (`harness.turn.conversation.store.store.StudioStore.request_cancel`).
+# Postgres's `int`, which the store compares it with.
 MAX_TURN_INDEX = 2**31 - 1
 
 
@@ -566,12 +531,10 @@ class ResumeRequest(WireModel):
     schema_version: Literal[1]
     conversation_id: str
     turn_index: int = Field(ge=1)
-    # Whether the stream holds a removal's canvas update (`TurnRequest`).
     hold_removals: bool = Field(default=False, strict=True)
 
 
-# The most conversations one `/api/studio/erase` names, and the largest body it reads:
-# 100 ids of 256 characters, the website's own cap, with room for JSON escapes.
+# 100 ids of 256 characters, with room for JSON escapes.
 MAX_ERASED_CONVERSATIONS = 100
 MAX_ERASE_REQUEST_BYTES = 262_144
 

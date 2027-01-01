@@ -1,7 +1,3 @@
-"""US health aid to Africa's scope choices and Search's answer to a switch of
-them, the `/v2` datasets a plan-card switch and a chip edit (`switch_datasets`), and
-the sets of Africa a reading's block may name."""
-
 from __future__ import annotations
 
 import copy
@@ -17,10 +13,7 @@ from ..cards.turn_records import (
 
 
 def _hashed_scope() -> dict[str, Any]:
-    """US health aid to Africa's scope (`_switchable_scope`), its base under the
-    spec_id its identity hashes to, so data-mcp takes it as posted: health as
-    CRS 120 alone from the user's words, Africa's countries only carried,
-    gross disbursements by default."""
+    """The scope's base is under the spec_id its identity hashes to, so data-mcp takes it as posted."""
     scope = switchable_scope()
     base = spec_id_for(canonicalize(scope["base"]["identity"]))
     scope["id"] = scope["base"]["spec_id"] = base
@@ -30,9 +23,9 @@ def _hashed_scope() -> dict[str, Any]:
 
 
 def _switched_answer(scope: dict[str, Any]) -> tuple[str, dict[str, Any]]:
-    """The spec_id and envelope Search answers for `scope` switched to CRS
-    120 and 130: grant equivalents become the basis, since gross is out of
-    reach beside the switch."""
+    """Search's answer for `scope` switched to CRS 120 and 130. Grant equivalents become the basis,
+    since gross is out of reach beside the switch.
+    """
     switched = copy.deepcopy(scope)
     identity = copy.deepcopy(scope["base"]["identity"])
     identity["slots"] = [s for s in identity["slots"] if s["property"] != "nettingBasis"]
@@ -72,21 +65,16 @@ def _switched_answer(scope: dict[str, Any]) -> tuple[str, dict[str, Any]]:
 
 
 _AFRICA_TOTAL = {"label": "Africa", "ref": "africa", "total": "DACAfricaTotal"}
-# Africa as a set naming a class of party outside `dfo_analysis_engine.vocabulary.place_type.PartyClass`: the
-# set does not read, but what a resubmit posts of it does.
+# A class of party outside `PartyClass`: the set does not read, but what a resubmit posts of it
+# does.
 _AFRICA_UNKNOWN_CLASS = {"label": "Africa", "ref": "africa", "whole_of": ["sovereign_fund"]}
-# Africa as a set stating a registry id that is not text, so what a resubmit posts of
-# it does not read.
+# A registry id that is not text, so what a resubmit posts of the set does not read.
 _AFRICA_UNPOSTABLE = {"label": "Africa", "ref": "africa", "group_id": 7}
 
 
 def _alternatives(
     scope: dict[str, Any], *, dataset_id: str, active: dict[str, str]
 ) -> list[dict[str, Any]]:
-    """`scope`'s choices as the `/v2` part describing `dataset_id` lists them: the option
-    `active` names on each axis active, every other available option with the ready
-    route 5 edit that stores `dataset_id` on it, and each unavailable one with its
-    availability code as its reason."""
     listed: list[dict[str, Any]] = []
     for choice in scope["choices"]:
         for option in choice["options"]:
@@ -111,11 +99,9 @@ def _alternatives(
 
 
 def switch_datasets(scope: dict[str, Any]) -> tuple[StubDataset, StubDataset]:
-    """US health aid to Africa as dfo-apis holds it on `/v2`: the dataset `scope`
-    compiles, its part listing the scope's choices with their ready edits, and the
-    dataset route 5 stores for its edit to CRS 120 and 130, counted in grant
-    equivalents since gross is out of reach beside the switch, as `_switched_answer`
-    answers it."""
+    """The dataset `scope` compiles, and the one route 5 stores for its edit to CRS 120 and 130,
+    counted in grant equivalents since gross is out of reach beside the switch.
+    """
     pin = scope["compiled"]["spec_id"]
     new_pin, envelope = _switched_answer(scope)
     sentence = "US health aid to Africa"

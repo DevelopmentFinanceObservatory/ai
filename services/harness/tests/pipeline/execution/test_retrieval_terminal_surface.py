@@ -1,15 +1,4 @@
-"""A plan whose terminal step is the retrieval itself, run end to end.
-
-A question that asks to see a series for named entities is answered by the
-retrieved frame, so the plan states one dataset requirement and the
-mechanical translation names the retrieval as its terminal. The retrieval's
-frame is therefore the key `harness.studio.translate.recording.RecordingSurface`
-wrote its manifest under, and `harness.graph.answer.link_evidence_to_terminal_frames`
-links that frame to itself. `_upstream_retrievals` returns a retrieval
-step as its own source. The card built from the run's own terminal frame
-carries the retrieval's real citation, as it does for a transform's `ops_`
-frame.
-"""
+"""A plan whose terminal step is the retrieval itself, so its frame links to itself."""
 
 from __future__ import annotations
 
@@ -44,7 +33,6 @@ SourceFactory = Callable[..., SelectedSource]
 
 
 async def _assembled_component(executor: Any, **kwargs: Any) -> dict[str, Any] | None:
-    """The wire component `_assemble_component` built, or None when it withheld the card."""
     assembled = await executor._assemble_component(**kwargs)
     return None if assembled is None else assembled.component
 
@@ -56,7 +44,6 @@ def _retrieval_terminal_plan(
     source: SelectedSource,
     schemas: list[ToolSchema],
 ) -> Plan:
-    """Compile and approve a plan whose only requirement the retrieval answers itself."""
     draft = Plan(
         question="What has Kenya paid to service its debt each year?",
         answer_mode=AnswerMode.SERIES,
@@ -166,8 +153,8 @@ async def test_a_retrieval_terminal_card_counts_the_stat_vars_its_frame_holds(
     manifest_for: ManifestFactory,
     real_schemas: list[ToolSchema],
 ) -> None:
-    # The manifest resolves three StatVars and the frame `get_data` read holds
-    # two of them, which is the count the card states.
+    # The manifest resolves three StatVars and the frame has two of them, which is the count the
+    # card states.
     family = source(
         served_count=3,
         shape_member_count=3,

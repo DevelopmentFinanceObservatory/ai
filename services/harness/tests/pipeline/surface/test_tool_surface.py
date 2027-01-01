@@ -1,11 +1,4 @@
-"""Tests for `harness.pipeline.surface.tool_surface`, including against the real tool surface.
-
-The `test_the_real_surface_*` cases read data-mcp and analysis-mcp in process
-through `harness.pipeline.surface.parent.ParentSurface`, the surface Studio runs on. They
-fail when a tool the compiler builds calls for is renamed or changes its
-required arguments. The other call tests run on `ParentSurface` over probe
-servers.
-"""
+"""The `test_the_real_surface_*` cases read the real data-mcp and analysis-mcp in process."""
 
 from __future__ import annotations
 
@@ -50,7 +43,6 @@ def _real_surface() -> ParentSurface:
 
 
 def _surface(*servers: FastMCP, **kwargs: Any) -> ParentSurface:
-    """`ParentSurface` over `servers`, under the vouched profile Studio calls with."""
     return ParentSurface(servers=servers, executor=child_executor, **kwargs)
 
 
@@ -91,23 +83,19 @@ async def test_the_real_surface_carries_usable_json_schemas() -> None:
 
     aggregate = schemas["aggregate"].parameters
 
-    # What the compiler relies on: the required arguments to hold out or
-    # validate, and the closed-object rule that makes an invented argument fail.
+    # The compiler relies on the required arguments and on the closed-object rule.
     assert aggregate["required"] == ["frame_ref", "aggregation"]
     assert aggregate["additionalProperties"] is False
     assert "frame_ref" in aggregate["properties"]
-    # Its one of `spec_id` and `question` is the tool's own check.
+    # The tool itself checks that one of `spec_id` and `question` is given.
     assert "required" not in schemas["get_data"].parameters
 
 
 async def test_the_real_surface_declares_a_version_on_every_tool_and_output_schema_on_the_verbs() -> (
     None
 ):
-    # Every tool states its own implementation version. Only the
-    # analysis-mcp tools also declare a typed output schema -- data-mcp's
-    # structured result is the full `Manifest`, which `server.py`'s own risk
-    # note leaves undeclared: deriving and validating that on every call is
-    # a risk left untaken.
+    # data-mcp leaves its structured result, the full `Manifest`, undeclared: validating it on every
+    # call is a risk left untaken.
     schemas = await _real_surface().list_tools()
 
     assert all(schema.version is not None for schema in schemas)
@@ -136,9 +124,7 @@ def test_a_schema_hash_sees_content_and_not_key_order() -> None:
     assert schema_hash({"a": 1}) != schema_hash({"a": 2})
 
 
-# Shaped like a schema pydantic derives for a tool: titles everywhere, a
-# description from a docstring `Args:` line, a nullable member as `anyOf`,
-# and a property whose own name is `description`.
+# Shaped like a schema pydantic derives, with a property named `description`.
 _TOOL_SCHEMA: dict[str, object] = {
     "type": "object",
     "title": "rankArguments",
@@ -237,8 +223,7 @@ def test_a_tool_schema_hashes_its_own_parameters() -> None:
 
 
 def test_a_schema_with_an_out_of_range_integer_cannot_be_hashed() -> None:
-    # 2**53 is the first integer IEEE 754 double precision cannot represent
-    # exactly, so it has no canonical JCS encoding (RFC 8785).
+    # 2**53 has no canonical JCS encoding (RFC 8785).
     with pytest.raises(UnhashableSchemaError):
         schema_hash({"maximum": 2**53})
 
@@ -302,15 +287,13 @@ async def test_a_server_that_cannot_be_read_raises_naming_it() -> None:
     with pytest.raises(ToolSurfaceUnavailableError, match="'data-mcp'") as excinfo:
         await unreachable_surface().list_tools()
 
-    # A refused connection: a later attempt may find the server up.
+    # A later attempt may find the server up.
     assert isinstance(excinfo.value.__cause__, ConnectionRefusedError)
     assert excinfo.value.retryable is True
 
 
 async def test_one_unreadable_server_fails_the_whole_read() -> None:
-    # Returning the servers that happened to answer would let a workflow
-    # compile against a partial surface, and refuse a step a missing server
-    # actually serves.
+    # A partial surface would refuse a step a missing server serves.
     with pytest.raises(ToolSurfaceUnavailableError):
         await _surface(analysis_mcp, refusing_data_mcp()).list_tools()
 
@@ -326,8 +309,6 @@ def _listing_server(name: str) -> FastMCP:
 
 
 class _RaisesOnCall(Middleware):
-    """Raises `fault` on every call the server is sent."""
-
     def __init__(self, fault: Exception) -> None:
         self._fault = fault
 
@@ -336,8 +317,6 @@ class _RaisesOnCall(Middleware):
 
 
 class _RaisesOnList(Middleware):
-    """Raises `fault` on every listing of the server's tools."""
-
     def __init__(self, fault: Exception) -> None:
         self._fault = fault
 
@@ -369,7 +348,6 @@ async def test_a_per_tool_call_timeout_override_bounds_its_call() -> None:
     with pytest.raises(ToolSurfaceUnavailableError, match="get_data"):
         await surface.call_tool(op="get_data", arguments={})
 
-    # A tool with no override, on the same surface, still answers at the default.
     result = await surface.call_tool(op="search", arguments={})
     assert result.is_error is False
 
@@ -382,8 +360,6 @@ async def test_a_per_tool_call_timeout_override_bounds_its_call() -> None:
 async def test_a_call_with_no_result_still_leaves_one_tool_result(
     monkeypatch: pytest.MonkeyPatch, ends_by: str, outcome: str
 ) -> None:
-    """A call that runs past its deadline or whose child raises raises and adds
-    one `dfo.tool_result` observation naming how it ended."""
     events: list[tuple[str, dict[str, object]]] = []
     monkeypatch.setattr(
         surface_module,
@@ -405,8 +381,6 @@ async def test_a_call_with_no_result_still_leaves_one_tool_result(
 async def test_a_cancelled_call_leaves_one_tool_result_and_still_raises(
     monkeypatch: pytest.MonkeyPatch, cut_by: str, outcome: str
 ) -> None:
-    """A call the step budget cuts off records `timeout`. One cancelled any
-    other way records `cancelled`. Both let the cancellation through."""
     events: list[tuple[str, dict[str, object]]] = []
     monkeypatch.setattr(
         surface_module,
@@ -437,8 +411,6 @@ async def test_a_cancelled_call_leaves_one_tool_result_and_still_raises(
 async def test_a_call_to_an_op_no_server_lists_records_it(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A call to an op no covered server lists leaves one `dfo.tool_result`,
-    `unrouted_op`."""
     events: list[tuple[str, dict[str, object]]] = []
     monkeypatch.setattr(
         surface_module,
@@ -459,10 +431,6 @@ async def test_a_call_to_an_op_no_server_lists_records_it(
 async def test_a_recorder_that_raises_leaves_the_call_as_it_was(
     monkeypatch: pytest.MonkeyPatch, op: str
 ) -> None:
-    """A trace recorder that raises changes nothing about the call. An
-    answered call returns its result, and a call to an op no server lists
-    raises `ToolSurfaceUnavailableError`."""
-
     def fail(*_args: object, **_kwargs: object) -> None:
         raise RuntimeError("exporter broken")
 
@@ -541,9 +509,7 @@ def test_transient_reads_the_whole_cause_chain(raised: BaseException, expected: 
 
 
 async def test_the_error_fastmcp_raises_when_its_session_task_ends_is_retryable() -> None:
-    """The text `transient` matches is the one the installed
-    fastmcp raises: a finished session task under a call, built here by
-    replacing the task with one that completed without an exception."""
+    """`transient` matches the installed fastmcp's text, so its finished session task is built here."""
     async with Client(_answering_server()) as client:
         ended = asyncio.get_running_loop().create_future()
         ended.set_result(None)
@@ -576,8 +542,7 @@ async def test_a_failed_read_is_marked_retryable_by_the_type_that_failed_it(
 
 
 class _MeetsOnList(Middleware):
-    """Lists the server's tools only once every server sharing `barrier` has
-    started listing."""
+    """Lists the server's tools only once every server sharing `barrier` has started listing."""
 
     def __init__(self, barrier: asyncio.Barrier) -> None:
         self._barrier = barrier
@@ -588,8 +553,6 @@ class _MeetsOnList(Middleware):
 
 
 async def test_the_servers_are_listed_at_once() -> None:
-    """Each server's listing waits for the other's to start, so a surface that
-    listed them one after the other would run out its listing deadline."""
     barrier = asyncio.Barrier(2)
     data, analysis = _answering_server(), FastMCP(name="analysis-mcp")
 
@@ -648,7 +611,7 @@ async def test_call_tool_returns_the_digest_the_structured_content_and_the_meta(
 
 
 async def test_call_tool_returns_a_refusal_rather_than_raising() -> None:
-    # A refusal is the tool's answer; its typed detail is what a caller acts on.
+    # A refusal is the tool's answer.
     surface = _surface(_answering_server())
 
     result = await surface.call_tool(op="describe", arguments={"ids": ["x"]})
@@ -700,9 +663,7 @@ async def test_the_fixture_surface_answers_from_its_canned_responses() -> None:
 
 
 def _reporting_server() -> FastMCP:
-    """A data-mcp stand-in whose `get_data` reports twice while it waits, then
-    answers. It reports to the in-process call's sink, as data-mcp's `get_data`
-    does (`common.service.supplied_call.supplied_progress`)."""
+    """`get_data` reports twice to the in-process call's sink, then answers."""
     server = FastMCP(name="data-mcp")
 
     @server.tool(name="get_data")
@@ -749,7 +710,7 @@ async def test_a_raising_progress_callback_does_not_fail_the_call(
     assert result.is_error is False
     assert result.structured_content == {"status": "ok"}
     assert [report.message for report in heard] == ["submitted", "running"]
-    # The surface's own guard caught both, not the MCP session's fallback.
+    # The surface's guard caught both, not the MCP session's fallback.
     assert [record.getMessage() for record in caplog.records] == [
         "a progress callback raised; dropping its report"
     ] * 2

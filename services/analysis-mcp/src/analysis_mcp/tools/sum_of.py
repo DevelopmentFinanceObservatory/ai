@@ -1,5 +1,4 @@
-"""The signature and docstring of the `sum_of` tool. `verbs.sum_of` registers them
-and computes each call on dfo-apis' analysis runner, so this body never runs."""
+"""The signature and docstring of the `sum_of` tool. dfo-apis computes it, so this body never runs."""
 
 from __future__ import annotations
 

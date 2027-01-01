@@ -1,15 +1,3 @@
-"""Route 4 parts of a flow dataset, with the definition route 6 stores for it.
-
-A test states a flow dataset as the parties it binds on each role column, the named
-set it reads as its members on a column, and the member count of each column it leaves
-open. `flow_part` is the `/v2` part route 4 describes it with: one name per party,
-each member of a named set stating the set's node as `member_of`, and one
-`entity_axes` entry per open column. `flow_definition` is the definition route 6
-stores for it: the parties keyed by public role, and the open columns as
-`open_roles`. `FlowDataset` holds both, as a pin the session holds
-(`FlowDataset.pin`), and as the dataset dfo-apis serves (`FlowDataset.stored`).
-"""
-
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
@@ -22,19 +10,18 @@ from harness.plan.state.plan_slots import PinSource
 from testkit import identity_v2
 from testkit.harness.data_mcp_definitions import StubDataset
 
-# The `/v2` name kind, and the public role, of each role column.
 _KINDS = {"origin": "provider", "destination": "recipient", "observationAbout": "place"}
 _PUBLIC = {"origin": "provider", "destination": "recipient", "observationAbout": "place"}
 
 
 @dataclass(frozen=True)
 class FlowDataset:
-    """The flow dataset `spec_id`, described by `sentence` over `years`: `entities` the
-    parties it binds (`{role, label, ref}`, `role` a role column, with `asked` where
-    the question's words named the party), `groups` the named
-    set it reads as its members on a column (`{label, ref}`, by column), `totals` the
-    named set whose published total it reads on a column (`{label, ref}`, by column),
-    and `open_counts` the member count of each column it leaves open, by column."""
+    """A flow dataset over `years`, each mapping keyed by role column.
+
+    `entities` are the parties it binds, with `asked` where the question's words named the party.
+    `groups` are named sets it reads as their members, `totals` named sets whose published total it
+    reads, and `open_counts` the member count of each column left open.
+    """
 
     spec_id: str
     sentence: str
@@ -46,18 +33,13 @@ class FlowDataset:
 
     @property
     def part(self) -> dict[str, Any]:
-        """The `definite` route 4 part describing this dataset (`flow_part`)."""
         return flow_part(self)
 
     @property
     def definition(self) -> dict[str, Any]:
-        """The definition route 6 stores for this dataset (`flow_definition`)."""
         return flow_definition(self)
 
     def pin(self) -> PinSource:
-        """This dataset held as a settled `/v2` part the planner was shown, its block
-        holding the rows the question's words bound (`_bound_refs`), as a search's
-        digest holds them (`harness.pipeline.answer_digest`)."""
         part = self.part
         block = entry_block(part)
         if rows := asked_rows(block):
@@ -70,14 +52,13 @@ class FlowDataset:
         )
 
     def stored(self) -> StubDataset:
-        """This dataset as dfo-apis' routes serve it."""
         return StubDataset(part=self.part, definition=self.definition)
 
 
 def flow_part(dataset: FlowDataset) -> dict[str, Any]:
-    """The `definite` route 4 part describing `dataset`: a name per party, each member
-    of a named set on its column stating the set as `member_of`, the set itself as an
-    asked name, a published total stating its set as `total_of`, the US dollar unit, and an `entity_axes` entry per open column."""
+    """The `definite` route 4 part describing `dataset`. A member of a named set states it as
+    `member_of`, and a published total as `total_of`.
+    """
     names: list[dict[str, Any]] = []
     for column, group in dataset.groups.items():
         names.append(
@@ -142,8 +123,6 @@ def flow_part(dataset: FlowDataset) -> dict[str, Any]:
 
 
 def flow_definition(dataset: FlowDataset) -> dict[str, Any]:
-    """The definition route 6 stores for `dataset`: the parties it binds keyed by public
-    role, each column it leaves open as an open role, and its years as a range."""
     roles: dict[str, list[str]] = {}
     for column, total in dataset.totals.items():
         roles.setdefault(_PUBLIC.get(column, column), []).append(total["ref"])

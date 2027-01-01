@@ -27,8 +27,6 @@ _LARGE = [{"kind": "value_threshold", "op": "gt", "value": 100}]
 
 
 def _plan(reader: dict[str, Any], *, predicates: list[dict[str, Any]] | None) -> Plan:
-    """A plan of `reader` over a read of aid by every donor, a filter by `predicates`
-    between the two where given."""
     read = {
         "id": "aid",
         "kind": "dataset",
@@ -79,8 +77,7 @@ _RANK = {
 def test_a_filter_to_years_alone_leaves_a_reads_readers_as_they_are(
     predicates: list[dict[str, Any]] | None, seen: bool
 ) -> None:
-    """A sum, a ranking and a quotient past a filter keeping years alone take the read's
-    parties as they do with no filter; a filter by value keeps some parties and drops others."""
+    """A filter by value keeps some parties and drops others."""
     summed = _plan(_SUM, predicates=predicates)
     assert summed_by_every_reader(summed, "aid") is seen
     assert _sums_side_away(summed, "aid", "donor") is seen

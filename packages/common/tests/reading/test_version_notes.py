@@ -1,5 +1,3 @@
-"""How a digest heads a version of a dataset."""
-
 from __future__ import annotations
 
 from typing import Any

@@ -1,5 +1,3 @@
-"""`common.reading.figures`: unit readings, and the printing and derivation layers."""
-
 from __future__ import annotations
 
 import logging
@@ -202,8 +200,7 @@ def test_figure_keeps_zeros_inside_three_significant_figures(value: float, expec
 
 
 def test_the_percent_is_computed_from_the_printed_endpoints() -> None:
-    """The per cent is the printed change over the printed first, so it may differ
-    from the exact change by a unit in its last place: +77.9% where it is 77.97%."""
+    """It may differ from the exact change by a unit in its last place."""
     start, end = printed_operands(
         [1091.5187310119, 1942.5880275619], unit=USD, toward="difference"
     ).operands
@@ -222,7 +219,6 @@ def test_half_rounds_away_from_zero() -> None:
 
 
 def test_near_ties_print_alike_and_a_value_prints_one_way() -> None:
-    """A list adds no decimals to tell values apart: a value reads as it does alone."""
     texts = _figures([845_510_430, 845_510_431, 1_000_000], unit=USD)
 
     assert texts == ("US$845.5 million", "US$845.5 million", "US$1.00 million")
@@ -251,9 +247,7 @@ def test_a_share_is_computed_from_the_printed_figures() -> None:
     ],
 )
 def test_a_share_below_100_never_reads_100(part: float, whole: float, expected: str) -> None:
-    """A share of printed figures below 100% that rounds to 100% widens a digit at a
-    time until it reads below it, by at most `_MAX_WIDENING` digits, and reads no value
-    past them."""
+    """The share widens by at most `_MAX_WIDENING` digits, and reads no value past them."""
     printed_part, printed_whole = printed_operands(
         [part, whole], unit=COUNTED, toward="difference"
     ).operands
@@ -266,8 +260,7 @@ def test_a_share_below_100_never_reads_100(part: float, whole: float, expected: 
 
 
 def test_figures_of_different_precision_give_a_figure_rounded_once() -> None:
-    """US$3.52 million less US$681,693 is US$2,838,307; the larger figure is good only
-    to US$10,000, so the change reads to three figures."""
+    """The larger figure is good only to US$10,000, so the change reads to three figures."""
     change = difference(printed(681_693, unit=USD), printed(3.52e6, unit=USD))
 
     assert change.signed == "+US$2.84 million"
@@ -310,8 +303,7 @@ def test_an_int_past_float_range_prints() -> None:
 def test_values_that_round_to_one_number_print_one_spelling(
     values: list[float], unit: UnitReading
 ) -> None:
-    """Two values either side of a power of ten that round to it print alike, not as two
-    spellings of one number ("10.00%" and "10.0%")."""
+    """Otherwise values either side of a power of ten would print as "10.00%" and "10.0%"."""
     texts = _figures(values, unit=unit)
 
     assert len(set(texts)) == 1, texts
@@ -389,9 +381,6 @@ def test_change_widens_when_the_difference_loses_figures() -> None:
 def test_a_change_widens_its_sides_for_its_third_figure(
     first: float, latest: float, widening: int, expected: tuple[str, str, str]
 ) -> None:
-    """The sides widen until the change shows three figures, by at most six digits,
-    or by the `widening` the caller asks for, and the change reads at its own scale
-    word."""
     start, end = printed_operands(
         [first, latest], unit=USD, toward="difference", widening=widening
     ).operands
@@ -418,7 +407,6 @@ def test_a_change_widens_its_sides_for_its_third_figure(
 def test_change_prints_at_the_decimals_its_endpoints_show(
     first: float, latest: float, unit: UnitReading, expected: tuple[str, str, str]
 ) -> None:
-    """A per cent and a fraction read their change in percentage points."""
     start, end = printed_operands([first, latest], unit=unit, toward="difference").operands
 
     assert (start.text, end.text, difference(start, end).signed) == expected
@@ -498,9 +486,6 @@ def test_total_of_printed_parts(
 
 @pytest.mark.parametrize("name", ["money", "per-cent"])
 def test_a_change_beside_its_endpoints_rounds_to_the_exact_change(name: str) -> None:
-    """Over random endpoints a tenth to ten times apart, a change rounds to the text the
-    exact change prints as alone, which is what a card shows, and so does its rate; the
-    endpoints read at one precision and subtract to it."""
     unit = {"money": USD, "per-cent": PERCENT}[name]
     rng = random.Random(f"change-{name}")
     widened = 0
@@ -720,10 +705,7 @@ def test_a_small_first_value_never_prints_as_zero(
 def test_a_series_extremes_print_at_its_endpoints_precision(
     points: list[tuple[str, float]], unit: UnitReading, expected: str
 ) -> None:
-    """Each figure keeps the precision it needs: an extreme never drags the endpoints
-    to its decimals or its scale word, endpoints far apart each read at their own, and
-    an extreme near an endpoint prints as it does alone, even where they then read
-    alike."""
+    """An extreme never drags the endpoints to its decimals or its scale word."""
     first, latest, lowest, highest = (SeriesPoint(*point) for point in points)
 
     line = series_summary(first=first, latest=latest, lowest=lowest, highest=highest, unit=unit)
@@ -803,9 +785,7 @@ def test_an_unlabelled_unit_is_noted_at_info_on_every_reading(
     ] * 2
 
 
-# Seeded sweeps over the printing and derivation layers. `_read` reads a printed shown
-# back to a number; it is written here, apart from the module, so the round trip checks
-# the text against `Printed.amount` rather than against the module's own renderer.
+# Written apart from the module, so the round trip does not check its renderer against itself.
 
 _FIGURE = re.compile(
     r"^(?P<sign>[+-]?)(?:US\$|€|£)?(?P<number>\d{1,3}(?:,\d{3})*(?:\.\d+)?)"
@@ -813,10 +793,8 @@ _FIGURE = re.compile(
     r"(?:%| percentage points?| [A-Za-z/_ ]+)?$"
 )
 _POWERS = {None: 0, "million": 6, "billion": 9, "trillion": 12}
-# Wide enough for any amount the sweeps print.
 _WIDE = Context(prec=400)
 
-# Each unit with the powers of ten, in the caller's units, its values are drawn from.
 _UNITS: dict[str, tuple[UnitReading, tuple[int, int]]] = {
     "usd": (USD, (-4, 13)),
     "usd-below-10000": (USD, (-4, 4)),
@@ -833,7 +811,6 @@ _PER_CENT = ("per-cent", "relative-change")
 
 
 def _read(text: str) -> Decimal | None:
-    """The number a printed shown reads; None for `NO_VALUE`."""
     if text == NO_VALUE:
         return None
     found = _FIGURE.match(text)
@@ -843,7 +820,6 @@ def _read(text: str) -> Decimal | None:
 
 
 def _base(value: float, unit: UnitReading) -> Decimal:
-    """`value` in the unit's base units, as its text reads it."""
     factor = Decimal(repr(unit.scale)) * (100 if unit.kind == "relative_change" else 1)
     return _WIDE.multiply(Decimal(repr(value)), factor)
 
@@ -853,8 +829,6 @@ def _unit_of(shown: Printed) -> Decimal:
 
 
 def _value(rng: random.Random, low: int, high: int) -> float:
-    """A value from 10**low to 10**high of either sign: one in twenty zero, one in ten a
-    float one step either side of a power of ten."""
     sign = rng.choice((-1, 1))
     draw = rng.random()
     if draw < 0.05:
@@ -865,8 +839,6 @@ def _value(rng: random.Random, low: int, high: int) -> float:
 
 
 def _operand_sets(rng: random.Random, low: int, high: int, count: int) -> Iterator[list[float]]:
-    """Pairs that agree to k figures for k from 1 to 12, pairs of any two values, pairs
-    10 to 1,000 times apart, and sums of 2 to 12 parts that nearly cancel."""
     for _ in range(count):
         first = _value(rng, low, high) or 1.0
         k = rng.randint(1, 12)
@@ -884,8 +856,6 @@ def _sets(name: str, count: int = 60) -> Iterator[list[float]]:
 
 
 def _every_route(values: list[float], unit: UnitReading) -> Iterator[Printed]:
-    """Every shown the layers print from `values`: each alone, as operands of a sum
-    and of a difference, and every shown derived from those."""
     lone = [printed(value, unit=unit) for value in values]
     yield from lone
     parts = printed_operands(values, unit=unit, toward="sum").operands
@@ -903,8 +873,6 @@ def _every_route(values: list[float], unit: UnitReading) -> Iterator[Printed]:
 
 @pytest.mark.parametrize("name", _UNITS)
 def test_every_figure_reads_back_as_its_amount(name: str) -> None:
-    """The text of every shown from every route reads as its `amount`, signed or not,
-    and the amount is a whole number of units in its last printed digit."""
     unit, _ = _UNITS[name]
     checked = 0
     for values in _sets(name):
@@ -933,10 +901,10 @@ def test_a_non_finite_value_reads_no_value_and_so_does_what_derives_from_it(
 
 @pytest.mark.parametrize("name", _UNITS)
 def test_a_figure_alone_shows_three_figures_and_a_group_at_most_six_more(name: str) -> None:
-    """A lone shown is within half a unit of its value and shows three significant
-    figures, or one decimal before a scale word (`US$845.5 million`), or every integer
-    digit of a value with no scale word, and no digit past the ninth decimal. An operand of a group shows at least three, and
-    no digit more than six finer than the finest of its operands alone."""
+    """Alone, a figure has three significant figures, one decimal before a scale word, or every
+    integer digit of a value with no scale word, and no digit past the ninth decimal. In a group
+    it has no digit more than six finer than the finest of the operands alone.
+    """
     unit, _ = _UNITS[name]
     for values in _sets(name):
         for value in values:
@@ -970,24 +938,18 @@ def _from_text(*figures: Printed) -> list[Decimal]:
 
 
 def _shared(*figures: Printed) -> bool:
-    """Whether the figures that read other than zero print at one exponent."""
     return len({shown.exponent for shown in figures if shown.amount}) <= 1
 
 
 def _coarsest(*figures: Printed) -> int | None:
-    """The coarsest exponent among the figures that read other than zero."""
     return max((shown.exponent for shown in figures if shown.amount), default=None)
 
 
 @pytest.mark.parametrize("name", _UNITS)
 def test_a_derived_figure_agrees_with_the_printed_ones(name: str) -> None:
-    """Operands at one exponent give a difference and a total equal to the difference
-    and sum of their text. Operands at different exponents, and every share and
-    relative change, give a shown within half a unit, in its last printed digit, of
-    the one computed from their text; a difference or total is no finer than its
-    coarsest operand. A ratio's operands state no precision for a per cent, so a share
-    or relative change keeps its own three figures, except a share below 100% that
-    would read 100%, which widens until it reads below it or reads no value."""
+    """Operands at one exponent give exactly the difference and sum of their text. Any other derived
+    figure is within half a unit, in its last printed digit, of the one computed from their text.
+    """
     unit, _ = _UNITS[name]
     exact = rounded = 0
     for values in _sets(name):
@@ -1018,7 +980,6 @@ def test_a_derived_figure_agrees_with_the_printed_ones(name: str) -> None:
                 part = share(first, latest)
                 ratio = _WIDE.divide(a * 100, b)
                 if part.amount is None:
-                    # Below 100 by less than `_MAX_WIDENING` digits can show: no value.
                     assert abs(ratio) < 100 < abs(ratio) + Decimal("1e-6"), (values, part)
                     continue
                 checks.append((_read(part.text), ratio, part, False, None))
@@ -1046,8 +1007,8 @@ def test_a_derived_figure_agrees_with_the_printed_ones(name: str) -> None:
             "+US$2.84 million",
             id="a-change-across-a-scale-word",
         ),
-        # Gaps of US$0.1 (tenths) and US$716 million (millions): the change keeps no
-        # digit finer than the millions the larger gap prints.
+        # Gaps of US$0.1 and US$716 million: the change keeps no digit finer than the millions the
+        # larger gap prints.
         pytest.param(
             (5_000_000.0, 5_000_000.1),
             (1e9, 1.716e9),
@@ -1059,8 +1020,6 @@ def test_a_derived_figure_agrees_with_the_printed_ones(name: str) -> None:
 def test_a_figure_rounded_once_is_no_finer_than_its_coarsest_operand(
     first: tuple[float, float], latest: tuple[float, float], change: str
 ) -> None:
-    """Operands at different exponents give a figure rounded once to its own three
-    figures, and no finer than the coarsest operand."""
     gaps = [
         difference(*printed_operands(sides, unit=USD, toward="difference").operands)
         for sides in (first, latest)
@@ -1073,9 +1032,6 @@ def test_a_figure_rounded_once_is_no_finer_than_its_coarsest_operand(
 def test_operands_within_ten_times_share_an_exponent_and_others_print_alone(
     name: str,
 ) -> None:
-    """Operands within ten times of the largest, other than zero, print at one scale
-    word and exponent; an operand ten times or more below it prints as it does
-    alone."""
     unit, _ = _UNITS[name]
     for values in _sets(name):
         for toward in (None, "sum"):
@@ -1095,8 +1051,6 @@ def test_operands_within_ten_times_share_an_exponent_and_others_print_alone(
 
 @pytest.mark.parametrize("name", _UNITS)
 def test_figures_that_print_alike_differ_by_zero(name: str) -> None:
-    """Two figures with one text give a difference that reads zero, with no sign, and
-    no relative change beyond 0%."""
     unit, _ = _UNITS[name]
     alike = 0
     for values in _sets(name):
@@ -1124,8 +1078,6 @@ _SERIES_LINE = re.compile(
 
 @pytest.mark.parametrize("name", _UNITS)
 def test_a_series_line_prints_its_four_values_in_order(name: str) -> None:
-    """Of a series line's four values, a smaller value never reads larger, and equal
-    values read alike."""
     unit, (low, high) = _UNITS[name]
     rng = random.Random(f"series-{name}")
     for _ in range(300):

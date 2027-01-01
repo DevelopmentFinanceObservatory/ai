@@ -1,15 +1,5 @@
-"""The `get_data` tool: retrieves the data behind a question, or a spec_id a prior `search`
-minted.
-
-`search` resolves an ask into a spec_id but never fetches the underlying data. A `question`
-does both in one call where it has one reading (`data_mcp.get_data.question`).
-`get_data` reads the latest version of the dataset through dfo-apis' `/v2` routes and returns
-a frame reference plus a digest. A call for the dataset as stored reads it as it stands
-(`data_mcp.get_data.version_path`). A call that sets a `scope`, a sum or a `breakdown` first
-stores the dataset it asks for, an edit of the base or a calculation over it, and reads that
-one (`data_mcp.get_data.asked`). A background call from the harness
-(`data_mcp.get_data.admission`) asks dfo-apis to build the latest version and answers at once
-(`version_path.request_in_background`).
+"""The `get_data` tool: retrieves the latest version of a dataset, named by a `question` or by a
+spec_id that `search` gave.
 """
 
 from __future__ import annotations
@@ -41,15 +31,14 @@ from data_mcp.settings import settings
 from data_mcp.upstream.deadline import current_call_budget
 from data_mcp.upstream.holder import get_client
 
-# `data_mcp.definitions.identity.spec_id_for` mints "spec_" + 32
-# lowercase hex chars.
+# Must match what `data_mcp.definitions.identity.spec_id_for` mints.
 SPEC_ID_PATTERN = r"^spec_[0-9a-f]{32}$"
 
-# The clock a call's deadline reads. Tests replace it to move time without sleeping.
+# Tests replace it to move time without sleeping.
 _deadline_clock: Clock = time.monotonic
 
-# The combined server sends each call with `place_types` set and lists the tool without
-# it (`server.PUBLIC_SHAPES`), so every public `get_data` frame carries these columns.
+# The combined server sends each call with `place_types` set and lists the tool without it, so every
+# public `get_data` frame has these columns.
 TYPE_COLUMNS = (
     "A frame carries observationAbout_type on places, or financingProvider_party_kind and "
     "financingRecipient_party_kind (party, residual or total) on a flow."
@@ -147,8 +136,7 @@ async def get_data(
             ),
         ),
     ] = None,
-    # Read by the combined server, which orders the digest's `Next:` line for it
-    # (`harness.public_mcp.server.next_line`).
+    # Read by the combined server, which orders the digest's `Next:` line for it.
     goal: Annotated[str | None, Field(default=None, description=GOAL_DESCRIPTION)] = None,
     *,
     ctx: Context,
@@ -213,9 +201,8 @@ async def get_data(
     config = settings()
     admission = requested_admission()
     if admission is not None:
-        # Marks a retrieval code started early. An early load's is marked whether or not
-        # the model went on to use it, so a count of the retrievals a model asked for reads
-        # the harness's unmarked `dfo.tool_result` observations.
+        # An early load is marked whether or not the model went on to use it, so count the
+        # retrievals a model asked for from the harness's unmarked `dfo.tool_result` observations.
         trace.get_current_span().set_attribute(BACKGROUND_MINT_SPAN_ATTRIBUTE, True)
     budget_deadline_s = current_call_budget().deadline_s
     deadline_s = config.get_data_deadline_s if budget_deadline_s is None else budget_deadline_s
@@ -268,7 +255,6 @@ async def _read(
     deadline: CallDeadline,
     admission: Admission,
 ) -> ToolResult:
-    """`get_data`'s result for the dataset `spec_id`, changed as the call asks."""
     config = settings()
     if changes_dataset(scope=scope, stat_vars=stat_vars, breakdown=breakdown):
         return await read_asked(
@@ -285,8 +271,6 @@ async def _read(
             starts_only=admission == BACKGROUND_ADMISSION,
         )
     if admission == BACKGROUND_ADMISSION:
-        # This call asks dfo-apis to build the version ahead of the run
-        # (`harness.pipeline.early_mint`) and answers once dfo-apis has answered.
         return await version_path.request_in_background(
             client=get_client(), dataset_id=spec_id, deadline=deadline
         )

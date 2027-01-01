@@ -1,5 +1,3 @@
-"""Tests for `harness.plan.terms.workflow`: the record of exactly what runs."""
-
 from __future__ import annotations
 
 from collections.abc import Callable
@@ -108,7 +106,6 @@ def test_a_source_names_each_open_axis_once(source: Callable[..., SelectedSource
 def test_a_column_a_resolved_entity_binds_is_not_open(
     source: Callable[..., SelectedSource],
 ) -> None:
-    # The default source resolves Kenya under `destination`.
     with pytest.raises(ValidationError, match="not open: \\['destination'\\]"):
         source(open_entity_axes=[OpenEntityAxis(column="destination", member_count=1)])
 
@@ -124,7 +121,7 @@ def test_a_source_opens_a_column_beside_the_ones_it_binds(
 def test_a_source_states_whether_its_open_axes_were_read(
     source: Callable[..., SelectedSource],
 ) -> None:
-    # `None` is "never read"; an empty tuple is "read, none open".
+    # `None` is "never read", and an empty tuple is "read, none open".
     assert source().open_entity_axes is None
     assert source(open_entity_axes=[]).open_entity_axes == ()
 

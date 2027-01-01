@@ -1,9 +1,4 @@
-"""Where one code sits in the hierarchy of its code system.
-
-`code_level` finds the code's system through the node batch route
-(`data_mcp.upstream.nodes.describe_nodes`) and lists the system's codes, each with its parent,
-through Graph route 14: two requests while the list fits one page of `_PAGE_SIZE`.
-"""
+"""Where one code sits in the hierarchy of its code system."""
 
 from __future__ import annotations
 
@@ -24,8 +19,9 @@ _PAGE_SIZE = 500
 
 @dataclass(frozen=True, kw_only=True)
 class CodeLevel:
-    """A code's `label`, its `level`, counted from 0 at the top of its hierarchy, and whether
-    it has codes `below` it."""
+    """`level` counts from 0 at the top of the hierarchy. `below` says whether the code has codes
+    under it.
+    """
 
     label: str
     level: int
@@ -35,7 +31,7 @@ class CodeLevel:
 async def code_level(
     client: UpstreamClient, code: str, *, deadline: CallDeadline
 ) -> CodeLevel | None:
-    """The place of `code` in its hierarchy, `None` where the graph does not state it.
+    """`None` where the graph does not state the code's place.
 
     Raises:
         Refused: The graph answered outside its contract.

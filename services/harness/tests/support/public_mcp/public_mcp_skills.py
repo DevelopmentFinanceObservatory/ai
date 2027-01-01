@@ -1,5 +1,3 @@
-"""A Skills API stand-in and the Skills over MCP request the public MCP tests send."""
-
 from __future__ import annotations
 
 from collections.abc import Callable, Iterator
@@ -20,7 +18,7 @@ SKILL_MD = "---\nname: oda-concepts\ndescription: Core ODA concepts.\n---\n\n# O
 SKILL_MAX_AGE_S = 300
 
 
-# `oda-guide`'s SKILL.md, whose quoted mark parses to the Skills API's string.
+# The quoted mark parses to the Skills API's string.
 ADVERTISED_MD = (
     "---\nname: oda-guide\ndescription: Core ODA concepts.\n"
     'metadata:\n  dfo-advertised: "true"\n---\n\n# DFO\n'
@@ -33,8 +31,6 @@ ADVERTISED = {"metadata": {"dfo-advertised": "true"}}
 def skill_entry(
     skill_id: str, *, attached: bool = True, excluded: bool = False, advertised: bool = False
 ) -> dict[str, Any]:
-    """One Skills API list entry, whose manifest holds `SKILL.md` and one reference,
-    and whose `frontmatter_text` is the front matter of the `SKILL.md` its door serves."""
     skill_md = ADVERTISED_MD if skill_id == "oda-guide" else SKILL_MD
     return {
         "id": skill_id,
@@ -61,8 +57,7 @@ def skill_entry(
     }
 
 
-# `oda-guide` alone is advertised. `oda-concepts`, attached and readable, is not. The
-# parent serves its own `dfo` skill beside them.
+# Only `oda-guide` is advertised. `oda-concepts` is attached and readable but not advertised.
 SKILL_CATALOGUE = [
     skill_entry("oda-guide", attached=False, advertised=True),
     skill_entry("dfo-faq", attached=False),
@@ -72,8 +67,6 @@ SKILL_CATALOGUE = [
 
 
 def skills_api(request: httpx2.Request) -> httpx2.Response:
-    """A Skills API serving `SKILL_CATALOGUE`, whose `oda-concepts` reads in full
-    and whose `oda-guide` answers its skill door."""
     cache = {"cache-control": f"public, max-age={SKILL_MAX_AGE_S}"}
     path = request.url.path
     if path == "/api/skills":
@@ -123,7 +116,6 @@ def skills_building(request: httpx2.Request) -> httpx2.Response:
 
 @contextmanager
 def skills_upstream(handler: Callable[[httpx2.Request], httpx2.Response]) -> Iterator[None]:
-    """data-mcp's upstream client, answering through `handler`."""
     client_holder.set_client(
         UpstreamClient(
             settings=DataMcpSettings(),

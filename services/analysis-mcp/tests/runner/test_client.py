@@ -1,5 +1,3 @@
-"""Native calculation selection, graph reads, and shared verb checks."""
-
 from __future__ import annotations
 
 import asyncio
@@ -59,15 +57,10 @@ async def _no_token() -> dict[str, str]:
     return {}
 
 
-# The `/v2` dataset read (route 6) a bare `spec_id` is checked against.
 _V2_DATASETS = "/v2/datasets/"
 
 
 class _Runner:
-    """A dfo-apis answering analysis-mcp's own client. A `/v2` dataset read is kept in
-    `v2_reads` and answers 404 `dataset_unknown`, 200 when `v2_datasets` names the id, or
-    `v2_answer` when it is set. Any other request is kept in `requests` and refused."""
-
     def __init__(self) -> None:
         self.v2_datasets: set[str] = set()
         self.v2_answer: httpx2.Response | None = None
@@ -103,8 +96,6 @@ def _install() -> _Runner:
 
 
 def _refusing_derives() -> list[str]:
-    """Install a client of the `/v2` datasets that dfo-apis refuses, and return the path of
-    each request it sends."""
     paths: list[str] = []
 
     def refuse(request: httpx2.Request) -> httpx2.Response:
@@ -169,16 +160,10 @@ async def test_a_failed_mint_record_read_refuses_before_any_call(
     assert runner.requests == []
 
 
-# A frame named by dfo-apis' rendering name route, the store holding no record of it.
-
-
 def _naming_apis(
     name: httpx2.Response | Exception, *, version: httpx2.Response | None = None
 ) -> list[str]:
-    """Install a lookup client whose rendering name route answers `name`, and return the
-    version 1 paths it is asked. Its `/v2` version read, asked first of a pair the store
-    does not hold (`record_lookup.served_version`), answers `version`, else 404
-    `version_unknown`, a pair that is no `/v2` version."""
+    """The `/v2` version read is asked first and answers 404 `version_unknown` by default."""
     paths: list[str] = []
 
     def answer(request: httpx2.Request) -> httpx2.Response:
@@ -213,9 +198,6 @@ def _lookup_cleared() -> Iterator[None]:
 async def test_a_frame_the_store_lacks_that_dfo_apis_serves_as_a_v2_version_is_derived(
     store: InMemoryMaterialisationStore,
 ) -> None:
-    """A `/v2` frame the store has lost is asked of the `/v2` version route first, so it
-    reaches no version 1 route: neither the renderings lookup nor the runner. Its definition and
-    its facts are read at once."""
     facts = version_facts(_SPEC, _CV)
     paths = _naming_apis(_apis_problem(404, "not_found"), version=httpx2.Response(200, json=facts))
     runner = _install()
@@ -296,9 +278,6 @@ async def test_a_frame_argument_without_its_content_version_refuses_before_any_c
     assert runner.requests == []
 
 
-# Bare spec_ids, lost frames and place_level -----------------------------------------
-
-
 def _text(result: Any) -> str:
     return result.content[0].text
 
@@ -306,7 +285,6 @@ def _text(result: Any) -> str:
 async def test_a_bare_spec_id_naming_a_v2_dataset_is_derived_with_no_runner_call(
     store: InMemoryMaterialisationStore,
 ) -> None:
-    """The verb asks for the native dataset's latest version."""
     runner = _install()
     runner.v2_datasets.add(_SPEC)
     derived = _refusing_derives()
@@ -382,8 +360,7 @@ async def test_a_bare_spec_id_route_6_did_not_place_refuses_before_any_runner_ca
     retry_mode: str,
     upstream_code: str | None,
 ) -> None:
-    """Only an answer that says the id is no `/v2` dataset sends it to the runner, so a
-    `/v2` id never reaches a Spec root because route 6 failed."""
+    """A `/v2` id must never reach a Spec root because route 6 failed."""
     runner = _install()
     runner.v2_answer = answer
 
@@ -394,11 +371,10 @@ async def test_a_bare_spec_id_route_6_did_not_place_refuses_before_any_runner_ca
     assert (refusal["code"], refusal["retry_mode"]) == (code, retry_mode)
     assert refusal.get("upstream_code") == upstream_code
     assert ("unlikely to succeed" in refusal["message"]) is (retry_mode == "do_not_retry")
-    # A dataset's own refusal is no fault of the service.
     fault = upstream_code != "identity_quarantined"
     assert (refusal["fix"].get("kind") == "service_failure") is fault
     assert "\n" not in refusal["message"]
-    # A `/v2` problem's own words are fenced, and this server's are not.
+    # A `/v2` problem's words are fenced, and this server's are not.
     relayed = upstream_code is not None
     assert (refusal["message"].count("«"), refusal["message"].count("»")) == (relayed, relayed)
     assert runner.requests == []
@@ -598,7 +574,6 @@ async def test_a_malformed_bare_spec_id_refuses_as_an_argument_error(
     assert runner.requests == []
 
 
-# A CRS purpose code as dfo-apis' node batch states it.
 _PURPOSE_NODE = {
     "ref": "CRSPurposeCode15220",
     "kind": "code",
@@ -615,9 +590,6 @@ _PURPOSE_NODE = {
 async def test_the_typed_node_batch_carries_the_token_and_any_principal(
     principal: str | None,
 ) -> None:
-    """A node batch is `GET /internal/graph/nodes?id=` carrying the
-    workload's token, with the live-refresh principal where set, and each held item's `detail` is the entry."""
-    # The purpose code with every member a typed node states.
     detail = {
         **_PURPOSE_NODE,
         "types": [],
@@ -734,8 +706,6 @@ def test_a_dotenv_jev_key_reaches_no_test(tmp_path: Path, monkeypatch: pytest.Mo
 def test_only_an_in_process_call_sets_how_a_digest_prints_its_lists(
     monkeypatch: pytest.MonkeyPatch, in_process: bool, lists: DigestLists | None
 ) -> None:
-    """Studio's in-process call may ask for counts; an MCP request carrying the same
-    key prints every list whole."""
     monkeypatch.setattr(pipeline, "in_process_call", lambda: in_process)
     monkeypatch.setattr(pipeline, "call_meta", lambda: {DIGEST_LISTS_META_KEY: {"lines": "counts"}})
 

@@ -1,5 +1,3 @@
-"""Tests for `common.service.threads.ThreadCalls`: a call that outlives the close."""
-
 from __future__ import annotations
 
 import asyncio
@@ -42,10 +40,7 @@ async def test_a_call_failing_after_the_close_gave_up_is_logged_once_by_whoever_
     lines: list[str],
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """A call still running at the close's deadline that fails afterwards is logged once:
-    by the store when no caller is left to take the result, by the row claim when work it
-    holds outlived its caller, and not at all when a caller still waits and gets it.
-    asyncio reports no exception left unretrieved."""
+    """Nobody is left to take the result. A caller still waiting gets it, and nothing is logged."""
     loop = asyncio.get_running_loop()
     reported: list[str] = []
     loop.set_exception_handler(lambda _loop, context: reported.append(context["message"]))

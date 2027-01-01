@@ -1,5 +1,3 @@
-"""`read_row_labels` over a version's CSV file."""
-
 from __future__ import annotations
 
 import httpx2

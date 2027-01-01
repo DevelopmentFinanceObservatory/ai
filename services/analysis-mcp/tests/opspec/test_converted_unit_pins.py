@@ -1,10 +1,5 @@
-"""A converted or composed unit as a verb's unit pin, called through the MCP
-server.
-
-Each frame here mixes two converted units or two composed units, so every
-verb refuses it unpinned as `unit_heterogeneous`. The refusal's
-`fix["units"]` lists each unit in the form the pin parameter accepts, and
-passing one back verbatim resolves the call in one further call (issue #276).
+"""Each frame mixes two units, so every verb refuses it unpinned. A unit passed back verbatim from
+the refusal's `fix["units"]` must resolve the call.
 """
 
 from __future__ import annotations
@@ -23,8 +18,7 @@ from fastmcp import Client
 
 from ..support.engine_identity import EXECUTION_IDENTITY
 
-# A constant-price cell names whose prices deflated it, as every conversion
-# writes it, and dfo-apis refuses a constant-price pin that names no basis.
+# dfo-apis refuses a constant-price pin that does not name whose prices deflated it.
 EUR_CONSTANT = {
     "currency": "EUR",
     "prices": "constant",
@@ -66,9 +60,7 @@ async def _seed_mixed(
     *,
     stat_var: str = STAT_VAR,
 ) -> dict[str, str]:
-    """A two-donor, two-year frame holding every row once in each of
-    `units`, the shape `get_data` returns when a definition's members
-    convert into different units."""
+    """The shape `get_data` returns when a definition's members convert into different units."""
     frame = Frame.build(
         role_keys=["donor"],
         rows=[
@@ -103,7 +95,6 @@ async def store(monkeypatch: pytest.MonkeyPatch) -> InMemoryMaterialisationStore
 
 _DONOR_A = {"donor": "dcid:DonorA"}
 _DONOR_B = {"donor": "dcid:DonorB"}
-# The entity bindings of each verb that reads two slices of one frame.
 _ENTITY_ARGUMENTS = {
     "compare": {"left_entity": _DONOR_A, "right_entity": _DONOR_B},
     "sum_of": {"left_entity": _DONOR_A, "right_entity": _DONOR_B},
@@ -117,7 +108,6 @@ async def _arguments(
     store: InMemoryMaterialisationStore,
     units: tuple[dict[str, Any], dict[str, Any]] = (EUR_CONSTANT, USD_CURRENT),
 ) -> dict[str, Any]:
-    """Arguments for `verb` over frames mixing `units`, without any unit pin."""
     frame_ref = await _seed_mixed(store, units)
     if verb == "aggregate":
         return {"frame_ref": frame_ref, "aggregation": "sum", "group_by": ["donor"]}
@@ -138,7 +128,6 @@ async def _arguments(
     }
 
 
-# Each verb's unit-pin parameters, as its `unit_heterogeneous` refusal names them.
 PIN_PARAMETERS = {
     "aggregate": ("unit",),
     "rank": ("unit",),
@@ -152,10 +141,9 @@ PIN_PARAMETERS = {
 
 
 async def test_every_unit_pin_advertises_a_composed_unit_as_a_refusal_s_object() -> None:
-    """Each pin's input schema states the converted object's members beside
-    the ref string. A composed unit is copied from a refusal, so the schema
-    admits an object for it and spells out none of its members. The sentence
-    saying so is declared once per tool (`common.mcp.declaration`)."""
+    """A composed unit is copied from a refusal, so the schema admits an object for it and spells
+    out none of its members.
+    """
     async with Client(server.mcp) as client:
         tools = {tool.name: tool for tool in await client.list_tools()}
 

@@ -50,7 +50,6 @@ def saved_references_for_call() -> Generator[None]:
 
 
 def certified_saved_frame(spec_id: str, content_version: str) -> FrameRef | None:
-    """The version already certified for this pair in the enclosing call."""
     held = _saved_references.get()
     return None if held is None else held.get((spec_id, content_version))
 
@@ -79,7 +78,6 @@ async def read_saved_frame(sender: _Sender, frame: FrameRef) -> FrameRef:
 
 
 async def read_saved_recipe(sender: _Sender, frame: FrameRef) -> dict[str, Any] | None:
-    """Read the replay record attached to the original archive pair."""
     dataset, version = frame.spec_id, frame.content_version
     if not OPS_ID.fullmatch(dataset) or not _OLD_VERSION.fullmatch(version):
         raise LiveApisError(
@@ -113,15 +111,12 @@ async def read_saved_recipe(sender: _Sender, frame: FrameRef) -> dict[str, Any] 
 
 @dataclass(frozen=True, kw_only=True)
 class FrameTiming:
-    """The version certified by dfo-apis and the timing facts of its inputs."""
-
     canonical: FrameRef
     periods: frozenset[str]
     window: Mapping[str, Any] | None
 
 
 async def read_frame_timing(sender: _Sender, frame: FrameRef) -> FrameTiming:
-    """Read the certified frame's periods and definition window with one refresh grant."""
     answer = await _reference(sender, frame, expand_timing=True)
     body = json_object(answer, "saved frame timing")
     timing = body.get("timing")
@@ -230,7 +225,6 @@ def _canonical_pair(answer: httpx2.Response, body: Mapping[str, Any]) -> FrameRe
 def redirected_dataset(
     origin: httpx2.URL, location: str | None, asked: str, *, options: bool = False
 ) -> str | None:
-    """The canonical Spec of one same-origin dataset or options redirect."""
     if not location:
         return None
     try:

@@ -1,167 +1,11 @@
-"""GCS-backed `MaterialisationStore`: a `(Frame, StoredFrameTrace)` pair
-survives a process restart in one shared bucket, keyed by the reference
-pair a `FrameRef` names.
+"""GCS-backed `MaterialisationStore`, one insert-only object per reference.
 
-One object per reference: `frames/v5/{spec_id}/{content_version}.parquet`,
-uploaded with `if_generation_match=0` -- insert-only, first-writer-wins. A
-pair is content-addressed by construction (the reference pair names the
-exact frame it names), so a `PreconditionFailed` (412) means the bytes are
-already held under this exact name, by whichever writer's write landed
-first -- treated as success, not an error. `put` embeds an envelope (the
-encoded trace, plus the reference it's stored under) in the object's own
-file-level key-value metadata before writing it
-(`common.materialisation.frame_codec.frame_to_parquet_bytes`'s own
-`metadata` parameter), so the frame and its trace are one write: a `put`
-either lands both halves together, under one name, or it lands nothing --
-there is no representable state where a frame exists without the trace it
-belongs to, or the reverse.
+A pair is content-addressed, so a 412 means the same bytes are already stored, and is a success. The
+trace rides in the Parquet file's metadata, so a frame never exists without it. Retention is the
+bucket's lifecycle rule alone, and a deleted pair reads as one never registered.
 
-`put` refuses a frame over `max_frame_rows` before writing anything --
-insert-only writes mean no later `put` could ever replace an object already
-landed under its content-addressed name, so a frame that would fail this
-same ceiling on every future `get` is refused up front instead of minting a
-reference no read can ever return.
-
-`put` also records the frame's row count in the object's GCS custom
-metadata, beside its sha256 and writer, so a reader learns how many rows an
-object holds before it downloads a byte of it.
-
-A read verifies, in order:
-
-1. `blob.size` against an encoded-bytes ceiling, and the recorded row count
-   against the row ceiling, before `download_as_bytes` runs at all --
-   `reload()` already fetches both for free.
-2. The downloaded bytes' own sha256 against the digest `put` recorded in
-   the object's GCS custom metadata.
-3. The Parquet footer's `num_rows` against the recorded row count, then its
-   `num_rows`, `num_columns`, and total row-group uncompressed size against
-   their own ceilings, and its `num_rows` against the rows the caller claimed
-   -- footer-resident, so none of this decodes a column.
-   The uncompressed-size ceiling exists because the encoded-bytes ceiling
-   alone can be defeated by a small number of highly compressible,
-   oversized cells: a single very long string can compress to a small
-   on-disk footprint while still fully materialising to its real size the
-   moment a column is decoded.
-4. The footer's own envelope against the requested `FrameRef` -- a label
-   comparison, not a derivation: the envelope names the reference `put` was
-   called with, and this checks it against the reference `get` was asked
-   for.
-
-A ceiling in steps 1 and 3 raises `FrameTooLarge`, which data-mcp
-(`data_mcp.frames.register`) maps to a refusal. The stored bytes are exactly what was
-written, just too large for this store's contract to serve back, and a
-narrower `frame_ref` can succeed. A recorded row count that is not a count
-or that the footer contradicts, and every failure in steps 2 and 4, raise
-`FrameIntegrityError`, mapped to `frame_integrity_failed`'s `do_not_retry`
--- the object itself is wrong, and retrying the identical reference reaches
-the identical wrong object.
-
-`open` runs step 1 alone and returns a `HeldFrame` whose `num_rows` is the
-recorded row count, so a caller claims the rows (`common.service.row_budget`)
-before any byte is downloaded. An object stored without a recorded count
-has `num_rows` `None`, and its caller claims its own row ceiling instead.
-The `HeldFrame`'s `read(max_rows=...)` downloads the object, runs steps 2
-to 4 with `max_rows` as the claim, and decodes it. `get` is `open` then
-`read` with this store's row ceiling as the claim.
-
-Every object this store keeps sits under the layout version `_LAYOUT`
-(`v5`): frames under `frames/v5/`, mint records under `mints/v5/` and anchor
-records under `anchors/v5/`. A layout version fixes which bytes a pair names (an
-apis service pair holds that version's canonical frame, not a rendering), and a mint
-or anchor record describes the frames of the pairs it names, so the records share the
-frames' version. Under `v5` a converted unit keeps its `recipe` and `deflation_basis`.
-A `v4` frame, decoded from apis' text `unit` column, holds neither, so donor- and
-recipient-deflated units read as one unit and no read can restore them; the frame is
-fetched again.
-
-`frames/v5/` (`_FRAMES_PREFIX`) is the one frame prefix this store writes and
-reads. It holds `frame_to_parquet_bytes`'s canonical Arrow layout, whose
-`unit` struct is `{ref, request, composed}` with `composed` a composed
-unit's JCS text. `frame_from_verified_parquet_bytes` reads it with
-`pq.read_table` and wraps the table with `Frame.from_table`, which checks
-the schema against the canonical frame schema and trusts the cells.
-
-A flow table minted before apis named its party-kind column `{role}_party_kind`
-holds `{role}_kind`. The bucket keeps such a frame with no age rule, and every
-reader looks the column up by its `{role}_party_kind` name, so a read renames the
-legacy column once, after the content-version check (`_with_party_kind_columns`).
-
-An object that passes all four checks and still has another schema raises
-`FrameIntegrityError`.
-
-An object under another layout version's `frames/`, `mints/` or `anchors/`
-prefix is a plain miss for `open`, `get`, `get_trace`,
-`get_mint_record` and `get_anchor_record`, and `list_frames` leaves it out, as
-it would an object the lifecycle rule has deleted; the bucket's lifecycle rule
-deletes it on the schedule it deletes any object. A root whose mint record is
-held only under another version's `mints/` prefix therefore has none, as one whose record was lost.
-A
-deployment reads only its own prefix, so during a rollout a pair one
-deployment stores is a miss for a deployment on another prefix, never
-bytes it would decode with the wrong layout, and the caller re-runs the
-tool that made it.
-
-`verify_content_version_on_read` (off by default, since it costs a full
-recompute on every read) additionally re-derives the frame's own
-frame-grammar content_version via the injected `derive_content_version`
-callable (`_expected_content_version`). For a version 1 canonical frame, held
-under the apis pair, that value *is* the reference's `content_version`, so the
-recompute is checked against `ref` itself -- a comparison no stored field can
-satisfy in its place, since `ref` is the caller's own request. A `/v2` version's
-`cv_` hashes the dataset beside the rows, so its canonical frame is checked against
-the trace's `rendered_content_version`, and the reader holding the version's facts
-checks that value against their `rows_sha256`
-(`data_mcp.frames.register.register_canonical`). A rendering's
-`cv_` reference hashes the apis pair, the mint options and the artifact's digest
-(`frame_ref_for`), never the frame's rows, and a toolkit result's `ocv_`
-reference hashes the op spec and its inputs. For those the recompute is checked
-against the trace's own claim (`frame_content_version`). A trace that records
-the apis pair (`MaterialisationTrace.dataset_content_version`) must name `ref`
-from it, so its options cannot pass a canonical frame off as a rendering. A
-rendering whose trace records no rendered content version, or no apis pair, was
-written before the trace kept them or with the check off; it is logged and
-served with its rows unchecked, and a trace in that older form holding a
-rendering's options is taken at its word.
-
-Recorded digests and the envelope itself live in GCS custom metadata and
-the object's own Parquet footer -- both are patchable, even on a
-generation-locked object, by anyone holding bucket write permission. These
-checks catch bit rot, truncated writes, and misfiling; they are not a
-defense against an actor with write access to the bucket.
-
-Retention is the bucket's own lifecycle rule alone: this store never
-sweeps, and a pair the bucket's own lifecycle rule has deleted comes back
-from `open` and `get` as a plain miss (`None`), indistinguishable from a
-pair that was never registered. The one `FrameExpired` this store raises
-comes from `HeldFrame.read`, for an object deleted after `open` found it.
-
-`get_trace` downloads the object and runs steps 1 to 4, then returns the trace
-from the footer's envelope. It decodes no column, so it claims no rows. The
-encoded-bytes ceiling bounds what it holds.
-
-A root frame's mint record (`common.materialisation.records.mint_record`) is one more
-object per reference, `mints/v5/{spec_id}/{content_version}.json`, holding
-`encode_mint_record`'s bytes. It is uploaded with `if_generation_match=0` like a
-frame, and a 412 means a record is already held, which stands. It is written
-apart from the frame's object, so a frame the bucket already holds gains one on
-its next mint. A stored record that does not decode, or whose `frame` is not the
-reference it was read under, raises `FrameIntegrityError`. The bucket's lifecycle
-rule deletes it on the schedule it deletes any object.
-
-An anchor record (`common.materialisation.records.legacy.anchor_record`) is one object per
-`anchor_key`, `anchors/v5/{anchor_key}.json`, holding `encode_anchor_record`'s
-bytes. It is uploaded with `if_generation_match=0`, and a 412 means a record is
-already held, which stands. A stored record that does not decode, or whose
-populations, roots and rule hash to another key, raises
-`AnchorRecordIntegrityError`. The bucket's lifecycle rule deletes it on the
-schedule it deletes any object.
-
-`list_frames` lists the object names under `frames/v5/` with each object's creation
-time and downloads nothing. A name that is not a frame's is skipped.
-
-Each synchronous `google-cloud-storage` call runs on the store's own worker threads
-(`common.service.threads.ThreadCalls`), so `aclose` waits for every call still running
-before it closes the client the calls use.
+Digests and the envelope catch bit rot, truncated writes and misfiling. They are no defence against
+an actor with write access to the bucket, who can patch both.
 """
 
 from __future__ import annotations
@@ -219,42 +63,23 @@ _WRITER_METADATA_KEY = "writer"
 _ROWS_METADATA_KEY = "frame_rows"
 _ENVELOPE_METADATA_KEY = "envelope"
 
-# Every ceiling below is a constructor default, overridable per instance
-# (tests inject a small ceiling so a violation doesn't require building an
-# object anywhere near real scale), never threaded from a service's own
-# settings: more than one service builds a store over the same bucket, and
-# per-service ceilings would let them diverge on what the bucket serves back.
-# A service's own `settings.max_frame_rows` check is a separate, service-level
-# business ceiling on top of this one.
+# Constructor defaults, never threaded from a service's settings: several services build a store
+# over one bucket, and per-service ceilings would let them diverge on what it serves.
 
-# The default of the `max_frame_rows` setting (`common.service.settings.FrameServiceSettings`) that
-# data-mcp and presentation-mcp enforce; a service may set its own
-# lower, and claims and reads at that.
+# The default of the `max_frame_rows` setting too. A service may set a lower one, and claims and
+# reads at that.
 _DEFAULT_MAX_FRAME_ROWS = 250_000
 
-# The frame's own column set is small and fixed-shape: the four reserved
-# columns (`stat_var`, `time_period`, `value`, `unit`) plus one string
-# column per declared role. A legitimate frame carries well under a dozen;
-# this leaves generous headroom while still bounding a role set that could
-# grow without limit.
+# A frame has well under a dozen columns. This bounds a role set that could grow without limit.
 _DEFAULT_MAX_COLUMNS = 64
 
-# Bounds the raw bytes `get` downloads before it decodes anything, checked
-# against `blob.size` before `download_as_bytes()` ever runs. At
-# `_DEFAULT_MAX_FRAME_ROWS` rows, 64 MiB allows 268 bytes a row. A
-# 250,000-row, two-role frame encodes to 2.6 MB (`packages/common/benchmarks/bench_frames.py`),
-# since Parquet dictionary-encodes the repeated text cells, and a row whose
-# StatVar, three roles, period, value and unit were all unique text would
-# still need about 180 bytes. The envelope (the encoded trace and its
-# reference) rides inside this same ceiling rather than needing one of its own.
+# Checked against `blob.size` before the download. At `_DEFAULT_MAX_FRAME_ROWS` rows it allows 268
+# bytes a row, and a row whose every text were unique would need about 180. The envelope counts
+# within it.
 _DEFAULT_MAX_ENCODED_BYTES = 64 * 1024 * 1024
 
-# Bounds the total uncompressed size Parquet's own footer promises across
-# every row group, regardless of how well the object's on-disk bytes
-# happen to compress -- see this module's own docstring for why the
-# encoded-bytes ceiling alone cannot catch an outsized cell. The footer
-# counts encoded pages before compression, 2.7 MB for the same 250,000-row
-# frame, so the 268-bytes-a-row allowance above applies here too.
+# The encoded ceiling cannot catch a few highly compressible, oversized cells, which materialise to
+# their real size when decoded.
 _DEFAULT_MAX_UNCOMPRESSED_BYTES = 64 * 1024 * 1024
 
 
@@ -279,37 +104,24 @@ class _ListedBlob(Protocol):
 
 
 class _StorageClient(Protocol):
-    """The narrow slice of `google.cloud.storage.Client` this module calls.
-
-    `google-cloud-storage`'s own annotations are uneven; a test's fake is
-    checked against this Protocol instead of the real client, so calls into
-    it don't need scattered ignore comments.
-    """
+    """The client's annotations are uneven, and a test's fake is checked against this instead."""
 
     def bucket(self, name: str) -> _Bucket: ...
     def list_blobs(self, bucket_or_name: str, *, prefix: str) -> Iterable[_ListedBlob]: ...
     def close(self) -> None: ...
 
 
-# The layout version of every object this store keeps: the canonical frame layout
-# `frame_from_verified_parquet_bytes` decodes. Frames and the records that describe
-# them share it, so a move to a new frame layout moves the records too.
+# The layout version of every object this store keeps. It fixes which bytes a pair names, and a
+# record describes its pair's frame, so a new frame layout moves the records too. An object under
+# another version's prefix is a plain miss, never bytes decoded with the wrong layout.
 _LAYOUT = "v5"
 _FRAMES_PREFIX = f"frames/{_LAYOUT}"
 _MINT_RECORD_PREFIX = f"mints/{_LAYOUT}"
 
 
 def _with_party_kind_columns(frame: Frame) -> Frame:
-    """`frame` with each flow party's `{role}_kind` column renamed `{role}_party_kind`.
-
-    Serves frames minted before the rename, which the bucket keeps with no age rule: the
-    old column is invisible to the party-kind checks of the analysis verbs. A frame holding no such column is returned as is. The
-    rename keeps the column order derived from the role keys and every row where it
-    was, since a party's kind follows from the party.
-
-    Raises:
-        FrameError: `schema_violation` when the renamed columns are not a derived frame
-            column order.
+    """Serves frames minted before the rename, which the bucket keeps with no age rule: every reader
+    looks the column up as `{role}_party_kind`. Raises `FrameError` (`schema_violation`).
     """
     renames = {
         f"{role}_kind": kind_column(role) for role in PARTY_ROLES if f"{role}_kind" in frame.columns
@@ -320,7 +132,7 @@ def _with_party_kind_columns(frame: Frame) -> Frame:
     return Frame.from_table(columns=columns, table=frame.table.rename_columns(list(columns)))
 
 
-# The name of a frame's object. `FrameRef` decides whether the two ids are a frame's.
+# `FrameRef` decides whether the two ids are a frame's.
 _FRAME_OBJECT_NAME = re.compile(
     re.escape(_FRAMES_PREFIX) + r"/(?P<spec_id>[^/]+)/(?P<content_version>[^/]+)\.parquet"
 )
@@ -335,12 +147,8 @@ def _mint_record_object_name(ref: FrameRef) -> str:
 
 
 class GcsMaterialisationStore:
-    """`google-cloud-storage`-backed `MaterialisationStore`.
-
-    `client` is injected, never constructed here, so a test can run without
-    ever reaching a real bucket -- a bare `storage.Client()` reaches the
-    metadata server for Application Default Credentials. `bucket_name` is
-    read from config by the caller constructing this, never hardcoded.
+    """`client` is injected so that a test reaches no bucket: a bare `storage.Client()` asks the
+    metadata server for credentials.
     """
 
     def __init__(
@@ -364,11 +172,8 @@ class GcsMaterialisationStore:
         self._max_columns = max_columns
         self._max_encoded_bytes = max_encoded_bytes
         self._max_uncompressed_bytes = max_uncompressed_bytes
-        # `storage.Client`'s own methods carry no annotations, so `ty` can't
-        # verify it satisfies `_StorageClient` structurally -- it does at
-        # runtime, exercised by every test in this module that injects a
-        # fake in its place. One cast here beats an ignore comment on every
-        # call below.
+        # `storage.Client`'s methods have no annotations, so `ty` can't verify it satisfies
+        # `_StorageClient`. One cast here beats an ignore comment on every call.
         self._client = cast("_StorageClient", client if client is not None else storage.Client())
         self._calls = ThreadCalls(name="frame store", logger=logger)
         self._verify_content_version_on_read = verify_content_version_on_read
@@ -380,15 +185,9 @@ class GcsMaterialisationStore:
         await self._calls.run(self._put_one, ref, frame, trace, writer)
 
     def _put_one(self, ref: FrameRef, frame: Frame, trace: StoredFrameTrace, writer: str) -> None:
-        # Checked before anything is written, not just on read: a frame over
-        # this ceiling would otherwise land under a content-addressed name
-        # that a later `get` can only ever refuse -- insert-only writes mean
-        # no later `put` could replace it, so the reference would be
-        # unreadable forever. Only the row ceiling is checked here (not
-        # columns/encoded/uncompressed bytes) -- those bound the *encoded
-        # object*, cheap to check only once it exists; a frame's row count is
-        # known before encoding, so it's the one ceiling worth refusing on
-        # up front.
+        # Writes are insert-only, so a frame over this ceiling would take a name that every later
+        # `get` refuses and no later `put` can replace. The other ceilings bound the encoded object,
+        # which does not exist yet.
         if frame.num_rows > self._max_frame_rows:
             raise FrameTooLarge(
                 ref,
@@ -412,11 +211,7 @@ class GcsMaterialisationStore:
             _WRITER_METADATA_KEY: writer,
             _ROWS_METADATA_KEY: str(frame.num_rows),
         }
-        # The object already existing under this content-addressed name
-        # means someone else's write won the race -- success, not an error.
-        # One insert-only upload carries the frame and its trace together,
-        # so there is no partial state a second writer's failed upload
-        # could leave: this object either exists complete, or not at all.
+        # The object already exists, so another writer won the race with the same bytes.
         with contextlib.suppress(PreconditionFailed):
             blob.upload_from_string(
                 frame_bytes, content_type=_PARQUET_CONTENT_TYPE, if_generation_match=0
@@ -432,10 +227,7 @@ class GcsMaterialisationStore:
     def _open_one(self, ref: FrameRef) -> HeldFrame | None:
         blob = self._client.bucket(self._bucket_name).blob(_frame_object_name(ref))
         try:
-            # `reload()` fetches the object's resource -- size and custom
-            # metadata -- from the bucket; neither is populated on a freshly
-            # constructed `Blob`. Fetching it first is what lets step 1 run
-            # before a single byte of the object itself is downloaded.
+            # Fetches the size and metadata, so that `_admit` runs before a byte is downloaded.
             blob.reload()
         except NotFound:
             return None
@@ -443,8 +235,9 @@ class GcsMaterialisationStore:
         return self._held(ref, blob, recorded_rows)
 
     def _admit(self, ref: FrameRef, blob: _Blob) -> int | None:
-        """Step 1 of this module's docstring: the row count `put` recorded, or `None`
-        for an object stored without one."""
+        """The recorded row count, `None` for an object stored without one. Raises before any
+        download.
+        """
         if blob.size is not None and blob.size > self._max_encoded_bytes:
             raise FrameTooLarge(
                 ref,
@@ -484,8 +277,6 @@ class GcsMaterialisationStore:
         recorded_rows: int | None,
         max_rows: int,
     ) -> tuple[Frame, StoredFrameTrace]:
-        """Steps 2 to 4 of this module's docstring on the downloaded object, with
-        `max_rows` as the caller's claim, then the decode."""
         try:
             frame_bytes = blob.download_as_bytes()
         except NotFound as exc:
@@ -501,20 +292,15 @@ class GcsMaterialisationStore:
         recorded_rows: int | None,
         max_rows: int,
     ) -> StoredFrameTrace:
-        """Steps 2 to 4 of this module's docstring: the stored frame's trace, read from
-        its footer without decoding a column."""
+        """Runs every check on the downloaded bytes before a column is decoded."""
         recorded_digest = (blob.metadata or {}).get(_SHA256_METADATA_KEY)
         if recorded_digest != hashlib.sha256(frame_bytes).hexdigest():
             raise FrameIntegrityError(
                 ref, reason="stored object bytes do not match the recorded sha256"
             )
 
-        # The digest check above only ever hashes raw bytes, so it still
-        # catches a corrupted or tampered object even when it isn't valid
-        # Parquet at all; only past that point is `frame_bytes` trusted
-        # enough to open as a `ParquetFile` for its footer metadata -- row
-        # count, column count, and per-row-group uncompressed size, none of
-        # which requires decoding a single column.
+        # The digest covers raw bytes, so a corrupt object is caught even when it is no valid
+        # Parquet, and only then is the footer opened.
         parquet_file = pq.ParquetFile(io.BytesIO(frame_bytes))
         file_metadata = parquet_file.metadata
         if recorded_rows is not None and file_metadata.num_rows != recorded_rows:
@@ -564,13 +350,7 @@ class GcsMaterialisationStore:
                 ),
             )
 
-        # File-level key-value metadata lives in the same footer the checks
-        # above already read -- `put` attached it to the table's own schema
-        # before writing it (`frame_to_parquet_bytes`'s own `metadata`
-        # parameter), so it's available here without decoding a column
-        # either. Its own length is checked against the same ceiling the
-        # whole object was already checked against above, since it can
-        # never legitimately exceed it.
+        # The envelope is in the footer, and can never be longer than the whole object's ceiling.
         schema_metadata = parquet_file.schema_arrow.metadata or {}
         envelope_bytes = schema_metadata.get(_ENVELOPE_METADATA_KEY.encode("utf-8"))
         if envelope_bytes is None or len(envelope_bytes) > self._max_encoded_bytes:
@@ -587,9 +367,9 @@ class GcsMaterialisationStore:
         return decode_trace(envelope["trace"])
 
     def _decode(self, ref: FrameRef, frame_bytes: bytes, trace: StoredFrameTrace) -> Frame:
-        """The frame `frame_bytes` holds, which `_verify` has already checked. The
-        decoder trusts the rows, so with `verify_content_version_on_read` on, rows out
-        of order or held twice refuse when the recompute hashes them."""
+        """The decoder trusts the rows, so rows out of order or stored twice are caught only by the
+        recompute of `verify_content_version_on_read`.
+        """
         try:
             frame = frame_from_verified_parquet_bytes(frame_bytes)
             recomputed = None
@@ -657,7 +437,7 @@ class GcsMaterialisationStore:
 
     def _put_mint_record(self, record: MintRecord) -> None:
         blob = self._client.bucket(self._bucket_name).blob(_mint_record_object_name(record.frame))
-        # A record already under this name stands (see the module docstring).
+        # A record already under this name stands.
         with contextlib.suppress(PreconditionFailed):
             blob.upload_from_string(
                 encode_mint_record(record),
@@ -685,11 +465,11 @@ class GcsMaterialisationStore:
         return record
 
     async def aclose(self) -> None:
-        """Wait for every call still running on the store's worker threads, until the
-        shutdown's deadline (`common.service.lifecycle.Lifecycle.deadline`), then close
-        the client. Calls still running then leave the client open, logged at WARNING:
-        closing it would break them mid-download, and the process ends soon after. A
-        call after this begins raises `StoreClosedError`."""
+        """Waits for running calls until the shutdown's deadline, then closes the client.
+
+        With calls still running it leaves the client open, since closing would break them
+        mid-download. A later call raises `StoreClosedError`.
+        """
         left = await self._calls.close(until=LIFECYCLE.deadline())
         if left:
             logger.warning(
@@ -702,22 +482,14 @@ class GcsMaterialisationStore:
 
 
 def _expected_content_version(ref: FrameRef, trace: StoredFrameTrace) -> str | None:
-    """The frame-grammar `cv_` the frame stored under `ref` with `trace` must recompute
-    to, or `None` for a rendering minted with the check off, which is logged and served.
+    """The `cv_` the stored frame must recompute to, or `None` for a rendering written with the
+    check off, which is logged and served.
 
-    - An `ocv_` reference: the trace's `frame_content_version`.
-    - A `cv_` reference whose trace records the apis pair it was minted under: the trace's
-      options, stamp and digest must name `ref` from that pair (`frame_ref_for_options`),
-      else `FrameIntegrityError`. When they name the pair itself, the frame is the
-      version's canonical frame and `ref.content_version` is expected, or for a `/v2`
-      version (`MaterialisationTrace.v2_version`), whose `cv_` hashes the dataset beside
-      the rows, its `rendered_content_version`, refused when the trace records none.
-      Otherwise it is a rendering, and its `rendered_content_version` is expected.
-    - A `cv_` reference whose trace records no apis pair expects `ref.content_version`,
-      so a rendering stored before the trace recorded one is refused.
-
-    Raises:
-        FrameIntegrityError: When the trace's rendering inputs do not name `ref`.
+    Only a version 1 canonical frame's rows hash to `ref` itself. Any other reference hashes options
+    or a dataset beside the rows, so the trace's claim is checked. Raises `FrameIntegrityError` when
+    the trace's rendering inputs do not name `ref`, so that options cannot pass a canonical frame
+    off as a rendering. A trace with no apis pair expects `ref.content_version`, which refuses a
+    rendering of that age.
     """
     if not ref.content_version.startswith("cv_"):
         return trace.frame_content_version
@@ -745,8 +517,8 @@ def _expected_content_version(ref: FrameRef, trace: StoredFrameTrace) -> str | N
     if named == dataset:
         if not trace.v2_version:
             return ref.content_version
-        # A `/v2` version's `cv_` hashes the dataset beside the rows, so the frame's own
-        # frame-grammar `cv_` is the one its trace records.
+        # A `/v2` version's `cv_` hashes the dataset beside the rows, so the rows' `cv_` is the
+        # trace's.
         if trace.rendered_content_version is None:
             raise FrameIntegrityError(
                 ref, reason="stored trace of a /v2 version records no rendered content_version"

@@ -1,8 +1,7 @@
 """The function declarations the harness's models are sent, read as Gemini reads them.
 
-Gemini reads nothing beside a `$ref`, so a description or default sitting next
-to one never reaches the model. Every `$ref` resolves in `$defs`, and no
-definition goes unreferenced.
+Gemini reads nothing beside a `$ref`, so a description or default next to one never reaches the
+model.
 """
 
 from __future__ import annotations
@@ -21,8 +20,6 @@ async def _unused(**kwargs: Any) -> Any:
     raise AssertionError("no call expected")
 
 
-# The declarations of every model the harness runs, by the builder that builds
-# its tools: the planner as the server builds it, and the orchestrator.
 _DECLARATIONS: dict[str, Callable[[], Sequence[types.FunctionDeclaration]]] = {
     "served_planner": declarations,
     "orchestrator": lambda: [
@@ -33,7 +30,6 @@ _DECLARATIONS: dict[str, Callable[[], Sequence[types.FunctionDeclaration]]] = {
 
 
 def _referred(node: Any) -> set[str]:
-    """The `$defs` names every `$ref` in `node` points at."""
     if isinstance(node, list):
         return {name for item in node for name in _referred(item)}
     if not isinstance(node, dict):
@@ -46,7 +42,6 @@ def _referred(node: Any) -> set[str]:
 
 
 def _refs_beside_other_keys(node: Any, path: str) -> list[str]:
-    """The path of every object in `node` that holds a `$ref` and another key."""
     if isinstance(node, dict):
         found = [path] if "$ref" in node and len(node) > 1 else []
         return found + [

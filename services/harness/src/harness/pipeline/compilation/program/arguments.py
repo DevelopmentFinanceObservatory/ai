@@ -59,7 +59,7 @@ if TYPE_CHECKING:
 
 class ArgumentWriter(BuildBase):
     def _arguments(self: Build, operation: Operation) -> Arguments | None:
-        """Write the tool arguments for `operation`, or `None` if a dependency was refused."""
+        """`None` if a dependency was refused."""
         writers: dict[type, Callable[[Any], Arguments | None]] = {
             RetrieveOperation: self._retrieve_arguments,
             AggregateOperation: self._aggregate_arguments,
@@ -75,41 +75,16 @@ class ArgumentWriter(BuildBase):
         return writers[type(operation)](operation)
 
     def _retrieve_arguments(self, operation: RetrieveOperation) -> Arguments | None:
-        """Write `spec_id` and `stat_vars` for a family.
+        """Write `spec_id`, `stat_vars` and the rendering options. None of them is part of the
+        definition's identity, so none re-mints it.
 
-        `stat_vars` is the source's `stat_var_reading`: `sum` asks apis
-        to sum the family's members into one series, `separate` keeps one
-        per member. It sits outside the definition's identity, so it
-        re-mints nothing.
+        `place_types` is written where a filter keeps one level of place or a sum leaves a place
+        out, since that column is how dfo-apis tells a place from the regions whose figures include
+        it.
 
-        `breakdown` is the requirement's code system at the level
-        `harness.plan.search.breakdowns.breakdown_level` sets from the codes the source
-        names: apis sums the family within each code rolled up to that level,
-        so the frame carries one series per code under the family's own ref.
-
-        `place_types` is written for a retrieval a place-level filter reads
-        (`_read_by_level_filter`): it adds the type column for the role that
-        filter keeps at one level. So it is for one a sum over it leaves a place out of
-        (`_places_left_out`), since dfo-apis tells a place from the regions whose figures
-        hold it by that column. A flow rendering includes both parties'
-        type columns and their kinds. Rendering only, so it re-mints nothing
-        either.
-
-        No party-totals option is written. A `/v2` definition with an open
-        party role leaves its group totals out (`party_totals`), and dfo-apis'
-        version build cuts them. Admission moves a pin whose definition keeps
-        them to a copy that leaves them out wherever a step ranks, aggregates,
-        or divides by a total of the retrieval
-        (`harness.agents.planner.submit.chain._window_pins`).
-
-        No `scope` is written, even when the source resolves more entities
-        than the requirement names. `get_data`'s contract is that any scope
-        re-mints the definition under a new identity, and the executor's
-        drift check refuses a manifest whose identity differs from the
-        approved source's -- so a scoped retrieval would fail its own
-        approval on every run. A source wider than its requirement is
-        instead reported by `_check_source_width` where an operation would
-        pool the surplus.
+        No `scope` is written, even when the source resolves more entities than the requirement
+        names: any scope re-mints the definition under a new identity, and the executor's drift
+        check would refuse the manifest on every run.
         """
         source = self.sources.get(operation.id)
         if source is None:
@@ -127,7 +102,6 @@ class ArgumentWriter(BuildBase):
         return args, {}
 
     def _read_by_level_filter(self, retrieve_id: str) -> bool:
-        """Whether a filter keeping one level of place reads `retrieve_id`, directly or through other filters."""
         return any(
             isinstance(operation, FilterOperation)
             and keeps_one_level(operation.predicates)
@@ -136,8 +110,7 @@ class ArgumentWriter(BuildBase):
         )
 
     def _places_left_out(self, retrieve: RetrieveOperation) -> bool:
-        """Whether a sum over `retrieve`, directly or through other steps, leaves out a
-        member of the places its measure is about."""
+        """Whether a sum over `retrieve` leaves out a member of the places its measure is about."""
         resolved = self.shapes.get(retrieve.id)
         roles = [
             role_named(resolved.columns, one.role)
@@ -147,7 +120,6 @@ class ArgumentWriter(BuildBase):
         return any(role is not None and role.place for role in roles)
 
     def _through_filters(self, op_id: str) -> str:
-        """The operation `op_id` reads through filters alone: `op_id` itself when it is no filter."""
         seen = set[str]()
         while isinstance(read := self.operations.get(op_id), FilterOperation) and op_id not in seen:
             seen.add(op_id)
@@ -155,10 +127,6 @@ class ArgumentWriter(BuildBase):
         return op_id
 
     def _aggregate_arguments(self, operation: AggregateOperation) -> Arguments | None:
-        """An aggregate's arguments: its `group_by` as literal columns (`_group_columns`),
-        the columns `harness.plan.shapes.rules.sides_kept` keeps apart among them, and its
-        `leave_out`, the refs of the members it leaves out by the column they sit on
-        (`_left_out_nodes`)."""
         resolved = self.shapes.get(operation.input)
         if resolved is None:
             return None
@@ -202,7 +170,6 @@ class ArgumentWriter(BuildBase):
         return self._two_sided_arguments(operation.id, operation.left, operation.right)
 
     def _two_sided_arguments(self: Build, op_id: str, left: Side, right: Side) -> Arguments | None:
-        """The frames and entity bindings of a two-slice verb, `compare` or `sum_of`."""
         args: dict[str, JsonValue] = {}
         bindings = {"frame_ref": _frame_from(left.input)}
         if right.input != left.input:
@@ -217,11 +184,7 @@ class ArgumentWriter(BuildBase):
         return args, bindings
 
     def _sum_of_arguments(self: Build, operation: SumOfOperation) -> Arguments | None:
-        """`_compare_arguments`' sides, plus each side's unit pin (`_unit_pins`).
-
-        analysis-mcp checks the two resolved units agree whether or not a
-        side is pinned.
-        """
+        """analysis-mcp checks that the two resolved units agree whether or not a side is pinned."""
         built = self._two_sided_arguments(operation.id, operation.left, operation.right)
         if built is None:
             return None
@@ -232,18 +195,12 @@ class ArgumentWriter(BuildBase):
         return args, bindings
 
     def _unit_pins(self: Build, sides: Sequence[tuple[str, Side]]) -> dict[str, JsonValue]:
-        """Each side's unit parameter, pinned to the unit ref its fetched frame declares
-        (`frame_unit`).
+        """Each side's unit parameter, pinned to the unit ref its frame declares, so a frame with
+        several units is read in the one its source resolved.
 
-        A pin narrows a side to the rows in that unit, so a frame holding
-        several units is read in the one its source resolved, and only a unit
-        ref says that ahead. A side bound to a unit by request is left
-        unpinned. Its frame is converted to one unit, which its cells state
-        with whose prices deflated it (`deflation_basis`), a fact of the
-        conversion the request does not carry. So is a side whose source
-        declares no unit, whose frame unit cannot be known ahead, or whose
-        frame is in a composed unit. analysis-mcp pairs the units each side
-        resolves to either way (`cross_frame_unit_mismatch`).
+        A side bound to a unit by request is left unpinned, since its converted frame's cells also
+        state whose prices deflated it, which the request does not. So is a side whose unit is
+        undeclared, composed or not known ahead.
         """
         pins: dict[str, JsonValue] = {}
         for parameter, side in sides:
@@ -255,7 +212,6 @@ class ArgumentWriter(BuildBase):
     def _divided_arguments(
         self: Build, operation: ShareOfOperation | QuotientOfOperation
     ) -> Arguments | None:
-        """The frames, entity bindings and keys of a dividing verb, `share_of` or `quotient_of`."""
         args: dict[str, JsonValue] = {}
         bindings = {"frame_ref": _frame_from(operation.numerator.input)}
         if operation.denominator.input != operation.numerator.input:
@@ -277,10 +233,8 @@ class ArgumentWriter(BuildBase):
         return args, bindings
 
     def _quotient_of_arguments(self: Build, operation: QuotientOfOperation) -> Arguments | None:
-        """`_divided_arguments`, plus each side's unit pin (`_unit_pins`).
-
-        The two pins may differ: a quotient takes any pair of units and
-        composes the result's from them.
+        """The two unit pins may differ: a quotient takes any pair of units and composes the
+        result's from them.
         """
         built = self._divided_arguments(operation)
         if built is None:
@@ -299,14 +253,11 @@ class ArgumentWriter(BuildBase):
     def _key_arguments(
         self, operation: ShareOfOperation | QuotientOfOperation
     ) -> dict[str, JsonValue] | None:
-        """`numerator_by`/`denominator_by`, keyed by name so canonicalisation cannot mispair them.
+        """`numerator_by` and `denominator_by`, keyed by name so canonicalisation cannot mispair
+        them. `None` when a lookup fails, which `_check_key_axes` has already reported.
 
-        Resolves the literal column each side's key (`keyed_axes`) names
-        from that side's own resolved shape; `None` when a lookup fails,
-        which `_check_key_axes` has already reported as `SHARE_KEY_UNKNOWN`.
-        An un-keyed numerator writes neither argument. A denominator read
-        whole writes no `denominator_by`, so every key divides by its one
-        total, the engine's own default.
+        A denominator read whole writes no `denominator_by`, so every key divides by its one total,
+        the engine's default.
         """
         sides = (operation.numerator, operation.denominator)
         keys, paired = (
@@ -323,16 +274,12 @@ class ArgumentWriter(BuildBase):
         return keyed
 
     def _key_column(self, side: Side, axis: str) -> ResolvedRole | None:
-        """The column of `side`'s own frame that `axis` names, or `None` when it carries none."""
         resolved = self.shapes.get(side.input)
         return None if resolved is None else role_named(resolved.columns, axis)
 
     def _side_entity(self: Build, op_id: str, side: Side) -> ResolvedEntity | None:
-        """Resolve `side.entity` on the frame the side reads, or `None` if no argument can be built for it.
-
-        Only called once `side.entity is not None`. Reports the issue that
-        stops it (`_frame_entity`); a name no requirement behind the frame
-        states is already `unknown_entity` from `_check_side`.
+        """Resolve `side.entity` on the frame the side reads, reporting the issue that stops it. A
+        name no requirement states is already reported by `_check_side`.
         """
         assert side.entity is not None
         found = self._frame_entity(op_id, side.input, side.entity)
@@ -359,9 +306,7 @@ class ArgumentWriter(BuildBase):
             return None
         column = axis_column(upstream.columns, operation.axis)
         if column is None:
-            # Already reported: `RANK_AXIS_REQUIRED` (several roles, none
-            # named) or `INPUT_SHAPE_UNSUPPORTED` (an axis naming nothing
-            # the input carries).
+            # Already reported: `RANK_AXIS_REQUIRED` or `INPUT_SHAPE_UNSUPPORTED`.
             return None
         args: dict[str, JsonValue] = {
             "rank_by": [column.column],
@@ -382,12 +327,8 @@ class ArgumentWriter(BuildBase):
         return args, {"frame_ref": _frame_from(operation.input)}
 
     def _join_arguments(self, operation: JoinOperation) -> Arguments | None:
-        """Write every key explicitly, as `join_keys` in the left frame's names and `right_keys` mapping each to the right's.
-
-        One key per `harness.plan.shapes.rules.join_key_pairs` pair of the two sides'
-        resolved roles, the rule `harness.pipeline.compilation.shapes` refuses a join with none
-        on. Written for a same-name key too, so analysis-mcp matches exactly
-        the pairs that rule checked.
+        """Write every key explicitly, a same-name key too, so analysis-mcp matches exactly the
+        pairs `harness.plan.shapes.rules.join_key_pairs` checked.
         """
         left = self.shapes.get(operation.left)
         right = self.shapes.get(operation.right)
@@ -472,12 +413,11 @@ class ArgumentWriter(BuildBase):
                 predicates.append(written)
         args: dict[str, JsonValue] = {"predicates": predicates}
         if rolls(operation):
-            # The population every rolling step carries is written in `_build_steps`.
+            # The population is written in `_build_steps`.
             args[ROLLING_PARAMETER] = {}
         return args, {"frame_ref": _frame_from(operation.input)}
 
     def _place_level_column(self, operation: FilterOperation, predicate: PlaceLevel) -> str | None:
-        """The input role whose type column a place-level predicate reads (`level_roles`)."""
         resolved = self.shapes.get(operation.input)
         if resolved is None:
             return None
@@ -502,8 +442,7 @@ class ArgumentWriter(BuildBase):
         for name in predicate.names:
             found = self._frame_entity(operation.id, operation.input, name, role=predicate.role)
             if not isinstance(found, tuple):
-                # Unknown, ambiguous, unresolved or on no column of the
-                # frame -- already reported by `_check_filter`.
+                # Already reported by `_check_filter`.
                 return None
             for member in found:
                 columns.add(member.role)
@@ -523,24 +462,12 @@ class ArgumentWriter(BuildBase):
     def _frame_entity(
         self: Build, op_id: str, input_id: str, name: str, *, role: str | None = None
     ) -> tuple[ResolvedEntity, ...] | CompileIssue | None:
-        """Resolve `name` to the entities it names on the frame at `input_id`, one role column.
+        """Resolve `name` to the entities it names on the frame at `input_id`, one role column. Each
+        requirement behind the frame resolves it against its source, so a name on a keyed result
+        resolves on that result's key column.
 
-        Each requirement behind the frame's role columns that states `name`
-        (`_named_behind`), under `role` when the operation gives one,
-        resolves it against its own source (`_stated_entity`): one entity,
-        or a named set's members. So a name on a keyed `share_of`
-        or `quotient_of` result resolves on that result's key column, through
-        the requirement and source the column came from.
-
-        Returns the issue that stops it, for the caller to report once:
-        `entity_ambiguous` when a requirement states `name` under several
-        roles and `role` does not narrow it to one, or two requirements
-        resolve it differently; `entity_unresolved` when the source does not
-        resolve it; `entity_not_on_frame` when it resolves under a column the
-        frame does not carry, as a donor does on a result keyed by recipient.
-        `None` when no requirement behind the frame states `name`, which
-        `_check_names_known` reports as `unknown_entity`, or when the frame's
-        requirements cannot be read.
+        Returns the issue that stops it, for the caller to report once. `None` when no requirement
+        states `name` or the requirements cannot be read, which `_check_names_known` reports.
         """
         resolved = self.shapes.get(input_id)
         found: dict[tuple[tuple[str, str], ...], tuple[ResolvedEntity, ...]] = {}
@@ -581,12 +508,11 @@ class ArgumentWriter(BuildBase):
         source: SelectedSource,
         requirement: DatasetRequirement,
     ) -> tuple[ResolvedEntity, ...] | CompileIssue | None:
-        """The entities of `source` that the entity `requirement` states as `name` names, for `_frame_entity`.
+        """The entities of `source` that the entity `requirement` states as `name` names: one, a
+        set's published total, or the set's members, so no other party on the column is kept
+        under the set's name.
 
-        One entity, a named set's published total, or the set's own members
-        (`harness.pipeline.evidence.entities.own_parties`), so no other party on the
-        column is kept under the set's name. `None` when `requirement` states no such
-        entity, under `role` when one is given.
+        `None` when `requirement` states no such entity under `role`.
         """
         candidates = entities_named(requirement, name, role)
         if not candidates:
@@ -623,9 +549,7 @@ def _group_columns(
     kept_open: Collection[str] = (),
     left_out_of: Collection[str] = (),
 ) -> list[str]:
-    """`group_by` written as literal columns: those of `roles` that `sides_kept` keeps for
-    `ENTITY`, the breakdown's alone for `BREAKDOWN`, the frame's own period column for
-    `PERIOD`. The aggregate sums every column left out."""
+    """`group_by` as literal columns. The aggregate sums every column left out."""
     columns: list[str] = []
     for key in group_by:
         if key is GroupBy.PERIOD:

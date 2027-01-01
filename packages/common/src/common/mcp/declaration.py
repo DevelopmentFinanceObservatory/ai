@@ -1,23 +1,13 @@
-"""The input schema a tool declares, cut to what a model reads.
+"""The input schema a tool declares, cut to what a model reads, since a client pays for it every
+turn.
 
-Pydantic derives a tool's schema with parts a client pays for every turn: `$defs` and
-`$ref`, an `anyOf: [X, {"type": "null"}]` on every argument defaulting to null, and
-sentences the tool description already says. `declared_schema` returns the schema with:
+An optional property with `default: null` loses its null branch, since absent means null there.
+Others keep it, as in a presentation patch, where omitting a field keeps the stored value and null
+clears it. A sentence of seven words or more is kept once. Definitions are inlined, since Gemini and
+Codex drop a description beside a `$ref`.
 
-1. every `$comment` removed;
-2. every empty `required: []` removed;
-3. each optional property that states `default: null` written as its own type, since
-   that default says an absent property means null. Other nullable properties keep
-   their null branch, as in a presentation patch, where omitting a field keeps the
-   stored value and null clears it;
-4. each sentence of seven words or more kept once across the description and the
-   schema, first occurrence winning, in the description when it is there (sentences
-   compare with whitespace collapsed);
-5. every definition inlined, since Gemini and Codex drop a description that sits
-   beside a `$ref`.
-
-FastMCP parses a call against the function signature, so a call the declared schema
-no longer shows, such as an explicit null, still parses.
+FastMCP parses a call against the function signature, so a call the schema no longer shows still
+parses.
 """
 
 from __future__ import annotations
@@ -39,19 +29,13 @@ _MIN_WORDS = 7
 
 
 def declared_tool(tool: Tool) -> Tool:
-    """`tool` with its parameters replaced by `declared_schema`."""
     tool.parameters = declared_schema(tool.parameters, description=tool.description or "")
     return tool
 
 
 def declared_schema(schema: Schema, *, description: str) -> Schema:
-    """`schema` under the five rules in this module's docstring.
-
-    Raises:
-        ValueError: `schema` holds a `$ref` outside the document, such as an
-            `https://` one, or a `$ref` or `$defs` that inlining cannot remove,
-            such as a reference to a missing or recursive definition. The
-            message names the JSON pointer of the first one met.
+    """Raises `ValueError` for a `$ref` outside the document, to a missing definition or a recursive
+    one.
     """
     for pointer, node in _nodes(schema):
         ref = node.get("$ref")
@@ -68,7 +52,6 @@ def declared_schema(schema: Schema, *, description: str) -> Schema:
 
 
 def _nodes(node: Any, pointer: str = "") -> Iterator[tuple[str, Schema]]:
-    """Every dict in `node` with its JSON pointer, parents before children."""
     if isinstance(node, dict):
         yield pointer, node
         for key, value in node.items():
@@ -79,12 +62,11 @@ def _nodes(node: Any, pointer: str = "") -> Iterator[tuple[str, Schema]]:
 
 
 def _escaped(token: str) -> str:
-    """`token` as one JSON pointer segment (RFC 6901)."""
     return token.replace("~", "~0").replace("/", "~1")
 
 
 def _walk(node: Any, visit: Callable[[Schema], None]) -> None:
-    """Call `visit` on every dict in `node`, parents before children."""
+    """Parents before children."""
     if isinstance(node, dict):
         visit(node)
         for value in list(node.values()):
@@ -95,7 +77,7 @@ def _walk(node: Any, visit: Callable[[Schema], None]) -> None:
 
 
 def _post_order(node: Any, visit: Callable[[Schema], None]) -> None:
-    """Call `visit` on every dict in `node`, children before parents."""
+    """Children before parents."""
     if isinstance(node, dict):
         for value in list(node.values()):
             _post_order(value, visit)
@@ -112,12 +94,8 @@ def _drop_comment_and_empty_required(node: Schema) -> None:
 
 
 def _collapse_optional_nullables(node: Schema) -> None:
-    """Replace `anyOf: [X, null]` with X on each optional property that states
-    `default: null`.
-
-    A required property keeps its null branch, since there null is a value
-    the caller has to be able to send. So does a property with no default or
-    another one, where null and omission differ.
+    """A required property keeps its null branch, since the caller has to be able to send null. So
+    does one with no default or another one, where null and omission differ.
     """
     properties = node.get("properties")
     if not isinstance(properties, dict):
@@ -136,12 +114,7 @@ def _collapse_optional_nullables(node: Schema) -> None:
 
 
 def _without_null(prop: Schema) -> Schema:
-    """`prop` without its null branch and its `default` of null.
-
-    Where both the property and its one remaining branch carry a description,
-    the property's own wins. It is written for this argument, and the
-    branch's is the docstring of a type the argument shares.
-    """
+    """The property's description wins over its branch's, which is the docstring of a shared type."""
     branches = [branch for branch in prop["anyOf"] if branch != _NULL]
     outer = {key: value for key, value in prop.items() if key not in ("anyOf", "default")}
     if len(branches) > 1:
@@ -158,11 +131,7 @@ def _normalised(sentence: str) -> str:
 
 
 def _drop_repeated_sentences(schema: Schema, *, description: str) -> None:
-    """Keep each sentence of `_MIN_WORDS` words or more once, in reading order.
-
-    A schema description that loses a sentence is rejoined with single
-    spaces. One that loses none keeps its text as written.
-    """
+    """A schema description that loses a sentence is rejoined with single spaces."""
     seen = {
         _normalised(sentence)
         for sentence in _sentences(description)

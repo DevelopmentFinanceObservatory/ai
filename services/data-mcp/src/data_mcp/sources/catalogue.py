@@ -1,5 +1,3 @@
-"""Rendering the source catalogue and its documentation lines."""
-
 from __future__ import annotations
 
 from datetime import date
@@ -19,11 +17,9 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
 
     from data_mcp.sources.named import CatalogueEntry, _Documentation, _Release
-# The documentation digest's one cap: a methodology past this is cut with a line
-# saying so.
+# A methodology past this is cut, with a line saying so.
 _METHODOLOGY_CAP = 6_000
 
-# The closing line of a catalogue cut to fit one result.
 CUT_CATALOGUE_NOTE = (
     "This catalogue is cut: it leaves datasets out, so a dataset or publisher it "
     "does not show may still be held."
@@ -31,8 +27,7 @@ CUT_CATALOGUE_NOTE = (
 
 
 def entry_lines(entry: CatalogueEntry, *, with_descriptions: bool) -> list[str]:
-    """One catalogue entry's datasets, a line each, and a line counting those
-    served through DFO's own version."""
+    """A line for each dataset, and one counting those served through DFO's version."""
     lines = [
         dataset_line(dataset, with_description=with_descriptions) for dataset in entry.datasets
     ]
@@ -42,7 +37,6 @@ def entry_lines(entry: CatalogueEntry, *, with_descriptions: bool) -> list[str]:
 
 
 def _releases_line(history: Sequence[_Release]) -> str:
-    """The release history, newest first, as its count and its newest release."""
     newest = history[0]
     changes = len(newest.changes)
     said = f"{newest.date}: {newest.title} ({changes:,} change{'' if changes == 1 else 's'})"
@@ -52,8 +46,7 @@ def _releases_line(history: Sequence[_Release]) -> str:
 
 
 def _plain_gap(path: str) -> str:
-    """A `gaps` entry, a dotted wire path, in plain words: `scope_and_units.countries` ->
-    `countries covered`; the rest read as their last segment."""
+    """A `gaps` entry is a dotted wire path, and one with no words here reads as its last segment."""
     named = {
         "scope_and_units.countries": "countries covered",
         "scope_and_units.years_covered": "years covered",
@@ -75,8 +68,7 @@ def _plain_gap(path: str) -> str:
 def render_documentation(
     ref: str, doc: _Documentation, *, today: date
 ) -> tuple[str, dict[str, Any]]:
-    """One dataset's documentation as a digest, and its small answer; `today`
-    decides whether the next release is overdue."""
+    """`today` decides whether the next release is overdue."""
     details, licence, scope = doc.details, doc.licence, doc.scope_and_units
     title = details.name_of_source or ref
     lines = [f"# {title} [{ref}]"]
@@ -134,8 +126,8 @@ def render_documentation(
         lines.append(links + ".")
     unreadable = {error.member: error.reason for error in doc.document_errors}
     if unreadable:
-        # The door holds these members but could not read them; saying they
-        # are not published would be false, so they get their own line.
+        # The door has these members but could not read them, so to call them unpublished would be
+        # false.
         read_failures = ", ".join(
             f"{_plain_gap(member)} ({reason.replace('_', ' ')})"
             for member, reason in sorted(unreadable.items())

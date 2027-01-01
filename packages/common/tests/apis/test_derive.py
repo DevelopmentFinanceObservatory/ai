@@ -1,6 +1,3 @@
-"""The derive client over dfo-apis' recorded answers (`testkit.derives`), sent through
-`LiveApisClient` as a service with no client of its own sends them."""
-
 from __future__ import annotations
 
 import asyncio
@@ -174,7 +171,6 @@ async def test_the_facts_a_reader_is_told_are_typed(
         "detail": "One total was left out.",
         "params": {"kind": "total", "step": "total", "rows": 1, "members": [member]},
     }
-    # The pinned contract states no `frame` file.
     files = {name: each for name, each in facts["files"].items() if name != "frame"}
     location = held.exchanges[1]["reply"]["headers"]["location"]
     lacking = {"input": "aid", "label": "country/GRC, country/GHA"}

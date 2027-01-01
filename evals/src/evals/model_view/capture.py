@@ -23,21 +23,15 @@ from evals.model_view.record import Call, block_record
 
 # Long enough for a cold search and a chart write against a local stack.
 _TIMEOUT_S = 300.0
-# What Claude.ai lists under the MCP Apps extension.
 _VIEW_MIME_TYPES = ["text/html;profile=mcp-app"]
 
 
 @dataclass(frozen=True, kw_only=True)
 class Profile:
-    """How a client connects: its protocol revision and whether it declares the MCP
-    Apps extension. Output differs by profile only through the chart reply.
+    """How a client connects.
 
-    Attributes:
-        name: `declared` (Claude.ai), `undeclared` (Claude Code CLI) or `unknown`.
-        modern: Whether the client speaks 2026-07-28 (`server/discover`, capabilities on
-            every request) or 2025-11-25 (`initialize`, whose capabilities the
-            stateless `/mcp/` never sees).
-        ui_extension: Whether the client declares the MCP Apps extension.
+    `modern` is the 2026-07-28 revision. The older one sends its capabilities in `initialize`, which
+    the stateless `/mcp/` never sees.
     """
 
     name: str
@@ -54,8 +48,6 @@ PROFILES = {
 
 @dataclass(kw_only=True)
 class Capture:
-    """One run's server surface and calls."""
-
     run: str
     url: str
     profiles: list[str]
@@ -66,11 +58,6 @@ class Capture:
 
 
 def token() -> str:
-    """The bearer `MCP_API_TOKEN` holds.
-
-    Raises:
-        SystemExit: The variable is unset.
-    """
     value = os.environ.get("MCP_API_TOKEN")
     if not value:
         raise SystemExit("MCP_API_TOKEN is unset; load the repo's .env (uv run --env-file .env)")
@@ -79,7 +66,6 @@ def token() -> str:
 
 @asynccontextmanager
 async def connect(url: str, *, bearer: str, run: str, profile: Profile) -> AsyncGenerator[Any]:
-    """A session on `<url>/mcp/` connected as `profile`, yielding `(session, instructions)`."""
     headers = {"Authorization": f"Bearer {bearer}", "x-dfo-caller": f"key:model-view-{run}"}
     extensions = (
         {UI_EXTENSION_ID: {"mimeTypes": _VIEW_MIME_TYPES}} if profile.ui_extension else None
@@ -103,9 +89,7 @@ async def capture(
     out: Path,
     run: str,
 ) -> Capture:
-    """Run `journeys` under the first of `profiles` in full, and each step that draws a
-    chart again under the rest, reading references from the first profile's results.
-    Image blocks are written to `out/images/`."""
+    """Run `journeys` in full under the first profile, and only the chart steps under the rest."""
     bearer = token()
     first, *others = [PROFILES[name] for name in profiles]
     calls: list[Call] = []
@@ -150,8 +134,7 @@ async def capture(
 
 
 def failures_of(calls: Sequence[Call]) -> list[str]:
-    """Each call, under any profile, that did not answer: a protocol error, or a step not
-    run for a missing reference. A refusal is an answer."""
+    """Each call that raised a protocol error or did not run. A refusal is an answer."""
     return [
         f"{call.journey}/{call.step} ({call.profile}): {call.status}: {call.error}"
         for call in calls

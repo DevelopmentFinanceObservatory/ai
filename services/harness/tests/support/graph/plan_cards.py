@@ -1,13 +1,3 @@
-"""Plans, planners and surfaces the plan-path tests share.
-
-`_planner_plan` is a real, translated plan over the real servers' schemas
-(`real_schemas` in each test module), `scoped_plan` the same plan pinned to
-a scope's compiled source, and `_row_id` a scope row's id on its card.
-`_Planner` hands back scripted plans, `_fixture_surface` answers the plan's
-`get_data` and analysis steps, and `ScriptedExecutor` describes the plan's
-final frames.
-"""
-
 from __future__ import annotations
 
 from typing import Any
@@ -41,9 +31,6 @@ SPEC_A = "spec_" + "a" * 32
 
 
 def _get_data_manifest(*, spec_id: str = SPEC_A) -> dict[str, Any]:
-    """A minimal valid `get_data` version result. The hand-built workflows below
-    carry no `evidence_bindings`, so only its shape (the version and the `frame_ref`
-    beside it, which `extract_frame_ref` reads) matters."""
     facts = version_facts(
         dataset=spec_id, version="cv_" + "1" * 32, citation=[{"source": "Test source"}]
     )
@@ -51,8 +38,6 @@ def _get_data_manifest(*, spec_id: str = SPEC_A) -> dict[str, Any]:
 
 
 def _analysis_result(*, spec_id: str = "ops_" + "2" * 32) -> dict[str, Any]:
-    """A minimal analysis-mcp result: one row of one StatVar, matching a
-    `WorkflowStep`'s default `expected_role_keys=()`."""
     return {
         "spec_id": spec_id,
         "content_version": "ocv_" + "3" * 32,
@@ -70,9 +55,7 @@ def _fixture_surface(
     get_data_result: ToolCallResult | None = None,
     analysis_call_result: ToolCallResult | None = None,
 ) -> FixtureSurface:
-    """A `ToolSurface` over the real schemas, answering `get_data` and one
-    analysis tool. A caller wanting a refusal from either passes its own
-    `ToolCallResult`."""
+    """A `ToolSurface` over the real schemas, answering `get_data` and one analysis tool."""
     named = {schema.name: schema for schema in schemas}
     return FixtureSurface(
         schemas=[named["get_data"], named[analysis_tool]],
@@ -92,9 +75,6 @@ def _fixture_surface(
 
 
 class ScriptedExecutor:
-    """The executor `plan_done` describes the plan's final frames through:
-    the scripted results in order, then a described frame with an empty view."""
-
     def __init__(self, results: list[dict[str, Any]] | None = None) -> None:
         self.results = results or []
         self.calls: list[dict[str, Any]] = []
@@ -117,12 +97,10 @@ def _planner_plan(
     stat_vars: str | None = None,
     terminal: tuple[str, ...] = ("totals",),
 ) -> PlannerPlan:
-    """A real, translated `harness.plan.model.plan.Plan` -- the shape a `PlannerModel` hands back.
+    """A real, translated plan, the shape a `PlannerModel` hands back.
 
-    `stat_vars` is the reading its `get_data` step sends, for a plan whose
-    source is a family of StatVars; `None` sends none. `terminal` names the
-    steps that answer: `totals` by default, and `get_data` with it for a plan
-    that shows the series as well as its total.
+    `stat_vars` is the reading its `get_data` step sends, for a source that is a family of StatVars.
+    `terminal` names the steps that answer.
     """
     decision = Decision(
         slot="window",
@@ -193,11 +171,6 @@ def _planner_plan(
         sources=[
             SelectedSource(spec_id=SPEC_A, sentence="health spending in Kenya", has_data=True)
         ],
-        # No evidence bindings by default: most of these tests are about
-        # approval/execution wiring, not the evidence check, and carry no
-        # real source discovery to check a manifest against. A caller
-        # testing a refusal on the bound step (which never reaches the
-        # check, since it only runs on success) opts in.
         evidence_bindings=(
             [EvidenceBinding(requirement_id=dataset.id, step_id="get_data", spec_id=SPEC_A)]
             if bind_evidence
@@ -209,8 +182,6 @@ def _planner_plan(
 
 
 class _Planner:
-    """A `PlannerModel` returning `{"plan": ..., "summary": ...}` verbatim."""
-
     def __init__(self, plans: list[dict[str, Any]]) -> None:
         self._plans = plans
         self.calls: list[dict[str, Any]] = []
@@ -222,8 +193,6 @@ class _Planner:
 
 
 def _row_id(plan: PlannerPlan, axis: str) -> str:
-    """The plan card's id for the row of `plan`'s one dataset's choice on `axis`
-    (`harness.cards.plan_card.display.choice_id`)."""
     (dataset,) = [r for r in plan.evidence_requirements if isinstance(r, DatasetRequirement)]
     return f"{dataset.id}:{axis}"
 
@@ -231,10 +200,6 @@ def _row_id(plan: PlannerPlan, axis: str) -> str:
 def scoped_plan(
     pin: str, scope: dict[str, Any], *, schemas: list[ToolSchema], version: int = 1
 ) -> PlannerPlan:
-    """`_planner_plan` with its dataset pinned to `pin`, citing the scope decisions a pin
-    of `scope`'s part states, read off the `/v2` part route 4 describes it with
-    (`harness.agents.planner.submit.chain.scope_choice_decisions` over
-    `route5_wholes.described`)."""
     plan = _planner_plan(schemas=schemas)
     part = described({"spec_id": pin, "resolved": {"scope_choices": scope}})
     source = PinSource(block=entry_block(part), answer=part, settled=True)

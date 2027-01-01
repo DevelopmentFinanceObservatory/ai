@@ -1,18 +1,4 @@
-"""What a Pydantic AI agent on Gemini needs of the harness, whichever agent it is.
-
-`GEMINI_PROFILE` is the model profile an agent's model is built on, the one
-`harness.agents.models.gemini_wire.in_canonical_form` expects, and
-`GeminiModel` the `GoogleModel` both agents run on, which sends Pydantic AI's
-notes on lookalike frames in the contents. `declared_tool` serves a function
-under its Gemini declaration. `UNLIMITED_RETRIES`,
-`NO_REQUEST_LIMIT` and `QUESTION_INSTRUCTIONS` are the run settings both
-agents share. `replayed_history` is the history processor that puts a run's
-messages in the form they are stored and replayed in. `response_parts` turns
-a model response back into the google-genai parts Gemini sent, and
-`as_function_response` a tool's answer into the function response the model
-reads. `RecordingState` is the view a model response's tool calls write state
-through, so the keys they wrote are known.
-"""
+"""What a Pydantic AI agent on Gemini needs of the harness, whichever agent it is."""
 
 from __future__ import annotations
 
@@ -61,48 +47,24 @@ from harness.agents.models.gemini_wire import CLIENT_CALL_ID_PREFIX, NO_PARAMETE
 from harness.pipeline.surface.tool_surface import TransientFaultError
 from harness.turn.budget import FirstChunkLate, TurnBudget
 
-# The harness's changes to Gemini's profile, which `GoogleModel(profile=...)`
-# merges over the provider's own. Declarations are sent as given (no JSON schema
-# transformer), and nothing is added to the instruction about system messages
-# mid-conversation (inline system prompts supported).
+# Merged over the provider's profile. Declarations are sent as given (no JSON schema transformer),
+# and nothing is added to the instruction about system messages mid-conversation.
+# `gemini_wire.in_canonical_form` expects this form.
 GEMINI_PROFILE = GoogleModelProfile(
     json_schema_transformer=None, supports_inline_system_prompts=True
 )
 
 
 class GeminiModel(GoogleModel):
-    """Pydantic AI's `GoogleModel`, sending its notes on lookalike frames in
-    the contents.
+    """`GoogleModel`, sending Pydantic AI's notes on lookalike frames in the contents.
 
-    When the history holds text that looks like one of Pydantic AI's frames,
-    such as a `<system>` tag in a user message or a tool result, Pydantic AI
-    adds a note on that text and, the first time, an announcement of what such
-    notes mean, each as a `_FrameworkNote` system part of the request it
-    belongs to. `GoogleModel` would send them in the system instruction, the
-    head of the prefix Gemini's implicit cache matches, so a note would change
-    that prefix mid-run and make it differ per conversation. This model sends
-    each as a user text part where Pydantic AI placed it in its request, after
-    the item it describes, so the system instruction is the agent's instruction
-    alone on every request
-    (`harness.agents.models.gemini_wire.in_canonical_form`). Any other system
-    part is left to `GoogleModel`, and the canonical form refuses it.
+    In the system instruction, the head of the prefix Gemini's implicit cache matches, a note would
+    change that prefix mid-run and per conversation. A note on a tool result names the tool alone
+    when the call id is one the harness made, since the wire strips those ids.
 
-    A note on a tool result names the call by its id, unless the id is one the
-    harness made (`harness.agents.models.gemini_wire.client_call_id`), which the
-    wire strips from the contents. Such a note names the tool alone.
-
-    `fallback` is the model a call goes to once `budget` is on its fallback
-    (`harness.turn.budget.TurnBudget.on_fallback`). A call whose first chunk
-    comes too late raises `harness.turn.budget.FirstChunkLate` before any chunk
-    reached Pydantic AI, and `request_stream` sends the same messages to
-    `fallback`, as does every later call in the request.
-
-    Gemini refuses a thought signature another model made, and a first function
-    call with none. Each response another model produced (`made_by`) is sent
-    with no signature and none of its thought summaries (`unsigned_response`),
-    so Pydantic AI gives its first function call the documented dummy
-    signature. The messages themselves are left signed, so a later call to the
-    model that made a response sends its signatures.
+    Once `budget` is on its fallback, calls go to `fallback`. Gemini refuses a thought signature
+    another model made, so a response another model produced is sent with no signature. The messages
+    themselves stay signed, for a later call to the model that made them.
     """
 
     def __init__(
@@ -127,8 +89,6 @@ class GeminiModel(GoogleModel):
         model_request_parameters: ModelRequestParameters,
         run_context: RunContext[Any] | None = None,
     ) -> AsyncGenerator[StreamedResponse]:
-        # `FirstChunkLate` is caught only while the stream opens, which is when
-        # `GoogleModel` waits for the first chunk.
         args = (messages, model_settings, model_request_parameters, run_context)
         async with AsyncExitStack() as stack:
             if self.fallback is not None and self.budget is not None and self.budget.on_fallback:
@@ -202,32 +162,24 @@ class GeminiModel(GoogleModel):
         )
 
 
-# Pydantic AI charges a call to a tool the agent lacks against the tool retry
-# budget and ends the run once it is spent. Each agent answers every such call
-# (`tool_not_found`) and goes on, so the budget is lifted and the turn budget's
-# call cap ends a run that keeps making them. Neither agent's tools ask for a
-# retry.
+# Pydantic AI charges a call to a tool the agent lacks against the tool retry budget and ends the
+# run once it is spent. Each agent answers such a call (`tool_not_found`) and goes on, and the turn
+# budget's call cap ends a run that keeps making them.
 UNLIMITED_RETRIES = sys.maxsize
 
-# The turn budget bounds a run's model calls (`harness.turn.budget`), so Pydantic
-# AI's own default cap of 50 requests is lifted.
+# Lifts Pydantic AI's default cap of 50. The turn budget bounds a run's model calls.
 NO_REQUEST_LIMIT = UsageLimits(request_limit=None)
 
-# Carried by the request holding the user's message. Pydantic AI merges
-# consecutive requests into one content unless their `instructions` differ,
-# so this keeps the user's message a content of its own. Only the latest
-# request's instructions reach the model, so this text is not sent.
+# Pydantic AI merges consecutive requests into one content unless their `instructions` differ, so
+# this keeps the user's message a separate content. Only the latest request's instructions reach the
+# model, so this text is not sent.
 QUESTION_INSTRUCTIONS = "The user's message, which opened the turn."
 
 
 def declared_tool[D](
     function: Callable[..., Any], *, name: str, declaration: types.FunctionDeclaration
 ) -> Tool[D]:
-    """`function`, which takes the run's context first, served as the tool
-    `name` under `declaration`: its description, and its parameters schema
-    as it stands, or `NO_PARAMETERS` for a declaration with none. The tool
-    is not strict, which keeps the request's function calling mode `AUTO`,
-    Gemini's default with tools."""
+    """`function` under `declaration`. It is not strict, which keeps the calling mode `AUTO`."""
     schema = declaration.parameters_json_schema
     tool: Tool[D] = Tool.from_schema(
         function,
@@ -241,13 +193,9 @@ def declared_tool[D](
 
 
 class RecordingState:
-    """A view over a state mapping that reads and writes through to it and
-    records each key written through the view, in first-write order.
-
-    The view is a `harness.plan.state.plan_slots.SessionState`. Writes made to
-    the mapping by anything but the view are unrecorded, save `written`: keys
-    the view counts as written from the start, which another writer wrote before
-    it.
+    """A view that reads and writes through to a state mapping and records each key written through
+    it. Writes made to the mapping by anything else are unrecorded, save the keys `written`
+    starts with.
     """
 
     def __init__(self, state: MutableMapping[str, Any], *, written: Iterable[str] = ()) -> None:
@@ -256,7 +204,6 @@ class RecordingState:
 
     @property
     def written(self) -> tuple[str, ...]:
-        """Every key written through the view, in first-write order."""
         return tuple(self._written)
 
     def get(self, key: str, default: Any = None, /) -> Any:
@@ -270,8 +217,6 @@ class RecordingState:
         self._written[key] = None
 
     def copy(self) -> dict[str, Any]:
-        """The state as it stands, in a dict of its own: a key written to either
-        later does not change the other."""
         return dict(self._state)
 
     def __contains__(self, key: str) -> bool:
@@ -279,24 +224,15 @@ class RecordingState:
 
 
 class EmptyResponseError(UnexpectedModelBehavior, TransientFaultError):
-    """The model's response held neither answer text nor a function call
-    (`holds_no_answer`), and the run drew and removed no card
-    (`harness.agents.orchestrator.run.run_drew_a_card`), so it has nothing to go
-    on with. The same request samples again on a later attempt, so the fault is
-    transient (`harness.pipeline.surface.tool_surface.TransientFaultError`)."""
+    """A response had neither answer text nor a call. Another try may have one."""
 
 
 def holds_no_answer(response: ModelResponse) -> bool:
-    """Whether `response` holds neither answer text nor a function call: no
-    parts, thoughts alone, or text that is empty or whitespace.
+    """Whether `response` has neither answer text nor a function call: no parts, thoughts alone, or
+    blank text.
 
-    Neither agent sends such a response back for another try. Pydantic AI
-    would, with a retry prompt added to the instruction, which breaks the
-    one request form (`harness.agents.models.gemini_wire.in_canonical_form`) and the cached
-    prefix, and which no Gemini model of the harness was ever sent. The
-    planner's run ends on it with no output (`harness.agents.planner.pydantic_run`). The
-    orchestrator's ends answered when the run drew a card, and otherwise raises
-    `EmptyResponseError` (`harness.agents.orchestrator.run.run_drew_a_card`).
+    Neither agent sends such a response back for another try. Pydantic AI would add a retry prompt
+    to the instruction, which breaks the canonical request form and the cached prefix.
     """
     return not any(
         isinstance(part, ToolCallPart) or (isinstance(part, TextPart) and part.content.strip())
@@ -305,9 +241,7 @@ def holds_no_answer(response: ModelResponse) -> bool:
 
 
 def tool_not_found(name: str, tools: Sequence[str]) -> dict[str, str]:
-    """The answer to a call of `name`, a tool the agent lacks, naming the tools
-    it can call in the order they are declared. It is the answer earlier
-    releases gave, word for word, so stored conversations read the same."""
+    """The answer to a call of an unknown tool. Stored conversations have this wording."""
     available = ", ".join(tools) or "none"
     return {
         "error": (
@@ -322,12 +256,11 @@ def replayed_history(
     tools: Sequence[str],
     unknown: Callable[[str, Sequence[str]], dict[str, Any]] = tool_not_found,
 ) -> Callable[[list[ModelMessage]], Awaitable[list[ModelMessage]]]:
-    """A history processor that puts a run's messages in the form they are
-    stored: each call to a tool not in `tools` answered with `unknown`'s answer
-    (`tool_not_found` unless given), in place of the retry Pydantic AI answers it
-    with, and each response less its unsigned thought summaries
-    (`without_unsigned_thoughts`). It runs before every model request, and
-    Pydantic AI keeps what it returns as the run's messages."""
+    """A history processor that puts a run's messages in the form they are stored: each call to a
+    tool not in `tools` is answered with `unknown`'s answer in place of Pydantic AI's retry, and
+    unsigned thought summaries are dropped. Pydantic AI keeps what it returns as the run's
+    messages.
+    """
 
     async def process(messages: list[ModelMessage]) -> list[ModelMessage]:
         return [
@@ -348,8 +281,6 @@ def _answered_if_unknown(
     tools: Sequence[str],
     unknown: Callable[[str, Sequence[str]], dict[str, Any]],
 ) -> ModelRequestPart:
-    """`part`, or `unknown`'s answer in its place when it answers a call to a tool
-    not in `tools`."""
     if not isinstance(part, ToolReturnPart) or part.tool_name in tools:
         return part
     return ToolReturnPart(
@@ -360,26 +291,15 @@ def _answered_if_unknown(
 
 
 def made_by(response: ModelResponse, model_name: str) -> bool:
-    """Whether `model_name` produced `response`: its `model_name` is
-    `model_name` or a dated version of it, `model_name` followed by `-` and the
-    version (`gemini-4-hydrogen-preview-12-2026` for `gemini-4-hydrogen`).
-
-    A response is named after the model the request was sent to
-    (`harness.agents.models.gemini_wire`), and a stored response may carry the
-    dated version Gemini reported. A response with no name is another model's.
-    """
+    """Whether `model_name`, or a dated version of it, produced `response`."""
     name = response.model_name
     return name is not None and (name == model_name or name.startswith(f"{model_name}-"))
 
 
 def without_unsigned_thoughts(response: ModelResponse) -> ModelResponse:
-    """`response` less each thought summary that carries no thought signature,
-    unless every part is one, so no response is left empty.
-
-    A part with a signature is kept whether or not it is a thought, since
-    Gemini requires the signature on a later request. Pydantic AI's parts
-    manager merges a run of streamed thought chunks into one `ThinkingPart`,
-    signed when any chunk of the run was.
+    """`response` less each unsigned thought summary, unless every part is one, so no response is
+    left empty. A signed part is kept even when it is a thought, since Gemini requires the
+    signature on a later request.
     """
     kept = [part for part in response.parts if not _unsigned_thought(part)]
     if not kept or len(kept) == len(response.parts):
@@ -388,13 +308,11 @@ def without_unsigned_thoughts(response: ModelResponse) -> ModelResponse:
 
 
 def unsigned_response(response: ModelResponse) -> ModelResponse:
-    """`response` with no thought signature, less each text part that only
-    carried one.
+    """`response` with no thought signature, less each text part that only had one.
 
-    Gemini's guidance for history from another model is to send it with no
-    signatures. Pydantic AI then gives each response's first function call the
-    documented dummy signature, and `without_unsigned_thoughts` drops the
-    thought summaries, which are unsigned after this.
+    Gemini's guidance for history from another model is to send it with no signatures. Pydantic AI
+    then gives each response's first function call the documented dummy signature, which Gemini
+    requires.
     """
     parts: list[ModelResponsePart] = []
     for part in response.parts:
@@ -417,15 +335,12 @@ def _unsigned_thought(part: ModelResponsePart) -> bool:
 
 
 def _signature(part: ModelResponsePart) -> bytes | None:
-    """The thought signature Gemini sent on `part`, which Pydantic AI keeps
-    base64-encoded in the part's `provider_details`."""
     encoded = (part.provider_details or {}).get("thought_signature")
     return base64.b64decode(encoded) if encoded else None
 
 
 def response_parts(response: ModelResponse) -> tuple[types.Part, ...]:
-    """`response`'s parts as the google-genai parts Gemini sent for them, each
-    with the thought signature it carried.
+    """`response`'s parts as the google-genai parts Gemini sent, each with its thought signature.
 
     Raises:
         ValueError: A part is none of a function call, text or a thought.
@@ -451,10 +366,7 @@ def response_parts(response: ModelResponse) -> tuple[types.Part, ...]:
 
 
 def as_function_response(value: object) -> dict[str, Any]:
-    """`value` as a function response carries it: a dict as it is, anything else
-    under `result`."""
     if isinstance(value, dict):
-        # A function response's keys are the JSON object's, so strings.
         return cast("dict[str, Any]", value)
     return {"result": value}
 

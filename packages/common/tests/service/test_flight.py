@@ -1,6 +1,3 @@
-"""Tests for `common.service.flight`: `SingleFlight`'s map, sharing, forgetting and
-failure reading, and `wait_within`'s bound."""
-
 from __future__ import annotations
 
 import asyncio
@@ -19,7 +16,6 @@ _RAN_IN: contextvars.ContextVar[str] = contextvars.ContextVar("_RAN_IN", default
 
 @pytest.fixture
 async def unretrieved() -> AsyncIterator[list[dict[str, Any]]]:
-    """What the loop reports as never retrieved, checked after a `gc.collect()`."""
     reported: list[dict[str, Any]] = []
     loop = asyncio.get_running_loop()
     loop.set_exception_handler(lambda _loop, context: reported.append(context))
@@ -37,8 +33,6 @@ async def _ended(task: asyncio.Future[Any]) -> None:
     "ending", ["returns", "raises", "cancelled_while_running", "cancelled_before_it_ran"]
 )
 async def test_work_leaves_the_map_as_it_ends(ending: str) -> None:
-    """However the work ends, its key is free for the next caller, and a work cancelled
-    before it ran leaves no coroutine unawaited."""
     flight: SingleFlight[str, str] = SingleFlight(on_failure=None)
     started = asyncio.Event()
 
@@ -70,8 +64,6 @@ async def test_work_leaves_the_map_as_it_ends(ending: str) -> None:
 
 @pytest.mark.parametrize("dropped", ["before_it_ran", "while_running"])
 async def test_work_cancel_all_dropped_leaves_the_next_work_under_its_key(dropped: str) -> None:
-    """`cancel_all` forgets every work at once, so a work started under the same key
-    before the dropped one ends stays in the map when the dropped one ends."""
     flight: SingleFlight[str, str] = SingleFlight(on_failure=None)
     release = asyncio.Event()
 
@@ -98,9 +90,6 @@ async def test_work_cancel_all_dropped_leaves_the_next_work_under_its_key(droppe
 async def test_a_failure_is_read_as_it_ends_and_reported_once(
     given: bool, caller: str, unretrieved: list[dict[str, Any]]
 ) -> None:
-    """A work that fails is read as it ends, so the loop reports no exception left
-    unretrieved. Its failure reaches `on_failure`, when one is given, once, whether or
-    not a caller still waits on it; a caller still waiting raises it too."""
     failures: list[tuple[str, BaseException]] = []
     flight: SingleFlight[str, str] = SingleFlight(
         on_failure=(lambda key, exc: failures.append((key, exc))) if given else None
@@ -133,10 +122,6 @@ async def test_a_failure_is_read_as_it_ends_and_reported_once(
 async def test_a_failure_whose_only_caller_is_cancelled_as_it_fails_is_reported(
     cancelled: str,
 ) -> None:
-    """A caller cancelled in the loop iteration its work fails in, after the work ended,
-    raises `CancelledError`, and the failure reaches `on_failure`: whether the cancel
-    lands before its wait settles with the failure or after it settled and before the
-    caller's next step, as the caller's own deadline expiring then does."""
     failures: list[tuple[str, BaseException]] = []
     flight: SingleFlight[str, str] = SingleFlight(
         on_failure=lambda key, exc: failures.append((key, exc))
@@ -151,12 +136,10 @@ async def test_a_failure_whose_only_caller_is_cancelled_as_it_fails_is_reported(
     await asyncio.sleep(0)
     task = flight["k"]
     if cancelled == "after_its_wait_settles":
-        # Runs after the callback that settles the caller's wait, which the caller's
-        # `join` added before this one, and before the caller's next step.
+        # Runs after the callback that settles the caller's wait and before the caller's next step.
         task.add_done_callback(lambda _: caller.cancel())
     release.set()
-    # The work runs ahead of this task in the next iteration and fails, and this task
-    # resumes before the work's done callbacks run.
+    # This task resumes before the failed work's done callbacks run.
     await asyncio.sleep(0)
     assert task.done()
     if cancelled == "before_its_wait_settles":
@@ -168,8 +151,6 @@ async def test_a_failure_whose_only_caller_is_cancelled_as_it_fails_is_reported(
 
 
 async def test_callers_of_one_key_share_one_run_of_the_work() -> None:
-    """A caller that finds the key running joins it: neither its `work` nor its
-    `context` is called. The work runs in the context the first caller's builds."""
     flight: SingleFlight[str, tuple[str, str]] = SingleFlight(on_failure=None)
     release = asyncio.Event()
     built: list[str] = []
@@ -204,8 +185,7 @@ async def test_callers_of_one_key_share_one_run_of_the_work() -> None:
 
 
 async def test_a_context_that_cannot_be_built_starts_no_work() -> None:
-    """`context()` is called before `work()`, so a context factory that raises leaves
-    no coroutine built and none unawaited, and nothing in the map."""
+    """A factory that raises leaves no coroutine unawaited."""
     flight: SingleFlight[str, str] = SingleFlight(on_failure=None)
     called: list[str] = []
 
@@ -231,8 +211,6 @@ async def test_a_context_that_cannot_be_built_starts_no_work() -> None:
 
 
 async def test_a_caller_that_leaves_leaves_the_work_to_the_others() -> None:
-    """Each caller waits through `asyncio.shield`, so cancelling one cancels only its
-    wait."""
     flight: SingleFlight[str, str] = SingleFlight(on_failure=None)
     release = asyncio.Event()
 
@@ -252,9 +230,6 @@ async def test_a_caller_that_leaves_leaves_the_work_to_the_others() -> None:
 
 
 async def test_a_closed_lifecycle_starts_no_work_until_it_reopens() -> None:
-    """Once the process lifecycle has closed, `start` and `join` raise
-    `FlightClosedError` and call neither `work` nor `context`, until a lifespan opens
-    it again. `cancel_all` leaves the flight working."""
     flight: SingleFlight[str, str] = SingleFlight(on_failure=None)
     called: list[str] = []
 
@@ -288,10 +263,7 @@ async def test_a_closed_lifecycle_starts_no_work_until_it_reopens() -> None:
 
 
 async def test_a_shut_gate_starts_and_joins_nothing_and_reports_no_failure() -> None:
-    """Once the process lifecycle's gate shuts, `start` and `join` raise
-    `FlightClosedError` under a key whose work still runs, so no caller joins work the
-    shutdown is ending. Work whose own nested `start` meets the shut gate ends on that
-    error, which is no failure: `on_failure` is not called."""
+    """Work whose nested `start` meets the shut gate ends on that error, which is no failure."""
     failures: list[BaseException] = []
     flight: SingleFlight[str, str] = SingleFlight(on_failure=lambda _key, exc: failures.append(exc))
     inner: SingleFlight[str, str] = SingleFlight(on_failure=None)
@@ -331,8 +303,7 @@ async def test_the_lifecycle_close_ends_every_work_before_it_returns() -> None:
 
 
 async def test_the_lifecycle_close_waits_for_work_cancel_all_cancelled() -> None:
-    """A work `cancel_all` cancelled, still cleaning up after it left the map, holds the
-    lifecycle's close until it ends, so nothing closes under it."""
+    """Cancelled work may still be cleaning up after it left the map."""
     flight: SingleFlight[str, str] = SingleFlight(on_failure=None)
     cleaning = asyncio.Event()
     release = asyncio.Event()
@@ -371,10 +342,7 @@ async def test_the_lifecycle_close_waits_for_work_cancel_all_cancelled() -> None
 async def test_a_caller_whose_work_the_flight_ends_meets_the_closed_flight(
     seconds: float | None, ender: str, caller: str
 ) -> None:
-    """`cancel_all` or the process lifecycle's shutdown cancels the work a caller of
-    `join`, with or without a bound, waits on. A caller whose own task is not being
-    cancelled raises `FlightClosedError`, as a caller after the gate shuts does, marked
-    `cancelled_work`; a caller that is itself being cancelled is cancelled."""
+    """A caller that is itself being cancelled is cancelled."""
     flight: SingleFlight[str, str] = SingleFlight(on_failure=None)
 
     async def work() -> str:
@@ -400,8 +368,6 @@ async def test_a_caller_whose_work_the_flight_ends_meets_the_closed_flight(
 
 @pytest.mark.parametrize("ending", ["in_time", "past_the_bound", "caller_cancelled"])
 async def test_wait_within_leaves_the_task_running_past_the_wait(ending: str) -> None:
-    """The task's result within the bound; past it `TimeoutError`, or the caller's own
-    cancellation, with the task still running either way."""
     release = asyncio.Event()
 
     async def work() -> str:
@@ -432,9 +398,7 @@ async def test_wait_within_leaves_the_task_running_past_the_wait(ending: str) ->
 async def test_wait_within_work_another_cancels_raises_flight_closed(
     seconds: float | None,
 ) -> None:
-    """Work cancelled by anything but the waiting caller, such as the lifecycle's drain
-    ending kept work, raises `FlightClosedError` with `cancelled_work` into a caller
-    whose own task is not being cancelled."""
+    """The lifecycle's drain ending kept work is such a cancellation."""
     task = asyncio.ensure_future(asyncio.Event().wait())
     waiter = asyncio.ensure_future(wait_within(task, seconds))
     await asyncio.sleep(0)

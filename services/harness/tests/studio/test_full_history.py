@@ -1,20 +1,8 @@
-"""The `full` history arm, where a follow-up turn's orchestrator opens on the
-previous turn's conversation whole, and `STUDIO_HISTORY=split`, which gives each
-conversation the arm a hash of its id assigns and stores.
+"""The `full` history arm, and `STUDIO_HISTORY=split`.
 
-Turn N's first request must extend turn N-1's last request byte for byte, the
-only shape Gemini's implicit cache serves, so each test compares the
-`contents` the model client was sent (`harness.agents.models.gemini_wire` passes them on) as
-google-genai JSON. The reload tests send a later turn through a second app on
-the same database, so the carried conversation and the stored arm pass
-through the conversation store first.
-
-`_FULL_ID` and `_DIGEST_ID` are conversation ids `split` assigns the `full`
-and the `digest` arm at the default share; `test_the_chosen_ids_hash_into_their_arms`
-holds them to it. The split tests drive whole turns over the routes and read
-the requests, the spans and the `studio.turn` lines, since a code path that
-took the arm from the process setting, which reads `split`, would run both
-conversations on `digest` and only whole turns show it.
+Turn N's first request must extend turn N-1's last byte for byte, the only shape Gemini's implicit
+cache serves. The split tests drive whole turns, since a path that took the arm from the process
+setting would run both conversations on `digest`.
 """
 
 from __future__ import annotations
@@ -133,8 +121,7 @@ def _contents(request: Request) -> list[dict[str, Any]]:
 
 
 def _assert_extends(later: Request, earlier: Request) -> None:
-    """`later`'s contents start with every content of `earlier`, the same
-    bytes in the same order, and both send one system instruction and tools."""
+    """Byte for byte and in order, with one system instruction and one set of tools."""
     before, after = json.dumps(_contents(earlier)), json.dumps(_contents(later))
     # The earlier list's closing bracket is where the later one goes on.
     prefix = before[:-1] + ", "
@@ -152,11 +139,10 @@ def _assert_extends(later: Request, earlier: Request) -> None:
 
 
 def _opening_texts(request: Request, count: int) -> list[str]:
-    """The text of the last `count` contents of `request`."""
     return [content["parts"][0]["text"] for content in _contents(request)[-count:]]
 
 
-# Turn 1: a signed thought and a search, then a signed thought and the answer.
+# A signed thought and a search, then a signed thought and the answer.
 _TURN_1 = (
     Reply(
         chunks=[
@@ -191,7 +177,6 @@ async def _turns(app: Any, *messages: str, conversation_id: str | None = None) -
 
 
 def _turn_lines(caplog: pytest.LogCaptureFixture) -> list[dict[str, Any]]:
-    """The JSON fields of every closed `studio.turn` line."""
     return [
         fields
         for record in caplog.records
@@ -212,14 +197,12 @@ def _history_fields(line: dict[str, Any]) -> tuple[Any, ...]:
     )
 
 
-# A carried conversation's copies a cursor could hold: the text in its inputs,
-# and in its state the conversation it closed on or the one a pause waits with.
+# A carried conversation's copies a cursor could have, in its inputs or its state.
 _COPY_KEYS = ("carried_history", "orchestrator:carried", "orchestrator:history")
 
 
 async def _cursors(engine: AsyncEngine) -> list[tuple[int, str, str, str, str]]:
-    """Each cursor's turn, status, inputs and state as stored text, and its
-    row version stamp (xmin), by turn."""
+    """By turn, with each row's version stamp (xmin), which a rewrite changes."""
     async with engine.connect() as connection:
         rows = await connection.execute(
             text(
@@ -231,13 +214,11 @@ async def _cursors(engine: AsyncEngine) -> list[tuple[int, str, str, str, str]]:
 
 
 def _copies(cursor: tuple[int, str, str, str, str]) -> list[str]:
-    """The carried-conversation keys `cursor`'s inputs or state hold."""
     _, _, inputs, state, _ = cursor
     return [key for key in _COPY_KEYS if f'"{key}"' in inputs or f'"{key}"' in state]
 
 
 async def _stored(engine: AsyncEngine, conversation_id: str, key: str) -> Any:
-    """`key` of the turn state stored for `conversation_id`."""
     async with engine.connect() as connection:
         state = (
             await connection.execute(
@@ -265,16 +246,15 @@ async def test_a_follow_up_s_first_request_extends_the_previous_turn_s_last_whol
     first, last, second, third = model.requests
     assert first is not last
     _assert_extends(second, last)
-    # Turn 3 extends turn 2's one request in turn.
     _assert_extends(third, second)
-    # After the carried messages: turn 2's date, canvas and digest tail, then its message.
+    # After the carried messages come turn 2's date, canvas and digest tail, then its message.
     tail, question = _opening_texts(second, 2)
     assert tail.endswith('Earlier turns in this conversation: {"total_turns": 1}')
     assert '"turns"' not in tail
     assert question == "And Uganda?"
     assert len(_contents(second)) == len(_contents(last)) + 3
-    # The conversation's row holds the one copy of the chain. A follow-up's
-    # inputs name the turn it extends, and no cursor holds a copy.
+    # The conversation's row has the one copy of the chain. A follow-up's inputs name the turn it
+    # extends.
     assert (await _stored(pg_engine, CONVERSATION, "carried_history"))["turn"] == 3
     cursors = await _cursors(pg_engine)
     assert [
@@ -291,11 +271,10 @@ async def test_a_follow_up_s_first_request_extends_the_previous_turn_s_last_whol
 async def test_no_closed_cursor_holds_a_carried_conversation_and_none_is_rewritten(
     pg_engine: AsyncEngine,
 ) -> None:
-    """Three full turns, then a fourth left paused on a question, whose
-    cursor holds the conversation its run waits with, and a fifth that
-    abandons it. Every cursor closes holding no copy of a carried
-    conversation, and the fifth turn's claim writes no earlier turn's row
-    but the one it closes."""
+    """The fourth turn's paused cursor has the conversation its run waits with.
+
+    The fifth abandons it and writes no other earlier row.
+    """
     asking = call_part(
         "ask_user",
         {"questions": [{"question": "Which?", "options": [{"label": "A"}, {"label": "B"}]}]},
@@ -338,8 +317,8 @@ _REFUSED = Reply(open_error=ValueError("refused"))
     ("first_call", "reload"),
     [
         pytest.param("answers", False, id="answers"),
-        # The node's state is dropped with the failed call, so only the turn
-        # the reset was recorded on carries it to the line.
+        # The node's state is dropped with the failed call, so only the turn the reset was recorded
+        # on gives it to the line.
         pytest.param("fails", False, id="first-call-fails"),
         # Another request reloads the conversation before the turn closes.
         pytest.param("fails", True, id="reloaded-then-fails"),
@@ -352,11 +331,7 @@ async def test_a_follow_up_whose_carried_conversation_changed_since_its_claim_op
     first_call: str,
     reload: bool,
 ) -> None:
-    """The claim names the stored conversation by its hash. One the
-    orchestrator reads under another hash, as one stored after the claim,
-    resets the chain `unloadable` and the turn opens from the digest. Its
-    line logs the reset, with no carried tokens, whether its first call
-    answers or fails."""
+    """The claim names the conversation by its hash, and one stored later resets `unloadable`."""
     store = StudioStore(pg_engine)
 
     async def reload_then_refuse(_request: Request) -> Reply:
@@ -395,9 +370,7 @@ async def test_a_follow_up_whose_carried_conversation_changed_since_its_claim_op
 async def test_a_follow_up_that_pauses_as_it_opens_logs_the_chain_reset_its_orchestrator_met(
     pg_engine: AsyncEngine, caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A follow-up whose orchestrator finds the carried conversation changed
-    since the claim, and asks the user at once, writes its paused line with
-    the reset, `unloadable`, where the claim's check said `extended`."""
+    """The claim's check said `extended`, and the paused line must say `unloadable`."""
     asking = call_part(
         "ask_user",
         {"questions": [{"question": "Which?", "options": [{"label": "A"}, {"label": "B"}]}]},
@@ -438,10 +411,7 @@ async def test_a_follow_up_that_pauses_as_it_opens_logs_the_chain_reset_its_orch
 async def test_a_turn_cut_after_its_done_write_committed_still_carries_its_conversation(
     pg_engine: AsyncEngine, caplog: pytest.LogCaptureFixture, cut: str
 ) -> None:
-    """The write that ends turn 1 `done` commits, and then its
-    acknowledgement is lost (`_after_failed_write` reads the turn back) or
-    a lost lease cuts the segment (`_settle` reads it back). Either read back
-    hands on the turn's conversation, and turn 2 extends it."""
+    """The acknowledgement is lost, or a lost lease cuts the segment."""
     app, model = orchestrator_app(
         *_TURN_1,
         _UGANDA,
@@ -459,8 +429,7 @@ async def test_a_turn_cut_after_its_done_write_committed_still_carries_its_conve
             cuts.append(cut)
             if cut == "acknowledgement-lost":
                 raise ConnectionResetError("the COMMIT's acknowledgement was lost")
-            # The next renewal finds the lease lost, which cuts the segment
-            # here.
+            # The next renewal finds the lease lost, which cuts the segment here.
             real_renew = store.renew
 
             async def lost(*args: Any, **kwargs: Any) -> Renewal:
@@ -503,10 +472,7 @@ async def test_the_follow_up_extends_the_turn_another_process_stored(
 async def test_a_follow_up_to_a_turn_whose_closing_write_failed_resets_as_close_failed(
     pg_engine: AsyncEngine, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """Turn 1 answers, and the write that would store its record and its
-    carry fails. Once its lease lapses, turn 2's claim records turn 1
-    `state_not_saved`, and turn 2 opens from the digest, its chain reset
-    `close_failed`."""
+    """Once its lease lapses, turn 2's claim records turn 1 `state_not_saved`."""
     clock = await StoreClock.start(pg_engine)
     store = StudioStore(pg_engine, **clock.store_kwargs)
     app, model = orchestrator_app(
@@ -553,8 +519,7 @@ async def test_a_follow_up_to_a_turn_whose_closing_write_failed_resets_as_close_
             id="token-cap",
         ),
         pytest.param(
-            # A turn whose calls reported no usage, as a bound's closing
-            # sentence the harness wrote after no call completed.
+            # A turn whose calls reported no usage, as when the harness wrote the closing sentence.
             (Reply(chunks=[[text_part("62 years.")]], usage=None),),
             "no_usage",
             id="no-usage",
@@ -578,7 +543,6 @@ async def test_a_turn_with_nothing_to_carry_starts_a_fresh_chain_from_the_digest
     digest, question = _opening_texts(second, 2)
     assert '"turns": [' in digest
     assert question == "And Uganda?"
-    # Turn 3 extends the fresh chain.
     _assert_extends(third, second)
     resets = [r.getMessage() for r in caplog.records if r.getMessage().startswith(_RESET)]
     assert len(resets) == 1
@@ -605,9 +569,6 @@ async def test_under_the_digest_a_follow_up_opens_from_the_digest_and_carries_no
     assert stored.get("carried_history") is None
 
 
-# --- split: the arm a conversation is assigned and keeps --------------------------
-
-
 def _split(share: float = 0.5) -> HistorySettings:
     return HistorySettings(studio_history="split", studio_history_full_share=share)
 
@@ -621,10 +582,10 @@ def test_the_chosen_ids_hash_into_their_arms() -> None:
 def test_split_assigns_the_full_arm_to_about_the_share_and_by_the_salted_hash(
     share: float,
 ) -> None:
-    """The arm is `full` where the first 8 bytes of sha256("studio_history:" +
-    id), over 2**64, fall below the share. Over 2,000 ids the `full` count is
-    within four standard deviations of the share, and the same id always
-    gets the same arm."""
+    """The first 8 bytes of sha256("studio_history:" + id), over 2**64, fall below the share.
+
+    Over 2,000 ids the count is within four standard deviations of the share.
+    """
     ids = [f"conversation-{index}" for index in range(2_000)]
     arms = [history_arm(conversation_id, full_share=share) for conversation_id in ids]
 
@@ -662,9 +623,7 @@ def test_the_first_split_turn_stores_the_arm_and_a_moved_share_moves_no_later_tu
 
 
 def test_a_forced_arm_overrides_the_stored_one_and_leaves_it_stored() -> None:
-    """A forced arm applies to every turn begun under it and stores none, so
-    the first turn under `split` afterwards assigns the arm and names itself
-    as the assigning turn, and a stored arm returns once `split` does."""
+    """The first turn under `split` afterwards assigns the arm."""
     state = ConversationState(conversation_id=_FULL_ID)
 
     state.begin_turn(history=HistorySettings(studio_history="digest"))
@@ -699,8 +658,7 @@ def test_begin_turn_reads_no_environment_and_runs_digest_when_named_no_setting(
 async def test_a_turn_begins_under_the_setting_the_app_read_at_startup(
     pg_engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """The app reads `STUDIO_HISTORY` once, as it is built. A later change
-    of the environment reaches no turn."""
+    """The app reads `STUDIO_HISTORY` once, as it is built."""
     monkeypatch.setenv("STUDIO_HISTORY", " Split ")
     monkeypatch.setenv("STUDIO_HISTORY_FULL_SHARE", "1")
     app, _ = orchestrator_app(engine=pg_engine)
@@ -728,11 +686,7 @@ async def test_a_split_conversation_on_the_full_arm_extends_its_previous_turn(
     caplog: pytest.LogCaptureFixture,
     between: dict[str, str] | None,
 ) -> None:
-    """Under `split`, a conversation assigned `full` carries its conversation
-    into the follow-up, which extends turn 1's last request. With the process
-    setting changed between the turns, turn 2 runs on a second app over the
-    same database. The arm stored on turn 1 decides (a share of 0
-    would assign `digest` afresh), and a forced `full` keeps the chain."""
+    """A share of 0 would assign `digest` afresh, so the arm stored on turn 1 decides."""
     monkeypatch.setenv("STUDIO_HISTORY", "split")
     app, model = orchestrator_app(
         *_TURN_1,
@@ -761,10 +715,7 @@ async def test_a_split_conversation_on_the_full_arm_extends_its_previous_turn(
 async def test_a_forced_digest_opens_a_full_arm_conversation_from_the_digest_and_keeps_its_arm(
     pg_engine: AsyncEngine, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """Under a rollback to `STUDIO_HISTORY=digest`, a conversation assigned `full`
-    opens from the digest, and its stored arm stays. Back under `split` it
-    is `full` again, on a fresh chain, since the digest turn carried none.
-    Each setting runs on an app of its own, as a restart reads it."""
+    """Back under `split` it is `full` on a fresh chain, since the digest turn carried none."""
     app, _ = orchestrator_app(
         *_TURN_1, resolver=CannedSearch(definite_envelope()), engine=pg_engine, history=_split()
     )
@@ -795,9 +746,7 @@ async def test_a_forced_digest_opens_a_full_arm_conversation_from_the_digest_and
 
 
 def _card_change_app(engine: AsyncEngine, body: dict[str, Any]) -> tuple[Any, Any, Any, Any]:
-    """A first turn that draws card `cmp_01unit0001`, a card change `body` on
-    it answered by a `_Changer`, and a third turn that answers in text. The
-    card offers its places."""
+    """Draws `cmp_01unit0001`, changes it with `body`, and then answers in text."""
     *calls, answer = first_turn()
     app, model = orchestrator_app(
         *calls,
@@ -814,8 +763,7 @@ def _card_change_app(engine: AsyncEngine, body: dict[str, Any]) -> tuple[Any, An
 
 
 def _edit_card_app(engine: AsyncEngine) -> tuple[Any, Any, Any, Any]:
-    """A first turn that draws card `cmp_01test0001`, an Edit Card on it whose
-    model renames it, and a third turn that answers in text."""
+    """Draws `cmp_01test0001`, renames it with an Edit Card, and then answers in text."""
     revised = {
         **COMPONENT,
         "revision": 2,
@@ -889,14 +837,11 @@ async def test_a_question_after_a_card_change_or_an_edit_card_on_the_full_arm_op
     reason: str,
     place: str | None,
 ) -> None:
-    """A card change in place and an Edit Card run no orchestrator, so they
-    carry no conversation: the question after one opens a fresh chain from
-    the whole digest, `previous_turn_card_change` after a card change and
-    `previous_turn_carried_none` after an Edit Card, and the arm the first
-    turn assigned stays stored. Only the Edit Card's model call writes a
-    `studio.model_call` line for the middle turn. After a change of places,
-    the ledger the next turn's planner pins from offers the retrieval the
-    changed card drew, over its new `place`."""
+    """Neither runs an orchestrator, so neither carries a conversation.
+
+    After a change of places, the next planner can pin the changed card's retrieval over its new
+    `place`.
+    """
     app, model, middle, changer = build(pg_engine)
     # A change of places reads route 5's copy of the card's dataset under the new roles.
     copies = serving_apis(WindowCopies()) if place is not None else contextlib.nullcontext()
@@ -945,9 +890,7 @@ async def test_each_turn_s_spans_and_line_name_its_own_conversation_s_arm(
     caplog: pytest.LogCaptureFixture,
     exported_spans: InMemorySpanExporter,
 ) -> None:
-    """Two conversations on different arms in one process, turns interleaved:
-    every model span of a turn names the arm and mode its `studio.turn` line
-    does, and the line's text says it too."""
+    """Two conversations on different arms in one process, with their turns interleaved."""
     monkeypatch.setenv("STUDIO_HISTORY", "split")
     app, _model = orchestrator_app(
         *_TURN_1,
@@ -1001,7 +944,6 @@ async def test_each_turn_s_spans_and_line_name_its_own_conversation_s_arm(
 
 
 def _answer(frames: list[dict[str, Any]], conversation_id: str) -> dict[str, Any]:
-    """The `/interrupt` answer to the stream's question, picking its first option."""
     (elicitation,) = [f for f in frames if f["event"] == "elicitation.request"]
     (question,) = elicitation["questions"]
     return {
@@ -1021,10 +963,7 @@ async def test_a_paused_full_turn_resumed_after_a_rollback_keeps_its_arm(
     caplog: pytest.LogCaptureFixture,
     exported_spans: InMemorySpanExporter,
 ) -> None:
-    """A `full` turn paused on a question and answered on a second app started
-    with `STUDIO_HISTORY=digest` keeps the arm it began with: its run stores
-    its conversation, and its line and the resumed segment's model spans say
-    `full` and `split`. The turn after it begins under `digest`."""
+    """The second app runs under `digest`, as does the turn after the paused one."""
     monkeypatch.setenv("STUDIO_HISTORY", "split")
     asking = call_part(
         "ask_user",
@@ -1044,8 +983,8 @@ async def test_a_paused_full_turn_resumed_after_a_rollback_keeps_its_arm(
         resumed_app, resumed_model = orchestrator_app(
             text_part("Uganda's was 63."), text_part("Both rose."), engine=pg_engine
         )
-        # The in-process transport runs each request in the test's context,
-        # so the arm `/turn` set is cleared, as a request of its own starts.
+        # The in-process transport runs each request in the test's context, so the arm `/turn` set
+        # is cleared.
         current_history.set(None)
         exported_spans.clear()
         async with studio_client(resumed_app) as client:
@@ -1077,9 +1016,9 @@ async def test_a_paused_full_turn_resumed_after_a_rollback_keeps_its_arm(
 @pytest.mark.parametrize(
     ("stored", "reason"),
     [
-        # The instance holds no state for the conversation.
+        # The instance has no state for the conversation.
         pytest.param(None, "not_in_process", id="not-in-process"),
-        # It holds the conversation, which stores no carried conversation.
+        # It has the conversation, which stores no carried conversation.
         pytest.param({}, "unloadable", id="none-stored"),
     ],
 )
@@ -1125,8 +1064,8 @@ def _response(input_tokens: int, output_tokens: int) -> ModelResponse:
 @pytest.mark.parametrize(
     ("responses", "tokens"),
     [
-        # A final response the harness wrote, a bound's closing sentence,
-        # reports nothing. The call before it sizes the conversation.
+        # A final response the harness wrote reports nothing. The call before it sizes the
+        # conversation.
         pytest.param([(9_000, 40), (12_000, 60), (0, 0)], 12_060, id="harness-final"),
         pytest.param([(0, 0)], None, id="none-reported"),
     ],
@@ -1144,7 +1083,7 @@ def test_the_carried_tokens_are_the_largest_call_s_and_none_when_no_call_reporte
 
 
 async def _edit_carried(engine: AsyncEngine, conversation_id: str, edit: dict[str, Any]) -> None:
-    """Apply `edit` to the carried conversation stored for `conversation_id`."""
+    """Applies `edit` to the carried conversation stored for `conversation_id`."""
     async with engine.begin() as connection:
         state = (
             await connection.execute(
@@ -1202,12 +1141,10 @@ async def test_a_carried_conversation_the_turn_cannot_extend_opens_from_the_dige
 async def test_a_turn_resumed_on_an_instance_that_carried_an_earlier_turn_carries_its_own(
     pg_engine: AsyncEngine, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """Turn 1 runs on instance A, which keeps the conversation it carried in
-    process. Turn 2 begins on instance B under a forced `digest`, so its run
-    carries nothing, pauses on a question, and is answered on A. Turn 2's
-    record carries nothing, so turn 3 on A opens a fresh chain from the
-    digest, where A's earlier conversation would extend turn 1 and skip
-    turn 2."""
+    """A still has turn 1's conversation in process, which turn 3 must not extend.
+
+    Turn 2 begins on B under `digest`, carries nothing, and is answered on A.
+    """
     asking = call_part(
         "ask_user",
         {"questions": [{"question": "Which?", "options": [{"label": "A"}, {"label": "B"}]}]},
@@ -1249,10 +1186,7 @@ async def test_a_turn_resumed_on_an_instance_that_carried_an_earlier_turn_carrie
 async def test_the_turn_after_a_full_turn_resumed_on_another_instance_extends_its_last_request(
     pg_engine: AsyncEngine, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """Turn 2 runs on instance A under `full`, pauses on a question, and is
-    answered on instance B, whose run closes on the reply. Turn 3 on A
-    opens on the conversation B's run carried: its first request extends
-    B's last byte for byte."""
+    """Turn 2 pauses on A and is answered on B, and turn 3 runs on A."""
     asking = call_part(
         "ask_user",
         {"questions": [{"question": "Which?", "options": [{"label": "A"}, {"label": "B"}]}]},
@@ -1342,12 +1276,7 @@ _CARD_CHANGE_TURN = {"card_change": {"component_id": "cmp_01unit0001", "kind": "
 def test_only_the_turn_right_after_a_card_change_names_it_as_its_reset(
     turns: list[dict[str, Any]], reason: str
 ) -> None:
-    """A turn that follows a card change and carries no conversation resets
-    with `previous_turn_card_change`, whether the change succeeded or closed
-    with an error. The reason comes from the previous turn's record only. When
-    another turn whose record holds no card change mark follows the change
-    and carries nothing, the turn after it resets with
-    `previous_turn_carried_none`."""
+    """The reason comes from the previous turn's record only, even where the change failed."""
     conversation = ConversationState(conversation_id="conv-card-change")
     conversation.turns = [
         {"turn": number, "user": "", "assistant": "", **record}
@@ -1362,11 +1291,7 @@ def test_only_the_turn_right_after_a_card_change_names_it_as_its_reset(
 def test_only_a_turn_that_answered_with_a_carry_is_recorded_as_close_failed(
     carried: bool, marked: bool
 ) -> None:
-    """`record_closed_turn` records a turn whose closing write failed. Only a
-    turn whose orchestrator answered with a conversation to carry
-    (`ORCHESTRATOR_CARRIES_KEY`) leaves the `close_failed` marker. A `done`
-    turn that carried nothing, such as one whose plan card was set aside,
-    leaves none, so the next turn reads `previous_turn_carried_none`."""
+    """One whose plan card was set aside carried nothing, so it leaves no marker."""
     conversation = ConversationState(conversation_id="conv-close")
     conversation.begin_turn(history=HistorySettings(studio_history="full"))
     cursor = Cursor(
@@ -1396,13 +1321,7 @@ def test_only_a_turn_that_answered_with_a_carry_is_recorded_as_close_failed(
 async def test_a_follow_up_resumed_on_an_instance_with_another_model_opens_from_the_digest(
     pg_engine: AsyncEngine, caplog: pytest.LogCaptureFixture, first_call: str
 ) -> None:
-    """Turn 2 is claimed on instance A, whose model wrote turn 1's
-    conversation, so the claim names it, and its client leaves during the
-    first call. `/resume` runs the turn on instance B, whose model differs:
-    B's orchestrator opens from the whole digest, since the conversation's
-    thought signatures are A's model's, and the turn's line logs
-    `model_changed` with no carried tokens, whether B's first call answers
-    or fails."""
+    """The thought signatures are A's model's, so B must not open on the conversation."""
     entered = asyncio.Event()
 
     async def hang(_request: Request) -> Reply:

@@ -1,5 +1,5 @@
-"""Shared internals for dfo-ai services, one concern per submodule.
+"""Shared internals for dfo-ai services.
 
-The package root imports nothing, so importing one submodule does not load the
-dependencies of the others.
+The package root imports nothing, so importing one submodule does not load the dependencies of the
+others.
 """

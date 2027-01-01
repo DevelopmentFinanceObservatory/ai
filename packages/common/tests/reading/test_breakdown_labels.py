@@ -1,6 +1,3 @@
-"""`common.reading.breakdown_labels`: which breakdown cells are read as codes, what label each
-gets, and how many node reads one call makes."""
-
 from __future__ import annotations
 
 import asyncio
@@ -26,7 +23,6 @@ _PEACE = "civilian peace-building, conflict prevention and resolution"
 
 
 def _code(dcid: str, label: str, *, axis: str = "crsPurpose") -> dict[str, Any]:
-    """A code node as `POST /api/graph/nodes` answers it, its system named after its label."""
     return {
         "ref": dcid,
         "kind": "code",
@@ -39,9 +35,6 @@ def _code(dcid: str, label: str, *, axis: str = "crsPurpose") -> dict[str, Any]:
 
 
 class _Graph:
-    """Answers each batch with the held node of each dcid, `not_held` for the rest,
-    keeping every batch it was asked."""
-
     def __init__(self, *nodes: Mapping[str, Any]) -> None:
         self.held = {node["ref"]: node for node in nodes}
         self.batches: list[list[str]] = []
@@ -64,7 +57,7 @@ async def test_a_code_dcid_cell_reads_as_its_label_and_a_label_cell_stays() -> N
     assert labels.label(column, "CRSPurposeCode15220") == _PEACE
     assert labels.text(column, "basic education") == "basic education"
     assert labels.text(column, "agriculture") == "agriculture"
-    # Free text is no dcid, so it is never sent; a dcid-shaped label is, and stays.
+    # Free text is no dcid, so it is never sent. A dcid-shaped label is.
     assert graph.batches == [["CRSPurposeCode15220", "agriculture"]]
 
 
@@ -87,7 +80,6 @@ async def test_a_cell_keeps_its_value_unless_the_node_is_a_code_of_its_own_axis(
     assert labels.labels == {
         ("stat_var_crsTypeOfFinance", "dcid:CRSTypeOfFinance421"): "standard loan"
     }
-    # The role column is no breakdown, so its dcid is not read.
     assert graph.batches == [["CRSTypeOfFinance421", "country/KEN"]]
 
 
@@ -162,7 +154,6 @@ async def test_a_place_dcid_cell_of_an_entity_column_reads_as_the_place_name() -
         ("financingRecipient", "country/UKR"): "Ukraine",
         ("financingProvider", "dac/Germany"): "Germany",
     }
-    # `donor` is no entity column here, so its cell keeps its value; one read serves all.
     assert graph.batches == [["country/UKR", "country/XXX", "dac/Germany", "dc/Aid"]]
 
 
@@ -237,8 +228,6 @@ _CODE_AND_PLACE = [
 
 
 def _failing_places(failure: Any) -> Any:
-    """A read that answers code batches from the graph and fails each place batch with
-    `failure`, an awaitable factory."""
     graph = _Graph(_code("CRSPurposeCode15220", _PEACE), _UKR)
 
     async def read(dcids: list[str]) -> Sequence[Mapping[str, Any]]:
@@ -282,9 +271,6 @@ async def test_a_failed_place_batch_leaves_the_codes_labelled(
     expected: tuple[type[Exception], ...],
     levels: list[int],
 ) -> None:
-    """Codes and entity dcids are read in separate batches, so a place batch that fails,
-    runs past the deadline or breaks costs only its own labels. Every failure is counted
-    in one warning; an unexpected one also logs an error with its traceback."""
     with caplog.at_level(logging.WARNING, logger="common.reading.breakdown_labels"):
         labels = await label_cells(
             _CODE_AND_PLACE,
@@ -303,7 +289,6 @@ async def test_a_failed_place_batch_leaves_the_codes_labelled(
 
 
 async def test_a_cancelled_call_leaves_no_batch_running() -> None:
-    """Cancelling the caller mid-read cancels and collects every batch read."""
     started: list[asyncio.Task[Any]] = []
     reading = asyncio.Event()
 

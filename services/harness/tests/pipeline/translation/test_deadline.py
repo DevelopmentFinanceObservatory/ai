@@ -1,5 +1,4 @@
-"""A search the planner makes within its entry's time, repeated once where Search runs out
-of time (`harness.pipeline.translation.discovery.deadline.search_within_entry`)."""
+"""A search made within its entry's time, repeated once where Search runs out of time."""
 
 from __future__ import annotations
 
@@ -26,8 +25,7 @@ _FAILED = ToolCallResult(is_error=True, text="refused")
 
 
 class _Surface:
-    """Answers each search with the next of `answers`: it raises an exception, and leaves
-    a search with none hanging."""
+    """Answers with, or raises, the next of `answers`, and hangs once none is left."""
 
     def __init__(self, *answers: ToolCallResult | Exception | None) -> None:
         self.answers = list(answers)

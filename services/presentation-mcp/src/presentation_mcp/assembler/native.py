@@ -1,5 +1,4 @@
-"""Lossless translation of catalogue charts to the native component contract, for a create
-(`chart_create`) and for a revise (`component_patch`)."""
+"""Translation of catalogue charts to the native component contract."""
 
 from __future__ import annotations
 
@@ -19,16 +18,14 @@ CHART_KINDS = {
 }
 
 
-# The catalogue member each native kind draws, by the kind.
 _CATALOGUE_TYPES = {
     **{kind: member for member, kind in CHART_KINDS.items()},
     "note": "note_narration",
     "source": "source_card",
 }
 
-# The members of the contract's `ComponentPatch`, which a patch may set beside a chart's
-# intent fields. `select` names both the native selection and the chart's own, told apart
-# by `_native_selection`.
+# The members of the contract's `ComponentPatch`. `select` names both the native selection and the
+# chart's, told apart by `_native_selection`.
 _PATCH_MEMBERS = frozenset(
     {
         "kind",
@@ -42,25 +39,20 @@ _PATCH_MEMBERS = frozenset(
         "listed",
     }
 )
-# The members of `ComponentPatch` null clears. The contract takes null for no other.
+# The contract takes null for no other member.
 _CLEARABLE_MEMBERS = frozenset({"view", "title", "text", "layout"})
 _SELECT_MEMBERS = frozenset({"series", "limit", "intent"})
 
 
 def _without_nulls(fields: Mapping[str, Any]) -> dict[str, Any]:
-    """`fields` less those set to null, which an intent states as no field."""
     return {key: value for key, value in fields.items() if value is not None}
 
 
 def native_create(body: Mapping[str, Any]) -> dict[str, Any]:
-    """A native component's create `body` as `POST /v2/components` takes it: a member set to
-    null is left out, as a cleared field is."""
     return _without_nulls(body)
 
 
 def _native_selection(select: object) -> bool:
-    """Whether `select` is the contract's `ComponentSelect`, not a chart's own selection,
-    which maps the frame's dimensions to values."""
     return isinstance(select, Mapping) and bool(select) and select.keys() <= _SELECT_MEMBERS
 
 
@@ -75,7 +67,6 @@ def _patch_refused(detail: str, pointer: str) -> PlatformError:
     )
 
 
-# The members of the contract's `ComponentLayoutCardRequest`. A read may state more.
 _LAYOUT_MEMBERS = frozenset(
     {"place", "width", "height", "plot_ratio", "bar_pitch", "rows_shown", "spare_height"}
 )
@@ -85,12 +76,10 @@ _LAYOUT_PLACES = frozenset({"new_line", "beside", "below"})
 def carried_layout(
     component: Mapping[str, Any], items: Sequence[object]
 ) -> list[dict[str, Any]] | None:
-    """The layout of the page `component` for its new `items`, `None` when it has none.
+    """The layout of a page for its new `items`.
 
-    The platform removes a page's layout when a patch changes its items and states no
-    layout, so the patch carries the stored one. A card the page keeps keeps its size, and
-    its place while it follows the card it followed before. Any other card starts a line,
-    and a new card is as wide as the page's widest.
+    The platform removes a page's layout when a patch changes its items and states none. A kept card
+    keeps its size, and its place while it follows the same card. Any other starts a line.
     """
     layout, stored = component.get("layout"), component.get("items")
     if not layout or not stored or len(layout) != len(stored):
@@ -110,8 +99,6 @@ def carried_layout(
 
 
 def page_unread(exc: PlatformError) -> PlatformError:
-    """The refusal of a change to a page's items when its read failed with `exc`, which
-    another attempt may pass."""
     return PlatformError(
         status=exc.status,
         code=None,
@@ -126,9 +113,9 @@ def page_unread(exc: PlatformError) -> PlatformError:
 
 
 def changes_intent(patch: Mapping[str, Any]) -> bool:
-    """Whether `patch` changes a field of a chart's stored intent, which it merges into
-    (`component_patch`). A title, a text, a member of `ComponentPatch` and a whole native
-    `select` alone replace what is stored, so they need no read of it."""
+    """Whether `patch` changes a field of a chart's stored intent. Any other change replaces what is
+    stored and does not need a read of it.
+    """
     fields = patch.keys() - _PATCH_MEMBERS - {"type", "frame_ref"}
     return bool(fields) and not (fields == {"select"} and _native_selection(patch["select"]))
 
@@ -136,20 +123,13 @@ def changes_intent(patch: Mapping[str, Any]) -> bool:
 def component_patch(
     patch: Mapping[str, Any], *, kind: object, stored: Mapping[str, Any] | None
 ) -> dict[str, Any]:
-    """`patch` as the contract's `ComponentPatch` for a component of `kind`.
-
-    The members of `ComponentPatch` go as given, less each null the contract does not take
-    (`_CLEARABLE_MEMBERS`), which changes nothing. A chart's intent fields, every other
-    field, merge into `stored`, the chart's stored intent, and go as a whole
-    `select.intent`, since the platform replaces the prior one; a field set to null leaves
-    the intent. `select` is sent only when the patch changes it. `stored` is `None` for a
-    component that draws no catalogue chart, which takes no intent field, and for a patch
-    that changes none (`changes_intent`). `kind` is `None` for a component that could not be
-    read, whose type goes unchecked: no patch sends one.
+    """`patch` as the contract's `ComponentPatch` for a component of `kind`. The platform replaces a
+    whole `select.intent`, so a chart's fields are merged into `stored` first. `kind` is `None`
+    for a component that could not be read.
 
     Raises:
-        PlatformError: `request_invalid`, for a patch that moves the source frame or the
-            component's type, or that sets an intent field the component has no intent for.
+        PlatformError: `request_invalid`, for a patch that moves the source frame or the type, or sets
+            an intent field on a component with no intent.
     """
     if "frame_ref" in patch:
         raise _patch_refused("An edit keeps the component's source frame.", "/frame_ref")
@@ -168,7 +148,7 @@ def component_patch(
         if not changes:
             return {**result, "select": select} if select else result
         if select:
-            # A whole native intent with chart fields beside it: the fields change that intent.
+            # The fields beside a whole native intent change that intent.
             base = select.get("intent")
     if stored is None and changes.get("select", ...) is None:
         # With no chart drawn, `select` is the contract's member, which takes no null.
@@ -185,7 +165,6 @@ def component_patch(
 
 
 def chart_create(intent: Mapping[str, Any]) -> dict[str, Any] | None:
-    """Build the v2 request when the source has a representable dataset and version."""
     intent = _without_nulls(intent)
     kind = intent.get("type")
     frame = intent.get("frame_ref")
@@ -231,7 +210,7 @@ def _dataset_source(frame: Mapping[str, Any]) -> dict[str, str] | None:
 
 
 def response_object(response: httpx2.Response) -> dict[str, Any]:
-    """Read an object without converting malformed successful replies into writes."""
+    """Refuse a malformed successful reply, so that it does not count as a write."""
     try:
         body = response.json()
     except ValueError:
@@ -267,10 +246,6 @@ def _caller_text(body: Mapping[str, Any], chart: Mapping[str, Any] | None) -> di
 def presentation_body(
     body: dict[str, Any], *, requested_id: str | None = None, required: bool = False
 ) -> dict[str, Any]:
-    """Keep the stored chart's renderer and metadata while carrying native handles.
-
-    A drawn chart's `description` is carried as the platform gives it, and the member is
-    absent where the platform gives none."""
     component_id = body.get("id")
     revision = body.get("revision")
     if (

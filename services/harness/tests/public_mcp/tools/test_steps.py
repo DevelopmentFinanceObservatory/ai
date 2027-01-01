@@ -1,6 +1,4 @@
-"""`run_steps` on `/mcp` (`harness.public_mcp.tools.steps`): whole-plan validation,
-dependency-ordered execution under the call's deadline, admission, and the answer's
-shape."""
+"""`run_steps` on `/mcp`: validation, order, deadline, admission, and the answer's shape."""
 
 from __future__ import annotations
 
@@ -56,8 +54,6 @@ async def catalogue() -> Catalogue:
 
 
 class _NoExecutor:
-    """An executor no test expects a step to reach."""
-
     calls: list[str]
 
     def __init__(self) -> None:
@@ -84,7 +80,7 @@ class _Held:
         self.running = 0
         self.most_running = 0
         self.refuse = refuse
-        # The retry mode each refusing step answers with, `correct_and_retry` unnamed.
+        # A refusing step answers with `correct_and_retry` unless named here.
         self.modes: dict[str, RetryMode] = {}
         self.on_start: Callable[[str], None] = lambda _: None
 
@@ -128,7 +124,6 @@ class _Held:
 
 
 def _step(step: str, frame: Any) -> dict[str, Any]:
-    """A `filter` step whose handler `_Held` keys by `note`."""
     return {"id": step, "op": "filter", "args": {"frame_ref": frame, "note": step}}
 
 
@@ -149,8 +144,7 @@ def _envelope(result: ToolResult) -> dict[str, Any]:
 
 
 class _NoteSchema(Catalogue):
-    """The catalogue, with `filter` and `chart` taking a `note` the held handlers key
-    steps by."""
+    """The held handlers key steps by this added `note` argument."""
 
     @classmethod
     def of(cls, catalogue: Catalogue) -> _NoteSchema:
@@ -160,10 +154,6 @@ class _NoteSchema(Catalogue):
             schema["properties"]["note"] = {"type": "string"}
             noted[op] = schema
         return cls(schemas={**catalogue.schemas, **noted}, tools=catalogue.tools)
-
-
-# ----------------------------------------------------------------------------
-# Validation
 
 
 async def test_every_problem_comes_back_and_nothing_runs(catalogue: Catalogue) -> None:
@@ -195,15 +185,14 @@ async def test_every_problem_comes_back_and_nothing_runs(catalogue: Catalogue) -
     # A get_data step's remedy is a fetched frame, as a bare spec_id's is.
     assert ("d", "op", "frame_ref_incomplete", "get_data") in found
     assert ("r", "args.rank_by", "request_invalid", "'rank_by'") in found
-    # An argument the op does not take is named on its own.
+    # An argument the op does not take is named alone.
     assert ("r", "args.over", "request_invalid", "is") in found
     # A bare spec_id would fetch.
     assert ("u", "args.frame_ref", "frame_ref_incomplete", SPEC) in found
-    # A repeated id names each step that carries it by its place.
+    # A repeated id names each step by its place.
     assert ("steps[3]", "args.frame_ref", "request_invalid", "names") in found
     assert ("steps[5]", "id", "request_invalid", "duplicate") in found
-    # The listing holds each op's signature and `describe` its schema, so the
-    # refusal repeats neither.
+    # The listing has each op's signature and `describe` its schema.
     assert "schemas" not in envelope["fix"]
     rank_problem = next(p for p in problems if (p["step"], p["field"]) == ("r", "args.rank_by"))
     assert f"r.args.rank_by: {rank_problem['say']}" in _text(result).splitlines()
@@ -285,8 +274,7 @@ async def test_a_plan_over_the_step_cap_is_refused_before_any_step_is_checked(
 async def test_a_step_whose_id_names_it_ambiguously_is_named_by_its_place(
     catalogue: Catalogue, ids: list[str], named: list[str]
 ) -> None:
-    """Every step whose id repeats, or reads as a plan key, is named by its place in its
-    problems, so no problem reads as another step's or as the plan's own."""
+    """So no problem reads as another step's or as the plan's."""
     steps = [{"id": step_id, "op": "pivot", "args": {}} for step_id in ids]
 
     _, problems = validate_plan({"steps": steps}, catalogue=catalogue, ops={"filter"})
@@ -297,8 +285,6 @@ async def test_a_step_whose_id_names_it_ambiguously_is_named_by_its_place(
 async def test_every_problem_of_a_step_whose_op_is_known_names_its_op(
     catalogue: Catalogue,
 ) -> None:
-    """A step's own problems, an unexpected key or a malformed id, name its op as its
-    argument problems do."""
     plan = {"steps": [{"id": "Bad!", "op": "filter", "args": {"frame_ref": PAIR}, "x": 1}]}
 
     result = await run_steps(
@@ -343,8 +329,7 @@ async def test_a_chart_step_takes_a_null_show_as_the_chart_tool_does(catalogue: 
 async def test_a_chart_step_naming_a_component_to_change_is_refused_before_any_runs(
     argument: str, value: str, catalogue: Catalogue
 ) -> None:
-    """A chart step draws a new chart, as `chart` does, and takes no handle to change one
-    in place: a step naming either is refused with the plan, before any step writes."""
+    """A chart step draws a new chart and changes none in place."""
     plan = {"steps": [{"id": "c", "op": "chart", "args": {"frame_ref": PAIR, argument: value}}]}
     executor = _NoExecutor()
 
@@ -367,8 +352,7 @@ async def test_a_chart_step_naming_a_component_to_change_is_refused_before_any_r
 async def test_a_step_reading_a_chart_step_as_a_frame_is_refused_before_any_runs(
     argument: str, catalogue: Catalogue
 ) -> None:
-    """A chart answers a component and no frame, so a step naming a chart step where a
-    frame goes is refused with the plan, before any step runs or writes."""
+    """A chart answers a component and no frame."""
     reader = (
         {"id": "f", "op": "filter", "args": {"frame_ref": "c", "predicates": []}}
         if argument == "frame_ref"
@@ -418,7 +402,6 @@ _FRAME_FORMS = {
 
 
 def _frame_forms(types_line: str) -> list[str]:
-    """The forms the catalogue's types line says a frame takes."""
     found = re.search(r"frame = (.*?); period", types_line)
     assert found is not None
     # A comma inside braces belongs to a pair's fields.
@@ -428,8 +411,7 @@ def _frame_forms(types_line: str) -> list[str]:
 async def test_the_types_line_names_the_frames_validation_accepts_and_no_other(
     catalogue: Catalogue,
 ) -> None:
-    """Each frame form the run_steps description names passes validation; a bare
-    `spec_` or `ops_` id, which it does not name, is refused."""
+    """A bare `spec_` or `ops_` id is not named, and is refused."""
     assert _frame_forms(catalogue.types_line()) == list(_FRAME_FORMS)
     handlers = {"aggregate": _Held("").handler()}
 
@@ -442,10 +424,6 @@ async def test_the_types_line_names_the_frames_validation_accepts_and_no_other(
 
     assert [problems(frame) for frame in _FRAME_FORMS.values()] == [[], []]
     assert all(problems(bare) for bare in (SPEC, OPS_PAIR["spec_id"]))
-
-
-# ----------------------------------------------------------------------------
-# Execution
 
 
 async def test_steps_run_in_dependency_order_two_at_a_time(catalogue: Catalogue) -> None:
@@ -487,8 +465,6 @@ async def test_steps_run_in_dependency_order_two_at_a_time(catalogue: Catalogue)
 
 
 async def test_a_refused_step_skips_its_readers_and_the_rest_run(catalogue: Catalogue) -> None:
-    """The answer's `_meta["dfo/steps"]` lists every step as `{id, op, state, code,
-    expansion}`, and its last line is the envelope of the steps that did not run ok."""
     held = _Held("abc", refuse=frozenset({"a"}))
     for event in held.release.values():
         event.set()
@@ -551,10 +527,7 @@ async def test_a_refused_step_skips_its_readers_and_the_rest_run(catalogue: Cata
 async def test_steps_the_deadline_cuts_are_not_run_and_finished_ones_return(
     catalogue: Catalogue, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """`b` starts as the clock passes the deadline, and `a` ends after it. `b`, still
-    running then, and `c`, never started, end `not_run`, and `a`'s digest returns. The
-    call answers `steps_not_run`, whose span the parent records as an error, so the
-    line naming the cut steps is a warning."""
+    """`b` is running at the deadline and `c` never started. The line naming them is a warning."""
     now = [0.0]
     deadline = CallDeadline.after(42.0, clock=lambda: now[0])
     held = _Held("abc")
@@ -597,10 +570,7 @@ async def test_steps_the_deadline_cuts_are_not_run_and_finished_ones_return(
 
 @pytest.mark.parametrize("cut", ["refused", "deadline"])
 async def test_each_step_of_a_failed_plan_says_how_it_ended(cut: str, catalogue: Catalogue) -> None:
-    """Each step's entry of a failed plan carries its own refusal's retry mode and
-    message, or its cut state, and a step that sent no write carries no
-    `may_have_written`. The top level names the steps to resend, here the retryable
-    refusal alone or the cut step, and leaves each step's own guidance in its entry."""
+    """The top level names the steps to resend, and leaves each step's guidance in its entry."""
     held = _Held("abf", refuse=frozenset({"a", "b"}) if cut == "refused" else frozenset())
     held.modes = {"a": RetryMode.DO_NOT_RETRY, "b": RetryMode.CORRECT_AND_RETRY}
     now = [0.0]
@@ -657,8 +627,7 @@ def _writing(
     sent: bool,
     refuse: OpResult | None = None,
 ) -> OpHandler:
-    """A chart handler that sends a write when `sent` is set, then answers `refuse` or, past the deadline it moves the
-    clock to, never answers, releasing the plan's other step."""
+    """Writes when `sent`, then answers `refuse` or runs past the deadline unanswered."""
 
     async def chart(arguments: Mapping[str, Any], executor: OpExecutor) -> OpResult:
         if sent:
@@ -673,8 +642,8 @@ def _writing(
     return chart
 
 
-# Each row: the chart step's args, whether it sends its write before the deadline cuts
-# it, its entry's `may_have_written`, and the top level's retry mode and `fix`.
+# The step's args, whether it writes before the deadline cuts it, its `may_have_written`, and the
+# top level's retry mode and `fix`.
 _CUT_WRITES: dict[str, tuple[dict[str, Any], bool, Any, str, dict[str, Any]]] = {
     "a create cut before its write": (
         {"frame_ref": PAIR},
@@ -697,9 +666,7 @@ _CUT_WRITES: dict[str, tuple[dict[str, Any], bool, Any, str, dict[str, Any]]] = 
 async def test_a_chart_the_deadline_cuts_may_have_written_only_once_it_sent_a_create(
     row: str, catalogue: Catalogue
 ) -> None:
-    """A chart step may have written only when the deadline cut it after it sent a
-    create. A plan with a finished step names the steps to resend, and none that may
-    have written."""
+    """Only a create the deadline cut after it was sent. Such a step is never named to resend."""
     args, sent, may_have_written, mode, fix = _CUT_WRITES[row]
     now = [0.0]
     held = _Held("f")
@@ -726,9 +693,7 @@ async def test_a_chart_the_deadline_cuts_may_have_written_only_once_it_sent_a_cr
 async def test_a_plan_whose_cut_create_may_have_written_resends_only_the_other_cut_step(
     catalogue: Catalogue,
 ) -> None:
-    """A create the deadline cut after it sent its write is left out of `fix.resend`,
-    and the plan is told to resend only the cut step that wrote nothing, never to send
-    fewer steps or the plan again."""
+    """The plan must not be told to send fewer steps, or the plan again."""
     now = [0.0]
     held = _Held("fn")
     plan = {
@@ -763,7 +728,7 @@ _REFUSED_FOR_GOOD = sorted(
     for code in route_codes("POST", "/v2/components") - {"not_found"}
     if problem_codes()[code][1] != "retry"
 )
-# Those that go out under another code or are not to retry: the code sent and `resend`.
+# Codes that go out under another code or are not to retry: the code sent and `resend`.
 _SENT: dict[str, tuple[str, list[str]]] = {
     "dataset_not_carried_over": ("definition_not_held", ["c"]),
     "dataset_unknown": ("definition_not_held", ["c"]),
@@ -780,7 +745,6 @@ _SENT: dict[str, tuple[str, list[str]]] = {
 
 
 def _write_refused(code: str) -> OpResult:
-    """`write_component`'s refusal of `code`, not converted, to repeat after a delay."""
     child = narrowed(
         "write_component",
         {"code": code, "retry_mode": RetryMode.RETRY_AFTER_DELAY.value, "fix": {}},
@@ -789,7 +753,7 @@ def _write_refused(code: str) -> OpResult:
     return OpResult(op="write_component", content=[], child=child)
 
 
-# The chart's own refusal after its write was stored, with no child's behind it.
+# The chart refuses after its write was stored.
 _UNRESOLVED = refused_op(
     "chart",
     code="resolved_revision_unavailable",
@@ -799,8 +763,8 @@ _UNRESOLVED = refused_op(
 )
 
 
-# Each row: the write's refusal, whether another step refuses beside it, the step's
-# `may_have_written`, the code sent for it, and the top level's `resend`.
+# The write's refusal, whether another step refuses beside it, its `may_have_written`, the code
+# sent, and the top level's `resend`.
 @pytest.mark.parametrize(
     ("refused", "beside", "may_have_written", "public", "resend"),
     [
@@ -829,11 +793,7 @@ async def test_a_refused_create_may_have_written_unless_refused_before_its_write
     resend: list[str],
     catalogue: Catalogue,
 ) -> None:
-    """A create whose write was sent and then refused may have landed, unless its code
-    is one the write's checks answer before it is stored. A step that may have written
-    is left out of `fix.resend`, so beside another refusal the top level answers with
-    that step's code, and alone with its own code and `do_not_retry`. The child's code
-    decides, whatever code the public refusal states in its place."""
+    """A code the write's checks answer before storing wrote nothing. The child's code decides."""
     held = _Held("a", refuse=frozenset({"a"}))
     held.release["a"].set()
     plan = {
@@ -864,14 +824,11 @@ async def test_a_refused_create_may_have_written_unless_refused_before_its_write
     assert account["code"] == public
 
 
-# The plan shapes the resend rule is checked over, each step with the step it reads, if
-# any: a chain a -> b -> c, a fork a -> b, a -> c, and two roots a, b with c reading a.
 _SHAPES = {
     "chain": {"a": None, "b": "a", "c": "b"},
     "fork": {"a": None, "b": "a", "c": "a"},
     "roots": {"a": None, "b": None, "c": "a"},
 }
-# Each step's possible outcomes; a refusal names its retry mode and `retry_after_s`.
 _OUTCOMES: tuple[tuple[str, RetryMode | None, float | None], ...] = (
     ("ok", None, None),
     ("refused", RetryMode.CORRECT_AND_RETRY, None),
@@ -884,13 +841,12 @@ _OUTCOMES: tuple[tuple[str, RetryMode | None, float | None], ...] = (
     ("not_run", None, None),
     ("may_have_written", None, None),
 )
-# The plan's `return`, which a retry keeps to the ids it resends.
+# A retry keeps `return` to the ids it resends.
 _RETURN = ["a", "c"]
 
 
 def _outcome(step: str, op: str, outcome: tuple[str, Any, Any]) -> StepResult:
-    """`step`'s `StepResult` for `outcome`: a finished chart holds a component, any other
-    finished step a frame, and a refusal the code `<step>harness.studio.edit.reads.refused`."""
+    """A finished chart has a component, and any other finished step a frame."""
     state, mode, delay = outcome
     if state == "ok":
         handle = (
@@ -922,9 +878,7 @@ def _outcome(step: str, op: str, outcome: tuple[str, Any, Any]) -> StepResult:
 def _feasible(
     reads: Mapping[str, str | None], ops: Mapping[str, str], outcomes: Mapping[str, Any]
 ) -> bool:
-    """Whether `outcomes` can happen. A step reading one that did not end `ok` is skipped,
-    or, when what it reads was cut, may itself be cut while it waits; a step reading
-    nothing unfinished is never skipped. Only a chart may have written."""
+    """A step reading one that did not end `ok` is skipped or cut. Only a chart may have written."""
     for step, dep in reads.items():
         state = outcomes[step][0]
         dep_state = None if dep is None else outcomes[dep][0]
@@ -940,7 +894,6 @@ def _feasible(
 
 
 async def _ok_filter(arguments: Mapping[str, Any], executor: OpExecutor) -> OpResult:
-    """A filter that answers a frame."""
     return OpResult(
         op="filter",
         content=[TextContent(type="text", text="kept")],
@@ -949,7 +902,6 @@ async def _ok_filter(arguments: Mapping[str, Any], executor: OpExecutor) -> OpRe
 
 
 async def _ok_chart(arguments: Mapping[str, Any], executor: OpExecutor) -> OpResult:
-    """A chart that answers a component and no frame."""
     return OpResult(
         op="chart",
         content=[TextContent(type="text", text="drawn")],
@@ -960,8 +912,7 @@ async def _ok_chart(arguments: Mapping[str, Any], executor: OpExecutor) -> OpRes
 def _closing_plan(
     catalogue: Catalogue, firsts: Sequence[str], *, failed: bool
 ) -> tuple[Plan, list[StepResult]]:
-    """A plan of a chart step per line in `firsts`, each its step's first line and its
-    component `cmp_<n>`, then a filter that ran or refused."""
+    """A chart step per line in `firsts`, then a filter that ran or refused."""
     ids = [f"s{index}" for index in range(len(firsts))]
     steps = [{"id": step, "op": "chart", "args": {"frame_ref": PAIR}} for step in ids] + [
         {"id": "c", "op": "filter", "args": {"frame_ref": PAIR, "predicates": []}}
@@ -1025,9 +976,7 @@ def test_a_plan_closes_once_with_how_to_show_its_charts(
     firsts: list[str],
     shows: bool,
 ) -> None:
-    """Chart step lines state a fact, not shown yet or no view; the plan's answer closes
-    with how to show a chart on this client where a step's is not shown yet, once
-    however many steps call for it, and names no write token."""
+    """Once, however many steps call for it, and with no write token."""
     monkeypatch.setattr(run_module, "current_view_support", lambda: views)
     plan, results = _closing_plan(catalogue, firsts, failed=failed)
 
@@ -1043,19 +992,13 @@ def test_a_plan_closes_once_with_how_to_show_its_charts(
 async def test_fix_resend_is_a_valid_retry_for_every_outcome_of_small_plans(
     catalogue: Catalogue,
 ) -> None:
-    """For every feasible outcome of every step of a chain, a fork and two roots of
-    three steps, with a chart at each position or none, a failed plan's envelope holds
-    these properties. A plan with a step reading a chart is refused before it runs. Every
-    non-ok entry carries a retry mode: a resent step's its own, any other `do_not_retry`,
-    with a refused step's own diagnosis kept as `upstream`.
-    The top level's code is a refused step's whenever a step refused, else
-    `steps_not_run`; its mode is `do_not_retry` exactly when `fix.resend` is empty, and
-    every resent step's mode agrees with it unless it is `correct_and_retry`; its
-    `retry_after_s` is the largest of the resent steps'. `fix.resend` holds no finished
-    step, none that may have written, no `do_not_retry` step, and no
-    `refresh_then_retry` step reading a finished step. The retry it describes, each read
-    of a finished step replaced by that step's frame and `return` kept to resent ids,
-    runs through the plan runner with every op answering, and every step finishes."""
+    """A chain, a fork and two roots of three steps, with a chart at each position or none.
+
+    `fix.resend` has no finished step, none that may have written, no `do_not_retry` step, and no
+    `refresh_then_retry` step reading a finished one.
+
+    The retry it describes runs, and every step finishes.
+    """
     checked = resent = 0
     for (shape, reads), chart_at in itertools.product(_SHAPES.items(), [None, "a", "b", "c"]):
         ops = {step: "chart" if step == chart_at else "filter" for step in reads}
@@ -1160,8 +1103,7 @@ async def test_fix_resend_is_a_valid_retry_for_every_outcome_of_small_plans(
 async def test_a_deadline_cut_beside_a_refusal_is_named_and_logged_as_an_error(
     catalogue: Catalogue, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """Beside a refusal, the deadline cut is logged as an error, since the plan answers
-    the refusal's code."""
+    """The plan answers the refusal's code, so only the log shows the cut as an error."""
     now = [0.0]
     deadline = CallDeadline.after(42.0, clock=lambda: now[0])
     held = _Held("arn", refuse=frozenset({"r"}))
@@ -1195,10 +1137,7 @@ async def test_a_deadline_cut_beside_a_refusal_is_named_and_logged_as_an_error(
 async def test_a_step_the_plan_does_not_return_carries_its_caveats_on_its_line(
     catalogue: Catalogue,
 ) -> None:
-    """An intermediate compare's facet caveat sits in its digest, which the answer does
-    not carry, so its step line names it beside its warning codes, read from the
-    caveats the result states in `_meta` whatever its text says. Every caveat prints,
-    however many there are."""
+    """The answer leaves out an intermediate step's digest, where its caveat sits."""
     caveats = [f"facet 'provenance' auto-selected 'dcid:OECD{at}'" for at in range(4)]
 
     async def compare(arguments: Mapping[str, Any], executor: OpExecutor) -> OpResult:
@@ -1285,9 +1224,7 @@ async def _ranking(arguments: Mapping[str, Any], executor: OpExecutor) -> OpResu
 async def test_a_step_no_step_reads_prints_its_whole_digest(
     plan: dict[str, Any], whole: str, lead: str, catalogue: Catalogue
 ) -> None:
-    """With no `return`, every step no other step reads is an answer the caller asked
-    for, so its ranking prints whole whatever its position; a step another step reads
-    prints its lead, and a named `return` is followed as named."""
+    """With no `return`, every step no other step reads is an answer the caller asked for."""
     result = await run_steps(
         plan,
         catalogue=_NoteSchema.of(catalogue),
@@ -1310,9 +1247,7 @@ async def test_a_step_no_step_reads_prints_its_whole_digest(
 async def test_a_cancelled_plan_starts_no_step_after_it_ends(
     ended_by: str, catalogue: Catalogue
 ) -> None:
-    """The request owns every step: once it is cancelled, by a client that went away or
-    by a timeout around it, a chart waiting on a step that then finishes never starts,
-    so no write outlives the request's admission."""
+    """No write may outlive the request's admission."""
     held = _Held("a")
     charted: list[Mapping[str, Any]] = []
 
@@ -1357,12 +1292,7 @@ async def test_a_cancelled_plan_starts_no_step_after_it_ends(
 async def test_a_plan_no_step_of_which_ends_ok_refuses_with_retry_guidance(
     ending: str, steps: int, catalogue: Catalogue, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """A plan none of whose steps ends `ok` answers a refusal like every other: a code,
-    a retry mode, a message and a fix naming the steps to resend, beside the steps. A
-    plan the deadline cut whole is told to send fewer steps, or, of one step, to narrow
-    it or send it again later.
-    Its `steps_not_run` is recorded as an error on the call's span, so the line naming
-    the cut steps is a warning and the cut is an error once."""
+    """It is told to send fewer steps, or to narrow its one step."""
     held = _Held("ab", refuse=frozenset({"a"}))
     for event in held.release.values():
         event.set()
@@ -1385,7 +1315,6 @@ async def test_a_plan_no_step_of_which_ends_ok_refuses_with_retry_guidance(
     assert envelope["message"]
     assert isinstance(envelope["fix"], dict)
     assert [s["id"] for s in envelope["steps"]] == ["a", "b"][:steps]
-    # Every failed plan names the steps to send again; the reader `b` of `a` follows it.
     assert envelope["fix"]["resend"] == ["a", "b"][:steps]
     if ending == "deadline":
         assert envelope["fix"] == (
@@ -1395,10 +1324,6 @@ async def test_a_plan_no_step_of_which_ends_ok_refuses_with_retry_guidance(
     assert [r.levelno for r in caplog.records if r.levelno >= logging.WARNING] == (
         [logging.WARNING] if ending == "deadline" else []
     )
-
-
-# ----------------------------------------------------------------------------
-# Admission and the parent
 
 
 @pytest.mark.parametrize(
@@ -1419,8 +1344,7 @@ def _plan_of(count: int) -> dict[str, Any]:
 
 
 async def test_a_plan_whose_tokens_do_not_fit_is_refused_whole_and_draws_none() -> None:
-    """From a bucket holding two, a three-step plan is refused `rate_limited` and draws
-    nothing, so a two-step plan is still admitted, and checked, after it."""
+    """The bucket has two, and a two-step plan is still admitted after it."""
     limits = PublicLimits.from_settings(
         Settings(mcp_api_token=TOKEN, combined_mcp_requests_per_s=0.001, combined_mcp_burst=12)
     )
@@ -1444,7 +1368,7 @@ async def test_a_plan_runs_through_mcp_on_a_recorded_version(
     mounted_mcp_transport: Callable[..., StreamableHttpTransport],
     pg_database_url: str,
 ) -> None:
-    """The MCP catalogue and step handles describe the version that was actually read."""
+    """The catalogue and step handles describe the version that was read."""
     monkeypatch.setenv("LIVE_REFRESH_PRINCIPAL", "refresh")
     app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token=TOKEN))
 
@@ -1492,9 +1416,7 @@ async def test_a_plan_runs_through_mcp_on_a_recorded_version(
 
 
 def test_a_held_back_steps_line_states_its_whole_refusal_before_why_it_waits() -> None:
-    """The model reads no envelope, so a refused step's line carries its whole message,
-    however long, and a step held back from the resend keeps its own reason before the
-    one that holds it back."""
+    """The model reads no envelope, so the line has the whole message, then why the step waits."""
     own = "The frame mixes place levels. " + "Set place_level to Country. " * 15
     assert len(own) > 300
     result = StepResult(id="c", op="filter", state="refused")
@@ -1519,17 +1441,14 @@ def test_a_held_back_steps_line_states_its_whole_refusal_before_why_it_waits() -
     ids=["whole", "cut"],
 )
 def test_a_step_lead_cut_at_its_bound_reads_as_cut(first: str, lead: str) -> None:
-    """A lead past `LEAD_CHARS` ends at a word with " ...", the mark a chart step's
-    cut line ends in too, so a figure it cuts never reads as a whole one."""
+    """A figure the cut splits must not read as a whole one."""
     outcome = OpResult(op="filter", content=[TextContent(type="text", text=f"{first}\nmore")])
 
     assert run_module._lead(outcome) == lead
 
 
 def test_a_chart_step_lead_keeps_its_handle_and_clause_whole() -> None:
-    """A chart bounds its own line, cutting only what it shows, so an id as long as the
-    grammar allows and the clause naming whether it is shown stay whole, and the step
-    keeps the line as the chart wrote it."""
+    """A chart bounds its line itself, so the step keeps it as written."""
     component_id = "cmp_" + "a" * 64
     first = chart_reply._step_lead(
         kind="Line chart",

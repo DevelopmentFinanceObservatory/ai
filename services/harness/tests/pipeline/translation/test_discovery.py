@@ -1,9 +1,4 @@
-"""Tests for `harness.pipeline.translation.discovery`: bounded per revision, built from the
-requirement.
-
-The tools are exercised through the MCP protocol against the canned
-`data-mcp` server, so what is asserted is what a real server would see.
-"""
+"""Discovery, exercised through the MCP protocol against the canned `data-mcp` server."""
 
 from __future__ import annotations
 
@@ -169,14 +164,13 @@ DecisionFactory = Callable[..., Decision]
 RequirementFactory = Callable[..., DatasetRequirement]
 DerivedRequirementFactory = Callable[..., AggregateRequirement]
 
-# Fixtures from this suite's conftest, annotated structurally.
 ContextHolding = Callable[[Plan], Any]
 
 SPEC_KENYA = "spec_" + "a" * 32
 SPEC_OTHER = "spec_" + "b" * 32
 SPEC_THIRD = "spec_" + "c" * 32
 
-# Search's own answers for one dataset over three periods, keyed by the years.
+# Search's answers for one dataset over three periods, keyed by the years.
 _KENYA_OVER: dict[str, dict[str, Any]] = json.loads(
     (
         Path(__file__).parents[2] / "fixtures" / "pipeline" / "resubmit_education_oda_kenya.json"
@@ -189,7 +183,6 @@ def _revision(context: Any) -> str:
 
 
 def _requirement_keys(context: Any, *requirement_ids: str) -> dict[str, str]:
-    """Each of `requirement_ids`' own `requirement_revision`, as `selectable` takes it."""
     plan = Plan.model_validate_json(context.state[PLAN_STATE_KEY])
     keys: dict[str, str] = {}
     for requirement_id in requirement_ids:
@@ -305,8 +298,8 @@ async def test_an_open_period_reaches_search_from_its_first_year_on(
     search_calls: list[dict[str, Any]],
     context_holding: ContextHolding,
 ) -> None:
-    # "since 2015" is the form Search binds as a range with no end year, so
-    # the definition it finds reaches years published after the plan.
+    # Search binds "since 2015" as a range with no end year, which reaches years published after the
+    # plan.
     opened = requirement(period_end_open=True)
     context = context_holding(draft(evidence_requirements=[opened, derived_requirement()]))
 
@@ -331,8 +324,7 @@ async def test_a_stored_role_reaches_search_as_the_party_word_it_stands_for(
     role: str,
     sent: dict[str, str],
 ) -> None:
-    # `propose_plan` holds a model to the party words; a plan read back from
-    # session state may still carry a word `search`'s lexicon refuses.
+    # A plan read back from session state may have a word `search`'s lexicon refuses.
     stored = requirement(entities=[Entity(name="Kenya", role=role)])
     context = context_holding(draft(evidence_requirements=[stored, derived_requirement()]))
 
@@ -355,8 +347,7 @@ async def test_a_stored_role_reaches_search_as_the_party_word_it_stands_for(
             Entity(name="Congo", role="donor", dcid="country/COD"),
             {"text": "Congo", "dcid": "country/COD", "role": "donor"},
         ),
-        # A group's own node picked on a row asked for its members goes by the
-        # group's registered name, as Search's option posts it, with no dcid.
+        # Search's option posts a group by its registered name, with no dcid.
         (
             Entity(name="Central Africa (UN)", role="recipient", members=True),
             {"text": "Central Africa (UN)", "role": "recipient", "members": True},
@@ -374,8 +365,8 @@ async def test_an_entity_reaches_search_with_the_words_and_node_the_plan_states(
     entity: Entity,
     sent: dict[str, object],
 ) -> None:
-    # "Africa" alone is the region's own figure, which search binds to its
-    # published total; "African countries" asks for each member.
+    # "Africa" alone binds the region's published total, and "African countries" asks for each
+    # member.
     named = requirement(entities=[entity])
     context = context_holding(draft(evidence_requirements=[named, derived_requirement()]))
 
@@ -439,10 +430,8 @@ async def test_a_flow_party_stated_in_across_reaches_search_as_an_open_role(
     across: tuple[str, ...],
     open_roles: list[str] | None,
 ) -> None:
-    # Search elects a source broken down by the open role over its total, so
-    # `across` asks for every member of the side it names. The place, or a
-    # population narrower than a party, is no role, and the entities go as named.
-    # The plan answers with the series, which a total across places would refuse.
+    # Search elects a source broken down by the open role over its total, so `across` asks for every
+    # member of the side it names. A place, or a population narrower than a party, is no role.
     stated = requirement(entities=entities, across=across)
     context = context_holding(draft(evidence_requirements=[stated]))
 
@@ -467,12 +456,8 @@ async def test_a_source_dumped_without_its_open_axes_is_not_selectable_for_acros
     derived_requirement: DerivedRequirementFactory,
     context_holding: ContextHolding,
 ) -> None:
-    # A session discovers the requirement, and its log is stored by a
-    # release whose `SelectedSource` had no `open_entity_axes`. The same
-    # requirement then states `across`: the stored source restores with its
-    # axes unread, stays selectable for a requirement that names its
-    # entities, and is withheld from the one that states `across` until a
-    # fresh discovery reads them.
+    # The log was stored by a release whose `SelectedSource` had no `open_entity_axes`. The source
+    # stays selectable until a requirement states `across`, and then needs a fresh discovery.
     context = context_holding(draft())
     await _discover(surface, context)
     stored = context.state[DISCOVERY_STATE_KEY]["sources"]["annual_debt_service"][SPEC_KENYA]
@@ -512,9 +497,8 @@ def test_a_source_shows_each_open_axis_with_its_member_count() -> None:
 @pytest.mark.parametrize(
     ("stat_vars", "measure_count"),
     [
-        # A settled family: the members the mint serves.
         ({"member_count": 96, "member_count_exact": True, "served_count": 96}, "96 StatVars"),
-        # A recall sample: the members Search confirmed, a floor on the family.
+        # A recall sample is a floor on the family.
         (
             {"member_count": 3, "member_count_exact": False, "served_count": None},
             "at least 3 StatVars",
@@ -527,8 +511,6 @@ def test_a_source_shows_each_open_axis_with_its_member_count() -> None:
 def test_a_source_counts_its_stat_vars_and_names_none(
     stat_vars: dict[str, Any], measure_count: str
 ) -> None:
-    """The description counts the StatVars and names the axes they vary along,
-    and no StatVar."""
     block = copy.deepcopy(_KENYA_OVER["2010-2023"])
     block["resolved"]["stat_vars"].update(stat_vars)
     source = converted_source(block)
@@ -611,8 +593,8 @@ async def test_an_answer_search_reached_by_dropping_a_phrase_is_refused(
     measure: str,
     dropped: dict[str, list[str]],
 ) -> None:
-    # The server found a source, but for a narrower ask than the requirement
-    # states: the phrase it did not recognise was left out of the search.
+    # The phrase the server did not recognise was left out of the search, so its source answers a
+    # narrower ask.
     context = context_holding(
         draft(evidence_requirements=[requirement(measure=measure), derived_requirement()])
     )
@@ -680,13 +662,8 @@ async def test_a_pin_from_a_narrowed_part_is_settled_only_by_a_search_confirming
     measure: str,
     settled: bool,
 ) -> None:
-    # The planner was shown the pin from a search part that dropped the roles
-    # asked, so its block, though over the requirement's period, is not read.
-    # The translator's own search settles the pin only when it answers with
-    # it and drops nothing; otherwise the plan goes back to the planner. A
-    # plan card therefore lists rows of such a pin only for a dataset that
-    # search confirmed for the requirement, and a switch of one may be
-    # honoured (`harness.graph.nodes.switch._pin_source`).
+    # The pin comes from a search part that dropped the roles asked, so its block is not read. Only
+    # the translator's search settles it, by answering with the pin and dropping nothing.
     pinned = requirement(measure=measure, source_spec_id=SPEC_KENYA)
     context = context_holding(
         draft(
@@ -718,7 +695,7 @@ async def test_an_advisory_warning_rides_out_with_the_answer(
     derived_requirement: DerivedRequirementFactory,
     context_holding: ContextHolding,
 ) -> None:
-    # A default the server fell back to is worth knowing, not a dropped ask.
+    # A default the server fell back to is not a dropped ask.
     context = context_holding(
         draft(
             evidence_requirements=[
@@ -748,9 +725,8 @@ async def test_candidates_are_recorded_but_not_selectable(
     derived_requirement: DerivedRequirementFactory,
     context_holding: ContextHolding,
 ) -> None:
-    # Which of several sources to use is a methodological decision, so the
-    # candidates are kept for the referral and kept away from the compiler,
-    # each with its block on record for a pin of it.
+    # Which source to use is a methodological decision, so the candidates go to the referral and not
+    # to the compiler.
     context = context_holding(
         draft(
             evidence_requirements=[requirement(measure="aid disbursements"), derived_requirement()]
@@ -760,7 +736,6 @@ async def test_candidates_are_recorded_but_not_selectable(
     result = await _discover(surface, context)
 
     assert result["status"] == "candidates"
-    # Described so the model can judge them, with no `spec_id` attached so it cannot pick one.
     assert [s["sentence"] for s in result["sources"]] == ["aid from France", "aid to Togo"]
     assert all("spec_id" not in s for s in result["sources"])
     keys = _requirement_keys(context, "annual_debt_service")
@@ -770,7 +745,7 @@ async def test_candidates_are_recorded_but_not_selectable(
     for source in log.candidates_for(keys["annual_debt_service"], "annual_debt_service"):
         block = held[source.spec_id].block
         assert block is not None
-        # The block keeps the part; the source holds the definition route 6 stores.
+        # The block keeps the part, and the source has the definition route 6 stores.
         assert block_source(block, definition=DEFINITION) == source.model_copy(
             update={"searched_as": None}
         )
@@ -789,8 +764,7 @@ async def test_an_answer_that_is_not_definite_arrives_with_the_action_to_take(
     derived_requirement: DerivedRequirementFactory,
     context_holding: ContextHolding,
 ) -> None:
-    # The action sits beside the candidates a model must not pick from, which is
-    # where the temptation is. A definite answer carries none.
+    # The action sits beside the candidates a model must not pick from.
     candidates_context = context_holding(
         draft(
             evidence_requirements=[requirement(measure="aid disbursements"), derived_requirement()]
@@ -827,10 +801,8 @@ async def test_an_answer_that_is_not_definite_arrives_with_the_action_to_take(
     assert unsupported["action"]["arguments"]["reason"].startswith(
         "discover_source answered unsupported for 'annual_debt_service'"
     )
-    # Each source a referral may offer by spec_id has its block held: a
-    # `candidates` answer's. A `definite` answer's source is offered only by
-    # a `source_mismatch` referral, which a requirement stating no source
-    # never draws, and a nearest series is offered with no spec_id to pin.
+    # A `definite` answer's source is offered only by a `source_mismatch` referral, which a
+    # requirement stating no source never draws, and a nearest series has no spec_id to pin.
     assert [
         list(FOUND_SOURCES_SLOT.read(context.state))
         for context in (definite_context, candidates_context, no_data_context, unsupported_context)
@@ -844,10 +816,8 @@ async def test_a_re_pin_to_the_source_a_source_mismatch_referral_offers_reads_it
     derived_requirement: DerivedRequirementFactory,
     context_holding: ContextHolding,
 ) -> None:
-    # A stated source the `definite` answer's source does not name is
-    # referred back offering that source (`DiscoveryLog.pinnable_for`). A
-    # re-pin of it, once its admission drops what the plan cannot pin, reads
-    # the block discovery found for it.
+    # The `definite` answer's source does not name the stated one, so it is offered back, and a
+    # re-pin reads the block discovery found.
     stated = requirement(source="World Development Indicators")
     context = context_holding(draft(evidence_requirements=[stated, derived_requirement()]))
 
@@ -869,7 +839,6 @@ async def test_a_re_pin_to_the_source_a_source_mismatch_referral_offers_reads_it
     for source in offered:
         block = held[source.spec_id].block
         assert block is not None
-        # The block keeps the part; the source holds the definition route 6 stores.
         assert block_source(block, definition=DEFINITION) == source.model_copy(
             update={"searched_as": None}
         )
@@ -885,14 +854,9 @@ async def test_a_plan_a_referral_can_still_offer_a_found_source_from_keeps_its_b
     derived_requirement: DerivedRequirementFactory,
     context_holding: ContextHolding,
 ) -> None:
-    # Discovery found SPEC_KENYA, in place of a stale pin or for a
-    # requirement stating a source SPEC_KENYA does not name, or found
-    # candidates for a requirement with no pin, and the next plan leaves that
-    # requirement as it was. Its translation offers them again from the log
-    # with no search made for them: beside another referral when the stale
-    # pin's own search fails, in a `source_mismatch` referral once the compile
-    # reads the source the log settled, or in a `source_ambiguous` referral.
-    # Recording that plan keeps the blocks a re-pin to them reads.
+    # The next plan leaves the requirement as it was, so its translation offers the same sources
+    # again from the log with no search. Recording that plan keeps the blocks a re-pin to them
+    # reads.
     if referral == "stale pin":
         kept = requirement(source_spec_id=SPEC_OTHER)
         plan = draft(
@@ -963,13 +927,8 @@ async def test_a_pinned_source_found_among_candidates_is_selectable(
     derived_requirement: DerivedRequirementFactory,
     context_holding: ContextHolding,
 ) -> None:
-    # Pinning is how a user settles a `source_ambiguous` referral. Once
-    # settled this way, a fresh search that answers `candidates` again must
-    # not send the model back to refer the same requirement again: an
-    # unconditional hint (any non-`definite` status getting one, honoured
-    # pin or not) would do exactly that, since the requirement never stops
-    # looking settled to `selectable` while looking unsettled to the
-    # `action` the model was told to follow.
+    # A pin is how a user settles a `source_ambiguous` referral. A fresh search that answers
+    # `candidates` again must not send the model back to refer the same requirement.
     pinned = requirement(measure="aid disbursements", source_spec_id=SPEC_THIRD)
     context = context_holding(
         draft(
@@ -982,9 +941,7 @@ async def test_a_pinned_source_found_among_candidates_is_selectable(
 
     assert result["status"] == "candidates"
     assert "action" not in result
-    # Only the pinned candidate is named -- the other stays a candidate
-    # among several, described without a `spec_id`, exactly as `compact_source`
-    # keeps an unpinned candidate from being one a model could pick itself.
+    # The other candidate is described without a `spec_id`, so a model cannot pick it.
     by_sentence = {s["sentence"]: s for s in result["sources"]}
     assert by_sentence["aid to Togo"].get("spec_id") == SPEC_THIRD
     assert "spec_id" not in by_sentence["aid from France"]
@@ -1002,9 +959,8 @@ async def test_a_pinned_source_a_definite_answer_names_is_selectable(
     derived_requirement: DerivedRequirementFactory,
     context_holding: ContextHolding,
 ) -> None:
-    # The other half of the rule: a pin is honoured from a definite answer as
-    # well as from candidates. Without this, dropping `definite` from the
-    # honoured statuses would pass every other pin test in this file.
+    # Without this, dropping `definite` from the honoured statuses would pass every other pin test
+    # here.
     pinned = requirement(source_spec_id=SPEC_KENYA)
     context = context_holding(
         draft(
@@ -1022,8 +978,7 @@ async def test_a_pinned_source_a_definite_answer_names_is_selectable(
     assert selectable["annual_debt_service"].spec_id == SPEC_KENYA
 
 
-# The years a held block's coverage states that agree with `requirement`'s own default
-# `period` (2015-2024).
+# `requirement`'s default period.
 _MATCHING_YEARS = (2015, 2024)
 
 
@@ -1040,13 +995,9 @@ async def test_a_pin_of_a_shown_dataset_builds_the_source_with_no_search(
     earlier_turn: bool,
     stated_source: str | None,
 ) -> None:
-    # The pin names a dataset the planner was shown (`PIN_SOURCES_STATE_KEY`)
-    # with no blocking warning, and the block's own window agrees with the
-    # requirement's period: the source comes straight from that block, with
-    # no `search` call at all. An earlier turn's dataset is shown with no
-    # block, and the pin reads the one that turn stored. A stated source the
-    # block's provenance names is confirmed by it, as "OECD DAC2a" is by
-    # Search's label "OECD DAC2A" for a search that named no source.
+    # The pin names a shown dataset with no blocking warning and a block over the requirement's
+    # period, so no `search` is made. An earlier turn's dataset is shown with no block, and the pin
+    # reads the one that turn stored.
     pinned = requirement(source_spec_id=SPEC_KENYA, source=stated_source)
     context = context_holding(
         draft(
@@ -1088,8 +1039,6 @@ def _shown(
     *warnings: str,
     definition: dict[str, Any] | None = None,
 ) -> None:
-    """Add `spec_id` to the datasets the planner was shown, with `block`, `warnings` and
-    the `definition` dfo-apis stores for it."""
     sources = PIN_SOURCES_SLOT.read(context.state)
     sources[spec_id] = PinSource(
         block=block, warnings=warnings, settled=True, definition=definition
@@ -1106,9 +1055,7 @@ async def test_two_requirements_pinning_one_shown_dataset_both_search(
     derived_requirement: DerivedRequirementFactory,
     context_holding: ContextHolding,
 ) -> None:
-    # Two requirements with different measures pin the same shown dataset:
-    # nothing tells which one the search that returned it was about, so
-    # neither reuses its block and each is confirmed by a fresh search.
+    # Nothing tells which requirement the search that returned the shared pin was about.
     context = context_holding(
         draft(
             decisions=[pinning_decision(SPEC_KENYA)],
@@ -1143,8 +1090,6 @@ async def test_two_pins_of_shown_datasets_each_reuse_their_own_block(
     derived_requirement: DerivedRequirementFactory,
     context_holding: ContextHolding,
 ) -> None:
-    # Two dataset requirements pin two datasets the planner was shown: each
-    # takes its source from its own block, and no discovery search is spent.
     req_b = requirement(
         id="req_b",
         measure="other debt figures",
@@ -1198,7 +1143,6 @@ def _two_dataset_context_pinning(
     derived_requirement: DerivedRequirementFactory,
     context_holding: ContextHolding,
 ) -> Any:
-    """A two-dataset plan whose second requirement, `req_b`, pins `spec_id`."""
     source_decision = pinning_decision(
         spec_id,
         slot="source",
@@ -1222,11 +1166,7 @@ def _two_dataset_context_pinning(
 
 
 def _stub_dataset(block: dict[str, Any], *, edited_from: str | None = None) -> StubDataset:
-    """`block`, a Spec block recorded from Search, as dfo-apis' route 4 describes its
-    dataset and route 6 stores it (`described`, `stored_definition`). Where `edited_from`
-    is given, the dataset is the one route 5 stores for the edit setting `edited_from`'s
-    window to `block`'s, under the id dfo-apis mints for that definition
-    (`minted_id`), which is no id the harness computes."""
+    """`block` as routes 4 and 6 serve it. `edited_from` stores it under an id dfo-apis mints."""
     definition = stored_definition(block)
     if edited_from is None:
         return StubDataset(part=described(block), definition=definition)
@@ -1249,9 +1189,7 @@ def _described(spec_id: str, sentence: str, searched_as: str | None) -> Selected
 
 
 def test_described_sources_lists_each_dataset_once_with_every_retrieval_of_it() -> None:
-    """A workflow holds one source per retrieval. One dataset under one spec_id,
-    under a copy over another period, and searched as other words is one entry;
-    another dataset is its own."""
+    """A workflow has one source per retrieval, and copies over other periods are one dataset."""
     debt = _described(SPEC_KENYA, "debt service paid by Kenya", "debt service")
     sources = [
         debt,
@@ -1277,10 +1215,8 @@ def test_described_sources_lists_each_dataset_once_with_every_retrieval_of_it() 
 
 
 def test_described_sources_lists_a_dataset_once_over_every_period_it_is_retrieved_for() -> None:
-    # Search states a sentence, a coverage window and a StatVar count for each
-    # period, so the copies of one dataset describe differently and share only
-    # their identity apart from its years. Each period's own coverage, and its
-    # `has_data` where that differs, is listed with its retrieval.
+    # The copies of one dataset describe differently for each period and share only their identity
+    # apart from its years.
     wider, narrower, recent = (
         converted_source(_KENYA_OVER[years]).model_copy(update={"searched_as": phrase})
         for years, phrase in (
@@ -1340,8 +1276,7 @@ def test_described_sources_keeps_the_definition_any_retrieval_of_a_dataset_fetch
 def test_described_sources_keeps_apart_sources_that_bind_other_members(
     members: tuple[dict[str, Any], dict[str, Any]],
 ) -> None:
-    """Two sources with no identity that describe alike are one dataset only
-    when they state the same member digest."""
+    """With no identity on record, the member digest decides."""
     debt = _described(SPEC_KENYA, "debt service paid by Kenya", "debt service").model_copy(
         update=members[0]
     )
@@ -1358,8 +1293,6 @@ def test_described_sources_of_one_source_is_its_compact_form() -> None:
 
 
 class _SearchAndResolve:
-    """A surface answering `search` from `searching` and `resolve_definition` from `resolving`."""
-
     def __init__(self, searching: ToolSurface, resolving: DataMcpDefinitions) -> None:
         self._searching = searching
         self._resolving = resolving
@@ -1389,19 +1322,12 @@ async def test_a_pin_whose_identity_is_on_record_is_read_from_searchs_answer_wit
     context_holding: ContextHolding,
     on_record: str | None,
 ) -> None:
-    # The pin names a dataset over the requirement's period whose identity is
-    # on record: the copy `propose_plan` pinned in place of an earlier
-    # search's dataset over other years, an earlier search's own identity, or
-    # the identity of a block the planner was shown that no search returned
-    # (a scope choice switched on the plan card, an input compiled on its
-    # calculation's basis), whose breadth coverage states no window.
-    # Search's answer for that identity is the source, with no `search`
-    # call and nothing referred back. A copy a conversation stored before
-    # route 5 copied windows names no dataset dfo-apis answers: before
-    # discovery the requirement and its decision move to the copy route 5
-    # stores for the same window, which discovery honours under dfo-apis' id.
-    # With nothing on record the pin is searched for, and a search that does
-    # not return it refers it back.
+    # The pin's identity is on record, so Search's answer for that identity is the source, with no
+    # `search` call.
+    #
+    # A copy stored before route 5 copied windows names no dataset dfo-apis answers, so the
+    # requirement and its decision first move to the copy route 5 stores for the same window. With
+    # nothing on record the pin is searched for.
     answered = _KENYA_OVER["2010-2023"]
     spec_id = answered["spec_id"]
     identity = answered["definition"]["identity"]
@@ -1436,8 +1362,7 @@ async def test_a_pin_whose_identity_is_on_record_is_read_from_searchs_answer_wit
     )
 
     both = _SearchAndResolve(surface, resolving)
-    # Route 6 stores each dataset route 4 describes; with nothing on record the pin
-    # names no dataset dfo-apis stores.
+    # With nothing on record the pin names no dataset dfo-apis stores.
     serving: AbstractAsyncContextManager[object] = (
         serving_apis(resolving.search) if on_record is not None else nullcontext()
     )
@@ -1454,8 +1379,7 @@ async def test_a_pin_whose_identity_is_on_record_is_read_from_searchs_answer_wit
         assert result["action"]["arguments"]["kind"] == "pinned_source_not_found"
         return
     assert search_calls == []
-    # A copy is route 5's edit of the dataset it copies; any other pin is described as
-    # it stands.
+    # A copy is route 5's edit of the dataset it copies.
     assert resolving.calls == [
         {
             "spec_id": origin["spec_id"],
@@ -1490,10 +1414,7 @@ async def test_a_version_2_pin_with_nothing_on_record_is_read_from_the_dataset_d
     derived_requirement: DerivedRequirementFactory,
     context_holding: ContextHolding,
 ) -> None:
-    """A pin of a `/v2` dataset no search in the session recorded, such as a series a
-    fetch stored, is read from route 4's describe of it with the definition route 6
-    stores for it, which states the requirement's years: no `search` call, and the
-    source is the pin's own."""
+    """Such a pin comes from a series a fetch stored."""
     spec_id = f"spec_{'e' * 32}"
     stored = _stub_dataset({**_KENYA_OVER["2010-2023"], "spec_id": spec_id})
     assert stored.definition["identity_version"] == 2
@@ -1533,12 +1454,9 @@ async def test_admissions_verdict_on_a_copied_pin_is_the_one_the_translator_read
     derived_requirement: DerivedRequirementFactory,
     context_holding: ContextHolding,
 ) -> None:
-    # Admission judged the pin not narrowed and stamped the verdict with the
-    # requirement's final pin, the copy. The origin's own record carries a
-    # dropped-role warning, which judged afresh would read the pin as
-    # narrowed and search it again. A verdict stamped with the pin the copy
-    # copies (stored before the final pin was stamped) reads the same; one
-    # stamped with some other pin is a pin moved since, and is judged afresh.
+    # The verdict is stamped with the final pin, the copy. The origin's record has a dropped-role
+    # warning, so judged afresh the pin would read as narrowed. A stamp of any pin but these two is
+    # of a pin moved since, and is judged afresh.
     answered = _KENYA_OVER["2010-2023"]
     spec_id = answered["spec_id"]
     identity = answered["definition"]["identity"]
@@ -1592,13 +1510,9 @@ async def test_a_copy_with_no_end_year_is_read_from_the_year_the_plan_retrieves_
     context_holding: ContextHolding,
     whole_history: bool,
 ) -> None:
-    # `propose_plan` pinned the dataset over a range from 2010 with no end
-    # year, for a requirement stating 2015-2023 with `period_end_open`. The
-    # copy is the requirement's source when the plan reads that dataset from
-    # its first year, 2010, for a reader that rolls from its start: the
-    # requirement moves to the copy route 5 stores over that window, which
-    # discovery honours. Read from its stated 2015 instead, the copy is left
-    # and a fresh `search` finds the definition.
+    # The pinned dataset runs from 2010 and the requirement states 2015-2023 with an open end. The
+    # copy is the source only where the plan reads the dataset from its first year, for a reader
+    # that rolls from its start.
     answered = copy.deepcopy(_KENYA_OVER["2010-2023"])
     spec_id, identity = windowed_identity(
         answered["definition"]["identity"], {"kind": "range", "start_year": 2010}
@@ -1676,11 +1590,7 @@ async def test_a_copy_opting_into_a_partial_year_is_honoured_wherever_its_origin
     context_holding: ContextHolding,
     held_in: str,
 ) -> None:
-    # The user named 2010 and 2023, so admission minted the copy over 2010 to
-    # 2023 with `include: ["partial"]` (`licensed_include`, from the words
-    # alone). The origin's block is the planner's shown one, or one a scope
-    # read found. Either way the copy is the requirement's source, with no
-    # `search` call.
+    # The user named 2010 and 2023, so admission minted the copy with `include: ["partial"]`.
     answered = copy.deepcopy(_KENYA_OVER["2010-2023"])
     spec_id, identity = windowed_identity(
         answered["definition"]["identity"],
@@ -1732,9 +1642,6 @@ async def test_a_copy_opting_into_a_partial_year_is_honoured_wherever_its_origin
 
 
 class _SearchAnswering(_SearchAndResolve):
-    """`_SearchAndResolve` whose `search` answers every part as data-mcp's does: with
-    `answer`, a route 4 answer, under `SEARCH_ANSWER_META_KEY`."""
-
     def __init__(self, answer: dict[str, Any], resolving: DataMcpDefinitions) -> None:
         super().__init__(unreachable_surface(), resolving)
         self._answer = answer
@@ -1759,8 +1666,6 @@ async def test_discovery_reads_a_v2_answer_as_the_dataset_it_names(
     derived_requirement: DerivedRequirementFactory,
     context_holding: ContextHolding,
 ) -> None:
-    """With data-mcp's `search` answering from route 4, discovery reads the answer's
-    definite part as the source its dataset id names."""
     answer = json.loads(
         (
             Path(__file__).parents[4]
@@ -1786,9 +1691,7 @@ async def test_discovery_refuses_a_v2_part_that_left_out_a_stated_choice(
     derived_requirement: DerivedRequirementFactory,
     context_holding: ContextHolding,
 ) -> None:
-    """A route 4 part stating a `stated_choice_not_applied` departure counts another
-    option than the words state, so discovery refuses it as the resolve route's block
-    stating the drop is refused, naming the stated option and the one served."""
+    """The refusal names the stated option and the one served."""
     answer = json.loads(
         (
             Path(__file__).parents[2]
@@ -1808,21 +1711,17 @@ async def test_discovery_refuses_a_v2_part_that_left_out_a_stated_choice(
     ]
 
 
-# The definition dfo-apis stores for aid to Kenya, over the window a test states.
 _KENYA_AID: dict[str, Any] = identity_v2.made(
     family="provenance/OECDCRS@FinancialFlow|amount|measuredValue|Nominal|",
     roles={"recipient": ["country/KEN"]},
     shape={"measure": "amount", "population_type": "FinancialFlow"},
 )
 _SINCE_2015 = {"kind": "range", "from": 2015, "to": 2025}
-# The Kenya row a search in the words "debt service paid by Kenya" binds.
 _KENYA_ROW = BoundEntity(identity="Kenya", text="Kenya", role="by", refs=("country/KEN",))
 
 
 def _kenya_aid(window: dict[str, Any], *, made_from: str | None = None) -> StubDataset:
-    """The `/v2` dataset of aid to Kenya over `window`, under the id dfo-apis mints for
-    its definition (`minted_id`): route 4 describes it over 2015 to 2025, and where
-    `made_from` is given, route 5 stores it for the edit setting `made_from`'s window."""
+    """Aid to Kenya over `window`. With `made_from`, route 5 stores it for that window's edit."""
     definition = {**_KENYA_AID, "window": window}
     dataset_id = minted_id(definition)
     return StubDataset(
@@ -1849,12 +1748,7 @@ async def test_an_unpinned_search_opting_into_a_year_the_user_did_not_name_is_cu
     searched_window: dict[str, Any],
     licensed_window: dict[str, Any],
 ) -> None:
-    """ "Aid to Kenya since 2015" names 2015 alone. The planner reads 2015 to
-    2025 with no pin, and Search reads that time phrase as opting into CRS's
-    partly reported 2025. Discovery resolves the source again over the same window
-    with no `include`, so the retrieval leaves 2025 out. An `all` or `latest`
-    window is licensed the same way, since a held-back year it opts into is one
-    the user's words never name."""
+    """The user named 2015 alone, and Search opts into CRS's partly reported 2025."""
     searched = _kenya_aid(searched_window)
     stored = _kenya_aid(licensed_window, made_from=searched.id)
     context = context_holding(
@@ -1884,17 +1778,13 @@ async def test_a_source_resolved_again_over_its_licensed_years_keeps_the_rows_se
     requirement: RequirementFactory,
     derived_requirement: DerivedRequirementFactory,
 ) -> None:
-    """Search's answer for the licensed definition has no words, so it binds no rows and
-    confirms no source. The source and the block that replace the searched ones keep the
-    rows the search bound for the requirement's words, so a later reader of either names
-    "Kenya" by its row, and the source the search confirmed, so a `source_ref` still
-    reads as confirmed."""
+    """The second resolve has no words, so it binds no rows and confirms no source."""
     searched = _kenya_aid({**_SINCE_2015, "include": ["partial"]})
     stored = _kenya_aid(_SINCE_2015, made_from=searched.id)
     oecd = {"kind": "source", "label": "OECD", "node": "provenance/OECD", "origin": "asked"}
     part = {**searched.part, "names": [*searched.part["names"], oecd]}
     read = outcome_from_answer(answer(part))
-    # The rows a search in words binds, which a `/v2` part states none of.
+    # A `/v2` part states none of the rows a search in words binds.
     searched_source = read.sources[0].model_copy(
         update={"identity": dict(searched.definition), "bound_refs": (_KENYA_ROW,)}
     )
@@ -1926,8 +1816,6 @@ async def test_a_source_resolved_again_over_its_licensed_years_keeps_the_rows_se
 def test_a_pin_whose_block_is_unreadable_reads_its_rows_from_the_log_and_says_so(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """A spec block on record that does not read as a source is passed over for the
-    rows an earlier draft's search recorded, and the warning names the pin and the error."""
     searched, block = _kenya_search()
     earlier = DiscoveryRecord(
         revision="an-earlier-draft",
@@ -1958,8 +1846,6 @@ def test_a_pin_whose_block_is_unreadable_reads_its_rows_from_the_log_and_says_so
 
 
 def _kenya_search() -> tuple[SelectedSource, dict[str, Any]]:
-    """A source Search answered "debt service paid by Kenya" with, binding the Kenya row,
-    and its spec block holding that row."""
     outcome = outcome_from_answer(
         answer(answer_part(SPEC_KENYA, "debt service paid by Kenya", years=(2015, 2025)))
     )
@@ -1972,7 +1858,6 @@ def _kenya_search() -> tuple[SelectedSource, dict[str, Any]]:
 
 
 def _of_france(source: SelectedSource) -> SelectedSource:
-    """`source` as a search in words binding France alone, whose names resolved France."""
     france = BoundEntity(identity="France", text="France", role="from", refs=("country/FRA",))
     return source.model_copy(
         update={"bound_refs": (france,), "entity_refs": {"france": "country/FRA"}}
@@ -1998,11 +1883,7 @@ def _search(revision: str, spec_id: str, *, key: str = "pinned") -> DiscoveryRec
 def test_a_found_block_is_read_for_rows_unless_a_search_for_the_draft_wrote_them(
     found_by: str | None, read: bool
 ) -> None:
-    """A found block holds the rows of the search that wrote it, stamped with that
-    search's draft, or, with no stamp, of the search a scope read read. A search for the
-    draft being translated, in words that bind no row, names the dataset either way.
-    Only a block that search's draft wrote is passed over: whether a sibling search is
-    on record yet depends on timing, and a stamp does not."""
+    """Whether a sibling search is on record yet depends on timing. The block's stamp does not."""
     searched, block = _kenya_search()
     if found_by is not None:
         block[FOUND_BY_BLOCK_KEY] = found_by
@@ -2023,12 +1904,9 @@ def test_a_found_block_is_read_for_rows_unless_a_search_for_the_draft_wrote_them
     "held_by", ["a-search", "a-search-before-blocks-were-marked", "a-scope-read"]
 )
 def test_a_later_search_in_new_words_refreshes_a_found_blocks_rows(held_by: str) -> None:
-    """A found block holds the rows of a referral's search for one draft, as written
-    now or before blocks were stamped and marked. A search for the next draft in new
-    words finds the dataset again, and the block admission reads (`held_sources`)
-    holds that search's rows and stamp: the words the user last used. Rows a scope
-    read carried from the block the planner was shown are no search's, so no record
-    holds them, and they stay."""
+    """The rows follow the words the user last used. Rows a scope read took are no search's, and
+    stay.
+    """
     searched, block = _kenya_search()
     france = _of_france(searched).bound_refs
     newer = {**block, "_bound_refs": [row.model_dump(mode="json") for row in france]}
@@ -2065,11 +1943,7 @@ def test_a_later_search_in_new_words_refreshes_a_found_blocks_rows(held_by: str)
     ],
 )
 def test_a_scope_read_marks_only_rows_no_search_recorded(on_record: str, marked: bool) -> None:
-    """A scope read holds a block with the rows of the block it was read from. Rows
-    of a block the planner was shown, or of none on record, are no search's and are
-    marked kept. Rows of a found block a search wrote, stamped or stored before blocks
-    were marked, are a search's and are not. Rows other than the found block's, as
-    the price gate reads from this turn's own search, are no discovery search's."""
+    """Rows of a shown block, or of none on record, are no search's."""
     searched, block = _kenya_search()
     state: dict[str, Any] = {}
     read = dict(block)
@@ -2094,9 +1968,6 @@ def _rows_of(source: SelectedSource) -> list[dict[str, Any]]:
 
 
 def test_a_search_block_read_over_marked_rows_holds_its_own_rows_unmarked() -> None:
-    """A block a search stamped, read over a marked block whose scope it leaves unread,
-    takes that block's scope content but keeps its own rows, which no marker holds, so
-    a later search replaces them."""
     searched, block = _kenya_search()
     state: dict[str, Any] = {}
     shown = {**block, "_bound_refs": _rows_of(_of_france(searched))}
@@ -2123,10 +1994,7 @@ def test_a_search_block_read_over_marked_rows_holds_its_own_rows_unmarked() -> N
 
 
 def test_a_record_stored_before_its_wording_reads_the_source_only_while_it_is_its_own() -> None:
-    """A record stored before records held their wording reads the source the shared
-    map holds for its requirement. Once a search for the draft being translated writes
-    that entry with other rows, the record holds none, so a pin of another requirement
-    in that draft does not read the search's rows through it."""
+    """The shared map's source is the record's until another search for this draft rewrites it."""
     searched, _ = _kenya_search()
     kenya = (Entity(name="Kenya", role="donor"),)
     stored = DiscoveryLog().with_record(_search("an-earlier-draft", searched.spec_id), (searched,))
@@ -2146,10 +2014,7 @@ def test_a_record_stored_before_its_wording_reads_the_source_only_while_it_is_it
 
 
 def test_a_borrowed_source_holds_the_graph_refs_of_its_own_record() -> None:
-    """An earlier draft's search bound Kenya. A later one for the same requirement bound
-    France and resolved it through the graph. A pin of the dataset in that later draft
-    reads the earlier record, whose rows bind its Kenya, with that record's graph refs
-    alone."""
+    """The earlier draft's search bound Kenya and the later one France."""
     searched, _ = _kenya_search()
     log = (
         DiscoveryLog()
@@ -2169,9 +2034,7 @@ def test_a_borrowed_source_holds_the_graph_refs_of_its_own_record() -> None:
 
 
 def test_a_requirement_back_on_earlier_words_selects_the_rows_those_words_bound() -> None:
-    """A requirement searched in its first draft's words, then in other words, then in
-    its first words again, is matched by the first words' key. Its source holds the
-    rows those words bound, which a later search in other words did not replace."""
+    """The first words' rows must survive a later search in other words."""
     searched, _ = _kenya_search()
     log = (
         DiscoveryLog()
@@ -2200,16 +2063,12 @@ async def test_a_pin_leaving_the_across_side_closed_is_searched_for_as_an_open_r
     path: str,
     axis_open: bool,
 ) -> None:
-    # The requirement ranks across creditors and pins a dataset the turn
-    # already holds. One that leaves the creditor side open is honoured with
-    # no `search`. One that totals it, as a search that named no open role
-    # finds it, cannot hold every creditor, so it is set aside, recorded with
-    # no status, and `search` is asked for the side as an open role.
+    # The requirement ranks across creditors. A pinned dataset that totals the creditor side cannot
+    # have every creditor, so it is set aside and `search` is asked for the side as an open role.
     creditor_axis = [{"role": "origin", "member_count": 55, "members_available": True}]
     if path == "shown-block":
         spec_id, period = SPEC_KENYA, Period(start=2015, end=2024)
-        # dfo-apis' stored definition states the open side as an open role; route 4's
-        # part states its member count.
+        # The stored definition states the open role, and route 4's part its member count.
         block = held_block(
             spec_id,
             "debt service paid by Kenya",
@@ -2223,9 +2082,7 @@ async def test_a_pin_leaving_the_across_side_closed_is_searched_for_as_an_open_r
         answered["resolved"]["role_axis_facts"] = creditor_axis if axis_open else []
         spec_id, period = answered["spec_id"], Period(start=2010, end=2023)
         recorded = RecordedIdentity(identity=answered["definition"]["identity"])
-        # dfo-apis' stored definition, which route 6 serves, states the open side as an
-        # open role; route 4's part, describing the dataset under the recorded id,
-        # states its member count.
+        # The stored definition states the open role, and route 4's part its member count.
         part = {
             **described_part(answered),
             "dataset": {"id": spec_id, "href": f"/v2/datasets/{spec_id}"},
@@ -2272,8 +2129,6 @@ async def test_a_pin_leaving_the_across_side_closed_is_searched_for_as_an_open_r
 
 
 class _UnreachableDataMcp:
-    """A surface whose data-mcp cannot be reached, `retryable` as its raise site marks it."""
-
     def __init__(self, *, retryable: bool = True) -> None:
         self._retryable = retryable
 
@@ -2376,8 +2231,6 @@ async def test_a_resolve_against_a_server_that_is_down_is_retryable() -> None:
 
 
 class _Refusing:
-    """A surface whose data-mcp refuses every call with `refusal`."""
-
     def __init__(self, refusal: dict[str, object]) -> None:
         self._refusal = refusal
 
@@ -2502,11 +2355,8 @@ async def test_a_pin_whose_resolve_dropped_time_text_is_honoured_over_its_own_pe
     coverage: dict[str, Any],
     searches: int,
 ) -> None:
-    # The resolve's own part dropped only the time text
-    # (`time_text_not_parsed`). The planner states the requirement's period,
-    # so a pin retrieved over that period answers the whole ask: a block
-    # covering it is honoured with no search. A block over other years, with
-    # no copy over the period, falls through to a fresh search.
+    # The part dropped only the time text. The planner states the period, so a block covering it
+    # answers the whole ask, and a block over other years is searched again.
     pinned = requirement(source_spec_id=SPEC_KENYA)
     context = context_holding(
         draft(
@@ -2545,11 +2395,7 @@ async def test_a_pin_matching_the_resolve_id_still_searches_over_a_different_per
     context_holding: ContextHolding,
     coverage: dict[str, Any],
 ) -> None:
-    # The block's window is not the requirement's own period (2015-2024,
-    # `requirement`'s default), or the block states no window at all: a
-    # source resolved as covering other years, or years nobody stated, is not
-    # a source for this requirement's window, so this falls through to a
-    # fresh search.
+    # A source resolved over other years, or years nobody stated, does not answer this requirement.
     pinned = requirement(source_spec_id=SPEC_KENYA)
     context = context_holding(
         draft(
@@ -2577,9 +2423,7 @@ async def test_a_pin_to_a_different_id_than_the_resolve_still_searches(
     derived_requirement: DerivedRequirementFactory,
     context_holding: ContextHolding,
 ) -> None:
-    # The resolve settled on SPEC_KENYA this turn, but the pin names a
-    # different id: the resolve's own block is not honoured, and the
-    # existing search path confirms (or fails to confirm) the pin instead.
+    # The resolve settled on SPEC_KENYA and the pin names another id.
     pinned = requirement(source_spec_id=SPEC_OTHER)
     context = context_holding(
         draft(
@@ -2605,9 +2449,7 @@ async def test_a_pin_matching_the_resolve_id_with_no_block_falls_back_to_search(
     derived_requirement: DerivedRequirementFactory,
     context_holding: ContextHolding,
 ) -> None:
-    # The pin names the resolve's own id, but no block was carried forward
-    # for it (a clarify re-entry carries none): nothing to build a source
-    # from, so this falls through to the existing search path.
+    # A clarify re-entry has no block for the pin.
     pinned = requirement(source_spec_id=SPEC_KENYA)
     context = context_holding(
         draft(
@@ -2633,8 +2475,7 @@ async def test_a_pin_cannot_resurrect_a_no_data_answers_nearest_series(
     derived_requirement: DerivedRequirementFactory,
     context_holding: ContextHolding,
 ) -> None:
-    # The search said there is no data for the ask. Offering the nearest
-    # real series instead does not count as finding the pinned source.
+    # Offering the nearest real series does not count as finding the pinned source.
     pinned = requirement(measure="nearly debt service", source_spec_id=SPEC_OTHER)
     context = context_holding(
         draft(
@@ -2651,9 +2492,7 @@ async def test_a_pin_cannot_resurrect_a_no_data_answers_nearest_series(
     log = load_log(context.state)
     assert SPEC_OTHER in log.records[0].spec_ids
     assert log.selectable(requirement_keys=keys, pinned={"annual_debt_service": SPEC_OTHER}) == {}
-    # The action agrees with `selectable`: a pin offered as a near miss has
-    # not been found, so the model is sent back rather than told to retrieve
-    # a source discovery will refuse to hand it.
+    # The action agrees with `selectable`, which refuses a near miss.
     assert result["action"]["arguments"]["kind"] == ReferralKind.PINNED_SOURCE_NOT_FOUND.value
 
 
@@ -2697,11 +2536,8 @@ async def test_a_pin_that_misses_an_ambiguous_answer_names_what_was_found(
     derived_requirement: DerivedRequirementFactory,
     context_holding: ContextHolding,
 ) -> None:
-    # Both facts are true here: the pin missed, and the fresh search is
-    # itself ambiguous. The action still names `pinned_source_not_found` --
-    # `return_to_planner` is what attaches the two real candidates to the
-    # referral -- but the reason says a search found something, rather than
-    # only that the pin did not.
+    # The pin missed and the fresh search is ambiguous. The reason says that the search found
+    # something.
     pinned = requirement(measure="aid disbursements", source_spec_id=SPEC_KENYA)
     context = context_holding(
         draft(
@@ -2748,8 +2584,6 @@ def _three_requirement_plan(
     requirement: RequirementFactory,
     derived_requirement: DerivedRequirementFactory,
 ) -> Plan:
-    """A draft with three dataset requirements, none of which alone reaches
-    `DISCOVERY_CALL_BUDGET_PER_REQUIREMENT` across `DISCOVERY_CALL_BUDGET` calls."""
     req_b = requirement(id="req_b", measure="aid disbursements", entities=[Entity(name="Togo")])
     calc_b = derived_requirement(id="calc_b", input_id="req_b")
     req_c = requirement(id="req_c", measure="undeclared default debt service")
@@ -2773,9 +2607,7 @@ async def test_the_budget_stops_the_ninth_call_and_points_at_the_referral(
     derived_requirement: DerivedRequirementFactory,
     context_holding: ContextHolding,
 ) -> None:
-    # Round-robin across three requirements, each well under its own
-    # per-requirement ceiling, so what stops the ninth call is the
-    # revision's own total budget, not any one requirement's share of it.
+    # Each requirement is under its ceiling, so the revision's total budget stops the ninth call.
     context = context_holding(_three_requirement_plan(draft, requirement, derived_requirement))
     order = ["annual_debt_service", "req_b", "req_c"]
     for i in range(DISCOVERY_CALL_BUDGET):
@@ -2794,9 +2626,7 @@ async def test_the_budget_stops_the_ninth_call_and_points_at_the_referral(
 @pytest.mark.parametrize(
     ("timed_out", "arguments"),
     [
-        # An early call timed out, the most recent one was answered.
         ({1}, {"kind": "discovery_budget_exhausted"}),
-        # The most recent call, on `req_b`, timed out; the refused call is on `req_c`.
         (
             {DISCOVERY_CALL_BUDGET - 1},
             {"kind": "discovery_unavailable", "requirement_id": "req_b", "budget_spent": True},
@@ -2864,9 +2694,7 @@ async def test_a_single_requirement_stops_at_its_own_share_of_the_budget(
     draft: DraftFactory,
     context_holding: ContextHolding,
 ) -> None:
-    # One requirement alone, called more times than its own ceiling allows,
-    # well short of the revision's own total: the requirement's own share
-    # stops it, not the revision.
+    # The requirement's ceiling stops it, well short of the revision's total.
     context = context_holding(draft())
     for _ in range(DISCOVERY_CALL_BUDGET_PER_REQUIREMENT):
         assert (await _discover(surface, context))["outcome"] == "ok"
@@ -2897,14 +2725,10 @@ async def test_an_amended_plan_has_a_fresh_budget_and_keeps_what_was_found(
     amended = Plan.model_validate_json(context.state[PLAN_STATE_KEY]).amend()
     context.state[PLAN_STATE_KEY] = amended.model_dump_json()
 
-    # The requirement itself is untouched by the amend, so what was already
-    # found for it is selectable again with no fresh call at all: an edit
-    # elsewhere in the plan does not discard this requirement's own
-    # selectable view.
+    # The amend leaves this requirement untouched, so what was found for it stays selectable.
     keys = _requirement_keys(context, "annual_debt_service")
     log = load_log(context.state)
     assert list(log.selectable(requirement_keys=keys, pinned={})) == ["annual_debt_service"]
-    # The revision's own call budget is fresh independently of that.
     revision = _revision(context)
     assert log.calls(revision) == 0
 
@@ -2919,10 +2743,8 @@ async def test_an_unrelated_decision_edit_leaves_a_settled_requirements_discover
     decision: DecisionFactory,
     context_holding: ContextHolding,
 ) -> None:
-    # A decision edit changes the plan's own `revision` (`plan_revision`
-    # covers every decision) without touching the requirement's own searched
-    # fields, so its `requirement_revision` -- and what is selectable for it
-    # -- does not move.
+    # A decision edit changes the plan's `revision` and not the requirement's
+    # `requirement_revision`.
     context = context_holding(draft())
     await _discover(surface, context)
 
@@ -2969,8 +2791,7 @@ async def test_each_requirement_keeps_its_own_view_of_a_shared_source(
     derived_requirement: DerivedRequirementFactory,
     context_holding: ContextHolding,
 ) -> None:
-    # Both requirements resolve to the same spec; the later search must not
-    # overwrite the phrase the earlier requirement found it under.
+    # Both resolve to one spec, and the later search must not overwrite the earlier one's phrase.
     req_b = requirement(id="req_b", measure="debt service paid abroad")
     calc_b = derived_requirement(id="calc_b", input_id="req_b")
     plan = draft()
@@ -3004,13 +2825,9 @@ async def test_a_pin_is_looked_up_only_among_the_requirements_own_sources(
     derived_requirement: DerivedRequirementFactory,
     context_holding: ContextHolding,
 ) -> None:
-    # req_b pins the source annual_debt_service found; its own search found
-    # nothing. Selection neither borrows the source nor raises.
-    #
-    # req_b cites its own "source" decision for the pin, apart from the
-    # shared "measure" decision `annual_debt_service` also cites: fixing
-    # source_spec_id on "measure" would hold the unpinned requirement to a
-    # pin it never made.
+    # req_b pins the source annual_debt_service found, and its search found nothing. It cites a
+    # separate "source" decision, since a pin on the shared "measure" one would bind the other
+    # requirement too.
     source = pinning_decision(
         SPEC_KENYA,
         slot="source",
@@ -3090,8 +2907,7 @@ async def test_an_unrecognised_answer_is_an_error_that_still_counts(
 async def test_a_success_with_no_answer_in_meta_is_an_error_that_still_counts(
     draft: DraftFactory, context_holding: ContextHolding
 ) -> None:
-    """The route 4 answer rides in `_meta`, so a success carrying only the small answer
-    has nothing to read."""
+    """The route 4 answer rides in `_meta`."""
     context = context_holding(draft())
     answer_only = ToolCallResult(is_error=False, structured_content={"status": "definite"})
     surface = FixtureSurface(schemas=[], responses={"search": answer_only})
@@ -3118,14 +2934,11 @@ async def test_an_unreachable_server_is_an_error_that_counts_against_the_budget(
     assert log.calls(revision) == 1
     (record,) = log.records
     assert record.transport_failed is True
-    # A transport failure names no source: nothing it left behind is selectable.
     keys = _requirement_keys(context, "annual_debt_service")
     assert log.selectable(requirement_keys=keys, pinned={}) == {}
 
 
 class _SlowSurface:
-    """A surface whose every call takes far longer than any planner entry has left."""
-
     def __init__(self) -> None:
         self.calls = 0
 
@@ -3161,16 +2974,13 @@ async def test_a_search_inside_a_planner_entry_takes_only_the_time_the_entry_has
     assert slow.calls == issued
     assert result["outcome"] == "refused"
     assert result["code"] == ProblemCode.SURFACE_UNAVAILABLE.value
-    # A search cut off is spent, marked `transport_failed`; one never issued
-    # spends nothing.
+    # A search cut off is spent, and one never issued spends nothing.
     records = load_log(context.state).records
     assert [record.transport_failed for record in records] == [True] * issued
     assert result["detail"]["budget_remaining"] == DISCOVERY_CALL_BUDGET - issued
 
 
 class _HeldResolve:
-    """A surface whose `resolve_definition` answers a definite part once `release` is set."""
-
     def __init__(self) -> None:
         self.release = asyncio.Event()
         self.calls = 0
@@ -3199,7 +3009,6 @@ class _HeldResolve:
 
 
 async def _cut_resolve(surface: _HeldResolve) -> None:
-    """One `resolve_definition` the entry's deadline cuts while `surface` still holds it."""
     token = current_discovery_time_left.set(lambda: 0.01)
     try:
         with pytest.raises(DefinitionNotResolvedError, match="did not answer"):
@@ -3216,9 +3025,9 @@ async def _cut_resolve(surface: _HeldResolve) -> None:
 async def test_a_resolve_cut_by_the_entry_deadline_serves_its_late_answer_to_the_retry(
     answered_first: bool, time_left: float
 ) -> None:
-    """The traced resolve answered 0.7 s after the entry cut it. A retry
-    1 s past the deadline is served that answer rather than refused, and a
-    retry with time left waits on the same call rather than issuing another."""
+    """A retry past the deadline gets the late answer, and one with time left waits on the same
+    call.
+    """
     held = _HeldResolve()
     cut_calls = CutCalls()
     cut_calls_token = current_cut_calls.set(cut_calls)
@@ -3243,8 +3052,6 @@ async def test_a_resolve_cut_by_the_entry_deadline_serves_its_late_answer_to_the
 
 
 class _KeyedCutCalls(CutCalls):
-    """A `CutCalls` that lists the key of every call it is asked to keep."""
-
     def __init__(self) -> None:
         super().__init__()
         self.keys: list[bytes] = []
@@ -3255,8 +3062,7 @@ class _KeyedCutCalls(CutCalls):
 
 
 async def test_a_cut_resolve_still_running_when_the_entry_ends_is_cancelled() -> None:
-    """The kept call is filed under the canonical JSON of its op's name and its
-    arguments, and is cancelled when the entry ends."""
+    """The call is filed under its op's name and the canonical JSON of its arguments."""
     held = _HeldResolve()
     cut_calls = _KeyedCutCalls()
     cut_calls_token = current_cut_calls.set(cut_calls)
@@ -3300,8 +3106,6 @@ async def test_a_resolve_whose_caller_is_cancelled_mid_await_is_cancelled_when_t
 
 
 class _Answering:
-    """A surface answering every `resolve_definition` with `answer`, counting the calls."""
-
     def __init__(self, answer: ToolCallResult) -> None:
         self.answer = answer
         self.calls = 0
@@ -3356,12 +3160,7 @@ async def test_a_turn_asks_search_once_per_resolve_unless_it_can_answer_otherwis
     keep_retryable: bool,
     calls: int,
 ) -> None:
-    """The same `resolve_definition` again in a turn reaches Search once. A definite
-    answer is kept in the turn's session state for every later invocation of it, and
-    a refusal for the rest of its invocation. One the same call can escape later is
-    asked again, unless the block is a translation's, which keeps it for the rest of
-    the block. Another turn, a session of its own, asks again. A kept answer keeps
-    the time its call was made, and one stored with no time (`stored`) has none."""
+    """A definite answer is kept for the turn. A refusal the same call can escape is asked again."""
     surface = _Answering(answer)
     part = (answer.meta or {}).get(SEARCH_ANSWER_META_KEY, {}).get("parts", [None])[0]
     states: dict[str, dict[str, Any]] = {"stored": {_resolved_key({"spec_id": SPEC_KENYA}): part}}
@@ -3384,9 +3183,7 @@ async def test_a_turn_asks_search_once_per_resolve_unless_it_can_answer_otherwis
 
 
 async def test_a_retryable_refusal_is_kept_for_its_translation_alone() -> None:
-    """Inside one planner entry, each translation (a block of its own) asks Search once
-    for a call it meets a Search outage on, however often it makes it, and the next
-    translation asks again."""
+    """The next translation asks again."""
     surface = _Answering(_UNAVAILABLE)
 
     with resolving_once({}):
@@ -3400,9 +3197,7 @@ async def test_a_retryable_refusal_is_kept_for_its_translation_alone() -> None:
 
 
 async def test_concurrent_identical_resolves_in_one_invocation_wait_on_the_first() -> None:
-    """Two identical calls in one invocation, one inside a translation's own block
-    (`harness.agents.planner.translate.tool.build_translate`), reach Search once and share its
-    answer."""
+    """One of the two calls is inside a translation's block."""
     held = _HeldResolve()
     state: dict[str, Any] = {}
 
@@ -3459,11 +3254,9 @@ def test_load_log_leaves_out_a_requirement_stored_with_member_lists(
     caplog: pytest.LogCaptureFixture,
     as_string: bool,
 ) -> None:
-    # A session that crosses the release holds sources with fields
-    # `SelectedSource` no longer has. Their requirement loads as never
-    # discovered, its source-less `no_data` record included, since that
-    # answer would otherwise stand in for the later `definite` one. The
-    # requirement beside it, stored in the current shape, is untouched.
+    # A session that crosses the release has sources with fields `SelectedSource` lacks. That
+    # requirement loads as never discovered, without its `no_data` record, which would otherwise
+    # stand in for the lost `definite` one.
     log = DiscoveryLog()
     for requirement_id, status, found in (
         ("annual_debt_service", DiscoveryStatus.NO_DATA, ()),
@@ -3509,9 +3302,7 @@ def test_load_log_leaves_out_a_requirement_stored_with_member_lists(
 def test_load_log_reads_the_string_form_an_earlier_release_wrote(
     source: Callable[..., SelectedSource],
 ) -> None:
-    # An earlier release persisted `DiscoveryLog.model_dump_json()` at
-    # `DISCOVERY_STATE_KEY`; a `DatabaseSessionService`-backed session
-    # written by that release and read by this one must not raise.
+    # An earlier release stored the log in this form, and reading it must not raise.
     first = DiscoveryRecord(
         revision="r1",
         tool="search",
@@ -3551,11 +3342,7 @@ def test_load_log_reads_the_string_form_an_earlier_release_wrote(
     assert reloaded.sources["annual_debt_service"][SPEC_KENYA].spec_id == SPEC_KENYA
 
 
-# --- Entity refs ---------------------------------------------------------------
-
-
 def _g7_members_source() -> SelectedSource:
-    """G7 donors to Kenya as `search` binds them, labelled as the graph labels them."""
     return SelectedSource(
         spec_id="spec_" + "c" * 32,
         sentence="ODA from the G7 to Kenya",
@@ -3606,7 +3393,7 @@ async def test_names_no_label_matches_are_resolved_once_and_only_a_resolved_one_
         sources={"oda": source},
     )
 
-    # Japan matches its label, so only the two that do not are asked.
+    # Japan matches its label, so it is not asked.
     assert asked == [{"names": ["United States", "Bermuda"]}]
     ((record, (updated,)),) = pairs
     assert (record.tool, record.requirement_key, record.spec_ids) == (
@@ -3632,9 +3419,6 @@ async def test_names_no_label_matches_are_resolved_once_and_only_a_resolved_one_
 async def test_left_out_names_resolve_to_their_own_node_and_a_group_is_marked(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A group resolves to its own node, a sector to its code, and a name the graph
-    lacks to none, which leaves the sum naming nobody for it."""
-
     async def entities(scope: dict[str, list[str]]) -> dict[str, dict[str, object]]:
         assert scope == {"names": ["DAC countries", "Atlantis"]}
         dac = resolution.ResolvedRegion(
@@ -3683,8 +3467,6 @@ async def test_left_out_names_resolve_to_their_own_node_and_a_group_is_marked(
 
 
 async def test_two_groups_left_out_of_one_side_each_stand_for_their_own_members() -> None:
-    """The source reads both groups by their members on one column, so neither name is taken
-    for the parties the source holds there."""
     names = ("G7", "Nordic countries")
     source = _g7_members_source().model_copy(
         update={
@@ -3747,9 +3529,7 @@ async def test_two_groups_left_out_of_one_side_each_stand_for_their_own_members(
 async def test_a_left_out_name_the_graph_finds_ambiguous_is_settled_by_the_users_pick(
     candidates: tuple[tuple[str, str, str], ...], labels: list[str] | None
 ) -> None:
-    """Each candidate is offered under a name of its own, which holds its graph id only where
-    the graph holds nothing else to tell it apart by, and the node the user picked settles the
-    name with no more to ask."""
+    """A candidate's name has its graph id only where nothing else tells it apart."""
     nodes = [
         resolution.AmbiguousCandidate(dcid=dcid, name=name, entity_type=kind)
         for dcid, name, kind in candidates
@@ -3809,7 +3589,7 @@ async def test_a_left_out_name_the_graph_finds_ambiguous_is_settled_by_the_users
 
     if len(candidates) == 1:
         return
-    # Every node picked together is held, under the label it was offered by.
+    # Every node picked together is kept, under the label it was offered by.
     names = tuple(LeftOut(name="it", role="donor", dcid=dcid) for dcid, _, _ in candidates)
     _, (together,) = await resolved(*names)
     held = [left_out_node(name, together) for name in names]
@@ -3821,12 +3601,12 @@ async def test_a_left_out_name_the_graph_finds_ambiguous_is_settled_by_the_users
     assert {(one.ref, one.label) for one in joined_later.left_out_nodes} == {
         (one.ref, one.label) for one in together.left_out_nodes
     }
-    # The name stated afresh over the nodes held is put to the user again.
+    # The name stated afresh over the nodes picked is put to the user again.
     unpicked = LeftOut(name="it", role="donor")
     assert left_out_node(unpicked, together) is None
     asked_again, _ = await resolved(unpicked, held=together)
     assert asked_again.ambiguous_entities == record.ambiguous_entities
-    # A whole viewed with its part's names holds each of them too.
+    # A whole viewed with its part's names has each of them too.
     whole = named_by_part(_g7_members_source(), together, opened=None)
     assert whole.left_out_nodes == together.left_out_nodes
 
@@ -3904,8 +3684,7 @@ async def test_a_failed_resolve_records_the_attempt_adds_no_ref_and_is_asked_aga
     assert len(calls) == 2
 
 
-# The CRS purpose hierarchy above basic health care (12220) and population policy
-# (13010), both leaves, by parent.
+# By parent, above basic health care (12220) and population policy (13010), both leaves.
 _PURPOSE_PARENTS = {
     "CRSPurposeCode12220": "CRSPurposeCode122",
     "CRSPurposeCode13010": "CRSPurposeCode130",
@@ -3917,8 +3696,6 @@ _PURPOSE_PARENTS = {
 
 
 def _code_node(dcid: str) -> CodeNode:
-    """`dcid` as the graph's node door answers a CRS purpose code, with its parent and,
-    for a code with children, its `children` link."""
     parent = _PURPOSE_PARENTS[dcid]
     children = dcid in _PURPOSE_PARENTS.values()
     return CodeNode.model_validate(
@@ -3955,7 +3732,6 @@ def _sectors_requirement(rid: str, *, breakdown: Breakdown | None) -> DatasetReq
 
 
 def _health_and_population_source() -> SelectedSource:
-    """ODA to Kenya for health and population, its purpose slot bound as Search binds it."""
     return SelectedSource(
         spec_id="spec_" + "d" * 32,
         sentence="ODA to Kenya for health and population",
@@ -3970,8 +3746,7 @@ def _health_and_population_source() -> SelectedSource:
 
 
 async def test_a_breakdowns_named_codes_are_read_up_to_their_root_once() -> None:
-    """Health and population climb to social infrastructure (100) in two reads, and
-    the requirement with no breakdown asks for nothing."""
+    """Health and population climb to social infrastructure (100) in two reads."""
     asked: list[list[str]] = []
 
     async def describe_nodes(dcids: Any) -> dict[str, CodeNode]:
@@ -4016,8 +3791,7 @@ async def test_a_breakdowns_named_codes_are_read_up_to_their_root_once() -> None
 
 
 async def test_a_definition_binding_a_slot_unreadably_climbs_nothing() -> None:
-    """A purpose slot bound in a form no reader reads names no code to climb from, so
-    nothing is asked and compile refuses the breakdown."""
+    """Compile refuses the breakdown."""
 
     async def describe_nodes(dcids: Any) -> dict[str, CodeNode]:
         raise AssertionError(f"asked {dcids}")
@@ -4043,8 +3817,6 @@ async def test_a_definition_binding_a_slot_unreadably_climbs_nothing() -> None:
 
 
 def test_a_definition_that_does_not_read_as_a_source_leaves_the_source_unidentified() -> None:
-    """A definite source whose stored definition binds a slot in a form no reader reads
-    keeps the identity it had, none, so the evidence check refuses it."""
     answered = _KENYA_OVER["2015-2023"]
     source = converted_source(answered).model_copy(update={"identity": None})
     unread: dict[str, Any] = copy.deepcopy(dict(_health_and_population_source().identity or {}))
@@ -4054,8 +3826,7 @@ def test_a_definition_that_does_not_read_as_a_source_leaves_the_source_unidentif
 
 
 async def test_a_breakdown_reads_the_level_of_the_sector_a_sum_leaves_out() -> None:
-    """Every sector's aid is read by top-level sector, and health (120), left out of its
-    sum, sits one level below, so the rows are read at that level."""
+    """Health (120) is one level below the top sectors, so the rows are read at that level."""
 
     async def describe_nodes(dcids: Any) -> dict[str, CodeNode]:
         return {dcid: _code_node(dcid) for dcid in dcids}
@@ -4069,7 +3840,7 @@ async def test_a_breakdown_reads_the_level_of_the_sector_a_sum_leaves_out() -> N
             "left_out_nodes": (LeftOutNode(name="health", role="sector", ref="CRSPurposeCode120"),),
         }
     )
-    # A read with no breakdown, whose codes tell whether a share's part holds health.
+    # Its codes tell whether a share's part has health.
     named = _sectors_requirement("named", breakdown=None)
 
     ((_, (updated,)), (_, (part,))) = await fetch_code_paths(
@@ -4088,8 +3859,7 @@ async def test_a_breakdown_reads_the_level_of_the_sector_a_sum_leaves_out() -> N
 
 
 async def test_a_named_code_with_no_children_link_reads_as_a_leaf() -> None:
-    """Basic health care (12220) states no `children` link and health (120) does, so
-    only basic health care is recorded as a leaf."""
+    """Basic health care (12220) states no `children` link and health (120) does."""
 
     async def describe_nodes(dcids: Any) -> dict[str, CodeNode]:
         return {dcid: _code_node(dcid) for dcid in dcids}
@@ -4307,10 +4077,9 @@ async def test_a_pinned_requirement_is_told_its_pin_is_missing_unless_search_ref
 
 
 def _ambiguous_answer(code: str, text: str, choices: list[tuple[str, str]]) -> dict[str, Any]:
-    """Route 4's `no_data` answer refusing with `code` an ask whose `text` names each of
-    `choices` (a label and its node), offering one `edit` alternative per choice that
-    restates the ask with that node: on the source mention of that wording, or, for a
-    publisher code, as the one source beside the part's `code`."""
+    """Route 4's `no_data` answer, with one `edit` per choice, on the source mention or beside
+    `code`.
+    """
 
     def restated(node: str) -> dict[str, Any]:
         if code == "source_code_ambiguous":
@@ -4331,8 +4100,6 @@ def _ambiguous_answer(code: str, text: str, choices: list[tuple[str, str]]) -> d
 
 
 def _answering_with(answered: dict[str, Any]) -> FixtureSurface:
-    """A surface whose `search` answers with `answered`, a route 4 answer, as data-mcp's
-    does."""
     return FixtureSurface(
         schemas=[],
         responses={
@@ -4387,7 +4154,7 @@ async def test_discovery_preserves_source_name_candidates_for_the_referral(
     assert "ambiguous_entities" not in record.model_dump(mode="json")
 
 
-# dfo-apis' route 4 answer to "aid from Congo to Congo", recorded.
+# Recorded from dfo-apis: "aid from Congo to Congo".
 _CONGO_TO_CONGO: dict[str, Any] = json.loads(
     (
         Path(__file__).parents[4] / "data-mcp/tests/fixtures-v2/resolve_aid_congo_to_congo.json"
@@ -4399,10 +4166,7 @@ _CONGO_TO_CONGO: dict[str, Any] = json.loads(
 async def test_discovery_refers_an_ambiguous_entity_with_the_entities_it_pins(
     draft, pinning_decision, requirement, derived_requirement, context_holding, pinned
 ):
-    # Route 4 answers "aid from Congo to Congo" with one refusal whose `edit`
-    # alternatives settle each "Congo" row to one of its two graph nodes. A pin is
-    # judged once the entity is settled, so a pinned requirement is referred the same
-    # way.
+    # A pin is judged once the entity is settled, so a pinned requirement is referred the same way.
     surface = _answering_with(_CONGO_TO_CONGO)
     congos = [Entity(name="Congo", role="donor"), Entity(name="Congo", role="recipient")]
     ask = requirement(measure="aid", entities=congos, source_spec_id=SPEC_KENYA if pinned else None)
@@ -4492,8 +4256,7 @@ async def test_a_new_source_constraint_refreshes_an_existing_pin(
 def test_a_found_block_marks_the_axes_its_search_settled_as_the_planners(
     settled_by: str, marked: list[str] | None
 ) -> None:
-    """Discovery searches the planner's own words, so a scope choice its answer settled
-    other than by default is the planner's, as for a search the planner makes itself."""
+    """Discovery searches the planner's words, so a choice they settled is the planner's."""
     part = answer_part(SPEC_KENYA, "ODA from the United Kingdom, net disbursements")
     part["alternatives"] = [
         {
@@ -4536,10 +4299,7 @@ _DAC1_SPEC = _G7_BLOCKS["dac1"]["spec_id"]
 
 
 def _definite(block: dict[str, Any]) -> dict[str, Any]:
-    """Route 4's one-part definite answer describing the dataset of `block`, a recorded
-    spec block (`described`): each unavailable scope option with the reason and `why`
-    its availability states, and each stated entry the block dropped as a
-    `stated_choice_not_applied` departure from the option the axis holds."""
+    """Each stated entry `block` dropped is a `stated_choice_not_applied` departure."""
     part = described(block)
     scope = block["resolved"].get("scope_choices") or {}
     availability = {
@@ -4571,9 +4331,7 @@ def _definite(block: dict[str, Any]) -> dict[str, Any]:
 
 
 def _stated_bilateral_on_dac1() -> dict[str, Any]:
-    """The recorded DAC1 total, its stated drop changed to one of flow_scope:bilateral,
-    which the part offers and Search reports `not_served`, as its README states a
-    stated "bilateral" on a DAC1 total."""
+    """The recorded DAC1 total, its drop changed to one Search reports `not_served`."""
     block = copy.deepcopy(_G7_BLOCKS["dac1"])
     (dropped,) = block["resolved"]["scope_choices"]["dropped_entries"]
     dropped["entry"]["option_id"] = "flow_scope:bilateral"
@@ -4582,9 +4340,7 @@ def _stated_bilateral_on_dac1() -> dict[str, Any]:
 
 
 def _constant_over_a_partial_year() -> tuple[dict[str, Any], dict[str, Any]]:
-    """The live constant-price block with its window opting into a partly reported
-    2024, and Search's block resolving it again over 1975 to 2024 alone, a resubmit
-    that reads no words and so states no drop."""
+    """The resubmit over 1975 to 2024 reads no words, and so states no drop."""
     block = copy.deepcopy(_G7_CONSTANT["parts"][0]["spec"])
     identity = block["definition"]["identity"]
     years = {"kind": "range", "start_year": 1975, "end_year": 2024}
@@ -4603,8 +4359,6 @@ def _constant_over_a_partial_year() -> tuple[dict[str, Any], dict[str, Any]]:
 
 
 def _served(spec_id: str, option_id: str, label: str) -> dict[str, Any]:
-    """The served reading a stated drop's refusal offers: `spec_id` as Search counted
-    it, on `option_id`, labelled in the unit the requirement states."""
     return {
         "id": SERVED_READING,
         "label": f"{label}, in constant 2024 USD",
@@ -4629,8 +4383,7 @@ _SERVED_CONTRIBUTIONS = _served(
 )
 
 
-# The cause of every drop a route 4 part states: its departure's code, which names
-# no narrower cause.
+# The departure's code, which names no narrower cause.
 _DEPARTED = "stated_choice_not_applied"
 
 
@@ -4645,8 +4398,7 @@ def _inclusive_drop(served: str, why: str | None) -> dict[str, Any]:
 
 
 def _two_drops() -> dict[str, Any]:
-    """Hand-built, as no recording holds two: the live constant-price block with a
-    second stated drop, grant equivalents, which the part does not publish."""
+    """Hand-built, as no recording has two: the part does not publish grant equivalents."""
     block = copy.deepcopy(_G7_CONSTANT["parts"][0]["spec"])
     scope = block["resolved"]["scope_choices"]
     (provider,) = scope["dropped_entries"]
@@ -4661,8 +4413,7 @@ def _two_drops() -> dict[str, Any]:
 @pytest.mark.parametrize(
     ("answer", "accepted", "drops", "readings"),
     [
-        # The control: Search applied the stated flow_scope:inclusive entry, so the
-        # answer is the requirement's source.
+        # The control: Search applied the stated entry.
         pytest.param(
             lambda: _definite(_G7_BLOCKS["africa_inclusive_stated"]),
             (),
@@ -4670,8 +4421,7 @@ def _two_drops() -> dict[str, Any]:
             None,
             id="applied",
         ),
-        # dev Search's own answer in constant prices: inclusive is not published
-        # there, and the bilateral series answers in its place.
+        # Recorded: inclusive is not published in constant prices, and the bilateral series answers.
         pytest.param(
             lambda: _definite(_G7_CONSTANT["parts"][0]["spec"]),
             (),
@@ -4679,7 +4429,7 @@ def _two_drops() -> dict[str, Any]:
             [_SERVED_BILATERAL, _INCLUSIVE_IN_CURRENT_PRICES],
             id="constant-prices",
         ),
-        # The same answer once the user accepted its drop this turn.
+        # The user accepted the drop this turn.
         pytest.param(
             lambda: _definite(_G7_CONSTANT["parts"][0]["spec"]),
             (["flow_scope", "flow_scope:inclusive", "flow_scope:bilateral"],),
@@ -4687,7 +4437,7 @@ def _two_drops() -> dict[str, Any]:
             None,
             id="accepted",
         ),
-        # Every drop is named; the served reading alone is offered for two.
+        # Every drop is named, and the served reading alone is offered for two.
         pytest.param(
             _two_drops,
             (),
@@ -4711,7 +4461,7 @@ def _two_drops() -> dict[str, Any]:
             ],
             id="two-drops",
         ),
-        # The DAC1 total counts core contributions, which hold the imputed shares.
+        # The DAC1 total counts core contributions, which contain the imputed shares.
         pytest.param(
             lambda: _definite(_G7_BLOCKS["dac1"]),
             (),
@@ -4744,11 +4494,7 @@ async def test_a_definite_answer_that_dropped_a_stated_choice_is_refused(
     drops: list[dict[str, Any]] | None,
     readings: list[dict[str, Any]] | None,
 ) -> None:
-    """ "G7 aid to Africa including imputed multilateral aid": the words state
-    flow_scope:inclusive. An answer counting another provider is refused, naming every
-    drop and the readings a code path reaches, as `requirement_unmeetable` with the
-    stop code; its record is never selectable, and the refusal is held for the
-    planner to put to the user. A drop the user accepted this turn is not refused."""
+    """An answer counting another provider must never become selectable."""
     context = context_holding(_g7_africa_plan())
     context.state[ACCEPTED_DROPS_STATE_KEY] = list(accepted)
     answered = answer()
@@ -4791,9 +4537,7 @@ async def test_a_definite_answer_that_dropped_a_stated_choice_is_refused(
 async def test_a_stated_drop_is_read_off_the_search_and_not_the_licensed_resolve(
     context_holding: ContextHolding,
 ) -> None:
-    """The constant-price answer opting into a partly reported 2024 the user did not
-    name is resolved again over the licensed years. That resubmit reads no words and
-    states no drop, and the answer is still refused for the drop the search made."""
+    """The licensed resolve reads no words, so it states no drop."""
     searched, licensed = _constant_over_a_partial_year()
     context = context_holding(_g7_africa_plan())
     stored = _stub_dataset(licensed, edited_from=searched["spec_id"])
@@ -4812,7 +4556,6 @@ async def test_a_stated_drop_is_read_off_the_search_and_not_the_licensed_resolve
 
 
 def _g7_read(requirement_id: str, *, pinned: bool = False) -> DatasetRequirement:
-    """G7 aid to Africa in constant 2024 USD, pinning the DAC1 total where `pinned`."""
     return DatasetRequirement(
         id=requirement_id,
         measure="net ODA",
@@ -4865,14 +4608,10 @@ def _share(numerator: str, denominator: str) -> ShareOfRequirement:
 def test_current_prices_are_offered_where_every_other_input_is_unpinned(
     requirements: list[EvidenceRequirement], offered: bool
 ) -> None:
-    """The stated option in current prices is offered for `aid` only where no other
-    input of a calculation reading it pins a dataset."""
     assert offers_current_prices("aid", requirements) is offered
 
 
 def _g7_africa_plan() -> Plan:
-    """A draft reading G7 aid to Africa as "net ODA including imputed multilateral aid"
-    in constant 2024 USD, with no pin, and totalling it over the years."""
     measure = Decision(
         slot="measure",
         description="What G7 aid to Africa counts.",
@@ -4949,9 +4688,7 @@ def test_a_served_reading_states_its_unit_unless_its_label_names_the_currency(
 
 
 def test_a_v2_sources_stored_definition_is_on_record_as_read() -> None:
-    """A `/v2` source holds the definition dfo-apis stores for its dataset, which
-    hashes as dfo-apis hashes it, so the log records it as read; a version 1 identity
-    that does not hash to its spec_id is not on record."""
+    """A version 1 identity that does not hash to its `spec_id` is not on record."""
     spec_id = "spec_" + "e" * 32
     definition = identity_v2.made(shape={"measure": "dc/ODA"}, window={"kind": "all"})
     v2 = SelectedSource(
@@ -4977,8 +4714,7 @@ def test_a_v2_sources_stored_definition_is_on_record_as_read() -> None:
 
 
 def test_a_stored_log_naming_the_places_a_total_holds_still_loads() -> None:
-    """A log can hold a record of tool `outsiders` and a set stating `inside` and
-    `outside`, which no call writes."""
+    """Such a log has an `outsiders` tool and `inside` and `outside`, which no call writes."""
     source = SelectedSource(
         spec_id="spec_" + "a" * 32,
         sentence="ODA to Africa",

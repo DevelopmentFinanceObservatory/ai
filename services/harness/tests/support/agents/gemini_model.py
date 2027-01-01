@@ -1,5 +1,3 @@
-"""Gemini model test doubles: the hanging genai client, the budget builder and constants."""
-
 from __future__ import annotations
 
 import asyncio
@@ -30,9 +28,6 @@ PARAMETERS = ModelRequestParameters(
 
 
 class HangingGenai(ScriptedGenai):
-    """A `ScriptedGenai` whose streams wait for ever after `hang_after` chunks,
-    as a model does when it stops sending mid-answer."""
-
     def __init__(self, replies: Sequence[Reply], *, hang_after: int) -> None:
         super().__init__(replies)
         self._hang_after = hang_after
@@ -45,9 +40,6 @@ class HangingGenai(ScriptedGenai):
 
 
 class VersionedGenai(ScriptedGenai):
-    """A `ScriptedGenai` whose chunks report `version` as their model version,
-    as Gemini reports a dated version of the model it was sent."""
-
     def __init__(self, replies: Sequence[Reply], *, version: str) -> None:
         super().__init__(replies)
         self._version = version
@@ -90,7 +82,6 @@ def budget_with(**overrides: Any) -> TurnBudget:
 
 
 async def pai(model: Model) -> ModelResponse:
-    """The planner model's response to one request with one tool."""
     messages = [
         ModelRequest(parts=[UserPromptPart("Total ODA to Ghana?")], instructions=INSTRUCTION)
     ]
@@ -101,8 +92,6 @@ async def pai(model: Model) -> ModelResponse:
 
 
 class After:
-    """An `after_response` hook that records its calls and answers with `replace`."""
-
     def __init__(self, replace: types.Content | None = None) -> None:
         self.calls: list[tuple[StopCode | None, Usage | None]] = []
         self._replace = replace

@@ -1,6 +1,3 @@
-"""`harness.plan.state.slot`: what each load makes of a stored value, and what a
-write stores."""
-
 from __future__ import annotations
 
 import json
@@ -42,9 +39,7 @@ from pydantic import BaseModel
 def test_a_value_of_another_type_reads_as_or_reads_it(
     load: Callable[[Any], Any], stored: Any, read: Any
 ) -> None:
-    """`view_of_dict` and `tuple_of_list` read every stored value as
-    `stored or {}` and `stored or ()` do, but a dict as a view and a list as a
-    tuple, where `view_of` and `tuple_of` raise on a number or wrap a string."""
+    """`view_of` and `tuple_of` raise on a number or wrap a string. These read it as empty or as is."""
     got = load(stored)
 
     assert (got, type(got)) == (read, type(read))
@@ -81,9 +76,7 @@ _LIST = ["a"]
 def test_a_write_stores_a_view_as_a_dict_and_any_other_value_as_it_is(
     written: Any, stored: Any
 ) -> None:
-    """A slot's default dump stores a read-only view, such as a read of the
-    slot itself, as a dict that JSON takes, and any other value as the same
-    object."""
+    """JSON takes no read-only view, so a slot's default dump stores one as a dict."""
     state: dict[str, Any] = {}
 
     Slot("k").write(state, written)

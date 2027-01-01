@@ -24,16 +24,14 @@ from harness.plan.search.part_reads import served_measure
 from harness.wire.units import WindowChange
 
 _ANY_YEAR = re.compile(r"(?<!\d)\d{4}(?!\d)")
-# The longest title `harness.tools.charts._card_title` writes.
+# Must match the longest title `harness.tools.charts._card_title` writes.
 _TITLE_CHARS = 120
 
 
 def unit_said(move: ChangeMove) -> str | None:
-    """The pattern of the phrases that name the unit the card is served in
-    (`harness.cards.units.moves.unit_pattern`), so the year in "constant 2023 US
-    dollars" reads as no period. It names the unit by the offer's words where
-    the unit can change, else by the served unit's (`served_unit`) with its
-    currency by code. `None` where the block states no unit."""
+    """The pattern of the phrases that name the card's unit, so the year in "constant 2023 US
+    dollars" reads as no period. `None` where the block states no unit.
+    """
     change = card_unit_change(move.card, move.block)
     if change is not None:
         return unit_pattern(change.offer.start, change.offer)
@@ -42,24 +40,21 @@ def unit_said(move: ChangeMove) -> str | None:
 
 
 def _names_a_year(text: str, unit: str | None) -> bool:
-    """Whether `text` names a four-digit year outside the unit's own words."""
     if unit is not None:
         text = re.sub(unit, " ", text, flags=re.IGNORECASE)
     return _ANY_YEAR.search(text) is not None
 
 
 def _title_subject(title: str, unit: str | None = None) -> str | None:
-    """`title` without the period `make_charts` ended it on, or the whole title
-    when it ends on none. `None` when what is left still names a year outside
-    the unit's words (`unit`, `unit_said`), such as a cut's suffix or a
-    period the title words in its own way."""
+    """`title` without the period it ends on. `None` when what is left still names a year outside
+    the unit's words, such as a period the title words in another way.
+    """
     subject = PERIOD_TAIL.sub("", title, count=1)
     return None if _names_a_year(subject, unit) else subject
 
 
 def changed_title(title: Any, move: ChangeMove) -> str:
-    """The title of the card `move` redraws (`_changed_title`), with who the card's sum
-    leaves out (`UnitCard.left_out`) stated before its period, whole."""
+    """Who the card's sum leaves out is stated before the period, whole."""
     text = title if isinstance(title, str) else ""
     if move.card.left_out is None:
         return _changed_title(text, move, room=_TITLE_CHARS)
@@ -70,21 +65,14 @@ def changed_title(title: Any, move: ChangeMove) -> str:
 
 
 def _changed_title(text: str, move: ChangeMove, *, room: int) -> str:
-    """`text`, the title of the card `move` redraws, in at most `room` characters and
-    naming no year or place the card no longer shows.
+    """The title of the card `move` redraws, in at most `room` characters and naming no year or
+    place the card no longer shows.
 
-    A change of years keeps the subject the title opened on
-    (`_title_subject`) and states the new period after it, whole. A change
-    of places renames the places in the title where it can
-    (`_renamed_places`), else builds the title from the Search block's
-    facts (`_composed_title`) with the period the title ended on, or the
-    card's years where it ended on none (its offer's, else the ones it draws). A title whose subject cannot be
-    read, or a card with no title, is built from the block's facts too.
-
-    A card on a sum (`harness.cards.units.card.UnitCard.total`) whose title counts
-    the members it adds up (`_counts_members`, "from 32 donors") is built
-    from the block's facts, with the new period or the one its title ended
-    on, since other years or places can add up another number."""
+    A change of years keeps the title's subject, and a change of places renames the places in it.
+    Where neither can be done, the title is built from the Search block's facts. So is the title of
+    a card on a sum that counts its members ("from 32 donors"), since other years or places can add
+    up another number.
+    """
     card = replace(move.card, places=move.places)
     summed = move.card.total is not None and _counts_members(text, move)
     if isinstance(move.change, WindowChange):
@@ -110,10 +98,9 @@ def _changed_title(text: str, move: ChangeMove, *, room: int) -> str:
 
 
 def _counts_members(title: str, move: ChangeMove) -> bool:
-    """Whether `title`, before the period it ends on and outside the unit's
-    words (`unit_said`, so "constant 2023 US dollars" counts nothing), holds
-    a number other than a year the card's offer spans: a count ("32 donors",
-    "8 largest of 36") that another sum may not share."""
+    """Whether `title` has a number outside its period, its unit's words and the years the card's
+    offer spans: a count ("8 largest of 36") that another sum may not share.
+    """
     subject = PERIOD_TAIL.sub("", title)
     if (unit := unit_said(move)) is not None:
         subject = re.sub(unit, " ", subject, flags=re.IGNORECASE)
@@ -123,26 +110,20 @@ def _counts_members(title: str, move: ChangeMove) -> bool:
 
 
 def _named(label: str) -> str:
-    """The pattern of `label` as a whole word or phrase."""
     return rf"(?<!\w){re.escape(label)}(?!\w)"
 
 
 def _renamed_places(title: str, move: ChangeMove, *, room: int) -> str | None:
-    """`title` naming the places the role shows where it named the ones it
-    showed (`move.old`, `move.new`): their words as a reader lists them
-    (`joined`) replaced whole; else, for a change swapping places one
-    for one, each place it left named once in the title replaced by the one
-    that took its place. `None` when neither holds, when the title already
-    names a place the change brings, or when a place the card left is still
-    named after it."""
+    """`title` naming the places the role now shows. `None` when it does not name the old ones,
+    already names a place the change brings, or still names one the card left.
+    """
     old, new = list(move.old), list(move.new)
     if not title or not old:
         return None
     left = [label for label in old if label not in new]
     arrived = [label for label in new if label not in old]
     if any(re.search(_named(label), title) for label in arrived):
-        # "Aid to Kenya compared with Uganda" would read "Uganda compared
-        # with Uganda".
+        # "Aid to Kenya compared with Uganda" would read "Uganda compared with Uganda".
         return None
     listed = joined(old, oxford=False)
     renamed: str | None = None
@@ -166,13 +147,10 @@ def _renamed_places(title: str, move: ChangeMove, *, room: int) -> str | None:
 def _composed_title(
     block: Mapping[str, Any], card: UnitCard, period: str | None, *, most: int = _TITLE_CHARS
 ) -> str:
-    """A title from `block`'s facts: what it measures (the label of the measure the
-    part it keeps serves, `served_measure`), the places `card` shows, and
-    `period`, whole and last, in at most `most` characters. The places give way
-    before the subject does: listed as far as they fit, then counted ("12
-    places"), then left out, as they are when a place has no name
-    (`_places_words`). The subject is cut, at a word, only when it alone
-    leaves no room for the period. A part naming no measure is "The data"."""
+    """A title from `block`'s facts, in at most `most` characters. The period stays whole and last.
+    The places give way before the subject does: listed, then counted, then left out. The subject
+    is cut, at a word, only when it alone leaves no room for the period.
+    """
     measure = served_measure(block) or "The data"
     subject = measure[:1].upper() + measure[1:]
     tail = f", {period}" if period else ""
@@ -183,9 +161,9 @@ def _composed_title(
 
 
 def _fitting(labels: list[str], room: int) -> str | None:
-    """`labels` as a reader lists them in at most `room` characters: every one
-    where they fit, else the first ones and "and N others". `None` when not
-    even one fits."""
+    """`labels` as a reader lists them, the first ones and "and N others" where they do not all fit,
+    `None` when not even one does.
+    """
     whole = joined(labels, oxford=False)
     if len(whole) <= room:
         return whole
@@ -200,12 +178,10 @@ def _fitting(labels: list[str], room: int) -> str | None:
 def _places_words(
     card: UnitCard, block: Mapping[str, Any], *, room: int = _TITLE_CHARS
 ) -> str | None:
-    """The places `card` shows as a title states them in at most `room`
-    characters: "France to Kenya" for a flow from one party to another, else
-    every role's places in a list, each list cut to what fits (`_fitting`);
-    where that does not fit, their count ("12 places"). `None` where even the
-    count does not fit, or where a place has no name, since a title never
-    shows a place by its ref."""
+    """The places `card` shows, each list cut to what fits, else their count ("12 places"). `None`
+    where even that does not fit, or where a place has no name, since a title never shows a place
+    by its ref.
+    """
     labels = {**place_labels(block), **(card.labels or {})}
     shown = {role: refs for role, refs in drawn_places(card, block).items() if refs}
     if any(not labels.get(ref) for refs in shown.values() for ref in refs):
@@ -234,20 +210,18 @@ def _places_words(
 
 
 def shown_labels(move: ChangeMove) -> set[str]:
-    """The labels of every place the card showed before `move`."""
     return {o.label for p in move.offer.places or () for o in p.chosen} | set(move.old)
 
 
 def changed_meta(
     name: str, text: str, *, shown: set[str], unit: str | None = None, summed: bool = False
 ) -> str | None:
-    """A word of the card's meta after a change of years or places: the
-    subtitle and the description, which the model wrote about the old years
-    and places, are dropped, and an axis label is kept only when it names no
-    year outside the unit's words (`unit`, `unit_said`) and none of the
-    places in `shown`, the ones the card showed. On a card on a sum
-    (`summed`) an axis label naming any number outside the unit's words is
-    dropped too, since it can count the members the old sum added up."""
+    """A word of the card's meta after a change of years or places, `None` to drop it.
+
+    The model wrote the subtitle and description about the old years and places, so they go. An axis
+    label stays only when it names no year or place the card showed. On a sum, any other number
+    drops it too, since it can count the members the old sum added up.
+    """
     if name in {"subtitle", "description"}:
         return None
     bare = re.sub(unit, " ", text, flags=re.IGNORECASE) if unit is not None else text

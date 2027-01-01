@@ -1,21 +1,8 @@
 """Every chart choice a card is written with, decided by one pure function.
 
-`decide` takes what a caller asks (`ChartRequest`), the frame's view, what is
-known of the frame (`ChartFacts`) and what its rows gave (`Placement`, the
-`harness.cards.charts.rows.PlacementFacts` of each read), and gives the card to write
-(`ChartIntent`), the refusal of the request (`ChartRefusal`), or the read it
-needs first (`Reads`). It decides the select, the cut to the members that rank first,
-the window and the period the title states, the order and the change, and
-refuses with one code per rule before any write. Studio's `make_charts` and
-`/mcp`'s `chart` (`harness.public_mcp.tools.chart`) both place their cards through
-it. It reads no rows itself: the caller runs each `Reads`
-(`harness.cards.charts.rows.placement_facts`, and the members' kinds where a cut
-needs them) and asks again with what it gave.
-
-Every card whose rows it counted is held within the chart limits it is given
-(`presentation_mcp.assembler.contract.ChartLimits`): a chart over them is cut to the members
-that rank first, or refused before the write. The caller words the result: titles,
-notes and which card on the canvas already draws it stay with it.
+`decide` reads no rows itself: it returns the read it needs, and the caller runs it and asks again
+with what it gave. Studio's `make_charts` and `/mcp`'s `chart` both place their cards through it,
+and each words the result.
 """
 
 from __future__ import annotations
@@ -90,16 +77,10 @@ from harness.pipeline.contracts import HarnessCode, RetryMode, harness_refusal
 
 
 def _moves(request: ChartRequest, facts: Known) -> bool:
-    """Whether the chart's period moves with the data: it counts from the
-    latest, or its frame rolls, read only when the request does not decide it
-    (`pick_is_unfollowed`)."""
+    """The frame is asked only when the request does not decide it."""
     return request.relative or pick_is_unfollowed(rolling=facts.rolls)
 
 
-# The refusal of a chart listing more members than it draws, and of one whose
-# period moves that leaves a dimension unbound over that count. `fix` names the
-# dimension and the most members the chart draws, and for a list, how many it
-# lists.
 def _over_cap(
     request: ChartRequest,
     view: Mapping[str, Any],
@@ -141,10 +122,9 @@ def _refused_as_asked(
     check_lists: bool = True,
     counted: SeriesCount | None = None,
 ) -> ChartRefusal | None:
-    """The refusal of a select of a shape the platform refuses
-    (`select_binding_ok`), or, with `check_lists`, of one listing more
-    distinct members of a dimension than the chart draws (`_draws`, over the
-    periods `counted` read once the rows are read); None for any other."""
+    """Refuse a select of a shape the platform refuses or, with `check_lists`, one listing more
+    members than the chart draws over the periods `counted` read.
+    """
     issue = select_binding_ok(type_=request.type, select=request.select, view=view)
     if issue is not None:
         return ChartRefusal(refusal=issue, rule="select_shape")
@@ -156,8 +136,8 @@ def _refused_as_asked(
             try:
                 cuts = _cuts_without_list(request, view, dimension=name, facts=facts, limits=limits)
             except (_RollsUnread, _KindsUnknown) as unread:
-                # The refusal stands whatever the frame does; only its offer to
-                # leave the list out depends on it, so it is withheld unread.
+                # The refusal stands whatever the frame does, so only its offer to leave the list
+                # out is withheld unread.
                 fallback = _over_cap(
                     request, view, dimension=name, listed=listed, limits=limits, counted=counted
                 )
@@ -182,13 +162,9 @@ def _cuts_without_list(
     facts: Known,
     limits: ChartLimits,
 ) -> bool:
-    """Whether `request` with its list of `dimension` left out, its `show` dropped
-    or the dimension left unbound, may be cut to the members that rank first: its period
-    does not move (`pick_is_unfollowed`), the cut resolver names a dimension for
-    the select it binds (`cut_dimension_of`), and, on a frame whose members' kinds
-    cannot be read (`ChartFacts.reads_kinds`), the view lists the kind or type column
-    of that dimension when it is a typed role (`_typed`), so `plan_cut` would not refuse
-    the cut `kinds_needed`."""
+    """Must agree with `plan_cut`, which refuses a cut of a typed role with no kinds
+    (`kinds_needed`).
+    """
     if request.show is not None:
         bound = _bound(
             replace(request, select={}, show=None, lists_every=False), view, limits=limits
@@ -201,8 +177,7 @@ def _cuts_without_list(
     cut = cut_dimension_of(select=bound.select, view=view, compare=bound.compare)
     if cut is None:
         return False
-    # Whether the kinds can be read is asked only of a typed role whose view lists
-    # no kind or type column, the one cut it decides.
+    # Asked only here, the one cut it decides.
     if cut[0] in TYPED_ROLES and not _typed(view, cut[0]) and not facts.reads_kinds:
         return False
     # Last, so whether the frame rolls is read only when it decides the answer.
@@ -210,8 +185,7 @@ def _cuts_without_list(
 
 
 def _typed(view: Mapping[str, Any], role: str) -> bool:
-    """Whether `view` lists the kind or type column of `role`, whose cells a cut of
-    that role ranks by without a kinds read (`harness.cards.charts.binding.member_cells`)."""
+    """Whether a cut of `role` can rank by the frame's cells, without a kinds read."""
     names = {kind_column(role), type_column(role)}
     return any(
         isinstance(dim, dict) and dim.get("name") in names for dim in view.get("dimensions") or []
@@ -221,17 +195,8 @@ def _typed(view: Mapping[str, Any], role: str) -> bool:
 def bound_select(
     request: ChartRequest, view: Mapping[str, Any], *, limits: ChartLimits
 ) -> tuple[dict[str, Any], bool] | ChartRefusal:
-    """The select a request naming a `compare` asks for, and whether its list names
-    every member (`ChartRequest.lists_every`), or its refusal. In order:
-
-    1. `show` given: the members it names, as one value for a stat card.
-    2. A stat card naming no one member: refused (`headline_unshown`), or for
-       several, as a list over the one it draws (`listed_over_cap`).
-    3. A compare the view lists whole that the chart draws whole: every member
-       listed, so the stored select names them.
-    4. Otherwise the compare left unbound for the cut, beside one dimension of
-       one value, the StatVar first, so the select is no empty one.
-    5. With no such dimension: refused (`compare_unbindable`).
+    """A compare left unbound for the cut is bound beside one dimension of one value, the StatVar
+    first, since the platform refuses an empty select.
     """
     compare = str(request.compare)
     dims = {
@@ -279,9 +244,6 @@ def bound_select(
 def _headline_select(
     request: ChartRequest, view: Mapping[str, Any], *, limits: ChartLimits
 ) -> tuple[dict[str, Any], bool] | ChartRefusal:
-    """A stat card's select: the one member of its compare its `show` names, or
-    the refusal of a show naming none (`headline_unshown`) or several, as a list
-    over the one member it draws (`listed_over_cap`)."""
     compare, show = str(request.compare), request.show
     if not show:
         message = f"A stat card draws one series; name one member of {compare}."
@@ -299,8 +261,6 @@ def _headline_select(
 def _bound(
     request: ChartRequest, view: Mapping[str, Any], *, limits: ChartLimits
 ) -> ChartRequest | ChartRefusal:
-    """`request` with the select its `compare` and `show` ask for bound in
-    (`bound_select`), or its refusal; a request naming no compare as it is."""
     if request.compare is None:
         return request
     if request.select:
@@ -320,9 +280,6 @@ def _asked(
     limits: ChartLimits,
     check_lists: bool = True,
 ) -> ChartRequest | ChartRefusal:
-    """`request` with its compare and show bound into its select (`_bound`), or the
-    refusal of what it asks (`_refused_as_asked`), its lists checked against
-    the cap only with `check_lists`."""
     bound = _bound(request, view, limits=limits)
     if isinstance(bound, ChartRefusal):
         return bound
@@ -333,9 +290,7 @@ def _asked(
 
 
 def _bar_settled_refusal(bound: ChartRequest, view: dict[str, Any]) -> ChartRefusal | None:
-    """The refusal of a `bound` request (`_bound`) for a bar chart of one series on a
-    frame of one span, when the view's bound on its series settles it with no rows read
-    (`_one_span_bar`)."""
+    """Refuses a one-series bar chart of a one-span frame when the view alone settles it."""
     if (
         _one_span_bar(bound, bound.select, view)
         and series_bound(select=bound.select, view=view) == 1
@@ -345,10 +300,7 @@ def _bar_settled_refusal(bound: ChartRequest, view: dict[str, Any]) -> ChartRefu
 
 
 def _deferred_list_check(request: ChartRequest, view: Mapping[str, Any]) -> bool:
-    """Whether a table's lists are checked against its cap only once its rows
-    are read: a table whose periods the rows count again (`_recount_window`),
-    so its cap is sized over the periods dfo-apis counts and a list cut to it
-    passes."""
+    """A table's cap is sized over the periods dfo-apis counts in its rows."""
     return (
         request.type == "table"
         and not view.get("selects_per_period")
@@ -357,9 +309,7 @@ def _deferred_list_check(request: ChartRequest, view: Mapping[str, Any]) -> bool
 
 
 def _follows_plan(request: ChartRequest, view: Mapping[str, Any], facts: Known) -> bool:
-    """Whether the members of `request` are kept and ordered by its frame's plan: on a
-    frame whose charts follow it (`Known.follows_plan`), a chart that may draw several
-    series and states no direction for them."""
+    """Whether several series may be drawn with no direction stated, on a frame with a plan."""
     return (
         facts.follows_plan
         and request.type != "stat_card"
@@ -369,7 +319,6 @@ def _follows_plan(request: ChartRequest, view: Mapping[str, Any], facts: Known) 
 
 
 def _ranking_unread() -> ChartRefusal:
-    """The refusal of a chart whose order follows a ranking that went unread for now."""
     refusal = harness_refusal(
         code=HarnessCode.TRANSIENT_UNAVAILABLE,
         message="The ranking this chart takes its order from could not be read just now. "
@@ -387,18 +336,12 @@ def _card_order(
     select: dict[str, Any],
     ranked: RankedMembers | None,
 ) -> dict[str, str] | None:
-    """The `order` a card's intent names: None on a stat card, which draws one value.
-    A cut chart is drawn in the order of its cut (`Ranking.direction`). Any other takes the
-    direction of `ranked`, the plan's ranking it follows, when the members ranked are all it
-    compares (`compares_only`), and else is ranked as `request.order` asks, None naming no
-    order. One asked for in no order (`ChartRequest.unordered`) names none, unless it is cut
-    with no ranking to follow, whose cut orders it. A cut line chart or table ranks at the
-    period the cut ranked at, the one its title names, since the platform's own choice
-    among the drawn members can fall on another; any other ranks at the period of
-    `request.order`. A bar chart takes no period: a cut or pinned one is held at its period
-    by its window. Without a period the platform ranks at the period where the most drawn
-    series hold a value, the later on a tie; on a frame of one span (`frame_span`) that is
-    the span, so an order's period is dropped there, since any other refuses."""
+    """The `order` a card's intent names. A cut chart is drawn in the order of its cut.
+
+    A cut line chart or table ranks at the cut's period, since the platform's choice among the drawn
+    members can fall on another. A bar chart takes no period, as its window pins it. On a frame of
+    one span any period in an order is refused, so it is dropped.
+    """
     if request.type == "stat_card":
         return None
     asked = request.order
@@ -460,10 +403,6 @@ def _intent(
 
 
 def _members(request: ChartRequest, cut: TopMembers | None) -> Members:
-    """Why a card draws its members (`Members`), from the request's bound select
-    before any narrowing: a cut; every member, the select leaving the dimension
-    unbound or listing each (`lists_every`); else the members it lists, which a
-    narrowing that reorders them keeps listed."""
     if cut is not None:
         return "cut"
     if request.lists_every:
@@ -473,29 +412,24 @@ def _members(request: ChartRequest, cut: TopMembers | None) -> Members:
 
 
 def _periods(request: ChartRequest, view: Mapping[str, Any]) -> int | None:
-    """The periods each series of `request` draws (`window_periods`) by the
-    view alone: over its stated window, or else every period its frame
-    covers. None when the view cannot count them: a window with one end
-    counted from the latest, whose anchor the rows give. On a day frame it is
-    the least the window can count (`_period_range`)."""
+    """The periods each series draws, by the view alone: on a day frame the least its window can
+    count, and None for a window with one end counted from the latest.
+    """
     return window_periods(_drawn_window(request), view)
 
 
 def _period_range(request: ChartRequest, view: Mapping[str, Any]) -> tuple[int | None, int | None]:
-    """The least and the most periods `request`'s window can draw before its
-    frame's rows are read: the view's count (`_periods`), and its upper bound
-    (`window_period_bound`), above it on a day frame, which may hold days the
-    calendar lacks, and for a window with one end counted from the latest.
-    Either is None when it cannot be counted."""
+    """The least and the most periods the window can draw before the rows are read. They differ on a
+    day frame, which may have days the calendar lacks, and with one end counted from the latest.
+    """
     return _periods(request, view), window_period_bound(_drawn_window(request), view)
 
 
 def _recount_window(request: ChartRequest, view: Mapping[str, Any]) -> dict[str, Any] | None:
-    """The window the rows' read counts again (`PlacementQuery.recount`): the
-    window `request` draws when its periods are not the view's count, on a
-    day frame or with one end counted from the latest. None for any other,
-    and for a window with both ends counted from the latest, whose periods
-    are its offsets' span whatever the frame holds."""
+    """The window whose periods only the rows can count: on a day frame, or with one end counted
+    from the latest. Both ends counted from the latest span their offsets, whatever the frame
+    has.
+    """
     window = _drawn_window(request)
     relative = [isinstance(end, Mapping) for end in window.values()]
     if any(relative):
@@ -507,8 +441,6 @@ def _recount_window(request: ChartRequest, view: Mapping[str, Any]) -> dict[str,
 
 
 def _drawn_window(request: ChartRequest) -> dict[str, Any]:
-    """The window `request` draws: its stated window, or empty for every
-    period its frame covers."""
     return dict(request.window or {})
 
 
@@ -519,10 +451,7 @@ def _draws(
     limits: ChartLimits,
     counted: SeriesCount | None = None,
 ) -> int:
-    """The most series `request` draws under `limits` over the periods its
-    table's rows are counted by (`_table_periods`, the `counted` periods once
-    its rows are read), which sizes its cut and every cap its refusals
-    state."""
+    """The most series the chart draws, which sizes its cut and every cap its refusals state."""
     return chart_draws(
         type_=request.type,
         periods=_table_periods(request, view, counted=counted),
@@ -533,13 +462,10 @@ def _draws(
 def _table_periods(
     request: ChartRequest, view: Mapping[str, Any], *, counted: SeriesCount | None = None
 ) -> int | None:
-    """The periods a table of `request` draws for each series, by which its rows
-    are counted: the periods `counted` read from the frame's rows, else the
-    most its window can draw before the read (`_period_range`), so a cap sized
-    by them passes. None for any other chart, and for a table on a frame
-    whose view states it keeps a selection in each period
-    (`selects_per_period`), whose rows dfo-apis counts by the points that
-    selection kept (`_kept_window`), so no series count sizes its rows."""
+    """The periods by which a table's rows are counted: those `counted` read, else the most its
+    window can draw, so a cap sized by them passes. None on a frame that keeps a selection in
+    each period, whose rows dfo-apis counts by the points kept.
+    """
     if request.type != "table" or view.get("selects_per_period"):
         return None
     if counted is not None and counted.periods is not None:
@@ -579,19 +505,13 @@ def _query(
 
 
 def _kept_window(request: ChartRequest, view: Mapping[str, Any]) -> dict[str, Any] | None:
-    """The window a table's rows are counted over as the points kept, on a
-    frame whose view states it keeps a selection in each period
-    (`selects_per_period`): the window the card is written with
-    (`_drawn_window`), empty for the frame's whole coverage. None for any
-    other chart."""
+    """The window whose kept points are a table's rows, where each period keeps a selection."""
     if request.type != "table" or not view.get("selects_per_period"):
         return None
     return _drawn_window(request)
 
 
 def _cut_of(placed: Placement, facts: Known, query: PlacementQuery) -> Narrowed | Reads | None:
-    """The cut `placed` gives, the read of the members' kinds it needs first,
-    or None when it gives none."""
     read = placed.facts
     if read is None:
         return None
@@ -603,18 +523,13 @@ def _cut_of(placed: Placement, facts: Known, query: PlacementQuery) -> Narrowed 
 
 
 def _over_limits(type_: str, count: SeriesCount | None, limits: ChartLimits) -> Over | None:
-    """The chart limit a `type_` chart whose rows gave `count` passes
-    (`harness.cards.charts.binding.over_limits`), the one test of a chart's series
-    and rows against its limits: the read-skip bound before a read, the exact
-    count after it. None within them, or with no count."""
     return over_limits(type_, count, limits)
 
 
 def _counted(request: ChartRequest, facts: Known) -> bool:
-    """Whether the series of `request` are counted from its frame's rows. A
-    window counted from the latest on a frame that rolls is resolved by
-    dfo-apis against the frame's anchor, which may drop listed values from the
-    select it resolves, so such a chart is written as asked."""
+    """Not for a window counted from the latest on a frame that rolls: dfo-apis resolves it against
+    the frame's anchor, which may drop listed values from the select.
+    """
     return not (request.relative and facts.rolls)
 
 
@@ -626,8 +541,7 @@ def _bound_passes(
     limits: ChartLimits,
     table_periods: int | None,
 ) -> bool:
-    """Whether the bound on the series of any of `selects` (`series_bound`), and
-    a table's rows by it, passes a limit, so the chart's rows are counted."""
+    """Whether the bound on any of `selects` passes a limit, so that the chart's rows are counted."""
     for select in selects:
         bound = series_bound(select=select, view=view)
         rows = None if table_periods is None else bound * table_periods
@@ -644,56 +558,18 @@ def decide(
     *,
     limits: ChartLimits,
 ) -> ChartIntent | ChartRefusal | Reads | ReadsRolls | ReadsKinds | ReadsRanking | None:
-    """The card `request` writes on a frame with `view`, its refusal, or the
-    read it needs first.
+    """The card `request` writes on a frame with `view`, its refusal, or the read it needs first.
 
-    A select of a shape the platform refuses is refused, and so is one listing
-    more members of a dimension than the chart draws (`show_over_cap`): only an
-    unbound dimension is cut. The platform refuses an empty select, so one that
-    names every series is written for it, the first the frame's rows hold a
-    value on throughout; a frame that cannot be read confirms none, and its
-    refusal says so, and a view that states no dimensions gives nothing to write
-    one from.
+    Rows are read only when the card needs them: for an empty select, a count the view's bound
+    cannot settle, a period the card states, or a headline's change. Whether the frame rolls and
+    whether kinds can be read are asked only when a rule needs them.
 
-    The series of a select, and a table's rows over its window, are counted
-    from the frame's rows as dfo-apis resolves them (`count_series`) when the
-    view's bound on them passes a limit of `limits` (`series_bound`). A chart
-    counted over its limits (`_over_limits`) is cut to the members that rank first of
-    its one multiplying dimension before the write, inside a stated window, or
-    refused when no cut narrows it (`_over_limit_refusal`); a select the rows
-    hold no row of is refused (`matches_no_row`). A chart whose rows
-    were not read, or whose window counted from the latest falls on a frame that
-    rolls (`_counted`), is written as asked. A window of more periods than one
-    series draws is refused (`points_over_limit`). The rows are read only when
-    the card needs them: for the select written for `{}`, for that count, for
-    the period an uncut card states, or for a headline's change. A chart that follows the
-    ranking of the plan behind its frame (`_follows_plan`) asks for that ranking before any
-    row (`ReadsRanking`), and is refused when it went unread and a later read may pass
-    (`_ranking_unread`). A window
-    whose periods the view cannot count (`_recount_window`), on a day frame
-    that may hold days the calendar lacks or with one end counted from the
-    latest, is counted from the rows only when the most periods it can draw
-    could pass a limit (`_period_range`); a table's lists are then checked
-    against the cap those periods give (`_deferred_list_check`), and a window
-    refused unread states the least it can draw.
-
-    A frame whose rows all cover one span (`frame_span`) holds one period, and every
-    rule reads it so: a line chart, and a bar chart listing no dimension that draws
-    one series, are refused (`one_span`), the latter from its rows' count unless the
-    view's bound settles it; a window holding the whole span is written as none and
-    marked dropped (`_held_window`), and one holding only part of it, or none, is
-    refused; a headline's change is dropped (`one_period`); and an order states no period.
-
-    Whether the frame rolls is read only when a rule needs it: `ChartFacts.rolls`,
-    else `placement.rolls`, which a `ReadsRolls` read answers. Whether its members'
-    kinds can be read likewise: `ChartFacts.reads_kinds`, else
-    `placement.reads_kinds`, which a `ReadsKinds` read answers; a cut that needs the
-    kinds before that is known asks for them, and the read finds out.
+    Only an unbound dimension is cut. The platform refuses an empty select, so one that names every
+    series is written for it.
     """
     held = _held_window(request, view)
     if isinstance(held, ChartRefusal):
-        # A bar chart its view's bound settles as one series is refused for its type
-        # before its window, so one retry mends both.
+        # Refused for its type before its window, so one retry mends both.
         bound = _bound(request, view, limits=limits)
         if isinstance(bound, ChartRefusal):
             return bound
@@ -727,21 +603,17 @@ def _decide(  # noqa: PLR0911 -- one return per refusal or read, in the order th
     *,
     limits: ChartLimits,
 ) -> ChartIntent | ChartRefusal | Reads | ReadsRanking | None:
-    # A table whose periods the rows count again states the members it lists
-    # over the cap those periods give only once they are read.
     deferred = _deferred_list_check(request, view)
     asked = _asked(request, view, facts=facts, limits=limits, check_lists=not deferred)
     if isinstance(asked, ChartRefusal):
         return asked
     request = asked
     own = request.select
-    # A bar chart listing no dimension on a span frame whose view's bound leaves it
-    # more than one series is refused only once its rows count one (`_first_write`).
+    # Where the view's bound leaves it more than one series, it is refused only once its rows count
+    # one.
     span_bar = _one_span_bar(request, own, view)
     candidates = None
     if own == {} and view.get("dimensions"):
-        # `every_series_selects` keeps only selects whose shape passes
-        # `select_binding_ok`.
         candidates = tuple(every_series_selects(type_=request.type, view=view))
         if not candidates:
             return ChartRefusal(
@@ -757,20 +629,17 @@ def _decide(  # noqa: PLR0911 -- one return per refusal or read, in the order th
         ranked = placement.ranking
     table_periods = _table_periods(request, view)
     least, most = _period_range(request, view)
-    # A table's rows are at most its series times the most periods its window
-    # can draw, on a frame keeping a selection in each period too.
+    # True on a frame keeping a selection in each period too.
     bound_periods = most if request.type == "table" else None
-    # The rows are read for a window's periods only when the view cannot count
-    # them (`_recount_window`) and the most they can be could pass the points
-    # one series draws, while the least the view counts does not.
+    # The rows are read only when the most the periods can be passes the limit and the least does
+    # not.
     points_unsure = _recount_window(request, view) is not None and (
         most is None
         or (
             most > limits.points_per_series and (least is None or least <= limits.points_per_series)
         )
     )
-    # Whether the frame rolls is read last, only for a chart one of those
-    # bounds sends to a count.
+    # Whether the frame rolls is read last, only for a chart one of those bounds sends to a count.
     counts = (
         points_unsure
         or span_bar
@@ -831,12 +700,10 @@ def _first_write(
     base: dict[str, Any],
     limits: ChartLimits,
 ) -> ChartIntent | ChartRefusal | Reads:
-    """The card first written for `request`, whose select before any cut is
-    `base`, its refusal, or the read of the members' kinds its cut needs
-    (`decide`). The select it writes, cut or not, is counted once more, and
-    the limits are checked in dfo-apis' order (`candidate._draw` in
-    dfo-data-tools): the series, the periods of each series, then a table's
-    rows."""
+    """The card first written for `request`, its refusal, or the kinds read its cut needs. The
+    limits are checked in dfo-apis' order (`candidate._draw` in dfo-data-tools): series, periods
+    of each series, a table's rows.
+    """
     read = placement.facts
     select, cut = base, None
     count = None if read is None else read.count_at(base)
@@ -897,12 +764,7 @@ def _drawn_points(
     read: PlacementFacts | None,
     count: SeriesCount | None,
 ) -> tuple[int | None, bool]:
-    """The periods each series of the card `intent` writes draws, and whether
-    that is only the least they can be. A count from the frame's rows states
-    them for the window `request` draws (`SeriesCount.periods`); otherwise
-    the intent's window is counted over the frame's periods when read, or by
-    the view (`window_periods`), the least a window the rows would count
-    again can draw (`_recount_window`)."""
+    """The periods each series draws, and whether that is only the least they can be."""
     if count is not None and count.periods is not None and intent.window == _written(request):
         return count.periods, False
     observed = frozenset() if read is None else read.observed
@@ -912,20 +774,11 @@ def _drawn_points(
 
 
 def _written(request: ChartRequest) -> dict[str, Any] | None:
-    """The window `request` is written with as asked: its stated window, None
-    for none."""
     return None if request.window is None else dict(request.window)
 
 
 def _multiplying_advice(counts: Mapping[str, int], *, listed: int, kept: str | None) -> str:
-    """What brings a chart within `listed` series, given each multiplying
-    dimension's count of series values (`counts`), as dfo-apis words it
-    (`multiplying_advice` in dfo-data-tools' `assembler/resolve.py`): every
-    other multiplying dimension bound to one value, and `kept`, the one
-    dimension the chart lists, to at most `listed` values when it holds more.
-    With no list, two or more multiplying dimensions are told to bind all but
-    one. With none, fewer series are named. Dimensions are named with their
-    counts, fewest first."""
+    """Must match `multiplying_advice` in dfo-data-tools' `assembler/resolve.py`."""
     multiplying = sorted(
         ((name, count) for name, count in counts.items() if count > 1),
         key=lambda factor: (factor[1], factor[0]),
@@ -958,19 +811,10 @@ def _over_limit_refusal(
     query: PlacementQuery,
     limits: ChartLimits,
 ) -> ChartRefusal:
-    """The refusal of a chart counted `over` a limit that no cut narrows, before
-    the write. Every cap it states is sized over the periods `count` read
-    from the frame's rows, so a chart rewritten to the cap passes. Its one
-    multiplying dimension, as its rows count them: listed by the caller, `listed_over_cap`; left
-    unbound on a period that moves with the data, `moving_over_cap`; left unbound otherwise,
-    `uncut_over_cap`, each `show_over_cap`. Several multiplying dimensions, or a facet,
-    `over_limit`, `chart_over_limit`, with each multiplying dimension's count and the one
-    kept as the series (`kept`): the caller's compare when it multiplies, else
-    the one dimension it lists, worded as dfo-apis words its advice. A
-    table's rows are told the series or the periods that fit, as dfo-apis'
-    `_check_table_rows` words them; on a frame keeping a selection in each
-    period, where the rows are the points kept, to bind fewer series or
-    narrow the window, `over_limit` whatever multiplies."""
+    """Refuse a chart counted `over` a limit that no cut narrows. Every cap is sized over the
+    periods `count` read, so a chart rewritten to the cap passes. A table's rows are worded as
+    dfo-apis' `_check_table_rows` words them.
+    """
     multiplying = count.multiplying
     listed = (
         []
@@ -1066,9 +910,7 @@ def _uncut_over_cap(
     limits: ChartLimits,
     counted: SeriesCount | None = None,
 ) -> ChartRefusal:
-    """The refusal of a chart counted over its limits on one dimension left
-    unbound, whose members no cut narrows: its rows give no ranking of them.
-    Its cap is sized over the periods `counted` read."""
+    """Refuse a chart over its limits on one unbound dimension that its rows give no ranking of."""
     cap = _draws(request, view, limits=limits, counted=counted)
     message = (
         f"This {request.type} would draw {members} members of {dimension}, more than the "
@@ -1086,10 +928,7 @@ def _uncut_over_cap(
 
 
 def _matches_no_row(view: Mapping[str, Any]) -> ChartRefusal:
-    """The refusal, before the write, of a select its frame's rows hold no row
-    for, which dfo-apis refuses too (`binding_invalid`). A count of none is
-    never written: the count and dfo-apis would disagree on it. `fix` names
-    the frame's dimensions."""
+    """Refuse a select no row matches. dfo-apis refuses it too, so a count of none is never written."""
     dimensions = [
         str(dim.get("name")) for dim in view.get("dimensions") or [] if isinstance(dim, dict)
     ]
@@ -1112,10 +951,7 @@ def _count_refused(
     base: dict[str, Any],
     count: SeriesCount | None,
 ) -> ChartRefusal | None:
-    """The refusal of `request`, whose select before any cut is `base`, by its rows'
-    `count`, which dfo-apis refuses too: a select no row holds (`_matches_no_row`), and
-    a bar chart listing no dimension that draws one series on a frame of one span
-    (`_one_span_bar`). None for any other, and for an uncounted select."""
+    """Refuses a select no row matches, and a one-span bar chart of one series."""
     if count is None:
         return None
     if count.series == 0 and base:
@@ -1128,11 +964,9 @@ def _count_refused(
 def _one_span_bar(
     request: ChartRequest, select: Mapping[str, Any], view: Mapping[str, Any]
 ) -> bool:
-    """Whether `request` is a bar chart listing no dimension of `select` on a frame of
-    one span (`frame_span`), which dfo-apis draws one bar a period when the select
-    resolves to one series and so refuses there (`_check_period_bar_chart` in
-    dfo-data-tools' `assembler/pipeline/candidate.py`). Several series draw one bar
-    each."""
+    """On a one-span frame dfo-apis refuses such a chart with one series
+    (`_check_period_bar_chart`).
+    """
     return (
         request.type == "bar_chart"
         and frame_span(view) is not None
@@ -1143,21 +977,12 @@ def _one_span_bar(
 def _held_window(
     request: ChartRequest, view: dict[str, Any]
 ) -> tuple[ChartRequest, WindowDropped | None] | ChartRefusal:
-    """`request` with the window a frame with `view` holds, and why a window it asks
-    for is dropped, or the refusal of a window that frame holds nothing of.
+    """`request` with the window the frame has, and why its window is dropped, or a refusal.
 
-    A frame of points holds any window, kept as asked. A frame of one span
-    (`frame_span`) holds one period, so a window holds the whole span or none of it.
-    An end counted from the latest reaches the span, its latest period, when a start
-    counts back from it or an end forward (an offset of 0 or below, of 0 or above),
-    an end left out reaches it, and a labelled end is judged by dfo-apis' own rule
-    (`count_periods`), which takes a window covering the span at its grain and
-    refuses any other. A window every end of which reaches the span is written as
-    none, so the card draws the span, states it in its title and, on a frame that
-    rolls, moves with it; it is dropped as `one_span` unless its ends name the span
-    or its latest period alone. Any other window is refused
-    (`_span_window_refusal`), and a line chart, with no run of periods to draw, is
-    refused before its window is read (`_span_type_refusal`)."""
+    A frame of one span has one period, so a window covers the whole span or none of it. A window
+    covering it is written as none, so that the card states the span and moves with a frame that
+    rolls. It counts as dropped unless its ends name the span or its latest period alone.
+    """
     span = frame_span(view)
     if span is None:
         return request, None
@@ -1173,8 +998,6 @@ def _held_window(
 
 
 def _span_window_refusal_of(window: Mapping[str, Any], span: str) -> ChartRefusal | None:
-    """The refusal of a `window` that does not hold the whole of the one `span` of its
-    frame, None for one that does (`_held_window`)."""
     labels: dict[str, str] = {}
     for side in ("start", "end"):
         end = window.get(side, span)
@@ -1196,23 +1019,20 @@ def _span_window_refusal_of(window: Mapping[str, Any], span: str) -> ChartRefusa
 
 
 def window_held_whole(window: Mapping[str, Any] | None, span: str) -> bool:
-    """Whether a stored `window` holds the whole of the one `span` of its frame, so
-    `decide` writes the card with none (`_held_window`)."""
+    """Whether `decide` writes a card with this stored `window` with none."""
     ends = window_of(window)
     return ends is not None and _span_window_refusal_of(ends, span) is None
 
 
 def _names_span(end: Any, span: str) -> bool:
-    """Whether a window `end` names the one `span` of a frame: its label, or the latest
-    period (an offset of 0), which on that frame is the span."""
+    """An offset of 0 from the latest is the span on that frame."""
     if isinstance(end, Mapping):
         return end.get("anchor") == "latest" and end.get("offset", 0) == 0
     return end == span
 
 
 def _reaches_latest(end: Mapping[str, Any], *, start: bool) -> bool:
-    """Whether `end`, a window end counted from the latest, reaches the latest
-    period: a start counting back from it or an end counting forward."""
+    """Whether a start counts back from the latest, or an end forward."""
     offset = end.get("offset", 0)
     if end.get("anchor") != "latest" or not isinstance(offset, int) or isinstance(offset, bool):
         return False
@@ -1220,13 +1040,7 @@ def _reaches_latest(end: Mapping[str, Any], *, start: bool) -> bool:
 
 
 def _span_type_refusal(type_: str, *, view: dict[str, Any]) -> ChartRefusal:
-    """The refusal of a `type_` chart a frame of one span (`frame_span`) cannot draw,
-    before the write, as dfo-apis refuses it (`_refuse_span_frame` in dfo-data-tools'
-    `assembler/pipeline/candidate.py`): a line chart, with no run of periods to draw,
-    and a bar chart of one series, which draws one bar. `fix.types` names the types
-    that draw the frame, never `type_` itself: a bar chart only when the view holds a
-    dimension of several members to compare (`compares_members`), then a table and a
-    stat card."""
+    """Mirrors `_refuse_span_frame` in dfo-data-tools. `fix.types` never names `type_` itself."""
     span = frame_span(view)
     assert span is not None  # refused only on a span frame
     drawn = (
@@ -1260,8 +1074,6 @@ def _span_type_refusal(type_: str, *, view: dict[str, Any]) -> ChartRefusal:
 
 
 def _span_window_refusal(span: str) -> ChartRefusal:
-    """The refusal of a window holding none of the one `span` its frame's rows cover,
-    or only part of it, before the write: dfo-apis refuses it `binding_invalid`."""
     first, _, last = span.partition("/")
     message = (
         f"Every row of this frame covers the one period {span}, so a window must hold "
@@ -1279,10 +1091,7 @@ def _span_window_refusal(span: str) -> ChartRefusal:
 
 
 def _points_refusal(points: int, *, limits: ChartLimits, at_least: bool = False) -> ChartRefusal:
-    """The refusal of a chart whose window spans more periods than one series
-    draws (`MAX_POINTS_PER_SERIES`), before the write. `points` is the count
-    dfo-apis gives, or with `at_least`, the least it can be when the frame's
-    rows were not read for the days the calendar lacks that it holds."""
+    """With `at_least`, `points` is the least the count can be, as the rows were not read."""
     cap = limits.points_per_series
     spans = f"at least {points}" if at_least else str(points)
     message = (
@@ -1300,9 +1109,8 @@ def _points_refusal(points: int, *, limits: ChartLimits, at_least: bool = False)
 
 
 def window_of(window: Mapping[str, Any] | None) -> dict[str, Any] | None:
-    """`window` with the ends it leaves null dropped, None for no window or one naming
-    neither end, which bounds nothing: a chart drawn with no window. dfo-apis reads
-    `{}` as a stated window over the frame's coverage on some paths and as none on
-    others, so no card is written with one."""
+    """`window` without null ends, None when it names neither. dfo-apis reads `{}` as a stated
+    window on some paths and as none on others, so no card is written with one.
+    """
     ends = {key: end for key, end in (window or {}).items() if end is not None}
     return ends or None

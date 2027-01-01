@@ -1,51 +1,12 @@
-"""Read a `/v2` answer into the search digest's entries.
+"""Reads a `/v2` answer into the search digest's entries.
 
-`collect_v2(answer)` fills `data_mcp.search.digest.DigestEntries`, which `render`
-writes. It reads only members of the contract's `Answer` schema, at the homes dfo-apis's
-consumer-equality register gives each member the digest reads:
+- The served years equal the years asked when the request named a closed range and the part states
+  no `year_unavailable` departure about `when:`. Any other ask leaves the served years to name.
+- A spec whose figures are withheld (`WITHHELD_CODES`) reads no `CLOSE`.
+- A flagged match lists places and recipients before providers.
 
-- A part's variable is its `question`; its body follows its `status`.
-- A definite part's spec is its `dataset.id` and `sentence`. Its served years are
-  `coverage.from` to `coverage.to` where `coverage.kind` is `exact`. They equal the years
-  asked when the request named a closed range of years (`years_asked`) and the part states
-  no `year_unavailable` departure about `when:`. Any other ask (an open range, `latest`,
-  or no time) leaves the served years to name, as v1's digest names them. Its confidence reads
-  from a `loose_match` warning: `LOOSE` with one, `CLOSE` without, since v2 turns the v1
-  grade into that flag. A spec whose figures are withheld (`WITHHELD_CODES`) reads no `CLOSE`.
-- A part's references are its `names`; its `tokens` are the sentence's words, read only
-  for the series a no-data part names without a dataset (`_near_series`). A spec's measure is the label of its `measure` name; its publisher codes are
-  its `code` names. The measure choice is that label and the `measure` alternatives.
-- Held-back runs are `coverage.held_back_runs`, kept as v1 keeps its coverage's runs; a
-  run's source name is its source node's label among the part's names, and the answer
-  states no reported share.
-- Scope choices are the `scope` alternatives of each axis with an `active` option, but
-  `source`, whose alternatives are the part's sources. An option offered for some years
-  only carries them.
-- Candidates are `candidates[].dataset.id` and `sentence`, counted by `candidates_total`.
-- A no-data part's message is `refusal.detail`, its reason `refusal.code`, its checked
-  count `refusal.params.elected_count`, why it has no series
-  `common.mcp.search_gap.part_gap` of its refusal and warnings, its unbound qualifiers the `measure_not_applied`
-  and `measure_not_recognised` departures, its nearby readings the `nearest` alternatives
-  and the `alternate` its heading names, and its flagged match the part's `sentence`, `dataset` and entity names, the
-  places and recipients before the providers, as v1 lists a reading's entities. A group the
-  part reads as its members (the `member_of` of its member names) is listed as those members
-  only.
-  A part with neither a dataset nor a nearby reading reads the sentences of its heading
-  that `refusal.detail` does not hold, such as the closest series.
-- An unsupported part reads `refusal.code`, `detail` and `pointer`.
-- Ambiguous entities are the `node`s the refusal's `edit` alternatives set on an entity,
-  grouped by the entity's position in the ask, each with the alternative's label. Only a
-  position whose node differs across the alternatives is ambiguous: the alternatives echo
-  an entity the caller pinned with the same node each time.
-- The sources the question named are its `source` names whose origin is `asked` or
-  `excluded`, each with its words; the answer gives no other label for them.
-- Departures print their `detail`; warnings their `detail`, filtered for a model as v1's
-  are. A warning concerns the part it sits on. The answer's own `warnings` are the trailer.
-- Skills are the answer's `guides`, listed by id.
-
-The digest holds no entry for what the answer does not state: facet value lines (route 7
-`GET /v2/datasets/{id}/options` serves them), dropped scope entries (their departures
-name an option id with no label), ambiguous source wordings, and the no-data gate.
+Facet value lines, dropped scope entries, ambiguous source wordings and the no-data gate have no
+entry, since the answer does not state them.
 """
 
 from __future__ import annotations
@@ -94,19 +55,16 @@ from data_mcp.search.digest import (
 )
 
 LOOSE = "loose"
-"""The confidence a spec reads as when its part or candidate carries `loose_match`."""
 CLOSE = "high"
-"""The confidence a spec reads as when it carries none."""
-
 _LOOSE_MATCH = "loose_match"
 # The departure that says the served years differ from a bound the request states.
 _WINDOW_DEPARTURE = ("year_unavailable", "when:")
-# The departures that state a qualifier the answer could not apply; the second says the
-# data records no such distinction.
+# The departures for a qualifier the answer could not apply. The second says the data records no
+# such distinction.
 _UNBOUND = "measure_not_applied"
 _NO_VOCABULARY = "measure_not_recognised"
-# The refusal codes of a no-data part whose ask resolved to nothing: the codes the register's
-# `Unresolved.ask` row lists as unresolved.
+# Must match the codes dfo-apis' consumer-equality register lists as unresolved in its
+# `Unresolved.ask` row.
 _UNRESOLVED = frozenset(
     {
         "source_not_resolved",
@@ -125,13 +83,11 @@ _UNRESOLVED = frozenset(
     }
 )
 _SOURCE_AXIS = "source"
-# The name kinds that name an entity, and the flow side of the two that sit on one.
 _ENTITY_KINDS = frozenset({"provider", "recipient", "place"})
 _SIDES = {"provider": "origin", "recipient": "destination"}
-# The role word an ambiguous entity prints under: the preposition the ask puts before the end.
+# The preposition the ask puts before the end.
 _ROLE_WORDS = {"provider": "from", "recipient": "to"}
-# Warnings v2 adds for v1 members the digest prints elsewhere: the confidence grade, the
-# axis that varies by series, and the members of a group.
+# Warnings for what the digest prints elsewhere.
 _NOT_LISTED = frozenset(
     {_LOOSE_MATCH, "unit_per_series", "members_left_out", "group_total_differs"}
 )
@@ -142,9 +98,9 @@ def collect_v2(
     *,
     years_asked: Sequence[bool] | None = None,
 ) -> DigestEntries:
-    """Read a `/v2` answer into the entries the digest shows. `years_asked` says, per part
-    in order, whether the request named a closed range of years; a part it does not cover,
-    or every part when it is `None`, counts as asked."""
+    """`years_asked` says, per part in order, whether the request named a closed range of years. A
+    part it does not cover counts as asked.
+    """
     parts = answer.get("parts") or []
     asked = list(years_asked or ())
     return DigestEntries(
@@ -159,8 +115,7 @@ def collect_v2(
 
 
 def _shown_guides(answer: Mapping[str, Any]) -> list[str]:
-    """The answer's guides that a part names in its `guides`, in part order, each part's
-    most specific first, as v1 lists the skills the shown specs name."""
+    """In part order, each part's most specific first."""
     held = {str(guide) for guide in answer.get("guides") or []}
     named: dict[str, None] = {}
     for part in answer.get("parts") or []:
@@ -171,13 +126,11 @@ def _shown_guides(answer: Mapping[str, Any]) -> list[str]:
 
 
 def _answered_line(parts: Sequence[Mapping[str, Any]]) -> str:
-    """ "Answered N of M parts.": the parts that reached a dataset or a choice of them."""
     answered = sum(part.get("status") in ("definite", "candidates") for part in parts)
     return f"Answered {answered} of {len(parts)} parts."
 
 
 def part_refused(part: Mapping[str, Any]) -> bool:
-    """Whether the part refused the ask: unsupported, or no data for an unresolved ask."""
     status = part.get("status")
     code = (part.get("refusal") or {}).get("code")
     return status == "unsupported" or (status == "no_data" and code in _UNRESOLVED)
@@ -221,28 +174,26 @@ def _part(part: Mapping[str, Any], *, years_asked: bool) -> PartEntry:
 
 
 def offered_by(part: Mapping[str, Any]) -> list[Mapping[str, Any]]:
-    """Every entry the part offers in place of one dataset: its candidates, or a no-data
-    part's readings with data, its `nearest` alternatives and the `alternate` its heading
-    names."""
+    """Its candidates, or a no-data part's readings with data."""
     if part.get("status") == "candidates":
         return list(part.get("candidates") or [])
     if part.get("status") == "no_data":
-        # dfo-apis lists an `alternate` whose provider and recipient do not match the
-        # question, and only leaves it out of the heading. This check can go once the pinned
-        # dfo-apis leaves such an alternate out of `alternatives`.
+        # dfo-apis also lists an `alternate` whose provider and recipient do not match the question,
+        # and only leaves it out of the heading. This check can go once the pinned dfo-apis leaves
+        # it out of `alternatives`.
         relations = {"nearest", "alternate"} if _near_series(part) else {"nearest"}
         return [a for a in part.get("alternatives") or [] if a.get("relation") in relations]
     return []
 
 
 def withheld_text(warning: Mapping[str, Any] | None) -> str | None:
-    """Search's sentence for leaving out a dataset's figures, else its code."""
     return str(warning.get("detail") or warning.get("code")) if warning else None
 
 
 def open_name(part: Mapping[str, Any]) -> str | None:
-    """The sentence saying which name in the question has several meanings, where the part's
-    candidates are those meanings: which one is meant is for a person to say."""
+    """Set where the part's candidates are the meanings of one name, which a person has to choose
+    between.
+    """
     offered = part.get("candidates") or ()
     if part.get("status") != "candidates" or not any(
         candidate.get("reason") == "name_ambiguous" for candidate in offered
@@ -287,12 +238,10 @@ def _confidence(warnings: Sequence[Mapping[str, Any]], *, withheld: str | None) 
 
 
 def _names(part: Mapping[str, Any], kind: str) -> list[Mapping[str, Any]]:
-    """The part's names of `kind`, in order."""
     return [n for n in part.get("names") or [] if n.get("kind") == kind]
 
 
 def _measured_property(part: Mapping[str, Any]) -> str | None:
-    """The node of the part's `measure` name: the measured property of its shape."""
     return next((str(n["node"]) for n in _names(part, "measure") if n.get("node")), None)
 
 
@@ -307,7 +256,6 @@ def _measure(part: Mapping[str, Any]) -> MeasureEntry:
 
 
 def _served(part: Mapping[str, Any]) -> YearSpan | None:
-    """The years an exact coverage serves, `(from, to)`; None for one that is not exact."""
     coverage = part.get("coverage") or {}
     if coverage.get("kind") != "exact":
         return None
@@ -351,23 +299,21 @@ def _definite(part: Mapping[str, Any], *, years_asked: bool) -> DefiniteEntry:
         if measure.label and siblings
         else None,
         scope_choices=_scope_choices(alternatives),
-        # The warning names the series and does not say which of the facets varies.
+        # The warning does not say which of the facets varies.
         per_series_axes=("unit", "provenance", "measurementMethod") if per_series else (),
         held_back=_held_back(part, years_asked=years_asked),
     )
 
 
 def _held_back(part: Mapping[str, Any], *, years_asked: bool) -> tuple[HeldBack, ...]:
-    """The runs of `coverage.held_back_runs` the digest states, as v1 states its coverage's
-    `held_back`: those the served years reach (`within_read`). Beside a closed range of years
-    the part served as asked, only the runs within that range. A run that states no
-    source name takes the label of the part's `source` name for its node; the answer states no
-    reported share."""
+    """The runs the served years reach. Beside a closed range of years the part served as asked,
+    only the runs within that range.
+    """
     coverage = part.get("coverage") or {}
     first, last = coverage.get("from"), coverage.get("to")
     last = last if isinstance(last, int) else None
-    # The closed range the part served as asked. Where the years asked differ from those
-    # served, the answer states them in words only, so every run the served years reach stays.
+    # Where the years asked differ from those served, the answer states them in words only, so every
+    # run the served years reach stays.
     asked = (
         (first, last)
         if years_asked and isinstance(first, int) and last is not None and _served_is_asked(part)
@@ -399,7 +345,6 @@ def _held_back(part: Mapping[str, Any], *, years_asked: bool) -> tuple[HeldBack,
 
 
 def _scope_choices(alternatives: Sequence[Mapping[str, Any]]) -> tuple[ScopeChoiceEntry, ...]:
-    """One choice per `scope` axis with an active option, holding the available others."""
     by_axis: dict[str, list[Mapping[str, Any]]] = {}
     for a in alternatives:
         axis = a.get("axis")
@@ -451,14 +396,13 @@ def _candidate(candidate: Mapping[str, Any], withheld: Mapping[str, Any] | None)
     )
 
 
-# The space after a sentence's end.
 _BETWEEN_SENTENCES = re.compile(r"(?<=[.?!])\s+")
 
 
 def _near_series(part: Mapping[str, Any]) -> str | None:
-    """The sentences of the part's heading that `refusal.detail` does not hold, or `None`
-    where it holds them all. The heading is the text of the `heading` tokens, so the
-    departures, which the digest prints apart, are left out."""
+    """The heading's sentences that `refusal.detail` does not have. Departures are left out, since
+    the digest prints them apart.
+    """
     detail = str((part.get("refusal") or {}).get("detail") or "")
     heading = "".join(
         str(t.get("text") or "") for t in part.get("tokens") or [] if t.get("segment") == "heading"
@@ -475,7 +419,7 @@ def _no_data(part: Mapping[str, Any]) -> NoDataEntry:
     _, withheld = split_withheld(part.get("warnings") or [], nearest)
     sentence = part.get("sentence")
     dataset = (part.get("dataset") or {}).get("id")
-    # A group the part reads as its members is listed as those members, as v1 lists them.
+    # A group the part reads as its members is listed as those members.
     expanded = {n["member_of"] for n in part.get("names") or [] if n.get("member_of")}
     return NoDataEntry(
         message=str(refusal.get("detail") or "") or None,
@@ -516,13 +460,8 @@ def _no_data(part: Mapping[str, Any]) -> NoDataEntry:
 
 
 def _ambiguous_entities(refusal: Mapping[str, Any]) -> tuple[AmbiguousEntity, ...]:
-    """The entity wordings the refusal's edit alternatives each read one way.
-
-    An edit alternative is one reading of the ask: it sets `node` on the entity that was
-    ambiguous and labels the reading. A wording is the entity's position in the ask, so
-    two ends sharing a text stay two; its candidates are the distinct nodes in
-    alternative order. A position that holds one node in every alternative is an entity the
-    caller pinned, which the alternatives echo, so it is left out.
+    """Grouped by the entity's position in the ask, so two ends sharing a text stay two. A position
+    with one node in every alternative is an entity the caller pinned, and is left out.
     """
     groups: dict[tuple[int, int], tuple[str, str | None, dict[str, str]]] = {}
     for alternative in refusal.get("alternatives") or []:
@@ -552,7 +491,6 @@ def _ambiguous_entities(refusal: Mapping[str, Any]) -> tuple[AmbiguousEntity, ..
 
 
 def _alternative_labels(part: Mapping[str, Any]) -> dict[str, str]:
-    """The label of each dataset the part's alternatives name, by dataset id."""
     return {
         str(a["dataset"]["id"]): str(a["label"])
         for a in part.get("alternatives") or []
@@ -563,9 +501,9 @@ def _alternative_labels(part: Mapping[str, Any]) -> dict[str, str]:
 def _warnings(
     warnings: Sequence[Mapping[str, Any]], *, labels: Mapping[str, str] | None = None
 ) -> tuple[WarningEntry, ...]:
-    """The warnings as entries. A v2 warning sits on the part it concerns, so it names no
-    other spec, save one that a dataset's figures are withheld (`WITHHELD_CODES`): it names
-    that dataset, by its label in `labels` where it has one."""
+    """A warning names no other spec, save one that a dataset's figures are withheld
+    (`WITHHELD_CODES`), which names that dataset by its label in `labels`.
+    """
 
     def named(warning: Mapping[str, Any]) -> str | None:
         dataset = (warning.get("dataset") or {}).get("id")

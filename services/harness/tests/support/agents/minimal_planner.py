@@ -1,5 +1,6 @@
-"""The planner-entry eval's recorded tasks as Studio turns up to the planner node,
-the programs the minimal planner tests script, and the picks they make on a card."""
+"""The planner-entry eval's recorded tasks as Studio turns up to the planner node, with scripted
+programs and card picks.
+"""
 
 from __future__ import annotations
 
@@ -35,14 +36,10 @@ from .planner_entry import MALAWI, MALAWI_PROGRAM, MALAWI_SPEC, entry, validate
 from .planner_host import node_ctx
 from .route5_wholes import Fallback, route5_wholes
 
-# A program that lowers to no plan: a read of a spec no reading holds.
 UNKNOWN_READ = {"steps": [{"id": "x", "op": "read", "spec": "spec_" + "0" * 32, "ask": [0]}]}
 
 
 class _Turn:
-    """One Studio turn of a recorded task up to its planner node: the turn's state,
-    the scripted model, and the adapter Studio builds over them."""
-
     def __init__(self, task: Any, recording: dict[str, Any], state: dict[str, Any]) -> None:
         self.task = task
         self.recording = recording
@@ -71,10 +68,8 @@ class _Turn:
         script: Sequence[Sequence[tuple[str, dict[str, Any]]]],
         adapter: type[PlannerAdapter] = PlannerAdapter,
     ) -> None:
-        """Script the model, and build `adapter` over the recording's tools."""
         surface = entry.recorded_surface(self.recording, schemas=await validate.tool_schemas())
         translation = surface.translation
-        # The recording's translation, which answers route 5's edits (`_conversation`).
         self.surface = translation
         self.model = validate.ScriptedModel(script)
         self.adapter = adapter(
@@ -92,8 +87,6 @@ class _Turn:
 
     @contextlib.asynccontextmanager
     async def _conversation(self) -> AsyncIterator[None]:
-        """The turn's conversation, with route 5 served from the recording's
-        translation (`route5_wholes`)."""
         conversation = ConversationState(conversation_id=self.ctx.key.conversation_id)
         conversation.turn.specs = dict(self.state.get(ORCHESTRATOR_SPECS_KEY) or {})
         identities = current_recorded_identity.set(conversation.recorded_identity)
@@ -124,8 +117,6 @@ class _Turn:
 
 
 def _recorded_exchanges(recording: Mapping[str, Any]) -> Fallback:
-    """The dfo-apis exchanges `recording` holds, such as the route 6 read of each dataset
-    its searches answered, each answered as recorded; `None` for one it lacks."""
     tools = recording["tools"]
     recorded = entry.RecordedSurface(tools)
 
@@ -146,8 +137,7 @@ def _text_answer(text: str) -> dict[str, Any]:
 ZAMBIA = "aggregate-total-debt-service-zambia"
 
 
-# Zambia's debt service over 2015 to 2022, an ask across years, which lowering totals
-# with the sum on the card as a default.
+# An ask across years, which lowering totals with the sum on the card as a default.
 ZAMBIA_DEBT = {
     "steps": [
         {
@@ -168,7 +158,6 @@ _ASK = {"questions": [{"question": "Which years should the ranking cover?"}]}
 FRANCE = "rank-france-oda-by-sector-2024"
 
 
-# France's ODA by sector ranked, and each sector's share of the total across them.
 FRANCE_SHARES = {
     "steps": [
         {
@@ -184,7 +173,6 @@ FRANCE_SHARES = {
 }
 
 
-# Each sector's share of France's ODA over a total by sector of the same read.
 FRANCE_SECTOR_SHARES = {
     "steps": [
         FRANCE_SHARES["steps"][0],
@@ -204,8 +192,6 @@ FRANCE_SECTOR_SHARES = {
 
 
 async def _drafted_malawi(redraft: dict[str, Any] = MALAWI_PROGRAM) -> tuple[_Turn, Plan]:
-    """The Malawi turn with its first draft on the card, the model then sending
-    `redraft`."""
     turn = await _Turn.open(MALAWI)
     await turn.script([[("plan", MALAWI_PROGRAM)], [("plan", redraft)]])
     drafted = await turn.run()
@@ -214,10 +200,9 @@ async def _drafted_malawi(redraft: dict[str, Any] = MALAWI_PROGRAM) -> tuple[_Tu
 
 
 def _pick_input(turn: _Turn, plan: Plan, slot: str, chosen: str) -> dict[str, Any]:
-    """The planner node's input for a switch of `slot`'s row on `plan`'s card to `chosen`,
-    the pick read off the plan as the planner states it, each windowed copy and
-    aligned pin of the turn's state taken back to its origin, as the approval node
-    reads it (`harness.graph.nodes.approve`)."""
+    """The planner node's input for a switch of `slot`'s row to `chosen`. Windowed copies and
+    aligned pins are taken back to their origin, as the approval node reads the plan.
+    """
     switch = {"choice_id": f"decision/{slot}", "option_id": decision_option_id(chosen)}
     pick = decision_pick(
         plan,
@@ -235,8 +220,6 @@ def _pick_input(turn: _Turn, plan: Plan, slot: str, chosen: str) -> dict[str, An
 
 
 def _priced(plan: Plan, basis: str = "current") -> Plan:
-    """`plan` with the user's prices for the Malawi part, current unless `basis` says
-    otherwise, as admission writes a pick of prices (`harness.pipeline.prices`)."""
     slot = f"user_prices_{MALAWI_SPEC}"
     prices = Decision(
         slot=slot,

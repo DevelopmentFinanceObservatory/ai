@@ -1,15 +1,7 @@
 """The choices a translation refers to the user, in one rule for every kind of referral.
 
-A referral leaves the user a choice where it lists what they can pick (`choices`): the graph
-nodes a name fits, the datasets that fit a read or were found in place of the one it names,
-and the publishers or tables a source's name fits. A referral that lists nothing to pick, such
-as `no_data`, `unsupported_ask` or a `requirement_unmeetable` one over a period, leaves
-nothing to put to them.
-
-`unasked` is the question about the first choice no ask has put to the user, and `with_picks`
-a draft with each choice they have made written on the step it is about, so a pick reaches the
-plan whatever the next draft says. The node of a name a sum leaves out is written in lowering
-(`harness.agents.planner.draft.model.Readings.nodes`).
+A referral leaves the user a choice only where it lists what they can pick. Each pick is written on
+the draft by the server, so it reaches the plan whatever the next draft says.
 """
 
 from __future__ import annotations
@@ -37,10 +29,10 @@ from harness.turn.slots.searches import store_search
 
 @dataclass(frozen=True)
 class Choice:
-    """One choice about the requirement `requirement_id`: the `words` that leave it open, each
-    option's label by the id a pick names it under (`options`), and the `question`. `name` is
-    the party the words name, where the options are graph nodes, and `restated` the group's
-    name an option is stated by. `sources` says that the options are datasets."""
+    """One choice about the requirement `requirement_id`. `options` maps the id a pick names to its
+    label. `name` is the party the words name, where the options are graph nodes, and `restated`
+    the group's name an option is stated by. `sources` says that the options are datasets.
+    """
 
     requirement_id: str
     words: str
@@ -52,7 +44,6 @@ class Choice:
 
 
 def choices(translation: Mapping[str, Any]) -> list[Choice]:
-    """The choices `translation`, a translation's answer, leaves to the user."""
     kind, step = translation.get("kind"), str(translation.get("requirement_id") or "")
 
     def asking(words: str) -> str:
@@ -97,8 +88,6 @@ def choices(translation: Mapping[str, Any]) -> list[Choice]:
 
 
 def unasked(state: Mapping[str, Any], translation: Mapping[str, Any]) -> Choice | None:
-    """The first choice of `translation` no ask in `state` has put to the user since they last
-    took their picks back (`harness.agents.planner.call.steps_since_released`), else `None`."""
     asked = {
         str(candidate.get("spec_id"))
         for step in steps_since_released(session_steps(state))
@@ -109,8 +98,6 @@ def unasked(state: Mapping[str, Any], translation: Mapping[str, Any]) -> Choice 
 
 
 def choice_question(choice: Choice) -> dict[str, Any]:
-    """The arguments of the ask that puts `choice` to the user, as
-    `harness.agents.planner.tools.hold_ask` takes them."""
     return {
         "message": choice.question,
         "candidates": [
@@ -123,9 +110,7 @@ def choice_question(choice: Choice) -> dict[str, Any]:
 
 
 def with_picks(draft: Draft, state: Mapping[str, Any], translation: Mapping[str, Any]) -> Draft:
-    """`draft` with each choice of `translation` the user has made in `state` and not taken back
-    (`harness.agents.planner.draft.model.standing_picks_of`) stated on the step it is about: a read of
-    the dataset picked last, or by the name picked for a source or a party."""
+    """`draft` with each standing pick of the user's for `translation` stated on its step."""
     picked = standing_picks_of(state)
     ids = tuple(step.id for step in draft.steps)
     changes: dict[str, dict[str, Any]] = {}
@@ -167,10 +152,7 @@ def with_picks(draft: Draft, state: Mapping[str, Any], translation: Mapping[str,
 def hold_sources(
     state: dict[str, Any], choice: Choice, blocks: Mapping[str, Mapping[str, Any]]
 ) -> None:
-    """Store the datasets `choice` offers, whose spec `blocks` translation's search found, as a
-    reading of the turn that offers them, so that the one the user picks is a reading the next
-    draft can name (`harness.agents.planner.draft.model.Readings`). Those a reading already
-    names are left as they are."""
+    """Store the datasets `choice` offers as a reading, so the next draft can name a pick."""
     if not choice.sources:
         return
     named = {

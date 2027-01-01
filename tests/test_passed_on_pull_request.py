@@ -1,6 +1,6 @@
-"""When a push to v2 may skip ci.yml: the lookup in
-`.github/scripts/passed_on_pull_request.py`, run with `gh` stubbed on PATH, and the job
-conditions in deploy-v2.yml that read its answer."""
+"""`.github/scripts/passed_on_pull_request.py`, run with `gh` stubbed on PATH, and the job
+conditions in deploy-v2.yml that read its answer.
+"""
 
 from __future__ import annotations
 
@@ -62,7 +62,6 @@ def _pull(**changes: Any) -> dict[str, Any]:
 
 
 def _answers() -> dict[str, Any]:
-    """A pull request level with v2 whose newest run passed."""
     return {
         _PULLS: [_pull(), _pull(number=6, merge_commit_sha="before")],
         _PUSHED: {"commit": {"tree": {"sha": "tree"}}, "parents": [{"sha": "before"}]},
@@ -132,8 +131,9 @@ def test_a_failed_or_unreadable_answer_runs_ci(tmp_path: Path, path: str, answer
 
 
 def _condition(job: str) -> Callable[[dict[str, str]], bool]:
-    """The job's `if` as a function of the contexts it reads, in a run nobody cancelled. A
-    context the test leaves out raises KeyError."""
+    """The job's `if` as a function of its contexts. A context the test leaves out raises
+    `KeyError`.
+    """
     text = yaml.safe_load(_WORKFLOW.read_text())["jobs"][job]["if"]
     text = text.removeprefix("${{").removesuffix("}}").replace("!cancelled()", "True")
     text = re.sub(r"\b(?:needs|vars|github)\.[\w.-]+", lambda name: f"at[{name[0]!r}]", text)

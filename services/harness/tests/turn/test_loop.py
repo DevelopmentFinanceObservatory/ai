@@ -1,8 +1,5 @@
-"""The turn loop (`harness.turn.loop`) on Postgres, with toy nodes.
-
-Each `StudioStore` stands for one instance: it claims the conversation's
-lease as the routes do, and its heartbeat renewals carry the Stop request
-another instance's `request_cancel` records.
+"""The turn loop (`harness.turn.loop`) on Postgres, with toy nodes. Each `StudioStore` stands for
+one instance.
 """
 
 from __future__ import annotations
@@ -69,8 +66,6 @@ async def _instance(engine: AsyncEngine, clock: StoreClock) -> StudioStore:
 
 
 async def _claim(lease: StudioStore) -> str:
-    """Claim the conversation's lease, creating the conversation on first use
-    with its turn index at 1, the turn `_open` opens."""
     if await lease.load(PRINCIPAL, CONVERSATION) is None:
         (await lease.create(PRINCIPAL, CONVERSATION)).begin_turn()
     segment_id = lease.claim_segment(PRINCIPAL, CONVERSATION)
@@ -131,9 +126,9 @@ async def _until(check: Callable[[], Awaitable[bool]]) -> None:
 
 
 def _stays(node: str, *, ran: list[str], pauses: bool = False) -> Node:
-    """A node that records its run, writes `state[node]` and appends a
-    planner record, then waits until it is cancelled. With `pauses`, it is a
-    node that can pause (it has a `resume`), as a stop edge must reach."""
+    """A node that records its run and a planner record, then waits until it is cancelled. With
+    `pauses` it has a `resume`, as a stop edge must reach.
+    """
 
     async def run(ctx: NodeCtx, node_input: Any) -> Next:
         ran.append(node)
@@ -205,10 +200,6 @@ async def test_a_turn_writes_each_boundary_before_it_reports_it(
 async def test_a_node_s_change_in_place_leaves_the_cursor_as_stored(
     pg_engine: AsyncEngine, clock: StoreClock, ends: str
 ) -> None:
-    """A node works on a copy of the state. One that changes a spec block in
-    place and raises leaves the closed cursor's state as stored; one that
-    puts a tuple where a list is stored and goes on hands the next node the
-    list a rerun would read."""
     store, lease = TurnStore(pg_engine), await _instance(pg_engine, clock)
     segment_id = await _claim(lease)
     stored = {"spec_a": {"v": 1, "pair": [1, 2]}}
@@ -262,9 +253,7 @@ def _asking(calls: list[str]) -> Node:
 async def test_a_paused_turn_resumes_at_its_node_in_another_instance(
     pg_engine: AsyncEngine, clock: StoreClock, start_moved: bool
 ) -> None:
-    """Instance B resumes the turn instance A paused, at the node it paused
-    at. A graph whose start node changed since the turn opened does not run
-    the new start on the resume."""
+    """The resume does not run a start node the graph changed since the turn opened."""
     store = TurnStore(pg_engine)
     lease_a, lease_b = await _instance(pg_engine, clock), await _instance(pg_engine, clock)
     calls: list[str] = []
@@ -327,10 +316,7 @@ async def test_a_paused_turn_resumes_at_its_node_in_another_instance(
 async def test_a_pause_reports_a_copy_of_the_offers_its_node_recorded_beside_it(
     pg_engine: AsyncEngine, clock: StoreClock
 ) -> None:
-    """The `approve` node records the plan card's unit offers in the turn's
-    state beside its pause. The pause's report carries a copy of that entry
-    alone, as the pause committed it, so a later write to the turn's state
-    does not reach it."""
+    """A later write to the turn's state does not reach the report's copy."""
     store, lease = TurnStore(pg_engine), await _instance(pg_engine, clock)
     offers = {"revision": "r1", "offers": {"user_unit_a": {"start": {"currency": "USD"}}}}
     held: list[dict[str, Any]] = []
@@ -391,10 +377,9 @@ async def test_one_of_two_answers_racing_on_one_read_resumes_the_pause(
 async def test_a_node_the_running_graph_lacks_expires_the_turn(
     pg_engine: AsyncEngine, clock: StoreClock, paused: bool
 ) -> None:
-    """A turn opened at a node the running graph has removed, and a turn
-    paused at a node that no longer resumes, each close `abandoned` with a
-    `TurnExpired` error, and the conversation's next turn can open. The
-    answer to the paused one is not accepted."""
+    """So does a turn paused at a node that no longer resumes. The conversation's next turn can
+    open.
+    """
     store, lease = TurnStore(pg_engine), await _instance(pg_engine, clock)
     segment_id = await _claim(lease)
     calls: list[str] = []
@@ -471,9 +456,6 @@ async def test_a_node_that_raises_closes_the_turn_failed_with_the_last_written_s
 
 
 class _Refused(Exception):  # noqa: N818 -- a stand-in for a refusal-bearing tool error
-    """An error stating a refusal and the MCP call whose pinned timeout it
-    hit, raised from a dropped connection."""
-
     def __init__(self) -> None:
         super().__init__("get_data timed out")
         self.refusal = {"code": "capability_unavailable", "retry_mode": "do_not_retry"}
@@ -484,10 +466,7 @@ class _Refused(Exception):  # noqa: N818 -- a stand-in for a refusal-bearing too
 async def test_a_failed_turn_records_what_its_error_frame_reads(
     pg_engine: AsyncEngine, clock: StoreClock
 ) -> None:
-    """The turn's failure carries the exception the node raised, and the
-    cursor records what the Studio error frame reads off it: the refusal
-    it states, the timed-out call, and whether a later attempt may not meet
-    it, read through its cause."""
+    """Whether a later attempt may succeed is read through the error's cause."""
     store, lease = TurnStore(pg_engine), await _instance(pg_engine, clock)
     segment_id = await _claim(lease)
     raised = _Refused()
@@ -515,7 +494,6 @@ async def test_a_failed_turn_records_what_its_error_frame_reads(
 
 
 async def _paused(store: TurnStore, lease: StudioStore, calls: list[str]) -> tuple[Graph, Paused]:
-    """A turn paused at `ask` by `lease`'s instance, whose lease it then drops."""
     graph = Graph(start="ask", nodes={"ask": _asking(calls)}, edges={("ask", "next"): END})
     segment_id = await _claim(lease)
     events: list[TurnEvent] = []
@@ -529,9 +507,6 @@ async def _paused(store: TurnStore, lease: StudioStore, calls: list[str]) -> tup
 async def test_a_stop_while_the_turn_is_paused_closes_it_cancelled(
     pg_engine: AsyncEngine, clock: StoreClock
 ) -> None:
-    """A Stop finds no live segment for a paused turn; the instance that
-    takes the lease closes the turn `cancelled`, and the answer to its
-    pause is then refused."""
     store = TurnStore(pg_engine)
     lease_a, lease_b = await _instance(pg_engine, clock), await _instance(pg_engine, clock)
     calls: list[str] = []
@@ -557,9 +532,6 @@ async def test_a_stop_while_the_turn_is_paused_closes_it_cancelled(
 async def test_a_reject_closes_the_paused_turn_done_without_resuming_its_node(
     pg_engine: AsyncEngine, clock: StoreClock
 ) -> None:
-    """A reject of the open pause closes the turn `done` with the answer in
-    its transcript and runs nothing; one naming another round is refused and
-    leaves the turn paused."""
     store, lease = TurnStore(pg_engine), await _instance(pg_engine, clock)
     calls: list[str] = []
     _, paused = await _paused(store, lease, calls)
@@ -633,8 +605,8 @@ async def test_the_first_stop_ends_only_the_scoped_work_and_the_second_ends_the_
     assert await lease_b.request_cancel(PRINCIPAL, CONVERSATION)
     await _until(lambda: _at(store, "approve"))
     assert events == [NodeDone(node="switch", label="offer", output={"stopped": True})]
-    # The scope took the Stop with no write, so it stays live until a pause
-    # write records it taken: a release now would close the turn on it.
+    # The Stop stays live until a pause write records it taken. A release now would close the turn
+    # on it.
     assert await _stop_request(pg_engine) is not None
     assert await lease_b.stop_live(PRINCIPAL, CONVERSATION)
     assert not running.done()
@@ -652,9 +624,7 @@ async def test_the_first_stop_ends_only_the_scoped_work_and_the_second_ends_the_
 async def test_the_pause_after_a_scope_took_a_stop_records_it_taken(
     pg_engine: AsyncEngine, clock: StoreClock
 ) -> None:
-    """The scope takes the first Stop and the node goes on to a node that
-    pauses: the pause write records the Stop taken, so no Stop is live on
-    the paused turn and the renewals in between did not cut the node."""
+    """No Stop is then live on the paused turn, and the renewals in between did not cut the node."""
     store = TurnStore(pg_engine)
     lease_a, lease_b = await _instance(pg_engine, clock), await _instance(pg_engine, clock)
     segment_id = await _claim(lease_a)
@@ -664,7 +634,6 @@ async def test_the_pause_after_a_scope_took_a_stop_records_it_taken(
         async with ctx.stop.open() as stopped:
             switching.set()
             await stopped.wait()
-            # Renewals report the taken Stop meanwhile, and change nothing.
             await asyncio.sleep(BEAT * 5)
         return Next("offer")
 
@@ -695,8 +664,9 @@ async def test_the_pause_after_a_scope_took_a_stop_records_it_taken(
 
 
 class _CloseUnacknowledged(TurnStore):
-    """A turn store whose first `cancelled` close commits and then raises,
-    as a close whose acknowledgement was lost does."""
+    """A turn store whose first `cancelled` close commits and then raises, as a lost acknowledgement
+    does.
+    """
 
     lost = False
 
@@ -720,11 +690,9 @@ class _CloseUnacknowledged(TurnStore):
 async def test_a_stop_the_scope_took_closes_the_turn_when_no_pause_records_it(
     pg_engine: AsyncEngine, clock: StoreClock, leaves: str, ran_after: list[str]
 ) -> None:
-    """The scope takes the first Stop, and no pause records it: the node
-    that took it ends the turn or leaves on an edge that is not a stop edge,
-    or the node its stop edge leads to returns on. The loop closes the turn
-    `cancelled` in place of that write and runs nothing past it, also when
-    the close commits and its acknowledgement is lost."""
+    """The loop closes the turn `cancelled` in place of the write that would pass the Stop by, and
+    runs nothing past it.
+    """
     store = (
         _CloseUnacknowledged(pg_engine) if leaves == "end-unacknowledged" else TurnStore(pg_engine)
     )
@@ -776,9 +744,7 @@ async def test_a_stop_the_scope_took_closes_the_turn_when_no_pause_records_it(
     "reaches", ["work", "end"], ids=["a-node-that-cannot-pause", "the-turns-end"]
 )
 def test_a_stop_edge_that_reaches_no_node_that_pauses_fails_the_graph(reaches: str) -> None:
-    """A node that holds the turn's `StopScope` open names its stop edges;
-    one that reaches a node with no `resume`, or the turn's end, is refused
-    when the graph is built, since no pause there would record the Stop."""
+    """No pause there would record the Stop, so the graph is refused when built."""
 
     async def work(ctx: NodeCtx, node_input: Any) -> Next:
         return Next("on")
@@ -807,11 +773,9 @@ async def _at(store: TurnStore, node: str) -> bool:
 async def test_a_node_cut_off_mid_run_runs_again_from_its_start_in_the_next_segment(
     pg_engine: AsyncEngine, clock: StoreClock, dies_in: str, reruns: list[str]
 ) -> None:
-    """Instance A answers the pause and dies inside a node, in the resumed
-    `ask` or in `work` after it. Instance B takes the turn over once A's
-    lease lapses, and runs that node again from its start: `ask` from
-    `resume` with the answer the turn accepted, `work` from `run`, each
-    with the state and transcript as last written."""
+    """Instance A dies inside `ask`'s resume or in `work` after it. B reruns that node once A's
+    lease lapses, each with the state and transcript as last written.
+    """
     store = TurnStore(pg_engine)
     lease_a, lease_b = await _instance(pg_engine, clock), await _instance(pg_engine, clock)
     calls: list[str] = []
@@ -866,8 +830,6 @@ async def test_a_node_cut_off_mid_run_runs_again_from_its_start_in_the_next_segm
     assert segment.outcome is Outcome.DONE
     assert calls[len(calls_before) :] == reruns
     assert segment.cursor.state == {"asked": None, SPECS_KEY: {}}
-    # `work`'s last run saw the state and transcript as last written: the
-    # user's message, the pause and the answer.
     assert seen[-1] == ({"asked": None, SPECS_KEY: {}}, 3)
 
 
@@ -895,10 +857,9 @@ async def test_a_lease_taken_by_another_segment_ends_the_segment_lost(
 async def test_a_second_visit_to_the_answered_node_in_the_same_round_runs_without_the_answer(
     pg_engine: AsyncEngine, clock: StoreClock, taken_over: bool
 ) -> None:
-    """The planner's resume refuses, and the turn comes back to the planner
-    through `plan_done` without pausing again. That second visit runs from
-    `run`, also when the segment that took the turn over after a death on
-    it starts there."""
+    """Also when the segment that took the turn over after a death on that second visit starts
+    there.
+    """
     store = TurnStore(pg_engine)
     lease_a, lease_b = await _instance(pg_engine, clock), await _instance(pg_engine, clock)
     calls: list[str] = []
@@ -975,13 +936,10 @@ _NAN = float("nan")
 async def test_a_boundary_write_that_cannot_store_its_values_closes_the_turn_failed(
     pg_engine: AsyncEngine, clock: StoreClock, ends: str, error_type: str
 ) -> None:
-    """A node's outcome that JSON cannot hold fails the boundary's write,
-    which closes the turn `failed` at that node with the error stored and
-    reported, so no later segment reruns the node into the same failure.
-    Such a write sent nothing, so the turn is closed without being read back,
-    which fails here. A write that raised before committing for any other
-    reason (a dropped connection) is read back, found unwritten, and closed
-    the same way."""
+    """No later segment reruns the node into the same failure. An encoding failure sent nothing, so
+    the turn is closed without being read back. Any other write that raised before committing is
+    read back first.
+    """
     store: TurnStore
     if ends == "connection-reset-before-commit":
         store = _BoundaryWriteRaises(pg_engine, how="uncommitted")
@@ -1039,10 +997,9 @@ async def test_a_boundary_write_that_cannot_store_its_values_closes_the_turn_fai
 async def test_a_boundary_write_whose_lineage_the_database_refuses_closes_the_turn_failed(
     pg_engine: AsyncEngine, clock: StoreClock
 ) -> None:
-    """The turn's frame lineage commits with the boundary's cursor write, so
-    a refusal of its rows by the database (here disk_full, 53100, raised by a
-    trigger) fails that write, and the turn closes `failed` at the node as
-    for any other boundary write that fails."""
+    """The frame lineage commits with the boundary's cursor write, so a refusal of its rows (here
+    disk_full, 53100, from a trigger) fails that write.
+    """
     provenance = ProvenanceStore()
     scope = ledger_conversation_id(PRINCIPAL, CONVERSATION)
     frame = {"spec_id": "spec_a", "content_version": "cv_a"}
@@ -1066,7 +1023,6 @@ async def test_a_boundary_write_whose_lineage_the_database_refuses_closes_the_tu
         )
 
     async def work(ctx: NodeCtx, node_input: Any) -> Next:
-        # The node's fetch stores the frame's lineage, as `fetch` does.
         provenance.put(conversation=scope, manifest={}, **frame)
         ctx.state[ORCHESTRATOR_FRAMES_KEY] = {"frame_a": {"ref": frame}}
         return Next("next")
@@ -1096,9 +1052,7 @@ async def test_a_boundary_write_whose_lineage_the_database_refuses_closes_the_tu
 async def test_a_cut_at_the_restore_leaves_no_kept_entry(
     pg_engine: AsyncEngine, clock: StoreClock, monkeypatch: pytest.MonkeyPatch, cut: str
 ) -> None:
-    """A cut that lands while the restore waits on its read, or that is
-    pending when the restore returns, still ends the segment, so the frames
-    the restore kept do not stay exempt from the provenance store's bound."""
+    """Otherwise the frames the restore kept would stay exempt from the provenance store's bound."""
     provenance = ProvenanceStore()
     scope = ledger_conversation_id(PRINCIPAL, CONVERSATION)
     frame = {"spec_id": "spec_a", "content_version": "cv_a"}
@@ -1170,9 +1124,7 @@ async def test_a_cut_at_the_restore_leaves_no_kept_entry(
 async def test_a_segments_frames_count_against_the_provenance_bound_once_it_ends(
     pg_engine: AsyncEngine, clock: StoreClock, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The frames a segment named stay outside the provenance store's
-    per-conversation bound only while it runs: once it pauses, later stores
-    in the conversation evict them like any other entry."""
+    """They stay outside the per-conversation bound only while the segment runs."""
     provenance = ProvenanceStore()
     scope = ledger_conversation_id(PRINCIPAL, CONVERSATION)
     frame = {"spec_id": "spec_a", "content_version": "cv_a"}
@@ -1203,9 +1155,6 @@ async def test_a_segments_frames_count_against_the_provenance_bound_once_it_ends
 async def test_a_cursor_moved_since_it_was_read_runs_no_node(
     pg_engine: AsyncEngine, clock: StoreClock, since: str
 ) -> None:
-    """A segment handed a cursor another write has moved since, or a cursor
-    of a turn that is closed, refuses it before the node runs, so no node
-    repeats its work on stale state."""
     store, lease = TurnStore(pg_engine), await _instance(pg_engine, clock)
     segment_id = await _claim(lease)
     ran: list[Any] = []
@@ -1238,8 +1187,7 @@ async def test_a_cursor_moved_since_it_was_read_runs_no_node(
 async def test_the_next_node_takes_its_input_as_stored(
     pg_engine: AsyncEngine, clock: StoreClock
 ) -> None:
-    """The node an edge reaches gets its input as the cursor stores it, the
-    same value a segment that reruns it after a crash reads back."""
+    """It is the value a segment that reruns the node after a crash reads back."""
     store, lease = TurnStore(pg_engine), await _instance(pg_engine, clock)
     segment_id = await _claim(lease)
     received: list[Any] = []
@@ -1262,10 +1210,6 @@ async def test_the_next_node_takes_its_input_as_stored(
 
 
 class _HeldAfterClosing(TurnStore):
-    """A store whose first `finish(DONE)` commits and then holds its caller,
-    the window in which a Stop or a lost lease can cancel the segment after
-    the turn closed."""
-
     def __init__(self, engine: AsyncEngine) -> None:
         super().__init__(engine)
         self.closed = asyncio.Event()
@@ -1279,9 +1223,9 @@ class _HeldAfterClosing(TurnStore):
 
 
 class _ReportsAfterClosing(StudioStore):
-    """A lease store whose renewal that reads a Stop reports it only once
-    `closed` is set: the Stop was live when the renewal read it, and the
-    turn's close commits before the heartbeat acts on it."""
+    """A lease store whose renewal that reads a Stop reports it only once `closed` is set, so the
+    turn's close commits first.
+    """
 
     def __init__(self, engine: AsyncEngine, *, closed: asyncio.Event, **kwargs: Any) -> None:
         super().__init__(engine, **kwargs)
@@ -1307,8 +1251,6 @@ async def test_a_segment_cut_off_after_the_turn_closed_reports_the_stored_close(
 
     async def work(ctx: NodeCtx, node_input: Any) -> Next:
         if cut_by == "stop":
-            # A renewal reads the Stop while the turn runs, and reports it
-            # once the close below has committed.
             assert await lease_b.request_cancel(PRINCIPAL, CONVERSATION)
             await lease_a.read_stop.wait()
         return Next("done")
@@ -1328,10 +1270,6 @@ async def test_a_segment_cut_off_after_the_turn_closed_reports_the_stored_close(
 
 
 class _HeldAfterPausing(TurnStore):
-    """A store whose first `pause` commits and then holds its caller, the
-    window in which a Stop or a lost lease can cancel the segment after the
-    pause is stored and before the loop reports it."""
-
     def __init__(self, engine: AsyncEngine) -> None:
         super().__init__(engine)
         self.paused = asyncio.Event()
@@ -1348,13 +1286,10 @@ class _HeldAfterPausing(TurnStore):
 async def test_a_segment_cut_off_after_its_pause_committed_settles_on_the_cut(
     pg_engine: AsyncEngine, clock: StoreClock, cut_by: str
 ) -> None:
-    """A Stop after the pause's write closes the turn `cancelled` with no
-    question shown: the user stopped it. After a lost lease the client gets
-    the question the store holds, and the turn stays paused for the answer.
-    The work the pause's commit is owed (early mints) is started only for a
-    question that stays open, so a Stop starts none. The pause committed, so
-    the segment's `paused` hook hears it once either way, with the paused
-    cursor, for the turn's `paused` line."""
+    """A Stop closes the turn `cancelled` with no question shown. After a lost lease the client gets
+    the stored question and the turn stays paused. The commit's owed work starts only for a
+    question that stays open, and the `paused` hook hears the pause once either way.
+    """
     store = _HeldAfterPausing(pg_engine)
     lease_a, lease_b = await _instance(pg_engine, clock), await _instance(pg_engine, clock)
     segment_id = await _claim(lease_a)
@@ -1414,8 +1349,6 @@ async def test_a_segment_cut_off_after_its_pause_committed_settles_on_the_cut(
 
 
 class _ClosesNothing(TurnStore):
-    """A store whose `finish` cannot reach the database."""
-
     async def finish(self, cursor: Cursor, **kwargs: Any) -> Cursor:
         raise ConnectionError("the database is unreachable")
 
@@ -1424,10 +1357,6 @@ class _ClosesNothing(TurnStore):
 async def test_a_close_that_cannot_be_written_still_reports_the_nodes_error(
     pg_engine: AsyncEngine, clock: StoreClock, paused: bool
 ) -> None:
-    """The node's exception, or the expiry of a pause its node can no longer
-    resume, reaches the client, and the segment ends `unclosed`. The turn
-    stays open, running or paused as last written, for a Stop or the
-    conversation's next turn to close."""
     store, lease = _ClosesNothing(pg_engine), await _instance(pg_engine, clock)
     segment_id = await _claim(lease)
     refused = RuntimeError("plan_start broke")
@@ -1463,9 +1392,6 @@ async def test_a_close_that_cannot_be_written_still_reports_the_nodes_error(
 
 
 class _AcknowledgementLost(StudioStore):
-    """A lease store whose first renewal after a Stop request commits and
-    then raises, as a renewal whose acknowledgement is lost does."""
-
     lose_next = False
 
     async def renew(self, *args: Any, **kwargs: Any) -> Any:
@@ -1503,16 +1429,11 @@ async def test_a_stop_whose_renewal_lost_its_acknowledgement_still_reaches_the_n
     segment = await asyncio.wait_for(running, 5)
 
     assert not lease_a.lose_next
-    # The scope took the Stop, and the turn ended with no pause to record
-    # it, so the turn closes on it.
+    # The turn ended with no pause to record the Stop the scope took, so it closes on it.
     assert segment.outcome is Outcome.CANCELLED
 
 
 class _RenewalsFail(StudioStore):
-    """A `StudioStore` whose renewals fail, once `failing` is set, with the
-    lease deadline passed, so the heartbeat ends the segment `lost` while
-    the stored lease is still the segment's own."""
-
     failing = False
 
     async def renew(self, *args: Any, **kwargs: Any) -> Any:
@@ -1525,15 +1446,12 @@ class _RenewalsFail(StudioStore):
 
 
 async def _cut_lease(pg_engine: AsyncEngine, clock: StoreClock, cut: str) -> StudioStore:
-    """The lease of the instance a test cuts by `cut`: a Stop posted from
-    another instance, or a lost lease (`_RenewalsFail`)."""
     if cut == "stop":
         return await _instance(pg_engine, clock)
     return _RenewalsFail(pg_engine, **clock.store_kwargs)
 
 
 async def _make_cut(lease: StudioStore, other: StudioStore, cut: str) -> None:
-    """Cut the segment running under `lease` (`_cut_lease`)."""
     if isinstance(lease, _RenewalsFail):
         lease.failing = True
         return
@@ -1554,14 +1472,10 @@ async def _make_cut(lease: StudioStore, other: StudioStore, cut: str) -> None:
 async def test_a_cut_settles_the_turn_when_its_node_absorbs_the_cancellation(
     pg_engine: AsyncEngine, clock: StoreClock, cut: str, absorbs_by: str
 ) -> None:
-    """The heartbeat cancels the node, which catches the cancellation and
-    returns a result, raises an error of its own, or lets its work after
-    the commit catch it. The segment settles as when the cancellation
-    escapes, and no later node runs. A Stop closes the turn `cancelled` at
-    the node it cut and ends the Stop. A lost lease, renewals failing while
-    the stored lease is still the segment's, leaves the turn running as
-    last written, with nothing the node returned committed. A cut after
-    the turn's end committed leaves it `done`, its `NodeDone` reported."""
+    """The segment settles as when the cancellation escapes, and no later node runs. A Stop closes
+    the turn `cancelled`. A lost lease leaves it as last written. A cut after the turn's end
+    committed leaves it `done`.
+    """
     store = TurnStore(pg_engine)
     lease_a = await _cut_lease(pg_engine, clock, cut)
     lease_b = await _instance(pg_engine, clock)
@@ -1619,10 +1533,9 @@ async def test_a_cut_settles_the_turn_when_its_node_absorbs_the_cancellation(
 
 
 class _CutAfterCommit(TurnStore):
-    """A `TurnStore` whose first `advance`, or first close `done`, commits
-    and then cuts the segment through `cut` before it returns, so the cut
-    lands while the write's acknowledgement is awaited. With `absorb` the
-    write catches the cancellation and returns, leaving the cut pending."""
+    """A `TurnStore` whose first `advance`, or first close `done`, commits and then cuts the segment
+    before it returns. With `absorb` the write catches the cancellation, leaving the cut pending.
+    """
 
     def __init__(
         self, engine: AsyncEngine, *, cut: Callable[[], Awaitable[None]], absorb: bool = False
@@ -1655,11 +1568,10 @@ class _CutAfterCommit(TurnStore):
 
 
 class _CutAtTheReadBack(TurnStore):
-    """A `TurnStore` whose first `advance`, or first close `done`, commits and
-    then raises as a lost acknowledgement does, and whose first read back
-    (`settled_turn`) cuts the segment through `cut`. With `absorb` the read
-    catches the cancellation and returns the turn as stored, leaving the cut
-    pending; without it the cancellation ends the read."""
+    """A `TurnStore` whose first `advance`, or first close `done`, loses its acknowledgement, and
+    whose first read back (`settled_turn`) cuts the segment. With `absorb` the read catches the
+    cancellation, leaving the cut pending.
+    """
 
     def __init__(
         self, engine: AsyncEngine, *, cut: Callable[[], Awaitable[None]], absorb: bool
@@ -1710,22 +1622,15 @@ class _CutAtTheReadBack(TurnStore):
 async def test_a_cut_after_a_boundary_committed_reports_its_node_done_once(
     pg_engine: AsyncEngine, clock: StoreClock, cut_at: str, ends: bool
 ) -> None:
-    """A lost lease cuts the segment once `work`'s move or end committed:
-    while the write's acknowledgement is awaited, during `work`'s work
-    after the commit, or once that work caught the cancellation and
-    returned. At `commit_in_flight` the cut lands while the write's
-    transaction is still open, and it commits only once the segment's read
-    back waits on the turn's row. At `read_back` and `absorbed_read_back`
-    the write's acknowledgement is lost and the cut lands during the read
-    back, which ends on it or catches it and returns. Wherever the cut lands
-    before one of `work`'s works after the commit starts, that work runs
-    exactly once: in the step that caught the cut, or when the segment
-    settles. A cut inside the first work (`after_commit`) still has the
-    second, the acknowledgement, run once. `work`'s `NodeDone` is reported once,
-    before the segment settles on the turn as stored: `done` for the final node, the move to
-    `later` for a middle one, with `later` never run. A write that caught
-    the cut and returned still has its work after the commit run (an
-    acknowledgement recorded) before the segment settles on the cut."""
+    """A lost lease cuts the segment around `work`'s commit. At `commit_in_flight` the write's
+    transaction is still open and commits once the read back waits on the turn's row. At
+    `read_back` and `absorbed_read_back` the write's acknowledgement is lost and the cut lands in
+    the read back.
+
+    Wherever the cut lands, each work owed after the commit that had not started runs exactly once,
+    `work`'s `NodeDone` is reported once, before the segment settles on the turn as stored, and
+    `later` never runs.
+    """
     lease_a = _RenewalsFail(pg_engine, **clock.store_kwargs)
     lease_b = await _instance(pg_engine, clock)
 
@@ -1786,7 +1691,7 @@ async def test_a_cut_after_a_boundary_committed_reports_its_node_done_once(
         )
         if late.committing is not None:
             await late.committing
-    # The owed work `_settle` starts runs in a task of its own.
+    # The owed work `_settle` starts runs in a separate task.
     await asyncio.gather(*pending_owed_work())
 
     assert events == [NodeDone(node="work", label=label, output=None)]
@@ -1804,12 +1709,9 @@ async def test_a_cut_after_a_boundary_committed_reports_its_node_done_once(
 async def test_a_cut_segment_leaves_its_commits_owed_work_running_on_its_own(
     pg_engine: AsyncEngine, clock: StoreClock, cut: str
 ) -> None:
-    """A Stop or a lost lease cuts the segment while `work`'s committed move
-    awaits its acknowledgement, and the work the commit is owed is slow. The
-    segment settles without waiting for it, a Stop closing the turn
-    `cancelled`, and the work runs once in a task of its own, held until it
-    ends (`pending_owed_work`), also when the segment's caller is cancelled
-    meanwhile."""
+    """The segment settles without waiting for slow owed work, which is held until it ends
+    (`pending_owed_work`), also when the segment's caller is cancelled.
+    """
     lease_a = await _cut_lease(pg_engine, clock, cut)
     lease_b = await _instance(pg_engine, clock)
     store = _CutAfterCommit(pg_engine, cut=lambda: _make_cut(lease_a, lease_b, cut))
@@ -1852,9 +1754,9 @@ async def test_a_cut_segment_leaves_its_commits_owed_work_running_on_its_own(
 
 
 class _TakenOverAtTheWrite(TurnStore):
-    """A `TurnStore` whose first `advance` writes nothing of its own: segment
-    B takes the conversation's lease and makes the same move from the same
-    version, and the write then waits until the segment is cut."""
+    """A `TurnStore` whose first `advance` writes nothing: segment B takes the lease and makes the
+    same move from the same version, and the write waits until its segment is cut.
+    """
 
     async def advance(self, cursor: Cursor, **kwargs: Any) -> Cursor:
         async with self._engine.begin() as conn:
@@ -1867,10 +1769,9 @@ class _TakenOverAtTheWrite(TurnStore):
 async def test_a_cut_reports_no_node_done_for_a_move_another_segment_wrote(
     pg_engine: AsyncEngine, clock: StoreClock
 ) -> None:
-    """Another segment takes the lease while `work`'s move is being written
-    and writes that same move from the same version. The stored cursor is
-    one version on, at `later`, but its writer is the other segment, so the
-    cut segment ends `lost` and reports no `NodeDone`."""
+    """The stored cursor is one version on, at `later`, but another segment wrote it, so the cut
+    segment ends `lost`.
+    """
     store = _TakenOverAtTheWrite(pg_engine)
     lease = await _instance(pg_engine, clock)
     segment_id = await _claim(lease)
@@ -1898,12 +1799,11 @@ async def test_a_cut_reports_no_node_done_for_a_move_another_segment_wrote(
 
 
 class _PauseLandsThenOverwritten:
-    """An engine whose first `begin` commits, then has segment B take the
-    conversation's lease, answer the pause and pause again on `int-b`, and
-    raises as a lost acknowledgement does. With `renew_now`, it then asks
-    the heartbeat to renew at once, which finds the lease taken and cuts the
-    segment, and waits up to 0.5 s for that cut, which reaches the COMMIT
-    (`harness.db.commit.committing`). Everything else is `engine`'s."""
+    """An engine whose first `begin` commits, then has segment B take the lease, answer the pause
+    and pause again on `int-b`, and raises as a lost acknowledgement does. With `renew_now` it
+    asks the heartbeat to renew at once, which cuts the segment, and waits up to 0.5 s for that
+    cut to reach the COMMIT.
+    """
 
     def __init__(self, engine: AsyncEngine, *, renew_now: asyncio.Event | None) -> None:
         self._engine = engine
@@ -1957,14 +1857,6 @@ class _PauseLandsThenOverwritten:
 async def test_a_pause_another_segment_wrote_over_reports_no_paused(
     pg_engine: AsyncEngine, clock: StoreClock, cut: str
 ) -> None:
-    """`work`'s pause lands with its acknowledgement lost, and segment B
-    then takes the lease, answers it and pauses on another interrupt. The
-    store confirms the pause by its transaction's status, so the `paused`
-    hook hears it once, and the turn as stored decides what the segment
-    reports. With the lease then lost, the segment settles on B's pause and
-    emits no `Paused`. With no cut, the write's error ends the segment
-    `unclosed`, as for any open turn another write moved, with no `Paused`.
-    The heartbeat renews only when asked."""
     lease = await _instance(pg_engine, clock)
     segment_id = await _claim(lease)
     graph = _boundary_graph("pause", [])
@@ -2008,9 +1900,6 @@ async def test_a_pause_another_segment_wrote_over_reports_no_paused(
 
 
 class _ReadBackFails(TurnStore):
-    """A `TurnStore` whose `settled_turn` reads fail once `failing` is set,
-    as a database the lease was lost to is unreachable for the read back."""
-
     failing = False
 
     async def settled_turn(self, turn_id: int) -> Cursor:
@@ -2022,11 +1911,6 @@ class _ReadBackFails(TurnStore):
 async def test_a_lost_lease_during_after_commit_work_leaves_the_segment_on_the_committed_cursor(
     pg_engine: AsyncEngine, clock: StoreClock
 ) -> None:
-    """`work`'s move to `later` commits, and the lease is lost while its
-    work after the commit awaits. The read back that would settle the turn
-    fails, so the segment settles on the cursor the write acknowledged: it
-    reports the move and starts the work after the commit not yet started,
-    and is lost holding that cursor, whose records the next turn keeps."""
     store = _ReadBackFails(pg_engine)
     lease_a = _RenewalsFail(pg_engine, **clock.store_kwargs)
     lease_b = await _instance(pg_engine, clock)
@@ -2069,15 +1953,12 @@ async def test_a_lost_lease_during_after_commit_work_leaves_the_segment_on_the_c
 
 
 class _BoundaryWriteRaises(TurnStore):
-    """A `TurnStore` whose first pause, move, accepted answer or close
-    `closes` raises a transient error. By `how`: after the write committed,
-    as a lost acknowledgement does (`committed`); before it wrote anything
-    (`uncommitted`); after it committed, with the read of the turn after it
-    failing too (`read_back_fails`); after it committed, with `side` holding
-    the turn's row lock past the read back's bound (`locked`); after another
-    segment took the lease and made the same write from the same version
-    (`taken_over`); or after another segment took the lease and closed the
-    turn `abandoned` (`abandoned`), as the conversation's next turn does."""
+    """A `TurnStore` whose first pause, move, accepted answer or close `closes` raises a transient
+    error. `how` says when: after the commit (`committed`), before any write (`uncommitted`),
+    after the commit with the read back failing too (`read_back_fails`) or blocked by `side`'s
+    row lock past its bound (`locked`), or after another segment took the lease and made the same
+    write (`taken_over`) or closed the turn (`abandoned`).
+    """
 
     def __init__(
         self,
@@ -2142,11 +2023,6 @@ class _BoundaryWriteRaises(TurnStore):
 
 
 def _boundary_graph(boundary: str, ran: list[str]) -> Graph:
-    """A graph whose `work` node ends at `boundary`: a pause (`ask`), a move
-    to `later` (which then ends the turn), or the end. `work`'s work after
-    its commit records `"after_commit"` in `ran`, and `later` records
-    itself."""
-
     async def work(ctx: NodeCtx, node_input: Any) -> Next | Pause:
         async def after() -> None:
             ran.append("after_commit")
@@ -2185,13 +2061,10 @@ def _boundary_graph(boundary: str, ran: list[str]) -> Graph:
 async def test_a_boundary_write_whose_acknowledgement_was_lost_carries_on_as_committed(
     pg_engine: AsyncEngine, clock: StoreClock, boundary: str, error: Exception
 ) -> None:
-    """`work`'s pause, move or end commits and its write then raises. The
-    turn read back holds the write, so the segment goes on as after a write
-    that returned: `work`'s work after the commit runs, the boundary is
-    reported, and a pause stays open for its answer, which a later segment
-    resumes. A `ValueError` that is not the store's `WriteNotEncoded` is
-    read back the same way. A pause's `paused` hook hears it once, from the
-    commit or the read back, whichever reaches it first."""
+    """The turn read back has the write, so the segment goes on as after a write that returned. A
+    `ValueError` that is not the store's `WriteNotEncoded` is read back too. The `paused` hook
+    hears a pause once.
+    """
     store, lease = (
         _BoundaryWriteRaises(pg_engine, how="committed", error=error),
         await _instance(pg_engine, clock),
@@ -2237,7 +2110,6 @@ async def test_a_boundary_write_whose_acknowledgement_was_lost_carries_on_as_com
 
 @contextlib.asynccontextmanager
 async def _side_engine(pg_engine: AsyncEngine) -> Any:
-    """An engine of its own on `pg_engine`'s schema."""
     async with pg_engine.connect() as conn:
         schema = (await conn.execute(text("SELECT current_schema()"))).scalar_one()
     side = create_async_engine(
@@ -2250,15 +2122,12 @@ async def _side_engine(pg_engine: AsyncEngine) -> Any:
 
 
 class _LateFirstCommit:
-    """An engine whose first `begin` hands out a transaction that raises
-    as a lost acknowledgement does once its statements ran, and commits it
-    only once another statement waits on a row lock or a later `begin` is
-    made, as the store's read back of the transaction's status makes one
-    (`TurnStore._xact_status`): a COMMIT the server was still making when the
-    client gave up. With `cut`, the write cuts the segment through it in
-    place of raising, and waits to be cancelled. That transaction and the watch
-    for the wait run on `side`, off `engine`'s pool of two, which the read
-    back and the heartbeat need. Everything else is `engine`'s."""
+    """An engine whose first `begin` raises as a lost acknowledgement does once its statements ran,
+    and commits only once another statement waits on a row lock or a later `begin` is made: a
+    COMMIT the server was still making when the client gave up. With `cut`, the write cuts the
+    segment instead of raising. That transaction and its watch run on `side`, since the read back
+    and the heartbeat need both of `engine`'s connections.
+    """
 
     def __init__(
         self,
@@ -2303,8 +2172,8 @@ class _LateFirstCommit:
 
     async def _commit_once_waited(self, conn: Any, transaction: Any) -> None:
         async with self._side.connect() as watch:
-            # A transaction keeps the `pg_stat_activity` it first read, which lacks a
-            # connection made later.
+            # A transaction keeps the `pg_stat_activity` it first read, which lacks a connection
+            # made later.
             await watch.execution_options(isolation_level="AUTOCOMMIT")
             for _ in range(500):
                 waiting = await watch.execute(
@@ -2328,11 +2197,6 @@ class _LateFirstCommit:
 async def test_a_boundary_write_still_committing_at_the_read_back_carries_on_as_committed(
     pg_engine: AsyncEngine, clock: StoreClock, boundary: str
 ) -> None:
-    """`work`'s write raises while its transaction is still open, and the
-    transaction commits only once a read back begins: the store's read of a
-    pause's transaction status, or the segment's read of the turn. The
-    segment finds the write and goes on as after one that returned. A
-    pause's `paused` hook hears it once."""
     store, lease = TurnStore(pg_engine), await _instance(pg_engine, clock)
     segment_id = await _claim(lease)
     ran: list[str] = []
@@ -2368,17 +2232,12 @@ async def test_a_boundary_write_whose_turn_cannot_be_settled_leaves_it_as_stored
     boundary: str,
     how: str,
 ) -> None:
-    """`work`'s write raises, and the read of the turn after it fails, the
-    turn holds the same write by another segment, or another segment
-    closed it. The turn is not closed here. One another segment closed
-    (`abandoned`, or `done` by the same end) ends the segment on its stored
-    outcome with nothing reported. Otherwise nothing tells whether this
-    segment's write committed: the segment ends `unclosed` on the write's
-    transient error and leaves the turn as stored, for a later segment or an
-    answer to settle. A turn whose row lock another transaction holds
-    (`locked`) cannot be read within the read back's bound, here 0.2 s
-    (`SETTLE_TIMEOUT_S`), and counts as unreadable. The heartbeat waits out
-    the test, so no renewal finds the lease taken."""
+    """A turn another segment closed ends this one on the stored outcome with nothing reported.
+    Otherwise nothing tells whether this segment's write committed, so it ends `unclosed` and a
+    later segment or an answer settles the turn. A row lock held past `SETTLE_TIMEOUT_S`, here
+    0.2 s, counts as unreadable. The heartbeat waits out the test, so no renewal finds the lease
+    taken.
+    """
     monkeypatch.setattr(turn_store_module, "SETTLE_TIMEOUT_S", 0.2)
     lease = await _instance(pg_engine, clock)
     segment_id = await _claim(lease)
@@ -2430,12 +2289,11 @@ async def test_a_boundary_write_whose_turn_cannot_be_settled_leaves_it_as_stored
 async def test_an_answer_whose_write_raised_is_settled_on_the_turn_as_stored(
     pg_engine: AsyncEngine, clock: StoreClock, how: str
 ) -> None:
-    """The write that accepts the answer to `work`'s pause raises. Read
-    back, an answer that committed resumes `work` with it; one that did not
-    closes the turn `failed`; a turn that cannot be read is left as stored,
-    owing the answer, and the segment ends `unclosed`; a turn another
-    segment closed ends on its stored outcome with nothing reported. The
-    heartbeat waits out the test, so no renewal finds the lease taken."""
+    """An answer that committed resumes `work`, and one that did not closes the turn `failed`. A
+    turn that cannot be read stays as stored, owing the answer, and one another segment closed
+    ends on its stored outcome. The heartbeat waits out the test, so no renewal finds the lease
+    taken.
+    """
     lease = await _instance(pg_engine, clock)
     segment_id = await _claim(lease)
     ran: list[str] = []
@@ -2496,13 +2354,10 @@ async def test_an_answer_whose_write_raised_is_settled_on_the_turn_as_stored(
 async def test_a_close_whose_acknowledgement_was_lost_ends_on_the_stored_close(
     pg_engine: AsyncEngine, clock: StoreClock, closes: TurnStatus, how: str
 ) -> None:
-    """The close the segment writes raises: `failed` on `work`'s error, or
-    `cancelled` on a Stop that cut `work` off, after it committed or after
-    another segment closed the turn `abandoned`. Read back, the turn is
-    closed, so the segment ends on the stored close. A failed close reports
-    `work`'s error whoever closed the turn. Where another segment took the
-    lease, the heartbeat waits out the test, so no renewal finds the lease
-    taken and cuts the segment, which would settle on the cut."""
+    """A failed close reports `work`'s error whoever closed the turn. Where another segment took the
+    lease, the heartbeat waits out the test, since a renewal would cut the segment and settle it
+    on the cut.
+    """
     store = _BoundaryWriteRaises(pg_engine, how=how, closes=closes)
     lease_a, lease_b = await _instance(pg_engine, clock), await _instance(pg_engine, clock)
     segment_id = await _claim(lease_a)
@@ -2544,10 +2399,6 @@ async def test_a_close_whose_acknowledgement_was_lost_ends_on_the_stored_close(
 
 
 class _CloseFailsUnderACut(TurnStore):
-    """A `TurnStore` whose first close cuts the segment through `cut`,
-    catches the cancellation, and raises an error of its own, writing
-    nothing."""
-
     def __init__(self, engine: AsyncEngine, *, cut: Callable[[], Awaitable[None]]) -> None:
         super().__init__(engine)
         self._cut = cut
@@ -2567,10 +2418,6 @@ class _CloseFailsUnderACut(TurnStore):
 async def test_a_close_that_fails_under_a_cut_settles_on_the_cut(
     pg_engine: AsyncEngine, clock: StoreClock, closing: str
 ) -> None:
-    """The turn closes on a node's error, or on the Stop its scope took, and
-    the close fails while a lost lease cuts the segment. The segment settles
-    on the cut, `lost` with the turn left as last written, and reports no
-    `TurnFailed`."""
     lease_a = _RenewalsFail(pg_engine, **clock.store_kwargs)
     lease_b = await _instance(pg_engine, clock)
     store = _CloseFailsUnderACut(pg_engine, cut=lambda: _make_cut(lease_a, lease_b, "lost"))
@@ -2579,8 +2426,7 @@ async def test_a_close_that_fails_under_a_cut_settles_on_the_cut(
     async def work(ctx: NodeCtx, node_input: Any) -> Next:
         if closing == "on_error":
             raise RuntimeError("the node failed")
-        # The scope took a Stop and the node leaves on an edge no pause
-        # records it on, so the turn closes on it.
+        # The node leaves on an edge no pause records the Stop on, so the turn closes on it.
         ctx.stop.taken = "stop_taken"
         return Next("done")
 
@@ -2596,10 +2442,6 @@ async def test_a_close_that_fails_under_a_cut_settles_on_the_cut(
 
 
 class _WriteAbsorbsCut(TurnStore):
-    """A `TurnStore` whose `advance` or `record_answer` (`absorbing`) cuts
-    the segment through `cut`, catches the cancellation, and raises an
-    error of its own, writing nothing."""
-
     def __init__(self, engine: AsyncEngine, *, absorbing: str, cut: Callable[[], Awaitable[None]]):
         super().__init__(engine)
         self._absorbing = absorbing
@@ -2627,11 +2469,6 @@ class _WriteAbsorbsCut(TurnStore):
 async def test_a_cut_a_boundary_write_absorbs_settles_the_turn_without_failing_it(
     pg_engine: AsyncEngine, clock: StoreClock, cut: str, absorbing: str
 ) -> None:
-    """The heartbeat cuts the segment inside the move's write after `work`,
-    or inside the acceptance of the answer to `ask`'s pause, and the write
-    catches the cancellation and raises an error of its own. The turn is
-    not closed `failed`: a Stop closes it `cancelled`, and a lost lease
-    leaves it as last written."""
     lease_a = await _cut_lease(pg_engine, clock, cut)
     lease_b = await _instance(pg_engine, clock)
     store = _WriteAbsorbsCut(
@@ -2703,8 +2540,6 @@ async def test_a_cursor_owing_an_answer_the_store_lacks_closes_the_turn_failed(
 async def test_events_a_node_emits_reach_the_consumer_as_it_runs_and_before_its_pause(
     pg_engine: AsyncEngine, clock: StoreClock
 ) -> None:
-    """An event a node emits reaches the consumer while the node is still
-    running, and the node's events arrive in order before its `Paused`."""
     store, lease = TurnStore(pg_engine), await _instance(pg_engine, clock)
     segment_id = await _claim(lease)
     gate = asyncio.Event()

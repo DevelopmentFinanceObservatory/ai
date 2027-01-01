@@ -1,8 +1,3 @@
-"""The `{"kind", "kind_version", "trace"}` codec registry: dispatch by the
-stored trace's own runtime type on encode, by the record's own `kind` on
-decode, and tolerant decoding of a record carrying a member this process
-never declared or missing one it did."""
-
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -65,7 +60,6 @@ from pydantic import BaseModel, ConfigDict
 def test_materialisation_trace_round_trips_through_the_registry(
     options: dict[str, Any] | None, stamp: str | None, digest: str | None, members: list[str]
 ) -> None:
-    """Options, a stamp and a digest each encode as a member only when set."""
     trace = MaterialisationTrace(
         upstream_trace={"graph_revision": "rev1"},
         spec_id="spec_" + "a" * 32,
@@ -95,8 +89,9 @@ def test_a_derived_versions_trace_keeps_what_it_was_made_from() -> None:
 
 
 def test_a_trace_stored_without_a_format_version_decodes_as_legacy() -> None:
-    """A trace stored before `format_version` was written cannot say whether its frame
-    was read from a `/v2` version; one written now says it in `v2_version`."""
+    """A trace stored before `format_version` was written cannot say whether its frame was read from
+    a `/v2` version.
+    """
     stored = {"upstream_trace": {}, "spec_id": "spec_" + "a" * 32, "content_version": "cv_1"}
     record = {"kind": "materialisation", "kind_version": 1, "trace": stored}
 

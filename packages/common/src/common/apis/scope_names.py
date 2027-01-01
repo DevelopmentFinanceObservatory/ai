@@ -11,12 +11,11 @@ _VERSION_1_OPTIONS = frozenset(
 
 
 def scope_axis(axis: str) -> str:
-    """The `/v2` name of the scope axis version 1 calls `axis`."""
     return FLOW_SCOPE if axis == VERSION_1_FLOW_SCOPE else axis
 
 
 def scope_option(text: str) -> str:
-    """The `/v2` id of the scope option `text` is the version 1 id of, else `text`."""
+    """A text that is no version 1 id is returned as it is."""
     if text not in _VERSION_1_OPTIONS:
         return text
     return text.replace(VERSION_1_FLOW_SCOPE, FLOW_SCOPE, 1)

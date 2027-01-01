@@ -1,12 +1,7 @@
 """The bound on one tool result's size, and the middleware that refuses a result past it.
 
-An MCP client reads a streamable-HTTP result as one server-sent event. The MCP
-SDK's client parses it with httpx2's `EventSource`, which drops an event over
-`DEFAULT_MAX_EVENT_SIZE_BYTES` (1,048,576 bytes) and logs that only at debug
-level, so the caller sees the stream end with no response and this server logs
-nothing. `ResultBoundMiddleware` measures each result as JSON and replaces one
-past `MAX_RESULT_BYTES` with a logged `over_ceiling` refusal that does reach
-the caller.
+The MCP SDK's client drops a server-sent event over httpx2's `DEFAULT_MAX_EVENT_SIZE_BYTES` and logs
+that only at debug level, so the caller would see the stream end with no response.
 """
 
 from __future__ import annotations
@@ -21,13 +16,12 @@ from data_mcp.refusals.refusal import ToolRefusal, to_tool_result
 
 logger = logging.getLogger(__name__)
 
-# httpx2's `DEFAULT_MAX_EVENT_SIZE_BYTES`, less 16,384 bytes for the JSON-RPC
-# envelope and the event's own `event:`/`id:`/`data:` lines.
+# httpx2's `DEFAULT_MAX_EVENT_SIZE_BYTES`, less room for the JSON-RPC envelope and the event's
+# `event:`, `id:` and `data:` lines.
 MAX_RESULT_BYTES = 1_048_576 - 16_384
 
 
 def result_bytes(result: ToolResult) -> int:
-    """The size of `result` as the JSON its `CallToolResult` serialises to."""
     message = mt.CallToolResult(
         content=result.content,
         structured_content=result.structured_content,
@@ -38,8 +32,6 @@ def result_bytes(result: ToolResult) -> int:
 
 
 class ResultBoundMiddleware(Middleware):
-    """Refuses a tool result over `MAX_RESULT_BYTES` as `over_ceiling`, logging its size."""
-
     async def on_call_tool(
         self,
         context: MiddlewareContext[mt.CallToolRequestParams],

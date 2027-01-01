@@ -1,24 +1,9 @@
-"""The public refusal a tool or op of `/mcp` answers a child's refusal with
-(`harness.public_mcp.ops.refusals`, `harness.public_mcp.ops.answers.public_refusal`).
+"""The public refusal a tool or op of `/mcp` answers a child's refusal with.
 
-The table is checked against every code each child tool behind a public tool can refuse
-with, enumerated from each child's own registry where it keeps one and from its refusal
-constructors where it does not:
+The table is checked against every code each child tool can refuse with.
 
-- data-mcp's `describe`, `get_skill` and `sources`, which `describe` calls: its
-  `ToolErrorCode`;
-- analysis-mcp's verbs, which `run_steps` runs and the macros and `chart` call: its
-  `ToolErrorCode`;
-- presentation-mcp's `describe_frame`, `describe_component` and `write_component`, which
-  `chart` and `describe` call: every `Refusal(error=...)` its source builds, and the
-  registry's codes for the platform routes it calls, which it passes through;
-- every child tool: the refusals `ChildExecutor` builds itself, and, for a tool taking a
-  frame, the refusal of a bare `spec_` id dfo-apis would not register.
-
-The data a row carries (`Row.data`) is checked against the refusals dfo-apis' runner
-answered in the recorded replies. The non-interference test serves two child refusals
-that agree on what a public refusal may read and differ in everything else through every
-boundary a caller of `/mcp` meets, and checks the two answers are the same bytes.
+The non-interference test serves refusals that differ only in what a public refusal may not read,
+and expects the same bytes.
 """
 
 from __future__ import annotations
@@ -112,14 +97,11 @@ from ...support.public_mcp.public_mcp_macros import state_source
 from ...support.public_mcp.public_mcp_server import recorded_release_platform
 from ...support.public_mcp.refusal_leaves import unstated
 
-# The platform routes presentation-mcp calls, as the code registry names them.
 _PRESENTATION_ENDPOINTS = frozenset({"platform.any"})
-# What `/mcp` lists: its tools, and the ops of a `run_steps` step.
 _CALLABLE = frozenset((*TOOL_ORDER, *OPS))
 
 
 def _keyword_strings(path: Path, *, call: str, keyword: str) -> set[str]:
-    """Every string literal passed as `keyword` to a call of `call` in `path`."""
     found: set[str] = set()
     for node in ast.walk(ast.parse(path.read_text())):
         if not isinstance(node, ast.Call):
@@ -138,8 +120,7 @@ def _keyword_strings(path: Path, *, call: str, keyword: str) -> set[str]:
 
 
 def _executor_codes() -> set[str]:
-    """Every code `ChildExecutor` refuses a call with itself: the second argument of
-    each `_refused_child` call in `ops/executor.py`."""
+    """The second argument of each `_refused_child` call in `ops/executor.py`."""
     tree = ast.parse((Path(public_mcp.__file__).parent / "ops" / "executor.py").read_text())
     return {
         node.args[1].value
@@ -168,7 +149,6 @@ def _presentation_codes() -> set[str]:
         and any(mapping.endpoint in _PRESENTATION_ENDPOINTS for mapping in entry.mappings)
     }
     # `/v2/components` and its frame views answer these.
-    # A rebuild's refusal reaches the caller under one of them.
     return (
         presentation_refusal_codes()
         | passed
@@ -177,7 +157,6 @@ def _presentation_codes() -> set[str]:
 
 
 def _emitted() -> dict[str, set[str]]:
-    """Every code each child tool behind a public tool can refuse with."""
     executor = _executor_codes()
     data = {str(code) for code in DataCode} | executor
     analysis = {str(code) for code in AnalysisCode} | executor
@@ -189,7 +168,6 @@ def _emitted() -> dict[str, set[str]]:
     }
 
 
-# Values for the constructor arguments whose value picks a branch, each tried.
 _CONSTRUCTOR_VALUES: dict[str, tuple[Any, ...]] = {
     "column": ("place", "financingProvider_party_kind"),
     "types": ((), ("Country", "Continent")),
@@ -200,9 +178,7 @@ _CONSTRUCTOR_VALUES: dict[str, tuple[Any, ...]] = {
 
 
 def _constructor_values(name: str, annotation: str) -> tuple[Any, ...]:
-    """The values tried for a constructor argument: `_CONSTRUCTOR_VALUES`, else one of
-    its annotated type, and `None` too where it is optional. A runner `fix` passed
-    through is empty, since the recordings cover its keys."""
+    """A runner `fix` passed through is empty, since the recordings cover its keys."""
     if name in _CONSTRUCTOR_VALUES:
         values = _CONSTRUCTOR_VALUES[name]
     elif annotation.startswith("bool"):
@@ -223,8 +199,6 @@ def _constructor_values(name: str, annotation: str) -> tuple[Any, ...]:
 
 
 def _constructor_fixes() -> dict[str, set[str]]:
-    """The keys of the `fix` each of analysis-mcp's refusal constructors writes, by
-    code, over every combination of `_constructor_values`."""
     fixes: dict[str, set[str]] = {}
     for name, member in vars(AnalysisRefusal).items():
         if not isinstance(member, classmethod):
@@ -238,8 +212,7 @@ def _constructor_fixes() -> dict[str, set[str]]:
     return fixes
 
 
-# The keys analysis-mcp's refusal constructors write that no verb's row carries: the
-# caller's own ids, prose and service names. A refusal's `argument` crosses as
+# The caller's ids, prose and service names. A refusal's `argument` crosses as
 # `ChildRefusal.argument`.
 _CONSTRUCTOR_NOT_CARRIED = {
     "allowance_exhausted": {"resets_in"},
@@ -256,9 +229,7 @@ _CONSTRUCTOR_NOT_CARRIED = {
 
 
 def test_a_verb_row_carries_each_key_analysis_mcps_refusal_constructors_write() -> None:
-    """Each key a constructor writes is in the data of some verb's row of its code, or
-    is one `_CONSTRUCTOR_NOT_CARRIED` lists, so a key a constructor gains fails here
-    until it is placed."""
+    """A key a constructor gains fails here until it is placed."""
     fixes = _constructor_fixes()
     left_out = {
         code: missing
@@ -279,13 +250,11 @@ def test_a_verb_row_carries_each_key_analysis_mcps_refusal_constructors_write() 
 
 
 def test_the_enumeration_reads_every_source() -> None:
-    """Each source the enumeration reads gives codes, so a scan that finds nothing
-    fails here rather than passing the table vacuously."""
+    """A scan that finds nothing must not pass the table vacuously."""
     emitted = _emitted()
 
     assert {"capability_unavailable", "request_invalid", "internal_error"} <= emitted["rank"]
-    # One code that only each source gives: presentation-mcp's own refusals, the registry's
-    # for every platform route, and the contract of the `/v2` routes it calls.
+    # One code that only each source gives.
     assert {"frame_ref_incomplete", "timeout", "binding_invalid"} <= emitted["write_component"]
     assert "skill_not_found" in emitted["get_skill"]
 
@@ -302,9 +271,7 @@ def test_every_code_a_child_tool_behind_mcp_emits_has_a_public_refusal() -> None
 
 
 async def _child_only_tools() -> frozenset[str]:
-    """Every tool the children serve that `/mcp` lists neither as a tool nor as an op.
-    presentation-mcp registers its tools at startup, so its names are those its public
-    shapes and `describe_component` cover."""
+    """presentation-mcp's names are those its public shapes and `describe_component` cover."""
     served = {tool.name for child in CHILDREN for tool in await child.list_tools()}
     return frozenset({*served, *PRESENTATION_SHAPES, "describe_component"} - _CALLABLE)
 
@@ -327,8 +294,7 @@ async def test_no_public_refusal_names_a_tool_mcp_does_not_list() -> None:
 
 @pytest.mark.parametrize("mode", [None, *RetryMode])
 def test_a_worded_row_leaves_no_placeholder(mode: RetryMode | None) -> None:
-    """Every row read through `Row.worded`, the one reader of its template, fills each
-    placeholder in every retry mode, so no `{retry}` reaches a model."""
+    """No `{retry}` may reach a model."""
     rows = {**PUBLIC_REFUSALS, **OP_ROWS}
 
     assert {
@@ -339,8 +305,7 @@ def test_a_worded_row_leaves_no_placeholder(mode: RetryMode | None) -> None:
 
 
 def test_a_row_carries_only_child_keys_and_its_message_never_points_at_fix() -> None:
-    """A row's data keys are the child's, never the keys a public tool writes itself,
-    and no message sends a caller to `fix`, which `/mcp` shows no model."""
+    """`/mcp` shows no model the `fix`."""
     rows = {**PUBLIC_REFUSALS, **OP_ROWS}.items()
 
     assert {key: row.data for key, row in rows if set(row.data) & RESERVED} == {}
@@ -353,8 +318,7 @@ def test_a_row_carries_only_child_keys_and_its_message_never_points_at_fix() -> 
     }
 
 
-# A value of each data key some row carries, in the shape its child writes it, each leaf
-# distinct so that a leaf found in the message was written from this key.
+# Each leaf is distinct, so a leaf found in the message was written from this key.
 _UNIT_EUR = {"currency": "EUR", "prices": "constant", "base_year": 2020, "deflation_basis": "donor"}
 _DATA_SAMPLES: dict[str, Any] = {
     "left_members": ["country/LFA", "country/LFB"],
@@ -446,9 +410,9 @@ def _envelope(
     mode: RetryMode = RetryMode.CORRECT_AND_RETRY,
     retry_after_s: float | None = None,
 ) -> dict[str, Any]:
-    """The refusal `name` answers a refusal `code` of `child_tool` with, the child's
-    `fix` holding a sample of each key its row names and an argument, stamped as the
-    boundary stamps it. The child refuses in `mode`, waiting `retry_after_s`."""
+    """Its `fix` has a sample of each key the row names and an argument, stamped as the boundary
+    does.
+    """
     row = PUBLIC_REFUSALS[(child_tool, code)]
     child = ChildRefusal(
         tool=child_tool,
@@ -465,8 +429,7 @@ def _envelope(
 
 @pytest.mark.parametrize(("child_tool", "code"), sorted(PUBLIC_REFUSALS))
 def test_a_public_refusal_states_every_value_its_fix_holds(child_tool: str, code: str) -> None:
-    """A model reads a public refusal's message alone, so the message states each value
-    of its `fix` but the tool's own name and arguments."""
+    """A model reads the message alone. Only the tool's name and arguments are exempt."""
     envelope = _envelope(child_tool, code, name=child_tool)
 
     assert _unstated(envelope) == []
@@ -481,9 +444,7 @@ def test_a_public_refusal_states_every_value_its_fix_holds(child_tool: str, code
 def test_a_public_refusal_that_keeps_a_wait_states_it_in_seconds(
     child_tool: str, code: str, mode: RetryMode
 ) -> None:
-    """`/mcp` shows no model the envelope's `retry_after_s`, so a refusal that keeps a
-    child's wait states it in its message; a wait is kept only where the refusal asks
-    the caller to wait and repeat."""
+    """A wait is kept only where the refusal asks the caller to wait and repeat."""
     envelope = _envelope(child_tool, code, name=child_tool, mode=mode, retry_after_s=16.2)
 
     waits = envelope["retry_mode"] == RetryMode.RETRY_AFTER_DELAY
@@ -494,8 +455,7 @@ def test_a_public_refusal_that_keeps_a_wait_states_it_in_seconds(
 
 @pytest.mark.parametrize(("child_tool", "code"), sorted(PUBLIC_REFUSALS))
 def test_a_public_refusal_with_a_zero_wait_states_no_wait(child_tool: str, code: str) -> None:
-    """A child that asks for no wait (`Retry-After: 0`) gets no "Wait 0 seconds" or
-    "Wait 1 second" sentence."""
+    """The child sent `Retry-After: 0`."""
     envelope = _envelope(
         child_tool, code, name=child_tool, mode=RetryMode.RETRY_AFTER_DELAY, retry_after_s=0.0
     )
@@ -507,8 +467,7 @@ def test_a_public_refusal_with_a_zero_wait_states_no_wait(child_tool: str, code:
     "child_tool", sorted(tool for tool, code in PUBLIC_REFUSALS if code == "allowance_exhausted")
 )
 def test_a_spent_allowance_names_its_reset_and_asks_for_no_repeat(child_tool: str) -> None:
-    """dfo-apis waits until the next UTC midnight, hours away, so the refusal names the
-    reset and does not ask the caller to repeat after a wait."""
+    """dfo-apis waits until the next UTC midnight, hours away."""
     envelope = _envelope(
         child_tool,
         "allowance_exhausted",
@@ -523,8 +482,7 @@ def test_a_spent_allowance_names_its_reset_and_asks_for_no_repeat(child_tool: st
     assert "Wait" not in envelope["message"]
 
 
-# Each op's own row a child refusal is served as, with that child: a verb whose row of the
-# code names an argument the op does not take (`row_of`).
+# A verb whose row of the code names an argument the op does not take (`row_of`).
 _SERVED_OP_ROWS = sorted(
     (op, code, verb)
     for op, code in OP_ROWS
@@ -546,8 +504,7 @@ _SERVED_OP_ROWS = sorted(
 def test_an_ops_own_refusal_states_every_value_its_fix_holds(
     op: str, code: str, child_tool: str
 ) -> None:
-    """The same for an op's own row (`OP_ROWS`), served for a child row naming an argument
-    the op does not take; a macro names the verb to call directly (`fix.verb`) too."""
+    """The child row names an argument the op does not take. A macro names the verb to call too."""
     assert row_of(child_tool, code, name=op) is OP_ROWS[(op, code)]
 
     envelope = _envelope(child_tool, code, name=op)
@@ -559,21 +516,18 @@ def test_an_ops_own_refusal_states_every_value_its_fix_holds(
 
 @pytest.fixture
 async def catalogue(monkeypatch: pytest.MonkeyPatch) -> Catalogue:
-    """The catalogue as `/mcp` reads it once every child has its tools, presentation-mcp's
-    assembled from its recorded release."""
+    """Read once every child has its tools, presentation-mcp's from its recorded release."""
     monkeypatch.setattr(presentation_mcp_server, "PlatformAssembler", recorded_release_platform())
     async with Client(build_combined_mcp(settings=Settings(mcp_api_token="t"))):
         read = await read_catalogue(CHILDREN, shape=public_tool)
-    # The server's lifespan closed the process lifecycle as it ended, which cancels any
-    # work kept after it. The tests run the ops in a process whose lifecycle is open.
+    # The server's lifespan closed the process lifecycle as it ended, which cancels work kept after
+    # it.
     LIFECYCLE.open()
     assert set(read.child_schemas) == {*DATA_TOOLS, *PRESENTATION_TOOLS}
     return read
 
 
 class _Answering:
-    """An executor answering every call with `answer`, recording each call."""
-
     def __init__(self, answer: Any) -> None:
         self.answer = answer
         self.calls: list[str] = []
@@ -586,9 +540,7 @@ class _Answering:
 async def test_describe_of_a_mixed_list_refuses_the_ids_dfo_does_not_hold(
     catalogue: Catalogue,
 ) -> None:
-    """data-mcp's `describe` answers the ids it holds before refusing the rest; the
-    public refusal carries its row's message and the ids alone, and drops the child's
-    text, the answered ids' included."""
+    """The refusal drops the child's text, including the ids it did answer."""
     child = ToolRefusal.node_not_held(dcids=["country/XXX"])
     executor = _Answering(data_result(child, preamble="Kenya (country/KEN): a country."))
 
@@ -607,8 +559,7 @@ async def test_describe_of_a_mixed_list_refuses_the_ids_dfo_does_not_hold(
 
 
 def test_a_refusal_drawn_as_a_view_is_read_from_its_envelope() -> None:
-    """presentation-mcp answers a client that draws views with a notice view in
-    `structuredContent`; the refusal is read from its envelope line and `_meta`."""
+    """A client that draws views gets a notice view in `structuredContent`."""
     view = {"view": "notice", "text": "The request was refused: use write_component."}
     refused = refusal_result(
         RefusalEnvelope(
@@ -645,8 +596,7 @@ def test_a_refusal_drawn_as_a_view_is_read_from_its_envelope() -> None:
 def test_a_childs_wait_crosses_unless_the_row_states_another_mode(
     code: str, mode: str, retry_after_s: float | None
 ) -> None:
-    """A child's `retry_after_s` reaches the caller beside the child's own mode, and is
-    dropped when the row overrides that mode with one that is not a wait."""
+    """The wait is dropped when the row's mode is not a wait."""
     child = ChildRefusal(
         tool="write_component",
         code=code,
@@ -663,8 +613,7 @@ def test_a_childs_wait_crosses_unless_the_row_states_another_mode(
 
 
 def test_a_stored_chart_that_cannot_be_read_back_is_named_to_the_caller() -> None:
-    """A write presentation-mcp stored but could not read back names the caller's own
-    component, its id and URL, in the fix and the message, and the public read tool."""
+    """The component is stored, so the refusal names its id, URL and the public read tool."""
     component = "comp_" + "7" * 26
     url = f"https://apis.example/v2/components/{component}"
     child = narrowed(
@@ -687,8 +636,6 @@ def test_a_stored_chart_that_cannot_be_read_back_is_named_to_the_caller() -> Non
 
 
 def test_a_childs_fix_crosses_as_its_rows_data_alone() -> None:
-    """The keys the row names travel whole, a label with spaces in it included; every
-    other key of the child's `fix` stays behind."""
     units = ["CurrencyUSD", {"currency": "EUR", "prices": "constant", "label": "Euro, 2020"}]
     refused = op_result(
         "rank",
@@ -715,15 +662,12 @@ def test_a_childs_fix_crosses_as_its_rows_data_alone() -> None:
 
 
 def _levels_mixed(**fix: Any) -> AnalysisRefusal:
-    """A `place_levels_mixed` refusal stating `fix`."""
     return AnalysisRefusal(code="place_levels_mixed", message="The levels are mixed.", fix=fix)
 
 
 @pytest.mark.parametrize("count", [pytest.param(3, id="whole"), pytest.param(40, id="cut")])
 def test_a_list_of_members_crosses_whole_or_as_its_count_alone(count: int) -> None:
-    """`place_levels_mixed` names the members pooled beside a whole total. The public
-    refusal names every one of a list it can name whole, and of a longer list the
-    count alone, so no message names part of a list."""
+    """The refusal names every member, or the count alone, so no message names part of a list."""
     members = [f"country/C{index:02d}" for index in range(count)]
     refused = _levels_mixed(
         column="financingProvider_party_kind",
@@ -749,8 +693,7 @@ def test_a_list_of_members_crosses_whole_or_as_its_count_alone(count: int) -> No
 
 
 def test_places_at_several_levels_are_named_by_plain_nouns() -> None:
-    """A rank over every place reads its levels in nouns and the level to keep, and
-    names neither the type column nor a Data Commons type."""
+    """Neither the type column nor a Data Commons type reaches the model."""
     types = [
         "AdministrativeArea,Country",
         "AdministrativeArea1,City,Country,SpecialAdministrativeRegion",
@@ -816,8 +759,7 @@ def test_places_at_several_levels_are_named_by_plain_nouns() -> None:
 def test_places_of_types_no_table_names_read_as_plain_nouns_of_their_own(
     types: list[str], levels: list[str], said: str
 ) -> None:
-    """Each place type reads as a noun of its own, so places at several levels never
-    read as one noun, and neither the type column nor a type name reaches the model."""
+    """Two types must never read as one noun."""
     refused = _levels_mixed(
         column="observationAbout_type",
         types=types,
@@ -830,15 +772,12 @@ def test_places_of_types_no_table_names_read_as_plain_nouns_of_their_own(
     assert refusal["fix"]["place_levels"] == levels
     assert {"column", "types"}.isdisjoint(refusal["fix"])
     assert said in refusal["message"]
-    # The level to keep is an argument value; no other type name is printed.
     names = {name for cell in types for name in cell.split(",")} - {"Country"}
     assert not any(name in refusal["message"] for name in ("observationAbout_type", *names))
     assert _unstated(refusal) == []
 
 
 def _ambiguous(count: int | None) -> ToolResult:
-    """An `entity_ambiguous` refusal of a name matching `count` entities, listing at most
-    five, or, with `count` None, a refusal listing five that states no count."""
     shown = min(count or 5, 5)
     candidates = [
         {
@@ -874,9 +813,7 @@ def _ambiguous(count: int | None) -> ToolResult:
 def test_an_ambiguous_name_lists_its_candidates_whole_or_counts_them(
     count: int | None, listed: int, says: str
 ) -> None:
-    """data-mcp lists at most five candidates. The refusal names each with the id a call
-    takes when that is all of them, and otherwise their count and how to narrow the name,
-    naming none of them."""
+    """data-mcp lists at most five candidates."""
     served = public_refusal(op_result("describe", _ambiguous(count)), name="describe")
 
     refusal = served.refusal or {}
@@ -895,7 +832,6 @@ def _refused(
     mode: RetryMode,
     retry_after_s: float | None = None,
 ) -> OpResult:
-    """`tool`'s refusal of `code`, which names an upstream service's code of its own."""
     return op_result(
         tool,
         refusal_result(
@@ -964,8 +900,8 @@ def test_a_code_outside_the_table_goes_out_only_when_registered_for_tools(
 
 _CALLERS = "correct_and_retry"
 _FOR_GOOD = "do_not_retry"
-# Each child code whose definition does not hold for a caller of a tool, with the code and
-# the retry mode that go out in its place.
+# Each child code whose definition does not fit a caller of a tool, with the code and retry mode
+# sent in its place.
 _REPLACED = {
     ("write_component", "invalid_api_key"): ("internal_error", _FOR_GOOD),
     ("write_component", "unauthenticated"): ("internal_error", _FOR_GOOD),
@@ -1002,8 +938,7 @@ def test_each_cause_of_a_refused_calculation_has_a_row_of_every_verb(verb: str) 
 def test_a_child_code_not_defined_for_tools_is_replaced_and_kept_upstream(
     tool: str, code: str, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """The mode is the row's whatever the child states, and the child's own code takes the
-    place of the upstream service's, which is logged."""
+    """The child's code takes the place of the upstream service's, which is logged."""
     refused = _refused(tool, code, mode=RetryMode.REFRESH_THEN_RETRY)
 
     with caplog.at_level(logging.WARNING, logger="harness.public_mcp.ops.answers"):
@@ -1019,8 +954,7 @@ def test_a_child_code_not_defined_for_tools_is_replaced_and_kept_upstream(
 
 
 def test_every_row_sends_a_code_registered_for_tools() -> None:
-    """A row either replaces its child's code or sends one the registry defines for a
-    caller of a tool, and the codes replaced are the ones `_REPLACED` lists."""
+    """A row sends a registered code, or replaces its child's with one."""
     rows = {**PUBLIC_REFUSALS, **OP_ROWS}
     answering = [(code, row) for (_, code), row in rows.items()]
 
@@ -1038,8 +972,7 @@ def test_every_row_sends_a_code_registered_for_tools() -> None:
     ],
 )
 def test_a_unit_mismatch_names_each_side_as_the_op_calls_it(name: str, said: str) -> None:
-    """A share's sides are its part and whole; any other two-frame op's are its left
-    and right frames."""
+    """A share's sides are its part and whole, and any other op's its left and right frames."""
     child = ChildRefusal(
         tool="share_of" if name == "share_of_total" else name,
         code="cross_frame_unit_mismatch",
@@ -1106,8 +1039,7 @@ def test_a_unit_mismatch_names_each_side_as_the_op_calls_it(name: str, said: str
 def test_a_message_that_defers_to_the_retry_mode_states_it_in_words(
     code: str, mode: RetryMode, retry_after_s: float | None, said: str
 ) -> None:
-    """`/mcp` shows no model the envelope's `retry_mode` or `retry_after_s`, so a row that
-    defers to them, and the unmapped message, state them in words."""
+    """`/mcp` shows no model the envelope's `retry_mode` or `retry_after_s`."""
     child = ChildRefusal(
         tool="rank",
         code=code,
@@ -1122,7 +1054,6 @@ def test_a_message_that_defers_to_the_retry_mode_states_it_in_words(
 
 
 def _calculation_refused(verb: str, reason: str, **fix: Any) -> OpResult:
-    """`verb`'s refusal of a calculation that forms no operation, for `reason`."""
     return op_result(
         verb,
         refusal_result(
@@ -1210,8 +1141,7 @@ async def test_the_executor_refuses_a_tool_no_child_serves_as_unavailable() -> N
 
 
 class _WriteServer:
-    """A child server serving `write_component`, recording the writes noted by the time
-    each of its calls arrives."""
+    """Records the writes noted by the time each `write_component` call arrives."""
 
     def __init__(self, noted: list[str]) -> None:
         self.noted = noted
@@ -1228,8 +1158,7 @@ class _WriteServer:
 async def test_the_executor_notes_a_write_only_as_it_goes_out(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A step cut while the executor still checks a write sent nothing, so the write is noted only as the call goes
-    to the child."""
+    """A step cut while the executor still checks a write sent nothing."""
     noted: list[str] = []
     at_check: list[list[str]] = []
 
@@ -1249,29 +1178,22 @@ async def test_the_executor_notes_a_write_only_as_it_goes_out(
     assert server.seen == [["write"]]
 
 
-# ----------------------------------------------------------------------------
-# Non-interference: a public refusal is a function of the child's code, retry mode,
-# `retry_after_s`, `upstream_code` and the row's data alone
-
-
 _PAIR = {"spec_id": "spec_" + "1" * 32, "content_version": "cv_" + "1" * 32}
 _RANKED = {"spec_id": "ops_" + "2" * 32, "content_version": "ocv_" + "2" * 32}
 _FILTERED = {"spec_id": "ops_" + "3" * 32, "content_version": "ocv_" + "3" * 32}
 _WHOLE = {"spec_id": "ops_" + "4" * 32, "content_version": "ocv_" + "4" * 32}
-# A frame whose rows the store holds (`marked_rows`), one of them a whole total.
+# The store has this frame's rows (`marked_rows`), one of them a whole total.
 _MARKED = {"spec_id": "spec_" + "5" * 32, "content_version": "cv_" + "5" * 32}
 _PROVIDER = "financingProvider"
 _DONORS = [f"country/C{n:02d}" for n in range(30)]
 _COMPONENT = "cmp_01ABCDEFGHJKMNPQRSTVWXYZ00"
 _TOKEN = "cmw_abcdefghijklmnopqrstuv"
-# A code no row of the table holds.
 _UNMAPPED_CODE = "new_child_code"
 _SHAPES = ("envelope", "view", "bare")
 
 
 def _text(value: Any) -> ToolResult:
-    """A reply of `value`: text alone, or a view sent as JSON text and as
-    `structuredContent`, as `describe_frame` sends it."""
+    """Text alone, or a view sent as JSON text and as `structuredContent`."""
     if isinstance(value, str):
         return ToolResult(content=[TextContent(type="text", text=value)])
     return ToolResult(
@@ -1308,8 +1230,7 @@ _WHOLE_MARKED = _text(
     }
 )
 
-# The child calls a chart sends over a frame holding more donors than a trend draws,
-# whose rows no store holds: the frame's read and the write.
+# The frame has more donors than a trend draws, and no store has its rows.
 _CHART_CREATE = (
     ("describe_frame", _frame_view(_DONORS)),
     ("write_component", _WRITTEN),
@@ -1327,10 +1248,7 @@ _VERB_ARGS: dict[str, dict[str, Any]] = {
 
 
 class _Scripted:
-    """An executor answering the call at `refuse_at` with `refusal` and every other
-    call with the next of `successes`, recording each tool called. Each call must fit
-    the listed schema of the child tool it names (`Catalogue.child_schema`, or a verb's
-    op schema), as the public tools build them to."""
+    """Answers the call at `refuse_at` with `refusal`. Each call must fit its child tool's schema."""
 
     def __init__(
         self,
@@ -1399,19 +1317,17 @@ def _describe_tool(ref: Any) -> _Serve:
 
 
 _SHARE_ARGS = {"frame_ref": _PAIR, "part": {"donor": "country/USA"}, "over": "donor"}
-# The part's column, which `resolve_labels` reads before the step runs; it holds the
-# part's value, so no label is read.
+# `resolve_labels` reads this column before the step runs. It has the part's value, so no label is
+# read.
 _PART_VALUES = _text({"dimension": "donor", "values": ["country/USA"]})
-# The child refusals a boundary passes on rather than answers, by the index of the call
-# and the code: a label read whose column the frame does not declare reads the role
-# word's column next, and the step runs on (`resolve_labels`).
+# By call index and code. A label read whose column the frame does not declare reads the role word's
+# column next, and the step runs on.
 _PASSED_ON: dict[str, frozenset[tuple[int, str]]] = {
     "share_of_total step over a marked whole": frozenset({(0, "binding_invalid")}),
     "share_of_total step over a whole frame": frozenset({(0, "binding_invalid")}),
 }
 
-# Every boundary a child's refusal reaches a caller of `/mcp` through, with the child
-# calls it sends in order and the answer each gives when it does not refuse.
+# The child calls each boundary sends in order, and its answer when none refuses.
 _BOUNDARIES: dict[str, tuple[Sequence[tuple[str, ToolResult]], _Serve]] = {
     **{
         f"{verb} step": (((verb, _verb_frame(_RANKED)),), _step(verb, _VERB_ARGS[verb]))
@@ -1473,11 +1389,11 @@ def _row_data(tool: str, code: str) -> tuple[str, ...]:
 def _child_refusal(
     tool: str, code: str, *, shape: str, variant: int, mode: RetryMode, names: str
 ) -> ToolResult:
-    """A child's refusal of `code`, whose code, retry mode, `retry_after_s`,
-    `upstream_code` and row data are the same for each `variant`, and whose message,
-    preamble, other blocks, other fix keys and `_meta` extras differ. Each prose string
-    names every tool `/mcp` does not list; the argument paths name none, since a value
-    naming one could be dropped whole and hide that it crossed."""
+    """Only the fields a public refusal may not read differ between each `variant`.
+
+    Each prose string names every tool `/mcp` does not list. The argument paths name none, since a
+    value naming one could be dropped whole and hide that it crossed.
+    """
     noise = f"variant {variant} of {tool} says: call {names}"
     data = {key: [f"{key} one", f"{key} two"] for key in _row_data(tool, code)}
     fix = {
@@ -1526,7 +1442,6 @@ def _child_refusal(
 
 
 def _wire(result: ToolResult) -> dict[str, Any]:
-    """`result` as the JSON a client of `/mcp` reads."""
     return {
         "content": [block.model_dump(mode="json", exclude_none=True) for block in result.content],
         "structuredContent": result.structured_content,
@@ -1536,8 +1451,7 @@ def _wire(result: ToolResult) -> dict[str, Any]:
 
 
 def _assert_steps_name_ops_alone(wire: Mapping[str, Any]) -> None:
-    """A `run_steps` answer's accounts list only the analysis verbs a step ran, and its
-    envelope's steps carry no path into a step's calls."""
+    """No path into a step's calls may show in the envelope either."""
     for account in (wire["_meta"] or {}).get(STEPS_META_KEY, []):
         assert set(account["expansion"]) <= set(VERBS), account
     for step in (wire["structuredContent"] or {}).get("steps", []):
@@ -1551,8 +1465,7 @@ async def child_only_names() -> str:
 
 @pytest.fixture
 async def marked_rows(catalogue: Catalogue, records: InMemoryMaterialisationStore) -> None:
-    """The store holds `_MARKED`'s rows, a donor's and the whole total of the donors. It is
-    set after `catalogue` has run the server's lifespan, which clears the store."""
+    """Set after `catalogue` has run the server's lifespan, which clears the store."""
     kind, whole = f"{_PROVIDER}_party_kind", f"{_PROVIDER}_party_whole"
     parties = (("country/USA", "party", "false"), ("DAC", "total", "true"))
     row = {"stat_var": "dcid:sv", "time_period": "2022", "value": 1.0}
@@ -1574,10 +1487,7 @@ async def marked_rows(catalogue: Catalogue, records: InMemoryMaterialisationStor
 async def test_a_public_refusal_depends_only_on_the_childs_code_mode_and_row_data(
     boundary: str, catalogue: Catalogue, child_only_names: str
 ) -> None:
-    """Two child refusals that agree on code, retry mode, `retry_after_s`,
-    `upstream_code` and the row's data, and differ in everything else, give the same
-    public result, byte for byte, through every boundary, for every code of every child
-    tool behind it and one code outside the table."""
+    """For every child code and one outside the table, through every boundary."""
     calls, serve = _BOUNDARIES[boundary]
     modes = list(RetryMode)
     names = re.compile(r"\b(?:" + child_only_names.replace(" ", "|") + r")\b")
@@ -1605,8 +1515,8 @@ async def test_a_public_refusal_depends_only_on_the_childs_code_mode_and_row_dat
                     wire = _wire(await serve(executor, catalogue))
                     assert executor.calls[index:] == [tool], (index, executor.calls)
                     _assert_steps_name_ops_alone(wire)
-                    # The upstream service's code reaches `_meta` with the child's own
-                    # code, on a plan too.
+                    # The upstream service's code reaches `_meta` with the child's code, on a plan
+                    # too.
                     stated = wire["_meta"][REFUSAL_META_KEY]
                     kept = "upstream_gone" if stated["code"] == code else code
                     assert stated["code"] in PUBLIC_CODES, (boundary, code)
@@ -1632,8 +1542,7 @@ async def test_a_public_refusal_depends_only_on_the_childs_code_mode_and_row_dat
 
 
 class _OneRefusing:
-    """An executor answering `aggregate` with a refusal and every other verb with a
-    frame, calling `after_each` once each call ends."""
+    """`aggregate` is refused. `after_each` runs once each call ends."""
 
     def __init__(self, after_each: Callable[[], None] = lambda: None) -> None:
         self.after_each = after_each
@@ -1685,9 +1594,7 @@ _UNFINISHED_PLANS: dict[str, tuple[list[dict[str, Any]], str]] = {
 async def test_a_plan_with_an_unfinished_step_beside_an_ok_one_is_an_error_on_the_wire(
     state: str, catalogue: Catalogue
 ) -> None:
-    """A plan one of whose steps ends `refused`, `skipped` or `not_run` is an error even
-    when another step ended `ok`: the wire carries the first unfinished step's code and
-    the ids of the steps that finished, whose digests stay in the content."""
+    """The finished steps' digests stay in the content."""
     steps, code = _UNFINISHED_PLANS[state]
     now = [0.0]
 
@@ -1712,17 +1619,14 @@ async def test_a_plan_with_an_unfinished_step_beside_an_ok_one_is_an_error_on_th
     _assert_steps_name_ops_alone(wire)
 
 
-# ----------------------------------------------------------------------------
-# Refused before any child call
-
-# A value of each JSON type, the first a schema refuses standing for a wrong type.
+# The first of these a schema refuses stands for a wrong type.
 _WRONG_TYPES: tuple[Any, ...] = (12345.5, "x", ["x"], {"x": 1}, True)
 
 
 def _mutations(schema: Mapping[str, Any], valid: Mapping[str, Any]) -> list[tuple[str, dict]]:
-    """Each call `valid` becomes with one fault the schema refuses: a required argument
-    dropped, an unknown one added, and, per property, a wrong type, a value outside its
-    enum and one item over its `maxItems`."""
+    """One fault per call: a missing, unknown, mistyped or out-of-enum argument, or one item too
+    many.
+    """
     properties = schema.get("properties", {})
     candidates: list[tuple[str, dict[str, Any]]] = [
         (f"without {key}", {k: v for k, v in valid.items() if k != key})
@@ -1750,8 +1654,6 @@ def _mutations(schema: Mapping[str, Any], valid: Mapping[str, Any]) -> list[tupl
 
 
 class _Refusing:
-    """An executor that records each call and answers none."""
-
     def __init__(self) -> None:
         self.calls: list[str] = []
 
@@ -1776,8 +1678,8 @@ _CHART_ARGS = {
     "window": {"start": "2015", "end": "2020"},
     "title": "Aid",
 }
-# The chart calls its own checks refuse past its schema, and the revise handles its
-# schema refuses, which no `_mutations` call names, with the code each answers.
+# Faults no `_mutations` call has: those the chart's checks refuse past its schema, and revise
+# handles.
 _CHART_ID_FAULTS = [
     ({"frame_ref": {"spec_id": "spec_1", "content_version": "cv_1"}}, "frame_invalid"),
     ({"frame_ref": _PAIR, "show": {"spec_id": "ops_1", "content_version": "x"}}, "frame_invalid"),
@@ -1830,8 +1732,7 @@ async def test_chart_refuses_a_faulty_call_with_its_own_code_before_any_child_ca
     assert len(faults) >= 12
 
 
-# The `describe` references its own checks refuse past its schema: a form no child
-# explains, then a call the child's listed schema refuses, with the code each answers.
+# A form no child explains, then a call the child's listed schema refuses.
 _DESCRIBE_FAULTS = [
     ({"spec_id": "spec_1", "content_version": "cv_1"}, "request_invalid"),
     ({"spec_id": _PAIR["spec_id"], "content_version": "cv_1"}, "request_invalid"),
@@ -1844,7 +1745,6 @@ _DESCRIBE_FAULTS = [
 ]
 
 
-# A call naming an argument its reference's form does not take, and that argument.
 _DESCRIBE_STRAYS: list[tuple[dict[str, Any], str]] = [
     ({"ref": "country/KEN", "revision": 2}, "revision"),
     ({"ref": ["country/KEN"], "dimension": "donor"}, "dimension"),
@@ -1859,8 +1759,7 @@ _DESCRIBE_STRAYS: list[tuple[dict[str, Any], str]] = [
 async def test_describe_refuses_a_faulty_call_with_its_own_code_before_any_child_call(
     catalogue: Catalogue,
 ) -> None:
-    """A call its schema refuses names no argument; a reference its own checks refuse
-    names `ref`; an argument the reference's form does not take names that argument."""
+    """Only a fault in the reference, or an argument its form does not take, names an argument."""
 
     async def source() -> Catalogue:
         return catalogue
@@ -1883,20 +1782,15 @@ async def test_describe_refuses_a_faulty_call_with_its_own_code_before_any_child
     assert len(faults) >= 12
 
 
-# ----------------------------------------------------------------------------
-# The row an op answers a child's refusal with
-
-# Data keys that hold a value under a child argument's name, such as a ratio's unit.
+# Data keys that name a value under a child argument's name, such as a ratio's unit.
 _VALUE_KEYS = frozenset({"unit"})
-# Child argument names the messages use as plain words: "a unit predicate", "that
-# aggregation", "no operation", "its revision". A message naming one of them as an
-# argument would pass the scan.
+# The messages use these as plain words. A message naming one of them as an argument would pass the
+# scan.
 _PLAIN_WORDS = frozenset({"unit", "aggregation", "operation", "revision"})
 
 
 def _unnamed_arguments(row: Row, arguments: set[str], takes: frozenset[str]) -> set[str]:
-    """The child `arguments` `row`'s message names by word that the op, taking `takes`,
-    does not take and `row` does not declare."""
+    """The arguments the message names that the op does not take and `row` does not declare."""
     named = {
         word
         for word in arguments - _PLAIN_WORDS
@@ -1912,8 +1806,7 @@ def test_the_message_scan_finds_an_argument_a_row_does_not_declare() -> None:
 
 
 async def _op_children(catalogue: Catalogue) -> dict[str, set[str]]:
-    """The child tools each op of `OP_ARGUMENTS` calls, read off a run of each of its
-    boundaries with every call answered."""
+    """Read off a run of each boundary with every call answered."""
     children: dict[str, set[str]] = {}
     unused = ToolResult(content=[TextContent(type="text", text="unused")])
     for boundary, (calls, serve) in _BOUNDARIES.items():
@@ -1927,8 +1820,7 @@ async def _op_children(catalogue: Catalogue) -> dict[str, set[str]]:
 
 
 async def test_a_verb_names_leave_out_only_where_it_takes_it(catalogue: Catalogue) -> None:
-    """A verb that reads a frame a sum with members left out made can meet that sum's
-    refusal, and its row names `leave_out` only where the verb takes it."""
+    """A verb reading the frame of a sum with members left out can meet that sum's refusal."""
     takes = {verb for verb in VERBS if "leave_out" in catalogue.op_schema(verb)["properties"]}
     names = {
         verb
@@ -1942,12 +1834,7 @@ async def test_a_verb_names_leave_out_only_where_it_takes_it(catalogue: Catalogu
 async def test_an_op_answers_a_childs_refusal_naming_only_arguments_it_takes(
     catalogue: Catalogue,
 ) -> None:
-    """For each op of `OP_ARGUMENTS`, each child tool a run of it calls, and each code
-    that tool can refuse with, the row the op answers with (`row_of`) names only
-    arguments the op takes: its declared `arguments`, and each data key that is an
-    argument of the child, unless it holds a value. A child's own row declares every
-    argument its data keys name, its message names none outside them by word, and the
-    stamped envelope keeps no argument the op lacks."""
+    """The stamped envelope keeps no argument the op lacks."""
     children = await _op_children(catalogue)
     emitted = _emitted()
     assert set(children) == set(OP_ARGUMENTS)

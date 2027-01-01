@@ -1,6 +1,4 @@
-"""Builders for `POST /api/graph/resolve` results, in the shape apis' `src/graph_api/README.md`
-documents: every result carries every field, `null` where its status does not use it, and a
-group or region resolved with `expand: ["members"]` carries its members inline."""
+"""Every result has every field, `null` where its status does not use it."""
 
 from __future__ import annotations
 
@@ -9,7 +7,6 @@ from typing import Any
 
 
 def resolve_result(text: str, status: str, **fields: Any) -> dict[str, Any]:
-    """One wire result for `text`, every field `fields` leaves unset `null`."""
     return {
         "input": text,
         "status": status,
@@ -26,7 +23,6 @@ def resolve_result(text: str, status: str, **fields: Any) -> dict[str, Any]:
 
 
 def resolved_result(label: str, ref: str, kind: str = "country", **fields: Any) -> dict[str, Any]:
-    """A `resolved` result naming the entity `ref`, matched by its name `label`."""
     return resolve_result(
         label,
         "resolved",
@@ -40,7 +36,6 @@ def resolved_result(label: str, ref: str, kind: str = "country", **fields: Any) 
 def members_result(
     label: str, ref: str, kind: str, members: Sequence[tuple[str, str | None]]
 ) -> dict[str, Any]:
-    """A `resolved` group or region with its `(ref, label)` members inline."""
     return resolved_result(
         label,
         ref,

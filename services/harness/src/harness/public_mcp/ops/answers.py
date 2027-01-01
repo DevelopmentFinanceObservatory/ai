@@ -1,14 +1,4 @@
-"""What a public tool or op answers when one of its ops refuses.
-
-A public tool or op answers a child's refusal with one it builds from that value
-(`public_refusal`), in `/mcp`'s terms (`harness.public_mcp.ops.refusals`). The tool's
-boundary (`as_tool_result`) converts a refusal no handler converted, names the tool and
-its arguments in `fix` (`harness.public_mcp.ops.refusals.stamped`), and renders the one
-text block, the envelope and the `_meta` a caller reads. An op refuses on its own
-before or between its child calls with `refused_op`, over a `spec_` frame whose
-mint record read refuses with `record_refusal`, and over a pair dfo-apis holds no frame
-under with `frame_not_held`.
-"""
+"""What a public tool or op answers when one of its ops refuses."""
 
 from __future__ import annotations
 
@@ -44,18 +34,12 @@ def public_refusal(
     name: str,
     argument: str | None = None,
 ) -> OpResult:
-    """`result` as the public tool or op `name` answers it: a success, or a refusal
-    already converted, unchanged, and a child's refusal as `name`'s own
-    (`harness.public_mcp.ops.refusals.public_envelope`), with `argument`, the caller's
-    argument it concerns, when given.
-    A code whose row the public tool's validation was meant to refuse first
-    (`Row.prevalidated`), and whose child states no reason `REASON_ROWS` answers, is logged
-    as a public seam gap, with the argument and the
-    diagnostics (`ChildRefusal.diagnostics`) the child states.
+    """`result` with a child's refusal converted to `name`'s, and anything else unchanged.
 
-    The child's own code stays in `OpResult.child_code`. Where the public refusal states
-    another, it is the `upstream_code` too, in place of the one the child states, which
-    is logged."""
+    A code `name`'s validation was meant to refuse first (`Row.prevalidated`) is logged as a seam
+    gap, unless a reason row answers it. Where the public refusal states another code, the child's
+    replaces `upstream_code`, which is then only logged.
+    """
     child = result.child
     if child is None:
         return result
@@ -92,16 +76,13 @@ def public_refusal(
     )
 
 
-# The most characters of each value a seam gap's log line carries, quoted. A platform's
-# structural-validation detail quotes the value it refused, then says what was wrong
-# with it, so a cut value keeps its head and its tail.
+# A platform's validation detail quotes the value it refused and then says what was wrong, so a cut
+# value keeps its head and its tail.
 _LOGGED_CHARS = 4_000
 
 
 def _gap_details(child: ChildRefusal) -> str:
-    """The argument and diagnostics `child` states, as the tail of a seam gap's log line,
-    each with the credentials in its URIs cut out (`common.telemetry.uri_redaction.redact_uris`),
-    then quoted and cut to `_LOGGED_CHARS` (`_clipped`); empty when it states none."""
+    """The argument and diagnostics `child` states, for the log, with credentials in URIs redacted."""
     stated = {"argument": child.argument, **child.diagnostics}
     return "".join(
         f" {key}={_clipped(repr(redact_uris(value)))}"
@@ -111,9 +92,7 @@ def _gap_details(child: ChildRefusal) -> str:
 
 
 def _clipped(text: str, *, limit: int = _LOGGED_CHARS) -> str:
-    """`text` within `limit` characters: whole when it fits, else its head and its tail
-    around a marker counting the characters cut, or its head alone when `limit` leaves no
-    room beside the marker."""
+    """`text` within `limit` characters, cut in the middle when there is room for a marker."""
     if len(text) <= limit:
         return text
     if limit <= len(f"...[{len(text)} chars cut]..."):
@@ -132,28 +111,21 @@ def _clipped(text: str, *, limit: int = _LOGGED_CHARS) -> str:
 def refused_op(
     op: str, *, code: PublicCode, retry_mode: RetryMode, message: str, fix: dict[str, Any]
 ) -> OpResult:
-    """An `OpResult` refusing `op` with `code`: the public tool's or op's own refusal,
-    before or between its child calls. Its `expansion` is `(op,)`, as a child's
-    refusal's is."""
+    """The public tool's or op's refusal before or between its child calls."""
     refusal = {"code": code, "retry_mode": retry_mode.value, "message": message, "fix": fix}
     return OpResult(op=op, content=[], refusal=refusal, expansion=(op,))
 
 
-# The verdicts of a `spec_` frame's record read that refuse before any call
-# (`record_refusal`); every other verdict lets the call go on.
+# The verdicts of a `spec_` frame's record read that refuse before any call.
 REFUSING_VERDICTS = frozenset({Verdict.UNKNOWN_RENDERING, Verdict.RETRY})
 
 
-# The services a frame's record is read from, in words.
 _SERVICE_WORDS = {"frame-store": "the frame store", "dfo-apis": "the data service"}
 
 
 def record_refusal(op: str, frame: Mapping[str, str], read: RecordVerdict) -> OpResult:
-    """`op`'s refusal over the `spec_` frame `frame` whose mint record read gave `read`,
-    a verdict that refuses before any call (`REFUSING_VERDICTS`), with
-    the code and retry mode analysis-mcp's verbs give it: `service_unavailable` after a
-    delay, or `rendering_not_recorded` with the record's `options` and `next_step` naming
-    `get_data`, a key `refusals.stamped` keeps. The macros and `chart` both refuse with it.
+    """`op`'s refusal over a frame whose mint record read gave `read`, as analysis-mcp's verbs word
+    it.
 
     Raises:
         ValueError: For a verdict that does not refuse.
@@ -193,9 +165,7 @@ def record_refusal(op: str, frame: Mapping[str, str], read: RecordVerdict) -> Op
 
 
 def frame_not_held(op: str, frame: Mapping[str, str]) -> OpResult:
-    """`op`'s refusal over the frame `frame` names when dfo-apis holds no frame under
-    its pair (`harness.public_mcp.tools.steps.run.FrameNotHeld`): `frame_not_held`, with
-    the pair and `next_step` naming `get_data`, a key `refusals.stamped` keeps."""
+    """`op`'s refusal over a pair dfo-apis has no frame under."""
     spec_id, content_version = frame["spec_id"], frame["content_version"]
     return refused_op(
         op,
@@ -210,11 +180,7 @@ def frame_not_held(op: str, frame: Mapping[str, str]) -> OpResult:
 
 
 def as_tool_result(result: OpResult, *, tool: str, accepted: Sequence[str]) -> ToolResult:
-    """`result` as the public tool `tool`, taking `accepted`, answers: a success's
-    content, structured content and `_meta`; a refusal converted (`public_refusal`),
-    stamped with `tool` and `accepted` (`harness.public_mcp.ops.refusals.stamped`), and
-    rendered as one text block and its envelope, with `_meta` stating the code and the
-    `upstream_code` alone."""
+    """`result` as the public tool `tool` answers it, any refusal converted and stamped."""
     if result.ok:
         structured = result.structured_content
         return ToolResult(

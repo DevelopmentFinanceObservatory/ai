@@ -1,22 +1,9 @@
-"""Fixtures for the harness tests that run the real Langfuse SDK against a
-local stand-in for the Langfuse server, so a test can assert on the spans that
-reach the wire.
+"""Fixtures that run the real Langfuse SDK against a local stand-in for the Langfuse server, so a
+test can assert on the spans that reach the wire.
 
-`isolated_telemetry` starts a test from an unconfigured `common.telemetry.tracing`
-with no telemetry env vars, no global tracer provider and no tracer left bound
-by the `mcp` SDK's module-level tracers, and puts back what it found:
-OpenTelemetry allows one global provider per process and other suites in the
-session install their own. `fake_langfuse` points the SDK's env vars at a local server that
-answers the credentials check and records every OTLP trace export. Both mirror
-`packages/common/tests/conftest.py` and `test_telemetry_export.py`; a fixture
-cannot be imported across suites.
-
-`quiescence` brings telemetry up on `fake_langfuse` and yields a `Quiescence`,
-whose `assert_quiescent()` a test calls after each response: no span is open,
-no span was ended twice, and the `turn` observations exported so far match the
-`studio.turn` lines logged so far, one for one and in order, pauses and closes
-apart. `assert_store_agrees` adds the third list: the closes match the turn
-records the store holds, read through a fresh `StudioStore`.
+OpenTelemetry allows one global provider per process and other suites install theirs, so
+`isolated_telemetry` puts back what it found. The fixtures mirror `packages/common/tests`, since a
+fixture cannot be imported across suites.
 """
 
 from __future__ import annotations
@@ -54,12 +41,9 @@ _PROJECTS_BODY = {
 
 @dataclass
 class FakeLangfuse:
-    """`exports` holds the decoded body of every OTLP trace export."""
-
     exports: list[ExportTraceServiceRequest] = field(default_factory=list)
 
     def scoped_spans(self) -> list[tuple[str, Span]]:
-        """Every exported span with the name of its instrumentation scope."""
         return [
             (scope_spans.scope.name, span)
             for request in self.exports
@@ -72,14 +56,12 @@ class FakeLangfuse:
         return [span for _, span in self.scoped_spans()]
 
 
-# The packages whose modules build a tracer once, at import: the `mcp` SDK's
-# (`mcp.shared._otel`), whose `MCP send` spans parent every MCP server span.
+# The `mcp` SDK builds its tracer once, at import, and its `MCP send` spans parent every MCP server
+# span.
 _TRACER_CACHING_PACKAGES = ("mcp",)
 
 
 def _cached_tracer_slots() -> Iterator[tuple[Any, str, Any]]:
-    """Every module-level `(module, attribute, tracer)` in the modules of
-    `_TRACER_CACHING_PACKAGES`."""
     for name, module in list(sys.modules.items()):
         if not any(
             name == package or name.startswith(f"{package}.")
@@ -92,18 +74,11 @@ def _cached_tracer_slots() -> Iterator[tuple[Any, str, Any]]:
 
 
 def _unbind_cached_tracers() -> list[tuple[Any, str, Any]]:
-    """Make the module-level tracers of `_TRACER_CACHING_PACKAGES` resolve the
-    current global provider, and return the SDK tracers that were replaced so
-    `_rebind_cached_tracers` can put them back.
+    """Make the module-level tracers of `_TRACER_CACHING_PACKAGES` resolve the current global
+    provider, and return those replaced.
 
-    Such a tracer is built once at import. When no provider is global then,
-    it is an OpenTelemetry `ProxyTracer`, which keeps the first real tracer it
-    resolves for the life of the process; when the shared span provider from
-    the root `conftest.py` is already global, it is an SDK tracer bound to that
-    provider for good. Left alone, either would keep feeding whichever provider
-    it first met, and a test that installs its own provider would see none of
-    its spans. A proxy is cleared, and an SDK tracer is swapped for a proxy
-    that resolves the provider current when it is first used.
+    Such a tracer stays bound to the first provider it meets, so a test that installs a provider
+    would see none of its spans. A proxy is cleared, and an SDK tracer is swapped for a proxy.
     """
     replaced: list[tuple[Any, str, Any]] = []
     for module, attribute, value in _cached_tracer_slots():
@@ -118,7 +93,6 @@ def _unbind_cached_tracers() -> list[tuple[Any, str, Any]]:
 
 
 def _rebind_cached_tracers(replaced: list[tuple[Any, str, Any]]) -> None:
-    """Put back the SDK tracers `_unbind_cached_tracers` replaced, and clear any proxy."""
     for module, attribute, original in replaced:
         setattr(module, attribute, original)
     for _, _, value in _cached_tracer_slots():
@@ -147,9 +121,8 @@ def isolated_telemetry(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
         yield
     finally:
         LangfuseResourceManager.reset()
-        # `init_telemetry` sets this variable when it was unset, which
-        # `monkeypatch` does not record. `monkeypatch` restores a value it
-        # removed above.
+        # `init_telemetry` sets this variable when it was unset, which `monkeypatch` does not
+        # record.
         os.environ.pop(telemetry._CAPTURE_MESSAGE_CONTENT_VAR, None)
         trace._TRACER_PROVIDER = saved_provider
         trace._TRACER_PROVIDER_SET_ONCE = saved_once
@@ -202,11 +175,9 @@ def fake_langfuse(
     try:
         yield state
     finally:
-        # Shutting the client down flushes it, which needs the server up. It
-        # leaves the tracer provider's batch thread running, and libraries that
-        # cache the provider's tracer would keep feeding it spans
-        # for later tests to export at a server that is gone, so the provider
-        # is shut down as well.
+        # Shutting the client down flushes it, so the server must be up. It leaves the provider's
+        # batch thread running, which would export later tests' spans at a server that is gone, so
+        # the provider is shut down too.
         provider = trace.get_tracer_provider()
         LangfuseResourceManager.reset()
         shutdown = getattr(provider, "shutdown", None)
@@ -217,8 +188,6 @@ def fake_langfuse(
 
 
 class _OpenSpans(SpanProcessor):
-    """Every span started and not yet ended on the provider, by span id."""
-
     def __init__(self) -> None:
         self.open: dict[int, str] = {}
         self._lock = threading.Lock()
@@ -234,7 +203,6 @@ class _OpenSpans(SpanProcessor):
 
 
 def _metadata(span: Span, key: str) -> object:
-    """The metadata value, decoded from the JSON the SDK encodes it as."""
     for attribute in span.attributes:
         if attribute.key == f"langfuse.observation.metadata.{key}":
             return json.loads(attribute.value.string_value)
@@ -243,15 +211,11 @@ def _metadata(span: Span, key: str) -> object:
 
 @dataclass
 class Quiescence:
-    """What `assert_quiescent` reads: the exports, the open spans, the logs."""
-
     fake: FakeLangfuse
     caplog: pytest.LogCaptureFixture
     spans: _OpenSpans
 
     def outcomes(self, status: str = "closed") -> list[tuple[object, object]]:
-        """`(wire trace id, error)` of every exported `turn` observation of a
-        close, or with `status="paused"` of every `turn.pause` observation."""
         name = telemetry.TURN_PAUSE_NAME if status == "paused" else telemetry.TURN_SPAN_NAME
         return [
             (_metadata(span, "dfo.external_id"), _metadata(span, "dfo.turn_error"))
@@ -260,8 +224,6 @@ class Quiescence:
         ]
 
     def lines(self, status: str = "closed") -> list[tuple[object, object]]:
-        """`(trace_id, error)` of every `studio.turn` line logged for a close,
-        or with `status="paused"` for a pause."""
         return [
             (fields.get("trace_id"), fields.get("error"))
             for record in self.caplog.records
@@ -271,8 +233,9 @@ class Quiescence:
         ]
 
     def assert_quiescent(self) -> None:
-        """No span is open, none was ended twice, and the exported `turn`
-        observations are the logged `studio.turn` lines, closes and pauses."""
+        """No span is open, none was ended twice, and the exported `turn` observations match the
+        logged `studio.turn` lines.
+        """
         assert sorted(self.spans.open.values()) == []
         assert [
             record.getMessage()
@@ -286,9 +249,6 @@ class Quiescence:
     async def assert_store_agrees(
         self, engine: AsyncEngine, *, principal: str, conversation_id: str
     ) -> None:
-        """`assert_quiescent`, and the closes are the turn records the store
-        on `engine` holds for `conversation_id`, read through a fresh
-        `StudioStore`."""
         self.assert_quiescent()
         stored = await StudioStore(engine).load(principal, conversation_id)
         records = stored.turns if stored is not None else []

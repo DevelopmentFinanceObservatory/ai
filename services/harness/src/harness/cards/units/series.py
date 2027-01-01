@@ -1,23 +1,8 @@
-"""The series that serves a part in another unit, resolved through Search in one call.
+"""The series that serves a part in another unit: the dataset dfo-apis stores for a route 5 edit of
+the part's dataset. The harness builds no identity, so the spec_id is the one dfo-apis names.
 
-A `fetch` of a part whose prices default to constant prices
-(`harness.cards.units.prices.price_default`) calls `get_data` with another series:
-the part in that unit. `resolve_series` resolves that series and hands back
-its spec_id, its block, the `get_data` scope that fetches it and the link
-that ties it to its part, together. A series already linked is fetched by
-its spec_id alone, and resolved again only on a `RESOLVE_AGAIN` refusal.
-`series_args` makes the `get_data` arguments of a series, for `fetch` and for
-a card change alike.
-
-The series is a dataset dfo-apis stores for a route 5 edit of the part's dataset
-(`read_unit_edit`): the ready edit route 7 states for that unit, held once per
-dataset in the conversation's state or listed among its currency's base years, else
-the ready edit of the unit alternative the part's `/v2` answer lists in that unit
-(`harness.plan.search.alternatives.unit_alternatives`), else `{base, set: {unit}}`
-stating the unit, with a scope's facets set beside it. data-mcp's `resolve_definition` posts the edit and describes the dataset
-it stores on route 4 (`edited_part`), so the series' spec_id is the one dfo-apis
-names. The harness builds no identity. The `get_data` scope keeps the entities and
-window and drops the facets, which the series binds.
+A series already linked is fetched by its spec_id alone, and resolved again only on a
+`RESOLVE_AGAIN` refusal. Its `get_data` scope drops the facets, which the series binds.
 """
 
 from __future__ import annotations
@@ -62,9 +47,8 @@ from harness.wire.units import UnitChoice
 
 logger = logging.getLogger(__name__)
 
-# The `get_data` refusal codes naming a series whose definition data-mcp does
-# not hold or that has gone stale, which a fresh resolve mends: the series is
-# resolved again once, and fetched again.
+# The refusals of a series data-mcp does not have or that has gone stale. It is resolved once more,
+# and fetched again.
 RESOLVE_AGAIN = frozenset(
     {
         ToolErrorCode.DEFINITION_NOT_HELD.value,
@@ -73,11 +57,8 @@ RESOLVE_AGAIN = frozenset(
     }
 )
 
-# The `get_data` refusal codes that name the series a part is read through
-# rather than the scope the read asked for: a facet its identity binds (the unit among them) is not served
-# or not elected, or its frame failed its integrity check. A decided part refused
-# under one of them is not served in its unit (`unit_not_served`); any
-# other refusal is the part's own (`harness.turn.price_gate.serve_part`).
+# The `get_data` refusals that name the series and not the scope asked for. A decided part refused
+# under one is not served in its unit (`unit_not_served`), and any other refusal is the part's.
 SERIES_REFUSALS = frozenset(
     {
         ToolErrorCode.FACET_NOT_AVAILABLE.value,
@@ -87,7 +68,6 @@ SERIES_REFUSALS = frozenset(
 )
 
 
-# Why no series serves a part, by how Search's answer for its identity fell short.
 PART_FAULTS = {
     PartFault.NOT_DEFINITE: "Search did not answer it with one dataset.",
     PartFault.ANOTHER_DATASET: "Search answered another dataset for it.",
@@ -97,17 +77,10 @@ PART_FAULTS = {
 
 @dataclass(frozen=True)
 class Served:
-    """The series that serves a part in a unit: `spec_id`; Search's `block`
-    for it where this call resolved it, `None` for a series fetched by its
-    link; `scope`, the `get_data` scope that fetches it, its entities and
-    window alone since the identity binds the facets, `None` when the fetch
-    states none; and `link`, the
-    series' entry in the conversation's `unit_defaults`
-    (`harness.turn.slots.keys.ORCHESTRATOR_UNIT_DEFAULTS_KEY`):
-    `{"part", "unit", "facets"}`, the part it stands for, the unit and the scope's
-    facets it was resolved with; and `edit`, the
-    route 5 edit this call posted to store the series, `None` for a series fetched by
-    its link or held from an earlier read."""
+    """The series that serves a part in a unit. `link` ties it to its part in the conversation's
+    `unit_defaults`. `block` is `None` for a series fetched by its link, and `edit` unless this
+    call posted one.
+    """
 
     spec_id: str
     block: Mapping[str, Any] | None
@@ -126,36 +99,27 @@ class Refused:
 
 
 def series_scope(scope: Mapping[str, Any] | None) -> dict[str, Any] | None:
-    """`scope`, a `get_data` scope, without its facets, which the series
-    identity binds; `None` when nothing else is left."""
+    """`scope` without its facets, which the series binds; `None` when nothing else is left."""
     kept = {member: value for member, value in (scope or {}).items() if member != "facets"}
     return kept or None
 
 
 def facet_ref(facet: Any) -> str:
-    """The ref a scope facet binds: `{"ref": ...}`'s, or the facet itself
-    given as a string."""
     if isinstance(facet, Mapping) and isinstance(facet.get("ref"), str):
         return facet["ref"]
     return str(facet)
 
 
 def ref_facets(facets: Mapping[str, Any] | None) -> dict[str, Any] | None:
-    """A scope's `facets`, each as `{"ref": ...}` (`facet_ref`); `None` for
-    none."""
     if not facets:
         return None
     return {axis: {"ref": facet_ref(facet)} for axis, facet in facets.items()}
 
 
 def unit_request(unit: UnitChoice | Mapping[str, Any]) -> dict[str, Any]:
-    """`unit` as the `unit` member of a `/v2` definition, which route 5's `set` replaces
-    whole: `{"currency", "prices"}`, with `base_year` exactly when prices are constant.
-
-    Raises:
-        ValueError: If `unit` is not a unit Search states: no upper-case ISO 4217
-            currency, prices neither `current` nor `constant`, or a base year where the
-            prices do not take one.
+    """`unit` as the `unit` member of a `/v2` definition, which route 5's `set` replaces whole.
+    `base_year` is given exactly when prices are constant. Raises `ValueError` for a unit Search
+    does not state.
     """
     try:
         choice = unit if isinstance(unit, UnitChoice) else UnitChoice.model_validate(unit)
@@ -169,8 +133,7 @@ def unit_request(unit: UnitChoice | Mapping[str, Any]) -> dict[str, Any]:
 
 
 def facet_set(facets: Mapping[str, Any] | None) -> dict[str, str]:
-    """A scope's `facets` other than the unit, each bound to the ref it names
-    (`facet_ref`), as route 5's `set.facets` binds them."""
+    """A scope's `facets` other than the unit, as route 5's `set.facets` binds them."""
     return {axis: facet_ref(facet) for axis, facet in (facets or {}).items() if axis != "unit"}
 
 
@@ -181,20 +144,10 @@ def unit_edit(
     currencies: HeldCurrencies,
     facets: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """The route 5 edit that stores the dataset of `block`, a part's spec block, in
-    `unit`, with `facets`, a scope's facets by axis, bound beside it (`facet_set`).
+    """The route 5 edit that stores the block's dataset in `unit`, with a scope's `facets` beside
+    it. A ready edit is posted as dfo-apis offers it: route 7's, else the unit alternative's.
 
-    It is the ready edit route 7's currencies of `block`'s dataset, as `currencies`, the
-    conversation's held map, holds them, state for `unit`
-    (`harness.cards.units.offer.held_edit`), else the ready edit of the unit alternative
-    in `unit` that the `/v2` part `block` keeps lists
-    (`harness.plan.search.alternatives.unit_alternatives`, `offered_unit`), each posted as
-    dfo-apis offers it. A part that offers neither in `unit`, and a block of the resolve
-    route, take `{base, set: {unit}}`, `base` the block's dataset.
-
-    Raises:
-        ValueError: If `unit` is not a unit Search states (`unit_request`), or `block`
-            names no dataset.
+    Raises `ValueError` for a unit Search does not state or a block that names no dataset.
     """
     request = unit_request(unit)
     return _with_facets(
@@ -211,16 +164,9 @@ async def read_unit_edit(
     currencies: HeldCurrencies,
     facets: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """`unit_edit`, with constant prices at a base year other than the one `block`'s held
-    currency (`currencies`) completes an unnamed one to read from route 7's base years of that
-    currency (`harness.plan.search.dataset_definition.read_base_year_edit`), one call,
-    posted as dfo-apis lists it. Where `block` holds no such currency or route 7 lists
-    no edit at that year, `unit_edit`'s.
-
-    Raises:
-        ValueError: As `unit_edit` raises it, and for a base year the held currency does
-            not serve (`harness.cards.units.offer.held_base_year_refusal`) and no unit
-            alternative of `block` lists.
+    """`unit_edit`, with one more call for constant prices at a base year other than the currency's
+    default, whose edit route 7 lists on demand. Raises `ValueError` also for a base year that is
+    not served.
     """
     request = unit_request(unit)
     choice = UnitChoice.model_validate(request)
@@ -242,12 +188,6 @@ async def read_unit_edit(
 
 
 def _listed_edit(block: Mapping[str, Any], request: Mapping[str, Any]) -> dict[str, Any]:
-    """The ready edit of the unit alternative in `request` that the `/v2` part `block`
-    keeps lists, else `{base, set: {unit}}`, `base` the block's dataset.
-
-    Raises:
-        ValueError: If neither reads: `block` names no dataset.
-    """
     if (offered := _offered_edit(block, request)) is not None:
         return dict(offered)
     base = block.get("spec_id")
@@ -257,8 +197,6 @@ def _listed_edit(block: Mapping[str, Any], request: Mapping[str, Any]) -> dict[s
 
 
 def _offered_edit(block: Mapping[str, Any], request: Mapping[str, Any]) -> Mapping[str, Any] | None:
-    """The ready edit of the unit alternative in `request` that the `/v2` part `block`
-    keeps lists, `None` where it lists none."""
     return next(
         (
             alternative.edit
@@ -270,7 +208,6 @@ def _offered_edit(block: Mapping[str, Any], request: Mapping[str, Any]) -> Mappi
 
 
 def _with_facets(edit: Mapping[str, Any], facets: Mapping[str, Any] | None) -> dict[str, Any]:
-    """`edit` with `facets`, a scope's facets by axis, bound beside its unit (`facet_set`)."""
     edit = dict(edit)
     if bound := facet_set(facets):
         edit_set = dict(mapping(edit.get("set")))
@@ -280,14 +217,7 @@ def _with_facets(edit: Mapping[str, Any], facets: Mapping[str, Any] | None) -> d
 
 
 async def edited_part(surface: ToolSurface, edit: Mapping[str, Any]) -> Mapping[str, Any]:
-    """The route 4 part describing the dataset route 5 stores for `edit`, posted whole
-    through data-mcp's `resolve_definition`: `base` as its `spec_id`, `options` as its
-    `scope_options`, `set` and `clear` as they are. An edit of `base` alone describes
-    that dataset.
-
-    Raises:
-        DefinitionNotResolvedError: As `resolve_definition` raises it.
-    """
+    """An `edit` of `base` alone describes that dataset. Raises `DefinitionNotResolvedError`."""
     return await resolve_definition(
         surface,
         spec_id=str(edit["base"]),
@@ -306,20 +236,8 @@ async def resolve_series(
     scope: Mapping[str, Any] | None,
     currencies: HeldCurrencies,
 ) -> Served | Refused:
-    """The series that serves `part`, whose block is `part_block`, in `unit`,
-    fetched over `scope`, a `get_data` scope, and the link that ties it to
-    `part` (`Served.link`).
-
-    The series is the dataset route 5 stores for `read_unit_edit` of `part_block` in
-    `unit` (`currencies` the conversation's held map), the scope's facets set beside it.
-    Its block is the route 4 part
-    describing that dataset (`edited_part`), marked `scope_unread` as any block a
-    resolve posting no entries is.
-
-    Returns:
-        `Served` when Search describes one dataset for the edit; else `Refused`,
-        `retryable` when Search or data-mcp could not be reached. A call the turn
-        had no time left to make (`not_issued`) is not retryable.
+    """A `Refused` is `retryable` when Search or data-mcp could not be reached, but not when the
+    turn had no time left to make the call.
     """
     facets = scope.get("facets") if scope is not None else None
     try:
@@ -346,12 +264,10 @@ async def resolve_series(
 
 
 def series_args(served: Served, args: Mapping[str, Any]) -> dict[str, Any]:
-    """The `get_data` arguments that fetch `served` as `args`, the part's
-    arguments, fetch the part: its spec_id and scope, which binds no facets,
-    in place of the part's, the rest kept. A fetch's edit of the part
-    (`EDIT_ARG`) is kept as the series' edit, which states the years itself, so
-    the series takes no scope beside it. The facets the edit binds to one node
-    are the series' own (`resolve_series`) and leave the edit."""
+    """The `get_data` arguments that fetch `served` as `args` fetch the part. An edit states the
+    years itself, so the series takes no scope beside it, and the facets it binds to one node are
+    the series' already.
+    """
     kept = {key: value for key, value in args.items() if key not in ("spec_id", "scope", EDIT_ARG)}
     if EDIT_ARG not in args:
         return {
@@ -381,10 +297,7 @@ def default_entry(
     *,
     currencies: HeldCurrencies = NO_HELD_CURRENCIES,
 ) -> dict[str, Any]:
-    """The `unit_served` entry of a series serving the part `block` reads in
-    `unit` by default, the currency named as its offer (`unit_offer` with
-    `currencies`) names it. It leaves the series' spec_id out, as every surface
-    the model reads does."""
+    """Leaves out the series' spec_id, as every surface the model reads does."""
     return {
         "unit": unit.model_dump(mode="json", exclude_none=True),
         "label": unit_words(unit, unit_offer([block], currencies=currencies)),
@@ -399,8 +312,7 @@ def refused_entry(
     *,
     currencies: HeldCurrencies = NO_HELD_CURRENCIES,
 ) -> dict[str, Any]:
-    """The `unit_served` entry of a part served as searched because no series
-    served it in `unit`, the default, for `reason` (`searched_entry`)."""
+    """The `unit_served` entry of a part served as searched because no series served it in `unit`."""
     offer = unit_offer([block], currencies=currencies)
     return searched_entry(
         block,
@@ -415,9 +327,7 @@ def searched_entry(
     *,
     currencies: HeldCurrencies = NO_HELD_CURRENCIES,
 ) -> dict[str, Any]:
-    """The `unit_served` entry of a part served as searched where the default
-    would serve another unit: the unit `block` is served in, the source
-    `default_refused`, and `reason`, a sentence."""
+    """The entry of a part served as searched where the default would serve another unit."""
     served = served_unit(block)
     return {
         "unit": served.model_dump(mode="json", exclude_none=True) if served else None,

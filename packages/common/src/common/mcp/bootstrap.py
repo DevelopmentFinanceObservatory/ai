@@ -17,14 +17,13 @@ from common.telemetry.tracing import init_telemetry
 
 
 def install_middleware(mcp: FastMCP) -> None:
-    """Add the Langfuse session and tool-I/O middleware, ahead of any the service adds."""
+    """Call it before the service adds its middleware, which these run ahead of."""
     mcp.add_middleware(LangfuseSessionMiddleware())
     mcp.add_middleware(LangfuseToolIoMiddleware())
 
 
 def add_healthz(mcp: FastMCP) -> Callable[[Request], Awaitable[JSONResponse]]:
-    """Register a `GET /healthz` that answers `{"status": "ok"}`, and return the handler,
-    which the harness's parent `/healthz` calls per mounted child."""
+    """Returns the handler, which the harness's parent `/healthz` calls per mounted child."""
 
     async def healthz(_request: Request) -> JSONResponse:
         return JSONResponse({"status": "ok"})
@@ -34,7 +33,6 @@ def add_healthz(mcp: FastMCP) -> Callable[[Request], Awaitable[JSONResponse]]:
 
 
 def start_process(*, service_name: str) -> None:
-    """Configure logging and telemetry for a service started from its console script."""
     configure_logging()
     init_telemetry(service_name=service_name)
 
@@ -46,13 +44,8 @@ def serve(
     logger: logging.Logger,
     start_message: str,
 ) -> None:
-    """Gate `mcp`, log `start_message` (formatted with the port) on `logger`, and serve
-    `mcp` over streamable HTTP."""
-    # A service served here on its own spends up to 0.2 s of uvicorn's ticks, the 2 s
-    # FastMCP gives open responses, and `SHUTDOWN_BUDGET_S` (7.5 s) of waits: 9.7 s,
-    # which leaves 0.3 s of Cloud Run's 10 s for the closes no deadline bounds. Only the
-    # harness image (`deploy/Dockerfile.ai`) is deployed; it runs every service in one
-    # process, timed at `harness.server.GRACEFUL_SHUTDOWN_S`.
+    # Shutdown takes up to 9.7 s of Cloud Run's 10 s: uvicorn's ticks (0.2 s), the 2 s FastMCP gives
+    # open responses, and `SHUTDOWN_BUDGET_S` (7.5 s). Raising any of them overruns it.
     apply_gate(mcp, token=settings.mcp_api_token, disabled=settings.mcp_auth_disabled)
     logger.info(start_message, settings.port)
     mcp.run(transport="streamable-http", host="0.0.0.0", port=settings.port)

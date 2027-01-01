@@ -1,45 +1,10 @@
 """The orchestrator's tools, over the resolver, executor and tool surface the workflow uses.
 
-`search` asks data-mcp's `search` once for every part of a question;
-`fetch` retrieves one dataset and describes its frames; `make_charts`
-draws on the canvas through the graph's own presentation checks;
-`get_skill` loads a skill a search result named, and a file it links
-with `path`; `recall` returns an earlier turn's plan record,
-readings or a canvas component in full; `explain_dfo` reads dfo-faq, DFO's
-own description of itself, beside the live counts of what DFO holds
-(`harness.tools.reference`); `sources` reads data-mcp's catalogue of the datasets DFO
-holds, or one dataset's documentation. `ask_user` and `plan` record one pending
-action and hand off (`harness.tools.call.HANDED_OFF`): the orchestrator's run ends on the
-call, and the turn pauses for the user's answer or runs the plan path.
+The model sees digests only, never rows. Frames are named to it by short ids kept in the turn's
+state, so `make_charts` can only draw a frame this turn produced and described.
 
-The model sees digests only: part readings, frame views, one-line
-summaries, and of a drawn card what it holds and the figures a reply may
-state (`harness.cards.charts.reply_figures`). It sees no rows. Frames are named to it by short
-ids (`harness.turn.slots.frames.frame_id_for`) kept in the turn's state, so `make_charts`
-can only draw a frame `fetch` or an executed plan produced this turn, after
-`describe_frame` answered for it. `search` also stores every part it
-read, failed ones included, as a `harness.cards.records.text.SearchReading`
-holding more than the model sees, and `fetch` adds its outcome to the
-readings of its spec_id. A `fetch` of a spec_id with no stored block but a
-definition on record, such as another count a search result offers, first
-reads its own block from Search's answer for that definition
-(`_recorded_block`), the way a plan's pin is read. A `fetch` that would retrieve what an earlier
-`fetch` this turn retrieved returns that fetch's frames without a call
-(`_fetch_key`). A `fetch` of a spec_id that a fetch or a plan step was
-refused as `capability_unavailable` this turn is refused without a call. A
-`get_data` call that does not complete, through a transport failure or an MCP
-error, is a refusal the model may retry, as an unreachable skill read is.
-Each tool's calls per turn are capped (`harness.turn.slots.budgets.BUDGETS`), except
-`make_charts`' calls that draw nothing, which are capped per frame arrival: a
-fetch or plan hand-back that adds a frame clears their count. The download
-surface fetches one dataset and never plans.
-
-A search that settles one dataset can start its `fetch` before the model asks
-(`harness.tools.early`). What the model reads and the turn keeps is the same.
-
-Every tool validates the model's arguments against its annotations before its
-body runs (`harness.tools.arguments.validated_arguments`), so a malformed argument comes back to the
-model as an error naming the field, and the body receives model instances.
+Calls per turn are capped, except `make_charts` calls that draw nothing, which are capped per frame
+arrival: a fetch or plan hand-back that adds a frame clears their count.
 """
 
 from __future__ import annotations
@@ -85,9 +50,9 @@ TOOL_NAMES = (
 
 @dataclass(frozen=True)
 class ToolContext:
-    """What every orchestrator tool of one `build_orchestrator_tools` call reads: that
-    call's arguments, its chart locks (`chart_locks`, taken through `_canvas_lock`)
-    and the futures of the fetches deciding a part's prices (`deciding`)."""
+    """What every tool of one `build_orchestrator_tools` call reads. `chart_locks` is taken through
+    `_canvas_lock`.
+    """
 
     resolver: Resolver
     executor: Executor
@@ -122,39 +87,19 @@ def build_orchestrator_tools(
 ) -> list[Any]:
     """The orchestrator's tools, bound to this server's resolver, executor and tool surface.
 
-    `sources_surface` is the surface `sources` reads the catalogue and a dataset's
-    documentation through: the bare one, off the Activity feed, since the tool's own
-    call is the step the user sees. Left unset, `sources` says it is not available.
-    `definition_surface` is the surface `fetch` resolves a definition on
-    record through (`_recorded_block`), the bare one, off the Activity feed,
-    as the graph's `seed` node stores definitions. Left unset, such a fetch
-    is refused.
-    `recall_part` is the callable `harness.turn.conversation.store.live.make_recall_part` returns. Left
-    unset, `recall` says there is nothing to recall from. `canvas_series` is the callable
-    `harness.turn.conversation.store.live.make_canvas_series` returns; left unset, no series
-    counts as on the canvas. `canvas_cards` is the callable
-    `harness.turn.conversation.store.live.make_canvas_cards` returns; left unset, only the
-    cards drawn this turn are known to be on the canvas. `cut_titles` is the callable
-    `harness.turn.conversation.store.live.make_cut_titles` returns; left unset, a title
-    copied from a cut card is known by the cards drawn this turn alone. `remove_cards` is the callable
-    `harness.turn.conversation.store.live.make_remove_cards` returns; left unset, the tool
-    says it is not available. `stated_scope` reads the turn's words for the
-    licence a `fetch` window's `include` is computed from (`harness.tools.budgets.licensed_window`);
-    left unset, a typed turn the planner read no words of licenses none. `early` is
-    where the dataset a search settles is fetched before the model asks
-    (`harness.tools.early`); left unset, nothing is fetched before the model asks.
+    `sources_surface` and `definition_surface` must be bare surfaces, off the Activity feed, since
+    the tool's call is the step the user sees. Without `definition_surface`, a `fetch` of a
+    definition on record is refused. Without `canvas_cards` or `cut_titles`, only the cards drawn
+    this turn are known. Without `stated_scope`, a typed turn the planner read no words of licenses
+    no partly reported or projected years.
     """
-    # One lock per turn, held by a make_charts call from its budget
-    # check to its count, so concurrent calls draw one after another and each
-    # is admitted on exact counts, and by remove_cards while it takes cards
-    # off and drops them from the turn's drawn cards. An entry lasts while a
-    # call holds its lock.
+    # One lock per turn, from a `make_charts` call's budget check to its count, so concurrent calls
+    # are admitted on exact counts. `remove_cards` takes it too. An entry lasts while a call has its
+    # lock.
     chart_locks: weakref.WeakValueDictionary[str, asyncio.Lock] = weakref.WeakValueDictionary()
 
-    # The future of each part's first fetch while it decides the part's
-    # prices, by turn and part identity (`harness.turn.price_gate.serve_part`): a
-    # fetch of the part
-    # issued meanwhile waits on it. An entry lasts while its fetch decides.
+    # The future of each part's first fetch while it decides the part's prices. A fetch of the part
+    # issued meanwhile waits on it.
     deciding: dict[tuple[str, str], asyncio.Future[None]] = {}
 
     def _canvas_lock(call: OrchestratorCall) -> asyncio.Lock:

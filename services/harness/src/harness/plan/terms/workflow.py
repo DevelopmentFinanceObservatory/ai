@@ -1,16 +1,8 @@
 """The compiled workflow: exactly what runs once a plan is approved.
 
-`harness.pipeline.compilation.compile` builds one from a `Translation`. Each `WorkflowStep` names
-its tool, the literal arguments the compiler wrote, and the `Binding`s that
-take an earlier step's output where a value exists only once the plan runs --
-a frame reference, above all. `Workflow.sources` records what discovery
-selected for each retrieval, `evidence_bindings` which step's result is the
-evidence for which requirement, so the executor knows where to check, and
-`warnings` the caveats the compiler found and let through.
-
-This is a record, not a program: the executor reads it in order and resolves
-each binding from the results it has. Everything in it is hashed into the
-plan's revision, so approving a plan approves these exact calls and caveats.
+Everything in it is hashed into the plan's revision, so approving a plan approves these exact calls
+and caveats. A field added later is left out of every dump while unset, so a stored source keeps its
+serialised form and its hash.
 """
 
 from __future__ import annotations
@@ -92,13 +84,13 @@ class LeftOutNode(StrictModel):
 
     @property
     def parties(self) -> frozenset[str]:
-        """The node and, for a group, its members."""
         return frozenset({*self.members, *([] if self.ref is None else [self.ref])})
 
 
 def nodes_held(*held: Iterable[LeftOutNode]) -> tuple[LeftOutNode, ...]:
-    """The nodes of each of `held`, one for each node a name has, the later where two have
-    it. One with no ref stands only for a name with no other."""
+    """One node for each name, role and ref, the later winning. One with no ref yields to one that
+    has it.
+    """
     nodes = {(node.name, node.role, node.ref): node for each in held for node in each}
     settled = {(name, role) for name, role, ref in nodes if ref is not None}
     return tuple(
@@ -154,8 +146,6 @@ class ResolvedGroup(StrictModel):
     role: str = Field(min_length=1)
     label: str = Field(min_length=1)
     ref: str | None = None
-    # Left out of every dump while unset, so a source saved without it keeps
-    # its serialised form.
     group_id: Annotated[str | None, HASHED_WHEN_SET] = Field(
         default=None, exclude_if=lambda group_id: group_id is None
     )
@@ -189,8 +179,7 @@ class ResolvedGroup(StrictModel):
 
     @property
     def reads_total(self) -> bool:
-        """Whether the role binds a total, the set's own (`total`) or a whole
-        population's (`whole_of`), and no member."""
+        """Whether the role binds a total, the set's or a whole population's, and no member."""
         return self.total is not None or bool(self.whole_of)
 
 
@@ -224,8 +213,6 @@ class OpenAxis(StrictModel):
 
     property: str = Field(min_length=1)
     summable: bool
-    # Left out of every dump and hash while false, so a source saved without it keeps
-    # its serialised form.
     bound: Annotated[bool, HASHED_WHEN_SET] = Field(
         default=False, exclude_if=lambda bound: not bound
     )
@@ -305,7 +292,6 @@ class ElectedMeasure(StrictModel):
     alternatives: tuple[MeasureAlternative, ...] = ()
 
     def other_counts(self) -> tuple[MeasureAlternative, ...]:
-        """Each alternative that counts the flow another way (axis `what`)."""
         return tuple(alternative for alternative in self.alternatives if alternative.axis == "what")
 
 
@@ -493,29 +479,21 @@ class SelectedSource(StrictModel):
     confidence: str | None = None
     has_data: bool | None
     measure_label: Annotated[str | None, HASHED_WHEN_SET] = None
-    # Left out of every dump while unset, so a source saved without them keeps
-    # its serialised form.
     concept_label: Annotated[str | None, HASHED_WHEN_SET] = Field(
         default=None, exclude_if=lambda label: label is None
     )
     published_tables: Annotated[str | None, HASHED_WHEN_SET] = Field(
         default=None, exclude_if=lambda tables: tables is None
     )
-    # Left out of every dump while unset, so a source saved without it keeps
-    # its serialised form.
     elected_measure: Annotated[ElectedMeasure | None, HASHED_WHEN_SET] = Field(
         default=None, exclude_if=lambda measure: measure is None
     )
     stat_var_member_count: int | None = None
     stat_var_member_count_exact: Annotated[bool | None, HASHED_WHEN_SET] = None
     served_count: Annotated[int | None, HASHED_WHEN_SET] = None
-    # Left out of every dump while unset, so a source saved without it keeps
-    # its serialised form.
     sums_components: Annotated[bool | None, HASHED_WHEN_SET] = Field(
         default=None, exclude_if=lambda sums: sums is None
     )
-    # Left out of every dump while unset, so a source saved without it keeps
-    # its serialised form.
     splices_components: Annotated[bool | None, HASHED_WHEN_SET] = Field(
         default=None, exclude_if=lambda splices: splices is None
     )
@@ -523,28 +501,19 @@ class SelectedSource(StrictModel):
     shape_member_digest: str | None = None
     entities: tuple[ResolvedEntity, ...] = ()
     groups: Annotated[tuple[ResolvedGroup, ...], HASHED_WHEN_SET] = ()
-    # Left out of every dump while empty, so a source saved without it keeps
-    # its serialised form.
     entity_refs: Annotated[dict[str, str], HASHED_WHEN_SET] = Field(
         default_factory=dict, exclude_if=lambda refs: not refs
     )
-    # What each member a sum over the source leaves out is in the graph. Left out
-    # of every dump while empty, so a source saved without it keeps its serialised form.
+    # What each member a sum over the source leaves out is in the graph.
     left_out_nodes: Annotated[tuple[LeftOutNode, ...], HASHED_WHEN_SET] = Field(
         default=(), exclude_if=lambda nodes: not nodes
     )
-    # Left out of every dump while empty, so a source saved without it keeps
-    # its serialised form.
     bound_refs: Annotated[tuple[BoundEntity, ...], HASHED_WHEN_SET] = Field(
         default=(), exclude_if=lambda refs: not refs
     )
-    # Left out of every dump while empty, so a source saved without it keeps
-    # its serialised form.
     code_paths: Annotated[dict[str, tuple[str, ...]], HASHED_WHEN_SET] = Field(
         default_factory=dict, exclude_if=lambda paths: not paths
     )
-    # Left out of every dump while empty, so a source saved without it keeps
-    # its serialised form.
     leaf_codes: Annotated[tuple[str, ...], HASHED_WHEN_SET] = Field(
         default=(), exclude_if=lambda codes: not codes
     )
@@ -552,15 +521,11 @@ class SelectedSource(StrictModel):
     years_beside: Annotated[str | None, HASHED_WHEN_SET] = Field(
         default=None, exclude_if=lambda line: line is None
     )
-    # Left out of every dump while unset, so a source saved without it keeps its
-    # serialised form.
     provider_counted: Annotated[str | None, HASHED_WHEN_SET] = Field(
         default=None, exclude_if=lambda label: label is None
     )
     unit_ref: str | None = None
     unit_label: str | None = None
-    # Left out of every dump while unset, so a source saved without it keeps
-    # its serialised form.
     unit_in_force: Annotated[UnitInForce | None, HASHED_WHEN_SET] = Field(
         default=None, exclude_if=lambda unit: unit is None
     )
@@ -569,8 +534,6 @@ class SelectedSource(StrictModel):
     provenance_label: str | None = None
     provenance_account: Annotated[str | None, HASHED_WHEN_SET] = None
     resolved_sources: Annotated[tuple[ResolvedSourceMention, ...], HASHED_WHEN_SET] = ()
-    # Left out of every dump while empty, so a source saved without it keeps
-    # its serialised form.
     exact_codes: Annotated[tuple[str, ...], HASHED_WHEN_SET] = Field(
         default=(), exclude_if=lambda codes: not codes
     )
@@ -698,12 +661,11 @@ class Workflow(StrictModel):
         return self
 
     def source_of(self, step_id: str) -> SelectedSource | None:
-        """The source retrieval `step_id` was compiled from, or `None` for a step that retrieves nothing.
+        """The source retrieval `step_id` was compiled from, or `None` for a step that retrieves
+        nothing.
 
-        `harness.pipeline.compilation.compile` lists `sources` one per evidence binding, in binding
-        order, so the source at the binding's own position is the step's even
-        where two retrievals share a `spec_id` and read it differently. A
-        workflow listing them otherwise names the source by `spec_id` alone.
+        `sources` are in binding order, and are read by position because two retrievals can share a
+        `spec_id` and read it differently.
         """
         for index, binding in enumerate(self.evidence_bindings):
             if binding.step_id != step_id:

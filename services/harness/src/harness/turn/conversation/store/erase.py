@@ -20,14 +20,12 @@ class Erasure(StrEnum):
     BUSY = "busy"
 
 
-# The tables that name a conversation with no foreign key to it, so the delete of its
-# row leaves them. A maintenance job can drop each one (`plan_rewrite --drop-backup`,
-# `adk_archive drop-archive`). The record tables come in the order their other writers
-# lock them (`plan_rewrite._RECORD_TABLES`), so waits cannot cross.
+# The tables that name a conversation with no foreign key to it. A maintenance job can drop each
+# one. The record tables come in the order their other writers lock them
+# (`plan_rewrite._RECORD_TABLES`), so that waits cannot cross.
 _RECORDS = (CONVERSATIONS_TABLE, MAP_TABLE, BACKUP_TABLE)
 _SESSIONS = f"{PREFIX}sessions"
-# ADK kept a session for the conversation and one for each turn, `<id>#t<turn>`. Events
-# are found through their session, on the index of their foreign key.
+# ADK kept a session for the conversation and one for each turn, `<id>#t<turn>`.
 _OF_CONVERSATION = "(s.id = :id OR starts_with(s.id, :id || '#t'))"
 _ARCHIVED = {
     f"{PREFIX}events": (
@@ -42,11 +40,10 @@ _ARCHIVED = {
 async def erase_rows(
     conn: AsyncConnection, conversation_id: str, *, time_sql: str, dry_run: bool
 ) -> Erasure:
-    """Delete the rows of `conversation_id` in `conn`'s transaction, unless a live lease
-    holds it. `dry_run` answers what a delete would find and writes nothing.
+    """Delete the rows of `conversation_id` in `conn`'s transaction, unless a live lease has it.
 
-    The id alone names the conversation. Its principal is derived from the shared token,
-    so one stored before the token was rotated sits under another principal.
+    The id alone names the conversation: its principal is derived from the shared token, so one
+    stored before the token was rotated has another principal.
     """
     held = (
         await conn.execute(

@@ -1,5 +1,3 @@
-"""The Studio app builders, canned searches and stream readers of the Studio route tests."""
-
 from __future__ import annotations
 
 import asyncio
@@ -48,21 +46,16 @@ SPEC_A = "spec_" + "a" * 32
 REF_A = {"spec_id": SPEC_A, "content_version": "cv_" + "1" * 32}
 
 
-# The frame a `fetch` of SPEC_A registers when `get_data` answers with REF_A.
 FRAME_A = frame_id_for(REF_A)
 
 
-# The PRINCIPAL `AUTH`'s bearer token resolves to.
 PRINCIPAL = "u_" + hashlib.sha256(b"test-token").hexdigest()[:16]
 
 
-# A write token as the platform issues one on a create: the grant a later
-# revise of that component must present.
+# A write token as the platform issues one on a create, which a later revise must present.
 WRITE_TOKEN = "cmw_" + "t" * 22
 
 
-# A platform-shaped component reply, the wire fields of component.created
-# minus event/seq, as write_component's executor returns it.
 COMPONENT: dict[str, Any] = {
     "component_id": "cmp_01test0001",
     "revision": 1,
@@ -109,19 +102,12 @@ VIEW = {
 
 
 def view_with(name: str, value: str) -> dict[str, Any]:
-    """`_VIEW` with a dimension `name` holding the one `value`, which an edit selects."""
     dimension = {"name": name, "values": [value], "plural": False}
     view = {"dimensions": [*VIEW["view"]["dimensions"], dimension]}
     return {**VIEW, "view": view}
 
 
 class ScriptedExecutor:
-    """Answers each call with the next of `results`, then by tool: `get_data`
-    with REF_A, `describe_frame` with `_VIEW`, a create with a copy of
-    COMPONENT, anything else with REF_A. `strict=True` fails the test on a
-    call past `results`, so a route making calls the script never
-    anticipated cannot pass unnoticed."""
-
     def __init__(
         self, results: list[dict[str, Any]] | None = None, *, strict: bool = False
     ) -> None:
@@ -148,9 +134,6 @@ class ScriptedExecutor:
 
 
 def card_results(component: Mapping[str, Any] = COMPONENT, **write: Any) -> list[dict[str, Any]]:
-    """The executor's answers to one `_card` turn: the fetch, the chart's
-    frame description, and the write landing `component` (with `write`'s
-    extra keys, e.g. a `write_token`)."""
     return [
         {"outcome": "ok", "frame_refs": [REF_A], "summary": "fetched"},
         VIEW,
@@ -165,8 +148,6 @@ def plain_text_part(text: str) -> types.Part:
 def card_parts(
     *, title: str = "Aid to Kenya", type_: str = "stat_card", charts: int = 1
 ) -> tuple[types.Part, ...]:
-    """A turn that searches, fetches SPEC_A and draws `charts` cards on its
-    frame. Its search needs a `_search()` envelope."""
     drawn = [
         chart(FRAME_A, type_=type_, title=title if index == 0 else f"{title} ({index + 1})")
         for index in range(charts)
@@ -180,20 +161,15 @@ def card_parts(
 
 
 def canned_search(turns: int = 1) -> CannedSearch:
-    """Search answering `turns` searches with one definite part reading SPEC_A."""
     return CannedSearch(*[definite_envelope(spec_id=SPEC_A) for _ in range(turns)])
 
 
 def shared_engine() -> AsyncEngine:
-    """The engine every store in the running test is built on, so two stores
-    stand for two instances sharing one database."""
     assert Database.engine is not None
     return Database.engine
 
 
 class Database:
-    """The running test's Postgres engine (`database`)."""
-
     engine: AsyncEngine | None = None
 
 
@@ -214,14 +190,12 @@ def build_app(
     provenance: ProvenanceStore | None = None,
     stated_scope: Any = None,
 ) -> FastAPI:
-    """`orchestrator_app` on this test's database, its agent's model
-    answering from `script` and kept as `app.state.model`. The executor
-    defaults to this module's `ScriptedExecutor`; the planner to
-    `ScriptedPlannerModel`. A cross-instance test passes a second `store`
-    on the same engine; a segment TTL scenario passes its own `store` with
-    its own clock. A module outside this one, where `database` does not
-    run, passes the `engine` of its own `pg_engine`. The turn store keeps
-    the lineage `provenance` holds of each frame a turn names."""
+    """`orchestrator_app` on this test's database, its agent's model answering from `script` and
+    kept as `app.state.model`.
+
+    A cross-instance test passes a second `store` on the same engine. A module where `database` does
+    not run passes its `engine`.
+    """
     app, model = orchestrator_app(
         *script,
         resolver=resolver,
@@ -276,8 +250,7 @@ def interrupt_body(
 async def stream_frames(
     client: httpx2.AsyncClient, path: str, body: dict[str, Any]
 ) -> list[dict[str, Any]]:
-    """POST and read the SSE stream to its end; every frame must be
-    contract-valid."""
+    """POST and read the SSE stream to its end. Every frame must be contract-valid."""
     return await stream(client, path, body)
 
 
@@ -301,7 +274,6 @@ def turn_endpoint(studio: Any) -> Callable[..., Any]:
 
 
 async def _sse_frames(chunks: Any) -> list[dict[str, Any]]:
-    """The frames of a raw SSE body read so far."""
     frames = []
     for chunk in chunks:
         text = chunk.decode() if isinstance(chunk, bytes) else chunk
@@ -318,10 +290,9 @@ async def leave(
     until: Callable[[list[dict[str, Any]]], bool],
     enough: asyncio.Event | None = None,
 ) -> list[dict[str, Any]]:
-    """Serve `response` as the server does, and leave once `until` holds for
-    the frames read, or `enough` is set: the client's disconnect reaches
-    the response as `http.disconnect`. Returns the frames read once the
-    response has returned."""
+    """Serve `response`, and disconnect the client once `until` is true of the frames read, or
+    `enough` is set. Returns the frames read once the response has returned.
+    """
     chunks: list[bytes] = []
     enough = enough or asyncio.Event()
 
@@ -392,9 +363,6 @@ def described_view(
 
 
 def france_kenya_converted() -> dict[str, Any]:
-    """Search's answer for aid from France to Kenya, 2015 to 2023 in current US
-    dollars, which Search converts into US dollars at a base year from 2000 to
-    2023."""
     envelope = json.loads(
         (
             Path(__file__).parents[4]
@@ -434,7 +402,6 @@ async def post_stop(client: httpx2.AsyncClient) -> httpx2.Response:
 
 
 def scoped_envelope(scope: dict[str, Any]) -> dict[str, Any]:
-    """A search envelope with one definite part, "health aid", compiled as `scope` states."""
     pin = scope["compiled"]["spec_id"]
     block = {
         "spec_id": pin,
@@ -451,7 +418,6 @@ def scoped_envelope(scope: dict[str, Any]) -> dict[str, Any]:
 
 
 def chip_body(chip: Mapping[str, Any]) -> dict[str, Any]:
-    """The request a click on `chip`, an `apply_choice` suggestion, sends."""
     return {
         "kind": "turn.request",
         "schema_version": 1,

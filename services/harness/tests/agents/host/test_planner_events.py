@@ -1,12 +1,4 @@
-"""The records the planner stores equal the conversation's stored expectation.
-
-Each conversation runs on one script of a scripted google-genai client, through
-the served planner (`tests.support.agents.planner_host.served_planner`) as `tests.test_planner_node`
-runs it. The planner serves the real `ask_user` and `get_skill`, and a `plan` call
-the server refuses. Each stored turn is then checked against the conversation's
-stored expectation (`tests.support.agents.planner_expectations`) on what its readers read: what
-`session_steps` reads from the turn's transcript, and its state.
-"""
+"""The planner's records are compared with each stored expectation on what their readers read."""
 
 from __future__ import annotations
 
@@ -54,20 +46,12 @@ from ...support.agents.session_events import (
 
 _QUESTION = "How much aid did Ghana receive?"
 _USAGE = usage_metadata(prompt=120, cached=40, candidates=9, thoughts=4)
-# A program the server refuses: it reads a spec no reading holds.
 _UNREAD = {"steps": [{"id": "x", "op": "read", "spec": "spec_" + "0" * 32}]}
-
-
-# --- The tools the planner serves ----------------------------------------------------
 
 
 @dataclass
 class _Skills:
-    """A tool surface serving `get_skill`: each page's text, after its delay. It
-    lists no tools, so a translation the adapter runs finds no schema."""
-
     delays: Mapping[str, float]
-    # Set when a call of the page `stuck` begins, which then waits for ever.
     started: asyncio.Event = field(default_factory=asyncio.Event)
 
     async def list_tools(self) -> list[Any]:
@@ -85,21 +69,13 @@ class _Skills:
         return ToolCallResult(is_error=False, text=f"The {skill} page.")
 
 
-# --- One conversation -------------------------------------------------
-
-
 @dataclass
 class _Stored:
-    """The turn an entry left, as the turn loop stores it."""
-
     records: list[AgentRecord]
     state: dict[str, Any]
 
 
 async def _conversation(adapter: PlannerAdapter, *, stop: asyncio.Event | None = None) -> _Stored:
-    """Run one planner entry of `adapter` in a turn of its own, and read the
-    stored turn. With `stop`, the entry is cancelled once it is set, as the
-    hanging tool sets it."""
     harness = PlannerHarness()
     entry = harness.run(adapter, message=_QUESTION, question=_QUESTION, readings=[])
     if stop is not None:
@@ -119,9 +95,6 @@ async def _on(
     delays: Mapping[str, float] | None = None,
     stop: bool = False,
 ) -> _Stored:
-    """The entry on `replies` through the served planner over a surface that serves
-    `get_skill`. With `stop`, a read of the page `stuck` hangs and the entry is
-    cancelled once it has begun."""
     scripted = ScriptedGenai(replies)
     surface = cast(ToolSurface, _Skills(delays or {}))
     adapter = served_planner(scripted, surface=surface)
@@ -129,13 +102,7 @@ async def _on(
     return await _conversation(adapter, stop=started)
 
 
-# --- What is compared ------------------------------------------------------------------
-
-
 async def _assert_expected(request: pytest.FixtureRequest, stored: _Stored) -> None:
-    """Assert that `stored` equals the stored expectation of the test `request` runs.
-    The expectation's `events`, the session's own, and `frames`, Studio's of them,
-    are not read."""
     expect(
         expectation_name(request),
         {"steps": steps(stored.records), "state": stored.state},
@@ -145,9 +112,6 @@ async def _assert_expected(request: pytest.FixtureRequest, stored: _Stored) -> N
 
 def _planner_records(stored: _Stored) -> list[AgentRecord]:
     return [record for record in stored.records if record.agent == "planner"]
-
-
-# --- The conversations ----------------------------------------------------------------
 
 
 def _ask(id: str) -> types.Part:
@@ -212,9 +176,6 @@ async def test_a_thought_only_response_is_stored_as_one_event(
 
 
 async def test_a_stop_while_calls_run_stores_nothing_of_their_response() -> None:
-    """A Stop while one call of a response hangs closes the turn as the last
-    boundary stored it: neither that call's writes nor those of the call beside
-    it that answered, nor the response before them, nor any record of the run."""
     stored = await _on(
         [
             reply(_skill("s1", "oda-dac2a")),
@@ -227,15 +188,11 @@ async def test_a_stop_while_calls_run_stores_nothing_of_their_response() -> None
     assert stored.state == {}
 
 
-# The id a call without one is read under, in place of the random part drawn for it.
 _DRAWN_CALL_ID = "adk-<drawn>"
 
 
 async def test_calls_without_ids_get_ids_starting_adk(request: pytest.FixtureRequest) -> None:
-    """Gemini may send a call without an id. The planner's model
-    (`harness.agents.models.gemini_wire`) gives it one starting `adk-`, so the stored turn
-    differs between runs only in the random part of the id, which is read as
-    `_DRAWN_CALL_ID`."""
+    """Gemini may send a call without an id, so the planner's model draws one."""
     stored = await _on([reply(call_part("ask_user", _ask("a1").function_call.args))])  # type: ignore[union-attr]
 
     (drawn,) = _call_ids(stored)
@@ -255,9 +212,7 @@ def _renamed(record: AgentRecord, old: str, new: str) -> AgentRecord:
 
 
 def test_the_answer_to_a_planner_pause_answers_the_ask_the_pause_names() -> None:
-    """Two accepted asks precede the pause, which put the first to the user,
-    as the pause on a re-offered stored ask does: the answer is the first
-    call's, whichever ask came last."""
+    """Two asks precede the pause, which put the first to the user."""
     first = {"message": "Which source did you mean?"}
     picked = one_answer({"spec_id": "oda"})
     later = {"message": "Which year did you mean?"}

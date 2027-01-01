@@ -24,9 +24,8 @@ class CompileIssueCode(StrEnum):
     INPUT_IS_TERMINAL = "input_is_terminal"
     INPUT_SHAPE_UNSUPPORTED = "input_shape_unsupported"
     RANK_AXIS_REQUIRED = "rank_axis_required"
-    # A rank stating no reduction over a retrieval that leaves a party open
-    # which the rank neither keeps nor names, so each entity holds several
-    # rows a period (`Build._check_rank`).
+    # A rank states no reduction over a retrieval that leaves a party open which it neither keeps
+    # nor names, so each entity has several rows a period.
     RANK_REDUCTION_REQUIRED = "rank_reduction_required"
     SHARE_AXIS_REQUIRED = "share_axis_required"
     SHARE_KEY_UNKNOWN = "share_key_unknown"
@@ -40,33 +39,26 @@ class CompileIssueCode(StrEnum):
     SOURCE_NOT_DISCOVERED_FOR_REQUIREMENT = "source_not_discovered_for_requirement"
     SOURCE_PIN_VIOLATED = "source_pin_violated"
     SOURCE_UNUSABLE = "source_unusable"
-    # A breakdown by sector of a source that names one code the graph holds nothing
-    # below (`harness.plan.search.breakdowns.leaf_code`), which the planner reads whole.
+    # The source names one code the graph has nothing below, which the planner reads whole.
     SECTOR_UNDIVIDED = "sector_undivided"
-    # A breakdown by sector of a source that names one code with others below it, and shows
-    # that all its amounts sit under one (`harness.plan.search.breakdowns.unsplit_code`),
+    # The source names one code with others below it, and shows that all its amounts are under one,
     # which the planner reads whole.
     SECTOR_UNSPLIT = "sector_unsplit"
-    # A dataset requirement asks for a set's members and its source binds the
-    # name as one entity or as the set's published total (`MEMBERS_NOT_READ`),
-    # which the planner repairs by naming the members or stating `across`. Or a step needs
-    # the members of a side the sum it reads adds together (`Build._drops`).
+    # A requirement asks for a set's members and its source binds the name as one entity or as the
+    # set's total, or a step needs the members of a side the sum it reads adds together.
     MEMBERS_NOT_READ = "members_not_read"
-    # An ask breaks down by `country` and its answer lists only the parties giving
-    # the flow (`Build._check_country_breakdowns`).
+    # An ask breaks down by `country` and its answer lists only the parties giving the flow.
     COUNTRY_NOT_LISTED = "country_not_listed"
     SOURCE_WIDER_THAN_REQUIREMENT = "source_wider_than_requirement"
     WINDOW_OUTSIDE_PERIOD = "window_outside_period"
     ROLLING_NEEDS_OPEN_PERIOD = "rolling_needs_open_period"
     ROLLING_POPULATION_UNUSABLE = "rolling_population_unusable"
-    # The newest year the data holds for a group of rolling steps is before the
-    # one the plan's rolling years state, and the plan stated from it is
-    # refused (`harness.agents.planner.translate.tool`, which reads the newest year before approval).
+    # The newest year the data has for a group of rolling steps is before the one the plan's rolling
+    # years state.
     ROLLING_ANCHOR_BEHIND = "rolling_anchor_behind"
     ENTITY_REQUIRED = "entity_required"
     UNKNOWN_ENTITY = "unknown_entity"
-    # A name a sum leaves out or a filter keeps of a side read member by member is no one
-    # member of that side the graph holds (`Build._member_nodes`).
+    # A name a sum leaves out or a filter keeps is no one member of that side the graph has.
     MEMBER_UNKNOWN = "member_unknown"
     ENTITY_AMBIGUOUS = "entity_ambiguous"
     ENTITY_UNRESOLVED = "entity_unresolved"
@@ -76,11 +68,11 @@ class CompileIssueCode(StrEnum):
     FAMILY_UNSUMMABLE = "family_unsummable"
     SUM_UNITS_DIFFER = "sum_units_differ"
     SHARE_UNITS_DIFFER = "share_units_differ"
-    # A share whose denominator shows it does not hold a party its numerator
-    # names on a donor or recipient side (`Build._check_share_holds_part`).
+    # The denominator shows it does not have a party the numerator names on a donor or recipient
+    # side.
     SHARE_PART_OUTSIDE_WHOLE = "share_part_outside_whole"
-    # A whole whose source Search derived summed over the side it opens with no sum
-    # over it in the plan, or as one total with one (`Build._check_whole_sum`).
+    # A whole's source leaves the side it opens open with no sum over it in the plan, or is one
+    # total with one.
     WHOLE_SUM_UNMATCHED = "whole_sum_unmatched"
     FRAME_UNITS_DIFFER = "frame_units_differ"
     FRAME_UNIT_UNBOUND = "frame_unit_unbound"
@@ -94,7 +86,7 @@ class CompileIssueCode(StrEnum):
     CAPABILITY_SCHEMA_DRIFT = "capability_schema_drift"
     CAPABILITY_UNPINNED = "capability_unpinned"
     ARTIFACT_MISMATCH = "artifact_mismatch"
-    # The engine refused rolling steps the compiler wrote itself (`Build._populations`).
+    # The engine refused rolling steps the compiler wrote itself.
     ROLLING_STEPS_REFUSED = "rolling_steps_refused"
     BAD_ARGS = "bad_args"
 
@@ -114,11 +106,9 @@ class CompileIssue(StrictModel):
     finding: EvidenceIssueCode | None = None
 
 
-# The evidence findings on a name asked for member by member that its source
-# binds as one figure. The plan asked for the wrong reading, so on a requirement
-# stating its own entities they compile to `MEMBERS_NOT_READ`, a repair the
-# planner makes; on a whole, and for every other blocking finding, to
-# `SOURCE_UNUSABLE`.
+# The evidence findings on a name asked for member by member that its source binds as one figure. On
+# a requirement stating its entities they are a repair the planner makes. On a whole they compile to
+# `SOURCE_UNUSABLE`, as does every other blocking finding.
 MEMBERS_NOT_READ = frozenset(
     {EvidenceIssueCode.GROUP_READ_AS_ENTITY, EvidenceIssueCode.GROUP_READ_AS_TOTAL}
 )
@@ -127,10 +117,9 @@ MEMBERS_NOT_READ = frozenset(
 def unusable_findings(
     findings: Sequence[EvidenceIssue],
 ) -> list[tuple[EvidenceIssueCode, str]]:
-    """Each blocking evidence finding of one requirement as the code and detail
-    of a `SOURCE_UNUSABLE` issue, in order. Every `ENTITY_MISSING` finding is
-    joined into one at the place of the first, so the referral that closes on
-    it names every entity the source lacks and one amendment can fix them all.
+    """The code and detail of each blocking evidence finding. Every `ENTITY_MISSING` finding is
+    joined into one, so the referral that closes on it names every entity the source lacks and
+    one amendment can fix them all.
     """
     missing = [f.detail for f in findings if f.code is EvidenceIssueCode.ENTITY_MISSING]
     joined: list[tuple[EvidenceIssueCode, str]] = []
@@ -157,7 +146,6 @@ class CompileResult(StrictModel):
 
     @property
     def ok(self) -> bool:
-        """Whether a workflow was built."""
         return self.workflow is not None
 
     @model_validator(mode="after")

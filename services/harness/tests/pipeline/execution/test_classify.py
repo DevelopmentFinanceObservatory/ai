@@ -1,5 +1,3 @@
-"""Tests for `harness.pipeline.execution.classify`: what a refusal calls for."""
-
 from __future__ import annotations
 
 import dataclasses
@@ -63,9 +61,6 @@ def test_every_current_server_code_is_placed_once() -> None:
 
 
 def test_a_refusal_missing_its_code_parses_into_a_failure_naming_the_defect() -> None:
-    # A server that cannot even refuse properly is exactly when the executor
-    # still has to report something back to the plan, rather than crash the
-    # run on a malformed `structured_content`.
     failure = parse_tool_failure({"retry_mode": "correct_and_retry", "message": "oops"})
 
     assert failure.code == ExecutorCode.MALFORMED_REFUSAL
@@ -73,8 +68,6 @@ def test_a_refusal_missing_its_code_parses_into_a_failure_naming_the_defect() ->
 
 
 def test_a_well_formed_refusal_does_not_parse_as_malformed() -> None:
-    # Proves the test above is failable: a payload naming a real code is not
-    # swept into the malformed bucket by the same assertion shape.
     failure = parse_tool_failure({"code": "internal_error", "retry_mode": "do_not_retry"})
 
     assert failure.code == "internal_error"
@@ -105,8 +98,6 @@ def test_every_placed_code_round_trips_through_tool_failure(code: str) -> None:
             {"code": "operation_still_processing", "retry_mode": "retry_after_delay"},
             Disposition.RETRY_LATER,
         ),
-        # The analysis runner's answer to a call it could not answer, or a
-        # refusal under a code analysis-mcp does not define.
         (
             {"code": "upstream_error", "retry_mode": "retry_after_delay"},
             Disposition.RETRY_LATER,
@@ -143,8 +134,6 @@ def test_every_placed_code_round_trips_through_tool_failure(code: str) -> None:
             {"code": "share_of_key_unmatched", "retry_mode": "correct_and_retry"},
             Disposition.METHOD_CHOICE,
         ),
-        # A quotient that found nothing to divide by, in every matched cell
-        # or for every key, goes to the planner as a share's does.
         (
             {"code": "quotient_of_zero_denominator", "retry_mode": "correct_and_retry"},
             Disposition.METHOD_CHOICE,
@@ -153,52 +142,41 @@ def test_every_placed_code_round_trips_through_tool_failure(code: str) -> None:
             {"code": "quotient_of_no_key_matched", "retry_mode": "correct_and_retry"},
             Disposition.METHOD_CHOICE,
         ),
-        # A side with no unit to compose names a fact about the frame, as
-        # `derived_input_ordinal` does: dividing something else is a
-        # different plan.
         (
             {"code": "quotient_of_side_unit_unsupported", "retry_mode": "correct_and_retry"},
             Disposition.STOP,
         ),
         ({"code": "role_ambiguous", "retry_mode": "correct_and_retry"}, Disposition.STOP),
         ({"code": "frame_not_held", "retry_mode": "correct_and_retry"}, Disposition.STOP),
-        # A grouped fetch is no root the analysis runner reads: fetching it
-        # another way is a different plan.
+        # The analysis runner reads no grouped fetch as a root, and fetching it another way is a
+        # different plan.
         (
             {"code": "rendering_not_recorded", "retry_mode": "correct_and_retry"},
             Disposition.STOP,
         ),
         ({"code": "internal_error", "retry_mode": "do_not_retry"}, Disposition.STOP),
-        # apis cannot sum the family `get_data` asked to sum. It stops by
-        # its code too, whatever mode it arrives under: reading the family
-        # separately is a different plan.
+        # It stops by its code, whatever mode it arrives under.
         ({"code": "rollup_not_summable", "retry_mode": "do_not_retry"}, Disposition.STOP),
         ({"code": "rollup_not_summable", "retry_mode": "correct_and_retry"}, Disposition.STOP),
-        # A partial `denominator_by` mapping is a compiler bug -- the compiler
-        # writes it either empty or total over `numerator_by` -- so it stops
-        # like any other `COMPILER_PROVABLE_CODES` member.
+        # The compiler writes `denominator_by` empty or total over `numerator_by`, so a partial one
+        # is a compiler bug.
         (
             {"code": "share_of_key_unknown", "retry_mode": "correct_and_retry"},
             Disposition.STOP,
         ),
-        # An average in place of a sum of yearly rates is a different plan.
         (
             {"code": "composed_unit_sum_unsupported", "retry_mode": "correct_and_retry"},
             Disposition.STOP,
         ),
-        # `derived_input_ordinal`'s own fix names a reason, not a set of
-        # candidates, and its correction (a different frame_ref, or
-        # `change="absolute"`) is a different plan, like
-        # `derived_input_unusable`.
+        # The correction is a different plan.
         (
             {"code": "derived_input_ordinal", "retry_mode": "correct_and_retry"},
             Disposition.STOP,
         ),
-        # A method-choice code under a mode that says not to retry is a stop:
-        # the mode is the tool's word on whether anything can be done.
+        # The mode is the tool's word on whether anything can be done, so a method-choice code that
+        # says not to retry is a stop.
         ({"code": "unit_heterogeneous", "retry_mode": "do_not_retry"}, Disposition.STOP),
-        # `over_ceiling` is ceiling-kind-dependent rather than a flat stop:
-        # `rows`/`bytes` narrow with scope, so they're a method choice.
+        # `rows` and `bytes` ceilings narrow with scope, so they are a method choice.
         (
             {
                 "code": "over_ceiling",
@@ -215,7 +193,6 @@ def test_every_placed_code_round_trips_through_tool_failure(code: str) -> None:
             },
             Disposition.METHOD_CHOICE,
         ),
-        # A request ceiling narrows with `scope.entities` too.
         (
             {
                 "code": "over_ceiling",
@@ -224,11 +201,8 @@ def test_every_placed_code_round_trips_through_tool_failure(code: str) -> None:
             },
             Disposition.METHOD_CHOICE,
         ),
-        # No `ceiling_kind` at all -- an older upstream, or a hand-built
-        # payload -- stops: the executor cannot guess whether an unnamed
-        # ceiling narrows with scope or names a different spec entirely, and
-        # guessing wrong either way would spend a replan reproducing the
-        # identical failing call.
+        # The executor cannot tell whether an unnamed ceiling narrows with scope, and a wrong guess
+        # would spend a replan.
         (
             {"code": "over_ceiling", "retry_mode": "correct_and_retry", "fix": {"detail": "x"}},
             Disposition.STOP,
@@ -272,11 +246,8 @@ def test_every_placed_code_round_trips_through_tool_failure(code: str) -> None:
 def test_a_refusal_is_retried_referred_or_stopped_on_by_its_mode_and_code(
     payload: dict[str, object], expected: Disposition
 ) -> None:
-    # `role_ambiguous` is a correction the executor never makes: the compiler
-    # designs it out, so at run time it is a stop, not a choice.
-    # `definition_not_held` is `correct_and_retry` on the wire, but the
-    # approved spec_id is gone from the store; only a new discovery fixes it.
-    # `classify_refusal` reads the typed model, never the raw payload.
+    # The compiler designs `role_ambiguous` out, so at run time it is a stop. `definition_not_held`
+    # needs a new discovery, whatever its wire mode.
     assert classify_refusal(parse_tool_failure(payload)) is expected
 
 
@@ -291,8 +262,7 @@ def test_a_refusal_is_retried_referred_or_stopped_on_by_its_mode_and_code(
 def test_a_presentation_over_ceiling_is_classified_on_its_fix_alone(
     fix: object, expected: dict[str, object] | None
 ) -> None:
-    """A `fix` that is a sentence names no `ceiling_kind` to the envelope the executor
-    classifies or to the values a retry merges, and the refusal stops."""
+    """A `fix` that is a sentence names no `ceiling_kind`, so the refusal stops."""
     refusal = Refusal(
         error="over_ceiling",
         retry=RetryMode.CORRECT_AND_RETRY,
@@ -313,8 +283,9 @@ def test_a_presentation_over_ceiling_is_classified_on_its_fix_alone(
 
 
 def test_dfo_apis_row_limit_stops_and_each_of_data_mcps_own_ceilings_is_a_method_choice() -> None:
-    """dfo-apis' `too_many_rows` names no kind the executor could narrow by. data-mcp's own
-    ceilings each name one that a narrower scope avoids."""
+    """dfo-apis' `too_many_rows` names no kind the executor could narrow by. data-mcp's ceilings
+    each name one a narrower scope avoids.
+    """
     over = from_upstream_error(
         UpstreamError(status=422, code="too_many_rows", detail="120,000 rows.", action="fix"),
         tool="get_data",
@@ -361,7 +332,6 @@ def test_a_delay_that_is_not_a_finite_non_negative_number_is_ignored(named: obje
 
 
 def _bounds(low: float, high: float) -> float:
-    """A jitter that returns its upper bound, so a test reads the widest wait."""
     del low
     return high
 
@@ -419,8 +389,6 @@ def _failure(**overrides: object) -> ToolFailure:
     return ToolFailure.model_validate(fields)
 
 
-# One refusal per retry mode, an int wait, a float wait, no wait, an upstream code, an
-# empty message and an in-process `StrEnum` code, each as `refusal_result` renders it.
 _ENVELOPES = [
     RefusalEnvelope(
         code="node_not_held",
@@ -461,7 +429,6 @@ _PAYLOADS = [dict(refusal_result(envelope).structured_content or {}) for envelop
 
 
 def _fields(value: object) -> object:
-    """A dataclass as its fields, `compare=False` ones included; any other value as it is."""
     if dataclasses.is_dataclass(value) and not isinstance(value, type):
         return {field.name: getattr(value, field.name) for field in dataclasses.fields(value)}
     return value
@@ -477,11 +444,7 @@ _SITES: dict[str, tuple[Callable[[dict[str, Any]], object], Callable[[dict[str, 
 
 @pytest.mark.parametrize("site", list(_SITES))
 def test_a_refusal_parse_point_reads_an_envelope_as_its_tolerant_body_does(site: str) -> None:
-    """Each harness reader of a tool's refusal reads a well-formed envelope through
-    `RefusalEnvelope.read` and anything else through its tolerant reading: the whole
-    body for `parse_tool_failure` and `refusal_code`, and for the other two the
-    fields their rules then apply to. Over the envelopes the producers render, both
-    readings give the same answer."""
+    """Both readings must give the same answer over the envelopes the producers render."""
     read_path, tolerant = _SITES[site]
     for payload in _PAYLOADS:
         assert RefusalEnvelope.read(payload) is not None, payload

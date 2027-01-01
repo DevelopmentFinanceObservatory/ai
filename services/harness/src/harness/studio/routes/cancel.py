@@ -25,24 +25,20 @@ from harness.wire.requests import CancelRequest, CancelSkipped
 
 logger = logging.getLogger("harness.studio")
 
-# How long, by wall time, `/cancel` waits on a lock held with no live lease
-# (a request before its claim save, or a stream after its closing write)
-# before it answers a retryable 503.
+# How long `/cancel` waits on a lock held with no live lease before it answers a retryable 503.
 CANCEL_LOCK_WAIT_S = 5.0
 
 
 async def _lock_or_claim(lock: asyncio.Lock, claimed: asyncio.Event, *, timeout: float) -> bool:
-    """Wait up to `timeout` for `lock` or for `claimed`, whichever comes
-    first. Once `timeout` is spent, a free lock with no waiter is taken at
-    once. Returns `True` when this holds `lock`, and `False` when a claim
-    committed first or the time ran out. Cancelled after it took the lock,
-    it releases the lock."""
+    """Wait for `lock` or for `claimed`. Returns `True` when this holds `lock`, and `False` when a
+    claim committed first or the time ran out. A free lock with no waiter is taken even once
+    `timeout` is spent.
+    """
     if claimed.is_set():
         return False
     if timeout <= 0:
-        # An uncontended acquire returns without suspending, so the spent
-        # timeout cancels only an acquire that queues, behind a waiter the
-        # lock was just handed to.
+        # An uncontended acquire returns without suspending, so the spent timeout cancels only an
+        # acquire that queues.
         try:
             async with asyncio.timeout(0):
                 return await lock.acquire()
@@ -63,7 +59,6 @@ async def _lock_or_claim(lock: asyncio.Lock, claimed: asyncio.Event, *, timeout:
         with suppress(asyncio.CancelledError):
             await acquiring
         if not waited and not acquiring.cancelled():
-            # Cancelled after the lock was taken: let it go.
             lock.release()
     if acquiring.cancelled():
         return False
@@ -77,47 +72,37 @@ async def _lock_or_claim(lock: asyncio.Lock, claimed: asyncio.Event, *, timeout:
 async def _stop_under_lock(
     studio: StudioRunner, principal: str, conversation_id: str, *, turn_index: int | None
 ) -> Response:
-    """`/cancel`'s answer once it holds the conversation lock: 204 when a
-    lease went live since (another instance claimed while this one waited,
-    and the Stop is recorded on it), when the store holds no such
-    conversation, or once what an open turn left is closed
-    (`_stop_open_turn`). It answers that close's 503 when it fails. A Stop
-    for turn `turn_index` of a conversation whose latest turn is another
-    is answered `_cancel_skipped` and leaves the conversation as it was.
+    """`/cancel`'s answer once it has the conversation lock: 204, or the 503 of a close that failed.
+    A Stop for a turn that is not the latest leaves the conversation as it was.
 
-    Raises:
-        ClaimLost: this route's claim lost to another request.
+    A lease can have gone live while this waited, and the Stop is then recorded on it. Raises
+    `ClaimLost` when this route's claim lost to another request.
     """
     try:
         if await studio.store.request_cancel(principal, conversation_id, turn_index=turn_index):
             return Response(status_code=204)
     except TurnMoved as exc:
         return _cancel_skipped(exc.latest)
-    # Closing the turn touches no dataset, so a conversation stored before Studio read
-    # `/v2` datasets is stopped as stored and converted by its next load.
+    # Closing the turn touches no dataset, so an old conversation is stopped as stored and converted
+    # by its next load.
     state = await studio.store.load(principal, conversation_id, convert=False)
     if state is None:
         return Response(status_code=204)
     if turn_index is not None and state.turn_index != turn_index:
         return _cancel_skipped(state.turn_index)
-    # A turn paused on a question, or one its client left while it ran, is
-    # open with no stream to close it.
+    # A turn paused on a question, or one its client left, is open with no stream to close it.
     refused = await _stop_open_turn(studio, principal, conversation_id)
     return refused or Response(status_code=204)
 
 
 def _cancel_skipped(latest: int) -> JSONResponse:
-    """`/cancel`'s 200 answer to a Stop for a turn that is not the
-    conversation's latest, `latest`, which leaves the conversation as it
-    was."""
+    """The 200 answer to a Stop for a turn that is not the conversation's `latest`."""
     return JSONResponse(
         content=CancelSkipped(code="turn_moved", turn_index=latest).model_dump(mode="json")
     )
 
 
 def build_cancel(studio: StudioRunner, *, settings: Settings) -> FunctionType:
-    """The `POST /api/studio/cancel` handler, bound to `studio` and `settings`."""
-
     async def cancel(
         body: CancelRequest, authorization: str | None = Header(default=None)
     ) -> Response:
@@ -232,11 +217,10 @@ def build_cancel(studio: StudioRunner, *, settings: Settings) -> FunctionType:
             status_code=503,
         )
         delays = retry_delays()
-        # Whether this route's own claim just lost to another request.
         lost = False
         while True:
-            # Taken before the lease is read, so a claim that commits after
-            # the read sets this very event.
+            # Taken before the lease is read, so a claim that commits after the read sets this very
+            # event.
             claimed = studio.store.claimed_event(principal, body.conversation_id)
             try:
                 signalled = await studio.store.request_cancel(
@@ -250,19 +234,15 @@ def build_cancel(studio: StudioRunner, *, settings: Settings) -> FunctionType:
                     renew_lease_now(live)
                 return Response(status_code=204)
             if lost:
-                # The request that won found no lease live either, or let it
-                # go: back off before deciding again, on the store's own
-                # schedule (`retry_delays`).
+                # The request that won found no lease live either, or let it go: back off before
+                # deciding again.
                 if loop.time() >= deadline:
                     return busy
                 await asyncio.sleep(min(next(delays), deadline - loop.time()))
                 lost = False
                 continue
-            # No live lease: take the lock, or, while a request on this
-            # instance holds it (a `/turn` or `/interrupt` before its claim
-            # save, or a stream after its closing write), wait for its claim to
-            # commit or for the lock, then decide again. Once the deadline
-            # has passed, a free lock is taken.
+            # Wait for the claim of a request on this instance to commit, or for the lock, then
+            # decide again.
             if await _lock_or_claim(lock, claimed, timeout=deadline - loop.time()):
                 try:
                     return await _stop_under_lock(

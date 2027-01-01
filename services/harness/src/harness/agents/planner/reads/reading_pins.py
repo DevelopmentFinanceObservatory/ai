@@ -1,11 +1,5 @@
-"""The pins a planner entry admits, read off the conversation's search readings.
-
-`pin_sources` gives each spec_id a reading in the conversation names a
-`harness.plan.state.plan_slots.PinSource`: the block and warnings Search stored for
-it this turn, or the block an earlier turn stored, and whether a reading settled on
-it. The served planner's pin sources (`harness.agents.planner.run`) and the draft
-vocabulary's readings (`harness.agents.planner.draft`) read pins this way, so a pin
-admits as lowering read it.
+"""The pins a planner entry admits, read off the conversation's search readings. Admission's pin
+sources and the draft's readings both read pins here, so a pin admits as lowering read it.
 """
 
 from __future__ import annotations
@@ -41,14 +35,9 @@ from harness.turn.slots.keys import (
 
 @dataclass(frozen=True)
 class HeldReadings:
-    """The conversation's search readings as a planner entry reads them, each
-    validated once: the earlier turns' (`ORCHESTRATOR_PRIOR_LEDGER_KEY`) and this
-    turn's (`ORCHESTRATOR_SEARCHES_KEY`), oldest first, with one lookup of the
-    blocks earlier turns stored (`plan_slots.earlier_blocks`), which indexes
-    them at its first use. The entry's preparation takes them once and hands
-    them to each reader: the pin sources (`pin_sources`), the brief's list
-    (`harness.agents.planner.prompt.brief.listed_readings`) and lowering's readings
-    (`harness.agents.planner.draft.model.Readings.from_state`)."""
+    """The conversation's search readings, oldest first, with one lookup of the blocks earlier turns
+    stored.
+    """
 
     earlier: tuple[SearchReading, ...]
     own: tuple[SearchReading, ...]
@@ -56,7 +45,6 @@ class HeldReadings:
 
     @classmethod
     def from_state(cls, state: SessionState) -> HeldReadings:
-        """The readings `state` holds, and the current conversation's lookup."""
         return cls(
             earlier=tuple(
                 SearchReading.model_validate(raw)
@@ -70,11 +58,7 @@ class HeldReadings:
 
     @contextlib.contextmanager
     def current(self) -> Generator[None]:
-        """Make `blocks` the current conversation's lookup
-        (`plan_slots.current_earlier_blocks`) inside the block, so a read of an
-        earlier turn's block that the readers given these readings make through
-        `plan_slots.earlier_blocks`, such as admission's prices, uses the same
-        index."""
+        """Make `blocks` the current conversation's lookup, so every read uses the same index."""
         token = current_earlier_blocks.set(lambda: self.blocks)
         try:
             yield
@@ -83,8 +67,6 @@ class HeldReadings:
 
     @property
     def readings(self) -> tuple[SearchReading, ...]:
-        """Every reading, the earlier turns' first
-        (`harness.turn.slots.searches.conversation_readings`)."""
         return (*self.earlier, *self.own)
 
 
@@ -95,12 +77,10 @@ def pin_sources(
     *,
     excluded: Collection[str] = (),
 ) -> dict[str, PinSource]:
-    """A `PinSource` for each of `shown` less `excluded`, the pins a planner
-    entry over `state`, whose readings `held` holds, admits
-    (`_pin_sources`). An earlier turn's spec_id pins from the block its
-    own turn stored, with the version 2 definition the conversation recorded for its
-    dataset (`plan_slots.recorded_identity`): without one, the evidence check refuses
-    the source as unverified. This turn's search of one replaces it."""
+    """A `PinSource` for each of `shown` less `excluded`. An earlier turn's spec_id needs the
+    definition the conversation recorded for its dataset: without one, the evidence check refuses
+    the source as unverified.
+    """
     prior = ORCHESTRATOR_PRIOR_LEDGER_SLOT.read(state)
     blocks = ORCHESTRATOR_SPECS_SLOT.read(state)
     searched = {*_named(held.own), *blocks}
@@ -127,7 +107,6 @@ def pin_sources(
 
 
 def _named(readings: Iterable[SearchReading]) -> set[str]:
-    """Every spec_id `readings` name, as their own or as a candidate."""
     return {spec_id for reading in readings for spec_id in named_spec_ids(reading)}
 
 
@@ -142,21 +121,11 @@ def _pin_sources(
 ) -> dict[str, PinSource]:
     """A `PinSource` for each of `shown`, from the block and warnings `search` stored for it.
 
-    A spec_id in `earlier`, which an earlier turn's reading names and no
-    search this turn returned, is marked `earlier_turn` and holds no block:
-    a pin of it reads the one that turn stored (`PinSource.spec_block`), so
-    the turn's session never re-stores it. Any other takes this turn's block
-    (`blocks`). Settled when a reading with a `SETTLED_STATUSES` status
-    holds it as its own spec_id; a spec_id only ever offered as a candidate
-    is not. A spec_id that only readings of another count settle
-    (`SearchReading.other_count_of`) names the source that offered it. Each
-    keeps the parties its settling reading asked for, the newest settling
-    reading's. A fetched price sibling (`SearchReading.sibling_of` on axis
-    `unit`) settles as its own source, since its block elects the count
-    search elected for the source that offered it. A block keeping a `/v2` part
-    (`ANSWER_ENTRY_KEY`), as a dataset described on route 4 is held, holds it as
-    the source's `answer`, with the definition on record for its
-    dataset (`definitions`, by dataset id).
+    A spec_id in `earlier` has no block here, since a pin of it reads the one that turn stored and
+    this session must not store it again. A pin is settled when a reading with a settled status
+    names it as its spec_id, not when it was only offered as a candidate. A fetched price sibling
+    settles as a separate source, since its block elects the count search elected for the source
+    that offered it.
     """
     definitions = definitions or {}
     settled = [reading for reading in readings if reading.status in SETTLED_STATUSES]
@@ -166,7 +135,6 @@ def _pin_sources(
         for reading in settled
         if reading.other_count_of is not None
     }
-    # The newest settling reading of each spec_id, a later one replacing an earlier.
     newest = {reading.spec_id: reading for reading in settled}
     sources: dict[str, PinSource] = {}
     for spec_id in shown:

@@ -1,6 +1,6 @@
-"""A segment's translation for a test that drives the segment itself: its
-events marked and queued as `harness.studio.runner.SegmentWork` queues them, and
-translated as the stream's owner translates them."""
+"""A segment's translation for a test that drives the segment itself, with events marked, queued and
+translated as the studio does.
+"""
 
 from __future__ import annotations
 
@@ -19,15 +19,11 @@ from harness.studio.translate.translator import (
 
 
 async def translated(translator: Translator, event: SegmentEvent) -> list[Any]:
-    """The frames of `event`, after those of every call recorded so far."""
     marks = EventRecords(translator._recorder, translator._surface_recorder)
     return await translator.translate_recorded(*marks.recorded(event))
 
 
 class Relay:
-    """`translator`'s events, queued by `emit` as a drive emits them and
-    translated by `frames` as an owner takes them."""
-
     def __init__(self, translator: Translator) -> None:
         self._translator = translator
         self._marks = EventRecords(translator._recorder, translator._surface_recorder)
@@ -37,8 +33,6 @@ class Relay:
         self._events.put(self._marks.recorded(event), key=event_key(event))
 
     async def frames(self, segment: asyncio.Future[Any]) -> AsyncIterator[Any]:
-        """The frames of each event emitted, in order, until `segment` is
-        done and every event it emitted is translated."""
         while True:
             while self._events:
                 for frame in await self._translator.translate_recorded(*self._events.take()):

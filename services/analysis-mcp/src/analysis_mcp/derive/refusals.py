@@ -1,9 +1,5 @@
-"""The refusal of a verb over `/v2` frames, in the words of the call that was made.
-
-dfo-apis refuses a derive by the step and member of the posted definition, whose inputs and
-steps the compiler named and whose columns are a definition's words. `CallWords` says what those
-are in the call: the argument a pointer was written from, and the frame, side or column each
-name stands for. `common.reading.v2_refusals` words each cause with them.
+"""The refusal of a verb over `/v2` frames, in the words of the call that was made. dfo-apis refuses
+a derive by the steps, members and columns of the posted definition.
 """
 
 from __future__ import annotations
@@ -45,8 +41,7 @@ from analysis_mcp.opspec.types import Verb
 _SECOND_FRAMES = ("right_frame_ref", "denominator_frame_ref")
 _ENTITIES = ("left_entity", "right_entity", "numerator_entity", "denominator_entity")
 
-# The argument of each verb a step's member is written from. A frame, a filter and a period
-# are read from the step itself (`CallWords.argument`).
+# A frame, a filter and a period are read from the step itself.
 _ARGUMENTS: Mapping[Verb, Mapping[str, str]] = {
     Verb.AGGREGATE: {
         "by": "group_by",
@@ -73,8 +68,7 @@ _ARGUMENTS: Mapping[Verb, Mapping[str, str]] = {
     Verb.FILTER: {},
 }
 
-# What the last step's `input` and `of` hold of each two-sided verb. `compare` subtracts its
-# left side from its right one.
+# Each two-sided verb's `input` and `of`. `compare` subtracts its left side from its right one.
 SIDES: Mapping[Verb, tuple[str, str]] = {
     Verb.COMPARE: ("right side", "left side"),
     Verb.SUM_OF: ("left side", "right side"),
@@ -86,15 +80,11 @@ SIDES: Mapping[Verb, tuple[str, str]] = {
 
 @dataclass(frozen=True, kw_only=True)
 class CallWords:
-    """One call and the derive it compiled to. `sources` holds each frame argument's source,
-    by the argument's name."""
-
     op_spec: OpSpecVariant
     derive: Derive
     sources: Mapping[str, Source]
 
     def argument(self, pointer: str | None) -> str | None:
-        """The argument of the call the derive member at `pointer` is written from."""
         match (pointer or "").removeprefix("/").split("/"):
             case ["derive", "inputs", name, *_]:
                 return self._frame(name)
@@ -106,7 +96,6 @@ class CallWords:
 
     @property
     def columns_argument(self) -> str | None:
-        """The argument that names the columns of the call's rows."""
         verb = self.op_spec.verb
         return "entity_by" if verb is Verb.GROWTH else _ARGUMENTS[verb].get("by")
 
@@ -140,7 +129,6 @@ class CallWords:
         return "window_start"
 
     def _frame(self, name: str) -> str | None:
-        """The frame argument the input or step `name` reads."""
         steps = {step["as"]: step for step in self.derive.steps}
         while name in steps and name not in self.derive.within:
             name = steps[name]["input"]
@@ -154,8 +142,6 @@ class CallWords:
 
     @property
     def known_as(self) -> dict[str, str]:
-        """What each name dfo-apis can give a frame, a side, a column or an argument of the posted
-        definition is in the call."""
         names = {
             name: self._frame(name) or "data behind the frame of the call"
             for name in self.derive.inputs
@@ -177,7 +163,6 @@ class CallWords:
 
 
 def frame_arguments(op_spec: OpSpecVariant) -> dict[str, FrameRef]:
-    """Each frame `op_spec` reads, by its argument's name."""
     return {
         name: ref
         for name in ("frame_ref", *_SECOND_FRAMES)
@@ -186,8 +171,6 @@ def frame_arguments(op_spec: OpSpecVariant) -> dict[str, FrameRef]:
 
 
 def refusal_of_problem(problem: V2Problem, *, words: CallWords | None) -> ToolRefusal:
-    """The refusal of a `/v2` `problem`. With `words` it names the call's argument, and says what
-    the names dfo-apis uses are in the call."""
     argument = None if words is None else words.argument(problem.pointer)
     relayed = relayed_problem(problem)
     amounts = _amounts_named(problem)
@@ -228,8 +211,7 @@ def _step_refusal(
     fix: Mapping[str, Any],
     words: CallWords | None,
 ) -> ToolRefusal:
-    """A step dfo-apis refuses, under its `cause`, since the runner refuses under the same
-    codes."""
+    """Under its `cause`, since the runner refuses under the same codes."""
     known_as = {} if words is None else words.known_as
     told = calculation_words(problem, names=_NAMES, known_as=known_as)
     detail = _at(argument, told.reason or "")
@@ -245,8 +227,7 @@ def _step_refusal(
 def _form_refusal(
     relayed: V2Problem, detail: str, *, argument: str | None, fix: dict[str, Any]
 ) -> ToolRefusal:
-    """A body dfo-apis does not take. The compiler wrote it, so dfo-apis has no form for what the
-    call asks."""
+    """The compiler wrote the body, so dfo-apis has no form for what the call asks."""
     form = argument or "this combination of arguments"
     detail = (
         f"No calculation takes {form} as this call states it: {detail} "
@@ -256,8 +237,7 @@ def _form_refusal(
 
 
 def _gone_refusal(code: str, detail: str, *, fix: Mapping[str, Any]) -> ToolRefusal:
-    """A version dfo-apis no longer serves, under its own code, which says to a reader why the
-    data is gone. The dataset can have another version."""
+    """Under dfo-apis' code, which says why the data is gone. The dataset can have another version."""
     return ToolRefusal(
         code=ToolErrorCode(code),
         message=f"{detail.rstrip('.')}. {_READ_AGAIN}.",
@@ -266,7 +246,6 @@ def _gone_refusal(code: str, detail: str, *, fix: Mapping[str, Any]) -> ToolRefu
 
 
 def _over_cap_refusal(detail: str, *, fix: Mapping[str, Any]) -> ToolRefusal:
-    """A build over what dfo-apis makes for a caller who is not signed in."""
     return ToolRefusal(
         code=ToolErrorCode.FRAME_TOO_LARGE,
         message=detail,
@@ -275,7 +254,6 @@ def _over_cap_refusal(detail: str, *, fix: Mapping[str, Any]) -> ToolRefusal:
 
 
 def _relayed_refusal(relayed: V2Problem, detail: str, *, fix: dict[str, Any]) -> ToolRefusal:
-    """Any other problem, as dfo-apis states it."""
     retry = relayed.action == "retry"
     return ToolRefusal.upstream_error(
         upstream_code=relayed.cause or relayed.code,
@@ -288,8 +266,6 @@ def _relayed_refusal(relayed: V2Problem, detail: str, *, fix: dict[str, Any]) ->
 
 
 def _amounts_named(problem: V2Problem) -> list[str]:
-    """The amounts `problem` names (`params.amounts`), in dfo-apis' own words for them, for the
-    sentence a reader is told (`fix.amounts`). Empty where it names none."""
     stated = problem.params.get("amounts")
     amounts = stated if isinstance(stated, list) else []
     return [fenced_detail(each) for each in amounts if isinstance(each, str) and each]
@@ -297,7 +273,6 @@ def _amounts_named(problem: V2Problem) -> list[str]:
 
 _CODES = frozenset(ToolErrorCode)
 
-# The problems of a version dfo-apis no longer serves.
 _GONE = frozenset(
     {
         ToolErrorCode.VERSION_EXPIRED,
@@ -311,10 +286,8 @@ _READ_AGAIN = (
 )
 
 
-# The verbs whose tools take `place_level`.
 _LEVELLED = frozenset({Verb.AGGREGATE, Verb.RANK, Verb.SHARE_OF})
 
-# The argument of the tools that each part of an edit is (`common.reading.v2_refusals`).
 _NAMES: Mapping[str, str] = {
     "by": "on",
     "share_by": "numerator_by and denominator_by",
@@ -329,8 +302,7 @@ _NAMES: Mapping[str, str] = {
 def _edit(
     code: ToolErrorCode, edit: str | None, argument: str | None, *, words: CallWords | None
 ) -> str:
-    """The change that mends a step refused under `code`: `edit`, where the cause has one that is
-    the same for every call, else the one this call's verb takes."""
+    """`edit`, where the cause has one that is the same for every call, else this verb's."""
     if edit is not None:
         return edit
     if code is ToolErrorCode.PLACE_LEVELS_MIXED:
@@ -345,7 +317,6 @@ def _edit(
 
 
 def _one_level_edit(words: CallWords | None) -> str:
-    """The change that mends places of several levels."""
     if words is not None and words.op_spec.verb in _LEVELLED:
         return 'Set place_level to the level to keep, such as "Country", then call again.'
     return (
@@ -355,7 +326,6 @@ def _one_level_edit(words: CallWords | None) -> str:
 
 
 def _amounts_edit(verb: Verb) -> str:
-    """The change that mends a `verb` over the positions of a rank of each period."""
     if verb is Verb.GROWTH:
         return 'Set change="absolute": a rank moves by places, not by percentage.'
     if verb is Verb.RANK:
@@ -367,7 +337,6 @@ def _amounts_edit(verb: Verb) -> str:
 
 
 def refusal_of_failure(failure: Exception, *, words: CallWords | None = None) -> ToolRefusal:
-    """The refusal of a call `common.apis.derive` or `common.apis.versions` could not make."""
     match failure:
         case ApisCallError(problem=V2Problem() as problem) | BuildFailed(problem=problem):
             return refusal_of_problem(problem, words=words)
@@ -416,15 +385,13 @@ def refusal_of_compile(
     sources: Mapping[str, Source],
     behind: Mapping[str, str | None],
 ) -> ToolRefusal:
-    """The refusal of a call that has no derived definition, with what gives the role or the
-    unit it lacks: the dataset that states the role, else a search that opens it. `behind` is
-    what `stated_by` reads of the dataset the refusal names."""
-    # Two frames can name one word by different columns, so a side's own names come last.
+    """`behind` is what `stated_by` reads of the dataset the refusal names."""
+    # Two frames can name one word by different columns, so a side's names come last.
     side = [s for s in sources.values() if s.frame.dataset_id == refused.several_in]
     columns = {**refused.called, **columns_of([*sources.values(), *side])}
     told = cause_words(refused.cause, names=_NAMES)
     if refused.cause is not None and refused.reason in _MISUSED_VALUES:
-        # Under the code of dfo-apis' own refusal, which says to a reader what to do next.
+        # Under the code of dfo-apis' refusal, which says to a reader what to do next.
         return ToolRefusal(
             code=ToolErrorCode(refused.cause),
             message=f"{told.reason} {told.edit or _amounts_edit(op_spec.verb)}",

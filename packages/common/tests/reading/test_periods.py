@@ -1,5 +1,3 @@
-"""`common.reading.periods`."""
-
 from __future__ import annotations
 
 import pytest

@@ -1,6 +1,3 @@
-"""`StudioRunLedger`: runs kept in the harness's own tables, on Postgres
-(the `pg_engine` fixture), each test in a schema of its own."""
-
 from __future__ import annotations
 
 import asyncio
@@ -50,10 +47,8 @@ GDP = "spec_" + "a" * 32
 DERIVED = ResultFrame(spec_id="ops_" + "d" * 32, content_version="ocv_" + "2" * 32)
 ROOT = ResultFrame(spec_id=GDP, content_version="cv_" + "1" * 32)
 INPUTS = (ManifestEntry(spec_id=GDP, content_version="cv_" + "1" * 32),)
-# The `get_data` result the inputs were sealed from.
 RETRIEVALS = ({"frame_ref": {"spec_id": GDP, "content_version": "cv_" + "1" * 32}},)
 START = 1_000_000.0
-# What the admitted runs execute, stored beside each.
 SUBMISSION = {"workflow": {"steps": ["s1"]}}
 
 
@@ -96,14 +91,13 @@ def _candidate() -> RunRecord:
 
 
 def _other_candidate() -> RunRecord:
-    """A candidate under a key `_candidate` does not hold, so it admits a new run."""
     return _candidate().model_copy(update={"idempotency_key": "another-key"})
 
 
 async def _streaming_store(service: Any, clock: list[float] | StoreClock) -> StudioStore:
-    """A store holding `CONVERSATION` with a claimed, saved segment, as a
-    streaming turn does. A `StoreClock` moves its leases' time too. A list
-    holds its instance clock's reading alone."""
+    """A store with a claimed, saved segment of `CONVERSATION`. A `StoreClock` moves its leases'
+    time too, and a list only its instance clock.
+    """
     if isinstance(clock, StoreClock):
         store = _store(service, **clock.store_kwargs)
     else:
@@ -137,7 +131,6 @@ async def test_a_run_and_its_key_survive_into_a_fresh_store_over_the_same_servic
     assert reloaded.status is RunStatus.RUNNING
     assert [a.step_id for a in reloaded.attempts] == ["s1"]
     assert await fresh.retrievals(run.run_id) == list(RETRIEVALS)
-    # Written once per revision.
     assert await fresh.plan("rev-1") == "the plan"
     assert await fresh.unfinished() == (reloaded,)
     again = await fresh.admit(_candidate(), submission=SUBMISSION)
@@ -199,9 +192,8 @@ async def test_a_writer_fenced_out_by_a_takeover_cannot_record_publication(
     with pytest.raises(SegmentLost):
         await ledger_a.record(run.run_id, Published(DERIVED, "rpk_1"))
 
-    # A's heartbeat renews at once, finds the lease lost and ends the stream,
-    # since the graph reports the ledger's failure to the model as data and
-    # would otherwise run on.
+    # The graph reports the ledger's failure to the model as data and would run on, so the heartbeat
+    # must renew at once and end the stream.
     assert streaming.renew_now.is_set()
     recorded = await StudioRunLedger(_store(service)).get(run.run_id)
     assert recorded.status is RunStatus.PUBLISHING
@@ -223,9 +215,9 @@ async def test_concurrent_admissions_of_one_key_settle_on_one_run(pg_engine) -> 
 async def test_an_admission_racing_another_decides_against_the_other_writers_run(
     pg_engine: AsyncEngine,
 ) -> None:
-    """Another instance admits the same key and has not committed when this
-    admission inserts its key. This one waits on the key row, then finds that
-    run and resumes it rather than writing a second run under the key."""
+    """This admission waits on the key row another instance has not committed, then resumes that
+    run.
+    """
     second = await another_engine(pg_engine)
     try:
         store = await _streaming_store(pg_engine, [START])
@@ -264,9 +256,9 @@ async def test_an_admission_racing_another_decides_against_the_other_writers_run
 async def test_an_admission_waiting_while_another_replaces_a_failed_run_resumes_the_new_one(
     pg_engine: AsyncEngine,
 ) -> None:
-    """The key's run failed. Another instance admits the key again: it locks
-    the key, this admission waits on it, and it moves the key to a new run
-    and commits. This one then finds the new run and resumes it."""
+    """The other instance locks the key of a failed run and moves it to a new run while this
+    admission waits.
+    """
     second = await another_engine(pg_engine)
     try:
         store = await _streaming_store(pg_engine, [START])
@@ -343,7 +335,6 @@ async def test_an_unreadable_stored_run_is_recorded_failed_and_left_out(pg_engin
 
 
 async def _store_run_item(store: StudioStore, run_id: str, raw: dict[str, Any]) -> None:
-    """Write `raw` as run `run_id`'s stored record, as another release would."""
     segment_id = store.current(PRINCIPAL, CONVERSATION).segment.id
     async with store.fenced(PRINCIPAL, CONVERSATION, segment_id) as (conn, pk):
         await conn.execute(

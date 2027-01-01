@@ -1,34 +1,8 @@
 """The minimal planner's brief: the first message of each run, from the entry's state.
 
-Sections, each opened by a one-line header:
-
-- the question, as the orchestrator's brief states it;
-- the asks, numbered as `plan` names them, each with the sides it lists (`by`) or
-  totals (`over`) and whether it is one figure across years, and after them the parts of the
-  question left out, numbered on (`harness.agents.planner.draft.left_asks`);
-- the readings: one line each, by spec id, with what it holds, the base years on offer
-  where it is served in constant prices and the conversation holds them, its open sides in
-  the words a `by` or `over` takes (`sector` too where the reading can be broken
-  down by sector), its years, why it has no figures if Search left them out, and its
-  other warning codes; a part with no spec of its own lists its candidates with
-  their warnings, and the user picks among them through `ask_user`. A dataset the run
-  refused is named as refused and is no such candidate (`_reading_line`). This turn's
-  readings and those naming a spec live state references are listed whole, and
-  earlier turns' fill the room left up to `MAX_READINGS`, newest first, the oldest
-  counted as held back (`listed_readings`);
-- the skills the listed readings name: id and description, cut at `SKILL_DESCRIPTION_CHARS`,
-  at most `MAX_SKILLS`, the rest counted;
-- on an amendment, the prior program as the `plan` tool takes it
-  (`harness.agents.planner.draft.model.wire_form`) and the user's change, or,
-  for a prior plan the draft vocabulary cannot state, the plan card's step lines
-  under "Rebuild this plan with the change"; on a resume, the question asked and the
-  user's answer; on a repair, the problems to fix.
-
-The user's own words, the question, the change and a typed answer, are each cut at
-`harness.plan.model.text.MAX_QUESTION_CHARS` (`cut_user_text`), so no message of any length
-reaches the planner whole.
-
-No skill page is rendered: a page sits in the run's history on the call that loaded it.
+The user's words (the question, the change and a typed answer) are each cut at `MAX_QUESTION_CHARS`,
+so no message of any length reaches the planner whole. No skill page is rendered: a page is in the
+run's history on the call that loaded it.
 """
 
 from __future__ import annotations
@@ -50,21 +24,14 @@ from harness.cards.records.text import CandidateReading, SearchReading, WindowRe
 from harness.plan.model.text import MAX_QUESTION_CHARS, cut_user_text
 from harness.turn.slots.keys import ORCHESTRATOR_BRIEF_SLOT
 
-# The longest a skill's description runs in the brief, as the search digest cuts it.
 SKILL_DESCRIPTION_CHARS = 160
-# The most skills the brief lists; the rest are counted.
 MAX_SKILLS = 6
-# The most readings the brief lists, unless this turn's alone hold more; the oldest
-# earlier ones past it are counted.
 MAX_READINGS = 20
-# What opens the asks left out.
 _LEFT_OUT = "Left out of the plan. Add a number to a step's ask only where the step answers it:"
 
 
 @dataclass(frozen=True)
 class Brief:
-    """A rendered brief, the skill ids it lists, and how many more the readings name."""
-
     text: str
     skills_offered: tuple[str, ...]
     skills_held_back: int
@@ -84,17 +51,10 @@ def render_brief(
 ) -> Brief:
     """The brief over `state`, a planner entry's session state.
 
-    `skill_descriptions` gives each skill's description by id; a skill it lacks is
-    listed by id alone. `prior_program` and `change` render on an amendment, or
-    `prior_lines`, the prior plan's card steps in words, where it has no program;
-    `problems` render on a repair entry. `answered` is a question an earlier run asked the
-    user and the user's answer. A reading whose spec block lets it break down by
-    sector (`harness.agents.planner.draft.model.Reading.sector`) lists `sector` among its open
-    sides. `referenced` are the spec ids live state references
-    (`harness.agents.planner.run._referenced_spec_ids`), whose readings are listed whatever
-    their age (`listed_readings`). `held` are the readings `state` holds as the
-    entry's preparation took them (`harness.agents.planner.reads.reading_pins.HeldReadings`), read
-    from `state` when not given; the list and lowering's readings both read them.
+    `prior_program` and `change` are for an amendment, or `prior_lines`, the prior plan's card steps
+    in words, where it has no program. `problems` are for a repair, and `answered` is an earlier
+    question and the user's answer. Readings of a spec id in `referenced` are listed whatever their
+    age.
     """
     held = held if held is not None else HeldReadings.from_state(state)
     readings, cut = listed_readings(state, referenced=referenced, held=held)
@@ -135,15 +95,12 @@ def listed_readings(
     referenced: Collection[str] = (),
     held: HeldReadings | None = None,
 ) -> tuple[list[SearchReading], list[SearchReading]]:
-    """The readings the brief lists and the earlier ones it holds back, each oldest
-    first. Of the conversation's readings, newest per spec id (`newest_per_spec_id`),
-    this turn's and those naming a spec id in `referenced`, as their own or as a
-    candidate (`harness.cards.records.chips.named_spec_ids`), are all listed, and earlier turns'
-    fill the room left up to `MAX_READINGS`, newest first. The cut is the brief's
-    alone: pin sources (`harness.agents.planner.run._pin_sources`) and lowering read every
-    reading in the conversation, so a pin of a reading held back admits. `held` are
-    the readings `state` holds (`harness.agents.planner.reads.reading_pins.HeldReadings`), read from
-    `state` when not given."""
+    """The readings the brief lists and the earlier ones it leaves out, each oldest first.
+
+    This turn's and those naming a spec id in `referenced` are all listed, and earlier turns' fill
+    the room left, newest first. The cut is the brief's alone: pin sources and lowering read every
+    reading, so a pin of one left out admits.
+    """
     held = held if held is not None else HeldReadings.from_state(state)
     readings = newest_per_spec_id(held.readings)
     always = {id(reading) for reading in held.own} | {
@@ -200,14 +157,11 @@ def _readings(
     return "\n".join([header, *lines])
 
 
-# What the brief says of a dataset the run refused and no later search lifted.
 _RUN_REFUSED = "refused by the run, not to be read again"
 
 
 def _reading_line(reading: SearchReading, lowered: Reading | None, refused: Collection[str]) -> str:
-    """One reading. A dataset in `refused`, which admission refuses a read of
-    (`harness.agents.planner.submit.chain.refused_in_force`), is named as refused, and is no
-    candidate to put to the user."""
+    """One reading. A dataset in `refused` is named as refused and is no candidate for the user."""
     if reading.spec_id is None:
         if reading.candidates:
             left = [c for c in reading.candidates if c.spec_id not in refused]
@@ -238,14 +192,12 @@ def _reading_line(reading: SearchReading, lowered: Reading | None, refused: Coll
 
 
 def _years(window: WindowReading, lowered: Reading | None) -> str:
-    """The years a reading holds, `latest` standing for an end that moves with the data."""
     if lowered is not None and lowered.latest_year:
         return f"latest year, now {window.end}"
     end = "latest" if lowered is not None and lowered.open_end else str(window.end)
     return f"years {window.start}-{end}"
 
 
-# What the planner reads of a dataset whose figures Search left out (`WITHHELD_CODES`).
 _WITHHELD = {
     "observations_withdrawn": "no figures to show, the data was withdrawn",
     "withdrawal_check_failed": "no figures to show now, the check for withdrawn data failed",
@@ -253,8 +205,6 @@ _WITHHELD = {
 
 
 def _warnings(entry: SearchReading | CandidateReading) -> list[str]:
-    """The fields stating the warnings of a reading or a candidate, if it has any: why it has
-    no figures, in words, then the codes of the rest."""
     codes = [warning.code for warning in entry.warnings]
     fields = [words for code, words in _WITHHELD.items() if code in codes]
     rest = ", ".join(code for code in codes if code not in _WITHHELD)
@@ -265,8 +215,6 @@ def _skills(
     readings: Sequence[SearchReading],
     descriptions: Mapping[str, str],
 ) -> tuple[str, tuple[str, ...], int]:
-    """The skills section, the ids it lists and how many it holds back. Skills a
-    reading with a spec of its own names come first, in reading order."""
     settled = [reading for reading in readings if reading.spec_id is not None]
     others = [reading for reading in readings if reading.spec_id is None]
     named = list(dict.fromkeys(s for reading in [*settled, *others] for s in reading.skills))

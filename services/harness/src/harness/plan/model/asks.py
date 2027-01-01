@@ -23,7 +23,7 @@ class ServedYears(StrictModel):
     of the plan to answer it. Two asks of the same words share a record holding the years of both."""
 
     ask: str = Field(min_length=1, max_length=MAX_ASK_CHARS)
-    # At most one for each requirement the plan holds: each result covers one period.
+    # Each result covers one period, so at most one for each requirement.
     periods: tuple[Period, ...] = Field(max_length=MAX_HELD_REQUIREMENTS)
 
 
@@ -41,7 +41,7 @@ class AskBreakdown(StrictModel):
     """
 
     ask: int = Field(ge=0, lt=MAX_PLAN_ASKS)
-    # Parties the answer lists one by one: the words `search` takes as `open_roles`, and `country`.
+    # Parties the answer lists one by one.
     by: tuple[BreakdownWord, ...] = Field(
         default=(),
         max_length=len(BREAKDOWN_WORDS),

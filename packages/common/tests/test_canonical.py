@@ -1,4 +1,4 @@
-"""`common.canonical`: the digests are persisted, so their values are pinned."""
+"""The digests are persisted, so their values are pinned."""
 
 from __future__ import annotations
 

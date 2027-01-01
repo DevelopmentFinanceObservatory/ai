@@ -1,6 +1,3 @@
-"""Tests for `data_mcp.get_data.digest`: the split line, source line and note budgets a
-stored version's digest is composed from."""
-
 from __future__ import annotations
 
 from typing import Any
@@ -22,7 +19,6 @@ def _coverage(*dimensions: dict[str, Any]) -> CoverageModel:
 
 
 def _warnings(count: int, *, codes: tuple[str, ...], length: int = 0) -> list[WarningModel]:
-    """`count` distinct warnings taking `codes` in turn, each message padded to `length`."""
     return [
         WarningModel(
             code=codes[i % len(codes)], severity="warn", message=f"Warning {i}.".ljust(length, "x")

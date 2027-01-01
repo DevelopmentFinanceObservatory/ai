@@ -1,4 +1,6 @@
-"""The move builders of a unit card: the unit and change moves an edit applies, their refusal notes, and the retitling of a card for a new unit."""
+"""The unit, years and places moves an edit applies, their refusals, and the retitling for a new
+unit.
+"""
 
 from __future__ import annotations
 
@@ -59,10 +61,7 @@ logger = logging.getLogger(__name__)
 
 @dataclass(frozen=True)
 class UnitMove:
-    """A unit change the route admitted: the card (`component_id`, titled
-    `title`), what it reads (`card`), the unit it is served in (`served`) and
-    the one it moves to (`unit`), within `offer`, with the Search block of its
-    spec and the newest reading of that spec, `None` when no reading names it."""
+    """`reading` is the newest of the card's spec, `None` when there is none."""
 
     component_id: str
     title: str
@@ -74,11 +73,8 @@ class UnitMove:
     reading: SearchReading | None
 
 
-# The `detail` of a unit change refused because the card moved on: the client
-# shows it in the reply.
 UNIT_STALE_NOTE = "This card has changed since its unit menu opened, so nothing changed."
 UNIT_GONE_NOTE = "This card is no longer on the canvas, so nothing changed."
-# The refusal of a unit change of a card on the canvas that offers none.
 UNIT_UNOFFERED = ("unit_not_offered", "This card's unit cannot change.")
 
 
@@ -93,16 +89,10 @@ def _admitted(
     stale: str,
     unoffered: tuple[str, str],
 ) -> tuple[UnitCard, dict[str, Any], Mapping[str, Any], str] | tuple[str, str]:
-    """Card `component_id` as a unit change or a change of years or places
-    reads it, from a conversation's canvas (`composition`), its digest
-    entries (`components`) and the `turn_specs` and `turns` that keep each
-    spec's Search block: what it reads, its spec's Search block, its
-    digest entry and its title; or its refusal's constraint and detail:
-    `scope_choice_stale` with `UNIT_GONE_NOTE` when the card is off the
-    canvas and with `stale` when it reads a spec other than `spec_id` (any,
-    with `None`), and `unoffered` for a card on the canvas that can change
-    nothing, because it kept nothing a change reads or no turn kept its
-    spec's block."""
+    """What a change reads of card `component_id`, or its refusal's constraint and detail. A card
+    off the canvas, or reading a spec other than `spec_id`, is stale. One that kept nothing a
+    change reads is `unoffered`.
+    """
     blocks = composition.blocks if composition is not None else []
     on_canvas = next((b for b in blocks if b.component_id == component_id), None)
     if on_canvas is None:
@@ -129,15 +119,7 @@ def unit_move(
     *,
     currencies: HeldCurrencies = NO_HELD_CURRENCIES,
 ) -> UnitMove | tuple[str, str]:
-    """The change `pick` asks of the conversation whose canvas
-    (`composition`), digest entries (`components`), `turn_specs`, `turns` and
-    `turn_readings` these are, or its refusal's constraint
-    and detail: `scope_choice_stale` when the card is off the canvas or its
-    `provenance.inputs[0]` names a spec other than `pick.spec_id`;
-    `unit_not_offered` for a card that offers no unit change, a unit the
-    card's offer does not hold or the one it already shows. The offer reads
-    `currencies`, the conversation's held route 7 currencies by dataset. `pick.turn`
-    plays no part."""
+    """The change, or its refusal's constraint and detail. `pick.turn` plays no part."""
     held = _admitted(
         composition,
         components,
@@ -173,17 +155,12 @@ def unit_move(
 
 @dataclass(frozen=True)
 class ChangeMove:
-    """A change of a card's years or places the route admitted: the card
-    (`component_id`, titled `title`), what it reads (`card`), the change, the
-    route 5 `edit` its new retrieval reads (of the dataset the card draws, or, for a
-    change of places, of the one route 7 listed them for, as route 7 wrote it), the
-    places each role of the new retrieval binds, by the card's role keys (`places`,
-    `None` for the block's), its words (`words`: "2010 to 2024", "Uganda"), the offer it
-    was checked against (`offer`) and the Search block of its spec. A change
-    of places carries the labels of the places it leaves and shows (`old` and
-    `new`) and the places route 7 listed for its role (`listed`). `drawn` are
-    the first and last year the card draws, as its fact summary states them,
-    `None` when it states none."""
+    """A change of a card's years or places the route admitted.
+
+    `edit` is route 5's, of the dataset the card draws or, for places, of the one route 7 listed
+    them for. `places` is `None` where the block's apply, and `drawn` where the fact summary states
+    no years. `listed` are the places route 7 gave.
+    """
 
     component_id: str
     title: str
@@ -201,20 +178,16 @@ class ChangeMove:
 
 
 CHANGE_STALE_NOTE = "This card has changed since its menu opened, so nothing changed."
-# The refusal of a change of years or places of a card on the canvas that
-# offers none.
 CHANGE_UNOFFERED = ("change_not_offered", "This card's years and places cannot change.")
 # How `/places` refuses a card on the canvas that offers no change.
 PLACES_UNOFFERED = ("scope_choice_stale", CHANGE_STALE_NOTE)
 
 
-# The refusal of a change of places on a deployment whose apis mounts no /v2
-# datasets routes (`harness.cards.units.place_options.PlacesNotServedError`), which the route
-# answers as `/places` does, 503 `capability_unavailable`.
+# For a deployment whose apis mounts no /v2 datasets routes. The route answers it as `/places` does,
+# 503 `capability_unavailable`.
 PLACES_NOT_SERVED = "places_not_served"
 
 
-# The `detail` of a change refused because route 7's places could not be read.
 PLACES_UNREAD_NOTE = "The places this card can show cannot be read now."
 
 
@@ -229,15 +202,7 @@ def changeable(
     places: bool,
     unoffered: tuple[str, str] = PLACES_UNOFFERED,
 ) -> tuple[UnitCard, dict[str, Any], CardChanges, str] | tuple[str, str]:
-    """The card `component_id` as a change reads it, from a conversation's
-    canvas (`composition`), digest entries (`components`), `turn_specs` and
-    `turns`: what it
-    reads, its spec's Search block, its offer and its title; or its refusal's
-    constraint and detail: `scope_choice_stale` when the card is off the
-    canvas or reads a spec other than `spec_id` (any, with `None`), and
-    `unoffered` when it offers no change (`/places` answers that
-    `scope_choice_stale` too, as its contract states, and `change_move` answers
-    `CHANGE_UNOFFERED`). `places` says whether places are offered."""
+    """The card with its offer, or its refusal. `places` says whether places are offered."""
     held = _admitted(
         composition,
         components,
@@ -269,22 +234,10 @@ async def change_move(  # noqa: PLR0911 -- one refusal per way a change cannot a
     listed: RolePlaces | None = None,
     definitions: Callable[[str], Mapping[str, Any] | None] = lambda _: None,
 ) -> ChangeMove | tuple[str, str]:
-    """The change `pick` asks of the conversation `conversation_id` whose
-    canvas (`composition`), digest entries (`components`), `turn_specs` and
-    `turns` these are, or its refusal's constraint
-    and detail: `scope_choice_stale` as `changeable` refuses;
-    `change_not_offered` for a card that offers no change, years or places
-    outside the card's offer, or the ones it shows; `change_no_data` for years
-    its data holds none of. A change
-    of places reads the places its role can change to from route 7 through
-    `reader` (`None` when off), or takes them from `listed`
-    when the route read them already, and is refused
-    `place_options_unavailable` when they cannot be read, and
-    `change_not_offered` when route 7 refuses to list them (a 400, 404 or 422).
-    `definitions` looks up the `/v2` definition on record for the dataset the card
-    draws (`harness.turn.conversation.state.ConversationState.held_definition`), which
-    states the window `include` a change of years keeps and what the places are listed
-    under (`drawn_set`)."""
+    """The places a role can change to come from `listed`, or from route 7 through `reader`. Route 7
+    refusing to list them is `change_not_offered`, and failing to answer is
+    `place_options_unavailable`.
+    """
     held = changeable(
         composition,
         components,
@@ -386,9 +339,7 @@ def _window_move(  # noqa: PLR0911 -- one refusal per way a change of years cann
 
 
 def _places_refusal(offer: CardChanges, change: PlacesChange) -> tuple[str, str] | None:
-    """Why `change` is refused before route 7 is read: a role the card does not
-    offer, a count its `multiple` or `max` does not allow, or the places it
-    shows."""
+    """Why `change` is refused before route 7 is read."""
     places = next((p for p in offer.places or () if p.role == change.role), None)
     if places is None:
         return "change_not_offered", "The places of this card cannot change there."
@@ -417,9 +368,8 @@ def _places_move(
     if any(ref not in labels for ref in picked):
         return "change_not_offered", "That place is not offered for this card."
     kept = {**(card.labels or {}), **{ref: labels[ref] for ref in picked}}
-    # The edit route 7 wrote, of the dataset it listed the places for, so a card
-    # showing one value per series fetches the year its title keeps. A place with
-    # none there holds no figures, and a place route 7 wrote no edit for is not offered.
+    # Route 7's edit names the dataset it listed the places for, so a card showing one value per
+    # series fetches the year its title keeps. A place with no edit is not offered.
     try:
         edit = picked_edit(listed, picked)
     except (KeyError, ValueError):
@@ -444,7 +394,7 @@ def _places_move(
 def stored_reading(
     turn_readings: list[dict[str, Any]], turns: list[dict[str, Any]], spec_id: str
 ) -> SearchReading | None:
-    """The newest reading whose own spec_id is `spec_id`, the open turn's first."""
+    """The newest reading of `spec_id`, the open turn's first."""
     newest_first = [
         *reversed(turn_readings),
         *(r for turn in reversed(turns) for r in reversed(turn.get("readings") or ())),
@@ -456,11 +406,7 @@ def stored_reading(
 
 
 def unit_pattern(unit: UnitChoice, offer: UnitOffer | None) -> str:
-    """The pattern, read case-insensitively, of each phrase that names `unit`
-    (`retitled` lists them): the currency by its code or by the name `offer`
-    gives it (by its code alone with no offer), after an optional price
-    basis; a price basis followed by "prices"; or, for a constant unit,
-    "constant <base year>" alone."""
+    """A pattern of each phrase that names `unit`, to be read case-insensitively."""
     names = {currency.code: currency.name for currency in offer.currencies} if offer else {}
     name = names.get(unit.currency)
     if unit.prices is UnitPrices.CONSTANT:
@@ -483,18 +429,10 @@ def unit_pattern(unit: UnitChoice, offer: UnitOffer | None) -> str:
 def retitled(title: str, *, old: UnitChoice, new: UnitChoice, offer: UnitOffer) -> str:
     """`title` with each phrase that names `old` naming `new` in the same shape.
 
-    A phrase is the currency `old` is served in, by its code or by the name
-    `offer` gives it, after an optional price basis; a price basis followed by
-    "prices"; or, when `old` is constant, "constant <base year>" alone. The
-    basis is the one `old` is served in: "constant" or "constant <base
-    year>" when `old` is constant, "current" when it is current, and "<base
-    year>" before "prices" when it is constant. The whole phrase is written
-    again from `new`, its basis in the words `unit_words` gives it
-    ("constant 2023", "current"): the basis and the new currency, by code or
-    by name as the phrase named the old one, the basis and "prices", or the
-    basis alone. A currency named with no basis is named alone, and a year
-    before "prices" stays a bare year when `new` is constant. Any other words
-    stand, another basis and a year alone among them.
+    A phrase is the currency, by code or name, after an optional price basis; a basis before
+    "prices"; or "constant <base year>" alone. A currency named with no basis stays so, and a year
+    before "prices" stays a bare year when `new` is constant. Other words stand, another basis and a
+    year alone among them.
     """
     names = {currency.code: currency.name for currency in offer.currencies}
     old_name = names.get(old.currency)
@@ -516,8 +454,8 @@ def retitled(title: str, *, old: UnitChoice, new: UnitChoice, offer: UnitOffer) 
         elif match.group("code") is not None:
             return new.currency
         else:
-            # A name opens on a capital only where it opens the title, or
-            # where the title capitalises a name written lower-case.
+            # A name opens on a capital only where it opens the title, or where the title
+            # capitalises a name written lower-case.
             assert old_name is not None
             if match.start() == 0 or (said[:1].isupper() and old_name[:1].islower()):
                 return new_name[:1].upper() + new_name[1:]

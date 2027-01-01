@@ -1,7 +1,6 @@
-"""The `one_year_members` of dfo-apis' analysis answer: for each change between two
-years and each role its totals pool, the members with a figure in one of the two years
-alone. The answer states amounts; `analysis_mcp.digest.one_year` decides which of them
-a reader is told of."""
+"""The `one_year_members` of dfo-apis' analysis answer: for each change between two years and each
+role its totals pool, the members with a figure in one of the two years alone.
+"""
 
 from __future__ import annotations
 
@@ -11,7 +10,6 @@ from common.materialisation.frame_ref import FrameRef
 from dfo_frame_grammar.grammar import UnitCell, unit_cell_from_json
 from pydantic import BaseModel, ConfigDict, Field, PlainValidator, model_validator
 
-# A unit cell read from its pin form.
 type Unit = Annotated[UnitCell | None, PlainValidator(unit_cell_from_json)]
 
 

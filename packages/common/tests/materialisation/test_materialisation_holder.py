@@ -1,6 +1,3 @@
-"""`common.materialisation.stores.holder`: confirms it wires `Holder[MaterialisationStore]`
-correctly -- not a re-test of `Holder` itself (see `test_holder.py` for that)."""
-
 from __future__ import annotations
 
 import logging
@@ -95,10 +92,7 @@ async def test_aclose_store_twice_in_a_row_is_a_no_op(caplog: pytest.LogCaptureF
 async def test_a_frame_read_from_a_v2_version_is_never_looked_up_on_the_version_1_route(
     monkeypatch: pytest.MonkeyPatch, trace: MaterialisationTrace | Exception, expected: object
 ) -> None:
-    """A frame the store holds with no mint record under a trace naming a `/v2` version
-    has no record dfo-apis' version 1 renderings route names, so `frame_mint_record`
-    answers `FrameNotNamed` without asking it, and a failed read of the frame
-    `StoreUnread`."""
+    """Such a frame has no record that dfo-apis' version 1 renderings route names."""
     store = InMemoryMaterialisationStore()
 
     async def get_trace(ref: FrameRef) -> MaterialisationTrace | None:
@@ -194,7 +188,7 @@ _RECORD = MintRecord(
 async def test_a_pair_the_store_lacks_is_asked_of_the_v2_version_route_first(
     version: httpx2.Response, expected: object, paths: list[str]
 ) -> None:
-    """With no stored proof of a v1 frame, the lookup never asks a version 1 route."""
+    """The frame is a v1 frame with no stored proof."""
     asked: list[str] = []
 
     def lookup(request: httpx2.Request) -> httpx2.Response:
@@ -221,7 +215,6 @@ async def test_a_pair_the_store_lacks_is_asked_of_the_v2_version_route_first(
 
 
 def _held_trace(*, v2: bool = False, legacy: bool = False) -> MaterialisationTrace:
-    """The trace of the frame `{_SPEC, _FRAME_CV}`, read from that pair's dataset."""
     if legacy:
         return MaterialisationTrace(
             upstream_trace={},
@@ -248,7 +241,6 @@ def _serving(request: httpx2.Request) -> httpx2.Response:
 
 
 def _naming_own_pair(request: httpx2.Request) -> httpx2.Response:
-    """dfo-apis' renderings route naming `{_SPEC, _FRAME_CV}` as its version's own pair."""
     return httpx2.Response(
         200,
         json={
@@ -311,11 +303,7 @@ async def test_a_current_trace_says_whether_its_frame_is_a_v2_version_without_df
     expected: object,
     paths: list[str],
 ) -> None:
-    """A stored mint record names a v1 pair and decides, whether or not the frame is
-    held, with dfo-apis unreachable and asked nothing. Without one, a current-format
-    trace is a `/v2` version or not by its mark alone, and a legacy-format trace cannot
-    say, so dfo-apis' version route is asked. A current v1 frame with no record, as a
-    failed record write leaves it, is named on the renderings route alone."""
+    """A legacy-format trace cannot say, so dfo-apis' version route is asked."""
     store = InMemoryMaterialisationStore()
     if recorded:
         await store.put_mint_record(_RECORD)
@@ -366,10 +354,8 @@ async def test_a_v1_trace_naming_another_frame_cannot_select_legacy(
 
 _RENDERED_CV = "cv_" + "4" * 32
 _DATASET = FrameRef(spec_id=_SPEC, content_version=_FRAME_CV)
-# One record of each kind a store holds, each over the dataset pair `_DATASET`: a bare
-# read's default rendering (`rendering.record_bare_read`), and the two earlier releases
-# wrote, for a Spec root a recipe read and for a lost record a refresh moved, which keeps
-# no stamp, digest or count.
+# A bare read's default rendering, and two kinds earlier releases wrote. The record a refresh moved
+# has no stamp, digest or count.
 _CALLER_RECORDS = {
     "bare-read": MintRecord(frame=_DATASET, dataset=_DATASET, options=dict(DEFAULT_MINT_OPTIONS)),
     "spec-read": MintRecord(
@@ -414,9 +400,6 @@ _CALLER_RECORDS = {
 async def test_a_mint_record_is_written_only_over_a_dataset_pair_that_is_no_v2_version(
     caller: str, version: httpx2.Response, written: bool
 ) -> None:
-    """`write_mint_record` writes a record only when dfo-apis says its dataset pair is no
-    `/v2` version, for every caller's record, which keeps every stored record a v1
-    pair's (`frame_mint_record`). The dataset pair decides, never the frame's."""
     record = _CALLER_RECORDS[caller]
     asked: list[str] = []
 

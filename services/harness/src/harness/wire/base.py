@@ -1,4 +1,4 @@
-"""Studio wire base types: the shared model config, provenance, units, attribution and tool errors."""
+"""The shared model config and base shapes of the studio wire."""
 
 from __future__ import annotations
 
@@ -14,11 +14,6 @@ class WireModel(BaseModel):
     contract schemas' `additionalProperties: false`."""
 
     model_config = ConfigDict(extra="forbid")
-
-
-# ---------------------------------------------------------------------------
-# Shared shapes the studio frames use
-# ---------------------------------------------------------------------------
 
 
 class SpecRef(WireModel):
@@ -102,13 +97,11 @@ class Provenance(WireModel):
     refreshed_from: int | None = None
 
 
-# A unit named in words: the unit's graph name, or its ref where the graph has
-# none.
+# The unit's graph name, or its ref where the graph has none.
 UnitName = Annotated[str, Field(min_length=1, max_length=200)]
 
-# The unit slot of a card's fact summary: a name, or the platform's unit object
-# forwarded as it is. The Presentation contract owns the object's members, and
-# the platform validates them, so a member it adds never stops a card.
+# A name, or the platform's unit object forwarded as it is. The platform validates the object, so a
+# member it adds never stops a card.
 type Unit = UnitName | dict[str, JsonValue]
 
 

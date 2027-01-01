@@ -1,14 +1,6 @@
 """A dataset requirement's `stat_vars` reading, as the plan itself checks it.
 
-The plan has no source yet, so a requirement reading its family separately
-carries an uncounted number of measures. A source binding one StatVar gives it
-one, so no single-measure verb over it is refused when the plan is built; the
-compiler counts the measures once the source is known and refuses a family of
-several there (`tests/pipeline/compilation/test_family_reading.py`).
-
-A requirement stating a `breakdown` sums the family within each code of one
-classification, so it carries one measure and one more role, the
-breakdown's, which an aggregate grouping by breakdown keeps alone.
+The plan has no source yet, so a family read separately has an uncounted number of measures.
 """
 
 from __future__ import annotations
@@ -78,8 +70,6 @@ def test_a_filter_reads_a_family_read_separately(
     assert plan.evidence_requirements[1] == from_2020
 
 
-# --- A breakdown by sector ------------------------------------------------------
-
 _TOP_SECTORS = Breakdown(dimension=BreakdownDimension.SECTOR, level=0)
 
 
@@ -135,9 +125,7 @@ def _every_sector(decision: DecisionFactory) -> Decision:
 def test_which_sectors_received_the_most_aid_in_kenya_ranks_each_sector_s_total(
     decision: DecisionFactory,
 ) -> None:
-    """ "Which sectors received the most aid in Kenya in the latest year available?":
-    the retrieval keeps the sector beside the recipient and every donor, and the
-    aggregate by period and breakdown totals the donors within each sector."""
+    """The aggregate by period and breakdown totals the donors within each sector."""
     plan = _plan(
         [decision(), _every_sector(decision)], [_aid_to_kenya(), _by_sector(), _sector_rank()]
     )
@@ -167,8 +155,7 @@ _SECTOR_CHANGE = growth_of("sector_change", "by_sector", 2019, 2024)
 def test_a_sector_ranking_sets_beside_another_year_by_a_per_period_rank_or_a_growth(
     decision: DecisionFactory, reader: EvidenceRequirement, rank_decision: bool
 ) -> None:
-    """ "How does that compare with 2019?": a period covering both years, read by a
-    rank of each year or by each sector's growth between them."""
+    """ "How does that compare with 2019?": one period covers both years."""
     decisions = [decision(), _every_sector(decision)] if rank_decision else [decision()]
     since_2019 = _aid_to_kenya(period=Period(start=2019, end=2024))
 
@@ -201,8 +188,7 @@ def test_a_sector_ranking_sets_beside_another_year_by_a_per_period_rank_or_a_gro
             "cannot group by breakdown over a frame that carries none",
         ),
         (
-            # A frame's sector cells hold the labels apis decodes, which no
-            # plan knows, so a filter keeps no sector by name.
+            # Sector cells have the labels apis decodes, which no plan knows.
             lambda: [
                 _aid_to_kenya(),
                 _by_sector(),

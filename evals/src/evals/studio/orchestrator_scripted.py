@@ -1,36 +1,9 @@
 """The studio, scripted: real turn graph, real agents, no model.
 
-This module builds the studio `harness.server` serves and replaces only what
-a model or an upstream would answer:
-
-- the orchestrator agent is the real Pydantic AI agent
-  (`harness.agents.orchestrator.agent.orchestrator_agent`) on its real model
-  (`harness.agents.models.gemini_model.gemini_model`), whose google-genai client
-  (`testkit.harness.scripted.scripted_client`) answers from a script of tool calls
-  and text, one entry per model call, across every turn of a case;
-- the planner is the served one (`harness.agents.host.adapter.PlannerAdapter`),
-  its model calls answered by a scripted google-genai client from the case's
-  `planner` script, in the planner's own calls (`plan`, `ask_user`, `get_skill`).
-  Each `plan` call goes through the served lowering, admission and translation,
-  which discovers through the case's canned `translator_search` results and
-  compiles against the real servers' tool schemas, so the graph's approval,
-  execution and hand-back nodes run on the plan the planner compiled;
-- search answers from the case's canned results, each as dfo-apis' route 4 answer,
-  run through the digest the served resolver builds
-  (`harness.pipeline.answer_digest.recorded_answer_digest`), reading the definition
-  route 6 stores for each definite part;
-- the tool surface and executor are `testkit.harness.scripted`'s, wrapped to log
-  every call and to refuse a retrieval the case names;
-- the release presentation-mcp admits at startup is the one it recorded from
-  dfo-apis (`services/presentation-mcp/tests/fixtures/release.json`), held for
-  the life of the client, so the orchestrator states its chart limits as
-  served.
-
-Every model call is recorded as a plain dict (`log`), next to the calls the
-plan's steps make and each translation's answer, so `case_checks.py`'s request
-checks read what each model was shown without any model having run. The studio
-is driven over its own HTTP routes (`create_studio_router`), the surface a
-browser uses.
+This builds the studio `harness.server` serves and replaces only what a model or an upstream would
+answer. Each `plan` call goes through the served lowering, admission and translation, so the graph's
+approval, execution and hand-back nodes run on the plan the planner compiled. Every model request
+and tool call is kept in `log`, so a check can read what each model was shown.
 """
 
 from __future__ import annotations
@@ -96,27 +69,17 @@ from testkit.harness.scripted_plan import scripted_fetch_series_stats
 from testkit.harness.scripted_tools import canned_digest
 from testkit.identity_v2 import made
 
-# What a model says once its script runs out. The run records the exhaustion
-# (`Log.exhausted`) and reports the case as under-scripted, so a turn nothing
-# drove cannot pass.
+# The run also reports the case as under-scripted, so a turn nothing drove cannot pass.
 _EXHAUSTED_TEXT = "done"
-# The bearer token sent when `Settings` names none: the studio accepts any non-empty one.
+# The studio accepts any non-empty token when `Settings` names none.
 _TOKEN = "orchestrator-eval"
-# The model name the scripted orchestrator's requests carry.
 _ORCHESTRATOR_MODEL = "orchestrator-script"
 
 
 class Log:
-    """What a case recorded, in order: one dict per model request and per tool call.
+    """What a case recorded, in order: a `kind` of `turn`, `request` or `call` per entry.
 
-    A request entry is
-    `{"kind": "request", "agent": ..., "system": str, "contents": [Content as JSON]}`;
-    a call entry is
-    `{"kind": "call", "layer": "step" | "executor", "tool": ..., "arguments": ..., "outcome": "ok" | "refused", "code": ...}`;
-    a translation entry is
-    `{"kind": "call", "layer": "translation", "tool": "translate", "outcome", "code", "response"}`,
-    the whole answer each translation of a `plan` call gave (`translated`); a
-    `{"kind": "turn", "index": n}` marker opens each message turn.
+    A call's `layer` is `step`, `executor`, `discovery` or `translation`.
     """
 
     def __init__(self) -> None:
@@ -127,7 +90,6 @@ class Log:
         self.entries.append({"kind": "turn", "index": index})
 
     def translated(self, answer: Mapping[str, Any]) -> None:
-        """Record one translation's whole answer."""
         self.entries.append(
             {
                 "kind": "call",
@@ -153,15 +115,12 @@ class Log:
 
 
 def _part_from_step(step: Mapping[str, Any]) -> types.Part:
-    """One script entry: `{"call": tool, "args": {...}}` or `{"text": ...}`."""
     if "call" in step:
         return types.Part.from_function_call(name=step["call"], args=dict(step.get("args") or {}))
     return types.Part.from_text(text=step["text"])
 
 
 class OrchestratorScript:
-    """The orchestrator's model from the case's `orchestrator` script, one part per model call."""
-
     def __init__(self, *, script: list[types.Part], log: Log) -> None:
         self._script = script
         self._log = log
@@ -177,8 +136,6 @@ class OrchestratorScript:
 
 
 class PlannerScript:
-    """The planner's model from the case's `planner` script, one part per model call."""
-
     def __init__(self, *, script: list[types.Part], log: Log) -> None:
         self._script = script
         self._log = log
@@ -192,18 +149,6 @@ class PlannerScript:
 
 
 def search_answer(result: Mapping[str, Any]) -> dict[str, Any]:
-    """dfo-apis' route 4 answer for a case's canned search result.
-
-    `result["parts"]` holds one entry per part: `variable`, `status` (`definite` or
-    `candidates`), `warnings` (`[{"code", "message"}]`), and for a definite part its
-    `spec_id`, the dataset it describes, `sentence`, `coverage`
-    (`[first_year, last_year]`) and `entities` (country labels, Kenya when unset), each
-    named as asked. A candidates part lists its `candidates`, each shaped as a definite
-    part.
-
-    Raises:
-        ValueError: A part states another status.
-    """
     parts = []
     for index, part in enumerate(result["parts"]):
         built: dict[str, Any] = {"index": index, "status": part["status"]}
@@ -225,8 +170,6 @@ def search_answer(result: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def _offered(part: Mapping[str, Any]) -> dict[str, Any]:
-    """The dataset `part` names and its sentence, as a route 4 part or candidate states
-    them."""
     spec_id = part["spec_id"]
     return {
         "dataset": {"id": spec_id, "href": f"/v2/datasets/{spec_id}"},
@@ -235,8 +178,6 @@ def _offered(part: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def _served(part: Mapping[str, Any]) -> dict[str, Any]:
-    """What a definite route 4 part states of the dataset it describes: its coverage
-    over `part`'s years, one member, and each of its countries named as asked."""
     first, last = part.get("coverage", [2010, 2024])
     return {
         "coverage": {"kind": "exact", "from": first, "to": last, "rows": last - first + 1},
@@ -256,9 +197,6 @@ def _served(part: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def stored_datasets(scenario: Mapping[str, Any]) -> tuple[StubDataset, ...]:
-    """dfo-apis' datasets for every definite part `scenario`'s searches and translator
-    searches answer: each part as route 4 describes it, beside the definition route 6
-    stores for it, over the part's years."""
     parts = {
         part["spec_id"]: part
         for result in [*(scenario.get("search") or ()), *(scenario.get("translator_search") or ())]
@@ -280,13 +218,6 @@ def stored_datasets(scenario: Mapping[str, Any]) -> tuple[StubDataset, ...]:
 
 
 class CannedResolver:
-    """`harness.tools.search.Resolver` answering from the case's search results, in order.
-
-    Digests each result's route 4 answer (`search_answer`) as
-    `harness.studio.clients.resolver.McpResolver` does (`canned_digest`), with the
-    definition route 6 stores for each definite part's dataset (`stored_datasets`).
-    """
-
     def __init__(self, results: list[Mapping[str, Any]]) -> None:
         self._results = list(results)
 
@@ -298,8 +229,6 @@ class CannedResolver:
 
 
 class LoggingExecutor(ScriptedExecutor):
-    """`ScriptedExecutor` that logs each call."""
-
     def __init__(self, *, log: Log) -> None:
         self._log = log
 
@@ -320,11 +249,7 @@ class LoggingExecutor(ScriptedExecutor):
 
 
 class LoggingSurface(ScriptedSurface):
-    """`ScriptedSurface` that logs each plan-step call and refuses `get_data`
-    for the spec ids a case names with that refusal's `code` and `retry_mode`.
-
-    With `real_schemas`, it declares the real servers' tool schemas, the ones
-    a plan the translator compiled is pinned to."""
+    """`real_schemas` are the tool schemas a compiled plan is pinned to."""
 
     def __init__(
         self, *, log: Log, refusals: Mapping[str, Mapping[str, str]], real_schemas: bool = False
@@ -360,15 +285,8 @@ class LoggingSurface(ScriptedSurface):
 
 
 class CannedDataSurface(ScriptedSurface):
-    """The tool surface the translator discovers and compiles on, for a scripted planner.
-
-    `list_tools` answers the real data-mcp and analysis-mcp schemas, which the
-    capability table is pinned to, as the case's `LoggingSurface` does, so
-    the compiled workflow runs on the scripted executor.
-    `search` answers the case's `translator_search` results in order, each as dfo-apis'
-    route 4 answer (`search_answer`) in `_meta`, as data-mcp's `search` does, and logged
-    as a `discovery` call. `describe` refuses, which leaves a source undescribed. Everything
-    else is `ScriptedSurface`'s.
+    """It answers the real servers' schemas, as the case's `LoggingSurface` does, so the compiled
+    workflow runs on the scripted executor.
     """
 
     def __init__(self, *, log: Log, searches: list[Mapping[str, Any]]) -> None:
@@ -408,21 +326,18 @@ class CannedDataSurface(ScriptedSurface):
         )
 
 
-# Search's answers to the stated-scope route for the texts the cases put to it.
 _STATED_SCOPE_READINGS = (
     Path(__file__).resolve().parents[4]
     / "services/harness/tests/fixtures/agents/stated_scope_readings.json"
 )
 
 
-# The release document presentation-mcp recorded from dfo-apis.
 _RECORDED_RELEASE = (
     Path(__file__).resolve().parents[4] / "services/presentation-mcp/tests/fixtures/release.json"
 )
 
 
 def _recorded_release() -> AdmittedRelease:
-    """The `catalog_version` and chart limits `release.json` states."""
     document = json.loads(_RECORDED_RELEASE.read_text())
     return AdmittedRelease(
         catalog_version=document["catalog_version"],
@@ -431,10 +346,7 @@ def _recorded_release() -> AdmittedRelease:
 
 
 class CannedStatedScope:
-    """Search's reader of stated scope answering each text as dfo-apis' route does
-    (`stated_scope_readings.json`), recording each call's texts in `calls`. A text
-    with no recorded answer fails the call: a scripted run reads no live route, so it
-    holds whatever `DFO_APIS_URL` says."""
+    """A text with no recorded answer fails the call, so a scripted run reads no live route."""
 
     def __init__(self) -> None:
         self.calls: list[list[str]] = []
@@ -452,7 +364,6 @@ class CannedStatedScope:
 
 
 def _reading(answer: Mapping[str, Any]) -> StatedScopeReading:
-    """The client's reading of one recorded route answer."""
     return StatedScopeReading(
         entries=tuple(
             StatedScopeEntry(
@@ -467,8 +378,6 @@ def _reading(answer: Mapping[str, Any]) -> StatedScopeReading:
 
 
 def build_stated_scope_reader(settings: Settings) -> CannedStatedScope:
-    """The canned reader, as `harness.wiring.build_stated_scope_reader` answers
-    for the live route."""
     return CannedStatedScope()
 
 
@@ -476,7 +385,6 @@ _REAL_SCHEMAS: list[ToolSchema] = []
 
 
 async def _real_schemas() -> list[ToolSchema]:
-    """The real servers' tool schemas, read once from the in-process servers."""
     if not _REAL_SCHEMAS:
         _REAL_SCHEMAS.extend(await list_tool_schemas((data_mcp, analysis_mcp)))
     return _REAL_SCHEMAS
@@ -490,11 +398,6 @@ def _planner_adapter(
     log: Log,
     stated_scope: StatedScopeReader | None = None,
 ) -> PlannerAdapter:
-    """The served planner's adapter (`harness.wiring.build_planner`), built with
-    `settings`, over `surface`, its model calls answered by `script`, and each answer
-    of its translation (`harness.agents.planner.translate.tool.build_translate` over `surface`)
-    logged. `stated_scope` is the reader of the provider scope the user's words state, as
-    production's planner has (`harness.wiring.build_stated_scope_reader`)."""
     return PlannerAdapter(
         settings=settings,
         agent_settings=AgentSettings(),
@@ -506,8 +409,6 @@ def _planner_adapter(
 
 
 def _logged(translate: Translate, log: Log) -> Translate:
-    """`translate`, each answer it gives logged (`Log.translated`)."""
-
     async def logged(call: PlannerCall) -> dict[str, object]:
         answer = await translate(call)
         log.translated(answer)
@@ -517,11 +418,9 @@ def _logged(translate: Translate, log: Log) -> Translate:
 
 
 def build_studio(scenario: Mapping[str, Any], *, log: Log, engine: AsyncEngine) -> FastAPI:
-    """The studio for one case, its conversations and turns stored on `engine`."""
-    # No fallback: a scripted call never waits, and a run answers on the one model.
+    # A scripted call never waits, and a run answers on the one model.
     settings = Settings(studio_fallback_model=None)
-    # The scripted agents read the texts written for the one model the served
-    # harness runs (`harness.agents.models.surface`).
+    # The scripted agents read the texts written for the one model the served harness runs.
     check_studio_models(
         model_name=settings.model_name,
         planner_model_name=AgentSettings().planner_model_name,
@@ -552,8 +451,6 @@ def build_studio(scenario: Mapping[str, Any], *, log: Log, engine: AsyncEngine) 
         )
     )
 
-    # Each conversation's runs are its own, as the served `StudioRunLedger`
-    # keeps them.
     run_ledger = InMemoryRunLedger(scope=current_conversation_id.get)
 
     def create_graph(recorder: Any, surface_recorder: Any) -> Graph[GraphEvent]:
@@ -563,7 +460,6 @@ def build_studio(scenario: Mapping[str, Any], *, log: Log, engine: AsyncEngine) 
         return studio_graph(
             planner=planner,
             orchestrator=orchestrator_agent(tools, include_content=content_on_spans()),
-            # One model per orchestrator run, on the turn's budget, as served.
             model=lambda: gemini_model(
                 _ORCHESTRATOR_MODEL,
                 client=orchestrator_genai,
@@ -605,13 +501,8 @@ def build_studio(scenario: Mapping[str, Any], *, log: Log, engine: AsyncEngine) 
 async def orchestrator_client(
     scenario: Mapping[str, Any], *, engine: AsyncEngine
 ) -> AsyncGenerator[tuple[httpx2.AsyncClient, Log]]:
-    """An in-process client on the studio for `scenario`, and its log. The
-    studio stores its conversations on `engine`, and the recorded release is
-    held as the admitted one while the client is open."""
     log = Log()
-    # The scripted studio writes through `scripted_publish_result`, so it holds
-    # the release with no assembler, as presentation-mcp's lifespan would hold
-    # it with one, and puts back what was held before.
+    # The scripted studio writes through `scripted_publish_result`, so the release has no assembler.
     before = holder.held()
     holder.restore((None, _recorded_release()))
     try:

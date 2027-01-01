@@ -19,7 +19,6 @@ from harness.wire.units import UnitChoice, UnitOffer, UnitPrices
 
 
 def _offers(offer: UnitOffer, currency: str, said: PricesSaid) -> bool:
-    """Whether `offer` holds money in `currency` in one of the prices `said`."""
     if said.current:
         units = [UnitChoice(currency=currency, prices=UnitPrices.CURRENT)]
     elif said.years:
@@ -36,8 +35,6 @@ def _offers(offer: UnitOffer, currency: str, said: PricesSaid) -> bool:
 
 
 def _opening(shares: Collection[str], ratios: Collection[str], *, of_change: bool) -> str:
-    """How a sentence on `shares`, those of them in `ratios` ratios, starts. `of_change` says
-    they divide changes over time."""
     of = " based on changes over time" if of_change else ""
     if len(shares) == 1:
         return f"The ratio{of} is" if ratios else f"The share{of} is"
@@ -47,9 +44,7 @@ def _opening(shares: Collection[str], ratios: Collection[str], *, of_change: boo
 
 
 def _shares_shown(plan: Plan, stopped: Collection[str]) -> dict[str, frozenset[UnitReading]]:
-    """The units of the shares and ratios of money in `plan`
-    (`harness.pipeline.prices.shares_of_money`) that its answers show or are calculated from,
-    less those of the answering steps `stopped`."""
+    """The units of the shares and ratios of money the answers of `plan` rest on, less `stopped`."""
     if plan.translation is None:
         return {}
     by_id = {requirement.id: requirement for requirement in plan.evidence_requirements}
@@ -63,15 +58,7 @@ def _shares_shown(plan: Plan, stopped: Collection[str]) -> dict[str, frozenset[U
 
 
 def share_prices(state: SessionState, plan: Plan, stopped: Collection[str] = ()) -> tuple[str, ...]:
-    """What the reader is told of the prices the shares and ratios of money in `plan` are
-    calculated in, less those of the answering steps `stopped`: a sentence on those in the prices
-    of a share (`harness.plan.model.plan.share_ids`), and one on those of changes over time, in
-    the prices of the changes.
-
-    The first says current prices, with why where the user asked for
-    constant prices or an amount beside them is in constant ones, else the prices their amounts
-    have, with why where pricing found that not all of these have current ones
-    (`harness.plan.model.requirements.MoneyShare`)."""
+    """What the reader is told of the prices that shares and ratios of money are calculated in."""
     shown = _shares_shown(plan, stopped)
     of_levels = share_ids(plan)
     levels = {share: units for share, units in shown.items() if share in of_levels}
@@ -90,8 +77,9 @@ def _prices_said(
     *,
     of_change: bool,
 ) -> tuple[str, ...]:
-    """`share_prices` for `shares`, shares and ratios with the units of their amounts. Those
-    `of_change` take the prices of the changes they divide, which need no reason."""
+    """`share_prices` for `shares`. Those `of_change` take the prices of the changes, with no
+    reason.
+    """
     units = {unit for each in shares.values() for unit in each}
     constant = {
         unit_phrase(
@@ -125,9 +113,7 @@ def _prices_said(
 
 
 def prices_not_as_asked(state: SessionState, plan: Plan) -> tuple[str, ...]:
-    """A sentence on the money of `plan` that is in other prices than this turn's message asks
-    for (`prices_asked`), with why; amounts in a unit the user picked later aside. Read off the
-    plan accepted, so it holds whatever the planner stated."""
+    """Reads the plan accepted, so it is true whatever the planner stated."""
     asked = prices_asked(state)
     if asked is None or not asked.now:
         return ()

@@ -66,8 +66,9 @@ _SECRET_WORDS = ("principal", "token", "secret", "key", "database_url")
 def test_a_failed_startup_s_error_holds_no_part_of_a_secret(
     monkeypatch: pytest.MonkeyPatch, service: type[BaseSettings], failing: dict[str, str]
 ) -> None:
-    """The error goes uncaught to the service's log, and pydantic quotes its input cut in
-    the middle, so no short run of any secret's characters may be in it."""
+    """The error goes uncaught to the service's log, and pydantic quotes its input cut in the
+    middle, so no short run of a secret's characters may be in it.
+    """
     # The last field set is the one a cut input ends on.
     names = [name for name in service.model_fields if any(w in name for w in _SECRET_WORDS)]
     secrets = {name: hashlib.sha256(name.encode()).hexdigest() for name in names}
@@ -293,9 +294,7 @@ def test_session_store_connection_name_with_database_and_user_is_accepted(monkey
 @pytest.mark.parametrize("field", ["mcp_call_timeout_s", "mcp_list_timeout_s"])
 @pytest.mark.parametrize("value", [0.0, -1.0, -0.001, math.nan, math.inf, -math.inf])
 def test_a_zero_negative_or_non_finite_mcp_timeout_is_refused(field, value) -> None:
-    """A zero deadline ends every call at once, and a negative or non-finite
-    value has no sane meaning as a deadline either way; refuse all three shapes
-    at construction, for both timeout fields."""
+    """A zero deadline ends every call at once, and a negative or non-finite one has no meaning."""
     with pytest.raises(ValueError, match="must be a finite number greater than zero"):
         Settings(**{field: value})
 
@@ -309,9 +308,6 @@ def test_a_positive_finite_mcp_timeout_is_accepted(field) -> None:
 
 @pytest.mark.parametrize("value", [0.0, -1.0, -0.001, math.nan, math.inf, -math.inf])
 def test_a_zero_negative_or_non_finite_session_store_connect_timeout_is_refused(value) -> None:
-    """`session_store_connect_timeout_s` shares `_finite_positive_timeout`
-    with the two MCP timeouts above, for the same reason: it bounds a
-    connector dial attempt, and none of these shapes is a sane deadline."""
     with pytest.raises(ValueError, match="must be a finite number greater than zero"):
         Settings(session_store_connect_timeout_s=value)
 
@@ -356,10 +352,7 @@ def test_an_unknown_orchestrator_thinking_level_is_refused(monkeypatch, value) -
 def test_a_variable_no_field_reads_is_ignored_in_the_env_and_the_env_file(
     monkeypatch, tmp_path
 ) -> None:
-    """A deployment can set a variable no settings field reads, such as
-    STUDIO_ENGINE, or STUDIO_TOOL_TRANSPORT and a child server's URL, which
-    Studio's in-process calls have no use for. Construction ignores it, from the
-    process environment and from an env file alike."""
+    """A deployment can set a variable no settings field reads, such as STUDIO_ENGINE."""
     monkeypatch.setenv("STUDIO_ENGINE", "orchestrator")
     monkeypatch.setenv("STUDIO_TOOL_TRANSPORT", "loopback")
     monkeypatch.setenv("DATA_MCP_URL", "https://data-mcp.internal/mcp")

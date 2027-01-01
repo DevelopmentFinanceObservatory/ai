@@ -1,15 +1,5 @@
-"""Checking the definition a caller hands in, and editing a version 1 identity.
-
-A definition is checked before anything uses it: a version 1 identity must hash to the
-spec_id it states (`stored_definition`). `caller_definition` checks a definition this
-service did not read from Search itself, as the apis service's registry takes it, and
-`windowed_identity` computes an identity over other years and `unit_identity` one in
-another unit, each with the spec_id it hashes to (`edited_spec_id`). An edit of a version 2
-identity raises `EditNeedsServer`: apis hashes those under rules this service does not hold.
-
-`window_edit` is the window edit a caller acts on, as a closed result: `Same` or `Copy`.
-The edit of a version 2 identity is a `NeedsServer`, which only this module builds and
-whose one handler is `unapplied_window`.
+"""Checking the definition a caller hands in, and editing a version 1 identity. Only apis can edit a
+version 2 identity, since it hashes those under rules this service does not have.
 """
 
 from __future__ import annotations
@@ -30,22 +20,16 @@ from data_mcp.definitions.identity import (
     verify_write,
 )
 
-# "spec_" and the 32 lowercase hex characters
-# `data_mcp.definitions.identity.spec_id_for` mints.
+# Must match what `data_mcp.definitions.identity.spec_id_for` mints.
 SPEC_ID_PATTERN = r"^spec_[0-9a-f]{32}$"
 
-# The largest identity the apis service's registry takes, in bytes of compact UTF-8
-# JSON (`spec_registry.identity._MAX_IDENTITY_DOCUMENT_BYTES`): a larger one
-# could never be minted, so it is refused here.
+# The cap of apis' registry in bytes of compact UTF-8 JSON
+# (`spec_registry.identity._MAX_IDENTITY_DOCUMENT_BYTES`). A larger identity could never be minted.
 MAX_IDENTITY_BYTES = 65_536
 
 
 def identity_definition(definition: Mapping[str, Any]) -> StoredDefinition:
-    """A `{schema_version, spec_id, identity}` sidecar as a stored definition.
-
-    Raises:
-        IdentityMismatch: If the identity does not hash to the spec_id.
-    """
+    """Raises `IdentityMismatch` when the identity does not hash to the spec_id."""
     spec_id = definition["spec_id"]
     return StoredDefinition(
         spec_id=spec_id,
@@ -55,13 +39,8 @@ def identity_definition(definition: Mapping[str, Any]) -> StoredDefinition:
 
 
 def stored_definition(node: Mapping[str, Any]) -> StoredDefinition | None:
-    """The verified definition a Search API Spec block carries, or `None` when it carries none.
-
-    A block with no `definition`, or a `definition` with no `spec_id`, carries
-    none.
-
-    Raises:
-        IdentityMismatch: If the definition's identity does not hash to its spec_id.
+    """`None` when the Search API Spec block has no `definition`, or one with no `spec_id`. Raises
+    `IdentityMismatch` when the identity does not hash to its spec_id.
     """
     definition = node.get("definition")
     if not definition or not definition.get("spec_id"):
@@ -70,30 +49,21 @@ def stored_definition(node: Mapping[str, Any]) -> StoredDefinition | None:
 
 
 class IdentityUnusable(ValueError):  # noqa: N818 -- named for what it says of the identity, as `IdentityMismatch` is
-    """An identity this service will not take: past `MAX_IDENTITY_BYTES`, or not
-    representable as RFC 8785 JSON (an integer past 2**53, say), so no spec_id can
-    be computed for it."""
+    """An identity past `MAX_IDENTITY_BYTES`, or not representable as RFC 8785 JSON (an integer past
+    2**53, say), so no spec_id can be computed for it.
+    """
 
 
 class EditNeedsServer(IdentityUnusable):
-    """An edit of a version 2 identity, whose spec_id only apis can compute.
-
-    A caller refuses it as it refuses any `IdentityUnusable`. The edit is
-    apis's to make, under the identity rules it holds.
-    """
+    """An edit of a version 2 identity, whose spec_id only apis can compute."""
 
     def __init__(self) -> None:
         super().__init__("an edit of a version 2 identity needs Search to issue its spec_id")
 
 
 def edited_spec_id(edited: Mapping[str, Any]) -> str:
-    """The spec_id an edited identity hashes to, for a version 1 identity.
-
-    Every local edit of an identity (`windowed_identity`, `unit_identity`, and
-    the edits `harness.cards.units` makes) takes its spec_id here.
-
-    Raises:
-        EditNeedsServer: If `edited` is a version 2 identity.
+    """Every local edit of an identity takes its spec_id here. Raises `EditNeedsServer` for a
+    version 2 identity.
     """
     if identity_version(edited) == 2:
         raise EditNeedsServer
@@ -101,17 +71,13 @@ def edited_spec_id(edited: Mapping[str, Any]) -> str:
 
 
 def caller_definition(definition: Mapping[str, Any]) -> StoredDefinition:
-    """A `{schema_version, spec_id, identity}` sidecar a caller handed in, checked as the apis service's registry takes it.
-
-    For a definition this service did not read from the Search API itself,
-    such as a Studio seed's. The identity's compact JSON is at most
-    `MAX_IDENTITY_BYTES`, measured as the apis service's `spec_registry.identity`
-    measures it, and it hashes to its spec_id (`identity_definition`).
+    """A `{schema_version, spec_id, identity}` sidecar this service did not read from the Search
+    API, such as a Studio seed's, checked as apis' registry checks it.
 
     Raises:
         IdentityUnusable: If the identity is past the cap or has no RFC 8785 form.
         IdentityMismatch: If the identity does not hash to the spec_id.
-        KeyError: If the sidecar carries no `spec_id`.
+        KeyError: If the sidecar has no `spec_id`.
     """
     identity = definition.get("identity") or {}
     size = len(json.dumps(identity, separators=(",", ":"), ensure_ascii=False).encode())
@@ -128,18 +94,11 @@ def caller_definition(definition: Mapping[str, Any]) -> StoredDefinition:
 def windowed_identity(
     identity: Mapping[str, Any], window: Mapping[str, Any]
 ) -> tuple[str, dict[str, Any]]:
-    """`identity` over `window` in place of its own years, and the spec_id that hashes from it.
+    """`identity` over `window`, and the spec_id that hashes from it.
 
-    `window` replaces `requested_window` whole, in the identity's own form
-    (`{"kind": "range", "start_year": 2024, "end_year": 2024}`). That is the
-    whole of the scope surgery apis runs for `get_data`'s `scope.window`
-    (`datasets_api.surgery.apply_scope_surgery`), and spec_ids hash the same
-    RFC 8785 bytes on both sides, so the spec_id is the one that mint answers
-    under; `tests/definitions/test_edits.py` pins that against recorded dev
-    answers. A served identity is already in the identity core's normal form,
-    and a range window of two whole years is too, so hashing it as it stands
-    is hashing what apis hashes. The edit of a version 2 identity goes to its one
-    handler, `unapplied_window`.
+    `window` replaces `requested_window` whole and must be in the identity's form. That is all apis
+    does for `get_data`'s `scope.window` (`datasets_api.surgery.apply_scope_surgery`), and both
+    sides hash the same RFC 8785 bytes, so the spec_id is the one apis answers under.
 
     Raises:
         WindowEditNeedsServer: If `identity` is a version 2 identity.
@@ -153,13 +112,9 @@ def unit_identity(
 ) -> tuple[str, dict[str, Any]]:
     """`identity` stating `unit` as its unit, and the spec_id that hashes from it.
 
-    `unit` is the request of a `value` unit binding,
-    `{"currency": "EUR", "prices": "constant", "base_year": 2024}`, which replaces `facets.unit`
-    whole (`facets` is created when the identity has none, and its other
-    facets stay). The result is in the identity core's normal form
-    (`search.models.identity` in dfo-apis): a binding holds exactly one of
-    `request` and `ref`, `base_year` is an integer present exactly when
-    prices are constant, and `currency` is the upper-case ISO 4217 code.
+    `unit` replaces `facets.unit` whole and must be in the identity core's normal form
+    (`search.models.identity` in dfo-apis): `base_year` is present exactly when prices are constant,
+    and `currency` is the upper-case ISO 4217 code.
 
     Raises:
         ValueError: If `unit` is not in that form.
@@ -188,14 +143,12 @@ def unit_identity(
 
 @dataclass(frozen=True)
 class Same:
-    """A window edit that changes nothing: the identity already states the window, so the
-    caller keeps the spec_id it holds."""
+    """The identity already states the window, so the caller keeps its spec_id."""
 
 
 @dataclass(frozen=True, kw_only=True)
 class Copy:
-    """A window edit this service made: `identity` over the window, and the `spec_id` it
-    hashes to (`edited_spec_id`)."""
+    """`identity` over the window, and the `spec_id` it hashes to."""
 
     spec_id: str
     identity: dict[str, Any]
@@ -203,21 +156,18 @@ class Copy:
 
 @dataclass(frozen=True, kw_only=True)
 class NeedsServer:
-    """A window edit of a version 2 identity: `identity` is the edited identity, whose
-    spec_id only apis can compute. `unapplied_window` is its one handler."""
+    """A window edit of a version 2 identity, whose spec_id only apis can compute."""
 
     identity: dict[str, Any]
 
 
 type WindowEdit = Same | Copy
 
-# The code a window edit `unapplied_window` cannot make refuses with.
 WINDOW_EDIT_NEEDS_SERVER = "window_edit_needs_server"
 
 
 class WindowEditNeedsServer(ValueError):  # noqa: N818 -- named for its code, `window_edit_needs_server`
-    """A window edit of a version 2 identity, refused by `unapplied_window`. `code` is
-    `WINDOW_EDIT_NEEDS_SERVER` and `edit` the edit refused."""
+    """A window edit of a version 2 identity."""
 
     code = WINDOW_EDIT_NEEDS_SERVER
 
@@ -230,25 +180,15 @@ class WindowEditNeedsServer(ValueError):  # noqa: N818 -- named for its code, `w
 
 
 def edit_of(edited: Mapping[str, Any]) -> Copy:
-    """The edit that ends in `edited`, an identity whose window a caller changed: a `Copy`
-    under the spec_id it hashes to. The edit of a version 2 identity goes to its one
-    handler, `unapplied_window`.
-
-    Raises:
-        WindowEditNeedsServer: If `edited` is a version 2 identity.
-    """
+    """Raises `WindowEditNeedsServer` when `edited` is a version 2 identity."""
     if identity_version(edited) == 2:
         return unapplied_window(NeedsServer(identity=dict(edited)))
     return Copy(spec_id=edited_spec_id(edited), identity=dict(edited))
 
 
 def window_edit(identity: Mapping[str, Any], window: Mapping[str, Any]) -> Same | Copy:
-    """`identity` over `window`, a window of the version 1 form, in place of its own years
-    (`common.apis.identity_view`): `Same` when it already asks for `window`, else
-    `edit_of` the edited identity.
-
-    Raises:
-        WindowEditNeedsServer: If `identity` is a version 2 identity not over `window`.
+    """`window` is in the version 1 form. Raises `WindowEditNeedsServer` when `identity` is a
+    version 2 identity not over `window`.
     """
     if same_window(identity, window):
         return Same()
@@ -256,11 +196,7 @@ def window_edit(identity: Mapping[str, Any], window: Mapping[str, Any]) -> Same 
 
 
 def unapplied_window(edit: NeedsServer) -> Copy:
-    """The one handler of a `NeedsServer` window edit. It refuses, so the plan, discovery
-    or read that asked for the edit stops, and no caller goes on with the identity's own
-    window.
-
-    Raises:
-        WindowEditNeedsServer: Always.
+    """Always raises `WindowEditNeedsServer`, so no caller goes on with the identity's window in
+    place of the one asked for.
     """
     raise WindowEditNeedsServer(edit)

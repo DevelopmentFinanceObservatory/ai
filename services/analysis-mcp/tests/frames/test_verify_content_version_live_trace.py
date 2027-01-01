@@ -1,17 +1,5 @@
-"""`GcsMaterialisationStore.get` with `verify_content_version_on_read=True`,
-driven by the real registered deriver (`analysis_mcp.frames.resolution
-.derive_frame_content_version`, read back through `common.materialisation
-.content_version.get_content_version_deriver` exactly as `build_store` sources it) over a
-frame registered under a live-shaped `upstream_trace` -- not a synthetic
-lambda.
-
-`packages/common/tests/materialisation/test_gcs_store.py`'s own `verify_content_version_on_read`
-coverage injects a lambda that ignores its input entirely, so it never
-exercises the deriver a real deployment relies on. This module does, with a
-real `put`/`get` round trip.
-
-The bucket is `testkit.gcs.FakeBucket`, reached through `_FakeStorageClient`, which
-holds the bucket's objects and metadata.
+"""The read check driven by the real registered deriver, which `test_gcs_store.py` in `common`
+stubs.
 """
 
 from __future__ import annotations
@@ -49,14 +37,8 @@ class _FakeStorageClient:
 
 
 async def test_get_verifies_a_live_shaped_trace_through_the_real_deriver() -> None:
-    """Importing `analysis_mcp.frames.resolution` (above) already
-    registered the real deriver at module import time; `get_content_version_deriver`
-    reads back that same callable, exactly as `common.materialisation.stores.factory
-    .build_store` sources the check it wires into a durable store.
-
-    `ref.content_version` is minted by `derive_frame_content_version`
-    rather than an arbitrary stand-in, since `GcsMaterialisationStore.get`
-    checks a root reference's recomputed content_version against `ref` itself.
+    """`ref.content_version` is minted by `derive_frame_content_version`, since `get` checks a root
+    reference's recomputed version against `ref` itself.
     """
     frame = plain_single_unit_frame()
     live_trace = live_shaped_trace("live_plain_single_unit", frame)

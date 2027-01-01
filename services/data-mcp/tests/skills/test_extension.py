@@ -1,5 +1,3 @@
-"""Tests for the Skills over MCP extension: `skills/list` and `skills/get`."""
-
 from __future__ import annotations
 
 import contextlib
@@ -38,7 +36,6 @@ from ..support.skill_bundle import (
 pytestmark = pytest.mark.usefixtures("native_readers")
 
 _SKILL_URI = f"skill://{SKILL_ID}/SKILL.md"
-# The packaged guides change only with a release, so a client may hold them for a day.
 _TTL_MS = 86_400_000
 
 
@@ -54,8 +51,8 @@ async def _request(
     server = FastMCP(name="skills")
     server.add_extension(extension or SkillsExtension())
     async with Client(server, mode="2026-07-28") as client:
-        # A bare `mt.Request` validates `params` as `RequestParams` and drops
-        # every field but `_meta`, so they are sent as the extension's own model.
+        # A bare `mt.Request` validates `params` as `RequestParams` and drops every field but
+        # `_meta`.
         params_type = SkillsGetParams if method == "skills/get" else SkillsListParams
         result = await client.session.send_request(
             mt.Request(method=method, params=params_type.model_validate(params)), _AnyResult
@@ -103,7 +100,6 @@ async def test_skills_list_names_only_the_advertised_skills(serve_skills: ServeS
 async def test_skills_get_returns_one_skills_entry_by_its_skill_md_uri(
     serve_skills: ServeSkills,
 ) -> None:
-    # The skill is not advertised, and skills/get still serves it.
     serve_skills()
 
     result = await _request("skills/get", {"uri": _SKILL_URI})
@@ -190,7 +186,6 @@ async def test_skills_get_warns_once_per_skill_and_reason_with_the_detail(
         "# No front matter\n",
         "# No front matter, other prose\n",
         *_UNREADABLE_SKILL_MDS.values(),
-        # Two schema failures for one skill differ in their message.
         "---\nname: oda-concepts\ndescription: x\nlicense: 3\n---\n",
     ]
 
@@ -200,8 +195,6 @@ async def test_skills_get_warns_once_per_skill_and_reason_with_the_detail(
             await _refused("skills/get", {"uri": _SKILL_URI})
 
     records = [r for r in caplog.records if r.name == "data_mcp.skills.client"]
-    # The two front-matter-less texts share one reason; the name mismatch and each
-    # schema failure add one.
     assert len(records) == 4
     assert {r.args[:2] for r in records if isinstance(r.args, tuple)} == {(SKILL_ID, "skills/get")}
 
@@ -223,7 +216,7 @@ async def test_skills_list_leaves_out_an_advertised_skill_whose_front_matter_fas
             # FastMCP's client refuses an entry whose name differs from its URI's id.
             "renamed": frontmatter("other"),
             "shouty": {"resources": [skills_client.SkillFile.model_validate(digest)]},
-            # And one whose description is over SkillFrontmatter's 1024 characters.
+            # The description is over the 1024 characters `SkillFrontmatter` allows.
             "wordy": frontmatter("wordy", "x" * 1025),
         },
     )
@@ -237,7 +230,6 @@ async def test_skills_list_leaves_out_an_advertised_skill_whose_front_matter_fas
         "skill://oda-concepts/SKILL.md",
     ]
     assert second == first
-    # One warning per skill and reason in the process, its first argument the skill id.
     records = [r for r in caplog.records if r.name == "data_mcp.skills.client"]
     warned = [r.args[0] for r in records if isinstance(r.args, tuple) and r.args]
     assert sorted(warned) == ["bare", "broken", "renamed", "shouty", "wordy"]

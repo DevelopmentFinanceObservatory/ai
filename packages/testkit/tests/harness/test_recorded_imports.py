@@ -1,11 +1,8 @@
-"""The recorded imports cover every version 1 definition the repo's JSON fixtures hold.
+"""The recorded imports cover every version 1 definition the repo's JSON fixtures contain.
 
-`testkit.harness.data_mcp_definitions.SearchStub` answers `{"import": definition}` from
-`imports.json` (`recorded_import`), recorded from dfo-apis for the files its manifest's
-`imports.globs` match (`imports.sources`, the files that held one then). The v1 envelopes
-among them sit under `fixtures-v2/v1/`. dfo-apis no longer projects these files, so no new
-fixture may state a version 1 definition: the stub would refuse one with no recorded answer,
-and this test names the file. State a new fixture's data by its version 2 dataset id.
+dfo-apis no longer projects these files, so no new fixture may state a version 1 definition:
+`SearchStub` would have no recorded answer for it. State a new fixture's data by its version 2
+dataset id.
 """
 
 from __future__ import annotations
@@ -22,14 +19,13 @@ from testkit.harness.data_mcp_definitions import IMPORTS_PATH, recorded_imports,
 
 _ROOT = IMPORTS_PATH.parents[4]
 _MANIFEST = json.loads((IMPORTS_PATH.parent / "manifest.json").read_text())["imports"]
-# The v1 envelopes the projection read, by their path from the repo root.
 _V1_ENVELOPES = (IMPORTS_PATH.parent / "v1").relative_to(_ROOT).as_posix() + "/*.json"
 
 
 def _definitions(value: Any) -> Iterator[Mapping[str, Any]]:
-    """Each version 1 definition `value` holds, as the projection reads them: any member
-    `identity` that is an object with an object `shape` and an `identity_version` of
-    `spec1` or none."""
+    """As the projection reads them: any `identity` object with an object `shape` and an
+    `identity_version` of `spec1` or none.
+    """
     if isinstance(value, Mapping):
         identity = value.get("identity")
         if (
@@ -46,8 +42,6 @@ def _definitions(value: Any) -> Iterator[Mapping[str, Any]]:
 
 
 def _matched() -> dict[str, list[Mapping[str, Any]]]:
-    """The version 1 definitions of each file the manifest's globs or `_V1_ENVELOPES`
-    match that holds one, by its path from the repo root."""
     held: dict[str, list[Mapping[str, Any]]] = {}
     unreadable = {entry["source"] for entry in _MANIFEST.get("unreadable") or ()}
     for pattern in (*_MANIFEST["globs"], _V1_ENVELOPES):
@@ -70,7 +64,6 @@ def test_the_manifest_sources_are_the_files_holding_definitions() -> None:
     assert _MANIFEST["file"] == IMPORTS_PATH.name
     vendored = {source for source in _MATCHED if Path(source).match(_V1_ENVELOPES)}
     assert vendored
-    # A file re-recorded on `/v2` since the projection holds no definition any more.
     assert sorted(set(_MATCHED) - vendored - set(_MANIFEST["sources"])) == []
 
 

@@ -1,6 +1,3 @@
-"""Aligned-identity scenarios the planner and switch tests share: a gross reading
-compared with a net one, and the tool surfaces that compile them."""
-
 from __future__ import annotations
 
 import json
@@ -39,9 +36,6 @@ from .route5_wholes import compiled_answer, held_part
 
 
 def _stated_gross() -> dict[str, Any]:
-    """US DAC1 total ODA in 2023 counted gross, as dev Search answered it, its gross
-    entry read from the asked words ("gross ODA") in place of the choice it was
-    recorded from."""
     block = json.loads(json.dumps(us_2023_block("dac1_total_gross")))
     (entry,) = block["resolved"]["scope_choices"]["entries"]
     entry["origin"] = {"kind": "text", "text": "gross", "start": 3, "end": 8}
@@ -55,8 +49,6 @@ _NET = f"spec_{'7' * 32}"
 
 
 def _left_on_net() -> dict[str, Any]:
-    """`_GROSS`'s part counted net by default, under the spec_id `_NET`: the measure
-    basis no one stated, as Search answers an ask that names none."""
     text = json.dumps(_GROSS)
     for old, new in ((_GROSS["spec_id"], _NET), ('"ref": "Gross"', '"ref": "Net"')):
         assert old in text, old
@@ -70,17 +62,12 @@ def _left_on_net() -> dict[str, Any]:
 
 
 class _Compiles:
-    """A tool surface whose `resolve_definition` answers a compile of the pin `origin`
-    on the options `option_ids` (route 5's `{base, options}`) with the route 4 part
-    describing `block`, the dataset dev Search answered that post with, and holds its
-    stored definition in `definitions` (`compiled_answer`), recording each call's
-    arguments in `calls`. With `translates` it lists the tools data-mcp and
-    analysis-mcp serve, which the translator compiles against; otherwise it lists
-    none.
+    """A tool surface that answers a compile of the pin `origin` on `option_ids` with the part
+    describing `block`, recording each call's arguments in `calls`. A compile of anything else
+    fails its assertions, and any other tool is refused.
 
-    A call posting no options describes a dataset as it stands: one of `copies`, the
-    blocks of the pins a plan's copies were read from, by the copy's spec_id, is
-    described as its block under that spec_id. Search refuses every other call.
+    A call posting no options describes one of `copies`, the blocks a plan's copies were read from.
+    `translates` makes it list the tools the translator compiles against.
     """
 
     def __init__(
@@ -125,7 +112,6 @@ class _Compiles:
         )
 
     def _described(self, arguments: Mapping[str, Any]) -> ToolCallResult:
-        """The route 4 part describing the copy `arguments` names, as it stands."""
         spec_id = arguments["spec_id"]
         source = self._copies.get(spec_id)
         if source is None or set(arguments) != {"spec_id"}:
@@ -136,18 +122,15 @@ class _Compiles:
 
 
 def _gross_compiles() -> _Compiles:
-    """`_GROSS` answering a resubmit of its part on gross disbursements."""
     return _Compiles(_GROSS, origin=_NET, option_ids=["measure_basis:gross"])
 
 
 def _multilateral_compiles(
     copies: Mapping[str, Mapping[str, Any]] | None = None, *, translates: bool = False
 ) -> _Compiles:
-    """`_US_MULTILATERAL` answering a resubmit of `_US_TOTAL`'s part on the
-    multilateral row: spec_ids are canonical over the identity, so the compile is
-    US multilateral ODA's own spec_id. `copies` are the windowed copies of pins it
-    answers a read of, and `translates` lets the translator compile against the tools
-    (`_Compiles`)."""
+    """`_US_MULTILATERAL` answering a resubmit of `_US_TOTAL`'s part on the multilateral row.
+    Spec_ids are canonical over the identity, so the compile has US multilateral ODA's spec_id.
+    """
     return _Compiles(
         _US_MULTILATERAL,
         origin=_US_TOTAL["spec_id"],
@@ -158,12 +141,6 @@ def _multilateral_compiles(
 
 
 async def gross_and_net_average_parts(ctx: _FakeToolContext, decision: DecisionFactory) -> Plan:
-    """Propose US total ODA in 2023, its total stated gross, compared with its average
-    left on net, both on one DAC1 dataset held as settled `/v2` parts (`held_part`), as
-    a search holds them. The sides differ by their operation, a sum against a mean, so
-    the net input is aligned on gross through the ready edit its part lists, which
-    `_gross_compiles` answers with the dataset of the user's gross pin. Returns the
-    plan on record."""
     PIN_SOURCES_SLOT.write(
         ctx.state,
         {_GROSS["spec_id"]: held_part(_GROSS), _NET: held_part(_left_on_net())},

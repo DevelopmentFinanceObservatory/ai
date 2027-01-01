@@ -1,26 +1,8 @@
 """`Retrieved`, what a successful `get_data` call returns, read as one typed value.
 
-`get_data` reads a dataset's latest version through dfo-apis' `/v2` version routes
-(`data_mcp.get_data.version_path.read_stored_version`), and its structured result holds
-the version's facts as `version`, the pair the frame is held under as `frame_ref`, the
-frame's `role_keys` and `stat_var_count`, and `entity_labels`. Every harness reader of a
-retrieval reads it through `parse_retrieved`:
-
-- the columns the frame names, each with its flow axis, come from `version.dimensions`;
-- the dataset the version belongs to is `version.dataset.id`, which the evidence check
-  compares with the approved dataset id;
-- the date the data was retrieved is `version.data_built_at` (`Retrieved.data_date`);
-- the citation is `version.citation`, and the sources behind it are `version.trace.sources`;
-- the calculation the version was built by, where it is one, is `derived`. A derived version's
-  facts state no citation or dimensions, so the result's `derived` states them, from the
-  version of the dataset it was made from, and `Retrieved` reads them as the version's own.
-
-A body of any other shape is not a `Retrieved`, and `parse_retrieved` refuses it. A card's
-stored lineage holds version results once its conversation loads: the load converts each
-version 1 mint manifest it stored (`harness.turn.conversation.store.convert`). A version
-result stored while a version named its dataset by a bare id is restated
-(`with_dataset_ref`) wherever a stored lineage decodes, so `parse_retrieved` reads one
-shape.
+A derived version's facts state no citation or dimensions, so the result's `derived` states them,
+and `Retrieved` reads them as the version's. Stored lineages are converted to this shape as they
+load, so a body of any other shape is refused.
 """
 
 from __future__ import annotations
@@ -123,8 +105,8 @@ class RetrievedVersion(_Read):
     warnings: tuple[Mapping[str, Any], ...] = ()
 
 
-# The members of the `aggregate` step that `get_data` posts for a sum or a breakdown. Any other member changes what
-# the step computes.
+# The members of the `aggregate` step that `get_data` posts for a sum or a breakdown. Any other
+# member changes what the step computes.
 _SUM_MEMBERS = frozenset({"as", "op", "operation", "input", "by", "allow_sparse"})
 
 
@@ -158,10 +140,9 @@ class RetrievedCalculation(_Read):
 
     @property
     def summed(self) -> SummedDataset | None:
-        """The one dataset this calculation adds up, whole or within each code of a
-        breakdown, as `get_data` asks for a sum and for a `breakdown`. `None` for any other
-        calculation: one with several inputs or steps, another operation, or a step with a
-        member neither states, such as a filter or a period."""
+        """The one dataset this calculation adds up, whole or within each code of a breakdown.
+        `None` for any other calculation, such as one whose step has a filter or a period.
+        """
         if len(self.inputs) != 1 or len(self.steps) != 1:
             return None
         (source,), (step,) = self.inputs, self.steps
@@ -210,8 +191,6 @@ class Retrieved(_Read):
     @model_validator(mode="before")
     @classmethod
     def _described_by_its_source(cls, body: Any) -> Any:
-        """`body` with the citation and dimensions its `derived` states on its version,
-        where the version's facts state none."""
         if not isinstance(body, Mapping):
             return body
         version, derived = body.get("version"), body.get("derived")
@@ -226,42 +205,36 @@ class Retrieved(_Read):
 
     @property
     def data_date(self) -> date | None:
-        """The day the data was retrieved: that of the oldest stored data the version rests
-        on. A stored dataset that states none is as old as its version. `None` for a
-        calculation that states none, whose own `built_at` is the day it was run."""
+        """The day of the oldest stored data the version rests on. `None` for a calculation that
+        states none, whose `built_at` is the day it was run.
+        """
         version = self.version
         built = version.data_built_at or (None if version.inputs else version.built_at)
         return None if built is None else built.date()
 
     @property
     def version_ref(self) -> FrameRef:
-        """The pair dfo-apis serves the version under: its dataset and version ids. The
-        frame is held under another pair when it carries the places' types
-        (`frame_ref`, `common.materialisation.frame_name.frame_ref_for`)."""
+        """The pair dfo-apis serves the version under. The frame is held under another pair when it
+        has the places' types.
+        """
         return FrameRef(spec_id=self.version.dataset.id, content_version=self.version.id)
 
     @property
     def place_types(self) -> bool:
-        """Whether the frame carries the places' types, which holds it under a pair of its
-        own (`version_ref`)."""
         return self.frame_ref != self.version_ref
 
     @property
     def axis_by_column(self) -> dict[str, str | None]:
-        """Each dimension's column name with its flow axis."""
         return {dimension.name: dimension.axis for dimension in self.version.dimensions}
 
     @property
     def citation_text(self) -> str:
-        """The version's cited sources by name, in order, joined with "; "."""
         return "; ".join(cited.source for cited in self.version.citation if cited.source)
 
 
 def parse_retrieved(structured_content: Mapping[str, object]) -> Retrieved:
-    """Read `get_data`'s structured result as the `Retrieved` it is.
-
-    Raises:
-        RetrievedError: If the content is not a version result.
+    """Raises:
+    RetrievedError: If the content is not a version result.
     """
     try:
         return Retrieved.model_validate(dict(structured_content))
@@ -270,9 +243,9 @@ def parse_retrieved(structured_content: Mapping[str, object]) -> Retrieved:
 
 
 def with_dataset_ref(stored: Mapping[str, Any]) -> dict[str, Any]:
-    """`stored`, a lineage's stored `get_data` result, with its `version.dataset` as the
-    reference dfo-apis serves (`{"id": ...}`) where it holds the bare id a version once
-    named its dataset by. Any other body is as it was."""
+    """`stored` with its `version.dataset` as a reference (`{"id": ...}`), where it has the bare id
+    a version once named its dataset by.
+    """
     version = stored.get("version")
     if not isinstance(version, Mapping) or not isinstance(dataset := version.get("dataset"), str):
         return dict(stored)
@@ -280,10 +253,9 @@ def with_dataset_ref(stored: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def held_coverage(structured_content: Mapping[str, object]) -> dict[str, Any]:
-    """The coverage block `common.reading.held_note` reads, for the version the `get_data`
-    result `structured_content` read: its first and last years as `window` and the runs
-    its `coverage.held_back_runs` states as `held_back`. Empty for a body that is not a
-    version result."""
+    """The coverage block `common.reading.held_note` reads. Empty for a body that is not a version
+    result.
+    """
     try:
         coverage = parse_retrieved(structured_content).version.coverage
     except RetrievedError:
@@ -301,7 +273,6 @@ def held_coverage(structured_content: Mapping[str, object]) -> dict[str, Any]:
 
 
 def is_version_result(structured_content: Mapping[str, object]) -> bool:
-    """Whether `structured_content` is a version result (`parse_retrieved` reads it)."""
     try:
         parse_retrieved(structured_content)
     except RetrievedError:

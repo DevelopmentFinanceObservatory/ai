@@ -83,30 +83,23 @@ from evals.planner_entry.recordings import Task, cases_of, load_every_task, load
 from evals.planner_entry.run_types import EntrySettings, EntrySurface
 from evals.planner_entry.validate import SCRIPTED_USAGE, ScriptedModel
 
-# The arm whose records' drafts a replay reads unless told others (`arms.BASELINE`).
 BASELINE = "baseline"
-# The prefix of the record fields the served planner's entry writes
-# (`minimal_entry.minimal_fields`, `minimal_entry.ToolLog`) in a record of
-# `_FIXED_PREFIX_SCHEMA`, whatever the arm, and the schema from which they carry no
-# prefix (`_field`).
+# The prefix a record of `_FIXED_PREFIX_SCHEMA` gives the planner's fields, whatever the arm, and
+# the schema from which they have none.
 _FIELDS = "minimal"
 _FIXED_PREFIX_SCHEMA = 7
 _PLAIN_SCHEMA = 8
-# Where a draft stops when the replay cannot serve a tool call of its generation or an
-# earlier one: the record holds no answer for it, or holds one for other arguments.
+# The record has no answer for a tool call, or has one for other arguments.
 UNREPLAYABLE = "unreplayable"
 DIVERGED = "diverged"
-# Where the draft a raise the record holds cut off stops, with the raise.
 RAISED = "raised"
-# What the report says of drafts whose records keep no tool calls: they replay without
-# the reads the live run made, so admission may answer otherwise than it did live.
+# Replayed without the reads the live run made, so admission may answer otherwise than it did.
 UNKEPT = (
     "{drafts} drafts come from records keeping no tool calls or stated-scope reads: they"
     " replay up to their first tool call and with no stated-scope reader, so admission"
     " may answer them otherwise than it did live. Record a new corpus in the next live"
     " run (run.py --live baseline) and pin it."
 )
-# The translation every admitted plan is answered with: not compiled.
 UNTRANSLATED = {
     "outcome": "invalid_input",
     "kind": "requirement_needs_repair",
@@ -116,9 +109,6 @@ UNTRANSLATED = {
 
 @dataclass(frozen=True)
 class Pin:
-    """A corpus's replay as last measured: drafts read, drafts admitted, and drafts
-    refused as `invalid_plan`."""
-
     drafts: int
     admitted: int
     invalid_plan: int
@@ -134,11 +124,8 @@ class Source:
     arm: str
 
 
-# The corpora a replay gates on. `minimal-five-runs` holds the 406 drafts the minimal
-# planner sent in five live runs of the task set, each run's records in a
-# directory of its own, replayed over the recordings those runs read. Its records keep
-# no tool call and no stated-scope read, so 366 of them replay, with no stated-scope
-# reader: the 40 others follow a tool call. A newer corpus keeps both.
+# `minimal-five-runs` has 406 drafts, and its records keep no tool call and no stated-scope read.
+# 366 of them replay, since the 40 others follow a tool call.
 PINS: Mapping[str, Pin] = {"minimal-five-runs": Pin(drafts=366, admitted=320, invalid_plan=22)}
 SOURCES: Mapping[str, Source] = {
     "minimal-five-runs": Source(
@@ -151,9 +138,7 @@ SOURCES: Mapping[str, Source] = {
 
 @dataclass(frozen=True)
 class Replayed:
-    """One draft's replay: where it stopped (`lower`, `admission`, `unreached`) and
-    the codes it stopped on, `ok` for an admitted program. `calls_kept` says its
-    record keeps the run's tool calls and stated-scope reads (`keeps_calls`)."""
+    """One draft's replay: where it stopped and the codes it stopped on, `ok` for an admitted one."""
 
     task: str
     run: str
@@ -165,11 +150,9 @@ class Replayed:
 
 
 class _Recorded(ScriptedModel):
-    """`validate.ScriptedModel` answering each generation with the parts `script`
-    gives it. A request past the script's end stops the run (`ReplayStoppedError`),
-    and `past_end` names its generation, counted from 1: the record holds no answer
-    for it. A request once the replay has stopped (`halted`, why) stops the run
-    too: no draft after a stop counts (`ReplayedTools`)."""
+    """Answers each generation from the script. A request past its end, or after the replay stopped,
+    stops the run, so that no draft after a stop counts.
+    """
 
     def __init__(self, responses: Sequence[Sequence[types.Part]]) -> None:
         super().__init__()
@@ -196,8 +179,7 @@ class _Recorded(ScriptedModel):
 
 
 def _prefix(record: Mapping[str, Any]) -> str | None:
-    """The prefix of the planner's own fields in `record`: none from record schema 8
-    on, `minimal` at schema 7, the arm the record was written under before it."""
+    """None from record schema 8 on, `minimal` at schema 7, and the record's arm before that."""
     schema = int(record.get("schema") or 0)
     if schema >= _PLAIN_SCHEMA:
         return None
@@ -207,28 +189,21 @@ def _prefix(record: Mapping[str, Any]) -> str | None:
 
 
 def _field(record: Mapping[str, Any], name: str) -> str:
-    """The key of the planner's own field `name` in `record` (`_prefix`)."""
     prefix = _prefix(record)
     return name if prefix is None else f"{prefix}_{name}"
 
 
 def _own(record: Mapping[str, Any], name: str) -> list[Any]:
-    """The planner's own record field `name` (`_field`)."""
     return list(record.get(_field(record, name)) or ())
 
 
 def script(record: Mapping[str, Any]) -> tuple[list[list[types.Part]], int | None]:
-    """The model's responses in `record`, one per generation, and the index of the
-    first generation the record cannot script, `None` where it scripts every one.
+    """The model's responses in `record`, and the index of the first generation it cannot script.
 
-    A record holding each response's calls (`responses`, `_field`, `minimal_entry.ToolLog`)
-    is scripted as it holds them. An older one is scripted from the calls each
-    generation made (`generations`): a `plan` call is the next recorded draft
-    (`output.drafts`), an `ask_user` call its next recorded arguments (`output.asks`),
-    and a generation that called nothing is text. It holds no other call's arguments,
-    so a generation calling another tool, such as `get_skill`, or an `ask_user` call
-    past the recorded arguments, ends its script. A record without generations made one `plan` call a
-    generation."""
+    A record without `responses` is scripted from `generations` and the recorded drafts and asks. It
+    has no other call's arguments, so a generation calling another tool, such as `get_skill`, ends
+    its script. A record without generations made one `plan` call a generation.
+    """
     held = _own(record, "responses")
     if held:
         return [
@@ -260,31 +235,21 @@ def script(record: Mapping[str, Any]) -> tuple[list[list[types.Part]], int | Non
 
 
 class ReplayStoppedError(RuntimeError):
-    """A tool call the replay cannot serve as the record holds it: none recorded, or
-    one recorded with other arguments, or a model request the record holds no response
-    for. The replayed run stops on it. A door raises it as its own failure
-    (`ReplayedTools`), so the planner never reads it as a fault of its own."""
+    """A tool call or model request the replay cannot serve as the record has it.
+
+    Each door raises it as its usual failure, so the planner never reads it as a fault of the
+    planner.
+    """
 
 
 class ReplayedTools:
-    """The planner's tools, and its stated-scope reader (`read_stated_scope`),
-    answering each call or read with the answer the record holds for it
-    (`tool_calls`, `_field`, `minimal_entry.ToolLog`), verbatim: the next call recorded in
-    the same generation, which must name the same tool and arguments. A call the
-    record holds none for stops the run as `unreplayable`, and one it holds with
-    another tool or arguments as `diverged` (`stopped`, with the generation it was
-    made in); nothing is answered in its place. A recorded raise of
-    `ToolSurfaceUnavailableError` by a tool, and of `LiveApisError` or
-    `StatedScopeNotServedError` by the reader, is raised again; another recorded raise
-    stops the run as `unreplayable`. `unconsumed` names the first generation whose
-    recorded calls the run did not all make.
+    """The planner's tools and stated-scope reader, answering each call from the record, verbatim.
 
-    A stop is raised as each door's own failure, which the planner answers as it
-    answers one from the served door: a final `ToolSurfaceUnavailableError` from a
-    tool, and `StatedScopeNotServedError` from the reader. The planner's own fault
-    path, which ends a run `tool_failed` and logs it, stays for faults of the
-    planner's. The model then answers no further request (`_Recorded.halted`), so the
-    run ends at the generation it stopped in."""
+    The next call recorded in the same generation must name the same tool and arguments. Anything
+    else stops the run as `unreplayable` or `diverged`. A stop is raised as each door's usual
+    failure, because the planner's fault path, which ends a run `tool_failed` and logs it, is for
+    faults of the planner. The model then answers no further request.
+    """
 
     def __init__(self, calls: Sequence[Mapping[str, Any]], model: _Recorded) -> None:
         self._model = model
@@ -322,8 +287,6 @@ class ReplayedTools:
         self._stop(UNREPLAYABLE, self._generation, f"{key} raised {raised.get('type')}")
 
     async def read_stated_scope(self, texts: Sequence[str]) -> Sequence[TextReading]:
-        """The stated-scope reader (`harness.pipeline.stated_scope.StatedScopeReader`), each
-        read served as a call of `minimal_entry.STATED_SCOPE_READ`."""
         try:
             return self._read(texts)
         except ReplayStoppedError as exc:
@@ -346,8 +309,7 @@ class ReplayedTools:
         self._stop(UNREPLAYABLE, self._generation, f"{key} raised {raised.get('type')}")
 
     def unconsumed(self) -> int | None:
-        """The first generation holding a recorded call the run did not make, `None`
-        where it made every one."""
+        """The first generation with a recorded call the run did not make."""
         return min((g for g, queue in self._calls.items() if queue), default=None)
 
     @property
@@ -355,8 +317,6 @@ class ReplayedTools:
         return len(self._model.requests)
 
     def _held(self, name: str, arguments: Mapping[str, object]) -> tuple[Mapping[str, Any], str]:
-        """The recorded call answering this call of `name`, and the call's key; stops
-        the run where there is none or it differs."""
         if self.stopped is not None:
             raise ReplayStoppedError(self.stopped[2])
         generation = self._generation
@@ -378,21 +338,16 @@ class ReplayedTools:
 
 
 async def untranslated(call: PlannerCall) -> dict[str, object]:
-    """Translation as the replay runs it: not at all, the plan answered as not
-    compiled (`UNTRANSLATED`)."""
     del call
     return dict(UNTRANSLATED)
 
 
 def keeps_calls(record: Mapping[str, Any]) -> bool:
-    """Whether `record` keeps its run's tool calls and stated-scope reads
-    (`tool_calls`, `_field`, `minimal_entry.ToolLog`); one written before they were kept
-    holds none."""
+    """A record written before they were kept has none."""
     return _field(record, "tool_calls") in record
 
 
 def _draft_generations(record: Mapping[str, Any]) -> list[int]:
-    """The generation, counted from 1, each recorded draft was sent in."""
     found: list[int] = []
     held = _own(record, "responses")
     called = (
@@ -413,22 +368,14 @@ async def replay_record(
     *,
     translate: Callable[[PlannerCall], Awaitable[dict[str, object]]] = untranslated,
 ) -> list[tuple[int, str, tuple[str, ...]]]:
-    """Each recorded draft of `record` as the served planner, run again on the record's
-    script, stops: its call's index in `output.drafts`, the stage and the codes. A draft
-    sent in or after a generation the replay cannot serve stops at that stage
-    (`unreplayable`, `diverged`, with why), and so does one sent in or after a
-    generation whose recorded calls the run did not all make (`diverged`), or past
-    the script's end (`unreplayable`). A run a recorded raise ended keeps the rows it
-    reached, the draft the raise cut off stopping at `raised` where the record ended
-    on the same raise, its type and first line, and at `diverged` on another. `translate`
-    answers each plan admission records, `untranslated` unless a caller reads the plans
-    as they land.
+    """Where each recorded draft stops when the served planner runs again on the record's script.
 
-    The run reads through every door the served run reads through
-    (`minimal_entry.DOORS`), each replaced here: the tools and the stated-scope reader
-    by the record's calls (`ReplayedTools`), the model by its script, and translation
-    by `translate`. A run recorded with no stated-scope reader replays with none, and
-    so does a record keeping no tool calls (`keeps_calls`), which holds no reads."""
+    A draft sent in or after a generation the replay cannot serve stops there, and so does one sent
+    in or after a generation whose recorded calls the run did not all make (`diverged`).
+
+    Every one of `minimal_entry.DOORS` is replaced here. A record with no tool calls or no
+    stated-scope reader replays with no reader.
+    """
     responses, unscripted = script(record)
     model = _Recorded(responses)
     tools = ReplayedTools(_own(record, "tool_calls"), model)
@@ -448,9 +395,8 @@ async def replay_record(
         stopped = (UNREPLAYABLE, unscripted + 1, "the record holds no arguments for the call")
     if stopped is None and model.past_end is not None:
         stopped = (UNREPLAYABLE, model.past_end, "the record holds no response past its end")
-    # A run that ended on a raise keeps the rows it reached. The draft the raise cut
-    # off stops at `raised` where the record ended on the same raise, its type and
-    # first line, and at `diverged` on any other.
+    # A run that ended on a raise keeps the rows it reached. The draft cut off stops at `raised`
+    # where the record ended on the same raise, and at `diverged` on any other.
     ended = run.error.splitlines()[0] if run.error is not None and stopped is None else None
     recorded = str(record.get("error") or "").splitlines()[:1]
     cut: tuple[str, str] | None = None
@@ -493,8 +439,6 @@ async def replay(
     arms: frozenset[str] = frozenset({BASELINE}),
     only: frozenset[str] = frozenset(),
 ) -> list[Replayed]:
-    """Every draft of `arms` in `records` (directories holding `records.jsonl`),
-    replayed over the recordings under the case folders `cases`."""
     quiet_logs()
     tasks = {task.id: task for task in load_every_task()}
     found: list[Replayed] = []
@@ -515,8 +459,7 @@ async def replay(
 
 
 def measured(rows: Sequence[Replayed]) -> Pin:
-    """`rows` counted as a `Pin` counts them: every draft the record could replay,
-    those stopping `unreplayable` left out."""
+    """Leaves out the drafts that stop `unreplayable`."""
     rows = [row for row in rows if row.stage != UNREPLAYABLE]
     return Pin(
         drafts=len(rows),
@@ -526,8 +469,7 @@ def measured(rows: Sequence[Replayed]) -> Pin:
 
 
 def gate(rows: Sequence[Replayed], pin: Pin) -> tuple[int, str]:
-    """The exit status of a replay of `rows` against `pin`, and why: 2 for another
-    number of drafts, 1 for fewer admitted or more `invalid_plan`, else 0."""
+    """2 for another number of drafts, 1 for fewer admitted or more `invalid_plan`, else 0."""
     found = measured(rows)
     if found.drafts != pin.drafts:
         return 2, f"read {found.drafts} drafts, the pin holds {pin.drafts}: another corpus"
@@ -547,9 +489,6 @@ def gate(rows: Sequence[Replayed], pin: Pin) -> tuple[int, str]:
 
 
 def report(rows: Sequence[Replayed], *, lost: Sequence[str] = ()) -> str:
-    """Totals by stage and code, the drafts left out as `unreplayable`, each draft
-    that `diverged` with why, each listed task's first drafts, and how many drafts
-    come from records keeping no tool calls (`UNKEPT`)."""
     stopped = {UNREPLAYABLE, DIVERGED}
     lines = [f"Drafts read: {len(rows)}"]
     by_code = Counter(

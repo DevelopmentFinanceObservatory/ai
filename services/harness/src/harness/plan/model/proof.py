@@ -1,16 +1,4 @@
-"""Does an operation actually carry out the requirement it names?
-
-`harness.plan.terms.operations.Operation` and `harness.plan.model.requirements.EvidenceRequirement`
-share one calculation vocabulary (`harness.plan.terms.records`) precisely so this module can
-compare them field for field: `mismatches` is what `harness.pipeline.compilation.compile` and
-`harness.plan.model.plan.Plan._translation_and_workflow_agree` both call to prove that every
-requirement a plan states is carried out, exactly once, by an operation that
-repeats its calculation fields rather than merely naming it.
-
-This lives in the model package, not in `harness.plan.terms.operations`, because it
-reads the requirement classes (`harness.plan.model.requirements`) and `harness.plan.terms`
-sits below `harness.plan.model`.
-"""
+"""Check that an operation carries out the requirement it names, field by field."""
 
 from __future__ import annotations
 
@@ -45,9 +33,7 @@ from harness.plan.terms.operations import (
     SumOfOperation,
 )
 
-# What kind of operation carries out each requirement kind. `harness.pipeline.compilation.compile`
-# maps a translation's operations by this same table when it builds a step's
-# tool call, so the two never drift apart from stating it twice.
+# Compilation maps a translation's operations by this same table, so the two cannot drift apart.
 KIND_OF_REQUIREMENT: Mapping[type, OperationKind] = {
     DatasetRequirement: OperationKind.RETRIEVE,
     AggregateRequirement: OperationKind.AGGREGATE,
@@ -67,29 +53,9 @@ def mismatches(
 ) -> list[str]:
     """Return the names of the fields on which `operation` disagrees with `requirement`.
 
-    `["kind"]` alone when `operation`'s kind does not correspond to
-    `requirement`'s own kind under `KIND_OF_REQUIREMENT` -- nothing else is
-    comparable once the shape itself is wrong. Otherwise, every calculation
-    field the two share that carries a different value, and every input
-    reference that does not resolve: an operation's `input` (or a side's
-    `input`, or a join's `left`/`right`) has to equal
-    `satisfied_by[<the requirement's corresponding input id>]`, the id of the
-    operation that `harness.pipeline.compilation.compile` established carries out that upstream
-    requirement, and a side's `entity` has to equal the requirement side's.
-    Those report as `input`, `minuend`, `subtrahend`, `left`, `right`,
-    `numerator` or `denominator`. A comparison's `minuend` is its operation's
-    `right` and its `subtrahend` the operation's `left`, since analysis-mcp's
-    `compare` takes the right side minus the left.
-
-    Args:
-        requirement: What the operation is meant to carry out.
-        operation: What the translation proposes for it.
-        satisfied_by: Requirement id to the id of the one operation
-            `harness.pipeline.compilation.compile` established carries it out.
-
-    Returns:
-        The differing field names, empty when `operation` agrees with
-        `requirement` in full.
+    An input agrees when it is the operation `satisfied_by` gives for the requirement's input. A
+    comparison's `minuend` is its operation's `right`, since analysis-mcp's `compare` takes the
+    right side minus the left.
     """
     expected_kind = KIND_OF_REQUIREMENT[type(requirement)]
     if operation.kind is not expected_kind:
@@ -107,9 +73,8 @@ def mismatches(
             found.append(field)
 
     if isinstance(requirement, DatasetRequirement):
-        # A `RetrieveOperation` carries no calculation field of its own to
-        # compare -- what a source can offer for it is `harness.pipeline.evidence.check`'s
-        # concern, not this one.
+        # It has no calculation field. What a source can offer for it is checked in
+        # `evidence.check`.
         pass
     elif isinstance(requirement, AggregateRequirement):
         assert isinstance(operation, AggregateOperation)

@@ -1,5 +1,3 @@
-"""Tests for the process-wide upstream client holder: lazy build and rebuild-after-close."""
-
 from __future__ import annotations
 
 from typing import Any
@@ -12,13 +10,11 @@ from data_mcp.upstream.client import UpstreamClient
 
 @pytest.fixture(autouse=True)
 async def _reset_client() -> Any:
-    """Every test wires its own client state; nothing should leak to the next test."""
     yield
     client_holder.set_client(None)
 
 
-# Client wiring — the lazy default the deployed topology actually relies on,
-# since harness runs data-mcp in process and never calls `main()`.
+# The harness runs data-mcp in process and never calls `main()`.
 
 
 async def test_client_holder_lazily_builds_a_real_upstream_client(
@@ -31,14 +27,12 @@ async def test_client_holder_lazily_builds_a_real_upstream_client(
     try:
         assert isinstance(client, UpstreamClient)
         assert str(client._client.base_url) == "https://dfo-apis.internal.example"
-        # Cached, not rebuilt, on a second call.
         assert client_holder.get_client() is client
     finally:
         await client.aclose()
 
 
 async def test_client_holder_rebuilds_after_close(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A second server lifespan must not inherit the first's closed client."""
     monkeypatch.setenv("DFO_APIS_URL", "https://dfo-apis.internal.example")
 
     first = client_holder.get_client()
@@ -58,7 +52,6 @@ async def test_client_holder_rebuilds_after_close(monkeypatch: pytest.MonkeyPatc
 async def test_on_cloud_run_the_lazy_client_carries_the_apis_id_token_provider(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """`main()` builds its client through the same `build_client`."""
     monkeypatch.setenv("K_SERVICE", "dfo-dev-ai")
     monkeypatch.setenv("DFO_APIS_URL", "https://dfo-apis.internal.example/")
     monkeypatch.setenv("DFO_SITE_ORIGIN", "https://site.example")

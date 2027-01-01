@@ -1,5 +1,3 @@
-"""`price_basis_reading`: the price basis and currency name of a unit."""
-
 from __future__ import annotations
 
 import pytest

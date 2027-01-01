@@ -1,21 +1,4 @@
-"""Node lookup client: dcids to node envelopes, via apis' typed node batch.
-
-`describe_nodes` reads every dcid it is given through the node batch route,
-`GET /internal/graph/nodes?id=` (each item's `detail`), up to
-`_MAX_DCIDS_PER_REQUEST` per request, and validates each entry through the generated
-`data_mcp.upstream.graph_wire` models. An entry is one envelope per kind (`ref`, `label`, `kind`,
-`types`, `description`, `links`, `gaps`, `built_from` and the kind's block), or a
-`NotHeldEntry` for a dcid this deployment's graph does not hold. A failed request fails the
-whole call. A ref that is not a dcid (`common.apis.dcid.is_dcid`) is never sent, since the
-route refuses the whole batch for it; it is answered as a `NotHeldEntry`.
-
-`variable_text` is the line that stands for a variable in planner text: its `description`,
-else a line composed from its card's `definition`.
-
-Like `resolution.py`, this module returns plain data and never imports
-`data_mcp.refusals.refusal`; the calling tool owns the refusal grammar, and every exception is
-left to propagate.
-"""
+"""Node lookup: dcids to node envelopes, through apis' typed node batch."""
 
 from __future__ import annotations
 
@@ -91,24 +74,16 @@ async def _batch(client: UpstreamClient, dcids: list[str]) -> list[NodeOutcome]:
 async def describe_nodes(
     dcids: Sequence[str], *, client: UpstreamClient | None = None
 ) -> dict[str, NodeOutcome]:
-    """Read every dcid in `dcids` through the node batch route, keyed by dcid.
+    """Read every dcid in `dcids`, keyed by the ref as given, in order.
 
-    Args:
-        dcids: The refs to look up. Deduplicated order-preservingly before dispatch, so
-            the returned mapping carries one entry per unique ref, in that order. Only
-            refs that are dcids are sent, each without its `dcid:` marker.
-        client: An explicit upstream client for an offline replay.
-
-    Returns:
-        ref, as given -> the node's envelope, or a `NotHeldEntry` for a dcid the graph does
-        not hold and for a ref that is not a dcid.
+    A ref that is not a dcid is never sent, since the route refuses the whole batch for it, and is
+    answered as a `NotHeldEntry`.
 
     Raises:
-        UpstreamError: a batch request failed. Propagates the first failure in dcid order,
-            mirroring `resolution.py`'s own rule: a caller sees exactly one exception.
-        pydantic.ValidationError: a 2xx body did not match the generated wire models.
-        ValueError: a 2xx body answered a different number of dcids, or an entry named a
-            different dcid than the one requested.
+        UpstreamError: A batch request failed. One failure fails the whole call, and the
+            first in dcid order propagates.
+        ValueError: A 2xx body did not match the wire models, or did not answer the dcids
+            asked for.
     """
     unique_refs = list(dict.fromkeys(dcids))
     bare = {ref: bare_dcid(ref) for ref in unique_refs}
@@ -124,12 +99,11 @@ async def describe_nodes(
     for chunk, entries in zip(chunks, responses, strict=True):
         if isinstance(entries, BaseException):
             raise entries
-        # `strict=True` turns a length mismatch into a `ValueError` instead of attributing
-        # one dcid's entry to another.
+        # `strict=True` turns a length mismatch into a `ValueError` instead of attributing one
+        # dcid's entry to another.
         for dcid, entry in zip(chunk, entries, strict=True):
             if entry.ref != dcid:
-                # A body describing a different node is not this dcid's answer; storing it
-                # under the dcid asked for would show the model a wrong identity.
+                # Storing it under the dcid asked for would show the model a wrong identity.
                 raise ValueError(
                     f"the nodes route answered {entry.ref!r} for a request for {dcid!r}"
                 )
@@ -141,17 +115,16 @@ async def describe_nodes(
 
 
 def variable_text(node: StatVarNode) -> str | None:
-    """The line that stands for `node` in planner text: its `description`, else one line
-    composed from its definition; `None` when it has neither."""
+    """The line that stands for a variable in planner text: its `description`, else one composed
+    from its definition.
+    """
     return node.description or definition_line(node.stat_var.definition)
 
 
 def definition_line(definition: VariableDefinition) -> str | None:
-    """One plain line naming what a variable measures, from its card's definition.
+    """`Measures <measured property> of <population type> as <measure>; <property> <value>.`
 
-    `Measures <measured property> of <population type> as <measure>; <property> <value>.`
-    Each part takes its label, else its dcid, and a part the card does not name is left out.
-    `None` when the definition names no part.
+    A part the definition does not name is left out.
     """
     subject = " of ".join(
         node_name(part)
@@ -169,5 +142,4 @@ def definition_line(definition: VariableDefinition) -> str | None:
 
 
 def node_name(ref: NodeRef) -> str:
-    """A node's label, or its ref when it has none."""
     return ref.label or ref.ref

@@ -1,12 +1,5 @@
-"""`scripted_plan` and `ScriptedSurface`: the canned plan `ScriptedPlannerModel` drafts.
-
-The pins on `scripted_plan`'s workflow are computed from `ScriptedSurface`'s
-own declared schemas at build time (`testkit.harness.scripted_plan`'s module
-docstring), so the proof that they hold is to drive the plan through the real
-comparison that would refuse them: `harness.pipeline.execution.entry.execute_approved_plan`,
-which calls `_surface_as_compiled` before running a single step. Perturbing
-one declared schema and watching the same comparison refuse is what shows the
-pins are load-bearing rather than merely present.
+"""The tests drive the plan through `execute_approved_plan`, whose comparison would refuse a wrong
+pin.
 """
 
 from __future__ import annotations
@@ -38,12 +31,7 @@ from testkit.harness.scripted_plan import scripted_fetch_series_stats, scripted_
 
 
 class _DriftedSurface(ScriptedSurface):
-    """A `ScriptedSurface` whose `aggregate` schema has grown an argument.
-
-    Everything else is unchanged, so a run against this surface exercises
-    exactly one difference: `aggregate`'s `input_schema_hash` no longer
-    matches what the plan was compiled against.
-    """
+    """Only the `input_schema_hash` of `aggregate` differs from what the plan was compiled against."""
 
     async def list_tools(self) -> list[ToolSchema]:
         schemas = await super().list_tools()
@@ -135,12 +123,7 @@ async def test_a_changed_declared_schema_makes_the_surface_check_refuse() -> Non
 def test_a_compile_that_yields_no_workflow_raises_instead_of_returning_none(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """`compile_plan` failing on the canned plan's own fixed schemas is a fault in this
-    module (the module docstring's premise), not a case `scripted_plan` should carry
-    forward as a `PENDING_APPROVAL` plan with no workflow. Forcing `compile_plan` to
-    return issues instead of a workflow proves the guard raises rather than silently
-    returning `None`, which `Plan.workflow: Workflow | None` would otherwise accept.
-    """
+    """`Plan.workflow` accepts a `PENDING_APPROVAL` plan with no workflow."""
 
     def _broken_compile(**_: object) -> CompileResult:
         return CompileResult(
@@ -206,8 +189,6 @@ async def test_a_tool_the_scripted_surface_does_not_answer_is_not_retryable() ->
 
 
 async def test_a_scripted_client_call_reports_usage() -> None:
-    """A `full`-arm chain resets when no call in it reported usage, so the
-    scripted client reports some, as every real Gemini call does."""
     client = scripted_client(lambda request: types.Part(text="ok"))
     chunks = [
         chunk

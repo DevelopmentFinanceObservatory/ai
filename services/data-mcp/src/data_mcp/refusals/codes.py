@@ -1,5 +1,3 @@
-"""`ToolErrorCode` and the retry mode each code carries."""
-
 from __future__ import annotations
 
 from collections.abc import Mapping
@@ -39,10 +37,8 @@ class ToolErrorCode(StrEnum):
     SNAPSHOT_REVOKED = "snapshot_revoked"
 
 
-# Locked table: two upstream `retryable: false` codes land on different modes
-# (`facet_not_available` vs. `capability_unavailable`), and two `retryable:
-# true` codes do too (`upstream_version_changed` vs. `upstream_error`) — the
-# upstream flag alone can't pick a mode, so this table is the source of truth.
+# The upstream `retryable` flag cannot pick a mode: two codes with the same flag have different
+# modes here.
 RETRY_MODE_BY_CODE: dict[ToolErrorCode, RetryMode] = {
     ToolErrorCode.FACET_NOT_AVAILABLE: RetryMode.CORRECT_AND_RETRY,
     ToolErrorCode.DEFAULT_FACET_UNDEFINED: RetryMode.CORRECT_AND_RETRY,
@@ -66,25 +62,22 @@ RETRY_MODE_BY_CODE: dict[ToolErrorCode, RetryMode] = {
     ToolErrorCode.OPEN_ROLE_UNAVAILABLE: RetryMode.CORRECT_AND_RETRY,
     ToolErrorCode.MEMBER_NOT_RESOLVABLE: RetryMode.DO_NOT_RETRY,
     ToolErrorCode.FRAME_REF_INCOMPLETE: RetryMode.CORRECT_AND_RETRY,
-    # Every server gives this code this mode. The receiver fetches the frame again,
-    # then retries with the frame_ref that fetch returns.
+    # Every server gives this code this mode. The receiver fetches the frame again, then retries
+    # with the frame_ref that fetch returns.
     ToolErrorCode.FRAME_UNAVAILABLE: RetryMode.REFRESH_THEN_RETRY,
-    # The caller corrects the frame: a pair `get_data` returns now, or the datasets a
-    # computed result was made from.
+    # The caller corrects the frame: a pair `get_data` returns now, or the datasets a computed
+    # result was made from.
     ToolErrorCode.FRAME_NOT_HELD: RetryMode.CORRECT_AND_RETRY,
     ToolErrorCode.VERSION_WITHDRAWN: RetryMode.DO_NOT_RETRY,
-    # A corrected version stands, which a new search finds. dfo-apis' `version_replaced`,
+    # A corrected version stands, which a new search finds. It is dfo-apis' `version_replaced`,
     # under the code its registry defines for a caller of a tool.
     ToolErrorCode.SNAPSHOT_REVOKED: RetryMode.CORRECT_AND_RETRY,
 }
 if set(RETRY_MODE_BY_CODE) != set(ToolErrorCode):
-    # A plain `raise` rather than `assert` — `python -O` strips asserts, and
-    # this import-time guard should hold even under `-O`.
+    # A `raise`, since `python -O` strips asserts.
     raise AssertionError("every ToolErrorCode needs exactly one RETRY_MODE_BY_CODE entry")
 
-# The arguments each tool's public schema accepts, which a `request_invalid`
-# refusal's `fix.accepted` lists. `get_data`'s `place_types` is the harness's
-# and the public schema hides it (`server.PUBLIC_SHAPES`).
+# The arguments each tool's public schema accepts. That schema hides `get_data`'s `place_types`.
 TOOL_ARGUMENTS: Mapping[str, tuple[str, ...]] = {
     "search": ("parts",),
     "get_data": ("spec_id", "question", "scope", "stat_vars", "breakdown", "goal"),
@@ -96,10 +89,8 @@ TOOL_ARGUMENTS: Mapping[str, tuple[str, ...]] = {
     "read_version_types": ("frame_ref",),
 }
 
-# Five keeps `entity_ambiguous` payloads bounded without starving the model
-# of real choices.
+# Bounds an `entity_ambiguous` payload without starving the model of choices.
 ENTITY_CANDIDATE_CAP = 5
 
-# The ceilings `over_ceiling`'s `fix.ceiling_kind` can name, each by the unit its `count` and
-# `cap` measure.
+# Each is the unit its `count` and `cap` measure.
 CeilingKind = Literal["bytes", "requests", "rows"]

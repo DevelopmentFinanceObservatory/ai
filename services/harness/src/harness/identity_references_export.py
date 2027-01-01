@@ -1,46 +1,13 @@
 """Writes the dataset references the harness's database stores, for dfo-apis' identity snapshot.
+dfo-apis' `dfo_apis.maintenance.identity_parts` defines the format.
 
-`python -m harness.identity_references_export --release RELEASE --out PATH` writes the `ai` part
-of the snapshot dfo-apis rehearses the move of version 1 dataset ids on. `RELEASE` is the
-`release` of the cutover taxonomy packaged with dfo-apis, and `PATH` a new local file or a new
-`gs://` object. dfo-apis' `dfo_apis.maintenance.identity_parts` defines the format and
-`scripts/identity_assemble.py` there joins this part with those of dfo-apis and the website.
+The run accounts for every column: read by a source, named in `UNREAD` with a reason, or of a type
+that cannot have an id. Any other column or unknown table stops it. The database also counts the ids
+in each read column, and the run stops when a count differs from what the walk found.
 
-The part is JSON Lines: a header, one line per reference, and a trailer. A reference is one
-occurrence of a `spec_` or `ops_` id in a column of `SOURCES`, wherever its writer put it: a
-member's value, a list item, an object key, part of a longer string (`source_spec_<hex>`,
-`<id>:<axis>`), a text, or a JSON document held as a string, as a stored plan is. Its line holds:
-
-- the content version stated beside the id, in each form a writer states a pair (`_versions`),
-- the identity document of the id, once per id, taken only where it hashes to the id. The trailer
-  names, as `definitions_withheld`, each id that has only documents that do not.
-
-A line never holds rendering options: no row states those of a pair.
-
-The run accounts for every column of the database, listed from `pg_catalog`. Each is read by a
-source, named in `UNREAD` with a reason, or of a type that cannot hold an id. Any other column
-stops the run, and so does a table outside the harness's schema that is no archived ADK table.
-The database searches the text of every read and unread column for ids and versions, and returns
-those alone. The trailer lists the ids no line names, and the versions no line names, as
-`<id>@<version>` where the text states the version straight after an id. The assembler refuses
-both until an operator accepts them. Two members hold the digest of a frame in the form of a
-version, and the search leaves out both: a computed frame's `frame_content_version`, and the
-`content_version` of each entry of a combined dataset's `trace.components`.
-
-Two statements check the extraction, which walks the decoded JSON. The database counts the ids
-in each column's text and its `spec_id` members that name none, and the run stops when a
-column's count differs from what the walk found. An answer option that offers no dataset has its
-place in the question, such as `o2`, as its `spec_id`, and so has an answer that picks it. The part
-counts none of these, and the summary says how many there are (`option_places`).
-
-Everything is read in one read-only repeatable-read transaction, as the harness's own role
-(`harness.db.engine.run_job`). The part, the output and the errors hold ids, column names and
-counts, with no text of a conversation, principal, conversation id or token. An error of the
-database or a parser can quote a stored value, so its class, SQLSTATE and code lines alone are
-printed.
-
-Exit status: 0 when the part was written, 1 when the run refused or failed and wrote nothing,
-and 2 on a usage error or with no or an invalid database configuration.
+The part, the output and the errors have ids, column names and counts, and no text of a
+conversation, principal or token. An error can quote a stored value, so only its class, SQLSTATE and
+code lines are printed.
 """
 
 from __future__ import annotations
@@ -74,12 +41,11 @@ from harness.db.errors import driver_connection
 _JOB: Final = "identity_references_export"
 _CONTENT_TYPE: Final = "application/x-ndjson"
 
-# The part format of dfo-apis' `identity_parts`: its version, its id and version grammars, the
-# form of a retired collection's id, and the types no id fits in.
+# Must match dfo-apis' `identity_parts`.
 PART_VERSION: Final = 1
 _ID: Final = r"(?:spec_[0-9a-f]{32}|ops_[0-9a-f]{6,64})"
 _VERSION: Final = r"(?:cv_[0-9a-f]{32}|ocv_[0-9a-f]{6,64})"
-# An id anywhere in a text, in the syntax Python and Postgres share.
+# In the syntax Python and Postgres share.
 ID_IN_TEXT: Final = r"(spec_[0-9a-f]{32}|ops_[0-9a-f]{6,64})(?![0-9a-f])"
 _IDLESS_TYPES: Final = frozenset(
     {
@@ -102,35 +68,33 @@ _IDLESS_TYPES: Final = frozenset(
 _IS_ID: Final = re.compile(_ID)
 _IS_VERSION: Final = re.compile(_VERSION)
 _IS_COLLECTION: Final = re.compile(r"col_[0-9a-zA-Z_]{1,64}")
-# An answer option that offers no dataset, by its place in its question (`asks.ask_candidates`).
+# An answer option that offers no dataset has its place in the question, such as `o2`, as its
+# `spec_id`.
 _IS_OPTION: Final = re.compile(r"o[1-9][0-9]*")
 _FIND_ID: Final = re.compile(ID_IN_TEXT)
-# What a text states between an id and its version: `<id>/<version>`, `<id>/versions/<version>`,
-# `<id>?version=<version>`, `` `<id>` at `<version>` ``, or `<id>, <version>`. It takes every form
-# dfo-apis' `IN_TEXT` does.
+# What a text states between an id and its version, in every form dfo-apis' `IN_TEXT` takes:
+# `<id>/<version>`, `<id>/versions/<version>`, `<id>?version=<version>`, `` `<id>` at `<version>`
+# ``, or `<id>, <version>`.
 _BETWEEN: Final = "(?:/versions/|[?&](?:v|version|content_version)=|`?(?:[/:@|]|, ?| at )`?)"
 # The version straight after an id, or in the next member of a pair written as JSON inside a
 # sentence.
 _VERSION_AFTER: Final = re.compile(
     rf'(?:{_BETWEEN}|"\s*,\s*"content_version"\s*:\s*")({_VERSION})(?![0-9a-f])'
 )
-# A version anywhere in a text, with the id straight before it, in the shared syntax.
 VERSION_IN_TEXT: Final = rf"(?:{ID_IN_TEXT}{_BETWEEN})?({_VERSION})(?![0-9a-f])"
-# The digest of a computed frame's bytes, in JSON or in JSON held as a string. The frame's reference
-# is its `ops_` id and `ocv_` version, so the search for versions passes over this member.
+# The digest of a computed frame's bytes has the form of a version but is none, so the search passes
+# over this member. The frame's reference is its `ops_` id and `ocv_` version.
 _FRAME_DIGEST: Final = r'\\*"frame_content_version\\*"\s*:\s*\\*"cv_[0-9a-f]{32}(?![0-9a-f])'
 _IS_DIGEST: Final = re.compile(r"cv_[0-9a-f]{32}")
-# A member that names a dataset (`spec_id`, `source_spec_id`, `requested_spec_id`).
 _ID_KEY: Final = re.compile(r"[a-z_]*spec_id")
 
-# The rows one round trip reads: documents run to megabytes, and Postgres takes about 20
-# microseconds for each id it finds.
+# Documents run to megabytes, so one round trip reads few rows.
 _DOCUMENT_ROWS: Final = 10
 _SEARCH_ROWS: Final = 50
 
 
 class ExportRefusedError(StatedError):
-    """The run stopped on a check. The message holds names, ids and counts alone."""
+    """The run stopped on a check. The message has names, ids and counts alone."""
 
 
 @dataclass(frozen=True)
@@ -180,7 +144,7 @@ SOURCES: Final = (
     Source("turn_cursors.inputs", "turn_cursors", ("inputs",)),
     Source("turn_cursors.state", "turn_cursors", ("state",)),
     Source("turn_cursors.error", "turn_cursors", ("error",)),
-    # Rows as they were before a rewrite or conversion, some of which `conversion_restore` puts back.
+    # Rows as they were before a rewrite or conversion, some of which a restore puts back.
     Source(
         "plan_rewrite_backup.row",
         "plan_rewrite_backup",
@@ -197,7 +161,7 @@ _ADK_KEY = "the key of an archived ADK row"
 _ADK_COPY = "ADK's archived copy of a conversation, which no release reads"
 _ADK_EVENT = "a member of an archived ADK event, which no release reads"
 
-# Why no reference is taken from each of these columns, by table. Each is still searched for ids.
+# Why no reference is taken from each of these columns. Each is still searched for ids.
 UNREAD: Final[Mapping[str, Mapping[str, str]]] = {
     table: {column: reason for columns, reason in groups for column in columns.split()}
     for table, groups in {
@@ -269,9 +233,6 @@ UNREAD: Final[Mapping[str, Mapping[str, str]]] = {
 }
 
 
-# --- the references of a document -------------------------------------------------------
-
-
 @dataclass(frozen=True)
 class Reference:
     """One occurrence of an id, with the version stated beside it, whatever its form, and the
@@ -284,11 +245,12 @@ class Reference:
 
 @dataclass
 class Found:
-    """What a document holds: its references, and its `spec_id` members that name no id, by whether
-    they name a retired collection. `option_places` counts the answer options that offer no
-    dataset, and the answers that pick one. Members of JSON held as a string are in `damaged_in_text`,
-    since the database cannot count those. `component_digests` counts each digest a combined
-    dataset's trace states for a component (`_component_digests`)."""
+    """What a document has: its references, and its `spec_id` members that name no id, by whether
+    they name a retired collection.
+
+    Members of JSON in a string are in `damaged_in_text`, since the database cannot count those.
+    `option_places` counts the answer options that offer no dataset, and the answers that pick one.
+    """
 
     references: list[Reference] = field(default_factory=list)
     collections: int = 0
@@ -299,15 +261,15 @@ class Found:
 
 
 def document_references(document: object) -> Found:
-    """What `document`, a decoded JSON value, holds."""
     found = Found()
     _walk(document, found, in_text=False)
     return found
 
 
 def _walk(value: object, found: Found, *, in_text: bool, version: str | None = None) -> None:
-    """Add what `value` holds to `found`. `version` is the one the object around `value` states
-    for the dataset `value` is."""
+    """Add what `value` has to `found`. `version` is the one the object around `value` states for
+    it.
+    """
     if isinstance(value, str):
         _walk_text(value, found, version=version)
     elif isinstance(value, Mapping):
@@ -353,15 +315,13 @@ def _walk_object(
 
 
 def _versions(value: Mapping[str, Any], around: str | None) -> dict[str, str | None]:
-    """The version `value` states for the dataset each of its members names. The writers use five
-    forms:
+    """The version `value` states for the dataset each of its members names, in the writers' forms:
 
     - `<name>_spec_id` beside `<name>_content_version`, with or without the name;
     - a citation's `{"id" or "ref": <id>, "content_version"}`;
-    - the definition of a version 1 manifest, `{"content_version", "definition": {"spec_id"}}`,
-      and the operation of a computed frame, `{"content_version", "spec": {"spec_id"}}`;
-    - the dataset of a version, `{"id": <version>, "dataset": {"id": <id>}}` or `"dataset": <id>`;
-    - a list of the two (`_walk`).
+    - `{"content_version", "definition": {"spec_id"}}` of a version 1 manifest, and
+      `{"content_version", "spec": {"spec_id"}}` of a computed frame;
+    - `{"id": <version>, "dataset": {"id": <id>}}` or `"dataset": <id>`.
     """
     versions: dict[str, str | None] = {}
     for key in value:
@@ -388,8 +348,6 @@ def _versions(value: Mapping[str, Any], around: str | None) -> dict[str, str | N
 
 
 def _identities(value: Mapping[str, Any]) -> tuple[Mapping[str, Any], ...]:
-    """The documents that may be the identity of the dataset `value` describes: a source's
-    `identity`, and a spec block's `definition.identity`."""
     definition = value.get("definition")
     candidates = (
         value.get("identity"),
@@ -399,9 +357,9 @@ def _identities(value: Mapping[str, Any]) -> tuple[Mapping[str, Any], ...]:
 
 
 def _component_digests(value: Mapping[str, Any]) -> Iterator[str]:
-    """The digest under `trace.components[].content_version` of `value`, a version 1 `get_data`
-    manifest of a combined dataset: that of the frame the component's rows alone make. dfo-apis
-    composes that frame in memory and stores nothing under the digest, so it names no version."""
+    """The digests a version 1 manifest of a combined dataset states for its components. dfo-apis
+    composes those frames in memory and stores nothing under the digest, so it names no version.
+    """
     trace = value.get("trace")
     components = trace.get("components") if isinstance(trace, Mapping) else None
     for component in components if isinstance(components, list) else ():
@@ -411,8 +369,9 @@ def _component_digests(value: Mapping[str, Any]) -> Iterator[str]:
 
 
 def _walk_text(value: str, found: Found, *, version: str | None = None) -> None:
-    """Add the ids of a string. One that is a JSON document, or has a line that is, is read as
-    that document, unless decoding loses an id the text holds."""
+    """Add the ids of a string. One that is a JSON document, or has a line that is, is read as that
+    document, unless decoding loses an id the text has.
+    """
     for line in value.split("\n"):
         if line[:1] in ('"', "{", "[") and (held := _decoded(line)) is not None:
             inner = Found()
@@ -434,13 +393,8 @@ def _decoded(text: str) -> object:
         return None
 
 
-# --- the part ---------------------------------------------------------------------------
-
-
 @dataclass
 class _Part:
-    """The part as written so far to `out`, and what its trailer and the summary state."""
-
     out: TextIO
     counts: dict[str, int] = field(default_factory=dict)
     lines: Counter[str] = field(default_factory=Counter)
@@ -514,15 +468,14 @@ class _Part:
 
 
 def _hashes_to(identity: Mapping[str, Any], spec_id: str) -> bool:
-    """Whether `identity` is the version 1 identity document of `spec_id`. A document that is,
-    holds nothing but what the id was issued for."""
+    """Whether `identity` is the version 1 identity document of `spec_id`. One that is has nothing
+    in it but what the id was issued for.
+    """
     try:
         return spec_id_for(canonicalize(dict(identity))) == spec_id
     except ValueError:  # an identity with no canonical form names no id
         return False
 
-
-# --- the database -----------------------------------------------------------------------
 
 _HOME_SQL: Final = (
     "SELECT n.nspname::text FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n "
@@ -539,8 +492,7 @@ _COLUMNS_SQL: Final = (
     "AND c.relkind IN ('r', 'p', 'f', 'm', 'v') "
     "AND a.attnum > 0 AND NOT a.attisdropped ORDER BY n.nspname, c.relname, a.attnum"
 )
-"""Every column outside the system schemas. `information_schema` would leave out those the role
-cannot read."""
+"""`information_schema` would leave out the columns the role cannot read."""
 
 
 def _quoted(*names: str) -> str:
@@ -552,9 +504,10 @@ def _found_sql(column: str) -> str:
 
 
 def _count_sql(column: str) -> str:
-    """The references of a JSON column by its text: every id, and every `spec_id` member with a
-    string value that holds none. A quote inside a string is printed escaped, so a member of
-    JSON held as a string does not match."""
+    """Every id in a JSON column's text, and every `spec_id` member with a string value that has
+    none. A quote inside a string is printed escaped, so a member of JSON in a string does not
+    match.
+    """
     return (
         f"(SELECT count(*) FROM {_found_sql(column)}) + "
         f"(SELECT count(*) FROM regexp_matches({_quoted(column)}::text, "
@@ -564,13 +517,9 @@ def _count_sql(column: str) -> str:
 
 
 async def _account(conn: Any, part: _Part) -> tuple[str, dict[tuple[str, str], list[str]]]:
-    """Record the treatment of each column and the absent sources in `part`, and return the
-    harness's schema and the columns to search, by schema and table.
-
-    Raises:
-        ExportRefusedError: The harness's tables are not there, or the database has a table of
-            another schema that is no archived ADK table, a column that is neither read nor
-            declared and whose type can hold an id, or one the role cannot read.
+    """Record the treatment of each column, and return the harness's schema and the columns to
+    search, by schema and table. Raises `ExportRefusedError` for a missing, unknown or unreadable
+    table or column.
     """
     home = await conn.fetchval(_HOME_SQL)
     if home is None:
@@ -623,10 +572,8 @@ async def _account(conn: Any, part: _Part) -> tuple[str, dict[tuple[str, str], l
 
 
 async def _collect_source(conn: Any, part: _Part, home: str, source: Source) -> None:
-    """Write the references of `source`, and count them by the database's own reading.
-
-    Raises:
-        ExportRefusedError: A column's count differs from the references read from it.
+    """Write the references of `source`. Raises `ExportRefusedError` when a column's count differs
+    from the references read from it.
     """
     table = _quoted(home, source.table)
     wanted = ", ".join(f"{_quoted(column)}::text" for column in source.columns)
@@ -668,7 +615,6 @@ async def _collect_source(conn: Any, part: _Part, home: str, source: Source) -> 
 def _row_references(
     source: Source, values: Mapping[str, str | None]
 ) -> Iterator[tuple[str, Found]]:
-    """What each id column and each document of a row holds."""
     for column, version_column in source.pairs:
         if (spec_id := values[column]) is not None:
             found = Found()
@@ -686,9 +632,10 @@ def _row_references(
 
 
 async def _search(conn: Any, part: _Part, table: tuple[str, str], columns: Sequence[str]) -> None:
-    """Record the ids and versions in the text of `columns`. The database returns no other text.
-    As many occurrences of a version as the extraction read as a component's digest are left out,
-    so the same version under any other key is recorded."""
+    """Record the ids and versions in the text of `columns`. The database returns no other text. As
+    many occurrences of a version as were read as a component's digest are left out, so the same
+    version under any other key is recorded.
+    """
     names = [".".join((*table, column)) for column in columns]
     for name in names:
         part.ids[name] = set()
@@ -709,10 +656,8 @@ async def _search(conn: Any, part: _Part, table: tuple[str, str], columns: Seque
 
 
 async def collect(engine: AsyncEngine, out: TextIO, *, release: str) -> dict[str, Any]:
-    """Write the part to `out` and return a summary of it.
-
-    Raises:
-        ExportRefusedError: A check failed. The part has no trailer then.
+    """Write the part to `out` and return a summary of it. Raises `ExportRefusedError` when a check
+    failed, and the part then has no trailer.
     """
     part = _Part(out)
     started = datetime.now(UTC)
@@ -769,9 +714,6 @@ async def collect(engine: AsyncEngine, out: TextIO, *, release: str) -> dict[str
     }
 
 
-# --- the command ------------------------------------------------------------------------
-
-
 class _Blob(Protocol):
     def upload_from_filename(
         self, filename: str, *, content_type: str, if_generation_match: int
@@ -786,11 +728,7 @@ def _object(uri: str) -> _Blob:
 
 
 def _store(scratch: Path, target: _Blob | Path) -> None:
-    """Copy the finished part to `target`, which must be new.
-
-    Raises:
-        ExportRefusedError: `target` exists.
-    """
+    """Copy the finished part to `target`. Raises `ExportRefusedError` when it exists."""
     try:
         if not isinstance(target, Path):
             target.upload_from_filename(
@@ -815,9 +753,9 @@ async def run(
     stdout: TextIO = sys.stdout,
     stderr: TextIO = sys.stderr,
 ) -> int:
-    """Write the part to `out` and print one JSON line: the summary, or the failure on `stderr`.
-    The part is finished in a scratch file first, so a failed run leaves nothing at `out`.
-    Returns the exit status."""
+    """Write the part to `out`, print one JSON line and return the exit status. The part is finished
+    in a scratch file first, so a failed run leaves nothing at `out`.
+    """
     try:
         target = _object(out) if out.startswith("gs://") else Path(out)
         if isinstance(target, Path) and target.exists():
@@ -871,7 +809,6 @@ def _arguments(argv: Sequence[str] | None) -> argparse.Namespace:
 
 @job(_JOB)
 def main(argv: Sequence[str] | None = None) -> int:
-    """Run the export and print its summary. Returns the exit status."""
     arguments = _arguments(argv)
 
     async def work(engine: AsyncEngine) -> int:

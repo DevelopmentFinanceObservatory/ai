@@ -4,9 +4,7 @@ from __future__ import annotations
 
 from data_mcp.search.tool import SEARCH_PARTS_RULE
 
-# The instruction written for `gemini-4-hydrogen` at `LOW` thinking: the
-# critical rules first, the tool limits stated, every data turn closing on a
-# drawn card or an `ask_user` call.
+# Written for `gemini-4-hydrogen` at `LOW` thinking.
 INSTRUCTION = (
     """\
 You are the analyst behind DFO Studio, the Development Finance Observatory's

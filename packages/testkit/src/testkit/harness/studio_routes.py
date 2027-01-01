@@ -1,13 +1,5 @@
-"""The Studio routes on the turn graph with a scripted orchestrator, for tests.
-
-`orchestrator_app` serves the studio routes on the turn graph, wired as
-`harness.server` wires it, its orchestrator answering from a script
-(`ScriptLlm`), and `stream` posts to a route and reads its SSE frames back.
-`studio_client` is an in-process client on the routes, `turn_body` a turn
-request's body, and `frame_for` the frame a `fetch` of a spec_id registers
-when `testkit.harness.scripted.ScriptedExecutor` answers it.
-
-The parts a script holds are built with `testkit.harness.scripted_tools`.
+"""The Studio routes on the turn graph with a scripted orchestrator, wired as `harness.server` wires
+them.
 """
 
 from __future__ import annotations
@@ -65,19 +57,15 @@ from testkit.harness.turn_driver import CONVERSATION, MODEL
 
 AUTH = {"Authorization": "Bearer test-token"}
 
-# A script entry: a part the model answers with, a whole reply, or a function
-# of the request that returns either, awaited when it returns an awaitable.
 type ScriptEntry = (
     types.Part | Reply | Callable[[Request], types.Part | Reply | Awaitable[types.Part | Reply]]
 )
 
 
 class ScriptLlm(ScriptedGenai):
-    """The orchestrator's model client, answering each call with the next
-    entry of `script` and recording the request (`requests`). A part is
-    answered as one chunk. Once the script runs out it answers "done" in
-    plain text, so a turn with no script is a plain-text answer.
-    `model` builds the orchestrator's model, `model_name`, on it."""
+    """The orchestrator's model client, answering each call with the next entry of `script`. Once
+    the script runs out it answers "done" in plain text.
+    """
 
     def __init__(self, script: Sequence[ScriptEntry] = (), *, model_name: str = MODEL) -> None:
         super().__init__([])
@@ -85,7 +73,6 @@ class ScriptLlm(ScriptedGenai):
         self.model_name = model_name
 
     def model(self, *, budget: TurnBudget | None = None) -> GoogleModel:
-        """The orchestrator's model (`harness.agents.models.gemini_model.gemini_model`) on this client."""
         return gemini_model(
             self.model_name,
             client=self.client,
@@ -111,8 +98,6 @@ class ScriptLlm(ScriptedGenai):
 
 
 def frame_for(spec_id: str = SCRIPTED_SPEC) -> str:
-    """The frame id a `fetch` of `spec_id` registers when
-    `testkit.harness.scripted.ScriptedExecutor` answers its `get_data`."""
     return frame_id_for({"spec_id": spec_id, "content_version": SCRIPTED_CV})
 
 
@@ -139,38 +124,12 @@ def orchestrator_app(
     write_title: WriteTitle | None = None,
     is_withdrawn: IsWithdrawn | None = None,
 ) -> tuple[FastAPI, ScriptLlm]:
-    """The studio routes on the turn graph, and the agent's model client.
+    """The studio routes on the turn graph, and the agent's model client, which answers from
+    `script`.
 
-    Wired as `harness.server` wires the studio: the agent's tools, its
-    `remove_cards` on the conversation store included, and the
-    `execute` node run through the studio's recorder, the planner hands its
-    failures back to the agent, and turns stream over SSE. The model
-    answers from `script`, then "done" in plain text.
-
-    `resolver` answers `search` and fails the test by default. `executor`
-    answers `get_data`, `describe_frame` and `write_component`
-    (`testkit.harness.scripted.ScriptedExecutor` by default). `planner` drafts
-    plans (`ScriptedPlannerModel` by default). `tool_surface` runs an
-    approved plan's steps, and with `None` `execute` refuses. `served` are
-    the datasets dfo-apis describes to data-mcp's `resolve_definition`
-    (`testkit.harness.data_mcp_definitions.SearchStub`), and
-    `definition_surface` replaces that surface whole and is the one the
-    agent's `fetch` describes a dataset on record through, as the
-    server's is.
-    `publisher` publishes a run's derived results, all at once by default,
-    and `run_ledger` keeps its runs, an in-memory ledger that keeps each
-    conversation's runs apart by default. `early_mints` starts each offered
-    card's retrievals, none by default. Conversations and their turns are
-    stored in `store`, or in a store built on `engine` (the `pg_engine`
-    fixture's); one of the two is required. A stream renews its lease every
-    `heartbeat_seconds`, the server's interval by default. The turn store
-    keeps the lineage `provenance` holds of each frame a turn names, none
-    by default. `stated_scope` reads the user's words for the turn's licence
-    and admission, none by default. Every turn begins under `history`, read
-    from the environment as the app is built by default, as the server reads
-    it at startup. The orchestrator runs the model `model_name`, `MODEL` by
-    default. `write_title` writes the session's title, none by default. `is_withdrawn`
-    answers whether data an earlier turn used was withdrawn, asked nothing by default.
+    `resolver` fails the test by default. With no `tool_surface`, `execute` refuses.
+    `definition_surface` replaces the one that answers from `served`. One of `store` and `engine` is
+    required.
     """
     if store is None:
         if engine is None:
@@ -245,19 +204,15 @@ def orchestrator_app(
 
 
 def studio_client(app: FastAPI) -> httpx2.AsyncClient:
-    """An in-process client on `app`'s routes."""
     return httpx2.AsyncClient(
         transport=httpx2.ASGITransport(app=app), base_url="http://studio.test"
     )
 
 
-# What the deployed website declares it renders.
 CLIENT_FEATURES = ["unit_question", "multi_select", "session_title"]
 
 
 def turn_body(message: str, *, conversation_id: str = CONVERSATION) -> dict[str, Any]:
-    """A `turn.request` body for `/api/studio/turn`, from a client that
-    renders every question form and the session's title (`CLIENT_FEATURES`)."""
     return {
         "kind": "turn.request",
         "schema_version": 1,
@@ -270,8 +225,6 @@ def turn_body(message: str, *, conversation_id: str = CONVERSATION) -> dict[str,
 async def stream(
     client: httpx2.AsyncClient, path: str, body: Mapping[str, Any]
 ) -> list[dict[str, Any]]:
-    """POST `body` to `path` and read the SSE stream to its end, each frame
-    validated against the studio wire contract."""
     frames: list[dict[str, Any]] = []
     async with client.stream("POST", path, json=body, headers=AUTH) as response:
         assert response.status_code == 200

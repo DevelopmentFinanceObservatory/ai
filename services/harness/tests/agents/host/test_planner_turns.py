@@ -1,12 +1,3 @@
-"""The served planner's model, requests and transcript over entries that amend and replay.
-
-Each test runs a script on a scripted google-genai client through the adapter, as
-the turn's `planner` node runs it (`tests.support.agents.planner_host.PlannerHarness`). The
-scripts end a run on an ask, a refused `plan` call or text; the requests the
-model received, the steps `session_steps` reads from the turn's transcript and
-the stored state are checked as `tests.test_planner_node` checks them.
-"""
-
 from __future__ import annotations
 
 import json
@@ -48,16 +39,11 @@ def plan(decision: Any, requirement: Any, derived_requirement: Any) -> Plan:
     return _translated_plan(decision, requirement, derived_requirement)
 
 
-# --- The model ----------------------------------------------------------------------------
-
-
 def _adapter(
     scripted: ScriptedGenai,
     *,
     model: str | None = None,
 ) -> PlannerAdapter:
-    """The served planner over an empty fixture surface, its model calls answered by
-    `scripted`, on the model `model` names where given."""
     return PlannerAdapter(
         settings=Settings(),
         agent_settings=AgentSettings(planner_model_name=model) if model else AgentSettings(),
@@ -67,14 +53,12 @@ def _adapter(
 
 
 async def _planned(adapter: PlannerAdapter) -> None:
-    """One entry of `adapter` whose model asks the user a question."""
     await PlannerHarness().run(adapter, question=QUESTION, readings=[])
 
 
 @pytest.mark.parametrize("named", [MODEL, f"Gemini:{MODEL}"])
 async def test_the_planner_calls_the_gemini_model_adks_registry_resolves(named: str) -> None:
-    """A planner model name with a class prefix names the same model in every request
-    as the name without one."""
+    """A planner model name may have a class prefix."""
     scripted = ScriptedGenai([reply(ask_part("a1"))])
 
     await _planned(_adapter(scripted, model=named))
@@ -83,8 +67,6 @@ async def test_the_planner_calls_the_gemini_model_adks_registry_resolves(named: 
 
 
 def _in_wire_order(config: types.GenerateContentConfig) -> str:
-    """`config` as JSON in the order its fields and lists go on the wire, less the
-    HTTP options each framework sets its own."""
     dumped = config.model_dump(mode="json", exclude_none=True)
     dumped.pop("http_options", None)
     return json.dumps(dumped)
@@ -92,10 +74,7 @@ def _in_wire_order(config: types.GenerateContentConfig) -> str:
 
 @pytest.mark.usefixtures("helium_studio")
 async def test_a_planned_turns_config_is_sent_in_wire_order(request: pytest.FixtureRequest) -> None:
-    """A planned turn's first request holds the stored config, field for field and
-    list for list in the order sent, with the stored prefix key. Equal keys alone
-    would not show the order, since the key sorts. The stored config is compared as
-    the text it dumps to, which keeps its order."""
+    """Equal keys alone would not show the order."""
     scripted = ScriptedGenai([reply(ask_part("a1"))])
     await _planned(_adapter(scripted))
     (sent, *_) = scripted.requests
@@ -120,14 +99,11 @@ def test_the_planner_refuses_a_model_that_is_not_gemini() -> None:
 
 
 def _genai_client(*, vertexai: bool) -> Client:
-    """A google-genai client that uses Vertex AI or the Gemini developer API,
-    built without credentials."""
     client = mock.create_autospec(Client, instance=True)
     client.vertexai = vertexai
     return client
 
 
-# A Gemini model named by its Vertex AI resource path.
 _VERTEX_MODEL = f"projects/p/locations/global/publishers/google/models/{MODEL}"
 
 
@@ -159,9 +135,7 @@ def test_the_planner_refuses_a_model_that_would_call_vertex_ai(
     vertexai: bool | None,
     refusal: str | None,
 ) -> None:
-    """A given client decides by its own `vertexai`. With none, the environment
-    decides. The planner runs on the developer API, so it refuses a `projects/...`
-    name, a Vertex AI resource path, whatever the client."""
+    """A given client decides by its `vertexai`, and with none the environment decides."""
     for name in ("GOOGLE_GENAI_USE_ENTERPRISE", "GOOGLE_GENAI_USE_VERTEXAI"):
         monkeypatch.delenv(name, raising=False)
     for name, value in environment.items():
@@ -203,8 +177,6 @@ def test_the_planners_model_is_refused_before_the_adapter_builds_anything(
     surface.assert_not_called()
 
 
-# --- Amendments ---------------------------------------------------------------------------
-
 _AMENDMENT = "Show one total for the whole period."
 
 
@@ -218,9 +190,6 @@ def _text(request: Request) -> str:
 async def test_an_amendment_opens_a_turn_of_its_own_and_states_the_change_in_each_request(
     plan: Plan, scenario: str
 ) -> None:
-    """An amendment opens a turn of its own, so its entry is its session's first, and
-    the user's change is in the brief of every request the entry sends, with the
-    answer to a question the planner asked on the way."""
     amended = {"prior_plan": plan.model_dump(mode="json"), "amendment": _AMENDMENT}
     scripts = {
         "amendment": ([reply(ask_part("a1"))], [amended]),
@@ -237,12 +206,8 @@ async def test_an_amendment_opens_a_turn_of_its_own_and_states_the_change_in_eac
     assert len(entry.requests) == len(replies)
 
 
-# --- Call ids and signatures on the wire --------------------------------------------------
-
-
 async def test_an_unsigned_first_call_is_replayed_with_the_placeholder_signature() -> None:
-    """Gemini signs the first function call of a response it thought before. One
-    it sent unsigned is replayed with Gemini's placeholder signature."""
+    """Gemini signs the first function call of a response it thought before."""
     entry = await run_planner_entry([reply(call_part(PLAN_NAME, UNREAD, id="p1")), *texts()])
 
     (replayed,) = [
@@ -255,9 +220,6 @@ async def test_an_unsigned_first_call_is_replayed_with_the_placeholder_signature
 
 
 async def test_calls_without_ids_are_stored_under_adk_ids_and_replayed_without_them() -> None:
-    """Gemini sends its function calls without ids. The planner gives each one
-    an `adk-` id, stores the call and its answer under it, and sends the next
-    request without it."""
     entry = await run_planner_entry(
         [reply(call_part(PLAN_NAME, UNREAD, signature=SIGNED)), *texts()]
     )

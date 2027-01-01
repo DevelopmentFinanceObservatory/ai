@@ -1,5 +1,4 @@
-"""The signature and docstring of the `join` tool. `verbs.join` registers them
-and computes each call on dfo-apis' analysis runner, so this body never runs."""
+"""The signature and docstring of the `join` tool. dfo-apis computes it, so this body never runs."""
 
 from __future__ import annotations
 

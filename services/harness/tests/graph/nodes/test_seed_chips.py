@@ -1,12 +1,5 @@
-"""A chip under an answer, applied by the `seed` node with no search, on the
-turn loop over Postgres.
-
-The turn opens with the chip (`harness.turn.slots.keys.APPLY_CHOICE_STATE_KEY`)
-and the reading an earlier turn stored, and the real `seed`, `orchestrate`
-and `ask` nodes run in a test-only graph (`tests.support.graph.graph_turns`). The chip's
-describe reaches data-mcp in process over a `SearchStub`, its route 5 edit reaches the
-same stub as the process's dfo-apis client (`serving_apis`), and its fetch is
-the orchestrator's own `fetch` tool (`harness.graph.nodes.seed.chip_fetch`).
+"""A chip under an answer, applied by the `seed` node with no search, on the turn loop over
+Postgres.
 """
 
 from __future__ import annotations
@@ -56,8 +49,6 @@ from ...support.graph.scope_scenarios import (
 
 
 class _RecordingExecutor(scripted.ScriptedExecutor):
-    """`testkit.harness.scripted.ScriptedExecutor`, recording each call and each step a node records."""
-
     def __init__(self) -> None:
         self.calls: list[dict[str, Any]] = []
         self.steps: list[dict[str, Any]] = []
@@ -73,8 +64,6 @@ class _RecordingExecutor(scripted.ScriptedExecutor):
 
 
 class _BrokenFetchExecutor(_RecordingExecutor):
-    """`_RecordingExecutor` whose `get_data` raises, as a fault inside DFO would."""
-
     async def __call__(
         self, *, tool: str, args: dict[str, Any], on_progress: ProgressCallback | None = None
     ) -> dict[str, Any]:
@@ -84,8 +73,6 @@ class _BrokenFetchExecutor(_RecordingExecutor):
 
 
 def _frame_for(spec_id: str) -> str:
-    """The frame id a `fetch` of `spec_id` registers when
-    `testkit.harness.scripted.ScriptedExecutor` answers its `get_data`."""
     return frame_id_for({"spec_id": spec_id, "content_version": SCRIPTED_CV})
 
 
@@ -97,13 +84,9 @@ async def _chip_turn(
     executor: _RecordingExecutor | None = None,
     spec_id: str | None = None,
 ) -> tuple[dict[str, Any], ScriptedGenai, _RecordingExecutor, dict[str, Any]]:
-    """A turn applying a chip that moves the US health aid answer's
-    `option_id` axis to `option_id`, offered on the reading `spec_id`, by
-    default the answer's own, its reading stored by an earlier turn from the part
-    `search` holds for the answer's dataset, edited through `search`.
-    Its model tries to search, then answers. Returns the turn's state as its
-    nodes read it, the turn's spec blocks among it, the agent's model, the
-    executor and the scope."""
+    """The chip moves the US health aid answer's `option_id` axis. The turn's model tries to search,
+    then answers.
+    """
     scope = _hashed_scope()
     pin = scope["compiled"]["spec_id"]
     part = search.datasets[pin].part
@@ -151,10 +134,7 @@ async def _chip_turn(
 async def test_a_chip_compiles_through_search_fetches_what_it_compiled_and_never_searches(
     pg_engine: AsyncEngine,
 ) -> None:
-    """The `seed` node describes the stored reading's dataset on route 4, posts the
-    ready edit its part lists for the option to route 5, describes the dataset that
-    stores, stores its reading, fetches its spec_id and hands the agent the result;
-    the agent's own search is refused unsent."""
+    """The agent's search is refused unsent."""
     scope = _hashed_scope()
     new_pin, _ = _switched_answer(scope)
     search = SearchStub(switch_datasets(scope))
@@ -189,9 +169,7 @@ async def test_a_chip_compiles_through_search_fetches_what_it_compiled_and_never
 async def test_a_chip_offered_on_another_reading_is_refused_stale_and_compiles_nothing(
     pg_engine: AsyncEngine,
 ) -> None:
-    """The chip names a reading other than the newest one holding its choice, as
-    after a later switch of that choice: it is refused as the studio refuses a
-    stale chip, and nothing is posted or fetched."""
+    """As after a later switch of the same choice."""
     scope = _hashed_scope()
     search = SearchStub(switch_datasets(scope))
 
@@ -208,8 +186,6 @@ async def test_a_chip_offered_on_another_reading_is_refused_stale_and_compiles_n
 async def test_a_chip_whose_fetch_raises_answers_as_the_agents_own_fetch_would(
     pg_engine: AsyncEngine,
 ) -> None:
-    """The chip's fetch raises inside DFO: the agent is handed the failure the
-    orchestrator's own tool calls answer with, and the turn goes on."""
     search = SearchStub(switch_datasets(_hashed_scope()))
 
     _, model, _, _ = await _chip_turn(pg_engine, search, executor=_BrokenFetchExecutor())
@@ -230,8 +206,6 @@ async def test_a_chip_whose_fetch_raises_answers_as_the_agents_own_fetch_would(
 async def test_a_chip_search_refuses_reads_as_a_plan_cards_switch_and_fetches_nothing(
     pg_engine: AsyncEngine, code: str, retryable: bool, step_code: str, retry_mode: str
 ) -> None:
-    """Route 5 refuses the chip's edit: the chip's step fails with the code and
-    retryability the plan card's switch reports for the same refusal."""
     base, switched = switch_datasets(_hashed_scope())
     refusal = problem(
         503 if retryable else 422,

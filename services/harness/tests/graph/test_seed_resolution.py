@@ -1,14 +1,5 @@
-"""A seeded turn reads every fact about a seed from dfo-apis' own description of its dataset.
-
-The browser hands over a dataset id and the question's operations. `harness.graph`'s
-`seed` node describes the dataset by its id through data-mcp's
-`resolve_definition` (route 4's `{"base": id}`), reads the
-definition route 6 stores for it, and stores the described part as a definite
-search part the orchestrator's agent fetches or plans from. These tests run
-data-mcp in process over a `SearchStub` serving recorded route 4 answers and the
-tests' own datasets, the stub serving route 6 as the process's dfo-apis client
-(`serving_apis`), and the turn on the loop (`tests.support.graph.graph_turns`) over
-Postgres.
+"""A seeded turn reads every fact about a seed from dfo-apis' description of its dataset. The
+browser hands over only an id and operations.
 """
 
 from __future__ import annotations
@@ -66,8 +57,7 @@ from ..support.graph.seed_resolution import (
     seeds,
 )
 
-# Each recorded parsed-door answer's own resolve time, in milliseconds
-# (`diagnostics.timing_ms.total`).
+# Each recorded answer's own resolve time in milliseconds (`diagnostics.timing_ms.total`).
 _RECORDED_MS = {
     name: json.loads(
         (
@@ -88,8 +78,6 @@ _RECORDED_MS = {
 
 
 def _dataset(name: str, *, window: Mapping[str, Any] | None = None) -> StubDataset:
-    """A dataset named `name`: a definite part and a route 6 definition over `window`,
-    every year by default, under an id of its own."""
     dataset_id = spec_id_for(canonicalize({"seed": name}))
     return StubDataset(
         part=described_part(dataset_id, f"the reading {name}"),
@@ -102,8 +90,7 @@ def _dataset(name: str, *, window: Mapping[str, Any] | None = None) -> StubDatas
 
 
 def _v1_block(dataset: StubDataset) -> dict[str, Any]:
-    """`dataset` handed over in the shape seeds took before they were a dataset id: a
-    version 1 Spec block naming Uganda, with its definition."""
+    """The shape seeds took before they were a dataset id."""
     return {
         "spec": {
             "spec_id": dataset.id,
@@ -118,10 +105,6 @@ def _v1_block(dataset: StubDataset) -> dict[str, Any]:
 
 
 class _Steps:
-    """The executor: `record_step` collects each step `seed` records, and any
-    tool call fails the test. `recorded` holds every step's tool and id, in
-    the order recorded."""
-
     def __init__(self) -> None:
         self.steps: dict[str, dict[str, Any]] = {}
         self.recorded: list[tuple[str, str]] = []
@@ -139,10 +122,6 @@ class _Steps:
 
 @dataclass(frozen=True)
 class _Turn:
-    """What one turn left: its state as its nodes read it, the turn's spec
-    blocks under `ORCHESTRATOR_SPECS_KEY` among it, the steps `seed`
-    recorded, the nodes visited in order, and the agent's model."""
-
     state: dict[str, Any]
     steps: dict[str, dict[str, Any]]
     visited: list[str]
@@ -150,12 +129,10 @@ class _Turn:
 
     @property
     def read(self) -> str:
-        """The text of the agent's first model request."""
         return agent_read(self.model.requests[0])
 
     @property
     def parts(self) -> list[dict[str, Any]]:
-        """The `parts` the hand-back gave the agent."""
         line = next(line for line in self.read.split("\n") if line.startswith('{"parts"'))
         return json.loads(line)["parts"]
 
@@ -169,10 +146,6 @@ async def _turn(
     script: Sequence[Step] = (reply(text_part("done")),),
     on: str = "studio",
 ) -> tuple[TurnDriver, SegmentRun, _Turn]:
-    """Open one turn of `_QUESTION` on the opening nodes with `slot` in the
-    seeds slot, as `harness.studio` opens it, describing seeds through
-    `definition_surface`, whose stub serves route 6 too, on the `on` surface, the
-    agent answering from `script`; run it to its first pause or its end."""
     models = scripted_models(orchestrator=script)
     nodes = opening_nodes(
         scripted_orchestrator(executor=executor, definition_surface=definition_surface),
@@ -194,13 +167,10 @@ async def _turn(
 async def _run(
     engine: AsyncEngine, slot: object, surface: DataMcpDefinitions, *, on: str = "studio"
 ) -> _Turn:
-    """Run one turn with `slot` in the seeds slot (`_turn`), its agent
-    answering at once."""
     _, _, turn = await _turn(engine, slot, executor=_Steps(), definition_surface=surface, on=on)
     return turn
 
 
-# The hand-back's opening, ahead of the parts.
 _SEEDED = (
     "The user brought these datasets from Search: fetch or plan each with its spec_id. A "
     "part's operations are what the user's question asked of it; ask for them with plan."
@@ -210,9 +180,6 @@ _SEEDED = (
 async def test_a_seeded_turn_hands_the_agent_each_seed_as_a_definite_search_part(
     pg_engine: AsyncEngine,
 ) -> None:
-    """Both seeds reach the agent as definite parts with their operations, ahead of
-    its first call, and are stored as a search stores its parts, read from `seed`:
-    each stored block keeps the part dfo-apis described the dataset with."""
     water = _dataset("water")
     surface = DataMcpDefinitions(served=[KENYA, water])
 
@@ -238,8 +205,7 @@ async def test_a_seeded_turn_hands_the_agent_each_seed_as_a_definite_search_part
 async def test_a_seeds_window_is_the_one_its_stored_definition_asks_for(
     pg_engine: AsyncEngine,
 ) -> None:
-    """The part the agent reads states the years the dataset's route 6 definition asks
-    for, completed from its coverage, as a search part does."""
+    """Completed from its coverage, as a search part's years are."""
     later = _dataset("later", window={"kind": "range", "from": 2015})
 
     turn = await _run(pg_engine, seeds([later]), DataMcpDefinitions(served=[later]))
@@ -248,8 +214,6 @@ async def test_a_seeds_window_is_the_one_its_stored_definition_asks_for(
     assert part["window"] == {"start": 2015, "end": 2024, "source": "coverage"}
 
 
-# The hand-back's opening on the download surface, which fetches one dataset
-# and never plans (`harness.turn.slots.budgets.DOWNLOAD_BUDGETS`).
 _SEEDED_ON_DOWNLOAD = (
     "The user brought these datasets from Search: fetch each with its spec_id. A part's "
     "operations are what the user's question asked of it; they cannot run here, so tell the "
@@ -261,8 +225,7 @@ _SEEDED_ON_DOWNLOAD = (
 async def test_a_seeded_download_turn_hands_back_one_fetch_and_no_plan(
     pg_engine: AsyncEngine,
 ) -> None:
-    """On the download surface the hand-back follows the turn's budgets: it offers
-    fetch alone, once, for two seeds, and says their operations cannot run."""
+    """The surface's budgets allow one fetch and no plan."""
     water = _dataset("water")
 
     turn = await _run(
@@ -306,9 +269,6 @@ async def test_a_single_reference_seed_spec_fails_its_step_and_the_agent_reads_t
 async def test_a_seed_is_dfo_apis_description_of_its_dataset_id(
     pg_engine: AsyncEngine,
 ) -> None:
-    """The describe posts the dataset id alone, and the stored block and the part the
-    agent reads are dfo-apis' description of the dataset, which names Kenya as the
-    recipient."""
     surface = DataMcpDefinitions(served=[KENYA])
 
     turn = await _run(pg_engine, seeds([KENYA]), surface)
@@ -325,7 +285,6 @@ async def test_a_seed_is_dfo_apis_description_of_its_dataset_id(
 
 
 def _elsewhere() -> dict[str, Any]:
-    """Kenya's part naming another dataset: the same reading over 2024 alone."""
     return {
         **KENYA.part,
         "dataset": {"id": _dataset("elsewhere").id, "href": "/v2/datasets/elsewhere"},
@@ -372,9 +331,6 @@ _STALE_ANSWERS: dict[str, tuple[dict[str, Any] | None, str]] = {
 async def test_a_seed_search_no_longer_resolves_as_it_did_is_dropped_with_its_reason(
     pg_engine: AsyncEngine, answer: str
 ) -> None:
-    """dfo-apis describes Kenya's id as another dataset, with no data, as a part naming
-    no dataset, or refuses the id. The seed fails its step and the agent is told why it
-    was left out; the other seed reaches it as a definite part."""
     envelope, reason = _STALE_ANSWERS[answer]
     other = _dataset("water")
     search = SearchStub(
@@ -408,9 +364,6 @@ _UNAVAILABLE = problem(503, "service_unavailable", "retry", "dfo-apis is restart
 async def test_a_seed_data_mcp_cannot_resolve_fails_unavailable_and_the_agent_answers(
     pg_engine: AsyncEngine,
 ) -> None:
-    """dfo-apis cannot be reached for the one seed. The seed's step and the count fail
-    `service_unavailable`, and the agent is told to answer from the question, which it
-    does."""
     search = SearchStub([KENYA], refuse={KENYA.id: _UNAVAILABLE})
 
     turn = await _run(pg_engine, seeds([KENYA]), DataMcpDefinitions(search=search))
@@ -430,8 +383,6 @@ async def test_a_seed_data_mcp_cannot_resolve_fails_unavailable_and_the_agent_an
 async def test_a_seed_dfo_apis_cannot_describe_fails_unavailable_and_the_other_reaches_the_agent(
     pg_engine: AsyncEngine,
 ) -> None:
-    """dfo-apis cannot be reached for one of two seeds: that seed fails
-    `service_unavailable` and the other reaches the agent."""
     education, water = _dataset("education"), _dataset("water")
     search = SearchStub([education, water], refuse={education.id: _UNAVAILABLE})
 
@@ -445,9 +396,9 @@ async def test_a_seed_dfo_apis_cannot_describe_fails_unavailable_and_the_other_r
 async def test_seeds_resolve_together_and_the_turn_waits_for_the_slowest(
     pg_engine: AsyncEngine,
 ) -> None:
-    """Each answer is held for a tenth of a recorded resolve's own time. The three
-    requests are in flight at once, so the seeds take as long as the slowest answer,
-    well short of their sum."""
+    """Each answer is held for a tenth of its recorded time, and the total is well short of their
+    sum.
+    """
     datasets = [_dataset(name) for name in _RECORDED_MS]
     delay_s = {
         dataset.id: ms / 10_000 for dataset, ms in zip(datasets, _RECORDED_MS.values(), strict=True)
@@ -463,8 +414,6 @@ async def test_seeds_resolve_together_and_the_turn_waits_for_the_slowest(
 
 
 async def test_a_seed_is_described_by_its_dataset_id_alone() -> None:
-    """`resolve_seed` describes the dataset by its id, with no edit, and holds the
-    definition route 6 stores for it beside the part."""
     (taken,) = take_seeds(seeds([KENYA]), record_step=None)
     surface = DataMcpDefinitions(served=[KENYA])
 
@@ -487,9 +436,6 @@ async def test_a_seed_is_described_by_its_dataset_id_alone() -> None:
 async def test_a_seed_that_cannot_be_read_fails_its_own_step_and_the_other_reaches_the_agent(
     pg_engine: AsyncEngine, bad: Any
 ) -> None:
-    """A seed in the version 1 Spec block shape, one whose id is not a dataset id, and
-    one with no id fail their own step before anything is described; the seed beside
-    it reaches the agent."""
     good = _dataset("education")
     surface = DataMcpDefinitions(served=[good, _dataset("kenya")])
 
@@ -517,8 +463,7 @@ async def test_a_turn_with_no_seed_it_can_read_reaches_the_agent_with_the_questi
 async def test_a_seed_naming_an_earlier_seed_s_dataset_fails_its_own_step_and_the_first_stands(
     pg_engine: AsyncEngine, contradicts: bool
 ) -> None:
-    """One dataset id is one seed: a repeat is refused whether it copies the first
-    or carries other operations under the same id."""
+    """Whether it copies the first or has other operations."""
     first = _dataset("education")
     operations: Sequence[Mapping[str, Any]] = (RANK,) if contradicts else ()
     slot = [*seeds([first], operations=()), *seeds([first], operations=operations)]
@@ -536,10 +481,7 @@ async def test_a_seed_naming_an_earlier_seed_s_dataset_fails_its_own_step_and_th
 
 
 async def test_a_seeded_turn_takes_its_seeds_once_across_a_pause(pg_engine: AsyncEngine) -> None:
-    """A seeded turn that pauses on `ask_user` resumes without running `seed`
-    again: one hand-back and one set of its steps across the turn, which then
-    completes. The hand-back follows the user's question in every request,
-    the resumed one included."""
+    """The hand-back follows the user's question in every request, the resumed one included."""
     steps = _Steps()
     surface = DataMcpDefinitions(served=[KENYA])
     driver, paused, turn = await _turn(
@@ -570,8 +512,6 @@ async def test_a_seeded_turn_takes_its_seeds_once_across_a_pause(pg_engine: Asyn
 
 
 class _Describes(_Steps):
-    """`_Steps` that answers the `describe_frame` calls an approved plan's run makes."""
-
     async def __call__(self, *, tool: str, args: dict[str, Any], **_: Any) -> Any:
         assert tool == "describe_frame", tool
         return {"outcome": "ok", "view": {"dimensions": [{"name": "observationAbout"}]}}
@@ -580,10 +520,6 @@ class _Describes(_Steps):
 async def test_a_seeded_turn_takes_its_seeds_once_across_a_plan_approval(
     pg_engine: AsyncEngine,
 ) -> None:
-    """A seeded turn that pauses on a plan's approval resumes without running
-    `seed` again: one hand-back and one set of its steps across the turn,
-    which then completes. The hand-back follows the user's question in every
-    request, the resumed one included."""
     steps = _Describes()
     surface = DataMcpDefinitions(served=[KENYA])
     models = scripted_models(
@@ -622,10 +558,9 @@ async def test_a_seeded_turn_takes_its_seeds_once_across_a_plan_approval(
 
 
 async def _chip_seed_written(monkeypatch: pytest.MonkeyPatch) -> tuple[dict[str, Any], list[Any]]:
-    """Run the `seed` node on a chip whose application reassigns the spec
-    blocks, sets the applied chip, writes one key back unchanged, and fetches
-    through a `fetch` that writes the raw turn state, as the orchestrator's
-    `fetch` tool does. Returns the node's state and the events it emitted."""
+    """The chip reassigns the spec blocks and writes one key back unchanged, and its `fetch` writes
+    the raw turn state, as the orchestrator's does.
+    """
     kept = {KENYA.id: copy.deepcopy(KENYA.part)}
     state: dict[str, Any] = {
         "surface": "studio",
@@ -663,9 +598,6 @@ async def _chip_seed_written(monkeypatch: pytest.MonkeyPatch) -> tuple[dict[str,
 
 
 async def test_the_seed_node_emits_each_key_it_wrote(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The `seed` node emits each key whose value it replaced, the fetch's
-    write through the raw state included, and no key it left or wrote back
-    unchanged."""
     state, events = await _chip_seed_written(monkeypatch)
 
     (written,) = [event for event in events if isinstance(event, SeedWritten)]
@@ -674,8 +606,6 @@ async def test_the_seed_node_emits_each_key_it_wrote(monkeypatch: pytest.MonkeyP
 
 
 async def test_the_seed_nodes_written_keys_are_copies(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A write to the turn state after the `seed` node emitted its keys,
-    nested values included, leaves the event as it was."""
     state, events = await _chip_seed_written(monkeypatch)
     (written,) = [event for event in events if isinstance(event, SeedWritten)]
 

@@ -1,17 +1,8 @@
-"""The one client of dfo-apis' derived datasets: a calculation over stored datasets, built
-and read through `/v2`.
+"""The one client of dfo-apis' derived datasets: a calculation over stored datasets.
 
-`build_derived` posts a derive body to `POST /v2/datasets` (route 5), builds the dataset it
-answers (`common.apis.versions`), and returns the version's facts as a `DerivedVersion`.
-`derived_rows` reads the version's rows. A caller that keeps frames of its own, such as
-data-mcp's frame store, fetches the file itself (`versions.fetch_file`), and one that also
-requests the version itself posts with `post_derived` and reads the facts with
-`derived_version`.
-
-A saved input names an exact dataset and version. An input that names just a dataset
-can move between the read and the build. `DerivedVersion.moved` names each such input.
-The definition dfo-apis answers sorts
-the steps' keys and fills in their defaults, so it is not held to the body posted.
+An input that names just a dataset can move between the read and the build, and
+`DerivedVersion.moved` names each that did. The definition dfo-apis answers sorts the steps' keys
+and fills in their defaults, so it is not held to the body posted.
 """
 
 from __future__ import annotations
@@ -74,20 +65,18 @@ logger = logging.getLogger(__name__)
 
 DATASETS_ROUTE = "/v2/datasets"
 
-# The warning of a step that left members out of its rows.
 MEMBERS_LEFT_OUT = "members_left_out"
-# The warning of a result calculated from a later version of its data than the caller read. It
-# holds for one call, so a version's own warnings never state it.
+# A result calculated from a later version than the caller read. It applies to one call, so a
+# version's warnings never state it.
 DATASET_MOVED = "dataset_moved"
 
-# The member of a derived version's facts that names the group totals its inputs were read
-# without, empty where they held none.
+# The facts' member naming the group totals the inputs were read without.
 PARTY_TOTALS_LEFT_OUT = "party_totals_left_out"
 
 # How close to its deadline a call ends for want of time. A timer may fire a clock tick early.
 _CLOCK_SLACK_S = 0.05
 
-# The columns every frame may hold. Any other is a role, which keys the frame's lines.
+# Any other column is a role, which keys the frame's lines.
 _GRAMMAR_COLUMNS = frozenset(derive_columns((), reporting_organisation=True))
 
 
@@ -109,9 +98,9 @@ class RowsOverCeiling(VersionUnread):
 
 @dataclass(frozen=True, kw_only=True)
 class InputVersion:
-    """One input of a derived dataset: the version the build used, and the one the caller
-    read, `None` where it named none. `build_derived` states `read` by the id dfo-apis has for
-    it now, so an identity version 1 id mapped to the built version is no move."""
+    """`read` is `None` where the caller named no version. `build_derived` states it by the id
+    dfo-apis has for it now, so a version 1 id mapped to the built version is no move.
+    """
 
     name: str
     dataset_id: str
@@ -120,17 +109,14 @@ class InputVersion:
 
     @property
     def moved(self) -> bool:
-        """Whether the build used another version than the caller read."""
         return self.read is not None and self.read != self.built
 
 
 @dataclass(frozen=True, kw_only=True)
 class DerivedWarning:
-    """A warning of the version, its `detail` as a model reads it
-    (`common.mcp.warning_text.model_detail`). `params` holds the values it names. `inputs`
-    names the inputs of the calculation that carry the warning, which it passes on: the step
-    and the input in `params` are then names in the definition of that input. Empty for a
-    warning of the calculation's own build."""
+    """`inputs` names the inputs that pass the warning on. The step and the input in `params` are
+    then names in the definition of that input. Empty for a warning of the calculation's build.
+    """
 
     code: str
     severity: str | None
@@ -147,8 +133,7 @@ class LabelledMember:
 
 @dataclass(frozen=True, kw_only=True)
 class MembersLeftOut:
-    """The members one step left out of its rows (`MEMBERS_LEFT_OUT`). `kind` says why, such
-    as `total` or `residual`."""
+    """`kind` says why, such as `total` or `residual`."""
 
     kind: str | None
     step: str | None
@@ -158,9 +143,11 @@ class MembersLeftOut:
 
 @dataclass(frozen=True, kw_only=True)
 class ResolvedPeriods:
-    """What the relative periods of the steps resolved to: the latest `period`, the `rule`
-    that chose it, the series `left_out` for holding no value there, each by its label and by
-    its input, `None` for a pair of two inputs, and the start of each growth that states none (`starts`, by step)."""
+    """What the relative periods of the steps resolved to.
+
+    `left_out` has each series with no value at `period`, by label and by input, `None` for a pair
+    of two inputs. `starts` has the start of each growth that states none, by step.
+    """
 
     period: str | None
     rule: str | None
@@ -170,9 +157,7 @@ class ResolvedPeriods:
 
 @dataclass(frozen=True, kw_only=True)
 class DerivedVersion:
-    """A built version of a derived dataset. `members_left_out` is of its own steps, and none
-    that an input passed on. `facts` is dfo-apis' whole answer, which holds
-    the sentence, series, coverage and citation where it states them."""
+    """`members_left_out` is of its steps, and none that an input passed on."""
 
     dataset_id: str
     version_id: str
@@ -184,15 +169,12 @@ class DerivedVersion:
 
     @property
     def moved(self) -> tuple[InputVersion, ...]:
-        """The inputs the build read at another version than the caller did."""
         return tuple(read for read in self.inputs if read.moved)
 
 
 @dataclass(frozen=True, kw_only=True)
 class DerivedRows:
-    """The rows of a derived version. `keys` are the role columns, which with the variable
-    and the period name a row, and `units` each distinct unit the rows hold, in row order,
-    `None` standing for rows that have none."""
+    """`None` in `units` stands for rows that have no unit."""
 
     frame: Frame
     columns: tuple[str, ...]
@@ -201,15 +183,13 @@ class DerivedRows:
 
     @property
     def unit(self) -> UnitCell | None:
-        """The unit every row has, `None` where they differ or have none."""
+        """`None` where the rows differ or have none."""
         return self.units[0] if len(self.units) == 1 else None
 
 
 @dataclass(frozen=True, kw_only=True)
 class PostedDerive:
-    """A stored calculation: its dataset, the dataset each of its inputs names in the
-    stored definition, where dfo-apis has mapped a version 1 id to its own, and the steps
-    that definition states, empty where it states none."""
+    """`inputs` are as the stored definition names them, where a version 1 id may be mapped."""
 
     dataset_id: str
     inputs: Mapping[str, str]
@@ -217,9 +197,9 @@ class PostedDerive:
 
 
 def reads_parties_alone(facts: Mapping[str, Any]) -> bool:
-    """Whether the derived version with `facts` was computed without the group totals of each
-    provider or recipient its inputs leave unstated. One computed over them does not state so,
-    and its figures can count money twice."""
+    """Figures computed over the group totals of an unstated provider or recipient can count money
+    twice.
+    """
     return PARTY_TOTALS_LEFT_OUT in facts
 
 
@@ -231,21 +211,11 @@ async def build_derived(
     deadline: CallDeadline,
     sleep: Sleep = default_sleep,
 ) -> DerivedVersion:
-    """Post `derive` (`{inputs, steps}`) and build the latest version of the dataset it
-    states. `read` holds, by input name, the version the caller read of each input.
+    """Post `derive` (`{inputs, steps}`) and build the latest version of the dataset it states.
 
-    The version request waits for the build, and a job that outlasts it is followed, both
-    until `deadline`. An input built at another version than the one read costs one more
-    request, for the id dfo-apis has for the version read (`_mapped`).
-
-    Raises:
-        ValueError: An input is malformed, or `read` conflicts with the inputs.
-        ApisCallError: dfo-apis refused a call. Its `problem` keeps the code, cause and
-            pointer.
-        BuildFailed: The build job ended in a problem, which it keeps the same way.
-        StillBuilding: The build had not ended by `deadline`. The same call joins it.
-        BuildTimedOut: `deadline` passed before dfo-apis answered.
-        VersionUnread: Any other failure of `common.apis.versions`.
+    Raises `ApisCallError` for a refusal, `BuildFailed` for a build that ended in a problem,
+    `StillBuilding` when it had not ended by `deadline` (the same call joins it), `BuildTimedOut`
+    when dfo-apis had not answered by then, and `VersionUnread` for any other failure.
     """
     names = _derive_inputs(derive)
     if unknown := sorted(read.keys() - names):
@@ -291,9 +261,9 @@ async def build_derived(
 async def _mapped(
     sender: ApisSender, source: InputVersion, dataset_id: str, *, deadline: CallDeadline
 ) -> InputVersion:
-    """`source` with the version read from `dataset_id` by the id dfo-apis has for it: the one
-    its facts state, after any redirect to a kept version. The calculation is built by now, so
-    a read dfo-apis does not answer leaves `source` as it is, and counts as a move."""
+    """The calculation is built by now, so a read that gets no answer leaves `source` as it is,
+    which counts as a move.
+    """
     if source.read is None or not source.moved:
         return source
     try:
@@ -327,13 +297,8 @@ def _derive_inputs(derive: Mapping[str, Any]) -> frozenset[str]:
 async def post_derived(
     sender: ApisSender, derive: Mapping[str, Any], *, deadline: CallDeadline
 ) -> PostedDerive:
-    """Post `derive`, which stores the dataset it states and builds nothing, for a caller
-    that requests the version itself.
-
-    Raises:
-        ValueError: An input is malformed.
-        ApisCallError: dfo-apis refused the calculation.
-        AnswerUnusable: The answer is no derived dataset over those inputs.
+    """Stores the dataset and builds nothing. Raises `AnswerUnusable` for an answer that is no
+    derived dataset over those inputs.
     """
     _derive_inputs(derive)
     response = await sender.request(
@@ -375,12 +340,7 @@ async def post_derived(
 def derived_version(
     facts: Mapping[str, Any], *, inputs: Mapping[str, str], read: Mapping[str, str]
 ) -> DerivedVersion:
-    """The version `facts` states, built over `inputs` (`PostedDerive.inputs`), where `read`
-    holds, by input name, the version the caller read of each input.
-
-    Raises:
-        AnswerUnusable: The facts are outside the contract.
-    """
+    """Raises `AnswerUnusable` when the facts are outside the contract."""
     try:
         return _version(facts, datasets=inputs, read=read)
     except (AttributeError, KeyError, TypeError) as exc:
@@ -388,9 +348,7 @@ def derived_version(
 
 
 def derivation_of(facts: Mapping[str, Any]) -> dict[str, Any] | None:
-    """What the version `facts` states of a calculation says of how it was made, for its
-    frame's trace (`common.materialisation.trace.MaterialisationTrace.derivation`). `None`
-    for a version of a base dataset, which names no inputs."""
+    """`None` for a version of a base dataset, which names no inputs."""
     if not facts.get("inputs"):
         return None
     stated = ("inputs", "data_built_at", "resolved_periods", "warnings")
@@ -466,17 +424,11 @@ async def derived_rows(
     deadline: CallDeadline,
     storage: httpx2.AsyncBaseTransport | None = None,
 ) -> AsyncGenerator[DerivedRows]:
-    """The rows of `version`, read from its canonical file and held to the digests its facts
-    state. The rows are claimed from the process's row budget (`common.service.row_budget`)
-    before they are decoded and until the block ends, so read them inside it. `storage`
-    replaces the network for the file store's GET.
+    """The rows are claimed from the process's row budget until the block ends, so read them inside
+    it.
 
-    Raises:
-        RowsOverCeiling: The version holds more than `max_rows` rows.
-        RowBudgetExhausted: The rows do not fit beside those other calls hold.
-        FileUnread: The file store did not serve the file by `deadline`.
-        AnswerUnusable: The file is not the version's frame.
-        ApisCallError: dfo-apis refused the call.
+    Raises `RowsOverCeiling`, `RowBudgetExhausted`, `FileUnread` when the file store did not serve
+    the file by `deadline`, and `AnswerUnusable` when its digests are not the version's.
     """
     facts = version.facts
     stated = (facts.get("coverage") or {}).get("rows")
@@ -523,10 +475,11 @@ async def share_amounts(
     deadline: CallDeadline,
     storage: httpx2.AsyncBaseTransport | None = None,
 ) -> ShareAmounts | None:
-    """The amounts each of the version's `rows` was divided from, `None` where they are not those
-    of a share. The preview states them for the first rows, and the version's Parquet file, which
-    has the frame's rows in its order, for all: with `past_preview` it is read where the preview
-    stops short. The preview's stand where the file is not read within `timeout_s`."""
+    """The amounts each of `rows` was divided from, `None` where they are not those of a share.
+
+    The preview states them for the first rows only, so `past_preview` reads the Parquet file, and
+    the preview's stand where that outlasts `timeout_s`.
+    """
     facts = version.facts
     stated = stated_amounts(facts)
     if stated is None or stated.whole or not past_preview:

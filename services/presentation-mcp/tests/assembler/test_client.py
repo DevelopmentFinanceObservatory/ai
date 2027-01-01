@@ -1,5 +1,3 @@
-"""The native catalogue read and the assembler's local frame validation."""
-
 import json
 from collections.abc import Callable
 from pathlib import Path

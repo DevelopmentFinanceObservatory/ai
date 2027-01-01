@@ -1,11 +1,8 @@
-"""What a conversation learns of the withdrawals of the dataset versions it stands on.
+"""Which dataset versions a conversation rests on were withdrawn.
 
-A follow-up asks dfo-apis for each version an earlier turn read or drew
-(`harness.turn.conversation.store.store.StudioStore.cited_versions`) before it opens. The turns
-from the first that used a withdrawn version up to the one that learnt of it may state its
-figures, so no model reads their answers, nor a card drawn from it
-(`ConversationState.withdrawn`). The stored records keep them. A turn paused before the
-withdrawal and answered after it keeps what it opened on; the next turn leaves its answer out.
+The turns from the first that used a withdrawn version up to the one that learnt of it may state its
+figures, so no model reads their answers or a card drawn from it. The stored records keep them. A
+turn paused before the withdrawal keeps what it opened on.
 """
 
 from __future__ import annotations
@@ -28,7 +25,7 @@ ANSWER_WITHHELD = (
 CARD_WITHHELD = "[left out: the data behind this card was withdrawn]"
 CHANGE_WITHHELD = "Change a card whose data was withdrawn since."
 
-# How long a follow-up waits for its versions, together.
+# How long a follow-up waits for all its versions.
 CHECK_BUDGET_S = 2.0
 _CHECKS_AT_ONCE = 8
 _WITHDRAWN = frozenset({"version_withdrawn", "version_replaced"})
@@ -51,8 +48,9 @@ type IsWithdrawn = Callable[[str, str], Awaitable[bool]]
 
 
 class ApisWithdrawals:
-    """Whether dfo-apis at `base_url` withdrew a dataset version. Build it once for the
-    process and close it at shutdown (`aclose`)."""
+    """Whether dfo-apis withdrew a dataset version. Build it once for the process, and call `aclose`
+    at shutdown.
+    """
 
     def __init__(self, *, base_url: str, client: LiveApisClient | None = None) -> None:
         self._client = client or LiveApisClient(
@@ -71,7 +69,7 @@ class ApisWithdrawals:
         except LiveApisError as exc:
             if exc.code in _WITHDRAWN:
                 return True
-            # apis holds no such version, so it withdrew none.
+            # dfo-apis has no such version, so it withdrew none.
             if exc.code == "version_unknown":
                 return False
             raise
@@ -88,9 +86,9 @@ async def withdrawn_since(
     known: Container[str],
     budget_s: float = CHECK_BUDGET_S,
 ) -> dict[str, list[CitedVersion]]:
-    """The uses in `cited` of each withdrawn version `known` does not hold, by its key. A
-    version dfo-apis does not answer for within `budget_s` is logged and left out, and the next
-    follow-up asks again."""
+    """The uses in `cited` of each withdrawn version not in `known`. A version dfo-apis does not
+    answer for within `budget_s` is logged and left out, and the next follow-up asks again.
+    """
     uses: dict[str, list[CitedVersion]] = {}
     for version in cited:
         if version.key not in known:

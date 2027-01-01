@@ -1,5 +1,3 @@
-"""Helpers the upstream/test_client tests share with other test modules."""
-
 import json
 from collections.abc import Awaitable, Callable, Coroutine, Mapping
 
@@ -18,7 +16,6 @@ Handler = SyncHandler | Callable[[httpx2.Request], Coroutine[None, None, httpx2.
 
 
 def _settings(**overrides: object) -> Settings:
-    """Settings tuned for fast tests, with short timeouts, near-zero backoff, and a generous budget."""
     defaults: dict[str, object] = {
         "upstream_connect_timeout_s": 1.0,
         "upstream_read_timeout_s": 1.0,
@@ -54,8 +51,7 @@ ID_TOKEN = "Bearer test-id-token"
 
 
 def id_token_auth(*, mints: int | None = None) -> AuthProvider:
-    """An auth hook sending `ID_TOKEN` in `TOKEN_HEADER`, which fails with
-    `ApisAuthError` once it has answered `mints` calls, when `mints` is set."""
+    """Fails with `ApisAuthError` once it has answered `mints` calls, when `mints` is set."""
     answered = 0
 
     async def auth() -> Mapping[str, str]:
@@ -82,12 +78,7 @@ def _problem_body(*, code: str, retryable: bool, **extra: object) -> bytes:
 
 
 def text_of(result: CallToolResult) -> str:
-    """The text of a tool result's first content block.
-
-    `CallToolResult.content` is a union of five block types and only `TextContent`
-    carries `.text`; every test here expects a text response, so narrow once here
-    instead of asserting `isinstance` at each call site.
-    """
+    """Only `TextContent` of the five block types has `.text`."""
     block = result.content[0]
     assert isinstance(block, TextContent), f"expected text content, got {type(block).__name__}"
     return block.text

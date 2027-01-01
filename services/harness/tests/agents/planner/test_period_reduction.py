@@ -1,16 +1,5 @@
-"""A step turns several years into one figure only for an ask the orchestrator marked across years.
-
-A dataset requirement's `period` is the window of the search that found its
-source, which for a question naming no years is every year the source holds.
-`propose_plan` refuses an `aggregate` without `period` in its `group_by`, or a
-`rank` with a `reduction`, over such years with `period_reduction_unstated`
-(`harness.plan.model.plan.unstated_period_reductions`) unless every answering result
-computed from the step answers asks across years, and only those, or the step
-holds a licence. Where the planner reads the user's own words, in an entry
-the user's amendment opened, a step it names in
-`across_years` takes one, and keeps it while the step keeps its kind and
-states no other reduction (`harness.plan.model.plan.period_licences_held`). Elsewhere
-`propose_plan` ignores the field.
+"""A step turns several years into one figure only for an ask marked across years, or under a
+licence, which only an amendment entry grants by naming the step in `across_years`.
 """
 
 from __future__ import annotations
@@ -215,12 +204,7 @@ def _context(
     amendment: bool | None = None,
     pins: dict[str, PinSource] | None = None,
 ) -> Any:
-    """The part of a tool call's context `propose_plan` reads.
-
-    `across_years` numbers the asks the orchestrator marked, and
-    `amendment` is what the adapter recorded of the entry, `None` for a session
-    it recorded nothing in.
-    """
+    """`amendment` is what the adapter recorded of the entry, `None` where it recorded nothing."""
     state: dict[str, Any] = {
         ASKS_STATE_KEY: list(asks),
         ASKS_ACROSS_YEARS_STATE_KEY: list(across_years),
@@ -247,10 +231,8 @@ def _propose(
     across_years: Sequence[str] = (),
     removed_decisions: Sequence[str] = (),
 ) -> dict[str, Any]:
-    """Propose `requirements`, the last of which answers ask 0 unless `answered` says otherwise.
-
-    A plan on record in `ctx` is the one the call amends. The planner reads the
-    user's words only in an amendment entry (`_context(amendment=True)`).
+    """The last of `requirements` answers ask 0 unless `answered` says otherwise. A plan on record
+    in `ctx` is the one amended.
     """
     tools = planner_tools()
     recorded = load_plan(ctx.state)
@@ -286,11 +268,7 @@ def _gap(
 
 
 def _refused(result: dict[str, Any], *gaps: dict[str, Any]) -> None:
-    """Assert `result` refuses with `gaps`, read apart from the change each offers.
-
-    The change, `one_year`, is what the remedy tests check, by following it
-    (`test_the_one_year_each_refusal_offers_is_admitted`).
-    """
+    """Assert `result` refuses with `gaps`, leaving out the change each offers."""
     assert result["outcome"] == Outcome.INVALID_INPUT.value, result
     assert result["code"] == ProblemCode.PERIOD_REDUCTION_UNSTATED.value, result
     found = [
@@ -311,16 +289,13 @@ _STEPS = {
 }
 
 
-# Each step reducing the years, with the decisions it cites: `_STEPS`'
-# two kinds, and an aggregate grouped by nothing, which reduces every
-# donor and year to one figure.
+# The last, an aggregate grouped by nothing, reduces every donor and year to one figure.
 _REDUCING = {
     **{step: (build, cited) for step, (build, cited, _, _) in _STEPS.items()},
     "one_figure": (partial(_total, group_by=()), []),
 }
 
 
-# The change keeping the years each of `_REDUCING`'s steps is offered.
 _KEEPS_YEARS = {
     "aggregate": {"group_by": ["entity", "period"]},
     "one_figure": {"group_by": ["period"]},
@@ -367,8 +342,7 @@ def test_one_figure_over_years_answers_an_ask_across_years(
 def test_a_refusal_offers_no_keeping_of_the_years_a_cited_decision_forbids(
     decision: Callable[..., Decision], step: EvidenceRequirement, cited: list[Decision]
 ) -> None:
-    """Keeping the years changes the field the decision fixes, so the plan it
-    gives is refused and the refusal offers only the one year."""
+    """Keeping the years changes the field the cited decision fixes, so that plan would be refused."""
     refused = _propose(_context(), [_aid(), step], [decision(), *cited])
 
     _refused(refused, _gap(years=EVERY_YEAR))
@@ -396,9 +370,6 @@ def test_a_first_draft_declines_no_ask_a_reduction_refusal_named(
     answers: bool,
     outcome: tuple[Outcome, str | None],
 ) -> None:
-    """A first draft's permission to decline as `no_operation_covers`
-    (`harness.agents.planner.submit.pins`) covers no ask a `period_reduction_unstated`
-    refusal named in the entry, and still covers an ask it did not name."""
     ctx = _context(asks=(ASK, OTHER_ASK))
     record_optional_decline(ctx.state, UnsupportedOperation.NO_OPERATION_COVERS, terminal=True)
     _refused(
@@ -429,7 +400,6 @@ def test_a_plan_with_no_asks_reduces_no_years(decision: Callable[..., Decision],
 
 
 def _top(input_id: str) -> RankRequirement:
-    """A ranking of the one figure per donor `input_id` holds."""
     return RankRequirement(
         id="top",
         decision_ids=("population",),
@@ -457,8 +427,6 @@ def _top(input_id: str) -> RankRequirement:
 def test_every_answering_result_computed_from_the_step_answers_asks_across_years(
     decision: Callable[..., Decision], answered: list[AskAnswer], asks: tuple[int, ...]
 ) -> None:
-    """Ask 0 is across years and ask 1 is not. One total over the years
-    answers ask 0, and the ranking computed from it does not ride along."""
     requirements = [_aid(), _total(id="total"), _top("total")]
     ctx = _context(asks=(ASK, OTHER_ASK), across_years=[0])
 
@@ -606,7 +574,6 @@ def test_a_search_that_named_the_years_admits_no_figure_over_them(
 
 
 def _yearly(ctx: Any, decision: Callable[..., Decision], step: str) -> None:
-    """Record in `ctx` the plan a user is shown before amending it, its step keeping its years."""
     kept = (
         _total(group_by=(GroupBy.ENTITY, GroupBy.PERIOD))
         if step == "aggregate"
@@ -632,9 +599,6 @@ def _licence(step: str, reduction: Reduction = Reduction.SUM) -> PeriodLicence:
 def test_a_step_named_across_years_is_licensed_where_the_planner_reads_the_users_words(
     decision: Callable[..., Decision], step: str, amendment: bool | None
 ) -> None:
-    """The user amends a per-year plan at its card, asking for one figure. No
-    ask changes, so the planner names the step, in that entry only. Elsewhere
-    the name is ignored, and the step combines its years with no licence."""
     build, _, _, _ = _STEPS[step]
     ctx = _context(amendment=amendment)
     _yearly(ctx, decision, step)
@@ -663,9 +627,6 @@ def test_a_step_named_across_years_is_licensed_where_the_planner_reads_the_users
 def test_a_first_draft_naming_a_step_across_years_is_admitted_where_it_needs_no_licence(
     decision: Callable[..., Decision], case: str
 ) -> None:
-    """A first draft reads the orchestrator's brief. A step it names in
-    `across_years` that answers an ask marked (across years), or keeps its
-    years, is admitted, and the name grants nothing."""
     if case == "keeps-its-years":
         ctx = _context()
         requirements = [_aid(), _total(group_by=(GroupBy.ENTITY, GroupBy.PERIOD))]
@@ -686,8 +647,6 @@ def test_a_first_draft_naming_a_step_across_years_is_admitted_where_it_needs_no_
 def test_a_first_draft_naming_a_step_across_years_for_an_unmarked_ask_is_refused_unstated(
     decision: Callable[..., Decision], step: str
 ) -> None:
-    """The name is ignored outside an amendment entry, so a step combining
-    the years for an ask the brief leaves unmarked holds no licence."""
     build, cited, _, _ = _STEPS[step]
     ctx = _context()
 
@@ -701,8 +660,6 @@ def test_a_first_draft_naming_a_step_across_years_for_an_unmarked_ask_is_refused
 def test_a_step_named_across_years_is_licensed_in_an_amendment_plan_with_no_asks(
     decision: Callable[..., Decision], step: str
 ) -> None:
-    """ "Total French aid to Guatemala between 2015 and 2022" amended: the plan
-    lists no asks, and naming the step in `across_years` still licenses it."""
     build, cited, _, _ = _STEPS[step]
     requirements = [_aid(period=Period(start=2015, end=2022)), build()]
     ctx = _context(asks=(), amendment=True)
@@ -735,10 +692,9 @@ def test_a_refusal_offers_naming_the_step_only_where_the_planner_reads_the_users
 def test_the_remedy_an_amendment_entrys_refusal_offers_is_admitted(
     decision: Callable[..., Decision],
 ) -> None:
-    """The user chose one total for 2024, then asks for it over every year. The
-    step cites their decision, so re-citing it changes nothing. The refusal
-    offers naming the step, which is admitted, so the planner does not loop on
-    the same refusal."""
+    """The step cites the user's decision already, so the refusal offers naming it in `across_years`
+    instead.
+    """
     ctx = _context(amendment=False)
     step = _total(decision_ids=("one_total",))
     first = _propose(ctx, [_aid(period=ONE_YEAR_ONLY), step], [decision(), USER_TOTAL])
@@ -755,7 +711,6 @@ def test_the_remedy_an_amendment_entrys_refusal_offers_is_admitted(
 
 
 def _amended(ctx: Any, decision: Callable[..., Decision], step: str) -> None:
-    """Record in `ctx` the plan the user's amendment made of `_yearly`, then leave that entry."""
     build, _, _, _ = _STEPS[step]
     _yearly(ctx, decision, step)
     amended = _propose(ctx, [build()], [], across_years=["result"])
@@ -778,9 +733,9 @@ def _amended(ctx: Any, decision: Callable[..., Decision], step: str) -> None:
 def test_a_later_entry_keeps_the_users_reduction_whatever_its_years(
     decision: Callable[..., Decision], step: str, period: Period, named: list[str]
 ) -> None:
-    """A replan after a failed run may narrow the years. The total the user
-    asked for at the card stays theirs, and a replan naming it again restates
-    the licence it holds."""
+    """A replan after a failed run may narrow the years, and the total the user asked for stays
+    theirs.
+    """
     build, _, _, _ = _STEPS[step]
     ctx = _context(amendment=True)
     _amended(ctx, decision, step)
@@ -809,10 +764,7 @@ _INTERVENING: dict[str, Callable[[], list[EvidenceRequirement]]] = {
 def test_an_intervening_version_keeping_its_years_keeps_the_licence_through_storage(
     decision: Callable[..., Decision], intervening: str
 ) -> None:
-    """A step licensed over every year, kept to one year in a replan, then
-    restored in another keeps its licence. It holds its kind and states no
-    other reduction, and each plan is stored and loaded between the entries.
-    The restoring replan reads the brief, so only the licence admits it."""
+    """The restoring replan reads the brief, so only the licence kept through storage admits it."""
     step = intervening.split("-", 1)[0]
     build, _, _, _ = _STEPS[step]
     ctx = _context(amendment=True)
@@ -845,8 +797,6 @@ def test_an_intervening_version_keeping_its_years_keeps_the_licence_through_stor
 def test_a_later_entry_keeps_no_licence_for_another_reduction(
     decision: Callable[..., Decision], step: str
 ) -> None:
-    """A user who asked for one total did not ask for a maximum, and a replan
-    reading the brief names the maximum to no effect."""
     build, _, _, _ = _STEPS[step]
     ctx = _context(amendment=True)
     _amended(ctx, decision, step)
@@ -881,10 +831,9 @@ def test_a_later_entry_keeps_no_licence_for_another_reduction(
 def test_a_version_stating_another_reduction_or_kind_drops_the_licence(
     decision: Callable[..., Decision], step: str, intervening: EvidenceRequirement
 ) -> None:
-    """The version between keeps its years, so it is admitted, but it states
-    a figure for each year, or another figure, in place of the one the user
-    asked for, and restoring that figure later needs the user's words
-    again."""
+    """The version between is admitted, since it keeps its years, but it replaces the figure the
+    user asked for.
+    """
     build, cited, _, _ = _STEPS[step]
     ctx = _context(amendment=True)
     _amended(ctx, decision, step)
@@ -901,8 +850,7 @@ def test_a_version_stating_another_reduction_or_kind_drops_the_licence(
 def test_a_reduction_corrected_within_the_amendment_entry_is_named_again(
     decision: Callable[..., Decision],
 ) -> None:
-    """Round one of the entry records a sum. Round two makes it a mean. The
-    licence goes with the sum, and naming the step again grants the mean."""
+    """The licence goes with the sum, so the step is named again for the mean."""
     ctx = _context(amendment=True)
     _yearly(ctx, decision, "aggregate")
     summed = _propose(ctx, [_total()], [], across_years=["result"])
@@ -921,8 +869,9 @@ def test_a_reduction_corrected_within_the_amendment_entry_is_named_again(
 def test_a_new_result_named_in_the_amendment_entry_is_licensed_beside_one_already_licensed(
     decision: Callable[..., Decision],
 ) -> None:
-    """Kenya already has one total. "Give Ghana as one total too" states the
-    same decision wording and grouping for Ghana's step, or cites Kenya's."""
+    """Ghana's step states the same decision wording and grouping as Kenya's licensed one, or cites
+    its decision.
+    """
     ghana = _aid().model_copy(
         update={"id": "ghana_aid", "entities": (Entity(name="Ghana", role="recipient"),)}
     )
@@ -972,8 +921,9 @@ def test_a_new_result_named_in_the_amendment_entry_is_licensed_beside_one_alread
 def test_a_later_entry_keeps_the_users_ranking_over_another_window(
     decision: Callable[..., Decision],
 ) -> None:
-    """The licence says the years are ranked together, and the window says
-    which years, so a replan may move the window."""
+    """The licence says the years are ranked together and the window says which years, so the window
+    may move.
+    """
     build, _, _, _ = _STEPS["rank"]
     ctx = _context(amendment=True)
     _amended(ctx, decision, "rank")
@@ -1013,9 +963,7 @@ _REWORDED = USER_TOTAL.model_copy(
 def test_a_users_decision_in_an_amendment_entry_licenses_no_reduction(
     decision: Callable[..., Decision], made: Decision
 ) -> None:
-    """Which parties stay apart and whether the years stay apart share `group_by`,
-    so a decision fixing it says nothing about the years. Only naming the step
-    in `across_years` does."""
+    """Parties and years share `group_by`, so a decision fixing it says nothing about the years."""
     by_sector = _aid().model_copy(update={"breakdown": _SECTORS})
     assert made.fixes is not None and made.fixes.group_by is not None
     step = _total(decision_ids=(made.slot,), group_by=made.fixes.group_by)
@@ -1028,8 +976,6 @@ def test_a_users_decision_in_an_amendment_entry_licenses_no_reduction(
 def test_a_stored_plan_citing_a_users_decision_carries_no_licence(
     decision: Callable[..., Decision],
 ) -> None:
-    """A plan recorded without licences, or by a first draft citing a
-    decision the planner marked as the user's, holds no licence to carry."""
     ctx = _context(amendment=False)
     answered = [AskAnswer(ask=0, outputs=("result",))]
     save_plan(ctx.state, _stated(decision, USER_TOTAL, answered=answered))
@@ -1177,7 +1123,6 @@ _YEARLY = _total(id="yearly", group_by=(GroupBy.ENTITY, GroupBy.PERIOD))
 def _series(
     requirement_id: str, *, measure: str = "net ODA", period: Period = EVERY_YEAR
 ) -> DatasetRequirement:
-    """One donor's flow to Kenya, a single series."""
     return DatasetRequirement(
         id=requirement_id,
         decision_ids=("measure", "population", "pooled"),
@@ -1194,7 +1139,6 @@ def _side(input_id: str) -> RequirementSide:
 
 
 def _both(period: Period = EVERY_YEAR) -> list[EvidenceRequirement]:
-    """Two series over `period` and their sum, one row per year both report."""
     return [
         _series("bilateral", period=period),
         _series("imputed", measure="imputed multilateral aid", period=period),
@@ -1337,9 +1281,9 @@ def _two_donors() -> DatasetRequirement:
 def test_a_step_reduces_the_years_its_input_holds_per_entity(
     decision: Callable[..., Decision], steps: list[EvidenceRequirement], reducing: list[str]
 ) -> None:
-    """The last step reads the one before it. It reduces years only where
-    that input holds a series of them. A step that collapses the years,
-    picks one per entity, or leaves one year holds none."""
+    """A step that collapses the years, picks one per entity or leaves one year leaves the last no
+    series to reduce.
+    """
     first = steps[0].model_copy(update={"decision_ids": ("measure", "population", "pooled")})
     plan = Plan(
         question=ASK,
@@ -1357,7 +1301,6 @@ def test_a_total_of_two_sources_summed_year_by_year_answers_an_ask_across_years(
     requirements = [*_both(), _total(input_id="both")]
     decisions = [decision(), POPULATION, POOLED]
 
-    # Both sides pin one dataset, so adding them needs no pick from the user.
     pins = {SPEC: PinSource(provenance_ref="oecd/dac2a")}
 
     refused = _propose(_context(pins=pins), requirements, decisions)
@@ -1371,13 +1314,10 @@ _NEWEST = RelativePeriod(offset=0)
 
 
 def _every_year(stat_var: str) -> dict[str, Any]:
-    """The definition dfo-apis stores for `stat_var` over every year it holds."""
     return identity_v2.made(window={"kind": "all"}, shape={"variable": stat_var})
 
 
 def _shown_every_year(spec_id: str, definition: dict[str, Any]) -> PinSource:
-    """Search's `/v2` part for the dataset `spec_id` over every year, 1990 to 2024 in
-    35 rows, held with `definition`, the definition dfo-apis stores for it."""
     part = {
         "index": 0,
         "status": "definite",
@@ -1390,8 +1330,6 @@ def _shown_every_year(spec_id: str, definition: dict[str, Any]) -> PinSource:
 
 _EVERY_YEAR_HELD = _every_year("NetODA")
 _OPEN_SPEC = spec_id_for(canonicalize(_EVERY_YEAR_HELD))
-# Imputed multilateral aid, another series of the dataset `SPEC` and `_OPEN_SPEC`
-# read, under fixed and open years.
 _IMPUTED_SPEC = "spec_" + "b" * 32
 _IMPUTED_EVERY_YEAR_HELD = _every_year("ImputedMultilateralODA")
 _IMPUTED_OPEN_SPEC = spec_id_for(canonicalize(_IMPUTED_EVERY_YEAR_HELD))
@@ -1399,7 +1337,6 @@ _IMPUTED_OPEN_SPEC = spec_id_for(canonicalize(_IMPUTED_EVERY_YEAR_HELD))
 
 @pytest.fixture
 def aid_on_record() -> Iterator[None]:
-    """The source `_open` pins on record, as `harness.studio` sets the lookup for a turn."""
     recorded = {
         _OPEN_SPEC: RecordedIdentity(identity=_EVERY_YEAR_HELD),
         _IMPUTED_OPEN_SPEC: RecordedIdentity(identity=_IMPUTED_EVERY_YEAR_HELD),
@@ -1409,10 +1346,8 @@ def aid_on_record() -> Iterator[None]:
     current_recorded_identity.reset(token)
 
 
-# Search's answer for `_OPEN_SPEC` over every year, shown to the planner.
 _SHOWN_OPEN = {_OPEN_SPEC: _shown_every_year(_OPEN_SPEC, _EVERY_YEAR_HELD)}
 
-# The imputed series `_totals_paired` pins, shown beside the others.
 _SHOWN_IMPUTED = {
     _IMPUTED_SPEC: PinSource(provenance_ref="oecd/dac2a"),
     _IMPUTED_OPEN_SPEC: _shown_every_year(_IMPUTED_OPEN_SPEC, _IMPUTED_EVERY_YEAR_HELD),
@@ -1420,7 +1355,6 @@ _SHOWN_IMPUTED = {
 
 
 def _open(**overrides: Any) -> DatasetRequirement:
-    """Aid to Kenya retrieved with no end year, so newer years reach it."""
     return _aid(pin=_OPEN_SPEC, **overrides).model_copy(update={"period_end_open": True})
 
 
@@ -1494,7 +1428,6 @@ def test_one_year_that_newer_data_widens_is_several(
     decisions: list[Decision],
     years: Period,
 ) -> None:
-    """Each sums 2024 alone today and 2024 and every later year once newer data exists."""
     result = _propose(_context(pins=_SHOWN_OPEN), requirements, [decision(), *decisions])
 
     _refused(result, _gap(years=years) | {"follows_newest": True})
@@ -1565,8 +1498,6 @@ def test_one_year_that_stays_one_year_reduces_none(
 def test_a_result_no_ask_asks_for_is_listed_or_removed_and_the_asked_total_kept(
     decision: Callable[..., Decision],
 ) -> None:
-    """Ask 0 is across years and 'result' answers it. 'top' ranks that total and
-    answers nothing. The refusal keeps the total and moves the ranking."""
     requirements = [_aid(), _total(), _top("result")]
     decisions = [decision(), POPULATION]
 
@@ -1620,12 +1551,10 @@ def test_the_aggregate_keeping_the_years_the_refusal_names_is_admitted(
 
 
 def _kenya() -> DatasetRequirement:
-    """Aid to Kenya from every donor together, one role, named."""
     return _aid().model_copy(update={"across": ()})
 
 
 def _every_donor() -> DatasetRequirement:
-    """Aid from every donor to anyone, one role open."""
     return _aid().model_copy(update={"entities": ()})
 
 
@@ -1665,8 +1594,6 @@ def test_an_older_refusal_offers_one_year_before_a_reduction_and_its_plan_is_adm
     advised: list[EvidenceRequirement],
     decisions: list[Decision],
 ) -> None:
-    """Each refusal's first remedy, the one an unmarked ask takes, is one year.
-    The reduction is offered only for an ask marked (across years)."""
     first = _propose(_context(), refused, [decision(), *decisions])
     second = _propose(_context(), advised, [decision(), POPULATION])
 
@@ -1729,9 +1656,6 @@ def test_an_unmarked_ask_beside_a_marked_one_gets_a_result_of_its_own(
     advised: list[EvidenceRequirement],
     advised_answers: list[AskAnswer],
 ) -> None:
-    """Ask 0 is across years and ask 1 is not. The refusal keeps what answers ask
-    0 and answers ask 1 apart, and the plan it describes is admitted."""
-
     def decisions(steps: list[EvidenceRequirement]) -> list[Decision]:
         ranks = any(isinstance(step, RankRequirement) for step in steps)
         return [decision(), POPULATION] if ranks else [decision()]
@@ -1759,9 +1683,9 @@ def test_an_unmarked_ask_beside_a_marked_one_gets_a_result_of_its_own(
 def test_an_amendment_about_something_else_licenses_no_total_an_older_decision_cited(
     decision: Callable[..., Decision],
 ) -> None:
-    """The user chose one total for 2024, which reduces no years. A later
-    amendment widens the years and restates nothing else. The decision and the
-    aggregate are carried, and the user did not ask for 35 years as one figure."""
+    """The cited decision chose one total for 2024 alone, and the user did not ask for 35 years as
+    one figure.
+    """
     ctx = _context(amendment=False)
     step = _total(decision_ids=("one_total",))
     first = _propose(ctx, [_aid(period=ONE_YEAR_ONLY), step], [decision(), USER_TOTAL])
@@ -1809,8 +1733,7 @@ def test_an_amendment_about_something_else_licenses_no_total_an_older_decision_c
 def test_a_fixed_last_year_newer_data_has_yet_to_reach_is_several_years(
     decision: Callable[..., Decision], steps: list[EvidenceRequirement], decisions: list[Decision]
 ) -> None:
-    """The source holds 2024 alone and follows the newest data. A bound of 2030
-    stops it there, six years on."""
+    """The source has 2024 alone and follows the newest data up to the bound of 2030."""
     ctx = _context(pins=_SHOWN_OPEN)
 
     result = _propose(ctx, [_open(period=ONE_YEAR_ONLY), *steps], [decision(), *decisions])
@@ -1822,9 +1745,9 @@ def test_a_fixed_last_year_newer_data_has_yet_to_reach_is_several_years(
 def test_a_users_choice_of_years_licenses_no_ranking_over_them_together(
     decision: Callable[..., Decision],
 ) -> None:
-    """The user's amendment chose 2015 to 2022. Which years a ranking covers
-    and whether it combines them are separate statements, and one year would
-    rewrite the years the user chose, so the refusal offers none."""
+    """Which years a ranking covers and whether it combines them are separate. One year would
+    rewrite the user's choice, so none is offered.
+    """
     years = Decision(
         slot="years",
         description="Which years the ranking covers.",
@@ -1849,8 +1772,6 @@ def test_a_users_choice_of_years_licenses_no_ranking_over_them_together(
 def test_a_sum_with_a_source_of_fixed_years_follows_the_newest_as_far_as_they_reach(
     decision: Callable[..., Decision], last: int, until: int | None
 ) -> None:
-    """One side holds 2024 and follows the newest data. The other states 2020
-    to `last`. Their sum holds the years both cover, 2024 today."""
     newest = _series("bilateral", period=ONE_YEAR_ONLY).model_copy(update={"period_end_open": True})
     fixed = _series(
         "imputed", measure="imputed multilateral aid", period=Period(start=2020, end=last)
@@ -1875,8 +1796,7 @@ def test_a_sum_with_a_source_of_fixed_years_follows_the_newest_as_far_as_they_re
 def test_restating_an_older_decision_under_another_slot_does_not_make_it_the_amendments(
     decision: Callable[..., Decision],
 ) -> None:
-    """The plan on record made this choice, for a total of one year.
-    Citing it again under a new slot in an amendment entry is the same choice."""
+    """Citing the earlier choice under a new slot is the same choice."""
     ctx = _context(amendment=False)
     first = _propose(
         ctx,
@@ -1935,11 +1855,9 @@ def test_a_start_trailing_the_newest_year_reaches_back_before_the_stated_period(
     follows_newest: bool,
     phrase: str,
 ) -> None:
-    """The plan states 2024 alone, and a start that follows the newest data has
-    the dataset retrieved from its first year, so 2019 to 2024 reach the step.
-    The window's end follows the newest year half the series hold, as its
-    start does. The filter sets no end, so it keeps each later year a series
-    reports."""
+    """A start that follows the newest data has the dataset retrieved from its first year, so 2019
+    to 2024 reach the step although the plan states 2024 alone.
+    """
     ctx = _context(pins=_SHOWN_OPEN)
 
     result = _propose(ctx, [_open(period=ONE_YEAR_ONLY), *steps], [decision(), *decisions])
@@ -1953,9 +1871,9 @@ def test_a_start_trailing_the_newest_year_reaches_back_before_the_stated_period(
 def test_a_following_start_behind_a_fixed_one_keeps_no_year_from_becoming_several(
     decision: Callable[..., Decision],
 ) -> None:
-    """From 2024 on, and from five years back of the newest, holds 2024 alone
-    today and 2024 and 2025 next year, since the fixed year is the later start
-    until 2029."""
+    """The fixed year is the later start until 2029, so the window has 2024 alone today and two
+    years next year.
+    """
     kept = FilterRequirement(
         id="kept",
         input_id="aid",
@@ -1974,11 +1892,6 @@ def test_a_following_start_behind_a_fixed_one_keeps_no_year_from_becoming_severa
 
 
 def _latest_year(**overrides: Any) -> RankRequirement:
-    """A ranking of the newest year, both ends of its window following the newest data.
-
-    Its start follows, so the dataset it reads is retrieved from the first
-    year it holds.
-    """
     fields: dict[str, Any] = {
         "id": "latest",
         "window_start": 2024,
@@ -2021,10 +1934,9 @@ def _keeping(*predicates: PeriodThreshold) -> FilterRequirement:
 def test_a_reader_beside_a_branch_reading_the_whole_history_holds_the_stated_years(
     decision: Callable[..., Decision], steps: list[EvidenceRequirement], reduces: bool
 ) -> None:
-    """The plan states 2024 alone. `latest` follows the newest data from its
-    start, so it reads 'aid' from its first year through a copy of its own,
-    and every other step reads 2024 and each newer year: a total with no
-    bound reduces them, and one capped at 2024 reads one year."""
+    """`latest` reads 'aid' from its first year through a copy. The other steps read 2024 and each
+    newer year, so a total with no bound reduces them and one capped at 2024 does not.
+    """
     ctx = _context(pins=_SHOWN_OPEN)
     aid = _open(period=ONE_YEAR_ONLY, decision_ids=("measure", "population", "pooled"))
 
@@ -2069,9 +1981,7 @@ def test_a_reader_beside_a_branch_reading_the_whole_history_holds_the_stated_yea
 def test_a_one_year_rank_with_no_reduction_that_newer_data_widens_is_refused(
     decision: Callable[..., Decision], period: Period, steps: list[EvidenceRequirement]
 ) -> None:
-    """2024 alone today, 2024 and 2025 once 2025 arrives or a series reports
-    past the year half of them hold, when no entity has a single value to
-    rank on."""
+    """Once the window has two years, no entity has a single value to rank on."""
     kenya = _open(period=period).model_copy(update={"across": ()})
 
     result = _propose(_context(pins=_SHOWN_OPEN), [kenya, *steps], [decision(), POPULATION])
@@ -2084,8 +1994,9 @@ def test_a_one_year_rank_with_no_reduction_that_newer_data_widens_is_refused(
 def test_a_fixed_window_beside_a_branch_reading_the_whole_history_ranks_the_stated_years(
     decision: Callable[..., Decision],
 ) -> None:
-    """A rank window over 2020-2024 beside `latest`, which reads 'aid' from its
-    first year, ranks the 2024 the dataset states, one year, and reduces none."""
+    """`latest` reads 'aid' from its first year, but the window ranks only the year the dataset
+    states.
+    """
     ctx = _context(pins=_SHOWN_OPEN)
     steps = [_latest_year(), _ranked(window_start=2020, window_end=2024)]
 
@@ -2121,7 +2032,6 @@ def test_a_reader_setting_its_own_year_or_keeping_the_years_is_admitted_beside_a
 
 
 def _kenya_alone(*, end_open: bool) -> DatasetRequirement:
-    """Aid to Kenya in 2024, one role, so a rank of one year needs no reduction."""
     base = _open(period=ONE_YEAR_ONLY) if end_open else _aid(period=ONE_YEAR_ONLY)
     return base.model_copy(update={"across": ()})
 
@@ -2142,7 +2052,6 @@ def _kenya_alone(*, end_open: bool) -> DatasetRequirement:
 def test_a_rank_with_no_reduction_over_a_window_that_stays_one_year_is_admitted(
     decision: Callable[..., Decision], end_open: bool, rolling: RollingWindow | None
 ) -> None:
-    """The two windows the refusal of an end that alone follows names, and a closed year."""
     ranked = _ranked(axis=None, reduction=None, window_start=2024, window_end=2024, rolling=rolling)
     ctx = _context(pins=_SHOWN_OPEN)
 
@@ -2166,14 +2075,12 @@ def test_a_rank_with_no_reduction_and_no_window_beside_a_rolling_branch_holds_th
 
 
 def _kept_from(year: int, input_id: str = "aid") -> FilterRequirement:
-    """The years from `year` on, a fixed first year, to which newer data adds later ones."""
     return FilterRequirement(
         id="kept", input_id=input_id, predicates=(PeriodThreshold(op="gte", year=year),)
     )
 
 
 def _newest_rank(input_id: str) -> RankRequirement:
-    """A ranking of 2024 with no reduction, its window's end alone following the newest data."""
     return _ranked(
         input_id=input_id,
         axis="recipient",
@@ -2227,8 +2134,6 @@ _PER_YEAR = _total(id="all", input_id="kept", group_by=(GroupBy.PERIOD,))
 def test_a_rank_with_no_reduction_over_a_fixed_first_year_newer_data_widens_is_refused(
     decision: Callable[..., Decision], steps: list[EvidenceRequirement], decisions: list[Decision]
 ) -> None:
-    """`year >= 2024` over an open 2024 holds 2024 today and 2024 and 2025 once
-    2025 arrives, when no entity has a single value to rank on."""
     kenya = _open(period=ONE_YEAR_ONLY).model_copy(update={"across": ()})
 
     result = _propose(
@@ -2242,7 +2147,6 @@ def test_a_rank_with_no_reduction_over_a_fixed_first_year_newer_data_widens_is_r
 def test_a_year_excluded_at_the_start_of_a_closed_period_leaves_one_year_to_total(
     decision: Callable[..., Decision],
 ) -> None:
-    """`year != 2023` over 2023-2024 leaves 2024 alone, so the total reduces no years."""
     kept = _keeping(PeriodThreshold(op="ne", year=2023))
 
     result = _propose(
@@ -2258,8 +2162,6 @@ def test_a_year_excluded_at_the_start_of_a_closed_period_leaves_one_year_to_tota
 def test_a_fixed_first_year_over_a_limited_rank_per_year_of_open_data_keeps_its_cut(
     decision: Callable[..., Decision],
 ) -> None:
-    """`year >= 2024` keeps 2024 today and every later year as it arrives, so the
-    total by donor reads the years each donor made the top five in."""
     top = _ranked(id="top", per_period=True, limit=5)
     steps = [
         _two_donors().model_copy(
@@ -2286,8 +2188,7 @@ def test_a_fixed_first_year_over_a_limited_rank_per_year_of_open_data_keeps_its_
 def test_a_rank_with_no_reduction_over_a_max_per_donor_of_the_newest_year_is_admitted(
     decision: Callable[..., Decision],
 ) -> None:
-    """The newest year as it moves stays one year, so each donor's max is one row
-    of it whatever arrives, and the rank needs no reduction."""
+    """The newest year stays one year as it moves, so each donor's max is one row."""
     newest = _keeping(PeriodThreshold(op="eq", year=2024, rolling=_NEWEST))
     best = _total(id="best", input_id="kept", reduction=Reduction.MAX)
     ranked = _ranked(input_id="best", axis="recipient", reduction=None)
@@ -2305,8 +2206,9 @@ def test_a_rank_with_no_reduction_over_a_max_per_donor_of_the_newest_year_is_adm
 def test_a_max_per_donor_of_an_open_year_picks_a_year_per_donor_once_newer_data_arrives(
     decision: Callable[..., Decision],
 ) -> None:
-    """2024 alone today, and each donor's max falls in a year of its own once 2025
-    arrives, which a rank refuses whatever its reduction."""
+    """Once 2025 arrives the year of the max can differ by donor, which a rank refuses whatever its
+    reduction.
+    """
     best = _total(id="best", reduction=Reduction.MAX)
     ranked = _ranked(input_id="best", axis="recipient", reduction=None)
 
@@ -2323,7 +2225,7 @@ def test_a_max_per_donor_of_an_open_year_picks_a_year_per_donor_once_newer_data_
 def test_a_group_by_naming_a_column_twice_is_refused_as_an_invalid_plan(
     decision: Callable[..., Decision],
 ) -> None:
-    """Grouping by `entity` twice is no grouping the refusal can add `period` to."""
+    """The refusal could not add `period` to such a grouping."""
     repeated = {**_total().model_dump(mode="json"), "group_by": ["entity", "entity"]}
 
     result = _propose(
@@ -2344,12 +2246,8 @@ def _step_of(requirements: list[EvidenceRequirement], step_id: str) -> tuple[int
 
 
 def _follow(requirements: list[EvidenceRequirement], refused: dict[str, Any]) -> None:
-    """Apply to `requirements` the one-year change `refused` offers, as the planner reads it.
-
-    The step, the kind of change, the year and the offset come from the
-    gap's `one_year`, and the edit from the sentence the refusal states it
-    in, written here without `harness.plan.model.requirements.one_year_followed`. That the two
-    agree is what this checks.
+    """Apply the one-year change `refused` offers, read from its sentence and written without
+    `one_year_followed`, since this checks that the two agree.
     """
     (gap,) = refused["detail"]["gaps"]
     change, step_id = gap["one_year"], gap["requirement_id"]
@@ -2383,25 +2281,21 @@ def _follow(requirements: list[EvidenceRequirement], refused: dict[str, Any]) ->
 
 
 def _open_two_donors(period: Period) -> DatasetRequirement:
-    """Aid to Kenya from France and Germany retrieved with no end year (`_open`)."""
     return _open(period=period).model_copy(
         update={"entities": _two_donors().entities, "across": ()}
     )
 
 
 def _france() -> FilterRequirement:
-    """Kenya's aid from France, a donor a filter keeps only where the requirement names it."""
     return FilterRequirement(
         id="france", input_id="aid", predicates=(EntityIn(names=("France",), role="donor"),)
     )
 
 
-# Ask 1 answered by a series of its own, beside the total answering ask 0.
 _BESIDE_A_SERIES = (ASK, OTHER_ASK)
 
 
 def _unpinned_open() -> DatasetRequirement:
-    """Aid to Kenya over 2020-2024 with no end year and no pin, which Search finds from 2020 on."""
     return _aid(pin=None, period=Period(start=2020, end=2024)).model_copy(
         update={"period_end_open": True}
     )
@@ -2417,16 +2311,12 @@ def _offered(
     sibling: str | None = None,
     year: int | None = None,
 ) -> Any:
-    """A row whose refusal offers `change` at `offset`, `sibling` answering ask 1 beside it.
-
-    `year` is the year offered, `None` for the last year the step holds today.
+    """`sibling` answers ask 1 beside the refused step. `year` is the year offered, `None` for the
+    last year the step has today.
     """
     return pytest.param(requirements, decisions, change, offset, sibling, year, id=id)
 
 
-# Each plan a `period_reduction_unstated` refusal offers one year to read, with
-# the change, its offset, the sibling answering ask 1 beside the refused step
-# and the year offered (`_offered`).
 _ONE_YEAR_OFFERS = [
     _offered([_aid(), _ranked()], [POPULATION], OneYear.WINDOW, None, id="a-rank"),
     _offered(
@@ -2700,16 +2590,11 @@ def test_the_one_year_each_refusal_offers_is_admitted(
     sibling: str | None,
     year: int | None,
 ) -> None:
-    """Each refusal offers a change to the refused step alone, on the last
-    year its input holds. The year rolls at the offset newer data moves it
-    by, under the newest year the step's other rolling years stand for,
-    where the dataset's first year is on record, since the rolling year
-    reads its whole history through copies of its own and every other step
-    keeps its years. It is fixed where no first year is on record, for a
-    dataset with no pin or one whose pin no answer over every year states. The plan
-    that follows the change is admitted, and every other step, the
-    dataset's `period` and the inputs between the step and the dataset
-    included, is left as stated."""
+    """The year offered rolls where the dataset's first year is on record, since a rolling year
+    reads its whole history through copies. It is fixed where no first year is on record.
+
+    Following the change leaves every other step as stated.
+    """
     cited = [decision(), *decisions]
     asks, answered = (ASK,), None
     if sibling is not None:
@@ -2718,7 +2603,6 @@ def test_the_one_year_each_refusal_offers_is_admitted(
             AskAnswer(ask=0, outputs=(requirements[-1].id,)),
             AskAnswer(ask=1, outputs=(sibling,)),
         ]
-    # Both sides of a sum pin one dataset, so adding them needs no pick from the user.
     pins = {**_SHOWN_OPEN, **_SHOWN_IMPUTED, SPEC: PinSource(provenance_ref="oecd/dac2a")}
 
     refused = _propose(_context(asks=asks, pins=pins), requirements, cited, answered=answered)
@@ -2741,7 +2625,6 @@ def test_the_one_year_each_refusal_offers_is_admitted(
     stored = load_plan(ctx.state)
     assert stored is not None
     refused_step = gap["requirement_id"]
-    # Admission pins each dataset to the source of the window it reads.
     unpinned = {"source_spec_id"}
     assert [
         step.model_dump(exclude=unpinned)
@@ -2778,11 +2661,8 @@ def test_the_one_year_each_refusal_offers_is_admitted(
 def _windows_read(
     plan: Plan, minted: Mapping[str, WindowedPin], outputs: Iterable[str]
 ) -> dict[str, dict[str, object]]:
-    """For each of `outputs`, what each retrieval it rests on reads, by the dataset requirement the model wrote.
-
-    A retrieval pinning a copy `minted` holds reads the window route 5 stored it over,
-    and one pinning its source as it stands reads the source's own window, named by its
-    pin.
+    """For each of `outputs`, the window each of its datasets is read over, or the pin where no copy
+    was `minted`.
     """
     split = split_of(plan)
     by_id = {requirement.id: requirement for requirement in split.requirements}
@@ -2805,7 +2685,6 @@ def _windows_read(
 
 
 def _from_newest(id: str, offset: int) -> FilterRequirement:
-    """2020 on over the max per donor of the open 2020-2024, as a first year `offset` before the newest year."""
     return FilterRequirement(
         id=id,
         input_id="all",
@@ -2837,13 +2716,12 @@ def test_a_refusal_offers_no_one_year_where_the_newest_year_is_not_held(
     answered: list[AskAnswer] | None,
     across_years: tuple[str, ...],
 ) -> None:
-    """From 2024 on, below a first year two before a newest year of 2023, the
-    newest year is no year the total holds, and a fixed one is passed once
-    the rolling first year moves past it, so the refusal offers only keeping
-    the years. A max per donor that two results each keep from a rolling
-    first year of their own, on newest years of 2024 and 2023, joins both
-    groups once it rolls, so no rolling year agrees with both, and a fixed
-    year is passed by either first year."""
+    """A rolling first year two before a newest year of 2023 excludes 2024, and a fixed year is
+    passed once that first year moves past it.
+
+    A max per donor shared by two rolling first years, on newest years of 2024 and 2023, agrees with
+    no one rolling year.
+    """
     asks = (ASK,) if answered is None else _BESIDE_A_SERIES
     ctx = _context(asks=asks, pins=_SHOWN_OPEN, amendment=bool(across_years))
     dataset = _open(period=Period(start=2020, end=2024))
@@ -2863,7 +2741,6 @@ def test_a_refusal_offers_no_one_year_where_the_newest_year_is_not_held(
 
 
 def _open_series(requirement_id: str, *, measure: str = "net ODA") -> DatasetRequirement:
-    """One donor's flow to Kenya over 2020-2024 with no end year."""
     return _series(requirement_id, measure=measure, period=Period(start=2020, end=2024)).model_copy(
         update={"source_spec_id": _OPEN_SPEC, "period_end_open": True}
     )
@@ -2872,10 +2749,7 @@ def _open_series(requirement_id: str, *, measure: str = "net ODA") -> DatasetReq
 def _totals_paired(
     verb: type[QuotientRequirement | SumOfRequirement], *, open_: bool, by_value: bool = False
 ) -> list:
-    """The total of two series, over 2020-2024 open or fixed, divided or summed, side by side.
-
-    With `by_value` the first total sums only the years a value filter kept.
-    """
+    """With `by_value` the first total sums only the years a value filter kept."""
     series = (
         _open_series
         if open_
@@ -2909,10 +2783,6 @@ def _totals_paired(
 def _each_donors_part(
     verb: type[ShareOfRequirement | QuotientRequirement], *, by_value: bool = False
 ) -> list:
-    """Each donor's total over 2020-2024 with no end year, against the total of those totals.
-
-    With `by_value` each donor's total sums only the years a value filter kept.
-    """
     sides = (_side("per_donor"), _side("overall"))
     part = (
         ShareOfRequirement(
@@ -3064,18 +2934,13 @@ def test_a_span_newer_data_moves_matches_no_fixed_window_or_span_that_stays(
     decisions: list[Decision],
     admitted: bool,
 ) -> None:
-    """analysis-mcp labels a total with every year it summed, a growth with
-    its window and a rank with the years its window kept, and keeps a span
-    row only under a window holding its label, or beside a side of the same
-    label. A total of open years ends at the newest year the data reports,
-    and a rolling window end follows the newest year, so a fixed window or a
-    span over another dataset loses the label once newer data arrives. A
-    window whose end follows the newest year as the span's does keeps it,
-    and so does a total of that total, which keeps its label. A total of
-    the years a value filter kept spans the years only the data leaves,
-    such as 2016-2020 where France's 2015 value falls below the threshold,
-    so it matches no span another step wrote."""
-    # Both sides pin one dataset, so adding them needs no pick from the user.
+    """analysis-mcp keeps a span row only under a window containing its label, or beside a side of
+    the same label.
+
+    A total of open years ends at the newest year reported, so a fixed window or another dataset's
+    span loses it once newer data arrives. Only the data decides which years a value filter keeps,
+    so that span matches no other step's.
+    """
     pins = {**_SHOWN_OPEN, **_SHOWN_IMPUTED, SPEC: PinSource(provenance_ref="oecd/dac2a")}
     ctx = _context(across_years=[0], pins=pins)
 
@@ -3101,10 +2966,9 @@ def _keeping_from(
 def test_a_mean_over_a_pair_with_a_trailing_side_reduces_years_in_either_side_order(
     decision: Callable[..., Decision], trailing_first: bool
 ) -> None:
-    """One side holds 2020 to the newest year. The other holds 2024 alone
-    today, from 2024 or from six years back of the newest, whichever is later.
-    Their quotient holds 2024 today, and 2024 and 2025 once 2025 arrives, so
-    a mean of it by entity reduces years, which no ask across years licenses."""
+    """The quotient has 2024 alone today and two years once 2025 arrives, so a mean of it by entity
+    reduces years.
+    """
     newest = RelativePeriod(offset=0)
     sides = [
         _open_series("bilateral"),
@@ -3133,7 +2997,6 @@ def test_a_mean_over_a_pair_with_a_trailing_side_reduces_years_in_either_side_or
 
 
 def _paired(kind: str, first: str, second: str) -> EvidenceRequirement:
-    """`kind`'s requirement pairing `first` with `second`, in that order."""
     sides = (_side(first), _side(second))
     if kind == "quotient_of":
         return QuotientRequirement(id="pair", numerator=sides[0], denominator=sides[1], over=())
@@ -3162,11 +3025,9 @@ _SIDE_ORDERS = pytest.mark.parametrize("swap", [False, True], ids=["as-stated", 
 def test_a_total_of_the_rows_a_value_filter_kept_pairs_with_no_other_steps_result(
     decision: Callable[..., Decision], kind: str, other: str, swap: bool
 ) -> None:
-    """Over fixed 2020-2024, one total sums only the years a value filter
-    kept, which analysis-mcp labels with the years those rows fall in. No
-    other step's total or yearly series is known to carry that label, and no
-    change to the pair computes the figure it states, so the refusal names
-    none."""
+    """analysis-mcp labels such a total with the years its rows fall in, which no other step's
+    result is known to match, so the refusal offers no change.
+    """
     sides = ("bilateral_total", other)
     requirements = [
         *(
@@ -3191,10 +3052,9 @@ def test_a_total_of_the_rows_a_value_filter_kept_pairs_with_no_other_steps_resul
 def test_a_max_by_entity_pairs_with_no_series_a_value_filter_kept(
     decision: Callable[..., Decision], counterpart: str, swap: bool
 ) -> None:
-    """Over fixed 2020-2024, each donor's max sits at the year it fell in, and
-    a value filter can leave that year out of the other side, so the pair is
-    refused in either order. A total of the kept rows is refused the same way,
-    since reading it as a yearly series leaves the kept rows."""
+    """The value filter can leave out the year a donor's max fell in. A total of the kept rows is
+    refused too, since reading it as a yearly series leaves the kept rows.
+    """
     sides = ("peak", counterpart)
     requirements = [
         _series("bilateral", period=Period(start=2020, end=2024)),
@@ -3218,8 +3078,6 @@ def test_a_max_by_entity_pairs_with_no_series_a_value_filter_kept(
 
 
 def _ranks_compared() -> list:
-    """France and Germany ranked by the sum and by the mean of their aid from 2020 to the newest
-    year, France's rank by one less its rank by the other."""
     return [
         _open_two_donors(Period(start=2020, end=2024)),
         _ranked(id="by_sum", **_ROLLING_END),
@@ -3257,11 +3115,9 @@ def test_the_sides_of_a_pairing_are_offered_one_year_together(
     decisions: list[Decision],
     offers: dict[str, tuple[OneYear, int | None]],
 ) -> None:
-    """Each side of the pairing reduces 2020-2024, and either one read alone
-    in 2024 matches no row of the other's span. Both read in 2024 match, so
-    the refusal offers each its year together with the other, on the newest
-    year where the sides' years follow it. The plan following both is
-    admitted, and one following either alone is not."""
+    """Either side read alone in 2024 matches no row of the other's span, so each is offered its
+    year together with the other.
+    """
     pins = {**_SHOWN_OPEN, **_SHOWN_IMPUTED, SPEC: PinSource(provenance_ref="oecd/dac2a")}
     cited = [decision(), *decisions]
 
@@ -3296,16 +3152,6 @@ def test_the_sides_of_a_pairing_are_offered_one_year_together(
     assert admitted["outcome"] == Outcome.OK.value, admitted
 
 
-# --- The whole-history split -------------------------------------------------
-#
-# A dataset read from its first year serves only the steps rolling from their
-# start (`harness.plan.model.requirements.whole_history_split`), and every other reader keeps its
-# stated years. These rows read the plan `propose_plan` validates before it
-# records the split: its requirements as the model wrote them, and the first
-# year on record of each dataset pinned to `_OPEN_SPEC`, which `_SHOWN_OPEN`
-# states as 1990.
-
-
 def _model_plan(
     requirements: Sequence[EvidenceRequirement],
     decisions: Sequence[Decision],
@@ -3315,10 +3161,8 @@ def _model_plan(
     across_years: Sequence[int] = (),
     first_year: int | None = 1990,
 ) -> Plan:
-    """`requirements` as a plan answering `asks`, the last requirement answering ask 0 unless `answered` says otherwise.
-
-    Each dataset requirement stating `period_end_open` over `_OPEN_SPEC`
-    has `first_year` on record, none where it is `None`.
+    """The last of `requirements` answers ask 0 unless `answered` says otherwise. `first_year`
+    `None` leaves none on record.
     """
     first_years = (
         []
@@ -3346,7 +3190,6 @@ def _model_plan(
 
 
 def _recorded(plan: Plan) -> Plan:
-    """`plan` carrying its split, as `propose_plan` records it."""
     split = split_of(plan)
     return Plan.model_validate(
         {
@@ -3358,7 +3201,6 @@ def _recorded(plan: Plan) -> Plan:
 
 
 def _reads(plan: Plan) -> dict[str, tuple[str, ...]]:
-    """What each requirement of `plan` reads once it is split."""
     return {requirement.id: inputs_of(requirement) for requirement in split_of(plan).requirements}
 
 
@@ -3427,11 +3269,9 @@ def test_only_the_readers_rolling_from_their_start_read_a_dataset_from_its_first
     reads: dict[str, tuple[str, ...]],
     starts: dict[str, int],
 ) -> None:
-    """`top` ranks the newest year, its start following the newest data, so it
-    reads 'aid' from 1990, the first year on record, when 'aid' states a later
-    start. A series answer or a total per year beside it keeps 2015-2024
-    through the dataset the model wrote, and `top` reads copies. With nothing
-    else reading 'aid', or with 1990 the stated start, nothing is copied."""
+    """`top` rolls from its start, so it reads 'aid' from 1990 through copies and the other readers
+    keep 2015-2024. Nothing is copied when no other step reads 'aid' or its stated start is 1990.
+    """
     plan = _model_plan(
         requirements,
         [decision(), POPULATION],
@@ -3450,8 +3290,6 @@ def test_only_the_readers_rolling_from_their_start_read_a_dataset_from_its_first
 def test_a_recorded_split_is_its_own_split_and_reverses_to_the_model_plan(
     decision: Callable[..., Decision],
 ) -> None:
-    """Over two datasets, each copied for a growth rolling from its start
-    above their quotient, beside the quotient answering ask 0."""
     aid, imputed = _open_series("aid"), _open_series("imputed", measure="imputed multilateral aid")
     pair = QuotientRequirement(id="pair", numerator=_side("aid"), denominator=_side("imputed"))
     growth = _growth(
@@ -3505,9 +3343,6 @@ def test_a_recorded_plan_whose_copies_are_not_its_split_is_refused(
 def test_a_start_rolling_over_a_dataset_with_no_first_year_on_record_is_refused(
     decision: Callable[..., Decision], pin: str | None, first_year: int | None, spec_id: str | None
 ) -> None:
-    """The rank reads the dataset from its first year, and none is on record,
-    so the plan is refused before its years are read. With 1990 on record
-    it is admitted."""
     dataset = _open(period=_SINCE_2015).model_copy(update={"source_spec_id": pin})
 
     with pytest.raises(ValidationError) as refused:
@@ -3527,10 +3362,9 @@ def test_a_start_rolling_over_a_dataset_with_no_first_year_on_record_is_refused(
 def test_a_start_rolling_above_a_max_by_donor_reads_the_stated_years(
     decision: Callable[..., Decision],
 ) -> None:
-    """The filter's first year follows the newest data, but it bounds the year
-    each donor's max fell in, so 'aid' keeps 2015-2024 and the max picks over
-    those years. The filter is refused for its own reason, that newer data
-    moves its first year past the year a max fell in."""
+    """The filter bounds the year each donor's max fell in, so 'aid' keeps 2015-2024. It is refused
+    because newer data moves its first year past such a year.
+    """
     peak = _total(id="peak", reduction=Reduction.MAX)
     since = FilterRequirement(
         id="since",
@@ -3554,9 +3388,9 @@ def test_a_start_rolling_above_a_max_by_donor_reads_the_stated_years(
 def test_a_rolling_window_over_a_total_by_donor_reads_the_stated_years(
     decision: Callable[..., Decision],
 ) -> None:
-    """The rank's window starts 14 years back of the newest over each donor's
-    total, a span of the stated 2015-2024, whose first year newer data moves
-    out of the window, so it is refused by the span rules over those years."""
+    """Newer data moves the first year of each donor's total, a span of 2015-2024, out of the
+    window.
+    """
     summed = _total(id="summed")
     ranked = _ranked(
         input_id="summed",
@@ -3594,8 +3428,9 @@ def test_a_rolling_window_over_a_total_by_donor_reads_the_stated_years(
 def test_a_sibling_of_a_rank_rolling_from_its_start_reads_the_stated_years(
     decision: Callable[..., Decision], sibling: list[EvidenceRequirement]
 ) -> None:
-    """'aid' states 2020-2024 and `top` reads it from 1990, so a sibling
-    reading years before 2020 reads none. 2015 is no year of what it reads."""
+    """`top` reads 'aid' from 1990, but its sibling reads the stated 2020-2024, which 2015 is not
+    in.
+    """
     with pytest.raises(ValidationError, match="2020-2024"):
         _model_plan(
             [_open(period=Period(start=2020, end=2024)), _TOP, *sibling],
@@ -3609,9 +3444,9 @@ def test_a_sibling_of_a_rank_rolling_from_its_start_reads_the_stated_years(
 def test_a_window_rolling_from_its_start_over_years_up_to_2015_runs_out_of_years(
     decision: Callable[..., Decision],
 ) -> None:
-    """The rank reads 'aid' from 1990 through a filter keeping the years up to
-    2015, so the filter holds 1990-2015, and the rank's window, nine back of
-    the newest at both ends, moves past 2015 once newer data arrives."""
+    """The filter keeps 1990-2015, and the window, nine back of the newest at both ends, moves past
+    2015.
+    """
     kept = _keeping(PeriodThreshold(op="lte", year=2015))
     nine_back = RelativePeriod(offset=-9)
     ranked = _ranked(
@@ -3633,7 +3468,6 @@ def test_a_window_rolling_from_its_start_over_years_up_to_2015_runs_out_of_years
 
 
 def _computed_from(plan: Plan, step_id: str) -> set[str]:
-    """The requirements of `plan`, as it runs, whose result rests on `step_id`, itself included."""
     reads = _reads(plan)
     found = {step_id}
     while grown := {node for node, inputs in reads.items() if found & set(inputs)} - found:
@@ -3654,11 +3488,6 @@ def test_the_one_year_each_gap_offers_is_admitted_and_leaves_every_other_result_
     sibling: str | None,
     year: int | None,
 ) -> None:
-    """The year offered (`unstated_period_reductions`) is the one
-    `test_the_one_year_each_refusal_offers_is_admitted` reads off the
-    refusal. Followed on the plan the model wrote, the plan validates, and
-    every result answering it that is not computed from the refused step
-    keeps the years and the drift it read before."""
     asks, answered = (ASK,), None
     if sibling is not None:
         asks = _BESIDE_A_SERIES
@@ -3693,9 +3522,6 @@ def test_the_one_year_each_gap_offers_is_admitted_and_leaves_every_other_result_
 def test_a_rolling_one_year_reads_a_copy_and_leaves_a_yearly_series_its_years(
     decision: Callable[..., Decision],
 ) -> None:
-    """'aid' states 2020-2024. The total answering ask 0 is offered the
-    newest year as it moves. Followed, its filter reads a copy of 'aid'
-    from 1990, and the total per year answering ask 1 keeps 2020 on."""
     plan = _model_plan(
         [_open(period=Period(start=2020, end=2024)), _YEARLY, _total()],
         [decision()],
@@ -3722,8 +3548,6 @@ def test_a_rolling_one_year_reads_a_copy_and_leaves_a_yearly_series_its_years(
 def test_a_total_over_a_dataset_first_held_in_its_stated_start_offers_no_earlier_year(
     decision: Callable[..., Decision],
 ) -> None:
-    """The dataset's first year on record is 2020, its stated start, so the
-    total's years are 2020-2024 and the year offered is the newest."""
     plan = _model_plan(
         [_open(period=Period(start=2020, end=2024)), _total()], [decision()], first_year=2020
     )
@@ -3737,8 +3561,6 @@ def test_a_total_over_a_dataset_first_held_in_its_stated_start_offers_no_earlier
 def test_the_requirement_limit_counts_the_requirements_the_model_wrote(
     decision: Callable[..., Decision],
 ) -> None:
-    """Twenty-four requirements, which the split takes to twenty-five, are
-    admitted, and a twenty-fifth the model writes is refused."""
     donors = [
         FilterRequirement(
             id=f"donor_{n}",
@@ -3761,9 +3583,6 @@ def test_the_requirement_limit_counts_the_requirements_the_model_wrote(
 def test_the_size_limit_measures_the_plan_the_model_wrote(
     decision: Callable[..., Decision],
 ) -> None:
-    """A dataset naming many recipients takes over half the size limit, so its
-    copy takes the recorded plan past it, and the plan is admitted on the
-    size the model wrote."""
     recipients = tuple(
         Entity(name=f"Recipient {n:03d} " + "x" * 130, role="recipient")
         for n in range(MAX_ENTITIES)

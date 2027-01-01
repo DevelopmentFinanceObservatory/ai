@@ -1,6 +1,3 @@
-"""An execution identity for the tests that build a trace or render a digest:
-the one analysis-mcp's in-process engine stamped on the frames it stored."""
-
 from __future__ import annotations
 
 from dfo_analysis_engine.identity.execution_identity import ExecutionIdentity

@@ -1,11 +1,5 @@
-"""`harness.langfuse_export`: the row mapping, the window rule, paging and pacing
-against Langfuse, and the per-day partition replace in BigQuery.
-
-Langfuse is `httpx2.MockTransport` replaying `fixtures/langfuse_observations_turn.json`,
-two real pages (limit 3) of prod observations from one turn, recorded with
-`statusMessage` removed, and answering the day-grouped metrics query from a count
-map. BigQuery is `FakeBigQuery`, which records the calls the
-job makes.
+"""`harness.langfuse_export` against two recorded pages of observations from one turn, with a fake
+BigQuery that records the calls.
 """
 
 from __future__ import annotations
@@ -67,10 +61,6 @@ class FakeClock:
 def recorded_langfuse(
     requests: list[httpx2.Request], counts: dict[date, int] | None = None
 ) -> httpx2.MockTransport:
-    """Answers the recorded pages for `RECORDED_DAY` by cursor, an empty page for any
-    other day, and the day-grouped metrics query with the days of `counts` in its
-    range, by default the recording's four observations on `RECORDED_DAY`. Like
-    Langfuse, it answers at most the query's `config.row_limit` rows, 100 when unset."""
     pages = {page["cursor"]: page["answer"] for page in RECORDING["pages"]}
     counts = {RECORDED_DAY: 4} if counts is None else counts
 
@@ -200,7 +190,6 @@ def test_recorded_pages_map_to_rows_without_free_text():
         "output_cost_usd": 0.0008925,
         "total_cost_usd": 0.006941175,
     }
-    # Langfuse's empty strings land as NULL.
     tool = next(row for row in rows if row["type"] == "TOOL")
     assert tool["model"] is None
 
@@ -209,7 +198,6 @@ def test_recorded_pages_map_to_rows_without_free_text():
     ("usage", "cached"),
     [
         ({"usageDetails": {"input": 718, "input_cached_tokens": 10825}}, 10825),
-        # Spans carry `{}`.
         ({"usageDetails": {}}, None),
         ({"usageDetails": None}, None),
         ({}, None),
@@ -266,12 +254,9 @@ def test_export_days_replace_from_latest_minus_one(latest, today, first, last):
     [
         # A day a run read short stays in every later window until its counts match.
         ({date(2026, 10, 25): 4}, {date(2026, 10, 25): 3}, [date(2026, 10, 25)]),
-        # A day Langfuse holds and BigQuery lacks.
         ({date(2026, 10, 24): 4}, {}, [date(2026, 10, 24)]),
-        # A partition Langfuse no longer counts.
         ({}, {date(2026, 10, 24): 4}, [date(2026, 10, 24)]),
         ({date(2026, 10, 25): 4}, {date(2026, 10, 25): 4}, []),
-        # Every day from the floor on is compared, however old, and none before it.
         ({BACKFILL_FLOOR: 4}, {BACKFILL_FLOOR: 3}, [BACKFILL_FLOOR]),
         ({date(2026, 10, 4): 4}, {date(2026, 10, 4): 3}, []),
     ],
@@ -289,9 +274,7 @@ def test_export_days_add_days_whose_counts_differ(langfuse, held, added):
     ("since", "first"),
     [
         (date(2026, 10, 5), date(2026, 10, 5)),
-        # A day inside the usual window adds nothing.
         (date(2026, 11, 19), date(2026, 11, 17)),
-        # Nothing before the floor was ever exported.
         (date(2026, 9, 1), BACKFILL_FLOOR),
     ],
 )
@@ -311,15 +294,11 @@ def test_from_widens_the_window_to_its_day(since, first):
 @pytest.mark.parametrize(
     ("latest", "since", "first"),
     [
-        # `--from` back to the floor reads every day from it.
         (date(2026, 12, 18), BACKFILL_FLOOR, BACKFILL_FLOOR),
-        # A long outage reads from the latest loaded day minus one.
         (RECORDED_DAY + timedelta(days=1), None, RECORDED_DAY),
     ],
 )
 def test_a_window_months_long_reads_every_day_of_it(latest, since, first):
-    """Every day of a window reaching back months is requested, an empty one keeping its
-    partition."""
     today = date(2026, 12, 19)
     bq = FakeBigQuery(latest=latest)
     requests: list[httpx2.Request] = []
@@ -354,7 +333,7 @@ def test_run_replaces_each_day_partition_and_keeps_empty_days(capsys):
 
     outcomes = run_export(reader=reader, bq=bq, table_id=TABLE_ID, today=date(2026, 10, 22))
 
-    # The table holds 10-21, so the run reaches back to 10-20 and on to today.
+    # The table has 10-21, so the run reaches back to 10-20 and on to today.
     assert outcomes == {
         date(2026, 10, 20): DayOutcome.REPLACED,
         date(2026, 10, 21): DayOutcome.KEPT,
@@ -365,7 +344,6 @@ def test_run_replaces_each_day_partition_and_keeps_empty_days(capsys):
     assert [field.name for field in table.schema] == [field.name for field in SCHEMA]
     assert table.time_partitioning.field == "start_time"
     assert table.time_partitioning.type_ == bigquery.TimePartitioningType.DAY
-    # The partition counts reach back to the floor.
     assert bq.queries == [
         f"SELECT DATE(MAX(start_time)) AS day FROM `{TABLE_ID}`",
         f"SELECT DATE(start_time) AS day, COUNT(*) AS row_count FROM `{TABLE_ID}` "
@@ -378,7 +356,6 @@ def test_run_replaces_each_day_partition_and_keeps_empty_days(capsys):
     assert config.write_disposition == bigquery.WriteDisposition.WRITE_TRUNCATE
     assert config.source_format == bigquery.SourceFormat.NEWLINE_DELIMITED_JSON
     assert config.time_partitioning.field == "start_time"
-    # A table made before a column of `SCHEMA` gains it through the load.
     assert config.schema_update_options == [bigquery.SchemaUpdateOption.ALLOW_FIELD_ADDITION]
     assert [field.name for field in config.schema] == [field.name for field in SCHEMA]
 
@@ -415,7 +392,7 @@ def test_a_read_holding_the_partition_replaces_it(capsys, held):
 @pytest.mark.parametrize(
     ("held", "counts", "replaced"),
     [
-        # Fewer rows than the partition holds: the partition is kept.
+        # Fewer rows than the partition has: the partition is kept.
         ({RECORDED_DAY: 5}, {RECORDED_DAY: 4}, False),
         # A day the metrics answer leaves out does not lower the partition's floor.
         ({RECORDED_DAY: 5}, {}, False),
@@ -438,12 +415,10 @@ def test_a_day_read_short_fails_after_the_other_days(capsys, held, counts, repla
     assert [destination for destination, _, _ in bq.loads] == (
         [f"{TABLE_ID}$20261020"] if replaced else []
     )
-    # The later days were still read.
     assert logged_days(capsys.readouterr().out) == ["2026-10-20", "2026-10-21", "2026-10-22"]
 
 
 def test_a_day_missing_from_bigquery_is_loaded():
-    """A run that stopped part-way left 10-20 unloaded while later days loaded."""
     bq = FakeBigQuery(latest=date(2026, 10, 25))
     requests: list[httpx2.Request] = []
 
@@ -467,7 +442,6 @@ def test_a_day_missing_from_bigquery_is_loaded():
     assert query["filters"][0]["value"] == ["dfo-prod-ai"]
 
 
-# 101 days of counts, one more than the metrics API's default row limit.
 LONG_COUNTS = {BACKFILL_FLOOR + timedelta(days=n): n + 1 for n in range(101)}
 
 
@@ -476,8 +450,7 @@ LONG_COUNTS = {BACKFILL_FLOOR + timedelta(days=n): n + 1 for n in range(101)}
     [(None, [(0, 101)]), (30, [(0, 30), (30, 60), (60, 90), (90, 101)])],
 )
 def test_day_counts_read_a_range_past_the_default_row_limit_whole(monkeypatch, chunk_days, chunks):
-    """Consecutive chunks of at most `DAY_COUNT_CHUNK_DAYS` days cover the range once:
-    each chunk's bounds, as day offsets from the floor, end where the next begins."""
+    """The chunks cover the range once: each chunk ends where the next begins."""
     if chunk_days is not None:
         monkeypatch.setattr(langfuse_export, "DAY_COUNT_CHUNK_DAYS", chunk_days)
     requests: list[httpx2.Request] = []
@@ -504,12 +477,10 @@ def test_day_counts_refuse_an_answer_that_fills_the_row_limit(monkeypatch):
         reader.day_counts(first=BACKFILL_FLOOR, last=max(LONG_COUNTS))
 
     assert failure.value.status == 200
-    # `_readable`'s refusal of an unreadable answer chains the read error.
     assert failure.value.__cause__ is None
 
 
 def test_a_short_day_months_old_fails_and_keeps_its_partition(capsys):
-    """The count comparison reaches a day months before the window."""
     today = date(2026, 12, 19)
     bq = FakeBigQuery(latest=today - timedelta(days=1), held={RECORDED_DAY: 5})
     reader = reader_for(recorded_langfuse([], {RECORDED_DAY: 6}))
@@ -526,7 +497,6 @@ def test_a_failure_partway_through_a_day_leaves_its_partition(capsys):
     recorded = recorded_langfuse([])
 
     def handle(request: httpx2.Request) -> httpx2.Response:
-        # 10-21's first page answers and its second page keeps failing.
         if request.url.params.get("fromStartTime", "").startswith("2026-10-21"):
             if "cursor" in request.url.params:
                 return httpx2.Response(502)
@@ -548,7 +518,6 @@ def test_a_failure_partway_through_a_day_leaves_its_partition(capsys):
 
 
 def overlapping_pages() -> httpx2.MockTransport:
-    """The recording, with the first page's first observation repeated on the second."""
     recorded = recorded_langfuse([])
     repeated = RECORDING["pages"][0]["answer"]["data"][0]
 
@@ -563,8 +532,9 @@ def overlapping_pages() -> httpx2.MockTransport:
 
 
 def test_an_observation_two_pages_hold_loads_once():
-    """Pages that overlap repeat an observation, which would otherwise load one row more
-    than Langfuse counts, a row the never-shrink rule then keeps."""
+    """A repeated observation would load one row more than Langfuse counts, and the never-shrink
+    rule would then keep it.
+    """
     bq = FakeBigQuery(latest=date(2026, 10, 21))
 
     run_export(
@@ -579,8 +549,9 @@ def test_an_observation_two_pages_hold_loads_once():
 
 @pytest.mark.parametrize("finished_first", [False, True])
 def test_the_newest_copy_of_an_observation_loads(finished_first):
-    """Page 1 holds an observation still in progress and page 2 its finished copy, or the
-    reverse; the copy with an end time loads either way."""
+    """One copy is in progress and the other finished, in either page order. The copy with an end
+    time loads.
+    """
     recorded = recorded_langfuse([])
     finished = RECORDING["pages"][0]["answer"]["data"][0]
     in_progress = {**finished, "endTime": None}
@@ -631,7 +602,6 @@ def test_check_day_counts_an_observation_two_pages_hold_once():
 def counts_answering(
     metrics: httpx2.Response, requests: list[httpx2.Request]
 ) -> httpx2.MockTransport:
-    """The recording, with every metrics query answered by `metrics`."""
     recorded = recorded_langfuse([])
 
     def handle(request: httpx2.Request) -> httpx2.Response:
@@ -647,13 +617,13 @@ def counts_answering(
     ("held", "replaced", "error"),
     [
         ({}, True, LangfuseError),
-        # A day that reads below its partition is reported with the failure.
         ({RECORDED_DAY: 5}, False, IncompleteDaysError),
     ],
 )
 def test_a_failed_count_query_still_loads_the_window_and_fails(held, replaced, error):
-    """The window needs no count, so it loads under the never-shrink rule. A day only the
-    count comparison would add is not read, and the run still fails."""
+    """The window needs no count, so it loads under the never-shrink rule. A day only the count
+    comparison would add is not read.
+    """
     requests: list[httpx2.Request] = []
     bq = FakeBigQuery(latest=date(2026, 10, 21), held={**held, date(2026, 10, 15): 3})
 
@@ -673,8 +643,7 @@ def test_a_failed_count_query_still_loads_the_window_and_fails(held, replaced, e
         counts_failure = failure.value
     assert isinstance(counts_failure, LangfuseError)
     assert counts_failure.status == 503
-    # Metrics queries draw from a separate, smaller bucket, so a failing one is tried
-    # only twice.
+    # Metrics queries draw from a separate, smaller bucket, so a failing one is tried only twice.
     assert len([r for r in requests if r.url.path == "/api/public/v2/metrics"]) == (
         METRICS_ATTEMPTS
     )
@@ -820,8 +789,8 @@ def test_pages_are_paced_and_429_waits_for_retry_after():
 
     assert len(observations) == 4
     assert not answers
-    # 429 waits its Retry-After, which already covers the pacing interval. The 503
-    # backs off two seconds, after which the retry needs no further pacing wait.
+    # The 429's `Retry-After` already covers the pacing interval, and so does the 503's two-second
+    # backoff.
     assert clock.sleeps == pytest.approx([7.0, REQUEST_INTERVAL_S, langfuse_export.BACKOFF_S])
 
 
@@ -847,7 +816,6 @@ def test_a_429_without_a_usable_retry_after_backs_off(retry_after, wait):
 
 
 def test_a_429_backoff_counts_consecutive_429s():
-    """A 429 after a 5xx is the first 429 in a row, however many attempts came before."""
     answers = [
         httpx2.Response(503),
         httpx2.Response(429),
@@ -934,7 +902,6 @@ def test_persistent_server_errors_raise():
 )
 def test_check_day_compares_rows_with_metrics(totals, cached, matched):
     observations = recorded_langfuse([])
-    # The usage query answers one row per usage key of the day.
     usage = [
         {"usageType": "input", "sum_usageByType": 7033},
         {"usageType": "input_cached_tokens", "sum_usageByType": cached},
@@ -972,7 +939,6 @@ def test_check_day_names_the_usage_measure_langfuse_refuses():
     with pytest.raises(LangfuseError) as failure:
         check_day(reader=reader_for(StubTransport(handle, apis=None)), day=RECORDED_DAY)
 
-    # The refusal is wrapped in the error naming the measure.
     assert failure.value.status == 400
     assert "usageByType" in str(failure.value)
     assert "Invalid query" not in str(failure.value)

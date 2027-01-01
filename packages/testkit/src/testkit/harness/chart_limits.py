@@ -1,11 +1,6 @@
-"""The chart limits the harness suites' admitted release states, and the
-release that carries them.
-
-The autouse `_admitted_release` fixture in `testkit.harness.guards` holds `RELEASE` for
-every test, so `harness.cards.charts.limits.limits()` returns `LIMITS`, the
-table dfo-apis states (8 series on a line chart, 24 in one component,
-2,000 table rows, 500 points per series). A test that needs another table
-holds it with `admit`."""
+"""The chart limits the harness suites' admitted release states. A test that needs another table
+sets it with `admit`.
+"""
 
 from __future__ import annotations
 
@@ -24,8 +19,5 @@ RELEASE = AdmittedRelease(catalog_version="2026.12.1", limits=LIMITS)
 
 
 def admit(monkeypatch: pytest.MonkeyPatch, limits: ChartLimits) -> None:
-    """Hold a release stating `limits` as the admitted one until the test ends."""
     release = AdmittedRelease(catalog_version=RELEASE.catalog_version, limits=limits)
-    # The holder takes an assembler with its release (`set_assembler`); a test
-    # that writes nothing holds the release alone.
     monkeypatch.setattr(holder.holder, "_release", release)

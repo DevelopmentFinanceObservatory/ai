@@ -1,12 +1,7 @@
-"""Tool-facing refusal grammar.
+"""What a tool returns in place of letting an `UpstreamError` propagate.
 
-`ToolRefusal` is the code, retry mode, `fix` and message a tool returns via `to_tool_result`
-in place of letting an `UpstreamError` propagate.
-
-`from_upstream_error` refuses a failed dfo-apis call. A `/v2` problem keeps its own code,
-detail and action: the message is what dfo-apis said, then what to do next, in the names of
-the tools and arguments a caller has where the problem's code has such words
-(`_PROBLEMS`). Every other refusal is this service's own, and has a factory.
+A `/v2` problem keeps its code, detail and action, and the message says what to do next in the names
+of the caller's tools and arguments. Every other refusal is this service's and has a factory.
 """
 
 from __future__ import annotations
@@ -53,9 +48,8 @@ from data_mcp.upstream.errors import (
 logger = logging.getLogger(__name__)
 
 
-# A `request_invalid` under `get_data`'s `scope.facets` closes on where the other
-# choices a facet is mistaken for are made, since a search's scope choices read like
-# facet axes.
+# A search's scope choices read like facet axes, so the message ends on where those choices are
+# made.
 _FACETS_POINTER = "/scope/facets/"
 _FACETS_CLOSE = (
     "Providers and recipients change through scope.entities, and a choice such as net or "
@@ -63,7 +57,6 @@ _FACETS_CLOSE = (
 )
 
 
-# What each ceiling counts, in words, for a refusal's message.
 _CEILING_NOUNS: dict[CeilingKind, str] = {
     "rows": "rows",
     "bytes": "bytes",
@@ -82,17 +75,15 @@ class EntityCandidate:
 
 @dataclass(frozen=True, kw_only=True)
 class _Problem:
-    """How a data tool refuses one `/v2` problem code: under `code`, after what dfo-apis said,
-    with what to do next: `edit` for `get_data`, in the names of its arguments, and `_next_step`
-    for any other tool. `remedy` is the same for the end user, whom a closing text shows it
-    to."""
+    """`edit` says what to do next in the names of `get_data`'s arguments, and `_next_step` for any
+    other tool. `remedy` is the same for the end user.
+    """
 
     code: ToolErrorCode
     edit: str
     remedy: str | None = None
 
 
-# What a caller does next where no argument of its tool is known to be at fault.
 _CORRECT_THE_REQUEST = "Correct the request, then call again."
 
 # dfo-apis answers `too_many_rows` on a file for an xlsx too large for one sheet.
@@ -135,22 +126,22 @@ _PROBLEMS: Mapping[str, _Problem] = {
 # The codes a caller mends by changing the argument the problem points at.
 _ARGUMENT_CODES = frozenset({"request_invalid", "invalid_role_ref", "role_incompatible"})
 
-# The `/v2` codes with a refusal of their own: `get_data` names no argument for them.
+# `get_data` names no argument at fault for these.
 REFUSED_BY_CODE = frozenset(_PROBLEMS) | _ARGUMENT_CODES
 
 
 @dataclass(frozen=True, kw_only=True)
 class ToolRefusal:
-    """A tool's structured refusal, built by one of its typed factories. `action` is what
-    the `/v2` problem behind it says to do next, which its `retry_mode` then follows;
-    `None` for any other refusal."""
+    """`action` is what the `/v2` problem behind the refusal says to do next, which its `retry_mode`
+    follows.
+    """
 
     code: ToolErrorCode
     message: str
     fix: dict[str, Any]
     upstream_code: str | None = None
     retry_after_s: float | None = None
-    # `to_tool_result` logs it and leaves it out of the result.
+    # Logged, and left out of the result.
     trace_id: str | None = None
     action: Action | None = None
 
@@ -159,13 +150,12 @@ class ToolRefusal:
         if self.action is not None:
             return RETRY_MODE_BY_ACTION[self.action]
         if is_upstream_error_without_wait(self.code, self.retry_after_s):
-            # `RETRY_MODE_BY_CODE` pins this code to `retry_after_delay`, which fits
-            # every instance with a wait.
+            # `RETRY_MODE_BY_CODE` pins this code to `retry_after_delay`, which fits only an
+            # instance with a wait.
             return RetryMode.DO_NOT_RETRY
         return RETRY_MODE_BY_CODE[self.code]
 
     def envelope(self) -> RefusalEnvelope:
-        """This refusal's envelope: everything but `trace_id`."""
         return RefusalEnvelope(
             code=self.code.value,
             retry_mode=self.retry_mode,
@@ -185,8 +175,8 @@ class ToolRefusal:
         cap: int | None = None,
         trace_id: str | None = None,
     ) -> Self:
-        # `None` is a ceiling of unknown kind, which `fix` leaves out, so no caller reads it
-        # as one that narrows with scope.
+        # `None` is a ceiling of unknown kind, which `fix` leaves out, so no caller reads it as one
+        # that narrows with scope.
         detail_sep = "" if detail.endswith(".") else "."
         if ceiling_kind is None:
             lead = f"The request is too large to serve: {detail}{detail_sep}"
@@ -219,9 +209,8 @@ class ToolRefusal:
         option: str | None = None,
         trace_id: str | None = None,
     ) -> Self:
-        # Without `option`, this surfaces the prose pointer upstream gives to a
-        # separate capabilities call. With it, the refusal names the one tool
-        # argument this deployment cannot serve, and the call succeeds without it.
+        # With `option`, the refusal names the one argument this deployment cannot serve, and the
+        # call succeeds without it.
         if option is None:
             return cls(
                 code=ToolErrorCode.CAPABILITY_UNAVAILABLE,
@@ -274,12 +263,10 @@ class ToolRefusal:
         trace_id: str | None = None,
         action: Action | None = None,
     ) -> Self:
-        """An upstream call that failed. `service_failure` is true when the service
-        itself failed, and `fix.kind` then says so (`SERVICE_FAILURE`). `cause` and
-        `alternatives` are the refusal's own `cause.code` and `alternatives`
-        (`{ref, label}`, or a `/v2` alternative with its ready request), carried in
-        `fix` where it states them, as a whole request's refusal does. `action` is a
-        `/v2` problem's own, which the message's last sentence follows."""
+        """`service_failure` is true when the service itself failed. `cause` and `alternatives` are
+        the upstream refusal's. `action` is a `/v2` problem's, which the message's last sentence
+        follows.
+        """
         if retry_after_s is not None:
             next_step = f"Retry after {retry_after_s:.1f}s."
         elif action == "fix":
@@ -311,28 +298,13 @@ class ToolRefusal:
         detail: str,
         trace_id: str | None = None,
     ) -> Self:
-        # Shares `upstream_error`'s code rather than its factory: there is no
-        # `UpstreamError` here to carry an `upstream_code`/`retryable` flag,
-        # since the call itself succeeded -- what failed is turning a 2xx
-        # body into the shape this service expects (bad JSON, a schema-drifted
-        # manifest, or a manifest shaped for a request this tool never sends).
-        # This factory is shared by every upstream call this service makes
-        # (mint, search, resolve) rather than one -- `detail` is what names
-        # which operation failed, not this classmethod, so the message itself
-        # stays call-neutral. `upstream_error`'s own message text claims
-        # "upstream marked this non-retryable", which would misattribute a
-        # local parse failure to a flag that was never set, so this gets its
-        # own message instead.
-        # `do_not_retry`, not `retry_after_delay`: a body truncated in transit
-        # surfaces as a transport error under HTTP's own content-length
-        # framing, not as a clean 2xx, so the realistic cause of a 2xx this
-        # service can't use is schema drift between this service and its own
-        # upstream -- deterministic, not transient. Retrying the identical
-        # call reaches the identical response, and no argument here was
-        # wrong either, so `retry_after_s=None` puts this on `do_not_retry`
-        # via the same instance-level rule `upstream_error` itself relies on
-        # -- telling a model to retry a deterministic failure would just burn
-        # its turns.
+        # For a 2xx body this service cannot use. It does not go through `upstream_error`, whose
+        # message would blame a flag upstream never set. `detail` must name the operation, since
+        # every upstream call shares this.
+        #
+        # `retry_after_s=None` makes it `do_not_retry`: a body cut in transit is a transport error,
+        # so the realistic cause is schema drift, and the identical call gets the identical
+        # response.
         return cls(
             code=ToolErrorCode.UPSTREAM_ERROR,
             message=(
@@ -376,8 +348,6 @@ class ToolRefusal:
         wait_s: float | None,
         trace_id: str | None = None,
     ) -> Self:
-        """The caller's `allowance` is used up (`allowance_spent`), and starts
-        again in `wait_s`."""
         message, fix = allowance_spent(allowance=allowance, wait_s=wait_s)
         return cls(
             code=ToolErrorCode.ALLOWANCE_EXHAUSTED,
@@ -396,9 +366,9 @@ class ToolRefusal:
         not_held: bool = False,
         memberless_kind: str | None = None,
     ) -> Self:
-        """A `get_data` scope name that binds no place. `not_held` says that the name is a
-        known entity the graph holds no node for, and `memberless_kind` that it is a group of
-        that kind with no member country. Both set `fix.not_held`."""
+        """`not_held` says that the name is a known entity the graph has no node for, and
+        `memberless_kind` that it is a group of that kind with no member country.
+        """
         near = list(near_matches)
         if memberless_kind is not None:
             message = (
@@ -429,10 +399,10 @@ class ToolRefusal:
     def entity_ambiguous(
         cls, *, role: str, query: str, candidates: Sequence[EntityCandidate]
     ) -> Self:
-        """A `get_data` scope name that matches several entities. The message shows each
-        candidate's dcid behind `ENTITY_DCID_MARKER`, the string `get_data` takes in place of
-        the name, since a client may show the model the text alone. The count is that of every
-        candidate, of which at most `ENTITY_CANDIDATE_CAP` are listed."""
+        """The message shows each candidate's dcid behind `ENTITY_DCID_MARKER`, the string
+        `get_data` takes in place of the name, since a client may show the model the text alone.
+        At most `ENTITY_CANDIDATE_CAP` are listed, and all are counted.
+        """
         total = len(candidates)
         capped = list(candidates)[:ENTITY_CANDIDATE_CAP]
         shown = f"{len(capped)} of {total}" if len(capped) < total else str(total)
@@ -461,8 +431,8 @@ class ToolRefusal:
         definition_id: str,
         trace_id: str | None = None,
     ) -> Self:
-        # `definition_not_held` means dfo-apis answered and holds no such id,
-        # distinct from `service_unavailable`, where dfo-apis itself is down.
+        # dfo-apis answered and has no such id. When it is down, the refusal is
+        # `service_unavailable`.
         return cls(
             code=ToolErrorCode.DEFINITION_NOT_HELD,
             message=(
@@ -484,12 +454,9 @@ class ToolRefusal:
         parameter: str | None = None,
         trace_id: str | None = None,
     ) -> Self:
-        # `pointer` is a JSON Pointer into `tool`'s arguments, naming the one at
-        # fault. `parameter` is the query parameter or header of a `/v2` problem
-        # with no `pointer`, which names the field instead. `role` is
-        # the scope role at fault, which the message names. `fix` takes the shape of the combined server's
-        # validation refusal: the tool, one `field: problem` line, and the
-        # arguments the tool accepts (`TOOL_ARGUMENTS`).
+        # `pointer` is a JSON Pointer into `tool`'s arguments. `parameter` is the query parameter or
+        # header of a `/v2` problem with no `pointer`. `fix` must have the shape of the combined
+        # server's validation refusal.
         stated = detail_sentence(str(detail))
         at = pointer or parameter
         if pointer and pointer.startswith(_FACETS_POINTER):
@@ -523,10 +490,8 @@ class ToolRefusal:
         dcids: Sequence[str],
         trace_id: str | None = None,
     ) -> Self:
-        # Every offending dcid is named in `message` itself, not only in
-        # `fix` -- the two halves of a partial-success reply reach the model
-        # through different paths (the digest preamble and this message),
-        # and only the message is guaranteed to survive both.
+        # Every offending dcid is in `message` as well as in `fix`, since only the message is
+        # guaranteed to reach the model beside a partial success.
         names = list(dcids)
         message = (
             f"This deployment's graph does not hold: {', '.join(names)}. "
@@ -541,12 +506,8 @@ class ToolRefusal:
 
     @classmethod
     def frame_integrity_failed(cls, *, spec_id: str, content_version: str, reason: str) -> Self:
-        # Raised by `data_mcp.frames.register._check_store`:
-        # the frame store already holds an object under this exact
-        # `{spec_id, content_version}` pair, and reading it back failed an integrity
-        # check. The store is content-addressed and insert-only (`GcsMaterialisationStore`'s
-        # own docstring), so re-registering under this identical pair cannot heal it --
-        # a fresh write only lands when nothing is held there yet.
+        # The store is content-addressed and insert-only, so registering again under this pair
+        # cannot mend an object that failed its integrity check.
         return cls(
             code=ToolErrorCode.FRAME_INTEGRITY_FAILED,
             message=(
@@ -566,9 +527,9 @@ class ToolRefusal:
 
     @classmethod
     def rollup_not_summable(cls, *, counted_twice: bool, trace_id: str | None = None) -> Self:
-        """`get_data`'s refusal of a total its series do not have. `counted_twice` says that two
-        of the series share amounts, which `fix.kind` states for the caller that words the
-        refusal for the user."""
+        """`counted_twice` says that two of the series share amounts, which `fix.kind` states for
+        the caller that words the refusal for the user.
+        """
         told = _PROBLEMS["rollup_not_summable"]
         reason = (
             "some of them cover the same amounts, which a total would count twice"
@@ -599,18 +560,10 @@ class ToolRefusal:
         retry_after_s: float,
         trace_id: str | None = None,
     ) -> Self:
-        # Raised by `data_mcp.get_data.version_path` once a version request's job has
-        # not ended within its share of the call deadline
-        # (`CallBudget.post_mint_reserve_s` is kept back). apis'
-        # `datasets_api.operation_store.compute_operation_id` hashes
-        # `{request_identity, coverage_stamp, rendering}`, so a repeat `get_data` call
-        # for this spec_id and scope rejoins the same operation while the dataset's
-        # coverage is unchanged, and starts a fresh one once newer coverage lands.
-        # Either way the fix is to wait and repeat the call, never to pick a different
-        # spec_id or narrow the request. `last_status` is the last status apis
-        # reported, and `last_poll_error` names the last failure when every poll since
-        # then failed. A `done`/`failed` operation never runs again, so for those the
-        # message states the status and says only that its result was not fetched.
+        # A repeat `get_data` call joins the same operation, or starts a fresh one once newer
+        # coverage lands. So the fix is to wait and repeat the call, never to pick another spec_id
+        # or narrow the request. A `done` or `failed` operation never runs again, so its message
+        # says only that its result was not fetched.
         if last_status in ("done", "failed"):
             detail = f"{elapsed_s:.0f}s of polling"
             if last_poll_error:
@@ -654,10 +607,8 @@ class ToolRefusal:
 
     @classmethod
     def file_pending(cls, *, file_name: str, retry_after_s: float) -> Self:
-        # Raised by `data_mcp.export.version_file` when dfo-apis' rows route (route 11)
-        # answers `503 file_pending`: the version is built and the job writing this
-        # file is still running, so the same `download_data` call links it once the
-        # file is stored.
+        # The version is built and the job writing this file is still running, so the same call
+        # links it once the file is stored.
         return cls(
             code=ToolErrorCode.OPERATION_STILL_PROCESSING,
             message=(
@@ -670,8 +621,6 @@ class ToolRefusal:
 
     @classmethod
     def row_budget_full(cls, *, requested: int, free: int, max_rows: int) -> Self:
-        # Raised when `common.service.row_budget` has no room for the rows of a held pair's
-        # read or of a fetched artifact.
         return cls(
             code=ToolErrorCode.SERVICE_UNAVAILABLE,
             message=(
@@ -690,8 +639,7 @@ class ToolRefusal:
 
     @classmethod
     def frame_ref_incomplete(cls, *, argument: str, spec_id: str) -> Self:
-        """The frame argument `argument` names `spec_id` with no `content_version`.
-        The caller's `spec_id` is echoed capped (`echoed_text.truncate_value`)."""
+        """The caller's `spec_id` is echoed capped."""
         return cls(
             code=ToolErrorCode.FRAME_REF_INCOMPLETE,
             message=(
@@ -704,10 +652,9 @@ class ToolRefusal:
 
     @classmethod
     def frame_unavailable(cls, *, spec_id: str, upstream_code: str) -> Self:
-        """dfo-apis cannot find or read back the frame `spec_id` names (`upstream_code`).
-        A fetched frame comes back from `get_data` and a derived one from the verb calls
-        that made it. The caller's `spec_id` is echoed capped
-        (`echoed_text.truncate_value`)."""
+        """A fetched frame comes back from `get_data`, and a derived one from the verb calls that
+        made it. The caller's `spec_id` is echoed capped.
+        """
         fix: dict[str, Any] = {"next_step": "get_data"} if spec_id.startswith("spec_") else {}
         return cls(
             code=ToolErrorCode.FRAME_UNAVAILABLE,
@@ -728,8 +675,7 @@ class ToolRefusal:
         replaced: bool,
         trace_id: str | None = None,
     ) -> Self:
-        """The data the call reads were withdrawn, so the same call never answers.
-        `replaced` says that a corrected version stands in their place."""
+        """`replaced` says that a corrected version stands in place of the withdrawn data."""
         return cls(
             code=ToolErrorCode.SNAPSHOT_REVOKED if replaced else ToolErrorCode.VERSION_WITHDRAWN,
             message=(
@@ -745,10 +691,10 @@ class ToolRefusal:
 
     @classmethod
     def frame_not_held(cls, *, spec_id: str, content_version: str) -> Self:
-        """No stored file holds the frame `{spec_id, content_version}`: an `ops_` frame
-        is a computed result, which DFO keeps no file of, and a `spec_` pair is one no
-        `/v2` dataset version holds, such as a frame fetched before the `/v2` cutover.
-        The caller's ids are echoed capped (`echoed_text.truncate_value`)."""
+        """An `ops_` frame is a computed result, which DFO keeps no file of. A `spec_` pair is one
+        no `/v2` version has, such as a frame fetched before the `/v2` cutover. The caller's ids
+        are echoed capped.
+        """
         frame = f"{truncate_value(spec_id)!r}, {truncate_value(content_version)!r}"
         if spec_id.startswith("ops_"):
             return cls(
@@ -777,9 +723,8 @@ class ToolRefusal:
         skill_id: str,
         trace_id: str | None = None,
     ) -> Self:
-        # Raised by `data_mcp.skills.client` on the Skills API's own
-        # `skill_not_found`, and for an id that API reserves for a route of its
-        # own. Skill ids come from a `search` result, so the fix points there.
+        # Also for an id the Skills API reserves for one of its routes. Skill ids come from a
+        # `search` result, so the fix points there.
         return cls(
             code=ToolErrorCode.SKILL_NOT_FOUND,
             message=(
@@ -798,9 +743,7 @@ class ToolRefusal:
         path: str,
         trace_id: str | None = None,
     ) -> Self:
-        # Raised by `data_mcp.skills.client` on the Skills API's own
-        # `skill_resource_not_found`: the skill exists and its manifest has no
-        # such path. `get_skill` lists the paths it has.
+        # The skill exists and its manifest has no such path.
         return cls(
             code=ToolErrorCode.SKILL_RESOURCE_NOT_FOUND,
             message=(
@@ -816,9 +759,8 @@ class ToolRefusal:
     def skill_file_changed(
         cls, *, skill_id: str, path: str, digest: str, current_digest: str
     ) -> Self:
-        # A paging continuation whose `digest` is not the file's current one:
-        # a replica rebuilt between pages, so the pages read so far belong to
-        # another version and the file restarts at offset 0.
+        # A replica was rebuilt between pages, so the pages read so far belong to another version of
+        # the file.
         restart = f'get_skill(skill_id="{skill_id}", path="{path}", offset=0)'
         return cls(
             code=ToolErrorCode.UPSTREAM_VERSION_CHANGED,
@@ -837,8 +779,9 @@ class ToolRefusal:
 
 
 def _offered(alternatives: Sequence[Mapping[str, Any]]) -> str:
-    """What dfo-apis could serve instead: the label of each alternative, with the ref an
-    argument takes where it states one, as `ref` or as a `/v2` alternative's `node`."""
+    """The label of each alternative, with the ref an argument takes where it states one, as `ref`
+    or as a `/v2` alternative's `node`.
+    """
     named = []
     for one in alternatives:
         label, ref = one.get("label"), one.get("ref") or one.get("node")
@@ -848,9 +791,9 @@ def _offered(alternatives: Sequence[Mapping[str, Any]]) -> str:
 
 
 def argument_pointer(pointer: str | None, *, tool: str) -> str | None:
-    """A pointer into a dfo-apis request body as one into `tool`'s arguments, `None` when its
-    first segment names none of them. A body's `input` holds arguments of the tool, so a leading
-    `input` is taken off."""
+    """`None` when the pointer's first segment names no argument of `tool`. A body's `input` has
+    arguments of the tool, so a leading `input` is taken off.
+    """
     steps = (pointer or "").strip("/").split("/")
     if steps[0] == "input":
         steps = steps[1:]
@@ -860,12 +803,8 @@ def argument_pointer(pointer: str | None, *, tool: str) -> str | None:
 
 
 def _derive_retry_after_s(exc: UpstreamError) -> float:
-    """The wait dfo-apis named (`UpstreamError.retry_after_s`: a `/v2` problem's
-    `retry_after` or the `Retry-After` header), else at least as long as the failed
-    attempt sequence already took.
-
-    Heuristic: `elapsed_s` (filled in by the retry loop, per `errors.py`'s own
-    docstring) floored at 1.0s so a first-attempt failure still gets a sane wait.
+    """The wait dfo-apis named, else as long as the failed attempts took, and at least 1 s so that a
+    first-attempt failure still gets a wait.
     """
     if exc.retry_after_s is not None:
         return exc.retry_after_s
@@ -873,26 +812,8 @@ def _derive_retry_after_s(exc: UpstreamError) -> float:
 
 
 def to_tool_result(refusal: ToolRefusal, *, preamble: str | None = None) -> ToolResult:
-    """Render `refusal` as the `ToolResult` a tool returns to signal an error.
-
-    Args:
-        refusal: The refusal to render.
-        preamble: Prepended to `refusal.message` in `content`, followed by a
-            blank line -- the mechanism that lets a partial success (what
-            resolved) and a refusal (what didn't) coexist in one reply.
-            `structured_content` is unaffected: it stays exactly what
-            `refusal` alone would produce, so a caller reading structured
-            content sees an ordinary refusal envelope whether or not a
-            preamble was rendered into `content`.
-
-    `content` is `common.mcp.refusal.refusal_text`: `refusal.message` alone, which
-    states in words what the fix holds. `structured_content` is `refusal.envelope()`'s
-    fields, with `upstream_code` and `retry_after_s` only when
-    set. `trace_id`, the upstream's own trace id for the refused call, is logged and
-    left out of the result.
-
-    `meta` is the envelope under `REFUSAL_META_KEY`, as
-    `common.mcp.refusal_result.refusal_result` writes it.
+    """`preamble` goes before `refusal.message` in `content` alone, for a partial success: what
+    resolved, then what did not. `trace_id` is logged and left out of the result.
     """
     if refusal.trace_id:
         logger.warning(
@@ -901,16 +822,14 @@ def to_tool_result(refusal: ToolRefusal, *, preamble: str | None = None) -> Tool
             refusal.upstream_code,
             refusal.trace_id,
         )
-    # `structured_content` carries `refusal.message` too: a caller that reads it alone
-    # (`harness.pipeline.execution.classify.parse_tool_failure`, reading the raw MCP
-    # payload) needs the prose a reader of `content` gets, preamble aside.
+    # `structured_content` has `refusal.message` too, for a caller that reads it alone.
     return refusal_result(refusal.envelope(), preamble=preamble)
 
 
 def _over_anonymous_cap_refusal(exc: UpstreamError) -> ToolRefusal:
-    """A build too large for a caller who is not signed in, as the ceiling it is over: the
-    rows, or the source requests where the rows are within theirs. `fix.kind` says that a
-    signed-in caller has a larger one."""
+    """The ceiling is the rows, or the source requests where the rows are within theirs. `fix.kind`
+    says that a signed-in caller has a larger one.
+    """
     raw = exc.extensions.get("params")
     params = raw if isinstance(raw, Mapping) else {}
     rows = _int_member(params, "rows_estimated")
@@ -925,7 +844,6 @@ def _over_anonymous_cap_refusal(exc: UpstreamError) -> ToolRefusal:
 
 
 def _next_step(told: _Problem, *, tool: str) -> str:
-    """What the caller of `tool` does after the problem `told` words."""
     if tool == "get_data":
         return told.edit
     if tool == "download_data" and told.code is ToolErrorCode.OVER_CEILING:
@@ -934,8 +852,6 @@ def _next_step(told: _Problem, *, tool: str) -> str:
 
 
 def _problem_refusal(exc: UpstreamError, told: _Problem, *, tool: str) -> ToolRefusal:
-    """`tool`'s refusal of a `/v2` problem whose code `_PROBLEMS` words: what dfo-apis said and
-    of which argument, what it offers instead, and what to do next."""
     alternatives = _objects(exc.extensions.get("alternatives"))
     said = detail_sentence(exc.detail or exc.title or "The platform refused the request")
     pointer = argument_pointer(_text_member(exc.extensions, "pointer"), tool=tool)
@@ -960,7 +876,6 @@ def _problem_refusal(exc: UpstreamError, told: _Problem, *, tool: str) -> ToolRe
 
 
 def _objects(value: object) -> list[dict[str, Any]]:
-    """The entries of `value` that are objects, when `value` is a list."""
     entries = value if isinstance(value, list) else []
     return [dict(entry) for entry in entries if isinstance(entry, Mapping)]
 
@@ -976,17 +891,16 @@ def _text_member(members: Mapping[str, Any], key: str) -> str | None:
 
 
 def _cause(exc: UpstreamError) -> str | None:
-    """The sub-code (`{code}`) that narrows the problem `exc` carries."""
+    """The sub-code that narrows the problem."""
     raw = exc.extensions.get("cause")
     code = raw.get("code") if isinstance(raw, Mapping) else None
     return code if isinstance(code, str) and code else None
 
 
 def from_upstream_error(exc: UpstreamError, *, tool: str) -> ToolRefusal:
-    """The refusal of `tool` for a dfo-apis call that failed with `exc`.
-
-    A `/v2` problem's `action` sets the retry mode (`ToolRefusal.action`), and a code without
-    a refusal of its own answers `upstream_error` under that code as `upstream_code`."""
+    """A code without words of this service answers `upstream_error` with that code as
+    `upstream_code`.
+    """
     if isinstance(exc, UpstreamSurfaceUnavailable):
         return ToolRefusal.capability_unavailable(detail=exc.detail, trace_id=exc.trace_id)
     if isinstance(exc, UpstreamNotConfigured):
@@ -1008,8 +922,8 @@ def from_upstream_error(exc: UpstreamError, *, tool: str) -> ToolRefusal:
         upstream_code=exc.code,
         detail=exc.detail,
         retry_after_s=_derive_retry_after_s(exc) if exc.retryable else None,
-        # An answer with no problem document comes from a proxy, an IAM check or a body limit
-        # in front of dfo-apis, and is the service's own failure as a 5xx is.
+        # An answer with no problem document comes from a proxy, an IAM check or a body limit in
+        # front of dfo-apis, and is a service failure as a 5xx is.
         service_failure=exc.status is None or exc.status >= 500 or exc.code is None,
         cause=cause,
         alternatives=_objects(exc.extensions.get("alternatives")),
@@ -1019,7 +933,6 @@ def from_upstream_error(exc: UpstreamError, *, tool: str) -> ToolRefusal:
 
 
 def _refusal_by_code(exc: UpstreamError, *, tool: str) -> ToolRefusal | None:
-    """The refusal of a code this service has its own words for, `None` for any other."""
     if exc.code in _ARGUMENT_CODES:
         return ToolRefusal.request_invalid(
             tool=tool,

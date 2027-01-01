@@ -1,149 +1,26 @@
 # analysis-mcp
 
-`analysis-mcp` provides analytical operations over tabular data frames. The service exposes nine analytical tools over Model Context Protocol (MCP). Each tool builds a structured operation specification from its arguments, sends it to dfo-apis as one derived dataset (`POST /v2/datasets`), and renders the version dfo-apis computed as a model-facing text digest.
+analysis-mcp is the MCP server for calculations over DFO datasets: `aggregate`, `compare`, `growth`, `rank`, `share_of`, `join`, `filter`, `sum_of` and `quotient_of`, and `calculate`, which runs several of them as one. It writes each call as a derived dataset, which dfo-apis computes and stores, and answers with a text digest and a `frame_ref` that the next call can read.
 
-## Analytical tools
+Each tool's description and arguments are in `tools/`, and every refusal code with its retry mode is in `errors/codes.py`. The combined server at `/mcp/` does not list these tools. An outside client runs them as steps of `run_steps` (`harness.public_mcp`).
 
-The service registers nine analytical tools.
+## Decisions
 
-| Tool          | Operation                                                                                                                                                                                                  |
-| ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `aggregate`   | Groups rows by specified dimensions and computes a sum, mean, max, or min reduction, reporting the winning period for max and min                                                                          |
-| `compare`     | Computes period-aligned values and absolute differences across entities or frames, member by member with `on`, or with `operation` set to `sum` hands the call to `sum_of`                                 |
-| `growth`      | Computes each entity's change between the window's two endpoint years, excluding and reporting any entity it cannot compute                                                                                |
-| `rank`        | Orders entities by observed values or windowed aggregations                                                                                                                                                |
-| `share_of`    | Calculates proportional shares between numerator and denominator definitions across time periods, or with `operation` set to `quotient` hands the call to `quotient_of`                                    |
-| `join`        | Merges two distinct frames on matching time periods and shared role dimensions, or role columns paired by `right_keys`                                                                                     |
-| `filter`      | Selects rows by an ordered threshold, including a bound on `time_period`, by a category set, or by a level of place                                                                                        |
-| `sum_of`      | Adds two slices for each period both report, one series a side or member by member with `on`, leaving out a period only one side reports                                                                   |
-| `quotient_of` | Divides one measure by another at each period both report and states a composed unit, leaving out and recording unmatched periods, unmatched keys and zero denominators, and refusing when nothing is left |
+- **dfo-apis computes, and this service only compiles and words.** A call reads each frame's facts, compiles to the body of `POST /v2/datasets`, and renders the version that comes back. The compiler (`derive/compile.py`) reads nothing itself, so one call always gives one body. [What it is given](src/analysis_mcp/derive/README.md) has its own page.
+- **Inputs are bare dataset ids.** A chart of the result then follows the latest data. The build can read a newer version than the call named, and the digest says so when it did.
+- **A frame nested too deep is written out.** dfo-apis nests derived datasets three deep. A frame at that depth is replaced by the steps that made it, and any other frame stays an input so that its build is used again. A chain can continue until it passes 20 steps, 8 inputs or 64 nodes, and then refuses `calculation_too_long`.
+- **`calculate` gives both sides one latest year.** In separate calls, each side of a share, a comparison or a join counts its relative years from that side's latest year.
+- **A share is in per cent with the unit `Percent`.** That is how published shares such as "% of GDP" are stored, so a computed share compares and plots with them.
+- **A verb cannot change a unit.** The unit belongs to the input dataset, so a caller sets it in `get_data` and passes the new frame.
+- **A provider or recipient that the dataset leaves unstated is opened for the call.** The call then reads an edited copy of the dataset, and refuses where dfo-apis refuses the edit.
+- **One measure from two sources or methods does not combine.** `compare` and `share_of` refuse it when both sides have the same `StatVar`. Where one series is published under two `StatVar` nodes, the call runs with a warning, since only the `StatVar` shows that they are the same.
+- **A frame argument needs its `content_version`, except a dataset id.** A bare dataset id reads the newest version, and the digest names it. A frame saved before version 2 is read as the version its saved reference certifies, and refuses `frame_not_held` without one.
 
-It also registers `calculate`, for a share, a comparison or a join whose two sides each count their own latest year. It takes the verbs of both sides and the one that pairs them, computes them as one derived dataset whose relative years all count from one latest year, and returns the frame of the last verb.
+## Settings
 
-The combined server at `/mcp/` (`harness.public_mcp.combined`) lists none of this server's tools. An outside client runs the verbs as `run_steps` steps (`harness.public_mcp`), which call them on this server in process. The `run_steps` catalogue lists `compare` and `share_of` with their `operation` argument, `growth`, `rank` and `filter` without their `rolling` and `anchor_key` arguments, and leaves out `sum_of`, `quotient_of` and `calculate`, which the harness calls on this server in process.
+`.env.example` explains the settings a local run needs. Two are not in it:
 
-Each frame argument (`frame_ref`, `right_frame_ref`, `denominator_frame_ref`) is declared as an object with `spec_id` required and `content_version` optional. A bare id reads the dataset's newest version, and the digest names the version read. Any other id without its `content_version` refuses `frame_ref_incomplete` before any call. The call is computed as one derived dataset (`analysis_mcp.derive`), and the result is `{derived dataset id, version}`. A frame saved before version 2 is read as the version its saved reference certifies, and one that has none refuses `frame_not_held`. A frame whose version dfo-apis no longer serves refuses `version_expired`, `version_replaced` or `version_withdrawn`, whose fix names `get_data`.
+- `SEED_FIXTURE_FRAMES=true` loads fixture frames at startup, for local development and evals only. `just studio-live` sets it.
+- `ANALYSIS_RUNNER_TIMEOUT_S` (130) bounds one calculation, its wait included. The harness's timeout for these tools is set above it.
 
-## Operation specifications and execution pipeline
-
-Every analytical request runs through one pipeline.
-
-1. The tool parses incoming arguments into a typed `OpSpec` model with strict field validation (`analysis_mcp.runner.pipeline.build_op_spec_or_refusal`).
-1. The tool reads which dataset version each frame argument stands for (`analysis_mcp.runner.frames.analysis_frames`).
-1. The op-spec is written as the steps of one derived dataset (`analysis_mcp.derive.compile`), which dfo-apis computes and stores (`analysis_mcp.derive.run.run_derived`).
-1. The tool renders the version's facts and rows as the digest (`analysis_mcp.derive.answer.DerivedAnswer`) and returns it with the structured result (`analysis_mcp.summary.result.VerbResult`).
-
-## Refusal codes
-
-A tool call that fails returns a typed refusal, carrying a `code`, a `message`, and a machine-readable `fix`. Each code maps to exactly one retry mode. `correct_and_retry` means a different argument value can succeed. `do_not_retry` means the identical call reaches the identical outcome, so the caller needs a different approach. `retry_after_delay` means the identical call can succeed after the wait `retry_after_s` names.
-
-A refusal dfo-apis gives reaches the caller under its `cause` (`analysis_mcp.derive.refusals`). `op_spec_invalid` comes from op-spec validation before the call, `frame_ref_incomplete` from a frame argument without its `content_version`, and `internal_error` from the registration-site backstop that catches an unanticipated failure at the wire. `frame_not_held` names a frame that stands for no dataset version. `service_unavailable` fires when dfo-apis is busy or a dataset of the call is still building, and the same call succeeds after the wait it names. Any other failure of dfo-apis becomes `upstream_error` naming its code.
-
-| Code                                 | Retry               | Returned by                                                                           |
-| ------------------------------------ | ------------------- | ------------------------------------------------------------------------------------- |
-| `op_spec_invalid`                    | `correct_and_retry` | every verb                                                                            |
-| `stat_var_unresolved`                | `correct_and_retry` | `aggregate`, `growth`, `join`, `quotient_of`, `rank`, `share_of`                      |
-| `role_ambiguous`                     | `correct_and_retry` | every verb                                                                            |
-| `operation_uncovered`                | `correct_and_retry` | `aggregate`, `rank`                                                                   |
-| `frame_too_large`                    | `correct_and_retry` | every verb                                                                            |
-| `calculation_too_long`               | `correct_and_retry` | every verb                                                                            |
-| `frame_ref_incomplete`               | `correct_and_retry` | every verb                                                                            |
-| `unit_heterogeneous`                 | `correct_and_retry` | `aggregate`, `compare`, `growth`, `join`, `quotient_of`, `rank`, `share_of`, `sum_of` |
-| `facet_heterogeneous`                | `correct_and_retry` | `aggregate`, `compare`, `growth`, `join`, `quotient_of`, `rank`, `share_of`, `sum_of` |
-| `coverage_insufficient`              | `correct_and_retry` | `aggregate`, `rank`                                                                   |
-| `non_finite_result`                  | `do_not_retry`      | `aggregate`, `compare`, `growth`, `quotient_of`, `rank`, `share_of`, `sum_of`         |
-| `frame_not_held`                     | `correct_and_retry` | every verb                                                                            |
-| `mixed_time_grain`                   | `do_not_retry`      | every verb                                                                            |
-| `comparison_periods_disjoint`        | `correct_and_retry` | `compare`, `quotient_of`, `sum_of`                                                    |
-| `growth_gap_year`                    | `correct_and_retry` | `growth`                                                                              |
-| `period_ends_before_it_starts`       | `correct_and_retry` | `growth`, `rank`                                                                      |
-| `series_counted_twice`               | `correct_and_retry` | every verb but `growth`, `join` and `filter`                                          |
-| `stock_added_over_years`             | `correct_and_retry` | `aggregate`, `rank`                                                                   |
-| `share_of_itself`                    | `correct_and_retry` | `share_of`                                                                            |
-| `share_part_outside`                 | `correct_and_retry` | `share_of`                                                                            |
-| `cross_frame_unit_mismatch`          | `correct_and_retry` | `compare`, `share_of`, `sum_of`                                                       |
-| `cross_frame_unit_unbound`           | `correct_and_retry` | `compare`, `share_of`, `sum_of`                                                       |
-| `cross_frame_facet_mismatch`         | `correct_and_retry` | `compare`, `share_of`                                                                 |
-| `share_of_grain_mismatch`            | `correct_and_retry` | `share_of`                                                                            |
-| `filter_predicate_type_mismatch`     | `correct_and_retry` | `filter`                                                                              |
-| `filter_unit_conversion_unsupported` | `correct_and_retry` | `filter`                                                                              |
-| `share_of_zero_denominator`          | `correct_and_retry` | `share_of`                                                                            |
-| `quotient_of_zero_denominator`       | `correct_and_retry` | `quotient_of`                                                                         |
-| `quotient_of_no_key_matched`         | `correct_and_retry` | `quotient_of`                                                                         |
-| `compare_no_key_matched`             | `correct_and_retry` | `compare`                                                                             |
-| `sum_of_no_key_matched`              | `correct_and_retry` | `compare`, `sum_of`                                                                   |
-| `quotient_of_side_unit_unsupported`  | `correct_and_retry` | `quotient_of`                                                                         |
-| `composed_unit_sum_unsupported`      | `correct_and_retry` | `aggregate`, `rank`, `share_of`, `sum_of`                                             |
-| `join_output_collision`              | `correct_and_retry` | `join`                                                                                |
-| `join_no_common_key_columns`         | `correct_and_retry` | `join`                                                                                |
-| `derived_input_unusable`             | `correct_and_retry` | `growth`                                                                              |
-| `derived_input_ordinal`              | `correct_and_retry` | `growth`, `quotient_of`, `rank`, `share_of`                                           |
-| `place_levels_mixed`                 | `correct_and_retry` | `aggregate`, `quotient_of`, `rank`, `share_of`                                        |
-| `left_out_member_absent`             | `correct_and_retry` | `aggregate`                                                                           |
-| `left_out_group_without_members`     | `correct_and_retry` | `aggregate`                                                                           |
-| `left_out_member_held`               | `correct_and_retry` | `aggregate`                                                                           |
-| `breakdown_label_ambiguous`          | `correct_and_retry` | `aggregate`, `filter`, `growth`, `rank`, `share_of`                                   |
-| `several_members`                    | `correct_and_retry` | every verb                                                                            |
-| `rolling_anchor_unresolved`          | `correct_and_retry` | `growth`, `rank`, `filter`                                                            |
-| `rolling_grain_unsupported`          | `do_not_retry`      | `growth`, `rank`, `filter`                                                            |
-| `rolling_populations_differ`         | `correct_and_retry` | `compare`, `join`, `quotient_of`, `share_of`, `sum_of`                                |
-| `service_unavailable`                | `retry_after_delay` | every verb                                                                            |
-| `allowance_exhausted`                | `do_not_retry`      | every verb                                                                            |
-| `internal_error`                     | `do_not_retry`      | every verb                                                                            |
-
-`unit_heterogeneous` covers both a frame that carries more than one declared unit and a pinned unit absent from the frame's declared units. `derived_input_unusable` fires when `growth` reads a frame whose rows carry one span, such as the `2018/2022` a sum over years or a collapsed `rank` writes, and its `fix` names that span. Growth reads one row per period, so the retry is growth over the frame that result was computed from. The other verbs accept a span frame: `rank` and `aggregate` keep the span, `compare`, `sum_of`, `share_of`, `quotient_of` and `join` match on the span string, and `filter` refuses only an `ordered_threshold` on `time_period` (`filter_predicate_type_mismatch`). Over any frame, an `ordered_threshold` on `time_period` takes a point such as `2018`, and an interval operand refuses with the same code. `derived_input_ordinal` fires when an input frame's `value` is a rank position, which a per-period `rank` with no `limit` writes, or a result derived from one: `share_of` and `quotient_of` refuse it on either side, `growth` refuses it with `change="relative"` and computes a change in places with `change="absolute"`, and `rank` refuses it in either mode, since highest first over positions puts the last-placed entity first. A top or bottom N per period is one `rank` call with `per_period` and `limit` set.
-
-`share_of` and `quotient_of` divide each numerator key over the periods it shares with its denominator group, and record each period one side holds alone as a `period_unmatched` exclusion on that side. Debt service reported for 1970-2024 over GDP reported for 1960-2025 gives 55 shares, and the 11 GDP years outside them are recorded. Both digests name the periods left out and each side's coverage. A numerator key that shares no period with its group, such as France reporting to 2026 against a denominator holding only 2027, is left out of the result, named in the digest's `numerator keys left out` line, counted in the result's `dropped_key_count` and in `applied_policy.detail["keys_without_shared_period_count"]`, and counted as entities under `period_unmatched` in the step, while every other key keeps its shares. A numerator key with no denominator group under `denominator_by` is left out the same way, in both verbs: named in the same line, counted in `dropped_key_count` and in `applied_policy.detail["unmatched_key_count"]`, recorded as an `unmatched_key` exclusion, and counted as entities under `unmatched_key` in the step. `share_of_grain_mismatch` fires only when no key shares a period, and its `fix` names both sides' periods and, for a call with one key, that key. `share_of_key_unmatched` fires only when no numerator key has a group, and its `fix` samples each side's keys and counts them, as `quotient_of_no_key_matched`'s does. A `join` keeps the keys both sides hold in a period and records each side's other rows as an `unmatched_key` exclusion on that side. An entity that matches in no period is counted in the result's `dropped_key_count` for the left side and `right_dropped_key_count` for the right, so a join of a series for Kenya, Uganda and Tanzania with one for Kenya and Ghana counts 2 and 1.
-
-A `share_of` result holds the share in per cent: debt service of 5.33 billion dollars over GDP of 100 billion is stored as `5.33`, with unit `Percent`, the ref apis writes on a published share such as World Development Indicators' "% of GDP" series. A computed share therefore compares and plots with a published one. Its rows sit under the operation's own StatVar, `dcid:<op_spec_hash>`, which the trace describes as a `share` of the numerator's StatVar by the denominator's. The digest names the unit in its header and states the first and latest share on the next line, before the per-period list. An absolute `growth` over a `Percent` series reads in percentage points, and `quotient_of` refuses a share as a side with reason `dimensionless`.
-
-`cross_frame_facet_mismatch` fires when the two sides of `share_of` or `compare` hold the same StatVar and declare different values on a facet axis (`provenance` or `measurementMethod`). That is one measure from two sources or methods, and its values do not combine. Its message asks for that measure read under one of the two refs on both sides, for example by binding `scope.facets` in `get_data`. Two sides holding different StatVars, such as IDS debt service over WDI GDP, keep their own selections and run with a warning naming both values, and a `compare` result leaves that axis unbound. `share_of` records the numerator's selections as `resolved_facets` and the denominator's as `denominator_resolved_facets`, and `compare` records the left side's as `resolved_facets` and the right side's as `right_resolved_facets`. One measure published under two StatVar dcids, such as an IDS and a WDI copy of one series, also runs with that warning, since the engine sees only the `stat_var` column.
-
-`quotient_of` divides any pair of units, so it never raises `cross_frame_unit_mismatch`, `cross_frame_unit_unbound` or `cross_frame_facet_mismatch`. A unit the two sides disagree on becomes the composed unit, and a facet axis they disagree on becomes a warning. A matched period whose denominator sums to zero is left out and recorded, and `quotient_of_zero_denominator` fires when every matched period is. `quotient_of_no_key_matched` fires when no numerator key has a denominator group, and its `fix` samples each side's keys. `quotient_of_side_unit_unsupported` fires when a side can be no part of a composed unit. Its `fix["reason"]` is `dimensionless` for a `share_of` or relative `growth` result, `composed` for a `quotient_of` result, and `operation_stat_var` for unit-less rows under a `sum_of` result's own stat_var.
-
-`compare` and `sum_of` with `on` pair the two sides member by member: `on` maps each left-side column to the right-side column holding the same entities, or lists columns both sides name alike. A member one side lacks is left out and named in the digest. `compare_no_key_matched` fires when no member of one side has a partner on the other, and `sum_of_no_key_matched` does for a sum, `compare` with `operation` set to `sum` included. Its `fix` samples each side's members as `left_members` and `right_members` and counts them as `left_member_count` and `right_member_count`. Members that pair but share no period refuse `comparison_periods_disjoint`. An `on` that names a column twice in its list, or pairs two left-side columns with one right-side column, refuses `op_spec_invalid`.
-
-The label line of a `compare` or `sum_of` digest, paired or not, names each entity column on which the sides differ, such as `donor=FRA minus donor=GBR`, and names a column one side does not hold to one value as `not narrowed to one <column>` on that side. A paired side states nothing of its own key columns, since each cell names its member, and still names its narrowing of a column the other side keys on. When every cell pairs one StatVar with itself, as the engine's `same_stat_var_cell_count` states, the label names the StatVars once: `difference in X` or `sum of X`, or `each of 3 StatVars (...)`. Otherwise it names each side's StatVars beside its entities, joined by `minus` or `plus`, and adds that each cell pairs one StatVar from each side, never the same one or the same one in k of n cells. A side names up to five StatVars in full, and past five its first and a count.
-
-`composed_unit_sum_unsupported` fires when a verb is asked to add values in a composed unit, the unit a `quotient_of` result carries: `aggregate` and `rank` with `aggregation="sum"`, `sum_of` when either side resolves to one, and `share_of` when a side resolving to one holds more than one row in a (key, period) cell. Two figures per head added together are not a figure per head. Its `fix` names the verb, the unit and, for `sum_of` and `share_of`, the side. A `share_of` side of one row per cell computes, as does a mean, max or min over the same frame, and one figure pooled across entities comes from totalling each measure across them and dividing the totals with `quotient_of`. A frame that holds a composed unit beside another unit refuses `unit_heterogeneous` first.
-
-`place_levels_mixed` fires over a frame carrying a place column's type enrichment, `observationAbout_type` from `get_data(place_types=true)`, whose several places share no level a `place_level` filter can keep (`dfo_analysis_engine.vocabulary.place_type.PLACE_LEVELS`): a frame that names no place holds the world, regions, World Bank groups, countries and their subdivisions side by side. `rank` refuses it over the places it ranks, `aggregate` when `group_by` leaves out both the place and its type, and `share_of` and `quotient_of` on either side, whether the side sums across places or keys by them. `rank`, `aggregate` and `share_of` take `place_level`, which puts a `filter` keeping that level under the verb on each input, so the result has the ids an explicit `filter` and the verb would give. The predicate reads the type column of the first typed role the side keys by, else `observationAbout_type`. A frame whose places share such a level, such as the countries apis serves when it cannot list every place, runs with no filter, and so does a frame holding one place, whatever its type. A type outside those levels names no level: Earth (`Place`) beside countries typed `Country,Place` is refused, and so are several World Bank groups sharing `ProvisionalNode` or UN regions sharing `UNGeoRegion`, which overlap and which no `place_level` filter keeps: Data Commons types both Sub-Saharan Africa and the Eastern Africa it contains `UNGeoRegion`.
-
-A flow party role (`financingProvider`, `financingRecipient`) with its kind column (`financingRecipient_party_kind`, which `get_data(place_types=true)` adds to a flow frame beside `financingRecipient_party_class` and `financingRecipient_party_whole`) follows a different rule, since DAC tables publish group totals as parties of their own. `aggregate`, `rank`, `share_of` and `quotient_of` leave out every party of kind `total` (a DAC regional total, an income group, the G7) and record those rows as one `party_total` exclusion naming them. Parties of kind `party` and `residual`, such as "Africa, regional", add up. A role of totals alone whose `{role}_party_whole` cell is `true` on every row, such as "Official Donors, Total" beside "Private Donors, Total", is summed, since whole totals on one axis hold disjoint populations. A whole total beside members stays when no member lies in its class: it is summed with them on a pooled role and keeps its own row on a role a verb groups by. A whole total that may hold a member (it has no class, or a member is of its class or of none) refuses on a pooled role and is left out of a grouped one. A role `rank` ranks keeps only parties of kind `party` where it holds any, and records its residuals as one `party_residual` exclusion. A sum's digest counts the private parties it pooled, the rows whose `{role}_party_class` cell is `private`, members and whole totals alike, with their value, and a rank tags each private party. A frame with no `{role}_party_class` column says nothing about private parties. `place_levels_mixed` fires there when several parties include one with no kind, when every party on a pooled role is a total and not every one is whole, or when a role holding several parties, pooled or ranked, carries no kind column. Over a kind column the refusal names a search naming the population ("all donors") for a total across the side, and a filter keeping `party` and `residual` for a sum of members. A `share_of` whose share exceeds 100 per cent carries a `share_exceeds_whole` warning.
-
-A place sits at each level its Data Commons types name (`dfo_analysis_engine.vocabulary.place_type.levels_of`), with one exception: a place carrying a Eurostat NUTS type is not at `Country`. NUTS divides the territory of an EU or EFTA state, so the place's figures sit inside that state's. Data Commons types Åland (`nuts/FI2`) both `Country` and `EurostatNUTS1`, and Finland's figures include it, so a `Country` filter leaves it out and a total across countries counts it once. A territory typed `Country` and `AdministrativeArea1` with no NUTS type, such as Hong Kong, Guam or Greenland, stays a country, since its sovereign state's figures leave it out. Across GDP's 1,996 places and female life expectancy's 1,885 on the development mixer, 14 places carry `Country` beside another level type: 13 such territories, and Åland, which only GDP holds.
-
-## Digests and trace metadata
-
-Every successful tool execution produces two outputs.
-
-### Model digest
-
-The primary tool response is a text digest designed for language model consumption. Digests contain structured summaries, formatted numbers, group breakdowns, realised coverage statistics, and active warnings.
-
-### Structured result
-
-`structuredContent` is a `VerbResult`: the pair the next chained call binds to, the row count, the role columns and the counts of what the verb left out. The lineage of a result stays on its version in dfo-apis.
-
-## Configuration and environment variables
-
-The service reads configuration through `Settings`.
-
-| Variable                 | Type    | Default | Description                                                                               |
-| ------------------------ | ------- | ------- | ----------------------------------------------------------------------------------------- |
-| `SEED_FIXTURE_FRAMES`    | Boolean | `false` | Seeds the materialisation store with development finance fixture frames on startup        |
-| `DERIVED_READ_TIMEOUT_S` | Float   | `15.0`  | Seconds one read of a dataset or of graph names may take before it fails                  |
-
-## Testing
-
-Run the test suite using `uv`.
-
-```bash
-uv run pytest services/analysis-mcp/tests
-```
-
-A recipe in `justfile` runs the package tests.
-
-```bash
-just test-analysis-mcp
-```
+Run the tests with `just test-analysis-mcp`.

@@ -1,5 +1,3 @@
-"""Tests for `common.apis.recipe`: the replay key and the root identities it is built from."""
-
 from __future__ import annotations
 
 import hashlib
@@ -15,8 +13,7 @@ _ROOTS = [
 
 
 def test_the_replay_key_is_sha256_of_its_documented_preimage() -> None:
-    """Pinned to bytes written out here: apis indexes the key, so a change to its
-    preimage orphans every stored replay."""
+    """apis indexes the key, so a change to its preimage orphans every stored replay."""
     replay_bytes = (
         b'{"execution_identities":["0.2.0|1.0.0|0.2.0","0.3.0|1.0.0|0.2.0"],'
         b'"identity_version":"rpk1","normal_form_hash":"' + _NORMAL_FORM.encode() + b'","roots":['

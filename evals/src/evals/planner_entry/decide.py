@@ -117,18 +117,15 @@ RULE_SHA256 = "88305747b0d63e819623eec8eab8ea5e67f97792823e5e74d8c7007b92d1b738"
 
 
 def plan_calls(record: Mapping[str, Any]) -> int:
-    """The plan calls an entry made, as its record states them."""
     return int(record["plan_calls"])
 
 
 def wall_s(record: Mapping[str, Any]) -> float:
-    """An entry's wall time as the rule reads it: its draft and its translation."""
     return float(record["draft_s"]) + float(record.get("translation_s") or 0)
 
 
 def long_reasoning(record: Mapping[str, Any]) -> bool:
-    """Whether an entry thought `LONG_REASONING_TOKENS` or more, or has a model call
-    whose answer never arrived, whose thinking is unknown."""
+    """A call whose answer never arrived counts as long, since its thinking is unknown."""
     calls = record.get("calls") or ()
     if any(call.get("thinking_tokens") is None for call in calls):
         return True
@@ -136,8 +133,7 @@ def long_reasoning(record: Mapping[str, Any]) -> bool:
 
 
 def one_sided_sign_test(lost: int, won: int) -> float:
-    """The chance of `lost` or more of `lost + won` disagreements going the baseline's
-    way when neither arm is better."""
+    """The chance of `lost` or more of the disagreements when neither arm is better."""
     n = lost + won
     if n == 0:
         return 1.0
@@ -146,8 +142,6 @@ def one_sided_sign_test(lost: int, won: int) -> float:
 
 @dataclass(frozen=True)
 class Item:
-    """One item of the rule: its number, whether it holds, and the figures."""
-
     number: int
     holds: bool
     figures: str
@@ -169,7 +163,7 @@ class Decision:
 
 
 class UndecidableError(RuntimeError):
-    """Records the rule cannot be applied to, with the reason."""
+    """Records the rule cannot be applied to."""
 
 
 def _passes(records: Sequence[Mapping[str, Any]]) -> dict[str, bool]:
@@ -204,9 +198,7 @@ def _arm(records: Sequence[Mapping[str, Any]], tasks: set[str]) -> _Arm:
 
 
 def _refuse_a_joined_run(records: Sequence[Mapping[str, Any]]) -> None:
-    """Refuse records that are not one run: an arm with more than one experiment, a
-    cell with more than one scored record, or a task whose inputs differ between
-    cells. A second invocation's records, joined to the first's, show as these."""
+    """Refuse records that are not one run, as when a second invocation's are joined to the first's."""
     experiments: dict[str, set[Any]] = {}
     scored: Counter[tuple[str, str, int]] = Counter()
     inputs: dict[str, set[Any]] = {}
@@ -233,8 +225,6 @@ def _refuse_a_joined_run(records: Sequence[Mapping[str, Any]]) -> None:
 
 
 def _voids(records: Sequence[Mapping[str, Any]], arms: Sequence[str]) -> dict[str, tuple[int, int]]:
-    """Each arm's voided attempts (error records) and its records, over repetitions 1
-    to `ENTRY_REPS`."""
     counts = {
         name: (
             sum(r["status"] == "error" for r in found),
@@ -247,9 +237,9 @@ def _voids(records: Sequence[Mapping[str, Any]], arms: Sequence[str]) -> dict[st
 
 
 def _refuse_unequal_voids(counts: Mapping[str, tuple[int, int]], arms: Sequence[str]) -> None:
-    """Refuse an arm that voids a larger share of its attempts than the baseline by more
-    than the replica's gap from the baseline: a dev that fails an arm's drafts more often
-    has not tried the arms alike."""
+    """A dev that fails an arm's drafts more often than the baseline's, by more than the replica's
+    gap, has not tried the arms alike.
+    """
     arm, baseline, replica = arms
 
     def rate(name: str) -> float:
@@ -273,10 +263,10 @@ def decide(
     leave_out: Collection[str] = (),
 ) -> Decision:
     """`RULE` applied to `arm` against `BASELINE`, with `REPLICA` for the A/A gaps.
-    `kinds` gives each task's kind. `leave_out` names tasks to drop from all three
-    arms, each holding a cell that is unscored or has only error records. Raises
-    `UndecidableError` with no replica records, or while such a cell is left that
-    `leave_out` does not name."""
+
+    Raises `UndecidableError` with no replica records, or while a cell that is unscored or has only
+    error records is left that `leave_out` does not name.
+    """
     if arm in (BASELINE, REPLICA):
         raise UndecidableError(
             f"{arm} is a control arm; name the arm to decide against {BASELINE} and {REPLICA}"

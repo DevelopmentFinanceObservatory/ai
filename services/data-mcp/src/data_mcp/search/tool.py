@@ -1,15 +1,4 @@
-"""The `search` tool: data-mcp's wrapper over dfo-apis' `/v2` answer route.
-
-A conjunction arrives already split into `parts`, one per variable asked
-for. `data_mcp.search.answer_route` writes the answer request from them, asks
-the route, and shapes the result: the digest in `content`, a small model-facing
-answer in `structuredContent`, and the `/v2` answer in `_meta` under
-`SEARCH_ANSWER_META_KEY` (see `data_mcp.search.result`). A caller in a
-conversation sends a `SearchContext` in the request's `_meta`, which the answer
-request carries as its `context` when `Settings.search_sends_conversation_context`
-is on. Rendering the digest lives in `data_mcp.search.digest` and
-`data_mcp.search.digest_v2`.
-"""
+"""The `search` tool, over dfo-apis' `/v2` answer route."""
 
 from __future__ import annotations
 
@@ -53,9 +42,8 @@ _MAX_PART_SOURCES = 8
 _MAX_SOURCE_TEXT_CHARS = 120
 _MAX_SOURCE_REF_CHARS = 200
 
-# How a question's words divide into parts, sent to the model as this tool's `parts`
-# description and in the harness orchestrator's instruction
-# (`harness.agents.orchestrator.instructions`).
+# Read by the model as this tool's `parts` description and in the harness orchestrator's
+# instruction.
 SEARCH_PARTS_RULE = (
     "One part per measured variable. Sectors, donors or recipients the user wants as one "
     'amount ("health and education together", "Germany and France combined") go in one '
@@ -66,15 +54,12 @@ SEARCH_PARTS_RULE = (
     "several parts."
 )
 
-# The wall-clock budget for one call to the Search API's resolve route, retries
-# included. It sits above `Settings.upstream_read_timeout_s` (50 s, itself above
-# apis' 45 s search deadline) and below the harness's 60 s `search` call
-# timeout (`harness.pipeline.surface.capabilities`), so a slow search ends here with apis' own
-# refusal or a typed transport refusal before the harness gives up on it.
+# The budget for one call to the resolve route, retries included. It must stay above
+# `Settings.upstream_read_timeout_s` (50 s, itself above apis' 45 s search deadline) and below the
+# harness's 60 s `search` timeout, so that a slow search ends here with a typed refusal.
 SEARCH_CALL_BUDGET_S = 55.0
 
-# The time phrases the parsed door binds. A phrase outside these draws a
-# `time_text_not_parsed` warning, so the `time` description lists them.
+# The time phrases the parsed door binds. Any other draws a `time_text_not_parsed` warning.
 TIME_FORMS = (
     "YYYY",
     "YYYY to YYYY",
@@ -415,9 +400,9 @@ async def search(
 
 
 def search_description() -> str:
-    """The `search` tool's listed description: its whole docstring, the `Returns` section
-    included, since that section states how an ambiguous name is answered and which
-    years a coverage line names."""
+    """The whole docstring, with its `Returns` section, which states how an ambiguous name is
+    answered and which years a coverage line names.
+    """
     return inspect.getdoc(search) or ""
 
 
@@ -427,26 +412,22 @@ def render_answer_digest(
     years_asked: Sequence[bool] | None,
     sources_pointer: str,
 ) -> str:
-    """The digest of a `/v2` answer, as `search` writes it: `answer` read into entries
-    (`data_mcp.search.digest_v2.collect_v2`) and rendered with `sources_pointer`. A
-    parent that serves the digest again from the answer in `_meta` calls this."""
+    """For a parent that serves the digest again from the answer in `_meta`."""
     entries = collect_v2(answer, years_asked=years_asked)
     return render(entries, sources_pointer=sources_pointer)
 
 
 def _request_context() -> object | None:
-    """The context the current call's `_meta` carries (`common.telemetry.mcp_middleware.call_meta`,
-    an in-process call's included), unread; `None` when it carries
-    none or no call is in flight."""
+    """The context as sent, unread. `None` also when no call is in flight."""
     meta = call_meta()
     return meta.get(SEARCH_CONTEXT_META_KEY) if meta else None
 
 
 def _search_context() -> SearchContext | ToolResult | None:
-    """The conversation context the current call sends (`_request_context`), read as a
-    `SearchContext`; `None` when it sends none or `Settings.search_sends_conversation_context`
-    is off, which logs the drop and marks the span; or the refusal of a context that is
-    not a `SearchContext`."""
+    """`None` when the call sends no context, or when `Settings.search_sends_conversation_context`
+    is off, which logs the drop and marks the span. A context that is not a `SearchContext` is
+    refused.
+    """
     sent = _request_context()
     if sent is not None and not settings().search_sends_conversation_context:
         logger.debug("search context dropped: search_sends_conversation_context is off")

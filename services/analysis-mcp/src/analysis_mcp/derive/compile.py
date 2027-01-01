@@ -1,48 +1,12 @@
-"""Analysis verbs over `/v2` datasets, compiled to the one derived definition that computes
-them.
+"""Analysis verbs over `/v2` datasets, compiled to the one derived definition that computes them.
 
-`compile_derive` takes the verbs of one unit, an approved plan group or one `run_steps`
-call, as a graph of op-specs, with the frames they read. It writes the
-`{"derive": {"inputs", "steps"}}` body of `POST /v2/datasets` for one result of the unit, or
-answers the first thing that stops it as a `DeriveRefusal`. It reads no data, sends no
-request and reads no clock, so one graph always gives one body.
+It reads no data, sends no request and reads no clock, so one graph always gives one body. The
+definition must be the one dfo-apis maps a stored version 1 recipe of the same calculation to
+(`dfo_apis.datasets.analysis.builds.ops_decompile`), so that both have one id. Step order and names,
+and which defaults are written out, are part of that.
 
-Each input is a bare dataset id. A dataset derived from it follows its later versions, and
-the caller compares the versions it read with those the result records.
-
-The definition is the one dfo-apis maps a stored version 1 recipe of the same calculation to
-(`dfo_apis.datasets.analysis.builds.ops_decompile`), so both have one id. Inputs are named
-`in0`, `in1` in the order a walk from the result first reads them, and steps `step0`,
-`step1` with what a step reads before it. A step is written as the canonical form states it,
-which writes out some defaults and leaves others unsaid. A step two others read is written once.
-
-One verb is one step, except where `/v2` reads a verb's input another way:
-
-- An op-spec entity narrows its side with a `filter` step for each column, and each predicate
-  of a `filter` is a step. A verb's `place_level` is a `filter` step under each side it reads.
-- A `rank` over fewer columns than its input's lines have takes an `aggregate` first. Its mean
-  over several years is one mean over every row, so that `aggregate` spans the years too. A
-  `filter` to the rank's own years comes before it, so that dfo-apis counts those years alone
-  when it says how many of the combinations have a figure.
-- An `aggregate` the compiler adds under a `rank` states `allow_sparse`.
-  No call asks for that step, and dfo-apis serves the `rank` itself at any share. It adds up the
-  same rows either way, and warns `combinations_missing` with how many have a figure. The
-  `aggregate` a call asks for keeps the floor unless the call lifts it.
-- `compare` pairs two sides on all their keys, so a side with a key the call does not pair on
-  takes an `aggregate`. It holds one row for each group there, so it changes no value, and
-  dfo-apis holds it to no floor.
-- The class or type of a party or place is a column only of an `aggregate` by it. A `rank`,
-  `growth`, `share` or `compare` that names one reads an `aggregate` by it and by the columns that
-  tell the lines apart, and a `share` the sum by its own columns. A `join` by one matches two sides
-  with one line for each group, such as two sums by class. dfo-apis then leaves out the group
-  totals that the lines of that `aggregate` may overlap.
-- A rank position within one year is a `filter` to that year under a `rank` of each year.
-
-Derived datasets nest to a depth of `MAX_DEPTH`. A frame at that depth is no input of another
-one, so the definition holds that frame's own steps and reads what the frame read. Any other
-frame is an input, and its build is used again.
-
-`README.md` beside this module says what the caller passes for each frame and where it reads it.
+Derived datasets nest to a depth of `MAX_DEPTH`. A frame at that depth can be no input, so its steps
+are written out over what it read.
 """
 
 from __future__ import annotations
@@ -108,33 +72,30 @@ from analysis_mcp.opspec.types import (
     WindowRolling,
 )
 
-# The bounds of one derive (`x-input-bounds` of the `/v2` contract, which the tests compare).
+# The bounds of one derive (`x-input-bounds` of the `/v2` contract).
 MAX_INPUTS = 8
 MAX_STEPS = 20
 MAX_DEPTH = 3
-# The analysis nodes the steps may expand to, a step read twice counted twice
+# A step read twice is counted twice
 # (`dfo_apis.datasets.analysis.runner.requests.DEFAULT_MAX_NODES`).
 MAX_NODES = 64
-# The columns one step may pair its sides by (`maxItems` of a step's `by`).
+# `maxItems` of a step's `by`.
 MAX_KEYS = 8
 
 _COMPARISONS = {"gt": ">", "gte": ">=", "lt": "<", "lte": "<=", "eq": "=", "ne": "!="}
 
-# A frame key holds its spec_id and content_version.
 type Pair = tuple[str, str]
 
 
 class Reason(StrEnum):
     """Why a unit has no derived definition."""
 
-    # Forms `/v2` has no step for (`API_GAPS`).
     LEAVE_OUT_ATTRIBUTE = "leave_out_attribute"
     PARTITION_EVERY_KEY = "partition_every_key"
     PARTY_ATTRIBUTE = "party_attribute"
     PERIOD_NOT_YEAR = "period_not_year"
     RANK_PER_SPAN = "rank_per_span"
     STAT_VAR = "stat_var"
-    # A frame or an argument the calculation cannot read as it is.
     AGGREGATION_UNKNOWN = "aggregation_unknown"
     COLUMN_AMBIGUOUS = "column_ambiguous"
     COLUMN_UNKNOWN = "column_unknown"
@@ -152,7 +113,6 @@ class Reason(StrEnum):
     SEVERAL_VERSIONS = "several_versions"
     SPAN_PERIODS = "span_periods"
     UNIT_PIN = "unit_pin"
-    # The bounds of one derive.
     TOO_DEEP = "too_deep"
     TOO_MANY_INPUTS = "too_many_inputs"
     TOO_MANY_KEYS = "too_many_keys"
@@ -160,7 +120,6 @@ class Reason(StrEnum):
     TOO_MANY_STEPS = "too_many_steps"
 
 
-# For each unsupported operation, give the edit that a v2 calculation can use.
 API_GAPS: Mapping[Reason, tuple[str, str]] = {
     Reason.LEAVE_OUT_ATTRIBUTE: (
         "leaves out a class or type, and leave_out names parties or places themselves",
@@ -203,12 +162,10 @@ class Definition:
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class SourceFrame:
-    """A frame a unit reads: the version of a `/v2` dataset, base or derived.
+    """`depth` is 0 for a base dataset, and one more than its deepest input's for a derived one.
 
-    A sum or a breakdown `get_data` read is a derived dataset. `depth` is 0 for a base
-    dataset, and one more than its deepest input's for a derived one. `definition` is that of a
-    frame at `MAX_DEPTH`, and `None` for one that can be an input, or that a definition fixes an
-    input's version of, which no bare dataset id states.
+    `definition` is that of a frame at `MAX_DEPTH`. It is `None` for a frame that can be an input,
+    and for one whose definition fixes an input's version, which no bare dataset id states.
     """
 
     dataset_id: str
@@ -222,9 +179,7 @@ class SourceFrame:
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class VerbStep:
-    """One verb of a unit. `ref` is the pair later steps name its result by, which can be
-    any pair no frame of the unit has. `place_level` is the argument of that name the
-    `aggregate`, `rank` and `share_of` tools take, which no op-spec holds."""
+    """`ref` can be any pair no frame of the unit has. No op-spec has `place_level`."""
 
     ref: FrameRef
     op_spec: OpSpecVariant
@@ -233,13 +188,10 @@ class VerbStep:
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class Derive:
-    """The derived definition of one result, with the lines, the facts of the rows
-    and the depth that a later unit reading its dataset states in its `SourceFrame`.
-
-    `sources` holds the frame of each input by the input's name, and `versions` every version
-    of it that was read: one, or several where two frames written out were built from
-    different ones. `within` names, for each input and step of a frame written out, that
-    frame's dataset."""
+    """`versions` has several versions of an input where two frames written out were built from
+    different ones. `within` names, for each input and step of a frame written out, that frame's
+    dataset.
+    """
 
     inputs: dict[str, str]
     steps: list[dict[str, Any]]
@@ -252,20 +204,18 @@ class Derive:
 
     @property
     def body(self) -> dict[str, Any]:
-        """The body of `POST /v2/datasets`."""
         return {"derive": {"inputs": self.inputs, "steps": self.steps}}
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class DeriveRefusal:
-    """Why a unit has no derived definition. `detail` is a `string.Template` whose fields are the
-    words of columns, which the frame's own columns fill. It is empty where dfo-apis refuses the
-    same step under a `cause`, whose words (`common.reading.v2_refusals`) then say why. `step` is the result of the verb that stops
-    it, `None` for a bound the whole derive passes. Under `ROLE_NOT_OPEN`, `columns` names the
-    roles to open, `dataset_id` the dataset to open them on, and `not_opened` why dfo-apis did
-    not. Under `COLUMN_UNKNOWN`, `columns` names each provider or recipient that the frame of
-    `dataset_id` lacks. They are empty otherwise. Under `SEVERAL_SERIES`, `several_in` is the
-    dataset of the side that has them. `called` is the frame column the call names each word by."""
+    """`detail` is a `string.Template` whose fields are words of columns. It is empty where dfo-apis
+    refuses the same step under a `cause`. `step` is `None` for a bound the whole derive passes.
+
+    Under `ROLE_NOT_OPEN`, `columns` names the roles to open on `dataset_id`. Under
+    `COLUMN_UNKNOWN`, it names each provider or recipient the frame of `dataset_id` lacks. Under
+    `SEVERAL_SERIES`, `several_in` is the dataset of the side that has them.
+    """
 
     reason: Reason
     detail: str = ""
@@ -281,15 +231,9 @@ class DeriveRefusal:
 def compile_derive(
     steps: Sequence[VerbStep], *, frames: Mapping[Pair, SourceFrame], result: FrameRef
 ) -> Derive | DeriveRefusal:
-    """The one derived definition that computes `result`.
-
-    A unit with several results is one call for each: `/v2` refuses a step that the last one
-    does not read, so only the verbs behind `result` are written, and only they can refuse.
-
-    Args:
-        steps: The unit's verbs, each after the verbs it reads.
-        frames: The frames the unit reads, by the pair its op-specs name them by.
-        result: The `ref` of the verb whose result is wanted.
+    """Each of `steps` is after the verbs it reads, and `result` is the `ref` of one of them. A unit
+    with several results is one call for each: `/v2` refuses a step that the last one does not
+    read, so only the verbs behind `result` are written.
 
     Raises:
         ValueError: `result` is no step's `ref`, or a pair names two steps, or a step and a
@@ -307,8 +251,8 @@ def compile_derive(
         return refused.refusal
 
 
-# The edit of a calculation past a bound of one derive, and of one whose frames bring steps of
-# their own, which a second call over its result would bring again.
+# For a calculation past a bound of one derive. Not for one whose frames bring steps with them,
+# which a second call over its result would bring again.
 _SPLIT = "Make it in two calls, the second over the result of the first."
 _START_NEARER = (
     "The steps behind the frames it reads count too. Start from data that get_data reads already "
@@ -339,25 +283,18 @@ class _Compiler:
     order: Mapping[Pair, int]
     inputs: dict[str, str] = field(default_factory=dict)
     written: list[dict[str, Any]] = field(default_factory=list)
-    # The column the call names each word by, but for the period, a common noun in a refusal.
     called: dict[str, str] = field(default_factory=dict)
-    # The name of each step by its content, and of each input by its dataset.
     by_content: dict[bytes, str] = field(default_factory=dict)
     by_dataset: dict[str, str] = field(default_factory=dict)
-    # The frame and the versions of each input by its name.
     sources: dict[str, SourceFrame] = field(default_factory=dict)
     versions: dict[str, set[str]] = field(default_factory=dict)
-    # The version of each dataset the unit itself names, and the dataset by the name of the
-    # input or step that gives its rows.
     named: dict[str, str] = field(default_factory=dict)
     ends: dict[str, str] = field(default_factory=dict)
     within: dict[str, str] = field(default_factory=dict)
-    # The lines of each input and step by its name, and the facts of its rows.
     lines: dict[str, Lines] = field(default_factory=dict)
     rows: dict[str, RowFacts] = field(default_factory=dict)
     results: dict[int, _Node] = field(default_factory=dict)
     depth: int = 0
-    # The verb being compiled, which a refusal names.
     at: VerbStep | None = None
 
     def derive(self, result: FrameRef) -> Derive:
@@ -399,7 +336,6 @@ class _Compiler:
 
     @property
     def shorter(self) -> str:
-        """The edit that brings the calculation within the bounds of one derive."""
         return _START_NEARER if self.within else _SPLIT
 
     def refuse(
@@ -429,10 +365,7 @@ class _Compiler:
             )
         )
 
-    # --- What a verb reads -------------------------------------------------------------
-
     def verb(self, index: int) -> _Node:
-        """The result of the step at `index`, compiled when first read."""
         if (known := self.results.get(index)) is not None:
             return known
         reader, self.at = self.at, self.steps[index]
@@ -442,7 +375,6 @@ class _Compiler:
         return node
 
     def source(self, ref: FrameRef, index: int) -> _Node:
-        """What `ref` names in the step at `index`: an earlier step's result, or a frame."""
         pair = _pair(ref)
         earlier = self.order.get(pair)
         if earlier is not None and earlier < index:
@@ -470,7 +402,6 @@ class _Compiler:
         return node
 
     def input(self, frame: SourceFrame) -> _Node:
-        """The input that reads `frame`, one for each dataset."""
         name = self.by_dataset.setdefault(frame.dataset_id, f"in{len(self.inputs)}")
         if name in self.sources and self.sources[name].fixed != frame.fixed:
             self.refuse(
@@ -486,7 +417,6 @@ class _Compiler:
         return self.node(name)
 
     def written_out(self, frame: SourceFrame) -> _Node:
-        """The last step of `frame`, whose own steps are written over what it read."""
         if frame.definition is None:
             self.refuse(
                 Reason.TOO_DEEP,
@@ -508,10 +438,7 @@ class _Compiler:
     def node(self, name: str) -> _Node:
         return _Node(name, self.lines[name], self.rows[name])
 
-    # --- The steps ---------------------------------------------------------------------
-
     def write(self, **step: Any) -> _Node:
-        """The step `step`, written once however often it is read."""
         content = canonicalize(step)
         name = self.by_content.get(content)
         if name is None:
@@ -530,8 +457,7 @@ class _Compiler:
         operation: str,
         **options: Any,
     ) -> _Node:
-        """An `aggregate` of `node` by `words`, and by period unless `options` state
-        `period: "all"`."""
+        """Grouped by period too, unless `options` state `period: "all"`."""
         self.known(words, node, described=True)
         by = sorted(words)
         if not by and "period" not in options:
@@ -541,8 +467,6 @@ class _Compiler:
     def reduced(
         self, node: _Node, words: Collection[str], *, operation: str, **options: Any
     ) -> _Node:
-        """`node` reduced by `operation` to one row for each group of `words`, and of period
-        unless `options` state `period: "all"`."""
         if operation not in AGGREGATIONS:
             self.refuse(
                 Reason.AGGREGATION_UNKNOWN,
@@ -551,19 +475,20 @@ class _Compiler:
         return self.aggregated(node, words, operation=operation, **options)
 
     def keyed_by(self, node: _Node, words: Collection[str]) -> _Node:
-        """`node`, which has one row for each group of `words` and period, with no key outside
-        `words`."""
+        """`compare` pairs two sides on all their keys, so a side with another key needs this
+        `aggregate`.
+        """
         self.known(words, node, described=True)
         self.one_series_each(node, words)
         if node.lines.keys <= set(words) <= node.lines.names:
             return node
         operation = _of_one_row(node, op="aggregate", by=sorted(words))
-        # Each group has one row, and dfo-apis holds only a step that adds rows to a coverage floor.
+        # Each group has one row, and dfo-apis requires a coverage floor only of a step that adds
+        # rows.
         return self.aggregated(node, words, operation=operation)
 
     def with_columns(self, node: _Node, words: Collection[str]) -> _Node:
-        """`node` with each class and type among `words` as a column of its lines, each of which
-        keeps its value."""
+        """A class or type is a column only of an `aggregate` by it. Each line keeps its value."""
         self.known(words, node, described=True)
         if node.lines.names.issuperset(words):
             return node
@@ -572,25 +497,22 @@ class _Compiler:
         return self.keyed_by(node, node.lines.keys.union(words))
 
     def windowed(self, node: _Node, start: object, end: object) -> _Node:
-        """`node` filtered to the periods from `start` to `end`."""
         if start == end:
             return self.kept(node, column=PERIOD, comparison="=", value=start)
         node = self.kept(node, column=PERIOD, comparison=">=", value=start)
         return self.kept(node, column=PERIOD, comparison="<=", value=end)
 
     def cut(self, node: _Node, word: str, codes: Iterable[str]) -> _Node:
-        """`node` filtered to `codes` of the column `word`."""
         self.known([word], node, described=True)
         return self.kept(node, column=word, **{"in": sorted(set(codes))})
 
     def kept(self, node: _Node, **where: Any) -> _Node:
-        """`node` filtered to the rows `where` keeps."""
         return self.write(op="filter", input=node.name, where=where)
 
     def at_level(self, node: _Node, columns: Sequence[str]) -> _Node:
-        """`node` cut to the verb's own `place_level`, when it states one. The level is of the
-        first of `columns` that holds a place or a party, else of the one that the first type among
-        them describes, and of the place when there is neither."""
+        """The level is of the first of `columns` that is a place or a party, else of the one that
+        the first type among them describes, else of the place.
+        """
         assert self.at is not None
         if (level := self.at.place_level) is None:
             return node
@@ -602,16 +524,11 @@ class _Compiler:
     def level_kept(
         self, node: _Node, word: str, level: PlaceLevel, *, strict: bool = False
     ) -> _Node:
-        """`node` filtered to the places of `word` at `level`. `strict` refuses a place whose
-        level is not known."""
         self.known([word], node)
         stated = {"strict": True} if strict else {}
         return self.kept(node, column=word, place_level=str(level), **stated)
 
-    # --- Columns -----------------------------------------------------------------------
-
     def words(self, columns: Collection[str]) -> list[str]:
-        """The word of each of `columns`, in their order."""
         words = [self.word(column) for column in columns]
         if len(set(words)) != len(words):
             self.refuse(
@@ -633,7 +550,6 @@ class _Compiler:
         return word
 
     def pairs(self, columns: Mapping[str, str]) -> dict[str, str]:
-        """The word of the `of` column each word of an `input` column pairs with."""
         if len(columns) > MAX_KEYS:
             self.refuse(
                 Reason.TOO_MANY_KEYS,
@@ -642,11 +558,7 @@ class _Compiler:
             )
         return dict(zip(self.words(columns), self.words(list(columns.values())), strict=True))
 
-    # --- Checks ------------------------------------------------------------------------
-
     def known(self, words: Iterable[str], node: _Node, *, described: bool = False) -> None:
-        """Refuse a word that names no column a step over `node` may name. With `described` it may
-        name the class or type of a party or place of `node`."""
         missing = set(words) - node.lines.names
         if described:
             missing -= node.lines.attributes
@@ -669,16 +581,15 @@ class _Compiler:
         )
 
     def origin(self, node: _Node) -> str:
-        """The input or step with the rows of the frame that the first side of `node` leads
-        back to."""
+        """The input or step with the rows of the frame that the first side of `node` leads back to."""
         name, inputs = node.name, {step["as"]: step["input"] for step in self.written}
         while name not in self.ends:
             name = inputs[name]
         return name
 
     def refuse_unbound(self, words: Collection[str], node: _Node) -> NoReturn:
-        # Only a step that keeps its input's columns leaves one unbound, so the column is that
-        # of the dataset the inputs lead back to.
+        # Only a step that keeps its input's columns leaves one unbound, so the column is that of
+        # the dataset the inputs lead back to.
         self.refuse(
             Reason.ROLE_NOT_OPEN,
             f"The dataset's definition leaves {_columns(words)} unbound, so no step can name it.",
@@ -687,8 +598,7 @@ class _Compiler:
         )
 
     def one_series_each(self, node: _Node, words: Collection[str]) -> None:
-        """Refuse a verb that takes one row for each group of `words` and period over a node
-        whose lines differ in another key."""
+        """For a verb that takes one row for each group of `words` and period."""
         lines = node.lines
         if others := lines.keys - lines.one_member - set(words):
             self.refuse(
@@ -699,8 +609,7 @@ class _Compiler:
             )
 
     def in_unit(self, node: _Node, pin: UnitCell | None) -> None:
-        """Refuse a unit pin that may cut rows. The unit is the input dataset's own, bound in
-        its definition, and a derive reads each input in every unit it holds."""
+        """The pin may cut rows: a derive reads each input in every unit it has."""
         if pin is not None and not _same_unit(pin, node.rows.unit):
             self.refuse(
                 Reason.UNIT_PIN,
@@ -709,8 +618,7 @@ class _Compiler:
             )
 
     def usable(self, step: Mapping[str, Any]) -> None:
-        """Refuse a `step` that does with the values it reads what they may not be used for, by
-        the rule and under the cause dfo-apis refuses it by."""
+        """By the rule, and under the cause, dfo-apis refuses the step by."""
         found = {side: barred(step, side, self.lines) for side in ("input", "of") if side in step}
         if any(uses and self.lines[step[side]].ordinal for side, uses in found.items()):
             self.refuse(Reason.POSITIONS, cause="derived_input_ordinal")
@@ -719,8 +627,6 @@ class _Compiler:
             self.refuse(Reason.RATE_DIVIDED, cause="quotient_of_side_unit_unsupported")
         if uses:
             self.refuse(Reason.RATE_SUM, cause="composed_unit_sum_unsupported")
-
-    # --- The verbs ---------------------------------------------------------------------
 
     def compiled(  # noqa: PLR0911 -- one return for each verb
         self, op_spec: OpSpecVariant, index: int
@@ -754,8 +660,7 @@ class _Compiler:
         return self.reduced(node, words, operation=op_spec.aggregation, **options)
 
     def left_out(self, node: _Node, entries: Iterable[LeaveOut]) -> list[dict[str, Any]]:
-        """The members of `entries` a sum of `node` leaves out, each column once, by name alone:
-        dfo-apis works out what each of them covers."""
+        """By name alone: dfo-apis works out what each member covers."""
         members: dict[str, set[str]] = {}
         for entry in entries:
             members.setdefault(self.word(entry.column), set()).update(entry.values)
@@ -800,12 +705,12 @@ class _Compiler:
         words: Collection[str],
         window: tuple[object, object],
     ) -> tuple[_Node, dict[str, Any]]:
-        """What a rank of each period on its own reads, and its members for the periods."""
         if node.lines.spans:
             self.refuse(Reason.RANK_PER_SPAN)
         start, end = window
         period = "all" if start is None else _span(start, end)
-        # `/v2` ranks one year with no `per_period`, which gives amounts alone.
+        # `/v2` ranks one year with no `per_period`, which gives amounts alone. So a position within
+        # one year is a rank of each year over a filter to that year.
         one = start is not None and start == end
         if start is not None and (one or self.reduces(node, op_spec, words)):
             node = self.windowed(node, start, end)
@@ -824,8 +729,10 @@ class _Compiler:
         words: Collection[str],
         window: tuple[object, object],
     ) -> tuple[_Node, dict[str, Any]]:
-        """What one rank over a window reads, and its members for the periods: the year, the
-        span and how each line's years become one value."""
+        """A mean over several years is one mean over every row, so its `aggregate` spans the years
+        too. The filter to the rank's years comes first, so that dfo-apis counts those years
+        alone when it says how many of the combinations have a figure.
+        """
         start, end = window
         if node.lines.spans:
             if start is not None:
@@ -858,7 +765,6 @@ class _Compiler:
         }
 
     def reduces(self, node: _Node, op_spec: RankOpSpec, words: Collection[str]) -> bool:
-        """Whether a rank by `words` reduces several rows of `node` for one period."""
         return op_spec.aggregation is not None and bool(
             node.rows.unbound or node.lines.keys - node.lines.one_member - set(words)
         )
@@ -869,7 +775,10 @@ class _Compiler:
         op_spec: RankOpSpec,
         words: Collection[str],
     ) -> _Node:
-        """`node` with one line for each group of `words`."""
+        """The `aggregate` states `allow_sparse` because no call asks for it, and dfo-apis serves
+        the `rank` itself at any share. It still warns with how many combinations have a figure.
+        The one a call asks for keeps the floor unless the call lifts it.
+        """
         if op_spec.aggregation is not None and (
             op_spec.aggregation not in AGGREGATIONS or self.reduces(node, op_spec, words)
         ):
@@ -937,8 +846,7 @@ class _Compiler:
         )
 
     def summed_by(self, node: _Node, words: Collection[str]) -> _Node:
-        """A side of a share by `words`, which adds up its rows by them itself, but for a class or
-        type."""
+        """A share adds up its rows by `words` itself, except by a class or type."""
         self.known(words, node, described=True)
         if node.lines.names.issuperset(words):
             return node
@@ -1004,8 +912,6 @@ class _Compiler:
         *,
         keys: Sequence[str] = (),
     ) -> _Node:
-        """One side of a two-sided verb keyed by `keys`, cut to the member `entity` names in
-        each column."""
         node = self.source(ref, index)
         self.in_unit(node, pin)
         node = self.at_level(node, keys)
@@ -1062,33 +968,30 @@ class _Compiler:
             "A comparison reads the value against a number, or the period against a year.",
         )
 
-    # --- Periods -----------------------------------------------------------------------
-
     def window(
         self,
         start: str | RelativeYear | None,
         end: str | RelativeYear | None,
         rolling: WindowRolling | None,
     ) -> tuple[object, object]:
-        """A window's two bounds (`bound`), `None` when it has none.
-
-        A rolling overlay's population is left out: dfo-apis counts the latest period over
-        every series of every input a relative step reads."""
+        """A rolling overlay's population is left out: dfo-apis counts the latest period over every
+        series.
+        """
         if start is None or end is None:
             return None, None
         overlay = (None, None) if rolling is None else (rolling.window_start, rolling.window_end)
         return self.bound(start, overlay[0]), self.bound(end, overlay[1])
 
     def bound(self, literal: str | RelativeYear, reference: RollingRef | None) -> object:
-        """A period as a definition states it: a year as a number, and a year relative to the
-        latest, which `reference` makes of a literal one, as `latest` or `{"latest": k}`."""
+        """A year as a number, or `latest` or `{"latest": k}`. `reference` makes a literal one
+        relative.
+        """
         relative = literal if reference is None else reference
         if isinstance(relative, str):
             return self.year(relative)
         return {"latest": relative.offset} if relative.offset else "latest"
 
     def year(self, period: str) -> int:
-        """The four-digit year `period` is, from 1000."""
         if len(period) != 4 or not period.isdecimal() or period < "1000":
             self.refuse(Reason.PERIOD_NOT_YEAR)
         return int(period)
@@ -1103,41 +1006,36 @@ def _listed(words: Iterable[str]) -> str:
 
 
 def _parties(words: Iterable[str]) -> frozenset[str]:
-    """`words`, with the party or place that each class or type among them is of."""
+    """Each class or type is replaced by the party or place it is of."""
     return frozenset(ATTRIBUTE_WORDS.get(word, word) for word in words)
 
 
 def _columns(words: Iterable[str]) -> str:
-    """`words` as the fields of a refusal's `detail` that stand for the frame's columns."""
     return ", ".join(f"${{{word}}}" for word in sorted(words))
 
 
 def _span(start: object, end: object) -> dict[str, object]:
-    """The span of years from `start` to `end`: `{"last": n}` for the last ones."""
     if isinstance(start, dict) and end == "latest":
         return {"last": 1 - start["latest"]}
     return {"from": start, "to": end}
 
 
 def _all_years(node: _Node) -> dict[str, Any]:
-    """The periods of a rank over every year of `node`, which has one row for each line and is
-    ranked by that row's own value. A sum is the default, which a definition leaves out."""
     operation = _of_one_row(node, op="rank", period="all")
     return {"period": "all", **({} if operation == "sum" else {"operation": operation})}
 
 
 def _of_one_row(node: _Node, **step: Any) -> str:
-    """The operation by which `step` gives the value of each single row of `node`: a sum, or a
-    mean over values that have no sum. Where the definition does not say what the values are, the
-    unit does: the build adds up none of one measure per another, a single one included."""
+    """A sum, or a mean over values that have no sum. Where the definition does not say what the
+    values are, the unit does: the build adds up none of one measure per another, a single one
+    included.
+    """
     step = {**step, "input": node.name, "operation": "sum"}
     no_sum = barred(step, "input", {node.name: node.lines})
     return "mean" if no_sum or isinstance(node.rows.unit, ComposedUnit) else "sum"
 
 
 def _by(pairs: Mapping[str, str]) -> str | list[str] | dict[str, str]:
-    """`pairs` as a definition writes them: a name, a sorted list of names the sides share, or
-    a map from the input's columns to the other side's."""
     if not _same_names(pairs):
         return dict(sorted(pairs.items()))
     words = sorted(pairs)
@@ -1149,8 +1047,7 @@ def _same_names(pairs: Mapping[str, str]) -> bool:
 
 
 def _same_unit(pin: UnitCell, unit: UnitCell | None) -> bool:
-    """Whether `pin` names `unit`. A definition states a conversion by its currency, prices and
-    base year, and a frame's cell may add how it was made."""
+    """A frame's cell may add how it was made, which a definition does not state."""
     if isinstance(pin, UnitRequest) and isinstance(unit, UnitRequest):
         return (pin.currency, pin.prices, pin.base_year) == (
             unit.currency,

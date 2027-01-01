@@ -1,5 +1,4 @@
-"""The `Next:` line on `/mcp` (`harness.public_mcp.server.next_line`): moves offered as
-`run_steps` operations, one line per returned frame, and the plan's `goal`."""
+"""The `Next:` line on `/mcp`: moves offered as `run_steps` operations, one line a frame."""
 
 from __future__ import annotations
 
@@ -76,18 +75,13 @@ def _source(catalogue: Catalogue) -> Any:
     return source
 
 
-# ----------------------------------------------------------------------------
-# run_steps
-
-
 def _frame_of(step: str) -> dict[str, str]:
     digit = format(ord(step[0]) % 16, "x")
     return {"spec_id": "ops_" + digit * 32, "content_version": "ocv_" + digit * 32}
 
 
 class _Framed:
-    """An executor whose `filter` answers each call with a frame carrying moves, named
-    by the call's `note`."""
+    """`filter` answers each call with a frame and its moves, named by the call's `note`."""
 
     async def call(self, tool: str, arguments: Mapping[str, Any]) -> OpResult:
         raise AssertionError(tool)
@@ -118,8 +112,7 @@ class _NoteSchema(Catalogue):
 async def test_each_returned_frame_ends_with_its_own_line_ordered_for_the_goal(
     catalogue: Catalogue, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """Two returned steps each get the line of their own frame, the step not returned
-    gets none, and the goal reaches each line's log as its length alone."""
+    """The goal reaches each line's log as its length alone."""
     noted = _NoteSchema.of(catalogue)
 
     async def source() -> Catalogue:
@@ -147,7 +140,6 @@ async def test_each_returned_frame_ends_with_its_own_line_ordered_for_the_goal(
     [block] = result.content
     assert isinstance(block, TextContent)
     blocks = block.text.split("\n\n")
-    # Each returned block opens with its step id and ends with its own line.
     assert [(b.split("\n")[0], b.split("\n")[-1]) for b in blocks[1:]] == [
         ("[b]", "Next: filter, chart"),
         ("[c]", "Next: filter, chart"),
@@ -158,10 +150,6 @@ async def test_each_returned_frame_ends_with_its_own_line_ordered_for_the_goal(
     assert not any("surface" in f for f in fields)
     assert all("Kenya" not in json.dumps(f) for f in fields)
     assert MOVES_META_KEY not in (result.meta or {})
-
-
-# ----------------------------------------------------------------------------
-# goal
 
 
 @pytest.mark.parametrize(

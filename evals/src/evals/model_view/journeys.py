@@ -1,11 +1,8 @@
 """Journey files: ordered tool calls whose arguments may read earlier results.
 
-A journey is a JSON file in `journeys/` holding `{"name", "note"?, "steps": [{"id",
-"tool", "args", "note"?}]}`. A string in `args` of the form `${<step>.<key>}` reads the
-handle `<key>` of the earlier step `<step>` (`extract.handles`), and `.<n>` after the
-key indexes a list handle. A string that is one reference and nothing else takes the
-handle's value whole, list or object included; a reference inside longer text is
-written in as text.
+`${<step>.<key>}` in a string of `args` reads the handle `<key>` of an earlier step, and `.<n>`
+after the key indexes a list handle. A string that is one reference and nothing else takes the
+handle's value whole, list or object included.
 """
 
 from __future__ import annotations
@@ -35,8 +32,7 @@ class Step:
 
     @property
     def draws_chart(self) -> bool:
-        """Whether the step writes a chart: a `chart` call or a `run_steps` plan with a
-        chart step, the calls whose reply depends on the client's view support."""
+        """Whether the step's reply depends on the client's view support."""
         if self.tool == "chart":
             return True
         steps = self.args.get("steps") if self.tool == "run_steps" else None
@@ -53,13 +49,7 @@ class Journey:
 
 
 def load(names: str, *, directory: Path = JOURNEY_DIR) -> list[Journey]:
-    """The journeys `names` lists, comma-separated, or every journey for `all`.
-
-    Raises:
-        FileNotFoundError: A named journey has no file.
-        ValueError: Two journeys share a name, which would merge their calls in the
-            report.
-    """
+    """Raises `ValueError` when two journeys share a name, which would merge their calls."""
     if names == "all":
         paths = sorted(directory.glob("*.json"))
     else:
@@ -72,11 +62,6 @@ def load(names: str, *, directory: Path = JOURNEY_DIR) -> list[Journey]:
 
 
 def parse(data: Mapping[str, Any]) -> Journey:
-    """A journey from its file's JSON.
-
-    Raises:
-        ValueError: Two steps share an id.
-    """
     steps = tuple(
         Step(id=step["id"], tool=step["tool"], args=step.get("args", {}), note=step.get("note"))
         for step in data["steps"]
@@ -88,11 +73,6 @@ def parse(data: Mapping[str, Any]) -> Journey:
 
 
 def resolve(value: Any, results: Mapping[str, Mapping[str, Any]]) -> Any:
-    """`value` with every reference replaced from `results`, each step's handles.
-
-    Raises:
-        MissingReferenceError: A reference names a step, key or index with no value.
-    """
     if isinstance(value, Mapping):
         return {key: resolve(item, results) for key, item in value.items()}
     if isinstance(value, list):

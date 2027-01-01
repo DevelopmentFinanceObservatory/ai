@@ -7,17 +7,13 @@ dependencies = [
     "common",
     "dfo-spec-kit",
     "fastmcp[apps]>=4.2.6,<5",
-    # `chart_image` measures label widths from the vendored fonts' advance widths.
     "fonttools>=4.66.1",
     "httpx2>=2.13.0",
     "opentelemetry-api>=1.45.1",
-    # Prefab renders write_component and describe_component as an MCP App
-    # (`presentation_mcp.views.app_view`). The package is pre-1.0 and breaks
-    # between minors, so it is pinned exactly.
+    # Pinned exactly, since it is pre-1.0 and breaks between minors.
     "prefab-ui==0.21.1",
     "pydantic-settings>=2.14.2",
-    # `chart_image` rasterises its SVG with resvg. The package is pre-1.0, so
-    # a minor release may change its API, and the cap holds it to 0.5.
+    # Pre-1.0, so a minor release may change its API.
     "resvg-py>=0.5.0,<0.6",
 ]
 

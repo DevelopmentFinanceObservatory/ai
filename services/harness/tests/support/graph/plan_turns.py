@@ -1,17 +1,3 @@
-"""Turns that run a plan on the turn loop, for tests.
-
-`plan_nodes` builds every node a plan call passes through: `seed`,
-`orchestrate` and `ask` (`tests.support.graph.graph_turns.opening_nodes`), then
-`plan_start`, `planner`, `approve`, `switch`, `execute` and `plan_done`,
-each the real node, the planner drafting and revising with a
-`ScriptedPlannerModel` by default, and `seed` carrying runs on through the
-real run resumer. Build the graph with `tests.support.graph.graph_turns.opening_graph`
-and run it with `testkit.harness.turn_driver.TurnDriver`.
-
-`approve_answer` is the answer approving a card, and `approve_turn` runs a
-question to its card and approves it on the same instance.
-"""
-
 from __future__ import annotations
 
 from datetime import UTC, datetime
@@ -41,8 +27,6 @@ from .graph_turns import opening_nodes
 
 
 def approve_answer(revision: object, *, at: datetime | None = None) -> dict[str, Any]:
-    """An answer approving the plan card that names `revision`, given at `at`
-    (now by default), as the studio's interrupt route builds it."""
     return {"approved": revision, "at": (at or datetime.now(UTC)).isoformat()}
 
 
@@ -58,15 +42,9 @@ def plan_nodes(
     early_mints: EarlyMints | None = None,
     definition_surface: ToolSurface | None = None,
 ) -> dict[str, Node]:
-    """Every node a plan call passes through: `orchestrate` running
-    `orchestrator` on its scripted model, `planner` drafting with `planner`,
-    and the real `approve` (offering to `early_mints`), `switch` (revising
-    with `planner`), `execute` (running against `tool_surface`, publishing
-    through `publisher`) and `plan_done` (describing through `executor`),
-    every run kept in `run_ledger`, whose unfinished runs `seed` carries on.
-    `seed` resolves seeds and `switch` posts switches through
-    `definition_surface`, a data-mcp over a Search that serves nothing when
-    `None`."""
+    """Every node a plan call passes through. `definition_surface` resolves seeds and switches, by
+    default a data-mcp over a Search that serves nothing.
+    """
     planner = planner or ScriptedPlannerModel()
     definition_surface = definition_surface or DataMcpDefinitions()
     resume = run_resumer(
@@ -103,8 +81,6 @@ def plan_nodes(
 
 
 async def approve_turn(driver: TurnDriver, message: str, *, turn_index: int = 1) -> SegmentRun:
-    """Run `message` as turn `turn_index` to its plan card and approve the
-    card; the segment that ran the approved plan."""
     paused = await driver.turn(message, turn_index=turn_index)
     card = paused.pause
     assert card.kind == "approve", card

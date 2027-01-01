@@ -1,10 +1,8 @@
 """Where a maintenance job writes its lines about single conversations.
 
-A conversation's public id (`conversations.conversation_id`) opens a guest's
-conversation, so no job prints it: its output is kept in a log. A line that
-prints names the row id (`conversations.id`), which opens nothing. A `--count`
-prints no such line, and `--ids-to` writes them, each with the public id, to
-a new file or a new `gs://` object.
+A conversation's public id opens a guest's conversation, and a job's output is kept in a log, so a
+printed line names only the row id. `--ids-to` writes the lines with public ids to a new file or
+object.
 """
 
 from __future__ import annotations
@@ -36,14 +34,12 @@ def report(out: TextIO, line: Mapping[str, JsonValue]) -> None:
 
 @dataclass(frozen=True)
 class ConversationLines:
-    """One run's lines about single conversations. They print to `out`, or, when
-    `counting`, go to `ids` alone, each with its public id, and nowhere when `ids`
-    is `None`."""
+    """Lines print to `out` or, when `counting`, go to `ids` alone with their public ids."""
 
     out: TextIO
     counting: bool
     ids: TextIO | None = None
-    # Each conversation's public id by its row id, held for `ids` alone.
+    # By row id, for `ids` alone.
     public_ids: dict[int, str] = field(default_factory=dict)
     _written: set[int] = field(default_factory=set)
 
@@ -55,8 +51,9 @@ class ConversationLines:
             report(self.ids, {**line, "conversation_id": self.public_ids.get(pk)})
 
     def write_unchanged(self, event: str, pks: Sequence[int]) -> None:
-        """Write a line to `ids` for each of `pks` that has none, so that naming a
-        row id always gives its public id."""
+        """Write a line for each of `pks` that has none, so that a row id always gives its public
+        id.
+        """
         for pk in pks:
             if self.counting and pk not in self._written:
                 self.write(pk, {"event": event, "conversation": pk, "outcome": "unchanged"})
@@ -65,10 +62,9 @@ class ConversationLines:
 async def with_ids(
     name: str, ids_to: str | None, work: Callable[[TextIO | None], Awaitable[int]]
 ) -> int:
-    """Run `work` with the stream its `ConversationLines.ids` writes to, store what it
-    wrote at `ids_to`, and return its exit status; 1 when `ids_to` cannot be stored,
-    and 2, before `work` runs, when it exists or names no object. With no `ids_to`,
-    `work` gets no stream."""
+    """Run `work` with the stream for `ids_to`, store what it wrote, and return its exit status: 1
+    when `ids_to` cannot be stored, and 2, before `work` runs, when it exists or names no object.
+    """
     if ids_to is None:
         return await work(None)
     bucket, _, blob = ids_to.removeprefix("gs://").partition("/")

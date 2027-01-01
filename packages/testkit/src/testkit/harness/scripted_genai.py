@@ -1,17 +1,7 @@
 """A scripted google-genai client that answers a model's streamed calls without a network.
 
-`ScriptedGenai` holds a list of `Reply` objects. Each `generate_content_stream`
-call on its `client` answers with the next reply and records the request it was
-sent. Pydantic AI's `GoogleProvider(client=...)` accepts the client and runs its
-own request building and response parsing against it, so the recorded requests
-are what it would put on the wire.
-
-The part builders (`text_part`, `call_part`, `thought_part`), `usage_metadata`,
-`reply` and `Reply` describe a response; `Reply` options make a stream stall, fail
-at open, be cut, come back empty or come back blocked. A script entry may instead
-be a function of the request it answers (`Step`). The function computes the reply from
-what the model was sent, or runs code when the call arrives. `held` is one that
-waits for a test to release it.
+Pydantic AI runs its request building and response parsing against it, so the recorded requests are
+what it would put on the wire.
 """
 
 from __future__ import annotations
@@ -39,39 +29,24 @@ class StreamCutError(RuntimeError):
 
 @dataclass(frozen=True)
 class Request:
-    """One `generate_content_stream` call as the model code made it."""
-
     model: str
     contents: Any
     config: Any
 
     @property
     def generate_config(self) -> types.GenerateContentConfig:
-        """The config as a `GenerateContentConfig`, whether the caller sent a dict or a model."""
         return types.GenerateContentConfig.model_validate(self.config or {})
 
     @property
     def content_list(self) -> list[types.Content]:
-        """The contents as `Content` objects, whether the caller sent dicts or models."""
         return [types.Content.model_validate(content) for content in self.contents]
 
 
 @dataclass(frozen=True)
 class Reply:
-    """What one scripted call answers with.
-
-    Args:
-        chunks: The parts of each streamed chunk, in order. A reply with several
-            chunks is a response split across them.
-        usage: Usage metadata, attached to the last chunk.
-        finish_reason: Finish reason, attached to the last chunk.
-        stall_s: Seconds to wait before the first chunk.
-        open_error: Raised when the stream is opened, before any chunk.
-        cut_after: Number of chunks to deliver before the stream fails.
-        cut_with: The exception raised at the cut, `StreamCutError` by default. Pass
-            `asyncio.CancelledError()` for a cancellation.
-        prompt_feedback: Prompt feedback sent in place of any candidate, as a
-            blocked prompt is answered.
+    """What one scripted call answers with. `open_error` is raised before any chunk, and the stream
+    fails with `cut_with` after `cut_after` chunks. `prompt_feedback` is sent in place of any
+    candidate, as a blocked prompt is answered.
     """
 
     chunks: Sequence[Sequence[types.Part]] = ()
@@ -84,16 +59,10 @@ class Reply:
     prompt_feedback: types.GenerateContentResponsePromptFeedback | None = None
 
 
-# A script entry is a reply, or a function of the request it answers that returns
-# one. The function is awaited when it returns an awaitable. It runs in the
-# caller's context when the call arrives, after the request is recorded.
 type Step = Reply | Callable[[Request], Reply | Awaitable[Reply]]
 
 
 def held(step: Step, *, paused: asyncio.Event, release: asyncio.Event) -> Step:
-    """`step`, answered only once `release` is set: the call sets `paused` when
-    it arrives, then waits, so a test can act while the generation is held."""
-
     async def answer(request: Request) -> Reply:
         paused.set()
         await release.wait()
@@ -103,7 +72,6 @@ def held(step: Step, *, paused: asyncio.Event, release: asyncio.Event) -> Step:
 
 
 def text_part(text: str) -> types.Part:
-    """A part of plain answer text."""
     return types.Part(text=text)
 
 
@@ -114,7 +82,6 @@ def call_part(
     id: str | None = None,
     signature: bytes | None = None,
 ) -> types.Part:
-    """A function call part, with a call id and a thought signature when given."""
     return types.Part(
         function_call=types.FunctionCall(name=name, args=args or {}, id=id),
         thought_signature=signature,
@@ -122,7 +89,6 @@ def call_part(
 
 
 def thought_part(text: str, *, signature: bytes | None = b"scripted-signature") -> types.Part:
-    """A thought summary part carrying a thought signature."""
     return types.Part(text=text, thought=True, thought_signature=signature)
 
 
@@ -133,7 +99,6 @@ def usage_metadata(
     candidates: int = 0,
     thoughts: int = 0,
 ) -> types.GenerateContentResponseUsageMetadata:
-    """Usage metadata with the given prompt, cached, candidate and thought token counts."""
     return types.GenerateContentResponseUsageMetadata(
         prompt_token_count=prompt,
         cached_content_token_count=cached or None,
@@ -148,7 +113,6 @@ def reply(
     usage: types.GenerateContentResponseUsageMetadata | None = None,
     finish_reason: types.FinishReason | None = types.FinishReason.STOP,
 ) -> Reply:
-    """A reply that streams `parts` as one chunk."""
     return Reply(chunks=[parts], usage=usage, finish_reason=finish_reason)
 
 
@@ -156,18 +120,18 @@ def live_call_reply(
     *calls: types.Part,
     usage: types.GenerateContentResponseUsageMetadata | None = None,
 ) -> Reply:
-    """A function-call reply as live Gemini streams one: a chunk of the calls,
-    then a chunk of one empty text part, which carries the finish reason and
-    the usage."""
+    """A function-call reply as live Gemini streams one: the calls, then a chunk of one empty text
+    part with the finish reason and the usage.
+    """
     return Reply(chunks=[calls, [types.Part(text="")]], usage=usage)
 
 
 def malformed_call_reply(
     usage: types.GenerateContentResponseUsageMetadata | None = None,
 ) -> Reply:
-    """A reply as live Gemini streams a function call it could not parse. The reply
-    is two chunks of one empty text part each, the second signed and carrying the
-    `MALFORMED_FUNCTION_CALL` finish reason."""
+    """A function call live Gemini could not parse: two chunks of one empty text part each, the
+    second signed and with the `MALFORMED_FUNCTION_CALL` finish reason.
+    """
     return Reply(
         chunks=[
             [types.Part(text="")],
@@ -179,14 +143,12 @@ def malformed_call_reply(
 
 
 def empty_reply() -> Reply:
-    """A reply whose one candidate carries no parts."""
     return Reply(chunks=[[]])
 
 
 def blocked_reply(
     reason: types.BlockedReason = types.BlockedReason.SAFETY,
 ) -> Reply:
-    """A reply that is prompt feedback with a block reason and no candidate."""
     return Reply(
         chunks=[[]],
         finish_reason=None,
@@ -195,23 +157,15 @@ def blocked_reply(
 
 
 def client_error(status: int, message: str = "scripted refusal") -> errors.ClientError:
-    """The error google-genai raises for an HTTP `status` answer, for `Reply.open_error`."""
     return errors.ClientError(status, {"error": {"code": status, "message": message}})
 
 
 class ScriptedGenai:
     """A google-genai client that answers streamed calls from `replies`, in order.
 
-    Each entry of `replies` is a `Step`, either a `Reply` or a function of the
-    request it answers.
-
-    `client` is a real `google.genai.Client` with a scripted
-    `aio.models.generate_content_stream`, so everything else a model class
-    reads off a client (`vertexai`, HTTP options) is present. Every other
-    call of its `models`, `aio.models`, `caches` and `aio.caches` raises
-    `UnscriptedCallError` naming the call, so no test reaches the network. A test
-    that scripts one of them assigns over it. `requests` holds a copy of each
-    call's model, contents and config in call order.
+    `client` is a real `google.genai.Client`, so everything else a model class reads off one is
+    present. Its other calls raise `UnscriptedCallError`, so no test reaches the network. A test
+    that scripts one of them assigns over it.
     """
 
     def __init__(self, replies: Sequence[Step]) -> None:
@@ -249,7 +203,6 @@ class ScriptedGenai:
 
 
 async def _resolved(step: Step, request: Request) -> Reply:
-    """The reply `step` answers `request` with."""
     if isinstance(step, Reply):
         return step
     answered = step(request)
@@ -257,8 +210,6 @@ async def _resolved(step: Step, request: Request) -> Reply:
 
 
 def _refusing(call: str) -> Callable[..., Any]:
-    """A stand-in for the client's `call` that refuses it."""
-
     def refuse(*args: Any, **kwargs: Any) -> Any:
         del args, kwargs
         raise UnscriptedCallError(

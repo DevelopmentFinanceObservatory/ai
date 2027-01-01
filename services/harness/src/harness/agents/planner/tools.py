@@ -1,26 +1,8 @@
-"""The planner's tool bodies, over a `harness.agents.planner.call.PlannerCall` and no agent
-framework.
+"""The planner's tool bodies, over a `PlannerCall` and no agent framework.
 
-`ask_user` and `propose` (with `propose_reading_sources` and
-`propose_and_translate`) are what the planner's `ask_user` and `plan` tools run
-(`harness.agents.planner.run`). Each reads its call's session state and steps through the
-`PlannerCall` it is given, and a tool that ends the planner's run does so
-through an `EndRun` the framework supplies.
-
-A `propose_plan` whose translation compiles declares the plan ready for the
-user's answer in code (`declare_ready`), with no model call. It runs
-`_execution_blocked`'s checks (a rejected plan, a pending referral, an
-uncompiled workflow, a status other than `PENDING_APPROVAL`) and, past those,
-answers `_approval_summary(plan)` (the version and revision that tie the
-answer to one content hash, and the compiler's warnings, the one thing on it a
-caller cannot read off the plan record) under `summary`. `ready_and_end` ends
-the run on an answer carrying `summary`. Declaring a plan ready approves
-nothing. Whatever runs the planner withholds execution until the user's
-answer arrives, which for the served path is the harness's own graph.
-
-An ask the planner makes (`ask_user`) is recorded under
-`PENDING_ASK_STATE_KEY` and answers `ASK_ACCEPTED`. The graph's planner node
-puts it to the user once the run ends.
+A `propose_plan` whose translation compiles declares the plan ready in code, with no model call.
+That approves nothing: whatever runs the planner withholds execution until the user's answer
+arrives.
 """
 
 from __future__ import annotations
@@ -66,17 +48,8 @@ logger = logging.getLogger(__name__)
 
 
 def _approval_summary(plan: Plan) -> dict[str, object]:
-    """Return what a next call needs to know about the compiled `plan`.
-
-    The version and revision, which tie a later answer to one content hash,
-    and every warning the compiler let through (`Workflow.warnings`). The
-    plan's own decisions, requirements, sources and steps are deliberately
-    absent. `harness.studio.translate` builds the card the user approves from
-    the plan record, through `harness.cards.plan_card.display`, and translation and
-    `declare_ready` both read the record out of session state, so a copy here is
-    a second description of one plan that can disagree with the first.
-
-    Requires a plan that carries a workflow.
+    """The plan's decisions, requirements, sources and steps are absent on purpose: readers take
+    them from the plan record, and a copy here could disagree with it.
     """
     workflow = plan.workflow
     assert workflow is not None
@@ -88,19 +61,9 @@ def _approval_summary(plan: Plan) -> dict[str, object]:
 
 
 def _execution_blocked(plan: Plan, call: PlannerCall) -> dict[str, object] | None:
-    """Return the problem that stops `declare_ready` on `plan`, or `None` to let it proceed.
-
-    Checked in order: a rejected plan; a pending referral, which the planner
-    settles by proposing again, after asking the user where the referral is of
-    a kind in `USER_DECIDES` (the refusal's `action` names `PLANNER_ASK` until
-    the user answers, `propose_plan` otherwise); a plan not yet translated and
-    compiled; and, last, an allowlist
-    on `plan.status` itself. Only `PENDING_APPROVAL` may be declared ready, so a
-    plan already `APPROVED`, `EXECUTING`, `COMPLETED` or `FAILED` is refused
-    too, even though none of those carries a message of its own above. A plan
-    seeded back from a failed run (see `harness.graph`) still carries a workflow
-    and the version it failed at, so it would otherwise pass every check above
-    and reach the user as though it were still approvable.
+    """The last check is an allowlist on `plan.status`: a plan seeded back from a failed run still
+    has a workflow and its version, so it would pass every other check and reach the user as
+    though it could be approved.
     """
     if plan.status is PlanStatus.REJECTED:
         return problem(
@@ -121,8 +84,8 @@ def _execution_blocked(plan: Plan, call: PlannerCall) -> dict[str, object] | Non
             action=Action(call=PLANNER_ASK) if asks_user else PROPOSE_PLAN_PROPOSER.action(),
         )
     if plan.status is PlanStatus.DRAFT or plan.workflow is None:
-        # A draft states the methodology. What runs arrives with translation,
-        # so approving one would approve nothing to run.
+        # A draft has no workflow until it is translated, so approving one would approve nothing to
+        # run.
         return problem(
             ProblemCode.WORKFLOW_MISSING,
             "This plan has not compiled into a workflow, so nothing can execute yet. "
@@ -147,17 +110,12 @@ def declare_ready(
     answer: dict[str, object],
     call: PlannerCall,
 ) -> dict[str, object]:
-    """Declare the plan on record ready when `answer`'s translation compiled.
+    """Declare the plan on record ready when the translation of `answer`, an accepted `propose_plan`
+    answer, compiled.
 
-    `answer` is an accepted `propose_plan` answer carrying its `translation`.
-    A verdict other than `ok` leaves it unchanged. Past `_execution_blocked`,
-    it gains `summary` (`_approval_summary`), and the run ends there
-    (`ready_and_end`). The harness asks the user, so no model call follows to
-    restate the plan the user already sees. A plan the gate blocks gains the
-    gate's problem under `submission` instead, its `action` naming
-    `propose_plan`, and the run goes on. Declaring a plan ready approves
-    nothing. Whatever runs this agent gates on the user's answer, keyed on the
-    summary's revision.
+    A ready plan adds `summary`, and a plan `_execution_blocked` stops adds its problem under
+    `submission`. Declaring a plan ready approves nothing: whatever runs this agent waits for the
+    user's answer, keyed on the summary's revision.
     """
     translation = answer.get("translation")
     if not isinstance(translation, dict) or translation.get("outcome") != Outcome.OK.value:
@@ -170,8 +128,7 @@ def declare_ready(
     return {**answer, "summary": _approval_summary(plan)}
 
 
-# The `propose_plan` arguments that patch a plan. A call naming none of them
-# changes nothing about the version it amends.
+# A call naming none of these changes nothing about the version it amends.
 _PATCH_ARGUMENTS = (
     "decisions",
     "evidence_requirements",
@@ -184,14 +141,9 @@ _PATCH_ARGUMENTS = (
 
 
 def _transient_retry(arguments: Mapping[str, Any], state: SessionState) -> Plan | None:
-    """The recorded plan a `propose_plan` call asks to have translated again, or `None`.
-
-    A transient referral (the data service did not answer) leaves the
-    recorded plan as it was. A call amending that version and changing
-    nothing (`amends_version` alone, any restated `question` or
-    `answer_mode` equal to the recorded one) asks only for that version to
-    be translated again, so it records no new version and spends no plan
-    round. Any other call is a proposal.
+    """A transient referral (the data service did not answer) leaves the recorded plan as it was, so
+    a call that amends that version and changes nothing records no new version and spends no plan
+    round.
     """
     referral = load_referral(state)
     plan = load_plan(state)
@@ -211,19 +163,9 @@ def _transient_retry(arguments: Mapping[str, Any], state: SessionState) -> Plan 
 
 
 def ask_refusal(args: Mapping[str, Any]) -> dict[str, object] | None:
-    """The refusal an ask earns on its arguments alone, or `None` for one that pauses.
-
-    The model's arguments arrive unchecked. A refusal answers the
-    call at once, so the run goes on and Studio asks nothing. An ask this
-    accepts ends the planner's run, and the graph's planner node pauses on
-    it with these arguments as its pause's `payload`
-    (`harness.graph.nodes.planning.planner_ask_pause`), from which Studio builds its
-    question (`harness.studio.translate.questions.planner_question`).
-    `message` is the question as text. Each of `candidates` is a
-    mapping, read by its `spec_id` and `label`. `options` are
-    `COMBINATION_OPTIONS` or `PRICES_OPTIONS` exactly, as a refusal's action
-    carries them, offered without `candidates`. A `recommended_spec_id` names
-    one of `candidates`.
+    """The model's arguments arrive unchecked, and Studio builds its question from the ones accepted
+    here. `options` must be `COMBINATION_OPTIONS` or `PRICES_OPTIONS` exactly, without
+    `candidates`.
     """
     if not isinstance(args.get("message"), str):
         return problem(
@@ -260,17 +202,9 @@ def ask_refusal(args: Mapping[str, Any]) -> dict[str, object] | None:
 
 
 def _entity_ask_unbound(referral: Referral | None, candidates: object) -> dict[str, object] | None:
-    """The refusal for an ask under an entity referral whose candidates are not one
-    reading's picks, or `None`.
-
-    While an `entity_name_ambiguous` referral is pending, an ask that offers
-    candidates offers those of one reading in its `ambiguous_entities`, each
-    under its `pick` (`harness.plan.terms.records.entity_pick`), and offers all of them.
-    Studio shows an ask as one single-select question, so one answer settles
-    one entity, an id that names no pick would come back as an answer nothing
-    reads, and an ask leaving a candidate out would make the planner's choice
-    the user's. An ask with no candidates, as for free text or a combination,
-    passes.
+    """Studio shows an ask as one single-select question, so one answer settles one entity. An id
+    that names no pick would come back as an answer nothing reads, and an ask leaving a candidate
+    out would make the planner's choice the user's.
     """
     if referral is None or referral.kind is not ReferralKind.ENTITY_NAME_AMBIGUOUS:
         return None
@@ -309,12 +243,7 @@ def _entity_ask_unbound(referral: Referral | None, candidates: object) -> dict[s
 
 
 def _ask_check(args: Mapping[str, Any], state: SessionState) -> dict[str, object] | None:
-    """The refusal an ask with `args` earns on its arguments and the pending
-    referral, or `None` for one its tool accepts.
-
-    A history copy's referral is read as the model wrote the plan
-    (`harness.agents.planner.authored.authored_answer`), so its picks are the origin's.
-    """
+    """A history copy's referral is read as the model wrote the plan, so its picks are the origin's."""
     refusal = ask_refusal(args)
     if refusal is not None:
         return refusal
@@ -331,25 +260,18 @@ def _ask_check(args: Mapping[str, Any], state: SessionState) -> dict[str, object
     return _entity_ask_unbound(referral, args.get("candidates"))
 
 
-# The tool the planner proposes a plan through, as its calls are stored.
+# The name the tool's calls are stored under.
 PROPOSE_PLAN = PROPOSE_PLAN_PROPOSER.call
 
-# Where an accepted ask waits for the graph's planner node to put it to the
-# user (`AcceptedAsk`). `harness.agents.host.adapter.PlannerAdapter` reads it once the
-# planner's run ends and clears it when the next entry starts.
+# Where an accepted ask waits for the graph's planner node to put it to the user. `PlannerAdapter`
+# clears it when the next entry starts.
 PENDING_ASK_STATE_KEY = "planner:pending_ask"
 PENDING_ASK_SLOT: Final[Slot[object, Mapping[str, Any] | None]] = Slot(PENDING_ASK_STATE_KEY)
 
 
 class AcceptedAsk(NamedTuple):
-    """An ask the planner made and its tool accepted, waiting for the user.
-
-    `call_id` is the id of the planner's ask call. The graph's
-    planner node pauses on the ask under an interrupt id the turn loop mints,
-    and the planner's tools read the user's answer to that pause as the
-    answer to this call (`harness.agents.planner.session.session_steps`). `args` are the
-    call's arguments, the question as Studio shows it
-    (`harness.studio.translate.questions.planner_question`).
+    """The graph pauses under an interrupt id the turn loop mints, and the planner's tools read the
+    answer to that pause as the answer to the ask call `call_id`.
     """
 
     call_id: str
@@ -357,45 +279,33 @@ class AcceptedAsk(NamedTuple):
 
 
 def load_pending_ask(state: SessionState) -> AcceptedAsk | None:
-    """The ask waiting for the user, or `None`."""
     held = PENDING_ASK_SLOT.read(state)
     return AcceptedAsk(held["call_id"], dict(held["args"])) if isinstance(held, dict) else None
 
 
 def hold_ask(state: SessionState, call_id: str, args: dict[str, Any]) -> None:
-    """Hold the ask of call `call_id`, with `args`, as the one waiting for the user.
-    `ask_user` holds the model's ask once `ask_refusal` accepts it. The planner run
-    holds the question about a stated choice Search left out, built in code with
-    options no model may offer (`harness.pipeline.translation.stated_drop`)."""
+    """`args` are not checked: a question built in code has options no model may offer."""
     PENDING_ASK_SLOT.write(state, {"call_id": call_id, "args": args})
 
 
 def clear_pending_ask(state: SessionState) -> None:
-    """Forget the ask waiting for the user."""
     PENDING_ASK_SLOT.write(state, None)
 
 
-# What an accepted ask answers. Its call has a response, and the user's answer
-# reaches the planner in the brief of the entry that resumes it.
+# The user's answer reaches the planner in the brief of the entry that resumes it.
 ASK_ACCEPTED = ok(
     status="asked",
     message="The question is with the user. Their answer arrives with your next brief.",
 )
 
 
-# What a tool does to end the planner's run on its answer, so that no model
-# call follows. The framework running the planner supplies it.
+# Ends the planner's run on a tool's answer, so that no model call follows.
 type EndRun = Callable[[], None]
 
 
 def ready_and_end(
     answer: dict[str, object], call: PlannerCall, end_run: EndRun
 ) -> dict[str, object]:
-    """`declare_ready` over `call`, ending the run once the plan is ready.
-
-    An answer carrying `summary` is a plan declared ready, so `end_run` ends the
-    run on it with no model call after. Any other answer leaves the run going.
-    """
     declared = declare_ready(answer, call)
     if "summary" in declared:
         end_run()
@@ -412,13 +322,8 @@ def ask_user(
     recommended_spec_id: str | None,
     rationale: str | None,
 ) -> dict[str, object]:
-    """Record the planner's ask as pending and end the run, or refuse it.
-
-    An accepted ask ends the run (`end_run`) once the calls made beside it
-    have answered, as a plan declared ready does (`ready_and_end`).
-    """
-    # Copied here, so the durable record shares no list with the defaults
-    # or the model's call.
+    """Record the ask as pending, and end the run once the calls beside it have answered."""
+    # Copied here, so the durable record shares no list with the defaults or the model's call.
     args: dict[str, Any] = {
         "message": message,
         "candidates": copy.deepcopy(candidates),
@@ -441,8 +346,6 @@ def propose(
     call: PlannerCall,
     arguments: Mapping[str, Any],
 ) -> dict[str, object]:
-    """Record the plan a `propose_plan` call's `arguments` state, or patch the one
-    on record, over `call`'s session."""
     return submit(
         CallSession(call),
         Proposal(**arguments),
@@ -457,10 +360,9 @@ async def propose_reading_sources(
     surface: ToolSurface | None,
     stated_scope: StatedScopeReader | None = None,
 ) -> dict[str, object]:
-    """`propose`. With a `stated_scope` reader, the turn's words are read first
-    (`read_stated_scope`), and a read Search does not answer is the answer. With a
-    `surface`, the source reads a refusal asks for are made, and the proposal is
-    made again (`with_source_reads`)."""
+    """`propose`, after reading the turn's words with `stated_scope`, and again after making the
+    source reads a refusal asks for with `surface`.
+    """
     if stated_scope is not None:
         unread = await read_stated_scope(call.state, stated_scope)
         if unread is not None:
@@ -483,16 +385,7 @@ async def propose_and_translate(
     surface: ToolSurface | None,
     stated_scope: StatedScopeReader | None = None,
 ) -> dict[str, object]:
-    """`propose_reading_sources` over `arguments`, translating the plan it records.
-
-    Translation runs once, on the version the proposal recorded, after any
-    source reads. The proposal's own `outcome` stays `ok` whatever the verdict,
-    since the version is recorded either way, and a verdict of `ok` declares
-    the plan ready (`ready_and_end`). A proposal that records nothing
-    translates nothing. A bare re-proposal after a transient verdict
-    (`_transient_retry`) translates the recorded version again and records
-    nothing.
-    """
+    """The proposal's `outcome` stays `ok` whatever the verdict, since the version is recorded."""
     retried = _transient_retry(arguments, call.state)
     if retried is not None:
         clear_referral(call.state)

@@ -1,33 +1,8 @@
 """The autouse fixtures every suite that drives the harness runs under.
 
-Each conftest that drives the harness (`services/harness/tests`, `evals/tests`,
-`packages/testkit/tests/harness`) binds them with
-`from testkit.harness.guards import *`, so `__all__` is the one list of them.
-pytest keys a fixture, its override and its autouse order on its name, so the
-names stay as written.
-
-They run every test with the studio shared secret unset, and reset
-`common.service.auth`'s process-wide bearer-token policy after every test.
-Every test runs with `STUDIO_HISTORY=digest` unless it sets the variable
-itself, so the recorded request fixtures, whose conversations would otherwise
-take an arm from a hash of their ids under the code default `split`, pin the
-digest opening.
-Every test runs with a blank `STUDIO_TITLE_MODEL` unless it sets the variable
-itself, so no app a test builds as the server does calls a model for a title.
-A developer who has set `STUDIO_API_TOKEN` in the shell would otherwise have
-every test request's bearer token refused. A blank value is the setting unset.
-No `.env` file reaches `Settings`, since the root conftest's `_isolate_dotenv`
-chdirs every test into an empty `tmp_path`.
-
-`_reset_mcp_auth_gate` overrides the workspace-root conftest's fixture of the
-same name, which makes the same `common.service.auth` reset.
-
-`runner` answers analysis-mcp's own reads of dfo-apis as one that holds nothing
-(`testkit.harness.analysis_reads`), so no test reaches a network.
-
-`_admitted_release` holds `chart_limits.RELEASE` as the release
-presentation-mcp admitted, so every chart decision reads its limits;
-`chart_limits.admit` holds another table for one test.
+Each conftest binds them with `from testkit.harness.guards import *`, so `__all__` is the one list
+of them. pytest keys a fixture, its override and its autouse order on its name, so the names stay as
+written. `_reset_mcp_auth_gate` overrides the workspace-root conftest's fixture of the same name.
 """
 
 from __future__ import annotations
@@ -84,25 +59,21 @@ __all__ = [
 
 @pytest.fixture(autouse=True)
 def runner(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
-    """analysis-mcp's own reads, answered by a dfo-apis that holds nothing."""
     hold_no_dataset(monkeypatch)
     yield
     runner_holder.set(None)
 
 
-# An address nothing listens on, which every dfo-apis origin a test does not set reads.
-# A developer's local dfo-apis proxy listens on the settings' default, `localhost:8083`.
+# An address nothing listens on. A developer's local dfo-apis proxy listens on the settings'
+# default, `localhost:8083`.
 _UNREACHABLE_APIS = "http://127.0.0.1:9"
 
 
 @pytest.fixture(autouse=True)
 def _no_dfo_apis(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
-    """Point every dfo-apis origin a test does not set at `_UNREACHABLE_APIS`, so a
-    test reaches no dfo-apis on any machine. Every settings object reads
-    `DFO_APIS_URL`, and each service caches its own in a `SettingsAccessor`, so every
-    accessor is emptied before the test and after it, and the next read sees the
-    origin the test runs under. A test that needs a platform patches
-    `presentation_mcp.assembler.client.PlatformAssembler` or sets the origin itself."""
+    """Point every dfo-apis origin a test does not set at `_UNREACHABLE_APIS`. Each service caches
+    its settings in a `SettingsAccessor`, so every accessor is emptied before and after the test.
+    """
     monkeypatch.setenv("DFO_APIS_URL", _UNREACHABLE_APIS)
     reset_settings()
     yield
@@ -111,44 +82,36 @@ def _no_dfo_apis(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
 
 @pytest.fixture(autouse=True)
 def _admitted_release(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Hold `chart_limits.RELEASE` as the release presentation-mcp admitted, so
-    `harness.cards.charts.limits.limits()` reads its table in a test that runs
-    no presentation-mcp lifespan. A lifespan a test runs replaces it while it
-    runs; the hold is undone after every test."""
+    """Set `chart_limits.RELEASE` as the admitted release, for a test that runs no presentation-mcp
+    lifespan. A lifespan a test runs replaces it.
+    """
     admit(monkeypatch, LIMITS)
 
 
 @pytest.fixture(autouse=True)
 def _no_shared_secret_from_the_developer_env(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Run every test with `STUDIO_API_TOKEN` unset."""
+    """A developer's `STUDIO_API_TOKEN` would have every test request's bearer token refused."""
     monkeypatch.setenv("STUDIO_API_TOKEN", "")
 
 
 @pytest.fixture(autouse=True)
 def _digest_history(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Run every test on the `digest` history arm unless it sets
-    `STUDIO_HISTORY` itself (`harness.settings.HistorySettings`)."""
+    """The code default `split` picks an arm from a hash of the conversation id, and the recorded
+    request fixtures pin the `digest` opening.
+    """
     monkeypatch.setenv("STUDIO_HISTORY", "digest")
     monkeypatch.delenv("STUDIO_HISTORY_FULL_SHARE", raising=False)
 
 
 @pytest.fixture(autouse=True)
 def _no_session_titles(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Run every test with no title model unless it sets `STUDIO_TITLE_MODEL`
-    itself (`harness.settings.Settings.studio_title_model`)."""
+    """Without this, an app a test builds as the server does would call a model for a title."""
     monkeypatch.setenv("STUDIO_TITLE_MODEL", "")
 
 
 @pytest.fixture(autouse=True)
 def _no_graph_resolve(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Resolve no entity name through the graph unless a test says how.
-
-    The translator resolves names that match no label in process
-    (`harness.pipeline.translation.discovery.definitions.resolve_entity_refs`), which would
-    otherwise reach
-    whatever upstream the process holds. A test that wants outcomes patches
-    `data_mcp.upstream.resolution.resolve_entities` itself.
-    """
+    """A test that wants outcomes patches `data_mcp.upstream.resolution.resolve_entities`."""
 
     async def resolve_nothing(
         scope: Mapping[str, Sequence[str]],
@@ -163,15 +126,7 @@ def _no_graph_resolve(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.fixture(autouse=True)
 def _no_graph_names(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Name no entity through the graph unless a test says how.
-
-    A run asks the graph for the names of the entities of its short series
-    that the approved source labels none for
-    (`harness.pipeline.execution.statistics.default_label_refs`),
-    and dfo-apis for the labels a calculation's rows give its codes (`read_row_labels`),
-    which would otherwise reach whatever upstream the process holds. A test that wants
-    names patches either in `harness.pipeline.execution.statistics` itself.
-    """
+    """A test that wants names patches either function in `harness.pipeline.execution.statistics`."""
 
     async def describe_nothing(dcids: Sequence[str]) -> dict[str, Any]:
         del dcids
@@ -186,15 +141,7 @@ def _no_graph_names(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.fixture(autouse=True)
 def _no_graph_nodes(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Read no node through the graph unless a test says how.
-
-    The translator climbs a breakdown's named codes up their hierarchy through
-    the node door in process
-    (`harness.pipeline.translation.discovery.definitions.fetch_code_paths`), which
-    would otherwise reach whatever upstream the process holds. Every dcid reads
-    as not held; a test that wants nodes passes `describe_nodes` or patches
-    `data_mcp.upstream.nodes.describe_nodes` itself.
-    """
+    """Every dcid reads as unknown. A test that wants nodes passes or patches `describe_nodes`."""
 
     async def hold_nothing(dcids: Sequence[str]) -> dict[str, node_lookup.NodeOutcome]:
         return {dcid: NotHeldEntry(ref=dcid, status="not_held") for dcid in dcids}
@@ -204,13 +151,8 @@ def _no_graph_nodes(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.fixture(autouse=True)
 def _reset_mcp_auth_gate() -> Any:
-    """Give every test a known starting state for `common.service.auth`'s policy.
-
-    `common.service.auth` resolves its bearer-token policy once per process, first
-    caller wins, and this suite (like every workspace member's) can run in
-    the same process as every other test file. A test that resolves it
-    (directly, or by building any FastMCP app that calls `apply_gate`) must
-    not leave that resolution for a later test to see.
+    """`common.service.auth` resolves its bearer-token policy once per process, first caller wins,
+    so a test that resolves it must not leave that for a later test.
     """
     yield
     mcp_auth.reset()
@@ -218,35 +160,27 @@ def _reset_mcp_auth_gate() -> Any:
 
 @pytest.fixture(autouse=True)
 def _reset_lazy_holders() -> Iterator[None]:
-    """Leave the process holders a test reaches outside a server lifespan empty.
+    """Empty the process holders a test fills outside a server lifespan, which a later test would
+    read. analysis-mcp's lifespan installs its frame store only when none is set, so a leftover
+    would make it ignore a store a fixture hands it.
 
-    Harness code run with no lifespan makes each holder build its lazy default
-    and keep it: the frame store (the Studio app's chart and card reads,
-    `frame_rows`) and data-mcp's upstream client. A later test would read that leftover. For the
-    frame store it does even under a lifespan: analysis-mcp's installs its own
-    store only when none is set, so a fixture handing that lifespan a store
-    (`_build_store`) would be ignored. The values are dropped unclosed: each was
-    built on the test's own event loop, closed by the time this teardown runs,
-    and the in-memory stores hold nothing to close.
+    The values are dropped unclosed: each was built on the test's event loop, closed by the time
+    this runs, and the in-memory stores have nothing to close.
     """
     yield
     set_frame_store(None)
     set_upstream_client(None)
 
 
-# The loggers `common.service.logging.configure_logging` sets besides the root.
 _CONFIGURED_LOGGERS = (*common_logging.UVICORN_LOGGERS, "opentelemetry.context")
 
 
 @pytest.fixture(autouse=True)
 def _restore_logging() -> Iterator[None]:
-    """Undo `configure_logging` after a test that runs it, as `create_app` and its
-    lifespan do. It sets the root logger to INFO, replaces the root handlers with
-    a stream handler, and marks the process configured, so every later test on
-    the worker would capture other modules' INFO records in `caplog` and print
-    them to stderr. The root level and handlers, the loggers it touches, and its
-    configured flag go back to what they were before the test. Handlers pytest's
-    logging plugin adds for the teardown phase stay: the plugin removes them."""
+    """Undo `configure_logging` after a test that runs it, or every later test on the worker would
+    capture other modules' INFO records in `caplog`. Handlers pytest's logging plugin adds for
+    the teardown phase stay: the plugin removes them.
+    """
     root = logging.getLogger()
     configured = common_logging.configured
     level = root.level
@@ -269,11 +203,9 @@ def _restore_logging() -> Iterator[None]:
 
 @pytest.fixture(autouse=True)
 def _no_owed_work_left() -> Iterator[None]:
-    """Leave no owed work of a cut segment held after a test
-    (`harness.turn.loop.pending_owed_work`). Each test runs on a loop of its
-    own, so a task one test left behind could never finish under the next,
-    and the shutdown wait (`harness.studio.stream.stream.LiveOwners.wait`) would
-    see it. A test run that never imported the loop has none."""
+    """Each test runs on its own event loop, so owed work one test left behind could never finish,
+    and a later shutdown wait would see it.
+    """
     yield
     turn_loop = sys.modules.get("harness.turn.loop")
     if turn_loop is None:
@@ -287,12 +219,8 @@ def _no_owed_work_left() -> Iterator[None]:
 
 @pytest.fixture(autouse=True)
 def _default_model_settings(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Every test starts with `MODEL_NAME` and `PLANNER_MODEL_NAME` set to the
-    code defaults, so a shell that sets either cannot change the model a test
-    that pins none gets. The root conftest's `_isolate_dotenv` chdirs every test
-    into an empty `tmp_path`, so no `.env` file reaches `Settings`.
-    Autouse fixtures run before the others, so `helium_studio` and a test's
-    own `setenv` still win.
+    """A shell that sets either model setting must not change a test's model. Autouse fixtures run
+    before the others, so `helium_studio` and a test's `setenv` still win.
     """
     monkeypatch.setenv("MODEL_NAME", Settings.model_fields["model_name"].default)
     monkeypatch.setenv(
@@ -302,12 +230,9 @@ def _default_model_settings(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.fixture(autouse=True)
 def _reset_conversation_identity() -> Any:
-    """Leave no conversation, turn, or supplied caller, end caller or turn set after a
-    test.
-
-    A test function that is not a coroutine runs in the session's own context,
-    so a `current_conversation_id.set(...)` it makes would name that
-    conversation on every MCP call of the tests after it.
+    """A test that is not a coroutine runs in the session's context, so a
+    `current_conversation_id.set(...)` it makes would name that conversation on every MCP call of
+    the tests after it.
     """
     yield
     current_conversation_id.set(NO_CONVERSATION)

@@ -1,7 +1,5 @@
-"""A run's ledger record around execution: admission before the first dispatch,
-an attempt before every call, the sealed manifest checked against the
-authorisation before any derived step, and the completion gate that holds
-`completed` back until every derived result is published.
+"""A run's ledger record around execution: admission, an attempt before every call, the sealed
+manifest, and the gate that keeps `completed` back until every derived result is published.
 """
 
 from __future__ import annotations
@@ -100,9 +98,6 @@ class _Sleeps:
 
 
 class _Publisher:
-    """Answers each publish from `answers` in turn, repeating the last, and
-    records every frame it was asked to publish."""
-
     def __init__(self, *answers: FramePublished | PublishFault) -> None:
         self.answers = list(answers)
         self.frames: list[FrameRef] = []
@@ -113,13 +108,13 @@ class _Publisher:
 
 
 class _ProcessDiedError(BaseException):
-    """The process running a run stopped at this point: nothing in the run
-    handles it, as nothing handles a process dying."""
+    """The process died here. Nothing in the run handles it."""
 
 
 class _Dies:
-    """A `RunLedger` over `alive` that loses every write once `dies_at`
-    accepts a change, as a ledger seen by a process that died there."""
+    """Loses every write once `dies_at` accepts a change, as the ledger of a process that died
+    there.
+    """
 
     def __init__(self, alive: InMemoryRunLedger, dies_at: Callable[[RunChange], bool]) -> None:
         self.alive = alive
@@ -263,7 +258,6 @@ async def test_approving_the_same_revision_again_carries_on_the_run_a_dead_proce
     assert outcome.run_id == left.run_id
     run = await alive.get(left.run_id)
     assert run is not None and run.status is RunStatus.COMPLETED
-    # Each attempt names the op its step called.
     assert [(a.step_id, a.tool, a.attempt) for a in run.attempts] == [
         ("debt", "get_data", 1),
         ("debt", "get_data", 2),
@@ -295,7 +289,6 @@ async def test_a_run_that_died_before_publishing_publishes_once_when_carried_on(
     assert publisher.frames == [DERIVED]
     run = await alive.get(left.run_id)
     assert run is not None and run.status is RunStatus.COMPLETED
-    # Carried on again until a hand-back delivers its result.
     assert await alive.unfinished() == (run,)
 
 
@@ -311,8 +304,6 @@ async def test_a_run_stored_with_raw_schema_pins_carries_on_against_unchanged_to
     aggregate_update: dict[str, Any],
     refusal: RefusalKind | None,
 ) -> None:
-    """A run admitted before pins went structural stores the whole-schema
-    hashes in its submission, and carrying it on reads them from there."""
     plan = approved_plan()
     legacy = with_raw_schema_pins(plan, real_schemas)
     assert legacy.workflow is not None and plan.workflow is not None
@@ -446,8 +437,9 @@ async def test_a_new_run_of_a_plan_whose_approval_is_not_in_force_dispatches_not
     age: timedelta | None,
     after_a_failed_run: bool,
 ) -> None:
-    """Admitting a new run, a retry of a failed one included, needs the approval
-    in force; a plan with no approval time has none to measure from."""
+    """A retry of a failed run needs the approval in force too. A plan with no approval time has
+    none to measure from.
+    """
     now = [datetime.now(UTC)]
     ledger = InMemoryRunLedger(clock=lambda: now[0])
     if age is None:
@@ -487,8 +479,9 @@ async def test_a_new_run_of_a_plan_whose_approval_is_not_in_force_dispatches_not
 async def test_the_stored_submission_holds_no_unset_added_field_and_reads_back_as_admitted(
     approved_plan: PlanFactory, manifest: ManifestFactory, real_schemas: list[ToolSchema]
 ) -> None:
-    """Admission stores the content its digest covers, so a field a later
-    release adds stays out of what an earlier release has to read."""
+    """Admission stores the content its digest covers, so an earlier release never has to read a
+    field a later one adds.
+    """
     plan = approved_plan()
     assert plan.workflow is not None
     ledger = InMemoryRunLedger()
@@ -623,9 +616,9 @@ async def test_an_unfinished_computation_carried_on_too_late_dispatches_nothing(
     refusal: RefusalKind,
     code: str,
 ) -> None:
-    """The run's authorisation is in force for an hour; the resume bound
-    (`MAX_PENDING_AGE`) ends a computation left unfinished, as it ends a
-    pending publication."""
+    """The authorisation is still in force, and the resume bound (`MAX_PENDING_AGE`) ends the
+    computation.
+    """
     now = [datetime.now(UTC)]
     alive = InMemoryRunLedger(clock=lambda: now[0])
     left = await _left_running(alive, approved_plan(), _surface(real_schemas, manifest()))
@@ -647,7 +640,6 @@ async def test_a_retrieval_outside_the_authorised_sources_stops_before_any_deriv
 ) -> None:
     plan = approved_plan()
     assert plan.workflow is not None
-    # The retrieval is an answer of its own too.
     terminal = [*plan.workflow.terminal_steps, "debt"]
     plan = plan.model_copy(
         update={"workflow": plan.workflow.model_copy(update={"terminal_steps": terminal})}
@@ -684,7 +676,6 @@ def _retrieval_plan(
     source: Callable[..., SelectedSource],
     real_schemas: list[ToolSchema],
 ) -> Plan:
-    """An approved plan answered by its one retrieval."""
     dataset = requirement()
     draft = Plan(
         question="What has Kenya paid to service its debt each year?",
@@ -758,10 +749,9 @@ async def test_a_carried_on_run_describes_its_frames_by_the_pair_dfo_apis_serves
     answer: dict[str, Any],
     listed: bool,
 ) -> None:
-    """The retrieval was minted with extra columns, under a pair of data-mcp's
-    own; it is described, as `plan_done` describes it, by the manifest's
-    pair and registered with data-mcp's as the store's, and a refusal is
-    listed not chartable."""
+    """The retrieval was minted with extra columns, so its data-mcp pair differs from the manifest's
+    pair.
+    """
     minted = {"spec_id": SPEC_KENYA, "content_version": "cv_" + "7" * 32}
     ledger = InMemoryRunLedger()
     surface = ScriptedSurface(
@@ -811,7 +801,6 @@ def _value_and_growth_plan(
     source: Callable[..., SelectedSource],
     real_schemas: list[ToolSchema],
 ) -> Plan:
-    """An approved plan returning a retrieval and its growth over the years it reads."""
     dataset = requirement()
     growth = growth_of("growth", dataset.id, 2015, 2024)
     draft = Plan(
@@ -852,9 +841,9 @@ async def test_a_carried_on_run_registers_its_growth_as_the_change_of_its_value(
     manifest: ManifestFactory,
     real_schemas: list[ToolSchema],
 ) -> None:
-    """A carried-on run returning a value and its growth registers the growth's frame
-    with `change_of` naming the value's, as `plan_done` registers it, and says that its money
-    is in another unit than the last shown."""
+    """The growth's frame is registered with `change_of` naming the value's, as `plan_done`
+    registers it.
+    """
     nominal = {"stat_var": "DebtServicePaid", "shape": {"measurement_qualifier": "Nominal"}}
 
     def in_current_dollars() -> SelectedSource:
@@ -866,8 +855,6 @@ async def test_a_carried_on_run_registers_its_growth_as_the_change_of_its_value(
     await ledger.store_plan(plan.approved_revision, plan.model_dump_json())
     surface = ScriptedSurface(
         schemas=real_schemas,
-        # Growth keeps its input's role column, the `recipient` column on the destination
-        # axis the plan names.
         responses={
             "get_data": [ok(manifest())],
             "growth": [ok({**RESULT_FRAME, "role_keys": ["recipient"]})],
@@ -941,7 +928,6 @@ class _Context:
 
 
 def _runs(text: str) -> list[dict[str, Any]]:
-    """The run standings a resume hand-back's text lists."""
     return json.loads(text.split("\n", 1)[1])["runs"]
 
 
@@ -955,8 +941,6 @@ class _Broken(ScriptedSurface):
 
 
 class _BreaksAtAggregate(ScriptedSurface):
-    """`ScriptedSurface`, whose `aggregate` raises a defect of the run's own."""
-
     async def call_tool(self, *, op: str, **rest: Any) -> ToolCallResult:
         if op == "aggregate":
             raise RuntimeError("a defect")
@@ -966,9 +950,7 @@ class _BreaksAtAggregate(ScriptedSurface):
 async def test_a_carried_on_run_that_raises_settles_only_the_steps_it_finished(
     approved_plan: PlanFactory, manifest: ManifestFactory, real_schemas: list[ToolSchema]
 ) -> None:
-    """A run carried on whose `aggregate` raises has no outcome: its
-    retrieval, which finished, settles complete, and the step that raised
-    records no ending, so no line opens for it. The run is recorded failed."""
+    """The run has no outcome. The step that raised records no ending, so no line opens for it."""
     alive = InMemoryRunLedger()
     submission = _submission(approved_plan())
     with pytest.raises(_ProcessDiedError):
@@ -1019,11 +1001,9 @@ async def test_a_carried_on_run_that_raises_after_a_refusal_settles_the_refused_
     real_schemas: list[ToolSchema],
     fault: Exception,
 ) -> None:
-    """A carried-on run whose `aggregate` is refused, and whose ledger then
-    fails to record the stop, raises with no outcome. Each step still ends as
-    the run saw it end: the retrieval finished, and `totals` refused, with
-    the tool's own refusal for its line to state rather than the turn's
-    error or the run's code."""
+    """The ledger fails to record the stop, and the refused step's line still states the tool's
+    refusal, not the turn's error.
+    """
     alive = InMemoryRunLedger()
     await _left_running(alive, approved_plan(), _surface(real_schemas, manifest()))
     fetched = ok(manifest())
@@ -1049,7 +1029,6 @@ async def test_a_carried_on_run_that_raises_after_a_refusal_settles_the_refused_
         for event in ctx.emitted
         if isinstance(event, StepSettled)
     ] == [("debt", True, "get_data", fetched), ("totals", False, "aggregate", refused)]
-    # The stop was never recorded: the run raised.
     (run,) = await alive.unfinished()
     assert (run.status, run.outcome) == (RunStatus.RUNNING, None)
 
@@ -1061,10 +1040,9 @@ async def test_a_carried_on_run_whose_endings_cannot_be_emitted_keeps_its_ledger
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """A carried-on run whose ledger fails to record its stop raises, and
-    emitting its endings fails too. The emit's fault is logged, and the
-    run's own ledger fault decides: the run stays unfinished for a later
-    turn, where the emit's fault would have had it recorded failed."""
+    """The ledger's fault decides, so the run stays unfinished. The emit's fault would have had it
+    recorded failed.
+    """
 
     def fails(*args: object, **kwargs: object) -> None:
         raise ValueError("no endings")
@@ -1108,9 +1086,6 @@ async def test_a_carried_on_run_that_completes_keeps_its_result_when_its_endings
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """A carried-on run comes to its outcome and emitting its endings fails.
-    The fault is logged, and the run still completes and is handed back."""
-
     def fails(*args: object, **kwargs: object) -> None:
         raise ValueError("no endings")
 
@@ -1144,8 +1119,6 @@ async def test_a_carried_on_run_that_completes_keeps_its_result_when_its_endings
 async def test_carrying_runs_on_records_each_that_cannot_be_and_never_raises(
     approved_plan: PlanFactory, manifest: ManifestFactory, real_schemas: list[ToolSchema]
 ) -> None:
-    """One run's stored submission is unreadable and another's computation
-    raises; each is recorded failed and the turn goes on."""
     alive = InMemoryRunLedger()
     for task in ("a", "b"):
         dies = _Dies(alive, lambda change: isinstance(change, Attempt))
@@ -1185,10 +1158,9 @@ async def test_carrying_runs_on_records_each_that_cannot_be_and_never_raises(
 
 
 class _Flaky:
-    """A `RunLedger` over `alive` whose `submission` raises `fault` on its
-    first `faults` reads, or with `at` its `record` of each `at` change does,
-    or with `on_admit` its `admit` does, as a store that is briefly
-    unreachable does."""
+    """Raises `fault` on its first `faults` reads, on each `record` of `at`, or on `admit` with
+    `on_admit`.
+    """
 
     def __init__(
         self,
@@ -1244,7 +1216,6 @@ class _Flaky:
 async def _left_running(
     alive: InMemoryRunLedger, plan: Plan, surface: ScriptedSurface
 ) -> RunRecord:
-    """The run of `plan` a process left `running` in `alive`."""
     submission = _submission(plan)
     dies = _Dies(alive, lambda change: isinstance(change, Attempt))
     with pytest.raises(_ProcessDiedError):
@@ -1262,8 +1233,7 @@ async def _left_running(
 
 
 class _TooManyConnectionsError(Exception):
-    """As `asyncpg.TooManyConnectionsError`: a store fault at connect time,
-    of a type no list of transient faults names."""
+    """A store fault at connect time, of a type no list of transient faults names."""
 
 
 @pytest.mark.parametrize(
@@ -1324,9 +1294,7 @@ async def test_a_ledger_fault_mid_run_leaves_the_run_unfinished_for_the_next_res
     at: type[RunChange],
     left_at: RunStatus,
 ) -> None:
-    """A store fault on an attempt, the seal or the publication says nothing
-    about the computation: the run is left unfinished, never failed, and the
-    next resume completes it."""
+    """A store fault says nothing about the computation, so the run is never recorded failed."""
     alive = InMemoryRunLedger()
     plan = approved_plan()
     submission = _submission(plan)
@@ -1362,8 +1330,9 @@ async def test_a_non_finite_value_in_a_seal_fails_the_run_as_a_defect(
     manifest: ManifestFactory,
     real_schemas: list[ToolSchema],
 ) -> None:
-    """A NaN in the retrievals is the code's defect, not a store outage: the
-    run is recorded failed, so no resume retries a write that cannot succeed."""
+    """A NaN is the code's defect, not a store outage, so no resume retries a write that cannot
+    succeed.
+    """
     alive = InMemoryRunLedger()
     plan = approved_plan()
     submission = _submission(plan)
@@ -1431,8 +1400,6 @@ async def test_a_store_fault_at_admission_is_a_ledger_fault(
 async def test_a_run_carried_on_after_its_seal_completes_on_what_its_source_holds_now(
     approved_plan: PlanFactory, manifest: ManifestFactory, real_schemas: list[ToolSchema]
 ) -> None:
-    """The process died after the seal; when the run is carried on, its
-    authorised source holds a newer version, which the run reads and seals."""
     alive = InMemoryRunLedger()
     dies = _Dies(alive, lambda change: isinstance(change, Attempt) and change.step_id == "totals")
     with pytest.raises(_ProcessDiedError):
@@ -1463,8 +1430,9 @@ async def test_a_run_carried_on_after_its_seal_completes_on_what_its_source_hold
 async def test_resuming_from_a_snapshot_the_run_has_moved_past_drives_from_the_ledger(
     approved_plan: PlanFactory, manifest: ManifestFactory, real_schemas: list[ToolSchema]
 ) -> None:
-    """The snapshot says `running`; another driver has since completed the
-    run. Driving from the snapshot would record an attempt on a completed run."""
+    """Another driver has completed the run. Driving from the `running` snapshot would record an
+    attempt on a completed run.
+    """
     alive = InMemoryRunLedger()
     stale = await _left_running(alive, approved_plan(), _surface(real_schemas, manifest()))
     kwargs: dict[str, Any] = {
@@ -1484,8 +1452,6 @@ async def test_resuming_from_a_snapshot_the_run_has_moved_past_drives_from_the_l
 async def test_two_concurrent_submissions_of_one_key_run_the_work_once(
     approved_plan: PlanFactory, manifest: ManifestFactory, real_schemas: list[ToolSchema]
 ) -> None:
-    """As two identical tool calls of one model response run: the second
-    admission finds the first's run and waits for its outcome."""
     plan = approved_plan()
     submission = _submission(plan)
     authorisation = _approval(plan, submission.source_policy(), expires_at=datetime.now(UTC) + HOUR)
@@ -1546,7 +1512,6 @@ async def test_an_authorisation_of_other_work_admits_no_run(
 def _stored_request_authorisation(
     sources: SourcePolicy, *, at: datetime, digest: str
 ) -> RequestAuthorisation:
-    """A request authorisation as the ledger stores one, from its JSON."""
     return RequestAuthorisation.model_validate(
         {
             "kind": "request",
@@ -1584,9 +1549,6 @@ async def test_the_next_turn_carries_on_a_stored_run_a_request_authorised(
     status: RunStatus,
     code: str | None,
 ) -> None:
-    """A run stored under a `RequestAuthorisation` and left unfinished is
-    carried on by the next turn's resume like a plan's: run to completion
-    while its authorisation is in force, recorded failed once it is not."""
     now = [datetime.now(UTC)]
     ledger = InMemoryRunLedger(clock=lambda: now[0])
     plan = approved_plan()
@@ -1692,9 +1654,7 @@ async def test_a_cancelled_driver_hands_its_waiter_the_abandoned_run_not_its_can
 async def test_a_cancellation_that_does_not_end_the_run_leaves_it_for_its_waiter_to_carry_on(
     approved_plan: PlanFactory, manifest: ManifestFactory, real_schemas: list[ToolSchema]
 ) -> None:
-    """A driver cancelled while its `cancel_ends_run` says no, as a client
-    that left is, records nothing: the run stays unfinished, and the waiter
-    carries it on to its outcome."""
+    """The driver's `cancel_ends_run` says no, as for a client that left, so it records nothing."""
     plan = approved_plan()
     submission = _submission(plan)
     authorisation = _approval(plan, submission.source_policy(), expires_at=datetime.now(UTC) + HOUR)
@@ -1738,9 +1698,6 @@ async def test_a_cancellation_that_does_not_end_the_run_leaves_it_for_its_waiter
 
 
 class _HeldStart(InMemoryRunLedger):
-    """Holds every `Start` record, once written, until `release` is set, and
-    names the run it started."""
-
     def __init__(self) -> None:
         super().__init__()
         self.starting = asyncio.Event()
@@ -1759,9 +1716,9 @@ class _HeldStart(InMemoryRunLedger):
 async def test_a_stop_while_the_run_is_recorded_started_records_it_cancelled(
     approved_plan: PlanFactory, manifest: ManifestFactory, real_schemas: list[ToolSchema]
 ) -> None:
-    """A cancellation that ends the run fails it wherever it lands before the
-    computation finished, here the `Start` record, so no later turn carries
-    on the work the user stopped."""
+    """A cancellation that ends the run fails it wherever it lands before the computation finished,
+    so no later turn carries on work the user stopped.
+    """
     plan = approved_plan()
     submission = _submission(plan)
     ledger = _HeldStart()
@@ -1790,8 +1747,7 @@ async def test_a_stop_while_the_run_is_recorded_started_records_it_cancelled(
 
 
 class _LeaksCancel(ScriptedSurface):
-    """Ends every `get_data` call with a `CancelledError` nobody asked for, as
-    a tool client's cancel scope can."""
+    """As a tool client's cancel scope can."""
 
     async def call_tool(
         self,
@@ -1834,8 +1790,6 @@ async def test_a_cancellation_a_step_leaks_records_the_run_failed_by_a_defect(
 
 
 class _HeldFirstAdmission(InMemoryRunLedger):
-    """Hands back its first admission only once `release` is set."""
-
     def __init__(self) -> None:
         super().__init__()
         self.release = asyncio.Event()
@@ -1852,11 +1806,9 @@ class _HeldFirstAdmission(InMemoryRunLedger):
 async def test_a_caller_taking_over_a_running_run_records_it_carried_on(
     approved_plan: PlanFactory, manifest: ManifestFactory, real_schemas: list[ToolSchema]
 ) -> None:
-    """The first submission admits the run but the second drives it. When the
-    second leaves with the run unfinished, the first takes over a `running`
-    run and records it carried on, counted against the resume limit, though
-    its own admission was new. The second's first computation of the
-    `admitted` run is a start and counts nothing."""
+    """Taking over the `running` run counts against the resume limit, though the first submission's
+    admission was new.
+    """
     plan = approved_plan()
     submission = _submission(plan)
     authorisation = _approval(plan, submission.source_policy(), expires_at=datetime.now(UTC) + HOUR)
@@ -1903,8 +1855,7 @@ async def test_a_caller_taking_over_a_running_run_records_it_carried_on(
 
 
 def _jsonb(value: Any) -> Any:
-    """`value` with every object's keys in the order Postgres `jsonb` keeps
-    them: shorter keys first, then by bytes."""
+    """Keys in the order Postgres `jsonb` keeps them: shorter first, then by bytes."""
     if isinstance(value, dict):
         return {key: _jsonb(value[key]) for key in sorted(value, key=lambda k: (len(k), k))}
     if isinstance(value, list):
@@ -1913,8 +1864,6 @@ def _jsonb(value: Any) -> Any:
 
 
 class _JsonbLedger(InMemoryRunLedger):
-    """Stores each recorded outcome as `jsonb` hands it back."""
-
     async def record(self, run_id: str, change: RunChange) -> RunRecord:
         if isinstance(change, Publishing):
             change = Publishing(change.results, outcome=_jsonb(change.outcome))

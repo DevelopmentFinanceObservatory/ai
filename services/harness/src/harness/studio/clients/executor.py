@@ -1,67 +1,10 @@
-"""The `search` tool's Resolver and the workflow's Executor over the child MCP servers.
+"""The workflow's Executor over the child MCP servers, which run in this process.
 
-`McpResolver` wraps data-mcp `search`; `McpExecutor` routes plan steps to
-data-mcp (`get_data`) and presentation-mcp (`describe_frame` /
-`write_component` / `describe_component`), and publishes a run's derived
-results with their replay recipes (`publish_result`, the completion gate's
-`harness.pipeline.execution.completion.ResultPublisher`). The analysis verbs reach
-analysis-mcp through the execute node's `ToolSurface`, which
-`harness.agents.host.surface.build_studio_surface` builds; this module never sees them.
-
-Calls: both call the child servers `harness.server.create_app` runs in
-process (`InProcessCalls`), through the vouched executor and the call core
-`harness.agents.host.surface.build_studio_surface`'s surface uses
-(`harness.pipeline.surface.parent.call_child`): each call bounded by its tool's deadline
-(`harness.agents.host.surface.studio_deadlines`: per-tool where
-`harness.pipeline.surface.capabilities. call_timeouts()` pins one, else
-`Settings.mcp_call_timeout_s`), named for the current conversation's caller and Studio turn
-(`harness.pipeline.surface.context.current_caller_turn`), the turn's Langfuse session and
-this module's own `_meta` supplied beside the call, progress to the caller's
-callback, and a call past its deadline cancelled in the child and raised as
-`_McpTimeoutError`. Nothing is held between calls. data-mcp and analysis-mcp
-record the caller as a stored frame's `writer`, and forward caller and turn to
-dfo-apis. presentation-mcp ignores both: a component id grants reads, and the
-`write_token` a create returns grants revises
-(`common.telemetry.mcp_middleware.WRITE_TOKEN_KEY`).
-
-Context discipline: what these return into session state and node payloads
-is digest-sized. The resolver maps the search answer down to its digest
-(`harness.pipeline.answer_digest.answer_digest`); the full answer never leaves
-this module. The executor
-returns frame REFERENCES; rows stay in the materialisation store.
-
-Refusal grammar: every service refusal arrives as an MCP tool error whose
-structured content is `{code, retry_mode, message, fix, ...}`; a
-presentation refusal's `_meta` also carries its detail, display text and
-values as the assembler gave them (`presentation_refusal_outcome`).
-`refusal_outcome` normalises both into the graph's
-`{"outcome": "refusal", "refusal": {code, retry_mode, fix, advice, message, origin}}` so
-the execute node branches on one grammar, plus the refusal's own
-`retry_after_s` when it names one.
-`origin` says who declined: `"service"` for a refusal an MCP service
-returned, `"harness"` for those this module builds itself
-(`unknown_tool`, and `resolved_revision_unavailable`,
-`provenance_unavailable` or `stored_card_unreadable` for a card it withholds
-after the platform accepted the write).
-
-Retries: `McpExecutor` retries a `retry_after_delay` refusal on the plan
-executor's own policy (`harness.pipeline.execution.classify.delay_before_retry`): at most
-`MAX_ATTEMPTS_PER_STEP` attempts, each wait drawn with jitter from the
-refusal's `retry_after_s`. A full frame row budget refuses every call that
-arrives while it is full, and the jitter keeps those calls from retrying
-together. The attempts and waits together stay within the tool's own call
-deadline (`CallDeadlines.call_timeout_s`, 180 s for `get_data`): a retry
-whose wait would carry the call past it is not made, so a refusal that
-arrives at once is retried and one that arrived near the deadline, such as
-`get_data`'s unanswered mint, comes back as it is. A retry still running when
-the deadline arrives is cut off, so the attempts and waits never outlast the
-deadline: a read returns the refusal before it, and `write_component` raises
-the timeout a first attempt's deadline raises, since the platform may have
-stored the write. `write_component` is retried only after the row budget's
-refusal, which is raised before any platform write; `get_data` and
-`describe_frame` are reads or idempotent mints and are retried on any
-`retry_after_delay`. Every other refusal, and every transport
-failure, comes back from the first attempt.
+Every refusal has one grammar (`refusal_outcome`), whose `origin` is `"service"` for one an MCP
+service returned and `"harness"` for one built here. Only a `retry_after_delay` refusal is retried,
+with jitter, since calls refused by one full row budget would otherwise retry together.
+`write_component` is retried only after the row budget's refusal, the one raised before any platform
+write.
 """
 
 from __future__ import annotations
@@ -171,9 +114,6 @@ logger = logging.getLogger(__name__)
 
 
 def _drawn_periods(outcome: dict[str, Any]) -> DrawnPeriods | None:
-    """The periods the platform drew of the card `outcome` stored, which its title is
-    held to once it is stored (`harness.cards.rolling.cards.RollingCards.written`); `None`
-    for an outcome that stored no card."""
     if outcome.get("outcome") != "ok":
         return None
     component = outcome["component"]
@@ -187,10 +127,9 @@ def _drawn_periods(outcome: dict[str, Any]) -> DrawnPeriods | None:
 
 
 async def _runner_publication(frame: FrameRef) -> FramePublished | PublishFault:
-    """`frame` as dfo-apis' analysis runner published it, with the recipe it
-    stored beside it (`harness.cards.frames.readers.derived_recipe`), or why it holds
-    none: a frame stored without a recipe (`recipe_unbuildable`), or a failed read under
-    its own code, such as `version_withdrawn`, retryable when dfo-apis says so."""
+    """`frame` as dfo-apis published it, with its recipe, or why there is none. A failed read keeps
+    its code.
+    """
     try:
         recipe = await derived_recipe(frame)
     except DerivedUnread as exc:
@@ -205,10 +144,7 @@ async def _runner_publication(frame: FrameRef) -> FramePublished | PublishFault:
 
 
 def _refused_load(result: Any) -> str | None:
-    """Why an early load's `get_data` was refused, as one word
-    (`data_mcp.get_data.admission.background_outcome`: the refusal's code, `unspecified`
-    when it states none), `unspecified` for an answer that is not a version result, and
-    `None` for a version result."""
+    """Why an early load's `get_data` was refused, `None` for a version result."""
     if result.is_error:
         outcome = background_outcome(result.structured_content)
         return HarnessCode.UNSPECIFIED.value if outcome == "answered" else outcome
@@ -222,8 +158,6 @@ def _refused_load(result: Any) -> str | None:
 def _retrieved_outcome(
     manifest: Mapping[str, Any], retrieved: Retrieved, *, ref: Mapping[str, str | None]
 ) -> dict[str, Any]:
-    """The outcome of a `get_data` that answered `manifest`, read as `retrieved`, whose
-    frame dfo-apis serves under `ref`."""
     return {
         "outcome": "ok",
         "frame_refs": [dict(ref)],
@@ -237,10 +171,7 @@ def _retrieved_outcome(
 
 @dataclasses.dataclass(frozen=True)
 class _Assembled:
-    """A card `McpExecutor._assemble_component` built: the wire component,
-    and the frame, lineage, stored StatVar count (`None` when the store
-    holds none) and stored step warnings it was built from, which the card's
-    write commits."""
+    """A card with what it was built from, which its write commits."""
 
     component: dict[str, Any]
     frame: tuple[str | None, str | None]
@@ -251,9 +182,9 @@ class _Assembled:
 
 @dataclasses.dataclass(frozen=True)
 class _Restore:
-    """What `McpExecutor._restore_card_lineage` found before a write: the
-    complete frame the write named, whether the write commits its card's
-    lineage, and the frame the read ran for, when one ran for a frame."""
+    """What `_restore_card_lineage` found before a write: the frame named, whether the write commits
+    its card's lineage, and the frame a read ran for.
+    """
 
     named: tuple[str, str] | None
     carry: bool
@@ -261,36 +192,11 @@ class _Restore:
 
 
 class McpExecutor:
-    """Plan steps against data-mcp and presentation-mcp, in the graph's outcome grammar.
+    """Plan steps against data-mcp and presentation-mcp.
 
-    Writes every fetched manifest into `provenance` (
-    `harness.cards.frames.provenance.ProvenanceStore`), keyed by frame reference, so a later
-    `write_component` on that frame can assemble wire provenance without re-fetching. That
-    store is shared with `harness.studio.translate.recording.RecordingSurface`, the
-    approved-plan path's own writer, and `_assemble_component` below reads
-    from it whichever path retrieved the frame.
-
-    A `write_component` on a frame the store does not hold first puts back
-    the lineage stored with the conversation's cards (`card_lineages`,
-    `_restore_card_lineage`), so an edit on another instance or after a
-    restart reads the card's frame as the instance that drew it did. A drawn
-    card's outcome carries its frame's `harness.cards.frames.provenance.CardLineage` under
-    `CARD_LINEAGE_KEY`, for the card's write to commit with it; the store
-    keeps the first one a card commits. Restoring is best effort: a read that
-    finds nothing or fails leaves the write as it would be with no lineage
-    store.
-
-    Every `write_component` passes `harness.cards.rolling.cards.RollingCards.admit`
-    before it is sent (`harness.cards.rolling.cards.RollingCards.written`), whoever asked for
-    it. A card on a frame whose period follows the latest data is refused with a harness
-    refusal when its title names a year the card will move past. A `describe_frame` view of a
-    frame that rolls carries `rolling: true`, so whoever reads the view to
-    title a card knows.
-
-    `sleep` waits between retries, `jitter` draws each wait and `clock` times
-    a call's attempts against its deadline (see the module docstring's
-    "Retries" note); all three are injectable so tests neither wait, draw at
-    random nor read the real clock.
+    `provenance` must be the store `RecordingSurface` writes, since a card's assembly reads from it
+    whichever path retrieved the frame. A frame it lacks gets back the lineage stored with the
+    conversation's cards, so an edit on another instance or after a restart still has its sources.
     """
 
     def __init__(
@@ -308,20 +214,12 @@ class McpExecutor:
         self._jitter = jitter
         self._clock = clock
         self._deadlines = studio_deadlines(settings=settings)
-        # `harness.server.create_app` builds one `ProvenanceStore` and passes
-        # it here and to `RecordingSurface` alike; a caller with no plan
-        # path to share it with (a test, `McpResolver`'s doubles) gets a
-        # private one.
+        # A caller with no plan path to share a store with gets a private one.
         self._provenance = provenance if provenance is not None else ProvenanceStore()
-        # The lineages stored with the conversation's cards, read on a miss.
         self._card_lineages = card_lineages
-        # Lineage reads that ran past their budget, cancelled and left to
-        # finish their cleanup (`_read_card_lineage`), held so they are not
-        # collected while they do.
+        # Kept so cancelled reads are not collected while they finish their cleanup.
         self._abandoned_reads: set[asyncio.Task[Any]] = set()
-        # The rules for a card whose period follows the latest data, with the
-        # frames they have found, shared by every conversation. A caller
-        # that passes its own closes them.
+        # Shared by every conversation. A caller that passes its instance closes it.
         self._rolling_cards = (
             rolling_cards if rolling_cards is not None else RollingCards(clock=clock)
         )
@@ -329,31 +227,17 @@ class McpExecutor:
         self._presentation_calls = InProcessCalls("presentation-mcp", deadlines=self._deadlines)
 
     async def publish_result(self, frame: FrameRef) -> FramePublished | PublishFault:
-        """See that the derived `frame` is published to apis with its replay
-        recipe: the completion gate's publisher
-        (`harness.pipeline.execution.completion.ResultPublisher`).
-
-        dfo-apis' analysis runner computed `frame` and stored it with its recipe,
-        so its replay key is read back from dfo-apis (`_runner_publication`).
-        """
+        """See that the derived `frame` is published to apis with its replay recipe."""
         return await _runner_publication(frame)
 
     async def __call__(
         self, *, tool: str, args: dict[str, Any], on_progress: ProgressCallback | None = None
     ) -> dict[str, Any]:
-        """Run one plan step; `on_progress` hears its MCP progress notifications
-        and a report naming each retry before its wait starts.
+        """Run one plan step. `on_progress` also hears of each retry before its wait starts.
 
-        A `retry_after_delay` refusal that `safe_to_repeat` allows is retried
-        while `harness.pipeline.execution.classify.delay_before_retry` names a wait and the time
-        spent on this call's attempts so far, plus that wait, stays within the
-        tool's call deadline. Each retry runs under the time left of that
-        deadline, so the whole call never outlasts it. A read the deadline cuts
-        short returns the refusal that preceded it. A `write_component` it cuts
-        short raises `_McpTimeoutError`, as a first attempt's timeout does: the
-        attempt was sent, so the platform may have stored the write, and the
-        earlier refusal no longer says what happened. Any other outcome, and
-        the refusal no retry follows, comes back as it is.
+        A read the tool's call deadline cuts short returns the refusal that preceded it. A
+        `write_component` it cuts short raises `_McpTimeoutError`, since the platform may have
+        stored the write.
         """
         if tool == "write_component":
             hint = complete_frame({"frame_ref": args.get(CARD_FRAME_KEY)})
@@ -389,16 +273,14 @@ class McpExecutor:
                 )
             except CardWithheld as withheld:
                 return {"outcome": "refusal", "refusal": card_withheld_words(withheld)}
-        # Claimed before `_retried` starts its clock, so a wait that gives no answer takes
-        # nothing from the deadline and the retries of the call made after it.
+        # Before `_retried` starts its clock, so a wait that gives no answer takes nothing from the
+        # deadline of the call made after it.
         if (taken := await self._taken_early(tool, args)) is not None:
             return taken
         return await self._retried(tool, args, on_progress=on_progress, call=self._attempt)
 
     async def _taken_early(self, tool: str, args: dict[str, Any]) -> dict[str, Any] | None:
-        """The outcome of `tool` with `args` from the answer an early load holds for it
-        (`harness.studio.clients.early_load.claim_early`), else `None`. A `get_data`
-        answer is recorded as the call's own, and so is a cancel of the wait for one."""
+        """The answer an early load kept for this call, recorded as this call's, else `None`."""
         if tool == "describe_frame":
             return await claim_early(tool, args)
         if tool != "get_data":
@@ -421,8 +303,6 @@ class McpExecutor:
         on_progress: ProgressCallback | None,
         call: Callable[..., Awaitable[T]],
     ) -> T:
-        """One call of `tool` through `call` (`_attempt`, or `_write` for a
-        `write_component`) and the retries `__call__` describes."""
         deadline_s = self._deadlines.call_timeout_s(tool)
         started = self._clock()
         outcome = await call(tool, args, on_progress=on_progress)
@@ -454,8 +334,8 @@ class McpExecutor:
                     ),
                 )
             await self._sleep(delay_s)
-            # The client's own timeout restarts on every request, so the
-            # retry runs under what is left of the call's deadline.
+            # The client's timeout restarts on every request, so the retry runs under what is left
+            # of the deadline.
             attempt_recorded.set(False)
             try:
                 async with asyncio.timeout(deadline_s - (self._clock() - started)) as budget:
@@ -468,9 +348,8 @@ class McpExecutor:
                 if not budget.expired():
                     raise
                 if tool == "get_data" and not attempt_recorded.get():
-                    # The budget's cancel passes through `_recorded_get_data`
-                    # without reaching its own recording, so the attempt is
-                    # recorded here, unless it already left an observation.
+                    # The budget's cancel passes through `_recorded_get_data` unrecorded, so the
+                    # attempt is recorded here unless it left an observation.
                     record_tool_failure("get_data", outcome="timeout")
                 if tool == "write_component":
                     raise _McpTimeoutError(
@@ -485,20 +364,9 @@ class McpExecutor:
         return outcome
 
     async def get_data_in_background(self, args: dict[str, Any]) -> str:
-        """One `get_data` call with `args`, marked background, and the outcome as a
-        word (`data_mcp.get_data.admission.background_outcome`): data-mcp's `"minted"`
-        when dfo-apis stores the dataset's latest version, `"queued"` when a job builds
-        it, or a refusal's code. data-mcp sends the version request, waits for
-        no build and answers once dfo-apis has answered it
-        (`data_mcp.get_data.version_path.request_in_background`).
-
-        The mark rides the request `_meta` (`data_mcp.get_data.admission`). Sent
-        once, without `_retried`, and nothing is written to the provenance store: the
-        call only starts the build execution will read (`harness.pipeline.early_mint`).
-        It adds one `dfo.tool_result` marked background, inside a `turn.early_mint` root
-        on the turn's trace when it ends after the segment that offered it
-        (`record_get_data`), and the turn hears no fetched spec from it. A failed call
-        raises, as `InProcessCalls.call` does.
+        """One background `get_data`, and its outcome as a word: `"minted"`, `"queued"` or a
+        refusal's code. Sent once, and nothing is written to the provenance store, since the call
+        only starts the build execution will read.
         """
         result = await self._recorded_get_data(args, admission=BACKGROUND_ADMISSION)
         return background_outcome(result.structured_content)
@@ -506,16 +374,9 @@ class McpExecutor:
     async def early(
         self, *, tool: str, args: dict[str, Any], on_progress: ProgressCallback | None = None
     ) -> dict[str, Any]:
-        """One `get_data` or `describe_frame` of an early load
-        (`harness.studio.clients.early_load`), its answer kept for the model's own call,
-        in the outcome `__call__` gives. The executor an early fetch runs on.
-
-        Sent once, without `_retried`. `get_data` is marked `BACKGROUND_LOAD`
-        (`data_mcp.get_data.admission`), so it waits for no build: a version
-        dfo-apis has yet to build is refused, which ends the load. Nothing is written to
-        the provenance store and the turn hears no fetched spec: the model's own
-        `get_data` does both, from the answer it claims. A call that does not succeed
-        cancels the load (`EarlyLoads.keep`).
+        """One call of an early load, its answer kept for the model's call. Sent once, and
+        `get_data` waits for no build. The provenance store and the turn hear nothing of it until
+        the model's call claims the answer.
         """
         if tool != "get_data":
             return await keep_early(
@@ -543,26 +404,12 @@ class McpExecutor:
     async def _restore_card_lineage(
         self, args: Mapping[str, Any], *, hint: tuple[str, str] | None
     ) -> _Restore:
-        """Put back the stored lineage a `write_component` reads when the store
-        does not hold it, before the write is sent, so the rolling-card rules
-        (`harness.cards.rolling.cards.RollingCards.written`) and the card's assembly
-        (`_assemble_component`) read it from the store. Returns the frame the write named, when it
-        names a complete `(spec_id, content_version)` pair, whether the write
-        is to commit its card's lineage, and the frame a read ran for.
+        """Put back the stored lineage a `write_component` reads when the store lacks it, before the
+        write, since the rolling-card rules and the card's assembly read it.
 
-        A create names its frame in its intent, and a revise through `hint`,
-        the frame a caller read from the card's stored intent. A named frame
-        the store holds reads nothing. Otherwise one read
-        (`_read_card_lineage`) finds the revised card's own lineage, else that
-        of a card drawn from the named frame or whose write named it. A create
-        on a bare `spec_` id reads nothing here; its frame is looked up once
-        the platform has resolved it (`_drawn`).
-
-        Restoring is best effort: a read that finds nothing or fails leaves the
-        write to go on exactly as it would with no lineage store, and its card
-        is withheld after the write when its frame has no lineage. A create
-        always commits its lineage; a revise only when its read ran and found
-        no row of the card's own.
+        A read that finds nothing or fails leaves the write to go on, and its card is withheld
+        afterwards when its frame has no lineage. A create always commits its lineage, a revise only
+        when its read ran and found no row for the card.
         """
         component_id = args.get("component_id")
         revise = isinstance(component_id, str) and bool(component_id)
@@ -583,7 +430,6 @@ class McpExecutor:
         return _Restore(named=named, carry=not own_row, read=named)
 
     def _holds(self, frame: tuple[str | None, str | None]) -> bool:
-        """Whether the store holds `frame`'s lineage in this conversation."""
         return (
             self._provenance.get(
                 conversation=current_conversation_id.get(),
@@ -600,13 +446,9 @@ class McpExecutor:
         component_id: str | None = None,
         frame: tuple[str | None, str | None] | None = None,
     ) -> CardLineage | None:
-        """`card_lineages`' stored lineage for conversation `key`, read in one
-        attempt that the write waits for at most `LINEAGE_READ_BUDGET_S`. A
-        read that fails, whatever the cause, is logged and reads as none
-        stored. One that runs past the budget reads as none too: it runs as a
-        task of its own, so a connection that stalls while the read is
-        cancelled holds up only that task, which is left to finish its cleanup
-        and logged if it fails (`harness.db.best_effort.bounded_read`)."""
+        """The stored lineage for conversation `key`. It runs as a separate task, so a connection
+        that stalls while the read is cancelled holds up only that task.
+        """
         assert self._card_lineages is not None
         return await bounded_read(
             self._card_lineages.card_lineage(*key, component_id=component_id, frame=frame),
@@ -620,17 +462,13 @@ class McpExecutor:
         )
 
     async def _drawn(self, written: Written, *, read: tuple[str, str] | None) -> dict[str, Any]:
-        """The outcome of a `write_component` the platform stored, once
-        `_retried` and its deadline are done with: the card assembled on the
-        lineage the store holds for the frame the platform resolved it to
-        (`resolved_frame`), or the refusal that withholds it.
+        """The card of a `write_component` the platform stored, or the refusal that withholds it,
+        outside the call's deadline.
 
-        When the store lacks that frame (a bare `spec_` id the platform
-        resolved, or a frame held under the pair the write named while its
-        served pair was evicted), one read puts its stored lineage back first,
-        unless `read`, the frame the read before the write ran for, is that
-        frame. The write was sent, so a read that fails is logged and the card
-        is judged on what the store holds."""
+        Stored lineage is read back first when the store lacks the frame the platform resolved,
+        unless `read` is that frame. The write was sent, so a failed read only leaves the card
+        judged on what the store has.
+        """
         envelope = written.envelope
         frame = resolved_frame(envelope)
         key = current_conversation_key.get()
@@ -657,11 +495,9 @@ class McpExecutor:
         summary = f"{component['type']}: {title}" if title else None
         outcome = {"outcome": "ok", "frame_refs": [], "component": component, "summary": summary}
         if isinstance(written.write_token, str) and written.write_token:
-            # `RecordingExecutor.__call__` pops this into the conversation's
-            # `write_tokens` before the outcome reaches any other reader.
+            # `RecordingExecutor.__call__` must pop this before any other reader gets the outcome.
             outcome[WRITE_TOKEN_KEY] = written.write_token
-        # Taken off by `RecordingExecutor.__call__` too, for the card's write,
-        # which commits the lineage the card was assembled from.
+        # Taken off by `RecordingExecutor.__call__` too, for the card's write to commit.
         outcome[CARD_LINEAGE_KEY] = CardLineage(
             component_id=str(component["component_id"]),
             frame=assembled.frame,
@@ -672,9 +508,7 @@ class McpExecutor:
         return outcome
 
     async def _stored_component(self, component_id: str) -> dict[str, Any] | None:
-        """`component_id`'s head revision as `describe_component` gives it, with
-        the revision's resolved payload under `resolved_payload` when the read
-        carried one, or `None` when presentation-mcp refuses the read."""
+        """The head revision of `component_id`, or `None` when presentation-mcp refuses the read."""
         described = await self._presentation("describe_component", {"component_id": component_id})
         body = described.get("component_body")
         if described.get("outcome") != "ok" or not isinstance(body, dict):
@@ -684,7 +518,6 @@ class McpExecutor:
     async def _attempt(
         self, tool: str, args: dict[str, Any], *, on_progress: ProgressCallback | None
     ) -> dict[str, Any]:
-        """One call of `tool`, in the outcome grammar."""
         if tool == "get_data":
             return await self._get_data(args, on_progress=on_progress)
         if tool == VERSION_TYPES_TOOL:
@@ -706,12 +539,9 @@ class McpExecutor:
         on_progress: ProgressCallback | None = None,
         admission: Admission = None,
     ) -> Any:
-        """One `get_data` call on data-mcp, which adds one `dfo.tool_result`
-        observation however it ends: its result,
-        `timeout`, `cancelled`, or `transport_failed`. A cancel by
-        `_retried`'s budget is left for `_retried` to record as `timeout`.
-        A call with a background `admission` is marked so (`McpExecutor.get_data_in_background`,
-        `McpExecutor.early`)."""
+        """One `dfo.tool_result` observation however the call ends, except a cancel by `_retried`'s
+        budget, which `_retried` records as `timeout`.
+        """
         background = admission is not None
         meta = {MINT_ADMISSION_META_KEY: admission} if background else None
         root = EARLY_LOAD_SPAN if admission == BACKGROUND_LOAD else EARLY_MINT_SPAN_NAME
@@ -761,8 +591,6 @@ class McpExecutor:
     async def _version_types(
         self, args: dict[str, Any], *, on_progress: ProgressCallback | None = None
     ) -> dict[str, Any]:
-        """A kinds read of one stored version (`VERSION_TYPES_TOOL`): the pair data-mcp
-        registered the typed frame under, as both its frame and store ref."""
         result = await self._data_calls.call(VERSION_TYPES_TOOL, args, on_progress=on_progress)
         if result.is_error:
             return refusal_outcome(result.structured_content, fallback_text=result_text(result))
@@ -780,36 +608,30 @@ class McpExecutor:
         return self._accepted(args, result.structured_content)
 
     def _accepted(self, args: dict[str, Any], answer: Mapping[str, Any] | None) -> dict[str, Any]:
-        """The outcome of a `get_data` with `args` that gave `answer`, its lineage stored
-        and its spec noted as fetched."""
         manifest = dict(answer or {})
         try:
             retrieved = parse_retrieved(manifest)
         except RetrievedError as exc:
             return refusal_outcome(None, fallback_text=f"get_data answered {exc}")
-        # The frame goes straight to describe_frame and charts, which read it from
-        # apis under the pair `put_retrieval` returns. The materialisation
-        # store holds it under the pair the result states as its `frame_ref`.
+        # `describe_frame` and charts read the frame under this pair. The materialisation store has
+        # it under the result's `frame_ref`.
         ref = self._provenance.put_retrieval(
             conversation=current_conversation_id.get(),
             manifest=manifest,
             requested_spec_id=requested_spec(args),
         )
         outcome = _retrieved_outcome(manifest, retrieved, ref=ref)
-        # Only a built outcome counts as the attempt's result: a retry the
-        # budget cancels before this tells the turn of no fetched spec.
+        # Only a built outcome counts.
         note_spec_use("fetched", retrieved.version.dataset.id)
         return outcome
 
     async def _described_frame(
         self, args: Mapping[str, Any], body: dict[str, Any]
     ) -> dict[str, Any]:
-        """The outcome of the `describe_frame` call `args` whose view is `body`, marked
-        `rolling` for a frame whose cards are replayed as data moves
-        (`RollingCards.frame`). A frame whose recipe read failed in a way a retry may
-        mend is refused `transient_unavailable`, since whether it rolls is not known.
-        A frame whose rolling recipe `RollingCards.frame` refuses for good, one that
-        carries no anchor, is refused as a card written on it would be."""
+        """A `describe_frame`'s outcome, marked `rolling` for a frame whose cards are replayed as
+        data moves. A recipe read that may be retried refuses `transient_unavailable`, since
+        whether the frame rolls is not known.
+        """
         frame_ref = args.get("frame_ref")
         try:
             rolling = isinstance(frame_ref, Mapping) and await self._rolling_cards.frame(frame_ref)
@@ -833,20 +655,14 @@ class McpExecutor:
     async def _presentation_call(
         self, tool: str, args: dict[str, Any], *, on_progress: ProgressCallback | None
     ) -> tuple[Any, dict[str, Any], Any]:
-        """One call of presentation-mcp's `tool`: the result, its body, and the create's
-        write token taken off the body. The body is a `describe_frame` view or a
-        refusal's envelope from `structuredContent`, else the component's payload from
-        `_meta` (`COMPONENT_REPLY_META_KEY`)."""
+        """The result of one call, its body, and the create's write token taken off the body."""
         if tool in {"write_component", "describe_component"}:
-            # The event stream carries the render, and a component's result is
-            # read from its `_meta` payload alone, so neither the text projection
-            # nor the chart image presentation-mcp sends this undeclared client
-            # would reach anybody.
+            # A component's result is read from `_meta` alone, so nobody would read the text
+            # projection or image.
             args = {**args, "include_projection": "none"}
         result = await self._presentation_calls.call(tool, args, on_progress=on_progress)
-        # A describe_frame's view is its structured content; a component's payload rides
-        # in `_meta`. A create's write token is a secret: taken off the result's own
-        # payload here, before anything reads it, and handed on only beside the component.
+        # A create's write token is a secret, so it is taken off the payload before anything reads
+        # it.
         stated = None if tool == "describe_frame" or result.is_error else result.meta or {}
         payload = (
             result.structured_content if stated is None else stated.get(COMPONENT_REPLY_META_KEY)
@@ -857,7 +673,6 @@ class McpExecutor:
     async def _presentation(
         self, tool: str, args: dict[str, Any], *, on_progress: ProgressCallback | None = None
     ) -> dict[str, Any]:
-        """A `describe_frame` or `describe_component` call, in the outcome grammar."""
         result, body, _ = await self._presentation_call(tool, args, on_progress=on_progress)
         if result.is_error:
             return presentation_refusal_outcome(
@@ -866,8 +681,7 @@ class McpExecutor:
         if tool == "describe_frame":
             return await self._described_frame(args, body)
         envelope = (result.meta or {}).get(RESOLVED_PAYLOAD_META_KEY)
-        # The body is the component's payload from `_meta`. The resolved payload
-        # holds the labels the platform drew for the revision's relative periods.
+        # The resolved payload has the labels the platform drew for the revision's relative periods.
         return {
             "outcome": "ok",
             "frame_refs": [],
@@ -878,10 +692,7 @@ class McpExecutor:
     async def _write(
         self, tool: str, args: dict[str, Any], *, on_progress: ProgressCallback | None = None
     ) -> dict[str, Any] | Written:
-        """One `write_component` call: the refusal in the outcome grammar, or
-        the stored write (`Written`) for `__call__` to assemble once
-        `_retried` returns, so restoring the resolved frame's lineage and the
-        assembly run outside the call's deadline."""
+        """The refusal, or the stored write, assembled by `__call__` outside the call's deadline."""
         result, body, write_token = await self._presentation_call(
             tool, args, on_progress=on_progress
         )
@@ -923,48 +734,13 @@ class McpExecutor:
         envelope: dict[str, Any],
         period: Mapping[str, Any] | None = None,
     ) -> _Assembled | None:
-        """Build the wire `component.created` body from a `write_component`
-        result, with the frame, lineage and stored StatVar count it was built
-        from (`_Assembled`).
+        """Build the wire component from a `write_component` result.
 
-        `reply` is the component payload the result carries in
-        `_meta[COMPONENT_REPLY_META_KEY]` (`component_id`, `revision`, the
-        platform's fact summary) and `envelope` the resolved
-        revision presentation-mcp carries beside it in
-        `_meta[RESOLVED_PAYLOAD_META_KEY]`. The envelope becomes the wire
-        `payload` verbatim and answers `type`, `catalog_version` and the
-        frame reference (`provenance.inputs[0]`, the frame the stored intent
-        names, which a revise patch does not carry). The wire fact summary is
-        mapped from the platform's, and the wire provenance is assembled
-        from the cached mint manifest(s) of that frame. The component's own
-        `warnings` and its `description`, where `reply` states any, ride as
-        given. A card drawn from a derived (`ops_`) frame also states the
-        warnings dfo-apis serves in that frame's manifest (`calculated_frame`)
-        under codes the step that produced the frame did not raise, then those
-        the step raised (`ProvenanceStore.warnings`), after the retrievals'
-        own and each code and message once, so a failed manifest read still
-        states what the step raised. `period`, the period members the result
-        carries in `_meta` (`Written.period`), rides under
-        `STREAM_PERIOD_KEY`, which only the stream frames read.
+        The frame is read from the envelope, since a revise patch names none. A derived frame's card
+        also states the warnings its step raised, so a failed manifest read still states those.
 
-        A frame resting on several retrievals (a join, a compare) has a
-        lineage of several manifests (`harness.cards.frames.provenance.ProvenanceStore`),
-        which `merged_manifest` folds into one before the wire shapes are
-        built; `wire_provenance` also lists each retrieval as an input.
-
-        `indicator_count` counts the StatVars of the frame the card draws
-        from, which is the count the step that produced the frame declared
-        (`ProvenanceStore.stat_var_count`), or, for a retrieval's frame, the
-        StatVars its version result states (`retrieval_stat_var_count`).
-
-        Returns `None`, refusing to assemble, when the frame has no lineage.
-        It was never linked
-        (`harness.graph.answer.link_evidence_to_terminal_frames`, which links
-        nothing when a retrieval it rests on has no manifest), the store has
-        evicted it, or the envelope names no input frame at all. A card
-        built anyway would state a source it cannot support, which is worse
-        than no card. `withheld_card` turns a `None` here into a
-        `provenance_unavailable` refusal.
+        Returns `None` when the frame has no lineage or the envelope names no input frame. A card
+        built anyway would state a source it cannot support.
         """
         component_id = reply["component_id"]
         revision = int(reply["revision"])

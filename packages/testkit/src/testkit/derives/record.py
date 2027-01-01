@@ -2,17 +2,8 @@
 
     DFO_APIS_URL=<a dfo-apis with /v2 datasets> python -m testkit.derives.record [name ...]
 
-Runs each calculation of `CALCULATIONS`, `CALLS`, `FORM_CALLS` and `QUEUED` through
-`common.apis.derive`, and the reads of `SOURCES`, or the ones named, and writes
-`recordings/<name>.json`. `forms` names every calculation of `FORM_CALLS`. The builds are stored
-on the dfo-apis it calls. It sends about four requests a calculation, spaced to stay under
-fifteen a minute. A Cloud Run service, an `https` host that ends in `.run.app`, gets an identity
-token from `gcloud auth print-identity-token`. A proxy on this machine gets none and adds its own,
-and any other address is refused.
-
-The token reaches no file: a recording keeps the path, body and named headers of each exchange,
-`_KEPT_HEADERS`, a stand-in for the address of each file, and no `trace_id`. It exits 1 naming
-each calculation that dfo-apis did not build, `refused_step` aside, which is one it refuses.
+The builds are stored on the dfo-apis it calls, and requests are spaced to stay under fifteen a
+minute. No identity token reaches a file: a recording keeps only the headers in `_KEPT_HEADERS`.
 """
 
 from __future__ import annotations
@@ -38,11 +29,8 @@ from common.service.call_limit import CallDeadline
 
 from testkit.derives import RECORDINGS
 
-# Aid from 32 donors to Ghana and Kenya, 2018 to 2022.
 _AID = "spec_9bfd7eb76f66bbc9260b607d7ad6aa00"
-# External debt of Ghana.
 _DEBT = "spec_0dd96154409f7b37474d049a1262f8f2"
-# Aid to three sectors.
 _SECTORS = "spec_ea104fa976f805a5fb8f464a054dccdf"
 
 type _Step = dict[str, Any]
@@ -117,8 +105,6 @@ CALCULATIONS: dict[str, dict[str, Any]] = {
 
 
 def _call(*steps: _Step, **inputs: str) -> dict[str, Any]:
-    """A calculation as `analysis_mcp.derive.compile` writes a verb call: its inputs are
-    `in0`, `in1` and its steps `step0`, `step1`, in order."""
     named = [{"as": f"step{index}", **step} for index, step in enumerate(steps)]
     return {"inputs": inputs or {"in0": _AID}, "steps": named}
 
@@ -133,9 +119,8 @@ def _cut(code: str, source: str = "in0") -> _Step:
 
 _TOP_3 = {"by": "value", "order": "desc", "limit": 3}
 _LARGE = {"column": "value", "comparison": ">", "value": 2e7}
-# The dataset of `call_aggregate`: total aid by recipient and year.
 _TOTALS = "spec_dba335e395694bba7bb120151c1ee1ba"
-# Aid to Kenya by donor, which holds the published total of DAC countries.
+# Aid to Kenya by donor, which has the published total of DAC countries.
 _KENYA = "spec_0b64f10a976ac8da64ef99607f42221d"
 
 
@@ -192,8 +177,6 @@ CALLS: dict[str, dict[str, Any]] = {
     ),
 }
 
-# The calls that need a dfo-apis whose `/v2` takes every form `analysis_mcp.derive.compile`
-# writes. `python -m testkit.derives.record forms` records them all.
 FORMS = "forms"
 FORM_CALLS: dict[str, dict[str, Any]] = {
     "call_share_of_own_total": _call(
@@ -226,8 +209,8 @@ FORM_CALLS: dict[str, dict[str, Any]] = {
         _op("aggregate", "in0", by=["crsPurpose"], operation="sum", allow_sparse=True),
         in0=_SECTORS,
     ),
-    # The two datasets can end in different years. One calculation has one latest year, which
-    # the version's `resolved_periods` states.
+    # The two datasets can end in different years. One calculation has one latest year, which the
+    # version's `resolved_periods` states.
     "call_share_latest": _call(
         _year("latest"),
         _year("latest", "in1"),
@@ -245,14 +228,11 @@ FORM_CALLS: dict[str, dict[str, Any]] = {
         in0=_TOTALS,
     ),
 }
-# The reads of the datasets the calls start from: the latest version of `_AID` with its
-# rows, and the facts of `_TOTALS`.
 SOURCES = "sources"
 
-# The calculation whose build dfo-apis is asked to wait one second for, so it answers a job.
+# dfo-apis is asked to wait one second for this build, so it answers a job.
 QUEUED = "queued"
 
-# The calculation dfo-apis refuses.
 REFUSED = "refused_step"
 
 _KEPT_HEADERS = ("content-type", "location", "preference-applied", "retry-after")
@@ -262,7 +242,6 @@ _PAUSE_S = 15.0
 
 
 def _kept(value: object) -> Any:
-    """`value` with no `trace_id` and with the site its versions are cited at replaced."""
     if isinstance(value, dict):
         return {name: _kept(member) for name, member in value.items() if name != "trace_id"}
     if isinstance(value, list):
@@ -271,8 +250,6 @@ def _kept(value: object) -> Any:
 
 
 class _Recorder(httpx2.AsyncBaseTransport):
-    """Sends each request to the network and keeps the exchange."""
-
     def __init__(self, *, cut_wait: bool) -> None:
         self._network = httpx2.AsyncHTTPTransport()
         self._cut_wait = cut_wait
@@ -312,7 +289,6 @@ class _Recorder(httpx2.AsyncBaseTransport):
         )
 
     async def file(self, request: httpx2.Request) -> httpx2.Response:
-        """The file store's answer, its bytes kept under the stand-in address."""
         response = await self._network.handle_async_request(request)
         content = await response.aread()
         self.files[self._links[str(request.url)]] = base64.b64encode(content).decode()
@@ -324,7 +300,6 @@ class _Recorder(httpx2.AsyncBaseTransport):
 
 
 def _decoded_headers(response: httpx2.Response) -> dict[str, str]:
-    """`response`'s headers without those of its encoding, which reading it has undone."""
     encoded = ("content-encoding", "content-length", "transfer-encoding")
     return {name: value for name, value in response.headers.items() if name not in encoded}
 
@@ -339,8 +314,6 @@ def _auth(token: str) -> AuthProvider:
 async def record(
     name: str, derive: dict[str, Any], *, base_url: str, token: str
 ) -> tuple[int, bool]:
-    """Run `derive`, write its recording, and return the number of requests sent and whether
-    dfo-apis built it."""
     recorder = _Recorder(cut_wait=name == QUEUED)
     deadline = CallDeadline.after(120.0)
     stored: dict[str, Any] = {"derive": derive, "read": {}, "dataset_id": None, "version_id": None}
@@ -368,8 +341,6 @@ async def record(
 
 
 async def record_sources(*, base_url: str, token: str) -> int:
-    """Read the datasets of `SOURCES`, write their recording, and return the number of
-    requests sent."""
     recorder = _Recorder(cut_wait=False)
     deadline = CallDeadline.after(120.0)
     async with LiveApisClient(base_url=base_url, auth=_auth(token), transport=recorder) as client:
@@ -410,8 +381,9 @@ async def record_sources(*, base_url: str, token: str) -> int:
 
 
 async def _unbuilt(*, base_url: str, token: str) -> str:
-    """A dataset with no version, so a calculation over it takes dfo-apis more than a
-    second: `_AID` over a span of years that follows the clock."""
+    """A dataset with no version, so a calculation over it takes dfo-apis more than a second. Its
+    span of years follows the clock.
+    """
     spans = [(first, last) for first in range(1970, 2000) for last in range(2005, 2023)]
     first, last = spans[int(time.time()) % len(spans)]
     edit = {"base": _AID, "set": {"window": {"kind": "range", "from": first, "to": last}}}
@@ -426,11 +398,8 @@ def _identity_token() -> str:
 
 
 def _token(base_url: str) -> str:
-    """The identity token to send to `base_url`: none to a proxy on this machine, the caller's
-    to a Cloud Run service over `https`.
-
-    Raises:
-        SystemExit: `base_url` is neither.
+    """No token for a proxy on this machine, which adds one. Raises `SystemExit` for any other
+    address that is no Cloud Run service over `https`.
     """
     url = httpx2.URL(base_url)
     if url.host in ("localhost", "127.0.0.1"):

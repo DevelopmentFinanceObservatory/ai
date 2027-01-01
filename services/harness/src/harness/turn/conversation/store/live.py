@@ -20,9 +20,9 @@ from harness.turn.segment import DatabaseUnavailable, SegmentLost
 
 
 def make_recall_part(store: StudioStore) -> Any:
-    """The orchestrator's `recall` function, bound to a store and resolved to the
-    conversation at CALL time through the request-scoped contextvar, because
-    the workflow is built once and shared across every conversation."""
+    """The orchestrator's `recall` function. It finds the conversation at call time, because the
+    workflow is built once and shared by every conversation.
+    """
 
     async def recall_part(
         *, part: RecallPart, turn: int | None, component_id: str | None
@@ -38,37 +38,27 @@ def make_recall_part(store: StudioStore) -> Any:
 
 
 def make_carried_history(store: StudioStore) -> CarriedHistory:
-    """The source the `orchestrate` node reads a `full` turn's carried
-    conversation through and records its chain reset on
-    (`harness.graph.nodes.orchestrate.CarriedSource`), on the conversations this
-    instance holds, with no database access."""
     return CarriedHistory(store)
 
 
 @dataclass
 class CarriedHistory:
-    """`make_carried_history`'s source, on `store`'s live conversations."""
-
     store: StudioStore
 
     def history(self, key: TurnKey) -> dict[str, Any] | None:
-        """The stored `ConversationState.carried_history` of the conversation
-        `key` names: an empty mapping when it stores none, and None when this
-        instance holds no state for it."""
+        """The stored carried history, empty when the conversation stores none and `None` when this
+        instance has no state for it.
+        """
         conversation = self.store.current(key.principal, key.conversation_id)
         if conversation is None:
             return None
         return conversation.carried_history or {}
 
     def reset(self, key: TurnKey, reason: str) -> None:
-        """Record on the turn `key` names that its orchestrator opened from
-        the whole digest for `reason`, as its `history_chain`, with no
-        carried tokens, where the claim's check (`ConversationState.carried_opening`)
-        may have said `extended`. The turn's record, which
-        its line is written from, then holds the opening the request sent,
-        even when the first model call fails and the node's state is
-        dropped. Nothing is recorded once the conversation holds another turn
-        or the turn is recorded (`TurnDraft.recorded`)."""
+        """Record on the turn that its orchestrator opened from the whole digest, where the claim's
+        check may have said `extended`. The turn's record then has the opening the request sent
+        even when the first model call fails and the node's state is dropped.
+        """
         conversation = self.store.current(key.principal, key.conversation_id)
         if (
             conversation is None
@@ -81,11 +71,6 @@ class CarriedHistory:
 
 
 def make_canvas_series(store: StudioStore) -> Any:
-    """The callable `make_charts` and `remove_cards` read the canvas's series ids
-    through (`ConversationState.canvas_series_ids`), bound to a store and
-    resolved to the conversation at CALL time, as `make_recall_part` is.
-    Empty when there is no conversation."""
-
     def canvas_series() -> list[str]:
         key = current_conversation_key.get()
         conversation = store.current(*key) if key is not None else None
@@ -95,11 +80,6 @@ def make_canvas_series(store: StudioStore) -> Any:
 
 
 def make_canvas_cards(store: StudioStore) -> Any:
-    """The callable `make_charts` reads the cards it drew on the canvas through
-    (`ConversationState.canvas_cards`), bound to a store and resolved to the
-    conversation at CALL time, as `make_recall_part` is. Empty when there is
-    no conversation."""
-
     def canvas_cards() -> list[dict[str, Any]]:
         key = current_conversation_key.get()
         conversation = store.current(*key) if key is not None else None
@@ -109,10 +89,6 @@ def make_canvas_cards(store: StudioStore) -> Any:
 
 
 def make_cut_titles(store: StudioStore) -> Callable[[], list[CutTitle]]:
-    """The callable `make_charts` reads the titles of the conversation's cut cards through
-    (`ConversationState.cut_titles`), bound to a store and resolved to the conversation at
-    CALL time, as `make_recall_part` is. Empty when there is no conversation."""
-
     def cut_titles() -> list[CutTitle]:
         key = current_conversation_key.get()
         conversation = store.current(*key) if key is not None else None
@@ -122,16 +98,12 @@ def make_cut_titles(store: StudioStore) -> Callable[[], list[CutTitle]]:
 
 
 def make_remove_cards(store: StudioStore) -> Any:
-    """The orchestrator's `remove_cards` function, bound to a store and resolved
-    to the conversation at CALL time, as `make_recall_part` is. The removal
-    is written as it happens, on the canvas as stored
-    (`StudioStore.change_canvas`), which runs it once per committed write.
+    """The orchestrator's `remove_cards` function, which writes the removal as it happens.
 
-    A `SegmentLost` or `DatabaseUnavailable` there has the stream renew its
-    lease at once (`renew_lease_now`) before it propagates. Raised inside
-    the tool, it reaches the model as a failed call. The renewal then ends
-    the turn's segment as lost, whether it finds the lease gone or cannot
-    reach the database before the lease's deadline."""
+    Raised inside the tool, a `SegmentLost` or `DatabaseUnavailable` reaches the model as a failed
+    call, so the stream is told to renew its lease first. That renewal ends the turn's segment as
+    lost.
+    """
 
     async def remove(*, component_ids: list[str], all_cards: bool) -> CardRemoval:
         key = current_conversation_key.get()

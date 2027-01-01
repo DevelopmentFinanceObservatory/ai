@@ -20,13 +20,10 @@ from harness.wire.frames import ActivityStep, ComponentCreated, CompositionUpdat
 
 @dataclass(frozen=True)
 class EditClosed:
-    """The edit ends on `text`, its reply, and `done`. A reply that is not
-    `shown` is kept in the turn's record only, and the stream sends no
-    `message.complete`. `user_display` is the line a state read shows as the
-    user's message, when the record's own line is written for a model.
-    `held_line` is the code's sentences on the partial and projected years
-    the card draws or left out (`harness.cards.records.text.held_back_line`),
-    shown after `text` and recorded under its own key."""
+    """The edit ends on `text`, its reply. A reply that is not `shown` is kept in the turn's record
+    only. `user_display` is the user's message as a state read shows it, when the record's line
+    is written for a model. `held_line` is shown after `text` and recorded under a separate key.
+    """
 
     text: str
     shown: bool = True
@@ -36,49 +33,41 @@ class EditClosed:
 
 @dataclass(frozen=True)
 class EditFailed:
-    """The edit ends on the stream-fatal frame for `error`."""
-
     error: Exception
 
 
 @dataclass(frozen=True)
 class CanvasChange:
-    """A card write. `change` runs on the canvas as stored and returns
-    whether it changed the canvas (`StudioStore.change_canvas`), and
-    `lineage`, the written card's frame lineage, commits with it."""
+    """A card write. `change` runs on the canvas as stored and returns whether it changed it, and
+    `lineage` commits with it.
+    """
 
     change: Callable[[ConversationState], bool]
     lineage: CardLineage | None = None
-    # Search blocks the turn read, by spec_id, joined to the conversation's
-    # `turn.specs` once the write commits: process-local, so outside the write.
+    # Search blocks by `spec_id`, joined to the conversation once the write commits. They are
+    # process-local, so outside the write.
     specs: Mapping[str, Any] | None = None
 
 
 class SwapLanded(Enum):
     """Where a card written to take another's slot (`CardSwap`) landed."""
 
-    # In the old card's slot.
     SWAPPED = "swapped"
-    # Nowhere: the old card holds no block (held, or removed), and the new
-    # card is kept off the canvas.
+    # The old card has no block, and the new card is kept off the canvas.
     HELD = "held"
-    # Nowhere and not kept: the old card left the canvas and the swap needed its slot.
+    # Not kept: the old card left the canvas and the swap needed its slot.
     GONE = "gone"
 
 
 @dataclass(frozen=True)
 class CardSwap:
-    """A card written to take card `replaces`' slot. `swap` runs on the
-    canvas as stored and makes the write (`StudioStore.change_canvas`), with
-    `lineage` and `specs` as `CanvasChange` has them. Only once it commits are
-    `step`, the step that produced the card, and `created`, its
-    `component.created`, published, `created` naming `replaces` when the card
-    took its slot, and the edit ends on `closed`. A swap that does not
-    `closes` is followed by the `ChangeRecorded` that ends the edit on
-    `closed`, and sets `landed`, when given, to where the card landed once
-    its write commits; a write that raises cancels it. A swap that finds the
-    slot gone, when `gone` is given, writes nothing and the edit ends on
-    `gone`, a failed step and its closing, with nothing published."""
+    """A card written to take card `replaces`' slot. `step` and `created` are published only once
+    the write commits.
+
+    A swap that does not `closes` is followed by the `ChangeRecorded` that ends the edit. `landed`
+    is set to where the card landed, and cancelled by a write that raises. With `gone` given, a swap
+    that finds the slot gone writes nothing and the edit ends on `gone`.
+    """
 
     step: ActivityStep
     created: ComponentCreated
@@ -94,34 +83,26 @@ class CardSwap:
 
 @dataclass(frozen=True)
 class ChangeRecorded:
-    """The end of a card change whose `CardSwap` did not close the edit.
-    Its swap wrote the record line and the served identity of the retrieval
-    the card drew. `change`, given when Search read that identity again,
-    adds the reading of the part it answered to the turn's readings as the
-    canvas write `CanvasChange` makes, `specs` joins that part's block to the
-    turn's blocks once it commits, and the edit ends on `closed`. Without
-    `change` the turn keeps no reading or block of it. A turn its swap
-    already closed, on finding the card's slot gone, writes and sends nothing
-    more."""
+    """The end of a card change whose `CardSwap` did not close the edit. `change`, given when Search
+    read the dataset again, adds that reading to the turn, and `specs` its block. A turn its swap
+    already closed writes and sends nothing more.
+    """
 
     closed: EditClosed
     change: Callable[[ConversationState], bool] | None = None
     specs: Mapping[str, Any] | None = None
 
 
-# An edit emits a frame to number or one of the events above.
 type EditEvent = BaseModel | EditClosed | EditFailed | CanvasChange | CardSwap | ChangeRecorded
 
 
 async def edit_event_frames(  # noqa: PLR0911 -- one ending per kind of event
     event: EditEvent, *, conversation: ConversationState, store: StudioStore
 ) -> list[BaseModel]:
-    """The frames of `event`, numbered, with what it changes written: the
-    turn's record for its end, and the card for a card write. A card swap's
-    frames follow its write (`_swap_frames`). A card write
-    fenced out by another instance's takeover, or one that cannot reach the
-    database before the lease's deadline, raises `SegmentLost` or
-    `DatabaseUnavailable`, and the stream ends as a lost lease does."""
+    """The numbered frames of `event`, with what it changes written first. A card write another
+    instance's takeover fenced out raises `SegmentLost`, and one that cannot reach the database
+    before the lease's deadline `DatabaseUnavailable`.
+    """
     c = conversation
     match event:
         case EditClosed():
@@ -153,9 +134,9 @@ async def edit_event_frames(  # noqa: PLR0911 -- one ending per kind of event
 async def _swap_frames(
     event: CardSwap, *, conversation: ConversationState, store: StudioStore
 ) -> list[BaseModel]:
-    """The frames of `event`, a card swap, once its write commits: none of the
-    card's before it, so a client never shows a card the canvas does not
-    hold. A write that raises publishes nothing."""
+    """No frame of the card precedes its write, so a client never shows a card the canvas does not
+    have.
+    """
     c = conversation
     key = current_conversation_key.get()
     assert key is not None, "an edit runs only inside a conversation's stream"
@@ -196,8 +177,7 @@ async def _swap_frames(
 async def _recorded_frames(
     event: ChangeRecorded, *, conversation: ConversationState, store: StudioStore
 ) -> list[BaseModel]:
-    """The frames that end a card change on `event`, once its write commits:
-    none for a turn already closed, as one whose swap found the slot gone is."""
+    """None for a turn already closed, as one whose swap found the slot gone is."""
     c = conversation
     if c.turn.recorded:
         return []
@@ -211,7 +191,6 @@ async def _recorded_frames(
 
 
 def _closed_frames(conversation: ConversationState, closed: EditClosed) -> list[BaseModel]:
-    """The frames that end the edit on `closed`, with the turn recorded."""
     return [
         *closed_on_reply(
             conversation,

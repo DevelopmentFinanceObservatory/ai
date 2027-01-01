@@ -1,6 +1,3 @@
-"""Tests for `resolve_definition`: one stored dataset edited on dfo-apis' route 5 and
-described on route 4."""
-
 from __future__ import annotations
 
 import copy
@@ -21,7 +18,6 @@ from testkit.v2_contract import dataset_created, problem_response
 
 from ..support.upstream_client import Handler, _client
 
-# A route 4 answer the generator projected from a recorded search: one definite part.
 _RECORDED = json.loads(
     (
         Path(__file__).parent.parent
@@ -35,7 +31,6 @@ _SENTENCE = _RECORDED["parts"][0]["sentence"]
 
 
 def _described() -> dict[str, Any]:
-    """The recorded answer describing one dataset, as route 4 answers a `base` body."""
     described = copy.deepcopy(_RECORDED)
     described["parts"] = described["parts"][:1]
     return described
@@ -46,8 +41,6 @@ def _problem(code: str, **extra: Any) -> httpx2.Response:
 
 
 class _Apis:
-    """A fake of route 5 and route 4 that records each body posted, with its read timeout."""
-
     def __init__(self, *, stored: httpx2.Response | None = None) -> None:
         self.stored = stored or dataset_created(_EDITED)
         self.posted: list[tuple[str, dict[str, Any]]] = []
@@ -63,7 +56,7 @@ class _Apis:
 
 
 def _route_5_members(arguments: dict[str, Any]) -> dict[str, Any]:
-    """`arguments` as route 5's edit body names them: `scope_options` is `options`."""
+    """Route 5's edit body names `scope_options` `options`."""
     return {"options" if key == "scope_options" else key: value for key, value in arguments.items()}
 
 

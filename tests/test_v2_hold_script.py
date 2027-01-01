@@ -1,5 +1,4 @@
-"""`.github/scripts/v2_hold.sh`, run in a temporary directory with and without
-`.github/v2-hold`: which ci.yml runs the hold fails."""
+"""`.github/scripts/v2_hold.sh`, run in a temporary directory with and without `.github/v2-hold`."""
 
 from __future__ import annotations
 
@@ -35,8 +34,8 @@ def _held(tmp_path: Path, *, held: bool, event: str, target: str) -> int:
         ("pull_request", "v2", False),
         ("pull_request", "cc/step-5-ai-int", False),
         ("push", "v2", False),
-        # A deploy workflow's call, on a push to dev or main or dispatched from any
-        # branch, the held one included.
+        # A deploy workflow's call, on a push to dev or main or dispatched from any branch, the held
+        # one included.
         ("push", "dev", True),
         ("push", "main", True),
         ("workflow_dispatch", "dev", True),

@@ -1,5 +1,3 @@
-"""What the assembler refuses before any call, which calls it repeats, and what it logs."""
-
 import dataclasses
 import json
 import logging
@@ -55,7 +53,6 @@ def _assembler(
     auth: AuthProvider | None = None,
     **overrides: Any,
 ) -> PlatformAssembler:
-    """An assembler over `handler` that keeps each wait between two attempts in `delays`."""
     settings = Settings(
         **{"upstream_max_attempts": 3, "upstream_backoff_base_s": 0.01, **overrides}
     )
@@ -75,7 +72,6 @@ def _assembler(
 async def _refused(
     handler: Handler, call: Call = _described, **overrides: Any
 ) -> tuple[Refusal, list[httpx2.Request]]:
-    """The refusal `call` answers over `handler`, and each request it sent."""
     sent: list[httpx2.Request] = []
 
     def kept(request: httpx2.Request) -> httpx2.Response:
@@ -92,8 +88,8 @@ def _unasked(request: httpx2.Request) -> httpx2.Response:
     raise AssertionError(f"dfo-apis must not be called: {request.method} {request.url.path}")
 
 
-# An id a caller sends becomes part of a request path, so one that could change the route
-# is refused before any call.
+# A caller's id becomes part of a request path, so one that could change the route is refused before
+# any call.
 @pytest.mark.parametrize(
     "component_id",
     [
@@ -185,7 +181,7 @@ async def test_a_read_that_gets_no_answer_is_repeated_up_to_the_limit(
     [
         ("service_unavailable", 3),
         ("internal_error", 3),
-        # The caller's own limit: its action is `retry`, and the caller decides when.
+        # The caller's limit: its action is `retry`, and the caller decides when.
         ("rate_limited", 1),
         ("not_found", 1),
     ],
@@ -193,7 +189,7 @@ async def test_a_read_that_gets_no_answer_is_repeated_up_to_the_limit(
 async def test_a_problem_is_repeated_only_when_a_5xx_says_to_retry(
     code: str, attempts: int
 ) -> None:
-    # No wait stated, so only the client's own rule stops a repeat.
+    # With no wait stated, only the client's rule stops a repeat.
     waits = {"retry_after": 0} if code != "not_found" else {}
     refusal, sent = await _refused(lambda _request: problem_response(code, **waits))
 
@@ -301,7 +297,6 @@ class _UnreadStore(InMemoryMaterialisationStore):
 
 @pytest.fixture
 def unread_store() -> Iterator[None]:
-    """A frame store whose records cannot be read just now."""
     set_store(_UnreadStore())
     yield
     set_store(None)
@@ -312,8 +307,9 @@ def unread_store() -> Iterator[None]:
 async def test_a_frame_whose_record_cannot_be_read_just_now_refuses_retryably_unsent(
     call: Call, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """A store that failed one read may serve the next, so no pair is sent that dfo-apis may
-    hold under another id."""
+    """The store may serve the next read, so no pair is sent that dfo-apis may have under another
+    id.
+    """
     with caplog.at_level(logging.WARNING, logger="presentation_mcp.assembler.client"):
         refusal, _ = await _refused(_unasked, call)
 

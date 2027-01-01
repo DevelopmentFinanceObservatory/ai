@@ -1,10 +1,5 @@
-"""Every entry to shared work answers closed once the process lifecycle's gate has
-shut, before it reads any cache, map or in-flight work, and calls no client.
-
-One row per entry. Each builds the entry's owner with work in flight under a key, and
-a kept answer where the entry would serve one, wraps every lookup structure the owner
-holds in a mapping that records each read, shuts the gate, and calls the entry. It
-asserts the entry's closed answer, an empty record, and no call to a client.
+"""Every entry to shared work answers closed once the process lifecycle's gate has shut, before it
+reads any cache, map or in-flight work, and calls no client.
 """
 
 from __future__ import annotations
@@ -32,8 +27,6 @@ from harness.public_mcp.tools.steps.labels import LabelResolver
 
 
 class _Recording(OrderedDict[Any, Any]):
-    """A mapping that notes every read and write made through it in `log`."""
-
     log: list[str] | None = None
 
     def _note(self, op: str) -> None:
@@ -98,8 +91,7 @@ class _Recording(OrderedDict[Any, Any]):
 
 
 class _NoCalls:
-    """A client, or any dependency the entry must not reach: each use is noted in
-    `calls` and fails."""
+    """A client, or any dependency the entry must not reach: each use fails and is noted in `calls`."""
 
     def __init__(self, calls: list[str], name: str) -> None:
         self._calls = calls
@@ -128,7 +120,6 @@ class _Scene:
         return recording
 
     def record(self, owner: object) -> None:
-        """Wrap every mapping `owner` holds, and the map of every flight it holds."""
         for name, value in list(vars(owner).items()):
             if isinstance(value, SingleFlight):
                 self.monkeypatch.setattr(value, "_tasks", self.recording(value._tasks))
@@ -192,8 +183,6 @@ async def _early_mint_offer(scene: _Scene) -> None:
 
 
 async def _label_read(scene: _Scene) -> None:
-    """A step naming a value by label, whose column's values are held, with its labels
-    kept and a read of them in flight."""
     read_labels = scene.no_calls("graph labels")
     resolver = LabelResolver("compare", scene.no_calls("describe_frame"), read_labels)
     resolver.hold(_DERIVED_REF, "donor", ("country/GBR",))

@@ -1,6 +1,3 @@
-"""A stubbed Skills API in apis' wire shape, for the skill tool, resource and
-extension tests."""
-
 from __future__ import annotations
 
 import json
@@ -23,7 +20,6 @@ from .skill_bundle import (
 )
 from .upstream_client import SyncHandler, _client, _problem_body
 
-# The `Cache-Control: max-age` every 200 from the stub carries.
 MAX_AGE_S = 120
 CACHE_CONTROL = {"cache-control": f"public, max-age={MAX_AGE_S}"}
 
@@ -40,7 +36,6 @@ def _manifest_entry(path: str, text: str) -> dict[str, Any]:
 def skill_body(
     *, content_text: str = SKILL_MD, references: dict[str, str] | None = None
 ) -> dict[str, Any]:
-    """`GET /api/skills/{skill_id}` as the Skills API serves it."""
     files = REFERENCES if references is None else references
     return {
         "id": SKILL_ID,
@@ -74,12 +69,7 @@ def list_entry(
     advertised: bool = False,
     metadata: object = None,
 ) -> dict[str, Any]:
-    """One `GET /api/skills` entry: the skill door's body without `content_text`.
-    `serving_skill` adds `frontmatter_text` from the `SKILL.md` its door serves.
-
-    An `advertised` entry's front matter carries `metadata: {dfo-advertised: "true"}`;
-    any other `metadata` given is carried as written. Giving both raises `ValueError`.
-    """
+    """The skill door's body without `content_text`."""
     if advertised and metadata is not None:
         raise ValueError("list_entry takes `advertised` or `metadata`, not both")
     entry = {key: value for key, value in skill_body().items() if key != "content_text"}
@@ -99,13 +89,11 @@ def list_entry(
 
 
 def _skill_md_of(entry: dict[str, Any]) -> str:
-    # A JSON value is a YAML flow scalar or mapping, so each string stays a string.
     lines = "".join(f"{key}: {json.dumps(value)}\n" for key, value in entry["frontmatter"].items())
     return f"---\n{lines}---\n\n# {entry['id']}\n"
 
 
 def _served_entry(entry: dict[str, Any]) -> dict[str, Any]:
-    """The skill door's body for a catalogue entry, its manifest built from the `SKILL.md` it serves."""
     text = _skill_md_of(entry)
     others = [file for file in entry["resources"] if file["path"] != "SKILL.md"]
     return {
@@ -125,7 +113,6 @@ def _list_door_entry(entry: dict[str, Any], doors: dict[str, dict[str, Any]]) ->
 
 
 def file_body(path: str, text: str) -> dict[str, Any]:
-    """`GET /api/skills/{skill_id}/resources/{path}` as the Skills API serves it."""
     return {"skill_id": SKILL_ID, **_manifest_entry(path, text), "content_text": text}
 
 
@@ -136,14 +123,8 @@ def serving_skill(
     requests: list[httpx2.Request] | None = None,
     catalogue: list[dict[str, Any]] | None = None,
 ) -> SyncHandler:
-    """A Skills API holding one skill, answering the list, skill and resources doors.
-
-    The list door answers `catalogue`, by default the one skill's entry, each entry's
-    `frontmatter_text` and `SKILL.md` manifest record taken from the `SKILL.md` its
-    skill door serves unless the entry sets `frontmatter_text` itself. The skill
-    door answers for `SKILL_ID` with `content_text`, and for every other catalogue
-    entry with that entry and a `SKILL.md` stating its front matter as quoted
-    strings, so the file parses to the Skills API's front matter.
+    """The skill door answers any other catalogue entry with a `SKILL.md` stating its front matter
+    as quoted strings.
     """
     files = {"SKILL.md": content_text, **(REFERENCES if references is None else references)}
     prefix = f"/api/skills/{SKILL_ID}"

@@ -1,5 +1,3 @@
-"""Validation messages for the shared statistics models."""
-
 import pytest
 from common.mcp.refusal import render_validation_errors_without_input
 from data_mcp.get_data.manifest import SeriesStatisticsModel

@@ -1,9 +1,6 @@
-"""The orchestrator's path through the turn graph on the turn loop, with a
-scripted model: ask, plan, and what the agent reads after each.
+"""The orchestrator's path through the turn graph, and what the agent reads after each step.
 
-Each turn runs the real nodes a plan call passes through
-(`tests.support.graph.plan_turns.plan_nodes`), the orchestrator on its real tools over a
-scripted Gemini client, on Postgres (`testkit.harness.turn_driver.TurnDriver`).
+Real nodes, tools and Postgres, with a scripted Gemini client.
 """
 
 from __future__ import annotations
@@ -74,15 +71,12 @@ from ..support.graph.plan_turns import approve_answer, plan_nodes
 
 
 def call(name: str, **args: Any) -> types.Part:
-    """A model turn calling the tool `name` with `args`, a `plan` leaving no part of the
-    question out unless they say so."""
+    """A `plan` leaves no part of the question out unless `args` say so."""
     return call_part(name, {"left_out": [], **args} if name == "plan" else args)
 
 
 class _Turn:
-    """One conversation's turn on the plan path, built on its first
-    `run_turn`: `model` is the agent's scripted client, and `last` the
-    segment that ran last."""
+    """`model` is the agent's scripted client, and `last` the segment that ran last."""
 
     def __init__(
         self,
@@ -106,8 +100,7 @@ class _Turn:
         self.last: SegmentRun | None = None
 
     def build(self) -> TurnDriver:
-        """The instance running the turn, its graph opening on the state
-        `open_session` gave it."""
+        """Its graph opens on the state `open_session` gave it."""
         models = scripted_models()
         models.orchestrator = self.model
         executor = self.wiring.pop("executor", None) or no_executor
@@ -131,9 +124,7 @@ class _Turn:
         )
 
     async def run(self, segment: Callable[[TurnDriver], Any]) -> list[TurnEvent]:
-        """Run the segment `segment` starts on the turn's instance, keep it
-        as `last`, and return its events. A node that raised fails the
-        turn, and its error is raised here."""
+        """A node that raised fails the turn, and its error is raised here."""
         if self.driver is None:
             self.driver = self.build()
         self.last = await segment(self.driver)
@@ -155,12 +146,11 @@ def orchestrator_runner(
     conversation_id: str = CONVERSATION,
     turn_index: int = 1,
 ) -> tuple[_Turn, ScriptedGenai]:
-    """Turn `turn_index` of conversation `conversation_id`, whose agent
-    answers from `script`, then "done" in plain text, and the agent's
-    scripted client. The planner refuses (`RefusingPlanner`) unless
-    `planner` is given; search and every executor call fail the test unless
-    `resolver` or `executor` is given. `tool_surface` runs an approved plan,
-    `publisher` publishes a run's results and `run_ledger` keeps its runs."""
+    """The agent answers from `script`, then "done".
+
+    The planner refuses unless `planner` is given, and search and every executor call fail the test
+    unless `resolver` or `executor` is.
+    """
     turn = _Turn(
         engine,
         list(script),
@@ -177,38 +167,32 @@ def orchestrator_runner(
 
 
 async def open_session(turn: _Turn, **state: Any) -> None:
-    """Open the turn on `state`, as its earlier turns and searches left it:
-    spec blocks under `ORCHESTRATOR_SPECS_KEY`, the rest as state."""
+    """Spec blocks go under `ORCHESTRATOR_SPECS_KEY`, and the rest in as state."""
     turn.opening = state
 
 
 async def run_turn(turn: _Turn, message: str) -> list[TurnEvent]:
-    """Run the turn on the user's `message` to its first pause or its end."""
     return await turn.run(lambda driver: driver.turn(message, turn_index=turn.turn_index))
 
 
 async def answer_turn(turn: _Turn, answer: dict[str, Any]) -> list[TurnEvent]:
-    """Answer the pause the turn holds with `answer`, and run on."""
     assert turn.last is not None
     pause = turn.last.pause
     return await turn.run(lambda driver: driver.answer(answer, to=pause))
 
 
 def single_pause(events: list[TurnEvent]) -> Paused:
-    """The one pause the segment ended on."""
     (pause,) = [event for event in events if isinstance(event, Paused)]
     return pause
 
 
 def turn_state(turn: _Turn) -> dict[str, Any]:
-    """The turn's state as its last segment stored it."""
     assert turn.last is not None
     return turn.last.cursor.state
 
 
 async def store_state(turn: _Turn, key: str, value: Any) -> None:
-    """Store `value` under `key` in the paused turn's state, for a test that
-    needs state no node of this release would write."""
+    """For a test that needs state no node of this release would write."""
     assert turn.last is not None
     state = {**turn.last.cursor.state, key: value}
     async with turn.engine.begin() as conn:
@@ -231,7 +215,6 @@ def handed_back(model: ScriptedGenai) -> tuple[str, dict[str, Any]]:
 
 
 def request_text(request: Any) -> str:
-    """`request` as the agent reads it (`tests.support.graph.graph_turns.agent_read`)."""
     return agent_read(request)
 
 
@@ -243,7 +226,6 @@ _SETTLED = "Each answered choice is settled. Do not ask it again."
 
 
 def _answers(**answers: dict[str, Any]) -> dict[str, Any]:
-    """The clarify interrupt's resume value: one answer per question id."""
     return {"answers": answers}
 
 
@@ -333,10 +315,7 @@ async def test_a_failed_plan_gives_the_plan_call_back_once(pg_engine: AsyncEngin
 async def test_only_a_refusal_another_plan_could_get_past_offers_one(
     pg_engine: AsyncEngine, final: bool, code: str | None, offered: str | None
 ):
-    """A final refusal (an internal or repeated failure, or a question declined
-    whole) fails the same way for any brief, so the plan call is not given back
-    and the hand-back does not offer one. Either names the code the planner's
-    last draft was refused on and says what each ask came to, in the ask's own words."""
+    """A final refusal fails the same way for any brief."""
     runner, model = orchestrator_runner(
         pg_engine,
         call("plan", brief="Kenya's aid as a share of GDP", asks=["Kenya's aid as a share of GDP"]),
@@ -373,8 +352,7 @@ async def test_only_a_refusal_another_plan_could_get_past_offers_one(
 async def test_a_refusal_of_the_drafts_form_judges_no_figure(
     pg_engine: AsyncEngine, last: str, judged: bool
 ):
-    """The hand-back says no plan was made and why. Only where the draft's own form was
-    refused does it add that the figures were not judged."""
+    """Only a refusal of the draft's form adds that the figures were not judged."""
     ask = "Health aid less education aid to Kenya"
     runner, model = orchestrator_runner(
         pg_engine,
@@ -394,8 +372,7 @@ async def test_a_refusal_of_the_drafts_form_judges_no_figure(
 async def test_a_planner_out_of_drafts_with_a_reason_hands_it_back_to_be_told(
     pg_engine: AsyncEngine,
 ):
-    """The reason the calculation asked for is refused stands in place of the last draft's
-    fault, which says nothing of what the user asked."""
+    """The last draft's fault says nothing of what the user asked."""
     ask = "Aid of the last five years as a share of all aid since 2000"
     runner, model = orchestrator_runner(
         pg_engine,
@@ -415,9 +392,7 @@ async def test_a_planner_out_of_drafts_with_a_reason_hands_it_back_to_be_told(
 
 
 async def test_each_plan_call_holds_the_planner_to_its_own_asks_alone(pg_engine: AsyncEngine):
-    """A plan call lists the asks for its own plan only: a later call with
-    one ask and no breakdowns leaves no earlier call's asks, breakdowns, or
-    across-years marks for the planner to account for."""
+    """An earlier call's asks and breakdowns must not reach the planner."""
     planner = RefusingPlanner()
     asks = ["a chart of France's aid to Guatemala", "the total since 2010 by donor"]
     runner, _ = orchestrator_runner(
@@ -486,7 +461,6 @@ async def _breaking_resolver(**kwargs: Any) -> dict[str, Any]:
 
 
 def _tool_answers(request: Any) -> dict[str, Any]:
-    """Each function response in `request`, by tool name."""
     return {
         p.function_response.name: p.function_response.response
         for c in request.content_list
@@ -496,7 +470,6 @@ def _tool_answers(request: Any) -> dict[str, Any]:
 
 
 def _results_of(content: types.Content, name: str) -> list[dict[str, Any]]:
-    """The results `content` gives calls to `name`."""
     return [
         p.function_response.response or {}
         for p in content.parts or []
@@ -505,9 +478,7 @@ def _results_of(content: types.Content, name: str) -> list[dict[str, Any]]:
 
 
 def _paired_results(request: Any) -> list[tuple[str, list[dict[str, Any]]]]:
-    """Each function call in `request`, in order, by name, with the results
-    the content after it gives that name. The request carries no call ids,
-    so Gemini pairs a call with the responses that follow it."""
+    """The request has no call ids, so Gemini pairs a call with the responses that follow it."""
     contents = request.content_list
     pairs = []
     for place, content in enumerate(contents):
@@ -520,8 +491,7 @@ def _paired_results(request: Any) -> list[tuple[str, list[dict[str, Any]]]]:
 
 
 def _assert_one_result_per_call(request: Any) -> None:
-    """Every call in `request` is followed by exactly one result, and no
-    result stands without its call."""
+    """No result may stand without its call either."""
     pairs = _paired_results(request)
     assert [len(results) for _, results in pairs] == [1] * len(pairs)
     responses = [p for c in request.content_list for p in c.parts or [] if p.function_response]
@@ -529,17 +499,13 @@ def _assert_one_result_per_call(request: Any) -> None:
 
 
 def _the_hand_back(request: Any, name: str) -> dict[str, Any]:
-    """The one result `request` shows for the agent's call to `name`."""
     ((result,),) = [results for called, results in _paired_results(request) if called == name]
     assert HANDED_OFF not in result
     return result
 
 
 async def test_a_trailing_hand_back_is_the_one_result_of_its_plan_call(pg_engine: AsyncEngine):
-    """The model's request right after a plan ran ends on the plan's
-    hand-back. The request holds every response to the call there, the later
-    replacing the earlier, so the call shows the hand-back and not `pend`'s
-    record of the hand-off."""
+    """The later response replaces the earlier, so `pend`'s record of the hand-off must not show."""
     runner, model = orchestrator_runner(
         pg_engine,
         call("plan", brief="Kenya's debt service since 2015", asks=["Kenya's debt service"]),
@@ -562,10 +528,7 @@ async def test_a_trailing_hand_back_is_the_one_result_of_its_plan_call(pg_engine
 
 
 async def test_a_hand_back_in_history_is_the_one_result_of_its_plan_call(pg_engine: AsyncEngine):
-    """A later request holds the plan's hand-back in its history, with the
-    agent's `ask_user` call and its answer after it. A call in
-    history pairs with its last response, so the plan call still shows the
-    hand-back alone, and the question its answer alone."""
+    """A call in history pairs with its last response."""
     runner, model = orchestrator_runner(
         pg_engine,
         call("plan", brief="Kenya's debt service", asks=["Kenya's debt service"]),
@@ -628,9 +591,7 @@ async def test_a_made_up_tool_name_keeps_adk_answer_and_logs_no_failure(
 
 
 class _AmendedPlanner(ScriptedPlannerModel):
-    """`ScriptedPlannerModel` whose plan answers each brief ask but the last
-    with its final step and records the last as removed by the user's
-    amendment, as `Plan.amend` does when the amendment removes its answer."""
+    """Its plan records the last ask as removed by the user's amendment, as `Plan.amend` does."""
 
     async def __call__(self, **kwargs: Any) -> dict[str, Any]:
         plan = Plan.model_validate((await super().__call__(**kwargs))["plan"])
@@ -661,10 +622,7 @@ class _AmendedRefusingReplanner(_AmendedPlanner):
 async def test_the_hand_back_reports_an_ask_the_users_amendment_removed_as_removed(
     pg_engine: AsyncEngine, ending: str
 ):
-    """Whether the run ran, stopped, or stopped and the planner refused to
-    replan, the hand-back quotes the user's amendments in order and its lead
-    keeps the removed ask out of the answer, so the agent does not report it
-    as a failure or fetch it."""
+    """Otherwise the agent would report it as a failure or fetch it."""
     planner, surface = {
         "ran": (_AmendedPlanner(), ScriptedSurface()),
         "stopped": (_AmendedPlanner(), RefusingGetDataSurface("member_not_resolvable")),
@@ -746,8 +704,6 @@ async def test_an_amendment_redrafts_and_the_amended_plan_runs(pg_engine: AsyncE
 
 
 class _CountingSurface(ScriptedSurface):
-    """`ScriptedSurface` that records the name of every tool a plan step calls."""
-
     def __init__(self) -> None:
         super().__init__()
         self.calls: list[str] = []
@@ -757,10 +713,8 @@ class _CountingSurface(ScriptedSurface):
         return await super().call_tool(**kwargs)
 
 
-# Three plans awaiting approval as the release that listed members stored
-# them, each beside the revision its card named. Their workflow's sources
-# hold `stat_vars`, `stat_var_truncated` and `pinned`, which
-# `harness.plan.terms.workflow.SelectedSource` no longer has.
+# Three plans awaiting approval as the release that listed members stored them, each with its card's
+# revision. Their sources have members `SelectedSource` has since dropped.
 _PLANS_WITH_MEMBER_LISTS: dict[str, Any] = json.loads(
     (Path(__file__).parents[1] / "fixtures" / "plan" / "plans_with_member_lists.json").read_text()
 )
@@ -788,9 +742,7 @@ def _plan_warnings(caplog: pytest.LogCaptureFixture) -> list[tuple[object, ...]]
 async def test_an_answer_to_a_plan_stored_with_member_lists_gets_a_new_plan(
     pg_engine: AsyncEngine, stored: str, answer: str, caplog: pytest.LogCaptureFixture
 ):
-    """A plan awaiting approval across the release cannot be read. Approving
-    it or amending it retrieves nothing: the question is planned from the
-    start, the new card says why, and approving that one runs it."""
+    """Approving or amending the stored plan retrieves nothing. The new card says why."""
     surface = _CountingSurface()
     runner, model = orchestrator_runner(
         pg_engine,
@@ -835,10 +787,7 @@ async def test_an_answer_to_a_plan_stored_with_member_lists_gets_a_new_plan(
 async def test_a_plan_call_drafts_over_an_earlier_plan_stored_with_member_lists(
     pg_engine: AsyncEngine,
 ):
-    """A session's earlier plan call left a plan the release cannot read.
-    The next plan call drafts its own plan as it would with none on record,
-    and its card says nothing of the earlier one, which no card of this
-    call showed."""
+    """The new card says nothing of the earlier plan, which no card of this call showed."""
     runner, _ = orchestrator_runner(
         pg_engine,
         call(
@@ -876,8 +825,7 @@ async def test_execute_plans_again_when_the_approved_plan_was_stored_with_member
     pg_engine: AsyncEngine,
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """`execute` runs nothing of a plan it cannot read and spends no replan
-    on it: the question is planned from the start and the card says why."""
+    """`execute` runs nothing of a plan it cannot read and spends no replan on it."""
     approve_plan = Plan.approve
     monkeypatch.setattr(
         Plan,
@@ -913,8 +861,7 @@ async def test_the_hand_back_carries_no_record_of_a_plan_stored_with_member_list
     pg_engine: AsyncEngine,
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """`plan_done` hands back the frames the run produced as it does when no
-    plan is on record: without the plan record, and with the slot cleared."""
+    """`plan_done` hands back the run's frames without the record, and clears the slot."""
     run_plan = execute_module.execute_approved_plan
 
     async def stored_unreadable(plan: Plan, **kwargs: Any) -> tuple[Plan, Any]:
@@ -1004,8 +951,8 @@ async def test_a_hand_back_is_still_in_view_after_a_later_pause(pg_engine: Async
 async def test_a_second_plan_call_runs_a_planner_that_never_sees_the_first_hand_back(
     pg_engine: AsyncEngine,
 ):
-    # The planner's model answers each run with text, which it is told once to follow
-    # with a tool call, and then ends the run with no plan.
+    # The planner's model answers with text, is told once to follow with a tool call, and then ends
+    # the run with no plan.
     scripted = ScriptedGenai([reply(text_part("done"))] * 4)
     adapter = served_planner(scripted)
     runner, model = orchestrator_runner(
@@ -1032,8 +979,7 @@ async def test_a_second_plan_call_runs_a_planner_that_never_sees_the_first_hand_
 
 
 def _rows_led_by_a_wide_step(step_rows: Any) -> Any:
-    """`harness.cards.plan_card.steps.step_rows` with a first row whose arguments run past
-    4,000 characters, and a reading on every retrieval after it."""
+    """The first row's arguments run past 4,000 characters, and later retrievals have readings."""
 
     def rows(plan: Plan) -> list[dict[str, object]]:
         wide = {
@@ -1063,8 +1009,7 @@ def _rows_led_by_a_wide_step(step_rows: Any) -> Any:
 async def test_the_plan_record_and_every_reading_reach_the_agent_past_wide_step_arguments(
     pg_engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch, prior_spec_ids: list[str], origin: str
 ):
-    """A source an earlier turn's search returned is recorded as searched, so
-    its block in that turn's record stays the one a later turn pins from."""
+    """A source an earlier turn's search returned must stay one a later turn can pin."""
     monkeypatch.setattr(steps, "step_rows", _rows_led_by_a_wide_step(steps.step_rows))
     runner, model = orchestrator_runner(
         pg_engine,
@@ -1100,10 +1045,7 @@ async def test_the_plan_record_and_every_reading_reach_the_agent_past_wide_step_
 
 
 class TwoAsksPlanner(ScriptedPlannerModel):
-    """`ScriptedPlannerModel` whose plan answers the brief's first ask with the
-    retrieval and its second with the aggregate that reads it, so the
-    retrieval is a terminal step another step reads, declining `declined`.
-    Records each refusal it is handed."""
+    """The second ask's aggregate reads the first's retrieval. Records each refusal it gets."""
 
     def __init__(self, declined: tuple[Decline, ...] = ()) -> None:
         self.declined = declined
@@ -1131,8 +1073,6 @@ class TwoAsksPlanner(ScriptedPlannerModel):
 
 
 class _AggregateRefusingSurface(ScriptedSurface):
-    """`ScriptedSurface` whose `aggregate` refuses with a code no replan reaches."""
-
     async def call_tool(self, **kwargs: Any) -> ToolCallResult:
         if kwargs["op"] != "aggregate":
             return await super().call_tool(**kwargs)
@@ -1146,7 +1086,7 @@ class _AggregateRefusingSurface(ScriptedSurface):
 
 
 class _EmptyAggregateSurface(ScriptedSurface):
-    """`ScriptedSurface` whose `aggregate` matches no rows, a stop the graph replans."""
+    """Its `aggregate` matches no rows, a stop the graph replans."""
 
     async def call_tool(self, **kwargs: Any) -> ToolCallResult:
         result = await super().call_tool(**kwargs)
@@ -1158,7 +1098,6 @@ class _EmptyAggregateSurface(ScriptedSurface):
 
 
 _TWO_ASKS = ["Kenya's life expectancy each year", "the mean across the period"]
-# The first ask answered in part: its history computed, its forecast declined.
 _FORECAST = Decline(
     ask="its forecast to 2030", code=UnsupportedOperation.NO_OPERATION_COVERS, ask_ref=0
 )
@@ -1166,8 +1105,7 @@ _IN_PART = pytest.mark.parametrize("declined", [(), (_FORECAST,)], ids=["whole",
 
 
 def _first_ask(declined: tuple[Decline, ...]) -> tuple[dict[str, Any], str]:
-    """The first ask's `not_computed` entry under `declined`, and the ask as
-    the charted sentence names it."""
+    """The first ask's `not_computed` entry, and the ask as the charted sentence names it."""
     if not declined:
         return {}, json.dumps(_TWO_ASKS[0])
     reason = DECLINE_REASONS[_FORECAST.code]
@@ -1182,9 +1120,7 @@ _STORE_VERSION = "cv_" + "5" * 32
 
 
 class _StoredApart:
-    """`surface` whose `get_data` frame the store holds under `_STORE_VERSION`,
-    a pair of data-mcp's own beside the manifest's, as for a retrieval read
-    with extra columns."""
+    """The store has its frame under `_STORE_VERSION`, as for one read with extra columns."""
 
     def __init__(self, surface: ScriptedSurface) -> None:
         self._surface = surface
@@ -1202,7 +1138,7 @@ class _StoredApart:
 
 
 async def _store_versions(runner: _Turn) -> dict[str, str]:
-    """Each registered frame's id and the `content_version` the store holds it under."""
+    """Each registered frame's id and the `content_version` the store has it under."""
     state = turn_state(runner)
     return {
         frame_id: frame["store_ref"]["content_version"]
@@ -1219,8 +1155,7 @@ async def _approved_two_asks(
     run_ledger: Any = None,
     turn_index: int = 1,
 ) -> tuple[ScriptedGenai, TwoAsksPlanner]:
-    """Run the two-asks brief as turn `turn_index`, approving every plan the
-    planner drafts."""
+    """Approves every plan the planner drafts."""
     _, model, planner = await _run_two_asks(
         pg_engine,
         surface,
@@ -1242,8 +1177,7 @@ async def _run_two_asks(
     turn_index: int = 1,
     approved: list[str] | None = None,
 ) -> tuple[_Turn, ScriptedGenai, TwoAsksPlanner]:
-    """`_approved_two_asks`, with the turn that holds the turn's state. The
-    revision of each plan approved is appended to `approved`."""
+    """`_approved_two_asks`, with its turn. `approved` gets each approved plan's revision."""
     planner = planner or TwoAsksPlanner()
     runner, model = orchestrator_runner(
         pg_engine,
@@ -1309,8 +1243,7 @@ async def test_a_pending_run_hands_back_its_retrieved_terminal_and_withholds_the
 async def test_a_pending_run_admitted_again_on_a_fresh_surface_keeps_its_retrieved_provenance(
     pg_engine: AsyncEngine,
 ):
-    """The process that computed the run is gone with its provenance store:
-    the retrieved terminal it hands back rests on the retrievals it sealed."""
+    """The provenance store is gone, so the terminal rests on the retrievals the run sealed."""
     ledger = InMemoryRunLedger(scope=current_conversation_id.get)
     first = RecordingSurface(ScriptedSurface(), provenance=ProvenanceStore())
     await _approved_two_asks(pg_engine, first, publisher=_publication_pending, run_ledger=ledger)
@@ -1400,9 +1333,7 @@ class _RefusingReplanner(TwoAsksPlanner):
 
 
 class _RemovingRefusingReplanner(_RefusingReplanner):
-    """`_RefusingReplanner` whose plan records the brief's third ask as removed
-    by the user's amendment, so a run that computes the first ask and stops
-    on the second leaves a computed ask, a failed one and a removed one."""
+    """Its plan also records the third ask as removed, so one ask ends each way."""
 
     async def __call__(self, **kwargs: Any) -> dict[str, Any]:
         drafted = await super().__call__(**kwargs)
@@ -1412,8 +1343,7 @@ class _RemovingRefusingReplanner(_RefusingReplanner):
 
 
 class _RetrievalRefusingOnReplanSurface(_EmptyAggregateSurface):
-    """`_EmptyAggregateSurface` whose second `get_data` call refuses, so the
-    replanned run stops before any ask is computed."""
+    """Its second `get_data` refuses, so the replanned run stops before any ask is computed."""
 
     def __init__(self) -> None:
         super().__init__()
@@ -1438,8 +1368,7 @@ async def test_a_planner_refusal_after_a_stopped_run_hands_back_the_asks_it_comp
     pg_engine: AsyncEngine,
     declined: tuple[Decline, ...],
 ):
-    """The first ask names euros, which the plan does not serve, so it comes back as the card
-    of the plan that computed it showed it, by its step."""
+    """The first ask names euros, which the plan does not serve."""
     shown = "Fetch life expectancy at birth for Kenya"
     moved = "The change to the plan moved the figures to current US dollars."
 
@@ -1476,7 +1405,7 @@ async def test_a_planner_refusal_after_a_stopped_run_hands_back_the_asks_it_comp
 
 
 class _EmptyOnceSurface(_EmptyAggregateSurface):
-    """`_EmptyAggregateSurface` whose later `aggregate` calls hold rows."""
+    """`_EmptyAggregateSurface` whose later `aggregate` calls have rows."""
 
     def __init__(self) -> None:
         super().__init__()
@@ -1490,8 +1419,7 @@ class _EmptyOnceSurface(_EmptyAggregateSurface):
 
 
 class _DecliningReplanner(TwoAsksPlanner):
-    """`TwoAsksPlanner` whose plan after a stop answers the second ask alone
-    and declines the first."""
+    """After a stop, its plan answers the second ask alone and declines the first."""
 
     async def __call__(self, **kwargs: Any) -> dict[str, Any]:
         drafted = await super().__call__(**kwargs)
@@ -1549,8 +1477,8 @@ async def test_a_replanned_run_that_stops_earlier_keeps_the_asks_the_first_run_c
     text, body = handed_back(model)
     (series,) = (frame["frame"] for frame in body["frames"])
     assert await _store_versions(runner) == {series: _STORE_VERSION}
-    # The kept frame names the step of the first plan, whose run computed it,
-    # in the turn's stored state, so a card drawn on it names that plan.
+    # The kept frame names the step of the first plan, whose run computed it, so a card drawn on it
+    # names that plan.
     first, replanned = approved
     assert first != replanned
     entry = turn_state(runner)[ORCHESTRATOR_FRAMES_KEY][series]

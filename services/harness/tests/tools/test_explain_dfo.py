@@ -1,5 +1,3 @@
-"""`explain_dfo` when the guide packaged with data-mcp cannot be read."""
-
 from __future__ import annotations
 
 import pytest

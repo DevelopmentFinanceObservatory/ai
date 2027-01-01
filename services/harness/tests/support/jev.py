@@ -1,5 +1,3 @@
-"""Jev answered in process, for the tests of what a turn asks it."""
-
 from __future__ import annotations
 
 import json
@@ -16,8 +14,7 @@ type Answer = Callable[[httpx2.Request], httpx2.Response | Awaitable[httpx2.Resp
 
 @pytest.fixture
 def jev(monkeypatch: pytest.MonkeyPatch) -> Callable[[Answer], list[dict[str, Any]]]:
-    """Called with a function, set a Jev key, answer Jev's calls with it, and return
-    the bodies Jev was sent."""
+    """Called with a function, answer Jev's calls with it and return the bodies Jev was sent."""
 
     def answering(answer: Answer) -> list[dict[str, Any]]:
         jev_.jev_settings.set(JevSettings(dfo_jev_api_key="k"))
@@ -40,10 +37,9 @@ def jev(monkeypatch: pytest.MonkeyPatch) -> Callable[[Answer], list[dict[str, An
 
 
 def title_scores(**scores: float) -> Answer:
-    """Jev answering each question about a session's title with its score in
-    `scores`, by default those of a fit question that has moved to a new topic and
-    of a good title. The score of a fork's earlier question ends in its field's
-    name. Any other request fails."""
+    """Jev's scores for a session's title, by default a fit question on a new topic and a good
+    title. A fork's earlier question scores 0. A request with any other question fails.
+    """
     given = {"hostile": 0.0, "chat": 0.0, "order": 0.0, "moved": 1.0, "measure": 1.0}
     given |= {"hostile_title": 0.0, "names_topic": 1.0, "invented": 0.0, **scores}
 
@@ -60,5 +56,4 @@ def title_scores(**scores: float) -> Answer:
 
 
 def is_about_the_title(body: dict[str, Any]) -> bool:
-    """Whether a request Jev was sent is one of the title's."""
     return bool({"hostile", "moved", "hostile_title"} & body["questions"].keys())

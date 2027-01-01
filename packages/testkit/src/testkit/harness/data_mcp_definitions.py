@@ -1,19 +1,5 @@
-"""dfo-apis' `/v2` routes Studio calls, served from recorded answers and a test's datasets,
-and data-mcp's `resolve_definition` called in process over them.
-
-`harness.graph`'s `seed` node describes each seed's dataset through data-mcp's
-`resolve_definition`, which posts route 4's `{"base": id}` (after route 5's edit, for an
-edit), and reads the dataset's stored definition from route 6 through the process's
-dfo-apis client (`harness.plan.search.dataset_definition.read_dataset_definition`).
-`SearchStub` stands in for those routes: `POST /v2/search/resolve` with a question or a
-base, `POST /v2/datasets` with an edit (`{base, options?, set?, clear?}`), a whole
-(`{base, whole}`) or an import (`{import}`), `GET /v2/datasets/{id}`, and
-`GET /v2/datasets/{id}/options?axis=currency`. `DataMcpDefinitions` runs data-mcp's
-tool over a stub, and `serving_apis` installs a stub as the process's dfo-apis client.
-
-The answers are dfo-apis' own, recorded in `recorded_v2/` (`recorded_answer`), or a test's datasets (`StubDataset`). Route 5's answer
-to an import is dfo-apis' own for every version 1 definition the repo's JSON fixtures hold,
-recorded in data-mcp's `tests/fixtures-v2/imports.json` (`recorded_import`).
+"""dfo-apis' `/v2` routes Studio calls, served from recorded answers and a test's datasets, and
+data-mcp's `resolve_definition` called in process over them.
 """
 
 from __future__ import annotations
@@ -45,24 +31,21 @@ from testkit.stub_transport import Handler, StubTransport, off_contract
 from testkit.v2_contract import RELEASE, check_body, dataset, dataset_created, search_answer
 
 _RECORDED = Path(__file__).parent / "recorded_v2"
-# dfo-apis' answer to the import `{"import": definition}` for every version 1 definition the
-# repo's JSON fixtures hold, recorded before dfo-apis dropped version 1.
+# dfo-apis' answers to the import of every version 1 definition the repo's JSON fixtures have,
+# recorded before dfo-apis dropped version 1.
 IMPORTS_PATH = Path(__file__).parents[5] / "services/data-mcp/tests/fixtures-v2/imports.json"
 
 ANSWER_PATH = "/v2/search/resolve"
 DATASETS_PATH = "/v2/datasets"
 IMPORT_PATH = "/internal/datasets/imports"
-# The live refresh principal a client importing through `SearchStub` presents.
 IMPORT_PRINCIPAL = "live-refresh-principal"
 
 
 def recorded_answer(name: str) -> dict[str, Any]:
-    """The route 4 answer recorded as `recorded_v2/<name>.json`, as dfo-apis served it."""
     return json.loads((_RECORDED / f"{name}.json").read_text())
 
 
 def recorded_part(name: str, dataset_id: str) -> dict[str, Any]:
-    """The part of the recorded answer `name` (`recorded_answer`) naming `dataset_id`."""
     return next(
         part
         for part in recorded_answer(name)["parts"]
@@ -72,26 +55,20 @@ def recorded_part(name: str, dataset_id: str) -> dict[str, Any]:
 
 @cache
 def recorded_imports() -> Mapping[str, Any]:
-    """`IMPORTS_PATH` as read: `imports`, dfo-apis' answer by version 1 id, and `datasets`,
-    each imported dataset's definition by its id."""
     return json.loads(IMPORTS_PATH.read_text())
 
 
 def v1_id(definition: Mapping[str, Any]) -> str:
-    """The version 1 id dfo-apis computes for the version 1 `definition` an import posts
-    (`dfo_spec_kit.identity.spec_id_from_value`, as dfo-apis' `v2.definitions.v1_id`).
-
-    Raises:
-        IdentityError: The identity core refuses `definition`.
+    """The id dfo-apis computes for a version 1 `definition`. Raises `IdentityError` when the
+    identity core refuses it.
     """
     return spec_id_from_value(dict(definition))
 
 
 def recorded_import(definition: Mapping[str, Any]) -> StubDataset | dict[str, Any] | None:
-    """dfo-apis' recorded answer to the import `{"import": definition}`
-    (`recorded_imports`): the dataset it imports `definition` to, described by its
-    id, or the problem body it refuses the definition with. `None` where no answer is
-    recorded for the definition's version 1 id."""
+    """dfo-apis' recorded answer to the import of `definition`: the dataset, or the problem body it
+    refuses the definition with. `None` where no answer is recorded.
+    """
     try:
         old_id = v1_id(definition)
     except IdentityError as exc:
@@ -113,15 +90,11 @@ def recorded_import(definition: Mapping[str, Any]) -> StubDataset | dict[str, An
 
 
 def recorded_import_definition(definition: Mapping[str, Any]) -> dict[str, Any] | None:
-    """The identity version 2 definition dfo-apis imports the version 1 `definition` to
-    (`recorded_import`); `None` where it refuses the definition or no answer is
-    recorded."""
     imported = recorded_import(definition)
     return dict(imported.definition) if isinstance(imported, StubDataset) else None
 
 
 def problem(status: int, code: str, action: str, detail: str, **members: Any) -> dict[str, Any]:
-    """A `/v2` problem body, as the contract's routes refuse with."""
     return {
         "type": f"https://docs.developmentfinance.org/codes/{code}",
         "title": code.replace("_", " ").capitalize(),
@@ -134,7 +107,6 @@ def problem(status: int, code: str, action: str, detail: str, **members: Any) ->
 
 
 def dataset_unknown(dataset_id: str) -> dict[str, Any]:
-    """Route 4, 5 and 6's 404 for an id dfo-apis holds no dataset under."""
     return problem(
         404,
         "dataset_unknown",
@@ -146,17 +118,12 @@ def dataset_unknown(dataset_id: str) -> dict[str, Any]:
 
 
 def price_edit(prices: str, edit: Mapping[str, Any]) -> dict[str, Any]:
-    """An entry of a currency's `edits` on route 7: `edit`, the route 5 body stating it
-    at the price basis `prices`."""
     return {"label": f"{prices} prices", "change": "set", "prices": prices, "edit": dict(edit)}
 
 
 @dataclass(frozen=True)
 class StubDataset:
-    """One dataset a `SearchStub` holds: the part route 4 describes it with, the definition
-    route 6 stores for it, the route 5 bodies that store it (`made_by`), each as
-    posted, and the currencies route 7 lists for it (`currencies`, each a `axis=currency`
-    option item as the contract states it)."""
+    """One dataset a `SearchStub` has. `made_by` are the route 5 bodies that store it."""
 
     part: Mapping[str, Any]
     definition: Mapping[str, Any]
@@ -169,15 +136,12 @@ class StubDataset:
 
     @property
     def seed(self) -> dict[str, Any]:
-        """The seed a browser hands this dataset over with, before its steps: its
-        part's `dataset` member."""
         return {"dataset": {"id": self.id, "href": f"/v2/datasets/{self.id}"}}
 
 
 def described_part(
     dataset_id: str, sentence: str, *, rows: int = 1, years: tuple[int, int] = (2010, 2024)
 ) -> dict[str, Any]:
-    """A `definite` route 4 part describing `dataset_id` with `sentence`, over `years`."""
     return {
         "index": 0,
         "status": "definite",
@@ -195,15 +159,13 @@ def _edit_key(body: Mapping[str, Any]) -> str:
 
 
 def _option_page(items: list[dict[str, Any]]) -> httpx2.Response:
-    """A complete route 7 page of `items`, held to the contract's `OptionPage`."""
     page = {"items": items, "partial": False}
     check_body("OptionPage", page)
     return httpx2.Response(200, json=page)
 
 
 def _problem_response(body: Mapping[str, Any]) -> httpx2.Response:
-    """`body` as a response, with the `Retry-After` the contract requires of a 429 and a
-    503."""
+    """The contract requires `Retry-After` of a 429 and a 503."""
     status = int(body["status"])
     wait = {"retry-after": "1"} if status in (429, 503) else {}
     return httpx2.Response(
@@ -214,40 +176,12 @@ def _problem_response(body: Mapping[str, Any]) -> httpx2.Response:
 
 
 class SearchStub:
-    """dfo-apis' `/v2` routes Studio calls, answering from `datasets`.
+    """dfo-apis' `/v2` routes Studio calls, answering from `datasets`. It has no versions.
 
-    `POST /v2/search/resolve` with `{"base": id}` answers one `definite` part describing
-    the dataset (`StubDataset.part`), stamped `RELEASE`; with a question, the next of
-    `questions`, in order. `POST /v2/datasets` answers an edit or a whole that one of
-    `datasets` is made by with that dataset's id, 201, and any other edit of a held base
-    with the 422 `requested_option_unavailable`, unless `edits` answers it: with a dataset,
-    which the stub then holds as made by that edit, or with a problem body, which refuses
-    the edit at its `status`. `POST /internal/datasets/imports`, from a holder of
-    `IMPORT_PRINCIPAL`, answers `{"import": definition}` as dfo-apis does for the version 1
-    id it computes for `definition` (`v1_id`):
-    with the dataset `imports` holds there, else the one dfo-apis' recorded answer
-    imports it to (`recorded_import`), which the stub then holds, 201, or 200 where it
-    holds it already; or with the problem body `imports` or the recorded answer holds
-    there (such as a 422 `no_family`); a 422 `placement_error` where neither holds an
-    answer, and a 400 `request_invalid` for a definition the identity core refuses.
-    `GET /v2/datasets/{id}` answers the dataset with its `definition`, and
-    `GET /v2/datasets/{id}/options?axis=currency` its `currencies`, every one on one
-    page, and `axis=base_year&currency=` one item per year of that currency's constant
-    `base_years`, each with `edits` holding `{base, set: {unit}}`; another role, or a
-    currency it does not list, answers 400 `request_invalid`. A version read answers 404
-    `version_unknown`, since the stub holds no version. An id the stub holds no dataset
-    under is refused with the contract's 404 `dataset_unknown` on every route.
-
-    `answer` replaces the describe of a dataset id with a whole answer, which the contract
-    admits unless `malformed` names, under the id, why it does not, and `refuse`
-    answers every route asked about that id (a describe, an edit of it as base, a read)
-    with the problem body given, at its `status`, `malformed` naming one the contract
-    does not admit the same way. `delay_s` holds each describe of an id
-    for that long. `posted` records each POST as `(path, body)`, `read` each id route 6
-    was asked for, `spans` when each describe was received and answered
-    (`time.monotonic`), and `peak` the most describes held at once. `imported` records
-    the version 1 id of each import posted, and `options` each id route 7 was asked
-    about, with its role.
+    An edit that no dataset is `made_by` is a 422 unless `edits` answers it. An import answers from
+    `imports`, else from the recorded answer. `answer` replaces a describe by dataset id, and
+    `refuse` answers every route about an id with a problem body. `malformed` says, by id, why the
+    contract does not admit one of these. `peak` is the most describes at once.
     """
 
     def __init__(
@@ -282,16 +216,13 @@ class SearchStub:
         self.spans: list[tuple[float, float]] = []
 
     def hold(self, dataset: StubDataset) -> None:
-        """Hold `dataset` beside the stub's others, made by its `made_by` bodies."""
         self.datasets[dataset.id] = dataset
         self._made |= {_edit_key(edit): dataset.id for edit in dataset.made_by}
 
     def edited(self) -> list[dict[str, Any]]:
-        """Each route 5 body posted, in order."""
         return [body for path, body in self.posted if path == DATASETS_PATH]
 
     def described(self) -> list[str]:
-        """The id each `{"base": id}` describe asked for, in order."""
         return [
             body["base"] for path, body in self.posted if path == ANSWER_PATH and "base" in body
         ]
@@ -367,8 +298,6 @@ class SearchStub:
     def _base_years(
         dataset_id: str, currencies: Iterable[Mapping[str, Any]], currency: str | None
     ) -> httpx2.Response:
-        """Route 7's `axis=base_year` items for `currency`: one per year of its constant
-        `base_years`, each with the edit stating constant prices at that year."""
         held = next((item for item in currencies if item.get("id") == currency), None)
         if held is None:
             return _problem_response(
@@ -485,9 +414,9 @@ class SearchStub:
 
 @asynccontextmanager
 async def serving_apis[Apis: Handler](search: Apis) -> AsyncGenerator[Apis]:
-    """`search`, a `SearchStub` or another handler of dfo-apis' routes, as the process's dfo-apis client
-    (`common.materialisation.records.record_lookup.record_lookup_client`) while the block
-    runs, so the harness's own reads of dfo-apis, route 6 among them, reach it."""
+    """`search` as the process's dfo-apis client while the block runs, so the harness's reads of
+    dfo-apis reach it.
+    """
     set_record_lookup(
         LiveApisClient(
             base_url="http://apis.test",
@@ -504,11 +433,6 @@ async def serving_apis[Apis: Handler](search: Apis) -> AsyncGenerator[Apis]:
 
 @contextmanager
 def search_api(search: SearchStub) -> Generator[None]:
-    """`search` as the dfo-apis data-mcp's tools post to while the block runs.
-
-    For a test that reaches data-mcp's `resolve_definition` through a surface
-    of its own; `DataMcpDefinitions` installs its own.
-    """
     client_holder.set_client(
         UpstreamClient(
             settings=DataMcpSettings(),
@@ -522,14 +446,9 @@ def search_api(search: SearchStub) -> Generator[None]:
 
 
 class DataMcpDefinitions:
-    """A `ToolSurface` that calls data-mcp's `resolve_definition` in process.
-
-    Each call runs the tool through data-mcp's server object, with its
-    middleware and argument checks and without a client session, so calls
-    run side by side as the seed node makes them. `search` answers the
-    upstream dfo-apis routes, a `SearchStub` over `served` when not given.
-    The upstream client is installed while any call runs, and the process
-    holds none once the last one ends. `calls` records each call's arguments.
+    """A `ToolSurface` that calls data-mcp's `resolve_definition` in process, with its middleware
+    and argument checks. It opens no client session, so calls run side by side as the seed node
+    makes them.
     """
 
     def __init__(

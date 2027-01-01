@@ -1,13 +1,6 @@
-"""Reads a `/v2` dataset's stored definition, and the currencies it converts to, from dfo-apis.
+"""Read a `/v2` dataset's stored definition, and the currencies it converts to, from dfo-apis.
 
-A route 4 answer names a part's dataset by id and states no definition. The
-definition is dfo-apis' own record of the dataset, read from its route 6
-(`GET /v2/datasets/{id}`) through the process's dfo-apis client
-(`common.materialisation.records.record_lookup.record_lookup_client`), the one other
-reads of dfo-apis by the process share. A version 1 dataset's definition is the one
-dfo-apis' import gives it (`import_definition`), and the
-currencies a dataset converts to are route 7's `axis=currency` options
-(`read_currency_offer`).
+A route 4 answer names a dataset by id and states no definition, so it is read from route 6.
 """
 
 from __future__ import annotations
@@ -26,35 +19,29 @@ from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
 
 logger = logging.getLogger(__name__)
 
-# The code a failed route 7 read of a dataset's currencies is logged under: the read
-# goes on with no conversion offer for that dataset.
+# The read goes on with no conversion offer for the dataset.
 CURRENCY_OFFER_UNREAD: Final = "currency_offer_unread"
 
-# The role noun a `/v2` definition names the places on each axis under, as dfo-apis
-# writes a stored definition's `roles` from an identity's entity keys.
 DEFINITION_ROLES: Final = MappingProxyType(
     {"origin": "provider", "destination": "recipient", "place": "place"}
 )
 
 
 def definition_role(role: str) -> str:
-    """The role a `/v2` definition's `roles`, and route 5's `set.roles`, name the places
-    of `role`, a card's or an identity's role key, under: `provider` on the origin
-    axis, `recipient` on the destination axis, `place` for the place a measure is
-    about, and any other role as it is named."""
+    """The role a `/v2` definition names the places of `role` under, unchanged off the three axes."""
     axis = IDENTITY_KEY_AXES.get(role)
     return DEFINITION_ROLES[axis] if axis is not None else role
 
 
-# The code a read of dfo-apis fails under when the process holds no dfo-apis client.
+# The process has no dfo-apis client.
 APIS_UNAVAILABLE = "apis_unavailable"
 
 
 class DefinitionNotReadError(Exception):
-    """Route 6 served no definition of a dataset: `code` is dfo-apis' refusal's code
-    (`dataset_unknown`, `route_group_absent`, `response_invalid`, ...), `None` where no
-    answer arrived, or `APIS_UNAVAILABLE` where the process holds no dfo-apis client,
-    and `retryable` whether the same read can succeed later."""
+    """Route 6 served no definition of a dataset.
+
+    `code` is dfo-apis' refusal code, `None` where no answer arrived, or `APIS_UNAVAILABLE`.
+    """
 
     def __init__(self, detail: str, *, code: str | None, retryable: bool) -> None:
         super().__init__(detail)
@@ -63,13 +50,7 @@ class DefinitionNotReadError(Exception):
 
 
 async def stored_definition(dataset_id: str) -> dict[str, Any]:
-    """The definition dfo-apis stores for the `/v2` dataset `dataset_id`, which states
-    `"identity_version": 2`, read from route 6.
-
-    Raises:
-        DefinitionNotReadError: If the process holds no dfo-apis client, or dfo-apis
-            refused the read, failed to answer, or answered outside the contract.
-    """
+    """The definition dfo-apis stores for the `/v2` dataset `dataset_id`."""
     client = record_lookup_client()
     if client is None:
         raise DefinitionNotReadError(
@@ -88,13 +69,10 @@ async def stored_definition(dataset_id: str) -> dict[str, Any]:
 
 
 async def read_dataset_definition(dataset_id: str) -> dict[str, Any] | None:
-    """The definition dfo-apis stores for the `/v2` dataset `dataset_id`, which states
-    `"identity_version": 2` (`stored_definition`).
+    """The definition dfo-apis stores for `dataset_id`, `None` with a warning logged where it is not
+    read.
 
-    `None` when the process holds no dfo-apis client, or dfo-apis refused the read or
-    answered outside the contract, each logged as a warning: the dataset then has no
-    definition on record, as a resolve block with no identity has none, and no plan can
-    read it.
+    No plan can read a dataset with no definition.
     """
     try:
         return await stored_definition(dataset_id)
@@ -104,20 +82,11 @@ async def read_dataset_definition(dataset_id: str) -> dict[str, Any] | None:
 
 
 async def import_definition(spec_id: str, identity: Mapping[str, Any]) -> dict[str, Any] | None:
-    """The link of the version 1 dataset `spec_id`, whose identity is `identity`, to the
-    identity version 2 dataset dfo-apis imports it to (`LiveApisClient.import_dataset`):
-    the one its id map holds for it, else its cutover importer's, which it stores.
+    """The identity version 2 dataset dfo-apis imports the version 1 dataset `spec_id` to.
 
-    The link is `{"dataset_id", "definition"}`, the imported dataset's id and
-    definition, or `{"refused": code}` where the importer itself refused the definition
-    (`importer_refused`), so a stored conversation's conversion keeps either and asks
-    no more (`harness.turn.conversation.store.convert`).
-
-    `None` when the process holds no dfo-apis client, or the import failed any other
-    way: no principal to present, no answer, a 5xx, a 4xx naming the route or the call
-    rather than the definition (such as 404 `dataset_unknown`), or an answer outside the
-    contract, so a misconfiguration mends once fixed. Each failure is logged as a
-    warning with the problem.
+    It is `{"dataset_id", "definition"}`, or `{"refused": code}` where the importer refused the
+    definition itself, so a stored conversation keeps either and asks no more. `None`, with a
+    warning logged, for every other failure, so a misconfiguration mends once fixed.
     """
     client = record_lookup_client()
     if client is None:
@@ -133,17 +102,16 @@ async def import_definition(spec_id: str, identity: Mapping[str, Any]) -> dict[s
     return {"dataset_id": str(dataset["id"]), "definition": dataset["definition"]}
 
 
-# The codes dfo-apis refuses an import with for the definition itself, which no later
-# ask mends: its importer's reasons, answered 422.
+# Refusals of the definition itself, which no later ask mends.
 IMPORTER_REFUSALS = frozenset(
     {"no_family", "pinned_variable", "placement_error", "merge_unverified"}
 )
 
 
 def importer_refused(exc: LiveApisError) -> bool:
-    """Whether `exc`, dfo-apis' refusal of an import, refuses the definition itself: a
-    422 with one of its importer's reasons (`IMPORTER_REFUSALS`), or a 400
-    `request_invalid` pointing at `/import`, a definition the identity rules refuse."""
+    """Whether `exc` refuses the definition itself: a 422 with an importer's reason, or a 400
+    pointing at `/import`.
+    """
     if exc.status == 422 and exc.code in IMPORTER_REFUSALS:
         return True
     pointer = exc.pointer or ""
@@ -154,12 +122,9 @@ def importer_refused(exc: LiveApisError) -> bool:
     )
 
 
-# The code routes 4, 5 and 7 refuse a dataset with, answered 422, where no rate converts it
-# in some year. Its `detail` is written for a reader: it names the currency, the year and
-# the base years that convert, or says none does.
+# No rate converts the dataset in some year. Its `detail` is written for a reader.
 _RATE_GAP: Final = "rate_coverage_gap"
-# What a reader is told where those routes refuse a dataset for something else the engine
-# cannot serve. The `detail` of these names provenances, facets or body members by id.
+# Used because the `detail` of these codes names provenances, facets or body members by id.
 ENGINE_SENTENCES: Final[Mapping[str, str]] = MappingProxyType(
     {
         "recipe_not_declared": "These figures cannot be converted as asked.",
@@ -171,10 +136,7 @@ ENGINE_SENTENCES: Final[Mapping[str, str]] = MappingProxyType(
 
 
 def engine_reason(code: object, detail: object) -> str | None:
-    """Why the engine cannot serve a dataset, in words for a reader: `detail`, dfo-apis' own,
-    on one line and capped (`fenced_detail`) without the fence, for a
-    `rate_coverage_gap` that states one; the sentence `ENGINE_SENTENCES` gives `code`
-    otherwise. `None` for any other refusal."""
+    """Why the engine cannot serve a dataset, in words for a reader, `None` for any other refusal."""
     if code == _RATE_GAP and isinstance(detail, str):
         return fenced_detail(detail).strip("«»").strip() or None
     return ENGINE_SENTENCES.get(code) if isinstance(code, str) else None
@@ -233,18 +195,13 @@ class CurrencyOption(BaseModel):
     edits: tuple[OptionEdit, ...]
 
     def edit(self, prices: str) -> dict[str, Any] | None:
-        """The route 5 edit stating this currency at the price basis `prices`."""
         return next((one.edit for one in self.edits if one.prices == prices), None)
 
 
 async def read_currency_offer(dataset_id: str) -> tuple[CurrencyOption, ...] | None:
-    """Each currency dfo-apis converts the `/v2` dataset `dataset_id` to, read from
-    route 7 (`LiveApisClient.read_currency_options`), in its order.
+    """Each currency dfo-apis converts `dataset_id` to, in route 7's order.
 
-    `None` when the process holds no dfo-apis client, or dfo-apis refused the read,
-    failed to answer, could not check whether the figures were withdrawn or answered
-    outside the contract, each logged as a warning under `CURRENCY_OFFER_UNREAD`: the
-    dataset then has no conversion offer on record, and a later turn reads it again.
+    `None`, with a warning logged, where it is not read, and a later turn reads it again.
     """
     client = record_lookup_client()
     if client is None:
@@ -272,9 +229,7 @@ async def read_currency_offer(dataset_id: str) -> tuple[CurrencyOption, ...] | N
 
 
 type HeldCurrencies = Mapping[str, Mapping[str, CurrencyOption]]
-"""The currencies dfo-apis converts each dataset of a conversation to, route 7's
-`axis=currency` items, by the dataset's spec_id and then by currency code in route 7's
-order (`held_currency_map`)."""
+"""By dataset id, then by currency code in route 7's order."""
 
 NO_HELD_CURRENCIES: Final[HeldCurrencies] = MappingProxyType({})
 
@@ -284,10 +239,9 @@ _CURRENCY_LIST: Final = TypeAdapter(tuple[CurrencyOption, ...])
 def held_currency_map(held: Mapping[str, Any]) -> dict[str, dict[str, CurrencyOption]]:
     """`held`, route 7's currency items as JSON by dataset id, as a `HeldCurrencies`.
 
-    This decides which datasets a conversation holds the currencies of: those whose
-    whole entry reads as a list of `CurrencyOption`s, an empty one included. An entry
-    that does not is logged and its dataset left out, so the next read of the dataset
-    asks route 7 again and what it lists replaces the entry."""
+    An entry that does not read whole is logged and left out, so the next read asks route 7 again.
+    An empty entry is kept.
+    """
     currencies: dict[str, dict[str, CurrencyOption]] = {}
     for dataset_id, items in held.items():
         try:
@@ -306,13 +260,9 @@ def held_currency_map(held: Mapping[str, Any]) -> dict[str, dict[str, CurrencyOp
 async def read_base_year_edit(
     dataset_id: str, currency: str, base_year: int
 ) -> dict[str, Any] | None:
-    """The route 5 edit stating constant prices in `currency` at `base_year` for the `/v2`
-    dataset `dataset_id`, as route 7 lists it among the base years of `currency`
-    (`LiveApisClient.read_base_year_options`).
+    """The route 5 edit stating constant prices in `currency` at `base_year`.
 
-    `None` when the process holds no dfo-apis client, route 7 lists no edit at that
-    base year, or dfo-apis refused the read or answered outside the contract, each
-    refusal logged as a warning.
+    `None` where route 7 lists none, or, with a warning logged, where it is not read.
     """
     client = record_lookup_client()
     if client is None:
@@ -342,22 +292,17 @@ class PartRecords(BaseModel):
     currencies: dict[str, tuple[CurrencyOption, ...]] = Field(default_factory=dict)
 
     def currencies_json(self) -> dict[str, list[dict[str, Any]]]:
-        """`currencies` as route 7 states them, each item as JSON (`currency_items`)."""
         return {key: currency_items(items) for key, items in self.currencies.items()}
 
 
 def currency_items(options: Sequence[CurrencyOption]) -> list[dict[str, Any]]:
-    """`options` as route 7 states them, each item as JSON."""
     return [item.model_dump(mode="json", by_alias=True, exclude_none=True) for item in options]
 
 
 async def read_part_records(
     parts: Sequence[Mapping[str, Any]], *, held: PartRecords | None = None
 ) -> PartRecords:
-    """`PartRecords` of the `definite` parts among `parts`, `/v2` parts, each dataset read
-    once, every read at once: route 6 for each dataset with no definition in `held`, and
-    route 7 for each with no currencies in `held`, so a caller holding either does not read it
-    again. `held`'s records of those datasets are kept beside what is read."""
+    """The records of the `definite` parts among `parts`, reading at once only what `held` lacks."""
     held = held or PartRecords()
     ids = list(
         dict.fromkeys(

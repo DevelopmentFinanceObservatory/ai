@@ -1,68 +1,11 @@
-"""Archives, restores and drops ADK's session tables.
+"""Archives, restores and drops ADK's session tables, each verb in one transaction that is rolled
+back without `--apply`. It takes the lock and timeouts of `harness.db.migrate`, so it never runs
+beside a starting instance's migrations.
 
-`python -m harness.db.adk_archive VERB [--apply] [--allow-missing] [--backup BACKUP_ID]` runs one
-verb in one transaction and prints each statement it ran. Without `--apply` it rolls the transaction
-back, so a dry run checks everything the verb would do, the database's own refusals
-included, and changes nothing. With `--apply` it commits.
-
-- `archive` runs `0005_rename_adk_tables.sql`, the migration that renames
-  ADK's five tables and `adk_ledger_imports` to `adk_archive_<name>`, after
-  its own check, which refuses with `DFA07` while a conversation holds a turn
-  left open on ADK that `turn_cursors` does not hold (`_OPEN_TURNS_ON_ADK`),
-  and with SQLSTATE 42501 when it cannot read what that check reads, so its
-  checks and its rename are the migration's own, and records the file in
-  `harness_schema_migrations` as applied when it is not recorded yet. The
-  file is one `DO` block and renames nothing a second time, so a rerun
-  finds nothing to do.
-- `restore` renames every `adk_archive_<name>` table back, with its indexes
-  and owned sequences, for an image that reads ADK's tables. It leaves 0005
-  recorded in `harness_schema_migrations`, so an image that holds 0005
-  refuses to start beside the restored tables
-  (`harness.server._refuse_beside_adk_tables`); deploy/README.md's `DFA05`
-  entry gives the step for each case. It prints which of ADK's five tables
-  it restores and refuses when anything is archived but not all five and
-  the import ledger, `adk_archive_adk_ledger_imports`, unless
-  `--allow-missing` is given: without the ledger, ADK's restored history
-  has no import records, and the import job cannot clear it. With
-  nothing archived it finds nothing to do, so a rerun after a restore
-  changes nothing. It refuses before renaming anything when an
-  `adk_archive_<name>` table lacks the columns of the table it archived,
-  or when a name it would restore exists in the object's schema, or, for a
-  table, resolves on `search_path`, where an ADK-reading image that started
-  after the archive created fresh tables. After renaming it checks, in the
-  same transaction, that each restored table's name resolves on
-  `search_path` to that table, and rolls back otherwise.
-- `drop-adk` drops each of ADK's five tables that resolves on `search_path`
-  and has ADK's columns, which discards ADK's copy of the conversations. It
-  prints the number of conversations, the ledger sessions of `sessions`
-  (app `dfo_analyst_graph.ledger`), before the `DROP`, in a dry run too. The
-  count is a snapshot. A
-  table of an ADK name without ADK's columns is another service's and stays.
-- `drop-archive` drops every `adk_archive_<name>` table. It refuses, and
-  drops nothing, when a table of such a name lacks the columns of the table
-  it would archive.
-
-Both drops name every table in one `DROP TABLE` without `CASCADE`, so a
-foreign key among the dropped tables resolves and PostgreSQL refuses the
-statement when anything else, such as a view, depends on one of them. They
-cannot be undone, so with `--apply` each refuses, before it connects,
-unless `--backup BACKUP_ID` gives the numeric id of the on-demand Cloud
-SQL backup taken for it, which it prints with the statements. The job cannot read Cloud SQL's
-backup list, so the id is the operator's record, checked by the runbook
-step that takes the backup.
-
-Each verb's transaction takes the advisory lock and the statement and lock
-timeouts of `harness.db.migrate`, so it never runs beside a starting
-instance's migrations.
-
-Tables resolve through `search_path`, as the migration resolves them. The
-module connects as the harness does (`harness.settings.Settings`,
-`harness.db.engine.build_database`): `DATABASE_URL`, or the
-`SESSION_STORE_*` settings over the Cloud SQL Connector with IAM auth.
-
-Exit status: 0 when the verb ran or found nothing to do, 1 when it or the
-database refused, and 2 on a usage error, a drop with `--apply` and no
-`--backup`, or with no or an invalid database configuration.
+`restore` leaves `0005_rename_adk_tables.sql` recorded, so an image that has 0005 refuses to start
+beside the restored tables. A drop cannot be undone and uses no `CASCADE`, so PostgreSQL refuses it
+when anything else depends on a table. Exit status: 0 when it ran or had nothing to do, 1 when
+refused, 2 on a usage or configuration error.
 """
 
 from __future__ import annotations
@@ -94,9 +37,7 @@ PREFIX = "adk_archive_"
 ADK_TABLES = ("sessions", "events", "app_states", "user_states", "adk_internal_metadata")
 ARCHIVED = (*ADK_TABLES, "adk_ledger_imports")
 
-# The columns that make a table of an ADK name ADK's, as
-# `0005_rename_adk_tables.sql` checks them: those of ADK's v0 and v1 tables
-# in `google/adk/sessions/schemas`.
+# The columns that make a table of an ADK name ADK's, as `0005_rename_adk_tables.sql` checks them.
 _ADK_COLUMNS = {
     "sessions": ("app_name", "user_id", "id", "state", "create_time", "update_time"),
     "events": ("id", "app_name", "user_id", "session_id", "invocation_id", "timestamp"),
@@ -104,8 +45,7 @@ _ADK_COLUMNS = {
     "user_states": ("app_name", "user_id", "state", "update_time"),
     "adk_internal_metadata": ("key", "value"),
 }
-# The columns of `adk_ledger_imports` as `0002_adk_ledger_imports.sql`
-# creates it.
+# Must match `0002_adk_ledger_imports.sql`.
 _LEDGER_COLUMNS = (
     "principal",
     "conversation_id",
@@ -117,16 +57,14 @@ _LEDGER_COLUMNS = (
     "imported_at",
 )
 
-# How many of the columns `$2` the relation `$1` resolves to on
-# `search_path` lacks.
+# How many of the columns `$2` the relation `$1` resolves to lacks.
 _MISSING_COLUMNS = (
     "SELECT count(*) FROM unnest($2::text[]) AS c(col) WHERE NOT EXISTS ("
     "SELECT 1 FROM pg_attribute a WHERE a.attrelid = to_regclass($1) "
     "AND a.attname = c.col AND a.attnum > 0 AND NOT a.attisdropped)"
 )
 
-# Each table that resolves on `search_path` from `$1`, then each one's indexes
-# and owned sequences.
+# Each table that resolves from `$1`, then its indexes and owned sequences.
 _OBJECTS = """
 WITH tables AS (
     SELECT c.oid, t.position
@@ -148,25 +86,16 @@ SELECT oid FROM (
 ORDER BY position, kind, member
 """
 
-# ADK's app name for a conversation's ledger session; each turn also has a
-# session of its own, under another app name.
+# ADK's app name for a conversation's ledger session. Each turn has another, under another name.
 _LEDGER_APP = "dfo_analyst_graph.ledger"
 
-# `archive`'s check before 0005, refusing with DFA07. A restored release that
-# reads ADK's tables runs turns on ADK turn sessions; the import job of the
-# release that added the conversation tables closes each turn it left open
-# (`close-open-turns`) with the source blocks that session holds, and cannot
-# once 0005 renames ADK's tables. So `archive` refuses while a conversation
-# holds such a turn: an open turn (`turn_index` above 0, `turn_recorded` not
-# true) whose ADK turn session `{conversation_id}#t{turn_index}` (app
-# 'dfo_analyst_graph') exists and that `turn_cursors` holds no row for. A
-# database without `conversations` or ADK's `sessions`, or whose `sessions`
-# lacks the six columns 0005 reads as ADK's, has no such turn and passes.
-# Otherwise the check reads `conversations`, `sessions` and `turn_cursors`
-# whatever the current user's grants, and any failure of that read refuses
-# `archive` before 0005 renames anything; a user that lacks SELECT on a
-# column the read needs gets SQLSTATE 42501 with `_OPEN_TURNS_UNREADABLE`.
-# Startup does not run it.
+# Refuses `archive` with DFA07 while a conversation has an open turn on an ADK turn session that
+# `turn_cursors` has no row for. The import job closes such a turn from that session, and cannot
+# once 0005 renames ADK's tables.
+#
+# A database without these tables, or whose `sessions` lacks ADK's columns, passes. Any failure of
+# the read refuses before 0005 renames anything, and a user who lacks SELECT on a column gets
+# SQLSTATE 42501.
 _OPEN_TURNS_ON_ADK = r"""
 DO $$
 DECLARE
@@ -219,9 +148,8 @@ BEGIN
 END
 $$;
 """
-# Lists the conversations `_OPEN_TURNS_ON_ADK` counts, by the keys the import job takes.
-# `archive` prints it with the count, since a public id opens a guest's conversation. The
-# database holds `turn_cursors` whenever the harness's migrations ran.
+# Lists those conversations by the keys the import job takes. `archive` prints the query and not the
+# ids, since a public id opens a guest's conversation.
 OPEN_TURNS_QUERY = """\
 SELECT c.principal || '/' || c.conversation_id AS conversation, c.turn_state ->> 'turn_index' AS turn
 FROM conversations c
@@ -239,7 +167,6 @@ _OPEN_TURNS_UNREADABLE = (
     "turn_state), `sessions` (app_name, user_id, id) and `turn_cursors` (conversation, turn_index)."
 )
 
-# The schema-qualified, quoted name `$1` resolves to on `search_path`.
 _RESOLVED = """
 SELECT format('%I.%I', n.nspname, c.relname)
 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
@@ -256,7 +183,6 @@ WHERE c.oid = ANY ($1::oid[])
 
 
 def _columns(name: str) -> tuple[str, ...]:
-    """The columns the table `name` (one of `ARCHIVED`) has."""
     return _LEDGER_COLUMNS if name == "adk_ledger_imports" else _ADK_COLUMNS[name]
 
 
@@ -274,8 +200,7 @@ class _Relation:
 
 
 async def _relations(conn: Any, names: Sequence[str]) -> list[_Relation]:
-    """The tables `names` resolve to on `search_path`, each followed by its
-    indexes and owned sequences, in the order of `names`."""
+    """The tables `names` resolve to, each followed by its indexes and owned sequences."""
     oids = [row["oid"] for row in await conn.fetch(_OBJECTS, list(names))]
     described = {row["oid"]: row for row in await conn.fetch(_DESCRIBE, oids)}
     return [
@@ -291,9 +216,7 @@ async def _relations(conn: Any, names: Sequence[str]) -> list[_Relation]:
 
 
 async def _adk_tables(conn: Any) -> list[str]:
-    """The schema-qualified, quoted name of each of ADK's five tables that
-    resolves on `search_path` and has ADK's columns, as 0005 tells ADK's
-    tables from another service's."""
+    """ADK's tables by their columns, as 0005 tells them from another service's."""
     tables = []
     for name in ADK_TABLES:
         qualified = await conn.fetchval(_RESOLVED, name)
@@ -305,19 +228,16 @@ async def _adk_tables(conn: Any) -> list[str]:
 
 
 async def live_adk_tables(engine: AsyncEngine) -> list[str]:
-    """The schema-qualified name of each of ADK's tables that resolves on
-    `search_path` under its own name with ADK's columns, the tables an image
-    that reads ADK's tables serves from."""
+    """ADK's tables under their original names, which an image that reads ADK's tables serves from."""
     async with engine.connect() as sa_conn, driver_connection(sa_conn) as conn:
         return await _adk_tables(conn)
 
 
 async def archive_state(engine: AsyncEngine) -> tuple[list[str], list[str]]:
-    """The `adk_archive_<name>` tables that resolve on `search_path`, as
-    `(archived, foreign)`, each schema-qualified. `archived` holds those with
-    the columns of the table they archived, the archive 0005 or `archive`
-    left. `foreign` holds those without, tables of another service that
-    `restore` and `drop-archive` refuse."""
+    """The `adk_archive_<name>` tables, as `(archived, foreign)`. `foreign` lack the columns of the
+    table they would archive, so they are another service's, which `restore` and `drop-archive`
+    refuse.
+    """
     async with engine.connect() as sa_conn, driver_connection(sa_conn) as conn:
         archived: list[str] = []
         foreign: list[str] = []
@@ -331,8 +251,7 @@ async def archive_state(engine: AsyncEngine) -> tuple[list[str], list[str]]:
 
 
 async def ledger_resolves(engine: AsyncEngine) -> bool:
-    """Whether `adk_ledger_imports` resolves on `search_path` under its own
-    name with the ledger's columns, as the import job needs it."""
+    """Whether `adk_ledger_imports` resolves with the ledger's columns, as the import job needs it."""
     async with engine.connect() as sa_conn, driver_connection(sa_conn) as conn:
         return await conn.fetchval(_RESOLVED, "adk_ledger_imports") is not None and not (
             await conn.fetchval(_MISSING_COLUMNS, "adk_ledger_imports", list(_LEDGER_COLUMNS))
@@ -448,8 +367,7 @@ async def _restore(conn: Any, *, allow_missing: bool = False) -> list[str]:
 
 
 async def _restore_conflicts(conn: Any, archived: Sequence[_Relation]) -> list[str]:
-    """One line for each name `restore` would give that is already taken: in
-    the object's own schema, or for a table on `search_path`."""
+    """One line for each name `restore` would give that is already taken."""
     taken = []
     for relation in archived:
         restored = relation.name.removeprefix(PREFIX)
@@ -473,8 +391,7 @@ async def _restore_conflicts(conn: Any, archived: Sequence[_Relation]) -> list[s
 
 
 async def _drop(conn: Any, tables: Sequence[str]) -> list[str]:
-    """Drop the schema-qualified, quoted `tables` in one statement, without
-    `CASCADE`, and return it."""
+    """Drop `tables` in one statement without `CASCADE`, and return it."""
     if not tables:
         return []
     statement = f"DROP TABLE {', '.join(tables)}"
@@ -483,9 +400,7 @@ async def _drop(conn: Any, tables: Sequence[str]) -> list[str]:
 
 
 async def _drop_adk(conn: Any) -> list[str]:
-    """Print the number of conversations in ADK's `sessions` table, its ledger
-    sessions, then drop ADK's tables. The count is a snapshot taken before the
-    `DROP`."""
+    """Print the number of conversations in ADK's `sessions` table, then drop ADK's tables."""
     tables = await _adk_tables(conn)
     sessions = await conn.fetchval(_RESOLVED, "sessions")
     if sessions in tables:
@@ -531,11 +446,10 @@ async def run(
     allow_missing: bool = False,
     backup: str | None = None,
 ) -> int:
-    """Run `verb` in one transaction on `engine`, commit it when `apply` and
-    roll it back otherwise, print what it ran, and return the exit status.
-    `allow_missing` lets `restore` run when the archive lacks some of ADK's
-    tables. A drop (`DROPS`) with `apply` returns 2 without connecting unless
-    `backup` is the numeric id of the backup taken before it."""
+    """Run `verb` in one transaction, and return the exit status. `allow_missing` lets `restore` run
+    when the archive lacks some of ADK's tables. `backup` is the numeric id of the backup taken
+    before a drop, which the job cannot check.
+    """
     if apply and verb in DROPS and not re.fullmatch(r"[0-9]+", backup or ""):
         print(
             f"adk_archive {verb}: --apply drops tables for good, so it needs --backup "
@@ -620,7 +534,6 @@ def _arguments(argv: Sequence[str] | None) -> argparse.Namespace:
 
 @job("adk_archive")
 def main(argv: Sequence[str] | None = None) -> int:
-    """Run the verb and print what it ran. Returns the exit status."""
     arguments = _arguments(argv)
     return run_job(
         "adk_archive",

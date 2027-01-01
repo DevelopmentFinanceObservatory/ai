@@ -1,5 +1,3 @@
-"""Tests for `download_data` on a frame a dfo-apis `/v2` dataset version holds."""
-
 from __future__ import annotations
 
 import base64
@@ -40,8 +38,6 @@ VERSION_PATH = f"/v2/datasets/{DATASET}/versions/{VERSION}"
 
 
 def _facts(**overrides: Any) -> dict[str, Any]:
-    """Version facts as dfo-apis' route 10 answers them, held to the contract's
-    `VersionFacts`."""
     files: dict[str, dict[str, Any]] = {
         "csv": {
             "href": f"{VERSION_PATH}/data?format=csv",
@@ -84,8 +80,8 @@ def _facts(**overrides: Any) -> dict[str, Any]:
 
 _RETENTION = {"retention": "temporary", "expires_at": "2027-01-15T11:00:41Z"}
 DATA_PATH = f"{VERSION_PATH}/data"
-# Route 11's answer for a stored file: a redirect to a signed storage URL, which no
-# test serves, so a client that followed it would fail the test.
+# A redirect to a signed storage URL, which no test serves, so a client that followed it would fail
+# the test.
 STORED = httpx2.Response(302, headers={"Location": "https://storage.test/signed?sig=1"})
 
 
@@ -96,10 +92,7 @@ def _v2_door(
     retention: dict[str, Any] | None = None,
     file: httpx2.Response = STORED,
 ) -> SyncHandler:
-    """dfo-apis serving the `/v2` version `VERSION` on routes 10 and 11, which answers
-    `version` on route 10, a body or a whole reply, or its facts with the `retention` members given, and `file` on
-    route 11. Every other request, the version list (route 9), the version request
-    (route 8), the version 1 exports door and a storage URL included, fails the test."""
+    """Routes 10 and 11 of `VERSION` alone. Every other request fails the test."""
 
     def handler(request: httpx2.Request) -> httpx2.Response:
         requests.append(request)
@@ -128,9 +121,6 @@ async def store() -> AsyncIterator[InMemoryMaterialisationStore]:
 def _holds(
     store: InMemoryMaterialisationStore, monkeypatch: pytest.MonkeyPatch, *, rendering: str
 ) -> None:
-    """The store holds `{DATASET, rendering}` with no mint record, under the trace
-    `get_data` writes for a frame it read from `VERSION`."""
-
     async def get_trace(ref: FrameRef) -> MaterialisationTrace | None:
         if ref != FrameRef(spec_id=DATASET, content_version=rendering):
             return None
@@ -172,11 +162,9 @@ async def test_a_frame_read_from_a_version_exports_the_link_to_its_stored_file(
     name: str,
     size: int | None,
 ) -> None:
-    """A frame `get_data` read from a `/v2` version, held with no mint record, exports
-    the route 11 link of the version its trace names, on the public site, read from
-    routes 10 and 9: no version 1 exports door. A file the facts give no bytes and
-    SHA-256 for, written after the build, is asked of route 11 once, its redirect
-    unfollowed."""
+    """A file the facts give no bytes and SHA-256 for is written after the build, so route 11 is
+    asked for it once, its redirect unfollowed.
+    """
     _holds(store, monkeypatch, rendering=rendering)
     requests: list[httpx2.Request] = []
     frame = {"spec_id": DATASET, "content_version": rendering}
@@ -216,7 +204,6 @@ async def test_a_frame_read_from_a_version_exports_the_link_to_its_stored_file(
 async def test_a_version_pair_the_store_does_not_hold_exports_that_version(
     store: InMemoryMaterialisationStore,
 ) -> None:
-    """The pair dfo-apis names a version by, passed as the frame, exports that version."""
     requests: list[httpx2.Request] = []
     frame = {"spec_id": DATASET, "content_version": VERSION}
 
@@ -231,8 +218,7 @@ async def test_a_version_pair_the_store_does_not_hold_exports_that_version(
 async def test_a_pinned_version_1_pair_exports_the_version_it_is_kept_as(
     store: InMemoryMaterialisationStore,
 ) -> None:
-    """Route 10 answers a pinned version 1 pair with 308 to the version it is stored as,
-    which the export follows to that version's own dataset."""
+    """Route 10 answers the pair with a 308 to the version it is stored as."""
     old = f"/v2/datasets/{'spec_' + '9' * 32}/versions/{'cv_' + '8' * 32}"
     requests: list[httpx2.Request] = []
     door = _v2_door(requests)
@@ -259,10 +245,6 @@ async def test_a_pinned_version_1_pair_exports_the_version_it_is_kept_as(
 async def test_a_legacy_trace_exports_the_version_dfo_apis_serves_under_its_pair(
     store: InMemoryMaterialisationStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A frame held under a trace stored before it kept `v2_version` cannot say whether a
-    `/v2` version holds it. The version route redirects its pair to the version it is
-    kept as, and that version is the one exported."""
-
     async def get_trace(ref: FrameRef) -> MaterialisationTrace | None:
         return MaterialisationTrace(
             upstream_trace={},
@@ -328,9 +310,7 @@ async def test_a_frame_whose_version_dfo_apis_no_longer_serves_refuses_by_why(
     code: str,
     refused: tuple[str, str | None],
 ) -> None:
-    """A frame the store names a version for, which dfo-apis answers as gone or
-    unknown, refuses `frame_unavailable` with dfo-apis' code, and a withdrawn one, which
-    `get_data` cannot read again, as that. No version 1 door is asked."""
+    """`get_data` cannot read a withdrawn version again, so the refusal says so."""
     _holds(store, monkeypatch, rendering=RENDERING)
     requests: list[httpx2.Request] = []
 
@@ -384,9 +364,7 @@ async def test_a_failed_frame_read_refuses_retryably_without_a_call(
 async def test_the_link_line_states_how_long_the_version_keeps_the_file(
     store: InMemoryMaterialisationStore, retention: dict[str, Any], stated: str, said: str
 ) -> None:
-    """The link line says until when the version's file is served: its `expires_at`
-    date, while it is kept, or with no expiry once it is permanent. A retention the
-    contract does not list reads as temporary with no known expiry."""
+    """A retention the contract does not list reads as temporary with no known expiry."""
     requests: list[httpx2.Request] = []
     frame = {"spec_id": DATASET, "content_version": VERSION}
 
@@ -417,9 +395,7 @@ async def test_the_link_line_states_how_long_the_version_keeps_the_file(
 async def test_a_file_still_being_written_refuses_with_route_11s_wait_and_no_link(
     store: InMemoryMaterialisationStore, file_format: str, bundle: bool, name: str
 ) -> None:
-    """Route 10 lists the xlsx and bundle links whatever their file jobs' state. Route
-    11 answering `503 file_pending` refuses `operation_still_processing` with its wait,
-    and the result links nothing."""
+    """Route 10 lists the links whatever their file jobs' state."""
     requests: list[httpx2.Request] = []
     pending = problem_response(
         "service_unavailable", cause="file_pending", retry_after=8, headers={"Retry-After": "8"}
@@ -448,8 +424,6 @@ async def test_a_file_still_being_written_refuses_with_route_11s_wait_and_no_lin
 
 
 async def test_a_file_route_11_refuses_maps_its_problem() -> None:
-    """A route 11 refusal other than `file_pending` refuses as its problem maps, with no
-    link."""
     requests: list[httpx2.Request] = []
     refused = problem_response("not_found")
     frame = {"spec_id": DATASET, "content_version": VERSION}
@@ -467,9 +441,7 @@ async def test_a_file_route_11_refuses_maps_its_problem() -> None:
 async def test_every_read_of_a_studio_visitors_download_carries_the_visitors_token(
     store: InMemoryMaterialisationStore,
 ) -> None:
-    """The version's facts and the check of a file written after the build are `/v2`
-    reads, so each carries the token; storage, whose redirect is unfollowed,
-    gets none."""
+    """Storage, whose redirect is unfollowed, gets no token."""
     claims = base64.urlsafe_b64encode(
         json.dumps({"tier": "user", "exp": int(time.time()) + 120}).encode()
     )

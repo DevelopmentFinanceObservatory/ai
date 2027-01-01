@@ -1,9 +1,7 @@
-"""Studio wire seeds: the dataset a Search result hands over and the operations the question asked of it.
+"""The dataset a Search result hands over, and the operations the question asked of it.
 
-A seed takes one of two forms. `Seed` is a `/v2` Search part's own `dataset` and
-`steps`, copied verbatim, so a forecast's year arrives as its step's `period`.
-`VersionOneSeed` is the form an older Search page wrote: a version 1 spec block and the
-operations. `read_seed` reads either as a `HeldSeed`, the form the seeds slot keeps.
+`Seed` is a `/v2` Search part's `dataset` and `steps`, copied as they are. `VersionOneSeed` is the
+form an older Search page wrote.
 """
 
 from __future__ import annotations
@@ -20,21 +18,14 @@ from pydantic import Field, field_validator, model_validator
 
 from harness.wire.base import WireModel
 
-# The operations one part carries, and the length of an operation's phrase.
-# The Search API's request model takes at most eight operations on a part,
-# each with a phrase of at most 200 characters, and echoes no more.
+# The Search API's limits for one part.
 MAX_SEED_OPERATIONS = 8
 MAX_OPERATION_PHRASE_CHARS = 200
 
-# The largest Spec block a version one seed (`harness.wire.seed.VersionOneSeed`) may
-# carry, in bytes of compact JSON. The dev Search API's blocks for CRS flows measure
-# 300 to 420 KB, most of it the 200 stat_var items the block lists and its trace; a
-# population block, 42 KB.
+# In bytes of compact JSON. The Search API's blocks for CRS flows measure up to 420 KB.
 MAX_SEED_SPEC_BYTES = 1_048_576
 
-# The longest `dataset.href` a `Seed` carries. The link is a `/v2` path such as
-# `/v2/datasets/spec_<32 hex>/versions/<id>`, about 100 characters, and Search copies it
-# unread into the seed; 2,048 characters is the usual ceiling for a URL.
+# The link is a `/v2` path that Search copies unread. This is the usual ceiling for a URL.
 MAX_SEED_HREF_CHARS = 2_048
 
 
@@ -60,7 +51,6 @@ class OperationAxis(StrEnum):
     YEAR = "year"
 
 
-# The bounds the Search API sets on a forecast's `target_year`.
 MIN_TARGET_YEAR = 1000
 MAX_TARGET_YEAR = 2200
 
@@ -79,7 +69,7 @@ class SeedOperation(WireModel):
 
     @model_validator(mode="after")
     def _a_target_year_is_a_forecast_s(self) -> SeedOperation:
-        """Search sets `target_year` on a forecast alone, and refuses it on any other verb."""
+        """Search refuses `target_year` on any other verb."""
         if self.target_year is not None and self.verb is not OperationVerb.FORECAST:
             raise ValueError("target_year is set only on a forecast")
         return self
@@ -103,13 +93,11 @@ class SeedStep(WireModel):
 
     @model_validator(mode="after")
     def _a_period_is_a_forecast_s(self) -> SeedStep:
-        """Search sets a step's `period` on a forecast alone."""
         if self.period is not None and self.verb is not OperationVerb.FORECAST:
             raise ValueError("period is set only on a forecast")
         return self
 
     def operation(self) -> SeedOperation:
-        """This step as the operation the seeds slot holds."""
         return SeedOperation(
             verb=self.verb, phrase=self.phrase, over=self.over, target_year=self.period
         )
@@ -146,7 +134,6 @@ class VersionOneSeed(WireModel):
     @field_validator("spec")
     @classmethod
     def _within_the_size_cap(cls, spec: dict[str, Any]) -> dict[str, Any]:
-        """The block measures at most `MAX_SEED_SPEC_BYTES` of compact JSON."""
         size = len(json.dumps(spec, separators=(",", ":"), default=str).encode())
         if size > MAX_SEED_SPEC_BYTES:
             raise ValueError(
@@ -158,8 +145,6 @@ class VersionOneSeed(WireModel):
     @field_validator("spec")
     @classmethod
     def _a_block_with_an_identity(cls, spec: dict[str, Any]) -> dict[str, Any]:
-        """The block names a `spec_` id and states a version 1 identity under
-        `definition.identity`: one with a `shape` and no `"identity_version": 2`."""
         spec_id = spec.get("spec_id")
         if not isinstance(spec_id, str) or re.fullmatch(SPEC_ID_PATTERN, spec_id) is None:
             raise ValueError("spec names no spec_ id")
@@ -175,8 +160,7 @@ class VersionOneSeed(WireModel):
 
 
 def block_identity(spec: Mapping[str, Any]) -> dict[str, Any] | None:
-    """The version 1 identity the spec block `spec` states under `definition.identity`,
-    one with a `shape` and no `"identity_version": 2`; `None` where it states none."""
+    """The version 1 identity `spec` states: one with a `shape` and no `"identity_version": 2`."""
     definition = spec.get("definition")
     identity = definition.get("identity") if isinstance(definition, Mapping) else None
     if (
@@ -210,9 +194,6 @@ class HeldSeed(WireModel):
         return self
 
     def slot_form(self) -> dict[str, Any]:
-        """This seed in the wire form `read_seed` reads it back from, holding only what
-        the harness reads: a `Seed`'s dataset id and steps, or a `VersionOneSeed`'s
-        block id and identity and its operations."""
         if self.version_1 is not None:
             return {
                 "spec": {
@@ -235,7 +216,6 @@ class HeldSeed(WireModel):
 
     @property
     def named_id(self) -> str:
-        """The id the seed was handed over under: its dataset id, or its version 1 id."""
         if self.dataset_id is not None:
             return self.dataset_id
         assert self.version_1 is not None
@@ -243,11 +223,8 @@ class HeldSeed(WireModel):
 
 
 def read_seed(item: object) -> HeldSeed:
-    """`item`, one entry of `seed_spec`, read as a `VersionOneSeed` where it holds a
-    `spec` block and as a `Seed` otherwise, and held as a `HeldSeed`.
-
-    Raises:
-        ValidationError: If `item` is neither form.
+    """One entry of `seed_spec`, read as a `VersionOneSeed` where it has a `spec` block and as a
+    `Seed` otherwise. Raises `ValidationError` when it is neither.
     """
     if isinstance(item, Mapping) and "spec" in item:
         old = VersionOneSeed.model_validate(item)

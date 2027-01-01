@@ -1,6 +1,3 @@
-"""Tests for `resolve_entities` over the typed name lookup: outcomes, dedup, chunking,
-and local validation."""
-
 from __future__ import annotations
 
 import asyncio
@@ -44,7 +41,6 @@ def _node(ref: str, label: str, kind: str) -> dict[str, Any]:
 
 
 def _found(result: dict[str, Any], *, node: dict[str, Any] | None = None) -> dict[str, Any]:
-    """A `resolved_result` as the typed lookup lists it."""
     entity = result["entity"]
     return {
         "name": result["input"],
@@ -67,8 +63,6 @@ def _answering(*items: dict[str, Any]) -> SyncHandler:
 
 
 def _echo_handler(requests: list[list[str]] | None = None) -> SyncHandler:
-    """Resolve every name to a country named by the name itself."""
-
     def handler(request: httpx2.Request) -> httpx2.Response:
         names = _names(request)
         if requests is not None:
@@ -83,9 +77,6 @@ async def _resolve(handler: Handler, scope: dict[str, list[str]]) -> dict[str, d
     async with _client(handler) as upstream:
         client_holder.set_client(upstream)
         return await resolve_entities(scope)
-
-
-# The outcomes
 
 
 @pytest.mark.parametrize(
@@ -196,9 +187,6 @@ async def test_a_found_name_whose_resolution_names_no_entity_raises() -> None:
         await _resolve(_answering(item), {"donor": ["France"]})
 
 
-# Dedup, chunking and index alignment
-
-
 async def test_same_name_under_two_roles_is_resolved_once() -> None:
     requests: list[list[str]] = []
 
@@ -217,14 +205,10 @@ async def test_chunking_preserves_index_alignment_across_the_25_boundary() -> No
     outcomes = await _resolve(_echo_handler(requests), {"role": names})
 
     assert [len(chunk) for chunk in requests] == [25, 5]
-    # Each name keeps its own dcid, not a neighbour's.
     assert outcomes["role"] == {
         name: ResolvedEntity(dcid=f"country/{name}", name=name, entity_type="country")
         for name in names
     }
-
-
-# Local validation
 
 
 @pytest.mark.parametrize("name", ["", "   ", "x" * 201], ids=["empty", "blank", "overlength"])
@@ -241,9 +225,6 @@ async def test_an_invalid_name_is_not_sent_and_the_rest_still_resolve(name: str)
         assert outcome.name == name
 
 
-# Failures and concurrency
-
-
 async def test_upstream_error_propagates_rather_than_being_swallowed() -> None:
     def handler(request: httpx2.Request) -> httpx2.Response:
         raise httpx2.ConnectError("boom", request=request)
@@ -253,8 +234,9 @@ async def test_upstream_error_propagates_rather_than_being_swallowed() -> None:
 
 
 async def test_chunks_are_dispatched_concurrently_not_serially() -> None:
-    """The first chunk's reply waits for the second chunk's request, which a serial loop
-    never sends. `asyncio.wait_for` makes that a failure instead of a hang."""
+    """The first chunk's reply waits for the second chunk's request, which a serial loop never
+    sends.
+    """
     second_sent = asyncio.Event()
     echo = _echo_handler()
 

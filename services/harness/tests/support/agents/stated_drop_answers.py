@@ -1,7 +1,3 @@
-"""Route 4 answers stating the scope choices a recorded spec block dropped, for the
-tests of a stated choice Search left out
-(`harness.pipeline.translation.stated_drop`)."""
-
 from __future__ import annotations
 
 from collections.abc import Mapping
@@ -9,12 +5,10 @@ from typing import Any
 
 from .route5_wholes import described, described_answer
 
-# The noun a `/v2` unit option calls each currency these tests read by.
 _NOUNS = {"USD": "US dollars"}
 
 
 def unit_label(unit: Mapping[str, Any]) -> str:
-    """The label a `/v2` unit option carries for `unit`, a route 5 `set.unit`."""
     noun = _NOUNS.get(unit["currency"], unit["currency"])
     if unit["prices"] == "constant":
         return f"Constant {unit['base_year']} {noun}"
@@ -22,11 +16,9 @@ def unit_label(unit: Mapping[str, Any]) -> str:
 
 
 def stated_drop_part(block: Mapping[str, Any]) -> dict[str, Any]:
-    """The `/v2` part route 4 describes the dataset of `block`, a recorded spec block,
-    with (`described`): each unavailable scope option with the reason and `why` its
-    availability states, the unit its identity's request states as its active unit
-    option, settled by the question's words, and each stated entry the block dropped
-    as a `stated_choice_not_applied` departure from the option the axis holds."""
+    """The `/v2` part describing the dataset of `block`, with each unavailable scope option's reason
+    and each dropped stated entry as a `stated_choice_not_applied` departure.
+    """
     part = described(block)
     identity = (block.get("definition") or {}).get("identity") or {}
     request = ((identity.get("facets") or {}).get("unit") or {}).get("request")
@@ -75,6 +67,4 @@ def stated_drop_part(block: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def stated_drop_answer(block: Mapping[str, Any]) -> dict[str, Any]:
-    """Route 4's one-part definite answer describing the dataset of `block`
-    (`stated_drop_part`)."""
     return described_answer(stated_drop_part(block))

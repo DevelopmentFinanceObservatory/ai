@@ -1,85 +1,13 @@
-"""The MCP App view: a resolved revision as a Prefab shell and the data it binds.
+"""The MCP App view: a resolved revision as a Prefab shell and the data it binds, in the look of a
+website Studio card.
 
-write_component and describe_component return `app_shell` as a result's
-`structuredContent` to a client `server._view_support` answers as an MCP Apps
-host, which draws it with Prefab's renderer, the tools' `ui://` resource. Some
-hosts pass `structuredContent` to the model, so the shell holds the
-component's layout and words and no data value. The values the view binds
-travel in the same result's `_meta`, which hosts keep from the model, as
-`view_state`: `app_data` under `data` and `loaded` true. The renderer page
-merges that into the shell's state (`theme.renderer_html`), where the chart,
-table, or stat binds the points, rows, or headline value. The shell's own
-state holds empty values and `loaded` false, and a conditional branch
-(Prefab's `If`) draws `_NO_DATA` only while `loaded` is false, so a host that
-drops `_meta` or draws with an older cached page shows that sentence in place
-of a blank chart. The sentence is part of the shell's layout, and the state
-holds no words: a host that passes `structuredContent` to the model would
-otherwise hand it a sentence that reads as a live error even where the chart
-drew.
-The view makes no further call, so any host and any MCP session can draw it.
-A note_narration or source_card holds no data value, so its shell draws
-whole.
+Some hosts pass `structuredContent` to the model, so the shell has the layout and words and no data
+value. The values travel in `_meta` as `view_state`, which the renderer page merges into the shell.
+The view makes no further call, so any host and MCP session can draw it.
 
-The card follows a website Studio card. Its face holds one title (the
-model-authored title, or the derived description for a member without
-one); for a line or bar chart, a caption under it naming the value axis's
-metric and the series' shared unit; the body; and a footer row: the source
-names, with a count of caveats where the card carries any, on
-the left and a "Built with" DFO mark on the right. The source line opens an
-accordion below it holding the rest: the description, a table's shared
-unit, each source with its licence, retrieval date, and link, the freshness
-line, every warning whole, and the citation. Each view forces Prefab's light mode,
-since the website card is light only. Every view is a `theme.themed_app`, so
-its payload names, by URL, the stylesheet that defines the `dfo-*` classes,
-the info icon, and the DFO logo (a payload is model-visible in some hosts, so
-the CSS itself stays out of it), and the series colours are hex values in the
-chart and legend props.
-
-Each catalogue member maps to one Prefab component: line_chart to
-`LineChart` without Prefab dots (a value with no value on either side shows
-as a round-capped dot from the theme CSS), bar_chart to `BarChart`, table to
-`DataTable`, stat_card to a headline amount with its unit in a lighter weight,
-note_narration and source_card to text. Each value reads by its own unit's
-`projection.value_reading`, the rule the text projection and the chart image
-share. Chart ticks use Prefab's `compact` format, or `percent:1` where every
-value is a relative growth, bound as a fraction; otherwise a per cent or
-points value plots scaled (`Reading.scaled`), so a stored 0.3158 plots as
-31.58. Points read under the unit "percentage points", and a chart mixing
-units names each series' unit words in its label ("GDP growth (per cent)").
-A table whose rows read one way binds each value as its figure rounds it
-(`Reading.rounded`) under `_TABLE_FORMATS`; one whose rows read in different
-ways binds each value cell as its reading's text, since one column format
-cannot fit them all. Prefab writes `percent:1` as `(n * 100).toFixed(1)`, so
-a view's per cent keeps a trailing ".0" and no "+" ("31.0%" beside the text's
-"+31%"), and a chart tooltip of a tiny fall reads "-0.0%". A period-axis chart draws its own legend above the plot, a swatch
-and label per series, as the website does. An entity-axis bar chart has
-one series standing for its categories, so it has none. Prefab has no
-logarithmic axis and no axis that runs down, so a line or bar chart whose value
-axis is log, or whose values are ranks, draws as a `DataTable` of the same rows,
-under a line saying why (`ChartModel.table_note`). Prefab draws a stat
-value as given, so `app_data` formats a plain value and its change with
-`_compact`, and a per cent or points value with its reading.
-
-A result with nothing to draw still opens the renderer, so it gets
-`notice_view`, a line of text saying why.
-
-A line or bar chart is read once into a `ChartModel` (`chart_model`): the
-title, caption, series labels and colours, rows, the horizontal-bar rule, why the
-view draws a table, whether the values are ranks, and the value axis's authored
-bounds. The view draws from it, and so
-does `chart_image`, which turns it into a PNG for a host that cannot draw the
-view, so the two agree. Prefab's charts take no axis bounds, so the view's
-value axis spans zero and the data whatever the bounds, and the image alone
-draws them. The image also draws ranks, down from rank 1.
-`plots_as_chart` says whether the image draws the envelope at all, from the
-member type and the value axis's scale, without building the rows.
-
-The words come from `projection`'s helpers, so the view names labels,
-sources, and warnings in the text projection's terms.
-
-Prefab's renderer evaluates `{{ ... }}` in the strings it draws, so both
-`app_shell` and `app_data` read the envelope with each `{{` in its strings
-broken by a zero-width space, and payload text always draws as written.
+Prefab has no logarithmic axis and none that runs down, so a chart on a log axis or of ranks is a
+table. Prefab evaluates double braces in the strings it draws, so they are broken by a zero-width
+space.
 """
 
 from __future__ import annotations
@@ -130,12 +58,12 @@ from presentation_mcp.projection.projection import (
 )
 from presentation_mcp.views.theme import SERIES_COLOURS, SERIES_COLOURS_LIGHT, themed_app
 
-# A bar chart with more bars than this, or any category label longer than
-# `_LONG_LABEL`, lays out horizontally so its labels stay readable.
+# A bar chart with more bars, or a category label longer than `_LONG_LABEL`, lays out horizontally
+# so that its labels stay readable.
 _MANY_BARS = 8
 _LONG_LABEL = 12
 _TABLE_PAGE_SIZE = 20
-# website's `compact()` steps.
+# The website's `compact()` steps.
 _COMPACT_STEPS = ((1e9, "B"), (1e6, "M"), (1e3, "K"))
 
 _LOG_AXIS_NOTE = (
@@ -144,13 +72,9 @@ _LOG_AXIS_NOTE = (
 _RANKS_NOTE = (
     "The values are ranks, and this view cannot draw rank 1 at the top, so they show as a table."
 )
-# Drawn while the view's `loaded` flag is false, which stays so when the view
-# never receives `view_state`: the host dropped the result's `_meta`, or it
-# drew the view with a cached renderer page that lacks the merge script.
-# Claude Desktop keeps a page until the app restarts, whatever
-# URI the tools name. It sits in the layout and not in the state, because a
-# host may hand `structuredContent` to the model, which would read it as a
-# live error.
+# Drawn while `loaded` is false: the host dropped the result's `_meta`, or drew with a cached page
+# that lacks the merge script. It is in the layout and not in the state, because a host may give
+# `structuredContent` to the model, which would read it as a live error.
 _NO_DATA = "This view could not read its data. Restarting the app loads the current view."
 
 _TEMPLATE_OPEN = re.compile(r"\{(?=\{)")
@@ -161,9 +85,6 @@ type _Data = dict[str, Any]
 
 @dataclass(frozen=True, slots=True)
 class PlottedSeries:
-    """One series as a chart draws it: the row key holding its values, its
-    label, and its line colour and the lighter half of its legend swatch."""
-
     key: str
     label: str
     colour: str
@@ -172,39 +93,12 @@ class PlottedSeries:
 
 @dataclass(frozen=True, slots=True)
 class ChartModel:
-    """A line or bar chart as the view and the chart image draw it.
+    """A line or bar chart as the view and the chart image draw it, so that the two agree.
 
-    Attributes:
-        kind: The catalogue member, `line_chart` or `bar_chart`.
-        title: The model-authored title, or the derived description.
-        caption: The value axis's metric and the series' shared unit, or
-            None where the axis names no metric.
-        x_key: The row key of the category axis, `period`, or `category`
-            for an entity-axis bar chart.
-        x_label: The category axis's header where the chart draws as a
-            table, "Period" or the entity axis's dimension.
-        series: The plotted series in palette order. An entity-axis bar
-            chart has one, keyed `value` and labelled with the value axis's
-            metric, standing for all its bars.
-        legend: Whether the chart draws a legend above the plot. An
-            entity-axis bar chart has none.
-        horizontal: Whether the bars lay out horizontally.
-        percent: Whether every series reads as a per cent
-            (`projection.value_reading`). Its values and axis bounds then bind
-            as fractions, which the view and the chart image write as per
-            cents. Otherwise each series binds scaled by its own reading, and
-            the axis bounds by the one scale the series share, or not at all
-            where their scales differ.
-        ordinal: Whether the values are ranks, 1 being first, as the envelope
-            states it. The chart image then runs down from rank 1.
-        table_note: Why the view draws a table of the rows and no chart, a log
-            value axis or ranks, or None where it draws the chart.
-        axis_min: The value axis's authored lower bound, or None where the
-            component leaves that side to the renderer.
-        axis_max: The value axis's authored upper bound, or None likewise.
-        rows: One row per category, the `x_key` then each series' value by
-            its key. A point with only a status has no key in its row.
-        source_line: The footer's source names and caveat count.
+    `percent` says that every series reads as a per cent and binds as fractions. Otherwise each
+    series is scaled by its reading, and the axis bounds by the scale the series share, or not at
+    all. `ordinal` says that the values are ranks. `table_note` is why the view draws a table and no
+    chart. A point with only a status has no key in its row.
     """
 
     kind: Literal["line_chart", "bar_chart"]
@@ -225,9 +119,9 @@ class ChartModel:
 
 
 def chart_model(envelope: Mapping[str, Any]) -> ChartModel | None:
-    """The envelope's chart, or None for a member that is not a line or bar
-    chart. The text is the envelope's as written, and `app_shell` and `app_data`
-    pass an envelope already made inert."""
+    """`None` for a member that is no line or bar chart. The text is the envelope's as written, so
+    pass one already made inert where Prefab draws it.
+    """
     component = envelope["component"]
     kind = component["type"]
     axis = _value_axis(component)
@@ -276,26 +170,14 @@ def chart_model(envelope: Mapping[str, Any]) -> ChartModel | None:
 
 
 def plots_as_chart(envelope: Mapping[str, Any]) -> bool:
-    """Whether the chart image draws the envelope: a line or bar chart whose value
-    axis is not logarithmic. The view draws a chart of these, but a table where the
-    values are ranks (`ChartModel.table_note`). It reads two fields, so a caller can
-    ask before paying for the model's rows."""
+    """Whether the chart image draws the envelope. It reads two fields, so a caller can ask before
+    paying for the model's rows.
+    """
     axis = _value_axis(envelope["component"])
     return axis is not None and axis["scale"] != "log"
 
 
 def app_shell(envelope: Mapping[str, Any], *, base_url: str) -> dict[str, Any]:
-    """The envelope's view without its data, as Prefab's wire format.
-
-    Args:
-        envelope: The resolved revision,
-            `{schema_version, catalog_version, component_id, revision, provenance, component}`, with
-            a `description` on a described card.
-        base_url: The public URL the view's theme stylesheet is served under.
-
-    Returns:
-        The `PrefabApp` JSON, ready for `structuredContent`.
-    """
     envelope = _inert(envelope)
     component = envelope["component"]
     facts = card_facts(envelope)
@@ -319,8 +201,8 @@ def app_shell(envelope: Mapping[str, Any], *, base_url: str) -> dict[str, Any]:
         card = Column(children=children, css_class="dfo-card")
         return themed_app(card, base_url=base_url).to_json()
 
-    # The renderer draws a binding to a missing key as its literal template,
-    # so the state starts with every key the data will fill, each empty.
+    # The renderer draws a binding to a missing key as its literal template, so every key starts
+    # empty.
     empty = {key: [] if isinstance(value, list) else "" for key, value in data.items()}
     return themed_app(
         Column(children=children, css_class="dfo-card"),
@@ -330,37 +212,20 @@ def app_shell(envelope: Mapping[str, Any], *, base_url: str) -> dict[str, Any]:
 
 
 def view_state(envelope: Mapping[str, Any]) -> dict[str, Any]:
-    """The state `app_shell`'s view takes from the result's `_meta`: its
-    `app_data` under `data`, and `loaded` true, which hides the view's
-    no-data sentence."""
+    """The state the view takes from `_meta`. `loaded` hides the no-data sentence."""
     return {"data": app_data(envelope), "loaded": True}
 
 
 def app_data(envelope: Mapping[str, Any]) -> dict[str, Any]:
-    """The values `app_shell`'s view binds.
-
-    Returns:
-        `rows` for a line chart, bar chart, or table; `value` and `unit`,
-        and `change` where it has a change, for a stat card; nothing for a
-        member without data values.
-    """
     envelope = _inert(envelope)
     return _data(envelope["component"], card_facts(envelope), chart_model(envelope)) or {}
 
 
 def notice_view(text: str, *, base_url: str) -> dict[str, Any]:
-    """A view stating `text` alone, for a result with no revision to draw:
-    a refusal, or a reply that carries no envelope or could not be drawn."""
     return themed_app(Column(children=[Text(_inert(text))]), base_url=base_url).to_json()
 
 
-# --- bodies -------------------------------------------------------------------
-
-
 def _chart_body(chart: ChartModel) -> _Body:
-    """A line or bar chart with compact ticks and no legend of Prefab's,
-    under the website's legend where it has one. Where the chart has a
-    `table_note` it is a table of the same rows under that note."""
     if chart.table_note is not None:
         headers = {chart.x_key: chart.x_label, **{one.key: one.label for one in chart.series}}
         numeric = {one.key for one in chart.series}
@@ -385,16 +250,13 @@ def _chart_body(chart: ChartModel) -> _Body:
     return [_legend(chart.series), plot] if chart.legend else [plot]
 
 
-# The Prefab format of a table's value column by its one reading. A per cent binds
-# its rounded fraction, which `percent:1` writes to the figure's one decimal, and
-# points their rounded count, which `number` writes as the figure.
 _TABLE_FORMATS = {"plain": "number", "per_cent": "percent:1", "points": "number"}
 
 
 def _table_body(component: Mapping[str, Any], facts: CardFacts) -> _Body:
-    """A sortable table of the rows. The value column is numeric where every row
-    reads one way (`_one_reading`), in its `_TABLE_FORMATS` format; where they read
-    differently its cells are text, and sort as text."""
+    """The value column is numeric where every row reads one way. Otherwise its cells are text, and
+    sort as text.
+    """
     rows = component["rows"]
     columns = component["columns"]
     headers = [column["label"] for column in columns]
@@ -439,11 +301,7 @@ _BODIES: dict[str, Callable[[Mapping[str, Any], CardFacts], _Body]] = {
 }
 
 
-# --- data ---------------------------------------------------------------------
-
-
 def _data(component: Mapping[str, Any], facts: CardFacts, chart: ChartModel | None) -> _Data | None:
-    """The values the view binds, or None for a member without data values."""
     if chart is not None:
         return {"rows": list(chart.rows)}
     data = _DATA.get(component["type"])
@@ -451,8 +309,6 @@ def _data(component: Mapping[str, Any], facts: CardFacts, chart: ChartModel | No
 
 
 def _table_data(component: Mapping[str, Any], facts: CardFacts) -> _Data:
-    """The table's rows, each value read by its own row's unit: bound as a number
-    where every row reads one way (`_one_reading`), else as its reading's text."""
     columns = component["columns"]
     rows = component["rows"]
     unit = shared_unit([row["unit"] for row in rows], points_of=facts.points_of)
@@ -468,17 +324,14 @@ def _table_data(component: Mapping[str, Any], facts: CardFacts) -> _Data:
 
 
 def _one_reading(rows: Sequence[Mapping[str, Any]], facts: CardFacts) -> Reading | None:
-    """The one reading every row's value takes, or None where they read differently
-    or there is no row."""
     readings = {value_reading(row["unit"], facts.points_of) for row in rows}
     return readings.pop() if len(readings) == 1 else None
 
 
 def _stat_data(component: Mapping[str, Any], facts: CardFacts) -> _Data:
-    """The amount and its unit, and the change where the card has one. A plain
-    amount is compact, its magnitude split onto the unit as the website's stat
-    card splits them; a per cent or points amount (`projection.value_reading`) is
-    its rounded figure, never compacted, beside its unit's words."""
+    """A plain amount is compact, its magnitude split onto the unit as on the website's card. A per
+    cent or points amount is its rounded figure, never compacted.
+    """
     value, unit = component["value"], component["unit"]
     reading = value_reading(unit, facts.points_of)
     if reading.kind == "plain":
@@ -499,16 +352,11 @@ _DATA: dict[str, Callable[[Mapping[str, Any], CardFacts], _Data]] = {
 }
 
 
-# --- helpers ------------------------------------------------------------------
-
-
 def _bound(key: str) -> str:
-    """A binding to `key` of the view's `data` state."""
     return f"{{{{ data.{key} }}}}"
 
 
 def _value_axis(component: Mapping[str, Any]) -> Mapping[str, Any] | None:
-    """The value axis of a line or bar chart, or None for any other member."""
     kind = component["type"]
     if kind == "line_chart":
         return component["y_axis"]
@@ -518,8 +366,6 @@ def _value_axis(component: Mapping[str, Any]) -> Mapping[str, Any] | None:
 
 
 def _plotted(key: str, label: str, index: int) -> PlottedSeries:
-    """The series at `index` in the palette's colours. Series take the
-    palette in order and wrap."""
     return PlottedSeries(
         key=key,
         label=label,
@@ -531,9 +377,6 @@ def _plotted(key: str, label: str, index: int) -> PlottedSeries:
 def _caption(
     component: Mapping[str, Any], axis: Mapping[str, Any], points_of: str | None
 ) -> str | None:
-    """A chart's metric and the series' shared unit (`shared_unit`),
-    "percentage points" for points, the line under its title, or None where
-    the value axis names no metric."""
     if not axis["label"]:
         return None
     unit = shared_unit([one["unit"] for one in component["series"]], points_of=points_of)
@@ -543,8 +386,6 @@ def _caption(
 def _period_rows(
     series: Sequence[Mapping[str, Any]], readings: Sequence[Reading], *, percent: bool
 ) -> tuple[dict[str, Any], ...]:
-    """One row per period, one key per series, each value bound by its series'
-    reading (`_datum`), a missing or withheld point left out."""
     by_period: dict[str, dict[str, Any]] = {}
     for i, (one, reading) in enumerate(zip(series, readings, strict=True)):
         for point in one["points"]:
@@ -554,8 +395,6 @@ def _period_rows(
 
 
 def _legend(series: Sequence[PlottedSeries]) -> Div:
-    """The website's legend: a row of checkered swatches in each series'
-    colour pair, each beside its label."""
     return Div(
         css_class="dfo-legend",
         children=[
@@ -581,8 +420,6 @@ def _legend(series: Sequence[PlottedSeries]) -> Div:
 def _series_labels(
     series: Sequence[Mapping[str, Any]], readings: Sequence[Reading], points_of: str | None
 ) -> list[str]:
-    """Each series' label, with its unit's words where the series' units differ:
-    "per cent" for a per cent, which then plots scaled, else `unit_words`."""
     if shared_unit([one["unit"] for one in series], points_of=points_of) is not None:
         return [one["label"] for one in series]
     labels = []
@@ -595,8 +432,6 @@ def _series_labels(
 def _data_table(
     headers: Mapping[str, str], row_count: int, *, numeric: Collection[str], number: str
 ) -> DataTable:
-    """A sortable table of the bound rows, one column per `headers` key,
-    the `numeric` keys' values in the Prefab format `number`."""
     return DataTable(
         columns=[
             DataTableColumn(
@@ -611,10 +446,9 @@ def _data_table(
 
 
 def _bound_value(value: float | None, *, percent: bool, scale: Reading | None) -> float | None:
-    """An authored axis bound as the chart binds it: a fraction on a `percent`
-    chart, else scaled by `scale`, the reading whose scale every series shares.
-    None where the side is open, or where the series scale differently, since a
-    bound in stored units then fits no one series."""
+    """An authored axis bound as the chart binds it. `None` also where the series scale differently,
+    since a bound in stored units then fits no one series.
+    """
     if value is None:
         return None
     if percent:
@@ -630,21 +464,18 @@ def _datum(
     *,
     percent: bool,
 ) -> dict[str, Any]:
-    """`row` with `point`'s value under `key`, where the point has one: as
-    stored on a `percent` chart, whose `percent:1` format multiplies the
-    fraction by 100, else scaled by `reading`. A chart plots the exact value, so
-    a series of small values keeps its shape; its tooltip is Prefab's
-    `(n * 100).toFixed(1)` of that value, which can differ from the text's
-    figure at a rounding tie."""
+    """`row` with `point`'s exact value, so that a series of small values keeps its shape. Prefab's
+    tooltip can differ from the text's figure at a rounding tie.
+    """
     if "value" in point:
         row[key] = point["value"] if percent else reading.scaled(point["value"])
     return row
 
 
 def _table_cell(row: Mapping[str, Any], key: str, reading: Reading, *, numeric: bool) -> Any:
-    """One cell of a bound table row. A `numeric` value cell binds `reading`'s
-    `rounded` value, so Prefab's format writes the text's figure and the column
-    sorts by it; any other value cell is `reading`'s figure as text."""
+    """A `numeric` cell binds the rounded value, so that Prefab writes the text's figure and the
+    column sorts by it.
+    """
     if key == "period":
         return row["period"]
     if key == "value":
@@ -658,15 +489,9 @@ def _table_cell(row: Mapping[str, Any], key: str, reading: Reading, *, numeric: 
 
 
 def _compact(value: float) -> str:
-    """`value` as website's `compact()` writes it: billions, millions, or
-    thousands to one decimal with a spaced letter ("1.2 B"), anything smaller
-    to at most two decimals with en-US grouping, a value that rounds to zero
-    reading an unsigned "0".
-
-    The website rounds the first with `toFixed`, which rounds the float's
-    exact binary value, and the second with `Intl.NumberFormat`, which
-    rounds its shortest decimal form, so 1.005 gives "1.01". Both round
-    halves away from zero.
+    """`value` as the website's `compact()` writes it. That rounds the exact binary value for
+    billions, millions and thousands (`toFixed`), and the shortest decimal form for anything
+    smaller (`Intl.NumberFormat`), so 1.005 gives "1.01".
     """
     for step, letter in _COMPACT_STEPS:
         if abs(value) >= step:
@@ -676,11 +501,8 @@ def _compact(value: float) -> str:
 
 
 def _source_label(facts: CardFacts) -> str:
-    """The footer's source names, or "More info" for a card without sources,
-    then the count of caveats where the card carries any.
-
-    The website adds the count of indicators behind the card. The envelope
-    names none, so the label counts caveats in its place.
+    """The footer's source names and the count of caveats. The website counts indicators there,
+    which the envelope does not name.
     """
     names = [source.name for source in sources_for(facts)]
     parts = names[:MAX_SOURCES] or ["More info"]
@@ -693,8 +515,6 @@ def _source_label(facts: CardFacts) -> str:
 
 
 def _source_lines(sources: Sequence[Source]) -> list[Component]:
-    """Each source's name, licence, and retrieval date, each but the name
-    where the card states it, linked where https."""
     lines: list[Component] = []
     for source in sources[:MAX_SOURCES]:
         parts = [source.name]
@@ -712,12 +532,9 @@ def _source_lines(sources: Sequence[Source]) -> list[Component]:
 
 
 def _footer(component: Mapping[str, Any], facts: CardFacts, *, described: bool) -> Div:
-    """The footer row: the source line, which opens the card's details, and
-    the "Built with" mark. The details are the description (unless the title
-    already is it), a table's shared unit (a chart's is in its caption),
-    sources (a source card lists its own on the face), freshness, every
-    warning, and the citation. A card with no details, a narration note that
-    carries lineage alone, gets the mark without the source line."""
+    """The source line, which opens the card's details, and the "Built with" mark. A card with no
+    details gets the mark alone.
+    """
     details: list[Component] = [] if described else [Muted(f"{describe(component)}.")]
     rows = component.get("rows") if component["type"] == "table" else None
     units = [row["unit"] for row in rows] if rows else []
@@ -746,7 +563,6 @@ def _footer(component: Mapping[str, Any], facts: CardFacts, *, described: bool) 
 
 
 def _inert(tree: Any) -> Any:
-    """`tree` with every `{{` in a string broken by a zero-width space."""
     if isinstance(tree, str):
         return _TEMPLATE_OPEN.sub("{\u200b", tree)
     if isinstance(tree, list):

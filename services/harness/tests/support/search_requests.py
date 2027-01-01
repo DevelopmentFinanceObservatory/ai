@@ -1,12 +1,7 @@
-"""The search parts the planner sent for recorded eval tasks.
+"""The first search part the planner sent for each recorded eval task.
 
-Each entry is the first part of the first `search` call a task's planner recording
-(`evals/src/evals/planner_entry/cases/<kind>/<task>/recording.json`) states, the
-request dev Search's recorded `/v2` answer for the task answers
-(`services/data-mcp/tests/fixtures-v2/<kind>--<task>--recording.searches_0_envelope.json`).
-A reader given it reads the answer with the words the search sent: the rows Search
-bound for them (`harness.plan.search.answer.bound_rows`) and the source mentions it
-confirmed (`harness.plan.search.answer.source_mentions`).
+Each must match the task's `recording.json` and the request its recorded `/v2` answer in data-mcp's
+`fixtures-v2` answers, so a reader finds the rows bound for those words.
 """
 
 from __future__ import annotations

@@ -1,10 +1,7 @@
-"""The passes `make_charts` runs over a stored frame, computed over the
-frame's rows as mappings. Each row goes through `Frame.rows`, then each check
-runs row by row, with series keyed by sorted `(column, coordinate_text)` pairs
-and the ranking by `harness.cards.charts.binding.top_members`. They take the same
-arguments as the columnar passes of `harness.cards.charts.rows`, which reads the
-frame, and of `harness.tools.charts`, so a test holds the columnar
-passes to them."""
+"""Row-by-row forms of the columnar passes `make_charts` runs (`harness.cards.charts.rows`,
+`harness.tools.charts`), with the same arguments, so a test can compare each pass with its row
+form.
+"""
 
 from __future__ import annotations
 
@@ -42,14 +39,10 @@ from harness.tools import charts
 from presentation_mcp.assembler.contract import ChartLimits
 from testkit.harness.chart_limits import LIMITS
 
-# The frame columns that are not coordinates of a series.
 _NOT_COORDINATES = frozenset({TIME_PERIOD_COLUMN, VALUE_COLUMN, STATUS_COLUMN})
 
 
 def covers_every_row(select: Mapping[str, Any], rows: Sequence[Mapping[str, Any]]) -> bool:
-    """Whether every one of `rows` holds a value on each dimension `select`
-    binds, so that a select listing every value of those dimensions names
-    every row."""
     return all(row.get(name) is not None for row in rows for name in select)
 
 
@@ -60,14 +53,13 @@ def with_coordinates(
     select: Mapping[str, Any],
     view: Mapping[str, Any],
 ) -> list[DrawnSeries]:
-    """`series` with the coordinates of each one that states none, found
-    among the `rows` `select` matches of the frame the card draws: the one
-    series of the frame, keyed by `series_key`, holding every point the drawn
-    series holds, at the same value, the later row standing for a period. Its
-    coordinates are the non-enrichment cells every row of it shares. A drawn
-    series that several of the frame's series could be, or that shares its
-    frame series with another, stays without coordinates, as does one with no
-    dated point."""
+    """`series` with coordinates for each one that states none, found among the rows `select`
+    matches.
+
+    They come from the one frame series with every point the drawn series has, at the same value. A
+    drawn series that several frame series could be, that shares its frame series with another, or
+    that has no dated point stays without coordinates.
+    """
     valued = [row for row in _matching(rows, select) if row.get(VALUE_COLUMN) is not None]
     key = series_key(valued, select=select, view=view)
     held: dict[tuple[Any, ...], dict[str, float]] = {}
@@ -114,7 +106,6 @@ def with_coordinates(
 
 
 def frame_rows(held: Any) -> list[dict[str, Any]]:
-    """Every row of the frame `held` reads, as a mapping of its cells."""
     frame = Frame.from_table(columns=held.frame.columns, table=held.frame.table)
     return [dict(zip(frame.columns, row, strict=True)) for row in frame.rows]
 
@@ -142,8 +133,6 @@ def role_cells(held: Any) -> dict[str, dict[str, str]]:
 def drawn_period(
     held: Any, *, select: dict[str, Any], view: Mapping[str, Any], within: Any = None
 ) -> str | None:
-    """The latest period inside `within` every series of `select` holds a value
-    at, each series the rows sharing the cells of its key (`series_key`)."""
     rows = frame_rows(held)
     key = series_key(rows, select=select, view=view)
     held_periods: dict[tuple[Any, ...], set[str]] = {}
@@ -159,8 +148,6 @@ def drawn_period(
 def _matching(
     rows: Sequence[Mapping[str, Any]], select: Mapping[str, Any]
 ) -> list[Mapping[str, Any]]:
-    """The rows whose cells, spelled as a select spells them, match every value
-    `select` binds."""
     return [
         row
         for row in rows
@@ -180,11 +167,10 @@ def series_key(
     view: Mapping[str, Any],
     first: str | None = None,
 ) -> list[str]:
-    """The dimensions the view lists that the rows hold, a facet only when
-    `select` binds it, `first` ahead of the view's order, without a column
-    another of them determines over the rows `select` matches: each value of
-    the other pairs with one value of it. Of two that determine each other,
-    the first is kept."""
+    """The dimensions that tell the series of `select` apart: a facet only when `select` binds it,
+    and no column another of them determines. Of two that determine each other, the first is
+    kept, and `first` precedes the view's order.
+    """
     columns = set(rows[0]) if rows else set()
     names = [
         str(dim["name"])
@@ -304,17 +290,17 @@ def kept_points(
     window: Mapping[str, Any],
     by: str,
 ) -> dict[Any, int] | None:
-    """Each `by` member's points a table of `select` keeps over `window` on a
-    frame keeping a selection in each period: for each of its series, the
-    window's periods it holds a row in, plus the window's periods no row
-    holds. An end counted from the latest moves from the newest period a
-    selected row with no status holds; None when an end cannot be read."""
+    """Each `by` member's points a table of `select` keeps over `window`: for each of its series,
+    the periods it has a row in, plus the periods no row has.
+
+    An end counted from the latest moves from the newest period a selected row with no status has.
+    None when an end cannot be read.
+    """
     matching = _matching(rows, select)
     if not matching:
         return {}
     coverage = view.get("coverage") or []
     ends = {**dict(zip(("start", "end"), coverage, strict=False)), **window}
-    # The newest period, refused over a span or periods of two grains.
     unflagged = {str(row["time_period"]) for row in matching if row.get(STATUS_COLUMN) is None}
     points = len({len(period) for period in unflagged}) == 1 and not any(
         "/" in period for period in unflagged
@@ -374,9 +360,6 @@ def coordinate_rows(
     return with_coordinates(series, frame_rows(held), select=select, view=view)
 
 
-# Each columnar pass, by the module that calls it and its name there, with its
-# row form: the placement passes and the kinds read of `harness.cards.charts.rows`, and
-# the coordinates of `harness.tools.charts`.
 PASSES: dict[tuple[ModuleType, str], Callable[..., Any]] = {
     (columnar_rows, "covering_selects"): covering_selects,
     (columnar_rows, "role_cells"): role_cells,
@@ -387,8 +370,9 @@ PASSES: dict[tuple[ModuleType, str], Callable[..., Any]] = {
 
 
 def checked_pass(module: ModuleType, name: str) -> Callable[..., Any]:
-    """The pass `name` of `module`, failing where its result differs from its
-    row form's, compared as JSON text so key order counts."""
+    """The pass `name` of `module`, failing where it differs from its row form. They are compared as
+    JSON text so key order counts.
+    """
     columnar, rows = getattr(module, name), PASSES[module, name]
 
     def both(held: Any, **arguments: Any) -> Any:

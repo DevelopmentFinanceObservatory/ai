@@ -37,8 +37,7 @@ logger = logging.getLogger(__name__)
 
 
 async def within[T](call: Awaitable[T], seconds: float | None) -> T:
-    """`call` awaited within `seconds`, unbounded for `None`. Raises
-    `TimeoutError` past them, and at once with none left, `call` not run."""
+    """Raises `TimeoutError` past `seconds`, and at once with none left, `call` not run."""
     if seconds is None:
         return await call
     if seconds <= 0:
@@ -50,20 +49,15 @@ async def within[T](call: Awaitable[T], seconds: float | None) -> T:
 
 
 def stated_frames(data: Mapping[str, Any]) -> list[tuple[dict[str, Any], dict[str, Any] | None]]:
-    """Each frame of a `get_data` outcome as its (frame ref, store ref), the
-    store ref `None` where the executor states no `store_refs`."""
+    """Each frame as (frame ref, store ref), the store ref `None` where the executor states none."""
     refs = data.get("frame_refs") or []
     return list(zip(refs, data.get("store_refs") or [None] * len(refs), strict=True))
 
 
 async def _turn_licence(call: OrchestratorCall, reader: StatedScopeReader | None) -> Licence:
-    """The licence the turn holds (`harness.pipeline.stated_scope.turn_licence`), once the
-    read Studio started as the turn opened is taken (`settle_stated_scope_read`) and the words read
-    with `reader` where one
-    is configured. `read_stated_scope` answers a held reading or failure without
-    calling Search, except that it reads a first failure that can pass once more.
-    A read that raises, such as a reading outside the reader's contract, is logged
-    and licenses nothing for the fetch, which goes on without `include`."""
+    """The licence the turn has, once the words read Studio started as the turn opened is taken. A
+    read that raises is logged and licenses nothing, and the fetch goes on without `include`.
+    """
     try:
         await settle_stated_scope_read(call.state)
         if reader is not None:
@@ -80,19 +74,13 @@ async def licensed_window(
     block: Mapping[str, Any] | None,
     reader: StatedScopeReader | None,
 ) -> tuple[dict[str, Any], str | None]:
-    """`window` with the `include` the turn's licence grants, and the note the
-    fetch result carries, `None` for none.
+    """`window` with the `include` the turn's licence grants, and the note the fetch result states,
+    `None` for none.
 
-    `include` serves a source's partly reported or projected years
-    (`common.apis.held_back`). Whatever the model or Search wrote, it is replaced by
-    the one a plan's retrieval of the same years would carry
-    (`harness.plan.terms.licence.include_for`, over the runs `block`, the spec block, states
-    and the licence `_turn_licence` reads). Only a range with both ends carries
-    one (`harness.plan.terms.licence.closed_range`). A chip's turn reads the licence
-    unchanged, and a typed turn whose words could not be read licenses none.
-    The note names the classes `window`'s own `include` asked for that the
-    licence does not grant and the read reaches a run of, or, where no block
-    states the runs, every such class.
+    `include` serves partly reported or projected years. Whatever the model or Search wrote, it is
+    replaced by the one a plan's retrieval of the same years would have. Only a range with both ends
+    has one. The note names the classes asked for that the licence does not grant and the read may
+    reach.
     """
     asked = include if isinstance(include := window.get("include"), list) else []
     narrowed = {key: value for key, value in window.items() if key != "include"}
@@ -120,15 +108,8 @@ async def licensed_window(
 
 
 async def served_pairs(executor: Executor, ask: KindAsk) -> list[dict[str, Any]] | None:
-    """The store pairs of the frames a kinds read's call `ask` served through
-    `executor` (`harness.cards.charts.rows.KindRead`), None when the call failed, ran
-    past its deadline or was refused for good. A `get_data` call's edit of the
-    dataset, as a fetch's arguments carry, reads the dataset route 5 stores for it
-    (`harness.pipeline.window_copy.read_as_stored`), as the fetch did.
-
-    Raises:
-        KindsUnread: The read was refused for now (`retry_after_delay`), such as a
-            version still building or no slot free.
+    """The store pairs of the frames a kinds read served, `None` when the call failed, ran past its
+    deadline or was refused for good. Raises `KindsUnread` when it was refused for now.
     """
     arguments = ask.arguments
 
@@ -156,23 +137,18 @@ async def served_pairs(executor: Executor, ask: KindAsk) -> list[dict[str, Any]]
 
 
 class _TurnTimeSpent(Exception):  # noqa: N818 -- named for the state, as `KindsUnread` is
-    """A read a chart's cut needed ran out of the turn's time (`turn_time_left`)."""
+    """A read a chart's cut needed ran out of the turn's time."""
 
 
 async def read_kinds(
     frame: Mapping[str, Any], executor: Executor
 ) -> dict[str, dict[str, str]] | None:
-    """Each typed role's members' kind or type cells of the registered `frame`, its
-    own stored version read again with the places' types
-    (`harness.cards.charts.rows.member_kinds`),
-    as `/mcp` reads them, within the time left of the turn, as a fetch's `get_data`
-    call is (`turn_time_left`). A dataset frame registered with no complete store pair
-    names no mint record, so its fetch is asked again with `place_types`
-    (`_fetched_again`). None when the read gives none.
+    """Each typed role's members' kinds in the registered `frame`, `None` when the read gives none.
+    A dataset frame with no complete store pair names no mint record, so its fetch is asked again
+    with `place_types`.
 
-    Raises:
-        KindsUnread: The read failed for now.
-        _TurnTimeSpent: The read ran out of the turn's time.
+    Raises `KindsUnread` when the read failed for now, and `_TurnTimeSpent` when it ran out of the
+    turn's time.
     """
     read = functools.partial(served_pairs, executor)
     arguments = _fetched_again(frame) if names_no_record(frame) else None
@@ -185,18 +161,17 @@ async def read_kinds(
 
 
 def _fetched_again(frame: Mapping[str, Any]) -> KindAsk:
-    """The `get_data` call of a kinds read of the registered `frame` that names no
-    mint record, with `place_types`: the arguments of the fetch that retrieved it,
-    its edit included, which `served_pairs` reads as the fetch did, or for a frame
-    a plan step registered, which carries none, its spec alone."""
+    """The fetch of `frame` again with `place_types`, its edit included. A frame a plan step
+    registered has no fetch arguments, so its spec alone is read.
+    """
     args = frame.get("fetch_args") or {"spec_id": str(frame["ref"]["spec_id"])}
     return KindAsk("get_data", {**args, "place_types": True})
 
 
 def names_no_record(frame: Mapping[str, Any]) -> bool:
-    """Whether the registered `frame` is a dataset frame whose entry states no
-    complete store pair (`stated_store_ref`), so it is read by its frame ref, which
-    names no mint record."""
+    """Whether `frame` is a dataset frame with no complete store pair, so it is read by its frame
+    ref, which names no mint record.
+    """
     spec_id = str(frame["ref"]["spec_id"])
     return stated_store_ref(frame) is None and not spec_id.startswith(OP_SPEC_HASH_PREFIX)
 
@@ -210,17 +185,15 @@ def used(call: OrchestratorCall, key: str) -> int:
 
 
 def failed(code: HarnessCode, error: str, *, retry_mode: RetryMode | None = None) -> dict[str, Any]:
-    """A tool's failed answer: `error` is the model's reason, and `code` with
-    its retry mode is what the user's line for the failure is worded from.
-    `retry_mode` states another mode than the code's own."""
+    """`error` is the model's reason, and the user's line is worded from `code` and its retry mode."""
     mode = retry_mode or harness_retry_mode(code)
     return {"error": error, "code": code.value, "retry_mode": mode.value}
 
 
 def service_failed(body: Mapping[str, Any], error: str) -> dict[str, Any]:
-    """A tool's failed answer for a service's refusal `body`: `error` beside
-    the service's own code and retry mode, or `unspecified` when it states no
-    code."""
+    """A tool's failed answer under the service's code and retry mode, or `unspecified` when it
+    states no code.
+    """
     stated = {key: str(body[key]) for key in ("code", "retry_mode") if body.get(key)}
     if "code" not in stated:
         return failed(HarnessCode.UNSPECIFIED, error)
@@ -228,9 +201,7 @@ def service_failed(body: Mapping[str, Any], error: str) -> dict[str, Any]:
 
 
 def figures_unread() -> dict[str, Any]:
-    """What the `make_charts` entry of a drawn card states in place of what it
-    holds and its figures when they could not be read, with no figure a reply
-    may state, under the code `figures_unread`."""
+    """Stands in for a drawn card's figures when they could not be read, so the reply states none."""
     code = HarnessCode.FIGURES_UNREAD
     return {
         "reply_figures": [],
@@ -244,9 +215,7 @@ def figures_unread() -> dict[str, Any]:
 
 
 def spend(call: OrchestratorCall, tool: str, *, named: str | None = None) -> dict[str, Any] | None:
-    """Count one call under the budget `tool`; the failed answer when it is
-    spent. The answer names the call as `named`, which defaults to `tool`, and for a
-    `plan` the turn's budget allows says that it can be tried again by asking."""
+    """Count one call under the budget `tool`, or return the failed answer when it is spent."""
     spent = used(call, tool)
     limit = budgets(call)[tool]
     if spent >= limit:
@@ -261,7 +230,6 @@ def spend(call: OrchestratorCall, tool: str, *, named: str | None = None) -> dic
 
 
 def charts_spent(call: OrchestratorCall) -> dict[str, Any] | None:
-    """The failed answer when either of make_charts' budgets is spent."""
     limits = budgets(call)
     drew = used(call, "make_charts")
     if drew >= limits["make_charts"]:

@@ -1,19 +1,4 @@
-"""Tests for `harness.studio.translate.recording.RecordingSurface`: the approved-plan
-path's own writer into `harness.cards.frames.provenance.ProvenanceStore` (shared with
-`harness.studio.clients.executor.McpExecutor`'s direct-fetch writer, so a component
-assembled from a plan step's frame carries real provenance), and the two
-gaps in its own activity recording -- a call whose transport never comes
-back leaves no record at all, and a call that succeeds but is refused
-afterward by the executor's own post-call checks (shape, evidence, frame)
-stays recorded as "complete" forever.
-
-The multi-input tests use `join_plan` and `two_input_plan` (a compare or a
-share_of) in place of `approved_plan`. Their one terminal frame rests on two
-retrievals, so it gets a two-input lineage, and a card built from it names
-both sources. `test_a_retrieval_terminal_plan_links_its_own_frame` in
-`tests/pipeline/execution/test_retrieval_terminal_surface.py` covers the plan whose
-terminal is the retrieval itself.
-"""
+"""The provenance and activity records `RecordingSurface` writes on the approved-plan path."""
 
 from __future__ import annotations
 
@@ -75,7 +60,6 @@ from .conftest import (
     refusal,
 )
 
-# The recorders these tests drive run with no Studio work around them (`in_a_segment`).
 pytestmark = pytest.mark.usefixtures("in_a_segment")
 
 ManifestFactory = Callable[..., dict[str, Any]]
@@ -83,20 +67,13 @@ PlanFactory = Callable[..., Plan]
 
 
 async def _assembled_component(executor: Any, **kwargs: Any) -> dict[str, Any] | None:
-    """The wire component `_assemble_component` built, or None when it withheld the card."""
     assembled = await executor._assemble_component(**kwargs)
     return None if assembled is None else assembled.component
 
 
 def _today_utc() -> str:
-    """Today's date in UTC, the zone `harness.studio.clients.summaries.wire_provenance`'s fallback
-    `last_refreshed` is computed in."""
+    """UTC, the zone `wire_provenance` computes its fallback `last_refreshed` in."""
     return datetime.now(UTC).date().isoformat()
-
-
-# ---------------------------------------------------------------------------
-# The planned path's manifest reaches component assembly
-# ---------------------------------------------------------------------------
 
 
 async def test_a_component_from_a_planned_run_carries_its_retrievals_real_provenance(
@@ -123,16 +100,11 @@ async def test_a_component_from_a_planned_run_carries_its_retrievals_real_proven
 
     assert isinstance(outcome, Accepted), outcome
     assert plan.workflow is not None
-    # What `harness.graph`'s `execute` node does on an `Accepted` run,
-    # before routing on to `compose` -- see this module's docstring for why
-    # it is needed here too.
+    # The graph's `execute` node does this on an `Accepted` run.
     link_evidence_to_terminal_frames(surface, outcome, workflow=plan.workflow)
     frame_ref = outcome.results["totals"]
 
-    # A second, independent `McpExecutor`, standing in for the one
-    # `harness.server.create_app` builds -- sharing only `store`, exactly
-    # what `create_app` wires `McpExecutor` and `RecordingSurface` to share
-    # (`provenance=provenance` on both).
+    # A second executor that shares only `store`, as `create_app` wires it with `RecordingSurface`.
     executor = McpExecutor(settings=Settings(), provenance=store)
     component = await _assembled_component(
         executor,
@@ -166,10 +138,7 @@ async def test_a_card_names_its_source_by_the_label_the_search_answer_gave_it(
     source: Callable[..., SelectedSource],
     real_schemas: list[ToolSchema],
 ) -> None:
-    """A version whose citation holds only its provenance id is named on the card, in
-    its attribution and in its sources, by the label the plan's search answer gave
-    that source, with the id as the source's ref. The name rides the stored lineage,
-    and a lineage stored without it names the citation."""
+    """The label is in the stored lineage. One stored without it names the citation."""
     served = manifest(
         citation=[{"source": _DAC2A_REF, "licence": "CC BY 4.0"}],
         trace={"sources": [{"source": _DAC2A_REF}]},
@@ -211,10 +180,9 @@ async def test_a_retrieval_held_under_its_own_content_version_still_carries_its_
     manifest: ManifestFactory,
     real_schemas: list[ToolSchema],
 ) -> None:
-    """A frame minted with extra columns is held under a `content_version` of its own,
-    which `get_data` states as `frame_ref` beside the manifest. The retrieval's
-    manifest is recorded under that reference, the one the run links the terminal
-    frame to, so the card keeps its source."""
+    """Extra columns give the frame another `content_version`, which `get_data` states as
+    `frame_ref`.
+    """
     typed = {"spec_id": SPEC_KENYA, "content_version": "cv_" + "9" * 32}
     stated = manifest(frame_ref=typed)
     scripted = ScriptedSurface(
@@ -240,11 +208,7 @@ async def test_a_retrieval_held_under_its_own_content_version_still_carries_its_
 def test_create_app_shares_one_provenance_store_between_executor_and_surface_recorder(
     pg_database_url: str,
 ) -> None:
-    """`harness.server.create_app` must build ONE `ProvenanceStore` and hand
-    it to both `McpExecutor` and `harness.studio.translate.recording.RecordingSurface` -- two
-    independent
-    stores would leave a planned run's manifests unreadable to component
-    assembly even with both writers wired."""
+    """Two stores would leave a planned run's manifests unreadable to component assembly."""
     from harness.server import create_app  # noqa: PLC0415 -- isolate this suite's own import cost
 
     app = create_app(settings=Settings(database_url=pg_database_url))
@@ -256,11 +220,6 @@ def test_create_app_shares_one_provenance_store_between_executor_and_surface_rec
     assert surface_recorder._provenance is executor._provenance
 
 
-# ---------------------------------------------------------------------------
-# Per-frame attribution: each terminal frame carries the sources it rests on
-# ---------------------------------------------------------------------------
-
-
 async def test_two_independent_retrievals_each_attribute_to_their_own_frame(
     two_source_plan: PlanFactory,
     manifest_for: Callable[..., dict[str, Any]],
@@ -268,13 +227,7 @@ async def test_two_independent_retrievals_each_attribute_to_their_own_frame(
     population_source: Callable[..., Any],
     real_schemas: list[ToolSchema],
 ) -> None:
-    """Attribution is per frame. `two_source_plan` runs two independent
-    retrieve-then-aggregate branches, one dataset behind each, so the run
-    holds two `EvidenceRecord`s while each terminal frame is fed by exactly
-    one retrieval of its own. `link_evidence_to_terminal_frames` links each
-    terminal frame to its own retrieval, and `McpExecutor._assemble_component`
-    builds each card from that retrieval's real source and date.
-    """
+    """Each terminal frame is fed by exactly one of the run's two retrievals."""
     debt_manifest = manifest_for(
         source(),
         citation=[{"source": "World Bank, International Debt Statistics"}],
@@ -309,7 +262,6 @@ async def test_two_independent_retrievals_each_attribute_to_their_own_frame(
     _finished, outcome = await execute_approved_plan(plan, surface=surface)
 
     assert isinstance(outcome, Accepted), outcome
-    # The exact shape of the bug: more than one retrieval in the run.
     assert len(outcome.evidence) == 2
     assert plan.workflow is not None
     link_evidence_to_terminal_frames(surface, outcome, workflow=plan.workflow)
@@ -351,10 +303,7 @@ async def test_a_stopped_runs_derived_frame_is_withheld_unlinked(
     population_source: Callable[..., Any],
     real_schemas: list[ToolSchema],
 ) -> None:
-    """The population branch's aggregate refuses after the debt branch's
-    finished. The debt branch's derived frame was never published with its
-    replay recipe, so it is no answer (`answer_frames`): it is not linked,
-    and no card is drawn on it."""
+    """The population branch's aggregate refused, so the debt frame was never published."""
     debt_manifest = manifest_for(source())
     population_manifest = manifest_for(population_source())
     debt_totals = {**RESULT_FRAME, "spec_id": "ops_" + "6" * 32}
@@ -383,11 +332,7 @@ async def test_a_stopped_runs_derived_frame_is_withheld_unlinked(
 
 
 async def test_a_frame_with_no_linked_manifest_is_withheld_not_fabricated() -> None:
-    """`McpExecutor._assemble_component` withholds the component when the
-    frame has no lineage in the store, the state of a frame nothing was linked
-    to (a retrieval it rests on has no recorded manifest, or the store evicted
-    it). An empty `ProvenanceStore` reproduces that "no lineage found" state
-    directly."""
+    """As where a retrieval's manifest was not recorded, or the store evicted its lineage."""
     frame_ref = {"spec_id": "ops_" + "f" * 32, "content_version": "ocv_" + "f" * 32}
     executor = McpExecutor(settings=Settings(), provenance=ProvenanceStore())
 
@@ -405,9 +350,7 @@ async def test_a_single_source_chain_states_exactly_its_one_retrievals_provenanc
     manifest: ManifestFactory,
     real_schemas: list[ToolSchema],
 ) -> None:
-    """A frame resting on one retrieval lists itself as the one input and
-    carries its retrieval's sources and warnings verbatim, with no `spec_id`
-    tag on any warning. That is the provenance the manifest alone gives."""
+    """No warning has a `spec_id` tag."""
     stated = manifest(
         coverage={"rows": 10, "from": 2015, "to": 2024},
         warnings=[
@@ -455,9 +398,8 @@ async def test_a_single_source_chain_states_exactly_its_one_retrievals_provenanc
     }
 
 
-# The version dfo-apis renders for an implied sum of a retrieval's StatVars, which an
-# analysis answer's `stat_vars_summed` names in place of the version the call read
-# (dfo-apis's local-stack smoke check `check_summed`).
+# The version dfo-apis renders for an implied sum of a retrieval's StatVars. An analysis answer's
+# `stat_vars_summed` names it in place of the version the call read.
 _SUMMED_RENDERING = "cv_" + "5" * 32
 
 
@@ -465,7 +407,6 @@ _SUMMED_RENDERING = "cv_" + "5" * 32
     "frame_ref",
     [
         pytest.param(None, id="summed-by-the-aggregate"),
-        # A frame minted with extra columns is held under a pair of its own.
         pytest.param(
             {"spec_id": SPEC_KENYA, "content_version": "cv_" + "9" * 32},
             id="summed-by-the-aggregate-over-a-frame-with-extra-columns",
@@ -480,11 +421,9 @@ async def test_a_card_counts_the_stat_vars_of_the_frame_it_draws_from(
     requirement: Callable[..., DatasetRequirement],
     frame_ref: dict[str, str] | None,
 ) -> None:
-    """A family of StatVars summed into one series by the aggregate over its
-    retrieval, so the aggregate's frame declares one StatVar, the family ref. A card
-    over the aggregate counts the StatVars the sum added, which the aggregate's
-    answer states as dfo-apis writes it, naming the version it rendered for the
-    sum (`stat_vars_summed`). A card over the retrieval counts the same."""
+    """The aggregate's frame declares one `StatVar`, the family ref. Its card counts
+    `stat_vars_summed`.
+    """
     members = ["Debt_0", "Debt_1", "Debt_2"]
     family = source(
         served_count=3,
@@ -492,8 +431,8 @@ async def test_a_card_counts_the_stat_vars_of_the_frame_it_draws_from(
         shape_member_digest=member_digest(members),
         open_axes=(OpenAxis(property="crsPurpose", summable=True),),
     )
-    # Read separately, the family reaches the aggregate unsummed, and the runner
-    # sums it on read (`harness.plan.shapes.rules.FrameShape.summed_on_read`).
+    # Read separately, the family reaches the aggregate unsummed, and the runner sums it on read
+    # (`FrameShape.summed_on_read`).
     dataset = requirement(stat_vars=StatVarReading.SEPARATE)
     retrieved = manifest_for(family, stat_var_count=3)
     read = {"spec_id": SPEC_KENYA, "content_version": _SUMMED_RENDERING, "count": 3}
@@ -522,16 +461,11 @@ async def test_a_card_counts_the_stat_vars_of_the_frame_it_draws_from(
     assert over_retrieval["fact_summary"]["attribution"]["indicator_count"] == 3
 
 
-# ---------------------------------------------------------------------------
-# A terminal frame that rests on more than one retrieval
-# ---------------------------------------------------------------------------
-
 _GDP_CONTENT_VERSION = "cv_" + "4" * 32
 _DEBT_FRAME = {"spec_id": SPEC_KENYA, "content_version": CONTENT_VERSION}
 _GDP_FRAME = {"spec_id": SPEC_GDP, "content_version": _GDP_CONTENT_VERSION}
-# What each terminal tool declares about its frame, as the plan is compiled to
-# expect it: a join keeps the two inputs' shared `destination` column and both
-# their stat vars; a compare or share_of yields one series with no role column.
+# A join keeps the two inputs' shared `destination` column and both their stat vars. A compare or
+# share_of yields one series with no role column.
 _TERMINAL_FRAMES = {
     "join": {**RESULT_FRAME, "role_keys": ["destination"], "stat_var_count": 2},
     "compare": RESULT_FRAME,
@@ -550,9 +484,7 @@ def _stated(
     content_version: str = CONTENT_VERSION,
     warnings: list[dict[str, str]] | None = None,
 ) -> dict[str, Any]:
-    """A `get_data` result for `retrieved` whose version cites `text`, was built at
-    `built_at` and covers 2015 to `end_year`. The citation carries a `licence` only
-    when `licence` is given."""
+    """A `get_data` result whose version cites `text` and covers 2015 to `end_year`."""
     return manifest_for(
         retrieved,
         citation=[{"source": text, **({"licence": licence} if licence else {})}],
@@ -565,9 +497,6 @@ def _stated(
 
 @dataclass
 class _TwoInputRun:
-    """A two-retrieval plan run to `Accepted` through a
-    `harness.studio.translate.recording.RecordingSurface`, not yet linked."""
-
     plan: Plan
     store: ProvenanceStore
     surface: RecordingSurface
@@ -629,10 +558,7 @@ async def test_a_join_of_two_different_source_retrievals_states_both(
     gdp_source: Callable[..., Any],
     real_schemas: list[ToolSchema],
 ) -> None:
-    """A join reads two retrievals from two publishers. Its card cites both
-    sources and both citations, is as fresh and as current as its stalest
-    input, lists both retrievals as inputs, and attributes each warning to
-    the retrieval it came from."""
+    """The card is as fresh and as current as its stalest input."""
     debt = _stated(
         manifest_for,
         source(),
@@ -747,8 +673,7 @@ async def test_a_join_input_that_states_no_end_year_leaves_the_data_through_year
     gdp_source: Callable[..., Any],
     real_schemas: list[ToolSchema],
 ) -> None:
-    """One input's version stating no last year leaves the join's `data_through`
-    unknown, whatever the other input states; `last_refreshed` is the older build."""
+    """`last_refreshed` is the older build."""
     debt = _stated(
         manifest_for,
         source(),
@@ -785,9 +710,7 @@ async def test_a_frame_missing_one_retrievals_manifest_is_not_linked_and_its_car
     real_schemas: list[ToolSchema],
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """Linking is all-or-nothing. With the GDP retrieval's manifest gone from
-    the store, the join frame gets no lineage at all, because the debt
-    retrieval alone would state a narrower provenance than the join rests on."""
+    """The debt retrieval alone would state a narrower provenance than the join rests on."""
     debt = _stated(
         manifest_for,
         source(),
@@ -859,15 +782,11 @@ async def test_a_frame_whose_retrieval_has_no_evidence_record_is_not_linked(
 
 
 class _IteratesAscending(frozenset[str]):
-    """A frozenset that iterates in sorted order."""
-
     def __iter__(self) -> Iterator[str]:
         return iter(sorted(frozenset.__iter__(self)))
 
 
 class _IteratesDescending(frozenset[str]):
-    """A frozenset that iterates in reverse sorted order."""
-
     def __iter__(self) -> Iterator[str]:
         return iter(sorted(frozenset.__iter__(self), reverse=True))
 
@@ -882,12 +801,10 @@ async def test_the_linked_retrievals_follow_workflow_order_whatever_the_set_iter
     real_schemas: list[ToolSchema],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """`_upstream_retrievals` returns a frozenset, whose order changes with
-    the process hash seed. Both sorted directions are forced here. The two
-    retrieval steps are named so that workflow order (`z_debt`, `a_gdp`) is the
-    reverse of lexical order, so the linked retrievals come out in workflow
-    order only when the sort key is the step's position in the workflow, and the
-    citation, sources and inputs cannot depend on the seed."""
+    """The frozenset's order changes with the hash seed, so both sorted directions are forced here.
+
+    Workflow order (`z_debt`, `a_gdp`) is the reverse of lexical order.
+    """
     debt = _stated(
         manifest_for,
         source(),
@@ -942,9 +859,7 @@ async def test_a_join_whose_two_retrievals_overlap_still_states_both_in_workflow
     gdp_source: Callable[..., Any],
     real_schemas: list[ToolSchema],
 ) -> None:
-    """The two retrievals share a wave and are in flight together. Each writes
-    its own manifest under its own frame, and the terminal frame's lineage names
-    both, debt first, as it does when they run one after the other."""
+    """The two retrievals share a wave and are in flight together."""
     debt = _stated(
         manifest_for,
         source(),
@@ -1035,7 +950,6 @@ def _level_filtered_join_plan(
     gdp_source: SelectedSource,
     schemas: list[ToolSchema],
 ) -> Plan:
-    """A join of two place-less datasets, each kept to countries."""
     countries = (PlaceLevel(level=PlaceType.COUNTRY),)
     level = decision(
         slot="level",
@@ -1094,10 +1008,9 @@ async def test_a_join_of_two_level_filtered_retrievals_lists_the_pairs_dfo_apis_
     source: Callable[..., SelectedSource],
     real_schemas: list[ToolSchema],
 ) -> None:
-    """Each retrieval reads place types for its level filter, so `get_data` holds its
-    frame under a `content_version` of its own (`frame_ref_for`), and the lineage is
-    keyed by that frame. apis minted and serves the manifest's pair, so the card
-    lists each retrieval under it."""
+    """A level filter stores the frame under another `content_version`, and apis serves the
+    manifest's pair.
+    """
     every_country = (OpenEntityAxis(column="observationAbout", member_count=217),)
     debt_source = source(entities=(), open_entity_axes=every_country)
     gdp_source = source(
@@ -1121,7 +1034,6 @@ async def test_a_join_of_two_level_filtered_retrievals_lists_the_pairs_dfo_apis_
         for side, minted in ((debt_source, _DEBT_FRAME), (gdp_source, _GDP_FRAME))
     ]
     for retrieval in retrievals:
-        # Statistics the evidence check reads: one series per place the source holds.
         (series,) = retrieval["statistics"]
         retrieval["statistics"][:] = [
             {**series, "entities": [{"role": "observationAbout", "ref": place}]}
@@ -1154,11 +1066,6 @@ async def test_a_join_of_two_level_filtered_retrievals_lists_the_pairs_dfo_apis_
 
     assert component is not None
     assert component["provenance"]["inputs"] == [terminal, _DEBT_FRAME, _GDP_FRAME]
-
-
-# ---------------------------------------------------------------------------
-# A failed step is recorded as failed
-# ---------------------------------------------------------------------------
 
 
 @pytest.mark.parametrize(
@@ -1212,9 +1119,7 @@ async def test_a_call_to_a_server_that_is_down_is_recorded_as_one_to_retry() -> 
 async def test_a_plan_steps_summary_is_its_versions_line_never_the_models_digest(
     real_schemas: list[ToolSchema],
 ) -> None:
-    """A fetch step reads as a direct fetch does, off its version; an
-    analysis step has none. Neither carries the digest, which names dcids
-    and dimension keys for the model."""
+    """The digest names dcids and dimension keys for the model. An analysis step has no summary."""
     facts = version_facts(
         dataset="spec_" + "1" * 32,
         version="cv_" + "1" * 32,
@@ -1234,7 +1139,7 @@ async def test_a_plan_steps_summary_is_its_versions_line_never_the_models_digest
         await surface.call_tool(op="growth", arguments={}),
     ]
 
-    # The run reads each result as the tool gave it, digest included.
+    # The run reads each result with its digest.
     assert returned == [fetched, grown]
     records = surface.drain(current_conversation_id.get())
     assert [record.result["summary"] for record in records] == [
@@ -1264,10 +1169,7 @@ def _held_member(
     *,
     coverage: dict[str, Any] | None = None,
 ) -> ProvenanceInput:
-    """A retrieval held under `spec_id` and `content_version`, read as a version of a
-    dataset of its own whose `coverage` states its years and the runs it holds back,
-    and whose result also states `stated`, such as the citation the wire provenance
-    below reads."""
+    """A retrieval whose version has `coverage`, and whose result also states `stated`."""
     facts = version_facts(
         dataset="spec_" + hashlib.md5(spec_id.encode()).hexdigest(),
         version="cv_" + hashlib.md5(content_version.encode()).hexdigest(),
@@ -1341,8 +1243,7 @@ _CRS_CITATION: dict[str, Any] = {
 
 
 def _run(start: int, end: int, *, partial: bool, served: bool, source: str) -> dict[str, Any]:
-    """A run of years `start` to `end` a version's `coverage.held_back_runs` states:
-    partly reported where `partial`, projected otherwise, served or left out."""
+    """A run of `coverage.held_back_runs`: partly reported where `partial`, else projected."""
     return {
         "start_year": start,
         "end_year": end,
@@ -1353,14 +1254,12 @@ def _run(start: int, end: int, *, partial: bool, served: bool, source: str) -> d
 
 
 def _crs_run(kind: str, start: int, end: int) -> dict[str, Any]:
-    """A CRS run of `kind` the read served."""
     return _run(start, end, partial=kind == "partial", served=True, source="dfo/crs")
 
 
 def _freshness_of(
     coverage: dict[str, Any], *, partial_period: bool = False, drawn: dict[str, str] | None = None
 ) -> Freshness:
-    """The wire freshness of a card over one retrieval whose version states `coverage`."""
     lineage = (_held_member("spec_a", "v1", _CRS_CITATION, coverage=coverage),)
     provenance = wire_provenance(
         frame_ref={"spec_id": "spec_a", "content_version": "v1"},
@@ -1452,9 +1351,7 @@ def test_a_card_over_two_retrievals_labels_the_held_periods_of_both() -> None:
 
 
 def test_a_served_projected_run_ends_at_the_newest_projected_year_each_frame_holds() -> None:
-    """A served projected run ends where its retrieval's version ends it. That is
-    the served run apis states, past a window reaching further, and on a card
-    merging a shorter retrieval, past the merged window's end."""
+    """Also where the window reaches further, or a card merges in a shorter retrieval."""
     ids = _held_member(
         "spec_ids",
         "v1",
@@ -1518,10 +1415,7 @@ def test_a_served_projected_run_ends_at_the_newest_projected_year_each_frame_hol
 def test_served_periods_describe_the_periods_the_card_draws(
     drawn: dict[str, str] | None, held: list[tuple[str, str, str]], partial: bool
 ) -> None:
-    """A frame serving partial 2025 and projected 2026 to 2030 labels only the
-    years the card draws, and `partial_period` follows the drawn years.
-    `data_through` is the latest reported year, 2025, on a card drawing
-    projected years only too."""
+    """`data_through` is the latest reported year, 2025, also on a card of projected years only."""
     freshness = _freshness_of(
         {
             "from": 2000,
@@ -1551,9 +1445,7 @@ def test_served_periods_describe_the_periods_the_card_draws(
 def test_a_run_left_out_is_listed_only_where_the_drawn_years_run_on_into_it(
     drawn: dict[str, str] | None, listed: bool
 ) -> None:
-    """apis states a run whatever the read's window, so a card drawn to 2024
-    lists no projected run from 2026. Its figures stop short of the newest
-    actual year, and the reply has nothing to say of the run."""
+    """A card drawn to 2024 stops short of the newest actual year, so a run from 2026 is not told."""
     freshness = _freshness_of(
         {
             "from": 2000,
@@ -1569,8 +1461,7 @@ def test_a_run_left_out_is_listed_only_where_the_drawn_years_run_on_into_it(
 
 
 def test_a_card_over_two_retrievals_lists_each_held_period_once() -> None:
-    """Two retrievals serving CRS's partial 2025 give one row, and one that
-    left it out adds none, since a run is one per kind and source."""
+    """A run is one per kind and source."""
     citation = {"citation": {"text": "CRS", "sources": [{"ref": "dfo/crs", "label": "CRS"}]}}
     drew = {"to": 2025, "held_back_runs": [_crs_run("partial", 2025, 2025)]}
     lineage = (

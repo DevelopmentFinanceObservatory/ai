@@ -1,5 +1,3 @@
-"""Helpers the get_data/test_tool tests share with other test modules."""
-
 from __future__ import annotations
 
 import inspect
@@ -80,16 +78,12 @@ def _manifest_response(
     }
 
 
-# The graph's node route, which a handler answers every dcid not held on
-# (`answering_nodes`).
 NODES_PATH = "/internal/graph/nodes"
 not_held_nodes = typed_nodes_handler(lambda dcid: {"ref": dcid, "status": "not_held"})
 
 
 def answering_nodes(handler: Handler) -> Handler:
-    """`handler`, with the node route answering every dcid not held, so a test that is
-    not about labels need not route it, records no node request, and its digest names
-    refs bare."""
+    """A test that is not about labels then records no node request, and its digest names refs bare."""
 
     async def answer(request: httpx2.Request) -> httpx2.Response:
         if request.url.path == NODES_PATH:
@@ -108,8 +102,6 @@ async def _call_get_data(
     meta: dict[str, Any] | None = None,
     routes_nodes: bool = False,
 ) -> CallToolResult:
-    """One `get_data` call against `handler`, whose node route `answering_nodes` answers
-    unless `routes_nodes` says `handler` routes it."""
     routed = handler if routes_nodes else answering_nodes(handler)
     async with _client(
         routed,
@@ -126,10 +118,6 @@ _BACKGROUND_META = {MINT_ADMISSION_META_KEY: "background"}
 
 @contextmanager
 def _as_the_harness(*, harness: bool = True, account: bool = True) -> Iterator[None]:
-    """Make the in-memory client's calls read as the harness's in-process calls
-    (`common.service.supplied_call.in_process_call`) when `harness`, their `_meta` the
-    request's, or as an outside client's otherwise. They serve an `account`, or a guest."""
-
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(mint_admission, "in_process_call", lambda: harness)
         patch.setattr(versions, "signed_in", lambda _path: account)

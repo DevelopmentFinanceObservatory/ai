@@ -1,6 +1,3 @@
-"""Tests for `harness.pipeline.answer_digest`: the `search` tool's digest of a `/v2`
-answer, over the generated `/v2` answers data-mcp's tests hold."""
-
 from __future__ import annotations
 
 import json
@@ -21,8 +18,7 @@ _FIXTURES = Path(__file__).parents[3] / "data-mcp/tests/fixtures-v2"
 
 
 def _one_part(status: str, *, refusal: str | None = None) -> dict[str, Any]:
-    """The first generated single-part answer whose part has `status`, and the
-    `refusal` code when given, with a coverage window and a guide when it is definite."""
+    """The first generated single-part answer with `status` and, when given, `refusal`."""
     for path in sorted(_FIXTURES.glob("*envelope.json")):
         answer = json.loads(path.read_text())
         if answer.get("status") == "declined" or len(answer["parts"]) != 1:
@@ -73,17 +69,13 @@ def test_a_definite_part_digests_as_its_dataset() -> None:
     ]
 
 
-# dfo-apis' recorded answer whose definite part serves net ODA disbursements and offers
-# gross disbursements and commitments as other measures on axis `what`.
+# Recorded: net ODA disbursements, with two other measures offered on axis `what`.
 _COUNTED = Path(__file__).parents[1] / (
     "fixtures/answers_v2/search-sources-offered.exchanges_1_response_json.json"
 )
 
 
 def test_a_definite_part_states_the_count_it_serves_and_the_others_by_dataset() -> None:
-    """A part offering other counts of its flow digests with the measure it serves as
-    `counted_as` and each other count, by its dataset, as `alternatives`, which a
-    reading of it offers as count chips."""
     answer = json.loads(_COUNTED.read_text())
 
     (summary,) = answer_digest(answer, skill_descriptions={})["part_digests"]
@@ -127,8 +119,7 @@ def test_a_candidates_part_offers_each_candidate_with_its_block() -> None:
 
 
 def test_a_candidate_whose_figures_are_withheld_keeps_its_warning_to_itself() -> None:
-    """The part's copy of the warning is dropped, and the candidate's reaches the stored
-    reading, its rendered line and the warnings a pin of that candidate reads."""
+    """The candidate's copy of the warning is kept, for its line and for a pin of it."""
     code = "observations_withdrawn"
     warning = {
         "code": code,
@@ -240,9 +231,7 @@ def test_the_prices_of_a_search_are_the_questions_only_where_the_message_names_t
 
 @pytest.mark.parametrize("sent", [False, True], ids=["rows-of-the-re-asks", "rows-sent"])
 def test_an_entity_ambiguous_part_lists_each_end_s_readings(sent: bool) -> None:
-    """ "Aid from Congo to Congo": each end's words could mean either Congo, so the part
-    lists two entities, one per row, each with the label and dcid of both readings, its
-    words and role those the row was sent with."""
+    """ "Aid from Congo to Congo": each end's words could mean either Congo."""
     answer = json.loads((_FIXTURES / "resolve_aid_congo_to_congo.json").read_text())
     rows = [{"text": "Congo", "role": "from"}, {"text": "Congo", "role": "to"}]
     request = [{"text": "aid", "entities": rows}] if sent else None
@@ -373,10 +362,7 @@ def test_a_definite_parts_window_is_its_definitions_completed_from_coverage(
 def test_a_stored_definite_reading_holds_the_axes_its_part_leaves_open(
     fixture: str, stated: dict[str, Any] | None, expected: list[dict[str, Any]]
 ) -> None:
-    """A recorded definite part, digested with its dataset's definition and stored,
-    reads as open each role the definition leaves open or the part counts members on
-    with nothing binding it, by the column it fills, with the members the part counts
-    there; a role the definition binds is closed."""
+    """A role is open by the definition, or where the part counts members on it with nothing bound."""
     answer = json.loads((_FIXTURES / f"{fixture}_envelope.json").read_text())
     (part,) = answer["parts"]
     dataset = part["dataset"]["id"]

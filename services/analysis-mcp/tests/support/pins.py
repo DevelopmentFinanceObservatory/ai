@@ -1,5 +1,3 @@
-"""Verify the analysis engine and contract sources used by recordings and installs."""
-
 from __future__ import annotations
 
 import re
@@ -21,7 +19,6 @@ API_PACKAGES = {
 
 
 def apis_pins(pyproject: Path) -> set[str]:
-    """Collect API pins, rejecting an unexpected source or package directory."""
     project = tomllib.loads(pyproject.read_text())
     sources = {
         canonicalize_name(name): source
@@ -48,7 +45,7 @@ def apis_pins(pyproject: Path) -> set[str]:
 
 
 def check_lock(lock: Path, revision: str) -> None:
-    """Check both the requested revision and the commit uv actually installs."""
+    """Check both the requested revision and the commit uv installs."""
     seen = set()
     for package in tomllib.loads(lock.read_text())["package"]:
         name = canonicalize_name(package["name"])
@@ -71,7 +68,6 @@ def check_lock(lock: Path, revision: str) -> None:
 
 
 def engine_pin(workspace: Path = WORKSPACE) -> str:
-    """Return the one revision shared by every member and the frozen install."""
     manifest = workspace / "pyproject.toml"
     members = tomllib.loads(manifest.read_text())["tool"]["uv"]["workspace"]["members"]
     pins = apis_pins(manifest)

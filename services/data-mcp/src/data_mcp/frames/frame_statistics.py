@@ -1,23 +1,12 @@
 """The per-series statistics of a canonical frame, computed from its rows.
 
-`frame_series_statistics_table` gives one row per series of a frame in
-`data_mcp.frames.series_statistics.SERIES_STATISTICS_ARROW_SCHEMA`: the table a
-`series-statistics/1` file holds, computed by dfo-apis' producer rule
-(`dfo_data_tools.materialise.frames.statistics.compute_series_statistics_table`).
+The result must match dfo-apis' producer
+(`dfo_data_tools.materialise.frames.statistics.compute_series_statistics_table`). Within a series,
+frame order breaks ties between periods, and minimum and maximum take the earliest period among
+equal values.
 
-A series is the frame's rows that share every column except `time_period`, `value`
-and `status`: the StatVar, each role column, the unit, `measurementMethod` and
-`provenance`. Series come in the order of their first row. Within a series, first and
-latest are by period, with frame order breaking ties; minimum and maximum take the
-earliest period among equal values, then frame order; a null value is skipped by each.
-`entities` lists each role column's cell in column order, and `facet` is the canonical
-JSON of the unit (`dfo_frame_grammar.unit_cell_to_json`), method and provenance, each
-present only when set. A series of one observation states no change.
-
-Role columns are the frame's columns outside the fixed ones. A frame registered with
-the places' types (`data_mcp.get_data.version_path.with_place_types`) carries an
-enrichment column per role (`dfo_analysis_engine.vocabulary.place_type.enrichment_role`),
-which is a fact of the place and names no series, so it is left out.
+Enrichment columns, such as a place's type, are a fact of the place and name no series, so they are
+left out of the series key.
 """
 
 from __future__ import annotations
@@ -54,7 +43,6 @@ __all__ = ["frame_series_statistics_table"]
 _METHOD_COLUMN = "measurementMethod"
 _PROVENANCE_COLUMN = "provenance"
 
-# The columns no role fills.
 _FIXED_COLUMNS = frozenset(
     {
         STAT_VAR_COLUMN,
@@ -68,10 +56,10 @@ _FIXED_COLUMNS = frozenset(
     }
 )
 
-# A null cell keys as this string, which no cell holds.
+# A null cell keys as this string, which no cell is.
 _NULL_KEY = "\x00"
 
-# The largest combined series key before it is coded densely again.
+# A combined series key above this would overflow `int64`, so it is coded densely again first.
 _SERIES_KEY_LIMIT = 2**62
 
 # Decimal digits for the absolute change, which keeps realistic subtractions exact.
@@ -81,9 +69,6 @@ type _Aggregate = tuple[str, Literal["first", "last", "count", "min"]]
 
 
 def frame_series_statistics_table(frame: Frame) -> pa.Table:
-    """One `SERIES_STATISTICS_ARROW_SCHEMA` row per series of `frame`, in the order of
-    each series' first row, as the module docstring says. A frame with no rows gives
-    an empty table."""
     table = frame.table
     if table.num_rows == 0:
         return SERIES_STATISTICS_ARROW_SCHEMA.empty_table()
@@ -192,15 +177,15 @@ def _contiguous(array: pa.Array | pa.ChunkedArray) -> pa.Array:
 
 
 def _dense_codes(array: pa.Array) -> tuple[pa.Array, int]:
-    """`int64` codes of `array`'s values, numbered from 0, and how many there are."""
     encoded = array_kernel("dictionary_encode", array)
     assert isinstance(encoded, pa.DictionaryArray)
     return pc.cast(encoded.indices, pa.int64()), len(encoded.dictionary)
 
 
 def _key_codes(array: pa.Array | pa.ChunkedArray) -> tuple[pa.Array, int]:
-    """Dense codes of one key column and how many there are: two cells share a code
-    exactly when their string casts are equal, a null cell counting as `_NULL_KEY`."""
+    """Two cells share a code exactly when their string casts are equal, a null cell counting as
+    `_NULL_KEY`.
+    """
     if array.type != pa.string():
         array = pc.cast(array, pa.string())
     encoded = array_kernel("dictionary_encode", _contiguous(array), null_encoding="encode")
@@ -211,8 +196,6 @@ def _key_codes(array: pa.Array | pa.ChunkedArray) -> tuple[pa.Array, int]:
 
 
 def _series_ids(keys: Sequence[tuple[pa.Array, int]]) -> pa.Array:
-    """Each row's series as a dense number, from its key columns' codes, re-coded
-    densely whenever the combined key would pass `_SERIES_KEY_LIMIT`."""
     combined, size = keys[0]
     for codes, count in keys[1:]:
         if size * count > _SERIES_KEY_LIMIT:
@@ -225,8 +208,7 @@ def _series_ids(keys: Sequence[tuple[pa.Array, int]]) -> pa.Array:
 
 
 def _period_ranks(time_period: pa.Array) -> tuple[pa.Array, pa.Array]:
-    """Each row's period as its rank among the frame's distinct periods in ascending
-    order, and the distinct periods in that order."""
+    """Each row's rank among the distinct periods in ascending order, and those periods."""
     encoded = array_kernel("dictionary_encode", time_period)
     assert isinstance(encoded, pa.DictionaryArray)
     periods = encoded.dictionary
@@ -243,8 +225,9 @@ def _series_aggregates(
     sort_keys: Sequence[tuple[str, Literal["ascending", "descending"]]],
     aggregates: Sequence[_Aggregate],
 ) -> pa.Table:
-    """`aggregates` over each series of `keys`, its rows ordered by `sort_keys` and then
-    frame order, sorted by series. An aggregate may read `row`, each row's position."""
+    """Rows are ordered by `sort_keys` and then frame order. An aggregate may read `row`, each row's
+    position.
+    """
     rows = array_kernel("sort_indices", keys, sort_keys=[("series", "ascending"), *sort_keys])
     return (
         keys.take(rows)
@@ -256,8 +239,6 @@ def _series_aggregates(
 
 
 def _entities(refs: Sequence[pa.Array], *, roles: Sequence[str], count: int) -> pa.Array:
-    """The `entities` column: each series' `{role, ref}` items in `roles` order, `refs`
-    holding each role's ref per series."""
     width = len(roles)
     entity_type = SERIES_STATISTICS_ARROW_SCHEMA.field("entities").type
     item_type = entity_type.value_type
@@ -290,8 +271,6 @@ def _facet_text(*, unit: UnitCell | None, method: str | None, provenance: str | 
 def _changes(
     first_values: list[float], latest_values: list[float], observations: list[int]
 ) -> tuple[list[float | None], list[float | None]]:
-    """Each series' absolute and percentage change from first to latest value, both
-    `None` for a series of one observation."""
     absolute_changes: list[float | None] = []
     percent_changes: list[float | None] = []
     for first, latest, count in zip(first_values, latest_values, observations, strict=True):
@@ -302,9 +281,9 @@ def _changes(
 
 
 def _change(first: float, latest: float) -> tuple[float | None, float | None]:
-    """The absolute change, subtracted as decimals so binary-float error does not show,
-    and the percentage change, `None` on a baseline at or below zero. Both are `None`
-    when the absolute change overflows."""
+    """Subtracted as decimals so binary-float error does not show. The percentage is `None` on a
+    baseline at or below zero, and both are when the absolute change overflows.
+    """
     with decimal.localcontext() as context:
         context.prec = _CHANGE_PRECISION
         absolute = float(Decimal(str(latest)) - Decimal(str(first))) + 0.0

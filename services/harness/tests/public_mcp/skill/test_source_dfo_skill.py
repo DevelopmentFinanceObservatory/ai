@@ -25,7 +25,6 @@ _SKILL_MD = (
 
 @pytest.fixture
 def source_dfo(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[None]:
-    """data-mcp packages one advertised guide, whose id is `dfo`."""
     guide = tmp_path / "guides" / "dfo" / "SKILL.md"
     guide.parent.mkdir(parents=True)
     guide.write_text(_SKILL_MD)

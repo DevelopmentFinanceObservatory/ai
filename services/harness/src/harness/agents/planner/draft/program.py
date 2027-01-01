@@ -28,9 +28,7 @@ from harness.plan.state.slot import Slot
 
 # The stored program.
 
-# The draft the plan on record was compiled from, keyed on the plan
-# (`store_program`, `load_program`). A `planner:` key, so a switch that fails puts it
-# back (`harness.agents.host.switch_outcome.restore`).
+# A `planner:` key, so a switch that fails puts it back.
 PROGRAM_STATE_KEY = "planner:program"
 PROGRAM_SLOT: Final[Slot[object, Mapping[str, Any] | None]] = Slot(PROGRAM_STATE_KEY)
 
@@ -38,11 +36,9 @@ logger = logging.getLogger(__name__)
 
 
 def program_key(plan: Plan) -> str:
-    """The key a program is stored under for `plan`: a digest of what the program
-    lowers to, as `plan` states it once authored (`harness.plan.model.plan.authored`): its
-    question, answer mode, requirements, decisions, answered asks, declines and
-    dropped asks. An approval and a run change none of these, and two plans of one
-    version differ in them."""
+    """The key a program is stored under for `plan`: a digest of what the program lowers to. An
+    approval and a run change none of it, and two plans of one version differ in it.
+    """
     written = authored(plan)
     content = {
         "question": written.question,
@@ -57,11 +53,10 @@ def program_key(plan: Plan) -> str:
 
 
 def store_program(state: dict[str, Any], plan: Plan, draft: Draft) -> None:
-    """Keep `draft`, as lowered to `plan`, in `state` against `plan`. The draft is kept
-    as lowering reads it (`without_removed`), so an edit of it and its lowering see
-    the same steps, and with the declines of `plan`: admission adds and takes out breakdown
-    declines on a plan a card switch revises
-    (`harness.agents.planner.submit.pins.with_breakdown_declines`)."""
+    """Keep `draft` against `plan`, as lowering reads it, so an edit of it and its lowering see the
+    same steps. It takes the declines of `plan`, since admission changes breakdown declines on a
+    plan a card switch revises.
+    """
     draft = without_removed(draft)
     held = {decline.ask_ref for decline in plan.declined}
     declined = {decline.ask for decline in draft.declined}
@@ -89,10 +84,9 @@ def store_program(state: dict[str, Any], plan: Plan, draft: Draft) -> None:
 
 
 def load_program(state: Mapping[str, Any], plan: Plan) -> Draft | None:
-    """The program `state` keeps for `plan` (`store_program`), `None` where it keeps
-    none for that plan. A program kept
-    for another plan is logged as an error: a revision of the plan that carried no
-    program onto it (`repinned_program`)."""
+    """The program kept for `plan`, or `None`. One kept for another plan is an error: a revision
+    that did not move its program (`repinned_program`).
+    """
     held = PROGRAM_SLOT.read(state)
     if not isinstance(held, Mapping):
         return None
@@ -114,8 +108,6 @@ def load_program(state: Mapping[str, Any], plan: Plan) -> Draft | None:
 
 
 def prices_sites(plan: Plan, draft: Draft) -> dict[str, Site]:
-    """The site of each part's prices `plan` decides: the pinned reads of `draft`
-    citing it, which a switch of the prices lowers again with no edit."""
     reads = {step.id for step in draft.steps if step.op is Op.READ and step.spec is not None}
     written = authored(plan)
     sites = {
@@ -134,8 +126,6 @@ def prices_sites(plan: Plan, draft: Draft) -> dict[str, Site]:
 
 
 def drop_program(state: dict[str, Any]) -> None:
-    """Forget the program `state` keeps, so the next entry reads the plan as one with
-    none."""
     PROGRAM_SLOT.write(state, None)
 
 
@@ -145,15 +135,13 @@ def repinned_program(
     revised: Plan,
     requirements: Sequence[Mapping[str, Any]],
 ) -> None:
-    """Carry the program kept for `prior` onto `revised`, the plan a revision in code
-    made of it with `requirements`, dataset requirements as the planner states them.
-    Each requirement's step is a read, which reads the requirement's pin: a pinned
-    read takes the pin as its `spec`; a read Search settled the pin for takes it as
-    its `spec` with its own years, and leaves the rest to the pin's reading. A whole
-    lowering derives from its part (`DatasetRequirement.whole_of`) follows its part.
-    A requirement naming no read step drops the program, logged as an error, and the
-    next entry reads `revised` as a plan with none. A plan with no program keeps
-    none."""
+    """Move the program kept for `prior` onto `revised`, a plan a revision in code made of it with
+    `requirements`.
+
+    A read Search settled the pin for takes the pin as its `spec`, keeps its years and leaves the
+    rest to the reading. A requirement naming no read step drops the program, and the next entry
+    reads `revised` as a plan with none.
+    """
     stored = load_program(state, prior)
     if stored is None:
         return
@@ -182,9 +170,9 @@ def repinned_program(
 
 
 def edited(program: Draft, site: Site, chosen: str) -> Draft | None:
-    """`program` with `site`'s edit for option `chosen`, `None` where the edit takes no
-    such option or finds its step gone. A part's prices leave the program as it is:
-    its switch is lowered again on the user's prices."""
+    """`program` with `site`'s edit for option `chosen`, `None` where the edit takes no such option
+    or its step is gone. Prices leave the program as it is, to be lowered again.
+    """
     if site.edit == "prices":
         return program
     (step_id,) = site.steps
@@ -210,10 +198,10 @@ def edited(program: Draft, site: Site, chosen: str) -> Draft | None:
 
 
 def _without_sum(program: Draft, step: Step, chosen: str) -> Draft | None:
-    """`program` without the sum `step`, its two inputs answering its asks, for the
-    option `chosen` of showing them apart; `None` for the option of adding them,
-    where a step reads the sum, or where an input holds a sum or mean of years other
-    than the one the user picked for the sum. An input holding none takes the sum's."""
+    """`program` without the sum `step`, its two inputs answering its asks. `None` for the option of
+    adding them, where a step reads the sum, or where an input has another year pick than the
+    sum.
+    """
     if chosen == COMBINE_OPTION or step.op is not Op.COMPARE or step.how != "sum":
         return None
     if any(step.id in inputs(other) for other in program.steps):
@@ -240,8 +228,6 @@ def _without_sum(program: Draft, step: Step, chosen: str) -> Draft | None:
         }
     )
 
-
-# Projection.
 
 OPTIONAL_ORDER = (
     "measure",

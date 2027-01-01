@@ -1,10 +1,5 @@
-"""Writers that touch different parts of a conversation commit side by side.
-
-Each instance is a `StudioStore` over an engine of its own (its own pool of
-two connections, as a deployed instance has), all on one Postgres schema
-(the `pg_engine` fixture's). A heartbeat renewal, a fenced card write, a
-canvas edit, a cancel and run-ledger writes on one conversation all commit, and
-none retries or is refused. Two claims on one turn state still conflict.
+"""Writers that touch different parts of a conversation commit side by side. Each instance is a
+`StudioStore` over a different engine on one Postgres schema.
 """
 
 from __future__ import annotations
@@ -50,7 +45,6 @@ ROUNDS = 40
 
 @pytest.fixture
 async def engines(pg_engine: AsyncEngine) -> AsyncIterator[list[AsyncEngine]]:
-    """Three instances' engines on one database schema."""
     others = [await another_engine(pg_engine) for _ in range(2)]
     try:
         yield [pg_engine, *others]
@@ -108,10 +102,6 @@ def _candidate(task: str):
 async def test_heartbeat_canvas_cancel_and_runs_commit_side_by_side(
     engines: list[AsyncEngine],
 ) -> None:
-    """Instance A streams: it renews its lease, writes runs and makes the
-    turn's fenced card write (`change_canvas`). Instance B edits the canvas
-    and instance C presses Stop, over and over, at the same time. Every
-    write lands; nothing raises."""
     owner, editor, stopper = (_store(engine) for engine in engines)
     state = await owner.create(PRINCIPAL, CONVERSATION)
     segment_id = owner.claim_segment(PRINCIPAL, CONVERSATION)
@@ -167,9 +157,9 @@ async def test_heartbeat_canvas_cancel_and_runs_commit_side_by_side(
 async def test_a_turn_claim_after_another_instances_canvas_edit_is_not_refused(
     engines: list[AsyncEngine],
 ) -> None:
-    """The case behind the `/turn` 409s. Instance A loads a conversation, B
-    edits its canvas, then A claims a turn and saves. The claim lands, and
-    B's edit is kept beside A's own card."""
+    """A loads the conversation, B edits its canvas, then A claims a turn and saves. B's edit must
+    stay beside A's card.
+    """
     first, other, _ = (_store(engine) for engine in engines)
     state = await first.create(PRINCIPAL, CONVERSATION)
     await first.save(PRINCIPAL, CONVERSATION)
@@ -186,8 +176,6 @@ async def test_a_turn_claim_after_another_instances_canvas_edit_is_not_refused(
 
 
 async def test_two_claims_on_one_turn_state_still_conflict(engines: list[AsyncEngine]) -> None:
-    """Two instances load the same conversation and both claim a turn. The
-    second save is refused, since its turn state is stale."""
     first, second, _ = (_store(engine) for engine in engines)
     await first.create(PRINCIPAL, CONVERSATION)
     await first.save(PRINCIPAL, CONVERSATION)
@@ -206,9 +194,6 @@ async def test_two_claims_on_one_turn_state_still_conflict(engines: list[AsyncEn
 async def test_a_claim_racing_a_live_owners_renewal_is_refused(
     engines: list[AsyncEngine],
 ) -> None:
-    """B loaded the conversation after A's lease had expired and claimed it in
-    memory, but A's heartbeat renewed the lease before B's claim committed.
-    B's claim is refused, so two instances never both hold the lease."""
     clock = await StoreClock.start(engines[0])
     owner = _store(engines[0], clock=clock)
     taker = _store(engines[1], clock=clock)
@@ -226,8 +211,9 @@ async def test_a_claim_racing_a_live_owners_renewal_is_refused(
 
 
 def test_a_canvas_write_keeps_the_spec_uses_its_turn_noted_meanwhile() -> None:
-    """A canvas write commits its copy's turn usage. A spec use the live state
-    noted while the copy was out is kept beside the copy's own."""
+    """The write commits its copy's turn usage, and the live state noted a spec use while the copy
+    was out.
+    """
     live = ConversationState(conversation_id="conv-usage")
     live.turn.usage = TurnUsage(trace_id="tr_1", fetched_specs=["spec_a"])
     work, base = shallow_copy(live), shallow_copy(live)
@@ -244,9 +230,7 @@ def test_a_canvas_write_keeps_the_spec_uses_its_turn_noted_meanwhile() -> None:
 
 
 def test_a_canvas_write_keeps_the_chain_reset_its_turn_noted_meanwhile() -> None:
-    """A canvas write whose copy was taken before the turn's orchestrator
-    reset the chain (`CarriedHistory.reset`) keeps the reset, so the turn's
-    line names the opening its request sent."""
+    """The copy was taken before the turn's orchestrator reset the chain (`CarriedHistory.reset`)."""
     live = ConversationState(conversation_id="conv-reset")
     live.turn.usage = TurnUsage(trace_id="tr_1", history_chain="extended", carried_tokens=9040)
     work, base = shallow_copy(live), shallow_copy(live)

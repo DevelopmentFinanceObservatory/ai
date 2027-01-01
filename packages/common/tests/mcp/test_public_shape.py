@@ -1,5 +1,3 @@
-"""`common.mcp.public_shape.PublicShape.parameters`."""
-
 from __future__ import annotations
 
 import pytest
@@ -43,7 +41,6 @@ def test_fields_describe_properties_through_array_items() -> None:
     entity = parts["items"]["properties"]["entities"]["items"]
     assert entity["properties"]["members"]["description"] == "true for each member."
     assert "hidden" not in parts["items"]["properties"]
-    # The schema the child declares is left as it was.
     assert _SCHEMA["properties"]["parts"]["description"] == "Parts, cut ..."
 
 

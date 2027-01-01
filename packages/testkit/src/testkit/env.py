@@ -9,16 +9,13 @@ from common.moves.jev import jev_settings
 
 
 def clean_env(names: Iterable[str]) -> Callable[..., None]:
-    """Build an autouse fixture that unsets `names` for each test.
-
-    Assign the result to a module-level name in the test module that needs it:
-    `_clean_env = clean_env(("PORT", "DATABASE_URL"))`.
+    """Build an autouse fixture that unsets `names` for each test, assigned to a module-level name
+    in the test module.
     """
     held = tuple(names)
 
     @pytest.fixture(autouse=True)
     def _clean_env(monkeypatch: pytest.MonkeyPatch) -> None:
-        """Isolate tests from any of these variables set in the ambient environment."""
         for var in held:
             monkeypatch.delenv(var, raising=False)
 
@@ -27,8 +24,7 @@ def clean_env(names: Iterable[str]) -> Callable[..., None]:
 
 @pytest.fixture(autouse=True)
 def no_jev_key(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
-    """No test reaches Jev. A blank `DFO_JEV_API_KEY` reads as unset
-    (`common.moves.jev.jev_settings`) and outranks a `.env` file's key."""
+    """A blank `DFO_JEV_API_KEY` reads as unset and outranks a `.env` file's key."""
     monkeypatch.setenv("DFO_JEV_API_KEY", "")
     jev_settings.set(None)
     yield

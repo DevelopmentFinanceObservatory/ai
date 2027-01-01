@@ -1,22 +1,6 @@
-"""The tool text data-mcp publishes, checked against what the Graph API's resolve door answers.
-
-`fixtures/upstream/graph_api_capabilities.json` is the body of apis' `GET /api/graph/capabilities`:
-`kinds` is the closed kind list, `resolve_kinds` the kinds a resolve request may name. The
-resolvable kinds are the ones a request naming none admits, since
-`data_mcp.upstream.resolution` names none: `resolve_request.kinds.default` in
-`fixtures/upstream/graph_api_schema.json`.
-
-`_KIND_WORDS` gives the words tool text uses for each kind. A claim is a sentence with the verb
-"resolve" in it. The checks:
-
-- a negated claim (never, not, cannot) names no resolvable kind, and an "only" claim names
-  every resolvable kind, in every tool's description and input schema.
-
-A kind the snapshot adds fails `test_every_kind_has_words` until it has words. The checks cannot catch a claim made without the
-verb ("World Bank data is out of reach"), a kind named by a word missing from `_KIND_WORDS`,
-or a claim about one entity of a kind that resolves ("Kosovo does not resolve") unless that
-entity's name is listed as an exemplar. They read words, so a negation in one clause of a
-sentence counts against every kind the sentence names.
+"""The tool text data-mcp publishes, checked against apis' `GET /api/graph/capabilities`. A claim is
+a sentence with the verb "resolve". A negated claim may name no resolvable kind, and an "only"
+claim must name every one. The checks read words, so they miss a claim without the verb.
 """
 
 from __future__ import annotations
@@ -37,9 +21,7 @@ _SCHEMA = json.loads((_FIXTURES / "upstream" / "graph_api_schema.json").read_tex
 _RESOLVABLE = frozenset(_SCHEMA["schemas"]["resolve_request"]["properties"]["kinds"]["default"])
 _UNRESOLVABLE = frozenset(_CAPABILITIES["kinds"]) - _RESOLVABLE
 
-# The nouns tool text names each kind by, singular and plural, and the named entities it
-# uses as examples of one. `other` is the kind of a node nothing else classes; text never
-# names it.
+# `other` is the kind of a node nothing else classes, which text never names.
 _KIND_WORDS: dict[str, tuple[str, ...]] = {
     "country": ("country", "countries"),
     "continent": ("continent", "continents"),
@@ -77,7 +59,6 @@ def _kind_pattern(kind: str) -> re.Pattern[str]:
 
 
 def _claims(text: str) -> list[str]:
-    """Each sentence of `text` that says something resolves, whitespace collapsed."""
     sentences = _SENTENCE_END.split(" ".join(text.replace("`", "").split()))
     return [sentence for sentence in sentences if _CLAIM.search(sentence)]
 
@@ -89,7 +70,6 @@ def _named_kinds(sentence: str) -> set[str]:
 
 
 def _restriction_errors(text: str) -> list[str]:
-    """Claims in `text` that a resolvable kind does not resolve."""
     errors = []
     for sentence in _claims(text):
         named = _named_kinds(sentence)
@@ -101,7 +81,6 @@ def _restriction_errors(text: str) -> list[str]:
 
 
 def _schema_descriptions(schema: Any) -> list[str]:
-    """Every `description` in a JSON Schema, depth first."""
     if isinstance(schema, dict):
         own = [schema["description"]] if isinstance(schema.get("description"), str) else []
         return own + [d for value in schema.values() for d in _schema_descriptions(value)]
@@ -111,7 +90,6 @@ def _schema_descriptions(schema: Any) -> list[str]:
 
 
 async def _published_texts() -> dict[str, str]:
-    """Each tool's description and input schema descriptions, as `list_tools` publishes them."""
     async with Client(mcp) as client:
         tools = await client.list_tools()
     return {

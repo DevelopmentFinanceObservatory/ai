@@ -1,6 +1,6 @@
-"""A planned turn's run left unfinished, carried on through the Studio routes
-over the conversation's stored run ledger (`harness.turn.ledger.StudioRunLedger`):
-a publication left pending, and a computation a client left mid-run."""
+"""A planned turn's run left unfinished, carried on through the Studio routes over the
+conversation's stored run ledger.
+"""
 
 from __future__ import annotations
 
@@ -58,7 +58,6 @@ from ..support.pipeline.run_completion import (
 )
 from ..support.studio.store_clock import StoreClock
 
-# The principal `testkit.harness.studio_routes.AUTH`'s token names.
 PRINCIPAL = "u_" + hashlib.sha256(b"test-token").hexdigest()[:16]
 
 
@@ -69,11 +68,7 @@ def _frame(frames: list[dict[str, Any]], event: str) -> dict[str, Any]:
 async def test_a_studio_run_left_pending_is_carried_on_from_the_conversation_ledger(
     monkeypatch: pytest.MonkeyPatch, pg_engine: AsyncEngine
 ) -> None:
-    """Through the studio, over its stored run ledger: a run whose
-    publication is unfinished at the end of its turn is kept under a key that
-    names the conversation, not the turn, and the next turn, in a session of
-    its own, completes it and hands the agent its frames and the notes read
-    from the plan stored with the ledger."""
+    """The run is kept under a key that names the conversation and not the turn."""
     total = "The figures are the sum of 3 indicators."
     monkeypatch.setattr(answer_module, "_group_reading_sentences", lambda *a, **k: [total])
     unit = UnitChoice.model_validate({"currency": "USD", "prices": "constant", "base_year": 2022})
@@ -123,10 +118,8 @@ async def test_a_studio_run_left_pending_is_carried_on_from_the_conversation_led
     assert (resumed["run_id"], resumed["status"]) == (body["run"]["run_id"], "completed")
     assert [frame["frame"] for frame in resumed["frames"]]
     assert resumed["totals"] == [shares, total]
-    # Its figures are shown now, so the default its plan read them in lasts.
     kept = store.current(PRINCIPAL, CONVERSATION).turns[-1]["price_decisions"]
     assert kept["part:debt"]["source"] == "default"
-    # Publishing what the run computed calls no step, so no step's line opens.
     assert _closed_plan_steps(carried) == []
     token = current_conversation_key.set((PRINCIPAL, CONVERSATION))
     try:
@@ -177,18 +170,10 @@ async def test_the_default_ledger_keeps_one_conversations_runs_from_another(
     assert len(publisher.frames) == PUBLISH_ATTEMPTS
 
 
-# --- carry-on after a client leaves mid-run -------------------------------------------
-
-# The frame the canned plan's `aggregate` step answers with
-# (`testkit.harness.scripted_plan.scripted_aggregate_result`).
 PLAN_FRAME = frame_id_for({"spec_id": "ops_" + "9" * 32, "content_version": "ocv_" + "9" * 32})
 
 
 class _HeldAggregate(ScriptedSurface):
-    """`ScriptedSurface` whose `aggregate` calls wait until `release` is set,
-    `entered` set once the first arrives, so the run is mid-computation, its
-    retrievals sealed."""
-
     def __init__(self) -> None:
         super().__init__()
         self.entered = asyncio.Event()
@@ -210,8 +195,6 @@ class _HeldAggregate(ScriptedSurface):
 
 
 def _charts_the_plan() -> tuple[types.Part, ...]:
-    """What the agent does once the plan's run is handed back: one card on
-    its frame, then its answer."""
     return (
         make_charts_call(chart(PLAN_FRAME, type_="stat_card", title="Aid to Kenya")),
         types.Part.from_text(text="Charted."),
@@ -231,11 +214,9 @@ def _approve_body(interrupt_id: str) -> dict[str, Any]:
 async def _leaves_when(
     app: FastAPI, path: str, body: Mapping[str, Any], *, leave: asyncio.Event
 ) -> list[dict[str, Any]]:
-    """POST `body` to `path` as a client that leaves once `leave` is set, and
-    return the frames it read before. The server reads `http.disconnect`,
-    as uvicorn delivers it, and Starlette cancels the response. The
-    in-process client cannot leave mid-stream, so this drives the ASGI app
-    itself."""
+    """POST as a client that leaves once `leave` is set. The in-process client cannot leave
+    mid-stream, so this drives the ASGI app.
+    """
     raw = json.dumps(body).encode()
     sent = False
     chunks: list[bytes] = []
@@ -279,7 +260,6 @@ async def _leaves_when(
 
 
 async def _runs(engine: AsyncEngine, ledger: StudioRunLedger) -> list[RunRecord]:
-    """Every run `ledger` keeps for the test's conversation, finished or not."""
     async with engine.connect() as conn:
         ids = (
             await conn.execute(
@@ -299,8 +279,6 @@ async def _runs(engine: AsyncEngine, ledger: StudioRunLedger) -> list[RunRecord]
 
 
 async def _left_mid_run(app: FastAPI, client: httpx2.AsyncClient, surface: _HeldAggregate) -> None:
-    """Propose the plan, approve it, and leave while its run's `aggregate`
-    call is in flight; the call then answers for whoever carries the run on."""
     first = await stream(client, "/api/studio/turn", turn_body("Kenya's debt service?"))
     plan = _frame(first, "plan.proposed")
     left = await _leaves_when(
@@ -314,12 +292,9 @@ async def _left_mid_run(app: FastAPI, client: httpx2.AsyncClient, surface: _Held
 async def test_a_run_a_client_left_is_carried_on_to_its_charts_by_the_next_request(
     pg_engine: AsyncEngine, next_request: str
 ) -> None:
-    """The client leaves while the approved plan's run computes. The run is
-    left unfinished, not failed, and the conversation's turn left running
-    at `execute`. The next request, sent at once, carries the same run on
-    and the agent charts its frame: a `/turn` abandons the open turn and
-    its `seed` hands the run back; a retried `/interrupt` runs `execute`
-    again from the cursor."""
+    """A `/turn` abandons the open turn and its `seed` hands the run back. A retried `/interrupt`
+    runs `execute` again from the cursor.
+    """
     store = StudioStore(pg_engine)
     ledger = StudioRunLedger(store)
     surface = _HeldAggregate()
@@ -357,7 +332,6 @@ async def test_a_run_a_client_left_is_carried_on_to_its_charts_by_the_next_reque
 
 
 def _closed_plan_steps(frames: list[dict[str, Any]]) -> list[tuple[str, str]]:
-    """Each closing frame of a plan step's line in `frames`, by tool and status."""
     return [
         (frame["tool"], frame["status"])
         for frame in frames
@@ -368,9 +342,6 @@ def _closed_plan_steps(frames: list[dict[str, Any]]) -> list[tuple[str, str]]:
 
 
 class _EmptyOnResume(_HeldAggregate):
-    """`_HeldAggregate`, whose second `aggregate` call, made for the run
-    carried on, answers with no rows, which no aggregate's answer may hold."""
-
     async def call_tool(
         self,
         *,
@@ -389,9 +360,7 @@ class _EmptyOnResume(_HeldAggregate):
 async def test_a_carried_on_step_the_runs_check_refuses_closes_its_line_as_failed(
     pg_engine: AsyncEngine,
 ) -> None:
-    """The run a client left is carried on by the next turn's `seed`, and its
-    answering step's call answers, then the run refuses its empty result. The
-    step's line closes failed, once, and the retrieval's complete."""
+    """The step's second call answers, and then the run refuses its empty result."""
     store = StudioStore(pg_engine)
     ledger = StudioRunLedger(store)
     surface = _EmptyOnResume()
@@ -414,10 +383,6 @@ async def test_a_carried_on_step_the_runs_check_refuses_closes_its_line_as_faile
 async def test_a_run_left_by_an_instance_that_died_is_carried_on_by_another_once_its_lease_lapses(
     pg_engine: AsyncEngine,
 ) -> None:
-    """Instance A's client leaves mid-run and A dies before it lets go of
-    the conversation's lease. Instance B's `/turn` is refused while the
-    lease lives, and once it lapses B abandons A's turn, carries A's run on
-    from the stored ledger and charts its frame."""
     clock = await StoreClock.start(pg_engine)
     store_a = StudioStore(pg_engine, **clock.store_kwargs)
     store_b = StudioStore(pg_engine, **clock.store_kwargs)
@@ -437,7 +402,6 @@ async def test_a_run_left_by_an_instance_that_died_is_carried_on_by_another_once
     )
 
     async def dies(*args: Any, **kwargs: Any) -> SegmentClose:
-        """A's closing write, which a dead instance never makes."""
         return SegmentClose.FAILED
 
     async with studio_client(app_a) as client_a:
@@ -466,9 +430,6 @@ async def test_a_run_left_by_an_instance_that_died_is_carried_on_by_another_once
 async def test_a_stop_during_a_run_records_it_cancelled_and_nothing_carries_it_on(
     pg_engine: AsyncEngine,
 ) -> None:
-    """A Stop while the approved plan's run computes ends the turn
-    `cancelled` and records the run failed `cancelled`, so the next turn
-    hands no run back and no step runs again."""
     store = StudioStore(pg_engine)
     ledger = StudioRunLedger(store)
     surface = _HeldAggregate()
@@ -506,9 +467,6 @@ async def test_a_stop_during_a_run_records_it_cancelled_and_nothing_carries_it_o
 async def test_a_client_that_leaves_mid_model_call_leaves_the_turn_for_the_next_one(
     pg_engine: AsyncEngine,
 ) -> None:
-    """The client leaves while the agent's model call streams. The turn's
-    cursor stays running where the engine left it and the lease is let go,
-    so the next `/turn` streams at once, closing the left turn `abandoned`."""
     store = StudioStore(pg_engine)
     calling = asyncio.Event()
 
@@ -532,9 +490,6 @@ async def test_a_client_that_leaves_mid_model_call_leaves_the_turn_for_the_next_
 
 
 async def test_a_stop_after_the_client_left_ends_the_run_it_left(pg_engine: AsyncEngine) -> None:
-    """The client leaves mid-run, then a Stop arrives with no segment live.
-    The Stop closes the turn `cancelled` and records its run failed
-    `cancelled`, so the next turn hands no run back."""
     store = StudioStore(pg_engine)
     ledger = StudioRunLedger(store)
     surface = _HeldAggregate()
@@ -565,10 +520,7 @@ async def test_a_stop_after_the_client_left_ends_the_run_it_left(pg_engine: Asyn
 async def test_a_stop_that_cannot_end_the_runs_left_answers_retry_and_leaves_the_turn_open(
     pg_engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A Stop with no live segment whose run ledger cannot record the left
-    run stopped answers a retryable 503 and changes nothing, so the run is
-    never carried on as though the user had not stopped it; the Stop
-    retried once the ledger is back ends both."""
+    """The run must not be carried on as though the user had not stopped it."""
     store = StudioStore(pg_engine)
     ledger = StudioRunLedger(store)
     end_unfinished = turn_store_module.end_unfinished
@@ -607,13 +559,7 @@ async def test_a_stop_that_cannot_end_the_runs_left_answers_retry_and_leaves_the
     assert store.current(PRINCIPAL, CONVERSATION).turns[0]["error"] == "cancelled"
 
 
-# --- the approval admits its run ------------------------------------------------
-
-
 class _HangsOnce:
-    """Stands in for async callable `real`: its first call sets `entered`
-    and waits until cancelled, and every later call is `real`'s."""
-
     def __init__(self, real: Any) -> None:
         self.real = real
         self.entered = asyncio.Event()
@@ -626,10 +572,9 @@ class _HangsOnce:
 
 
 def _hang_at(app: FastAPI, monkeypatch: pytest.MonkeyPatch, where: str) -> _HangsOnce:
-    """Hang the approval's resume once, at `where`: `record_answer`, the
-    turn store's write accepting the answer, the first write after the
-    route's save; or `execute`, the node's run of the plan, after the
-    boundary write moved the cursor there."""
+    """`record_answer` is the turn store's write after the route's save, and `execute` the node's
+    run after the cursor moved there.
+    """
     if where == "record_answer":
         turns = app.state.studio.turns
         hang = _HangsOnce(turns.record_answer)
@@ -641,14 +586,12 @@ def _hang_at(app: FastAPI, monkeypatch: pytest.MonkeyPatch, where: str) -> _Hang
 
 
 async def _approvals(engine: AsyncEngine) -> list[str]:
-    """The interrupt ids the stored conversation has approvals on record for."""
     stored = await StudioStore(engine).load(PRINCIPAL, CONVERSATION)
     assert stored is not None
     return [record.interrupt_id for record in stored.approvals]
 
 
 async def _plans_stored(engine: AsyncEngine) -> int:
-    """How many plans the test's conversation keeps under `run_plans`."""
     async with engine.connect() as conn:
         return (
             await conn.execute(
@@ -663,15 +606,12 @@ async def _plans_stored(engine: AsyncEngine) -> int:
 
 
 async def _admitted_run(engine: AsyncEngine, interrupt_id: str) -> str | None:
-    """The run the stored pending interrupt `interrupt_id` names as admitted."""
     stored = await StudioStore(engine).load(PRINCIPAL, CONVERSATION)
     assert stored is not None
     return stored.pending[interrupt_id].admitted_run
 
 
 def _studio_app(store: StudioStore, *script: Any) -> tuple[FastAPI, Any, StudioRunLedger]:
-    """The studio over `store` and its own `StudioRunLedger`, the agent
-    answering `script` after the plan call."""
     ledger = StudioRunLedger(store)
     app, model = orchestrator_app(
         plan_call("Kenya's debt service since 2015"),
@@ -695,14 +635,7 @@ async def test_an_approval_a_client_left_before_execute_admitted_is_carried_on_b
     next_request: str,
     resumes: int,
 ) -> None:
-    """The client leaves after the route saved the approval and before
-    `execute` admits a run: before the turn store accepts the answer, or
-    once the cursor stands at `execute`. The save admitted the run with the
-    approval and stored its plan, so the stored approval, the run row and
-    the plan read together. The next request carries that one run on to its
-    chart with no new plan: a `/turn` through its `seed`, which counts one
-    resume, or a retried `/interrupt` of the same approval through
-    `execute`, which admits nothing new and starts the run, counting none."""
+    """The save admitted the run with the approval and stored its plan, so the three read together."""
     store = StudioStore(pg_engine)
     app, model, ledger = _studio_app(store, *_charts_the_plan())
     hang = _hang_at(app, monkeypatch, where)
@@ -751,11 +684,7 @@ async def test_an_admission_refused_at_the_approval_leaves_the_approval_for_exec
     where: str,
     cause: str,
 ) -> None:
-    """A store fault or a ledger refusal while the approval's save admits
-    the run, or a raise building what it writes, rolls back that admission
-    alone and is logged with its cause: the save commits the approval with
-    no run, no stored plan and no admitted run named, and `execute` then
-    admits the run and completes it."""
+    """The fault rolls back the admission alone, and is logged."""
     store = StudioStore(pg_engine)
     app, _, ledger = _studio_app(store, *_charts_the_plan())
     admit_on = run_tables.admit_on
@@ -803,17 +732,12 @@ async def test_an_admission_refused_at_the_approval_leaves_the_approval_for_exec
 async def test_the_approval_names_the_run_it_admitted_only_while_that_run_is_unfinished(
     pg_engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch, status: RunStatus, named: bool
 ) -> None:
-    """The pending interrupt names the run its approval's admission
-    answered only when `execute` still has that run to compute. A run the
-    key already names that completed or failed is named nowhere, so no
-    hand-back calls it unfinished."""
+    """Otherwise a hand-back would call a completed or failed run unfinished."""
     store = StudioStore(pg_engine)
     app, _, _ = _studio_app(store)
     admit_on = run_tables.admit_on
 
     async def dies(*args: Any, **kwargs: Any) -> SegmentClose:
-        """The stream's closing write, which would store the pending entry
-        again: only the approval's save stores it here."""
         return SegmentClose.FAILED
 
     async def answers_a_run(*args: Any, **kwargs: Any) -> Admission:
@@ -836,9 +760,7 @@ async def test_the_approval_names_the_run_it_admitted_only_while_that_run_is_unf
 async def test_a_ledger_outside_the_conversation_store_admits_nothing_with_the_approval(
     pg_engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """With the default in-process ledger the approval's save writes no run
-    row and no plan to the conversation store; `execute` admits the run in
-    the ledger it keeps."""
+    """The ledger is the default in-process one."""
     app, _ = orchestrator_app(
         plan_call("Kenya's debt service since 2015"),
         *_charts_the_plan(),
@@ -866,10 +788,6 @@ async def test_a_ledger_outside_the_conversation_store_admits_nothing_with_the_a
 async def test_a_stop_after_an_approval_ends_the_run_it_admitted_and_the_next_turn_plans(
     pg_engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A Stop after the approval, while `execute` has not yet started its
-    run, closes the turn `cancelled` and records the run the approval
-    admitted failed `cancelled`, so the next turn carries nothing on and
-    plans again."""
     store = StudioStore(pg_engine)
     app, _, ledger = _studio_app(store, plan_call("Kenya's debt service since 2016"))
     hang = _hang_at(app, monkeypatch, "execute")
@@ -899,10 +817,7 @@ async def test_a_stop_after_an_approval_ends_the_run_it_admitted_and_the_next_tu
 async def test_a_ledger_fault_at_execute_s_admission_hands_back_what_the_ledger_holds(
     pg_engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch, admitted_with_the_approval: bool
 ) -> None:
-    """The store faults when `execute` admits the run. When the approval
-    admitted it, the agent is told that run is unfinished, under its id, and
-    the next turn carries it on to its chart. When the approval admitted
-    none, the agent is told the run did not start, and no run is kept."""
+    """Where the approval admitted no run, the agent is told it did not start."""
     store = StudioStore(pg_engine)
     app, model, ledger = _studio_app(
         store, types.Part.from_text(text="It is held."), *_charts_the_plan()
@@ -952,9 +867,7 @@ async def test_a_ledger_fault_at_execute_s_admission_hands_back_what_the_ledger_
 async def test_an_approval_of_a_plan_no_longer_awaiting_it_admits_nothing_and_fails_the_turn(
     pg_engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch, status: str
 ) -> None:
-    """The cursor's plan no longer awaits approval, approved or already
-    executing. The route commits the answer and admits no run, and
-    `decide`, reading the same plan, raises and fails the turn."""
+    """The plan is approved already, or executing. `decide` reads the same plan and raises."""
     store = StudioStore(pg_engine)
     app, _, ledger = _studio_app(store)
     read = approvals_module.stored_plan
@@ -983,9 +896,7 @@ async def test_an_approval_of_a_plan_no_longer_awaiting_it_admits_nothing_and_fa
 async def test_an_answer_the_approval_rule_refuses_admits_nothing_at_the_route(
     pg_engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The route reads a plan whose revision is not the one the card was
-    keyed on, so the approval rule approves nothing there: the route admits
-    no run, and `execute` admits the run of the plan `decide` approves."""
+    """The plan's revision is not the one the card was keyed on."""
     store = StudioStore(pg_engine)
     app, _, ledger = _studio_app(store, *_charts_the_plan())
     read = approvals_module.stored_plan
@@ -1015,12 +926,9 @@ async def test_an_answer_the_approval_rule_refuses_admits_nothing_at_the_route(
 async def test_an_approval_whose_sources_cannot_be_authorised_admits_nothing_and_fails_the_turn(
     pg_engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A workflow that retrieves no source has no source policy an approval
-    could authorise: `SourcePolicy` refuses an empty `sources`. The plan's
-    `Submission.source_policy` answers that empty policy here, as such a
-    workflow's would. The route answers the approval with a 200 stream and
-    admits no run, and `execute` raises on the plan it cannot run, so the
-    turn ends in an error."""
+    """A workflow that retrieves no source has an empty policy, which `SourcePolicy` refuses, so
+    nothing could be authorised.
+    """
     store = StudioStore(pg_engine)
     app, _, ledger = _studio_app(store)
     monkeypatch.setattr(records.Submission, "source_policy", lambda self: SourcePolicy(sources=()))

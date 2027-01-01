@@ -58,17 +58,8 @@ if TYPE_CHECKING:
 
 class CoverageChecks(BuildBase):
     def _check_requirements_satisfied(self) -> None:
-        """Reject a translation where a requirement is not carried out exactly once, rightly.
-
-        Buckets every operation (not only retrievals) by the requirement it
-        names: one named by no operation this plan's requirements admit is
-        `requirement_unknown`; a requirement no operation names is
-        `requirement_unsatisfied`; one named by several is
-        `duplicate_satisfaction`. `self.satisfied_by` then maps each
-        requirement carried out exactly once to that operation, and
-        `harness.plan.model.proof.mismatches` checks the two agree: a kind that does not
-        correspond is `kind_mismatch`, any other disagreement is
-        `operation_mismatch`, naming the differing fields.
+        """Reject a translation where a requirement is not carried out exactly once, by an operation
+        that agrees with it. Every operation is counted, not only retrievals.
         """
         satisfied: dict[str, list[str]] = {rid: [] for rid in self.requirements}
         for operation in self.operations.values():
@@ -131,11 +122,9 @@ class CoverageChecks(BuildBase):
                         operation_id=operation.id,
                     )
                 elif isinstance(self.operations[input_id], CompareOperation | JoinOperation):
-                    # A comparison or a join is terminal by contract: each
-                    # rests on two requirements, so no single requirement or
-                    # source stands behind it for a reader to be checked
-                    # against, and a join's own downstream need -- a per-key
-                    # ratio -- is keyed share_of, not a further read of the join.
+                    # A comparison or a join is terminal by contract: each rests on two
+                    # requirements, so no single requirement or source stands behind it to be
+                    # checked against.
                     kind = self.operations[input_id].kind.value
                     self._issue(
                         CompileIssueCode.INPUT_IS_TERMINAL,
@@ -145,8 +134,8 @@ class CoverageChecks(BuildBase):
                     )
         self.order = self._topological_order()
         known = set(self.operations)
-        # A terminal another operation reads is legal, since an ask the plan
-        # answers with that requirement's result (`Plan.answered`) gets it.
+        # A terminal another operation reads is legal, since an ask the plan answers with that
+        # requirement's result gets it.
         for terminal in self.translation.terminal:
             if terminal not in known:
                 self._issue(
@@ -202,10 +191,9 @@ class CoverageChecks(BuildBase):
                 # A retrieval of a derived requirement is already `kind_mismatch`.
                 self.sources[operation.id] = source
                 continue
-            # The reading is settled here, before shapes count measures from it
-            # and before the retrieval's arguments are written, so the
-            # approved workflow's source states it and who set it. A breakdown
-            # is read separately: `get_data` refuses it beside a summed family.
+            # Settled here, before shapes count measures from it and before the retrieval's
+            # arguments are written, so the approved workflow's source states it. A breakdown is
+            # read separately: `get_data` refuses it beside a summed family.
             requested = (
                 StatVarReading.SEPARATE
                 if requirement.breakdown is not None
@@ -218,14 +206,13 @@ class CoverageChecks(BuildBase):
             self._check_whole_sum(operation, requirement, source)
             findings = check_evidence(requirement, evidence_from_source(source))
             stated = self.plan_requirements.get(requirement.id)
-            # A whole's entities are its part's (`harness.plan.model.requirements.whole_read`), so
-            # the planner has no entities on it to repair.
+            # A whole's entities are its part's, so the planner has no entities on it to repair.
             own_entities = not (isinstance(stated, DatasetRequirement) and stated.whole_of)
             for code, detail in unusable_findings(errors(findings)):
                 served = f"source {source.spec_id} cannot serve requirement {requirement.id!r}"
                 if code in MEMBERS_NOT_READ and own_entities:
-                    # The finding names the entity first, so a reader cutting the
-                    # reason keeps which name failed.
+                    # The entity comes first, so a reader cutting the reason keeps which name
+                    # failed.
                     self._issue(
                         CompileIssueCode.MEMBERS_NOT_READ,
                         f"{detail}, so {served}",
@@ -248,17 +235,10 @@ class CoverageChecks(BuildBase):
     ) -> None:
         """Report a whole whose source and the plan's sum over it disagree.
 
-        `propose_plan` adds an aggregate summing the side a whole opens exactly
-        where Search's compile of the whole leaves that side open
-        (`harness.plan.checks.references.WholeSum`), and the source states the same in its open
-        entity axes (`harness.plan.search.groups.open_side_column`), which every answer for
-        the whole's spec_id carries. A source leaving the side open with no sum
-        would hand every reader one row per party there, and a sum over a source
-        binding the side would read a plan admitted against another source. A
-        source whose axes were never read says neither, so it is refused too.
-        Proposing the plan again derives the sum from the source, so every
-        other issue on a step reading the whole waits for that
-        (`_reads_unmatched`).
+        A source leaving the side open with no sum would hand every reader one row per party there,
+        and a sum over a source binding the side would read a plan admitted against another source.
+        A source whose axes were never read is refused too. Proposing the plan again derives the sum
+        from the source, so every other issue on a step reading the whole waits for that.
         """
         stated = self.plan_requirements.get(requirement.id)
         if not isinstance(stated, DatasetRequirement) or stated.whole_of is None:
@@ -295,13 +275,10 @@ class CoverageChecks(BuildBase):
     def _check_summable(
         self, operation: RetrieveOperation, requirement: DatasetRequirement, source: SelectedSource
     ) -> None:
-        """Report a family read summed over an axis apis may not sum over.
+        """Report a family read summed over an axis apis may not sum over, which `get_data` would
+        refuse as `rollup_not_summable`. The plan may ask for `sum` over any family.
 
-        `stat_var_reading` reads a family summed by the rule only when every
-        axis it varies along is summable, but the plan may ask for `sum` over any
-        family; `get_data` would refuse that retrieval `rollup_not_summable`. A family
-        with no axis is summable only where its source states the mint adds its
-        components (`sum_unstated`), so one stating neither is refused too.
+        A family with no axis is summable only where its source states the mint adds its components.
         """
         if source.stat_var_reading is not StatVarReading.SUM:
             return
@@ -335,18 +312,11 @@ class CoverageChecks(BuildBase):
     def _check_breakdown(
         self, operation: RetrieveOperation, requirement: DatasetRequirement, source: SelectedSource
     ) -> None:
-        """Report a breakdown by a code system the source's family does not vary along,
-        of a source naming one code with none below it or with all its amounts under
-        one code, or one whose level the named codes' paths do not settle.
+        """Report a breakdown by a code system the source's family does not vary along, that has
+        only one code to break down by, or whose level the named codes' paths do not settle.
 
-        `get_data` sums the family within each code of the breakdown's code
-        system, so a source whose members state no value on it has no codes
-        to break its total down by. The level read is set by the codes the
-        source names (`harness.plan.search.breakdowns.breakdown_level`), so a named code
-        the graph holds no path to, or a definition binding a slot in a form no reader
-        reads, leaves no level to retrieve at. A read
-        of the hierarchy that failed never reaches compile:
-        `propose_operations` answers it `surface_unavailable`.
+        `get_data` sums the family within each code, so a source whose members state no value on the
+        system has no codes. A failed read of the hierarchy never reaches compile.
         """
         if requirement.breakdown is None:
             return
@@ -382,13 +352,8 @@ class CoverageChecks(BuildBase):
         )
 
     def _build_shapes(self) -> None:
-        """Resolve one `ResolvedShape` per operation, reporting `INPUT_SHAPE_UNSUPPORTED` on a refusal.
-
-        Drives `harness.pipeline.compilation.shapes.shapes_for` over `self.operations` in
-        `self.order`, with `self.sources` for the source behind each
-        retrieval. Also indexes `self._retrieve_by_requirement`, which every
-        `_upstream`-family lookup below uses to walk from a shape's own
-        `roots` back to the retrieval that produced it.
+        """Resolve one `ResolvedShape` per operation, reporting `INPUT_SHAPE_UNSUPPORTED` on a
+        refusal, and index the retrieval behind each requirement.
         """
         self._retrieve_by_requirement = {op.requirement_id: op.id for op in self._retrieves()}
         self.shapes, reasons = shapes_for(
@@ -406,8 +371,8 @@ class CoverageChecks(BuildBase):
     def _check_country_breakdowns(self: Build) -> None:
         """Report an ask by `country` whose answer lists only the parties giving a flow.
 
-        Which column a place word or an entity with no role lands on is known only with a
-        source. An ask passes when one of its outputs lists no givers alone or has no
+        Checked here because only a source says which column a place word, or an entity with no
+        role, lands on. An ask passes when one of its outputs does not list givers alone or has no
         shape to read, or when the plan declines its breakdown.
         """
         outputs = {answer.ask: answer.outputs for answer in self.plan.answered}
@@ -438,10 +403,8 @@ class CoverageChecks(BuildBase):
     def _givers_alone(self: Build, op_id: str) -> ResolvedRole | None:
         """The giving column a result lists with no other party beside it, or `None`.
 
-        A step with two sides keys both on one party, and its shape holds one side's
-        columns, so each side is read, at any step under the result. A denominator
-        paired with no member of the numerator is one figure
-        (`ShareChecks._check_whole_side`), which lists no party.
+        A two-sided step's shape has one side's columns, so each side is read, at any step under the
+        result. A denominator paired with no member of the numerator lists no party.
         """
         operation, resolved = self.operations.get(op_id), self.shapes.get(op_id)
         if operation is None or resolved is None:
@@ -466,9 +429,9 @@ class CoverageChecks(BuildBase):
 
 
 def _unknown_level(source: SelectedSource, code_system: str, *, left_out: Sequence[str]) -> str:
-    """Why no level of a breakdown of `source` by `code_system` is known: its
-    definition binds a slot in a form no reader reads, or the hierarchy holds no path
-    to a code it names or to one of `left_out`, the codes a sum over it leaves out."""
+    """Why the level is unknown: the definition binds a slot in a form no reader reads, or the
+    hierarchy has no path to a code it names or to one of `left_out`, the codes a sum leaves out.
+    """
     try:
         codes = bound_codes(source, code_system)
     except UnreadSlotBindingError as exc:

@@ -1,16 +1,7 @@
-"""Guards the pytest module-naming invariant this suite relies on. No two
-test files collected in the same run may resolve to the same dotted module
-name under `--import-mode=importlib`. When two do, pytest does not raise.
-It silently imports whichever file it reaches first and reuses that cached
-module for the other's same-named file, so the second file's own tests never
-run. `pyproject.toml`'s `consider_namespace_packages` comment explains the
-mechanism this guards against.
-
-Checking the module name pytest actually assigned to each collected item,
-rather than recomputing a hypothetical name for every file under `testpaths`,
-keeps this accurate for a partial run (e.g. `just test-data-mcp`) as well as
-the full-workspace one. A same-name collision only matters between two files
-that are actually collected together in one process.
+"""No two test files in a run may resolve to the same dotted module name under
+`--import-mode=importlib`. Pytest would silently reuse the first module for both, so the second
+file's tests never run. The check reads the names pytest assigned, so it is right for a partial
+run too.
 """
 
 from __future__ import annotations

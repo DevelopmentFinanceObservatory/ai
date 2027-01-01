@@ -1,9 +1,7 @@
-"""An aligned input's compile across a Studio turn close, and a plan paused on an aligned input.
+"""An aligned input's compile across a turn close, and a plan paused on one.
 
-Turn 1 compares the US total with France's multilateral ODA. Alignment moves the
-total onto DAC1's multilateral row, which Search answers under the spec_id it gives
-US multilateral ODA. Turn 2, a fresh planner session after the turn closes, reads
-US multilateral ODA as a share of the total, pinning that spec_id directly.
+Turn 1 compares the US total with France's multilateral ODA, and alignment moves the total onto the
+spec_id of US multilateral ODA. Turn 2 pins that spec_id directly.
 """
 
 from __future__ import annotations
@@ -99,8 +97,6 @@ _MCP = ParentSurface(servers=(data_mcp, analysis_mcp), executor=child_executor)
 
 
 def _searched(block: dict[str, Any], words: str) -> dict[str, Any]:
-    """The turn's search reading of the dataset of `block` under `words`, over 2019, as
-    `search` stores it: the digest of the `/v2` part describing it (`described`)."""
     part = {**described(block), "question": words}
     (summary,) = answer_digest({"parts": [part]}, skill_descriptions={})["part_digests"]
     return SearchReading.from_part(
@@ -113,13 +109,10 @@ def _searched(block: dict[str, Any], words: str) -> dict[str, Any]:
 
 
 def _spec(block: dict[str, Any]) -> dict[str, Any]:
-    """The block a search holds for the dataset of `block`: the spec block view of the
-    `/v2` part describing it (`held_part`)."""
     return held_part(block).block
 
 
 def _read(step_id: str, block: dict[str, Any], *, period: Period | None = None) -> dict[str, Any]:
-    """The program step `step_id` reading `block`, over 2019 or `period`."""
     window = period or Period(start=2019, end=2019)
     return {
         "id": step_id,
@@ -131,16 +124,12 @@ def _read(step_id: str, block: dict[str, Any], *, period: Period | None = None) 
 
 
 async def _not_translated(call: Any) -> dict[str, object]:
-    """A translation that leaves the plan admission recorded as it is, which is what
-    these tests read."""
     return {"outcome": "invalid_input", "message": "not translated here"}
 
 
 def _adapter(
     surface: ToolSurface, *steps: dict[str, Any], translate: Translate = _not_translated
 ) -> PlannerAdapter:
-    """The served planner over `surface`, its model drafting the program of `steps`
-    and then ending on text."""
     scripted = ScriptedGenai(
         [
             reply(plan_call({"steps": list(steps)})),
@@ -154,10 +143,7 @@ def _adapter(
 def _through_route5(
     surface: Any, adapter: PlannerAdapter, *, stored: tuple[dict[str, Any], ...] = ()
 ) -> Any:
-    """`adapter` run, as the `planner` node calls it, with route 5 served from
-    `surface` for the parts the turn's state holds (`route5_wholes`) and for the
-    datasets of `stored`, blocks of datasets an earlier turn searched, which dfo-apis
-    stores whatever the turn holds."""
+    """`stored` are datasets an earlier turn searched, which dfo-apis has whatever the turn keeps."""
 
     async def run(*, ctx: Any, **kwargs: Any) -> Any:
         async with route5_wholes(surface, ctx.state) as served:
@@ -170,8 +156,6 @@ def _through_route5(
 
 
 def _proposal(question: str, decision: DecisionFactory, *requirements: Any) -> dict[str, Any]:
-    """The arguments of a `propose_plan` call stating `requirements`, as the planner
-    model sends them."""
     return {
         "question": question,
         "answer_mode": "computed",
@@ -181,15 +165,11 @@ def _proposal(question: str, decision: DecisionFactory, *requirements: Any) -> d
 
 
 def _source(block: dict[str, Any]) -> SelectedSource:
-    """The source of the dataset of `block`, read from the `/v2` part describing it with
-    the definition route 6 stores for it."""
     part = described(block)
     return source_of_answer(part, definition=definition_of(block))
 
 
 async def _compiled(plan: Plan, blocks: dict[str, dict[str, Any]]) -> Plan:
-    """`plan` translated and compiled against data-mcp's and analysis-mcp's schemas,
-    each input read from the block of its pin in `blocks`, awaiting approval."""
     pins = {
         r.id: r.source_spec_id
         for r in plan.evidence_requirements
@@ -213,10 +193,7 @@ _COMPARISON = "How does US ODA compare with France's multilateral ODA?"
 async def _turn_one(
     decision: DecisionFactory, *, us: dict[str, Any] | None = None
 ) -> tuple[dict[str, Any], Plan]:
-    """Run turn 1, which compares the US total, read as `us` (its reading under
-    "US ODA" by default), with France's multilateral ODA and so aligns the total
-    onto US multilateral ODA's spec_id. Returns the turn's state and its plan,
-    compiled."""
+    """The US total is read as `us`."""
     surface = _multilateral_compiles()
     searched = [
         us or _searched(_US_TOTAL, "US ODA"),
@@ -254,10 +231,6 @@ async def _turn_one(
 
 
 async def _turn_one_conversation(decision: DecisionFactory) -> ConversationState:
-    """Run turn 1 (`_turn_one`), record its plan, whose compile source carries the
-    count of the total moved onto it (`PlanSource.aligned_basis`), and close it as
-    the Studio does. Returns the conversation, with the closed turn's blocks set as
-    the earlier blocks (`current_earlier_blocks`)."""
     state, recorded = await _turn_one(decision)
     conversation = ConversationState(conversation_id="conv_aligned")
     conversation.turn.user_message = _COMPARISON
@@ -277,7 +250,6 @@ async def _turn_one_conversation(decision: DecisionFactory) -> ConversationState
 
 
 async def _turn_one_closed(decision: DecisionFactory) -> dict[str, Any]:
-    """The ledger turn 2 opens with, after turn 1 closes (`_turn_one_conversation`)."""
     prior = (await _turn_one_conversation(decision)).prior_ledger_state()
     assert prior is not None
     return prior
@@ -286,10 +258,7 @@ async def _turn_one_closed(decision: DecisionFactory) -> dict[str, Any]:
 async def test_an_aligned_inputs_loose_stated_series_keeps_its_note(
     decision: DecisionFactory,
 ) -> None:
-    """Search answered "US ODA" with the US total only as its closest match, and
-    alignment moved the total onto the multilateral row. The plan retrieves the
-    compile alone, yet the answer still tells the user the series their words got
-    is a loose match: the compile moved only the provider."""
+    """Search found the US total only as its closest match, and the compile moved only the provider."""
     us = _searched(_US_TOTAL, "US ODA")
     us["departures"] = [{"code": "closest_match", "text": "You asked for X. This shows Y."}]
     state, recorded = await _turn_one(decision, us=us)
@@ -306,10 +275,9 @@ async def test_an_aligned_inputs_loose_stated_series_keeps_its_note(
 async def test_an_aligned_input_is_counted_on_its_compiles_basis(
     decision: DecisionFactory,
 ) -> None:
-    """The total's own reading counts DAC1's total, and alignment moved it onto the
-    multilateral row. Read with France's part left out, the basis line states the
-    total's count on the provider of the compile the plan retrieved, core
-    contributions, where its own reading holds bilateral plus core contributions."""
+    """The total's own reading counts bilateral plus core contributions, and the compile core
+    contributions.
+    """
     state, recorded = await _turn_one(decision)
     record_plan(state, recorded)
     (us,) = [r for r in state[ORCHESTRATOR_SEARCHES_KEY] if r["spec_id"] == _TOTAL]
@@ -327,8 +295,7 @@ async def test_an_aligned_input_is_counted_on_its_compiles_basis(
 async def test_an_aligned_input_read_in_another_unit_is_counted_in_that_unit(
     decision: DecisionFactory,
 ) -> None:
-    """A plan reading the compile through its series in constant prices states the total's
-    count in them, as the series' own block labels it."""
+    """As the series' block labels it."""
     state, recorded = await _turn_one(decision)
     record_plan(state, recorded)
     (compiled,) = [
@@ -342,7 +309,6 @@ async def test_an_aligned_input_read_in_another_unit_is_counted_in_that_unit(
             "current USD", "constant 2024 USD"
         )
     )
-    # The series the plan retrieves serves the compile `spec_compile` names.
     priced = PlanRecord.from_plan(
         recorded,
         aligned_from={"spec_compile": [_TOTAL]},
@@ -360,17 +326,13 @@ async def test_an_aligned_input_read_in_another_unit_is_counted_in_that_unit(
 async def test_a_turn_two_direct_pin_of_a_turn_one_compile_reads_no_planner_marks(
     decision: DecisionFactory,
 ) -> None:
-    """Turn 1 aligns the US total onto US multilateral ODA's spec_id, and the Studio
-    closes the turn. Turn 2, a fresh planner session, pins that spec_id directly as
-    the numerator of a share of the total. The direct pin reads no block and no
-    planner marks, since the planner settled nothing of it, though turn 1's plan
-    record holds how the compile counted the total. The share keeps the total on its
-    own pin, so it does not divide one series by itself."""
+    """The planner settled nothing of a direct pin. The share keeps the total on its pin, or it
+    would divide one series by itself.
+    """
     prior = await _turn_one_closed(decision)
     surface = cast(ToolSurface, _multilateral_compiles())
     ctx = _FakeToolContext()
     ctx.state[ORCHESTRATOR_PRIOR_LEDGER_KEY] = prior
-    # The planner is shown both pins as the entry opens.
     PIN_SOURCES_SLOT.write(
         ctx.state,
         reading_pins.pin_sources(
@@ -411,15 +373,9 @@ async def test_a_turn_two_direct_pin_of_a_turn_one_compile_reads_no_planner_mark
 async def test_a_turn_two_restatement_of_the_comparison_moves_the_total_again(
     decision: DecisionFactory, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """Turn 1 aligns the US total onto US multilateral ODA's spec_id. Turn 2 asks for
-    the same comparison over 2020. Each turn opens a fresh planner session with no
-    plan on record, so the planner restates both inputs on the sources it reads: the
-    total on its own pin, whose block turn 1 kept as the pin alignment moved. Alignment
-    moves it onto the multilateral row again, and the card's provider row for it is
-    the planner's, keyed by the total's id. Both inputs pin the datasets route 5 stores
-    for the edits setting their windows to 2020, which the translator reads from route
-    5's describe of each, so turn 2 makes one call to Search, the compile, and its
-    translation completes."""
+    """Turn 2 has no plan on record, so the total is restated on its own pin and aligned again, with
+    one call to Search.
+    """
     conversation = await _turn_one_conversation(decision)
     prior = conversation.prior_ledger_state()
     assert prior is not None
@@ -440,8 +396,8 @@ async def test_a_turn_two_restatement_of_the_comparison_moves_the_total_again(
         ),
         stored=(_US_TOTAL, _FRANCE),
     )
-    # The Studio runs each segment with the conversation's record of identities
-    # (`harness.studio.routes.segment.set_turn_context`), which holds turn 1's compile.
+    # The Studio runs each segment with the conversation's record of identities, which has turn 1's
+    # compile.
     token = current_recorded_identity.set(conversation.recorded_identity)
     caplog.clear()
     try:
@@ -480,11 +436,9 @@ async def test_a_turn_two_restatement_of_the_comparison_moves_the_total_again(
 async def test_a_declared_wholes_dataset_reaches_a_later_turn_under_the_wholes_own_words(
     decision: DecisionFactory,
 ) -> None:
-    """Turn 1 reads US aid to health as a share of US total ODA, declared the health
-    part over every provider, so admission compiles the whole from the part. The
-    compile is no reading of turn 1: it reaches turn 2's ledger as a source the
-    translator found, under the words the whole's own requirement states, never
-    the part's, and the conversation digest names it by its source."""
+    """The compile is no reading of turn 1, so turn 2 knows it as a source the translator found,
+    never under the part's words.
+    """
     ctx = _FakeToolContext()
     health = us_2023_block("health")
     whole = us_2023_block("health_inclusive")
@@ -503,8 +457,8 @@ async def test_a_declared_wholes_dataset_reaches_a_later_turn_under_the_wholes_o
     assert result["outcome"] == "ok", result
     plan = load_plan(ctx.state)
     assert plan is not None
-    # The recorded whole states no coverage window and names the donor as the
-    # graph labels it; the compile needs a window and the part's name.
+    # The recorded whole states no coverage window and names the donor as the graph labels it, and
+    # the compile needs both.
     covered = json.loads(json.dumps(whole).replace(_US, "United States"))
     covered["resolved"].setdefault("coverage", {})["window"] = {
         "start_year": 2023,
@@ -536,8 +490,8 @@ async def test_a_declared_wholes_dataset_reaches_a_later_turn_under_the_wholes_o
     assert "US aid to health" not in line
 
 
-# The second input of `fixtures/graph/aligned_total_plan_stored.json`, whose plan names the
-# DAC countries on both sides: another of their DAC1 rows, so a series of its own.
+# The stored plan names the DAC countries on both sides, so the second input is another of their
+# DAC1 rows.
 _STORED_OTHER = json.loads(
     json.dumps(_another_part(_US_MULTILATERAL)).replace("DAC1AidType2000", "DAC1AidType2102")
 )
@@ -546,11 +500,7 @@ _STORED_OTHER = json.loads(
 async def test_a_paused_plan_stored_before_the_change_approves_on_its_revision(
     pg_engine: AsyncEngine,
 ) -> None:
-    """`fixtures/graph/aligned_total_plan_stored.json` holds the session state the comparison
-    above leaves, stored before a requirement recorded what alignment did: the plan,
-    its total moved onto the multilateral row, and that compile held as an aligned
-    pin. The plan loads under the revision it was stored with, and, paused on its
-    card, approves under the revision the card shows."""
+    """The fixture's session state was stored before a requirement recorded what alignment did."""
     recorded = json.loads(
         (
             Path(__file__).parents[1] / "fixtures" / "graph" / "aligned_total_plan_stored.json"
@@ -580,9 +530,6 @@ async def test_a_paused_plan_stored_before_the_change_approves_on_its_revision(
 
 
 class _Unreachable:
-    """A tool surface whose servers cannot be reached, recording each call as its tool
-    name and the spec_id it reads."""
-
     def __init__(self) -> None:
         self.calls: list[tuple[str, object]] = []
 

@@ -1,5 +1,3 @@
-"""Reading a dfo-apis `/v2` problem (`common.apis.v2_problem`)."""
-
 from __future__ import annotations
 
 import json

@@ -38,9 +38,7 @@ from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanE
 
 @pytest.fixture(autouse=True)
 def _isolated(isolated_telemetry):
-    """`init_telemetry` is idempotent via module-level state; every test here
-    starts unconfigured, with no telemetry env vars and the global tracer
-    provider unset."""
+    """`init_telemetry` is idempotent through module-level state, so every test starts unconfigured."""
 
 
 @pytest.fixture
@@ -52,9 +50,6 @@ def langfuse_env(monkeypatch):
 
 @pytest.fixture
 def langfuse_client(monkeypatch):
-    """A stand-in for the SDK client `init_telemetry` builds. `Langfuse` is
-    replaced by a factory that returns it and records the keyword arguments
-    the client was built with in `client.built_with`."""
     client = MagicMock()
     client.auth_check.return_value = True
     client.built_with = []
@@ -69,8 +64,6 @@ def langfuse_client(monkeypatch):
 
 @pytest.fixture
 def live_span():
-    """A real, recording span made current, as the one `record_event` runs
-    under in a turn."""
     with TracerProvider().get_tracer("test.live").start_as_current_span("live"):
         yield
 
@@ -114,7 +107,6 @@ def test_partial_langfuse_env_vars_does_not_enable_langfuse(monkeypatch, caplog)
     assert backend() == "off"
     (record,) = [r for r in caplog.records if "Telemetry disabled" in r.message]
     assert record.levelno == logging.WARNING
-    # The warning names the variables to set and leaves out the key's value.
     assert "LANGFUSE_SECRET_KEY" in record.message
     assert "LANGFUSE_BASE_URL" in record.message
     assert "pk-secret-value" not in record.message
@@ -145,10 +137,9 @@ def test_langfuse_env_vars_resolve_to_the_langfuse_backend(langfuse_env, langfus
 def test_a_failing_auth_check_warns_and_leaves_langfuse_active(
     langfuse_env, langfuse_client, caplog, failure
 ):
-    """`_start_turn_span` and `record_event` read `_backend` alone, and the
-    exporter is attached as soon as `get_client()` returns, so a rejected or
-    unreachable credentials check only logs a WARNING and the backend stays
-    `langfuse`."""
+    """The exporter is attached as soon as `get_client()` returns, so a rejected or unreachable
+    credentials check only logs a WARNING.
+    """
     if failure == "returns_false":
         langfuse_client.auth_check.return_value = False
     else:
@@ -165,8 +156,7 @@ def test_a_failing_auth_check_warns_and_leaves_langfuse_active(
 
 
 def test_the_auth_check_does_not_block_startup(langfuse_env, langfuse_client):
-    """`auth_check` blocks for the SDK's request timeout; a slow or hung
-    Langfuse must not delay `init_telemetry`, so the check runs off-thread."""
+    """`auth_check` blocks for the SDK's request timeout, so it runs off-thread."""
     release = threading.Event()
     langfuse_client.auth_check.side_effect = lambda: release.wait(timeout=10)
 
@@ -205,9 +195,7 @@ def test_a_client_that_cannot_be_created_leaves_telemetry_off(langfuse_env, monk
 def test_langfuse_env_that_makes_the_sdk_export_nothing_resolves_to_off(
     langfuse_env, monkeypatch, caplog, var, value, reason
 ):
-    """The SDK uses a no-op tracer for `LANGFUSE_TRACING_ENABLED=false` and
-    samples nothing at rate 0, so the backend is `off`, no client is created,
-    and the WARNING names the variable."""
+    """The SDK uses a no-op tracer for the first and samples nothing at rate 0."""
     monkeypatch.setenv(var, value)
 
     def _unexpected(**kwargs):
@@ -248,9 +236,6 @@ def test_langfuse_env_that_leaves_export_on_resolves_to_langfuse(
 def test_otel_sdk_disabled_resolves_to_off_for_either_backend(
     monkeypatch, caplog, langfuse_client, configured, value
 ):
-    """The OpenTelemetry SDK's tracer provider hands out no-op tracers when
-    `OTEL_SDK_DISABLED` is true (compared lowercased and stripped), so neither
-    backend exports anything and the state is `off`, with the variable named."""
     if configured == "langfuse":
         monkeypatch.setenv("LANGFUSE_PUBLIC_KEY", "pk-test")
         monkeypatch.setenv("LANGFUSE_SECRET_KEY", "sk-test")
@@ -298,9 +283,6 @@ def test_otel_sdk_disabled_leaves_the_backend_on_unless_it_is_true(
 def test_the_langfuse_client_is_built_with_a_redacting_exporter_and_the_widened_filter(
     langfuse_env, langfuse_client, monkeypatch, langfuse_release, revision, release
 ):
-    """The client is built with the redacting exporter, a span filter that
-    keeps the `mcp` SDK's spans beside the SDK's default ones, and
-    `LANGFUSE_RELEASE`, else the Cloud Run revision, as its release."""
     for name, value in [("LANGFUSE_RELEASE", langfuse_release), ("K_REVISION", revision)]:
         if value is None:
             monkeypatch.delenv(name, raising=False)
@@ -394,15 +376,12 @@ def test_the_client_registry_decides_whether_a_langfuse_client_exists(monkeypatc
 
 
 def _span(scope: str, name: str):
-    """A live SDK span, which is a `ReadableSpan`, from a tracer of `scope`."""
     return TracerProvider().get_tracer(scope).start_span(name)
 
 
 def test_a_failed_auth_check_thread_start_warns_and_leaves_langfuse_active(
     langfuse_env, monkeypatch, caplog
 ):
-    """The exporter is attached when `get_client()` returns, so the backend is
-    `langfuse` whether or not the diagnostic thread starts."""
     monkeypatch.setattr(langfuse, "Langfuse", lambda **kwargs: MagicMock())
 
     def _cannot_start(self):
@@ -419,18 +398,12 @@ def test_a_failed_auth_check_thread_start_warns_and_leaves_langfuse_active(
     assert record.exc_info is not None
 
 
-# --- _start_turn_span / _end_turn_span ---------------------------------------
-
-
 def test_start_turn_span_is_a_noop_with_no_backend():
     assert telemetry._start_turn_span("tr_abc123", name="turn") is None
 
 
 def test_start_turn_span_langfuse_uses_a_seeded_trace_id(monkeypatch):
-    """The Langfuse path passes `trace_context` the trace id
-    `Langfuse.create_trace_id` seeds on the wire id, the SDK's documented
-    pattern for correlating an external id, so a person holding only the wire
-    id can recompute the same trace id later."""
+    """A person who has only the wire id can recompute the trace id."""
     telemetry._backend = "langfuse"
     fake_span_cm = MagicMock()
     fake_client = MagicMock()
@@ -450,8 +423,6 @@ def test_start_turn_span_langfuse_uses_a_seeded_trace_id(monkeypatch):
 
 
 def test_start_turn_span_otel_seeds_the_trace_and_sets_the_id_as_an_attribute(monkeypatch):
-    """Without Langfuse the wire id goes on the span as a plain attribute, and
-    the span sits on the trace id `Langfuse.create_trace_id` derives."""
     telemetry._backend = "otel"
     fake_span_cm = MagicMock()
     fake_tracer = MagicMock()
@@ -462,8 +433,7 @@ def test_start_turn_span_otel_seeds_the_trace_and_sets_the_id_as_an_attribute(mo
 
     _, kwargs = fake_tracer.start_as_current_span.call_args
     assert kwargs["attributes"] == {"dfo.external_id": "tr_abc123"}
-    # The parent is a synthetic remote span on the trace id Langfuse would
-    # seed, so every request's spans of one turn share a trace.
+    # Every request's spans of one turn share a trace.
     parent = otel_trace.get_current_span(kwargs["context"]).get_span_context()
     assert parent.is_remote
     assert parent.trace_id == int(langfuse.Langfuse.create_trace_id(seed="tr_abc123"), 16)
@@ -472,8 +442,6 @@ def test_start_turn_span_otel_seeds_the_trace_and_sets_the_id_as_an_attribute(mo
 
 
 def test_start_turn_span_swallows_errors(monkeypatch):
-    """Telemetry opening a span must never be the reason a turn fails."""
-
     def _boom():
         raise RuntimeError("boom")
 
@@ -488,7 +456,6 @@ def test_end_turn_span_is_a_noop_for_none():
 
 
 def test_end_turn_span_swallows_errors(monkeypatch):
-    """Telemetry closing a span must never break the caller."""
     telemetry._backend = "otel"
     fake_span_cm = MagicMock()
     fake_span_cm.__exit__.side_effect = ValueError("close failed")
@@ -503,7 +470,6 @@ def test_end_turn_span_swallows_errors(monkeypatch):
 
 
 def test_end_turn_span_closes_the_span_when_recording_its_input_and_output_fails(monkeypatch):
-    """A turn whose input and output cannot be recorded still ends its span."""
     telemetry._backend = "langfuse"
     fake_span_cm = MagicMock()
     fake_span_cm.__enter__.return_value.update.side_effect = ValueError("update failed")
@@ -528,8 +494,6 @@ def test_end_turn_span_closes_the_span_when_recording_its_input_and_output_fails
     ],
 )
 def test_end_turn_segment_marks_its_status_at_its_level(monkeypatch, kwargs, level):
-    """An ended segment's status is its status message, at `ERROR` unless the
-    caller names another level, and the segment carries no input or output."""
     telemetry._backend = "langfuse"
     fake_span_cm = MagicMock()
     fake_client = MagicMock()
@@ -546,9 +510,7 @@ def test_end_turn_segment_marks_its_status_at_its_level(monkeypatch, kwargs, lev
 
 
 async def test_end_turn_span_runs_in_the_context_the_span_was_opened_in(monkeypatch):
-    """The scope is exited in the copy of the context it was entered in, from
-    whichever task closes the turn, so its context tokens are always reset in
-    the context that made them."""
+    """Context tokens can be reset only in the context that made them."""
     telemetry._backend = "otel"
     seen: dict[str, object] = {}
     marker: contextvars.ContextVar[str] = contextvars.ContextVar("marker", default="unset")
@@ -579,9 +541,6 @@ async def _end(handle):
     telemetry._end_turn_span(handle)
 
 
-# --- _use_turn_span ------------------------------------------------------------
-
-
 def test_use_turn_span_is_a_noop_for_none():
     with telemetry._use_turn_span(None):
         pass  # must not raise
@@ -593,8 +552,6 @@ def test_use_turn_span_never_raises_on_a_handle_that_is_not_a_turn_span():
 
 
 def _turn_handle() -> telemetry._TurnSpan:
-    """A handle whose OpenTelemetry context holds a live span, as
-    `_start_turn_span` builds one, without any backend."""
     span = _span("test.turn", "turn")
     return telemetry._TurnSpan(
         scope=None,
@@ -652,9 +609,9 @@ def test_use_turn_span_never_raises_when_detaching_fails(monkeypatch):
 
 
 def test_use_turn_span_left_in_another_context_detaches_nothing_and_logs_nothing(caplog):
-    """An async generator abandoned at a `yield` is closed by the event loop in
-    a context of its own. Detaching there makes OpenTelemetry log a ValueError
-    at ERROR; `_use_turn_span` recognises the foreign context and leaves it."""
+    """The event loop closes an abandoned async generator in another context, where detaching logs a
+    ValueError at ERROR.
+    """
     scope = telemetry._use_turn_span(_turn_handle())
     contextvars.copy_context().run(scope.__enter__)
 
@@ -664,11 +621,7 @@ def test_use_turn_span_left_in_another_context_detaches_nothing_and_logs_nothing
     assert caplog.records == []
 
 
-# --- flush_telemetry ------------------------------------------------------------
-
-
 async def test_flush_telemetry_is_a_noop_with_no_backend(monkeypatch):
-    """With telemetry off, no flush thread starts and no flush runs."""
     flushed = []
     monkeypatch.setattr(telemetry, "_flush_backend", lambda: flushed.append(True))
     started = []
@@ -736,14 +689,12 @@ async def test_flush_telemetry_returns_at_the_bound_and_skips_while_one_is_runni
             if thread.name == telemetry._FLUSH_THREAD_NAME:
                 thread.join(timeout=10)
     assert not telemetry._flush_running
-    # The calls that found one running are served by a single second pass.
     assert fake_client.flush.call_count == 2
     assert not telemetry._flush_pending
 
 
 async def test_flush_telemetry_waits_for_a_flush_already_running(monkeypatch):
-    """A flush the caller did not start, as one a save started, holds the
-    queue, and `flush_telemetry` waits for it and its second pass to finish."""
+    """The queue belongs to a flush the caller did not start, as one a save started."""
     telemetry._backend = "langfuse"
     release = threading.Event()
     started = threading.Event()
@@ -772,10 +723,7 @@ async def test_flush_telemetry_waits_for_a_flush_already_running(monkeypatch):
 async def test_flush_telemetry_wakes_each_caller_within_two_passes_under_steady_load(
     monkeypatch,
 ):
-    """Under a flush request every half pass, each caller wakes once the first
-    pass that started after it ends, well inside two pass lengths, whatever
-    arrives later, and no wake-up is left behind. Passes are 0.1 s, so the
-    test takes about a second."""
+    """Passes are 0.1 s, so the test takes about a second."""
     telemetry._backend = "langfuse"
     pass_seconds = 0.1
     monkeypatch.setattr(telemetry, "_flush_backend", lambda: time.sleep(pass_seconds))
@@ -800,8 +748,6 @@ async def test_flush_telemetry_wakes_each_caller_within_two_passes_under_steady_
 
 
 def test_start_telemetry_flush_returns_while_the_flush_runs(monkeypatch):
-    """`start_telemetry_flush` starts the flush thread and returns at once,
-    the flush still hanging, and needs no event loop."""
     telemetry._backend = "langfuse"
     release = threading.Event()
     started = threading.Event()
@@ -825,9 +771,6 @@ def test_start_telemetry_flush_returns_while_the_flush_runs(monkeypatch):
                 thread.join(timeout=10)
     assert not telemetry._flush_running
     assert fake_client.flush.call_count == 1
-
-
-# --- record_event -----------------------------------------------------------
 
 
 def test_record_event_is_a_noop_with_no_backend(monkeypatch):
@@ -856,8 +799,7 @@ def test_record_event_langfuse_creates_an_event_with_level_and_metadata(monkeypa
 
 
 def test_record_event_langfuse_outside_any_span_creates_nothing(monkeypatch):
-    """Langfuse would make an event created outside a span a one-event root
-    trace of its own."""
+    """Langfuse would make an event created outside a span a one-event root trace of its own."""
     telemetry._backend = "langfuse"
     fake_client = MagicMock()
     monkeypatch.setattr(langfuse, "get_client", lambda: fake_client)
@@ -880,9 +822,6 @@ def test_record_event_otel_adds_a_span_event_to_the_current_span(monkeypatch):
 
 
 def test_record_event_otel_under_an_ended_span_lands_on_the_live_segment(otel_exporter):
-    """An event recorded while the current span has ended, as an early mint
-    offered under an inner span that ended while its segment runs, goes on
-    the live `turn.segment`, which the stream's flush exports."""
     with turn_segment("tr_event0001"):
         inner = otel_trace.get_tracer(__name__).start_span("inner")
         inner.end()
@@ -931,7 +870,6 @@ def test_record_event_caps_the_number_of_metadata_entries(monkeypatch, live_span
 
 @pytest.mark.parametrize("backend_name", ["langfuse", "otel"])
 def test_record_event_never_propagates_a_backend_failure(monkeypatch, backend_name):
-    """Telemetry must not be the reason a turn fails."""
     telemetry._backend = backend_name
     fake_client = MagicMock()
     fake_client.create_event.side_effect = RuntimeError("langfuse down")
@@ -959,15 +897,8 @@ def test_record_event_logs_the_first_failure_at_warning_and_later_ones_at_debug(
     assert [r.levelno for r in failures] == [logging.WARNING, logging.DEBUG]
 
 
-# --- record_span -------------------------------------------------------
-
-
 def test_record_span_langfuse_opens_and_closes_one_observation(monkeypatch):
-    """Langfuse's span processor exports only spans from its own tracer scope
-    (plus `gen_ai.*`-attributed or listed-instrumentor spans), so a marker
-    span recorded while Langfuse is the backend must go through
-    `start_as_current_observation`, not the plain OTel tracer, or it is
-    silently dropped rather than exported."""
+    """Langfuse's span processor drops a span from the plain OTel tracer."""
     telemetry._backend = "langfuse"
     fake_observation_cm = MagicMock()
     fake_client = MagicMock()
@@ -986,7 +917,6 @@ def test_record_span_langfuse_opens_and_closes_one_observation(monkeypatch):
 
 
 def test_record_span_otel_lands_on_the_exporter():
-    """No Langfuse backend means the plain OTel tracer, unfiltered."""
     exporter = InMemorySpanExporter()
     provider = TracerProvider()
     provider.add_span_processor(SimpleSpanProcessor(exporter))
@@ -1018,8 +948,6 @@ def test_record_span_nests_under_the_turn_segment():
 
 
 def test_work_span_langfuse_opens_one_observation_and_adds_to_its_metadata(monkeypatch):
-    """Under Langfuse the span around the block is an observation, as
-    `record_span`'s is, and what the block adds lands in its metadata."""
     telemetry._backend = "langfuse"
     observation = MagicMock()
     fake_observation_cm = MagicMock()
@@ -1040,8 +968,6 @@ def test_work_span_langfuse_opens_one_observation_and_adds_to_its_metadata(monke
 
 
 def test_work_span_swallows_an_error_closing_its_span(monkeypatch):
-    """A span that fails to close leaves the block's result and the caller's
-    own cleanup after it untouched."""
     telemetry._backend = "langfuse"
     fake_observation_cm = MagicMock()
     fake_observation_cm.__exit__.side_effect = RuntimeError("langfuse down")
@@ -1056,12 +982,8 @@ def test_work_span_swallows_an_error_closing_its_span(monkeypatch):
     fake_observation_cm.__exit__.assert_called_once()
 
 
-# --- use_request_span and current_trace_id -------------------------------------
-
-
 def test_use_request_span_under_langfuse_opens_one_observation(monkeypatch):
-    """Langfuse drops the request's own OTel spans, so the block gets an
-    observation that it records."""
+    """Langfuse drops the request's own OTel spans."""
     telemetry._backend = "langfuse"
     fake_observation_cm = MagicMock()
     fake_client = MagicMock()
@@ -1080,7 +1002,6 @@ def test_use_request_span_under_langfuse_opens_one_observation(monkeypatch):
 
 @pytest.fixture
 def otel_exporter():
-    """A plain OTel backend whose finished spans land in the returned exporter."""
     exporter = InMemorySpanExporter()
     provider = TracerProvider()
     provider.add_span_processor(SimpleSpanProcessor(exporter))
@@ -1090,8 +1011,6 @@ def otel_exporter():
 
 
 def test_use_request_span_keeps_a_valid_current_span_and_opens_none(otel_exporter):
-    """Under plain OTel the request's own span is current already; a second one
-    would split it."""
     with (
         otel_trace.get_tracer(__name__).start_as_current_span("request") as request,
         use_request_span("combined mcp tools/call search"),
@@ -1103,8 +1022,6 @@ def test_use_request_span_keeps_a_valid_current_span_and_opens_none(otel_exporte
 
 
 def _fastmcp_request_span():
-    """A current `request` span in place of fastmcp's SERVER span, with exception
-    recording off so the test sees only what `use_request_span` records."""
     return otel_trace.get_tracer(__name__).start_as_current_span(
         "request", record_exception=False, set_status_on_exception=False
     )

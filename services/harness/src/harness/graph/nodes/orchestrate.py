@@ -1,11 +1,5 @@
-"""The `orchestrate` and `ask` nodes: the agent's runs of the turn, and its
-question to the user.
-
-`orchestrate` runs the agent (`harness.agents.orchestrator.run.run_orchestrator`) from the
-turn's opening, or from the `AgentHandBack` that answers the `plan` or
-`ask_user` call its last run handed off on, and streams the run's events.
-The action the hand-off recorded is the node's edge: `plan` or `ask`, with
-the action as the next node's input, or `answered` when the agent replied.
+"""The `orchestrate` and `ask` nodes: the agent's runs of the turn, and its question to the user.
+The action a run hands off on is the node's edge.
 """
 
 from __future__ import annotations
@@ -124,87 +118,47 @@ class AgentHandBack(BaseModel):
         return self
 
     def response(self) -> dict[str, Any]:
-        """The result of the call the hand-back answers, as the agent reads it."""
         return {"result": self.text, **self.body}
 
 
 def turn_id(key: TurnKey) -> str:
-    """The id the orchestrator's tools know the turn by
-    (`harness.tools.call.OrchestratorCall.turn_id`), the same on every run of
-    the turn."""
+    """The id the orchestrator's tools know the turn by, the same on every run of the turn."""
     return f"{key.conversation_id}/{key.turn_index}"
 
 
-# The edge each hand-off takes, by the tool whose call handed off.
 HAND_OFF_EDGES = {"plan": "plan", "ask_user": "ask"}
 
 
 class CarriedSource(Protocol):
-    """Where the `orchestrate` node of a `full` turn reads the conversation
-    it extends, and records that it opened from the whole digest instead
-    (`harness.turn.conversation.store.live.make_carried_history`)."""
+    """Where a `full` turn reads the conversation it extends."""
 
     def history(self, key: TurnKey) -> Mapping[str, Any] | None:
-        """The conversation's stored carried conversation
-        (`harness.turn.conversation.state.ConversationState.carried_history`), for the
-        turn `key` names: an empty mapping when it holds none, and None when
-        the instance holds no state for the conversation."""
+        """The conversation carried into the turn `key` names: an empty mapping when there is none,
+        and `None` when this instance has no state for the conversation.
+        """
         ...
 
     def reset(self, key: TurnKey, reason: str) -> None:
-        """Record on the turn `key` names, while it is open, that its
-        orchestrator opened from the whole digest for `reason`, as its
-        `history_chain`, before any model call, so a turn whose first call
-        fails logs the opening it sent."""
+        """Record that the turn's orchestrator opened from the whole digest for `reason`. Called
+        before any model call, so a turn whose first call fails logs the opening it sent.
+        """
         ...
 
 
 def orchestrate_node(
     *, orchestrator: Orchestrator, model: Callable[[], Model], carried: CarriedSource
 ) -> Node[GraphEvent]:
-    """The `orchestrate` node, running `orchestrator` on the model `model`
-    builds for each run (`harness.agents.models.gemini_model.gemini_model`, on the
-    turn's budget). A `full` turn reads the conversation it extends from
-    `carried`."""
-
     async def orchestrate(ctx: NodeCtx[GraphEvent], node_input: Any) -> Next:
-        """One run of the agent. Reached from `seed` with nothing or a seed
-        hand-back, and again after `ask` and `plan_done` with the
-        `AgentHandBack` that answers the agent's `ask_user` or `plan` call.
+        """One run of the agent, from the turn's opening or from the `AgentHandBack` that answers
+        its `ask_user` or `plan` call.
 
-        The entry first shows its status line: "Reading your question", or
-        the hand-back's own. A turn's first run opens on the user's message,
-        the date and the digests (`TurnInput`), with a seed hand-back after
-        the message; a later run resumes the conversation the last one
-        handed off with (`ORCHESTRATOR_HISTORY_KEY`), its waiting call
-        answered by the hand-back. A turn of the `full` history arm
-        (`TurnInput.history`) may open on the previous turn's conversation
-        (`TurnInput.carried_from`, read from `carried`, `_carried_opening`),
-        and its run that closes on the reply hands its own on as the
-        `answered` edge's output (`carried_record`), which reaches Studio
-        once the write that closes the turn commits and is never stored in
-        the turn's state. The run's first `ToolsAnswered` carries
-        that answer, so the node emits nothing else for it. Every event of
-        the run is emitted as it comes.
+        The run's first `ToolsAnswered` has that answer, so the node emits nothing else for it. Jev
+        is asked only on a turn's first run, since a hand-back is no new question. The conversation
+        a `full` turn hands on is the edge's output and is never stored in the turn's state.
 
-        On a turn's first run, Jev is asked beside the run what cards
-        to expect from the words the user wrote in this turn and the ones
-        before it (`CardWatch`). Its answer is emitted only ahead of the run's
-        first event, and the run does not wait for it. A run that answers the agent's
-        `ask_user` or `plan` call carries no new question and asks nothing.
-
-        A run that hands off stores its conversation and takes the action
-        its call recorded (`ORCHESTRATOR_PENDING_KEY`) as the edge and the
-        next node's input. Anything the run raises fails the turn: a model
-        response Gemini blocked (`pydantic_ai.exceptions.ContentFilterError`)
-        and one that held no answer in a run that drew no card, whatever the run
-        called (`harness.agents.models.gemini_agent.EmptyResponseError`, transient), included. A
-        run that held no answer after it drew a card ends answered
-        (`harness.agents.orchestrator.run.run_drew_a_card`).
-
-        Raises:
-            RuntimeError: A hand-back answers a call but no conversation
-                waits on one, or a run handed off with no action recorded.
+        Anything the run raises fails the turn, except that a run with no answer after it drew a
+        card ends answered. Raises `RuntimeError` when a hand-back answers a call no conversation
+        waits on, or a run handed off with no action recorded.
         """
         hand_back = AgentHandBack.model_validate(node_input) if node_input is not None else None
         if hand_back is None:
@@ -281,16 +235,12 @@ def orchestrate_node(
 def _carried_opening(
     ctx: NodeCtx[GraphEvent], ref: CarriedRef, carried: CarriedSource, *, model_name: str
 ) -> StoredHistory | None:
-    """The conversation `ref` names, read from `carried`, for a run on the
-    model `model_name`, or None when this instance holds no state for the
-    conversation (`not_in_process`), when another model wrote it
-    (`model_changed`), as when a turn claimed on one instance runs on
-    another whose model differs, since its thought signatures are that
-    model's, or when the stored one is another conversation or does not load
-    as a `StoredHistory` (`unloadable`). Then the turn opens from the whole
-    digest, and the reset is recorded on the turn (`CarriedSource.reset`) and
-    in its state (`ORCHESTRATOR_CHAIN_RESET_KEY`), which carries it to a
-    pause's line and to a segment resumed on another instance."""
+    """The conversation `ref` names, or `None`, when the turn opens from the whole digest and the
+    reset is recorded.
+
+    That is when this instance has no state for it, when another model wrote it, since its thought
+    signatures are that model's, or when the stored one is another conversation or does not load.
+    """
     stored = carried.history(ctx.key)
     reason = "not_in_process"
     if stored is not None:
@@ -315,17 +265,14 @@ def _carried_opening(
 
 
 def carried_record(history: StoredHistory, *, model_name: str) -> dict[str, Any]:
-    """`history`, written by `model_name`, as the conversation keeps it for
-    the next turn (`harness.turn.conversation.draft.TurnDraft.carried`):
-    the `StoredHistory` JSON text, so a JSONB column cannot reorder its keys,
-    the model's name, and as `tokens` the largest input plus output tokens any
-    of its responses reported, which the next turn holds to
-    `harness.turn.conversation.state.CARRIED_HISTORY_TOKEN_CAP`. A request holds every
-    message before it, so the largest call is the size of the conversation as
-    last sent. A final response the harness wrote, such as a bound's closing
-    sentence, reports none, so it does not count. `tokens`
-    is None when no response reported any, which the next turn reads as a
-    conversation it cannot size (`ConversationState.carried_opening`)."""
+    """`history` as the conversation keeps it for the next turn, as JSON text, so a JSONB column
+    cannot reorder its keys.
+
+    `tokens` is the largest input plus output any response reported, which the next turn holds to
+    `CARRIED_HISTORY_TOKEN_CAP`: a request has every message before it, so the largest call is the
+    size of the conversation. It is `None` when no response reported any, which the next turn reads
+    as a conversation it cannot size.
+    """
     reported = [
         message.usage.input_tokens + message.usage.output_tokens
         for message in history.conversation.messages
@@ -340,8 +287,6 @@ def carried_record(history: StoredHistory, *, model_name: str) -> dict[str, Any]
 
 
 def _handed_off(ctx: NodeCtx[GraphEvent], handed: HandedOff) -> Next:
-    """Store the conversation `handed` waits with, and go on along the edge
-    of the action its call recorded, removing that action from the state."""
     pending = pending_action(ctx.state)
     ctx.state.pop(ORCHESTRATOR_PENDING_KEY, None)
     if pending is None or pending.kind != HAND_OFF_EDGES.get(handed.tool):
@@ -354,10 +299,9 @@ _SETTLED = "Each answered choice is settled. Do not ask it again."
 
 
 async def _ask(ctx: NodeCtx[GraphEvent], node_input: dict[str, Any]) -> Pause:
-    """Put the agent's questions to the user in one pause, each under its id
-    with its options as candidates (`ask_questions`). A unit question carries
-    the parts it covers and its offer (`unit_asks`), which the turn's search
-    results do not change while the pause is open."""
+    """Put the agent's questions to the user in one pause. A unit question's parts and offer are
+    fixed here, so the turn's search results do not change them while the pause is open.
+    """
     questions = PendingAsk.model_validate(node_input).questions
     return Pause(
         kind="ask",
@@ -367,27 +311,17 @@ async def _ask(ctx: NodeCtx[GraphEvent], node_input: dict[str, Any]) -> Pause:
 
 
 def ask_node(*, definition_surface: ToolSurface) -> Node[GraphEvent]:
-    """The `ask` node: the agent's question to the user, a pause, and the answer
-    handed back, re-reading a unit answer's parts through `definition_surface`."""
-
     async def answered(
         ctx: NodeCtx[GraphEvent], node_input: dict[str, Any], answer: dict[str, Any]
     ) -> Next:
-        """Hand the user's `answer` back in the options' own words
-        (`answer_replies`), as the result of the agent's `ask_user` call
-        (`AgentHandBack`).
+        """Hand the user's `answer` back in the options' words, as the result of the agent's
+        `ask_user` call.
 
-        A unit question's answer, and its skip, which goes on with the unit
-        the question started on, are read in code first: each part the
-        question covers is re-read in that unit (`_unit_reply`), and the
-        reply names the spec_id to fetch. Skipping the whole pause skips a
-        lone unit question the same way; among other questions, each unit
-        question's parts are re-read and decided as on its skip, and the
-        turn closes. Any other answer gives the turn's plan call back
-        (`give_plan_for_answer`), one that leaves a question to the agent
-        included, since the agent goes on with an option it may have to plan. The
-        node writes the state through one view, and the hand-back names the keys it
-        wrote, so Studio reads a re-read's block before the agent fetches it."""
+        A unit question's answer or skip is read in code first, and each part it covers is re-read
+        in that unit. Any other answer gives the turn's plan call back, since the agent goes on with
+        an option it may have to plan. The hand-back names the state keys written here, so Studio
+        reads a re-read's block before the agent fetches it.
+        """
         state = RecordingState(ctx.state)
         questions = PendingAsk.model_validate(node_input).questions
         answers = resume_answers(answer)
@@ -395,9 +329,8 @@ def ask_node(*, definition_surface: ToolSurface) -> Node[GraphEvent]:
         if answers is None and len(questions) == 1 and units[0] is not None:
             answers = {"q1": {"kind": "skipped"}}
         if answers is None:
-            # A skip of the whole pause leaves each unit question it holds to the
-            # harness, as a skip of that question alone does: its parts go on in
-            # the unit it started on.
+            # Skipping the whole pause counts as skipping each unit question: its parts go on in the
+            # unit it started on.
             for ask in units:
                 if ask is not None:
                     await _unit_reply(
@@ -429,8 +362,8 @@ def ask_node(*, definition_surface: ToolSurface) -> Node[GraphEvent]:
             await _read_picks(OrchestratorCall(state=state, turn_id=turn_id(ctx.key)), picked)
             replies = answer_replies(questions, answers, settled=settled)
             closing = _SETTLED
-            # The user answered, and may ask for other outputs than a plan call
-            # given back was held to.
+            # The user answered, and may ask for other outputs than a plan call given back was held
+            # to.
             ORCHESTRATOR_GIVEN_BACK_ASKS_SLOT.write(state, None)
             give_plan_for_answer(state)
         if len(questions) == 1:
@@ -453,13 +386,12 @@ def ask_node(*, definition_surface: ToolSurface) -> Node[GraphEvent]:
 
 
 async def _read_picks(call: OrchestratorCall, picked: Sequence[str]) -> None:
-    """Give each candidate among `picked` a reading of its own, which a plan then reads.
+    """Give each picked candidate a reading, which a plan then reads.
 
-    A candidate states only its dataset and sentence, so its dataset is described by its id
-    (`described_answer`) and stored as a search's `definite` part is (`store_search`), with
-    the menu's text and flow parties. The read counts as a `fetch` and takes the turn's time
-    left. One that fails, or that no budget or time is left for, leaves the reading a `fetch`
-    of the candidate would give (`gain_reading`)."""
+    A candidate states only its dataset and sentence, so the dataset is described by its id and
+    stored as a search's `definite` part is. The read counts as a `fetch`. One that fails, or has no
+    budget or time left, leaves the reading a `fetch` of the candidate would give.
+    """
     menus = [SearchReading.model_validate(r) for r in ORCHESTRATOR_SEARCHES_SLOT.read(call.state)]
     offered = {c.spec_id: menu for menu in menus for c in menu.candidates}
     for spec_id in dict.fromkeys(one for one in picked if one in offered):
@@ -478,11 +410,8 @@ async def _read_picks(call: OrchestratorCall, picked: Sequence[str]) -> None:
 
 
 async def _described_digest(state: SessionState, spec_id: str) -> dict[str, Any]:
-    """The digest of the dataset `spec_id` as dfo-apis describes it.
-
-    Raises:
-        EditNotAppliedError: As `described_answer` does.
-        ValueError: If the answer cannot be read, or describes another dataset.
+    """Raises `EditNotAppliedError` as `described_answer` does, and `ValueError` when the answer
+    cannot be read or describes another dataset.
     """
     answer, definition = await described_answer(spec_id)
     held = held_part_records(state)
@@ -495,8 +424,9 @@ async def _described_digest(state: SessionState, spec_id: str) -> dict[str, Any]
 
 
 def answered_unit(offer: UnitOffer, answer: Mapping[str, Any]) -> UnitChoice:
-    """The unit `answer` to a unit question names; any other answer, a skip
-    included, goes on with the unit the question's chips started on."""
+    """The unit the answer names. Any other answer, a skip included, goes on with the unit the
+    question started on.
+    """
     if answer.get("kind") != "unit":
         return offer.start
     return UnitChoice.model_validate(
@@ -512,14 +442,11 @@ async def _unit_reply(
     *,
     picked: Sequence[str],
 ) -> str:
-    """The reply to a unit question: the unit the user chose, or the starting
-    unit when they left it to the agent, then a sentence for each part it
-    covers (`_part_in_unit`). The unit each part is served in decides the
-    prices of the part, the count picked beside it and the series read for
-    it (`harness.turn.slots.units.user_prices`): the user's when they picked a
-    unit, the harness's (`default`, unless a decision is held) when they
-    left it to the agent. A part Search refused in the unit, or whose served
-    unit is not recorded, decides nothing."""
+    """The reply to a unit question: the unit, then a sentence for each part it covers.
+
+    The unit each part is served in decides its prices, as the user's when they picked a unit, and
+    as the harness's default, unless a decision is held, when they left it to the agent.
+    """
     unit = answered_unit(ask.offer, answer)
     words = unit_phrase(unit, ask.offer)
     lead = (
@@ -545,8 +472,7 @@ async def _unit_reply(
             state, surface, part, unit, offer=ask.offer, group=ask.parts[0], count=count
         )
         sentences.append(sentence)
-        # A part Search refused in the unit decides nothing, nor does one
-        # whose served unit is not recorded: the unit it goes on in is not known.
+        # The unit it goes on in is not known, so it decides nothing.
         if isinstance(read.result, UnitRefused):
             continue
         served = units_served(state).get(part)
@@ -562,7 +488,6 @@ async def _unit_reply(
 
 
 def _latest_reading(state: Any, spec_id: str) -> SearchReading | None:
-    """The turn's newest reading of `spec_id`."""
     for stored in reversed(ORCHESTRATOR_SEARCHES_SLOT.read(state)):
         if stored.get("spec_id") == spec_id:
             return SearchReading.model_validate(stored)
@@ -571,10 +496,9 @@ def _latest_reading(state: Any, spec_id: str) -> SearchReading | None:
 
 @dataclass(frozen=True)
 class UnitRead:
-    """What `read_part_in_unit` did for a part: `label`, the part's name in
-    words; `target`, the series it read, the part or the count picked beside
-    it; `served`, the unit that series is served in; and `result`, Search's
-    answer, `None` when the part was served in the unit as it stands."""
+    """What was done for a part. `target` is the series read, the part or the count picked beside
+    it, and `result` is `None` when the part was served in the unit as it stands.
+    """
 
     label: str
     target: str
@@ -591,20 +515,12 @@ async def read_part_in_unit(
     group: str,
     count: str | None = None,
 ) -> UnitRead:
-    """Settle `part`, which the unit question led by `group` covers, in
-    `unit`: the part as it stands when served in that unit, else the part
-    Search re-reads in it (`reread_in_unit`). With `count`, another count of
-    the part the user picked in the same pause, the count's definition is
-    re-read in place of the part's, with the part's reading for its roles
-    and named sets; the part's scope base is left out, since it compiles the
-    part's own count. The count's block is the route 4 part describing its
-    dataset (`described_count`), which states the unit it is served in.
+    """Settle `part` in `unit`: as it stands when served in that unit, else as Search re-reads it.
 
-    The part, and the count, are settled on every path, so the question is
-    not asked of them again, and the series fetched for the part is recorded
-    with the unit it is served in, `group` and `unit` as the unit chosen
-    (`record_unit_served`): served in `unit`, unless Search refuses it, when
-    the series keeps the unit it is served in."""
+    With `count`, the count's definition is re-read in place of the part's, leaving out the part's
+    scope base, since that compiles the part's count. Both are settled on every path, so the
+    question is not asked of them again. A series Search refuses keeps the unit it is served in.
+    """
     block = ORCHESTRATOR_SPECS_SLOT.read(state).get(part) or {}
     reading = _latest_reading(state, part)
     label = (reading.text if reading is not None else None) or part
@@ -638,12 +554,9 @@ async def reread_in_unit(
     unit: UnitChoice,
     label: str,
 ) -> UnitResubmitted | UnitRefused:
-    """Search's read, in `unit`, of the series `block` and `reading` stand
-    for (`harness.cards.units.switch.resubmit_unit`), named `label`. A series Search
-    reads is settled in the unit (`settle_unit`) and stored as the turn's
-    newest reading of it, under `label`, with `reading`'s roles and planner
-    axes (`store_search`), with the definition and currencies dfo-apis stores for its
-    dataset (`recorded_answer_digest`). A refusal stores nothing."""
+    """Search's read, in `unit`, of the series `block` and `reading` stand for. It is settled in the
+    unit and stored as the turn's newest reading, while a refusal stores nothing.
+    """
     result = await resubmit_unit(
         surface,
         reading=reading,
@@ -683,10 +596,7 @@ async def _part_in_unit(
     group: str,
     count: str | None,
 ) -> tuple[str, UnitRead]:
-    """What the agent fetches for `part` in `unit`, in a sentence: the part
-    as it stands, the series Search re-read it as (`read_part_in_unit`), or,
-    for a unit Search does not serve, the part as served, said so; with the
-    read."""
+    """What the agent fetches for `part` in `unit`, in a sentence, with the read."""
     words = unit_phrase(unit, offer)
     read = await read_part_in_unit(state, surface, part, unit, group=group, count=count)
     if read.result is None:
@@ -712,13 +622,10 @@ def answer_replies(
     *,
     settled: Mapping[int, str] | None = None,
 ) -> list[str]:
-    """What the user answered to each of `questions`, in order, from `answers`
-    keyed by question id (`resume_answers`): a pick in the option's own words
-    with its spec_id when it carries one, the labels of several picks of a
-    `multi_select` question joined by "; ", the user's own words, or, for a question
-    the user skipped or left unanswered, the first option as the agent's to
-    go on with. `settled` holds the reply to each unit question by place,
-    which code wrote (`_unit_reply`)."""
+    """What the user answered to each question, in order. A question skipped or left unanswered
+    gives the first option as the agent's to go on with. `settled` has the replies to unit
+    questions, by place.
+    """
     replies = []
     for index, question in enumerate(questions):
         if settled and index in settled:
@@ -758,8 +665,6 @@ def answer_replies(
 
 
 def _picked_place(question: AskQuestion, answer: Mapping[str, Any]) -> int | None:
-    """The place of the option of `question` that `answer` picked by its candidate id
-    (`ask_candidates`); None for an answer that picked none of them."""
     if answer.get("kind") != "option":
         return None
     ids = [candidate["spec_id"] for candidate in ask_candidates(question.options)]
@@ -768,13 +673,11 @@ def _picked_place(question: AskQuestion, answer: Mapping[str, Any]) -> int | Non
 
 
 def _picked(question: AskQuestion, answer: Mapping[str, Any]) -> AskOption | None:
-    """The option of `question` that `answer` picked (`_picked_place`)."""
     place = _picked_place(question, answer)
     return question.options[place] if place is not None else None
 
 
 def _picked_spec_ids(questions: list[AskQuestion], answers: dict[str, dict[str, Any]]) -> list[str]:
-    """The spec_ids the user picked answering `questions`, in question order."""
     return [
         option.spec_id
         for index, question in enumerate(questions)

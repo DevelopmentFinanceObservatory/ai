@@ -1,23 +1,9 @@
-"""The `{"kind", "kind_version", "trace"}` codec registry a durable store
-persists a `StoredFrameTrace` through.
+"""The codec registry a durable store persists a `StoredFrameTrace` through.
 
-A durable record outlives the deploy that wrote it -- the bucket's own
-30-day lifecycle rule is its only expiry (`common.materialisation.stores.gcs`'s own docstring),
-so a newer deploy must read last month's records and an older instance
-must read what a newer one wrote during a rollout. Two things make that
-possible: `kind` names which registered codec a record decodes through,
-independent of any particular Python type surviving across a deploy
-unchanged, and each codec's own `decode` is written against a lenient
-shape (`extra="ignore"`, defaulted fields) rather than the live model it
-reconstructs, so an unknown member a newer deploy added is dropped rather
-than refused, and a field a newer deploy added is filled from its own
-default rather than required.
-
-`encode_trace` dispatches on `type(trace)`; `decode_trace` dispatches on
-`record["kind"]`. `MaterialisationTrace` registers here, at import time,
-since `common` owns that type; `analysis_mcp.frames.trace` registers its own
-`Trace` the same way, at its own import time, passing this module its own
-class object -- `common` never imports `analysis_mcp`.
+A record outlives the deploy that wrote it, and during a rollout an older instance reads what a
+newer one wrote. So `kind` names a codec and no Python type, and a `decode` must ignore unknown
+members and default missing ones. `analysis_mcp` registers its `Trace` at import time, since
+`common` never imports it.
 """
 
 from __future__ import annotations
@@ -32,11 +18,7 @@ from common.materialisation.trace import LEGACY_TRACE_FORMAT, MaterialisationTra
 
 
 class TraceCodecUnknown(Exception):  # noqa: N818 -- named for the situation it names, not a generic "Error"
-    """No codec is registered for `kind` -- raised by `decode_trace` for a
-    record naming a kind nothing in this process has registered, and by
-    `encode_trace` for a trace object whose own runtime type nothing has
-    registered either.
-    """
+    """No codec is registered for the record's `kind`, or for the trace's type."""
 
     def __init__(self, kind: str) -> None:
         self.kind = kind
@@ -63,19 +45,13 @@ def register_trace_codec(
     encode: Callable[[Any], dict[str, Any]],
     decode: Callable[[dict[str, Any]], Any],
 ) -> None:
-    """Register `encode`/`decode` for every `trace_type` instance under
-    `kind`. Re-registering the same `trace_type` (a module re-import)
-    replaces its own entry rather than raising.
-    """
+    """Re-registering the same `trace_type`, as a module re-import does, replaces its entry."""
     codec = _TraceCodec(kind=kind, version=version, encode=encode, decode=decode)
     _by_type[trace_type] = codec
     _by_kind[kind] = codec
 
 
 def encode_trace(trace: Any) -> dict[str, Any]:
-    """`{"kind", "kind_version", "trace"}` for `trace`, via the codec
-    registered for `type(trace)`.
-    """
     codec = _by_type.get(type(trace))
     if codec is None:
         raise TraceCodecUnknown(type(trace).__name__)
@@ -83,9 +59,6 @@ def encode_trace(trace: Any) -> dict[str, Any]:
 
 
 def decode_trace(record: Mapping[str, Any]) -> Any:
-    """The object `record` (a `{"kind", "kind_version", "trace"}` mapping)
-    decodes to, via the codec registered for `record["kind"]`.
-    """
     kind = record["kind"]
     codec = _by_kind.get(kind)
     if codec is None:
@@ -113,11 +86,9 @@ class _MaterialisationTraceRecord(BaseModel):
 
 
 def _encode_materialisation_trace(trace: MaterialisationTrace) -> dict[str, Any]:
-    """The trace's members. `options`, `enrichment_stamp`, `artifact_digest`,
-    `dataset_content_version`, `rendered_content_version`, `derivation` and `v2_version` are
-    written only when set, so a trace without them encodes with the members of an older trace,
-    and a reader without a member ignores it (`_MaterialisationTraceRecord`).
-    `format_version` is always written; a record without it is a legacy trace."""
+    """Optional members are written only when set, so a trace without them encodes as an older one
+    did. `format_version` is always written, since a record without it is a legacy trace.
+    """
     encoded: dict[str, Any] = {
         "upstream_trace": trace.upstream_trace,
         "spec_id": trace.spec_id,

@@ -1,10 +1,3 @@
-"""Assembly tests: the published tool schemas against the captured release fixture.
-
-The property under test: assembly reduces the platform's six member schemas
-to one `anyOf`, keeps only the `$defs` a branch actually references, and
-never emits a dangling `$ref`.
-"""
-
 from __future__ import annotations
 
 import copy
@@ -28,7 +21,6 @@ MEMBERS = RELEASE["intent_schemas_tolerant"]
 
 
 def _all_refs(node: Any) -> set[str]:
-    """Every `#/$defs/<name>` target anywhere in `node`."""
     found: set[str] = set()
     if isinstance(node, dict):
         ref = node.get("$ref")
@@ -58,8 +50,7 @@ def test_write_component_schema_defs_are_exactly_the_reachable_four() -> None:
 
 
 def test_write_component_schema_offers_a_relative_period_wherever_a_period_is_stated() -> None:
-    """A model reads the relative form only from this schema, so each period
-    field must offer it beside the label."""
+    """A model reads the relative form only from this schema."""
     schema = write_component_schema(release=RELEASE)
     (stat_card,) = [
         branch
@@ -91,7 +82,6 @@ def test_write_component_schema_refs_all_resolve_within_the_document() -> None:
 
 
 def _resolve_pointer(root: dict[str, Any], ref: str) -> Any:
-    """Resolve a `#/a/b/c` JSON Pointer against `root` by walking dict lookups."""
     assert ref.startswith("#/")
     node: Any = root
     for segment in ref.removeprefix("#/").split("/"):
@@ -100,9 +90,6 @@ def _resolve_pointer(root: dict[str, Any], ref: str) -> Any:
 
 
 def test_write_component_schema_refs_resolve_from_the_document_root() -> None:
-    """Every `$ref` in the assembled schema follows its JSON Pointer from the
-    schema root — the property a strict resolver would use, not `$defs`
-    location by convention."""
     schema = write_component_schema(release=RELEASE)
 
     refs = _all_refs(schema["properties"]["intent"]["anyOf"])
@@ -110,15 +97,13 @@ def test_write_component_schema_refs_resolve_from_the_document_root() -> None:
     for name in refs:
         resolved = _resolve_pointer(schema, f"#/$defs/{name}")
         assert resolved == schema["$defs"][name]
-        # the resolved def body itself must carry no ref this walk can't also resolve
         assert _all_refs(resolved) <= set(schema["$defs"])
 
 
 def test_write_component_schema_size_is_bounded() -> None:
     schema = write_component_schema(release=RELEASE)
 
-    # 12,266 characters at catalogue release 2026.12.1, which added each member's
-    # `order` and the composed-unit defs.
+    # 12,266 characters at catalogue release 2026.12.1.
     assert len(json.dumps(schema)) < 13_000
 
 

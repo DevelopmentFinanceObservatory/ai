@@ -1,6 +1,3 @@
-"""The model-view instrument on hand-built results: extraction, rendering, normalisation,
-references and the diff. No server."""
-
 from __future__ import annotations
 
 import json

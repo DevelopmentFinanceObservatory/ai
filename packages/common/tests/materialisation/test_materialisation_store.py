@@ -1,11 +1,4 @@
-"""`InMemoryMaterialisationStore`: idempotent put, no session gate on get,
-and retention absolute from first write.
-
-Every test below stands a plain sentinel object in for a `Frame` --
-`packages/common` has no runtime frame-grammar dependency and must not
-acquire one just to test a store that only ever holds and returns whatever
-reference it's given, never inspects it.
-"""
+"""A plain sentinel object stands in for a `Frame`, which the store never inspects."""
 
 from __future__ import annotations
 
@@ -51,9 +44,7 @@ def _ref() -> FrameRef:
 
 
 async def test_put_of_an_already_held_key_does_not_refresh_created_at() -> None:
-    """Retention is absolute from first write: a second `put` of a live key keeps the
-    original `created_at`, so the pair still ages out on the schedule the *first*
-    write set, not one extended by later re-puts."""
+    """Retention is absolute from first write."""
     ref = _ref()
     base = datetime(2026, 1, 1, tzinfo=UTC)
     second_put = base + timedelta(days=15)
@@ -84,7 +75,6 @@ async def test_get_does_not_refresh_created_at_so_a_pair_still_ages_out_on_sched
             base,  # put()
             first_read,  # get() #1: just before the original TTL, succeeds
             second_read,  # get() #2: past the original TTL -- the read above did not
-            # extend it, so this one still raises
         ]
     )
     store = InMemoryMaterialisationStore(now=lambda: next(clock))
@@ -150,9 +140,6 @@ async def test_a_read_just_inside_the_ttl_still_succeeds() -> None:
     assert got_trace is trace
 
 
-# max_entries: bounded growth
-
-
 def _ref_n(n: int) -> FrameRef:
     return FrameRef(spec_id=f"spec_{'a' * 31}{n}", content_version=_ref().content_version)
 
@@ -163,7 +150,6 @@ async def test_a_put_of_a_new_key_at_capacity_evicts_the_least_recently_touched(
 
     await store.put(ref_a, frame=object(), trace=_FakeTrace(upstream_trace={}), writer="w")
     await store.put(ref_b, frame=object(), trace=_FakeTrace(upstream_trace={}), writer="w")
-    # Touching A leaves B as the least-recently-touched entry.
     await store.get(ref_a)
     await store.put(ref_c, frame=object(), trace=_FakeTrace(upstream_trace={}), writer="w")
 
@@ -191,25 +177,19 @@ async def test_a_re_put_of_an_already_held_key_never_counts_as_new_even_at_capac
 
 
 async def test_drop_expired_finds_an_expired_entry_moved_out_of_age_order_by_a_touch() -> None:
-    """`created_at` is fixed at an entry's first write; its position in `_entries`
-    moves on every touch. A touch can therefore put an *expired* entry at the end
-    (most-recently-touched) while a *live* entry that was never touched again sits at
-    the front -- `_drop_expired` has to find the expired one by scanning, not by
-    stopping at the first live entry it meets front-to-back, or it would leave the
-    expired entry unswept and evict the live one in its place instead.
+    """A touch moves an entry to the end and leaves its `created_at`, so an expired entry can sit
+    behind a live one.
     """
     ref_a, ref_b, ref_c = _ref_n(0), _ref_n(1), _ref_n(2)
     t0 = datetime(2026, 1, 1, tzinfo=UTC)
     t_b_created = t0 + timedelta(minutes=1)
     t_touch_a = t0 + timedelta(minutes=2)
-    # Past a's own TTL boundary (t0 + FRAME_TTL) but short of b's (t_b_created + FRAME_TTL).
     t_put_c = t0 + FRAME_TTL + timedelta(seconds=1)
     clock = iter(
         [
             t0,  # put(a): created_at
             t_b_created,  # put(b): created_at
             t_touch_a,  # get(a): TTL comparison -- not expired yet, so this touches a,
-            # moving it to the end of `_entries` ahead of the still-untouched b
             t_put_c,  # put(c): _drop_expired's own `now`
             t_put_c,  # put(c): the new entry's created_at
         ]
@@ -221,8 +201,6 @@ async def test_drop_expired_finds_an_expired_entry_moved_out_of_age_order_by_a_t
 
     await store.put(ref_c, frame=object(), trace=_FakeTrace(upstream_trace={}), writer="w")
 
-    # `a` is expired and dropped despite sitting at the back; `b`, still live, survives
-    # rather than being evicted in `a`'s place.
     assert set(store._entries) == {
         (ref_b.spec_id, ref_b.content_version),
         (ref_c.spec_id, ref_c.content_version),
@@ -329,8 +307,6 @@ def test_a_mint_record_encodes_to_the_same_bytes_whatever_order_its_members_were
 
 
 def test_a_stored_mint_record_keeps_its_groupby_in_the_order_written() -> None:
-    """A stored recipe root decodes as written, so the normal form it was published
-    under does not change under it, whatever order its `by` holds."""
     ref = _ref()
     dataset = FrameRef(spec_id=ref.spec_id, content_version="cv_" + "d" * 32)
     groupby = {"by": ["time_period", "crsPurpose"], "op": "sum", "levels": {"crsPurpose": 0}}
@@ -373,8 +349,8 @@ def test_a_mint_record_stored_without_a_stat_var_count_reads_as_unknown() -> Non
         ("enrichment_stamp", "stamp-a"),
         ("artifact_digest", "sha256:" + "d" * 64),
         ("rendering_shared", True),
-        # The recipe migration's decision that a root is unshared, which a root it
-        # has not judged does not carry.
+        # The recipe migration's decision that a root is unshared. A root it has not judged has no
+        # such member.
         ("rendering_shared", False),
     ],
 )
@@ -390,8 +366,6 @@ def test_a_mint_records_optional_member_round_trips_and_stays_out_of_a_record_wi
 
 
 async def test_list_frames_is_oldest_first_by_first_write_whatever_was_read_since() -> None:
-    """A read moves an entry in the eviction order and leaves its place in the listing,
-    and an expired entry is not listed."""
     clock = [datetime(2026, 9, 1, tzinfo=UTC)]
     store = InMemoryMaterialisationStore(now=lambda: clock[0])
     refs = [
@@ -471,7 +445,6 @@ _READ_AS: dict[str, Any] = {"format": "parquet", "bundle": False, "layout": "fra
             False,
         ),
         (
-            # A record written before `get_data` sorted `by` keeps its own order.
             {**_READ_AS, "groupby": {"by": ["time_period", "sector"], "op": "sum"}},
             {
                 "without_party_totals": False,

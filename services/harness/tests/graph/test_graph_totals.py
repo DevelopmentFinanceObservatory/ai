@@ -1,15 +1,8 @@
-"""Tests for what `harness.graph` says about the frames an answer carries.
+"""What `harness.graph` says about the frames an answer has: the retrievals it counts indicators
+from, and the notes on how its figures were computed.
 
-`_carried_retrievals` picks the retrievals whose StatVars a terminal frame
-carries, which the card counts its indicators from, and `answer_notes`
-states how an answer's figures were computed: the named sets a retrieval
-reads, the entities and years it left out, and each step under an answer
-frame that left keys out (`_dropped_key_sentences`).
-
-The plans are compiled by `compile_plan` against the real tool schemas.
-Each `get_data` result declares the role keys and coverage dimensions the
-live frame declares: a CRS frame keys on `financingProvider` (origin axis) and
-`financingRecipient` (destination axis), whatever roles the source resolves.
+Plans are compiled against the real tool schemas, and each `get_data` result declares the keys the
+live frame does.
 """
 
 from __future__ import annotations
@@ -151,7 +144,6 @@ _WHAT = Decision(
 
 @pytest.fixture
 async def schemas() -> dict[str, ToolSchema]:
-    """The real servers' tool schemas, which the capability table is pinned to."""
     tools = await ParentSurface(
         servers=(data_mcp, analysis_mcp), executor=child_executor
     ).list_tools()
@@ -159,7 +151,6 @@ async def schemas() -> dict[str, ToolSchema]:
 
 
 def _family(spec_char: str, label: str) -> SelectedSource:
-    """A Kenya family of three StatVars open on one summable axis, which the rule sums."""
     return SelectedSource(
         spec_id="spec_" + spec_char * 32,
         sentence=f"{label} of Kenya, 2015 to 2024",
@@ -175,7 +166,6 @@ def _family(spec_char: str, label: str) -> SelectedSource:
 
 
 def _single(spec_char: str, stat_var: str) -> SelectedSource:
-    """A Kenya source binding one StatVar, which no reading applies to."""
     return _family(spec_char, stat_var).model_copy(
         update={"served_count": 1, "open_axes": (), "identity": {"stat_var": stat_var}}
     )
@@ -270,7 +260,6 @@ def _manifest(
     role_keys: Sequence[str] = CRS_ROLE_KEYS,
     dimensions: Sequence[Mapping[str, Any]] = CRS_DIMENSIONS,
 ) -> dict[str, Any]:
-    """A `get_data` result as data-mcp returns it, cut to the fields the totals sentences read."""
     return {
         "schema_version": 1,
         "definition": {"schema_version": 1, "spec_id": frame.spec_id, "identity": {}},
@@ -289,8 +278,6 @@ def _manifest(
 
 
 class _Surface:
-    """Answers `retrieval_manifest` from the `get_data` results it was given."""
-
     def __init__(self, manifests: Sequence[dict[str, Any]]) -> None:
         self.manifests = {
             (manifest["definition"]["spec_id"], manifest["content_version"]): manifest
@@ -309,9 +296,6 @@ def _run(
     labels: Mapping[str, str] | None = None,
     retrieval_role_keys: Sequence[str] = CRS_ROLE_KEYS,
 ) -> tuple[_Surface, Accepted]:
-    """The surface and outcome of `plan` having run: each retrieval's `get_data`
-    result sums `summed[step_id]` StatVars, and each step declares
-    `role_keys[step_id]` (a retrieval its frame's own, `retrieval_role_keys`)."""
     workflow = plan.workflow
     assert workflow is not None
     frames = {
@@ -365,7 +349,6 @@ def _run(
 def _two_sided(
     schemas: Mapping[str, ToolSchema], kind: str, left: SelectedSource, right: SelectedSource
 ) -> Plan:
-    """`left` and `right` retrieved for Kenya and read by one `kind` step, `combined`."""
     left_req, right_req = _kenya("left", "grants"), _kenya("right", "loans")
     derived: EvidenceRequirement
     operation: Operation
@@ -487,7 +470,6 @@ def _beside(source: SelectedSource, line: str = _BESIDE) -> SelectedSource:
 
 
 def _serving(outcome: Accepted, year: int) -> Accepted:
-    """`outcome` with each retrieval's evidence ending at `year`."""
     held = tuple(
         record.model_copy(update={"window": Period(start=year, end=year)})
         for record in outcome.evidence
@@ -499,9 +481,9 @@ def _serving(outcome: Accepted, year: int) -> Accepted:
 async def test_an_answer_notes_the_counts_of_the_years_around_the_one_it_serves(
     schemas: Mapping[str, ToolSchema], year: int, stated: bool
 ) -> None:
-    """The reply reads the line of a retrieval under an answer, and the retrieval's own
-    ending carries it for its Activity line. A run that served a later year than the plan
-    read states neither, since the line counts the plan's."""
+    """A run that served a later year than the plan read states neither count, since the line counts
+    the plan's year.
+    """
     yearly, yearly_op = _yearly_total("oda", "oda_op")
     source = _beside(_single("a", "aid"))
     plan = _compiled(
@@ -601,8 +583,7 @@ async def test_a_retrieval_of_a_named_group_states_how_it_reads_the_group(
                 *(ResolvedEntity(role="origin", ref=ref, label=label) for ref, label in donors),
                 ResolvedEntity(role="destination", ref="country/KEN", label="Kenya"),
             ),
-            # Search names no residual for the G7, which has no published total
-            # its members leave anything out of.
+            # The G7 has no published total, so there is no residual to name.
             "groups": (
                 ResolvedGroup(
                     role="origin",
@@ -683,7 +664,6 @@ _POOLED = _WHAT.model_copy(
 
 
 def _east_africa(spec_char: str, stat_var: str, role: str, unit_ref: str | None) -> SelectedSource:
-    """A source binding one StatVar for three countries under `role`."""
     return _single(spec_char, stat_var).model_copy(
         update={
             "entities": tuple(
@@ -699,11 +679,6 @@ def _east_africa(spec_char: str, stat_var: str, role: str, unit_ref: str | None)
 def _aid_per_head(
     schemas: Mapping[str, ToolSchema], *, ranked: bool = False, share: bool = False
 ) -> Plan:
-    """Aid to three recipients divided by each one's population, the
-    quotient step `per_head` keyed by `recipient` against the population's
-    `country`, or, when `share`, a share step of that name keyed by
-    `recipient` over all aid each one received, and read by the rank `ranked_op`
-    when `ranked`."""
     period = Period(start=2015, end=2024)
     aid = _dataset(
         "aid",
@@ -780,8 +755,6 @@ def _aid_per_head(
 
 
 def _pooled_share(schemas: Mapping[str, ToolSchema]) -> Plan:
-    """Each of three recipients' share, `share`, of all aid the three received
-    together, retrieved apart and summed each year by `yearly_total`."""
     period = Period(start=2015, end=2024)
     recipients = [Entity(name=name, role="recipient") for name in _EAST_AFRICA]
     aid = _dataset("aid", recipients, period, measure="aid received")
@@ -823,7 +796,6 @@ def _pooled_share(schemas: Mapping[str, ToolSchema]) -> Plan:
 
 
 def _with_dropped_keys(outcome: Accepted, **dropped: int) -> Accepted:
-    """`outcome` with each named step's record declaring that many dropped keys."""
     return outcome.model_copy(
         update={
             "steps": tuple(
@@ -849,8 +821,7 @@ def _with_dropped_keys(outcome: Accepted, **dropped: int) -> Accepted:
         pytest.param(
             "per_head", 2, ("2 recipient entries", "no all aid figure", "were"), True, id="share"
         ),
-        # A step the plan gives no quotient's or share's words for counts
-        # plain entries.
+        # A step with no quotient's or share's words in the plan counts plain entries.
         pytest.param("aid_op", 2, ("2 entries", "were"), False, id="no-nouns"),
     ],
 )
@@ -878,11 +849,9 @@ def _sides_read(
     entities: tuple[str, str] | None,
     right_unmeasured: bool = False,
 ) -> Plan:
-    """`plan` with its right side's dataset measuring `measure` when given, and
-    its `combined` step's two sides narrowed to `entities` when given. Under
-    `right_unmeasured` the step's second side reads no dataset requirement, so
-    it states no measure. The answer notes read the plan's requirements alone,
-    so nothing recompiles."""
+    """`plan` with its right side changed. Nothing recompiles, since the answer notes read the
+    plan's requirements alone.
+    """
 
     def read(requirement: EvidenceRequirement) -> EvidenceRequirement:
         if requirement.id == "right" and measure is not None:
@@ -942,8 +911,7 @@ _BY_POSITION = [
             id="one-measure-two-entities",
         ),
         pytest.param("grants", None, False, _BY_POSITION, id="sides-alike"),
-        # Entities alone would name one side by its entity and measure and the
-        # other by its entity, two names that are not parallel.
+        # One side would be named by its entity and measure and the other by its entity alone.
         pytest.param(
             None,
             ("United States", "United Kingdom"),
@@ -961,11 +929,9 @@ async def test_a_paired_step_that_left_members_out_states_each_side(
     right_unmeasured: bool,
     expected: list[str],
 ) -> None:
-    """A paired `compare` or `sum_of` declares the members it left out on
-    each side, grants on the left, and each side gets its own sentence,
-    naming the sides by their measures, by their entities when they share a
-    measure or neither states one, and by position otherwise. Each side pins its own StatVar, so the sum cannot count a
-    value twice."""
+    """Sides are named by their measures, by their entities when they share a measure or neither
+    states one, and by position otherwise.
+    """
 
     def pinned(spec_char: str, stat_var: str) -> SelectedSource:
         identity = identity_v2.made(shape={"variable": stat_var})
@@ -991,9 +957,7 @@ async def test_a_paired_step_that_left_members_out_states_each_side(
 async def test_a_rank_over_a_quotient_that_left_keys_out_still_says_so(
     schemas: dict[str, ToolSchema],
 ) -> None:
-    """The rank's frame is the answer and the quotient under it lost two of
-    its keys: the sentence reaches the answer's notes and is confined to the
-    terminals it sits under."""
+    """The note is confined to the terminals the step sits under."""
     plan = _aid_per_head(schemas, ranked=True)
     surface, outcome = _run(plan, summed={}, role_keys={})
     outcome = _with_dropped_keys(outcome, per_head=2)
@@ -1009,7 +973,6 @@ async def test_a_rank_over_a_quotient_that_left_keys_out_still_says_so(
 def _with_gaps(
     outcome: Accepted, step_id: str, *gaps: EvidenceIssue, window: Period | None
 ) -> Accepted:
-    """`outcome` with retrieval `step_id`'s evidence holding `gaps` over `window`."""
     return outcome.model_copy(
         update={
             "evidence": tuple(
@@ -1068,9 +1031,7 @@ async def test_an_entity_a_retrieval_left_out_is_named_under_every_answer_it_fee
     window: Period | None,
     stated: list[str],
 ) -> None:
-    """The rank over the quotient rests on the aid retrieval, which held no
-    series for Uganda: the note names it beside the rank's other notes, and
-    is confined to the terminals it sits under."""
+    """The rank over the quotient rests on the aid retrieval, which had no series for Uganda."""
     plan = _aid_per_head(schemas, ranked=True)
     surface, outcome = _run(plan, summed={}, role_keys={})
     aid = next(record.step_id for record in outcome.evidence if record.requirement_id == "aid")
@@ -1088,10 +1049,6 @@ def _short(
     stat_var: str = "Aid",
     size: float | None = None,
 ) -> EvidenceIssue:
-    """The `window_short` finding on the `stat_var` series of the entities
-    `names` label, `None` for one labelled none, reaching over `reach`, or
-    the `coverage_gaps` one counting `observations` across a span. `size` is
-    the series' largest absolute value."""
     entities = tuple(
         SeriesEntity(role="recipient", ref=f"country/{name or index}", label=name)
         for index, name in enumerate(names)
@@ -1126,8 +1083,6 @@ _ASKED = Period(start=2015, end=2024)
 
 
 def _two_changes(schemas: Mapping[str, ToolSchema], *, measures: tuple[str, str]) -> Plan:
-    """The change of two yearly totals over one pair of years, each total read apart and
-    the first of them an answer too."""
     requirements: list[EvidenceRequirement] = []
     operations: list[Operation] = []
     recipients = [Entity(name=name, role="recipient") for name in _EAST_AFRICA]
@@ -1176,9 +1131,9 @@ def _stating(
     entity: str | None = None,
     entities: OneYearEntities | None = None,
 ) -> Accepted:
-    """`outcome` with each of `steps`, a change `{name}_change` of the total `{name}_total`,
-    raising that two members of `role`, neither named, have no figure for `year`, or that
-    the one `named` has none, of the change of `entity` or of several `entities`."""
+    """Each step's change `{name}_change` of `{name}_total` warns that two members of `role` have no
+    figure for `year`, or that the one `named` has none.
+    """
     missing = (
         OneYearMissing(year=year, others=2)
         if named is None
@@ -1291,7 +1246,7 @@ async def test_a_note_on_a_series_gives_way_to_the_headline_line_on_its_year(
     stated: dict[str, Any],
     note: str | None,
 ) -> None:
-    """The total beside its change is an answer frame of its own, which raises no warning."""
+    """The total beside its change is an answer frame too, and raises no warning."""
     plan = _two_changes(schemas, measures=("aid", "debt"))
     surface, outcome = _run(plan, summed={}, role_keys={})
     outcome = _with_gaps(outcome, retrieval, _short("Uganda", reach=reach), window=_ASKED)
@@ -1305,7 +1260,6 @@ async def test_a_note_on_a_series_gives_way_to_the_headline_line_on_its_year(
 async def test_an_ask_kept_from_an_earlier_run_still_says_who_its_total_leaves_out(
     schemas: dict[str, ToolSchema],
 ) -> None:
-    """Its frames keep who they leave out and which frame each is the change of."""
     plan = _two_changes(schemas, measures=("aid", "debt"))
     without = (LeftOut(name="Kenya", role="recipient"),)
     plan = plan.model_copy(
@@ -1378,16 +1332,13 @@ async def test_the_card_of_a_total_states_the_members_its_change_rests_on(
         plan=plan,
     )
 
-    # A stopped run whose change is no published answer keeps its figures from the card.
     assert [link["warnings"] for link in linked] == [[]]
 
 
 async def test_a_pooled_share_states_the_year_a_recipients_series_ends(
     schemas: dict[str, ToolSchema],
 ) -> None:
-    """Uganda's series ends in 2021. The pooled share keeps its row, summed
-    over the years it holds, so no key is dropped, and the note states where
-    its series ends."""
+    """The pooled share keeps Uganda's row, so no key is dropped."""
     plan = _pooled_share(schemas)
     surface, outcome = _run(plan, summed={}, role_keys={})
     outcome = _with_gaps(outcome, "aid_op", _short("Uganda", reach=(2015, 2021)), window=_ASKED)
@@ -1424,7 +1375,6 @@ async def test_a_pooled_share_states_the_year_a_recipients_series_ends(
             ["The series for education, no further detail given, ends in 2018."],
             id="name-holding-a-comma",
         ),
-        # Series of no size stated are named in the order of their refs.
         pytest.param(
             [_short("Uganda", reach=(2015, 2021)), _short("Kenya", reach=(2015, 2019))],
             ["Kenya's series ends in 2019 and Uganda's series ends in 2021."],
@@ -1525,23 +1475,20 @@ async def test_a_series_short_of_the_users_window_is_named_up_to_three_a_note(
 @pytest.mark.parametrize(
     ("debt", "history", "stated"),
     [
-        # `total` reads `debt` over 2015-2024 and `last_five` reads its copy
-        # from 2000: both read Kenya's series, which ends in 2021.
+        # `total` reads `debt` and `last_five` its copy from 2000, and both read Kenya's series.
         pytest.param(
             [_short("Kenya", reach=(2015, 2021))],
             [_short("Kenya", reach=(2000, 2021))],
             ["Kenya's series ends in 2021."],
             id="one-series-read-twice-is-stated-once",
         ),
-        # From 2000 the series starts late, but it covers the 2015-2024 the
-        # model wrote.
+        # The series starts late, but covers the 2015-2024 the model wrote.
         pytest.param(
             [],
             [_short("Kenya", reach=(2005, 2024), asked=(2000, 2024))],
             [],
             id="a-whole-history-read-the-series-starts-after",
         ),
-        # Missing years in 2000-2024 may lie before 2015.
         pytest.param(
             [],
             [_short("Kenya", observations=(20, 25))],
@@ -1575,8 +1522,7 @@ def test_a_series_is_held_to_the_window_the_model_wrote(
 @pytest.mark.parametrize(
     ("newest", "stated"),
     [
-        # Uganda's series reaches 2023, the newest year read, and Kenya's
-        # stops two years before it.
+        # Uganda's series reaches 2023, the newest year read.
         pytest.param(2023, ["Kenya's series ends in 2021."], id="open-end-at-the-newest-year"),
         pytest.param(
             2024,
@@ -1588,9 +1534,7 @@ def test_a_series_is_held_to_the_window_the_model_wrote(
 def test_a_period_open_to_the_newest_data_ends_at_the_newest_year_read(
     decision: Callable[..., Decision], newest: int, stated: list[str]
 ) -> None:
-    """`debt` states 2015-2024 with `period_end_open`, and both its series
-    fall short of 2024. The user asked to the newest year, so only a series
-    ending before the newest year its retrieval read is named."""
+    """The user asked to the newest year, so a series ending there is not short of 2024."""
     plan = stored_split_plan(decision)
     _surface, outcome = _run(plan, summed={}, role_keys={})
     gaps = (_short("Uganda", reach=(2015, 2023)), _short("Kenya", reach=(2015, 2021)))
@@ -1600,7 +1544,6 @@ def test_a_period_open_to_the_newest_data_ends_at_the_newest_year_read(
 
 
 def _anchored(outcome: Accepted, year: int) -> Accepted:
-    """`outcome` with `last_five` over every series of `debt_history` standing on `year`."""
     anchor = AnchorResult(
         anchor_key="rak_" + "7" * 32,
         period=str(year),
@@ -1614,8 +1557,7 @@ def _anchored(outcome: Accepted, year: int) -> Accepted:
 @pytest.mark.parametrize(
     ("anchor", "stated"),
     [
-        # Seven of ten series end in 2023, so the anchor is 2023, and
-        # `last_five` covers 2018-2023 on every one of them.
+        # Seven of ten series end in 2023, so the anchor is 2023.
         pytest.param(2023, [], id="the-series-the-anchor-stands-on"),
         pytest.param(
             None,
@@ -1644,10 +1586,10 @@ def test_an_open_period_under_rolling_steps_ends_at_their_anchor(
 def test_an_anchor_after_the_stated_end_holds_a_series_to_it(
     decision: Callable[..., Decision], read: str
 ) -> None:
-    """Most series reach 2025, past the 2024 `debt` states, so `last_five`
-    ends in 2025, and Kenya's series, ending in 2024, falls short of it. A
-    retrieval that read the sum of the approved dataset records the sum's own
-    id, and the anchor's population names the approved one."""
+    """Most series reach 2025, so `last_five` ends there and Kenya's falls short. A retrieval that
+    read the sum of the approved dataset records the sum's id, and the population names the
+    approved one.
+    """
     plan = stored_split_plan(decision)
     _surface, outcome = _run(plan, summed={}, role_keys={})
     gap = _short("Kenya", reach=(FIRST_YEAR, 2024), asked=(2015, 2025))
@@ -1674,8 +1616,7 @@ def test_an_anchor_after_the_stated_end_holds_a_series_to_it(
             "b",
             id="one-entity-in-two-datasets",
         ),
-        # The model wrote two requirements over one source, as a share's
-        # numerator and its total can be: each series is stated once.
+        # As a share's numerator and its total can be: each series is stated once.
         pytest.param(
             [_short("Kenya", reach=(2015, 2022))],
             [_short("Kenya", reach=(2015, 2022))],
@@ -1683,9 +1624,8 @@ def test_an_anchor_after_the_stated_end_holds_a_series_to_it(
             "a",
             id="one-source-under-two-requirements",
         ),
-        # A family read `StatVarReading.SEPARATE` holds a series per StatVar
-        # for Kenya; one name cannot tell them apart, so they are counted as
-        # Kenya's indicators, the noun the plan counts the family in.
+        # A family read `StatVarReading.SEPARATE` has a series per `StatVar` for Kenya, which one
+        # name cannot tell apart.
         pytest.param(
             [
                 _short("Kenya", reach=(2015, 2022), stat_var="Grants"),
@@ -1716,8 +1656,9 @@ async def test_each_series_of_one_entity_is_stated(
 async def test_a_closed_period_holds_a_series_to_its_stated_end(
     schemas: dict[str, ToolSchema],
 ) -> None:
-    """`aid` states 2015-2024 closed: a series reaching 2023, the newest
-    year its retrieval read, still ends before the year asked."""
+    """The series reaches the newest year its retrieval read, but the period asked is closed at
+    2024.
+    """
     plan = _aid_per_head(schemas)
     _surface, outcome = _run(plan, summed={}, role_keys={})
     outcome = _with_gaps(
@@ -1744,8 +1685,6 @@ def _step(step_id: str, tool: str, *, frame_bindings: dict[str, str] | None = No
 
 
 def test_a_join_sum_or_compare_carries_both_sides() -> None:
-    """A compare writes a StatVar of its own, so a frame over it carries that
-    one StatVar in place of the retrievals under its sides."""
     steps = {
         step.id: step
         for step in (
@@ -1789,8 +1728,6 @@ def test_a_join_sum_or_compare_carries_both_sides() -> None:
 
 
 def test_a_quotient_and_a_share_carry_both_sides() -> None:
-    """A quotient and a share name their denominator's frame under
-    `denominator_frame_ref` and carry its StatVars."""
     two_frames = {"frame_ref": "left", "denominator_frame_ref": "right"}
     steps = {
         step.id: step
@@ -1815,49 +1752,38 @@ def test_a_quotient_and_a_share_carry_both_sides() -> None:
     assert carried("shared") == {"left", "right"}
 
 
-# The version dfo-apis renders for an implied sum of the left retrieval's StatVars, which
-# an analysis answer's `stat_vars_summed` names in place of the version the call read
-# (dfo-apis' local-stack smoke script, `check_summed`).
+# dfo-apis renders a version for an implied sum, which an answer's `stat_vars_summed` names in place
+# of the version the call read.
 _LEFT_SUMMED = SummedRead(spec_id="spec_" + "a" * 32, content_version="cv_" + "5" * 32, count=2)
-# A rolling call's anchor root of the left retrieval's dataset, read under another selection.
 _ANCHOR_SUMMED = _LEFT_SUMMED.model_copy(update={"content_version": "cv_" + "6" * 32, "count": 12})
 
 
 @pytest.mark.parametrize(
     ("terminal", "declared", "counted"),
     [
-        # The aggregate that summed the retrieval, and a filter over it.
         ("added", 1, 2),
         ("added_later", 1, 2),
-        # The aggregate's call also read an anchor root of the dataset summed over
-        # twelve. The reads disagree, so neither is matched.
+        # The aggregate's call also read an anchor root summed over twelve. The reads disagree, so
+        # neither is matched.
         ("anchored", 1, 1),
-        # The sum beside the right retrieval's one StatVar. A version result names
-        # none of the StatVars under the sum, so nothing shows the right retrieval's
-        # StatVar is not one of them: the count keeps the larger of the two.
+        # A version result names none of the StatVars under the sum, so nothing shows the right
+        # retrieval's is not one of them, and the larger count stands.
         ("added_beside", 2, 2),
-        # The sum joined to the retrieval kept unsummed by a filter, which dfo-apis
-        # reads without summing: the frame carries A and B as retrieved beside the
-        # sum's ref, so the retrieval counts as retrieved.
+        # The frame has A and B as retrieved beside the sum's ref, so the retrieval counts as
+        # retrieved.
         ("added_and_kept", 3, 3),
-        # A join of a compare over the sum with the retrieval itself. dfo-apis sums
-        # the retrieval under the join too, so the frame carries the compare's ref
-        # and the sum's, and declares 2. The join's read of the retrieval cannot be
-        # told from the one under the compare, so it is left unmatched by design.
-        # The parts then cannot be named, and the count keeps the two refs the
-        # frame declares, short of A, B and X.
+        # The join's read of the retrieval cannot be told from the one under the compare, so it is
+        # left unmatched by design, and the count keeps the two refs the frame declares, short of A,
+        # B and X.
         ("rejoined", 2, 2),
     ],
 )
 def test_a_card_counts_a_retrieval_an_analysis_call_summed_where_its_sum_reaches(
     terminal: str, declared: int, counted: int
 ) -> None:
-    """The left retrieval holds StatVars A and B unsummed, and the aggregate
-    over it reads it summed into one series. Each call over the retrieval or
-    over a frame computed from it states that read in dfo-apis' form, naming
-    the version rendered for the sum (`stat_vars_summed`). The card counts the
-    retrieval as the two StatVars the sum added only where the frame carries
-    the sum alone."""
+    """The retrieval counts as the two StatVars its sum added only where the frame has the sum
+    alone.
+    """
     workflow_steps = (
         _step("left", "get_data"),
         _step("right", "get_data"),
@@ -1888,8 +1814,8 @@ def test_a_card_counts_a_retrieval_an_analysis_call_summed_where_its_sum_reaches
             workflow_steps,
             terminal=terminal,
             declared=declared,
-            # Every call that reads the retrieval under a step other than a filter
-            # reads it summed, itself or through the derived input it computes again.
+            # Every such call reads the retrieval summed, itself or through the derived input it
+            # computes again.
             reads={
                 step.id: (_LEFT_SUMMED, _ANCHOR_SUMMED)
                 if step.id == "anchored"
@@ -1909,10 +1835,6 @@ def _linked_count(
     declared: int = 1,
     reads: Mapping[str, tuple[SummedRead, ...]] | None = None,
 ) -> int | None:
-    """The StatVars the card over `terminal` counts once its frame is linked.
-    The retrievals `left` and `right` each read a version of two StatVars and one,
-    every step's frame declares one StatVar but `terminal`'s, which declares
-    `declared`, and each step in `reads` states the roots its call read summed."""
     sources = {
         step_id: SelectedSource(
             spec_id="spec_" + spec_char * 32,
@@ -1990,8 +1912,7 @@ def _linked_count(
 
 
 def test_a_retrieval_s_source_is_the_one_at_its_binding_s_position() -> None:
-    """Two retrievals of one spec, read differently: each step's source is
-    its own, and a workflow listing one source for both names it by spec."""
+    """A workflow listing one source for both names it by spec."""
     family = _family("a", "Grants")
     steps = [_step("one", "get_data"), _step("two", "get_data")]
     bindings = [

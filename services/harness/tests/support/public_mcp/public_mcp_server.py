@@ -1,5 +1,3 @@
-"""The stand-in platform, recorded release and shared helpers of the public MCP tests."""
-
 from __future__ import annotations
 
 import json
@@ -20,9 +18,6 @@ TOKEN = "test-token"
 COMBINED = "/mcp/"
 
 
-# The least release document presentation-mcp's lifespan admits and assembles
-# its tool schemas from: one member type whose shared `$defs` carries a
-# `frame_ref`, and the four chart limits.
 STUB_RELEASE: dict[str, Any] = {
     "schema_version": 1,
     "catalog_version": "test",
@@ -54,10 +49,9 @@ STUB_RELEASE: dict[str, Any] = {
 
 
 class StubPlatform:
-    """Stands in for `presentation_mcp.assembler.client.PlatformAssembler`: serves `STUB_RELEASE`,
-    mints `cmp_1` and its write token for any create, refuses `not_found` for
-    any revise, and answers any describe `transient_unavailable`, as the
-    assembler does when the platform cannot be reached."""
+    """Stands in for `presentation_mcp.assembler.client.PlatformAssembler`. It answers any describe
+    `transient_unavailable`, as when the platform cannot be reached.
+    """
 
     def __init__(self, *, settings: object, auth: object = None) -> None:
         del settings, auth
@@ -106,14 +100,12 @@ class StubPlatform:
 
 
 _SERVICES = Path(__file__).resolve().parents[4]
-# presentation-mcp's recorded release document, whose `write_component` schema is the
-# size the deployed one is.
+# presentation-mcp's recorded release, whose `write_component` schema is the size of the deployed
+# one.
 RECORDED_RELEASE = _SERVICES / "presentation-mcp/tests/fixtures/release.json"
 
 
 def recorded_release_platform() -> type[StubPlatform]:
-    """`StubPlatform` serving `RECORDED_RELEASE`, so the children's tools mount at
-    their deployed size."""
     release = json.loads(RECORDED_RELEASE.read_text())
 
     class RecordedPlatform(StubPlatform):
@@ -130,11 +122,9 @@ def serve_recorded_release(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def envelope_of(result: Any) -> dict[str, Any]:
-    """The refusal envelope of `result`: `code`, `retry_mode`, `fix` and
-    `retry_after_s` when set, from its `_meta` (`REFUSAL_META_KEY`), or from its
-    `structuredContent` where a result read before the public parent shapes it holds
-    them there alone. A child's refusal `ChildExecutor` answers is read as a public
-    tool of the child's name answers it (`as_tool_result`)."""
+    """The refusal envelope of `result`, from its `_meta`, or from `structuredContent` where the
+    public parent has not yet shaped the result.
+    """
     if isinstance(result, OpResult):
         result = as_tool_result(result, tool=result.op, accepted=())
     meta = (getattr(result, "meta", None) or {}).get(REFUSAL_META_KEY) or {}
@@ -148,7 +138,6 @@ _DATA_FIXTURES = _SERVICES / "data-mcp" / "tests" / "fixtures"
 
 
 def every_party_mint() -> tuple[dict[str, Any], bytes]:
-    """data-mcp's recorded every-party mint and its kinds frame."""
     manifest = json.loads(
         (_DATA_FIXTURES / "get_data" / "mint_crs_health_every_party.json").read_text()
     )["kinds"]["manifest"]

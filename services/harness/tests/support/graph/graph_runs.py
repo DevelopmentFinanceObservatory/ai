@@ -1,5 +1,3 @@
-"""Graph run builders: manifest surfaces, plan turns and the pause kinds they resume."""
-
 from __future__ import annotations
 
 from collections.abc import Mapping
@@ -24,21 +22,15 @@ from .plan_turns import plan_nodes
 _BRIEF = "kenya debt"
 
 
-# The pause kind of each pause a turn here answers, by the interrupt a test names.
 PAUSE_KINDS = {APPROVE_PAUSE: "approve", "planner_ask": "planner_ask"}
 
 
 class PlanTurn:
-    """One conversation's plan turn on the turn loop: `driver` runs its
-    segments, and `last` is the segment that ran last."""
-
     def __init__(self, driver: TurnDriver) -> None:
         self.driver = driver
         self.last: SegmentRun | None = None
 
     async def run(self, segment: Any) -> list[TurnEvent]:
-        """Await `segment`, keep it as `last`, and return its events. A node
-        that raised fails the turn, and its error is raised here."""
         self.last = await segment
         failed = [event for event in self.last.events if isinstance(event, TurnFailed)]
         if failed:
@@ -56,10 +48,9 @@ def plan_runner(
     conversation_id: str = CONVERSATION,
     publisher: ResultPublisher = scripted_publish_result,
 ) -> tuple[PlanTurn, ScriptedGenai]:
-    """The plan path whose agent hands `_BRIEF` to `planner` and then answers
-    in plain text, in conversation `conversation_id`, and the agent's
-    scripted client; `tool_surface` runs the approved plan, and with `None`
-    `execute` refuses; its derived results are published through `publisher`."""
+    """The plan path whose agent hands `_BRIEF` to `planner` and then answers in plain text, and the
+    agent's scripted client. With no `tool_surface`, `execute` refuses.
+    """
     models = scripted_models(
         orchestrator=[reply(plan_call(_BRIEF)), *(reply(text_part("done")) for _ in range(4))]
     )
@@ -79,12 +70,10 @@ def plan_runner(
 
 
 async def start_graph(turn: PlanTurn) -> list[TurnEvent]:
-    """Run the turn that asks for a plan."""
     return await turn.run(turn.driver.turn(_BRIEF))
 
 
 async def resume(turn: PlanTurn, interrupt_id: str, response: dict[str, Any]) -> list[TurnEvent]:
-    """Answer the pause the turn holds, of the kind `interrupt_id` names, with `response`."""
     assert turn.last is not None
     pause = turn.last.pause
     assert pause.kind == PAUSE_KINDS[interrupt_id], pause.kind
@@ -101,8 +90,6 @@ def output_of(events: list[TurnEvent], node: str) -> Any:
 
 
 class ManifestSurface:
-    """Answers `retrieval_manifest` with `manifest` for the one frame it holds."""
-
     def __init__(self, frame: FrameRef, manifest: dict[str, Any]) -> None:
         self.frame = frame
         self.manifest = manifest

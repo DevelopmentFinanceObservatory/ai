@@ -1,5 +1,3 @@
-"""Plan builders and recorded plans for the plan-display and translator tests."""
-
 from __future__ import annotations
 
 import json
@@ -44,10 +42,8 @@ from harness.plan.terms.workflow import (
     WorkflowStep,
 )
 
-# The `decision` fixture, from `services/harness/tests/conftest.py`. Annotated
-# structurally rather than imported, the same discipline `tests/plan/model/test_plan.py`
-# uses, since a test module importing a conftest by name is ambiguous when the
-# workspace root has one too.
+# Typed structurally: a test module importing its conftest by name is ambiguous when the workspace
+# root has one too.
 DecisionFactory = Callable[..., Decision]
 
 
@@ -55,7 +51,6 @@ SPEC_A = "spec_" + "a" * 32
 
 
 def population_decision(decision: DecisionFactory, **overrides: object) -> Decision:
-    """A `measure` decision that also fixes `among='population'`, for a population rank."""
     return decision(fixes=DecisionFixes(among=RankAmong.POPULATION), **overrides)
 
 
@@ -143,7 +138,6 @@ _EVERY_COUNTRY = DatasetRequirement(
 _COUNTRIES = OpenEntityAxis(column="observationAbout", member_count=193)
 
 
-# Search's sentence for the health spending source, over every place it holds.
 HEALTH_SOURCE_SENTENCE = "Current health expenditure per capita in 193 places, 2022."
 
 
@@ -157,12 +151,11 @@ def open_axis_rank_plan(
     level: PlaceType = PlaceType.COUNTRY,
     limit: int | None = None,
 ) -> Plan:
-    """A compiled rank over the party `dataset` covers, its source stating `source`'s fields.
+    """A compiled rank over the party `dataset` covers, with `source`'s fields on its source.
 
-    By default "top countries by health spending per person": no place
-    named, over a source that leaves its 193 places open, with a filter
-    keeping `level` between the retrieval and the rank. A `dataset` that
-    names its places, or covers a flow party, is ranked directly.
+    By default no place is named over a source that leaves its 193 places open, so a `level` filter
+    precedes the rank. A `dataset` that names its places, or covers a flow party, is ranked
+    directly.
     """
     levelled = "country" in dataset.across
     ranks = "kept" if levelled else "health_spending"
@@ -251,8 +244,6 @@ def open_axis_rank_plan(
 
 
 def _among_decision(decision: DecisionFactory) -> DecisionFactory:
-    """`decision` with the options a planner writes as `among`'s own values."""
-
     def _decision(**overrides: Any) -> Decision:
         written = {
             "description": "Whether to rank across all reporting donors or a restricted set.",
@@ -265,8 +256,6 @@ def _among_decision(decision: DecisionFactory) -> DecisionFactory:
 
 
 def donor_rank_plan(decision: DecisionFactory) -> Plan:
-    """The top donors to Kenya, ranked among every donor DAC2a holds, by a
-    decision whose options the planner wrote as `among`'s values."""
     dataset = DatasetRequirement(
         id="health_spending",
         decision_ids=["measure"],
@@ -286,19 +275,13 @@ def donor_rank_plan(decision: DecisionFactory) -> Plan:
     )
 
 
-# Three plans a live harness proposed for US health aid, as the planner node's
-# payloads carried them: one retrieval and its total; a health share of all
-# US aid; and that share after the user switched its basis to net.
 _RECORDED_PLANS = Path(__file__).parents[2] / "fixtures" / "cards" / "plan_card_recorded.json"
 
 
 def recorded_payload(name: str, *, search_labels: bool = True) -> dict[str, Any]:
-    """The planner node's recorded payload `name`. The recording predates Search's
-    `concept_label` and `published_tables`, so with `search_labels` each source
-    carries them as Search sends them for these CRS sources: the health
-    part's sector concept ("health" for ONE's grouping of CRS 120 and 130), the
-    total's measure noun and the CRS table. Without, each source is as stored
-    before them."""
+    """The planner node's recorded payload `name`. The recording predates Search's `concept_label`
+    and `published_tables`, which `search_labels` adds to each source.
+    """
     payload = json.loads(_RECORDED_PLANS.read_text())[name]
     if search_labels:
         sectors = {
@@ -320,7 +303,6 @@ def recorded_payload(name: str, *, search_labels: bool = True) -> dict[str, Any]
 
 
 def recorded_plan(name: str, *, search_labels: bool = True) -> Plan:
-    """The recorded plan `name` (`_recorded_payload`)."""
     payload = recorded_payload(name, search_labels=search_labels)
     return Plan.model_validate(
         {
@@ -331,13 +313,10 @@ def recorded_plan(name: str, *, search_labels: bool = True) -> Plan:
     )
 
 
-# The tables Search names for a CRS source (`resolved.published_tables`).
 CRS_TABLES = "OECD Creditor Reporting System (CRS)"
 
 
 def fixing_measure(plan: Plan) -> Plan:
-    """`plan` (the scripted Kenya life expectancy plan) with its measure
-    decision fixing the measure its dataset reads."""
     dataset = next(r for r in plan.evidence_requirements if isinstance(r, DatasetRequirement))
     return Plan.model_validate(
         {

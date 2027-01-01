@@ -1,5 +1,3 @@
-"""A fake genai client for the generative edit tests."""
-
 from __future__ import annotations
 
 from typing import Any
@@ -35,9 +33,6 @@ class _FakeAio:
 
 
 class FakeClient:
-    """Stands in for `google.genai.Client`: only the `.aio.models.
-    generate_content` path `_ModelCall._generate` calls is faked."""
-
     def __init__(
         self, text: str, usage: types.GenerateContentResponseUsageMetadata | None = None
     ) -> None:

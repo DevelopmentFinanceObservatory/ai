@@ -129,15 +129,11 @@ Triple = tuple[str, str, int]
 
 
 class ScoringError(RuntimeError):
-    """Scoring an entry, or checking its departures, raised: a bug of the eval, which
-    aborts the run and charges no arm. The message names the arm, the task and the
-    traceback."""
+    """Scoring an entry, or checking its departures, raised: a bug of the eval, charged to no arm."""
 
 
 def revision() -> str:
-    """The checkout's commit, marked `+dirty.<digest>` when the code a run executes
-    differs from it: the harness and the planner, the shared packages, and this eval.
-    The digest covers the differences, so two uncommitted states read apart."""
+    """The checkout's commit, marked `+dirty.<digest>` when the code a run executes differs from it."""
     root = EVAL_DIR.parents[3]
 
     def git(*args: str) -> str:
@@ -170,15 +166,9 @@ def experiment(
     stale_recordings: bool = False,
     references: str | None = None,
 ) -> str:
-    """A digest of everything a run of `arm` is treated with besides its task: the arm,
-    the model, the code at `revision`, the turn budget each request runs under
-    (`harness.turn.budget.TurnBudget`), the planner's thinking level,
-    `PLANNER_RUNNER`, the eval's own time limit, the translation every entry runs,
-    whether the arm runs `broken`, whether it reads dev (`live`) or the recording,
-    the recording set it reads (`recordings`, by name, when not the committed one),
-    and whether a live run was let read recordings older than its day
-    (`stale_recordings`), and the digest of the reference files it scores on
-    (`references`). Records of one arm in one run share it."""
+    """A digest of everything a run of `arm` is treated with besides its task, so records of one arm
+    in one run share it.
+    """
     settings = Settings()
     treatment = {
         **({"broken": True} if broken else {}),
@@ -217,9 +207,7 @@ def plan_triples(
 
 
 def broken(entry: Entry) -> Entry:
-    """`entry` with its output thrown away before it is translated: the run keeps its
-    cost and its own fields, and holds no output and no workflow, and an accepted run
-    compiled nothing. A summary of an arm run so has to show it failing."""
+    """`entry` with its output thrown away. A summary of an arm run so has to show it failing."""
 
     async def run(
         task: Task,
@@ -241,9 +229,9 @@ def broken(entry: Entry) -> Entry:
 
 @dataclasses.dataclass(frozen=True)
 class RecordingSet:
-    """The case folders a run reads its recordings and its references from, and
-    whether a live run was let read ones older than its day (`stale`). `name` is the
-    set's directory name, `None` for the committed recordings."""
+    """The case folders a run reads. `name` is `None` for the committed recordings, and `stale` lets
+    a live run read files older than its day.
+    """
 
     cases: Path = CASES_DIR
     name: str | None = None
@@ -251,11 +239,6 @@ class RecordingSet:
 
     @classmethod
     def of(cls, directory: Path | None, *, stale: bool = False) -> RecordingSet:
-        """The set in `directory`, as `refresh.py` writes one, else the committed one.
-
-        Raises:
-            SystemExit: `directory` holds no `cases/`.
-        """
         if directory is None:
             return cls(stale=stale)
         cases = cases_of(directory)
@@ -265,11 +248,8 @@ class RecordingSet:
 
 
 def check_fresh(tasks: Sequence[Task], recorded: RecordingSet, *, on: datetime.date) -> None:
-    """Refuse a live run on `on` whose tasks read a recording or reference recorded
-    on an earlier day, unless `recorded.stale` lets it, which it prints.
-
-    Raises:
-        SystemExit: A file is older and `recorded.stale` is false.
+    """Refuse a live run that reads a recording or reference of an earlier day, unless
+    `recorded.stale` lets it.
     """
     oldest = oldest_day(tasks, cases=recorded.cases)
     if oldest is None or oldest >= on:
@@ -291,7 +271,6 @@ def check_fresh(tasks: Sequence[Task], recorded: RecordingSet, *, on: datetime.d
 
 @asynccontextmanager
 async def live_or_none(live: bool) -> AsyncGenerator[LiveSurface | None]:
-    """A surface over dev for the block when `live`, else `None`."""
     if not live:
         yield None
         return
@@ -309,18 +288,11 @@ async def run_all(
     live: bool = False,
     recorded: RecordingSet | None = None,
 ) -> int:
-    """Run every arm, task and repetition not yet recorded, for up to `--passes` passes,
-    each retrying the runs that errored. The arm `broken_arm` runs `broken`. Each
-    task's searches replay from its recording in `recorded`, the committed set by
-    default. With `live`, every entry reads dev through one `LiveSurface` and its
-    runs are scored by `score_result.result_scorer` on it against `recorded`'s
-    references; otherwise each reads its task's recording, and `scorer`, when
-    given, scores them. A run that raised nothing is scored for whether its result
-    matches its task's references. Returns how many still end in an error.
+    """Run every arm, task and repetition not yet recorded, and return how many still end in an
+    error.
 
-    Raises:
-        live_surface.DevApisUnavailableError: Dev stopped answering during a live
-            run; the runs recorded before it stand.
+    Each of up to `--passes` passes retries the runs that errored. Raises `DevApisUnavailableError`
+    when dev stops answering during a live run. The runs recorded before it stand.
     """
     recorded = recorded or RecordingSet()
     async with live_or_none(live) as surface:
@@ -358,7 +330,7 @@ async def _run_all(
     by_id = {task.id: task for task in tasks}
     agent = AgentSettings()
     model = agent.planner_model_name
-    # The texts the planner reads were written for one model (`harness.agents.models.surface`).
+    # The texts the planner reads were written for one model.
     check_studio_models(
         model_name=Settings().model_name, planner_model_name=model, fallback_model_name=None
     )
@@ -407,22 +379,18 @@ async def _run_all(
             "setting or arm; start a new --out"
         )
     gate = asyncio.Semaphore(args.concurrency)
-    # The reader production's planner reads the user's stated provider scope through
-    # (`harness.wiring.build_planner`); a task reads it only where its words reach
-    # the planner (`user_message_searched`).
     stated_scope = build_stated_scope_reader(Settings())
 
     def translation_faulted(run: EntryRun, faults: Sequence[Mapping[str, str]]) -> bool:
-        """Whether the translation of `run`'s plan saw dev fail (`observed_fault`), or the
-        entry's time limit cancelled it, which a run on dev takes as dev's slowness: the
-        limit bounds the draft, and the plan is already recorded."""
+        """The entry's time limit bounds the draft, and the plan is already recorded, so a
+        translation it cancelled counts as dev's slowness.
+        """
         if live is None:
             return False
         if run.translation_error == TRANSLATION_CANCELLED:
             return True
         if run.translation_error is not None:
-            # Any exception of a translation on dev is a fault the plan can be translated
-            # again on. A plan with no snapshot cannot, so it is the arm's own state.
+            # A plan with no snapshot cannot be translated again, so it is the arm's state.
             return run.snapshot is not None
         if run.translation is None:
             return False
@@ -437,12 +405,9 @@ async def _run_all(
         faulted: bool,
         stage: list[dict[str, str]],
     ) -> EntryRun:
-        """`run`'s plan carried through the stages after the draft. A translation that
-        saw dev fail translates the same plan again, off the clock and with no model
-        call, up to `STAGE_ATTEMPTS` times in all; one still faulted leaves the cell
-        `UNSCORED`. Then the plan is scored (`score_result.score_plan` runs it again
-        on its own faults) and checked for the choices it makes that Search's default
-        does not."""
+        """A translation that saw dev fail translates the same plan again, off the clock and with no
+        model call. One still faulted after `STAGE_ATTEMPTS` leaves the cell `UNSCORED`.
+        """
         attempts = 1
         while faulted and live is not None and run.snapshot is not None:
             if attempts == STAGE_ATTEMPTS:
@@ -457,7 +422,6 @@ async def _run_all(
             run = dataclasses.replace(run, definitions=merged(run.definitions, again.definitions))
             faulted = translation_faulted(run, again.faults)
         if live is not None:
-            # A dev that stopped answering voids the translation, which is read now.
             await live.watchdog.check_now()
         run = dataclasses.replace(run, faults={**run.faults, "translate": stage})
         if faulted:
@@ -490,14 +454,12 @@ async def _run_all(
     def merged(
         held: Sequence[Mapping[str, Any]], more: Sequence[Mapping[str, Any]]
     ) -> list[dict[str, Any]]:
-        """`held` and `more`, each definition once."""
         found: dict[str, dict[str, Any]] = {}
         for arguments in (*held, *more):
             found.setdefault(json.dumps(arguments, sort_keys=True), dict(arguments))
         return list(found.values())
 
     async def register(definitions: Sequence[Mapping[str, Any]]) -> bool:
-        """Register each of `definitions` on dev through `live`; whether each held."""
         assert live is not None
         for arguments in definitions:
             if (await live.call_tool(op=RESOLVE_DEFINITION, arguments=arguments)).is_error:
@@ -505,15 +467,12 @@ async def _run_all(
         return True
 
     def arms_loss(run: EntryRun, message: str) -> EntryRun:
-        """`run` ended on an exception of the draft that is no fault of dev: the arm's loss, written
-        as a run that did not execute, with the error."""
+        """An exception of the draft that is no fault of dev is the arm's loss, as a timeout is."""
         lost = ResultMatch(Verdict.NOT_EXECUTED, failure=message[:600], failure_code=ENTRY_RAISED)
         return dataclasses.replace(run, error=None, stop_reason="raised", result_match=lost)
 
     async def aborted(task: Task, arm: str, exc: Exception) -> ScoringError:
-        """The error that ends the run when scoring or the departures check of `arm`'s
-        entry on `task` raised `exc`: a bug of the eval, which no arm is charged for.
-        A dev that has stopped answering ends the run as that instead."""
+        """A dev that has stopped answering ends the run as that instead."""
         if live is not None:
             await live.watchdog.check_now()
         return ScoringError(
@@ -540,10 +499,8 @@ async def _run_all(
     async def one(triple: Triple, count: int, total: int) -> None:
         arm, task_id, rep = triple
         task, recording = by_id[task_id], recordings[task_id]
-        # Each stage reads dev through a watch of its own, so the record says which
-        # stage a fault hit (`live_surface.FaultWatch`). Translation's discovery holds
-        # no block for a source it found, so the blocks its searches answered are kept
-        # for the policy check.
+        # Each stage has a separate watch, so the record says which stage a fault hit. Translation's
+        # discovery keeps no block for a source it found, and the policy check needs them.
         draft = FaultWatch(live) if live is not None else None
         translation = FaultWatch(live) if live is not None else None
         watch = SearchWatch(translation) if translation is not None else None
@@ -564,9 +521,9 @@ async def _run_all(
         async with gate:
             run = await entries[arm](task, recording, surface, settings=settings)
             if live is not None and draft is not None and translation is not None:
-                # A dev that stopped answering voids the run and every later one, and
-                # is read now, not from the watch's last read, before the run is
-                # recorded as the planner's.
+                # A dev that stopped answering voids the run and every later one. It is read now,
+                # since the watch's last read may be old, before the run is recorded as the
+                # planner's.
                 await live.watchdog.check_now()
                 run = dataclasses.replace(
                     run,
@@ -581,16 +538,14 @@ async def _run_all(
                 outcomes=[p.get("outcome") for p in proposals if p is not None],
                 error=run.exception,
             ):
-                # A fault in the draft changed what the model saw: the attempt is void,
-                # written as an error so a resume drafts it again.
+                # A fault in the draft changed what the model saw, so the attempt is void and a
+                # resume drafts it again.
                 run = dataclasses.replace(
                     run,
                     error=run.error or "draft fault: dev failed a call the draft made",
                     stop_reason="error",
                 )
             elif run.error is not None:
-                # Any other exception of the draft is the arm's: its loss, as a timeout
-                # is.
                 run = arms_loss(run, run.error)
             try:
                 if run.error is None and run.result_match is None:
@@ -622,17 +577,15 @@ async def _run_all(
         )
 
     async def rescore(record: Mapping[str, Any], count: int, total: int) -> None:
-        """An `unscored` cell's record again at the stage that faulted: its plan
-        translated again from the snapshot when translation did, and scored again, with
-        no model call."""
+        """An `unscored` cell's record again at the stage that faulted, with no model call."""
         task = by_id[record["task"]]
         run = run_from_record(record)
         faulted_stage = (record["result_match"] or {}).get("faulted_stage")
         async with gate:
             try:
-                # The definitions the plan reads were registered in the process that ran
-                # the entry; this one registers them again, so the plan runs as it did and
-                # is not translated again.
+                # The definitions the plan reads were registered in the process that ran the entry.
+                # This one registers them again, so that it does not have to translate the plan
+                # again.
                 if (
                     live is not None
                     and faulted_stage != TRANSLATE_STAGE
@@ -652,8 +605,7 @@ async def _run_all(
             except Exception as exc:
                 raise await aborted(task, record["arm"], exc) from exc
             if live is not None:
-                # A dev that stopped answering voids the score, and is read before it is
-                # written.
+                # A dev that stopped answering voids the score.
                 await live.watchdog.check_now()
         write(
             entry_record(
@@ -687,9 +639,8 @@ async def _run_all(
             )
             if not pending and not unscored:
                 break
-            # Every entry finishes before the pass ends, whichever one raised, so no
-            # sibling is left running when `stated_scope` closes; the first raise
-            # then ends the run.
+            # Every entry finishes before the pass ends, so none is running when `stated_scope`
+            # closes.
             outcomes = await asyncio.gather(
                 *(one(triple, i, len(pending)) for i, triple in enumerate(pending, start=1)),
                 *(rescore(record, i, len(unscored)) for i, record in enumerate(unscored, start=1)),
@@ -706,9 +657,7 @@ async def _run_all(
 
 
 def stored_baseline(args: argparse.Namespace, client: Langfuse | None) -> list[dict[str, Any]]:
-    """The stored baseline runs to pair the arm against, none when the baseline runs now:
-    those in `--baseline-records`, or in the Langfuse experiment `--baseline-langfuse`
-    names, which are kept beside the run as `baseline-records.jsonl`."""
+    """None when the baseline runs now."""
     if args.baseline_records is not None:
         source = str(args.baseline_records)
         records = read_records([args.baseline_records])

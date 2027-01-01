@@ -1,5 +1,3 @@
-"""What `make_charts` says of a card cut by a ranking of another value than it draws."""
-
 from __future__ import annotations
 
 import json
@@ -25,7 +23,6 @@ _RANKED = {"spec_id": "spec_" + "e" * 32, "content_version": "cv_" + "e" * 32}
 
 
 def _frame(values: dict[str, dict[str, float]]) -> Frame:
-    """Each member's 2024 value in each unit `values` gives."""
     return Frame.build(
         role_keys=["financingProvider", "financingProvider_party_kind"],
         rows=[
@@ -46,11 +43,9 @@ def _frame(values: dict[str, dict[str, float]]) -> Frame:
 async def test_charts_of_a_ranked_frame_keep_and_order_its_members_by_the_ranking(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A plan ranks 53 providers by the change of their aid, lowest first, and joins the
-    percent change beside it. The one that fell the most has the highest percent change. A
-    chart of either value keeps the members the ranking puts first, and the one of the
-    other value says so. A chart asked for largest first keeps the highest, and only its
-    card records an order its user chose."""
+    """The plan ranks 53 providers by the change of their aid, lowest first, and the one that fell
+    the most has the highest percent change.
+    """
     members = [f"donor/{number:02d}" for number in range(53)]
     change = {member: float(number - 15) for number, member in enumerate(members)}
     percent = {member: float(20 - number) for number, member in enumerate(members)}

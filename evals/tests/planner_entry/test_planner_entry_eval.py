@@ -1,14 +1,4 @@
-"""CI's share of the planner entry eval (`evals/src/evals/planner_entry`): its task set holds,
-and its summary scores runs as its README says.
-
-`validate.py` admits and translates each task's plans as the served planner does, over
-the state its entry (`minimal_entry`) opens on the task's recording, with no model
-call. So a change to the planner's rules, the planner brief or the orchestrator's
-search storage that leaves a reference plan refused, a plan whose translation no
-longer compiles, or a recording that no longer replays or lacks a first-year read or a
-call the translation makes, fails here rather than in a paid run. No model, no
-network.
-"""
+"""CI's share of the planner entry eval, with no model and no network."""
 
 from __future__ import annotations
 
@@ -78,10 +68,9 @@ _CALCULATIONS = {
 async def test_every_task_validates(
     task: recordings_.Task, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # Each recorded plan has to compile, so a task dividing by `share_of` fails
-    # where the share's denominator shows it does not hold a party its numerator
-    # names (`share_part_outside_whole`). The calculations data-mcp's tests compile are
-    # the reference plan's own: `just eval-planner-entry-calculations` writes them.
+    # A task dividing by `share_of` fails to compile where the share's denominator shows it lacks a
+    # party its numerator names. `just eval-planner-entry-calculations` writes the calculations
+    # data-mcp's tests compile.
     entry.quiet_logs()
     accepted_run, runs = validate.accepted_run, []
 
@@ -95,16 +84,12 @@ async def test_every_task_validates(
 
     plan = load_plan(runs[0].state)
     assert plan is not None
-    # As the file holds it, tuples as lists.
     compiled = json.loads(json.dumps(plan_calculations.calculations(task.id, plan)))
     assert compiled == _CALCULATIONS.get(task.id)
 
 
 @pytest.fixture
 def two_plans(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[list[str], Path]:
-    """`plan_calculations.main` over two tasks that calculate, writing to a file that holds
-    text: the tasks' ids and the file. The second's translation searches, so its plan
-    compiles over its recorded answers alone."""
     ids = ["aggregate-average-oda-kenya", "aggregate-two-donors-yearly"]
     tasks = [task for task in recordings_.load_tasks() if task.id in ids]
     written = tmp_path / "calculations.json"
@@ -174,9 +159,6 @@ def test_the_task_set_covers_every_kind() -> None:
 async def test_each_amendment_task_hands_back_the_message_it_names(
     reworded: bool, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The served planner, scripted to read each amendment task asking a new question
-    as one, hands back the words of the message the task names in `new_question_in`.
-    A planner handing back other words is reported on every such task."""
     entry.quiet_logs()
     tasks = [task for task in recordings_.load_amendment_tasks() if task.amendment.asks_new]
     assert any(len(task.amendment.accepted) > 1 for task in tasks)
@@ -200,8 +182,6 @@ async def test_each_amendment_task_hands_back_the_message_it_names(
 def test_validate_counts_the_amendment_tasks_it_checks(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """`validate.py --only` over amendment tasks alone counts them, the one that
-    failed included."""
     failing = "amend-new-question-unstated-kenya"
     only = [failing, "amend-new-question-by-answer-malawi"]
 
@@ -244,9 +224,6 @@ def test_an_amendment_names_only_messages_the_task_holds(stated: Any) -> None:
     ],
 )
 async def test_each_plan_change_task_holds_a_redraft_propose_plan_admits(broken: bool) -> None:
-    """Each plan-change amendment carries a whole re-draft that `propose_plan` admits as
-    a first draft of its base task, less the asks the change removes; a re-draft that
-    accounts for no ask is reported on every task."""
     entry.quiet_logs()
     tasks = [task for task in recordings_.load_amendment_tasks() if not task.amendment.asks_new]
     assert len(tasks) >= 5
@@ -329,9 +306,7 @@ def _task(task_id: str) -> Any:
 async def test_only_an_alternative_under_the_task_s_asks_counts_toward_its_kinds(
     own_asks: bool,
 ) -> None:
-    # Uganda's combined reading sums each donor over the years with a rank, the task's
-    # neighbour kind, and is admitted under an ask of its own. Under the task's asks
-    # it would be a plan of the task, and its rank a kind the task does not accept.
+    # Under the task's asks its rank is a kind the task does not accept.
     entry.quiet_logs()
     dump = _task("share-each-donor-of-uganda-oda").model_dump()
     if not own_asks:
@@ -345,9 +320,7 @@ async def test_only_an_alternative_under_the_task_s_asks_counts_toward_its_kinds
 
 
 async def test_a_plan_propose_plan_accepts_but_the_translation_refuses_is_reported() -> None:
-    # GDP as a share of population: `propose_plan` admits it, and the compile refuses
-    # dividing US dollars by a count with `share_of`. Both pins' blocks are exact, so
-    # the translation needs no recorded call.
+    # `propose_plan` admits GDP as a share of population, and the compile refuses it.
     entry.quiet_logs()
     task = _task("join-population-gdp-kenya")
     payload = copy.deepcopy(task.reference_payload)
@@ -371,8 +344,6 @@ async def test_a_plan_propose_plan_accepts_but_the_translation_refuses_is_report
 async def test_a_translation_reads_only_the_search_recorded_under_the_arguments_it_sends_now() -> (
     None
 ):
-    # `growth-gdp-kenya` pins nothing, so `discover_source` searches. Its answer is the
-    # orchestrator's recorded search, filed under whatever arguments discovery sent.
     entry.quiet_logs()
     task = _task("growth-gdp-kenya")
     recording = recordings_.load_recording(task.id)
@@ -406,10 +377,6 @@ async def test_a_translation_reads_only_the_search_recorded_under_the_arguments_
 
 
 async def test_a_pin_over_other_years_is_moved_to_its_copy_over_the_requirements_period() -> None:
-    # `rank-top-donors-malawi` pins a search answered over every year, for a
-    # requirement over 1960 to 2025. `propose_plan` moves the pin to its copy over
-    # those years only when it reads the identity the search recorded, as a studio
-    # turn's conversation holds it; the translation then confirms the copy.
     entry.quiet_logs()
     task = _task("rank-top-donors-malawi")
     recording = recordings_.load_recording(task.id)
@@ -428,9 +395,8 @@ async def test_a_pin_over_other_years_is_moved_to_its_copy_over_the_requirements
 
 
 async def test_an_alternative_s_own_asks_never_reach_the_brief() -> None:
-    # Uganda's combined reading is admitted under an ask of its own, since the task's
-    # ask reads "in each year". The alternative is admitted first, so an ask merged
-    # into the task in place would show in the reference's entry after it.
+    # The alternative is admitted first, so an ask merged into the task in place would show in the
+    # reference's entry after it.
     entry.quiet_logs()
     task = _task("share-each-donor-of-uganda-oda")
     recording = recordings_.load_recording(task.recording_id)
@@ -453,9 +419,8 @@ async def test_an_alternative_s_own_asks_never_reach_the_brief() -> None:
 
 
 async def test_the_g7_share_s_whole_search_binds_compiles_with_no_added_sum() -> None:
-    # Search answers G7 aid over every recipient with the recipients bound to the
-    # developing countries' total, as DAC2a holds it, so `propose_plan` adds no sum
-    # over the whole and the share reads its retrieval.
+    # Search binds the recipients to the developing countries' total, so `propose_plan` adds no sum
+    # over the whole.
     entry.quiet_logs()
     task = _task("share-g7-africa-of-g7-total-aid")
     recording = recordings_.load_recording(task.id)
@@ -478,8 +443,6 @@ async def test_the_g7_share_s_whole_search_binds_compiles_with_no_added_sum() ->
 
 
 class _LiveClient:
-    """A data-mcp client whose every call `answer` answers, keeping what it was asked."""
-
     def __init__(self, answer: Callable[[], Any]) -> None:
         self.answer = answer
         self.asked: list[str] = []
@@ -490,8 +453,6 @@ class _LiveClient:
 
 
 def _searched(searched: dict[str, Any]) -> Callable[[], Any]:
-    """A data-mcp `search` result carrying `searched`, a route 4 answer."""
-
     async def answer() -> Any:
         return SimpleNamespace(
             is_error=False,
@@ -543,9 +504,6 @@ def native_recorder(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("LIVE_REFRESH_PRINCIPAL", "fixture")
 
 
-# The wall bounds the whole entry, so only the stalled answer meets a short one.
-# The others refuse at once, and a wall they could reach on a loaded machine
-# would report the wall instead of their refusal.
 @pytest.mark.parametrize(
     ("answer", "wall_s", "refusal"),
     [
@@ -561,7 +519,6 @@ async def test_a_live_translation_that_cannot_be_replayed_is_not_recorded(
 ) -> None:
     entry.quiet_logs()
     task = _task("growth-gdp-kenya")
-    # The translation's own answers left out, so its search goes to the live client.
     recording = {**recordings_.load_recording(task.id), "translation": {}}
     client = _LiveClient(answer)
 
@@ -585,15 +542,11 @@ async def test_a_live_translation_records_each_call_a_replay_reads() -> None:
 
     assert list(kept["calls"]) == client.asked
     assert kept["calls"][client.asked[0]]["meta"][SEARCH_ANSWER_META_KEY]["parts"]
-    # The recording already holds every dfo-apis exchange the translation makes.
     assert read == {}
 
 
 @pytest.mark.parametrize("refused", [False, True], ids=["answered", "refused-for-now"])
 async def test_a_live_proposal_records_each_call_propose_plan_makes(refused: bool) -> None:
-    # `propose_plan` admits the reference plan's `whole_of` through the route 5 edit
-    # `compile_whole` posts. With that exchange left out of the recording, dfo-apis is
-    # asked for it.
     entry.quiet_logs()
     task = _task("share-g7-africa-of-g7-total-aid")
     recording = recordings_.load_recording(task.id)
@@ -613,7 +566,6 @@ async def test_a_live_proposal_records_each_call_propose_plan_makes(refused: boo
     async def apis(method: str, path: str, body: Any) -> dict[str, Any]:
         asked.append(key := entry.apis_key(method, path, body))
         if refused:
-            # Route 5 refusing the whole for now, as an apis that did not answer does.
             return {"status": 503, "body": problem("upstream_unavailable")}
         return recording["tools"][key]
 
@@ -674,13 +626,11 @@ def test_stray_recordings_name_files_no_task_uses(tmp_path: Path) -> None:
     task_id = "series-gdp-ghana"
     recordings_.save_recording(task_id, recordings_.load_recording(task_id), tmp_path)
     kept = recordings_.case_dir(task_id, tmp_path)
-    # A removed task's case: its recording and answers, with no task to read them.
     source = recordings_.case_dir("aggregate-total-oda-kenya")
     removed = tmp_path / source.parent.name / "removed-task"
     removed.mkdir(parents=True)
     shutil.copy(source / "recording.json", removed)
     shutil.copytree(source / "answers", removed / "answers")
-    # What a re-record leaves: an answer the kept recording no longer names.
     leftover = kept / "answers" / "0000000000000000.json"
     leftover.write_text("{}", encoding="utf-8")
     named = set(json.loads((kept / "recording.json").read_text())["answers"])
@@ -792,7 +742,6 @@ def test_the_case_layout_refuses_a_misfiled_case(
     shutil.copytree(CASES_DIR / _HEALTH, tmp_path / _HEALTH)
     (tmp_path / "rank").mkdir()
     (tmp_path / _HEALTH / "answers" / "extra.json").write_text("{}", encoding="utf-8")
-    # A file browser's litter, which the layout leaves alone.
     (tmp_path / _HEALTH / ".DS_Store").write_bytes(b"")
     assert validate.layout_faults(tmp_path) == []
 
@@ -803,8 +752,6 @@ def test_the_case_layout_refuses_a_misfiled_case(
 
 
 class _StalledModel(validate.ScriptedModel):
-    """A model whose every generation is sent and never answers."""
-
     async def open(self, *, model: str, contents: Any, config: Any = None) -> Any:
         await super().open(model=model, contents=contents, config=config)
         await asyncio.Event().wait()
@@ -820,9 +767,6 @@ _UNKNOWN = (None, None, None, None)
 
 
 async def _program(task: Any, payload: dict[str, Any] | None = None) -> dict[str, Any]:
-    """`payload`, the task's reference payload by default, as a program of the served
-    planner (`harness.agents.planner.draft.project.project`), over the readings the task's entry
-    opens on."""
     served = await validate.served_state(task, recordings_.load_recording(task.recording_id))
     proposal = Proposal(**(payload if payload is not None else task.reference_payload))
     return project(proposal, Readings.from_state(served.state)).model_dump(
@@ -831,7 +775,6 @@ async def _program(task: Any, payload: dict[str, Any] | None = None) -> dict[str
 
 
 def _entry_record(task: Any, found: Any) -> dict[str, Any]:
-    """The record of the served entry's run `found` of `task`."""
     return run_types.entry_record(
         task=task,
         run=found,
@@ -852,9 +795,6 @@ async def _served(
     timeout_s: float = 60.0,
     translated: bool = True,
 ) -> tuple[dict[str, Any], Any]:
-    """The record of the served planner's entry of `task` on `script`, and the scripted
-    model. Unless `translated`, the surface holds none of the recording's translation
-    calls."""
     recording = recordings_.load_recording(task.recording_id)
     held = recording if translated else {**recording, "translation": None}
     model = model_type(script)
@@ -868,9 +808,7 @@ async def _served(
 
 
 async def test_an_entry_over_a_recorded_surface_serves_its_dfo_apis_exchanges() -> None:
-    """The dfo-apis client installed during the entry answers from the recording's
-    dfo-apis exchanges, and the client installed before the entry stands after it. The
-    refusal names no step, so the entry translates its draft a second time, to offer it."""
+    """The refusal names no step, so the entry translates its draft a second time, to offer it."""
     entry.quiet_logs()
     task = _task("series-gdp-ghana")
     recording = recordings_.load_recording(task.recording_id)
@@ -916,9 +854,8 @@ async def test_an_entry_over_a_recorded_surface_serves_its_dfo_apis_exchanges() 
     assert record_lookup_client() is None
 
 
-# The stalled case waits out a one-second run limit. The scripted cases finish in a tenth
-# of a second, and their limit is one a loaded runner cannot reach. Allowed one model call,
-# the entry sends a program with no steps, and the turn budget answers the next call itself.
+# The stalled case waits out a one-second limit, which the scripted cases cannot reach on a loaded
+# runner.
 _SCRIPTED_LIMIT_S = 60.0
 _STALLED_LIMIT_S = 1.0
 
@@ -975,7 +912,6 @@ async def test_a_record_counts_each_model_call_and_keeps_the_entrys_stop_code(
 
 
 _PLAIN = "aggregate-total-oda-kenya"
-# Its first proposal is refused with `combination_unasked`.
 _REFUSAL = "sum-net-flows-aid-debt-ghana"
 _COMBINATION_ASK = (
     "ask_user",
@@ -990,12 +926,9 @@ _COMBINATION_ASK = (
 )
 
 
-# A script step names the task's reference program ("plan"), or holds a call.
 @pytest.mark.parametrize(
     ("task_id", "script", "stop", "first"),
     [
-        # Two programs in one response: the first records the plan, the second is
-        # refused unread.
         (_PLAIN, [["plan", "plan"]], "accepted", "ok"),
         (_REFUSAL, [["plan"], [_COMBINATION_ASK]], "asked_user", "refused"),
     ],
@@ -1015,7 +948,6 @@ async def test_a_record_credits_the_program_that_recorded_the_plan_and_an_ask_le
 
 
 def _summing_years(payload: dict[str, Any]) -> dict[str, Any]:
-    """`payload` with every `aggregate` leaving `period` out of its `group_by`."""
     requirements = [
         {**requirement, "group_by": ["entity"]}
         if requirement["kind"] == "aggregate"
@@ -1028,10 +960,7 @@ def _summing_years(payload: dict[str, Any]) -> dict[str, Any]:
 _COVERAGE_BRIEF = "aggregate-total-education-oda-kenya-coverage-brief"
 
 
-# Each task's reference program, sent after the same program summing its years when
-# `summed_first`. The cases give the asks the plan holds as marked, what the record
-# says of the first program, and what it says of the accepted plan's years. A record
-# stripped of the period-reduction fields and the plan's marks reads the same, from the
+# A record stripped of the period-reduction fields and the plan's marks reads the same, from the
 # task's marks.
 @pytest.mark.parametrize(
     ("task_id", "summed_first", "marked", "first_code", "reductions", "reduction"),
@@ -1090,7 +1019,6 @@ async def test_a_raise_in_the_planner_ends_the_entry_with_its_own_fault(
     assert record["stop_reason"] == "error"
 
 
-# A plain task, accepted on its first program.
 async def test_a_scripted_entry_records_an_accepted_plan_and_each_model_call() -> None:
     entry.quiet_logs()
     task = _task(_PLAIN)
@@ -1099,14 +1027,11 @@ async def test_a_scripted_entry_records_an_accepted_plan_and_each_model_call() -
 
     assert record["stop_reason"] == "accepted"
     assert len(record["calls"]) == 1
-    # Every arm states how its first program landed, so a refusal task is scored on it.
     assert (record["first_refusal"], record["first_outcome"]) == (None, "ok")
     assert record["faults"] == {}
 
 
 def _share_of_differing_units(task: Any) -> dict[str, Any]:
-    """`task`'s reference payload dividing GDP by population with `share_of`, which
-    admission admits and the compile refuses (`share_units_differ`)."""
     payload = copy.deepcopy(task.reference_payload)
     payload["evidence_requirements"][2] = {
         "kind": "share_of",
@@ -1118,11 +1043,6 @@ def _share_of_differing_units(task: Any) -> dict[str, Any]:
     return payload
 
 
-# The served planner's entry, its plan translated over the recording: the reference
-# plan compiles. Admission admits a plan the compile refuses, and one whose
-# translation the recording holds no call for, and each is answered to the model as a
-# problem, so a script that sends nothing more ends with no plan, and says nothing of
-# whether it compiled.
 @pytest.mark.parametrize(
     ("task_id", "payload_of", "translated", "stop", "compiled"),
     [
@@ -1134,7 +1054,6 @@ def _share_of_differing_units(task: Any) -> dict[str, Any]:
             False,
             "no_call",
             None,
-            # Its /v2 pin needs no translation search, so the plan compiles.
             marks=pytest.mark.xfail(
                 strict=True, reason="the task's translation makes no call the recording lacks"
             ),
@@ -1193,9 +1112,6 @@ def test_an_arms_own_fields_may_not_reuse_a_field_every_record_holds() -> None:
 
 
 class _ProposingEachTasksPlan(validate.ScriptedModel):
-    """Answers each request with the reference program of the task whose brief it
-    carries."""
-
     def __init__(self, programs: dict[str, dict[str, Any]]) -> None:
         super().__init__()
         self.programs = programs
@@ -1211,7 +1127,6 @@ class _ProposingEachTasksPlan(validate.ScriptedModel):
 
 
 async def _matches_when_a_workflow_compiled(task: Any, run: Any) -> Any:
-    """A stand-in result scorer: the run matches when it compiled a workflow."""
     del task
     compiled = run.plan is not None and run.plan.get("workflow") is not None
     return score_result.ResultMatch(
@@ -1219,9 +1134,7 @@ async def _matches_when_a_workflow_compiled(task: Any, run: Any) -> Any:
     )
 
 
-# Six tasks, each arm sending every task's reference program. Broken, the arm loses
-# every task on both shape-free outcomes, more than the triggers' net margin, which fires
-# them; intact, it loses none.
+# Broken, the arm loses every task on both shape-free outcomes, more than the triggers' net margin.
 @pytest.mark.parametrize("broken", [False, True], ids=["intact", "broken"])
 async def test_a_broken_arm_fails_the_shape_free_triggers(
     broken: bool, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -1278,8 +1191,8 @@ async def test_a_broken_arm_fails_the_shape_free_triggers(
     assert machine["paired"]["Result match"]["worse"] == (6 if broken else 0)
 
 
-# The first and third rows of each pair are the spread of a baseline run against itself
-# (4 tasks lost and 1 gained; 2 runs closed against 1), which no trigger may fire on.
+# The first and third rows of each pair are the spread of a baseline run against itself, which no
+# trigger may fire on.
 @pytest.mark.parametrize(
     ("lost", "gained", "arm_closed", "baseline_closed", "cases_fire", "budget_fires"),
     [
@@ -1299,9 +1212,6 @@ def test_the_triggers_sit_above_the_spread_of_a_baseline_against_itself(
     budget_fires: bool,
 ) -> None:
     task = _task(_PLAIN)
-    # One run per task: the arm loses the first `lost` tasks and gains the next `gained`,
-    # and passes the last, with the baseline. The closed runs are further repetitions
-    # of that last task.
     outcomes = [(False, True)] * lost + [(True, False)] * gained + [(True, True)]
     records = [
         {**_record(name, f"t{index}", 1, kinds=["dataset"]), "compiled": compiled}
@@ -1361,7 +1271,6 @@ def test_an_arm_making_no_proposals_pairs_only_on_shape_free_outcomes() -> None:
 
 
 def _describe_plan(request: Any) -> None:
-    """An edit that describes `plan`'s declaration as `edited`."""
     request.declarations["plan"].description = "edited"
 
 
@@ -1370,8 +1279,6 @@ def _plan_description(request: Any) -> str | None:
 
 
 async def _probed(task: Any, script: list[Any], *, edits: tuple[Any, ...] = ()) -> Any:
-    """The served entry's run of `task` on `script`, its requests probed, the scripted
-    model beside it."""
     model = validate.ScriptedModel(script)
     recording = recordings_.load_recording(task.recording_id)
     found = await minimal_entry.minimal_entry(
@@ -1386,10 +1293,6 @@ async def _probed(task: Any, script: list[Any], *, edits: tuple[Any, ...] = ()) 
 async def test_a_request_sends_the_instruction_as_a_string_and_every_declaration_in_one_tool() -> (
     None
 ):
-    """The planner's request reaches the eval's probe with the instruction as a
-    string and every declaration in one `Tool`
-    (`harness.agents.models.gemini_wire.in_canonical_form`), so `ModelRequest` reads the
-    instruction and every declaration from it."""
     entry.quiet_logs()
     task = _task(_PLAIN)
 
@@ -1420,9 +1323,9 @@ _USAGE = types.GenerateContentResponseUsageMetadata(prompt_token_count=10, candi
 
 
 async def _sent_stream(send: str) -> Any:
-    """The chunks one send streams. `answer` streams two chunks, each with usage. `cut`
-    streams one without usage, then one its reader never takes. `stall` streams
-    none before its reader gives up."""
+    """`answer` streams two chunks, each with usage. `cut` streams one without usage, then one its
+    reader never takes. `stall` streams none before its reader gives up.
+    """
     if send == "stall":
         await asyncio.Event().wait()
     yield types.GenerateContentResponse(usage_metadata=_USAGE if send == "answer" else None)
@@ -1430,10 +1333,6 @@ async def _sent_stream(send: str) -> Any:
 
 
 async def _probed_calls(sends: list[str]) -> tuple[list[bool], int]:
-    """What a `Probe` makes of `sends`, read as the planner's model reads its client: a
-    stall cut by the first-chunk bound, a call cut by a bound after one chunk, and
-    `next_request` for the entry's next request. It returns whether each call's usage is known, and the
-    number of requests sent."""
     probe = request_edits.Probe()
     client = Client(api_key="scripted")
     sent = iter(send for send in sends if send != "next_request")
@@ -1487,7 +1386,6 @@ async def test_a_model_call_is_one_call_however_many_sends_it_took(
 
 
 def _before_the_mark(record: dict[str, Any]) -> dict[str, Any]:
-    """`record` stripped of its reading of the plan's years and of the plan's ask marks."""
     kept = {k: v for k, v in record.items() if not k.startswith("period_reduction")}
     return {**kept, "plan": {k: v for k, v in record["plan"].items() if k != "asks_across_years"}}
 
@@ -1501,8 +1399,7 @@ def test_an_unmarked_ask_digests_as_it_did_before_asks_carried_the_mark() -> Non
     )
     recording = {"searches": [], "tools": {}}
 
-    # The pinned digest is the one `inputs_digest` gives this task over this recording
-    # when no ask is marked.
+    # The pinned digest is the one `inputs_digest` gives this task when no ask is marked.
     assert entry.inputs_digest(task, recording) == (
         "d4f01784ce5112739243b6d950e192d726db4c0abddf55318745337e08e59d7e"
     )
@@ -1528,9 +1425,7 @@ def _record(
     plan: dict[str, Any] | None = None,
     proposals: int = 1,
 ) -> dict[str, Any]:
-    """One run's record. `years` is the accepted plan's period reduction. A record given
-    none holds no reading and is read from `plan`, the accepted plan it holds. The last
-    of several `proposals` is accepted."""
+    """A record given no `years` is read from `plan`. The last of several `proposals` is accepted."""
     outcome, code = first
     tokens = (100, 50, 10, 0) if finished else (None, None, None, None)
     accepted = {"outcome": "ok", "code": None, "message": "", "kinds": kinds, "args": {}}
@@ -1675,8 +1570,6 @@ def test_the_summary_pairs_by_task_and_leaves_out_what_it_cannot_vouch_for() -> 
             _record("arm", changed, rep, kinds=["dataset"], first=refused, inputs="re-recorded"),
         ]
     records += [
-        # Three runs the turn budget closed, more than the budget trigger's margin over
-        # the baseline's none.
         *(
             _record(
                 "arm",
@@ -1690,7 +1583,6 @@ def test_the_summary_pairs_by_task_and_leaves_out_what_it_cannot_vouch_for() -> 
             )
             for rep in (4, 5, 6)
         ),
-        # A baseline run that missed its recording, and worse on every count, is left out.
         _record(
             "baseline",
             growth,
@@ -1729,15 +1621,13 @@ def test_the_summary_pairs_by_task_and_leaves_out_what_it_cannot_vouch_for() -> 
     assert machine["arms"]["arm"]["expected_ending"] == 3
     assert machine["arms"]["arm"]["usage_unknown"] == 3
     assert machine["budget_alarm"] == {"baseline": 0, "arm": 3}
-    # Two shared tasks leave the first-proposal interval touching zero; the series task,
-    # whose arm runs all errored, is no kind-pass task lost, and the task whose inputs
-    # changed between the arms, worse in every arm run, pairs nothing.
+    # Two shared tasks leave the first-proposal interval touching zero. The task whose inputs
+    # changed between the arms pairs nothing.
     assert fired == {"First-proposal": False, "Kind": False, "p90": True, "More": True}
 
 
 async def _unmarked_plan(task: recordings_.Task, payload: dict[str, Any]) -> dict[str, Any]:
-    """`payload` as a plan stored without ask marks, accepted with the task's one ask
-    marked so that admission takes its years summed."""
+    """Accepted with the task's one ask marked, so that admission takes its years summed."""
     asked = recordings_.Task.model_validate(
         {**task.model_dump(), "asks": [{**task.asks[0].model_dump(), "across_years": True}]}
     )
@@ -1751,27 +1641,19 @@ async def test_the_summary_holds_each_accepted_plan_to_its_tasks_years() -> None
     tasks = {task.id: task for task in recordings_.load_tasks()}
     top, total, series = "rank-top-donors-malawi", "aggregate-total-oda-kenya", "series-gdp-ghana"
     summed, ranked = ["aggregate", "dataset"], ["dataset", "rank"]
-    # The plans a baseline record keeps: the coverage brief's years summed, where its
-    # task marks no ask, and the marked total's reference.
     brief = tasks[_COVERAGE_BRIEF]
     before = await _unmarked_plan(brief, _summing_years(brief.reference_payload))
     marked_total = await _unmarked_plan(tasks[total], dict(tasks[total].reference_payload))
     refused = ("invalid_input", "period_reduction_unstated")
     records = [
-        # Refused for its years, then accepted keeping them.
         _record("arm", brief.id, 1, kinds=summed, first=refused, years="none", proposals=2),
         _record("arm", brief.id, 2, kinds=summed, years="none"),
-        # A ranking of every year summed, which only a revision without the rule accepts.
         _record("arm", top, 1, kinds=ranked, years="unstated"),
         _record("arm", top, 2, kinds=ranked, years="none"),
-        # A marked ask with one total, and a plan that kept the years the task sums.
         _record("arm", total, 1, kinds=summed, years="across_years"),
         _record("arm", total, 2, kinds=summed, years="none"),
         _record("arm", series, 1, kinds=["dataset"], years="none"),
         _record("arm", series, 2, kinds=["dataset"], first=("refused", None), stop="no_plan"),
-        # Records that keep no reading, read from their plans with the asks their task
-        # marks: one summing years its task keeps, one whose plan `Plan` refuses to
-        # validate, which counts as a miss, and one summing the years its task sums.
         _record("baseline", brief.id, 1, kinds=summed, plan=before),
         _record("baseline", brief.id, 2, kinds=summed, plan={**before, "answered": 1}),
         _record("baseline", total, 1, kinds=summed, plan=marked_total),
@@ -1844,7 +1726,6 @@ async def test_an_exception_in_scoring_aborts_the_run_naming_the_task_and_the_ar
         await run.run_all(args, tasks, ["baseline"], scorer=scorer)
     records = summarise.read_records([tmp_path / "records.jsonl"])
 
-    # The entry that scored is written and stands; the one that raised is not.
     assert {r["task"] for r in records} == {"series-gdp-ghana"}
 
 
@@ -1918,8 +1799,6 @@ def test_a_run_on_another_recording_set_or_on_stale_recordings_is_another_experi
 
 
 def _recording_set(directory: Path, task: Any, *, day: str) -> Path:
-    """`task`'s committed recording and references, stamped as made on `day`, in a set
-    laid out as `refresh.py` writes one."""
     stamp = f"{day}T09:00:00+00:00"
     recordings_.save_recording(
         task.id,
@@ -1974,7 +1853,6 @@ async def test_a_refreshed_recording_replays_the_tasks_searches(
     assert (resolver.left(), answers) == (0, [])
     assert [key.split(" ")[0] for key in client.asked] == ["search"] * len(held["searches"])
     assert refresh.asked(loaded) == refresh.asked(held)
-    # Each search keeps the route 6 and route 7 reads its digest made.
     assert [call["apis"] for call in loaded["searches"]] == [
         call["apis"] for call in held["searches"]
     ]
@@ -1984,8 +1862,6 @@ async def test_a_refreshed_recording_replays_the_tasks_searches(
 
 
 def _moved(recording: dict[str, Any], *, to: str) -> dict[str, Any]:
-    """`recording` as a fresh search would answer it once Search elects the dataset `to`
-    for its first part."""
     fresh = copy.deepcopy(recording)
     fresh["searches"][0]["answer"]["parts"][0]["dataset"] = {"id": to, "href": f"/v2/datasets/{to}"}
     return fresh
@@ -1997,7 +1873,6 @@ def test_a_pin_is_repinned_to_the_part_search_elects_today(tmp_path: Path) -> No
     fresh = _moved(held, to="spec_elected_today")
     stale = refresh.pinned_specs(task.reference_payload)
     offered = {reading.spec_id for reading in refresh.readings(fresh)}
-    # The task pins a dataset the fresh answer no longer offers.
     assert stale
     assert not set(stale) & offered
 
@@ -2017,16 +1892,13 @@ def test_a_pin_is_repinned_to_the_part_search_elects_today(tmp_path: Path) -> No
     for payload in payloads:
         assert refresh.pinned_specs(payload) == [found["spec_id"]]
         assert not any(pin.removeprefix("spec_") in json.dumps(payload) for pin in stale)
-    # `moved.json` keeps other tasks' entries and drops a task's that holds none.
     refresh.write_moved({task.id: entries, "other": [{"pin": "x"}]}, tmp_path)
     refresh.write_moved({"other": []}, tmp_path)
     assert list(json.loads((tmp_path / refresh.MOVED_FILE).read_text())) == [task.id]
 
 
 def _us_kenya(active: str, *, settled_by: str = "assumed", **extra: Any) -> dict[str, Any]:
-    """A route 4 part for US ODA to Kenya in 2022, counted on `active` on its measure
-    basis, settled by `settled_by`, and bilateral on its provider by default, with every
-    other option's ready edit, and `extra` members."""
+    """A route 4 part with every other option's ready edit."""
 
     def option(axis: str, option_id: str, label: str, on: bool, how: str) -> dict[str, Any]:
         return {
@@ -2071,7 +1943,6 @@ _GROSS = ("measure_basis", "measure_basis:gross")
 
 
 def _block(part: dict[str, Any], **marks: Any) -> dict[str, Any]:
-    """`part` as the spec block a conversation keeps it under, with `marks` added."""
     return {**entry_block(part), **marks}
 
 
@@ -2121,7 +1992,6 @@ def test_departures_admit_search_defaults_and_stated_options_only(
         if block == "gross-in-the-words"
         else ("what share of oda to kenya")
     )
-    # What Search's reader read of the task's brief.
     texts = house_policy.Texts(words=(words,), stated=frozenset(stated))
 
     found = house_policy.departures({"spec_x": blocks[block]}, texts, picks)
@@ -2130,8 +2000,8 @@ def test_departures_admit_search_defaults_and_stated_options_only(
 
 
 def test_a_stated_option_pins_the_part_route_4_shows() -> None:
-    # The words state gross; the part counts net by Search's default. Admission compiles
-    # gross from the shown part, so the pin is the shown part, read on gross.
+    # The words state gross and the part counts net by default, so admission compiles gross from the
+    # shown part.
     part = _us_kenya("measure_basis:net")
     texts = house_policy.Texts(words=("gross oda to kenya",), stated=frozenset({_GROSS}))
 
@@ -2196,8 +2066,6 @@ def test_a_stated_option_the_part_cannot_take_or_need_not_takes_no_switch(
 
 
 def _us_bilateral() -> list[dict[str, Any]]:
-    """The two parts of the US bilateral-of-total recording: US bilateral aid to
-    Kenya, then total US ODA to Kenya."""
     recording = recordings_.load_recording(
         "share-us-bilateral-of-us-oda-kenya-yearly-and-cumulative"
     )
@@ -2205,7 +2073,6 @@ def _us_bilateral() -> list[dict[str, Any]]:
 
 
 def _counted_on(part: dict[str, Any], option: str, settled_by: str) -> dict[str, Any]:
-    """`part` counted on `option` on its axis, settled by `settled_by`."""
     axis = option.partition(":")[0]
     for alternative in part["alternatives"]:
         if alternative.get("relation") == "scope" and alternative.get("axis") == axis:
@@ -2216,8 +2083,7 @@ def _counted_on(part: dict[str, Any], option: str, settled_by: str) -> dict[str,
 
 
 def _realigned_total(option: str = "measure_basis:net", how: str = "switched") -> dict[str, Any]:
-    """The total-ODA part as admission compiles it to count like the bilateral part:
-    its measure basis moved to `option`, recorded as `how` settled it."""
+    """The total-ODA part as admission compiles it to count like the bilateral part."""
     total = _counted_on(_us_bilateral()[1], option, "held")
     return _block(total, _settled_axes={"measure_basis": how})
 
@@ -2245,8 +2111,7 @@ def test_a_realigned_input_follows_the_source_it_was_aligned_to(
         _counted_on(bilateral, "measure_basis:gross", "asked")
     else:
         _counted_on(bilateral, "measure_basis:net", "assumed")
-    # Search's reader reads "bilateral" as the provider option the numerator was asked
-    # on, whose /v2 label the words do not hold whole.
+    # The words do not contain the whole /v2 label of the provider option "bilateral" is read as.
     texts = house_policy.Texts(
         words=("us bilateral aid to kenya",),
         stated=frozenset({("flow_scope", "flow_scope:bilateral")}),
@@ -2293,25 +2158,13 @@ def test_the_eval_knows_every_requirement_kind_the_planner_declares() -> None:
     assert set(recordings_.KINDS) == _requirement_kinds(EvidenceRequirement)
 
 
-# --- Langfuse ------------------------------------------------------------------------
-
 _NOW = datetime.datetime(2026, 10, 12, tzinfo=datetime.UTC)
 
 
 class _FakeLangfuse:
-    """Langfuse as `langfuse_store` drives it, in memory, never on the network.
-
-    `run_experiment` runs the task and evaluators on each item as the SDK does and keeps one
-    item run per item: its output serialised, its metadata the item's and the experiment's
-    in the v5 typed shape (a JSON round trip, so ints stay ints), and its scores.
-    `api.experiments.list_items` reads item runs back newest first, two to a page, every
-    one of them, failed runs at level ERROR included. The next push loses its first
-    `lose_runs` item runs and the scores of the `lose_scores` after them, as a failed send
-    would. It also leaves the first `fail_items` items out of the result and shows an item
-    run with the output `Error: ...` at level ERROR for each, as the SDK does for an item
-    whose task raised. `api.trace.delete_multiple` removes the item runs of the traces it
-    names, but they stay listed for `delete_lag` more `list_items` calls, as Langfuse's
-    deletion lags.
+    """Langfuse as `langfuse_store` drives it. As in the SDK, metadata is typed by a JSON round
+    trip, and a task that raised is an item run at level ERROR. Item runs stay listed for
+    `delete_lag` calls after their traces are deleted, as Langfuse's deletion lags.
     """
 
     def __init__(self, *, project: str = langfuse_store.PROJECT_ID) -> None:
@@ -2472,8 +2325,6 @@ def _stored(arm: str, task: str, rep: int, **fields: Any) -> dict[str, Any]:
 
 
 def _run_directory(tmp_path: Path) -> Path:
-    """A baseline run over a task, a refusal task and a third, two repetitions each: one
-    run retried after an error, one whose usage is unknown, one that missed its recording."""
     refused = ("refused", "combination_unasked")
     records = [
         _stored("baseline", _TOTAL, 1, kinds=[], status="error", stop="error"),
@@ -2510,10 +2361,7 @@ def test_a_baseline_pushed_to_langfuse_pairs_as_its_records_file_does(tmp_path: 
         langfuse_store.item_id(t): entry.inputs_digest(by_id[t], recordings_.load_recording(t))
         for t in (_TOTAL, _GROWTH, _REFUSAL)
     }
-    # One item run per task, the second push sending none again, scored over each
-    # repetition's last run that is not an error. Outcomes leave out the run that missed
-    # its recording, tokens the run whose usage is unknown, and a refusal task is scored
-    # on its ending alone.
+    # Each repetition is scored on its last run that is not an error.
     tokens = {"input_tokens": 100, "cached_tokens": 50, "output_tokens": 10, "thinking_tokens": 0}
     assert {json.loads(run["output"])["task"]: run["scores"] for run in fake.runs} == {
         _TOTAL: {
@@ -2586,7 +2434,6 @@ def test_a_push_langfuse_shows_only_in_part_fails_and_pushing_again_completes_it
     assert all(run["scores"] for run in fake.runs)
     assert langfuse_store.pull(fake, name) == records
 
-    # A directory changed after its push, as by a resume, goes up as a new experiment.
     summarise.write_records(directory / "records.jsonl", records[1:])
     (resumed,) = langfuse_store.push(fake, directory, tasks=tasks, wait_s=0)
 
@@ -2670,8 +2517,6 @@ def _shown_in_part(fake: _FakeLangfuse, directory: Path, monkeypatch: Any) -> No
 
 
 def _replace_a_task(fake: _FakeLangfuse, directory: Path) -> str:
-    """Push `directory`, then replace a task's item run with records it never held, under
-    their own digest."""
     name = _pushed(fake, directory)
     output = json.loads(fake.runs[1]["output"])
     output["records"][0]["wall_s"] = 4.0
@@ -2776,7 +2621,6 @@ def _recorded_surface() -> Any:
 async def test_the_recorded_surface_answers_the_planners_one_skill_tool(
     arguments: dict[str, Any], text: str
 ) -> None:
-    """`path` picks the file entry, and only a page's printed call line is renamed."""
     surface = _recorded_surface()
 
     result = await surface.call_tool(op=GET_SKILL, arguments=arguments)
@@ -2786,9 +2630,6 @@ async def test_the_recorded_surface_answers_the_planners_one_skill_tool(
 
 
 async def test_the_recorded_surface_records_a_skill_file_page_under_the_file_key() -> None:
-    """A skill file's page the recording lacks is called live as `get_skill`, the op
-    data-mcp serves, with the arguments its key names, and kept under the key
-    `get_skill_file`; data-mcp serves no tool named `get_skill_file`."""
     called: list[tuple[str, dict[str, Any]]] = []
 
     async def live(op: str, arguments: Mapping[str, object]) -> dict[str, Any]:
@@ -2817,8 +2658,7 @@ async def test_the_recorded_surface_passes_other_calls_through_and_misses_what_i
 
 
 def test_the_decision_rule_is_the_readmes_and_frozen() -> None:
-    """The rule `decide.py` applies is the text the README states, and that text
-    moves only with its pinned hash."""
+    """The rule's text moves only with its pinned hash."""
     import hashlib  # noqa: PLC0415
 
     readme = (EVAL_DIR / "README.md").read_text(encoding="utf-8")
@@ -2873,8 +2713,6 @@ _TREATMENT = {
 
 
 def _three_arms(**ours: Any) -> list[dict[str, Any]]:
-    """Thirty-two tasks of two kinds, three repetitions each, every arm matching, `ours`
-    applied to the arm's records."""
     return [
         _decided(name, f"t{task}", rep, **(ours if name == "candidate" else {}))
         for name in ("candidate", decide.BASELINE, decide.REPLICA)
@@ -2904,7 +2742,6 @@ def test_a_kind_fails_on_a_net_loss_of_two_and_holds_on_a_gross_one() -> None:
         {**r, "result_match": {"verdict": flips.get((r["arm"], r["task"]), "match")}}
         for r in records
     ]
-    # A rank task the baseline fails and the arm passes offsets one loss.
     offset = [
         {**r, "result_match": {"verdict": "mismatch"}}
         if r["arm"] in (decide.BASELINE, decide.REPLICA) and r["task"] == "t2"
@@ -2946,12 +2783,11 @@ def test_long_reasoning_may_rise_by_two_points_plus_the_a_a_gap() -> None:
 
 
 def _stopped(code: str | None = None, **match: Any) -> dict[str, Any]:
-    """A run that did not execute, ending on `code`: the arm's own loss."""
     return {"verdict": "not_executed", "match": {"failure_code": code, **match}}
 
 
 def _unscored(**match: Any) -> dict[str, Any]:
-    """A cell that dev failed on at every attempt: it counts for no arm."""
+    """A cell that dev failed on at every attempt counts for no arm."""
     return {"verdict": "unscored", "match": match}
 
 
@@ -2987,7 +2823,6 @@ def test_an_entry_with_only_error_records_is_refused_until_a_run_of_it_succeeds(
         "candidate",
         lambda r: {**r, "status": "error"} if (r["task"], r["rep"]) == ("t0", 1) else r,
     )
-    # Every arm voided the attempt once, so the voids are alike and the run decides.
     alike = [{**r, "status": "error"} for r in _three_arms() if (r["task"], r["rep"]) == ("t0", 1)]
     retried = [*alike, *_three_arms()]
 
@@ -3094,8 +2929,6 @@ def test_arms_holding_different_tasks_and_repetitions_are_refused(dropped: str) 
 
 
 def test_a_repetition_past_the_entry_repetitions_is_not_read() -> None:
-    """Extra repetitions are left out of every figure: read, these would lose three
-    tasks net, past the limit."""
     extra = [
         _decided("candidate", task, rep, verdict="mismatch")
         for task in ("t0", "t1", "t2")
@@ -3108,7 +2941,6 @@ def test_a_repetition_past_the_entry_repetitions_is_not_read() -> None:
 def _with_cells(
     records: list[dict[str, Any]], arm: str, cells: list[tuple[str, int]], **ending: Any
 ) -> list[dict[str, Any]]:
-    """`records` with `arm`'s `cells` ending on `ending`."""
     drop = {(arm, task, rep) for task, rep in cells}
     kept = [r for r in records if (r["arm"], r["task"], r["rep"]) not in drop]
     return kept + [_decided(arm, task, rep, **ending) for task, rep in cells]
@@ -3119,7 +2951,6 @@ def test_a_stop_no_run_gets_past_is_the_arms_loss_and_a_faulted_cell_is_not() ->
     stopped = _with_cells(_three_arms(), "candidate", cells, **_stopped("step_refused"))
     unscored = _with_cells(_three_arms(), "candidate", cells, **_unscored())
 
-    # Two rank tasks lost net is the kind's limit.
     assert not decide.decide(stopped, arm="candidate", kinds=_KINDS).adopted
     with pytest.raises(decide.UndecidableError, match="unscored"):
         decide.decide(unscored, arm="candidate", kinds=_KINDS)

@@ -71,16 +71,10 @@ def _stored_card(
     swapped: bool,
     places: bool,
 ) -> StoredCard | None:
-    """The card `entry`, a stored component of `state`
-    (`ConversationState.components`), for the state read. A card on the
-    canvas carries the unit its stored `UnitCard` can change within
-    (`stored_unit_change`) and the changes it offers (`stored_card_changes`),
-    as `apply_unit` and `apply_change`, which refuse a card off the
-    canvas, reads it. A card `swapped` in by the turn being read names the
-    card whose slot it took (`REPLACED_CARD_KEY`), and a card drawn on a plan
-    step's frame names that plan and step (`PLAN_LINK_KEY`). A `fact_summary`
-    or a unit offer that cannot be read is left out and logged, and an entry
-    with no type or title gives no card."""
+    """The card `entry` for the state read, its offers read as `apply_unit` and `apply_change` read
+    them, and so only for a card on the canvas. A `fact_summary` or a unit offer that cannot be
+    read is left out and logged, and an entry with no type or title gives no card.
+    """
     if not entry.get("type") or not entry.get("title"):
         return None
     try:
@@ -132,14 +126,12 @@ def _stored_card(
 
 
 def _on_canvas(state: ConversationState, component_id: str) -> bool:
-    """Whether `state`'s canvas holds card `component_id`."""
     blocks = state.composition.blocks if state.composition is not None else []
     return any(block.component_id == component_id for block in blocks)
 
 
 def _open_user_message(state: ConversationState) -> str:
-    """The latest turn's message as `_closed_turn` words it: the display line
-    its record keeps once it closed with one, else the turn's own line."""
+    """The display line the turn's record keeps once it closed with one, else the turn's line."""
     if state.turn.recorded and state.turns:
         display = state.turns[-1].get("user_display")
         if isinstance(display, str) and display:
@@ -148,14 +140,9 @@ def _open_user_message(state: ConversationState) -> str:
 
 
 def _closed_turn(turn_index: int, state: ConversationState, *, places: bool = False) -> ClosedTurn:
-    """Turn `turn_index` of `state` as its stored record holds it, with the
-    stored card of each card it made (`_stored_card`). The reply is the
-    answer the user was shown with the notes and the basis line the stream
-    appended to it (`harness.turn.conversation.state.recorded_reply`), as its
-    `message.complete` sent it, and empty for a record whose stream sent none
-    (`reply_shown: false`).
-    The user's message is the record's display line where it keeps one
-    (`user_display`), else its `user` line."""
+    """Turn `turn_index` as its stored record has it. The reply is the answer the user was shown,
+    and empty for a record whose stream sent none.
+    """
     record = state.turns[turn_index - 1]
     reply = "" if record.get("reply_shown") is False else recorded_reply(record)
     listed = [
@@ -164,8 +151,6 @@ def _closed_turn(turn_index: int, state: ConversationState, *, places: bool = Fa
         if isinstance(card, Mapping) and isinstance(card.get("component_id"), str)
     ]
     component_ids = [card["component_id"] for card in listed]
-    # The cards this turn swapped into another card's slot
-    # (`harness.studio.edit.reads.swapped`).
     swapped = {card["component_id"] for card in listed if card.get("action") == "recreated"}
     cards = [
         card
@@ -192,14 +177,13 @@ def _closed_turn(turn_index: int, state: ConversationState, *, places: bool = Fa
 
 
 def offering(studio: StudioRunner) -> PlaceOptionsReader | None:
-    """The places reader while cards offer places (`places_offered`), else `None`."""
+    """`None` while cards offer no places."""
     reader = studio.place_options
     return reader if places_offered(reader) else None
 
 
 def _read_card_change(stored: Any) -> CardChangeMark | None:
-    """The `CardChangeMark` a turn record or the open turn keeps, `None` for
-    none or one that does not validate, which is logged."""
+    """`None` for no mark or one that does not validate, which is logged."""
     if not isinstance(stored, Mapping):
         return None
     try:
@@ -213,9 +197,9 @@ def _read_card_change(stored: Any) -> CardChangeMark | None:
 
 
 def _approved_plans(stored: Any) -> list[PlanApproved] | None:
-    """The `plan.approved` frames a turn recorded (`TurnDraft.approved`),
-    for the state read, `None` when it recorded none. One
-    that does not validate is left out."""
+    """The `plan.approved` frames a turn recorded, `None` for none. One that does not validate is
+    left out.
+    """
     approved: list[PlanApproved] = []
     for frame in stored if isinstance(stored, list) else ():
         try:
@@ -229,7 +213,6 @@ def _approved_plans(stored: Any) -> list[PlanApproved] | None:
 
 
 def _stored_standing(stored: StoredConversation) -> TurnStanding:
-    """Where `stored`'s latest turn stands (`turn_standing`)."""
     return turn_standing(
         cursor_status=stored.turn_status,
         pause_id=stored.pause_id,
@@ -239,10 +222,9 @@ def _stored_standing(stored: StoredConversation) -> TurnStanding:
 
 
 def _read_status(standing: TurnStanding) -> TurnStatusName:
-    """The status the state read gives a turn of `standing`: a closed turn's
-    own, `paused` for one whose pause awaits an answer, and `running` for
-    the rest, which a page waits out (`HELD`) or carries on with `/resume`
-    (`RESUMABLE`, `CARRY`, `REPLAY`)."""
+    """The status the state read gives a turn: a page waits out a `HELD` running turn and carries
+    the others on with `/resume`.
+    """
     match standing.standing:
         case Standing.CLOSED:
             assert standing.closed is not None
@@ -256,11 +238,9 @@ def _read_status(standing: TurnStanding) -> TurnStatusName:
 def _conversation_read(
     stored: StoredConversation, *, since: int | None, places: bool = False
 ) -> ConversationRead:
-    """`GET /api/studio/state`'s answer for `stored`: the turn, the closed
-    turns after `since` (none when it is `None`), the open pause, and the
-    canvas, its cards offering their places where `places` says places are
-    offered. A conversation's records are kept one per turn in turn order
-    (`ConversationState.close_turn`), so record `n - 1` is turn `n`'s."""
+    """`GET /api/studio/state`'s answer. Records are kept one per turn in turn order, so record `n -
+    1` is turn `n`'s.
+    """
     state = stored.state
     standing = _stored_standing(stored) if state.turn_index else None
     status = _read_status(standing) if standing is not None else None
@@ -306,10 +286,9 @@ def _conversation_read(
 
 
 def unknown_conversation_response(conversation_id: str) -> JSONResponse:
-    """The 404 every route answers with for a conversation id its store
-    does not hold. The wire has no "new conversation" signal, so this is
-    what tells a lost or mistyped id apart from a fresh one (`/turn` is the
-    only route that creates)."""
+    """The 404 for a conversation id the store does not have. The wire has no "new conversation"
+    signal, so this is what tells a lost or mistyped id from a fresh one.
+    """
     return tool_error_response(
         ToolError(
             error=ErrorCode.NOT_FOUND,
@@ -322,8 +301,6 @@ def unknown_conversation_response(conversation_id: str) -> JSONResponse:
 
 
 def build_state(studio: StudioRunner, *, settings: Settings) -> FunctionType:
-    """The `GET /api/studio/state` handler, bound to `studio` and `settings`."""
-
     async def state(
         conversation_id: str,
         since: int | None = Query(default=None, ge=0),
@@ -354,8 +331,6 @@ def build_state(studio: StudioRunner, *, settings: Settings) -> FunctionType:
 
 
 def build_places(studio: StudioRunner, *, settings: Settings) -> FunctionType:
-    """The `GET /api/studio/places` handler, bound to `studio` and `settings`."""
-
     async def places(  # noqa: PLR0911 -- one distinct refusal per documented answer
         conversation_id: str,
         component_id: str,

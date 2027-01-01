@@ -1,17 +1,7 @@
-"""Tests for `harness.pipeline.translation.mechanical` -- the discover-then-compile loop as code.
+"""The discover-then-compile loop as code.
 
-`build_translation` is exercised first, on its own: the claim under test is
-that it is a pure, deterministic function of a plan's own requirements (plus
-the sources discovery found), never a fresh choice. `run_translate` is then
-driven end to end through `harness.agents.planner.translate.core.build_translator_core`, against
-an `ParentSurface` combining the shared canned `data_server` (data-mcp's
-`search`/`describe`, so `discover_source` answers stay under this suite's
-control) with the real `get_data` tool object (`data_mcp.server`, added onto
-the same server so its capability schema matches production and
-`propose_operations` compiles for real) and the real `analysis_mcp` app
-(every verb's own real capability schema). Nothing here calls `get_data`:
-`harness.agents.planner.translate.tool`'s module docstring states translation retrieves no
-observations, so only its schema, never its implementation, has to be real.
+`run_translate` runs against the canned `data_server` with the real `get_data` tool and
+analysis-mcp, whose schemas must match production. Nothing here calls `get_data`.
 """
 
 from __future__ import annotations
@@ -80,8 +70,7 @@ from harness.plan.search.envelope import DiscoveryStatus
 from harness.plan.state.held_plan import load_plan, save_plan
 from harness.plan.state.plan_slots import PIN_SOURCES_SLOT, PinSource
 
-# The key set and the walker that hold the model-facing boundary, shared
-# with the module that established it on the discovery and refusal paths.
+# The key set and walker that define the model-facing boundary.
 from harness.plan.terms.operations import (
     FilterOperation,
     JoinOperation,
@@ -129,17 +118,7 @@ SPEC_THIRD = "spec_" + "c" * 32
 
 @pytest.fixture
 async def combined_surface(data_server: FastMCP) -> ParentSurface:
-    """The canned `data_server` (search, describe) plus the real `get_data` and
-    `resolve_definition` tool objects.
-
-    `discover_source` answers from `data_server`'s canned `search`, and reads
-    a pin's copy over a plan's period through the real `resolve_definition`,
-    over the Search API a test installs (`search_api`);
-    `propose_operations` needs `get_data`'s and every analysis-mcp verb's
-    real capability schema to compile, or every attempt reports
-    `capability_schema_drift` against a stand-in schema no real deploy would
-    ever serve.
-    """
+    """The real tools are there for their schemas: others report `capability_schema_drift`."""
     data_server.local_provider.remove_tool("get_data")
     data_server.add_tool(await real_data_mcp.get_tool("get_data"))
     data_server.add_tool(await real_data_mcp.get_tool("resolve_definition"))
@@ -149,9 +128,6 @@ async def combined_surface(data_server: FastMCP) -> ParentSurface:
 @pytest.fixture
 def core(combined_surface: ParentSurface) -> TranslatorCore:
     return build_translator_core(surface=combined_surface)
-
-
-# --- build_translation: a pure function of the plan, never a fresh choice ---
 
 
 def test_build_translation_matches_a_retrieve_and_aggregate_pair(draft: DraftFactory) -> None:
@@ -283,18 +259,15 @@ def test_build_translation_matches_a_retrieve_and_aggregate_pair(draft: DraftFac
 def test_operation_for_copies_every_derived_kind_verbatim(
     requirement: object, expected: object
 ) -> None:
-    """Every derived requirement kind builds the one operation `harness.plan.model.proof.mismatches`
-    would accept for it, with no field a plan did not already state."""
     built = _operation_for(requirement, {})  # type: ignore[arg-type]
 
     assert built == expected
 
 
-# "The last five years": both bounds follow the newest period.
 _LAST_FIVE = RollingWindow(
     window_start=RelativePeriod(offset=-5), window_end=RelativePeriod(offset=0)
 )
-# "Since 2019": the start is fixed and the end follows the newest period.
+# "Since 2019": the start is fixed and the end follows the newest data.
 _SINCE = RollingWindow(window_end=RelativePeriod(offset=0))
 
 
@@ -326,9 +299,7 @@ def _rolling_rank(rolling: RollingWindow) -> RankRequirement:
     ],
 )
 def test_operation_for_carries_a_rolling_window_the_proof_accepts(requirement: object) -> None:
-    """A growth or rank that follows the newest data ("since 2019", "the last five
-    years") builds an operation with the same `rolling`, so `harness.plan.model.proof.mismatches`
-    finds nothing to refuse."""
+    """`harness.plan.model.proof.mismatches` must find nothing to refuse."""
     built = _operation_for(requirement, {})  # type: ignore[arg-type]
 
     assert built.rolling == requirement.rolling  # type: ignore[union-attr]
@@ -346,10 +317,7 @@ def test_build_translation_covers_a_two_level_derived_chain(
     answered: tuple[str, ...],
     terminal: tuple[str, ...],
 ) -> None:
-    """`growth_a` reads `totals_a`'s own output, not the dataset directly --
-    the chain shape the prototype never exercised. Both operations still
-    build from their own requirement's fields alone, whichever requirement
-    they read."""
+    """`growth_a` reads `totals_a`'s output, not the dataset directly."""
     dataset = requirement(id="dataset_a")
     totals = aggregate_of("totals_a", "dataset_a", "period", reduction="sum")
     growth = growth_of("growth_a", "totals_a", 2016, 2020)
@@ -366,7 +334,7 @@ def test_build_translation_covers_a_two_level_derived_chain(
     ids = {op.id: op for op in translation.operations}
     assert ids["growth_a"].input == "totals_a"  # reads the aggregate's own operation id
     assert ids["totals_a"].input == "dataset_a"
-    # growth_a is the leaf, and totals_a feeds it and is terminal only when an ask names it.
+    # totals_a feeds growth_a, so it is terminal only when an ask names it.
     assert translation.terminal == terminal
 
 
@@ -375,11 +343,7 @@ def test_build_translation_names_an_unread_dataset_requirement_its_own_terminal(
     derived_requirement: DerivedRequirementFactory,
     decision: DecisionFactory,
 ) -> None:
-    """A dataset requirement no calculation reads is a terminal answer in
-    its own right, and a plan may state any number of them. This plan
-    pairs one calculation over one dataset requirement with a second,
-    separate dataset requirement nothing reads, and both the aggregate
-    and the lone retrieval come back as terminal."""
+    """A dataset requirement no calculation reads is a terminal answer too."""
     population = requirement(id="population", measure="population")
     plan = Plan(
         question="How much does Kenya pay to service its debt, and what is its population?",
@@ -395,21 +359,10 @@ def test_build_translation_names_an_unread_dataset_requirement_its_own_terminal(
     assert translation.terminal == ("annual_totals", "population")
 
 
-# --- run_translate: the whole loop, no model turn --------------------------
-
-
 async def test_a_compiled_plan_reaches_the_model_carrying_no_upstream_envelope(
     draft: DraftFactory, core: TranslatorCore, context_holding: ContextHolding
 ) -> None:
-    """A successful compile answers the model with the same typed shape a
-    referral does.
-
-    `tests/pipeline/translation/test_model_facing_tool_results.py` holds this boundary
-    on the discovery and refusal paths. A compile runs the most upstream
-    calls of any path (`search` and `describe` per requirement, then every
-    capability schema `propose_operations` reads), so it is the path with
-    the most envelopes to leak, and it is checked on the same key set.
-    """
+    """A compile runs the most upstream calls of any path, so it has the most to leak."""
     context = context_holding(draft())
 
     result = await run_translate(context.state, core=core)
@@ -422,8 +375,6 @@ async def test_a_compiled_plan_reaches_the_model_carrying_no_upstream_envelope(
 async def _planner_reads(
     plan: Plan, surface: ParentSurface, context_holding: ContextHolding
 ) -> dict[str, Any]:
-    """The verdict translation answers for `plan`, which `propose_plan` hands the
-    planner's model under `translation`."""
     return await build_translate(surface=surface)(FakeCall(context_holding(plan).state))
 
 
@@ -450,11 +401,7 @@ async def test_a_referral_reaches_the_caller_with_its_outcome_and_candidates(
     combined_surface: ParentSurface,
     context_holding: ContextHolding,
 ) -> None:
-    """Translation answers with the referral itself, its `outcome` on top.
-
-    Each candidate renders as `compact_source` does, with the `spec_id` the
-    requirement may pin.
-    """
+    """Each candidate has the `spec_id` the requirement may pin."""
     plan = _ranking_plan(requirement, derived_requirement, decision, measure="aid disbursed")
 
     answer = await _planner_reads(plan, combined_surface, context_holding)
@@ -502,8 +449,7 @@ async def test_a_no_data_referral_says_why_search_gave_no_series(
     combined_surface: ParentSurface,
     context_holding: ContextHolding,
 ) -> None:
-    """The planner's problem and the plan card's sentence claim there is no data only where
-    Search read it all, and Search's own words that none has data reach neither."""
+    """The plan card claims there is no data only where Search read it all."""
     plan = _ranking_plan(requirement, derived_requirement, decision, measure=measure)
 
     referral = await _planner_reads(plan, combined_surface, context_holding)
@@ -520,9 +466,7 @@ async def test_a_no_data_referral_says_why_search_gave_no_series(
 async def test_a_compiled_plan_answers_the_outcome_alone(
     draft: DraftFactory, combined_surface: ParentSurface, context_holding: ContextHolding
 ) -> None:
-    """The version, revision and warnings are `declare_ready`'s to answer, and
-    the sources and steps are on the approval card, so the caller reads
-    `ok` and nothing else."""
+    """The approval card has what `declare_ready` leaves out."""
     plan = draft()
 
     answer = await _planner_reads(plan, combined_surface, context_holding)
@@ -564,14 +508,7 @@ async def test_run_translate_closes_an_ambiguous_requirement_on_its_candidates(
     core: TranslatorCore,
     context_holding: ContextHolding,
 ) -> None:
-    """A Guatemala-shaped plan: one requirement resolves `definite`, the other `candidates`.
-
-    `population_gtm` resolves clean, `gdp_gtm` comes back with two
-    candidates and no pin. The one translation closes on a
-    `choice_required` referral carrying both, each with the spec_id and
-    sentence the planner chooses by (a route 4 candidate states no coverage), and
-    nothing ranks them.
-    """
+    """A route 4 candidate states no coverage, and nothing ranks the two."""
     population = requirement(id="population_gtm", measure="population total")
     population_total = derived_requirement(id="population_total", input_id="population_gtm")
     gdp = requirement(id="gdp_gtm", measure="aid disbursed")
@@ -619,11 +556,6 @@ async def test_a_refused_search_is_told_apart_from_a_service_that_did_not_answer
 async def test_run_translate_refers_a_timed_out_search_as_discovery_unavailable(
     draft: DraftFactory, context_holding: ContextHolding
 ) -> None:
-    """A `search` that never reaches the server ends translation on a
-    transient `discovery_unavailable` referral, the same typed shape every
-    other stopping path produces, and never on `discover_source`'s own raw
-    refusal handed back unwrapped.
-    """
     unreachable = unreachable_surface()
     core = build_translator_core(surface=unreachable)
     context = context_holding(draft())
@@ -641,11 +573,9 @@ async def test_run_translate_refers_a_timed_out_search_as_discovery_unavailable(
 async def test_a_budget_spent_on_timed_out_searches_stays_a_transient_referral(
     draft: DraftFactory, context_holding: ContextHolding
 ) -> None:
-    # Each transient referral is retried by proposing the plan again, which
-    # clears the referral, and each retry spends one search on the same
-    # revision, until the requirement's share of the budget is gone. The
-    # refusals that follow name the outage, not a plan too big, and are
-    # marked so the planner entry ends on them.
+    # Each retry clears the referral and spends one search on the same revision, until the
+    # requirement's share of the budget is gone. The refusals that follow name the outage, not a
+    # plan too big.
     unreachable = unreachable_surface()
     core = build_translator_core(surface=unreachable)
     plan = draft()
@@ -681,15 +611,7 @@ async def test_run_translate_refuses_an_unmodeled_requirement_kind_rather_than_r
     monkeypatch: pytest.MonkeyPatch,
     search_calls: list[dict[str, Any]],
 ) -> None:
-    """A requirement kind no builder covers refers the plan back as a
-    capability gap, `no_operation_covers` with an `unsupported` outcome,
-    before any discovery call -- never a bare `KeyError` out of
-    `build_translation`.
-
-    `JoinRequirement` is dropped from `_BUILDERS` for this test alone, since
-    every kind `harness.plan.model.requirements` actually defines is covered today; this is
-    the shape a *future* uncovered kind takes, not a live gap.
-    """
+    """`JoinRequirement` is dropped from `_BUILDERS`, as a future uncovered kind would be."""
     monkeypatch.delitem(_BUILDERS, JoinRequirement)
     dataset_a = requirement(id="dataset_a")
     dataset_b = requirement(id="dataset_b", measure="government revenue")
@@ -719,8 +641,7 @@ async def test_run_translate_refuses_an_unmodeled_requirement_kind_rather_than_r
 async def test_run_translate_gives_up_after_max_rounds(
     draft: DraftFactory, context_holding: ContextHolding
 ) -> None:
-    """A `propose_operations` that keeps naming the same `discover_source`
-    retry forever is bounded by `MAX_ROUNDS`, and ends as an internal failure."""
+    """A `propose_operations` that names the same retry forever is bounded by `MAX_ROUNDS`."""
 
     async def discover_source(*, requirement_id: str, state: Any) -> dict[str, object]:
         del state
@@ -767,16 +688,13 @@ async def test_run_translate_gives_up_after_max_rounds(
 
 
 async def _no_tools() -> list[Any]:
-    """A `TranslatorCore.list_tools` for a core whose fakes read no schema."""
     return []
 
 
 def _compile_failure_core(
     core: TranslatorCore, failures: list[dict[str, object]]
 ) -> TranslatorCore:
-    """`core` with a definite source for every requirement and a
-    `propose_operations` answering each of `failures` in turn, keeping the
-    real `return_to_planner`."""
+    """`propose_operations` answers each of `failures` in turn."""
 
     async def discover_source(*, requirement_id: str, state: Any) -> dict[str, object]:
         del state
@@ -798,8 +716,7 @@ def _compile_failure_core(
 async def test_every_proposal_round_compiles_against_one_listing_of_the_surface(
     draft: DraftFactory, core: TranslatorCore, context_holding: ContextHolding
 ) -> None:
-    """A first round that discovers a source again and a second that compiles both
-    read the one list of tools the translation took before its first round."""
+    """The first round discovers a source again and the second compiles."""
     discover_again: dict[str, object] = {
         "outcome": "invalid_input",
         "code": "compile_failed",
@@ -900,10 +817,7 @@ def _needs_repair(code: str) -> dict[str, object]:
 async def test_a_translation_failing_the_same_way_again_is_referred_as_repeated(
     draft: DraftFactory, core: TranslatorCore, context_holding: ContextHolding
 ) -> None:
-    """The guard keys on the translation plus its issues, in session
-    state: the second identical failure, after `propose_plan` cleared the
-    first referral, is marked `repeated`; a different issue on the same
-    translation is not."""
+    """The guard keys on the translation plus its issues, in session state."""
     core = _compile_failure_core(
         core,
         [
@@ -930,7 +844,7 @@ async def test_a_translation_failing_the_same_way_again_is_referred_as_repeated(
 
 
 def _source_unusable(entity: str) -> dict[str, object]:
-    """The G7 turn's compile failure: the pinned source resolves no entity named `entity`."""
+    """The pinned source resolves no entity named `entity`."""
     reason = (
         "source spec_4ba8cec3a9a2e45d971080daaa39db6a cannot serve requirement "
         f"'annual_debt_service': the source resolves no entity named {entity!r}"
@@ -965,10 +879,7 @@ def _source_unusable(entity: str) -> dict[str, object]:
 async def test_a_failure_whose_reason_moved_within_one_code_is_not_repeated(
     draft: DraftFactory, core: TranslatorCore, context_holding: ContextHolding
 ) -> None:
-    """The G7 turn: the retry named the members, and the same `source_unusable`
-    code came back about "United States" where it had been about "G7". The
-    reason moved, so the plan changed where it failed and the guard lets the
-    planner go on."""
+    """The same `source_unusable` is about "United States" where it was about "G7"."""
     core = _compile_failure_core(core, [_source_unusable("G7"), _source_unusable("United States")])
     context = context_holding(draft())
 
@@ -983,9 +894,7 @@ async def test_a_failure_whose_reason_moved_within_one_code_is_not_repeated(
 async def test_a_transient_failure_proposed_again_is_retried_and_may_repeat_unmarked(
     draft: DraftFactory, core: TranslatorCore, context_holding: ContextHolding
 ) -> None:
-    """A transient referral is retried by proposing the unchanged plan again,
-    which clears the referral: the second translation reaches the surface
-    again, and the repeat is not marked `repeated`."""
+    """Proposing the unchanged plan again clears a transient referral."""
     unavailable = {
         "outcome": "refused",
         "code": "surface_unavailable",
@@ -1044,9 +953,6 @@ async def test_a_read_of_the_newest_year_that_stopped_closes_on_the_referral_it_
     )
 
 
-# --- _resolve_dataset_sources: a settled requirement is not re-spent -------
-
-
 def _seed_settled(
     state: Any,
     plan: Plan,
@@ -1056,11 +962,7 @@ def _seed_settled(
     status: DiscoveryStatus,
     spec_ids: tuple[str, ...],
 ) -> None:
-    """Seed the log with a settled record for `requirement`, as a real
-    `discover_source` call would have left it: `source`'s own `spec_id`
-    among `spec_ids`, keyed by `requirement`'s own `requirement_revision`
-    so `selectable` matches it regardless of `plan`'s revision.
-    """
+    """`selectable` matches it whatever `plan`'s revision."""
     record = DiscoveryRecord(
         revision=plan_revision(plan),
         tool="search",
@@ -1075,10 +977,7 @@ def _seed_settled(
 def _spying_core(
     *, discover_source: Callable[..., Any], captured: list[Translation]
 ) -> TranslatorCore:
-    """A `TranslatorCore` whose `propose_operations` records the `Translation`
-    it was built with, and always reports `ok` -- `_resolve_dataset_sources`
-    is what these tests exercise, not compilation.
-    """
+    """`propose_operations` records its `Translation` and always reports `ok`."""
 
     async def propose_operations(
         *, translation: Translation, state: Any, schemas: object
@@ -1107,15 +1006,7 @@ def _retrieved_spec_id(translation: Translation, requirement_id: str) -> str | N
 async def test_a_settled_requirement_is_not_rediscovered_on_a_later_round(
     draft: DraftFactory, source: SourceFactory, context_holding: ContextHolding
 ) -> None:
-    """A dataset requirement discovery already settled -- a `DEFINITE`
-    record `DiscoveryLog.selectable` can hand back -- costs
-    `_resolve_dataset_sources` no fresh `discover_source` call, the same
-    reuse `propose_operations` already gets from `selectable`. Confirmed
-    against the unfixed `_resolve_dataset_sources` (which called
-    `discover_source` unconditionally, for every requirement, every time)
-    that this test fails there: `discover_source` is called and the spy
-    below raises.
-    """
+    """A settled requirement costs no fresh `discover_source` call."""
     plan = draft()
     requirement = cast(DatasetRequirement, plan.evidence_requirements[0])
     context = context_holding(plan)
@@ -1160,10 +1051,7 @@ async def test_a_reused_block_whose_entities_miss_the_requirement_is_refused_at_
     node: str,
     compiles: bool,
 ) -> None:
-    """Reuse checks no entity: compiling refuses a shown block resolving
-    another country than the Kenya requirement names (the evidence check's
-    `entity_missing`), and the requirement is referred back as unmeetable.
-    The Kenya row is the control, compiled from the same block with no search."""
+    """Reuse checks no entity, so compiling must refuse. The Kenya row is the control."""
     context = context_holding(
         draft(
             decisions=[pinning_decision(SPEC_KENYA)],
@@ -1201,9 +1089,7 @@ async def test_a_pin_listing_a_shared_code_ends_in_the_refusal_the_code_search_r
     context_holding: ContextHolding,
     search_calls: list[dict[str, Any]],
 ) -> None:
-    """The dataset lists the code but is not that series, so the pin confirms
-    nothing and the code is searched; Search's refusal of the code reaches the
-    caller, not a claim that the pin was not found."""
+    """The dataset lists the code but is not that series, so the pin confirms nothing."""
     context = context_holding(
         draft(
             decisions=[pinning_decision(SPEC_KENYA)],
@@ -1244,9 +1130,7 @@ async def test_a_name_the_block_labels_otherwise_compiles_by_the_ref_the_graph_r
     context_holding: ContextHolding,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The block labels Kenya "Republic of Kenya", so the requirement's
-    "Kenya" matches no label until the graph resolves it to the block's ref;
-    the approved source carries that ref for the run-time check."""
+    """The block labels Kenya "Republic of Kenya", which matches no name by itself."""
 
     async def resolve(scope: dict[str, list[str]]) -> dict[str, dict[str, object]]:
         found = resolution.ResolvedEntity(dcid="country/KEN", name="Kenya", entity_type="Country")
@@ -1297,10 +1181,9 @@ async def test_a_region_and_another_place_are_summed_wherever_the_place_lies(
     other: tuple[str, str],
     of_all: bool,
 ) -> None:
-    """Of the aid to Africa and one place, the share to Africa: two datasets of one family,
-    Africa's read as its published total. The sum compiles with the place inside the region
-    or outside it, since the two are different figures and dfo-apis warns where one holds
-    the other. A share of the aid to every recipient (`of_all`) reads a third total."""
+    """dfo-apis warns where one contains the other. A share of all aid (`of_all`) reads a third
+    total.
+    """
     name, node = other
     bound = {
         SPEC_KENYA: "DACAfrica",
@@ -1401,12 +1284,7 @@ async def test_a_requirement_whose_searched_content_changed_is_rediscovered(
     context_holding: ContextHolding,
     change: dict[str, str],
 ) -> None:
-    """A settled record only covers the requirement's own searched content
-    (`requirement_revision`): a requirement sharing the same id but asking
-    about a different `measure`, or for an open role through `across`, earns
-    a fresh `discover_source` call rather than reusing a record settled for
-    the old content.
-    """
+    """A settled record covers only the requirement's searched content."""
     stale = requirement()
     plan = draft(evidence_requirements=[stale, derived_requirement()])
     context = context_holding(plan)
@@ -1458,12 +1336,10 @@ async def test_a_requirement_stating_across_rediscovers_a_source_recorded_withou
     recorded_axes: tuple[()] | None,
     rediscovered: bool,
 ) -> None:
-    """An `across` naming no side of a flow whole opens no role, so it is no
-    part of `requirement_revision`, and a record settled for the same searched
-    content matches a requirement that states it. A source whose open entity axes
-    were never read cannot answer `across`, so it is discovered again. A
-    source that read them and found none open is reused: the compiler refuses
-    it with what it states.
+    """This `across` is not in `requirement_revision`, so the old record matches.
+
+    A source whose open axes were never read cannot answer it. One with none open is reused, and the
+    compiler refuses.
     """
     across = requirement(across=("bilateral creditor",))
     plan = draft(evidence_requirements=[across, derived_requirement()])
@@ -1504,11 +1380,7 @@ async def test_a_pinned_requirement_resolves_through_the_pin_path(
     source: SourceFactory,
     context_holding: ContextHolding,
 ) -> None:
-    """A requirement pinned to a `spec_id` a settled `CANDIDATES` record
-    named resolves through `selectable`'s pin branch -- honoured out of a
-    `CANDIDATES` record naming the pinned `spec_id`, not the `DEFINITE`-only
-    branch -- without spending a fresh `discover_source` call.
-    """
+    """A `CANDIDATES` record named the pin."""
     pinned = requirement(source_spec_id=SPEC_THIRD)
     plan = draft(
         decisions=[pinning_decision(SPEC_THIRD)],
@@ -1538,15 +1410,11 @@ async def test_a_pinned_requirement_resolves_through_the_pin_path(
     assert _retrieved_spec_id(captured[0], pinned.id) == SPEC_THIRD
 
 
-# --- _resolve_dataset_sources: every unsettled requirement discovers at once
-
-
 def _two_requirement_plan(
     requirement: RequirementFactory,
     derived_requirement: DerivedRequirementFactory,
     decision: DecisionFactory,
 ) -> Plan:
-    """A draft plan with two independent dataset requirements, `req_a` and `req_b`."""
     first = requirement(id="req_a")
     second = requirement(id="req_b")
     return Plan(
@@ -1577,12 +1445,7 @@ async def test_unsettled_requirements_discover_concurrently(
     decision: DecisionFactory,
     context_holding: ContextHolding,
 ) -> None:
-    """Both unsettled requirements' `discover_source` calls are in flight together.
-
-    Against a sequential loop, `in_flight` never rises past 1, since the
-    second call is not started until the first has already returned; this
-    test would fail there.
-    """
+    """A sequential loop would never push `in_flight` past 1."""
     plan = _two_requirement_plan(requirement, derived_requirement, decision)
     context = context_holding(plan)
     in_flight = 0
@@ -1612,9 +1475,7 @@ async def test_a_later_requirements_stop_wins_over_an_earlier_ones_resolution(
     decision: DecisionFactory,
     context_holding: ContextHolding,
 ) -> None:
-    """`req_b`'s stop is what `run_translate` returns, in requirement order,
-    even though `req_b`'s own call answers before `req_a`'s slower one resolves.
-    """
+    """`req_b`'s call answers before `req_a`'s slower one resolves."""
     plan = _two_requirement_plan(requirement, derived_requirement, decision)
     context = context_holding(plan)
 
@@ -1623,9 +1484,7 @@ async def test_a_later_requirements_stop_wins_over_an_earlier_ones_resolution(
         if requirement_id == "req_a":
             await asyncio.sleep(0.05)
             return _ok_answer(requirement_id, SPEC_KENYA)
-        # Answers at once, with no action and no single source: the shape
-        # `_discover_one` cannot resolve on its own, so it stops on an
-        # internal failure rather than guessing.
+        # No action and no single source, which `_discover_one` cannot resolve.
         return {"outcome": "candidates", "requirement_id": requirement_id}
 
     captured: list[Translation] = []
@@ -1651,12 +1510,7 @@ async def test_a_stop_on_the_first_requirement_leaves_the_seconds_record_in_the_
     source: SourceFactory,
     context_holding: ContextHolding,
 ) -> None:
-    """`req_a`'s referral is what `run_translate` returns, but `req_b`'s own
-    sibling call has already written its record and sources to the log by
-    then -- the same log `discover_source` itself writes to, in production
-    -- so a later re-entry finds `req_b` `selectable` and spends no fresh
-    call on it.
-    """
+    """A later re-entry finds `req_b` `selectable` and spends no fresh call on it."""
     plan = _two_requirement_plan(requirement, derived_requirement, decision)
     second = cast(DatasetRequirement, plan.requirement("req_b"))
     context = context_holding(plan)
@@ -1705,8 +1559,6 @@ async def test_a_stop_on_the_first_requirement_leaves_the_seconds_record_in_the_
 def _spying_return_to_planner(
     calls: list[dict[str, object]],
 ) -> Callable[..., dict[str, object]]:
-    """A `return_to_planner` fake that records every call and saves the referral for real."""
-
     def return_to_planner(*, state: Any, **kwargs: object) -> dict[str, object]:
         calls.append(kwargs)
         referral = Referral(**kwargs)
@@ -1722,13 +1574,7 @@ async def test_two_referrals_settle_only_the_first_ones_requirement(
     decision: DecisionFactory,
     context_holding: ContextHolding,
 ) -> None:
-    """`req_a` and `req_b` both answer with a complete `return_to_planner`
-    action, of different referral kinds. Only `req_a`'s -- the first in
-    requirement order -- is ever settled: `return_to_planner` is called once,
-    for `req_a`, and the referral saved to state names `req_a`, never
-    whichever of the two sibling `discover_source` calls happened to settle
-    last.
-    """
+    """The first is the first in requirement order, whichever sibling call settled last."""
     plan = _two_requirement_plan(requirement, derived_requirement, decision)
     context = context_holding(plan)
 
@@ -1777,11 +1623,7 @@ async def test_two_ambiguities_refer_only_the_first_ones_candidates(
     core: TranslatorCore,
     context_holding: ContextHolding,
 ) -> None:
-    """`req_a` and `req_b` both answer `source_ambiguous`. Only `req_a`'s --
-    the first in requirement order -- is referred, carrying `req_a`'s own
-    candidates, never whichever of the two sibling `discover_source` calls
-    happened to settle last.
-    """
+    """The first is the first in requirement order, whichever sibling call settled last."""
     plan = _two_requirement_plan(requirement, derived_requirement, decision)
     context = context_holding(plan)
     for requirement_id, spec_ids in (

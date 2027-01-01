@@ -7,7 +7,6 @@ dependencies = [
     "common",
     "dfo-analysis-engine",
     "dfo-spec-kit",
-    # `analysis_mcp.derive.answer` imports `LIST_CAP` from it.
     "dfo-spec-kit-client-contract",
     "dfo-spec-kit-frame-grammar",
     "fastmcp>=4.2.6,<5",

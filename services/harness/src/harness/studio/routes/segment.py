@@ -41,13 +41,9 @@ from harness.wire.frames import PlanApproved, PlanProposed
 def set_turn_sinks(
     store: StudioStore, principal: str, conversation_id: str, conversation: ConversationState
 ) -> None:
-    """Point the sinks a turn's work reports to at the current turn of
-    `conversation`, `(principal, conversation_id)`'s: the specs it used
-    (`harness.pipeline.surface.tool_surface.current_spec_uses`) and its model calls
-    (`harness.pipeline.surface.context.current_model_usage`). Every request that runs
-    part of a turn sets them before anything runs. Each model call writes its
-    own line (`harness.turn.conversation.store.turn_lines.write_model_call_line`) with the turn's
-    trace id, number and history arm as the turn began, and reads no store."""
+    """Point the spec-use and model-usage sinks at the current turn. Every request that runs part of
+    a turn must call it before anything runs.
+    """
     trace_id = conversation.trace_id
     current_spec_uses.set(_spec_use_sink(store, principal, conversation_id, trace_id))
     usage = conversation.turn.usage
@@ -69,13 +65,11 @@ def set_turn_sinks(
 def _spec_use_sink(
     store: StudioStore, principal: str, conversation_id: str, trace_id: str
 ) -> Callable[[SpecUse, str], None]:
-    """Where the turn `trace_id` of `(principal, conversation_id)` hears each
-    spec it used (`harness.pipeline.surface.tool_surface.current_spec_uses`). It goes to the
-    conversation the store holds live when the use is heard, so a state the
-    store reloads meanwhile still gets it. A use heard once that conversation
-    holds another turn, or once the turn is recorded
-    (`TurnDraft.recorded`), is dropped, since the turn's record,
-    which its log line and outcome are written from, was built without it."""
+    """Where the turn `trace_id` hears each spec it used. It writes to the conversation live in the
+    store when the use is heard, so a reloaded state still gets it. A use heard once that
+    conversation has another turn, or once the turn is recorded, is dropped, since the record was
+    built without it.
+    """
 
     def note(use: SpecUse, spec_id: str) -> None:
         conversation = store.current(principal, conversation_id)
@@ -92,17 +86,12 @@ def _spec_use_sink(
 def set_turn_context(
     principal: str, conversation_id: str, conversation: ConversationState, settings: Settings
 ) -> None:
-    """Make the turn's context current for the request: set in the request
-    task's context (each request gets a fresh one, so nothing leaks across
-    requests), the streamed generator and every task spawned under it
-    inherit the values. The conversation routes the executor's
-    presentation client, and with it the platform canvas session, scoped
-    by PRINCIPAL as well as conversation, since two principals minting the
-    same conversation_id must not share a canvas. The user's words are what
-    a search sends. The budget bounds every model call the segment makes
-    (`harness.turn.budget`). An `EarlyLoads` holds the segment's early loads
-    (`harness.studio.clients.early_load`). The turn's history arm, fixed as it began, names
-    every model span of the segment (`harness.pipeline.surface.context.current_history`)."""
+    """Make the turn's context current for the request task, whose every spawned task inherits it.
+    Each request gets a fresh context, so nothing leaks across requests.
+
+    The conversation is scoped by principal too, since two principals minting the same
+    `conversation_id` must not share a canvas.
+    """
     current_conversation_id.set(ledger_conversation_id(principal, conversation_id))
     current_conversation_key.set((principal, conversation_id))
     current_user_message.set(conversation.turn.user_words)
@@ -133,10 +122,9 @@ def run_segment(
     approving: PlanProposed | None = None,
     restored: Sequence[PlanApproved] = (),
 ) -> StudioStream:
-    """Start the owner of the claimed segment `segment_id`, which runs the
-    turn loop on `cursor` (`SegmentWork`), and return its stream
-    (`open_stream`), settling `studio`'s early mints when it has them. The
-    owner takes the lease and `hold` from here on."""
+    """Start the owner of the claimed segment `segment_id` and return its stream. The owner takes
+    the lease and `hold` from here on.
+    """
     return open_stream(
         SegmentWork(
             studio,
@@ -175,16 +163,14 @@ async def _replay_pause(
     hold_removals: bool,
     stale: JSONResponse | None = None,
 ) -> Response:
-    """Stream the later pause the paused `cursor` holds to a retry of the
-    answer to `interrupt_id` (`_replays_later_pause`), under the segment
-    `segment_id` the retry claimed, with no node run. The answered entry,
-    when the conversation still holds it, is marked resuming under
-    `segment_id` and saved first, so the stream's closing write drops it
-    and stores the replayed pause's entry, which the next answer answers. A
-    closing write that fails, or a client that leaves, keeps the entry
-    resuming, for the same retry to replay the pause again. A save that
-    finds the conversation moved answers `stale`, the caller's 409, or else
-    an `/interrupt` answer's."""
+    """Stream the later pause the paused `cursor` has to a retry of the answer to `interrupt_id`,
+    with no node run.
+
+    The answered entry is marked resuming and saved first, so the stream's closing write drops it
+    and stores the replayed pause's entry. A closing write that fails, or a client that leaves,
+    keeps the entry for the same retry. A save that finds the conversation moved answers `stale`, or
+    else an `/interrupt` answer's 409.
+    """
     if (answered := work.pending.get(interrupt_id)) is not None:
         answered.resuming_segment = segment_id
     try:
@@ -205,7 +191,6 @@ async def _replay_pause(
     conversation = studio.store.current(principal, conversation_id)
     assert conversation is not None
     set_turn_context(principal, conversation_id, conversation, settings)
-    # The segment's owner takes the lease and the lock hold from here on.
     return open_stream(
         SegmentWork(
             studio,

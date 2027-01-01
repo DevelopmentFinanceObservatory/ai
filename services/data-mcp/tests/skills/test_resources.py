@@ -1,5 +1,3 @@
-"""Tests for the `skill://` resources data-mcp serves from its packaged guides."""
-
 from __future__ import annotations
 
 import json
@@ -45,9 +43,6 @@ async def _refused(uri: str) -> str:
         with pytest.raises(MCPError) as raised:
             await client.read_resource(uri)
     return str(raised.value)
-
-
-# Listing
 
 
 def _skill(skill_id: str, *, metadata: str | None = None) -> dict[str, dict[str, str]]:
@@ -133,7 +128,6 @@ async def test_a_skill_not_marked_exactly_true_is_not_listed_and_warns_once_per_
             await client.list_resources()
 
     assert {str(r.uri).split("/")[2] for r in listed} == {"oda-measures"}
-    # Each warning's arguments are the skill id, the key, the value and "true".
     records = [r for r in caplog.records if r.name == "data_mcp.skills.client"]
     assert all(r.levelno == logging.WARNING for r in records)
     assert [(r.args[0], r.args[2]) for r in records if isinstance(r.args, tuple)] == warned
@@ -171,9 +165,6 @@ async def test_the_file_template_is_listed_beside_the_artifact_template(
         templates = await client.list_resource_templates()
 
     assert "skill://{skill_id}/{path*}" in [template.uri_template for template in templates]
-
-
-# Reading
 
 
 async def test_the_manifest_lists_every_file_with_its_size_and_digest(
@@ -255,8 +246,8 @@ async def test_fastmcps_read_skill_fetches_every_file_against_the_manifest(
 async def test_fastmcp_4_1s_skill_helpers_list_and_download_through_the_manifest(
     serve_skills: ServeSkills, tmp_path: Path
 ) -> None:
-    # FastMCP 4.1 clients have only these helpers, which find skills through
-    # `resources/list` and fetch files against the `_manifest` resource.
+    # FastMCP 4.1 clients have only these helpers, which find skills through `resources/list` and
+    # fetch files against the `_manifest` resource.
     files = skill_files(content_text=skill_md(SKILL_ID, metadata=ADVERTISED))
     serve_skills({SKILL_ID: files})
 
@@ -270,9 +261,6 @@ async def test_fastmcp_4_1s_skill_helpers_list_and_download_through_the_manifest
         (SKILL_ID, f"About {SKILL_ID}.")
     ]
     assert _written(skill_dir) == files
-
-
-# Refusals, each written for the caller
 
 
 @pytest.mark.parametrize(

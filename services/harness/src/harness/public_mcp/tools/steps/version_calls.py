@@ -1,22 +1,12 @@
-"""The analysis calls `top_n`, `change_over` or `total_by` sends over a frame of a `/v2`
-dataset version.
+"""The analysis calls `top_n`, `change_over` or `total_by` sends over a frame of a `/v2` dataset
+version.
 
-dfo-apis judges a calculation over such a frame when it is asked
-for it, and refuses one whose values do not add up or whose periods hold too little data. So
-`version_calls` writes them from the frame's own dimensions (`describe_frame`) and the
-model's words, and decides nothing about the values.
+It decides nothing about the values: dfo-apis refuses a calculation whose values do not add up or
+whose periods have too little data. The latest year is stated as such, so the derived dataset
+follows the data, and dfo-apis picks the last year that half of the series report.
 
-- `top_n` ranks one side in the latest year, or over the window named, and sums the other
-  sides of the frame away. A window with no end runs to the latest year. One with no start is
-  refused, unless it ends in the latest year: version 1 counted the start from there too, and
-  a ranking of one year would read as one of a span.
-- `change_over` compares the first year held with the latest one, or the two years named,
-  for each line of the frame or each member of one side. Several measures are summed per year
-  first.
-- `total_by` sums per period, by the sides named.
-
-The latest year is stated as such, so the derived dataset follows the data, and dfo-apis
-picks it as the last year that half of the series report.
+A `top_n` window with no start is refused unless it ends in the latest year, since a ranking of one
+year would read as one of a span.
 """
 
 from __future__ import annotations
@@ -45,9 +35,9 @@ _YEAR = re.compile(r"[0-9]{4}")
 def version_calls(
     op: str, args: Mapping[str, Any], view: FrameView
 ) -> tuple[PickedCall, ...] | PickRefusal:
-    """The calls the macro `op` sends for the model's `args` over the frame `view` describes,
-    every argument but the frame, or why it sends none. The first reads the frame, and each
-    other the result of the one before it."""
+    """The calls the macro `op` sends, every argument but the frame, or why it sends none. The first
+    reads the frame, and each other the result of the one before it.
+    """
     match op:
         case "top_n":
             return _ranked(args, view)
@@ -59,7 +49,6 @@ def version_calls(
 
 
 def side_column(word: str, view: FrameView) -> str | PickRefusal:
-    """The column of `view` that `word` names, among those that name the frame's series."""
     return resolve(word, _sides(view))
 
 
@@ -150,5 +139,5 @@ def _picked(verb: Verb, arguments: dict[str, Any], args: Mapping[str, Any]) -> P
 
 
 def _bound(year: Any) -> Any:
-    """A window bound as a verb takes it: a calendar year as text, a relative one as it is."""
+    """A calendar year goes as text, a relative one as it is."""
     return str(year) if isinstance(year, int) else year

@@ -1,9 +1,5 @@
-"""Tests for `GcsMaterialisationStore` against an injected fake client --
-never the real `google.cloud.storage.Client()`, whose construction can
-reach the metadata server for Application Default Credentials.
-
-Hand-written fakes, structurally typed against this module's own narrow
-Protocols, backed by plain dicts.
+"""The fakes stand in for `google.cloud.storage.Client()`, which can reach the metadata server as it
+is built.
 """
 
 from __future__ import annotations
@@ -62,12 +58,8 @@ class _FakeListedBlob:
 
 
 class _FakeStorageClient:
-    """Fakes the narrow `_StorageClient` interface `stores/gcs.py` calls through.
-
-    `objects`/`metadata` are plain dicts, exposed so a test can pass the
-    same pair to a second, independently constructed fake client -- standing
-    in for a second store instance reading what a first instance, before a
-    restart, wrote.
+    """`objects` and `metadata` are plain dicts, so a test can pass the same pair to a second
+    client, as after a restart.
     """
 
     def __init__(
@@ -85,8 +77,6 @@ class _FakeStorageClient:
         return FakeBucket(self.objects, self.metadata)
 
     def list_blobs(self, bucket_or_name: str, *, prefix: str) -> list[_FakeListedBlob]:
-        """Every object under `prefix`, in name order as a bucket lists them, created
-        at the instant `created` gives its name."""
         assert bucket_or_name == _BUCKET
         return [
             _FakeListedBlob(name=name, time_created=self.created.get(name))
@@ -144,7 +134,6 @@ def _trace(ref: FrameRef) -> MaterialisationTrace:
 async def test_open_reads_the_recorded_row_count_without_downloading_and_read_returns_the_pair(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A caller claims the rows `open` reports before any byte of the frame is downloaded."""
     store = GcsMaterialisationStore(bucket_name=_BUCKET, client=_FakeStorageClient())
     ref = _ref()
     frame = _frame()
@@ -179,8 +168,7 @@ async def test_put_records_the_frames_row_count_beside_its_digest_and_writer() -
 
 
 async def test_open_reports_no_row_count_for_an_object_stored_without_one() -> None:
-    """An object written before `put` recorded a row count reads back under any claim
-    its footer fits."""
+    """Such an object reads back under any claim its footer fits."""
     client = _FakeStorageClient()
     store = GcsMaterialisationStore(bucket_name=_BUCKET, client=client, max_frame_rows=7)
     ref = _ref()
@@ -197,8 +185,7 @@ async def test_open_reports_no_row_count_for_an_object_stored_without_one() -> N
 async def test_read_refuses_a_footer_over_the_claim_before_decoding(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A caller that claimed fewer rows than an object without a recorded count holds
-    is refused with the footer's count, and nothing decodes the object."""
+    """The footer's count is the only one there is."""
     client = _FakeStorageClient()
     store = GcsMaterialisationStore(bucket_name=_BUCKET, client=client)
     ref = _ref()
@@ -251,8 +238,6 @@ async def test_read_refuses_an_object_with_no_recorded_count_over_the_row_ceilin
 
 
 async def test_read_refuses_an_object_whose_footer_contradicts_its_recorded_row_count() -> None:
-    """The claim a caller took covers the recorded count, so a footer holding more
-    rows than that is refused before anything decodes it."""
     client = _FakeStorageClient()
     store = GcsMaterialisationStore(bucket_name=_BUCKET, client=client)
     ref = _ref()
@@ -302,8 +287,6 @@ async def test_put_is_idempotent_on_a_412() -> None:
     ref = _ref()
 
     await store.put(ref, frame=_frame(), trace=_trace(ref), writer="writer-1")
-    # A second put under the identical ref must not raise, and must not
-    # disturb what the first write recorded.
     await store.put(ref, frame=_frame(), trace=_trace(ref), writer="writer-2")
 
     result = await store.get(ref)
@@ -311,10 +294,6 @@ async def test_put_is_idempotent_on_a_412() -> None:
 
 
 async def test_a_second_store_instance_over_the_same_bucket_reads_what_the_first_wrote() -> None:
-    """Stands in for a process restart: a fresh `GcsMaterialisationStore`,
-    constructed over a fresh fake client sharing the first client's own
-    backing dicts, reads the pair back with no knowledge of the first
-    store instance."""
     objects: dict[str, bytes] = {}
     metadata: dict[str, dict[str, str]] = {}
     ref = _ref()
@@ -352,9 +331,6 @@ async def test_get_raises_frame_integrity_error_on_a_digest_mismatch() -> None:
     ref = _ref()
     frame_object_name = _object_name(ref, prefix=_WRITTEN_PREFIX)
     _store_table(client, frame_object_name, _frame().table, ref)
-    # Tamper with the stored bytes directly, standing in for bit rot or a
-    # tampered object -- the recorded sha256 in the blob's metadata no
-    # longer matches.
     client.objects[frame_object_name] = client.objects[frame_object_name] + b"\x00"
 
     with pytest.raises(FrameIntegrityError, match="recorded sha256"):
@@ -396,8 +372,6 @@ async def test_verify_content_version_on_read_passes_on_a_match() -> None:
 async def test_verify_content_version_on_read_refuses_rows_no_frame_holds(
     order: list[int],
 ) -> None:
-    """The decoder wraps the canonical schema and trusts the rows, so the recompute
-    is what finds them out of order."""
     client = _FakeStorageClient()
     ref = _ref()
     store = GcsMaterialisationStore(
@@ -432,8 +406,6 @@ _TYPED = {"format": "parquet", "columns": ["reporter_type"]}
 async def test_verify_content_version_on_read_refuses_rendering_inputs_naming_another_ref(
     dataset_content_version: str,
 ) -> None:
-    """A trace whose options, stamp and digest do not name the reference from the apis
-    pair it records refuses, so a root frame's trace cannot claim a rendering's rows."""
     client = _FakeStorageClient()
     ref = _ref()
     store = GcsMaterialisationStore(
@@ -464,8 +436,9 @@ async def test_verify_content_version_on_read_refuses_rendering_inputs_naming_an
 async def test_verify_content_version_on_read_checks_a_v2_canonical_frame_against_its_rows(
     rendered: str | None, served: bool
 ) -> None:
-    """A `/v2` version's `cv_` hashes the dataset beside the rows, so its canonical
-    frame recomputes to the rows' `cv_` its trace records, never to `ref`."""
+    """A `/v2` version's `cv_` hashes the dataset beside the rows, so the rows are checked against
+    the `cv_` the trace records.
+    """
     client = _FakeStorageClient()
     ref = _ref()
     store = GcsMaterialisationStore(
@@ -495,8 +468,7 @@ async def test_verify_content_version_on_read_checks_a_v2_canonical_frame_agains
 async def test_verify_content_version_on_read_refuses_a_rendering_whose_trace_records_no_pair() -> (
     None
 ):
-    """A trace with no apis pair expects the reference's own `content_version`, so a
-    rendering stored before the trace recorded one is refused."""
+    """A trace with no apis pair expects the reference's `content_version`."""
     client = _FakeStorageClient()
     ref = _ref()
     store = GcsMaterialisationStore(
@@ -517,8 +489,7 @@ async def test_verify_content_version_on_read_refuses_a_rendering_whose_trace_re
 async def test_verify_content_version_on_read_refuses_a_changed_root_frame_whose_trace_reads_as_legacy() -> (
     None
 ):
-    """Rewriting a canonical frame's footer trace into the legacy rendering form
-    (rendering options, no apis pair) does not waive the check on its rows."""
+    """The legacy rendering form does not waive the check on the rows."""
     client = _FakeStorageClient()
     ref = FrameRef(spec_id=_ref().spec_id, content_version=_derive(_frame()))
     store = GcsMaterialisationStore(
@@ -551,8 +522,7 @@ async def test_verify_content_version_on_read_refuses_a_changed_root_frame_whose
 async def test_verify_content_version_on_read_serves_a_rendering_minted_with_the_check_off(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """A rendering whose trace records the apis pair but no rendered content_version has
-    nothing its rows can be checked against, so it is served and logged."""
+    """Its rows can be checked against nothing, so it is served and logged."""
     client = _FakeStorageClient()
     dataset_cv = "cv_" + "c" * 32
     ref = frame_ref_for_options(spec_id=_ref().spec_id, content_version=dataset_cv, options=_TYPED)
@@ -594,10 +564,6 @@ async def test_aclose_closes_the_injected_client() -> None:
 
 
 class _BlockedDownloadClient(_FakeStorageClient):
-    """A client whose downloads block on `release` once `entered` is set, and whose
-    `close` records whether a download is still blocked, then sets `release`, so no
-    download outlives the test."""
-
     def __init__(self) -> None:
         super().__init__()
         self.entered = threading.Event()
@@ -625,8 +591,6 @@ _DOWNLOAD = FakeBlob.download_as_bytes
 async def _read_left_running(
     monkeypatch: pytest.MonkeyPatch, client: _BlockedDownloadClient
 ) -> GcsMaterialisationStore:
-    """A store over `client` with one read cancelled while its download blocks on a
-    worker thread."""
     store = GcsMaterialisationStore(bucket_name=_BUCKET, client=cast("Any", client))
     ref = _ref()
     await store.put(ref, frame=_frame(), trace=_trace(ref), writer="writer-1")
@@ -647,9 +611,7 @@ async def _read_left_running(
 async def test_aclose_closes_the_client_only_once_a_read_on_a_worker_thread_ends(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """A read whose caller was cancelled runs on in its worker thread. `aclose` waits for
-    it before it closes the client the read downloads through; the download ends once
-    the store logs that it waits."""
+    """A read whose caller was cancelled runs on in its worker thread."""
     client = _BlockedDownloadClient()
     store = await _read_left_running(monkeypatch, client)
 
@@ -673,8 +635,6 @@ async def test_aclose_closes_the_client_only_once_a_read_on_a_worker_thread_ends
 async def test_aclose_leaves_the_client_open_when_a_read_outlives_the_shutdown_deadline(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """At the shutdown deadline a read still running on its worker thread leaves the
-    client open, logged at WARNING, and a call after the close refuses."""
     monkeypatch.setattr(lifecycle, "SHUTDOWN_BUDGET_S", 0.0)
     client = _BlockedDownloadClient()
     store = await _read_left_running(monkeypatch, client)
@@ -693,13 +653,7 @@ async def test_aclose_leaves_the_client_open_when_a_read_outlives_the_shutdown_d
 
 
 async def test_put_refuses_an_over_row_ceiling_frame_and_writes_nothing() -> None:
-    """A frame over `max_frame_rows` is refused before any object is
-    created -- unlike the read-time ceilings below, this doesn't need a
-    separate fixture producing the oversized bytes; it fires the moment
-    `put` sees the frame's own row count. Insert-only writes mean a frame
-    that landed anyway would be unreadable forever: no later `put` could
-    replace it, and every later `get` would raise this same `FrameTooLarge`.
-    """
+    """Writes are insert-only, so a frame that landed anyway would be unreadable forever."""
     client = _FakeStorageClient()
     store = GcsMaterialisationStore(bucket_name=_BUCKET, client=client, max_frame_rows=1)
     ref = _ref()
@@ -727,14 +681,7 @@ async def test_put_refuses_an_over_row_ceiling_frame_and_writes_nothing() -> Non
 async def test_get_refuses_an_over_row_ceiling_frame_without_decoding_it(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The row ceiling is now also enforced at `put` (see
-    `test_put_refuses_an_over_row_ceiling_frame_and_writes_nothing` above),
-    so the over-ceiling object this test needs already stored is written
-    through a second, permissive-ceiling store sharing the same backing
-    dicts -- standing in for an object that landed under a looser ceiling
-    (or before this store's own ceiling was lowered) and is now read back
-    through a store configured with a stricter one.
-    """
+    """`put` refuses the frame too, so a second store with a higher ceiling writes it."""
     objects: dict[str, bytes] = {}
     metadata: dict[str, dict[str, str]] = {}
     ref = _ref()
@@ -775,8 +722,6 @@ async def test_get_refuses_an_over_column_ceiling_frame() -> None:
     client = _FakeStorageClient()
     store = GcsMaterialisationStore(bucket_name=_BUCKET, client=client, max_columns=3)
     ref = _ref()
-    # `stat_var`, `time_period`, `value`, `unit`, `reporter`, `recipient` --
-    # six columns, over a three-column ceiling.
     over_ceiling_frame = Frame.build(
         role_keys=["reporter", "recipient"],
         rows=[
@@ -814,11 +759,9 @@ async def test_get_refuses_an_oversized_object_before_downloading_it(
 
 
 async def test_get_refuses_a_one_row_object_over_the_uncompressed_size_ceiling() -> None:
-    """A single outsized cell can compress to a small on-disk footprint
-    (Parquet's own dictionary/RLE encoding collapses a repeated character
-    string well) while still fully materialising to its real size once
-    decoded -- the row-count ceiling alone never sees this, since the frame
-    is one row."""
+    """One outsized cell can be small on disk and large once decoded, and the row ceiling never sees
+    it.
+    """
     client = _FakeStorageClient()
     store = GcsMaterialisationStore(
         bucket_name=_BUCKET, client=client, max_uncompressed_bytes=1_000_000
@@ -843,9 +786,6 @@ async def test_get_refuses_a_one_row_object_over_the_uncompressed_size_ceiling()
 
 
 async def test_get_raises_frame_integrity_error_for_a_mismatched_envelope_reference() -> None:
-    """Stands in for a stored object whose envelope was written for a
-    different pair than the one it's filed under -- bucket-side
-    tampering, or misfiling under the wrong object name."""
     client = _FakeStorageClient()
     store = GcsMaterialisationStore(bucket_name=_BUCKET, client=client)
     ref = _ref()
@@ -867,10 +807,6 @@ async def test_get_raises_frame_integrity_error_for_a_mismatched_envelope_refere
 
 
 async def test_put_propagates_a_non_precondition_upload_failure() -> None:
-    """An upload failure that isn't a 412 (already-exists) race must
-    propagate out of `put`, not be swallowed alongside the idempotent case
-    `contextlib.suppress(PreconditionFailed)` handles."""
-
     class _FailingBlob(FakeBlob):
         def upload_from_string(
             self, data: bytes, *, content_type: str, if_generation_match: int
@@ -893,8 +829,6 @@ async def test_put_propagates_a_non_precondition_upload_failure() -> None:
     with pytest.raises(RuntimeError, match="upload failed"):
         await store.put(ref, frame=_frame(), trace=_trace(ref), writer="writer-1")
 
-    # Nothing landed -- a single insert-only write either lands the whole
-    # object or nothing, so `get` sees a plain miss.
     result = await store.get(ref)
     assert result is None
 
@@ -904,8 +838,6 @@ def _object_name(ref: FrameRef, *, prefix: str) -> str:
 
 
 def _store_table(client: _FakeStorageClient, name: str, table: pa.Table, ref: FrameRef) -> None:
-    """Writes `table` under `name` with a valid envelope and digest, as `put`
-    would, so every check before decoding passes."""
     envelope = {
         "ref": {"spec_id": ref.spec_id, "content_version": ref.content_version},
         "trace": encode_trace(_trace(ref)),
@@ -919,9 +851,6 @@ def _store_table(client: _FakeStorageClient, name: str, table: pa.Table, ref: Fr
 
 
 def _every_unit_frame() -> Frame:
-    """One row for each form a `unit` cell takes: none, a ref, a converted unit, a
-    composed unit over a ref and a StatVar, and a composed unit over two converted
-    units."""
     forms: list[object] = [
         None,
         "dcid:USDollar",
@@ -948,8 +877,6 @@ def _every_unit_frame() -> Frame:
 
 
 def _two_member_unit_table(frame: Frame) -> pa.Table:
-    """`frame`'s table with `unit` as `struct<ref, request>`, the layout `frames/v2/`
-    held."""
     position = frame.table.schema.get_field_index("unit")
     unit = frame.table.column(position).combine_chunks()
     assert isinstance(unit, pa.StructArray)
@@ -983,9 +910,7 @@ def _struct_composed_cell(cell: object) -> dict[str, object] | None:
 
 
 def _struct_composed_unit_table(frame: Frame) -> pa.Table:
-    """`frame`'s rows with `unit`'s `composed` member as `struct<numerator,
-    denominator>`, each side a `struct<ref, request, stat_var>`: the layout of the
-    `frames/v3/` objects written before `composed` became JCS text."""
+    """The layout of the `frames/v3/` objects written before `composed` became JCS text."""
     request = pa.struct(
         [
             pa.field("currency", pa.string()),
@@ -1018,8 +943,6 @@ def _struct_composed_unit_table(frame: Frame) -> pa.Table:
 
 
 def _flow_frame(*, kind_suffix: str) -> Frame:
-    """Two recipients and a total, each party's kind in `financingProvider{kind_suffix}`
-    and `financingRecipient{kind_suffix}`."""
     provider_kind, recipient_kind = (f"{role}{kind_suffix}" for role in _FLOW_ROLES)
     return Frame.build(
         role_keys=[*_FLOW_ROLES, provider_kind, recipient_kind],
@@ -1047,8 +970,6 @@ _FLOW_ROLES = ("financingProvider", "financingRecipient")
 
 
 async def test_get_renames_a_legacy_kind_column_to_the_party_kind_column() -> None:
-    """A flow frame minted before the rename reads as the frame a current mint of the same
-    rows builds, and the content-version check sees the stored column."""
     client = _FakeStorageClient()
     ref = _ref()
     legacy = _flow_frame(kind_suffix="_kind")
@@ -1099,8 +1020,7 @@ async def test_put_writes_the_canonical_table_under_the_v5_prefix_and_get_reads_
 
 @pytest.mark.parametrize("prefix", ["frames/v4", "frames/v3", "frames/v2", "frames/v1"])
 async def test_an_object_held_only_under_an_older_prefix_is_a_miss(prefix: str) -> None:
-    """The object holds the canonical table and passes every byte check, so only
-    its prefix keeps it out."""
+    """The object passes every byte check, so only its prefix keeps it out."""
     client = _FakeStorageClient()
     store = GcsMaterialisationStore(bucket_name=_BUCKET, client=client)
     ref = _ref()
@@ -1121,8 +1041,7 @@ def _float32_value_table() -> pa.Table:
 
 
 def _text_unit_table() -> pa.Table:
-    """`_frame()`'s rows with `unit` as JSON text and no `status`, the layout
-    `frames/v1/` held."""
+    """The layout of `frames/v1/`: `unit` as JSON text and no `status`."""
     table = _frame().table.drop_columns("status")
     position = table.schema.get_field_index("unit")
     texts = [
@@ -1133,8 +1052,6 @@ def _text_unit_table() -> pa.Table:
 
 
 async def test_get_widens_an_object_whose_unit_is_the_two_member_struct() -> None:
-    """The grammar reads the `struct<ref, request>` layout `frames/v2/` held as the
-    canonical frame, so the object reads back as the frame it stores."""
     client = _FakeStorageClient()
     store = GcsMaterialisationStore(bucket_name=_BUCKET, client=client)
     ref = _ref()
@@ -1163,11 +1080,7 @@ async def test_get_widens_an_object_whose_unit_is_the_two_member_struct() -> Non
 async def test_get_refuses_an_object_whose_schema_is_not_the_canonical_one(
     table: Callable[[], pa.Table],
 ) -> None:
-    """Each object passes every byte check under `frames/v5/` and holds rows the
-    grammar reads in some layout: a text-layout object (JSON-text `unit`, no
-    `status`), the canonical columns with a `float32` value, and the
-    struct-composed `unit` struct. The decoder wraps only the canonical schema
-    and the stored `unit` layouts the grammar widens, so each refuses."""
+    """Each object passes every byte check and has rows the grammar reads in some layout."""
     client = _FakeStorageClient()
     store = GcsMaterialisationStore(bucket_name=_BUCKET, client=client)
     ref = _ref()
@@ -1219,8 +1132,6 @@ def _mint_record(ref: FrameRef, *, scope: dict[str, object] | None = None) -> Mi
 
 
 async def test_a_mint_record_is_written_beside_a_frame_the_bucket_already_holds() -> None:
-    """The frame's object is insert-only, so the record is an object of its own, and a
-    second store over the same bucket reads it back."""
     objects: dict[str, bytes] = {}
     metadata: dict[str, dict[str, str]] = {}
     store = GcsMaterialisationStore(
@@ -1282,9 +1193,7 @@ async def test_a_stored_mint_record_that_is_wrong_raises_frame_integrity_error(
 
 
 async def test_list_frames_names_every_frame_object_oldest_first_and_downloads_none() -> None:
-    """A bucket lists by name, so the order comes from each object's creation time. An
-    object under an older layout prefix, a mint record, and a name that is no frame's
-    are left out."""
+    """A bucket lists by name, so the order comes from each object's creation time."""
     client = _FakeStorageClient()
     store = GcsMaterialisationStore(bucket_name=_BUCKET, client=client)
     start = datetime(2026, 9, 14, tzinfo=UTC)

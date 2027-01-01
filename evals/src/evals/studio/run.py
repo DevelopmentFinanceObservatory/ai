@@ -65,16 +65,14 @@ _CONFIG_PATH = _HERE / "test_config.json"
 _RESULTS_DIR = _HERE / ".results"
 
 _MAX_RESUMES = 6
-# The name `xfail_misses` lists for a turn the runner ended because the agent proposed a
-# failed plan step again, unchanged, after the turn's plan decisions were spent.
+# The name `xfail_misses` lists for a turn ended because the agent proposed a failed plan step
+# again, unchanged, after the turn's plan decisions were spent.
 FAILED_STEP_PROPOSED_AGAIN = "failed_step_proposed_again"
-# The members of a case's record that hold the reply check's result.
 _REPLY_RECORD_KEYS = ("reply_verdict", "reply_rules", "reply_undecided")
 
 
 def _bearer(token: str | None) -> dict[str, str]:
-    """The bearer header for a token, or a placeholder that a server without
-    STUDIO_API_TOKEN accepts."""
+    """A server without STUDIO_API_TOKEN accepts the placeholder."""
     return {"Authorization": "Bearer " + (token or "studio-eval")}
 
 
@@ -83,11 +81,9 @@ class CaseError(Exception):
 
 
 class JudgeError(Exception):
-    """The judge model stayed unavailable through its retries; the case is unscored."""
+    """The judge model stayed unavailable through its retries, so the case is unscored."""
 
 
-# The question forms the Studio website declares it renders
-# (`harness.wire.requests.TurnRequest.client_features`).
 _CLIENT_FEATURES = ["unit_question", "multi_select"]
 
 
@@ -114,17 +110,11 @@ async def _stream_frames(
 async def _run_message_turn(
     client: httpx2.AsyncClient, conversation_id: str, turn: dict[str, Any], produced: list[dict]
 ) -> tuple[list[dict[str, Any]], list[str], list[str], dict[str, dict[str, Any]]]:
-    """One turn.request plus every interrupt resume it needs, per the turn's
-    scripted decisions. Returns the turn's frames across all segments, the
-    contract violations only a live client can see (each SSE response must
-    end on exactly one terminal frame, `checks.check_segment` — a flat
-    transcript has lost these boundaries), and the expectation misses the
-    resume protocol itself produces: once the turn's plan decisions are
-    spent, a further plan card is a re-proposal the case did not ask for, so
-    the runner declines it and the turn ends there. The last member maps each
-    elicitation's `interrupt_id` to the `{decision, answers}` the runner sent
-    for it: the wire carries the questions but not the reply, and the judge
-    needs both."""
+    """One turn.request plus every interrupt resume it needs, per the turn's scripted decisions.
+
+    Returns the frames, the segment violations only a live client can see, the misses of the resume
+    protocol, and the replies sent, which the wire does not have and the judge needs.
+    """
     component_ref = None
     if "component_ref" in turn:
         from_turn = turn["component_ref"]["from_turn"]
@@ -154,13 +144,12 @@ async def _run_message_turn(
     violations += checks.check_segment(segment, label="turn stream")
     frames = list(segment)
 
-    # The scripted plan decisions this turn may spend, in order: its own
-    # decision, then one approve for the re-proposal an amend triggers.
+    # An amend triggers a re-proposal, which is approved.
     plan_decisions = [turn.get("plan_decision", "approve")]
     if plan_decisions[0] == "amend":
         plan_decisions.append("approve")
-    # One re-proposal the case did not ask for is approved (the harness allows
-    # itself one execution-triggered replan); a second is declined.
+    # The harness allows itself one execution-triggered replan, so one re-proposal the case did not
+    # ask for is approved and a second is declined.
     spare_approve = True
 
     answers: dict[str, dict[str, Any]] = {}
@@ -212,9 +201,9 @@ async def _run_message_turn(
 
 
 def _proposes_a_failed_step_again(frames: Sequence[dict[str, Any]]) -> bool:
-    """Whether the plan card `frames` ends on holds a step that failed earlier in them,
-    it and every step before it the same but for their ids. A step's arguments do not say
-    which step feeds it, so a changed earlier step may give it other data."""
+    """A step's arguments do not say which step feeds it, so a changed earlier step may give it
+    other data, and the step is then not the same.
+    """
     if not frames or frames[-1]["event"] != "plan.proposed":
         return False
 
@@ -235,16 +224,11 @@ def _proposes_a_failed_step_again(frames: Sequence[dict[str, Any]]) -> bool:
 def _elicitation_reply(
     pause: dict[str, Any], scripted: list[dict[str, Any]]
 ) -> tuple[dict[str, dict[str, Any]], str | None]:
-    """The `answers` the runner sends for an elicitation, and the miss that
-    stops it when it cannot answer. `scripted` is the turn's
-    `elicitation_answers`, one entry per question by position: `{"option": n}`
-    picks the question's nth option (from 1) and ticks it alone on a
-    multi-select question, `{"text": ...}` answers in the
-    user's words, `{"skipped": true}` leaves the question to the agent, and
-    `{"options": [n, ...]}` ticks the nth options (from 1) of a multi-select
-    question, `{"unit": {...}}` answers a unit question with the unit its chips start
-    on, changed by the keys given (`_unit_answer`). A question past the list
-    gets its first option, or, for a unit question, its starting unit."""
+    """The `answers` the runner sends for an elicitation, and the miss that stops it, if any.
+
+    `scripted` has one entry per question by position, with options counted from 1. A question past
+    the list gets its first option, or its starting unit.
+    """
     reply: dict[str, dict[str, Any]] = {}
     for position, question in enumerate(pause["questions"]):
         offer = question.get("unit")
@@ -258,8 +242,7 @@ def _elicitation_reply(
         elif offer and "unit" in entry:
             reply[question["id"]] = _unit_answer(offer, entry["unit"])
         elif "options" in entry:
-            # An explicit tick list is fulfilled whole or missed, never
-            # replaced by the single `option` pick.
+            # Fulfilled whole or missed, never replaced by the single `option` pick.
             ticks = entry["options"]
             if (
                 question.get("input") != "multi_select"
@@ -273,8 +256,7 @@ def _elicitation_reply(
             }
         elif 0 < entry.get("option", 0) <= len(options):
             picked = options[entry["option"] - 1]["id"]
-            # A multi-select question takes ticks (docs/studio-contract-v1.md),
-            # so a pick is sent as one tick.
+            # A multi-select question takes ticks, so a pick is sent as one tick.
             reply[question["id"]] = (
                 {"kind": "options", "option_ids": [picked]}
                 if question.get("input") == "multi_select"
@@ -293,9 +275,9 @@ def _scripted_miss(position: int, offered: int, entry: dict[str, Any]) -> str:
 
 
 def _unit_answer(offer: dict[str, Any], change: dict[str, Any]) -> dict[str, Any]:
-    """A unit answer: `offer`'s start with `change` applied. A constant unit
-    with no base year takes the latest its currency offers; a current one
-    drops it."""
+    """A constant unit with no base year takes the latest its currency offers. A current one drops
+    it.
+    """
     unit = {**offer["start"], **change}
     if unit["prices"] == "current":
         unit.pop("base_year", None)
@@ -308,9 +290,7 @@ def _unit_answer(offer: dict[str, Any], change: dict[str, Any]) -> dict[str, Any
 async def _run_mutate_turn(
     client: httpx2.AsyncClient, conversation_id: str, turn: dict[str, Any], produced: list[dict]
 ) -> dict[str, Any]:
-    """A composition.mutate request/response cycle (no frames). Returns
-    {status, manifest}. `component_id: {"from_turn": N}` resolves to the
-    Nth message turn's newest component."""
+    """`component_id: {"from_turn": N}` resolves to the Nth message turn's newest component."""
     operations = []
     for template in turn["operations"]:
         operation = dict(template)
@@ -338,9 +318,6 @@ async def _run_mutate_turn(
 
 
 def _canvas_cards(before: Sequence[dict[str, Any]]) -> dict[str, dict[str, Any]]:
-    """The cards on the canvas after the frames `before`, as `make_charts`
-    reads the canvas: each card the last `composition.updated` holds, by its
-    id, as that card's newest frame with a payload."""
     drawn: dict[str, dict[str, Any]] = {}
     composed: list[str] = []
     for frame in before:
@@ -352,9 +329,7 @@ def _canvas_cards(before: Sequence[dict[str, Any]]) -> dict[str, dict[str, Any]]
 
 
 def _turn_cards(frames: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
-    """The cards a turn's `frames` created or revised, in the order first
-    seen, each as its newest frame with a payload, so a card revised in the
-    turn is read at the revision the reply sees."""
+    """A card revised in the turn is read at the revision the reply sees."""
     cards: list[dict[str, Any]] = []
     at: dict[str, int] = {}
     for frame in frames:
@@ -378,21 +353,12 @@ def _reply_faults(
     before: Sequence[dict[str, Any]] = (),
     sources: Sequence[SourceFacts] = (),
 ) -> tuple[list[reply_check.ReplyFault], list[reply_check.ReplyCard], set[float]]:
-    """The faults of the closing message of the last of `turns` against the
-    cards that turn drew or revised (`_turn_cards`) and the cards on the
-    canvas as it began (`reply_check.check_reply`), those cards, and the values
-    they gave the reply to state (`reply_check.stated_values`). A turn reads a card on the canvas
-    again by asking `make_charts` for it, which draws nothing.
+    """The faults of the last turn's closing message, its cards, and the values they gave it to
+    state.
 
-    The stream carries no tool result, so a card's figures are read from
-    the card. Under a `reply` expectation they are what a card gives unasked,
-    to which the check adds the figures the expectation lists. With no
-    expectation they are any point the card draws, since nothing says which
-    the model was given, and such a point grounds where the message states
-    it beside its own series and year. A card whose every series was on the
-    canvas as the turn began (`_canvas_cards` of `before`, the frames of
-    the turns before and the canvas each mutation left) is a redraw, which
-    states nothing unasked.
+    The stream has no tool result, so a card's figures are read from the card. With no `reply`
+    expectation they are any point it draws, since nothing says which the model was given. Cards
+    already on the canvas count too: a turn reads one again with a call that draws nothing.
     """
     expect = turn.get("expect", {}).get("reply")
     if expect is not None and reply_check.reply_expect_problems(expect):
@@ -429,22 +395,14 @@ async def run_case(
     on_turn: Callable[[int], None] | None = None,
     read_sources: Callable[[list[dict[str, Any]]], Awaitable[SourceFacts]] = _no_sources,
 ) -> dict[str, Any]:
-    """Runs one case's turns. Violations come back in two buckets, because
-    they mean different things to an xfail marker: `contract` (wire
-    validity, stream invariants, segment discipline — never excusable) and
-    `expectation` (the case's expect blocks and the reply check, which an
-    xfail expects to miss). `reply_verdict` is the reply check's verdict
-    over every turn (`reply_check.reply_verdict`), `reply_rules` names each rule
-    of `reply_check.REPLY_RULES` a closing message broke, and `reply_undecided`
-    lists each statement the check could not decide, which fails nothing. `on_turn` is told each
-    message turn's number as it starts. `read_sources` reads what a turn read
-    and its stream does not carry whole (`source_facts.read_turn_facts`)."""
+    """Violations come back in two buckets, because they mean different things to an xfail marker:
+    `contract` is never excusable, and `expectation` is what an xfail expects to miss.
+    """
     conversation_id = conversation_id or f"eval_{uuid.uuid4().hex[:12]}"
     all_frames: list[dict[str, Any]] = []
     turn_frames: list[list[dict[str, Any]]] = []
     turn_stated: list[set[float]] = []
     turn_sources: list[SourceFacts] = []
-    # Every frame of the turns so far, and the canvas each mutation left.
     canvas_log: list[dict[str, Any]] = []
     findings: list[tuple[int, reply_check.ReplyFault]] = []
     produced: list[dict[str, Any]] = []  # newest component per message turn
@@ -494,9 +452,7 @@ async def run_case(
         findings += [(index, fault) for fault in faults]
         expectation += _reply_misses(index, faults)
 
-    # A turn the runner declined to resume ends on its pause by the runner's
-    # choice; the transcript check's "incomplete turn" for it is not the
-    # server's doing.
+    # The runner declined to resume, so the "incomplete turn" is not the server's doing.
     contract += [
         violation
         for violation in checks.check_transcript(
@@ -525,10 +481,7 @@ async def run_case(
 
 
 def _named_proposed_again(missed: list[str], *, turn: int) -> list[str]:
-    """`missed`, the missed expectations of a turn that ended on a failed step proposed
-    again, with that miss, and the turn's ending on the plan card because of it, opened by
-    `FAILED_STEP_PROPOSED_AGAIN`. A turn that ends on a plan card for any other reason keeps
-    that miss unnamed."""
+    """Names the misses a repeated proposal causes. Any other ending on a plan card stays unnamed."""
     follows = (f"turn {turn}: plan.proposed ", f"turn {turn}: ended on 'plan.proposed'")
     return [
         f"{FAILED_STEP_PROPOSED_AGAIN}: {miss}" if miss.startswith(follows) else miss
@@ -537,9 +490,9 @@ def _named_proposed_again(missed: list[str], *, turn: int) -> list[str]:
 
 
 def _reply_misses(index: int, findings: list[reply_check.ReplyFault]) -> list[str]:
-    """The findings of turn `index` that are missed expectations. An
-    undecided statement is no fault, and the transcript check reports an
-    ungrounded number as a contract violation, which no xfail marker excuses."""
+    """The transcript check reports an ungrounded number as a contract violation, which no xfail
+    marker excuses, so it is left out here.
+    """
     return [
         f"turn {index}: {finding}"
         for finding in findings
@@ -548,8 +501,6 @@ def _reply_misses(index: int, findings: list[reply_check.ReplyFault]) -> list[st
 
 
 def _reply_record(findings: list[tuple[int, reply_check.ReplyFault]]) -> dict[str, Any]:
-    """The reply check's part of a case's record, from each finding and the
-    turn it is of."""
     return {
         "reply_verdict": reply_check.reply_verdict(finding for _, finding in findings),
         "reply_rules": sorted({finding.rule for _, finding in findings if not finding.undecided}),
@@ -559,9 +510,8 @@ def _reply_record(findings: list[tuple[int, reply_check.ReplyFault]]) -> dict[st
     }
 
 
-# The `expect` keys the checkers below read, with the sub-keys of the nested
-# ones. A key outside these tables is a case-file error: the checkers would
-# skip it and the case would pass on nothing.
+# A key outside these tables is a case-file error: the checkers would skip it and the case would
+# pass on nothing.
 TURN_EXPECT_KEYS: dict[str, frozenset[str] | None] = {
     "terminal": None,
     "error_code": None,
@@ -584,10 +534,7 @@ TURN_EXPECT_KEYS: dict[str, frozenset[str] | None] = {
     "max_card_series": None,
     "reply": None,
 }
-# The `expect` keys whose value is a list of strings the turn's closing text is
-# matched against, case-insensitively.
 _TEXT_LIST_EXPECT_KEYS = ("message_contains", "message_excludes")
-# Every `expect` key that takes a non-empty list of non-empty strings.
 _STRING_LIST_EXPECT_KEYS = (*_TEXT_LIST_EXPECT_KEYS, "step_tools", "card_title_contains")
 MUTATION_EXPECT_KEYS: dict[str, frozenset[str] | None] = {
     "status": None,
@@ -597,14 +544,12 @@ MUTATION_EXPECT_KEYS: dict[str, frozenset[str] | None] = {
 
 
 def _text_needles(expect: dict[str, Any], key: str) -> list[str]:
-    """The strings of a list-valued text expectation; `check_expect_keys`
-    reports a malformed one, so it yields nothing here."""
+    """Yields nothing for a malformed expectation, which `check_expect_keys` reports."""
     needles = expect.get(key)
     return [n for n in needles if isinstance(n, str)] if isinstance(needles, list) else []
 
 
 def check_expect_keys(turn: dict[str, Any], *, label: str) -> list[str]:
-    """Every key in the turn's `expect` block names a check the runner runs."""
     known = MUTATION_EXPECT_KEYS if "operations" in turn else TURN_EXPECT_KEYS
     violations = []
     for key, rules in turn.get("expect", {}).items():
@@ -725,10 +670,8 @@ def _check_turn_expectations(
                 f"{label}: {block_count} composition block(s), expected {expect['blocks']}"
             )
     if "activity_steps" in expect:
-        # Steps that ran a data tool: a reply with no search makes none. The
-        # agent's thought and status lines are steps too, but carry no
-        # `tool`, and its `explain_dfo` reads the dfo-faq skill; neither says
-        # anything about the route.
+        # Thought and status lines have no `tool`, and `explain_dfo` reads the dfo-faq skill, so
+        # neither says anything about the route.
         steps = {
             f["step_id"]
             for f in frames
@@ -821,13 +764,8 @@ def _check_turn_expectations(
 def _operations_missing(
     plans: list[dict[str, Any]], rules: dict[str, Any], *, label: str
 ) -> list[str]:
-    """Each `plan.operations_contain` string the turn's highest-version plan
-    never says of an ask it answers, matched case-insensitively.
-
-    The words are those of the operations an undeclined ask lists in
-    `answered_by` (`_party_words`). Step labels, requirement ids and every
-    other sentence are left out, because they repeat the planner's own words
-    for what was asked, whatever the plan keeps.
+    """Step labels, requirement ids and every other sentence are left out, because they repeat the
+    planner's words for what was asked, whatever the plan keeps.
     """
     needles = rules.get("operations_contain") or []
     last = max(plans, key=lambda plan: plan["version"])
@@ -846,20 +784,13 @@ def _operations_missing(
     ]
 
 
-# The groups an aggregate's sentence ends on, before its number among namesakes: ", grouped
-# by year and by creditor." The last such words are the harness's, any before them a measure's.
+# The last such words are the harness's, any before them a measure's.
 _GROUPED_BY = re.compile(r".*, (grouped by [^,.()]+)(?: \(\d+\))?\.")
 
 
 def _party_words(operation: dict[str, Any]) -> str:
-    """The words of `operation`'s sentence that name the parties it keeps.
-
-    A retrieve's sentence is Search's account of what its source holds,
-    a rank's names its population after its last colon
-    (`harness.cards.plan_card.populations`), and an aggregate's says after its measure
-    what it is grouped by, read from the plan's structure
-    (`harness.cards.plan_card.steps`). Any other sentence, and the opening of these two,
-    restates the planner's `measure` and names no party.
+    """The words of `operation`'s sentence that name the parties it keeps. Any other restates the
+    planner's `measure`.
     """
     sentence = operation.get("sentence") or ""
     if operation.get("kind") == "retrieve":
@@ -919,11 +850,9 @@ Rules:
 
 
 def _elicitation_digest(frame: dict[str, Any], reply: dict[str, Any] | None) -> dict[str, Any]:
-    """The questions the agent put to the user in one pause, each with its
-    options by label and the answer the runner sent: an option reads as its
-    label, free text as itself, a skipped question as "left to the agent".
-    The answer is `None` when the turn ended unanswered and "skip" when the
-    runner dismissed the whole pause."""
+    """An answer is `None` when the turn ended unanswered, "skip" when the whole pause was
+    dismissed.
+    """
     sent = (reply or {}).get("answers") or {}
     asked = []
     for question in frame.get("questions") or []:
@@ -964,17 +893,12 @@ def _elicitation_digest(frame: dict[str, Any], reply: dict[str, Any] | None) -> 
 def _turn_digest(
     frames: list[dict[str, Any]], answers: dict[str, dict[str, Any]] | None = None
 ) -> dict[str, Any]:
-    """The judge's view of one turn: texts, plan, steps, facts, the questions
-    the agent asked with the replies sent, and the canvas as it stood when the
-    turn ended, with no payloads. Without the canvas the judge cannot tell a
-    replaced card from a duplicated one, since the stream shows two
-    component.created events either way and only the manifest shows one block.
-    Without the questions it cannot tell an agent that asked from one that did
-    not, since a pause leaves only the label "Asking you a question" in the
-    steps. Every message, plan, question, step and component entry carries
-    `at`, the frame's position in the turn's stream: the lists group entries
-    by kind, and `at` orders them across lists, so the judge can tell a
-    figure drawn before a question from one drawn after it."""
+    """The judge's view of one turn, with no payloads.
+
+    Without the canvas the judge cannot tell a replaced card from a duplicated one, and without the
+    questions it cannot tell an agent that asked from one that did not. `at` orders entries across
+    the lists, so it can tell a figure drawn before a question from one drawn after.
+    """
     answers = answers or {}
     digest: dict[str, Any] = {
         "messages": [],
@@ -1048,12 +972,10 @@ async def judge_case(
     *,
     answers: dict[str, dict[str, Any]] | None = None,
 ) -> list[dict[str, Any]]:
-    # Lazy on purpose: judge-less runs (the whole contract layer) must not
-    # pay the model SDK's import.
+    # Lazy on purpose: judge-less runs must not pay the model SDK's import.
     from google.genai import Client, errors, types  # noqa: PLC0415
 
-    # The judge model answers 503 or 429 under load; the SDK retries its
-    # transient codes with backoff.
+    # The judge model answers 503 or 429 under load, which the SDK retries with backoff.
     client = Client(
         http_options=types.HttpOptions(
             retry_options=types.HttpRetryOptions(attempts=4, initial_delay=2.0, max_delay=30.0)
@@ -1104,7 +1026,6 @@ async def judge_case(
                 raise
             raise JudgeError(str(error)) from error
         samples.append(json.loads(response.text or "[]"))
-    # Per rubric: fraction of samples answering yes, plus one rationale.
     scored = []
     for rubric in case["rubrics"]:
         verdicts = [
@@ -1125,12 +1046,9 @@ async def judge_case(
 
 
 async def _run_scripted_case(case: dict[str, Any], *, engine: AsyncEngine) -> dict[str, Any]:
-    """One case on its own scripted studio (its scripts are
-    consumed as it runs), its conversations stored on `engine`, then the case's
-    `checks` over what the models were shown. A model script that ran dry is a
-    contract failure, since the case drove less than it says. `history` lists
-    the history arms the case's turns ran, as their stored records name them
-    (`_turn_history_arms`)."""
+    """A case consumes its scripts as it runs, so each has its studio. A script that ran dry is a
+    contract failure, because the case drove less than it says.
+    """
     from evals.studio import orchestrator_scripted  # noqa: PLC0415 -- the harness import chain is slow
 
     conversation_id = f"eval_{uuid.uuid4().hex[:12]}"
@@ -1152,9 +1070,7 @@ async def _run_scripted_case(case: dict[str, Any], *, engine: AsyncEngine) -> di
 
 
 async def _turn_history_arms(engine: AsyncEngine, conversation_id: str) -> list[str]:
-    """The history arms the recorded turns of `conversation_id` ran, each
-    once, sorted (`harness.turn.conversation.usage.TurnUsage.history`). A turn whose
-    record names no arm counts as `unknown`."""
+    """A turn whose record names no arm counts as `unknown`."""
     from sqlalchemy import text  # noqa: PLC0415 -- scripted mode only
 
     async with engine.connect() as conn:
@@ -1175,9 +1091,7 @@ async def _turn_history_arms(engine: AsyncEngine, conversation_id: str) -> list[
 
 @asynccontextmanager
 async def _live_client(url: str) -> AsyncGenerator[httpx2.AsyncClient]:
-    # A remote server; the `eval-studio` recipe loads `.env` into the
-    # environment before this runs, so the same STUDIO_API_TOKEN the server
-    # enforces is here to read.
+    # The `eval-studio` recipe loads `.env` first, so this is the token the server enforces.
     headers = _bearer(os.environ.get("STUDIO_API_TOKEN"))
     async with httpx2.AsyncClient(
         base_url=url, timeout=httpx2.Timeout(300.0), headers=headers
@@ -1186,8 +1100,6 @@ async def _live_client(url: str) -> AsyncGenerator[httpx2.AsyncClient]:
 
 
 def load_cases(mode: str, only: list[str] | None = None) -> list[dict[str, Any]]:
-    """The cases that run in `mode`. A case's `scenario` may name an entry of
-    the file's `scenarios`, which is then resolved into the case."""
     suite = json.loads(_CASES_PATH.read_text())
     scenarios = suite.get("scenarios", {})
     cases = [
@@ -1210,15 +1122,12 @@ async def run_suite(
     only: list[str] | None = None,
     engine: AsyncEngine | None = None,
 ) -> tuple[list[dict[str, Any]], bool]:
-    """Run the cases of `mode` and return their records and whether the suite
-    passed. Scripted mode stores its conversations on `engine` (an
-    `AsyncEngine` with the harness tables applied); each case's conversation
-    id is fresh, so one engine serves a whole run."""
+    """Each case's conversation id is fresh, so one engine serves a whole run."""
     if mode == "scripted" and engine is None:
         raise ValueError("scripted mode needs the engine its studios store conversations on")
     config = json.loads(_CONFIG_PATH.read_text())
     cases = load_cases(mode, only)
-    # A scripted case builds its own studio, so it needs no shared client.
+    # A scripted case builds its studio, so it does not need a shared client.
     factory = nullcontext if mode == "scripted" else lambda: _live_client(url)
     results = []
     suite_passed = True
@@ -1242,8 +1151,7 @@ async def run_suite(
                     outcome["expectation"] += _frame_checks(case, outcome)
                 record["contract_violations"] = outcome["contract"]
                 record["expectation_violations"] = outcome["expectation"]
-                # A live server runs the arm its own environment names, which
-                # the runner cannot read.
+                # A live server runs the arm its environment names, which the runner cannot read.
                 record["history"] = outcome.get("history")
                 record |= {key: outcome[key] for key in _REPLY_RECORD_KEYS}
                 if judge and case.get("rubrics"):
@@ -1265,17 +1173,14 @@ async def run_suite(
                             if entry["score"] < threshold
                         ]
             except CaseError as error:
-                # A non-200 on a stream route is a surface failure; xfail never
-                # excuses it.
+                # A non-200 on a stream route is a surface failure, which xfail never excuses.
                 record["contract_violations"] = [str(error)]
             except httpx2.HTTPError as error:
                 record["contract_violations"] = [f"transport failure: {error!r}"]
             record["duration_s"] = round(time.monotonic() - started, 1)
 
-            # An xfail marker excuses the missed EXPECTATIONS its case lists in
-            # `xfail_misses` only: any other miss is a fault of its own. Contract
-            # violations — invalid frames, broken stream discipline — fail
-            # the case regardless: the contract layer has no known gaps.
+            # Contract violations fail the case whatever its marker says: that layer has no known
+            # gaps.
             contract_broken = bool(record["contract_violations"])
             missed = bool(record["expectation_violations"])
             if contract_broken:
@@ -1298,15 +1203,12 @@ async def run_suite(
 
 
 def _other_misses(case: dict[str, Any], missed: list[str]) -> list[str]:
-    """The missed expectations of an xfail `case` that its marker was not written
-    for. `xfail_misses` names each it was by how its violation opens: `rubric <id>`,
-    the name of a case check or `FAILED_STEP_PROPOSED_AGAIN`."""
+    """`xfail_misses` names a miss by how its violation opens."""
     excused = tuple(f"{name}: " for name in case["xfail_misses"])
     return [violation for violation in missed if not violation.startswith(excused)]
 
 
 def _frame_checks(case: dict[str, Any], outcome: dict[str, Any]) -> list[str]:
-    """The case's `checks` that read frames only, for a run with no request log."""
     wanted = case.get("checks", [])
     evidence = case_checks.Evidence(turn_frames=outcome["turn_frames"])
     return case_checks.run_case_checks(wanted, evidence)
@@ -1343,9 +1245,7 @@ def _print_record(record: dict[str, Any]) -> None:
 
 @asynccontextmanager
 async def _scratch_database() -> AsyncGenerator[AsyncEngine]:
-    """An engine on a fresh schema of the Postgres database
-    `HARNESS_TEST_DATABASE_URL` names, with the harness tables applied. The
-    schema is dropped on exit."""
+    """The schema is dropped on exit."""
     from harness.db.migrate import apply_pending  # noqa: PLC0415 -- scripted mode only
     from sqlalchemy import text  # noqa: PLC0415
     from sqlalchemy.ext.asyncio import create_async_engine  # noqa: PLC0415
@@ -1394,8 +1294,7 @@ def main() -> int:
     )
     args = parser.parse_args()
     if args.mode == "scripted":
-        # The paired eval gate compares cases run to run, so every case runs one
-        # arm, whatever the environment names.
+        # The paired eval gate compares cases run to run, so every case runs one arm.
         os.environ["STUDIO_HISTORY"] = args.history
 
     if args.mode == "live" and args.judge is False:

@@ -1,5 +1,3 @@
-"""Reading and checking a requirement's pin: `resolved_spec`, pin warnings and part faults."""
-
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
@@ -20,21 +18,14 @@ from harness.plan.state.plan_slots import (
     identity_on_record,
 )
 
-# The `search` warning codes under which part of the ask was dropped rather
-# than refused: the phrase is absent from what was searched, so the answer
-# is to a narrower ask than the requirement states. Every other code, such as
-# `facet_binding_unsupported`, is advisory and rides out with the answer.
+# The `search` warning codes under which part of the ask was dropped rather than refused, so the
+# answer is to a narrower ask than the requirement states. Every other code is advisory.
 BLOCKING_WARNING_CODES = frozenset({"role_text_not_recognised", "time_text_not_parsed"})
 
-# Of `BLOCKING_WARNING_CODES`, the ones under which Search dropped only the
-# question's years. A pin is honoured only over the requirement's own period,
-# through a copy over it (`harness.plan.state.plan_slots.WINDOWED_PINS_SLOT`) or an identity already
-# over it (`harness.plan.state.plan_slots.retrieves_period`), so the dropped years never reach
-# a retrieval and these block no pin (`answers_narrower`).
+# Search dropped only the question's years. A pin is honoured only over the requirement's period, so
+# the dropped years never reach a retrieval and these block no pin.
 WINDOW_ONLY_WARNING_CODES = frozenset({"time_text_not_parsed"})
 
-# The codes under which a pin answers a narrower question than the one asked,
-# and so is neither windowed nor honoured (`answers_narrower`).
 NARROWING_WARNING_CODES = BLOCKING_WARNING_CODES - WINDOW_ONLY_WARNING_CODES
 
 
@@ -47,10 +38,8 @@ class PartFault(StrEnum):
 
 
 class PartNotResolvedError(Exception):
-    """A part Search answered for a dataset is not the dataset asked for.
-
-    `fault` says how, `part` is Search's own part, and `answered` is the
-    dataset id it names, `None` when it names none.
+    """Search answered with a part that is not the dataset asked for. `part` is its answer, and
+    `answered` the dataset id it names.
     """
 
     def __init__(
@@ -63,18 +52,12 @@ class PartNotResolvedError(Exception):
 
 
 def resolved_spec(part: Mapping[str, Any], *, spec_id: str | None = None) -> dict[str, Any]:
-    """The block of `part`, a route 4 part `resolve_definition` returns, when it
-    describes one dataset: the part whole, held as a search part's block is
-    (`harness.plan.search.answer.entry_block`).
-
-    `spec_id` is the dataset a describe asked for, which the part must name; `None`
-    for an edit, whose dataset dfo-apis names.
+    """The block of `part` when it describes one dataset. `spec_id` is the dataset a describe asked
+    for, `None` for an edit, whose dataset dfo-apis names.
 
     Raises:
-        PartNotResolvedError: If the part is not `definite`
-            (`PartFault.NOT_DEFINITE`), names no dataset
-            (`PartFault.NO_DEFINITION`), or names a dataset other than `spec_id`
-            (`PartFault.ANOTHER_DATASET`).
+        PartNotResolvedError: If the part is not `definite`, names no dataset, or names one
+            other than `spec_id`.
     """
     if part.get("status") != "definite":
         raise PartNotResolvedError(PartFault.NOT_DEFINITE, part=part)
@@ -87,10 +70,10 @@ def resolved_spec(part: Mapping[str, Any], *, spec_id: str | None = None) -> dic
 
 
 def engine_refusal(error: DefinitionNotResolvedError | PartNotResolvedError) -> str | None:
-    """Why the engine cannot serve the unit asked for, in words for a reader
-    (`engine_reason`): `error`'s own refusal, or that of the part it answered with. `None`
-    where neither states one, and for an edit refused `requested_option_unavailable`,
-    which is of the edit's options and says nothing of the unit."""
+    """Why the engine cannot serve the unit asked for, in words for a reader. `None` for an edit
+    refused `requested_option_unavailable`, which is about the edit's options and says nothing of
+    the unit.
+    """
     if isinstance(error, DefinitionNotResolvedError):
         code, detail = error.code, error.detail
     else:
@@ -100,29 +83,19 @@ def engine_refusal(error: DefinitionNotResolvedError | PartNotResolvedError) -> 
 
 
 def unserved_cause(error: DefinitionNotResolvedError) -> str:
-    """Why `error` left a unit unserved, as a fetch or a plan tells its model: the engine's
-    reason alone where it states one (`engine_refusal`), which the model can repeat to the
-    reader, else `error`'s message, which names its code."""
+    """Why `error` left a unit unserved: the engine's reason where it states one, which the model
+    can repeat to the reader, else `error`'s message, which names its code.
+    """
     return engine_refusal(error) or str(error)
 
 
 def definition_on_record(
     spec_id: str, *, held: Mapping[str, PinSource], log: DiscoveryLog
 ) -> RecordedDefinition | None:
-    """The definition on record for `spec_id` (`harness.plan.state.plan_slots.identity_on_record`),
-    hashing to it: one a search in the conversation recorded, else one this
-    session's discovery `log` holds (`DiscoveryLog.recorded_definition`), else
-    the one its block on record in `held` (`harness.plan.state.standing.held_sources`)
-    carries; `None` when none is."""
     return identity_on_record(spec_id, shown=held, definition_lookup=log.recorded_definition)
 
 
 def answers_narrower(warnings: Iterable[str]) -> bool:
-    """Whether a pin whose record carries the warning codes `warnings` answers a narrower question than the one asked.
-
-    It does when Search dropped part of the ask other than its years: a code
-    in `NARROWING_WARNING_CODES`.
-    """
     return not NARROWING_WARNING_CODES.isdisjoint(warnings)
 
 
@@ -134,17 +107,10 @@ def pin_warnings(
     compiled: Iterable[AlignedPin],
     recorded: Mapping[CompileKey, tuple[str, ...]],
 ) -> tuple[str, ...]:
-    """The codes in `BLOCKING_WARNING_CODES` on the record of `pin`, made when the pin was.
+    """The `BLOCKING_WARNING_CODES` on the record of `pin`, made when the pin was.
 
-    A requirement admission pinned to a compile (`entry`,
-    `harness.plan.model.requirements.aligned_entry`) reads that compile's codes (`recorded`,
-    `harness.plan.state.standing.compile_warnings`). Any other pin reads the search part it
-    was shown from (`PinSource.warnings` in `shown`, the
-    `harness.plan.state.plan_slots.PIN_SOURCES_SLOT`), else those of every compile of `compiled`
-    Search answered as `pin`. A dataset shown from a search of its own is
-    judged by that search, whatever compile shares its spec_id. A compile
-    `recorded` holds no codes for was held before they were recorded, and is
-    judged by its origin's part as `shown` holds it now.
+    A dataset shown from a search is judged by that search, whatever compile shares its `spec_id`. A
+    compile stored before codes were recorded is judged by its origin's part.
     """
 
     def of(compile_: AlignedPin) -> tuple[str, ...]:
@@ -172,11 +138,8 @@ def narrowed_pin(
     compiled: Iterable[AlignedPin],
     recorded: Mapping[CompileKey, tuple[str, ...]],
 ) -> bool:
-    """Whether `pin` answers a narrower question than its requirement asks (`answers_narrower` of `pin_warnings`).
-
-    Admission moves no such pin to a copy over the requirement's period
-    (`harness.agents.planner.submit.chain._window_pins`), and the translator honours none
-    (`pin_source`), so the two read one rule over the same record.
+    """Whether `pin` answers a narrower question than its requirement asks. Admission copies no such
+    pin and the translator honours none, so both must read this rule.
     """
     return answers_narrower(
         pin_warnings(pin, entry=entry, shown=shown, compiled=compiled, recorded=recorded)

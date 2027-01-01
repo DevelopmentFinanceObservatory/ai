@@ -1,16 +1,8 @@
-"""The cards a turn is likely to draw, guessed by Jev beside
-the agent's first model call.
+"""The cards a turn is likely to draw, guessed by Jev beside the agent's first model call.
 
-`orchestrate` asks through a `CardWatch`, which emits `CardsExpected` when Jev
-answers before the agent's run has its first event. Nothing waits for Jev. An
-answer that is late, failed, malformed or missing emits nothing.
-
-Jev reads only words the user wrote, this turn's
-(`harness.pipeline.surface.context.current_user_message`, the words its
-searches send) and those of the turns before it. A turn with none, as when the
-user clicks a chip, asks nothing, since its message is the harness's own. Each
-user turn writes one `EXPECTED_CARD_LOG` line, except that without a key only
-the process's first does.
+Nothing waits for Jev, and an answer that is late, failed, malformed or missing emits nothing. Jev
+reads only words the user wrote, so a turn without any, as when the user clicks a chip, asks
+nothing.
 """
 
 from __future__ import annotations
@@ -34,25 +26,20 @@ logger = logging.getLogger(__name__)
 
 EXPECTED_CARD_LOG: Final = "expected card"
 
-# Below this `figures` score, no card is expected.
 FIGURES_THRESHOLD: Final = 0.5
 
-# At this `about_shown` score or above, no card is expected, since the question
-# is about figures already on the canvas.
+# At this score the question is about figures already on the canvas, so no card is expected.
 ABOUT_SHOWN_THRESHOLD: Final = 0.7
 
-# At this probability or above, the display the user named is the one expected.
 NAMED_THRESHOLD: Final = 0.5
 
-# At this `several` score or above, two cards are expected. Turns that draw three
-# or more score like those that draw two, so no more than two are expected.
+# Turns that draw three or more cards score like those that draw two, so no more than two are
+# expected.
 SEVERAL_THRESHOLD: Final = 0.85
 
-# The kinds of card with a question of their own, whose id is the kind. On a tie
-# the earlier one is expected.
+# On a tie the earlier one is expected.
 _KINDS: Final = ("line_chart", "bar_chart", "stat_card")
 
-# The kind each option of `named` stands for, except `none`, which names no display.
 _NAMED: Final[Mapping[str, Literal["line_chart", "bar_chart", "stat_card", "table"]]] = {
     "line": "line_chart",
     "bar": "bar_chart",
@@ -60,10 +47,8 @@ _NAMED: Final[Mapping[str, Literal["line_chart", "bar_chart", "stat_card", "tabl
     "table": "table",
 }
 
-# What Jev is asked about the user's message, which it reads as `user_query`.
-# The thresholds were set on this wording and the pinned model
-# (`common.moves.jev.JEV_MODEL`), so a change to either needs them measured
-# again.
+# The thresholds were set on this wording and the pinned model (`common.moves.jev.JEV_MODEL`), so a
+# change to either needs them measured again.
 QUESTIONS: Final[Mapping[str, JevQuestion]] = {
     "figures": {
         "type": "noul",
@@ -151,22 +136,16 @@ QUESTIONS: Final[Mapping[str, JevQuestion]] = {
     },
 }
 
-# How many of the user's earlier questions Jev reads with a follow-up.
 EARLIER_QUESTIONS: Final = 3
 
-# What each question's instructions end with on a follow-up.
 _WITH_EARLIER: Final = " Read `user_query` with `earlier_questions`."
 
-# Why a turn sent no cards.
 type Unsent = Literal["no_key", "no_words", "in_flight_cap", "error", "late", "nothing_drawn"]
 
 
 def card_request(
     question: str, earlier: Sequence[str]
 ) -> tuple[Mapping[str, JevQuestion], dict[str, object]]:
-    """The questions and state Jev is sent for `question`, cut
-    by `cut_words`. With no `earlier` questions they are `QUESTIONS` about `user_query` alone. With some, each
-    question is told to read `user_query` with them."""
     question = cut_words(question)
     if not earlier:
         return QUESTIONS, {"user_query": question}
@@ -178,10 +157,9 @@ def card_request(
 
 
 def expected_cards(answers: JevAnswers) -> tuple[ExpectedCard, ...]:
-    """The cards `answers`, one for each of `QUESTIONS`, point to: none when the
-    message asks for no figures or for an explanation of those shown, else one
-    or two of one kind, the kind the user named or else the likeliest. A turn
-    that draws several cards mostly draws one kind."""
+    """The cards `answers` point to: none when the message asks for no figures or about those shown,
+    else one or two of one kind, since a turn that draws several cards mostly draws one kind.
+    """
     nouls, named = answers.nouls, answers.choices["named"]
     if nouls["figures"] < FIGURES_THRESHOLD or nouls["about_shown"] >= ABOUT_SHOWN_THRESHOLD:
         return ()
@@ -194,18 +172,17 @@ def expected_cards(answers: JevAnswers) -> tuple[ExpectedCard, ...]:
 
 
 class CardWatch:
-    """One `orchestrate` entry's wait for Jev's guess, which emits through
-    `emit` at most once and not after `close`."""
+    """One `orchestrate` entry's wait for Jev's guess, which emits at most once and not after
+    `close`.
+    """
 
     def __init__(self, emit: Callable[[CardsExpected], None]) -> None:
         self._emit = emit
         self._closed = False
-        # How many earlier questions Jev was sent, for the log.
         self._earlier: int | None = None
 
     def ask(self, words: str | None, *, earlier: Sequence[str]) -> None:
-        """Start asking Jev about the user's `words`, read with their `earlier`
-        ones, and return at once. Raises nothing."""
+        """Start asking Jev and return at once. Raises nothing."""
         started = time.monotonic()
         try:
             if jev_settings().dfo_jev_api_key is None:
@@ -226,8 +203,9 @@ class CardWatch:
             _log(unsent="error", error=type(exc).__name__, earlier=self._earlier)
 
     def close(self) -> None:
-        """Drop an answer still to come. The exchange runs on to its own limit,
-        since cancelling it would close Jev's pooled connection."""
+        """Drop an answer still to come. The exchange runs on to its limit, since cancelling it
+        would close Jev's pooled connection.
+        """
         self._closed = True
 
     def _answered(self, done: asyncio.Task[JevAnswers], *, started: float) -> None:
@@ -252,7 +230,7 @@ class CardWatch:
 
 @functools.cache
 def _log_no_key() -> None:
-    """Log once per process that no key is set, since that holds for every turn."""
+    """Once per process, since a missing key is the same for every turn."""
     _log(unsent="no_key")
 
 
@@ -266,10 +244,7 @@ def _log(
     jev_ms: float | None = None,
     answers: JevAnswers | None = None,
 ) -> None:
-    """Write the turn's one line: the types of the cards sent or why none
-    were, how many earlier questions Jev read, its latency and its scores, a
-    choice's by option, with the HTTP status when Jev answered with an error. No
-    question's text is logged."""
+    """Write the turn's one line. No question's text is logged."""
     fields: dict[str, object] = {
         "cards": [card.type for card in cards] or None,
         "reason": unsent,
@@ -285,7 +260,6 @@ def _log(
 
 
 def _rounded(answers: JevAnswers) -> dict[str, object]:
-    """Every score of `answers` by question, to three places."""
     nouls = {name: round(score, 3) for name, score in answers.nouls.items()}
     choices = {
         name: {option: round(p, 3) for option, p in options.items()}

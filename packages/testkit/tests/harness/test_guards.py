@@ -1,5 +1,6 @@
-"""`testkit.harness.guards.__all__` names every autouse fixture the module
-defines, so the conftests that star-import it run each one."""
+"""The conftests star-import `testkit.harness.guards`, so a fixture missing from `__all__` would not
+run.
+"""
 
 from __future__ import annotations
 
@@ -38,8 +39,6 @@ def test_all_names_exactly_the_autouse_fixtures() -> None:
 
 
 def test_the_identity_guard_leaves_no_end_caller_set() -> None:
-    """A sync test that names an end caller leaves none for the tests after it."""
-
     def run_test_and_guard() -> str | None:
         set_supplied_end_caller("user:" + "0123456789abcdef" * 2)
         guard = guards._reset_conversation_identity.__wrapped__()

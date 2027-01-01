@@ -1,9 +1,3 @@
-"""The cross-service boundary this test proves: a frame `data_mcp.get_data`
-registers is resolvable by an `analysis_mcp` verb, inside the real composed app
-the harness runs Studio's calls in -- not two services' own unit tests asserting
-compatible shapes in isolation.
-"""
-
 from __future__ import annotations
 
 import hashlib
@@ -53,28 +47,24 @@ _clean_env = clean_env(("DATABASE_URL", "PORT"))
 
 @pytest.fixture(autouse=True)
 async def _reset_data_mcp_client() -> AsyncIterator[None]:
-    """Nothing in `data_mcp.server`'s own lifespan touches `data_mcp.upstream.holder` (only the
-    frame store is lifespan-managed), so a client set here
-    would otherwise leak into a later test -- including one in another package
-    entirely, since this workspace's whole suite runs in one process.
+    """`data_mcp.server`'s lifespan does not reset `data_mcp.upstream.holder`, so a client set here
+    would leak into later tests in the process.
     """
     yield
     client_holder.set_client(None)
 
 
-# The version's token. The analysis runner's recorded replies hold the filter of this
-# pair, so the frame's grammar token keeps the request the replay answers.
+# The runner's recorded replies have the filter of this pair, so changing the frame's grammar token
+# breaks the replay.
 _CONTENT_VERSION = mint_content_version(frame_sha256=frame_sha256(_frame()))
 _ROWS = f"{_VERSIONS}/{_CONTENT_VERSION}/data"
 
 
 def _parquet_bytes() -> bytes:
-    """One row in the canonical layout: the stored version's Parquet file."""
     return frame_to_parquet_bytes(_frame())
 
 
 def _version_facts() -> dict[str, Any]:
-    """The facts dfo-apis serves for the stored version of `_SPEC_ID`."""
     return version_facts(
         _SPEC_ID,
         _CONTENT_VERSION,
@@ -96,16 +86,6 @@ def _version_facts() -> dict[str, Any]:
 async def test_a_frame_data_mcp_registers_resolves_through_an_analysis_mcp_verb(
     monkeypatch: pytest.MonkeyPatch, pg_database_url: str
 ) -> None:
-    """`get_data`, called on the Studio surface the composed app builds, reads the
-    dataset's stored version and registers its frame in the shared
-    `common.materialisation` store; a `filter` call on the same surface then resolves
-    that exact `{spec_id, content_version}` pair in the same store, and asks dfo-apis for the
-    `/v2` dataset it was read from -- the actual boundary this test proves, across the servers' own lifespans in the real composition, not two
-    services' own unit tests asserting compatible shapes in isolation.
-
-    The signed storage URL the rows route redirects to is read through
-    `version_path.storage_transport`, patched here so no socket opens.
-    """
     monkeypatch.setattr(
         version_path,
         "storage_transport",
@@ -162,7 +142,6 @@ async def test_a_frame_data_mcp_registers_resolves_through_an_analysis_mcp_verb(
             arguments={"frame_ref": {"spec_id": _SPEC_ID, "content_version": _CONTENT_VERSION}},
         )
 
-    # The one assertion that proves the boundary: `filter` reads the dataset route only for a
-    # frame the store's trace names as a `/v2` version's, which `data_mcp.get_data` stored,
-    # so both servers resolve one store.
+    # `filter` reads the dataset route only for a frame the store's trace names as a `/v2`
+    # version's, so both servers resolve one store.
     assert f"GET /v2/datasets/{_SPEC_ID}" in asked

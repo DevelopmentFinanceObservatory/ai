@@ -1,53 +1,9 @@
 """The rules for a card on a frame whose period follows the latest data.
 
-A rolling frame is a calculated frame one of whose steps names a year against the latest
-one, or that reads another such frame. The latest year is the newest one at least half of
-the series the calculation reads hold, so it moves as data arrives. A card on such a frame
-must not name in its title a year it will move past, one worked out from the latest data.
-
-dfo-apis certifies the exact frame and returns both its rolling
-periods and the window of its single source. The read uses recorded versions of inputs.
-A locally stored rendering resolves first to the version its trace names, and the card
-keeps the original frame reference. Admission reads this proof afresh for each write.
-
-`RollingCards.admit` applies the rules to one `write_component` call.
-`harness.studio.clients.executor.McpExecutor` runs it on every write, the one
-call every card passes through: the orchestrator's `make_charts` and the Edit
-Card route.
-
-A create (an intent with a `frame_ref` and no `component_id`):
-
-1. On a rolling frame, `title_refusal` refuses a title naming one of the frame's resolved
-   periods (`RollingFrame.periods`): the latest one, and each year counted back from it. A
-   year the plan fixed, and any other number, may be named.
-2. An intent that itself states a relative period has its periods resolved by
-   the platform as it stores the card. `written_title_refusal` reads them from
-   the stored card and refuses a title naming one, after the write: the
-   platform then holds a revision that no canvas shows.
-
-A revise (a patch with a `component_id`) is judged as the stored intent with
-the patch merged in, under the rules a create meets. The stored card is read
-only for a patch that could break a rule: one that changes `select`, `window`
-or `change` (the members that can move the periods a card resolves), or whose
-title holds four digits in a row. Its title is held to the frame's resolved
-periods. A merged card that states a relative period is marked like a create
-that does (step 2): its title is judged after the write, against the periods
-the new revision resolved. A patch that changes none of those three members
-leaves those periods as the stored revision resolved them, so its title is
-also judged before the write, against the window and the `change.basis` the
-stored card resolved, and no revision is stored for a title that would be
-refused.
-
-A card, created or revised, that states a relative period on a frame that
-does not roll is refused `relative_period_on_closed_window` when the dataset's definition ends at a
-stated year: such a frame is rebuilt over the same years for good, so the card
-could never move. A definition with no end year, or of another kind, is drawn.
-
-Studio and `/mcp` use the same window rule (`RollingCards.window`). A frame with
-multiple sources or a definition that states no window has no closed end to check. A
-bare dataset is judged by its stored definition. A bare calculation alias needs a
-verified mapping. Exact pairs are certified afresh for each admission. Failures are
-reported as `WindowUnread` or the refusal of the exact frame reader.
+Its title must not name a year worked out from the latest data, since the card will move past it. A
+year the plan fixed may be named. A period the platform resolves as it stores the card is judged
+after the write. A relative period on a frame that does not roll is refused when the definition ends
+at a stated year, since the card could never move.
 """
 
 from __future__ import annotations
@@ -107,8 +63,7 @@ __all__ = [
 
 logger = logging.getLogger(__name__)
 
-# The `message` of each refusal a card whose period moves can meet before it is
-# written, for the person or model that asked for the card.
+# For the person or model that asked for the card.
 _TITLE_MESSAGE = (
     "The title names {period}, which this card worked out from the latest data and will "
     "move past when newer data arrives. Give it a title that leaves that period out."
@@ -126,27 +81,19 @@ _CLOSED_WINDOW_MESSAGE = (
     "data would never move on it. Fetch it again with scope window "
     '{{"kind": "range", "start_year": Y}} and no end_year, then draw the card on that frame.'
 )
-# Seconds a frame's window, as `kept_window` read it, serves the calls that follow. A
-# frame's window is fixed when it is fetched, so this only bounds what is held.
+# A frame's window is fixed when it is fetched, so this only bounds what is kept.
 WINDOW_KEPT_S: Final = 60.0
-# Seconds a window read may run, whoever waits on it. Its caller stops waiting sooner.
+# Its caller stops waiting sooner.
 WINDOW_READ_LIMIT_S: Final = 30.0
-# Seconds a card waits on its frame's window read (`RollingCards.window`); a read that
-# takes longer refuses `service_unavailable` to repeat, and goes on for the retry.
+# A read that takes longer refuses `service_unavailable` to repeat, and goes on for the retry.
 WINDOW_WAIT_S: Final = 2.0
-# Seconds a card is told to wait when its frame's window could not be read.
 WINDOW_RETRY_S: Final = 5.0
-# Seconds a card is told to wait when whether its frame rolls was not known in time.
 CALLER_WAIT_RETRY_S: Final = 5.0
-# Frame answers kept, least recently used out first. A rolling frame's entry
-# holds its whole recipe, which presentation-mcp caps at 1,000,000 encoded bytes
-# and which is a few thousand for a plan of a handful of steps.
+# Least recently used out first. A rolling frame's entry has its whole recipe, up to 1,000,000
+# bytes.
 MAX_FRAMES_KEPT: Final = 128
-# The refusal of a window read that may pass if repeated.
 _UNAVAILABLE = "service_unavailable"
-# Why a window read met the process's shutdown (`common.service.lifecycle`).
 _CLOSED = "the rolling cards are closed"
-# The codes of a window no stored object states.
 _FRAME_UNAVAILABLE = "frame_unavailable"
 _INTEGRITY_FAILED = "frame_integrity_failed"
 
@@ -160,8 +107,7 @@ def _relative(period: object) -> bool:
 
 
 def merged_card(stored: Mapping[str, Any], patch: Mapping[str, Any]) -> dict[str, Any]:
-    """The card a revise leaves: `stored` with `patch` merged in. Top-level members
-    replace whole and `null` deletes, as the platform merges a revise."""
+    """Top-level members replace whole and `null` deletes, as the platform merges a revise."""
     return {key: value for key, value in {**stored, **patch}.items() if value is not None}
 
 
@@ -173,8 +119,7 @@ class _Stated:
 
 
 def holds_relative_period(intent: Mapping[str, Any]) -> bool:
-    """Whether `intent` states a period against the latest one: a side of its
-    `window`, or an entry of its `change.basis`, that is an object."""
+    """Reads both the sides of the `window` and the entries of `change.basis`."""
     periods: list[Any] = []
     window = intent.get("window")
     if isinstance(window, Mapping):
@@ -186,15 +131,7 @@ def holds_relative_period(intent: Mapping[str, Any]) -> bool:
 
 
 def title_refusal(title: object, periods: Iterable[object]) -> dict[str, Any] | None:
-    """The `title_quotes_rolling_period` refusal of a title that names one of
-    `periods`, `None` for any other title.
-
-    A period is named when the digits of one of its years stand in the title
-    with no digit on either side, so "FY2024" and "2024Q4" name 2024 and
-    "12024" does not. The refusal's `message` and `fix.period` name the first
-    such year. A year outside `periods` may be named: "Agenda 2030", or the
-    fixed first year of a window whose end moves.
-    """
+    """The refusal of a title that names a year of `periods`. Any other may be named: "Agenda 2030"."""
     year = named_year(title, periods)
     if year is None:
         return None
@@ -205,8 +142,7 @@ def title_refusal(title: object, periods: Iterable[object]) -> dict[str, Any] | 
 
 
 def named_year(title: object, periods: Iterable[object]) -> str | None:
-    """The first year of `periods`, in order, whose digits stand in `title`
-    with no digit on either side, or None when it names none of them."""
+    """A year's digits have to stand alone: in "FY2024" and not in "12024"."""
     text = str(title or "")
     years = sorted({year for period in periods for year in _YEAR.findall(str(period))})
     return next((year for year in years if re.search(rf"(?<!\d){year}(?!\d)", text)), None)
@@ -219,15 +155,7 @@ def written_title_refusal(
     window: Mapping[str, Any] | None,
     basis: Sequence[object] | None,
 ) -> dict[str, Any] | None:
-    """`title_refusal` against the periods the platform resolved for the relative
-    periods `intent` states.
-
-    Args:
-        intent: The stored intent.
-        title: The card's title.
-        window: The stored card's resolved window, `{start, end}` as labels.
-        basis: The stored card's resolved `change.basis`, as labels.
-    """
+    """`title_refusal` against the labels the platform resolved for the relative periods."""
     resolved: list[object] = []
     stated = intent.get("window")
     if isinstance(stated, Mapping) and window is not None:
@@ -242,8 +170,7 @@ def written_title_refusal(
 
 
 def resolved_basis(envelope: object) -> Sequence[object] | None:
-    """The `change.basis` a stored revision's resolved payload `envelope` drew,
-    as labels; `None` for an envelope whose component states no change."""
+    """The `change.basis` a stored revision drew, as labels."""
     component = envelope.get("component") if isinstance(envelope, Mapping) else None
     change = component.get("change") if isinstance(component, Mapping) else None
     basis = change.get("basis") if isinstance(change, Mapping) else None
@@ -252,17 +179,12 @@ def resolved_basis(envelope: object) -> Sequence[object] | None:
 
 @dataclass(frozen=True, kw_only=True)
 class RollingFrame:
-    """A calculated frame that rolls: its pair and the `periods` its relative years
-    resolved to."""
-
     ref: FrameRef
     periods: frozenset[str]
 
 
 class CardWithheld(Exception):  # noqa: N818 -- a control-flow signal carrying a refusal
-    """A write is refused before it is sent. `refusal` is a harness refusal
-    whose `message` says why in words for the person who asked. `held_for_s`
-    is how long to wait before the write is sent again, 0 for no wait."""
+    """Refused before it is sent. `held_for_s` is how long to wait before sending it again."""
 
     def __init__(self, refusal: dict[str, Any], *, held_for_s: float = 0.0) -> None:
         self.refusal = refusal
@@ -287,8 +209,7 @@ class SavedFrameWithheld(CardWithheld):
 
 
 class ClosedWindow(CardWithheld):
-    """`relative_period_on_closed_window`: a card states a relative period on data
-    whose definition ends at `end_year`."""
+    """A card states a relative period on data whose definition ends at `end_year`."""
 
     def __init__(self, end_year: object) -> None:
         super().__init__(
@@ -301,11 +222,9 @@ class ClosedWindow(CardWithheld):
 
 
 class WindowUnread(CardWithheld):
-    """No stored object states the window of a card's frame, or it could not be read, so
-    a card stating a relative period cannot be judged (`RollingCards.window`). `code` is
-    `service_unavailable` for a read that may pass if repeated after `WINDOW_RETRY_S`;
-    otherwise `frame_unavailable` or `frame_integrity_failed`. The `message` is the log's;
-    each surface words the refusal its own way."""
+    """The window of a card's frame could not be read. `service_unavailable` may pass if repeated.
+    The `message` is the log's, and each surface words the refusal.
+    """
 
     def __init__(self, code: str, detail: str) -> None:
         retryable = code == _UNAVAILABLE
@@ -325,9 +244,9 @@ def _refused_frame() -> CardWithheld:
 
 
 def recipe_pending(cause: object) -> CardWithheld:
-    """The refusal of a card whose frame's recipe or definition could not be read in time to
-    tell whether it rolls: `rolling_replay_pending`, to repeat after
-    `CALLER_WAIT_RETRY_S`, as a retryable read refuses (`RollingCards.frame`)."""
+    """The refusal, to be repeated, of a card when whether its frame rolls could not be read in
+    time.
+    """
     logger.warning("whether %s rolls was not known in time", cause)
     refusal = harness_refusal(code=HarnessCode.ROLLING_REPLAY_PENDING, message=_PENDING_MESSAGE)
     return CardWithheld(refusal, held_for_s=CALLER_WAIT_RETRY_S)
@@ -335,11 +254,7 @@ def recipe_pending(cause: object) -> CardWithheld:
 
 @dataclass(frozen=True, kw_only=True)
 class AdmittedWrite:
-    """A `write_component` call's arguments as they are to be sent.
-    `stored_card` is the card as the platform will store it (a revise's stored
-    intent with the patch merged in), given when it states a relative period:
-    its title is still to pass `written_title_refusal` against the periods the
-    platform resolves as it stores it."""
+    """`stored_card` is given when the title still has to pass `written_title_refusal`."""
 
     args: dict[str, Any]
     stored_card: dict[str, Any] | None = None
@@ -347,8 +262,7 @@ class AdmittedWrite:
 
 @dataclass(frozen=True, kw_only=True)
 class DrawnPeriods:
-    """What the platform drew of a stored card that its title is held to: the card's
-    own title, its resolved `window` and the labels of its resolved `change.basis`."""
+    """What the platform drew of a stored card that its title is held to."""
 
     component_id: object
     title: object
@@ -357,10 +271,7 @@ class DrawnPeriods:
 
 
 def axis_window(component: Mapping[str, Any]) -> Mapping[str, Any]:
-    """The periods a drawn chart `component` draws, read from its axis. The platform
-    states no window for a bar chart of entities at one period, and that chart draws
-    its `period` alone. A point is a one-period window, and an interval such as
-    `2018/2022` draws from its start to its end. A table has no axis and no window."""
+    """The platform states no window for a bar chart of entities."""
     axis = component.get("x_axis") or component.get("category_axis") or {}
     if window := axis.get("window"):
         return window
@@ -374,26 +285,23 @@ def axis_window(component: Mapping[str, Any]) -> Mapping[str, Any]:
 def drawn_period_window(
     component: Mapping[str, Any] | None, platform: Mapping[str, Any] | None
 ) -> dict[str, str] | None:
-    """The window a stored card draws as the fact summary states it: the `platform`'s
-    own, else the one `component`'s axis gives (`axis_window`), with its ends as strings.
-    `None` when neither has both ends. Studio's summary and `/mcp`'s title check read the
-    window through this, so a bar at the latest period has the period it draws on both."""
+    """The window a stored card draws: the `platform`'s, else its axis's. Studio's summary and
+    `/mcp`'s title check both read it here, so they agree on a bar's period.
+    """
     window = platform or (axis_window(component) if component else {})
     if window.get("start") and window.get("end"):
         return {"start": str(window["start"]), "end": str(window["end"])}
     return None
 
 
-# Reads a frame's view, and a component's head revision as `describe_component`
-# gives it (`stored_intent`, `fact_summary`) with the revision's resolved
-# payload beside them under `resolved_payload`; `None` when unreadable.
+# A frame's view, or a component's head revision with its `resolved_payload`; `None` when
+# unreadable.
 ReadStored = Callable[[str], Awaitable[Mapping[str, Any] | None]]
 
 _FrameKey = tuple[str, str]
 
 
 def _refuse_title(title: object, frame: RollingFrame) -> None:
-    """Raise `CardWithheld` for a title naming one of `frame`'s resolved periods."""
     if (refusal := title_refusal(title, frame.periods)) is not None:
         raise CardWithheld(refusal)
 
@@ -403,7 +311,7 @@ def _resolved_later(card: Mapping[str, Any] | None) -> dict[str, Any] | None:
     return dict(card) if card is not None and holds_relative_period(card) else None
 
 
-# A refused token, which a held token that expired in flight earns and the next call mends.
+# A token that expired in flight earns this, and the next call mends it.
 _UNAUTHENTICATED = 401
 _SERVER_ERROR = 500
 
@@ -434,12 +342,7 @@ _SAVED_FRAME_MESSAGES = {
 
 
 def _unread_code(exc: ApisCallError, what: str) -> str:
-    """The code a card refuses with when dfo-apis failed the read of `what` and no other
-    stored object states the window, classed as the record lookup classes a failed
-    dfo-apis read (`common.materialisation.records.record_lookup`): `service_unavailable`
-    for a read a repeat may mend, a transport failure, an answer marked retryable, a 5xx
-    or a refused token; and `frame_unavailable` for any other refusal, logged as an
-    error."""
+    """`service_unavailable` for a read a repeat may mend, as `record_lookup` classes it."""
     server_error = exc.status is not None and exc.status >= _SERVER_ERROR
     if (
         isinstance(exc, LiveApisTransportError)
@@ -459,14 +362,8 @@ _ReadExact = Callable[[FrameRef], Awaitable[Mapping[str, Any] | None]]
 async def _stored_dataset_window(
     dataset_id: str, *, require_mapping: bool = False, read_exact: _ReadExact | None = None
 ) -> _Stated | str | None:
-    """The window of the `/v2` definition dfo-apis stores for the dataset `dataset_id`,
-    read from its dataset route (route 6, `GET /v2/datasets/{id}`,
-    `common.apis.client.LiveApisClient.read_dataset_definition`) through the process's
-    dfo-apis client, as an identity's `requested_window`
-    (`harness.plan.state.plan_slots.requested_window`). A derived dataset has the window of its
-    one input, and none over several. `None` when the process holds no
-    client or dfo-apis holds no dataset under the id; `_unread_code`'s code for any
-    other failed read. A bare calculation alias must name a canonical `spec_` dataset.
+    """The window of the definition dfo-apis stores, or the code of a failed read. A derived dataset
+    has the window of its one input, and none over several.
     """
     client = record_lookup_client()
     if client is None:
@@ -486,7 +383,6 @@ async def _stored_dataset_window(
 async def _derived_dataset_window(
     sources: object, *, read_exact: _ReadExact | None
 ) -> _Stated | str | None:
-    """Follow a sole input, certifying a fixed version."""
     if not isinstance(sources, Mapping) or not sources:
         return _INTEGRITY_FAILED
     inputs = {_window_source(source) for source in sources.values()}
@@ -503,7 +399,6 @@ async def _derived_dataset_window(
 
 
 def _window_source(source: object) -> tuple[str, str | None] | None:
-    """The bare dataset or exact pair stored in a derived definition's input."""
     if isinstance(source, str) and (_BARE_SPEC_ID.fullmatch(source) or OPS_ID.fullmatch(source)):
         return source, None
     if isinstance(source, Mapping) and source.keys() == {"dataset", "version"}:
@@ -514,7 +409,7 @@ def _window_source(source: object) -> tuple[str, str | None] | None:
 
 
 async def _timing(frame: FrameRef, *, wait_s: float) -> FrameTiming:
-    """Certify the retained pair and its timing without keeping the result across calls."""
+    """Certify the pair and its timing, without keeping the result across calls."""
     if not LIFECYCLE.admitting:
         raise recipe_pending(frame.spec_id)
     deadline = current_call_deadline()
@@ -546,19 +441,17 @@ async def _timing(frame: FrameRef, *, wait_s: float) -> FrameTiming:
     return timing
 
 
-# A dataset's `spec_` id passed with no version, whose newest version the platform draws.
+# An id with no version, whose newest version the platform draws.
 _BARE_SPEC_ID = re.compile(r"^spec_[0-9a-f]{32}$")
 
 
 def _drawn_frame(
     ref: Mapping[str, Any], *, allow_bare_alias: bool = False
 ) -> FrameRef | str | None:
-    """The frame a write of a card on `ref` draws, read from its `spec_id` and
-    `content_version` alone, as presentation-mcp reads them, any other key being the
-    platform's to judge. A pair whose ids match their patterns names that frame, and a
-    `spec_` id passed alone names the dataset whose newest version the platform draws.
-    With `allow_bare_alias`, an `ops_` id passed alone must be mapped before its
-    window can be used. `None` for a ref whose supplied keys fail their patterns."""
+    """The frame a card on `ref` draws, `None` where a key fails its pattern. Only the keys
+    presentation-mcp reads are read. A bare `ops_` id must be mapped before its window can be
+    used.
+    """
     spec_id, content_version = ref.get("spec_id"), ref.get("content_version")
     if content_version is None:
         if not isinstance(spec_id, str):
@@ -583,14 +476,8 @@ async def _exact_window(frame: FrameRef) -> Mapping[str, Any] | None:
 async def _bare_window(
     spec_id: str, *, read_exact: _ReadExact | None = None
 ) -> Mapping[str, Any] | None:
-    """The window of the dataset `spec_id` passed with no version, from the definition
-    dfo-apis stores for it (`_stored_dataset_window`). With none held a bare Spec is written
-    as asked. A bare calculation alias needs a verified mapping and a readable window
-    decision.
-
-    Raises:
-        WindowUnread: dfo-apis' read failed (`_stored_dataset_window`'s code), or it holds
-            nothing under a calculation alias.
+    """The window of a dataset named with no version. With none stored, a bare `spec_` id is written
+    as asked, and a calculation alias raises `WindowUnread`.
     """
     alias = OPS_ID.fullmatch(spec_id) is not None
     stated = await _stored_dataset_window(spec_id, require_mapping=alias, read_exact=read_exact)
@@ -609,17 +496,10 @@ async def _bare_window(
 
 
 class RollingCards:
-    """The rolling-card rules for every write of one process. See the module docstring.
+    """The rolling-card rules for every write of one process.
 
-    It keeps the windows of up to `MAX_FRAMES_KEPT` bare datasets for `WINDOW_KEPT_S`. Certified timing is local to one request.
-
-    The definition and recipe window reads run as shared work (`common.service.flight.SingleFlight`), so cards
-    written side by side share each. The work names no conversation, since other
-    conversations may join it, and serves the surface the rules were built for
-    (`shared_work_context`). It is shielded, so a caller that goes away leaves it to the
-    others waiting on it. The process lifecycle keeps the work and its shutdown ends it
-    (`common.service.lifecycle.LIFECYCLE`); a window read once its gate has shut answers
-    `WindowUnread`.
+    Window reads are shared and shielded, so a caller that goes away leaves one to those still
+    waiting. The shared work names no conversation, since others may join it.
     """
 
     def __init__(
@@ -628,12 +508,10 @@ class RollingCards:
         clock: Callable[[], float] = time.monotonic,
         surface: str = STUDIO_SURFACE,
     ) -> None:
-        """Build it for the delivery `surface` its reads name: Studio's, or `/mcp`'s
-        (`common.service.caller.MCP_SURFACE`). `clock` times how long a window is kept."""
+        """`surface` is the delivery surface the reads name."""
         self._surface = surface
         self._clock = clock
-        # The window each dataset frame was fetched with, as `kept_window` read it, with
-        # when it stops serving calls, and the reads in flight.
+        # With when each stops serving calls, and the reads in flight.
         self._windows: OrderedDict[_FrameKey, tuple[float, Mapping[str, Any] | None]] = (
             OrderedDict()
         )
@@ -642,23 +520,14 @@ class RollingCards:
         )
 
     async def frame(self, ref: Mapping[str, Any]) -> RollingFrame | None:
-        """The rolling frame held under `ref`, or `None` for a frame that cannot roll.
-
-        A base dataset's frame, a calculated frame of fixed periods, and an `ops_` frame
-        that states no period all answer `None`: a card on one shows the
-        periods it was written with.
-
-        Raises:
-            CardWithheld: `rolling_replay_pending` when dfo-apis failed a read of the
-                frame's recipe or definition that may succeed if tried again, so whether the
-                frame rolls is not known, and `rolling_replay_refused` for a recipe whose
-                tree rolls and that carries no anchor, which dfo-apis' runner never stores,
-                or whose tree the engine cannot read.
+        """The rolling frame under `ref`, or `None` for one that cannot roll. Raises `CardWithheld`:
+        `rolling_replay_pending` when a repeat may succeed, and `rolling_replay_refused` for a
+        recipe that rolls with no anchor or cannot be read.
         """
         frame = _drawn_frame(ref)
         if not isinstance(frame, FrameRef):
-            # No store holds a frame under a pair of another form, and a dataset named with
-            # no version is one the platform picks as it draws.
+            # No store has a frame under another form, and the platform picks the version of a bare
+            # dataset.
             return None
         timing = await _timing(frame, wait_s=WINDOW_READ_LIMIT_S)
         return _rolling_frame(frame, timing)
@@ -668,17 +537,9 @@ class RollingCards:
         frame: Mapping[str, Any],
         read: Callable[[], Awaitable[Mapping[str, Any] | None]],
     ) -> Mapping[str, Any] | None:
-        """The window `read` gives for the frame `frame`, joined with a read of the same
-        pair in flight and kept for `WINDOW_KEPT_S`, so concurrent calls make one read and
-        a retry after a slow read gets its answer. The read is shielded, so it ends when
-        every caller has stopped waiting. A read that raises, or runs past
-        `WINDOW_READ_LIMIT_S`, is not kept. A window that is `None` is kept like any other.
-
-        Raises:
-            WindowUnread: `service_unavailable` once the process lifecycle's gate has
-                shut, checked before the kept window is looked up, or when its shutdown
-                ended the read.
-            Exception: Whatever `read` raised, `TimeoutError` for a read past the limit.
+        """The window `read` gives, joined with a read in flight and kept for `WINDOW_KEPT_S`,
+        `None` included. A failed or timed-out read is not kept and raises. Raises `WindowUnread`
+        once the process is shutting down.
         """
         if not LIFECYCLE.admitting:
             raise WindowUnread(_UNAVAILABLE, _CLOSED)
@@ -705,17 +566,9 @@ class RollingCards:
             raise WindowUnread(_UNAVAILABLE, _CLOSED) from exc
 
     async def window(self, ref: Mapping[str, Any]) -> Mapping[str, Any] | None:
-        """The window the frame `ref` was fetched with, read the same way on every
-        surface. An exact v2 pair is certified and a bare v2 alias resolved on every call.
-        Other window reads in flight are joined and kept for `WINDOW_KEPT_S`
-        (`kept_window`). The caller waits `WINDOW_WAIT_S`, and the read goes on, so a
-        retry gets its answer. `None` for a
-        frame resting on several retrievals, whose card is written as asked, and for a
-        definition that states no window.
-
-        Raises:
-            WindowUnread: No stored object states the window, or it could not be read in
-                time.
+        """The window `ref` was fetched with. `None` for a frame resting on several retrievals,
+        whose card is written as asked. Raises `WindowUnread` when it cannot be read within
+        `WINDOW_WAIT_S`.
         """
         drawn = _drawn_frame(ref, allow_bare_alias=True)
         if drawn is None:
@@ -762,13 +615,8 @@ class RollingCards:
     async def _refuse_closed_window(
         self, card: Mapping[str, Any], *, timing: FrameTiming | None
     ) -> None:
-        """Raise `ClosedWindow` for a `card` stating a relative period on data whose
-        definition window ends at a stated year. A card stating none, a definition with
-        no end year, and one of another kind (`all`, `latest`) pass.
-
-        Raises:
-            ClosedWindow: The window ends at a stated year.
-            WindowUnread: The window is unknown (`window`).
+        """Raises `ClosedWindow` for a relative period on data that ends at a stated year, and
+        `WindowUnread` when the window is unknown.
         """
         ref = card.get("frame_ref")
         if not holds_relative_period(card) or not isinstance(ref, Mapping):
@@ -784,15 +632,7 @@ class RollingCards:
         *,
         read_stored: ReadStored,
     ) -> AdmittedWrite:
-        """The arguments to send for the `write_component` call `args`.
-
-        Args:
-            args: The call's arguments: `intent`, and `component_id` on a revise.
-            read_stored: Reads a component's stored intent (`describe_component`).
-
-        Raises:
-            CardWithheld: A rule refuses the write. Nothing is to be sent.
-        """
+        """The arguments to send. Raises `CardWithheld` when a rule refuses the write."""
         intent = args.get("intent")
         if not isinstance(intent, Mapping):
             return AdmittedWrite(args=dict(args))
@@ -820,26 +660,9 @@ class RollingCards:
         drawn: Callable[[T], DrawnPeriods | None],
         log: logging.Logger = logger,
     ) -> T:
-        """Write the card of `args` under the rules, and return what `send` answered:
-        the one sequence every card passes, for Studio
-        (`harness.studio.clients.executor.McpExecutor`) and for `/mcp`'s `chart` alike.
-
-        The write is admitted (`admit`), `send` carries out what was admitted, and a
-        card that states a relative period has its title held to the periods the
-        platform resolved as it stored it (`written_title_refusal`), read from what
-        `drawn` makes of the answer: `None` for an answer that stored no card, which
-        is returned as it is. A card refused after the write stays stored there as a
-        revision no canvas shows.
-
-        Args:
-            args: The call's arguments, as `admit` reads them.
-            read_stored: As `admit`.
-            send: Sends the admitted write and answers.
-            drawn: The periods the card `send` stored was drawn on.
-            log: The logger a refusal after the write is logged on, the caller's own.
-
-        Raises:
-            CardWithheld: A rule refuses the write, before it is sent or after.
+        """Write the card of `args` under the rules, and return what `send` answered. `drawn` gives
+        the periods the stored card was drawn on. Raises `CardWithheld` before the write or after
+        it, and then the card stays stored as a revision no canvas shows.
         """
         admitted = await self.admit(
             args,
@@ -873,11 +696,7 @@ class RollingCards:
         *,
         read_stored: ReadStored,
     ) -> Mapping[str, Any] | None:
-        """Refuse the revise `patch` of `component_id` when the card it leaves
-        breaks a rule, and return that card: the stored intent with `patch`
-        merged in, or `patch` alone when the stored card cannot be read. A
-        patch that can break no rule is not read against the stored intent,
-        and gives `None`."""
+        """`None` for a patch that can break no rule. Raises `CardWithheld`."""
         moves_periods = not _PERIOD_MEMBERS.isdisjoint(patch)
         names_digits = _YEAR.search(str(patch.get("title") or "")) is not None
         if not (moves_periods or names_digits):
@@ -887,7 +706,6 @@ class RollingCards:
         if body is None or not isinstance(stored, Mapping):
             # The platform answers a revise of a component it cannot read.
             return patch
-        # Top-level members replace whole and `null` deletes, as the platform merges a revise.
         merged = merged_card(stored, patch)
         frame, timing = await self._admission_frame(merged)
         if frame is None:

@@ -1,8 +1,3 @@
-"""Round-trip tests for `frame_to_parquet_bytes` and its decoder: a `Frame`'s
-own canonical bytes survive a trip through Parquet unchanged, and the decoder
-wraps only the canonical schema.
-"""
-
 from __future__ import annotations
 
 import io

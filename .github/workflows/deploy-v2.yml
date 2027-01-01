@@ -1,28 +1,14 @@
 name: Deploy v2
 
-# Runs ci.yml on a push to v2, then calls build-deploy.yml with the `v2`
-# GitHub Environment once it passes. A push whose tree already passed ci.yml on
-# its merged pull request skips the repeat
-# (.github/scripts/passed_on_pull_request.py), and the checks that read
-# anything outside the tree run on every push. build-deploy.yml deploys when
-# the commit the service serves lacks a change to a file the image or the
-# deploy steps use, and skips otherwise, as deploy-dev.yml explains.
-#
-# The repository variable DEPLOY_V2 switches the deploy on. A repository
-# admin sets it to `true` once the `v2` GitHub Environment holds its vars and
-# secrets (deploy/README.md); until then a push runs its checks and skips the
-# deploy with a green run. The deploy also requires the ref refs/heads/v2.
-#
-# There is no workflow_dispatch trigger, since a manual run could start from
-# another branch. The deploy steps and the vars and secrets they read are the
-# ones deploy-dev.yml and deploy-prod.yml use; see deploy/README.md.
+# A tree that passed CI on its pull request skips it here. A repository admin sets the
+# variable DEPLOY_V2 to `true` once the GitHub Environment is complete. There is no
+# manual trigger, since a manual run could start from another branch.
 
 on:
   push:
     branches: [v2]
 
-# Runs queue in push order, one at a time, and a newer push replaces a run
-# still waiting, as deploy-dev.yml explains.
+# As in deploy-dev.yml.
 concurrency:
   group: deploy-v2-${{ github.ref }}
   cancel-in-progress: false
@@ -31,8 +17,7 @@ permissions:
   contents: read
 
 jobs:
-  # Says whether this tree passed ci.yml on its pull request. The script
-  # answers false on any error, and ci runs unless this job succeeds with true.
+  # Answers false on any error, and then CI runs.
   tested:
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -53,9 +38,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: python3 .github/scripts/passed_on_pull_request.py
 
-  # The checks in ci.yml whose answer can change while the tree stays the same:
-  # the v2 hold reads the event and the branch, and the pin check reads the
-  # apis repository's v2 branch. They run on every push, with or without ci.
+  # These can change while the tree stays the same, so they run on every push.
   outside-tree:
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -83,7 +66,6 @@ jobs:
           git clone --quiet --no-checkout --filter=blob:none https://github.com/DevelopmentFinanceObservatory/apis.git "$target"
           .github/scripts/apis_pin_on_branch.sh "$target" "$pin" v2
 
-  # ci.yml runs with the contents: read grant above and needs no secrets.
   ci:
     needs: tested
     if: >-
@@ -92,11 +74,8 @@ jobs:
     uses: ./.github/workflows/ci.yml # zizmor: ignore[self-repository] a ./ call runs the workflow at the caller's own commit
 
   deploy:
-    # The condition names each result it accepts, because `!cancelled()` turns
-    # off the default that stops a job after a failed or skipped one. A skipped
-    # ci counts only beside a lookup that said true. build-deploy.yml compares
-    # this commit with the serving one, so a re-run of an older run cannot roll
-    # v2 back.
+    # `!cancelled()` turns off the default that stops a job after a failed or skipped one, so the
+    # condition names each result it accepts.
     needs: [tested, outside-tree, ci]
     if: >-
       ${{ !cancelled() &&

@@ -1,28 +1,12 @@
 """The `get_skill` tool: one skill's `SKILL.md` and its file list, or one of its files.
 
-`search` names the skills that apply to its results, by id and description.
-`get_skill` loads one through `data_mcp.skills.client`: the first page of
-`SKILL.md` verbatim from the end of its front matter, which `search` already
-gave as the skill's description, then the skill's other files with their sizes
-and the call that reads one. Structured content is the skill's SEP-2640 entry:
-`uri`, `frontmatter`, and `resources` as the full manifest of `uri`, `digest` and
-`size`; a skill whose entry FastMCP refuses (`skill_entry` raises
-`UnreadableSkillEntryError`) returns the same text with no structured content.
+The first page of `SKILL.md` leaves out its front matter, which `search` already gave as the skill's
+description. Offsets count from the file's start, front matter included.
 
-With a `path` it reads one file through `read_skill_file`, by the bundle-relative
-path `SKILL.md` links it under, `SKILL.md` itself included, whose first page leaves
-its front matter out as the load does. Offsets count from the file's start, front
-matter included, so a page's closing line names the same call either way. A file past 32,000
-characters comes in pages: each page stops short of the end with a closing line
-naming the exact next call, carrying the file's digest, because the combined
-server strips structured content and the text is the whole surface there. A
-continuation whose digest is not the file's current one refuses
-`upstream_version_changed` and names the call that restarts at offset 0. A
-continuation without a digest refuses `request_invalid` before any read, since
-nothing would tie its page to the revision the earlier pages came from.
-
-Each logical read writes one `skill.read` log line (`data_mcp.skills.read_log`):
-a paged read logs once, at offset 0.
+A page that stops short of the end closes with a line naming the exact next call and the file's
+digest, because the combined server strips structured content. A continuation with no digest is
+refused before any read, since nothing would tie its page to the revision the earlier pages came
+from.
 """
 
 from __future__ import annotations
@@ -59,7 +43,6 @@ from data_mcp.skills.read_log import SkillReadKind, log_skill_read, refused_skil
 
 
 def _file_size(size: int) -> str:
-    """A byte count as a reader scans it: `812 B`, `5.5 KB`."""
     return f"{size} B" if size < 1024 else f"{size / 1024:.1f} KB"
 
 
@@ -73,8 +56,7 @@ def _files_block(skill: Skill) -> str:
 
 
 def _from_body(text: str, page_text: str, *, offset: int) -> str:
-    """`page_text`, the page of `text` at `offset`, less the front matter of `text`
-    when the page starts the file."""
+    """The page less the front matter of `text`, when the page starts the file."""
     block = frontmatter_block(text) if offset == 0 else None
     if block is None:
         return page_text
@@ -82,8 +64,6 @@ def _from_body(text: str, page_text: str, *, offset: int) -> str:
 
 
 def _render(skill: Skill) -> str:
-    """The first page of `SKILL.md` past its front matter, its closing line when it goes
-    on, then the file list."""
     page = page_of(skill.content_text, 0)
     rendered = _from_body(skill.content_text, page.text, offset=0)
     if page.next_offset is not None:
@@ -103,7 +83,7 @@ def _render(skill: Skill) -> str:
 
 
 def read_bundled_dfo_faq() -> str:
-    """The body of the FAQ bundled for Studio's `explain_dfo`."""
+    """For Studio's `explain_dfo`."""
     faq = files("data_mcp.skills").joinpath("guides", "_internal", "dfo-faq", SKILL_MAIN_FILE)
     text = faq.read_text(encoding="utf-8-sig")
     return _from_body(text, text, offset=0)
@@ -184,8 +164,7 @@ async def get_skill(
     try:
         entry = skill_entry(skill)
     except UnreadableSkillEntryError as unreadable:
-        # The text is the whole surface a model reads; an entry FastMCP refuses
-        # leaves out the structured entry and nothing else.
+        # An entry FastMCP refuses leaves out the structured entry and nothing else.
         warn_entry_unreadable(
             "get_skill", skill.id, unreadable, outcome="it serves its text without an entry"
         )
@@ -214,11 +193,7 @@ def _digest_required(*, skill_id: str, path: str) -> ToolRefusal:
 async def read_skill_file(
     *, skill_id: str, path: str, offset: int, digest: str | None
 ) -> ToolResult:
-    """One page of a skill file, or the refusal for it.
-
-    The read is logged once, from the offset-0 call; later pages of a paged
-    read are not.
-    """
+    """A paged read is logged once, from the offset-0 call."""
     kind: SkillReadKind = "load" if path == SKILL_MAIN_FILE else "file"
 
     def log(outcome: str, *, logged_id: str | None, logged_path: str | None) -> None:

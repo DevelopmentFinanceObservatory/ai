@@ -1,61 +1,13 @@
-"""What the planner is actually handed, measured offline.
+"""What a planner request is made of, measured offline for `test_context_budget.py` and `just
+context-baseline`.
 
-Three jobs. The composition records bound the *size* of a request: which segment
-grew. The canonical forms below bound its *stability*: whether the part already
-cached still matches, which is not a size question at all. The third
-is the plan: `plan_record` and `field_limits_record` build the largest legal
-plan, and `unbounded_paths` finds any string, array or map in a schema with no
-bound, for `harness.plan.model.plan`'s own limit tests.
+Composition records bound a request's size, and the canonical forms its stability: Gemini's implicit
+caching saves only while the system instruction and tool declarations stay byte-identical.
+`plan_record` and `field_limits_record` build the largest legal plans.
 
-That second job exists because the prefix is cached. Gemini's implicit caching
-matches it across requests, so that saving holds only while the system
-instruction and the tool declarations stay byte-identical from call to call.
-The part of a request this budget bounds most directly is the `contents` that
-follow them.
-
-`test_context_budget.py` asserts ceilings against this module's composition
-records, and `just context-baseline` writes them to `context_baseline.json`, so
-the diff of that file is the review artifact for any change that moves a
-segment.
-
-Everything here is measured in **characters, not tokens**. A character count is
-deterministic, needs no tokenizer, no model and no network, and moves only when
-the request text itself moves, which is the property a checked-in baseline
-needs. Token counts would need a per-model tokenizer, would drift with it, and
-would put a third-party count between a change and the number it moved.
-
-The request is the one the planner sends: `test_context_budget.py` runs the
-planner on a `ScriptedGenai` client and hands each request it recorded to
-`compose`. So the measurement covers the whole surface a real model call would
-see: the system instruction, the tool declarations, and the full `contents`
-history, not whatever a fixture believes it passed in.
-
-A request's own `contents` carry the history. An agent framework that relays
-another agent's turn into that history does so as `role="user"` text: a
-preamble stating that fenced content is data, not instructions, then one fenced
-part per relayed payload, each prefixed with the relaying agent's name. Every one
-of those parts contains the fence marker, so
-every one buckets as `text(fenced-relay)`, and the by-agent breakdown names the
-author from its `[<author>]` tag. No agent relays into a planner request, so
-the bucket stays empty.
-
-The preamble carries the markers too and has no author tag, so it gets its own
-bucket named `untagged`. Grouping by the marker, not by the author tag, is what
-makes this bucket the exact text a fix has to remove: a change that silenced
-the payloads but left the framing behind would still read as a non-zero
-bucket.
-
-The planner's brief (`harness.agents.planner.prompt.brief.render_brief`) is the other text part on
-the planner path, and it buckets separately as `text(planner-brief)` on its opening
-words. It is the first message of every planner run: the question, the asks, the
-search readings and the skills they name, and on an amendment, a resume or a repair
-the section that entry adds.
-
-Every request of a run carries the brief as its first content. The explicit cache
-holds the system instruction and the tool declarations only, so the brief travels on
-every request of the run, and only Gemini's implicit caching can bill it at the cached
-rate on a later request. `BRIEF_BUCKET` is what a change to that rendering is measured
-against.
+Sizes are in characters, which need no tokenizer and move only when the request text moves, as a
+checked-in baseline requires. No agent relays into a planner request, so the relay bucket stays
+empty.
 """
 
 from __future__ import annotations
@@ -113,33 +65,20 @@ from pydantic import BaseModel
 # The fence marker a relaying agent framework puts around another agent's quoted turn.
 RELAY_MARKER = "<<<BEGIN_QUOTED_AGENT_CONTENT>>>"
 
-# A relay prefixes each relayed payload with `[<author>]`, so the same text that
-# carries the relay also names the agent it came from. The breakdown is by that
-# name, and every author gets its own row: the preamble carries the markers
-# without an author tag, so it gets its own bucket, not absorbed into the
-# author's. That matters because the preamble is pure overhead, emitted once
-# per relayed event: it scales with the count of relays, not with what any of
-# them said.
+# The preamble of a relayed event has the markers but no author tag. Its bucket is separate because
+# it grows with the count of relays, not with what an agent said.
 _UNTAGGED = "untagged"
 _RELAY_AUTHOR = re.compile(r"^\[([^\]]+)\]")
 
-# Bucket names, in the order a composition record lists them. A relayed part
-# buckets as `text(fenced-relay:<author>)`, one bucket per relaying agent, so a
-# fix that moves one author's relay cannot report a partial win against a number
-# another author kept up.
+# Each relaying agent gets its bucket, so a fix to one author's relay cannot hide that another's is
+# unmoved.
 RELAY_BUCKET = "text(fenced-relay)"
 RELAY_BUCKET_PREFIX = RELAY_BUCKET + ":"
 
-# The planner brief, bucketed on the opening words `harness.agents.planner.prompt.brief.render_brief`
-# gives it: the one part of a planner request the planner assembles itself, not a
-# relay or a tool answering. Spelled out, not imported, for the same reason
-# `RELAY_MARKER` is: importing it would hide the fact that the text moved, which is the
-# thing this bucket exists to measure.
+# The opening words of the planner's brief. Spelled out, since importing them would hide that the
+# text moved.
 BRIEF_MARKER = "Question: "
 BRIEF_BUCKET = "text(planner-brief)"
-
-
-# Measurement -------------------------------------------------------------------
 
 
 class ModelRequest(BaseModel):
@@ -152,17 +91,10 @@ class ModelRequest(BaseModel):
 
 
 def _json_chars(value: Any) -> int:
-    """Chars of `value` as compact JSON, the size a part's own payload costs.
-
-    `default=str` covers the occasional non-JSON scalar a request carries
-    through from a fixture (`ToolCallResult` dumps are already plain JSON), so a probe
-    run never fails on a value it can still measure.
-    """
     return len(json.dumps(value, default=str, separators=(",", ":")))
 
 
 def _system_instruction_chars(config: Any) -> int:
-    """Chars of the request's system instruction, whether it is text or a `Content`."""
     instruction = getattr(config, "system_instruction", None)
     if instruction is None:
         return 0
@@ -173,21 +105,14 @@ def _system_instruction_chars(config: Any) -> int:
 
 
 def _compact(value: Any) -> str:
-    """`value` as compact JSON with keys sorted, for byte comparison."""
     return json.dumps(value, default=str, sort_keys=True, separators=(",", ":"))
 
 
 def _declaration_chars(declaration: Any) -> int:
-    """Chars of one function declaration as the model is sent it."""
     return len(json.dumps(declaration.model_dump(exclude_none=True), default=str))
 
 
 def _declarations(config: Any) -> list[dict[str, Any]]:
-    """Every function declaration the request offers, largest first.
-
-    One `Tool` may carry several declarations, so this flattens across every
-    tool's declarations, without assuming a one-to-one mapping.
-    """
     found: list[dict[str, Any]] = [
         {"name": declaration.name, "chars": _declaration_chars(declaration)}
         for tool in getattr(config, "tools", None) or []
@@ -197,11 +122,8 @@ def _declarations(config: Any) -> list[dict[str, Any]]:
 
 
 def _part_bucket(part: Any) -> tuple[str, str | None]:
-    """The bucket a part's content falls in, and the relayed agent if it is a relay.
-
-    Order matters: a thought part also carries `.text`, and a relayed part is
-    text that happens to contain the fence marker, so both are tested before
-    plain text.
+    """The bucket a part falls in, and the relayed agent if it is a relay. A thought part also has
+    `.text`, and a relayed part is text, so both are tested before plain text.
     """
     if part.function_call is not None:
         return f"functionCall:{part.function_call.name}", None
@@ -220,7 +142,6 @@ def _part_bucket(part: Any) -> tuple[str, str | None]:
 
 
 def _part_chars(part: Any) -> int:
-    """Chars a part costs in the request, by the same rule its bucket is read."""
     if part.function_call is not None:
         call = part.function_call
         return _json_chars({"name": call.name, "args": call.args})
@@ -233,7 +154,6 @@ def _part_chars(part: Any) -> int:
 
 
 def contents_composition(contents: list[Any]) -> dict[str, Any]:
-    """`contents` bucketed by part kind, with the relay split by relaying agent."""
     buckets: dict[str, dict[str, int]] = {}
     total = 0
     for content in contents or []:
@@ -256,12 +176,8 @@ def contents_composition(contents: list[Any]) -> dict[str, Any]:
 
 
 def compose(llm_request: Any, *, agent: str, scenario: str, call_index: int) -> dict[str, Any]:
-    """One request's composition record, as the baseline stores it.
-
-    `total_chars` is the serialised request (the model, and the contents and
-    config as the planner sent them to the genai client, unset fields left
-    out), so a segment that grows while another shrinks is still visible in
-    the total.
+    """One request's composition record, as the baseline stores it. `total_chars` is the serialised
+    request, so a segment that grows while another shrinks still shows.
     """
     config = llm_request.config
     declarations = _declarations(config)
@@ -278,19 +194,7 @@ def compose(llm_request: Any, *, agent: str, scenario: str, call_index: int) -> 
     }
 
 
-# Stability: what the prompt caches match ------------------------------------------
-#
-# `prefix_key` hashes the model, the system instruction, the tool declarations and
-# the tool config, the static prefix of a request. Gemini's implicit caching matches
-# the longest leading run of the request it has seen before, so a prefix that starts
-# varying per request, or a rewritten earlier content, loses the cached share from
-# that point. Neither failure says so in the log.
-
-
 def prefix_key(model: str, config: types.GenerateContentConfig) -> str | None:
-    """The sha256 of `model` and `config`'s system instruction, tools and tool
-    config, or None when the request carries neither a system instruction
-    nor tools."""
     if config.system_instruction is None and not config.tools:
         return None
     payload = {
@@ -308,7 +212,6 @@ def _jsonable(value: Any) -> Any:
 
 
 def system_instruction_text(llm_request: Any) -> str:
-    """The request's system instruction as text, for byte comparison."""
     instruction = getattr(llm_request.config, "system_instruction", None)
     if instruction is None:
         return ""
@@ -319,25 +222,12 @@ def system_instruction_text(llm_request: Any) -> str:
 
 
 def contents_leading(llm_request: Any) -> tuple[str, ...]:
-    """One canonical string per content in the request's `contents`, in order.
-
-    Gemini's implicit caching matches a leading run of contents, so a run whose
-    earlier turns were rewritten, not merely appended to, would miss the cache
-    from the point of the rewrite. Comparing two calls' `contents_leading`
-    prefix-wise is how that shows up.
-    """
     return tuple(
         _compact(content.model_dump(exclude_none=True)) for content in llm_request.contents
     )
 
 
 def relay_buckets(record: dict[str, Any]) -> dict[str, int]:
-    """Every relayed author's chars in `record`, keyed by author.
-
-    Each relaying agent by name, `untagged` for the relay's own preamble, and any
-    other author that ever appears, each on its own row, so an unmoved author cannot hide
-    behind a moved one.
-    """
     found: dict[str, int] = {}
     for entry in record["contents"]["buckets"]:
         if entry["bucket"].startswith(RELAY_BUCKET_PREFIX):
@@ -346,61 +236,35 @@ def relay_buckets(record: dict[str, Any]) -> dict[str, int]:
 
 
 def bucket_chars(record: dict[str, Any], bucket: str) -> int:
-    """Chars one named bucket holds in `record`, 0 when the bucket is absent."""
     for entry in record["contents"]["buckets"]:
         if entry["bucket"] == bucket:
             return entry["chars"]
     return 0
 
 
-# The largest legal plan ----------------------------------------------------------
-#
-# `Plan` limits every string and collection it holds (the `MAX_*` limits
-# `harness.plan.model.plan` imports) and the serialised size of the model-authored part as a whole
-# (`MAX_PLAN_RECORD_CHARS`), so the largest plan the schema accepts fixes how
-# large a stored plan can get. Three builders here: the record with
-# every field at its own limit, which is over the size limit and so is not a
-# plan; a plan built to exactly a given size; and the plan whose framing is
-# largest.
+# The largest legal plan: `Plan` limits every field, and the record as a whole
+# (`MAX_PLAN_RECORD_CHARS`).
 
-# One code point outside the basic plane, which `json.dumps` writes as two
-# `\uXXXX` escapes, twelve characters, unless told to leave it as written.
-# `Plan` counts it as one character, so filling a field with it is what exposes
-# a size count that escapes.
+# One code point outside the basic plane, which `json.dumps` escapes as twelve characters and `Plan`
+# counts as one, so it exposes a size count that escapes.
 ASTRAL_CHAR = "\U0001f600"
 
 
 def padded(prefix: str, length: int, filler: str) -> str:
-    """`prefix` followed by `filler`, exactly `length` code points long.
-
-    A prefix keeps the strings a plan needs unique (entity names, options)
-    distinct while every one of them stays at its limit.
+    """`prefix` followed by `filler`, exactly `length` code points long. The prefix keeps strings a
+    plan needs unique distinct at their limit.
     """
     return (prefix + filler * length)[:length]
 
 
 def record_chars(record: dict[str, Any]) -> int:
-    """Characters `record` serialises to: compact JSON, non-ASCII as written.
-
-    The measure `MAX_PLAN_RECORD_CHARS` limits, written out here so the tests
-    do not depend on the helper they check.
-    """
     return len(json.dumps(record, separators=(",", ":"), ensure_ascii=False))
 
 
 def field_limits_record() -> dict[str, Any]:
-    """The record of a plan with every field at its own limit, dumped.
+    """The record of a plan with every field at its limit, dumped.
 
-    Twenty-four decisions, each with `MAX_DECISION_OPTIONS` options, a
-    description and a rationale at their limits and `fixes` stating
-    `MAX_ENTITIES` entities, eight predicates and the other fields a
-    requirement compares. Twenty-four requirements, each citing all twenty-four
-    decisions: eight datasets with `MAX_ENTITIES` entities and
-    `MAX_ACROSS_WORDS` `across` words apiece, nine filters with eight predicates apiece, and one of every other kind (aggregate,
-    growth, rank, share_of, quotient_of, comparison, join). Every string is at its limit;
-    the entities, predicates and `fixes` are made of `ASTRAL_CHAR`, and a predicate
-    lists every entity name. Each decision and requirement validates on its
-    own. The record as a plan does not: it serialises to far more than
+    Each decision and requirement validates alone. The plan does not: it serialises to far more than
     `MAX_PLAN_RECORD_CHARS`, and `Plan` refuses it for that alone.
     """
     slots = tuple(f"slot_{index:02d}" for index in range(MAX_PLAN_DECISIONS))
@@ -415,9 +279,9 @@ def field_limits_record() -> dict[str, Any]:
     )
     names = tuple(entity.name for entity in entities)
     measure = ASTRAL_CHAR * MAX_MEASURE_CHARS
-    # Each entity_in lists every name under a role of its own, so no two
-    # predicates are equal (`FilterRequirement` refuses a repeat whatever the
-    # order of its names). `entity_in` is the largest of the three kinds.
+    # Each `entity_in` lists every name under a different role, since `FilterRequirement` refuses a
+    # repeated predicate whatever the order of its names. `entity_in` is the largest of the three
+    # kinds.
     predicates = tuple(
         EntityIn(names=names, role=padded(f"{index}", MAX_ENTITY_ROLE_CHARS, ASTRAL_CHAR))
         for index in range(MAX_PREDICATES)
@@ -529,18 +393,11 @@ def field_limits_record() -> dict[str, Any]:
 def plan_record(
     chars: int | None = None, *, options: int = 2, cites_all: bool = False
 ) -> dict[str, Any]:
-    """The model-authored part of a plan of every kind, dumped, at a chosen size.
+    """The model-authored part of a plan with every kind of requirement, dumped. Requirement `i`
+    cites decision `i`, or every decision when `cites_all`.
 
-    Twenty-four decisions and twenty-four requirements: eight datasets, nine
-    filters, and one each of aggregate, growth, rank, share_of, quotient_of,
-    comparison and join. Requirement `i` cites decision `i`, or all twenty-four when
-    `cites_all`. Each decision states `options` short options.
-
-    With `chars` given, the record serialises to exactly that many characters
-    (`record_chars`). The padding is the escaping worst case: entity
-    names of `ASTRAL_CHAR` on the first dataset, the most a name may hold each,
-    and the few characters left over as plain text in the question. Without
-    it, the record is the smallest this shape takes.
+    With `chars`, the record serialises to exactly that many characters (`record_chars`), padded in
+    the escaping worst case.
     """
     slots = tuple(f"slot_{index:02d}" for index in range(MAX_PLAN_DECISIONS))
     option_names = tuple(f"o{option}" for option in range(options))
@@ -639,7 +496,6 @@ def plan_record(
 
 
 def _padded_to(record: dict[str, Any], chars: int) -> dict[str, Any]:
-    """`record` grown to exactly `chars` characters, in the escaping worst case."""
     if record_chars(record) > chars:
         raise ValueError(f"the smallest plan of this shape is {record_chars(record)} characters")
 
@@ -671,11 +527,6 @@ def _padded_to(record: dict[str, Any], chars: int) -> dict[str, Any]:
     return grown
 
 
-# The plan's schema ----------------------------------------------------------------
-
-# The patterns that bound a string, each with the longest string it admits:
-# `Identifier` (a lower-case letter and up to sixty-three more), `SpecId`
-# (`spec_` and thirty-two hex digits) and a currency code.
 BOUNDING_PATTERNS = {
     r"^[a-z][a-z0-9_]{0,63}$": 64,
     r"^spec_[0-9a-f]{32}$": 37,
@@ -684,11 +535,8 @@ BOUNDING_PATTERNS = {
 
 
 def unbounded_paths(schema: dict[str, Any], definitions: dict[str, Any], where: str) -> list[str]:
-    """The places under `schema` where a string, an array or a map has no bound.
-
-    A string is bounded by `maxLength`, by an `enum` or `const`, or by one of
-    `BOUNDING_PATTERNS`; an array by `maxItems`; a map is refused outright,
-    since nothing here bounds its keys.
+    """The places under `schema` where a string, an array or a map has no bound. A map is always
+    listed, since nothing here bounds its keys.
     """
     found: list[str] = []
 

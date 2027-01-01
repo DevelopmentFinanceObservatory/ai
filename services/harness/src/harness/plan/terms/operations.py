@@ -1,17 +1,8 @@
 """The closed set of operations a plan's requirements resolve into.
 
-The translator proposes a `Translation`: operations that retrieve each
-requirement's evidence and work on it, and which of them answer the question.
-`harness.pipeline.compilation.compile` turns those into tool calls. The set is closed on purpose,
-and an operation carries only what the compiler needs to build a call --
-which requirement it retrieves, which earlier operation it reads, a reduction,
-a window, an entity by name. Tool names, column names and frame references are
-the compiler's to write, from the requirement and the source discovery found,
-so none of them can be proposed.
-
-Every operation carries out exactly one requirement (`requirement_id`) and
-repeats that requirement's calculation fields, so the compiler can compare
-one against the other and prove they agree -- see `harness.plan.model.proof.mismatches`.
+Tool names, column names and frame references are left out, so a model cannot propose them: the
+compiler writes them. Each operation carries out exactly one requirement and repeats its calculation
+fields, so the two can be proved to agree.
 """
 
 from __future__ import annotations
@@ -334,8 +325,7 @@ class ShareOfOperation(TaggedModel):
 
     @model_validator(mode="after")
     def _sides_differ(self) -> ShareOfOperation:
-        # As `harness.plan.model.requirements.ShareOfRequirement._sides_differ`: one side keyed by
-        # `axis` and pooled across it is each member's share of their total.
+        # One side keyed by `axis` and pooled across it is each member's share of their total.
         if (
             self.numerator == self.denominator
             and self.denominator_scope is not DenominatorScope.POOLED

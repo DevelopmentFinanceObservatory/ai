@@ -1,5 +1,3 @@
-"""Tests for `data_mcp.frames.register`: fetch, parse, and register."""
-
 from __future__ import annotations
 
 import asyncio
@@ -73,11 +71,8 @@ def _parquet_bytes(
     values: list[float] | None = None,
     stat_vars: list[str] | None = None,
 ) -> bytes:
-    """A tiny frame in the canonical layout apis writes a version's canonical
-    frame in (`frame_to_parquet_bytes`): `stat_var`, one role column
-    (`observationAbout`), `time_period`, `value`, and the null `unit`, facet and
-    `status` columns. Every row carries `dcid:Test` unless `stat_vars` names one per
-    row. A rendering's decoder (`frame_from_parquet_bytes`) reads it too.
+    """The canonical layout apis writes a version's canonical frame in, which a rendering's decoder
+    (`frame_from_parquet_bytes`) reads too.
     """
     role_values = role_values if role_values is not None else ["country/FRA"]
     time_periods = time_periods if time_periods is not None else ["2020"]
@@ -120,7 +115,6 @@ async def _register(
     deadline: CallDeadline | None = None,
     writer: str = "tester",
 ) -> MaterialisationOutcome:
-    """Use fixture version facts to exercise the shared registrar against exact row proof."""
     version = _MULTI_VERSION if expected_data is not None else _CONTENT_VERSION
     expected_rows = _rows_sha256(expected_data if expected_data is not None else _parquet_bytes())
     ref = FrameRef(spec_id=_SPEC_ID, content_version=version)
@@ -157,11 +151,6 @@ async def _register(
 
 
 class _RecordingMaterialisationStore:
-    """A hand-written fake `common.materialisation.store.MaterialisationStore`:
-    pre-seedable, and recording every `open`, `HeldFrame.read`, `put` and
-    `put_mint_record` call so a test can assert on the already-held no-op path.
-    """
-
     def __init__(self) -> None:
         self._entries: dict[tuple[str, str], tuple[Any, Any]] = {}
         self.open_calls: list[FrameRef] = []
@@ -198,10 +187,6 @@ class _RecordingMaterialisationStore:
 
 
 class _FailingGetMaterialisationStore:
-    """A fake whose `open` always raises `error`, standing in for a durable store that
-    already holds an object under the requested pair but can't serve it back -- the
-    cache-check branches this exercises never reach a real `GcsMaterialisationStore`."""
-
     def __init__(self, error: Exception) -> None:
         self._error = error
         self.put_calls: list[FrameRef] = []
@@ -218,9 +203,6 @@ class _FailingGetMaterialisationStore:
 
 
 class _SlowMaterialisationStore:
-    """A fake whose `open` misses and whose `open` and `put` each take a set real delay,
-    standing in for a GCS bucket slower than the call deadline allows."""
-
     def __init__(self, *, get_delay_s: float = 0.0, put_delay_s: float = 0.0) -> None:
         self._get_delay_s = get_delay_s
         self._put_delay_s = put_delay_s
@@ -243,12 +225,7 @@ class _SlowMaterialisationStore:
 
 
 class _RowCeilingMaterialisationStore:
-    """A fake `MaterialisationStore` with its own row ceiling, independent
-    of `settings.max_frame_rows` -- standing in for `GcsMaterialisationStore`'s
-    own `_max_frame_rows`, which `frames/register.py`'s admission
-    check above never sees or coordinates with (see `common.materialisation.stores.gcs`'s own
-    module docstring for why the two constants are never coupled).
-    """
+    """The store's row ceiling is independent of `settings.max_frame_rows`."""
 
     def __init__(self, *, max_frame_rows: int) -> None:
         self._max_frame_rows = max_frame_rows
@@ -299,7 +276,6 @@ async def test_register_canonical_registers_a_real_frame() -> None:
 
 
 def _family_parquet_bytes() -> bytes:
-    """Four rows over three StatVars, as a family retrieval's artifact holds them."""
     return _parquet_bytes(
         role_values=["country/FRA"] * 4,
         time_periods=["2020", "2021", "2020", "2020"],
@@ -309,8 +285,6 @@ def _family_parquet_bytes() -> bytes:
 
 
 def _summed_parquet_bytes() -> bytes:
-    """Two rows of one series under the family ref, as a summed retrieval's artifact
-    holds them."""
     return _parquet_bytes(
         role_values=["country/FRA"] * 2,
         time_periods=["2020", "2021"],
@@ -373,18 +347,13 @@ async def test_already_held_pair_is_a_no_op_fetch() -> None:
         family_summed=False,
         frame_ref=_FRAME_REF,
     )
-    # No load and no `put` on this path. The held pair is read once, so it passes every
-    # check the store's read makes, and no mint record is written.
     assert store.put_calls == []
     assert store.reads == 1
     assert store.mint_records == []
 
 
 async def test_cache_check_integrity_failure_refuses_without_refetching() -> None:
-    """The store already holds an object under this pair and it fails an integrity
-    check on read: the store is content-addressed and insert-only, so falling through
-    to re-fetch and re-`put` could never heal it -- refuses instead, and never
-    attempts the fetch or the `put`."""
+    """The store is insert-only, so a second fetch and `put` could never heal the object."""
     ref = FrameRef(spec_id=_SPEC_ID, content_version=_CONTENT_VERSION)
     store = _FailingGetMaterialisationStore(FrameIntegrityError(ref, reason="digest mismatch"))
     set_frame_store(store)
@@ -400,10 +369,7 @@ async def test_cache_check_integrity_failure_refuses_without_refetching() -> Non
 
 
 async def test_cache_check_too_large_failure_refuses_without_refetching() -> None:
-    """Same shape as the integrity-failure case, for the store's own pre-decode size
-    ceiling: the held bytes are exactly what was written, just too large for this
-    store's contract to serve back, so this is retryable -- with a narrower scope, not
-    with the identical call."""
+    """Only a narrower scope can succeed."""
     ref = FrameRef(spec_id=_SPEC_ID, content_version=_CONTENT_VERSION)
     store = _FailingGetMaterialisationStore(FrameTooLarge(ref, reason="stored object is huge"))
     set_frame_store(store)
@@ -419,8 +385,6 @@ async def test_cache_check_too_large_failure_refuses_without_refetching() -> Non
 
 
 class _FakeGcsClient:
-    """`GcsMaterialisationStore`'s narrow client interface over one in-memory bucket."""
-
     def __init__(self) -> None:
         self.objects: dict[str, bytes] = {}
         self.metadata: dict[str, dict[str, str]] = {}
@@ -434,9 +398,6 @@ class _FakeGcsClient:
 
 
 async def test_a_cache_hit_whose_recomputed_content_version_mismatches_refuses() -> None:
-    """With the store's content-version check on, a held pair is read in full on a
-    cache hit, so a frame whose recomputed content version disagrees with its reference
-    refuses `frame_integrity_failed` rather than reporting the pair registered."""
     ref = FrameRef(spec_id=_SPEC_ID, content_version=_CONTENT_VERSION)
     store = GcsMaterialisationStore(
         bucket_name="frames",
@@ -463,14 +424,12 @@ async def test_a_cache_hit_whose_recomputed_content_version_mismatches_refuses()
     assert row_budget().in_flight == 0
 
 
-# A lowered `MAX_FRAME_ROWS`, under the store's own 250,000-row ceiling, with the
-# smallest frame row budget the startup check allows beside it.
+# Under the store's 250,000-row ceiling, with the smallest frame row budget the startup check allows
+# beside it.
 _LOWERED_MAX_FRAME_ROWS = 100_000
 
 
 async def _gcs_store_holding(rows: int, *, record_rows: bool) -> GcsMaterialisationStore:
-    """A store holding `rows` copies of `_parquet_bytes`' one row under the manifest's
-    pair, with or without the row count `put` records."""
     one_row = parse.frame_from_parquet_bytes(_parquet_bytes())
     frame = Frame.from_table(columns=one_row.columns, table=one_row.table.take([0] * rows))
     client = _FakeGcsClient()
@@ -490,8 +449,6 @@ async def _gcs_store_holding(rows: int, *, record_rows: bool) -> GcsMaterialisat
 
 
 async def _materialise_held() -> MaterialisationOutcome:
-    """`register_canonical` for the manifest's pair under the lowered ceiling and budget,
-    failing on any load."""
     set_row_budget(RowBudget(max_rows=2 * _LOWERED_MAX_FRAME_ROWS))
     return await _register(
         None,
@@ -557,8 +514,6 @@ async def test_a_cache_hit_with_a_recorded_row_count_over_the_ceiling_refuses_be
 
 
 async def test_a_cache_hit_is_refused_while_the_row_budget_is_full() -> None:
-    """A held pair's rows are claimed before it is read, so a full budget refuses the
-    retryable `service_unavailable` the load path refuses, with nothing read."""
     ref = FrameRef(spec_id=_SPEC_ID, content_version=_CONTENT_VERSION)
     store = _RecordingMaterialisationStore()
     store.seed(ref, frame=parse.frame_from_parquet_bytes(_parquet_bytes()))
@@ -576,9 +531,6 @@ async def test_a_cache_hit_is_refused_while_the_row_budget_is_full() -> None:
 
 
 class _ThreadedSlowReadStore:
-    """A store holding one three-row pair whose `HeldFrame.read` waits in a worker
-    thread until `finish` is set."""
-
     def __init__(self) -> None:
         self.finish = threading.Event()
         self.reading = threading.Event()
@@ -623,8 +575,6 @@ async def test_a_store_read_that_outruns_the_deadline_keeps_its_rows_claimed_unt
 
 
 async def test_a_cache_hit_by_a_second_caller_is_still_a_no_op_fetch() -> None:
-    """A second registration of the same pair, from a different `writer`, hits the
-    already-held path: no load, no re-registration."""
     data = _parquet_bytes()
     loads = 0
 
@@ -678,13 +628,8 @@ async def test_row_count_over_the_ceiling_refuses_before_any_row_is_parsed(
 
 
 async def test_a_store_row_ceiling_below_the_service_ceiling_refuses_rather_than_raising() -> None:
-    """The row_count admission check above only guards against this
-    service's own `settings.max_frame_rows`; the store's own row ceiling is
-    a second, independently-owned constant that can be lower (see
-    `_RowCeilingMaterialisationStore`'s own docstring), so a frame that
-    already passed the check above can still be refused inside `store.put`.
-    Proves that escapes this function as a clean `over_ceiling` refusal,
-    never a raised `FrameTooLarge`.
+    """The store's row ceiling can be lower than `settings.max_frame_rows`. That must be an
+    `over_ceiling` refusal and never a raised `FrameTooLarge`.
     """
     data = _parquet_bytes(
         role_values=["country/A", "country/B", "country/C"],
@@ -697,8 +642,6 @@ async def test_a_store_row_ceiling_below_the_service_ceiling_refuses_rather_than
     outcome = await _register(
         data,
         expected_data=data,
-        # Well above the store's own 1-row ceiling, so the service-level
-        # admission check above passes and `store.put` is what refuses.
         settings=_settings(max_frame_rows=50_000),
     )
 
@@ -711,8 +654,6 @@ async def test_a_store_row_ceiling_below_the_service_ceiling_refuses_rather_than
 
 
 class _BudgetRecordingStore(InMemoryMaterialisationStore):
-    """An in-memory store that records the process's frame rows in flight at each write."""
-
     def __init__(self) -> None:
         super().__init__()
         self.in_flight_at_put: list[int] = []
@@ -723,8 +664,7 @@ class _BudgetRecordingStore(InMemoryMaterialisationStore):
 
 
 async def test_a_fetched_artifact_is_refused_while_the_row_budget_is_full() -> None:
-    """Refused `service_unavailable` while another call holds the budget, and
-    registered once that call releases, holding its rows through the store write."""
+    """The rows stay claimed through the store write."""
     data = _parquet_bytes(
         role_values=["country/A", "country/B", "country/C"],
         time_periods=["2020", "2021", "2022"],
@@ -755,10 +695,6 @@ async def test_a_fetched_artifact_is_refused_while_the_row_budget_is_full() -> N
 
 
 async def test_corrupt_parquet_bytes_on_a_200_response_refuses_rather_than_raising() -> None:
-    """A 2xx GET response can still carry a body that isn't a valid or complete Parquet
-    file at all -- `pyarrow.ArrowException`, not a `FrameError`, and not caught by the
-    existing `except FrameError` guard unless this module maps it to a refusal itself.
-    """
     set_frame_store(InMemoryMaterialisationStore())
 
     outcome = await _register(b"not a parquet file at all")
@@ -769,9 +705,6 @@ async def test_corrupt_parquet_bytes_on_a_200_response_refuses_rather_than_raisi
 
 
 async def test_a_parquet_file_missing_a_reserved_column_refuses_rather_than_raising() -> None:
-    """A valid Parquet file that never carried `time_period` raises `KeyError` while
-    decoding that column -- not a `FrameError`, so this module maps it separately.
-    """
     table = pa.table(
         {
             "stat_var": pa.array(["dcid:Test"], type=pa.string()),
@@ -791,13 +724,7 @@ async def test_a_parquet_file_missing_a_reserved_column_refuses_rather_than_rais
 
 
 async def test_an_expired_held_entry_is_treated_as_not_held_and_heals_on_put() -> None:
-    """`store.get()` on an entry past `FRAME_TTL` raises `FrameExpired`; the
-    already-held check treats that the same as a genuine miss and falls through to a
-    fresh fetch, whose `put` heals the pair -- the store's existing-key branch keeps the
-    stored frame and only refreshes `created_at`, sound here because the seeded frame is
-    built from the same bytes a fresh fetch would parse (see the module's own `except
-    FrameExpired` comment at the already-held check).
-    """
+    """`put` on an existing key keeps the stored frame and refreshes `created_at`."""
     data = _parquet_bytes()
     ref = FrameRef(spec_id=_SPEC_ID, content_version=_CONTENT_VERSION)
     loads = 0
@@ -808,10 +735,6 @@ async def test_an_expired_held_entry_is_treated_as_not_held_and_heals_on_put() -
 
     seed_time = datetime(2026, 1, 1, tzinfo=UTC)
     past_ttl = seed_time + FRAME_TTL + timedelta(seconds=1)
-    # `get()` reads `_now()` twice on a successful read (verification, below) -- the
-    # sequence below is: seed `put()`, the pipeline's own expired `get()` (one read,
-    # raises without deleting), the pipeline's healing `put()`, then the
-    # verification `get()`'s own two reads.
     clock = iter([seed_time, past_ttl, past_ttl, past_ttl, past_ttl])
     store = InMemoryMaterialisationStore(now=lambda: next(clock))
     seeded_frame = parse.frame_from_parquet_bytes(data)
@@ -833,8 +756,7 @@ async def test_an_expired_held_entry_is_treated_as_not_held_and_heals_on_put() -
 
 
 async def _fetch_budget_under(deadline: CallDeadline | None) -> float | None:
-    """The `budget_s` `register_canonical` hands its load under `deadline`, or `None`
-    when it degrades without starting one."""
+    """`None` when it degrades without starting a load."""
     budgets: list[float] = []
 
     async def load(budget_s: float, reason: DegradedReason) -> MaterialisationOutcome:
@@ -870,8 +792,9 @@ async def test_the_fetch_budget_is_cut_to_the_deadline_less_the_store_write_rese
 
 
 async def test_a_store_read_that_outruns_the_deadline_counts_as_a_miss() -> None:
-    """15.05s left: the read must end with the 5s fetch floor plus the 10s write
-    reserve left, so it gets 0.05s, runs out, and the fetch still runs."""
+    """15.05 s left: the read must leave the 5 s fetch floor plus the 10 s write reserve, so it gets
+    0.05 s, runs out, and the fetch still runs.
+    """
     store = _SlowMaterialisationStore(get_delay_s=60.0)
     set_frame_store(store)
     async with asyncio.timeout(5.0):
@@ -901,7 +824,7 @@ async def test_a_store_read_that_outruns_the_deadline_degrades_with_no_time_to_f
 
 
 async def test_a_store_write_that_outruns_the_deadline_degrades_unconfirmed() -> None:
-    """The load leaves 3.05s, and the write must end with 3s left, so it gets 0.05s."""
+    """The load leaves 3.05 s, and the write must end with 3 s left, so it gets 0.05 s."""
     data = _parquet_bytes()
     clock = FakeClock()
 
@@ -928,8 +851,9 @@ async def test_a_store_write_that_outruns_the_deadline_degrades_unconfirmed() ->
 
 
 class _ThreadedSlowPutStore(InMemoryMaterialisationStore):
-    """An in-memory store whose write waits in a worker thread until `finish` is set, as
-    `GcsMaterialisationStore.put` encodes and uploads in one."""
+    """The write waits in a worker thread, as `GcsMaterialisationStore.put` encodes and uploads in
+    one.
+    """
 
     def __init__(self) -> None:
         super().__init__()
@@ -980,7 +904,6 @@ _UNIT_STRUCT = pa.struct(
 
 
 def _unit_struct_parquet(unit: dict[str, object]) -> bytes:
-    """A one-row artifact whose `unit` column is the struct apis writes for a converted member."""
     table = pa.table(
         {
             "stat_var": pa.array(["dcid:Test"], type=pa.string()),
@@ -1032,8 +955,9 @@ def _decoded(
     composed_units: bool = False,
     **columns: pa.Array | None,
 ) -> Any:
-    """`frame_from_parquet_bytes` over a four-row artifact, each column in `columns`
-    replacing (or, as `None`, dropping) the string-typed default of that name."""
+    """Each column in `columns` replaces (or, as `None`, drops) the string-typed default of that
+    name.
+    """
     table_columns: dict[str, pa.Array] = {
         "stat_var": pa.array(["dcid:Test"] * 4),
         "observationAbout": pa.array([f"country/C{index}" for index in range(4)]),
@@ -1053,7 +977,6 @@ def _decoded(
 
 
 def _cells(frame: Any, column: str) -> dict[str, object]:
-    """`column`'s cell for each `observationAbout` entity."""
     return dict(
         zip(
             frame.table.column("observationAbout").to_pylist(),
@@ -1065,8 +988,7 @@ def _cells(frame: Any, column: str) -> dict[str, object]:
 
 @pytest.mark.parametrize("row_group_size", [None, 1])
 def test_decimal_values_convert_as_python_float_does(row_group_size: int | None) -> None:
-    """Arrow's own decimal-to-double cast rounds these three wrongly; the decode
-    matches `float(Decimal)` for each distinct value, across row groups too."""
+    """Arrow's decimal-to-double cast rounds these three wrongly."""
     decimals = [
         decimal.Decimal("-68258643466660376553"),
         decimal.Decimal("51438419027618680893"),
@@ -1237,9 +1159,7 @@ _AFTER_LAST_DAY_S = 253_402_300_800  # 10000-01-01T00:00:00Z
 def test_a_temporal_period_decodes_to_its_exact_date_or_refuses(
     data_type: pa.DataType, tick: int, expected: str | None
 ) -> None:
-    """Each stored integer reads as the date Python's `datetime` gives it, in the
-    column's zone, and one Python cannot represent refuses. Parquet stores `s` as
-    `ms` and `date64` as `date32`, so these call the time_period decode directly."""
+    """Parquet stores `s` as `ms` and `date64` as `date32`, so these call the decode directly."""
     column = pa.chunked_array([pa.array([tick, tick], type=data_type)])
 
     if expected is None:
@@ -1261,7 +1181,6 @@ def test_a_timestamp_period_in_an_unknown_zone_refuses() -> None:
 
 
 def _unit_cells(frame: Any) -> dict[str, object]:
-    """The `unit` cell for each `observationAbout` entity, as `Frame.rows` gives it."""
     about, unit = frame.columns.index("observationAbout"), frame.columns.index("unit")
     return {row[about]: row[unit] for row in frame.rows}
 
@@ -1285,8 +1204,7 @@ def test_a_unit_struct_without_a_base_year_field_decodes_current_prices() -> Non
 def test_a_unit_struct_in_the_frame_tagged_form_refuses_as_an_invalid_unit(
     unit: str | ComposedUnit,
 ) -> None:
-    """An artifact's struct `unit` holds requests; the members of the frame's own
-    tagged form are unknown request members."""
+    """The frame's tagged form has members no unit request has."""
     with pytest.raises(FrameError) as raised:
         _decoded(unit=unit_cell_array(unit, 4))
 
@@ -1294,9 +1212,6 @@ def test_a_unit_struct_in_the_frame_tagged_form_refuses_as_an_invalid_unit(
 
 
 def test_a_text_unit_column_decodes_refs_and_converted_units_as_dfo_apis_writes_them() -> None:
-    """apis writes a ref as its own text and a converted unit as JCS object text.
-    The decode targets the recipe layout, and with no cell carrying a recipe or
-    a deflation basis the frame holds the default layout."""
     unit = pa.array(
         [
             "dcid:USDollar",
@@ -1318,9 +1233,6 @@ def test_a_text_unit_column_decodes_refs_and_converted_units_as_dfo_apis_writes_
 
 
 def test_a_text_unit_keeps_its_deflation_basis_and_a_cell_without_one_reads_as_before() -> None:
-    """The recipe layout the decode targets holds `deflation_basis`; a narrower
-    layout would drop it, so the frame keeps that layout. A converted unit
-    stating none decodes with no basis."""
     unit = pa.array(
         [
             '{"base_year":2024,"currency":"NGN","deflation_basis":"donor","prices":"constant"}',
@@ -1346,8 +1258,6 @@ def test_a_text_unit_keeps_its_deflation_basis_and_a_cell_without_one_reads_as_b
 
 
 def test_a_derived_frame_decodes_composed_units_as_the_runner_writes_them() -> None:
-    """The analysis runner writes a quotient's composed unit as the JCS text of its
-    `{numerator, denominator}` object, beside refs and converted units."""
     unit = pa.array(
         [
             '{"denominator":"dcid:Person","numerator":"dcid:USDollar"}',
@@ -1511,9 +1421,6 @@ def test_an_empty_parquet_file_with_an_int_typed_column_refuses(column: str) -> 
     assert raised.value.category == "schema_violation"
 
 
-# A frame asked for place types: GDP with no place named, as apis renders it with
-# `observationAbout_type` (apis `materialise.enrichment`): every `typeOf` sorted and
-# comma-joined, and an empty cell for a place its graph holds no type for.
 _EVERY_PLACE_ROWS = [
     ("Earth", "Place"),
     ("country/HIC", "ProvisionalNode"),
@@ -1573,8 +1480,7 @@ def test_a_place_type_column_is_a_role_and_an_empty_cell_reads_untyped() -> None
 
 @pytest.mark.parametrize("described", ["financingRecipient_party_kind", "financingRecipient_type"])
 def test_an_empty_flow_party_kind_or_type_cell_reads_untyped(described: str) -> None:
-    # apis leaves the kind cell empty for a party it declares no kind for. Filled, the
-    # frame registers, and a sum across the parties refuses `place_levels_mixed`.
+    # apis leaves the kind cell empty for a party it declares no kind for.
     table = pa.table(
         {
             "stat_var": pa.array(["dcid:Oda"] * 3),
@@ -1603,9 +1509,7 @@ def test_an_empty_flow_party_kind_or_type_cell_reads_untyped(described: str) -> 
 
 
 def test_a_partys_class_and_whole_cells_pass_through_and_an_empty_class_reads_untyped() -> None:
-    """apis leaves the class cell empty for a total holding more than one class. The
-    decoder writes that cell as `untyped` and every served cell reaches the frame as it
-    was served."""
+    """apis leaves the class cell empty for a total of more than one class."""
     table = pa.table(
         {
             "stat_var": pa.array(["dcid:Oda"] * 5),
@@ -1655,8 +1559,6 @@ def test_a_place_type_column_of_nulls_reads_untyped() -> None:
 
 
 def test_a_decoded_code_system_column_survives_beside_the_place_type_column() -> None:
-    # A mint that names only `observationAbout_type` in `options.columns` keeps every default
-    # column, so the Parquet carries `stat_var_<code system>` beside the type.
     decoded = {"stat_var_sector": pa.array(["Basic health care"] * len(_EVERY_PLACE_ROWS))}
     frame = parse.frame_from_parquet_bytes(_every_place_parquet(decoded=decoded))
 
@@ -1672,12 +1574,9 @@ def test_the_default_columns_keep_the_mints_own_pair() -> None:
     assert frame_ref_for(spec_id=_SPEC_ID, content_version=_CONTENT_VERSION) == _FRAME_REF
 
 
-# apis' `tests/datasets_api/test_analysis_roots.py` pins the same pair for the same
-# rendering. Each repo checks its own `frame_ref_for` against its own copy, so a change
-# to the preimage in one repo shows here only once this constant is compared with apis'.
+# apis' `tests/datasets_api/test_analysis_roots.py` pins the same pair, and each repo checks only
+# its copy.
 _SHARED_PAIR = "cv_bb722d06259f357e6961a081f1c1f141"
-# The pair of the same version read with the cut alone: `{"columns": [],
-# "content_version": ..., "without_party_totals": true}`.
 _CUT_ONLY_PAIR = "cv_613c1d4ba3b0c2f1dd76c395584d858c"
 
 
@@ -1701,8 +1600,6 @@ def test_a_frame_cut_of_party_totals_is_named_by_the_cut_and_its_groupby_in_any_
 
 
 def test_extra_columns_name_a_frame_of_their_own() -> None:
-    """The `content_version` is recomputed from the form `frame_ref_for` documents,
-    since a change to the derivation would orphan every stored typed frame."""
     typed = frame_ref_for(
         spec_id=_SPEC_ID, content_version=_CONTENT_VERSION, columns=("observationAbout_type",)
     )
@@ -1742,8 +1639,7 @@ def test_extra_columns_name_a_frame_of_their_own() -> None:
 def test_a_columns_only_pair_keeps_the_recorded_derivation(
     columns: tuple[str, ...], recorded: str
 ) -> None:
-    """Recorded from the derivation before `frame_ref_for` took a groupby: stored
-    typed frames depend on it."""
+    """Stored typed frames depend on this derivation."""
     ref = frame_ref_for(spec_id=_SPEC_ID, content_version="cv_" + "2" * 32, columns=columns)
 
     assert ref == FrameRef(spec_id=_SPEC_ID, content_version=recorded)
@@ -1767,7 +1663,6 @@ def test_a_groupby_names_a_frame_apart_from_the_plain_and_the_typed_pair() -> No
         + hashlib.sha256(
             b'{"columns":[],"content_version":"'
             + _CONTENT_VERSION.encode()
-            # `by` sorted, whatever order the mint sent.
             + b'","groupby":{"by":["crsPurpose","time_period"],"op":"sum"}}'
         ).hexdigest()[:32]
     )
@@ -1797,9 +1692,7 @@ def test_a_groupby_without_a_list_of_axes_names_no_pair(groupby: dict[str, objec
 def test_the_enrichment_stamp_names_only_a_frame_that_asks_for_kinds(
     columns: tuple[str, ...], keyed_by_stamp: bool
 ) -> None:
-    """The kind cells come from apis's code index, which moves with no change to the
-    version, so a stamp of it names the frame. Types come from the graph at render time,
-    and the default frame is the version's canonical one."""
+    """The kind cells come from apis' code index, which moves with no change to the version."""
     refs = {
         stamp: frame_ref_for(
             spec_id=_SPEC_ID,
@@ -1830,9 +1723,6 @@ def test_a_stamped_groupby_sum_of_kinds_is_named_apart_from_the_unstamped_one() 
 
 
 def _reordered_canonical_parquet(order: list[int]) -> bytes:
-    """A two-row canonical frame's table in the canonical schema with its rows taken
-    in `order`: the schema `frame_from_verified_parquet_bytes` wraps, and rows no
-    `Frame` holds in that order."""
     table = pq.read_table(
         io.BytesIO(
             _parquet_bytes(
@@ -1849,8 +1739,7 @@ def _reordered_canonical_parquet(order: list[int]) -> bytes:
 
 @pytest.mark.parametrize("order", [[1, 0], [0, 0]], ids=["out-of-order", "duplicated"])
 async def test_a_canonical_frame_whose_rows_no_frame_holds_refuses(order: list[int]) -> None:
-    """The schema is canonical, so the decode wraps the table, and hashing it is
-    what finds the rows out of order."""
+    """The decode wraps the table, so only hashing it finds the rows out of order."""
     data = _reordered_canonical_parquet(order)
     set_frame_store(InMemoryMaterialisationStore())
 
@@ -1865,9 +1754,7 @@ async def test_a_canonical_frame_whose_rows_no_frame_holds_refuses(order: list[i
 
 
 def test_a_frame_naming_its_reporting_organisations_reads_with_its_own_roles() -> None:
-    """An apis frame of a declared dataset carries `reporting_organisation`, the member
-    provenance that reported each row, null where a value folds several. It is a grammar
-    column outside the grain, so the frame reads back with the frame's own role keys."""
+    """It is a grammar column outside the grain, so it is no role key."""
     frame = Frame.build(
         role_keys=["observationAbout"],
         rows=[

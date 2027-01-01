@@ -1,47 +1,12 @@
-"""Early mints: a card's data asked for while the user reads the card.
+"""Early mints: each retrieval of an offered plan card sent in the background while the user reads
+the card, so dfo-apis has the version, or is building it, when the approved run asks for it.
 
-Approving a card starts its run, and the run's first wait is the version behind
-each retrieval. `EarlyMints.offer` sends each retrieval's `get_data` when the
-`approve` node offers the card (`harness.graph.nodes.approve.offer`), so dfo-apis
-stores the version, or is building it, by the time the run asks again with the
-same arguments. Every card passes through that offer: a first draft, an
-amendment's or a run's replan, a switch, and a re-offer after a refused
-draft.
+The arguments have to be the ones the run sends, or the run asks for another version. dfo-apis runs
+a started job whether or not the card is approved. Nothing here touches the card, the plan or the
+run ledger, and a failure is logged and dropped.
 
-Each call is sent once, marked background
-(`harness.studio.clients.executor.McpExecutor.get_data_in_background`). data-mcp
-sends the dataset's version request and waits for no build
-(`data_mcp.get_data.version_path.request_in_background`) and answers `minted` when
-dfo-apis stores the latest version or `queued` when a job builds it, which is what this
-module logs. dfo-apis runs the job whether or not the card is approved. A call that
-asks for a derived dataset (a scope, a sum or a breakdown) starts that dataset's build
-the same way.
-
-The calls go out at the offer, `max_concurrent` of a card's at a time, the
-cap the run's own steps go out under (`executor_max_concurrent_steps`). The
-ai service's CPU is throttled once a request ends, so the response that
-carried the card waits for them before it closes (`settle`, called from
-`harness.studio.runner.StudioRunner`), for `settle_s` at most, after the turn's
-lock is released. A call still pending then is left running and logged
-`unsent_at_stream_end` at once, and logs nothing when it ends. Each call is
-waited for once, by the response that offered it.
-
-The arguments are each retrieval step's own `step.args`, the arguments
-`harness.pipeline.execution.run` sends for a step with no bindings, so the run asks for the
-version the early call started. dfo-apis answers the run's version request from the job
-the early call started, or from the version it built.
-
-One set per conversation, keyed by the card's `plan_revision`: an offer of
-the revision already started starts nothing. A new revision replaces the
-record, and the replaced set's calls already sent run on. A call still
-waiting for one of its card's slots is withdrawn, unsent and logged
-`withdrawn`, when a newer revision is offered, the card is approved
-(`withdraw`, called from `harness.graph.nodes.approve.decide`), or its
-conversation is evicted past `MAX_CONVERSATIONS`: the run then asks for the frames
-itself. Nothing here touches the card,
-the plan or the run ledger. Each call logs one line with its spec_id, the
-revision, its outcome and the seconds since the card was offered, and a
-failure is logged and dropped.
+The ai service's CPU is throttled once a request ends, so the response that offered the card waits
+for its calls before it closes (`settle`), after the turn's lock is released.
 """
 
 from __future__ import annotations
@@ -62,25 +27,16 @@ from harness.plan.terms.workflow import ToolId
 
 logger = logging.getLogger(__name__)
 
-# The conversations whose sets are kept, least recently offered dropped first.
-# Nothing in this process observes a conversation ending, so the record is an
-# LRU, bounded as `harness.cards.frames.provenance.ProvenanceStore` bounds its conversations.
+# Nothing in this process observes a conversation ending, so the record is a bounded LRU.
 MAX_CONVERSATIONS = 256
 
-# The tool a retrieval step calls.
 GET_DATA = ToolId(server="data-mcp", name="get_data")
 
-# Sends one `get_data` call marked background and returns its outcome as a
-# word (`McpExecutor.get_data_in_background`).
 SendGetData = Callable[[dict[str, Any]], Awaitable[str]]
 
 
 @dataclass(kw_only=True)
 class _Call:
-    """One early call: the spec_id it asks for, when the card was offered,
-    whether it has taken a slot and gone out, and whether its line has been
-    logged."""
-
     spec_id: Any
     offered_at: float
     sent: bool = False
@@ -89,8 +45,7 @@ class _Call:
 
 @dataclass(kw_only=True)
 class _MintSet:
-    """One card's early calls: its revision, each call's task, the calls a
-    `settle` has already waited for, and the cap on how many are in flight."""
+    """One card's early calls. `settled` are those a `settle` has already waited for."""
 
     revision: str
     slots: asyncio.Semaphore
@@ -101,9 +56,8 @@ class _MintSet:
 class EarlyMints:
     """Starts each offered card's retrievals before the user approves it.
 
-    `send` makes one call, and at most `max_concurrent` of one card's calls
-    are in flight at once. `settle` waits `settle_s` at most for the calls of
-    the conversation's latest card. `clock` times each call.
+    At most `max_concurrent` of one card's calls are in flight at once. `settle` waits `settle_s` at
+    most.
     """
 
     def __init__(
@@ -118,20 +72,18 @@ class EarlyMints:
         self._max_concurrent = max_concurrent
         self._settle_s = settle_s
         self._clock = clock
-        # The latest set of each conversation, least recently offered first,
-        # bounded as the held MCP clients are.
+        # Least recently offered first.
         self._sets: OrderedDict[str, _MintSet] = OrderedDict()
-        # Every call not yet finished, so none is collected mid-flight and
-        # `aclose` can cancel them.
+        # Every call not yet finished, so none is collected mid-flight and `aclose` can cancel them.
         self._tasks: set[asyncio.Task[None]] = set()
 
     def offer(self, plan: Plan) -> None:
-        """Start `plan`'s retrievals, unless its revision is the one this
-        conversation last started. Returns at once. The calls run as tasks of
-        their own, in the current context, so they name the conversation's
-        caller. Once the process lifecycle's gate has shut
-        (`common.service.lifecycle.LIFECYCLE`), an offer, such as one a cut segment's
-        owed work makes at shutdown, is logged and starts nothing."""
+        """Start `plan`'s retrievals, unless this conversation last started the same revision.
+        Returns at once.
+
+        The calls run in the current context, so they name the conversation's caller. Once the
+        process lifecycle's gate has shut, an offer is logged and starts nothing.
+        """
         if not LIFECYCLE.admitting:
             logger.warning("early mint: an offer after shutdown started nothing")
             return
@@ -161,27 +113,24 @@ class EarlyMints:
             task.add_done_callback(self._tasks.discard)
 
     def withdraw(self) -> None:
-        """Withdraw the calls of this conversation's latest card still waiting
-        for a slot, once the card is approved."""
+        """Withdraw the latest card's calls still waiting for a slot, once the card is approved."""
         mint_set = self._sets.get(current_conversation_id.get())
         if mint_set is not None:
             self._withdraw(mint_set)
 
     def _withdraw(self, mint_set: _MintSet) -> None:
-        """Cancel each call of `mint_set` that has not gone out, and log it
-        `withdrawn`."""
         for task, call in mint_set.calls.items():
             if not (call.sent or task.done()):
                 task.cancel()
                 self._log(mint_set, call, "withdrawn")
 
     async def settle(self) -> bool:
-        """Wait, `settle_s` at most, for the calls of this conversation's
-        latest card no earlier `settle` waited for, and log each one still
-        pending then. Those are left running and log nothing more. Each call
-        is waited for once, by the stream that offered it, so a later stream,
-        such as the approval's, never waits on it. Returns whether it waited
-        for any call."""
+        """Wait, `settle_s` at most, for the latest card's calls no earlier `settle` waited for, and
+        return whether it waited. Calls still pending are left running.
+
+        Each call is waited for once, by the stream that offered it, so a later stream, such as the
+        approval's, never waits on it.
+        """
         mint_set = self._sets.get(current_conversation_id.get())
         if mint_set is None:
             return False
@@ -197,8 +146,6 @@ class EarlyMints:
         return True
 
     async def _mint(self, mint_set: _MintSet, call: _Call, args: dict[str, Any]) -> None:
-        """Send one call, once one of the card's slots is free, and log how it
-        ended unless `settle` logged it unsent."""
         async with mint_set.slots:
             call.sent = True
             try:
@@ -209,7 +156,6 @@ class EarlyMints:
             self._log(mint_set, call, outcome)
 
     def _log(self, mint_set: _MintSet, call: _Call, outcome: str) -> None:
-        """Log `call`'s one line."""
         call.logged = True
         logger.info(
             "early mint: spec_id=%s plan_revision=%s outcome=%s elapsed_s=%.2f",
@@ -220,10 +166,9 @@ class EarlyMints:
         )
 
     async def aclose(self) -> None:
-        """Cancel every call still running, at shutdown, once the process lifecycle's
-        gate has shut, which refuses every later offer, and wait for them to unwind
-        until the shutdown's deadline (`LIFECYCLE.deadline`). A call still unwinding
-        then is left to end on its own, and logged at WARNING."""
+        """Cancel every call still running and wait for them to unwind until the shutdown's
+        deadline. Call it once the lifecycle's gate has shut, which refuses later offers.
+        """
         tasks = [task for task in self._tasks if not task.done()]
         for task in tasks:
             task.cancel()

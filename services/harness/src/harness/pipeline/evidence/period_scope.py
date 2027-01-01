@@ -18,20 +18,14 @@ from harness.plan.search.groups import identity_side
 from harness.plan.terms.records import EvidenceIssue, EvidenceIssueCode, Period, Severity
 from harness.plan.terms.workflow import ResolvedGroup
 
-# --- Period -------------------------------------------------------------------
-
 
 def period_issues(
     requirement: DatasetRequirement, evidence: RetrievalEvidence
 ) -> list[EvidenceIssue]:
     period = _asked_period(requirement, evidence)
     if evidence.series is not None and evidence.series.num_rows:
-        # Non-empty per-series statistics: each series is checked against the
-        # period on its own, in `series_issues`, since the union of their
-        # windows can hide one entity's shortfall behind another's reach. A
-        # manifest whose statistics are `None` or `[]` falls through instead
-        # -- `series_issues` reports that as `STATISTICS_UNAVAILABLE`, and
-        # this still checks whatever coverage window the evidence states.
+        # `series_issues` checks each series, since the union of their windows can hide one entity's
+        # shortfall behind another's reach.
         return []
     if evidence.window is None:
         return [
@@ -61,8 +55,7 @@ def period_issues(
 
 
 def _asked_period(requirement: DatasetRequirement, evidence: RetrievalEvidence) -> Period:
-    """The years `evidence` has to cover: `requirement.period`, or, for a dataset of the
-    latest year (`period_latest`), a later year it has moved to since."""
+    """`requirement.period`, or a later year a dataset of the latest year has moved to since."""
     period, window = requirement.period, evidence.window
     if requirement.period_latest and window is not None and window.end > period.end:
         return Period(start=window.end, end=window.end)
@@ -70,11 +63,9 @@ def _asked_period(requirement: DatasetRequirement, evidence: RetrievalEvidence) 
 
 
 def held_period(requirement: DatasetRequirement, evidence: RetrievalEvidence) -> Period:
-    """The years `series_issues` holds each series to: `requirement.period`,
-    running on, where its end is open (`period_end_open`), to the newest year
-    the retrieval holds (`RetrievalEvidence.window`), so a series the rest
-    outlast is recorded however the run's newest year falls. A dataset of the
-    latest year is held to the year it has (`_asked_period`)."""
+    """The years `series_issues` holds each series to: an open-ended period runs on to the newest
+    year the retrieval has, so a series the rest outlast is recorded.
+    """
     period = _asked_period(requirement, evidence)
     window = evidence.window
     if not requirement.period_end_open or window is None or window.end <= period.end:
@@ -83,14 +74,6 @@ def held_period(requirement: DatasetRequirement, evidence: RetrievalEvidence) ->
 
 
 def asked_for(period: Period, evidence: RetrievalEvidence) -> str:
-    """What a `window_short` finding says the retrieval was asked for.
-
-    That is the requirement's `period`, and also the years the retrieval
-    requested where its identity's `requested_window` starts before it, as
-    for a read of the dataset from its first year on record
-    (`harness.plan.model.requirements.open_window`, `HistorySplit.whole_history`). The finding
-    is judged against `period`.
-    """
     asked = f"the requirement asks for {period.start}-{period.end}"
     requested = identity_window(evidence.identity or {})
     if not isinstance(requested, dict) or requested.get("kind") != "range":
@@ -102,35 +85,18 @@ def asked_for(period: Period, evidence: RetrievalEvidence) -> str:
     return f"{asked}, and its retrieval requests {years}"
 
 
-# --- Scope: what the definition itself binds ---------------------------------
-
-
 def scope_issues(
     requirement: DatasetRequirement, evidence: RetrievalEvidence
 ) -> list[EvidenceIssue]:
-    """Compare the identity document's own scope with the requirement.
+    """Compare what the identity document binds with the requirement.
 
-    The identity is what `spec_id` hashes, so what it binds is what a
-    retrieval against that spec can return. Only what it actually states is
-    compared: a member it omits, or an axis its `entities` leaves unbound
-    (`_identity_entities`), says nothing. An entity the requirement names is
-    compared with the refs the identity binds on the entity's own axis, the
-    axis its resolved role names (`harness.plan.search.groups.identity_side`), and with
-    no other axis's. A named entity on an axis the identity leaves unbound,
-    such as a recipient beside a donor the identity binds, is checked against
-    the source's entities alone (`_entity_findings`). Once a named entity
-    resolves, the refs the identity binds on axes where the requirement names
-    no one, such as the recipients beside a donor it names, are bound wider
-    than the requirement (`SCOPE_ENTITIES_WIDER`). With no name resolved, as
-    at run time when a manifest's entities carry no label, nothing is compared.
+    Only what it states is compared, and an entity only with the refs on its axis. A named entity on
+    an axis the identity leaves unbound is checked against the source's entities in
+    `_entity_findings`. With no name resolved, as at run time when a manifest's entities have no
+    label, no entity is compared.
 
-    Either identity version is compared, through its engine view. A ref that is
-    a named set's own node, as a version 2 definition binds Africa by `africa`,
-    is compared as the parties the source resolves on that set's role column,
-    the rows Search bound for it (`DACAfrica`, or the set's members), as a
-    requirement naming the set is (`named_members`). The window is compared in
-    the engine form (`identity_window`), a version 2 `latest` window as the year it
-    elects (`_requested_window`).
+    Refs bound on an axis where the requirement names no one make the definition wider than the
+    requirement (`SCOPE_ENTITIES_WIDER`).
     """
     if not evidence.identity:
         return []
@@ -151,13 +117,12 @@ def scope_issues(
 
 
 def _requested_window(evidence: RetrievalEvidence) -> dict[str, JsonValue] | None:
-    """The years `evidence`'s identity asks for, in the engine form (`identity_window`).
+    """The years `evidence`'s identity asks for, in the engine form.
 
-    A version 2 definition's `latest` window is the year Search elected, the last year
-    the source's coverage states (`harness.pipeline.answer_digest.answer_window`), so it
-    reads as a range over that one year, and as nothing to compare where the coverage
-    states no window (`period_issues` reports that). A version 1 `latest` window stays
-    as stated: the latest observation of each series, which no fixed period holds."""
+    A version 2 `latest` window is the last year the source's coverage states, and `None` where it
+    states none, which `period_issues` reports. A version 1 `latest` window stays as stated: the
+    latest observation of each series, which no fixed period holds.
+    """
     identity = evidence.identity or {}
     requested = identity_window(identity)
     if not (
@@ -173,9 +138,6 @@ def _requested_window(evidence: RetrievalEvidence) -> dict[str, JsonValue] | Non
 def _named_axes(
     requirement: DatasetRequirement, evidence: RetrievalEvidence
 ) -> dict[str, set[str]]:
-    """The refs `requirement` names on each identity axis, read off the axis of each
-    member of the source an entity names (`named_members`,
-    `harness.plan.search.groups.identity_side`)."""
     named: dict[str, set[str]] = {}
     for entity in requirement.entities:
         for one in named_members(entity, evidence):
@@ -186,25 +148,14 @@ def _named_axes(
 def _identity_entities(
     entities: JsonValue, evidence: RetrievalEvidence
 ) -> dict[str, set[str]] | None:
-    """The refs an identity's `entities` binds, by the axis each key names
-    (`harness.plan.search.groups.identity_side`); `None` when it states none.
+    """The refs an identity's `entities` binds, by axis; `None` when it states none.
 
-    Search keys an identity by axis (`observationAbout`, `origin`,
-    `destination`) and the mint by the caller's graph role (`creditor`,
-    `financingRecipient`), so each key is read as the axis it names, and a
-    key outside that set, such as a declared `reporter` role, as an axis of
-    its own. An axis no key binds a ref on is one the definition does not
-    bind, and the source states among its entities what Search reads the
-    side as. A required entity sitting on such an axis is checked against
-    those entities (`_entity_findings`), so the scope check says nothing
-    about it. An empty map, or one with no ref under any key, states none
-    exactly as an absent member does: data-mcp writes `entities: {}` to clear
-    the filter, which is an unfiltered definition wider than the requirement,
-    not one binding nothing. dfo-apis refuses a role with an empty list at
-    Search and at the mint alike, so a key with no ref binds nothing.
+    Search keys an identity by axis and the mint by graph role (`creditor`, `financingRecipient`),
+    so each key is read as the axis it names, and any other key as an axis of that name.
 
-    A ref naming one of the source's sets on the key's axis reads as the parties
-    the source resolves for that set (`_set_parties`).
+    An empty map, or one with no ref under any key, reads as absent: data-mcp writes `entities: {}`
+    to clear the filter, which is an unfiltered definition wider than the requirement, not one
+    binding nothing.
     """
     if not isinstance(entities, dict):
         return None
@@ -222,14 +173,13 @@ def _identity_entities(
 
 
 def _set_parties(ref: str, axis: str, evidence: RetrievalEvidence) -> set[str]:
-    """The refs of the parties `evidence` resolves for the set `ref` names on `axis`, the
-    rows Search bound for it. `ref` names a set by its own node, its registry id, or the
-    party its dataset publishes as the set's total (`ResolvedGroup.ref`, `group_id`,
-    `total`), so a definition binding Africa by `africa` or by `DACAfrica` names one set.
-    A set read as its published total is the party on its role column that any of those
-    names; a set read as its members is every party on its column but another set's
-    total (`held_as`), since no row says which set's members it is. Empty where `ref`
-    names no such set or the source resolves no party for it."""
+    """The refs of the parties `evidence` resolves for the set `ref` names on `axis`, empty where
+    there are none.
+
+    A set read as its published total is the party any of the set's names names. A set read as its
+    members is every party on its column but another set's total, since no row says which set's
+    members it is.
+    """
     groups = [
         group
         for group in evidence.groups
@@ -244,15 +194,12 @@ def _set_parties(ref: str, axis: str, evidence: RetrievalEvidence) -> set[str]:
 
 
 def _set_names(group: ResolvedGroup) -> set[str]:
-    """The refs that name `group`: its own node, its registry id, and its published total."""
     return {name for name in (group.ref, group.group_id, group.total) if name is not None}
 
 
 def _unnamed_axes_issue(
     requirement: DatasetRequirement, bound: Mapping[str, set[str]]
 ) -> EvidenceIssue:
-    """The finding on the refs `bound` an identity binds on each axis where the
-    requirement names no one. The definition is bound wider than the requirement."""
     refs = sorted({ref for refs in bound.values() for ref in refs})
     return EvidenceIssue(
         code=EvidenceIssueCode.SCOPE_ENTITIES_WIDER,
@@ -270,11 +217,7 @@ def _unnamed_axes_issue(
 def _scope_entity_issues(
     requirement: DatasetRequirement, wanted: set[str], bound: set[str]
 ) -> list[EvidenceIssue]:
-    """The findings on the refs `wanted` the requirement names on one axis, against
-    the refs `bound` the identity binds there."""
-    # A required entity is known by name; the refs it binds to are the ones
-    # it names (`named_members`), a set's members included. One naming none
-    # is already reported as missing or ambiguous, and has no ref to compare.
+    # A required entity naming no ref is already reported as missing or ambiguous.
     if not wanted:
         return []
     issues: list[EvidenceIssue] = []
@@ -293,8 +236,7 @@ def _scope_entity_issues(
             )
         )
     if wider := bound - wanted:
-        # A region name legitimately expands into its members, so a definition
-        # bound wider than the requirement is recorded, not refused.
+        # A region name expands into its members, so a wider definition is recorded, not refused.
         issues.append(
             EvidenceIssue(
                 code=EvidenceIssueCode.SCOPE_ENTITIES_WIDER,
@@ -332,15 +274,14 @@ def _scope_window_issues(
     if kind != "range":
         return []
     start, end = requested.get("start_year"), requested.get("end_year")
-    # A range with no end year holds every year from its start on.
     if not isinstance(start, int) or not (end is None or (isinstance(end, int) and end >= start)):
         return []
     if start <= period.start and (end is None or period.end <= end):
         return []
     disjoint = period.end < start or (end is not None and end < period.start)
     asked = f"{start} on" if end is None else f"{start}-{end}"
-    # A range that shares no year with the period can never cover it; one
-    # that merely falls short is a gap the requirement's coverage decides.
+    # A range that shares no year with the period can never cover it; one that falls short is a gap
+    # the requirement's coverage decides.
     return [
         EvidenceIssue(
             code=EvidenceIssueCode.SCOPE_WINDOW_SHORT,

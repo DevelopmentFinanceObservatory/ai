@@ -18,7 +18,6 @@ from harness.pipeline.contracts import HarnessCode
 from harness.public_mcp.codes import PublicCode
 from harness.public_mcp.ops.refusals import LISTED_MOST, retry_sentence, sent_code
 
-# Each recipe's presentation-mcp member type, one to one.
 MEMBER: dict[str, ChartType] = {
     "trend": "line_chart",
     "ranked_bar": "bar_chart",
@@ -50,14 +49,8 @@ class ChartRefusalError(Exception):
         self.upstream_code = upstream_code
 
 
-# ----------------------------------------------------------------------------
-# Frame views
-
-
 @dataclass(frozen=True)
 class Dimension:
-    """One column of a frame as `describe_frame` lists it."""
-
     name: str
     values: list[str]
     total_count: int
@@ -66,21 +59,17 @@ class Dimension:
 
 @dataclass(frozen=True)
 class FrameView:
-    """A frame's dimensions, period coverage and series count, from `describe_frame`."""
-
     frame: Mapping[str, str]
     dimensions: dict[str, Dimension]
     coverage: tuple[str, str] | None
     series_count: int | None
-    # Whether the view says the frame's periods move with the latest data, as Studio reads it.
+    # Whether the view says the frame's periods move with the latest data.
     rolling: bool = False
-    # The `describe_frame` view as it was read, which `harness.cards.charts.intent.decide` takes.
+    # The view as it was read, which `harness.cards.charts.intent.decide` takes.
     raw: Mapping[str, Any] = dataclasses.field(default_factory=dict)
 
     @classmethod
     def parse(cls, frame: Mapping[str, str], data: Mapping[str, Any]) -> FrameView:
-        """The view `data`, a `describe_frame` reply's `structuredContent`, gives of
-        `frame`."""
         dimensions = {
             d["name"]: Dimension(
                 name=d["name"],
@@ -101,7 +90,6 @@ class FrameView:
         )
 
     def series_dims(self) -> dict[str, Dimension]:
-        """The dimensions that name a series, by name."""
         return {
             name: d
             for name, d in self.dimensions.items()
@@ -109,37 +97,26 @@ class FrameView:
         }
 
     def plural_dims(self) -> list[Dimension]:
-        """The dimensions that name a series and hold more than one value."""
         return [d for d in self.series_dims().values() if d.total_count > 1]
 
     def determining(self) -> list[str]:
-        """The plural dimensions holding one value per series, so each value names one
-        series and binds every other dimension."""
+        """The plural dimensions with one value per series, so each value names one series."""
         if not self.series_count:
             return []
         return [d.name for d in self.plural_dims() if d.total_count == self.series_count]
 
 
-# ----------------------------------------------------------------------------
-# Binding and compiling
-
-
 def unbound_fix(dimensions: Iterable[Dimension]) -> dict[str, Any]:
-    """The `fix` of `chart_dimension_unbound`: each dimension's name mapped to its values
-    when the frame lists them whole and they number at most `LISTED_MOST`, else to an
-    empty list, as `unbound_sentences` states them."""
+    """Each dimension's name with its values, or with an empty list when they are not listed whole."""
     return {"dimensions": {d.name: _whole(d) for d in dimensions}}
 
 
 def _whole(dimension: Dimension) -> list[str]:
-    """`dimension`'s values when a refusal names them whole, else none."""
     whole = not dimension.truncated and len(dimension.values) <= LISTED_MOST
     return list(dimension.values) if whole else []
 
 
 def unbound_sentences(dimensions: Iterable[Dimension]) -> str:
-    """Each dimension of `unbound_fix` in words: its count of values, and the values
-    themselves where `unbound_fix` holds them."""
     return " ".join(
         f"{d.name} holds {d.total_count:,} values"
         + (f": {joined(values)}." if (values := _whole(d)) else ".")
@@ -147,17 +124,16 @@ def unbound_sentences(dimensions: Iterable[Dimension]) -> str:
     )
 
 
-# The members a chart past its cap draws when the call names none.
 _FIRST = "the first by the frame's ranking, or the largest where it has none"
 
 
 def _shown_over_cap(
     *, recipe: str, compare: str, count: int, cap: int, cuts: bool
 ) -> ChartRefusalError:
-    """The refusal of a `show` naming `count` values of `compare`, more than `recipe`
-    draws, offering to leave `show` out to cut only where `decide` found
-    the chart would then be cut (`cuts`,
-    `harness.cards.charts.facts.ChartRefusal.cuts_without_show`)."""
+    """The refusal of a `show` over the cap.
+
+    Leaving `show` out is offered only where the chart would then be cut (`cuts`).
+    """
     plural = role_nouns(compare)[1]
     leave = f", or leave show out to draw {_FIRST}" if cuts else ""
     message = f"A {recipe} draws at most {cap} {plural}, and show names {count}. "
@@ -165,7 +141,7 @@ def _shown_over_cap(
     return ChartRefusalError("show_over_cap", message, {"argument": "show", "cap": cap})
 
 
-# The recipe drawing each type a frame of one span draws, in `decide`'s order.
+# In `decide`'s order.
 _SPAN_RECIPES = {
     "bar_chart": "ranked_bar with a compare",
     "table": "table",
@@ -174,8 +150,7 @@ _SPAN_RECIPES = {
 
 
 def decided_words(refusal: Mapping[str, Any]) -> ChartRefusalError:
-    """`decide`'s refusal in its own words, its code one `/mcp` can state
-    (`harness.public_mcp.ops.refusals.sent_code`)."""
+    """`decide`'s refusal in its own words, under a code `/mcp` can state."""
     mode = RetryMode(refusal.get("retry_mode", RetryMode.CORRECT_AND_RETRY))
     code, mode = sent_code("decide", str(refusal.get("code")), row=None, mode=mode)
     return ChartRefusalError(
@@ -184,9 +159,10 @@ def decided_words(refusal: Mapping[str, Any]) -> ChartRefusalError:
 
 
 def one_span_words(decided: ChartRefusal, recipe: str, view: FrameView) -> ChartRefusalError:
-    """A chart a frame of one span cannot draw, in the chart's arguments: a type
-    refusal names `recipe` and the recipes that draw the frame; a window refusal
-    keeps decide's own words, which name `window`."""
+    """The refusal of a chart a frame of one span cannot draw, in the chart's arguments.
+
+    A window refusal keeps `decide`'s words, which name `window`.
+    """
     refusal = decided.refusal
     fix = dict(refusal.get("fix") or {})
     if fix.get("argument") != "type":
@@ -210,7 +186,7 @@ def one_span_words(decided: ChartRefusal, recipe: str, view: FrameView) -> Chart
 
 def listed_words(decided: ChartRefusal, recipe: str, view: FrameView) -> ChartRefusalError:
     if recipe == "headline":
-        # A headline's list over its one series is a headline naming no one value.
+        # A headline's list over its one series names no one value.
         return unshown_words(decided, recipe, view)
     fix = decided.refusal.get("fix") or {}
     return _shown_over_cap(
@@ -296,5 +272,4 @@ def exhausted_words(decided: ChartRefusal, recipe: str, view: FrameView) -> Char
     )
 
 
-# How long a caller waits before repeating a call whose reads ran out of time.
 READS_RETRY_S = 5.0

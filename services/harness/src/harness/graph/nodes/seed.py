@@ -1,6 +1,6 @@
-"""The `seed` node: opens the turn with one read of the user's words, the
-runs an earlier turn left unfinished, carried on, and the datasets the user
-brought from Search or the chip the user clicked."""
+"""The `seed` node: opens the turn with one read of the user's words, the unfinished runs carried
+on, and the datasets the user brought from Search or the chip they clicked.
+"""
 
 from __future__ import annotations
 
@@ -47,22 +47,18 @@ logger = logging.getLogger(__name__)
 
 
 def _seed_hand_back(hand_back: dict[str, str]) -> dict[str, Any]:
-    """`hand_back`, `{"status", "text"}`, as the `AgentHandBack` that answers
-    none of the agent's calls."""
+    """`hand_back` as an `AgentHandBack` that answers none of the agent's calls."""
     return AgentHandBack(
         answers=None, status=hand_back["status"], text=hand_back["text"]
     ).model_dump(mode="json")
 
 
-# The orchestrator's `fetch` tool, called with its arguments and the call
-# (`harness.tools.build.build_orchestrator_tools`).
+# The orchestrator's `fetch` tool.
 type Fetch = Callable[..., Awaitable[dict[str, Any]]]
 
 
 def chip_fetch(tools: list[Any]) -> Fetch | None:
-    """The `fetch` tool among the orchestrator's `tools`, answering a raise
-    as the agent's own call is answered (`raised_answer`); `None` without
-    one."""
+    """The `fetch` tool among `tools`, answering a raise as the agent's call is answered."""
     fetch = next((tool for tool in tools if tool.__name__ == "fetch"), None)
     if fetch is None:
         return None
@@ -83,13 +79,9 @@ def chip_fetch(tools: list[Any]) -> Fetch | None:
 
 
 def _emit_written(ctx: NodeCtx[GraphEvent], before: Mapping[str, Any]) -> None:
-    """Emit `SeedWritten` with a deep copy of each key of `ctx.state` whose
-    value is not the one `before`, the state as the node started, held; none
-    when the node wrote nothing. Every writer assigns a new value to a key
-    (`harness.plan.state.slot.view_of`), so identity finds each write,
-    those made through the raw state by a chip's fetch or a seed's
-    `store_search` included. The copy holds the values as the node ended,
-    whatever the turn writes after."""
+    """Emit a deep copy of each state key the node wrote, so later writes do not change it. Every
+    writer assigns a new value to a key, so identity with `before` finds each write.
+    """
     written = {
         key: copy.deepcopy(value)
         for key, value in ctx.state.items()
@@ -107,43 +99,16 @@ def seed_node(
     fetch: Fetch | None = None,
     stated_scope: StatedScopeReader | None = None,
 ) -> Node[GraphEvent]:
-    """The `seed` node, reading the turn's words through `stated_scope`,
-    carrying on unfinished runs through `resume`, resolving seeds and applying
-    a chip through `definition_surface`, fetching a chip's data with `fetch`,
-    the orchestrator's `fetch` tool (`chip_fetch`), and recording its steps
-    through `executor`."""
-
     async def receive_seeds(ctx: NodeCtx[GraphEvent], node_input: Any) -> Next:
-        """Start the one read of the turn's words
-        (`harness.pipeline.stated_scope.start_stated_scope_read`), which
-        updates the conversation's licence to read partly reported and
-        projected years, and go on without waiting: the first read of the
-        turn's licence or reading awaits it, and so does a pause or the turn's
-        end (`harness.graph.workflow.turn_graph`). A read that fails is
-        recorded for the turn and licenses nothing, and one that raises is
-        logged, records nothing and licenses nothing. Then carry on the runs
-        an earlier turn left unfinished (`resume`,
-        `harness.graph.nodes.resume`), then hand the agent the datasets the
-        user brought from Search, or the data of the chip the user clicked
-        (`APPLY_CHOICE_STATE_KEY`,
-        `harness.graph.nodes.switch.apply_stored_choice`). The hand-back names
-        the runs first, then the seeds or the chip, each as its own paragraph.
-        It answers none of the agent's calls (`AgentHandBack`), so the agent
-        reads it after the user's message
-        (`harness.agents.orchestrator.run.Opening.seeded`). Once the turn's
-        cursor holds it, the runs it delivers are acknowledged
-        (`harness.graph.nodes.resume.Resumed.acknowledge`, run after the
-        commit).
+        """Start the read of the turn's words without waiting for it, carry on unfinished runs, then
+        hand the agent the user's datasets or the chip's data.
 
-        The node's output is that hand-back, or None when there is none of
-        these. Before it ends, the node emits a copy of each state key it
-        wrote (`SeedWritten`, `_emit_written`), so the cards the agent draws
-        on a seed's or a chip's dataset read its block whatever the agent's
-        first response does. The node runs once per turn, as its first. A
-        rerun after a crash before its boundary does it all again.
+        A failed read of the words licenses nothing. The runs are acknowledged only once the turn's
+        cursor has the hand-back. The node emits each state key it wrote, so cards drawn on a seed's
+        dataset read its block whatever the agent's first response does. A rerun after a crash
+        before its boundary does it all again.
 
-        Raises:
-            RuntimeError: If the turn applies a chip and the node has no `fetch`.
+        Raises `RuntimeError` when the turn applies a chip and the node has no `fetch`.
         """
         del node_input
         before = dict(ctx.state)
@@ -180,38 +145,15 @@ def seed_node(
         )
 
     async def take(ctx: NodeCtx[GraphEvent], raw: Any) -> dict[str, str] | None:
-        """Hand the agent the datasets the user brought from Search, as
-        definite search results.
+        """Hand the agent the datasets the user brought from Search, as definite search results, or
+        `None` when no seed was taken.
 
-        The seeds slot (`TurnInput.seeds`) holds them as `seeds_slot` kept
-        them. Each seed is taken once (`take_seeds`), and each one taken is
-        described by its dataset id, all at once: route 4's part through
-        `definition_surface` and the definition route 6 stores for it
-        (`resolve_seed`), held as a pin's source (`answered_source`). So every
-        fact the turn reads of it is dfo-apis' current answer. A version 1 seed, an
-        older Search page's spec block, is described as the `/v2` dataset route 5
-        imports its identity to, so it keeps the series the user saw; a second seed
-        reading a dataset a kept one reads fails as `SEED_DUPLICATE`.
+        Each seed is described again by its dataset id, so every fact the turn reads of it is
+        dfo-apis' current answer. A version 1 seed is described as the `/v2` dataset its identity
+        imports to, so it keeps the series the user saw.
 
-        The seeds kept are stored as `search` stores the definite parts of a
-        `/v2` answer (`store_search` of their `recorded_answer_digest`, which reads the
-        currencies dfo-apis converts each to and no definition again, with origin
-        `seed`), so `fetch`, `plan` and later turns' ledgers read them as they
-        read a search. The output is the
-        hand-back `orchestrate` gives the agent (`seeds_hand_back`): the kept seeds as
-        `search` returns its parts, with their operations, and each seed
-        left out with why.
-
-        A seed data-mcp or Search could not be reached for fails its own
-        step as `service_unavailable`; one Search does not resolve to the
-        dataset the user brought fails as `SEED_DROPPED`. Either is left
-        out, and the turn goes on from the other seeds, or from the question
-        when none is kept. The `SEEDS_STEP_ID` step counts the seeds kept, or
-        fails `service_unavailable` when none was kept and one could not be
-        reached. A slot holding one `{spec_id, content_version}` reference
-        fails that step as `SEED_REFERENCE_UNUSED`.
-
-        `None` when no seed was taken: the turn starts from the question.
+        A seed that could not be reached, is a duplicate or does not resolve is left out with its
+        reason, and the turn goes on from the others, or from the question.
         """
         record_step = getattr(executor, "record_step", None)
         if isinstance(raw, dict):
@@ -230,11 +172,10 @@ def seed_node(
         operations: list[list[dict[str, Any]]] = []
         unreachable: list[DefinitionNotResolvedError] = []
         drops: list[DroppedSeed] = []
-        # The seed each kept dataset came from: a version 1 seed imports to a dataset
-        # another seed may name.
+        # A version 1 seed imports to a dataset another seed may name.
         kept_at: dict[str, int] = {}
         for item, answer in zip(taken, answers, strict=True):
-            # Named by the seed's position: Search gave no name the turn can trust.
+            # Search gave no name the turn can trust.
             name = f"dataset {item.index + 1} from Search"
             if isinstance(answer, DefinitionNotResolvedError) and answer.retryable:
                 logger.warning("data-mcp could not resolve seed %d", item.index, exc_info=answer)

@@ -1,11 +1,7 @@
 """The combined MCP server at `/mcp/`, the one MCP endpoint the harness serves.
 
-Each MCP test runs once per protocol revision: `mode="legacy"` negotiates
-2025-11-25 through the initialize handshake, and `"2026-07-28"` adopts the
-sessionless revision directly.
-
-Every test runs presentation-mcp against `StubPlatform` in place of apis,
-so its three tools mount whatever listens on the platform's address.
+Each MCP test runs once per protocol revision: `mode="legacy"` negotiates 2025-11-25, and
+`"2026-07-28"` adopts the sessionless revision.
 """
 
 from __future__ import annotations
@@ -180,13 +176,11 @@ from ..support.public_mcp.public_mcp_skills import (
 from ..support.resolved_revision import resolved_revision
 from ..support.version_frames import AID_FRAME, recorded_version_frames
 
-# The child servers themselves, reached in memory: what each answers before the
-# combined server shapes it.
+# Reached in memory: what each answers before the combined server shapes it.
 DIRECT = (data_server.mcp, analysis_server.mcp, server.mcp)
 PRESENTATION_TOOLS = ("write_component", "describe_frame", "describe_component")
 ROLLING_ARGUMENT_TOOLS = ("growth", "rank", "filter")
-# The verbs a `run_steps` step runs, each in its catalogue without `rolling_follows_tree`
-# and `rebuild_lost_frames` and called with both on.
+# Each has `rolling_follows_tree` and `rebuild_lost_frames` off its listing and on in its calls.
 PUBLIC_VERBS = ("aggregate", "compare", "growth", "rank", "share_of", "join", "filter")
 
 REVISIONS = pytest.mark.parametrize(
@@ -195,16 +189,15 @@ REVISIONS = pytest.mark.parametrize(
     ids=["2025-11-25", "2026-07-28"],
 )
 
-# A call `get_data` refuses in its own body, before it reads the store or reaches apis:
-# "sum" totals the whole family, which leaves no code to break it down by.
+# Refused in `get_data`'s body, before any read: "sum" totals the family, which leaves no code to
+# break it down by.
 CONTRADICTORY_GET_DATA = {
     "spec_id": "spec_" + "0" * 32,
     "stat_vars": "sum",
     "breakdown": {"code_system": "crsPurpose", "level": 0},
 }
 UNHELD_FRAME = {"spec_id": "spec_" + "0" * 32, "content_version": "cv_" + "0" * 32}
-# A derived frame named without its content_version, which every verb refuses
-# before it reads the store or reaches apis.
+# No content_version, so every verb refuses it before any read.
 _BARE_OPS = "ops_" + "0" * 32
 
 
@@ -213,8 +206,6 @@ def _reach(
     mounted_mcp_transport: Callable[..., StreamableHttpTransport],
     where: FastMCP | str,
 ) -> FastMCP | StreamableHttpTransport:
-    """What a `Client` reaches `where` through: a child server in memory, or the
-    combined server mounted at the path `where` on `app`."""
     return where if isinstance(where, FastMCP) else mounted_mcp_transport(app, where, token=TOKEN)
 
 
@@ -309,9 +300,7 @@ async def test_mcp_states_the_admitted_release_chart_limits_from_its_first_reque
     mounted_mcp_transport: Callable[..., StreamableHttpTransport],
     pg_database_url: str,
 ) -> None:
-    """The first `tools/list` after startup lists `chart`, its schema stating the limits
-    of the release presentation-mcp admitted, and `describe("op:chart")` states the
-    same. Under today's limits both are byte for byte the pinned forms."""
+    """Under today's limits both are byte for byte the pinned forms."""
     names = (
         "MAX_LINE_CHART_SERIES",
         "MAX_SERIES_PER_COMPONENT",
@@ -334,8 +323,7 @@ async def test_mcp_states_the_admitted_release_chart_limits_from_its_first_reque
     assert text == _CHART_LISTING["describe_op_chart"].replace(_RECIPE_TODAY, recipe)
     assert schema.count(recipe) == 1
     assert text.count(recipe) == 1
-    # No placeholder survives: Studio's limit tokens and the model's unstated recipe
-    # description each open with "<", which neither pinned form holds.
+    # Studio's limit tokens and the model's unstated recipe description each open with "<".
     assert "<" not in schema
     assert "<" not in text
 
@@ -343,8 +331,6 @@ async def test_mcp_states_the_admitted_release_chart_limits_from_its_first_reque
 async def test_mcp_restarted_under_another_release_states_the_new_chart_limits(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A parent that stops and starts again lists `chart`, and describes `op:chart`, with
-    the limits of the release admitted at the second start."""
     combined = build_combined_mcp(settings=Settings(mcp_api_token=TOKEN))
 
     async def started_under(limits: dict[str, int]) -> tuple[str, str]:
@@ -379,8 +365,7 @@ async def test_mcp_restarted_under_another_release_states_the_new_chart_limits(
 
 
 class _UnreachablePlatform(StubPlatform):
-    """A platform whose release cannot be fetched, so presentation-mcp starts without its
-    tools when its release is not required."""
+    """presentation-mcp then starts without its tools, when its release is not required."""
 
     @override
     async def release(self) -> dict[str, Any]:
@@ -404,12 +389,8 @@ async def test_mcp_with_no_release_admitted_serves_everything_but_chart(
     mounted_mcp_transport: Callable[..., StreamableHttpTransport],
     pg_database_url: str,
 ) -> None:
-    """With no release admitted, `/mcp` lists no `chart`, and `run_steps` still runs an
-    analysis step while a `chart` step, like `describe("op:chart")`, refuses as an op it
-    does not run."""
     monkeypatch.setattr(server, "PlatformAssembler", _UnreachablePlatform)
-    # Drop the suite's release, so the release presentation-mcp's lifespan admits is the
-    # only one that could be held.
+    # Drop the suite's release, so only the one the lifespan admits could be there.
     monkeypatch.setattr(holder.holder, "_release", None)
     app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token=TOKEN))
 
@@ -445,7 +426,7 @@ async def test_the_parent_mounts_the_three_children_and_serves_only_the_public_t
         served = {tool.name for tool in await combined.list_tools(run_middleware=False)}
 
     assert mounted == [data_server.mcp, analysis_server.mcp, server.mcp]
-    # The one other provider is FastMCP's own, holding tools the parent adds itself.
+    # The one other provider is FastMCP's, with the tools the parent adds itself.
     assert len(others) == 1
     assert issubclass(others[0], LocalProvider)
     assert served == set(PUBLIC_TOOLS)
@@ -459,7 +440,7 @@ async def test_the_combined_server_refuses_as_the_direct_mounts_do(
     mounted_mcp_transport: Callable[..., StreamableHttpTransport],
     pg_database_url: str,
 ) -> None:
-    """A child's refusal, which reaches no upstream, passes the parent unchanged."""
+    """The refusal reaches no upstream."""
     app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token=TOKEN))
     calls = ((DIRECT[0], "get_data", CONTRADICTORY_GET_DATA),)
 
@@ -482,14 +463,11 @@ async def test_the_combined_server_refuses_as_the_direct_mounts_do(
 
 
 def _one_step(op: str, arguments: dict[str, Any]) -> dict[str, Any]:
-    """The `run_steps` plan of one `op` step with `arguments`, the call an outside
-    client makes to run an analysis verb on `/mcp/`."""
     return {"steps": [{"id": "s", "op": op, "args": arguments}]}
 
 
 def _also_serve(monkeypatch: pytest.MonkeyPatch, *names: str) -> None:
-    """List and serve `names`, tools a test adds to a child, on the `/mcp/` the test
-    builds next, beside its own tools, each costing one slot and one token."""
+    """Each tool added to a child costs one slot and one token."""
     served = {**PUBLIC_TOOLS, **dict.fromkeys(names, UNIT_TOOL_COST)}
     monkeypatch.setattr(combined_mcp, "PUBLIC_TOOLS", served)
 
@@ -499,8 +477,7 @@ async def test_a_tool_a_child_adds_is_neither_listed_nor_called(
     mounted_mcp_transport: Callable[..., StreamableHttpTransport],
     pg_database_url: str,
 ) -> None:
-    """The parent serves `PUBLIC_TOOLS` alone, so a new data-mcp tool stays
-    Studio's until it is added there."""
+    """A new data-mcp tool stays Studio's until it is added to `PUBLIC_TOOLS`."""
 
     def tally() -> dict[str, int]:
         return {"count": 1}
@@ -529,8 +506,7 @@ async def test_an_unknown_tool_refuses_with_the_tools_the_server_serves(
     mounted_mcp_transport: Callable[..., StreamableHttpTransport],
     pg_database_url: str,
 ) -> None:
-    """No child sees a call the parent cannot route, so analysis-mcp's own
-    unknown-verb message never runs."""
+    """No child sees a call the parent cannot route."""
     app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token=TOKEN))
 
     async with (
@@ -558,8 +534,7 @@ async def test_a_tool_the_parent_serves_is_shaped_without_being_named(
     mounted_mcp_transport: Callable[..., StreamableHttpTransport],
     pg_database_url: str,
 ) -> None:
-    """Every tool the parent serves is shaped, so a data-mcp tool added to its list
-    loses its output schema and structured content with no other change."""
+    """The tool loses its output schema and structured content with no other change."""
 
     def tally() -> dict[str, int]:
         return {"count": 1}
@@ -583,19 +558,16 @@ async def test_a_tool_the_parent_serves_is_shaped_without_being_named(
     assert json.loads(result.content[0].text) == {"count": 1}
 
 
-# An MCP Apps host declares the UI extension among its client capabilities.
 _APPS_HOST = [advertise(UI_EXTENSION_ID, {"mimeTypes": [UI_MIME_TYPE]})]
 
 
-# The three clients a success is shaped for: each protocol revision, and an MCP Apps host.
 PROFILES = pytest.mark.parametrize(
     ("mode", "extensions"),
     [("legacy", None), ("2026-07-28", None), ("2026-07-28", _APPS_HOST)],
     ids=["2025-11-25", "2026-07-28", "2026-07-28-apps-host"],
 )
 
-# Route 4's answer for a measure it could not resolve, one of the generated `/v2`
-# answers data-mcp's tests hold.
+# Generated: route 4's answer for a measure it could not resolve.
 _NO_MATCH = json.loads(
     (
         Path(__file__).parents[3]
@@ -603,13 +575,11 @@ _NO_MATCH = json.loads(
         / "aggregate--aggregate-cumulative-debt-flows-china-kenya--recording.searches_1_envelope.json"
     ).read_text()
 )
-# A frame the platform describes and draws, and a component it holds.
 _DRAWN_FRAME = {"spec_id": "spec_" + "1" * 32, "content_version": "cv_" + "2" * 32}
 
-# A dataset whose latest version dfo-apis holds, which `get_data` reads through the
-# `/v2` version routes: the version request answers its facts, and its rows route
-# redirects to each of its files at a signed storage URL, the canonical Parquet and the
-# CSV apis writes beside it, the same rows then each place's label, code and type.
+# `get_data` reads this dataset's latest version through the `/v2` version routes. The rows route
+# redirects to the canonical Parquet and the CSV apis writes beside it, which adds each place's
+# label, code and type.
 _STORED_DATASET = "spec_" + "7" * 32
 _STORED_CV = "cv_" + "7" * 32
 _STORED_VERSIONS = f"/v2/datasets/{_STORED_DATASET}/versions"
@@ -625,7 +595,6 @@ _STORED_FRAME = Frame.build(
 
 
 def _stored_csv() -> bytes:
-    """The CSV apis writes beside `_STORED_FRAME`'s Parquet file."""
     text = io.StringIO()
     writer = csv.writer(text)
     columns = list(_STORED_FRAME.columns)
@@ -669,8 +638,7 @@ _HELD_COMPONENT = "cmp_01M8EA9K7RHSEMB9KP4AMG1RE1"
 
 
 def _drawing_platform() -> type[Any]:
-    """The recorded release's platform, describing `_DRAWN_FRAME`, minting `cmp_1`, and
-    holding every component it is asked for as a line chart."""
+    """Describes `_DRAWN_FRAME`, mints `cmp_1`, and gives every component as a line chart."""
     view = {
         "dimensions": [
             {"name": "stat_var", "values": ["dcid:Oda"], "total_count": 1},
@@ -703,16 +671,13 @@ def _drawing_platform() -> type[Any]:
 async def _serving_every_tool(
     monkeypatch: pytest.MonkeyPatch, running_lifespan: Callable[..., Any], pg_database_url: str
 ) -> AsyncIterator[tuple[Any, dict[str, tuple[str, dict[str, Any]]]]]:
-    """The harness app, under a running lifespan, on which each call it yields succeeds:
-    dfo-apis answers search, one stored version with its file link,
-    the analysis fixture frames are held, and the platform draws charts and holds
-    components."""
+    """Every upstream is set up so that each call this yields succeeds."""
     manifest, _ = every_party_mint()
     spec_id = manifest["definition"]["spec_id"]
     ref = FrameRef.model_construct(spec_id=spec_id, content_version=manifest["content_version"])
     digest = "sha256:" + "d" * 64
 
-    # Each path's status and response arguments, built into a fresh response per request.
+    # A fresh response is built per request.
     answers: dict[str, tuple[int, dict[str, Any]]] = {
         "/v2/search/resolve": (200, {"json": _NO_MATCH}),
         _STORED_VERSIONS: (200, {"json": _STORED_FACTS}),
@@ -778,12 +743,10 @@ async def _serving_every_tool(
 
 
 def _refusal_of(result: Any) -> dict[str, Any]:
-    """The refusal envelope a public result carries in `_meta`."""
     return (result.meta or {})[REFUSAL_META_KEY]
 
 
 def _is_json_payload(text: str) -> bool:
-    """Whether `text` parses as a JSON object or array."""
     try:
         return isinstance(json.loads(text), dict | list)
     except ValueError:
@@ -818,10 +781,7 @@ async def test_every_public_success_carries_model_text_and_host_meta_alone(
     mounted_mcp_transport: Callable[..., StreamableHttpTransport],
     pg_database_url: str,
 ) -> None:
-    """No text block of a success is a JSON payload, no success carries
-    `structuredContent`, no write token appears in its text or `_meta`, a chart's and a
-    chart step's included, and `_meta` holds only keys a host reads
-    (`common.mcp.meta_keys.DECLARED` less `HARNESS_ONLY`)."""
+    """No write token appears anywhere, a chart step's included."""
     async with _serving_every_tool(monkeypatch, running_lifespan, pg_database_url) as (
         app,
         calls,
@@ -859,11 +819,9 @@ async def test_every_listed_tool_has_a_title_and_explicit_annotations(
         assert client.protocol_version == revision
         tools = await client.list_tools()
 
-    # Every tool states readOnly, destructive and openWorld as booleans, as the
-    # directories require. `chart`, and `run_steps` by a chart step, store a component
-    # the caller can share, so each is a non-destructive write that is not idempotent. The rest
-    # are read-only, so idempotentHint, which means something only on a tool that
-    # writes, is left unset.
+    # The directories require these as booleans. `chart` stores a component the caller can share,
+    # also as a step of `run_steps`, so each is a non-destructive write that is not idempotent.
+    # idempotentHint means nothing on a read-only tool.
     hints = {}
     for tool in tools:
         assert tool.title, tool.name
@@ -902,14 +860,13 @@ async def test_the_combined_server_announces_its_instructions_and_the_harness_ve
     ):
         assert client.protocol_version == revision
         if mode == "legacy":
-            # The initialize result carries both.
             instructions = client.instructions
             server_info = client.server_info
             assert server_info is not None
             version = server_info.version
         else:
-            # The 2026-07-28 revision has no initialize. `server/discover` carries the
-            # instructions, and every result's `_meta` carries the server info.
+            # The 2026-07-28 revision has no initialize: `server/discover` has the instructions, and
+            # every result's `_meta` the server info.
             discovered = await client.session.send_discover(revision)
             instructions = discovered["instructions"]
             version = discovered["_meta"][_SERVER_INFO]["version"]
@@ -931,9 +888,7 @@ async def _through_each(
     mode: str,
     arguments: dict[str, Any],
 ) -> list[Any]:
-    """write_component called with `arguments` by an MCP Apps host, on
-    presentation-mcp itself and then on the combined server, which serves it for the
-    test (`_also_serve`) as the MCP App tool `chart` answers through."""
+    """write_component on presentation-mcp and then on the combined server, for the test only."""
     results = []
     for path in (DIRECT[2], COMBINED):
         transport = _reach(app, mounted_mcp_transport, path)
@@ -944,7 +899,7 @@ async def _through_each(
     return results
 
 
-# The `_meta` key naming the server that answered, which differs by server.
+# It differs by server.
 _SERVER_INFO = "io.modelcontextprotocol/serverInfo"
 
 
@@ -961,10 +916,7 @@ async def test_a_view_passes_the_combined_server_whole_within_its_call_limit(
     mounted_mcp_transport: Callable[..., StreamableHttpTransport],
     pg_database_url: str,
 ) -> None:
-    """write_component's result keeps the view's layout and the values it binds in
-    `_meta`, with no `structuredContent`, drops the `_meta` keys only the harness
-    reads, answers with the text it answers directly, and finishes inside the
-    `EXTERNAL_CALL_LIMIT_S` the combined server allows a call."""
+    """Only the `_meta` keys the harness alone reads are dropped."""
     _also_serve(monkeypatch, "write_component")
     app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token=TOKEN))
 
@@ -1002,9 +954,7 @@ async def test_a_charts_refusal_to_a_view_host_is_the_charts_own(
     mounted_mcp_transport: Callable[..., StreamableHttpTransport],
     pg_database_url: str,
 ) -> None:
-    """presentation-mcp answers an MCP Apps host's refused write with a notice view in
-    `structuredContent`; `chart` reads the refusal from its envelope and answers it as
-    its own, naming no child tool and saying the chart may be stored."""
+    """It names no child tool and says the chart may be stored."""
 
     class _Refusing(_drawing_platform()):
         @override
@@ -1050,10 +1000,7 @@ async def test_a_view_tools_refusal_reaches_a_client_without_its_view(
     mounted_mcp_transport: Callable[..., StreamableHttpTransport],
     pg_database_url: str,
 ) -> None:
-    """A refusal reaches a client with no `structuredContent`, a view tool's notice view
-    included, its text as the child wrote it, and its envelope in `_meta`: the child's
-    `structuredContent` envelope under the entry the child's `_meta` states
-    (`harness.public_mcp.server.admission.envelope_in_meta`)."""
+    """The envelope moves to `_meta`, merged with the entry the child's `_meta` states."""
     _also_serve(monkeypatch, "write_component")
     app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token=TOKEN))
     arguments = {"intent": {"title": "Aid"}, "component_id": "cmp_9"}
@@ -1112,8 +1059,7 @@ async def test_the_renderer_page_reads_through_the_combined_server(
     # Each surface's page re-reads a component with the tool that surface lists.
     assert _reread_of(direct) == theme.OWN_REREAD
     assert [_reread_of(content) for content in read] == [server.PUBLIC_REREAD] * 2
-    # The child's cache hint on the current URI reaches clients through the parent on
-    # 2026-07-28. A 2025-11-25 result carries no hint, so the client reads the defaults.
+    # A 2025-11-25 result has no cache hint, so the client reads the defaults.
     hint = (server.RENDERER_TTL_MS, "public") if mode != "legacy" else (0, "private")
     assert (hinted.ttl_ms, hinted.cache_scope) == hint
     logged = [
@@ -1132,7 +1078,6 @@ async def test_the_renderer_page_reads_through_the_combined_server(
 
 
 def _reread_of(content: Any) -> dict[str, Any]:
-    """The re-read call the renderer page `content` holds names, from its config."""
     text = content.text if isinstance(content, mt.TextResourceContents) else content
     config = re.search(r"const DFO = (\{.*?\});\n", text)
     assert config is not None
@@ -1140,8 +1085,7 @@ def _reread_of(content: Any) -> dict[str, Any]:
 
 
 def _pin(result: Any) -> tuple[str, int]:
-    """The component id and revision a chart's or component read's `_meta` names, as
-    `view_hydration.js` reads them."""
+    """The component id and revision, as `view_hydration.js` reads them."""
     pin = (result.meta or {})[COMPONENT_META_KEY]
     return pin["component_id"], pin["revision"]
 
@@ -1149,9 +1093,7 @@ def _pin(result: Any) -> tuple[str, int]:
 async def test_a_chart_drawn_through_mcp_is_read_again_through_describe(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A view drawn by `/mcp`'s `chart` re-reads its component with `PUBLIC_REREAD`, a
-    call to a public tool its schema admits, and the answer carries the view's shell in
-    `_meta` alone, since `describe` declares no view."""
+    """The view's shell is in `_meta` alone, since `describe` declares no view."""
     view = {
         "dimensions": [
             {"name": "stat_var", "values": ["dcid:Oda"], "total_count": 1},
@@ -1209,8 +1151,7 @@ async def test_a_resource_reads_query_and_fragment_stay_out_of_the_request_log(
     mounted_mcp_transport: Callable[..., StreamableHttpTransport],
     pg_database_url: str,
 ) -> None:
-    """The client parses the URI, which gives an `https` host an empty path (`/`) before
-    the query; a `dfo` host keeps its query and fragment against the bare host."""
+    """The client gives an `https` host an empty path before the query, and a `dfo` host none."""
     app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token=TOKEN))
 
     async with (
@@ -1240,9 +1181,7 @@ async def test_an_outside_client_cannot_call_a_harness_only_tool(
     mounted_mcp_transport: Callable[..., StreamableHttpTransport],
     pg_database_url: str,
 ) -> None:
-    """data-mcp itself serves `resolve_definition`, posting the edit to dfo-apis' route
-    5 and refusing in its envelope what route 5 refuses; the combined server refuses
-    the same call as a tool it does not serve, with nothing sent to dfo-apis."""
+    """data-mcp itself serves `resolve_definition`."""
     app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token=TOKEN))
     arguments = {"spec_id": "spec_" + "0" * 32, "clear": ["roles.recipient"]}
     posted: list[str] = []
@@ -1322,9 +1261,7 @@ async def test_a_search_part_carrying_operations_is_refused_before_search_runs(
     mounted_mcp_transport: Callable[..., StreamableHttpTransport],
     pg_database_url: str,
 ) -> None:
-    """The listed search schema offers no `operations`, and a caller that sends one
-    in a part is told which key to drop, with nothing sent to dfo-apis. The call's span
-    still records the keys and the operation's verb."""
+    """The caller is told which key to drop, and the span still records the keys and the verb."""
     app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token=TOKEN))
     paths: list[str] = []
 
@@ -1384,8 +1321,7 @@ async def test_an_operation_outside_the_enum_names_the_values_it_takes(
     mounted_mcp_transport: Callable[..., StreamableHttpTransport],
     pg_database_url: str,
 ) -> None:
-    """A value outside an enum names the values it takes, and a caller's long value
-    or tool name is cut in the text it is quoted in."""
+    """A caller's long value or tool name is cut where it is quoted."""
     app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token=TOKEN))
 
     async with (
@@ -1432,7 +1368,6 @@ async def test_a_merged_name_refuses_naming_the_listed_call(
     mounted_mcp_transport: Callable[..., StreamableHttpTransport],
     pg_database_url: str,
 ) -> None:
-    """A client holding a list from before the merge recovers in one call."""
     app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token=TOKEN))
 
     async with (
@@ -1452,17 +1387,15 @@ async def test_a_merged_name_refuses_naming_the_listed_call(
 
 
 async def _public_list(monkeypatch: pytest.MonkeyPatch) -> list[mt.Tool]:
-    """The combined server's `tools/list`, presentation-mcp's tools assembled from
-    `RECORDED_RELEASE`."""
     monkeypatch.setattr(server, "PlatformAssembler", recorded_release_platform())
     async with Client(build_combined_mcp(settings=Settings(mcp_api_token=TOKEN))) as client:
         return await client.list_tools()
 
 
 def _schema_faults(node: object, path: str = "") -> Iterator[str]:
-    """Where `node`, a JSON schema, holds what a client's model reads as noise or
-    drops: a `$comment`, `$ref` or `$defs`, an empty `required`, or an `anyOf` with
-    a null branch beside a `default` of null, where null says what omission says."""
+    """A `$comment`, `$ref` or `$defs`, an empty `required`, or a null branch beside a null
+    `default`.
+    """
     if isinstance(node, list):
         for index, item in enumerate(node):
             yield from _schema_faults(item, f"{path}[{index}]")
@@ -1498,8 +1431,7 @@ async def test_no_public_schema_holds_noise_or_a_redundant_null_branch(
     assert faults == {}
 
 
-# The harness's tools and arguments, and the tools the merged ones replaced, none of
-# which an outside client can use.
+# The harness's tools and arguments, and the tools the merged ones replaced.
 _HARNESS_NAMES = re.compile(
     r"\b(place_types|rolling|anchor_key|resolve_anchor|sum_of|quotient_of|get_skill|get_skill_file)\b"
 )
@@ -1522,9 +1454,7 @@ async def test_no_public_description_or_schema_names_a_harness_tool_or_argument(
 
 
 class _ForwardedArguments(Middleware):
-    """Records each call's arguments as they reach it, and answers without running the
-    tool: innermost on a parent, the arguments it forwards to a child, and outermost
-    on a child, the arguments the child is sent."""
+    """Innermost on a parent it sees what is forwarded, and outermost on a child what is sent."""
 
     def __init__(self) -> None:
         self.arguments: list[dict[str, Any]] = []
@@ -1573,10 +1503,7 @@ async def test_a_step_refuses_a_hidden_argument_and_overwrites_a_forced_one(
     forwarded_as: dict[str, Any] | None,
     refused: str | None,
 ) -> None:
-    """`run_steps` calls a verb as a public call does (`ChildExecutor`). A forced
-    argument is accepted with the forced value written over it. A hidden one the
-    public form does not force is refused as unknown before the child's schema reads
-    it, and the call never runs."""
+    """A hidden argument that is not forced is refused before the child's schema reads it."""
     forwarded = _ForwardedArguments()
     analysis_server.mcp.middleware.insert(0, forwarded)
     try:
@@ -1598,10 +1525,7 @@ async def test_a_step_refuses_a_hidden_argument_and_overwrites_a_forced_one(
 
 
 async def test_mcp_refuses_the_vouched_rolling_argument() -> None:
-    """`/mcp` builds its executor under the public profile, so `rolling` reaches no
-    child through it: a call naming the verb refuses `request_invalid`, a
-    `run_steps` step refuses it against the op's schema, and only the step the schema
-    admits reaches the child, with the public form's forced arguments."""
+    """`/mcp` builds its executor under the public profile, so no child may receive `rolling`."""
     forwarded = _ForwardedArguments()
     analysis_server.mcp.middleware.insert(0, forwarded)
     admitted = {**_GROWTH, "window_end": "2020"}
@@ -1648,9 +1572,7 @@ def test_a_validation_message_quoting_the_caller_is_capped() -> None:
 
 
 class _CardUnits:
-    """dfo-apis's components door as `presentation_api.doors.components` answers a create:
-    a new write token mints a component and spends one card unit; a token it holds,
-    sent with the same request, replays the first reply and spends none."""
+    """A new write token spends one card unit. A known one replays the first reply for none."""
 
     def __init__(self) -> None:
         self.tokens: list[str] = []
@@ -1662,8 +1584,7 @@ class _CardUnits:
 
 
 def _card_unit_platform(units: _CardUnits) -> Callable[..., PlatformAssembler]:
-    """A factory for `PlatformAssembler` over `units`, describing `_DRAWN_FRAME` as
-    `_drawing_platform` does."""
+    """A factory for `PlatformAssembler` over `units`."""
     view = {
         "dimensions": [
             {"name": "stat_var", "values": ["dcid:Oda"], "total_count": 1},
@@ -1719,9 +1640,7 @@ async def _store_native_drawn_frame(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 class _NativeComponents(_CardUnits):
-    """dfo-apis's `/v2/components` door: a create whose caller, `Idempotency-Key` and body
-    it holds replays the component it stored for them, and the drawing of each component,
-    the one read that serves its chart (`drawings`, by path)."""
+    """A create with a known caller, `Idempotency-Key` and body replays its stored component."""
 
     def __init__(self) -> None:
         super().__init__()
@@ -1786,8 +1705,6 @@ class _NativeComponents(_CardUnits):
 async def test_two_identical_public_charts_are_one_native_component(
     tool: str, arguments: dict[str, Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The public chart is a native component: the same call
-    names one `comp_` id, and the public schema and answer carry no write token."""
     units = _NativeComponents()
     monkeypatch.setenv("LIVE_REFRESH_PRINCIPAL", "principal-secret")
     monkeypatch.setattr(server, "PlatformAssembler", _card_unit_platform(units))
@@ -1812,7 +1729,7 @@ async def test_two_identical_public_charts_are_one_native_component(
 
 
 class _RefusedCredential(_CardUnits):
-    """dfo-apis refusing this server's credential on `/v2/components` under `code`."""
+    """dfo-apis refuses this server's credential under `code`."""
 
     def __init__(self, code: str) -> None:
         super().__init__()
@@ -1833,8 +1750,7 @@ class _RefusedCredential(_CardUnits):
 async def test_a_public_chart_asks_for_no_correction_of_a_refused_credential(
     code: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The contract's action is `fix`, and no argument of the call mends the credential,
-    which is the server's, so the platform's code is kept as `upstream_code`."""
+    """The credential is the server's, so no argument mends it."""
     credential = "Bearer fixture-platform-credential"
 
     async def auth() -> dict[str, str]:
@@ -1857,7 +1773,6 @@ async def test_a_public_chart_asks_for_no_correction_of_a_refused_credential(
     assert refusal["upstream_code"] == code
 
 
-# A version 1 dataset id, which a client may still hold from an earlier conversation.
 _OLD_SPEC = "spec_" + "5" * 32
 _BARE_CALLS: dict[str, dict[str, Any]] = {
     "aggregate": {"frame_ref": {"spec_id": _OLD_SPEC}, "aggregation": "sum"},
@@ -1870,8 +1785,7 @@ async def _no_token() -> dict[str, str]:
 
 
 async def _call_public(client: Client, name: str, arguments: dict[str, Any]) -> Any:
-    """`name` called as an outside client reaches it: on `/mcp/` when the parent lists
-    it, else as a `run_steps` or `chart` step sends it, through `ChildExecutor`."""
+    """On `/mcp/` when the parent lists `name`, else as a `run_steps` or `chart` step sends it."""
     if name in PUBLIC_TOOLS:
         return await client.call_tool(name, arguments, raise_on_error=False)
     return await ChildExecutor(servers=CHILDREN).call(name, arguments)
@@ -1882,8 +1796,7 @@ async def _bare_call_client(
     handler: Callable[[httpx2.Request], httpx2.Response],
     monkeypatch: pytest.MonkeyPatch,
 ) -> AsyncIterator[Client]:
-    """A client of the combined server whose upstream clients answer through `handler`,
-    with the release answered."""
+    """The upstream clients answer through `handler`, with the release answered."""
 
     def answer(request: httpx2.Request) -> httpx2.Response:
         if request.url.path == "/internal/presentation/catalogue":
@@ -1922,15 +1835,12 @@ async def _bare_call_client(
 
 
 def _dataset_or_empty(request: httpx2.Request) -> httpx2.Response:
-    """Route 6's dataset for the id `request` reads, and an empty object for any other
-    route."""
     dataset_id = request.url.path.removeprefix("/v2/datasets/")
     found = dataset_id != request.url.path
     return httpx2.Response(200, json=v2_dataset(dataset_id, definition=made()) if found else {})
 
 
 def _names(request: httpx2.Request) -> str:
-    """Everything `request` sends that can name a dataset: its URL and its body."""
     return f"{request.url} {request.content.decode()}"
 
 
@@ -1938,7 +1848,6 @@ def _names(request: httpx2.Request) -> str:
 async def test_a_bare_version_1_spec_reaches_dfo_apis_as_sent(
     name: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """dfo-apis alone knows what an old id names, so the call reads it there."""
     requests: list[httpx2.Request] = []
 
     def handler(request: httpx2.Request) -> httpx2.Response:
@@ -1953,10 +1862,8 @@ async def test_a_bare_version_1_spec_reaches_dfo_apis_as_sent(
     assert _OLD_SPEC in _names(called)
 
 
-# A call to each of `/mcp`'s own tools, and to download_data, that passes
-# `_OLD_SPEC` alone where the tool's own checks refuse it, and to a child tool
-# `/mcp` does not list, with the code each answers and the tool its `fix.tool` names,
-# none for an unlisted name or for download_data, whose fix names the argument.
+# A call that passes `_OLD_SPEC` alone, the code it is refused with, and the tool `fix.tool` names.
+# That is none for an unlisted name, or for download_data, whose fix names the argument.
 _OWN_TOOL_BARE_CALLS: dict[str, tuple[dict[str, Any], str, str | None]] = {
     "chart": (
         {"frame_ref": {"spec_id": _OLD_SPEC}, "recipe": "trend"},
@@ -1994,9 +1901,7 @@ _OWN_TOOL_BARE_CALLS: dict[str, tuple[dict[str, Any], str, str | None]] = {
 async def test_mcps_own_tools_check_a_bare_spec_before_any_request(
     name: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """`chart`, `describe`, `run_steps` and `download_data` refuse a call their checks
-    refuse in their own name, and a name `/mcp` no longer lists refuses `tool_not_found`
-    naming the call that does its work, each reading nothing."""
+    """A name `/mcp` does not list names the call that does its work."""
     arguments, code, tool = _OWN_TOOL_BARE_CALLS[name]
     requests: list[httpx2.Request] = []
 
@@ -2013,9 +1918,7 @@ async def test_mcps_own_tools_check_a_bare_spec_before_any_request(
 
 
 async def test_the_public_get_data_lists_the_type_columns_in_place_of_place_types() -> None:
-    """data-mcp itself keeps `place_types` for the harness. The public listing
-    omits the argument and any sentence about it, and its description names
-    the columns and party kinds every public frame carries."""
+    """data-mcp itself keeps `place_types` for the harness."""
     combined = build_combined_mcp(settings=Settings(mcp_api_token=TOKEN))
 
     async with Client(combined) as client:
@@ -2041,10 +1944,7 @@ async def test_the_public_get_data_lists_the_type_columns_in_place_of_place_type
 
 
 async def test_no_step_takes_the_harness_rolling_arguments() -> None:
-    """analysis-mcp itself keeps `rolling`, `anchor_key`, `rolling_follows_tree`
-    and `rebuild_lost_frames` for the harness, and no `run_steps` op schema has any of
-    them. A window bound and a `time_period` threshold take a year relative to the
-    latest in their place."""
+    """A step states a year relative to the latest in their place."""
     catalogue = await read_catalogue(CHILDREN, shape=public_tool)
     served = {tool.name: tool for tool in await analysis_server.mcp.list_tools()}
 
@@ -2095,8 +1995,7 @@ def _assert_no_secret(replied: str) -> None:
 def _assert_logged_under(
     caplog: pytest.LogCaptureFixture, trace_id: str, *, logger: str = "harness.combined_mcp"
 ) -> None:
-    """One ERROR record from `logger` names `trace_id` and carries the
-    exception, whose chain holds the secret text."""
+    """One ERROR record names `trace_id`, and its exception chain has the secret text."""
     [record] = [r for r in caplog.records if r.name == logger and r.levelno >= logging.ERROR]
     assert f"trace_id={trace_id}" in record.getMessage()
     assert record.exc_info is not None
@@ -2113,9 +2012,7 @@ async def test_a_tool_that_raises_refuses_with_no_trace_id_and_none_of_its_text(
     mounted_mcp_transport: Callable[..., StreamableHttpTransport],
     pg_database_url: str,
 ) -> None:
-    """The exception's text can name a bucket or a service account, so the
-    refusal carries neither, and the log line carries the trace id and the
-    exception. data-mcp itself keeps fastmcp's own text."""
+    """The exception's text can name a bucket or a service account."""
 
     def explode() -> str:
         raise RuntimeError(_SECRET_FAILURE)
@@ -2155,9 +2052,7 @@ async def test_a_tool_that_raises_refuses_with_no_trace_id_and_none_of_its_text(
 
 
 def test_every_server_writes_the_same_refusal_text_for_the_same_fields() -> None:
-    """data-mcp, analysis-mcp and the combined server render a refusal through one
-    helper, so one set of fields gives one text: the message alone, the envelope left
-    to `_meta`."""
+    """The text is the message alone, with the envelope left to `_meta`."""
     message = "The frame failed its integrity check."
     fix = {"frame_ref": UNHELD_FRAME}
     data = refusals_refusal.to_tool_result(
@@ -2223,9 +2118,7 @@ async def test_a_tool_call_over_the_rate_limit_refuses_in_the_envelope(
     mounted_mcp_transport: Callable[..., StreamableHttpTransport],
     pg_database_url: str,
 ) -> None:
-    """A bucket of twelve, the least `run_steps` builds with, that refills once in
-    1000 s admits twelve tool calls after any number of other requests. data-mcp
-    itself is not limited."""
+    """Twelve is the least `run_steps` builds with, and the bucket refills once in 1000 s."""
     app = create_app(
         settings=Settings(
             database_url=pg_database_url,
@@ -2270,22 +2163,18 @@ async def test_a_tool_call_over_the_rate_limit_refuses_in_the_envelope(
     assert envelope_of(direct)["code"] == "request_invalid"
 
 
-# A call limit short enough for a test to reach, in place of `EXTERNAL_CALL_LIMIT_S`.
+# Short enough for a test to reach, in place of `EXTERNAL_CALL_LIMIT_S`.
 LIMIT_S = 0.5
 
-# The limit of a test that sees the upstream request cancelled. The path from the
-# limit's start to the upstream request takes about 10 ms on an idle machine and has
-# taken over 0.5 s on a loaded CI runner, where the limit then stopped a call that had
-# sent nothing; this limit outlasts that path.
+# For tests that see the upstream request cancelled. Reaching upstream has taken over 0.5 s on a
+# loaded CI runner, where a shorter limit stopped a call that had sent nothing.
 STALL_LIMIT_S = 2.0
 
-# How long a test's client waits on a call the limit should stop, so a server that
-# fails to stop it fails the test instead of hanging it.
+# A server that fails to stop a call at the limit fails the test instead of hanging it.
 _CLIENT_TIMEOUT_S = 10
 
 _SKILL_URI = "skill://oda-dac1/SKILL.md"
-# A spec dfo-apis holds no definition of, whose stored version a public `get_data`
-# requests by its id.
+# dfo-apis has no definition of this spec, so a public `get_data` requests its version by id.
 _UNSTORED_IDENTITY = {
     "identity_version": "spec1",
     "shape": {"id": "LimitTestShape", "kind": "stat_var"},
@@ -2298,11 +2187,11 @@ _UNSTORED_SPEC = spec_id_for(canonicalize(_UNSTORED_IDENTITY))
 
 
 class _StalledUpstream:
-    """apis holding every request until `release` is set, recording the path of each
-    request whose wait was cancelled. Once released, it answers 400
-    `request_invalid`. It has received
-    each request, so it reports the body written out to the request's trace extension,
-    as httpcore does before it waits for a response."""
+    """apis holding every request until `release`, then answering 400 `request_invalid`.
+
+    It reports the body written to the trace extension, as httpcore does before it waits for a
+    response.
+    """
 
     def __init__(self) -> None:
         self.release = asyncio.Event()
@@ -2324,7 +2213,6 @@ class _StalledUpstream:
 
 @pytest.fixture
 def stalled_upstream() -> Iterator[_StalledUpstream]:
-    """data-mcp's upstream client, answering through a `_StalledUpstream`."""
     upstream = _StalledUpstream()
     client_holder.set_client(
         UpstreamClient(
@@ -2340,7 +2228,6 @@ def stalled_upstream() -> Iterator[_StalledUpstream]:
 
 
 def _limited_app(*, call_limit_s: float = LIMIT_S, **settings: Any) -> Any:
-    """The combined server's app, alone, with a short call limit."""
     combined = build_combined_mcp(
         settings=Settings(mcp_api_token=TOKEN, **settings), call_limit_s=call_limit_s
     )
@@ -2349,9 +2236,7 @@ def _limited_app(*, call_limit_s: float = LIMIT_S, **settings: Any) -> Any:
 
 
 def _overrun_the_limit(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Give every call the standard `get_data` deadline whatever the limit, so a call that
-    overruns its own deadline reaches the limit's stop, the safety net a server's own
-    deadline normally sits inside (`harness.public_mcp.server.admission.external_deadline_s`)."""
+    """Every call gets the standard `get_data` deadline, so it overruns the limit."""
     assert EXTERNAL_CALL_BUDGET.deadline_s is not None
     monkeypatch.setattr(
         public_parent, "external_deadline_s", lambda _: EXTERNAL_CALL_BUDGET.deadline_s
@@ -2368,8 +2253,6 @@ def _stopped_envelope(tool: str, limit_s: float = LIMIT_S) -> dict[str, Any]:
 
 
 def test_the_combined_server_stops_calls_at_the_external_call_limit_by_default() -> None:
-    """`get_data`'s own deadline is sized to end inside this limit
-    (`common.service.call_limit.EXTERNAL_CALL_MARGIN_S`)."""
     combined = build_combined_mcp(settings=Settings(mcp_api_token=TOKEN))
     [limit] = [m for m in combined.middleware if isinstance(m, admission.CallLimit)]
 
@@ -2386,9 +2269,7 @@ async def test_a_stalled_search_is_stopped_at_the_limit_on_the_combined_server_a
     running_lifespan: Callable[..., Any],
     mounted_mcp_transport: Callable[..., StreamableHttpTransport],
 ) -> None:
-    """`search` runs under the upstream client's own retry budget, which is longer
-    than the limit. Through the combined server the call is cancelled at the limit,
-    its upstream request with it; through data-mcp directly it runs on."""
+    """`search` runs under the upstream client's retry budget, which is longer than the limit."""
     app = _limited_app(call_limit_s=STALL_LIMIT_S)
     arguments = {"parts": [{"variable": "aid to Kenya"}]}
 
@@ -2448,11 +2329,7 @@ async def test_get_data_refuses_on_its_own_deadline_before_the_limit_stops_it(
     running_lifespan: Callable[..., Any],
     mounted_mcp_transport: Callable[..., StreamableHttpTransport],
 ) -> None:
-    """apis answers the version request with a job that never ends. When the POST is
-    answered, the call's deadline clock jumps so its job reads have `poll_time_left_s`,
-    and less than a second more, of real time left. With that inside the limit, `get_data` answers its own refusal;
-    past it, the limit stops the call. The call's deadline is the standard one
-    (`_overrun_the_limit`), past this short limit."""
+    """The version job never ends. The clock jumps so that the reads have `poll_time_left_s` left."""
     _overrun_the_limit(monkeypatch)
     limit_s = 1.5
     clock = _JumpingClock()
@@ -2504,8 +2381,7 @@ async def test_get_data_at_a_short_limit_refuses_on_its_own_deadline(
     running_lifespan: Callable[..., Any],
     mounted_mcp_transport: Callable[..., StreamableHttpTransport],
 ) -> None:
-    """At a short limit the call's deadline is scaled inside it, so a version request
-    apis does not answer ends with `get_data`'s own refusal, not the limit's stop."""
+    """At a short limit the call's deadline is scaled inside it."""
     app = _limited_app()
 
     async with (
@@ -2526,10 +2402,7 @@ async def test_get_data_at_a_short_limit_refuses_on_its_own_deadline(
 async def test_an_address_caller_reaches_dfo_apis_with_its_surface_and_user_agent(
     mode: str, revision: str, running_lifespan: Callable[..., Any]
 ) -> None:
-    """The caller, surface and User-Agent a client sends to `/mcp/` arrive at
-    dfo-apis beside the principal, with its `clientInfo` name where the revision
-    delivers it on a call. A 2025-11-25 client names itself on initialize alone,
-    which this stateless server does not keep for the call."""
+    """A 2025-11-25 client names itself on initialize alone, which this stateless server drops."""
     caller = "ip:" + "ab" * 16
     seen: list[httpx2.Request] = []
 
@@ -2628,16 +2501,13 @@ async def test_the_in_flight_cap_refuses_the_next_call_at_once_and_admits_after_
 
 
 async def _as_carried(carried: FrameMoves) -> Sequence[next_moves.Move]:
-    """Each move offered as the child names it."""
     return carried.offered()
 
 
 def _probe_parent(
     limits: admission.PublicLimits, *, call_limit_s: float = EXTERNAL_CALL_LIMIT_S
 ) -> FastMCP:
-    """A public parent over the three children, built as `/mcp/`'s is, that serves every
-    tool mounted under it, gated by `TOKEN`. A test mounts the tools it needs beside the
-    children, whose limits `/mcp/`'s own tools would not fit, such as a cap of one."""
+    """`/mcp/`'s tools would not fit the limits tests set, such as a cap of one."""
     parent = public_parent.build_public_parent(
         name=combined_mcp.COMBINED_MCP_NAME,
         instructions="",
@@ -2652,14 +2522,12 @@ def _probe_parent(
 
 
 def _probe_limits(*, max_in_flight: int = 16) -> admission.PublicLimits:
-    """The limits `Settings` sizes with an in-flight cap of `max_in_flight`."""
     settings = Settings(mcp_api_token=TOKEN, combined_mcp_max_in_flight=max_in_flight)
     return admission.PublicLimits.from_settings(settings)
 
 
 def _probe_app(*, call_limit_s: float = EXTERNAL_CALL_LIMIT_S, max_in_flight: int = 16) -> Any:
-    """A public parent with `_PROBE` mounted beside its children (`_probe_parent`), and
-    its in-flight limit, for tests that need tools with a known behaviour."""
+    """A public parent with `_PROBE` mounted beside its children, and its in-flight limit."""
     limits = _probe_limits(max_in_flight=max_in_flight)
     parent = _probe_parent(limits, call_limit_s=call_limit_s)
     parent.mount(_PROBE)
@@ -2703,7 +2571,6 @@ def times_out() -> str:
 
 
 def _data_refusal(code: refusals_codes.ToolErrorCode, **fields: Any) -> ToolResult:
-    """A refusal as data-mcp's `to_tool_result` writes it."""
     return refusals_refusal.to_tool_result(
         refusals_refusal.ToolRefusal(code=code, message=code.value, fix={}, **fields)
     )
@@ -2744,9 +2611,11 @@ async def test_the_in_flight_count_returns_to_zero_after_a_stopped_and_a_raised_
     running_lifespan: Callable[..., Any],
     mounted_mcp_transport: Callable[..., StreamableHttpTransport],
 ) -> None:
-    """With a cap of one, each call below is admitted only if the one before it
-    released its slot, whichever way it ended. Only the held call runs under the short
-    limit, since a slow machine can take longer than that to answer the others."""
+    """With a cap of one, each call is admitted only if the one before released its slot.
+
+    Only the held call runs under the short limit, since a slow machine can take longer to answer
+    the others.
+    """
     limits = _probe_limits(max_in_flight=1)
     in_flight = limits.in_flight
     parent = _probe_parent(limits, call_limit_s=LIMIT_S)
@@ -2777,8 +2646,6 @@ async def test_a_client_that_disconnects_mid_call_frees_its_in_flight_slot(
     running_lifespan: Callable[..., Any],
     mounted_mcp_transport: Callable[..., StreamableHttpTransport],
 ) -> None:
-    """The limit is the default 45 s, so only the disconnect itself can free the slot
-    within the 5 s this test waits."""
     app, in_flight = _probe_app(max_in_flight=1)
 
     async with running_lifespan(app):
@@ -2824,7 +2691,7 @@ async def test_a_timeout_error_a_tool_raises_itself_is_an_internal_error(
     running_lifespan: Callable[..., Any],
     mounted_mcp_transport: Callable[..., StreamableHttpTransport],
 ) -> None:
-    """Only the limit's own expiry answers the limit's refusal."""
+    """Only the limit's expiry answers the limit's refusal."""
     app, _ = _probe_app()
 
     async with (
@@ -2853,9 +2720,7 @@ async def test_an_internal_errors_logged_trace_id_is_the_calls_recorded_trace(
     running_lifespan: Callable[..., Any],
     mounted_mcp_transport: Callable[..., StreamableHttpTransport],
 ) -> None:
-    """With a tracer provider set, the logged exception names the trace of
-    fastmcp's one SERVER span for the call, and the combined server adds no
-    second one."""
+    """The trace is that of fastmcp's one SERVER span, and the combined server adds no second."""
     app, _ = _probe_app()
 
     async with (
@@ -2881,7 +2746,7 @@ async def test_an_internal_errors_logged_trace_id_is_the_calls_recorded_trace(
 
 @pytest.fixture
 def no_tracer_provider() -> Iterator[None]:
-    """No global tracer provider, as in a process with telemetry off."""
+    """As in a process with telemetry off."""
     saved_provider = otel_trace._TRACER_PROVIDER
     saved_once = otel_trace._TRACER_PROVIDER_SET_ONCE
     otel_trace._TRACER_PROVIDER = None
@@ -2926,8 +2791,7 @@ async def test_without_a_tracer_provider_the_logged_exception_and_the_request_li
 def langfuse_observations(
     monkeypatch: pytest.MonkeyPatch,
 ) -> list[tuple[str, list[dict[str, Any]]]]:
-    """The Langfuse backend, with a stub client whose observations record their
-    updates: one `(name, updates)` entry per observation opened, in order."""
+    """One `(name, updates)` entry per observation the Langfuse stub opened, in order."""
     opened: list[tuple[str, list[dict[str, Any]]]] = []
 
     def start_as_current_observation(*, name: str, as_type: str) -> Any:
@@ -2999,8 +2863,6 @@ async def test_a_search_calls_observation_carries_its_argument_keys_in_metadata_
     mounted_mcp_transport: Callable[..., StreamableHttpTransport],
     pg_database_url: str,
 ) -> None:
-    """Under Langfuse the `dfo.search.*` keys reach the request observation's
-    metadata, since `RequestSpan.set_attributes` writes them there as well as on the span."""
     app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token=TOKEN))
     part = {"variable": "aid", "operations": [{"verb": "rank", "phrase": "top 5"}]}
 
@@ -3029,8 +2891,7 @@ async def test_a_refusal_the_server_caused_marks_the_calls_server_span_as_an_err
     running_lifespan: Callable[..., Any],
     mounted_mcp_transport: Callable[..., StreamableHttpTransport],
 ) -> None:
-    """Under plain OTel the call's span is fastmcp's SERVER span. A refusal the
-    caller caused leaves its status unset."""
+    """A refusal the caller caused leaves the span's status unset."""
     app, _ = _probe_app()
 
     async with (
@@ -3060,8 +2921,7 @@ async def test_a_search_calls_span_records_the_argument_names_and_operation_verb
     running_lifespan: Callable[..., Any],
     mounted_mcp_transport: Callable[..., StreamableHttpTransport],
 ) -> None:
-    """The recording happens before any validation and keeps names only. A value outside
-    the verb and `over` vocabularies is `other`, and a key the tool does not declare is `?`, never its name."""
+    """Recorded before validation. An unknown value is `other`, and an undeclared key is `?`."""
     limits = _probe_limits()
     parent = _probe_parent(limits)
     parent.mount(_SEARCH_PROBE)
@@ -3122,11 +2982,7 @@ async def test_a_presentation_refusal_records_its_code_with_or_without_a_view(
     mounted_mcp_transport: Callable[..., StreamableHttpTransport],
     pg_database_url: str,
 ) -> None:
-    """A presentation-mcp refusal reaches a client, an MCP Apps host or not, with its
-    code in `_meta` and no `structuredContent`. The span and the log line name the code
-    either way: the platform's `not_found` is the caller's to correct,
-    and `transient_unavailable`, a platform the assembler could not reach, is
-    the server's failure."""
+    """`not_found` is the caller's to correct, and `transient_unavailable` the server's failure."""
     _also_serve(monkeypatch, "write_component", "describe_component")
     app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token=TOKEN))
     transport = mounted_mcp_transport(app, COMBINED, token=TOKEN)
@@ -3207,7 +3063,7 @@ async def test_each_call_through_the_combined_server_is_logged(
     running_lifespan: Callable[..., Any],
     pg_database_url: str,
 ) -> None:
-    """Each line of `/mcp/` keeps the shape dfo-analytics' `stg_mcp_calls.sql` parses."""
+    """dfo-analytics' `stg_mcp_calls.sql` parses these lines."""
     monkeypatch.setenv("LIVE_REFRESH_PRINCIPAL", "test-refresh")
     app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token=TOKEN))
     transport = StreamableHttpTransport(
@@ -3234,14 +3090,12 @@ async def test_each_call_through_the_combined_server_is_logged(
 
     records = [record for record in caplog.records if record.name == "harness.combined_mcp"]
     messages = [record.getMessage() for record in records]
-    # fastmcp's own client names itself `fastmcp` at its package version and
-    # declares no MCP Apps extension. A 2025-11-25 client says so on initialize alone.
+    # fastmcp's client names itself `fastmcp`. A 2025-11-25 client says so on initialize alone.
     host = (
         f'client="fastmcp" client_version="{fastmcp.__version__}" '
         "views=undeclared view_mime_types=None"
     )
-    # Every request carries the user agent, so a 2025-11-25 client's calls, which
-    # log no client, still name it by its whole User-Agent.
+    # Every request has the user agent, so a 2025-11-25 client's calls still name it.
     user_agent = 'user_agent="claude-user/1.0 (+https://claude.ai)"'
     initialize = [
         f"combined mcp initialize outcome=ok revision={revision} caller=ip:test {host} {user_agent}"
@@ -3277,13 +3131,9 @@ async def test_the_request_log_names_the_host_and_what_it_declared_about_views(
     running_lifespan: Callable[..., Any],
     pg_database_url: str,
 ) -> None:
-    """Each line carries the client's name and version and its MCP Apps
-    declaration where the revision delivers them, a resource read's URI with an
-    artifact URI cut to its scheme and host, and no header, argument or token.
+    """No header, argument or token is logged, and an artifact URI is cut to its scheme and host.
 
-    A 2025-11-25 client declares itself on initialize alone, so its calls to
-    this stateless server log `views=unknown`, the reading presentation-mcp
-    answers them by. A client name is capped and written as a JSON string.
+    A 2025-11-25 client declares itself on initialize alone, so its calls log `views=unknown`.
     """
     _also_serve(monkeypatch, "write_component")
     app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token=TOKEN))
@@ -3353,8 +3203,7 @@ async def test_the_request_log_names_the_host_and_what_it_declared_about_views(
         f"combined mcp call resource outcome=ResourceError revision={revision} caller=ip:test "
         f'{call_host} uri="dfo://artifact" {user_agent}',
     ]
-    # Each call record also carries the message's keys as structured fields, text
-    # decoded and absent values `None`.
+    # The same keys as structured fields, text decoded and absent values `None`.
     call_fields = [
         getattr(r, JSON_FIELDS)
         for r in caplog.records
@@ -3374,10 +3223,8 @@ async def test_the_request_log_names_the_host_and_what_it_declared_about_views(
         {"outcome": "ResourceError", "uri": "dfo://artifact", **common},
     ]
     assert all(re.fullmatch(r"[0-9a-f]{32}", fields["trace_id"]) for fields in call_fields)
-    # dfo-analytics' staging model of the MCP calls (`mcp_line`) reads these lines
-    # into mcp_daily, and `stg_mcp_call_lines.sql` reads their fields one by one. A line
-    # `mcp_line` does not match counts as `unparsed`. The pattern is copied from
-    # stg_mcp_calls.sql, with BigQuery's `r'...'` quoting removed.
+    # Copied from dfo-analytics' stg_mcp_calls.sql, with BigQuery's `r'...'` quoting removed. A line
+    # it does not match counts there as `unparsed`.
     mcp_line = re.compile(
         r'(?s)^combined mcp (?:call (tool=(?:[A-Za-z0-9_.-]+|"(?:[^"\\]|\\.)*")|resource|resource_list) outcome=(.*?) revision=\S* caller=(.*?) trace_id=\S*|(initialize) outcome=(.*?) revision=\S* caller=(.*?)) client=(None|"(?:[^"\\]|\\.)*") client_version=.*$'
     )
@@ -3402,8 +3249,7 @@ async def test_a_client_supplied_tool_name_cannot_forge_a_log_field(
     mounted_mcp_transport: Callable[..., StreamableHttpTransport],
     pg_database_url: str,
 ) -> None:
-    """A plain tool name is logged bare, and any other name, which the server
-    may not know, as a capped JSON string."""
+    """Any name but a plain one is logged as a capped JSON string."""
     app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token=TOKEN))
     odd = 'x "y=z\nw'
 
@@ -3428,8 +3274,7 @@ async def test_a_client_supplied_tool_name_cannot_forge_a_log_field(
         f"combined mcp call tool={json.dumps('n' * 128)}",
     ]
     assert all(line.count(" outcome=") == 1 and "\n" not in line for line in lines)
-    # The `tool` field is the message's value decoded: quotes and newlines intact,
-    # a long name cut to 128 characters.
+    # The `tool` field is the message's value decoded, cut to 128 characters.
     shown = [line.split(" outcome=")[0].removeprefix("combined mcp call tool=") for line in lines]
     decoded = [json.loads(v) if v.startswith('"') else v for v in shown]
     assert decoded == [odd, "summarise", "n" * 128]
@@ -3450,9 +3295,7 @@ async def test_a_client_supplied_tool_name_cannot_forge_a_log_field(
 async def test_a_caller_header_cannot_forge_a_log_field(
     caller: str, logged: str, logging_configured: None, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """A plain caller is logged bare, and any other `x-dfo-caller` value as a JSON
-    string, so the line's `trace_id` and `client` are the server's own. Either is cut
-    to 128 characters first."""
+    """Any value but a plain one is logged as a JSON string."""
     with supplied_caller(caller), caplog.at_level(logging.INFO, logger="harness.combined_mcp"):
         async with Client(build_combined_mcp(settings=Settings(mcp_api_token=TOKEN))) as client:
             await client.call_tool("summarise", {}, raise_on_error=False)
@@ -3483,9 +3326,7 @@ async def test_a_malformed_resource_uri_is_logged_and_the_read_fails_as_usual(
     running_lifespan: Callable[..., Any],
     pg_database_url: str,
 ) -> None:
-    """The line names the URI's scheme and host without any userinfo, and the
-    read fails with the error it would have without the log. The request is
-    raw, since the MCP client refuses a malformed URI before sending it."""
+    """The line leaves out userinfo. The MCP client would refuse the URI, so the request is raw."""
     app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token=TOKEN))
     request = {"jsonrpc": "2.0", "id": 1, "method": "resources/read", "params": {"uri": uri}}
 
@@ -3517,8 +3358,6 @@ async def test_a_malformed_resource_uri_is_logged_and_the_read_fails_as_usual(
 
 
 class _Records(logging.Handler):
-    """Keeps every record a logger emits, whatever its propagation."""
-
     def __init__(self) -> None:
         super().__init__(level=logging.DEBUG)
         self.records: list[logging.LogRecord] = []
@@ -3530,8 +3369,7 @@ class _Records(logging.Handler):
 
 @pytest.fixture
 def every_record() -> Iterator[list[logging.LogRecord]]:
-    """Every record from fastmcp's logger, which does not propagate, and from the
-    root logger, at every level."""
+    """fastmcp's logger does not propagate, so it is read beside the root logger."""
     handler = _Records()
     loggers = [logging.getLogger("fastmcp"), logging.getLogger()]
     levels = [logger.level for logger in loggers]
@@ -3547,8 +3385,6 @@ def every_record() -> Iterator[list[logging.LogRecord]]:
 
 
 def _timing_bodies(app: ASGIApp, sent: list[tuple[float, bytes]]) -> ASGIApp:
-    """`app`, recording when each response body chunk is sent and what it holds."""
-
     async def timed(scope: Scope, receive: Receive, send: Send) -> None:
         async def recording(message: MutableMapping[str, Any]) -> None:
             if message["type"] == "http.response.body":
@@ -3560,9 +3396,8 @@ def _timing_bodies(app: ASGIApp, sent: list[tuple[float, bytes]]) -> ASGIApp:
     return timed
 
 
-# The ping test's clock runs at this fraction of real time, so a 21 s call
-# takes 5.25 s. The 5 s between the 15 s ping interval and the 20 s deadline
-# scales to 1.25 s, which absorbs scheduler delay under parallel workers.
+# The ping test's clock runs at this fraction of real time, so a 21 s call takes 5.25 s. The 5 s
+# between the 15 s ping and the 20 s deadline scales to 1.25 s, which absorbs scheduler delay.
 _PING_TIME_SCALE = 0.25
 
 
@@ -3574,15 +3409,11 @@ async def test_a_slow_call_is_kept_alive_with_pings_under_20s_apart(
     mounted_mcp_transport: Callable[..., StreamableHttpTransport],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A proxy on the way cuts a response after 100 s without a byte. Both
-    revisions send an SSE ping comment every 15 s while a call runs.
+    """A proxy on the way cuts a response after 100 s without a byte.
 
-    The deadline, the call and both revisions' ping intervals run at
-    `_PING_TIME_SCALE`: the 2025-11-25 revision's, which each sse-starlette
-    `EventSourceResponse` sets, and the 2026-07-28 revision's, which the SDK's
-    modern transport reads from its module. Each interval is recorded before it
-    is scaled and must sit under the unscaled 20 s. A ping that came from an
-    unscaled interval would arrive long after the scaled call ends."""
+    Each revision sets its ping interval in a different place. Each is checked unscaled, since a
+    ping from an unscaled one would arrive after the scaled call ends.
+    """
     chosen = [streamable_http_modern._SSE_PING_INTERVAL]
     monkeypatch.setattr(
         streamable_http_modern,
@@ -3672,8 +3503,7 @@ async def test_healthz_reports_each_mounted_server(
 async def test_healthz_is_degraded_when_a_child_reports_degraded_with_200(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """presentation-mcp answers its own `/healthz` 200 with a degraded body
-    when it cannot reach the platform; the combined check reads the body."""
+    """presentation-mcp answers 200 with a degraded body when it cannot reach the platform."""
     degraded = {"status": "degraded", "reason": "could not reach the platform: boom"}
     monkeypatch.setattr(server, "_health", degraded)
     app = public_http_app(build_combined_mcp(settings=Settings(mcp_api_token=TOKEN)))
@@ -3695,9 +3525,7 @@ async def test_healthz_is_degraded_when_a_child_reports_degraded_with_200(
 
 
 def test_no_child_custom_route_reaches_the_combined_app() -> None:
-    """Every child registers `/healthz`, and presentation-mcp its theme
-    stylesheet. FastMCP would copy each onto the parent's app, outside the
-    auth gate; the parent serves only its MCP endpoint and its own `/healthz`."""
+    """FastMCP would copy each child's routes onto the parent's app, outside the auth gate."""
     combined = build_combined_mcp(settings=Settings(mcp_api_token=TOKEN))
     app = public_http_app(combined)
 
@@ -3705,8 +3533,7 @@ def test_no_child_custom_route_reaches_the_combined_app() -> None:
 
 
 class _Alternating(httpx2.AsyncBaseTransport):
-    """Sends each request to whichever app `target` names at that moment,
-    recording every request's headers."""
+    """Sends each request to whichever app `target` names, and records its headers."""
 
     def __init__(self, apps: dict[str, Any]) -> None:
         self._transports = {name: httpx2.ASGITransport(app=app) for name, app in apps.items()}
@@ -3723,11 +3550,7 @@ async def test_a_2025_client_is_served_by_any_instance_without_a_session(
     running_lifespan: Callable[..., Any],
     pg_database_url: str,
 ) -> None:
-    """Two app instances share the process's frame store, as Cloud Run
-    instances share one bucket. A 2025-11-25 client initializes against
-    one and chains a call to the other, and neither issues a session. The
-    chained public call over a derived input lets its rolling years follow the
-    call's tree."""
+    """The two share the process's frame store, as Cloud Run instances share one bucket."""
 
     class _Totals(recorded_release_platform()):
         async def get_frame_view(self, **_: Any) -> dict[str, Any]:
@@ -3823,9 +3646,7 @@ async def test_a_contextvar_set_in_parent_middleware_reaches_a_mounted_childs_to
     running_lifespan: Callable[..., Any],
     mounted_mcp_transport: Callable[..., StreamableHttpTransport],
 ) -> None:
-    """A parent `on_call_tool` is how a call through the combined server
-    tells a child's tool which entry point it came in by. The child reached
-    directly never runs the parent's middleware."""
+    """This is how a child's tool knows which entry point a call came in by."""
     probe = FastMCP(name="probe")
 
     @probe.tool
@@ -3850,8 +3671,7 @@ async def test_a_contextvar_set_in_parent_middleware_reaches_a_mounted_childs_to
 
 
 async def test_startup_refuses_a_parent_that_mounts_a_second_copy_of_a_child() -> None:
-    """A second `FastMCP` built with data-mcp's lifespan keeps its own
-    reference count, so the parent runs that lifespan again."""
+    """The copy has a separate reference count, so data-mcp's lifespan would run again."""
     direct_app = data_server.mcp.http_app(transport="streamable-http")
     parent = FastMCP(name="parent")
     parent.mount(FastMCP(name="data-mcp", lifespan=data_server._lifespan))
@@ -3866,8 +3686,7 @@ async def test_startup_refuses_a_parent_that_mounts_a_second_copy_of_a_child() -
             pass
 
 
-# Skills: the `skill://` resources data-mcp serves, and the Skills over MCP
-# extension the parent registers.
+# Skills: data-mcp's `skill://` resources, and the Skills over MCP extension the parent registers.
 
 
 async def test_a_2025_11_25_client_sees_resources_and_no_extensions(
@@ -3914,7 +3733,7 @@ _GUIDE_REFERENCE = "references/core-oda.md"
 
 @pytest.fixture
 def bundled_guides(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
-    """Use native readers and prove these MCP calls need no upstream request."""
+    """Native readers, so these MCP calls send no upstream request."""
     monkeypatch.setenv("LIVE_REFRESH_PRINCIPAL", "bundled-guides-test-refresh")
     sent: list[str] = []
 
@@ -4100,7 +3919,7 @@ async def test_an_extension_method_over_the_in_flight_cap_fails_at_once(
     running_lifespan: Callable[..., Any],
     mounted_mcp_transport: Callable[..., StreamableHttpTransport],
 ) -> None:
-    """The extension shares the in-flight cap tool calls and resource reads count against."""
+    """The extension shares the in-flight cap with tool calls and resource reads."""
     app, _ = _probe_app(max_in_flight=1)
 
     async with (
@@ -4129,9 +3948,7 @@ async def test_stalled_concurrent_resource_listings_take_slots_one_at_a_time_and
     running_lifespan: Callable[..., Any],
     mounted_mcp_transport: Callable[..., StreamableHttpTransport],
 ) -> None:
-    """`resources/list` takes an in-flight slot and runs within the skills read limit.
-    Of two concurrent listings with a cap of one, one is refused at once and the other
-    is stopped at the limit. The stalled catalogue read starts only once."""
+    """The cap is one, so one listing is refused at once. The catalogue read starts only once."""
     started: list[str] = []
 
     async def stalled_list() -> Any:
@@ -4163,9 +3980,6 @@ async def test_stalled_concurrent_resource_listings_take_slots_one_at_a_time_and
     assert started == ["list"]
     assert LIMIT_S <= answered_after < LIMIT_S * 4
     assert after == 0
-
-
-# `harness.public_mcp.server.admission.guard_extension_method`, called directly.
 
 
 def _guarded(
@@ -4260,8 +4074,7 @@ async def test_the_guard_passes_an_mcp_error_and_hides_any_other_exception() -> 
 
 
 def _presentation_codes() -> set[str]:
-    """The codes presentation-mcp states for itself. A `PlatformError` it raises in the
-    platform's place may state a code of the `/v2` problems, which the platform registers."""
+    """A `PlatformError` raised in the platform's place may state a registered `/v2` code."""
     raised = presentation_refusal_codes("PlatformError") - set(problem_codes())
     return presentation_refusal_codes("Refusal") | raised
 
@@ -4281,8 +4094,7 @@ def test_every_refusal_code_a_child_writes_is_one_mcp_can_send(codes: set[str]) 
 
 
 def test_every_public_code_is_the_registrys() -> None:
-    """`/mcp` sends a code no row replaces only when `PublicCode` lists it, so the list
-    holds each code the pinned registry maps to `mcp.tools`, and no other."""
+    """`/mcp` sends a code no row replaces only when `PublicCode` lists it."""
     registered = {
         entry.code
         for entry in REGISTRY

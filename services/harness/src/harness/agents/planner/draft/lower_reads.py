@@ -56,8 +56,8 @@ def lower_read(state: Lowering, step: Step) -> None:
         )
         return
     if not step.who and not [side for side in step.across if side != SECTOR]:
-        # A dataset requirement names an entity or states its parties in `across`, and
-        # sector is no party (`unpinned_read`).
+        # A dataset requirement names an entity or states its parties in `across`; sector is no
+        # party.
         state.problems.append(
             Problem(
                 step.id,
@@ -78,10 +78,7 @@ def lower_read(state: Lowering, step: Step) -> None:
 
 
 def unpinned_read(step: Step, span: tuple[int, int]) -> dict[str, Any]:
-    """The dataset requirement a read no reading serves lowers to over `span`, before
-    any filter after it: its measure, parties, sides, series code, publisher and unit. A
-    unit the model chose is only the one to search in, and the plan settles the prices
-    (`harness.turn.price_gate.price_plan_reads`)."""
+    """The requirement a read no reading serves lowers to. Its unit is only the one to search in."""
     body: dict[str, Any] = {
         "kind": "dataset",
         "id": step.id,
@@ -103,7 +100,6 @@ def unpinned_read(step: Step, span: tuple[int, int]) -> dict[str, Any]:
 
 
 def _lower_pinned_read(state: Lowering, step: Step) -> None:
-    """A read of a reading: everything but its years, and those unless stated, from the reading."""
     stated = [name for name in READING_FIELDS if getattr(step, name) != STEP_DEFAULTS[name]]
     if stated:
         state.problems += _fields_not_taken(state, step, stated)
@@ -120,8 +116,8 @@ def _lower_pinned_read(state: Lowering, step: Step) -> None:
         return
     window = reading.window or _stated_years(step)
     if window is None:
-        # Search settled no years for the reading (`harness.pipeline.contracts.settled_window`),
-        # such as a `latest` whose places hold different newest years: the read states its own.
+        # Search settled no years for the reading, such as a `latest` whose places have different
+        # newest years, so the read states them.
         say = f"{step.spec} holds no settled years; state from and to as years"
         state.problems.append(Problem(step.id, "from", "window_unknown", say))
         return
@@ -156,8 +152,7 @@ def _lower_pinned_read(state: Lowering, step: Step) -> None:
     if reading.across:
         body["across"] = list(reading.across)
     body["source_spec_id"] = step.spec
-    # The unit the user chose prices for. Any other read states none, so pricing reads its
-    # part in the part's one unit (`harness.turn.price_gate.price_plan_reads`).
+    # The unit the user chose prices for. Pricing reads any other read in its part's one unit.
     if (unit := state.readings.units.get(str(step.spec))) is not None:
         body["unit"] = dict(unit)
     if (option := _stated_option(state, step, reading)) is not None:
@@ -171,37 +166,29 @@ def _lower_pinned_read(state: Lowering, step: Step) -> None:
         span=(start, end),
         last=last,
     )
-    # A step over a read that names its last year counts from that year.
     state.latest[step.id] = latest if open_end else end
     if open_end:
         state.open_reads.add(step.id)
 
 
 def runs_to_newest(step: Step, reading: Reading) -> bool:
-    """Whether a read of `reading` runs to the newest data: it counts its latest years, ends
-    at `latest`, or states no end over a reading that has none."""
     if step.last is not None:
         return True
     return step.to == "latest" if step.to is not None else reading.open_end
 
 
 def counted_last(step: Step, reading: Reading) -> int | None:
-    """How many latest years a read of `reading` counts, or `None`: its `last`, or the one
-    latest year where it runs from the newest on."""
     from_newest = step.from_ == "latest" and runs_to_newest(step, reading)
     return step.last or (1 if from_newest else None)
 
 
 def named_years(step: Step, reading: Reading | None) -> tuple[int, int] | None:
-    """The first and last years a read covers by name; `None` where it runs to the newest data
-    or its years are unknown."""
     if reading is None:
         return _stated_years(step)
     return None if runs_to_newest(step, reading) else _years(step, reading)
 
 
 def own_newest_years(state: Lowering) -> dict[str, int]:
-    """The newest year of each read running to the newest data, whatever it is read beside."""
     newest: dict[str, int] = {}
     for step in state.draft.steps:
         reading = state.readings.readings.get(str(step.spec)) if step.spec is not None else None
@@ -213,10 +200,11 @@ def own_newest_years(state: Lowering) -> dict[str, int]:
 
 
 def newest_years(state: Lowering) -> dict[str, int]:
-    """The newest year each read running to the newest data counts from. Reads one step
-    rests on count from one year, the earliest of their newest, since a run finds one newest
-    year for them all (`harness.plan.model.requirements.check_rolling_years_agree`); reads no
-    step brings together each count from their own."""
+    """The newest year each read running to the newest data counts from.
+
+    Reads one step rests on count from the earliest of their newest, since a run finds one newest
+    year for them all (`check_rolling_years_agree`).
+    """
     newest = own_newest_years(state)
     together = {read: {read} for read in newest}
     for step in state.draft.steps:
@@ -228,7 +216,6 @@ def newest_years(state: Lowering) -> dict[str, int]:
 
 
 def _stated_years(step: Step) -> tuple[int, int] | None:
-    """The years a read states as whole years in both `from` and `to`, else `None`."""
     if step.from_ is None or step.to is None:
         return None
     start, end = year_of(step.from_, latest=None), year_of(step.to, latest=None)
@@ -236,20 +223,12 @@ def _stated_years(step: Step) -> tuple[int, int] | None:
 
 
 def _fields_not_taken(state: Lowering, step: Step, stated: Sequence[str]) -> list[Problem]:
-    """The problems of a read of a reading that states `stated`, which the reading
-    fixes; the fix of each reads the reading as it stands, pinned. A field that says what
-    the reading already holds is `field_not_taken`, whose fix the server applies alone
-    (`harness.agents.planner.carried._settled_alone`), unless another field says otherwise.
-    The model settles the others, since the fix would change what the user is shown:
+    """The problems of a read of a reading that states `stated`, which the reading fixes.
 
-    - `party_not_in_reading`: `who` names a party the reading does not. Where the reading holds
-      their side member by member, a filter of the read keeps them, else the model adds a read
-      naming them or declines the asks that need them.
-    - `unit_not_in_reading`: a unit the plan would not read the reading in (`_reads_in`).
-    - `split_not_in_reading`: a split by sector that no step over the read makes.
-    - `measure_not_in_reading`, `code_not_in_reading`, `source_not_in_reading`, and a side or a
-      role under the codes above: a value that says something else than the reading
-      (`_contradicted`). One nothing known matches is settled with the rest, and logged."""
+    The server applies the fix alone only where every field says what the reading already has
+    (`field_not_taken`). Where one says something else the model settles it, since the fix would
+    change what the user is shown. A value nothing known matches is settled with the rest.
+    """
     fixed = step.model_copy(update={name: STEP_DEFAULTS[name] for name in stated})
     fix = (fixed.model_dump(mode="json", by_alias=True, exclude_defaults=True),)
     reading = state.readings.readings.get(str(step.spec))
@@ -315,12 +294,12 @@ def _same_as_reading(
 
 
 def _contradicted(state: Lowering, step: Step, reading: Reading) -> dict[str, str]:
-    """Those of the measure, code, source, sides and roles `step` states that say something
-    else than `reading`, each with the problem's code. A value contradicts where another
-    reading of the conversation is known by it or open on it, where the dataset's own exact
-    code differs, or where the reading holds a party in another role. One nothing
-    known matches does not: "World Bank" says no other thing than "World Development
-    Indicators"."""
+    """The fields of `step` that say something else than `reading`, each with the problem's code.
+
+    A value contradicts only where another reading of the conversation is known by it, the dataset's
+    exact code differs, or the reading has a party in another role. One nothing known matches does
+    not: "World Bank" and "World Development Indicators" agree.
+    """
     source = reading.source
     others = [
         other for other in state.readings.readings.values() if other.spec_id != reading.spec_id
@@ -362,7 +341,6 @@ _SIDES = {"donor": "donor", "creditor": "donor", "recipient": "recipient", "debt
 
 
 def _measures(reading: Reading) -> set[str]:
-    """The names `reading`'s measure goes by."""
     names = [reading.spec_id, reading.text]
     if (source := reading.source) is not None:
         names += [source.measure_label, source.concept_label, source.searched_as]
@@ -374,7 +352,6 @@ def _codes(reading: Reading) -> set[str]:
 
 
 def _publishers(reading: Reading) -> set[str]:
-    """The names `reading`'s source goes by."""
     if (source := reading.source) is None:
         return set()
     return {_plain(name) for name in (source.provenance_ref, source.provenance_label) if name}
@@ -385,14 +362,13 @@ def _plain(words: str) -> str:
 
 
 def _reads_in(state: Lowering, step: Step, unit: Unit) -> bool:
-    """Whether the plan is sure to read `step`, a read of a reading, in `unit`: pricing's own
-    rule over the readings the draft reads (`Readings.plan_units`) settles it so. A unit in
-    constant prices with no base year is any in its currency. So is any on a read that only
-    shares are worked out from, less those of a change over time, since such a read is in
-    current prices whatever it states. Reads a step combines with it are in one unit where
-    their words agree too, since constant prices differ where their words
-    do, as donor prices do from recipient prices. A read of a measure with no reading may bring
-    constant prices in, where it states another unit or covers several years."""
+    """Whether the plan is sure to read `step`, a read of a reading, in `unit`, by pricing's rule.
+
+    A read that only shares are worked out from is in current prices whatever it states, so any unit
+    in its currency will do, except under a share of a change over time. Constant prices differ
+    where their words do, as donor prices do from recipient prices, so the words of reads a step
+    combines must agree too.
+    """
     drafted = [each for each in state.draft.steps if each.op is Op.READ]
     pinned = {each.id: each for each in drafted if each.spec is not None}
     combined = _combined(state)
@@ -421,8 +397,6 @@ def _reads_in(state: Lowering, step: Step, unit: Unit) -> bool:
 
 
 def _shares_money(state: Lowering, step: Step, money: Container[str]) -> bool:
-    """Whether `step` is a share, or a ratio of two of the amounts `money`, which follows the
-    rule of a share (`harness.turn.price_gate.price_plan_reads`)."""
     if step.op not in _SHARES or step.how != "ratio":
         return step.op in _SHARES
     if step.of is None or step.per is None:
@@ -435,7 +409,6 @@ def _shares_money(state: Lowering, step: Step, money: Container[str]) -> bool:
 
 
 def divides_money(state: Lowering, step: Step) -> bool:
-    """Whether `step` is a share, or a ratio of two amounts of money (`_shares_money`)."""
     if step.op not in _SHARES or step.how != "ratio":
         return step.op in _SHARES
     pinned = [each for each in state.draft.steps if each.op is Op.READ and each.spec is not None]
@@ -444,8 +417,7 @@ def divides_money(state: Lowering, step: Step) -> bool:
 
 
 def rests_on_yearly_share(state: Lowering, step: Step) -> bool:
-    """Whether the result of `step` is a share or a ratio of money (`divides_money`), or is
-    computed from one, over several years. Added over its years it is no share of them."""
+    """Whether `step` is, or is computed from, a share or a ratio of money over several years."""
     span = state.periods.get(input_id(state, step.id)) or state.periods.get(step.id)
     if span is None or span[0] == span[1]:
         return False
@@ -455,8 +427,6 @@ def rests_on_yearly_share(state: Lowering, step: Step) -> bool:
 
 
 def _over_change(state: Lowering, step: Step) -> bool:
-    """Whether the result of `step` is computed from a change over time, whose prices a share
-    then takes (`harness.plan.model.requirements.divides_change`)."""
     return any(
         state.steps[ref].op is Op.CHANGE_OVER or _over_change(state, state.steps[ref])
         for ref in inputs(step)
@@ -464,8 +434,6 @@ def _over_change(state: Lowering, step: Step) -> bool:
 
 
 def _only_for_shares(state: Lowering, step: Step, money: Container[str]) -> bool:
-    """Whether nothing but shares of the amounts `money` (`_shares_money`) reads `step`, none of
-    them of a change (`_over_change`), and no ask is answered with it."""
     shares = {
         each.id
         for each in state.draft.steps
@@ -489,7 +457,6 @@ def _only_for_shares(state: Lowering, step: Step, money: Container[str]) -> bool
 
 
 def _drafted(state: Lowering, steps: Iterable[Step]) -> list[DraftedRead]:
-    """`steps`, reads of readings, as pricing reads them."""
     reads: list[DraftedRead] = []
     for step in steps:
         spec = str(step.spec)
@@ -510,9 +477,9 @@ def _drafted(state: Lowering, steps: Iterable[Step]) -> list[DraftedRead]:
 
 
 def _combined(state: Lowering) -> list[frozenset[str]]:
-    """The reads each comparison, and each share of a change over time, of the draft holds to one
-    unit, as the plan's operations do (`harness.pipeline.compilation.unit_pairs`). The amounts of
-    any other share are in current prices, apart from the plan's other money."""
+    """The reads each comparison, and each share of a change over time, keeps to one unit. Must
+    match `harness.pipeline.compilation.unit_pairs`.
+    """
     return [
         frozenset(read.id for side in inputs(step) for read in state.reads_of(side))
         for step in state.draft.steps
@@ -521,8 +488,7 @@ def _combined(state: Lowering) -> list[frozenset[str]]:
 
 
 def _tabled(state: Lowering) -> list[frozenset[str]]:
-    """The reads each join of the draft sets side by side, those under a share or a change left
-    out, whose figures are in no prices of their own."""
+    """The reads each join sets side by side, less those whose figures are in no prices."""
 
     def shown(ref: str) -> set[str]:
         step = state.steps[ref]
@@ -540,7 +506,6 @@ def _tabled(state: Lowering) -> list[frozenset[str]]:
 
 
 def _years(step: Step, reading: Reading) -> tuple[int, int] | None:
-    """The first and last years a read of `reading` covers, where known."""
     window = reading.window or _stated_years(step)
     if window is None:
         return None
@@ -552,17 +517,13 @@ def _years(step: Step, reading: Reading) -> tuple[int, int] | None:
 
 
 def _one_year(step: Step) -> bool:
-    """Whether `step`, a read of a measure, covers one year."""
     return step.last is None and step.from_ is not None and step.from_ == step.to
 
 
 def _stated_option(state: Lowering, step: Step, reading: Reading) -> str | None:
-    """The provider option a pinned read declares: the one the user's words state,
-    where the reading's provider choice offers it, other than unavailable or refused
-    by Search for this pin. Words summing the bilateral and multilateral lines take the
-    choice's option counting core contributions. A reading whose choice cannot count
-    the stated option is a `stated_provider_dropped` problem naming those it offers;
-    a reading with no provider choice declares none."""
+    """The provider option a pinned read declares: the one the user's words state, where the reading
+    offers it and Search has not refused it. Else `stated_provider_dropped`.
+    """
     stated, choice = state.readings.stated, reading.providers
     if stated is None or choice is None:
         return None
@@ -600,9 +561,6 @@ def _finish_read(
     span: tuple[int, int],
     last: int | None = None,
 ) -> None:
-    """Add a lowered read: the sector breakdown a by-sector step over it needs, the
-    filter keeping its `last` latest years, and the place-level filter after a read over
-    every country."""
     if derived_breakdown(state, step) is not None:
         body["breakdown"] = {"dimension": SECTOR, "level": 0}
         body["stat_vars"] = "separate"
@@ -632,14 +590,12 @@ def _finish_read(
 
 
 def _country_filter_follows(state: Lowering, read: Step) -> bool:
-    """Whether the read's only reader is a filter, which takes the place level itself."""
     readers = state.consumers.get(read.id, [])
     return len(readers) == 1 and readers[0].op is Op.FILTER
 
 
 def is_place_level(predicate: Mapping[str, Any]) -> bool:
-    """Whether `predicate` is the place-level filter to countries lowering writes
-    (`place_level`), as a stored plan states it, with its defaults filled in."""
+    """Whether `predicate` is the place-level filter lowering writes, defaults filled in or not."""
     return (
         predicate.get("kind") == "place_level"
         and predicate.get("level") == COUNTRY_LEVEL
@@ -649,8 +605,7 @@ def is_place_level(predicate: Mapping[str, Any]) -> bool:
 
 
 def latest_years_kept(requirement: Mapping[str, Any]) -> int | None:
-    """How many latest years `requirement` keeps where it is the filter lowering writes
-    after a read of them (`latest_years`), as a stored plan states it too; else `None`."""
+    """How many latest years `requirement` keeps where it is the filter lowering writes for them."""
     predicates = requirement.get("predicates") or ()
     if requirement["kind"] != "filter" or len(predicates) != 2:
         return None
@@ -672,28 +627,24 @@ def party(party: Party) -> dict[str, Any]:
 
 
 def collapses_years(state: Lowering, step: Step) -> bool:
-    """Whether an aggregate puts its years to one figure: stated with `over='years'`, or
-    the nearest aggregate to asks that are all marked across years, unless it keeps
-    them for a change (`keeps_years`)."""
+    """Whether an aggregate puts its years to one figure: stated so, or nearest to asks all marked
+    across years, unless it keeps them for a change.
+    """
     if step.over == YEARS:
         return True
     return _nearest_to_marked(state, step) and not keeps_years(state, step)
 
 
 def keeps_years(state: Lowering, step: Step) -> bool:
-    """Whether the nearest aggregate to asks all marked across years keeps its years for
-    a change after it, which compares two of them (`_years_compared`). It keeps none where
-    another step after it answers an ask with no change between, since that ask would get a
-    figure per year; such a step reads a total over the years beside it where it can
-    (`reads_total_beside`)."""
+    """Whether the nearest aggregate to asks all marked across years keeps its years for a change
+    after it. Not where another step after it answers an ask with no change between, since that
+    ask would get a figure per year.
+    """
     return _years_compared(state, step) and not _answered_beside_change(state, step)
 
 
 def reads_total_beside(state: Lowering, step: Step) -> list[Step]:
-    """The steps that read aggregate `step` over all its years while a change reads it per
-    year (`_years_compared`): where a step after it answers an ask with no change between,
-    each step reading it that no change follows. Empty where one step both answers such an
-    ask and feeds the change, since it needs one figure and the years at once."""
+    """The steps that read aggregate `step` over all its years while a change reads it per year."""
     if not (_years_compared(state, step) and _answered_beside_change(state, step)):
         return []
     beside: list[Step] = []
@@ -708,10 +659,10 @@ def reads_total_beside(state: Lowering, step: Step) -> list[Step]:
 
 
 def _years_compared(state: Lowering, step: Step) -> bool:
-    """Whether a change after aggregate `step`, the nearest to asks all marked across years,
-    can compare its years. It cannot where the aggregate totals a share, since yearly shares
-    add up to no share, nor where a share reads its average or peak, which is no whole or
-    part of one."""
+    """Whether a change after aggregate `step` can compare its years. It cannot where the aggregate
+    totals a share, since yearly shares add up to no share, nor where a share reads its average
+    or peak, which is no whole or part of one.
+    """
     return (
         step.over != YEARS
         and _nearest_to_marked(state, step)
@@ -722,15 +673,13 @@ def _years_compared(state: Lowering, step: Step) -> bool:
 
 
 def _nearest_to_marked(state: Lowering, step: Step) -> bool:
-    """Whether every ask `step` answers or feeds is marked across years, with no step
-    after it that reduces rows itself: an aggregate, or a ranking, which sums each
-    entity's years first."""
+    """Whether every ask `step` answers or feeds is marked across years, with no later step reducing
+    rows.
+    """
     return state.marked(state.asks_reached(step)) and not feeds(state, step, Op.AGGREGATE, Op.TOP_N)
 
 
 def change_asks(state: Lowering, step: Step) -> set[int]:
-    """The asks answered by a change that reads the result of `step`, directly or
-    through other steps, or by a step after that change."""
     asks: set[int] = set()
     for consumer in state.consumers.get(step.id, ()):
         if consumer.op is Op.CHANGE_OVER:
@@ -741,7 +690,6 @@ def change_asks(state: Lowering, step: Step) -> set[int]:
 
 
 def _rests_on_share(state: Lowering, step: Step) -> bool:
-    """Whether the result of `step` is computed from a share's."""
     return any(
         state.steps[ref].op in _SHARES or _rests_on_share(state, state.steps[ref])
         for ref in inputs(step)
@@ -749,14 +697,11 @@ def _rests_on_share(state: Lowering, step: Step) -> bool:
 
 
 def _answered_beside_change(state: Lowering, step: Step) -> bool:
-    """Whether a step after `step` answers an ask with no change between the two."""
     return any(reader.ask for reader in read_before_change(state, step))
 
 
 def read_before_change(state: Lowering, step: Step) -> list[Step]:
-    """The steps that read the result of `step`, directly or through other steps, with
-    no change between: those its years still reach, since a change puts them to one
-    figure."""
+    """The steps that read `step` with no change between, which puts its years to one figure."""
     found: list[Step] = []
     for consumer in state.consumers.get(step.id, ()):
         if consumer.op is not Op.CHANGE_OVER:

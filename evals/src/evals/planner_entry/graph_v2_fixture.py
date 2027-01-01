@@ -18,7 +18,6 @@ _FIXTURE = Path(__file__).with_name("graph_v2_fixture.json")
 
 
 async def replay() -> dict[str, Any]:
-    """Use the production v2 lookup and verify every advertised children page."""
     fixture = json.loads(_FIXTURE.read_text(encoding="utf-8"))
     exchanges = {
         (entry["path"], tuple(map(tuple, entry["query"]))): entry["body"]
@@ -58,7 +57,6 @@ async def replay() -> dict[str, Any]:
 
 
 def project(translation: Mapping[str, Any], graph_nodes: Mapping[str, Any]) -> dict[str, Any]:
-    """Overlay only the actual Graph envelopes recorded for a planner case."""
     old = translation.get("nodes") or {}
     for key in graph_nodes:
         if key not in old or old[key].get("ref") != key:

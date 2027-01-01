@@ -1,5 +1,6 @@
-"""Shared pydantic-settings base for dfo-ai services, and `SettingsAccessor`, the one
-place a process reads a settings class that module-level tools reach."""
+"""The settings base of the dfo-ai services, and the accessor their module-level tools read settings
+through.
+"""
 
 from __future__ import annotations
 
@@ -14,16 +15,14 @@ from common.apis.auth import mints_tokens
 
 
 def blank_is_unset(value: object) -> object:
-    """`None` for a blank or whitespace-only string, else `value`. A `mode="before"`
-    field validator, so a present but empty variable reads as unset."""
+    """A `mode="before"` field validator, so a present but empty variable reads as unset."""
     if isinstance(value, str) and not value.strip():
         return None
     return value
 
 
 def _is_origin(url: str) -> bool:
-    """Whether `url` is an `http(s)` scheme and host, with an optional valid port and
-    nothing else: no credentials, path, query, fragment, or whitespace."""
+    """Whether `url` is an `http(s)` scheme and host, with an optional port and nothing else."""
     if any(char.isspace() for char in url):
         return False
     try:
@@ -40,11 +39,8 @@ def _is_origin(url: str) -> bool:
 
 
 def site_origin(value: object) -> object:
-    """`DFO_SITE_ORIGIN`, the website's public origin, without a trailing slash, `None` when
-    blank. A `mode="before"` field validator.
-
-    Raises:
-        ValueError: `value` is no `http(s)` origin.
+    """A `mode="before"` field validator for `DFO_SITE_ORIGIN`: no trailing slash, `None` when
+    blank.
     """
     if not isinstance(value, str):
         return value
@@ -60,12 +56,8 @@ def site_origin(value: object) -> object:
 
 
 def require_live_refresh_principal(principal: SecretStr | None) -> None:
-    """Refuse a configuration with no `LIVE_REFRESH_PRINCIPAL` where this process mints no
-    Google ID token either: dfo-apis' `/internal/` routes admit no call without one of the
-    two. A settings class calls it as it is built, so the process fails at startup.
-
-    Raises:
-        ValueError: `principal` is unset and no token is minted.
+    """Fail at startup, with a `ValueError`, when `LIVE_REFRESH_PRINCIPAL` is unset and no Google ID
+    token is minted: dfo-apis' `/internal/` routes admit no call without one of the two.
     """
     if principal is None and not mints_tokens():
         raise ValueError(
@@ -80,13 +72,10 @@ _ACCESSORS: list[SettingsAccessor[Any]] = []
 
 class SettingsAccessor[S]:
     """This process's one `S`, read from the environment on the first call and kept.
-    `set(value)` holds `value` in its place, for a test; `set(None)` drops it, so the
-    next call reads the environment again.
 
-    An object that keeps what it read and is built and dropped on its own schedule, such
-    as a lazily built client in a `common.service.holder.Holder`, reads `S()` when it is
-    built, so the object and its settings share one lifecycle
-    (`data_mcp.upstream.holder`, `analysis_mcp.runner.derived`)."""
+    An object built and dropped on its own schedule, such as a client in a `Holder`, reads `S()`
+    when it is built, so the object and its settings share one lifecycle.
+    """
 
     def __init__(self, read: Callable[[], S]) -> None:
         self._read = read
@@ -103,7 +92,6 @@ class SettingsAccessor[S]:
 
 
 def reset_settings() -> None:
-    """Drop what every accessor holds. The workspace conftest calls it around each test."""
     for accessor in _ACCESSORS:
         accessor.set(None)
 

@@ -1,6 +1,3 @@
-"""The read of a `/v2` dataset's stored definition from dfo-apis' route 6, over bodies
-the `/v2` contract copy data-mcp's tests hold takes."""
-
 from __future__ import annotations
 
 import asyncio
@@ -47,7 +44,6 @@ _BODY = dataset(
 )
 
 
-# Route 7's `axis=currency` item for euros, current prices alone.
 _EUROS: dict[str, Any] = {
     "kind": "currency",
     "id": "EUR",
@@ -58,7 +54,6 @@ _EUROS: dict[str, Any] = {
 
 
 def _option_page(*items: dict[str, Any]) -> httpx2.Response:
-    """A complete route 7 page of `items`, held to the contract's `OptionPage`."""
     page = {"items": list(items), "partial": False}
     check_body("OptionPage", page)
     return httpx2.Response(200, json=page)
@@ -70,8 +65,6 @@ def test_the_served_dataset_is_one_the_contract_takes() -> None:
 
 @pytest.fixture
 async def served() -> AsyncIterator[Callable[..., list[httpx2.Request]]]:
-    """Installs a process dfo-apis client answering by `answer`, and lists its requests."""
-
     def install(answer: Callable[[httpx2.Request], httpx2.Response]) -> list[httpx2.Request]:
         requests: list[httpx2.Request] = []
 
@@ -164,8 +157,7 @@ async def test_a_process_with_no_apis_client_reads_none_and_logs_it(
 async def test_a_held_definition_is_not_read_again_and_its_currencies_are(
     served: Callable[..., list[httpx2.Request]],
 ) -> None:
-    """`read_part_records` reads route 6 only for a dataset `held` holds no definition
-    of, and route 7 for each with no currencies held."""
+    """Route 6 is read only with no definition on record, and route 7 with no currencies."""
     requests = served(lambda _: _option_page())
     part = {"status": "definite", "dataset": {"id": _V2_ID}}
 
@@ -178,10 +170,7 @@ async def test_a_held_definition_is_not_read_again_and_its_currencies_are(
 async def test_route_6_and_7_reads_run_at_once_and_a_failed_route_7_read_leaves_no_offer(
     served: Callable[..., list[httpx2.Request]], caplog: pytest.LogCaptureFixture
 ) -> None:
-    """`read_part_records` has every route 6 and route 7 read of every dataset in flight
-    at once: no answer comes before all four are asked. A route 7 read refused 503
-    leaves that dataset with no currencies, logged under `CURRENCY_OFFER_UNREAD`, and the
-    rest of the read goes on."""
+    """No answer comes before all four reads are asked. One failed read stops no other."""
     other = "spec_" + "3" * 32
     arrived: list[str] = []
     everyone = asyncio.Event()

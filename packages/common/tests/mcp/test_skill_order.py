@@ -1,5 +1,3 @@
-"""Tests for `common.mcp.skills.ordered_skill_ids`: the order a search envelope's skills take."""
-
 from __future__ import annotations
 
 from typing import Any

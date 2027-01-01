@@ -1,4 +1,4 @@
-"""Studio store writes: the delta and canvas writes, card lineage rows and the turn-record keepers."""
+"""The store's delta and canvas writes, card lineage rows and the keepers of turn records."""
 
 from __future__ import annotations
 
@@ -69,30 +69,25 @@ from harness.turn.store import Cursor, TurnStatus
 
 logger = logging.getLogger(__name__)
 
-# The keys `_delta_write` writes to columns of their own, by the place
-# (`stored_in`) that holds each.
+# The keys `_delta_write` writes to separate columns.
 _OWN_COLUMNS: dict[str, StoredIn] = {KEY_SEQ: "seq_next", KEY_SEGMENT: "lease"}
 
 
 def _misrouted_keys() -> list[str]:
-    """The keys `stored_in` places in a column of their own where
-    `_delta_write` writes no such key, and the keys `_delta_write` writes to
-    such a column that `stored_in` places elsewhere or not at all."""
+    """The keys `stored_in` and `_OWN_COLUMNS` place differently."""
     own = {(key, place) for key, place in stored_in().items() if place != "turn_state"}
     return sorted({key for key, _ in own ^ set(_OWN_COLUMNS.items())})
 
 
-# Checked at import, so a durable field placed where no write reaches stops
-# every start and every test.
+# Checked at import, so that a durable field no write reaches stops every start and every test.
 if _misrouted := _misrouted_keys():
     raise RuntimeError(f"durable keys the delta write does not route: {_misrouted}")
 
-# The keys `_delta_write` merges into `turn_state`.
 _SCALAR_KEYS = frozenset(key for key, place in stored_in().items() if place == "turn_state")
 
 
 def jsonb(value: Any) -> str | None:
-    """`value` as a jsonb parameter: JSON text, or SQL NULL for `None`."""
+    """JSON text, or SQL NULL for `None`."""
     return None if value is None else to_json_param(value)
 
 
@@ -114,7 +109,6 @@ def row_segment(row: Any) -> Segment | None:
 
 
 def row_flat(row: Any) -> dict[str, Any]:
-    """The flat keys `conversations` holds in its own columns."""
     segment = row_segment(row)
     return {
         **row.turn_state,
@@ -126,9 +120,9 @@ def row_flat(row: Any) -> dict[str, Any]:
 
 @dataclass(frozen=True)
 class _ItemTable:
-    """The table one per-item key prefix is stored in: `ident` is the column
-    the key's suffix fills, `value` the column its value fills, `ordered_by`
-    the order `load` reads its rows in."""
+    """`ident` is the column of the key's suffix, and `ordered_by` the order `load` reads the rows
+    in.
+    """
 
     table: str
     ident: str
@@ -153,7 +147,6 @@ class _ItemTable:
         )
 
     def select_idents(self) -> Any:
-        """The rows of the idents bound to `:idents`."""
         return text(
             f"SELECT {self.ident}, {self.value} FROM {self.table} "
             f"WHERE conversation = :pk AND {self.ident} = ANY(:idents)"
@@ -164,8 +157,8 @@ ITEM_TABLES = {
     TURN_ITEM_PREFIX: _ItemTable(
         "conversation_turns", "position", "record", "position", positional=True
     ),
-    # `seq` keeps first-insertion order, which the canvas digest's
-    # hidden-card list reads as "oldest first".
+    # `seq` keeps first-insertion order, which the canvas digest's hidden-card list reads as "oldest
+    # first".
     COMPONENT_ITEM_PREFIX: _ItemTable(
         "conversation_components", "component_id", "entry", "seq", positional=False
     ),
@@ -184,47 +177,35 @@ ITEM_TABLES = {
 
 
 def _unmatched_item_prefixes() -> list[str]:
-    """The per-item prefixes (`ITEM_PREFIXES`) with no `ITEM_TABLES` row, and
-    the `ITEM_TABLES` rows whose prefix is none of them."""
     return sorted(set(ITEM_PREFIXES) ^ set(ITEM_TABLES))
 
 
-# Checked at import, so a per-item field with no table stops every start and
-# every test.
+# Checked at import, so that a per-item field with no table stops every start and every test.
 if _unmatched := _unmatched_item_prefixes():
     raise RuntimeError(f"per-item prefixes without a table, or tables without one: {_unmatched}")
 
 
 @dataclass(frozen=True)
 class _DeltaWrite:
-    """The statements `write_delta` runs for one delta, without the row id:
-    the `SET` clauses of the `conversations` update and their parameters,
-    and each item table's rows by key prefix."""
-
     sets: tuple[str, ...]
     params: dict[str, Any]
     rows: dict[str, list[dict[str, Any]]]
 
 
 def _check_column(key: str, value: Any, kind: type | tuple[type, ...]) -> None:
-    """Raise `TypeError` when `value` is not of `kind`, the Python type the
-    driver binds to the column `key` is written to. None of these columns
-    is boolean, so a bool, an `int` to Python, is refused too."""
+    """Raise `TypeError` when `value` is not of `kind`. A bool, which is an `int` to Python, is
+    refused too.
+    """
     if isinstance(value, bool) or not isinstance(value, kind):
         raise TypeError(f"{key} is of type {type(value).__name__}")
 
 
 def _delta_write(delta: dict[str, Any], *, lease_clock: str | None = None) -> _DeltaWrite:
-    """The statements that write `delta`'s flat keys. A write of the lease
-    columns stamps a pending Stop (`STAMP_STOP`). Raises on a value the
-    columns cannot hold (a `seq` that is not an integer, a segment without
-    an id or whose id, owner or expiry is of another type, a position that
-    is not a number, a write token that is not a string, a value
-    `json.dumps` refuses) and on a key no column or row holds, so a caller
-    that builds the statements without running them learns what running
-    them would refuse. Given `lease_clock`, an SQL expression for the
-    database clock, a segment's expiry is written as `SEGMENT_TTL_S` past
-    that clock's reading at the write, in place of the segment's own."""
+    """The statements that write `delta`. Raises on a value or key that running them would refuse,
+    so a caller can check a delta without a database.
+
+    With `lease_clock`, an SQL expression, the segment's expiry counts from that clock at the write.
+    """
     sets = ["version = version + 1", "updated_at = now()"]
     params: dict[str, Any] = {}
     scalars = {key: value for key, value in delta.items() if key in _SCALAR_KEYS}
@@ -277,22 +258,15 @@ def _delta_write(delta: dict[str, Any], *, lease_clock: str | None = None) -> _D
 
 
 class Written(NamedTuple):
-    """The row's turn-state version and lease expiry after a delta write."""
-
     version: int
     lease_expires_at: float | None
 
 
 @dataclass(eq=False)
 class CanvasWrite:
-    """One `change_canvas` call's write id and what its latest attempt to
-    reach the write computed (`_fenced_save`): the working copy and the live
-    snapshot taken with it, the changed durable keys and `change`'s result.
-    The id is minted once per call and kept across its retries. An attempt
-    that raised after it queued its write leaves the write pending on the
-    runtime entry until the next fenced write resolves it from the row's
-    `canvas_writes`: `landed` once the row holds the id, so the call's retry
-    returns `result` and runs `change` no second time."""
+    """One `change_canvas` call's write id, kept across its retries, and what its latest attempt
+    computed. It is `landed` once the row's `canvas_writes` has the id.
+    """
 
     id: str = field(default_factory=lambda: uuid.uuid4().hex)
     work: ConversationState | None = None
@@ -305,27 +279,17 @@ class CanvasWrite:
 async def write_delta(
     conn: AsyncConnection, pk: int, delta: dict[str, Any], *, lease_clock: str | None = None
 ) -> Written:
-    """Write `delta`'s flat keys to their columns and rows (`_delta_write`),
-    bump the turn state's version, and return the new version and the
-    stored lease expiry. The caller holds the row lock and decided the
-    write is allowed.
+    """Write `delta` and bump the turn state's version. The caller has the row lock and has decided
+    that the write is allowed.
 
-    Every write of a conversation's `turn_state`, turn records and component entries
-    is made here, and bumps `conversations.version` with it; a card lineage is
-    inserted (`insert_card_lineage`) only beside the delta write of the card that
-    lands, and a cursor's state is written only with its own `version` bumped
-    (`harness.turn.store`). `test_every_write_a_restore_puts_back_bumps_a_version`
-    holds the code to this rule. `harness.db.conversion_restore` tells a
-    conversation written since its conversion by `conversations.last_write_xid`,
-    which triggers set on each of these writes and never on `version`
-    (`0008_conversation_last_write_xid.sql`), so the version returned here is the
-    one the next write's compare-and-swap expects."""
+    Every write of a conversation's `turn_state`, turn records and component entries must be made
+    here, so that it bumps `conversations.version`. A card lineage is inserted only beside its
+    card's delta write. `test_every_write_a_restore_puts_back_bumps_a_version` checks this.
+    """
     return await _run_delta_write(conn, pk, _delta_write(delta, lease_clock=lease_clock))
 
 
 async def _run_delta_write(conn: AsyncConnection, pk: int, write: _DeltaWrite) -> Written:
-    """Run `write`'s statements on row `pk` and return the row's new
-    version and lease expiry (`write_delta`)."""
     written = (
         await conn.execute(
             text(
@@ -350,10 +314,8 @@ _INSERT_CARD_LINEAGE = text(
     "ON CONFLICT (conversation, component_id) DO NOTHING"
 )
 
-# The `/v2` versions a conversation's turns and cards name: the frames each turn fetched or built
-# (`harness.turn.slots.frames.frame_store_keys`), which a closed turn keeps, what the runs of its
-# plans read, and each card's frame, the one its write named and its retrievals'. Newest first.
-# A name with no `cv_` is from before stored versions.
+# The `/v2` versions a conversation's turns and cards name, newest first. A name with no `cv_` is
+# from before stored versions.
 SELECT_CITED_VERSIONS = text(
     "SELECT DISTINCT turn, component_id, dataset_id, content_version FROM ("
     "SELECT t.turn_index AS turn, NULL AS component_id, named.ref ->> 'spec_id' AS dataset_id, "
@@ -383,11 +345,8 @@ SELECT_CITED_VERSIONS = text(
     "ORDER BY turn DESC NULLS LAST, component_id, dataset_id, content_version"
 )
 
-# A card's stored lineage in conversation `:pk`: the row of card
-# `:component_id`, else one drawn from the frame `:spec_id`/`:content_version`,
-# else one whose write named that frame, the latest written first among equals,
-# leaving out the cards in `:skipped`, whose rows did not decode.
-# Cards on one frame share one lineage, so any of them serves.
+# Cards on one frame share one lineage, so any of them serves. `:skipped` are the cards whose rows
+# did not decode.
 SELECT_CARD_LINEAGE = text(
     "SELECT component_id, spec_id, content_version, requested_spec_id, "
     "requested_content_version, members, stat_var_count, warnings "
@@ -404,10 +363,10 @@ SELECT_CARD_LINEAGE = text(
 
 
 def card_lineage_row(lineage: CardLineage) -> dict[str, Any] | None:
-    """`lineage` as the parameters of its row, its members as JSON text, or
-    `None`, logged at error, when JSON cannot hold them (a NaN or an
-    infinity among a manifest's values, which `json` would write as a bare
-    token Postgres refuses). The card then lands without its row."""
+    """The parameters of a lineage's row. `None`, logged, when its values include a NaN or an
+    infinity, which `json` writes as a bare token Postgres refuses. The card then lands without
+    its row.
+    """
     component_id = lineage.component_id
     members = json_or_none(
         lineage.members_json(),
@@ -433,13 +392,10 @@ def card_lineage_row(lineage: CardLineage) -> dict[str, Any] | None:
 
 
 async def insert_card_lineage(conn: AsyncConnection, pk: int, row: Mapping[str, Any]) -> None:
-    """Store a card's lineage `row` (`card_lineage_row`) on conversation `pk`,
-    in a savepoint, so a failed insert leaves the card's write to commit. A
-    card's lineage is written once: its frame never changes, and a write
-    retried after a commit whose acknowledgement was lost finds the row there.
-    A transient fault raises, for the whole write to be retried; any other
-    is logged at error and the card lands without its row
-    (`harness.db.best_effort.execute_in_savepoint`)."""
+    """Store a card's lineage in a savepoint, so that a failed insert leaves the card's write to
+    commit. A write retried after a lost acknowledgement finds the row there. A transient fault
+    raises, for the whole write to be retried.
+    """
     component_id = row["component_id"]
     await execute_in_savepoint(
         conn,
@@ -454,25 +410,10 @@ async def insert_card_lineage(conn: AsyncConnection, pk: int, row: Mapping[str, 
 
 
 def keep_turn_records(conversation: ConversationState, state: Mapping[str, Any]) -> None:
-    """Keep the plan records, search readings, charts asked for, skill descriptions, spec blocks,
-    those of the copies its fetches read among them (`ORCHESTRATOR_COPY_BLOCKS_KEY`),
-    the spec ids the planner's programs read,
-    the turn's lasting decisions on prices, the units of money it showed, the series its fetches
-    defaulted, the `/v2` definitions they read (`ORCHESTRATOR_DEFINITIONS_KEY`,
-    as `turn.identities`), the currencies route 7 lists for the datasets it read
-    (`ORCHESTRATOR_CURRENCIES_KEY`, as `turn.currencies`), and applied chip `state`, a
-    turn's state, holds, for
-    `ConversationState.close_turn` to
-    store with the turn, whether the read of the turn's own words asked about
-    projections (`TurnDraft.projection_asked`), the
-    conversation's licence that read left (`ConversationState.licence`), and
-    on the `full` history arm a reset of the chain its orchestrator met as
-    it opened (`ORCHESTRATOR_CHAIN_RESET_KEY`) as the turn's
-    `history_chain`. Each key holds the whole value, so the latest write
-    replaces, but the decisions on prices, which a user's pick replaces
-    (`harness.cards.units.price_decisions.merged_decisions`), and the defaulted series,
-    which only grow. The blocks stay in process (`turn.specs`) until the turn
-    closes."""
+    """Keep what a turn's `state` records, for `ConversationState.close_turn` to store with the
+    turn. The latest write of a key replaces the earlier one, except that a user's pick replaces
+    a price decision and the defaulted series only grow.
+    """
     if LICENCE_STATE_KEY in state:
         conversation.licence = dict(LICENCE_SLOT.read(state) or {}) or None
     if ORCHESTRATOR_PLAN_RECORDS_KEY in state:
@@ -488,19 +429,17 @@ def keep_turn_records(conversation: ConversationState, state: Mapping[str, Any])
         conversation.turn.charted = list(ORCHESTRATOR_CHARTED_SLOT.read(state))
     if ORCHESTRATOR_SKILL_DESCRIPTIONS_KEY in state:
         conversation.turn.skills = dict(ORCHESTRATOR_SKILL_DESCRIPTIONS_SLOT.read(state))
-    # The spec blocks, price decisions and defaulted series are read as stored,
-    # with `or {}`: their slots load with `view_of`, which raises on or wraps a
-    # stored value of another type that `or {}` hands on.
+    # The spec blocks, price decisions and defaulted series are read as stored, since their slots
+    # load with `view_of`, which raises on or wraps a stored value of another type.
     if ORCHESTRATOR_SPECS_KEY in state:
         conversation.turn.specs = dict(state[ORCHESTRATOR_SPECS_KEY] or {})
     if PLANNED_SPECS_STATE_KEY in state:
         conversation.turn.planned_specs = PLANNED_SPECS_SLOT.read(state)
-    # The copies the turn's fetches read, which a card drawn on one offers its changes from.
     # A dataset a search found too keeps the search's block.
     if copies := ORCHESTRATOR_COPY_BLOCKS_SLOT.read(state):
         conversation.turn.specs = {**copies, **conversation.turn.specs}
-    # A card's unit change may have added to them this turn. A default a plan decided is kept
-    # once an answer shows its figures.
+    # A default a plan decided is kept once an answer shows its figures. The decisions are merged,
+    # since a card's unit change may have added to them this turn.
     unshown = set(ORCHESTRATOR_UNSHOWN_PRICES_SLOT.read(state))
     conversation.turn.price_decisions = merged_decisions(
         conversation.turn.price_decisions,
@@ -515,8 +454,6 @@ def keep_turn_records(conversation: ConversationState, state: Mapping[str, Any])
     )
     if ORCHESTRATOR_MONEY_SHOWN_KEY in state:
         conversation.turn.money_shown = list(ORCHESTRATOR_MONEY_SHOWN_SLOT.read(state))
-    # The definitions this turn's fetches read are kept as identities the turn
-    # holds with no block (`harness.turn.conversation.digest.turn_identities`).
     if definitions := ORCHESTRATOR_DEFINITIONS_SLOT.read(state):
         conversation.turn.identities = {
             **conversation.turn.identities,
@@ -525,8 +462,7 @@ def keep_turn_records(conversation: ConversationState, state: Mapping[str, Any])
                 for spec_id, definition in definitions.items()
             },
         }
-    # The currencies of the datasets the turn read route 7 for only grow: each
-    # dataset's are read once a conversation.
+    # These only grow, since each dataset's currencies are read once a conversation.
     if currencies := ORCHESTRATOR_CURRENCIES_SLOT.read(state):
         conversation.turn.currencies = {
             **conversation.turn.currencies,
@@ -540,9 +476,9 @@ def keep_turn_records(conversation: ConversationState, state: Mapping[str, Any])
 
 
 def set_aside_question(cursor: Cursor) -> str | None:
-    """The user's words turn `cursor` ended on when it closed `done` with
-    its plan card set aside for them, a different question
-    (`harness.turn.slots.keys.NEW_QUESTION_KEY`), else `None`."""
+    """The different question the user typed on turn `cursor`'s plan card, when the turn closed
+    `done` with the card set aside for it.
+    """
     typed = NEW_QUESTION_SLOT.read(cursor.state)
     if cursor.status is TurnStatus.DONE and isinstance(typed, str) and typed:
         return typed
@@ -550,17 +486,13 @@ def set_aside_question(cursor: Cursor) -> str | None:
 
 
 def record_closed_turn(conversation: ConversationState, cursor: Cursor) -> str:
-    """Record turn `cursor`, closed, on `conversation` as the client was told
-    it ended, for a turn whose closing write never stored its record: keep
-    its records (`keep_turn_records`) and close it with no reply and
-    `closed_turn_error`'s error. A turn that ended on a question set aside
-    for the next turn (`set_aside_question`) keeps that question too, so the
-    state read still hands it back to the page that never got `done`.
-    A turn closed `done` whose orchestrator answered with a conversation to
-    carry (`ORCHESTRATOR_CARRIES_KEY`) drops it with the error, and the
-    conversation keeps why in its place
-    (`ConversationState.mark_carry_lost`), so the next turn's chain reset
-    reads `close_failed`. Returns the error recorded."""
+    """Record the closed turn `cursor` as the client was told it ended, and return the error
+    recorded.
+
+    A question set aside for the next turn is kept, for the page that never got `done`. A
+    conversation to carry is dropped with the error, so that the next turn's chain reset reads
+    `close_failed`.
+    """
     keep_turn_records(conversation, cursor.state)
     error = closed_turn_error(cursor)
     carry_lost = (

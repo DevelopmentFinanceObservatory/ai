@@ -1,5 +1,3 @@
-"""Tests for `common.mcp.warning_audience`: which warnings a model reads."""
-
 from __future__ import annotations
 
 import logging

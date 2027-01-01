@@ -25,9 +25,6 @@ from harness.wire.frames import StepStatus
 
 
 def call_detail(name: str, args: dict[str, Any], *, retries: RetryLedger, calls: int) -> str | None:
-    """The running detail of an agent tool call, from its arguments, cut
-    at a word to `LINE_DETAIL_CAP`: the words a search looks for, and the
-    charts a `make_charts` call draws (`charts_detail`)."""
     if name == "search":
         searched = searched_for(args)
         if not searched:
@@ -43,7 +40,6 @@ def call_detail(name: str, args: dict[str, Any], *, retries: RetryLedger, calls:
 def call_outcome(
     name: str, args: dict[str, Any], answer: dict[str, Any]
 ) -> tuple[StepStatus, str | None]:
-    """A call that returned no error or refusal: its status and detail."""
     if name == "search":
         return StepStatus.COMPLETE, search_detail(searched_for(args), answer)
     if name == "fetch":
@@ -64,10 +60,9 @@ def looking_at(
     *,
     surface_recorder: RecordingSurface | None,
 ) -> tuple[str, str | None]:
-    """The line and detail for a batch of fetches. One fetch names its
-    measure, and the years its data covers when its retrieval states
-    them, with its summary as detail; several list each measure and
-    summary in the detail."""
+    """The line and detail for a batch of fetches. One fetch names its measure and the years its
+    data covers.
+    """
     if len(fetched) == 1:
         args, answer, failed = fetched[0]
         measure = None if failed else measure_of(conversation, args.get("spec_id"))
@@ -91,9 +86,9 @@ def looking_at(
 def _fetched_years(
     records: list[ExecutorRecord], *, surface_recorder: RecordingSurface | None
 ) -> dict[str, str]:
-    """The years each fetch's retrieval in `records` covers, such as 2000-2023,
-    by spec_id, read off the manifest the retrieval recorded. Empty with
-    no surface recorder to read manifests through."""
+    """The years each retrieval covers, such as 2000-2023, by `spec_id`. Empty with no surface
+    recorder to read manifests through.
+    """
     if surface_recorder is None:
         return {}
     years: dict[str, str] = {}
@@ -114,11 +109,10 @@ def _fetched_years(
 
 
 def measure_of(conversation: ConversationState, spec_id: Any) -> str | None:
-    """The measure a search in this conversation returned `spec_id` for,
-    in the question's words: from this turn's readings, which a resumed
-    segment keeps, then earlier turns', newest first. `None` where the
-    reading's words are themselves the id of a dataset the conversation
-    holds, as a dataset brought from Search by its id is stored."""
+    """The measure a search returned `spec_id` for, in the question's words, newest first. `None`
+    where those words are themselves a dataset id, as for a dataset brought from Search by its
+    id.
+    """
     turns = [conversation.turn.readings] + [
         turn.get("readings") or [] for turn in reversed(conversation.turns)
     ]
@@ -138,7 +132,6 @@ def measure_of(conversation: ConversationState, spec_id: Any) -> str | None:
 
 
 def _offered(reading: dict[str, Any]) -> list[Any]:
-    """The dataset ids `reading` offers: its own, then each candidate's."""
     return [reading.get("spec_id")] + [
         candidate.get("spec_id") for candidate in reading.get("candidates") or []
     ]

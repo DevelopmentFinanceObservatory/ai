@@ -1,43 +1,13 @@
-"""The provider scope the user's words state, read by Search, for `propose_plan`'s admission.
+"""The provider scope and the years the user's words state, read by Search.
 
-Search's stated-scope reader (`common.apis.client.LiveApisClient.read_stated_scopes`)
-reads a text's scope words with no model and no graph: the provider option it states, at
-most one, whether it asks for a total, and every provider option it names.
-`read_stated_scope` reads the turn's words (`harness.pipeline.surface.context.current_user_message`)
-once a turn and holds the reading in session state (`STATED_SCOPE_STATE_KEY`). Studio starts the
-read as the turn opens (`harness.graph.nodes.seed.seed_node`, `start_stated_scope_read`) and goes on
-without waiting; the first read of the turn awaits it and takes its outcome
-(`settle_stated_scope_read`), so every later read of the turn takes the held reading. The planner
-declares the provider option each dataset requirement counts
-(`harness.plan.model.requirements.DatasetRequirement.scope_options`), and admission compares the
-declarations with what is held (`stated_scope_record`,
-`harness.agents.planner.submit.alignment.bases.provider_records`), so a figure counted otherwise
-than the user's words name reads so on the plan card.
+The turn's words are read once, and every later read of the turn takes the held reading.
+`propose_plan` admits a plan only on a reading it has. A read that fails ends the entry, and is read
+again by the next read of the turn, once, only where the failure can pass. Every other outcome is
+answered from the record without calling Search.
 
-The same reading names the calendar years the words name and whether they ask about
-the future. They set the user's licence to read partly reported and projected years
-(`harness.plan.terms.licence`), one record for the conversation (`LICENCE_STATE_KEY`, updated once
-per read of the turn's words) that the planner's plans, admission and the orchestrator's
-`fetch` all read (`turn_licence`). Studio keeps the record on the conversation between
-turns (`harness.turn.conversation.state.ConversationState.licence`).
-
-A read that fails holds no reading, so `propose_plan` admits a plan only on a reading it
-holds. The read retries on its own (`_READ_ATTEMPTS`), and one that still fails is
-recorded for the turn's words (`UNREAD_STATE_KEY`). A failure that can pass, such as a
-5xx or a timeout, is read again by the next read of the turn, once, so a planner entry
-opening after Search recovers is served. Every other outcome, and the second such
-failure, is answered from the record without calling Search again. A failed read ends
-the entry: on `STATED_SCOPE_UNAVAILABLE`, which asks the user to try again shortly,
-where the failure can pass, and on
-`STATED_SCOPE_UNREADABLE`, a fault in the system, where it cannot, a 404 included. A
-turn with no words of the user's, such as a chip's or one outside Studio, holds no
-reading, so admission compares nothing. So does an evaluation replay whose recording
-holds no reading of the words (`StatedScopeNotServedError`).
-
-Two more slots hold for the turn: the pins Search refused to compile on a declared
-option (`UNCOMPILED_STATE_KEY`), and the compiles moving a declared option beside a
-calculation's axis that Search refused (`COMBINED_REFUSED_STATE_KEY`), which a later
-proposal does not post again.
+The years set the user's licence to read partly reported and projected years, one record for the
+conversation. A turn with no words of the user's, such as a chip's, has no reading, so admission
+compares nothing.
 """
 
 from __future__ import annotations
@@ -65,37 +35,29 @@ from harness.plan.terms.records import StrictModel
 
 logger = logging.getLogger(__name__)
 
-# The session-state slot holding the turn's words and Search's reading of each
-# text read this turn (`StatedScopeRecord`).
 STATED_SCOPE_STATE_KEY = "planner:stated_scope"
 STATED_SCOPE_SLOT: Final[Slot[Mapping[str, Any] | None]] = Slot(STATED_SCOPE_STATE_KEY)
 
-# The session-state slot holding the turn's words Search's reader did not read, with
-# the refusal a read of them answers this turn (`None` for a route not served) and
-# whether the next read calls Search again (`retry`, set after the first failure that
-# can pass), as `{"words", "refusal", "retry"}`.
+# The words Search's reader did not read, the refusal a read of them answers this turn, and whether
+# the next read calls Search again (`retry`).
 UNREAD_STATE_KEY = "planner:stated_scope_unread"
 UNREAD_SLOT: Final[Slot[object, Mapping[str, Any] | None]] = Slot(UNREAD_STATE_KEY)
 
-# The session-state slot holding each pin Search refused to compile on the provider
-# option a requirement declares, with that option and Search's answer, as
-# `[spec_id, option_id, cause]` (`stated_uncompiled`).
 UNCOMPILED_STATE_KEY = "planner:stated_scope_uncompiled"
 UNCOMPILED_SLOT: Final[Slot[tuple[Any, ...], Sequence[Any]]] = Slot(
     UNCOMPILED_STATE_KEY, load=tuple_of_list
 )
 
-# The session-state slot holding each compile moving a declared provider option and a
-# calculation's axis together that Search refused for good this turn, as
-# `[spec_id, option_ids, code, reason, unanswered]` (`combined_refused`).
+# Each compile moving a declared provider option and a calculation's axis together that Search
+# refused for good, as `[spec_id, option_ids, code, reason, unanswered]`, so a later proposal does
+# not post it again.
 COMBINED_REFUSED_STATE_KEY = "planner:stated_scope_combined_refusals"
 COMBINED_REFUSED_SLOT: Final[Slot[tuple[Any, ...], Sequence[Any]]] = Slot(
     COMBINED_REFUSED_STATE_KEY, load=tuple_of_list
 )
 
-# The most characters of the turn's words one read sends. The route takes at most its
-# `max_query_chars` per text (2,000 by default), so this must not exceed it. Studio
-# bounds a message by the request's bytes only, so the words are cut here.
+# This must not exceed the route's `max_query_chars` per text (2,000 by default). Studio bounds a
+# message by the request's bytes only, so the words are cut here.
 _MAX_TEXT_CHARS = 2000
 
 
@@ -129,7 +91,6 @@ class TextReading(StrictModel):
 
     @classmethod
     def of(cls, reading: StatedScopeReading) -> TextReading:
-        """The provider and year parts of Search's `reading`."""
         return cls(
             provider=tuple(
                 StatedOption(
@@ -148,7 +109,6 @@ class TextReading(StrictModel):
 
     @property
     def stated(self) -> StatedOption | None:
-        """The one provider option the text states, `None` where it states none."""
         return self.provider[0] if len(self.provider) == 1 else None
 
 
@@ -161,41 +121,35 @@ class StatedScopeRecord(StrictModel):
 
 
 class StatedScopeNotServedError(Exception):
-    """No reading of the words is to be had, so the entry goes on without one. Only an
-    evaluation's reader raises it, for a recording that holds none
-    (`evals.planner_entry.replay_drafts`). A missing route is a `LiveApisError`."""
+    """No reading of the words is to be had, so the entry goes on without one. Only an evaluation's
+    reader raises it; a missing route is a `LiveApisError`.
+    """
 
 
 class StatedScopeReader(Protocol):
-    """Search's reader of the scope words of `texts`, one reading per text, in order.
+    """Search's reader of scope words, one reading per text, in order.
 
-    Raises `LiveApisError` when Search does not answer, and `StatedScopeNotServedError`
-    where a replay holds no reading."""
+    Raises `LiveApisError` when Search does not answer, and `StatedScopeNotServedError` where a
+    replay has no reading.
+    """
 
     async def __call__(self, texts: Sequence[str]) -> Sequence[TextReading]: ...
 
 
 class ApisStatedScopeReader:
-    """`StatedScopeReader` over dfo-apis' route, through `LiveApisClient`.
-
-    A refusal, a 404 included, reaches the planner as the route's own `LiveApisError`."""
-
     def __init__(self, client: LiveApisClient) -> None:
         self._client = client
 
     async def __call__(self, texts: Sequence[str]) -> Sequence[TextReading]:
-        """Search's readings of `texts`, in order."""
         readings = await self._client.read_stated_scopes(texts=texts)
         return [TextReading.of(reading) for reading in readings]
 
     async def aclose(self) -> None:
-        """Release the client's connection pool."""
         await self._client.aclose()
 
 
-# How long one read of the route may take, per attempt, and how many attempts it
-# makes. The route reads words with no model or graph call, so a slow answer is a
-# fault, and the read runs inside a `propose_plan` call.
+# The route reads words with no model or graph call, so a slow answer is a fault, and the read runs
+# inside a `propose_plan` call.
 _READ_TIMEOUT_S = 10.0
 _READ_ATTEMPTS = 2
 
@@ -205,11 +159,9 @@ def apis_stated_scope_reader(
     base_url: str,
     first_party_principal: str | None = None,
 ) -> ApisStatedScopeReader:
-    """The reader of dfo-apis at `base_url` (`DFO_APIS_URL`), with the Cloud Run ID
-    token `common.apis.auth.apis_auth_provider` mints.
-
-    Each call needs the publish grant, so one with neither the principal nor a token raises
-    `LiveApisNotConfigured`."""
+    """Each call needs the publish grant, so one with neither the principal nor a token raises
+    `LiveApisNotConfigured`.
+    """
     return ApisStatedScopeReader(
         LiveApisClient(
             base_url=base_url,
@@ -222,14 +174,11 @@ def apis_stated_scope_reader(
 
 
 def stated_scope_record(state: SessionState) -> StatedScopeRecord | None:
-    """The turn's words and the readings held (`STATED_SCOPE_STATE_KEY`); `None` where
-    no reading of the turn's words is held."""
     raw = STATED_SCOPE_SLOT.read(state)
     return StatedScopeRecord.model_validate(raw) if raw else None
 
 
-# The session-state slot holding the user's licence to read partly reported and
-# projected years (`LicenceRecord`), kept for the conversation.
+# Kept for the conversation, unlike the slots above, which are the turn's.
 LICENCE_STATE_KEY = "planner:licence"
 LICENCE_SLOT: Final[Slot[Mapping[str, Any] | None]] = Slot(LICENCE_STATE_KEY)
 
@@ -247,20 +196,16 @@ class LicenceRecord(StrictModel):
 
 
 def licence_record(state: SessionState) -> LicenceRecord:
-    """The licence `LICENCE_STATE_KEY` holds; an empty one where none is held."""
     raw = LICENCE_SLOT.read(state)
     return LicenceRecord.model_validate(raw) if raw else LicenceRecord()
 
 
 def turn_licence(state: SessionState) -> Licence:
-    """The licence the current turn holds: the one the read of the turn's words
-    sets (`_licence_read`), or the conversation's record (`LICENCE_STATE_KEY`)
-    where they set none. It writes nothing. `read_stated_scope` updates the
-    record once per read, so every reader of the turn gets the same licence.
+    """The licence of the current turn: the one its words set, or the conversation's record where
+    they set none.
 
-    A turn with no words of the user's, as a chip's or a plan-card switch's, reads
-    the record. A typed turn whose words hold no reading, because no reader is
-    configured or the read failed, licenses nothing, and the record stays for later turns.
+    A typed turn whose words have no reading, because no reader is configured or the read failed,
+    licenses nothing, and the record stays for later turns.
     """
     words = _turn_words(current_user_message.get())
     if words is None:
@@ -274,9 +219,9 @@ def turn_licence(state: SessionState) -> Licence:
 
 
 def years_named(state: SessionState) -> frozenset[int] | None:
-    """The calendar years the user's words name, as the licence the turn holds has them
-    (`turn_licence`); `None` where they are unknown, since the turn's words hold no reading,
-    or the turn has no words and the conversation holds no licence."""
+    """The calendar years the user's words name. `None` where they are unknown: the turn's words
+    have no reading, or the turn has no words and the conversation no licence.
+    """
     words = _turn_words(current_user_message.get())
     if words is None:
         known = bool(LICENCE_SLOT.read(state))
@@ -287,12 +232,10 @@ def years_named(state: SessionState) -> frozenset[int] | None:
 
 
 def _licence_read(reading: TextReading) -> LicenceRecord | None:
-    """The licence `reading`, the turn's words as Search read them, sets, or
-    `None` where it sets none. A reading that names years or asks about the
-    future sets one; past `MAX_NAMED_YEARS` years, the newest are kept. One
-    naming neither carries the conversation's, as "and for Uganda?" does, so a
-    turn whose words read "just show 2015 to 2020" withdraws an earlier
-    projection ask."""
+    """The licence `reading` sets, with the newest `MAX_NAMED_YEARS` years. One naming no year and
+    asking nothing about the future sets none, so "and for Uganda?" keeps the conversation's,
+    while "just show 2015 to 2020" withdraws an earlier projection ask.
+    """
     if not (reading.named_years or reading.projection):
         return None
     named = tuple(sorted(set(reading.named_years))[-MAX_NAMED_YEARS:])
@@ -300,9 +243,9 @@ def _licence_read(reading: TextReading) -> LicenceRecord | None:
 
 
 def _turn_words(words: str | None) -> str | None:
-    """The turn's words as the reader takes them: the last `_MAX_TEXT_CHARS`
-    characters, where a long message and its amendments run past them, as Search
-    reads a message from its end; `None` for no words."""
+    """The last `_MAX_TEXT_CHARS` characters of the turn's words, since Search reads a message from
+    its end.
+    """
     if words is None or not words.strip():
         return None
     return words[-_MAX_TEXT_CHARS:]
@@ -311,31 +254,18 @@ def _turn_words(words: str | None) -> str | None:
 async def read_stated_scope(
     state: SessionState, reader: StatedScopeReader
 ) -> dict[str, object] | None:
-    """Read the turn's words with `reader`, hold the reading
-    (`STATED_SCOPE_STATE_KEY`) and update the conversation's licence from it
-    (`LICENCE_STATE_KEY`, `_licence_read`).
+    """Read the turn's words, record the reading and update the conversation's licence from it.
 
-    A turn with no words of the user's holds nothing, so admission compares nothing. A
-    replay with no reading to serve (`StatedScopeNotServedError`) holds none either. Returns `None` once the reading is held, or where none is.
-    A read Search did not answer, after the reader's own retries, holds nothing new and
-    returns the `STATED_SCOPE_UNAVAILABLE` refusal where the failure can pass
-    (`LiveApisError.retryable`) and the `STATED_SCOPE_UNREADABLE` refusal where it
-    cannot. Both end the entry. Anything else the reader raises, such as a reading
-    outside its contract, propagates. A read that found no route or failed is recorded for
-    the words (`UNREAD_STATE_KEY`), so a later call this turn answers the same and
-    calls Search no more, except that the first failure that can pass is read again
-    by the next call, once.
-
-    A read the turn started as it opened (`start_stated_scope_read`) is awaited and its
-    outcome taken first (`settle_stated_scope_read`), so this call reads Search only where
-    that read left a first failure that can pass.
+    Returns a refusal where Search did not answer, and `None` otherwise. A failed read is recorded,
+    so a later call this turn answers the same without calling Search, except that the first failure
+    that can pass is read again, once. Anything else the reader raises, such as a reading outside
+    its contract, propagates.
     """
     await settle_stated_scope_read(state)
     return await _read(state, reader)
 
 
 async def _read(state: SessionState, reader: StatedScopeReader) -> dict[str, object] | None:
-    """`read_stated_scope` with no pending read taken first."""
     words = _turn_words(current_user_message.get())
     if words is None:
         STATED_SCOPE_SLOT.write(state, None)
@@ -371,9 +301,8 @@ async def _read(state: SessionState, reader: StatedScopeReader) -> dict[str, obj
         )
         return refusal
     except StatedScopeNotServedError:
-        # A replay with no reading has none on a retry either, so the
-        # words license nothing and every later read of the turn answers the
-        # same without calling Search.
+        # A replay with no reading has none on a retry either, so every later read of the turn
+        # answers the same.
         STATED_SCOPE_SLOT.write(state, None)
         UNREAD_SLOT.write(state, {"words": words, "refusal": None, "retry": False})
         return None
@@ -386,37 +315,28 @@ async def _read(state: SessionState, reader: StatedScopeReader) -> dict[str, obj
     return None
 
 
-# The session-state slots a read of the turn's words writes (`_read`).
 _READ_KEYS = (STATED_SCOPE_STATE_KEY, UNREAD_STATE_KEY, LICENCE_STATE_KEY)
 
 
 @dataclass(frozen=True)
 class _PendingRead:
-    """A read of `words` running as `task`, which returns the slots it wrote
-    (`_READ_KEYS`)."""
-
     words: str
     task: asyncio.Task[dict[str, Any]]
 
 
-# The read the turn started as it opened (`start_stated_scope_read`), for the
-# turn's task and every task it starts.
+# The read the turn started as it opened, seen by every task the turn's task starts.
 _pending_read: ContextVar[_PendingRead | None] = ContextVar(
     "planner_stated_scope_pending_read", default=None
 )
 
 
 def start_stated_scope_read(state: SessionState, reader: StatedScopeReader) -> None:
-    """Start the read of the turn's words with `reader` as a task, and return at once.
+    """Start the read of the turn's words as a task, so a turn that never needs it never waits on
+    Search.
 
-    The read runs on a copy of `state`'s read slots (`_READ_KEYS`). The first use of
-    the turn's licence or reading awaits it and takes its outcome
-    (`settle_stated_scope_read`, which `read_stated_scope` calls), so a turn that never
-    needs either never waits on Search. A read that raises past `read_stated_scope`'s
-    own handling is logged and records nothing, so the words license nothing. The task
-    is cancelled when the task that started it ends, so a turn that ends, pauses or is
-    cut leaves none running. A turn with no words of the user's records that at once,
-    as `read_stated_scope` does, and starts nothing.
+    The read runs on a copy of `state`'s read slots. One that raises is logged and records nothing,
+    so the words license nothing. The task is cancelled when the task that started it ends, so a
+    turn that pauses or is cut leaves none running.
     """
     words = _turn_words(current_user_message.get())
     if words is None:
@@ -448,10 +368,10 @@ def start_stated_scope_read(state: SessionState, reader: StatedScopeReader) -> N
 
 
 async def settle_stated_scope_read(state: SessionState) -> None:
-    """Await the read the turn started (`start_stated_scope_read`) and write what it
-    recorded into `state`, where `state` holds no outcome for the turn's words yet.
-    Nothing where no read of these words is pending, or it was cancelled. A caller
-    cancelled while it waits leaves the read running for the next."""
+    """Await the read the turn started and write what it recorded into `state`, unless `state` has
+    an outcome for the turn's words. A caller cancelled while it waits leaves the read running
+    for the next.
+    """
     pending = _owed_read(state)
     if pending is None:
         return
@@ -460,17 +380,12 @@ async def settle_stated_scope_read(state: SessionState) -> None:
 
 
 def take_finished_stated_scope_read(state: SessionState) -> None:
-    """Write what the read the turn started recorded into `state`, as
-    `settle_stated_scope_read` does, where that read has finished; nothing,
-    and no wait, where it runs still."""
     pending = _owed_read(state)
     if pending is not None and pending.task.done():
         _take(state, pending)
 
 
 def _owed_read(state: SessionState) -> _PendingRead | None:
-    """The pending read of the turn's words whose outcome `state` lacks; `None`
-    where none is pending, it was cancelled, or `state` holds an outcome."""
     pending = _pending_read.get()
     words = _turn_words(current_user_message.get())
     if pending is None or pending.words != words or pending.task.cancelled():
@@ -479,8 +394,6 @@ def _owed_read(state: SessionState) -> _PendingRead | None:
 
 
 def _take(state: SessionState, pending: _PendingRead) -> None:
-    """Write the slots `pending`, a finished read, wrote into `state`, unless
-    `state` came to hold an outcome while it was awaited."""
     if _holds_outcome(state, pending.words):
         return
     for key, value in pending.task.result().items():
@@ -488,7 +401,6 @@ def _take(state: SessionState, pending: _PendingRead) -> None:
 
 
 def _holds_outcome(state: SessionState, words: str) -> bool:
-    """Whether `state` holds a reading of `words` or a failed read of them."""
     record = stated_scope_record(state)
     if record is not None and words in record.readings:
         return True
@@ -497,9 +409,6 @@ def _holds_outcome(state: SessionState, words: str) -> bool:
 
 
 def _stated_scope_unreadable(*, status: int | None, code: str | None) -> dict[str, object]:
-    """The `STATED_SCOPE_UNREADABLE` problem for a read Search refused in a way no retry
-    changes, which refuses every proposal of the turn the same way. `detail` names the
-    read and Search's answer for the logs."""
     return problem(
         ProblemCode.STATED_SCOPE_UNREADABLE,
         "Whose spending the user's words ask for cannot be read from Search, and proposing "
@@ -510,9 +419,6 @@ def _stated_scope_unreadable(*, status: int | None, code: str | None) -> dict[st
 
 
 def _stated_scope_unavailable(*, status: int | None, code: str | None) -> dict[str, object]:
-    """The `STATED_SCOPE_UNAVAILABLE` problem for a read that failed in a way that can
-    pass, after the reader's own retries. Its sentence asks the user to try again
-    shortly. `detail` names the read and Search's answer for the logs."""
     return problem(
         ProblemCode.STATED_SCOPE_UNAVAILABLE,
         "Whose spending the user's words ask for could not be read from Search, which did "
@@ -523,11 +429,10 @@ def _stated_scope_unavailable(*, status: int | None, code: str | None) -> dict[s
 
 
 def stated_compile_unreachable(*, spec_id: str, option_ids: Sequence[str]) -> dict[str, object]:
-    """The `STATED_COMPILE_UNREACHABLE` problem for a compile of `spec_id` on
-    `option_ids`, which carry a provider option its requirement declares, that cannot
-    reach Search for good (`harness.agents.planner.reads.source_reads.compile_on_basis`). It is a
-    fault of the system, no answer about the pin, so nothing is recorded against the option
-    and the user is asked nothing. `detail` names the compile for the logs."""
+    """The problem for a compile that cannot reach Search for good. It is a fault of the system and
+    no answer about the pin, so nothing is recorded against the option and the user is asked
+    nothing.
+    """
     return problem(
         ProblemCode.STATED_COMPILE_UNREACHABLE,
         f"Search cannot be reached to compile {spec_id} on the option declared for it, and "
@@ -538,8 +443,6 @@ def stated_compile_unreachable(*, spec_id: str, option_ids: Sequence[str]) -> di
 
 
 def stated_uncompiled(state: SessionState) -> dict[tuple[str, str], str]:
-    """Search's answer refusing each pin it would not compile on a declared provider
-    option, by pin and option (`UNCOMPILED_STATE_KEY`)."""
     return {
         (str(spec_id), str(option_id)): str(cause)
         for spec_id, option_id, cause in UNCOMPILED_SLOT.read(state)
@@ -547,9 +450,10 @@ def stated_uncompiled(state: SessionState) -> dict[tuple[str, str], str]:
 
 
 class CombinedRefusal(NamedTuple):
-    """Search's refusal for good of a compile moving a declared provider option and a
-    calculation's axis together: its code, the refusal's reason, and how many times
-    Search did not answer the compile of the declared option alone since."""
+    """Search's refusal for good of a compile moving a declared provider option and a calculation's
+    axis together. `unanswered` counts the times Search has since not answered the compile of the
+    declared option alone.
+    """
 
     code: str
     reason: str
@@ -557,9 +461,6 @@ class CombinedRefusal(NamedTuple):
 
 
 def combined_refused(state: SessionState) -> dict[tuple[str, tuple[str, ...]], CombinedRefusal]:
-    """Each compile of a pin on a declared provider option and a calculation's axis
-    together that Search refused for good this turn, by pin and option ids
-    (`COMBINED_REFUSED_STATE_KEY`)."""
     return {
         (str(spec_id), tuple(str(o) for o in option_ids)): CombinedRefusal(
             str(code), str(reason), int(unanswered)
@@ -571,9 +472,6 @@ def combined_refused(state: SessionState) -> dict[tuple[str, tuple[str, ...]], C
 def record_combined_refused(
     state: SessionState, *, spec_id: str, option_ids: Sequence[str], refusal: CombinedRefusal
 ) -> None:
-    """Record that Search refused for good to compile `spec_id` on `option_ids`, so a
-    later proposal compiles the declared option alone
-    (`harness.agents.planner.reads.source_reads.compile_on_basis`)."""
     held = {**combined_refused(state), (spec_id, tuple(option_ids)): refusal}
     COMBINED_REFUSED_SLOT.write(
         state,
@@ -587,9 +485,6 @@ def record_combined_refused(
 def record_stated_uncompiled(
     state: SessionState, *, spec_id: str, option_id: str, cause: str
 ) -> None:
-    """Record that Search refused to compile `spec_id` on `option_id`, answering
-    `cause`, so admission refuses the pin as one that cannot count the option
-    (`harness.agents.planner.submit.alignment.bases.declared_claims`)."""
     held = {**stated_uncompiled(state), (spec_id, option_id): cause}
     UNCOMPILED_SLOT.write(
         state, [[pin, option, reason] for (pin, option), reason in sorted(held.items())]

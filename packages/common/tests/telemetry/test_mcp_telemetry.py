@@ -1,9 +1,3 @@
-"""`LangfuseSessionMiddleware` reads the session from the `_meta` the harness's
-in-process call supplies and enters `use_call_session` only for that call.
-`LangfuseToolIoMiddleware` sets the harness's call's input and output on the
-current span. Their behaviour through a served app is tested where the servers
-are composed."""
-
 from __future__ import annotations
 
 import json
@@ -43,8 +37,6 @@ extras: list[dict[str, Any]] = []
 
 @pytest.fixture
 def entered(monkeypatch: pytest.MonkeyPatch) -> list[str | None]:
-    """The session id of every `use_call_session` the middleware enters. The
-    user and tags it was given go to the module-level `extras`."""
     sessions: list[str | None] = []
     extras.clear()
 
@@ -60,8 +52,6 @@ def entered(monkeypatch: pytest.MonkeyPatch) -> list[str | None]:
 
 @contextmanager
 def _request(*, scope: dict[str, Any] | None, meta: Any) -> Iterator[None]:
-    """Bind a fastmcp request context for an HTTP request with `scope` (no HTTP
-    request when `None`) and the wire `_meta` `meta`."""
     request = Request({"type": "http", "headers": [], **scope}) if scope is not None else None
     token = fastmcp_request_ctx.set(SimpleNamespace(request=request, meta=meta))
     try:
@@ -82,15 +72,12 @@ async def _call(middleware: LangfuseSessionMiddleware) -> list[str]:
 
 
 def _harness_call(meta: Any) -> AbstractContextManager[None]:
-    """The harness's in-process call supplying `meta` (`common.service.supplied_call`)."""
     return supplying_call(meta=meta, on_progress=None)
 
 
 async def test_an_in_process_call_runs_inside_the_session_it_supplies(
     entered: list[str | None],
 ) -> None:
-    """The harness's in-process call has no HTTP request; its mark and its supplied
-    `_meta` (`common.service.supplied_call`) carry the session, user and tags."""
     meta = {SESSION_META_KEY: "conv-1", USER_META_KEY: "u-1", TAGS_META_KEY: ["studio"]}
     with _harness_call(meta):
         assert await _call(LangfuseSessionMiddleware()) == ["tool"]
@@ -113,9 +100,7 @@ async def test_an_in_process_call_runs_inside_the_session_it_supplies(
 async def test_a_call_that_names_no_trusted_session_runs_untouched(
     entered: list[str | None], harness: bool, scope: dict[str, Any] | None, meta: Any
 ) -> None:
-    """A call over HTTP is never the harness's, whatever `_meta` its request
-    carries, and a harness call whose `_meta` names no well-formed session runs
-    outside one."""
+    """A call over HTTP is never the harness's, whatever `_meta` its request has."""
     supplied = _harness_call(meta) if harness else nullcontext()
     with _request(scope=scope, meta=None if harness else meta), supplied:
         assert await _call(LangfuseSessionMiddleware()) == ["tool"]
@@ -126,9 +111,9 @@ async def test_a_call_that_names_no_trusted_session_runs_untouched(
 async def test_an_in_process_call_supplying_no_meta_reads_none_from_the_request(
     entered: list[str | None],
 ) -> None:
-    """An in-process call that supplies no `_meta` has none, even while an MCP
-    request with a session is in flight around it, such as a tool calling another
-    in process."""
+    """A tool can call another in process while an MCP request with a session is in flight around
+    it.
+    """
     request = Request({"type": "http", "headers": []})
     token = fastmcp_request_ctx.set(
         SimpleNamespace(request=request, meta={SESSION_META_KEY: "the-request's"})
@@ -155,10 +140,6 @@ async def _call_io(
     harness: bool = True,
     scope: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Run `LangfuseToolIoMiddleware` around a call with `arguments` that returns
-    or raises `outcome`, inside a recording span, and return the span's attributes.
-    The call is the harness's in-process call when `harness`, else one over an HTTP
-    request with `scope` (none when `None`)."""
     exporter = InMemorySpanExporter()
     provider = TracerProvider()
     provider.add_span_processor(SimpleSpanProcessor(exporter))
@@ -205,8 +186,6 @@ async def _call_io(
 async def test_a_harness_call_records_its_arguments_and_its_result_or_refusal(
     outcome: ToolResult | Exception, output: dict[str, Any]
 ) -> None:
-    """The harness's in-process call, with no HTTP request, is the harness's own
-    (`common.telemetry.mcp_middleware.from_harness`)."""
     attributes = await _call_io(arguments={"ids": ["dc/1"]}, outcome=outcome)
 
     assert json.loads(attributes[OBSERVATION_INPUT]) == {"ids": ["dc/1"]}

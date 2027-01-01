@@ -1,5 +1,3 @@
-"""Fetching and applying the entity refs and code paths a requirement is read against."""
-
 from __future__ import annotations
 
 import asyncio
@@ -47,9 +45,6 @@ logger = logging.getLogger(__name__)
 def _tried_source_ids(
     log: DiscoveryLog, requirement_key: str, requirement_id: str
 ) -> frozenset[str]:
-    """The `spec_id`s `requirement_id` already resolved entity names for at
-    `requirement_key`. A `transport_failed` attempt is left out, so the next call tries
-    again."""
     return frozenset(
         spec_id
         for record in log.records
@@ -65,13 +60,9 @@ DescribedPair = tuple[DiscoveryRecord, tuple[SelectedSource, ...]]
 
 
 async def apply_definitions(state: SessionState, pairs: Sequence[DescribedPair]) -> DiscoveryLog:
-    """Reload the log fresh, apply every pair `resolve_entity_refs` or `fetch_code_paths`
-    returned, and save it.
-
-    `propose_operations` runs it under `discovery_lock`: reloading here rather
-    than reusing whatever the caller read before those reads' own network calls,
-    since a sibling may have written its own record in between, and only a fresh
-    read plus an in-lock write keeps both.
+    """Apply every pair a read returned to a log reloaded fresh, and save it. Run it under
+    `discovery_lock`: a sibling may have written a record during the reads' network calls, and
+    only a fresh read plus an in-lock write keeps both.
     """
     async with discovery_lock(state):
         log = load_log(state)
@@ -82,10 +73,9 @@ async def apply_definitions(state: SessionState, pairs: Sequence[DescribedPair])
 
 
 def _unmatched_names(requirement: DatasetRequirement, source: SelectedSource) -> tuple[str, ...]:
-    """The names `requirement` gives entities that name nothing `source` holds (`named_members`).
-
-    An entity with a `dcid` already names its node, and resolving its name
-    again would key `entity_refs` once for two entities written alike.
+    """The names `requirement` gives entities that name nothing `source` has. An entity with a
+    `dcid` already names its node, and resolving its name again would key `entity_refs` once for
+    two entities written alike.
     """
     return tuple(
         entity.name
@@ -94,10 +84,8 @@ def _unmatched_names(requirement: DatasetRequirement, source: SelectedSource) ->
     )
 
 
-# The graph id of the code system each breakdown dimension's names resolve in.
 _CODE_ENUMS: Mapping[str, str] = {BreakdownDimension.SECTOR.value: "CRSPurposeCodeEnum"}
 
-# The graph's resolve door as `resolve_entity_refs` calls it.
 type ResolveEntities = Callable[
     [Mapping[str, Sequence[str]]], Awaitable[dict[str, dict[str, resolution.ResolutionOutcome]]]
 ]
@@ -106,10 +94,9 @@ type ResolveEntities = Callable[
 async def graph_resolve(
     scope: Mapping[str, Sequence[str]],
 ) -> dict[str, dict[str, resolution.ResolutionOutcome]]:
-    """`data_mcp.upstream.resolution.resolve_entities`, the door the served translation resolves through.
-
-    Names under a breakdown's dimension, such as `sector`, resolve to codes of its code
-    system. Looked up when called, so a patch of `data_mcp.upstream.resolution` reaches it.
+    """Names under a breakdown's dimension, such as `sector`, resolve to codes of its code system.
+    The function is looked up when called, so a patch of `data_mcp.upstream.resolution` reaches
+    it.
     """
     parties = {key: names for key, names in scope.items() if key not in _CODE_ENUMS}
     found = await resolution.resolve_entities(parties) if parties else {}
@@ -129,23 +116,10 @@ async def resolve_entity_refs(
 ) -> tuple[DescribedPair, ...]:
     """Resolve the entity names each source matches by no label to graph refs, one pair per source.
 
-    `sources` names, per requirement id, the source the requirement settled
-    on. A name that names nothing the source holds (`named_members`), such
-    as "United States" beside an entity labelled "United States of
-    America", is resolved through the graph's resolve door in process
-    (`resolve_entities`, `graph_resolve` when served), every requirement's
-    names in one call. Only a `resolved` outcome counts: a region, a group, an
-    ambiguous name or one the graph lacks maps to nothing, and the
-    evidence check reports it as missing. The refs found are
-    recorded on the source (`SelectedSource.entity_refs`), so compile and
-    the run-time evidence check both compare refs.
-
-    Each source is resolved once per `requirement_key` (`_tried_source_ids`).
-    A resolve that fails, in transport or with a response of an unknown
-    shape, is logged with the names and requirements, records the attempt as
-    `transport_failed` with the error as its `detail`, and adds no ref; the
-    next translate asks again. This reads `log` only and returns pairs for
-    `apply_definitions` to apply under `discovery_lock`.
+    Only a `resolved` outcome counts: a region, a group, an ambiguous name or one the graph lacks
+    maps to nothing, and the evidence check reports it as missing. Each source is resolved once per
+    `requirement_key`, but a resolve that fails is recorded as `transport_failed`, and the next
+    translate asks again. The pairs are for `apply_definitions`.
     """
     pending = [
         (requirement, requirement_keys[requirement.id], source, names)
@@ -170,9 +144,6 @@ async def resolve_entity_refs(
             "entity names %s of requirements %s unresolved: %s", asked, requirement_ids, exc
         )
     except (KeyError, TypeError, ValueError) as exc:
-        # A resolve answer of a shape `resolve_entities` does not read: a missing
-        # `results`, a body that is not JSON, a status it does not know, or one result
-        # too few.
         failure = f"{type(exc).__name__}: {exc}"
         logger.error(
             "entity names %s of requirements %s unresolved: the resolve answer was unreadable (%s)",
@@ -214,22 +185,14 @@ async def resolve_left_out(
     resolve_entities: ResolveEntities = graph_resolve,
     describe_nodes: DescribeNodes | None = None,
 ) -> tuple[DescribedPair, ...]:
-    """Resolve the names the plan's sums leave out, and those its filters keep of an open
-    side, to graph nodes, one pair per source.
+    """Resolve the names the plan's sums leave out, and those its filters keep of an open side, to
+    graph nodes, one pair per source.
 
-    `left_out` holds them by the dataset requirement such a step reads
-    (`harness.plan.model.requirements.members_beneath`). A name whose node the source
-    holds (`left_out_node`) is not asked for. A party, a group or a region resolves to its
-    own node, which the sum's `leave_out` takes, and a sector to its code. A group the graph
-    does not resolve is the one the source reads by that name. A place below a country is no
-    party of a flow (`_outcome`). The nodes go on the source's
-    `left_out_nodes`; one with no ref holds the names the graph has that are close, and
-    compile reports it. A name that fits several nodes, with no `dcid` for the user's pick,
-    is in the record's `ambiguous_entities` (`_readings`), as is one the source holds
-    several nodes for from an earlier pick. A read that fails
-    records the attempt as `transport_failed`, which `propose_operations`
-    answers `surface_unavailable`. Like `resolve_entity_refs`, this returns
-    pairs for `apply_definitions` to apply.
+    `left_out` has them by the dataset requirement such a step reads. A group the graph does not
+    resolve is the one the source reads by that name. A node with no ref has the close names of the
+    graph, and compile reports it. A name that fits several nodes, with no `dcid` for the user's
+    pick, goes in `ambiguous_entities`. A read that fails is recorded as `transport_failed`. The
+    pairs are for `apply_definitions`.
     """
     pending = [
         (requirement_id, requirement_keys[requirement_id], source, names)
@@ -293,13 +256,11 @@ async def resolve_left_out(
     return tuple(pairs)
 
 
-# The kinds of graph node that stand for their members.
 _GROUP_KINDS = frozenset({"group", "continent", "subregion", "continental_union"})
 
-# The kind of graph node a place that is neither a country nor a region is, such as a town.
+# A place that is neither a country nor a region, such as a town.
 _PLACE_BELOW_COUNTRY = "place_other"
 
-# The words for a kind of graph node whose own name reads as no noun.
 _KIND_WORDS: Mapping[str, str] = {
     "continental_union": "union of countries",
     "subregion": "region",
@@ -314,9 +275,9 @@ def _left_out_node(
     *,
     label: str | None = None,
 ) -> LeftOutNode:
-    """The node `outcome`, the graph's answer for the name of `left_out`, gives it: the one
-    the user picked, the one it resolved to, or the group `source` reads by that name.
-    `label` is the graph's name for it (`_picked_labels`)."""
+    """The node the graph's answer gives the name of `left_out`: the one the user picked, the one it
+    resolved to, or the group `source` reads by that name.
+    """
 
     def node(ref: str, kind: str | None = None, members: Iterable[str] = ()) -> LeftOutNode:
         return LeftOutNode(
@@ -353,8 +314,6 @@ async def _readings(
     outcomes: Mapping[str, Mapping[str, resolution.ResolutionOutcome]],
     describe_nodes: DescribeNodes,
 ) -> dict[LeftOut, AmbiguousEntityReading]:
-    """The candidates of each name of `asked` the graph found ambiguous and the user has
-    picked no node for, each under a label of its own (`_labels`)."""
     ambiguous = {
         one: outcome.candidates
         for one in asked
@@ -378,7 +337,6 @@ async def _readings(
 
 
 def _picked_together(one: LeftOut, stated: Iterable[LeftOut]) -> bool:
-    """Whether `one` is among several nodes of `stated` the user picked for its name."""
     nodes = {e.dcid for e in stated if (e.name, e.role) == (one.name, one.role) and e.dcid}
     return one.dcid in nodes and len(nodes) > 1
 
@@ -388,8 +346,6 @@ async def _picked_labels(
     outcomes: Mapping[str, Mapping[str, resolution.ResolutionOutcome]],
     describe_nodes: DescribeNodes,
 ) -> dict[LeftOut, str]:
-    """The label of each node of `named` the user picked together with others its name fits,
-    as the ask offered it (`_labels`)."""
     picked = Counter((one.name, one.role) for one in named if one.dcid is not None)
     found: dict[LeftOut, str] = {}
     for name, role in (key for key, number in picked.items() if number > 1):
@@ -407,9 +363,9 @@ async def _picked_labels(
 async def _labels(
     candidates: Sequence[resolution.AmbiguousCandidate], describe_nodes: DescribeNodes
 ) -> list[str]:
-    """A label for each of `candidates` that no other has: its name, with its kind where
-    two share the name, with the place or code it is in where they share both, and with its
-    graph id where the graph holds nothing else to tell them apart by."""
+    """A distinct label for each of `candidates`: its name, then its kind where two share the name,
+    then the place or code it is in, then its graph id where nothing else tells them apart.
+    """
     names = [candidate.name for candidate in candidates]
     if _differ(names):
         return names
@@ -443,7 +399,6 @@ def _differ(labels: Sequence[str]) -> bool:
 
 
 def _holder(node: node_lookup.NodeOutcome | None) -> str | None:
-    """The label of the place or code `node` is in, `None` where the graph names none."""
     if isinstance(node, CodeNode):
         return node.code.parent.label if node.code.parent is not None else None
     block = getattr(node, str(getattr(node, "kind", "")), None)
@@ -455,9 +410,9 @@ def _holder(node: node_lookup.NodeOutcome | None) -> str | None:
 def _outcome(
     left_out: LeftOut, outcomes: Mapping[str, Mapping[str, resolution.ResolutionOutcome]]
 ) -> resolution.ResolutionOutcome | None:
-    """What the graph answered for the name of `left_out`, on its side: a party of a flow is
-    no place below a country, so the town of Energy in Illinois is no donor and leaves the
-    name with no node."""
+    """What the graph answered for the name of `left_out`. A party of a flow is no place below a
+    country, so the town of Energy in Illinois is no donor and leaves the name with no node.
+    """
     outcome = outcomes.get(_resolve_key(left_out), {}).get(left_out.name)
     if left_out.role not in PARTY_ROLES:
         return outcome
@@ -479,32 +434,23 @@ def _outcome(
 
 
 def _resolve_key(left_out: LeftOut) -> str:
-    """The key `graph_resolve` takes `left_out`'s name under: its dimension for a code."""
     return left_out.role if left_out.role in _CODE_ENUMS else "names"
 
 
-# The graph's node door as `fetch_code_paths` calls it: dcids to node envelopes.
 type DescribeNodes = Callable[[Sequence[str]], Awaitable[Mapping[str, node_lookup.NodeOutcome]]]
 
 
 async def graph_describe(dcids: Sequence[str]) -> Mapping[str, node_lookup.NodeOutcome]:
-    """`data_mcp.upstream.nodes.describe_nodes`, the door the served translation reads codes through.
-
-    Looked up when called, so a patch of `data_mcp.upstream.nodes` reaches it.
-    """
+    """Looked up when called, so a patch of `data_mcp.upstream.nodes` reaches it."""
     return await node_lookup.describe_nodes(dcids)
 
 
 async def _paths_to_root(
     codes: Collection[str], describe_nodes: DescribeNodes
 ) -> tuple[dict[str, tuple[str, ...]], frozenset[str]]:
-    """Each of `codes`' path from its hierarchy's root down to itself, by `specializationOf`
-    parent, and those of `codes` with no children.
-
-    Reads one batch of nodes per level climbed, each node once. A code
-    whose climb meets a node that is no code, or that the graph does not
-    hold, has no path. A code is a leaf when its node states no `children`
-    link.
+    """The path of each of `codes` from its hierarchy's root down to itself, and those with no
+    children. A code whose climb meets a node that is no code, or that the graph does not have,
+    has no path.
     """
     parents: dict[str, str | None] = {}
     leaves: set[str] = set()
@@ -541,35 +487,16 @@ async def fetch_code_paths(
     left_out: Mapping[str, Sequence[LeftOut]] | None = None,
     describe_nodes: DescribeNodes = graph_describe,
 ) -> tuple[DescribedPair, ...]:
-    """Read the hierarchy above the codes each breakdown's source names, and those a sum
-    over it leaves out (`left_out`, by requirement id), one pair per source. Where any sum
-    leaves out a code of a breakdown's system, the codes every other source names in that
-    system are read too: a share tells by them whether its part holds the code its whole
-    leaves out (`harness.pipeline.compilation.checks.shares`).
+    """Read the hierarchy above the codes each breakdown's source names, and those a sum over it
+    leaves out, one pair per source.
 
-    A requirement stating a breakdown reads the level its source's named
-    codes set (`harness.plan.search.breakdowns.breakdown_level`), which needs each named
-    code's path to its root. The codes are those the source's identity
-    binds on the breakdown's code system (`harness.plan.search.families.bound_codes`);
-    every source's codes are read together, through the graph's node door
-    (`describe_nodes`, `graph_describe` when served), and the paths, with
-    the codes found to have no children, are recorded on the source
-    (`SelectedSource.code_paths`, `leaf_codes`). A source that names no code
-    there, or holds every path already, is left out, so a source a fresh
-    search recorded again is read again. So is a source whose definition binds a slot
-    in a form no reader reads (`UnreadSlotBindingError`), which compile refuses
-    (`harness.pipeline.compilation.checks.coverage`).
+    Where any sum leaves out a code of a system, the codes every other source names in it are read
+    too: a share tells by them whether its part has the code its whole leaves out. A source that has
+    every path, or binds a slot in a form no reader reads, is left out.
 
-    Inside a planner entry the whole climb may take
-    `harness.plan.state.plan_slots.discovery_time_left` seconds, as every discovery read may:
-    with no time left no node is asked for, and a climb that time cuts short
-    is a failed read. A read that fails is logged, records the attempt as
-    `transport_failed` with the error as its `detail`, and adds no path; `propose_operations`
-    answers it `surface_unavailable` before compiling, and the next
-    translate reads again. A code the graph holds no path for adds none and
-    fails nothing, and compile refuses the breakdown. Like
-    `resolve_entity_refs`, this returns pairs for `apply_definitions` to
-    apply under `discovery_lock`.
+    A failed read is recorded as `transport_failed`, and the next translate reads again. A code the
+    graph has no path for fails nothing here, and compile refuses the breakdown. The pairs are for
+    `apply_definitions`.
     """
     stated = left_out or {}
     roles = {one.role for names in stated.values() for one in names}
@@ -639,8 +566,6 @@ async def fetch_code_paths(
 def _unclimbed(
     source: SelectedSource, code_systems: Sequence[str], left_out: Sequence[LeftOut]
 ) -> tuple[str, ...]:
-    """The codes `source` binds on `code_systems` and those `left_out` names, with no path
-    recorded; none for a definition binding a slot in a form no reader reads."""
     try:
         bound = [code for system in code_systems for code in bound_codes(source, system)]
     except UnreadSlotBindingError:

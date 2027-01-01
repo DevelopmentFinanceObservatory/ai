@@ -1,11 +1,6 @@
-"""Every warning code dfo-apis or dfo-ai can state has a row in
-`common.mcp.warning_audience.WARNING_AUDIENCE`.
+"""Every warning code dfo-apis or dfo-ai can state has a row in `WARNING_AUDIENCE`.
 
-The sources are the spec-kit registry dfo-ai pins (each entry classified
-`warning`, and each entry with an `observations_omission_reason` mapping, of
-every lifecycle) and the warning codes of the `/v2` contract. dfo-apis proves
-that both equal what it serves, so a move of the pin fails here until each new
-code is classified.
+A move of the spec-kit pin fails here until each new code is classified.
 """
 
 from __future__ import annotations

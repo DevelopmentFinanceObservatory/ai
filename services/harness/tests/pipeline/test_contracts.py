@@ -1,5 +1,4 @@
-"""What a stored search reading keeps of a `/v2` part (`harness.pipeline.contracts`) and
-the `search` tool's digest of a `/v2` answer (`harness.pipeline.answer_digest`)."""
+"""What a stored search reading keeps of a `/v2` part, and the `search` tool's digest."""
 
 from __future__ import annotations
 
@@ -23,7 +22,6 @@ _DATA_MCP_FIXTURES = Path(__file__).parents[3] / "data-mcp" / "tests" / "fixture
 
 
 def _definite(spec_id: str, **fields: Any) -> dict[str, Any]:
-    """A `definite` `/v2` part naming the dataset `spec_id`, with `fields`."""
     return {
         "index": 0,
         "status": "definite",
@@ -52,8 +50,7 @@ def test_a_part_summary_carries_the_departures_search_states() -> None:
 
 
 def test_a_stored_reading_keeps_a_set_without_its_members() -> None:
-    """A resubmit posts a set by label and ref, so the stored set holds those alone, no
-    member list or total, and posts the same sets as the block it was read from."""
+    """A resubmit posts a set by label and ref, so the stored set must post the same block."""
     names = [
         {
             "kind": "provider",
@@ -87,7 +84,6 @@ def test_a_stored_reading_keeps_a_set_without_its_members() -> None:
 
 
 def _held_back_block(coverage: dict[str, Any]) -> dict[str, Any]:
-    """The spec block of a `definite` part whose coverage is `coverage`."""
     part = _definite("spec_a", coverage={"kind": "exact", **coverage})
     return entry_block(part)
 
@@ -108,10 +104,7 @@ _IDS_PROJECTED = {"source": "dfo/ids", "start_year": 2026, "end_year": 2030}
 def test_reading_facts_keep_only_the_held_back_runs_the_reads_window_reaches(
     served: tuple[int, int], window: tuple[int, int] | None, kept: list[int]
 ) -> None:
-    """dfo-apis states every run a source holds whatever the years it serves. A part
-    serving 2005 to 2010 reaches neither CRS's partly reported 2025 nor IDS's 2026 to
-    2030 projections, so the planner is shown neither; nor is it shown CRS's 2025 where
-    the dataset's definition asks for 2015 to 2024."""
+    """dfo-apis states every run a source has, whatever years it serves."""
     block = _held_back_block(
         {"from": served[0], "to": served[1], "held_back_runs": [_CRS_PARTIAL, _IDS_PROJECTED]}
     )
@@ -130,8 +123,7 @@ def test_reading_facts_keep_only_the_held_back_runs_the_reads_window_reaches(
 
 
 def test_reading_facts_end_a_served_run_where_the_reads_window_ends() -> None:
-    """A 2020 to 2027 read serving IDS's 2026 to 2030 projections holds 2026 to
-    2027, so the reading the planner and recall read records that span."""
+    """A 2020 to 2027 read of IDS's 2026 to 2030 projections has 2026 to 2027."""
     block = _held_back_block(
         {"from": 2020, "to": 2027, "held_back_runs": [{**_IDS_PROJECTED, "served": True}]}
     )
@@ -172,16 +164,7 @@ def test_an_answer_with_no_parts_is_unsupported() -> None:
 
 
 def test_tool_contracts_import_stays_a_leaf() -> None:
-    """`data_mcp.get_data.tool` drags `httpx2`, `fastmcp`, `mcp.types` and
-    `data_mcp.upstream.client` into whatever imports it -- the upstream client, fastmcp's own
-    tool machinery, and the mint call's request/response types. `harness.pipeline.contracts`
-    must import neither `data_mcp.get_data.tool` nor `data_mcp.search.tool`.
-
-    Run in a fresh interpreter, not in this test process: by the time any test here
-    runs, pytest's own collection and other harness modules may already have imported
-    some of these names for reasons that have nothing to do with this import line, which
-    would make an in-process check pass or fail on accident.
-    """
+    """Run in a fresh interpreter, because collection may already have imported those names here."""
     result = subprocess.run(
         [
             sys.executable,
@@ -250,7 +233,7 @@ _ENTRY = {
 def test_an_entry_search_context_refuses_is_one_a_scope_record_refuses(
     entry: dict[str, Any],
 ) -> None:
-    """A scope entry the harness reads is one it can carry to a later search."""
+    """A scope entry the harness reads is one it can send with a later search."""
     with pytest.raises(ValidationError):
         SearchContext(carried_entries=[entry])
     with pytest.raises(ValidationError):

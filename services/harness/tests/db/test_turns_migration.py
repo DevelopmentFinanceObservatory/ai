@@ -1,6 +1,6 @@
-"""Migration 0003 refuses to apply, with nothing applied and SQLSTATE DFA02,
-while an ADK ledger session is neither imported nor kept as of its last ADK
-write."""
+"""Migration 0003 refuses to apply while an ADK ledger session is neither imported nor kept as of
+its last ADK write.
+"""
 
 from __future__ import annotations
 
@@ -18,11 +18,9 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 _MIGRATION = "0003_turns.sql"
-# The migrations before 0003.
 _BEFORE_0003 = ("0001_conversations.sql", "0002_adk_ledger_imports.sql")
 
-# ADK's v1 `sessions` as google-adk 2.13 creates it on PostgreSQL
-# (its `StorageSession`).
+# As google-adk 2.13 creates it on PostgreSQL.
 _ADK_SESSIONS = (
     "CREATE TABLE sessions (app_name varchar(128) NOT NULL, user_id varchar(128) NOT NULL, "
     "id varchar(128) NOT NULL, state jsonb NOT NULL, create_time timestamp NOT NULL, "
@@ -43,9 +41,7 @@ def _session(
 
 
 def _leased(expires_at: object) -> str:
-    """A ledger state whose `studio:segment` lease expires at `expires_at`,
-    as the revision before the import wrote one. A number is seconds from
-    now, read when the test runs."""
+    """A number for `expires_at` is seconds from now, read when the test runs."""
     if isinstance(expires_at, int):
         expires_at = time.time() + expires_at
     return json.dumps(
@@ -54,13 +50,10 @@ def _leased(expires_at: object) -> str:
 
 
 def _live_session(cid: str, seconds: int) -> Callable[[], str]:
-    """A ledger session whose lease lapses `seconds` after the test starts
-    it, built when the test runs."""
     return lambda: _session(cid, state=_leased(seconds))
 
 
 def _imported(cid: str, *, updated: str = _UPDATED) -> str:
-    """The ledger row of a session the import copied."""
     return (
         "INSERT INTO adk_ledger_imports (principal, conversation_id, source_digest, "
         f"source_updated_at, imported_digest) VALUES ('p', '{cid}', 'src', '{updated}', 'rows')"
@@ -68,15 +61,14 @@ def _imported(cid: str, *, updated: str = _UPDATED) -> str:
 
 
 def _kept(cid: str, *, updated: str = _UPDATED) -> str:
-    """The ledger row of a session whose tables' copy the operator kept."""
     return (
         "INSERT INTO adk_ledger_imports (principal, conversation_id, source_updated_at, "
         f"diverged, kept_tables) VALUES ('p', '{cid}', '{updated}', true, true)"
     )
 
 
-# A first-sight conflict: the tables held the conversation, so nothing was
-# copied and both digests are NULL.
+# A first-sight conflict: the tables had the conversation, so nothing was copied and both digests
+# are NULL.
 _PLACEHOLDER = (
     "INSERT INTO adk_ledger_imports (principal, conversation_id, source_updated_at, diverged) "
     f"VALUES ('p', 'c1', '{_UPDATED}', true)"
@@ -88,16 +80,13 @@ def _conversation(cid: str) -> str:
 
 
 async def _migrate_before_0003(engine: AsyncEngine, tmp_path: Path) -> None:
-    """Apply 0001 and 0002."""
     for name in _BEFORE_0003:
         shutil.copy(MIGRATIONS_DIR / name, tmp_path / name)
     await apply_pending(engine, directory=tmp_path)
 
 
 def _through_0004(tmp_path: Path) -> Path:
-    """A directory of the files the release that applies 0003 ships, 0001
-    to 0004. A later file's check refuses a start that applies 0003 beside
-    an ADK ledger session."""
+    """A later file's check would refuse a start that applies 0003 beside an ADK ledger session."""
     shipped = tmp_path / "through_0004"
     shipped.mkdir(exist_ok=True)
     for name in (*_BEFORE_0003, _MIGRATION, "0004_card_lineage.sql"):
@@ -112,8 +101,6 @@ async def _execute(engine: AsyncEngine, *statements: str) -> None:
 
 
 async def _applied(engine: AsyncEngine) -> list[str]:
-    """The migrations recorded as applied, none before the bookkeeping table
-    exists."""
     async with engine.connect() as conn:
         if not (
             await conn.execute(text("SELECT to_regclass('harness_schema_migrations')"))
@@ -126,11 +113,9 @@ async def _applied(engine: AsyncEngine) -> list[str]:
 
 
 async def _refused(engine: AsyncEngine, sqlstate: str = "DFA02") -> str:
-    """The run raises `sqlstate` and applies nothing. Returns the error's
-    message."""
     before = await _applied(engine)
     with pytest.MonkeyPatch.context() as patch, pytest.raises(asyncpg.PostgresError) as refusal:
-        # The message as the SQL writes it, before `withhold_text` takes the ids out of it.
+        # The message before `withhold_text` takes the ids out of it.
         patch.setattr(errors, "withhold_text", lambda _exc: None)
         await apply_pending(engine)
     assert refusal.value.sqlstate == sqlstate
@@ -242,8 +227,7 @@ async def test_the_dfa02_message_names_the_first_ten_and_the_commands_that_clear
 async def test_one_run_from_no_harness_migration_refuses_a_never_imported_ledger_session(
     pg_empty_engine: AsyncEngine,
 ) -> None:
-    """0001 to 0004 apply in one run, so 0002's empty ledger clears nothing,
-    and the run applies none of them."""
+    """0002's ledger is empty, so it clears nothing."""
     await _execute(pg_empty_engine, _ADK_SESSIONS, _session("c1"), _session("c2"))
 
     message = await _refused(pg_empty_engine)

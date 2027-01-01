@@ -1,54 +1,13 @@
-"""The studio endpoints: the studio wire contract served over the turn loop.
+"""The studio endpoints: the wire contract of `docs/studio-contract-v1.md` served over the turn
+loop.
 
-The routes (`docs/studio-contract-v1.md`):
+The client mints `conversation_id`, and the bearer token resolves to a principal. The store and the
+turn's cursor are keyed on the pair. Each `/turn` opens a turn whose state starts empty, so its
+planner drafts with no plan left over from the last one. Earlier turns reach the models as digests
+in the turn's inputs.
 
-* `POST /api/studio/turn`: runs one turn and streams frames as SSE.
-* `POST /api/studio/interrupt`: resumes a paused turn; the response is a
-  NEW SSE stream continuing it.
-* `POST /api/studio/resume`: carries on a running turn no segment holds,
-  one whose client left; the response is a NEW SSE stream continuing it.
-* `POST /api/studio/cancel`: stops the conversation's turn.
-* `POST /api/studio/composition`: applies canvas mutations and returns the
-  new manifest as plain JSON.
-* `POST /api/studio/erase`: erases conversations for good, for the website's
-  server and never a browser.
-* `GET /api/studio/state`: the conversation as stored, read with no lease.
-* `GET /api/studio/places`: the places one role of a card can change to,
-  read from route 7 (`harness.cards.units.place_options`), with no lease.
-
-A turn runs on the turn loop (`harness.turn`) over the graph
-`harness.graph.workflow.studio_graph` builds: `/turn` opens it at the
-graph's start and runs its first segment, and `/interrupt` answers its
-open pause and runs the next. The translator from the segment's events to
-frames is `harness.studio.translate`; per-conversation state and the
-composition rules are `harness.turn.conversation.state`; the Edit Card route is
-`harness.studio.edit`. This module builds the router from one handler module
-per route; `harness.studio.runner.StudioRunner` runs a segment. Every stream (a segment of the turn loop, from `/turn`
-or `/interrupt`; an `/interrupt` that rejects the plan; an Edit Card) runs
-through an owner and a response of its own (`harness.studio.stream.stream`), with
-`harness.studio.runner`'s `SegmentWork`, `RejectWork` or `EditWork` as the work.
-
-Conversation identity: the client mints
-`conversation_id`; the bearer token resolves to a principal
-(`harness.studio.auth`); the store and the turn's cursor are keyed on the pair.
-Each `turn.request` opens a FRESH turn whose state starts empty. Turn 2's
-planner drafts from a clean state, with no plan left over from turn 1,
-while the composition manifest and the turn records persist across turns
-in the store. Cross-turn context reaches the models as the turn's inputs:
-the canvas digest (block titles + fact summaries) and the conversation
-digest (the newest turn records); anything past their bounds is served on
-demand by the recall function
-(`harness.turn.conversation.store.live.make_recall_part`).
-
-Who asks (`harness.studio.routes.claim.studio_identity`): the website's proxy names a signed-in account in
-`x-dfo-account`, and in `x-dfo-caller` the caller it identified, the account as a
-`user:` key or else the visitor's address as an `ip:` key. The harness reads
-both only on a request the bearer check admitted with `STUDIO_API_TOKEN` set,
-keeps them on the turn (`harness.turn.conversation.usage.TurnUsage`), and writes them on
-the turn's spans and its `studio.turn` log line. Every dfo-apis call the turn makes
-names the `x-dfo-caller` caller as the one it serves
-(`harness.studio.routes.claim.studio_caller`), so dfo-apis counts the call under that
-account's or visitor's allowance, and names the conversation as its caller.
+The proxy's `x-dfo-account` and `x-dfo-caller` are read only on a request the bearer check admitted
+with `STUDIO_API_TOKEN` set. dfo-apis counts each call under that caller's allowance.
 """
 
 from __future__ import annotations
@@ -86,9 +45,9 @@ from harness.wire.requests import (
 
 
 class _BodyTooLarge(HTTPException):
-    """A body past its route's cap (`_BoundedRoute.max_body_bytes`). An
-    `HTTPException`, since FastAPI re-raises those from its body read and turns
-    any other exception there into a 400."""
+    """An `HTTPException`, since FastAPI re-raises those from its body read and turns any other
+    exception there into a 400.
+    """
 
     def __init__(self, size: str, cap: int) -> None:
         super().__init__(
@@ -98,11 +57,7 @@ class _BodyTooLarge(HTTPException):
 
 
 class _BoundedRequest(Request):
-    """A request whose body read stops at `cap` bytes.
-
-    A declared `Content-Length` past the cap is refused before anything is
-    read; a body sent without one is refused as soon as it crosses the cap.
-    """
+    """A request whose body read stops at `cap` bytes, with or without a declared `Content-Length`."""
 
     def __init__(self, scope: Scope, receive: Receive, *, cap: int) -> None:
         super().__init__(scope, receive)
@@ -120,16 +75,15 @@ class _BoundedRequest(Request):
                 if size > self._cap:
                     raise _BodyTooLarge(f"more than {self._cap:,}", self._cap)
                 chunks.append(chunk)
-            # Starlette's own cache for the body, which `Request.body` reads back.
+            # Starlette's cache for the body, which `Request.body` reads back.
             self._body = b"".join(chunks)
         return self._body
 
 
 def conversion_pending_response(exc: ConversionPendingError) -> Response:
-    """The refusal of a request on a conversation its load could not convert to `/v2`
-    datasets (`ConversionPendingError`): 503 `transient_unavailable`, retried after a
-    delay, where a later load can convert it (`conversation_converting`), else
-    `capability_unavailable` and not retried (`conversation_unconvertible`)."""
+    """The 503 for a conversation its load could not convert to `/v2` datasets, retried only where a
+    later load can convert it.
+    """
     if exc.retryable:
         error = ToolError(
             error=ErrorCode.TRANSIENT_UNAVAILABLE,
@@ -149,9 +103,9 @@ def conversion_pending_response(exc: ConversionPendingError) -> Response:
 
 
 class _StudioRoute(APIRoute):
-    """A studio route, which answers a request on a conversation its load could not
-    convert to `/v2` datasets with `conversion_pending_response`, wherever the
-    handler loaded it."""
+    """A studio route, which answers a `ConversionPendingError` wherever the handler loaded the
+    conversation.
+    """
 
     @override
     async def handle(self, scope: Scope, receive: Receive, send: Send) -> None:
@@ -176,8 +130,7 @@ class _StudioRoute(APIRoute):
 
 
 class _BoundedRoute(_StudioRoute):
-    """A route whose body is read through `_BoundedRequest`, so a request past
-    `max_body_bytes` is refused 413 `resource_exhausted` before FastAPI parses it."""
+    """Refuses a body past `max_body_bytes` with 413 before FastAPI parses it."""
 
     max_body_bytes: ClassVar[int]
 
@@ -202,44 +155,26 @@ class _BoundedRoute(_StudioRoute):
 
 
 class _BoundedTurnRoute(_BoundedRoute):
-    """The `/turn` route, bounded at `MAX_TURN_REQUEST_BYTES`. Each seed is
-    checked on its own (`harness.graph.seeds.seeds_slot`) and refused in its own
-    step; this bound is what keeps an oversized request from being parsed at
-    all."""
-
     max_body_bytes = MAX_TURN_REQUEST_BYTES
 
 
 class _BoundedInterruptRoute(_BoundedRoute):
-    """The `/interrupt` route, bounded at `MAX_INTERRUPT_REQUEST_BYTES`, so the
-    answers, the amendment text and the lists a client posts are bounded before
-    they are parsed."""
-
     max_body_bytes = MAX_INTERRUPT_REQUEST_BYTES
 
 
 class _BoundedCancelRoute(_BoundedRoute):
-    """The `/cancel` route, bounded at `MAX_CANCEL_REQUEST_BYTES`."""
-
     max_body_bytes = MAX_CANCEL_REQUEST_BYTES
 
 
 class _BoundedResumeRoute(_BoundedRoute):
-    """The `/resume` route, bounded at `MAX_RESUME_REQUEST_BYTES`."""
-
     max_body_bytes = MAX_RESUME_REQUEST_BYTES
 
 
 class _BoundedCompositionRoute(_BoundedRoute):
-    """The `/composition` route, bounded at `MAX_COMPOSITION_REQUEST_BYTES`, so the
-    operations a client posts are bounded before they are parsed."""
-
     max_body_bytes = MAX_COMPOSITION_REQUEST_BYTES
 
 
 class _BoundedEraseRoute(_BoundedRoute):
-    """The `/erase` route, bounded at `MAX_ERASE_REQUEST_BYTES`."""
-
     max_body_bytes = MAX_ERASE_REQUEST_BYTES
 
 
@@ -257,7 +192,6 @@ def create_studio_router(studio: StudioRunner, *, settings: Settings) -> APIRout
     )
     router.get("/state")(build_state(studio, settings=settings))
     router.get("/places")(build_places(studio, settings=settings))
-    # Each body is bounded before it is parsed (`_BoundedRoute`).
     router.add_api_route(
         "/cancel", cancel, methods=["POST"], route_class_override=_BoundedCancelRoute
     )

@@ -1,5 +1,3 @@
-"""`Submission`, `Runtime`, the anchor records and the step-budget helpers."""
-
 from __future__ import annotations
 
 import time
@@ -36,21 +34,13 @@ from harness.plan.model.requirements import DatasetRequirement
 from harness.plan.terms.records import EvidenceIssue, StrictModel
 from harness.plan.terms.workflow import Workflow, WorkflowStep
 
-# The part of a step budget reserved for the evidence check after the last
-# attempt, which reads the retrieval's per-series statistics under a deadline of
-# its own: what remains of the step budget when the check starts, capped at this
-# many seconds (`default_fetch_series_stats`).
+# The part of a step budget reserved for the evidence check after the last attempt.
 EVIDENCE_ALLOWANCE_S = 30.0
 
 
 def step_budget_s(call_timeout_s: float, *, evidence: bool) -> float:
-    """The absolute budget for one step whose every call times out at `call_timeout_s`.
-
-    `MAX_ATTEMPTS_PER_STEP` calls at their full timeout, the longest delay
-    `jittered_retry_delay` can ask for before each retry (a wait capped at
-    `MAX_RETRY_AFTER_SECONDS`, or the doubling backoff when that is longer),
-    and `EVIDENCE_ALLOWANCE_S` when the step's result is checked as evidence.
-    For `get_data`, `3 * 180 + 2 * 30 + 30 = 630` seconds.
+    """The budget for one step: `MAX_ATTEMPTS_PER_STEP` calls at their full timeout, the longest
+    delay before each retry, and `EVIDENCE_ALLOWANCE_S` when its result is checked as evidence.
     """
     delays = sum(
         max(MAX_RETRY_AFTER_SECONDS, BACKOFF_SECONDS * 2**attempt)
@@ -60,67 +50,38 @@ def step_budget_s(call_timeout_s: float, *, evidence: bool) -> float:
     return MAX_ATTEMPTS_PER_STEP * call_timeout_s + delays + allowance
 
 
-# The id of the plan step whose tool call is in flight: set around the step's
-# own `_call` in `_run_step` (retries included). This module has no notion of "recording" or
-# "conversation" -- a caller-side recorder for a served turn
-# (`evals.planner_entry.record._RecordingSurface`) reads it to leave a plan
-# step's calls out of its own records, since the step's ending reports them
-# (`StepEndedCallback`), the same way it reads
-# `harness.pipeline.surface.context.current_conversation_id`, without this module importing anything
-# from the harness layer.
+# Set around the step's `_call`, retries included. A recorder of a served turn reads it to leave a
+# plan step's calls out of its records, since the step's ending reports them.
 current_step_id: ContextVar[str | None] = ContextVar("executor_current_step_id", default=None)
 
-# What remains of the running step's own budget, set for the whole of
-# `_run_step`'s body -- calls and evidence check alike, unlike `current_step_id`
-# above, which only covers `_call`. A `FetchSeriesStats` reads this
-# to bound its own deadline without naming a budget every injected implementation (
-# `testkit.harness.scripted_plan.scripted_fetch_series_stats` among them) would otherwise have to
-# accept and ignore. `None` when the step's tool pins no call timeout, the same
-# case `_budget_s` answers `None` for.
+# What remains of the running step's budget, set for the calls and the evidence check alike, so a
+# `FetchSeriesStats` can bound its deadline by it. `None` when the step's tool pins no call timeout.
 current_step_deadline: ContextVar[CallDeadline | None] = ContextVar(
     "executor_current_step_deadline", default=None
 )
 
 Sleep = Callable[[float], Awaitable[None]]
 
-# `evidence_from_retrieved`'s `series_stats` argument, resolved for one retrieval: the
-# per-series statistics of the frame it read, in `data_mcp.frames.series_statistics`'
-# `SERIES_STATISTICS_ARROW_SCHEMA`. Injectable so a caller whose tool surface is itself
-# fully virtualised -- `testkit.harness.scripted`'s deterministic mode states "no upstream"
-# as its whole point -- can answer this from its own canned data, the same way it already
-# supplies its own `surface`/`executor`/`resolver` in place of the real ones.
+# The per-series statistics of the frame a retrieval read, in `SERIES_STATISTICS_ARROW_SCHEMA`.
+# Injectable for a caller whose tool surface is virtualised.
 FetchSeriesStats = Callable[[Retrieved], Awaitable[pa.Table | None]]
 
-# The names of some series entities of a retrieval, each a `(role, dcid)` cell, the dcid
-# without its `dcid:` marker (`harness.pipeline.evidence.series.unlabelled_series_cells`); a cell it
-# names none for is absent. Injectable as `FetchSeriesStats` is. One that raises or runs past its
-# deadline names nothing (`_series_labels`).
+# The names of some series entities, each a `(role, dcid)` cell without the `dcid:` marker; a cell
+# it names none for is absent. One that raises or runs past its deadline names nothing.
 LabelRefs = Callable[[Retrieved, Sequence[Cell]], Awaitable[Mapping[Cell, str]]]
 
 
-# What `execute_approved_plan` hands each progress report to, with the id of
-# the plan step it describes: a wave's steps run concurrently, so a report
-# means nothing without its step. `Run._run_step` reports a step's start,
-# `ProgressReport(progress=0)` with no message, once its arguments resolve.
-# `Run._call` binds the step id and passes the result to
-# `ToolSurface.call_tool` as that call's `on_progress`, and reports its own
-# retries through the same binding. It runs on the event loop, so it must
-# return promptly.
+# Takes each progress report with its step's id, since a wave's steps run concurrently. It runs on
+# the event loop, so it must return promptly.
 type StepProgressCallback = Callable[[str, ProgressReport], None]
 
-# What a run hands each step's ending to as the step ends (`Run._end`): its
-# call answered and its result stood, its tool or a check refused it, or its
-# budget cut its call off (`harness.pipeline.execution.outcomes.StepEnding`). A step ends at
-# most once in a run. A run that then stops or raises has still ended these
-# steps, and a caller with no outcome to read learns of them only here. It
-# runs on the event loop, so it must return promptly.
+# Takes each step's ending as the step ends, at most once in a run. When the run then raises, a
+# caller learns of these steps only here. It runs on the event loop, so it must return promptly.
 type StepEndedCallback = Callable[[StepEnding], None]
 
-# Read when a run's computation is cancelled: whether the cancellation ends
-# the run, which is then recorded failed (`cancelled`). `False` leaves the run
-# unfinished, as a process that died mid-run does, for a later call to carry
-# on. The caller that cancels decides, so it answers from what it knew when it
-# cancelled: a turn's Stop ends the run, a client that left does not.
+# Whether a cancellation ends the run, which is then recorded failed. `False` leaves the run
+# unfinished for a later call to carry on. The caller that cancels decides: a turn's Stop ends the
+# run, a client that left does not.
 type CancelEndsRun = Callable[[], bool]
 
 
@@ -129,10 +90,8 @@ type Stop = MethodChoiceNeeded | Refused | RediscoveryNeeded
 
 
 class Stopped(Exception):  # noqa: N818 -- a control-flow signal carrying an outcome, not an error
-    """Carries a stop out of the step or the step loop it was met in.
-
-    A run raises one for all it met (`Run.execute`): `outcome` is the first
-    and `siblings` the rest, in the order met. A single step's has none.
+    """Takes a stop out of the step or the step loop it was met in: `outcome` is the first and
+    `siblings` the rest, in the order met.
     """
 
     def __init__(self, outcome: Stop, *, siblings: tuple[Stop, ...] = ()) -> None:
@@ -143,9 +102,9 @@ class Stopped(Exception):  # noqa: N818 -- a control-flow signal carrying an out
 
 @dataclass(frozen=True, slots=True)
 class CallEnd:
-    """A step's call that returned, or that the transport failed: the tool
-    `called`, how long the call took, and its `result`, or for a transport
-    failure the `terms` its user's sentence reads (`StepEnding`)."""
+    """A step's call that returned, or that the transport failed, which has `terms` for its user's
+    sentence and no `result`.
+    """
 
     called: str
     duration_ms: int
@@ -154,25 +113,18 @@ class CallEnd:
 
     @property
     def refused(self) -> bool:
-        """Whether the tool refused the call or the transport failed it."""
         return self.result is None or self.result.is_error
 
 
 def ms_since(started: float) -> int:
-    """The whole milliseconds since `started`, a `time.monotonic()` reading."""
     return int((time.monotonic() - started) * 1000)
 
 
 def dependency_waves(workflow: Workflow) -> list[tuple[WorkflowStep, ...]]:
-    """Group the steps a run of `workflow` calls into the dependency levels their calls state.
+    """Group the steps a run calls into levels whose steps do not depend on each other, each level
+    reading only the frames of those before it.
 
-    A step computed inside the call of another, and called for no frame of its own, is in no
-    level (`harness.pipeline.compilation.rolling.calculations`). Level 0 holds every step that
-    reads no frame; level `n` holds every step whose call reads the frames of
-    steps in the levels below `n` alone. Steps that
-    share a level carry no dependency between them and are safe to run
-    concurrently; within a level, steps keep the order `workflow.steps`
-    gives them.
+    A step computed inside the call of another, and called for no frame, is in no level.
     """
     steps_by_id = {step.id: step for step in workflow.steps}
     held = calculations(workflow)
@@ -216,15 +168,11 @@ class Submission(StrictModel):
     requirements: tuple[DatasetRequirement, ...]
 
     def source_policy(self) -> SourcePolicy:
-        """The policy naming every source the workflow retrieves, at its latest version."""
         return SourcePolicy(sources=tuple(source.spec_id for source in self.workflow.sources))
 
 
 @dataclass(frozen=True, kw_only=True)
 class Runtime:
-    """What every run of one call shares: where it dispatches, how it waits,
-    and where it publishes."""
-
     surface: ToolSurface
     capabilities: Sequence[ToolCapability]
     sleep: Sleep
@@ -268,12 +216,9 @@ class HeldAnchor(StrictModel):
 class AnchorRead:
     """The newest period one group of a workflow's rolling steps stands on, read before a run.
 
-    `steps` are the group's rolling steps (`harness.pipeline.compilation.rolling.AnchorGroup`),
-    `planned` the newest period their literals state (`planned_anchor`) and
-    `result` the earliest period the group's calls count from, or the stop its run would
-    meet on a step the read ran for it.
-    `held` is the read as a later `read_anchors` may be handed it, `None`
-    when the group stopped.
+    `planned` is the newest period the steps' literals state, and `result` the earliest period the
+    group's calls count from, or the stop its run would meet. `held` is the read as a later
+    `read_anchors` may be handed it, `None` when the group stopped.
     """
 
     steps: tuple[str, ...]
@@ -283,17 +228,12 @@ class AnchorRead:
 
     @property
     def behind(self) -> bool:
-        """Whether the newest period resolved is before the one the plan states."""
         return isinstance(self.result, AnchorResult) and self.result.period < self.planned
 
 
 def planned_anchor(group: AnchorGroup, steps_by_id: Mapping[str, WorkflowStep]) -> str:
-    """The newest period the rolling literals of `group` state.
-
-    A rolling literal less its offset is the newest period the plan was
-    checked against, one for the whole group
-    (`harness.plan.model.requirements.check_rolling_years_agree`). Periods of one grain order
-    by their spelling, so the largest stands for the group.
+    """The newest period the rolling literals of `group` state. Periods of one grain order by their
+    spelling, so the largest stands for the group.
     """
     return max(
         shift_period(bound.period, -bound.offset)

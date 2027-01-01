@@ -1,14 +1,5 @@
-"""The published tool schemas, assembled from the platform's release document.
-
-`release["intent_schemas_tolerant"]` carries six tolerant per-type
-schemas; the platform is the source of truth for what a partial patch may
-look like. This module assembles them without deriving anything: each member's own `$defs`,
-`$schema`, and `$id` are stripped, the six member
-schemas become the branches of one `anyOf`, and only the `$defs` entries a
-branch actually references by `$ref` are kept alongside it.
-
-`server.py` publishes `declared_schema` (`common.mcp.declaration`) of each
-assembled schema, so any release document gets the same treatment.
+"""The published tool schemas, assembled from the platform's release document. The platform defines
+what a partial patch may look like, so nothing is derived here.
 """
 
 from __future__ import annotations
@@ -55,15 +46,11 @@ _FRAME_REF_DESCRIPTION = (
     "result, and is presentable like any other frame_ref."
 )
 
-# Added to `_FRAME_REF_DESCRIPTION` on each intent member's frame_ref and on
-# describe_frame's, whose content_version is optional.
+# Added only where `content_version` is optional.
 _BARE_SPEC_ID_SENTENCE = "Leave content_version out to pass a spec_id and have the server fetch it."
 
-# Whether a frame the platform no longer holds is built again
-# (`client.PlatformAssembler`). The public server forces it on
-# (`server.PUBLIC_SHAPES`). The harness leaves it unset, so a lost frame reaches
-# it as `frame_unavailable`, which its own replay answers. analysis-mcp's verbs
-# take the same argument.
+# The public server forces it on. The harness leaves it unset, so that a lost frame reaches it as
+# `frame_unavailable`, which its replay answers.
 REBUILD_LOST_FRAMES = "rebuild_lost_frames"
 _REBUILD_LOST_FRAMES_DESCRIPTION = (
     "True rebuilds a lost frame: spec_ at its current version in the same rendering, "
@@ -93,15 +80,13 @@ _DESCRIBE_ATTACH_IMAGE_DESCRIPTION = (
     "write_component reply does."
 )
 
-# The tool argument each query parameter the tools send to dfo-apis carries, by its wire
-# name, so a problem that names a parameter names the argument a caller corrects. Every
-# parameter a call sends has a row (tests/test_component_credentials.py).
+# The tool argument of each query parameter sent to dfo-apis, so that a problem names the argument a
+# caller corrects. Every parameter a call sends must have a row.
 ARGUMENT_OF_PARAMETER: Mapping[str, str] = MappingProxyType(
     {"dimension": "dimension", "q": "query", "revision": "revision"}
 )
 
-# Kept in step with apis' presentation path-parameter checks. `refusals.py` compiles
-# the same strings for its client-side refusals.
+# Keep in step with apis' presentation path-parameter checks.
 COMPONENT_ID_REGEX = r"^cmp_[A-Za-z0-9_-]{1,64}$"
 WRITE_TOKEN_REGEX = r"^cmw_[A-Za-z0-9_-]{1,64}$"
 SPEC_ID_REGEX = r"^(?:spec|ops)_[a-z0-9]{1,64}$"
@@ -111,18 +96,8 @@ _MEMBER_HOUSEKEEPING = ("$defs", "$schema", "$id")
 
 
 def _shared_defs(members: Mapping[str, Mapping[str, Any]]) -> Mapping[str, Any]:
-    """The one `$defs` map every member schema carries, asserted identical.
-
-    Args:
-        members: `release["intent_schemas_tolerant"]`, six member schemas.
-
-    Returns:
-        The shared `$defs` mapping.
-
-    Raises:
-        ValueError: A member's `$defs` differs from the first one seen. The
-            six copies must be identical; a mismatch raises rather than
-            silently picking one.
+    """The one `$defs` map every member schema has. Raises `ValueError` when two differ, since the
+    copies must be identical.
     """
     names = iter(members)
     first_name = next(names)
@@ -136,15 +111,12 @@ def _shared_defs(members: Mapping[str, Mapping[str, Any]]) -> Mapping[str, Any]:
 
 
 def _strip_member(schema: Mapping[str, Any]) -> dict[str, Any]:
-    """A member schema with its own release housekeeping removed."""
     return {k: v for k, v in schema.items() if k not in _MEMBER_HOUSEKEEPING}
 
 
 def _collect_refs(node: Any, defs: Mapping[str, Any], collected: set[str]) -> None:
-    """Walk `node`, adding every `#/$defs/<name>` target reachable from it to `collected`.
-
-    Recurses into a newly-found def's own body too, so a def that itself
-    refs another def still pulls its target in.
+    """Add every `#/$defs/<name>` reachable from `node` to `collected`, through the defs themselves
+    too.
     """
     if isinstance(node, Mapping):
         ref = node.get("$ref")
@@ -161,7 +133,6 @@ def _collect_refs(node: Any, defs: Mapping[str, Any], collected: set[str]) -> No
 
 
 def _reachable_defs(branches: list[dict[str, Any]], defs: Mapping[str, Any]) -> dict[str, Any]:
-    """The subset of `defs` transitively reachable by `$ref` from `branches`."""
     reachable: set[str] = set()
     for branch in branches:
         _collect_refs(branch, defs, reachable)
@@ -172,12 +143,6 @@ _COMPONENT_PATTERN = f"^(?:{COMPONENT_ID_REGEX[1:-1]}|{COMPONENT_ID_RE})$"
 
 
 def write_component_schema(*, release: Mapping[str, Any]) -> dict[str, Any]:
-    """The advertised `inputSchema` for `write_component`.
-
-    Args:
-        release: The platform's release document, carrying
-            `intent_schemas_tolerant`.
-    """
     members = release["intent_schemas_tolerant"]
     defs = _shared_defs(members)
     branches = [_strip_member(schema) for schema in members.values()]
@@ -254,14 +219,8 @@ def write_component_schema(*, release: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def describe_frame_schema(*, release: Mapping[str, Any]) -> dict[str, Any]:
-    """The advertised `inputSchema` for `describe_frame`.
-
-    `frame_ref` is lifted from the shared `$defs` with only `spec_id`
-    required, since a `spec_` id alone reads the frame's newest version.
-
-    Args:
-        release: The platform's release document, carrying
-            `intent_schemas_tolerant`.
+    """Only `spec_id` is required in `frame_ref`, since a `spec_` id alone reads the frame's newest
+    version.
     """
     defs = _shared_defs(release["intent_schemas_tolerant"])
     frame_ref = dict(defs["frame_ref"])
@@ -300,14 +259,8 @@ def describe_frame_schema(*, release: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def describe_component_schema() -> dict[str, Any]:
-    """The advertised `inputSchema` for `describe_component`.
-
-    The schema has a fixed shape: `component_id`, `revision`,
-    `include_projection` and `attach_image` are this service's own scalars. FastMCP parses
-    incoming arguments against `describe_component`'s permissive function
-    signature, so `minLength`/`pattern`/`minimum` here serve the client as
-    documentation.
-    The component-id refusal is enforced in `assembler/client.py`.
+    """The bounds here only document: FastMCP parses arguments against the tool's permissive
+    signature, and the client refuses a bad component id.
     """
     return {
         "type": "object",

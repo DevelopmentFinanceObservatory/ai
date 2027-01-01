@@ -1,5 +1,3 @@
-"""The get_data tool's request models, `GetDataScope` and `Breakdown`."""
-
 from __future__ import annotations
 
 import re
@@ -8,32 +6,23 @@ from typing import Any, Literal
 from common.apis.dcid import ENTITY_DCID_MARKER
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-# Keeps one call's resolve fan-out and edit bounded against a pathological role count. A
-# dataset has three roles at most.
+# Bounds one call's resolve fan-out and edit. A dataset has three roles at most.
 _MAX_ROLES = 8
 
-# Same reasoning as `_MAX_ROLES`, applied to names summed across every role
-# supplied in one call.
+# Across every role in one call.
 _MAX_ENTITY_NAMES = 50
 
-# Matches the resolve door's own per-text limit
-# (`data_mcp.upstream.resolution._MAX_NAME_CHARS`): a name longer than this could
-# never resolve, so rejecting it locally saves a wasted round trip.
+# Must match the resolve route's per-text limit (`data_mcp.upstream.resolution._MAX_NAME_CHARS`): a
+# longer name could never resolve.
 _MAX_ENTITY_NAME_CHARS = 200
 
-# An unmarked value other tools' output shows as a dcid (`country/KEN` in a digest, a
-# recall entry or the canvas digest). Namespaced graph dcids are `prefix/segment[/...]`
-# (`country/KEN`, `geoId/13`, `wikidataId/Q30`), each segment `[A-Za-z0-9_.-]+` as
-# apis' `graph_api.routing` defines the node door's `{dcid}` path, and every
-# entity-role namespace is lowercase-initial. A slash alone is not enough:
-# `Congo/Brazzaville` and `Bosnia/Herzegovina` are spoken names a caller types, so a
-# capitalised segment before the slash is a name to resolve. A bare dcid such as
-# `GroupOfSeven` has no slash and passes only behind `ENTITY_DCID_MARKER`. This decides what
-# `get_data` treats as a dcid rather than a name to resolve; `common.apis.dcid.DCID_PATTERN`
-# decides what the nodes route accepts.
+# An unmarked value other tools' output shows as a dcid, such as `country/KEN` or `geoId/13`. A
+# slash alone is not enough: `Congo/Brazzaville` is a spoken name a caller types, so a capitalised
+# segment before the slash is a name to resolve. A bare dcid such as `GroupOfSeven` passes only
+# behind `ENTITY_DCID_MARKER`. `common.apis.dcid.DCID_PATTERN` is another rule: what the nodes route
+# accepts.
 _DCID_PATTERN = re.compile(r"^[a-z][A-Za-z0-9_.\-]*(?:/[A-Za-z0-9_.\-]+)+$")
 
-# How `get_data` reads a spec that covers several StatVars: one series each, or their sum.
 StatVarsReading = Literal["sum", "separate"]
 
 
@@ -108,12 +97,9 @@ class GetDataScope(BaseModel):
 
 
 def entity_dcid(value: str) -> str | None:
-    """The dcid a `scope.entities` value names, or `None` for a name to resolve.
-
-    A value behind the `dcid:` marker is the dcid after it: the marker is how an
-    `entity_ambiguous` refusal names its candidates, and no spoken name starts with it, so a
-    bare dcid such as `GroupOfSeven` passes too. An unmarked value is a dcid when it matches
-    `_DCID_PATTERN`, as the dcids other tools' output shows do.
+    """The dcid a `scope.entities` value names, or `None` for a name to resolve. An
+    `entity_ambiguous` refusal names its candidates behind the `dcid:` marker, and no spoken name
+    starts with it.
     """
     stripped = value.strip()
     if stripped.startswith(ENTITY_DCID_MARKER):

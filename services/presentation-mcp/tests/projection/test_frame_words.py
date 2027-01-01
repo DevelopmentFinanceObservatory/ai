@@ -1,5 +1,3 @@
-"""`presentation_mcp.projection.frame_words`."""
-
 from __future__ import annotations
 
 from typing import Any

@@ -1,9 +1,5 @@
-"""The turn's edges (`harness.graph.workflow`) and its first nodes, `seed`,
-`orchestrate` and `ask`, on the turn loop over Postgres.
-
-The node tests run the real nodes in a test-only graph that ends where
-they end (`tests.support.graph.graph_turns.opening_graph`), the orchestrator on its real
-tools over a scripted Gemini client.
+"""The turn's edges and its first nodes, `seed`, `orchestrate` and `ask`, on the turn loop over
+Postgres.
 """
 
 from __future__ import annotations
@@ -49,8 +45,6 @@ from ..support.graph.graph_turns import (
 
 
 async def _stored_state(engine: AsyncEngine, turn: int) -> dict[str, Any]:
-    """The state column of turn `turn` as stored, without the spec blocks
-    the store keeps as rows."""
     async with engine.connect() as conn:
         return (
             await conn.execute(text("SELECT state FROM turn_cursors WHERE id = :id"), {"id": turn})
@@ -128,19 +122,15 @@ async def test_a_plan_hand_off_leaves_on_the_plan_edge_with_the_action(
         brief="rank donors", asks=["the top 5"], left_out=[]
     )
     assert ORCHESTRATOR_PENDING_KEY not in run.cursor.state
-    # This graph has no `plan_start`, so the plan edge ends the turn. A
-    # closed turn has no run to resume, and its closing write drops the
-    # conversation the hand-off kept (`harness.turn.store.WAITING_HISTORY_KEY`).
-    # The next test reads it across a pause.
+    # This graph has no `plan_start`, so the plan edge ends the turn, and a closing write drops the
+    # conversation the hand-off kept.
     assert ORCHESTRATOR_HISTORY_KEY not in run.cursor.state
 
 
 async def test_an_ask_pauses_and_another_instance_hands_the_answer_back_to_the_waiting_call(
     pg_engine: AsyncEngine,
 ) -> None:
-    """The run's conversation crosses the pause in the turn's state. The
-    resumed run's first `ToolsAnswered` carries the hand-back, and no other
-    event of the segment does."""
+    """The run's conversation crosses the pause in the turn's state."""
     models = scripted_models(
         orchestrator=[
             reply(ask_user_call("Which Congo?", "Republic of the Congo", "DR Congo")),

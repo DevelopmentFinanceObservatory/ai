@@ -1,9 +1,7 @@
 """The words of a `/v2` warning as a model reads them.
 
-dfo-apis words a warning's `detail` from the labels of the members its `params` name. A member
-with no label is worded by its id, and a stored calculation's `leave_out` can hold any text as an
-id, so such a detail repeats what the calculation's author wrote. A model gets it fenced, as it gets
-a component's title.
+dfo-apis words a member with no label by its id, and a stored calculation's `leave_out` can have any
+text as an id. Such a `detail` repeats what the calculation's author wrote, so it is fenced.
 """
 
 from __future__ import annotations
@@ -15,8 +13,6 @@ from common.mcp.refusal import fenced_detail
 
 
 def model_detail(warning: Mapping[str, Any]) -> str | None:
-    """The `detail` of `warning`, fenced (`common.mcp.refusal.fenced_detail`) when its `params`
-    name a member with no label. `None` for a warning that states none."""
     detail = warning.get("detail")
     if not isinstance(detail, str) or not detail:
         return None
@@ -24,7 +20,7 @@ def model_detail(warning: Mapping[str, Any]) -> str | None:
 
 
 def _names_unlabelled(value: object) -> bool:
-    """Whether `value` holds, at any depth, an `{id, label}` whose label is the id itself."""
+    """Searches at any depth for an `{id, label}` whose label is the id itself."""
     if isinstance(value, Mapping):
         if "id" in value and "label" in value and value["label"] in (None, "", value["id"]):
             return True

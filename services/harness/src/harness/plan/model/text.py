@@ -31,59 +31,32 @@ from harness.plan.terms.records import (
     Year,
 )
 
-# The most requirements a plan holds: the model writes at most
-# `MAX_PLAN_REQUIREMENTS` (`Plan._record_fits_the_size_limit`), `propose_plan`
-# adds a sum for at most half of them, since each sums a whole the model wrote
-# with its part and a share reading it (`WholeSum`, `_whole_read_fault`),
-# `whole_history_split` copies each of these at most once, `party_totals_split` adds at most
-# `MAX_PLAN_REQUIREMENTS` copies (`Plan.party_copies`), and `share_split` copies each of them
-# all at most once, so a share always has room for its copies.
+# The model writes at most `MAX_PLAN_REQUIREMENTS`. Sums of wholes add at most half as many, history
+# copies at most double these, and party copies add at most `MAX_PLAN_REQUIREMENTS`. `share_split`
+# then copies each at most once, so a share always has room for its copies.
 MAX_SHARE_COPIES = 4 * MAX_PLAN_REQUIREMENTS
 MAX_HELD_REQUIREMENTS = 2 * MAX_SHARE_COPIES
 MAX_ASK_CHARS = 300
 
-# Length limits on the plan's free text, and count limits on its collections.
-# Each rides on the JSON schema as `maxLength` or `maxItems`, so the model reads
-# it from the declaration. Each sits
-# several times above the longest value in the plans the translator eval set
-# (`services/harness/tests/fixtures/plan/harness-translator-v1.evalset.json`)
-# records, and every one of those plans validates. A plan a limit refuses comes
-# back to the model as an invalid plan naming the field, without spending a
-# proposal round. The entity limits sit in `harness.plan.terms.records` beside `EntityIn`,
-# which shares them. Per-field limits multiply through the nesting (a decision's
-# `fixes` can list fifty entities and eight predicates of fifty names), so
-# `MAX_PLAN_RECORD_CHARS` below bounds the plan as a whole.
-#
-# The question limit sits well above a question a person types. `Plan.question`
-# restates the user's, and `cut_user_text` shortens a longer one before it
-# reaches a plan or the brief.
+# These limits are in the JSON schema, so the model reads them, and a plan over one comes back to it
+# as invalid. They multiply through the nesting (a decision's `fixes` can list fifty entities), so
+# `MAX_PLAN_RECORD_CHARS` bounds the plan as a whole.
 MAX_QUESTION_CHARS = 2_000
 
-# The most characters the model-authored part of one plan may serialise to: its
-# `question`, `decisions` and `evidence_requirements`, as compact JSON with
-# non-ASCII characters left as written. The count is raw characters, which is
-# what `harness.agents.host.adapter` renders: free text as it is, and entities,
-# predicates and a decision's `fixes` as JSON in the same encoding. The brief
-# renders these fields in full, so this is what bounds the plan section to this
-# many characters plus the render's own line framing. The largest plan in the
-# eval sets serialises to 2,244 characters and the nine-requirement plan
-# `tests/agents/host/test_context_budget.py` sizes the brief from to 7,992; the limit is 7
-# times the first and twice the second. `translation`, `workflow`,
-# `approved_revision` and `approved_at` are the compiler's and `approve`'s, and
-# do not count, so a compiled plan re-validates however large its workflow.
+# The most characters `MODEL_AUTHORED` may serialise to, as compact JSON with non-ASCII left as
+# written. The brief renders these fields in full in the same encoding, so this bounds its plan
+# section. The compiler's and `approve`'s fields do not count, so a compiled plan re-validates
+# however large its workflow.
 MAX_PLAN_RECORD_CHARS = 16_000
 
-# What `cut_user_text` ends a cut text with, so a reader of the result can tell
-# a cut from a short text.
+# Lets a reader tell a cut from a short text.
 CUT_MARKER = "[cut]"
 
 
 def cut_user_text(text: str, cap: int) -> str:
-    """Return `text` when it is at most `cap` characters, else a prefix of it ending in `CUT_MARKER`.
+    """Cut `text` to at most `cap` characters, `CUT_MARKER` included.
 
-    The result is never longer than `cap`. For text the user wrote and a
-    bounded field or a prompt line has to carry, where refusing it would
-    end the turn over its length.
+    For text the user wrote, where refusing it would end the turn over its length.
     """
     if len(text) <= cap:
         return text
@@ -91,18 +64,14 @@ def cut_user_text(text: str, cap: int) -> str:
 
 
 def truncate(text: str, cap: int) -> str:
-    """Return `text` when it is at most `cap` characters, else a prefix of it ending in "…".
+    """Cut `text` to at most `cap` characters, the ending "…" included, for a positive `cap`.
 
-    The ellipsis is inside `cap`, so for a positive `cap` the result is never
-    longer than `cap`, and every caller passes a positive constant. Use it for
-    text the harness renders for a model, such as a candidate's label or a
-    decision's prose. `cut_user_text` marks a cut of the user's own words.
+    `cut_user_text` is the one for the user's words.
     """
     return text if len(text) <= cap else text[: cap - 1] + "…"
 
 
 def check_asks_across_years(asks: Sequence[str], numbers: Sequence[int]) -> None:
-    """Reject a plan whose across-years asks name an ask the brief does not list, or one twice."""
     if unlisted := sorted(set(numbers) - set(range(len(asks)))):
         raise ValueError(
             f"the brief lists {len(asks)} asks; no ask {unlisted!r} to put across years"
@@ -110,7 +79,6 @@ def check_asks_across_years(asks: Sequence[str], numbers: Sequence[int]) -> None
     reject_repeats([str(number) for number in numbers], what="ask across years")
 
 
-# How a calculation reading a comparison or a join is named to the user.
 READER_PHRASES = {
     "aggregate": "a total or other summary",
     "growth": "a growth rate",
@@ -131,13 +99,10 @@ COMBINED_PHRASES = {
 def anchored_over(
     reads: Mapping[str, Iterable[str]], *, rolling: Sequence[str], retrievals: Collection[str]
 ) -> dict[str, frozenset[str]]:
-    """The retrievals each node of `reads` has the newest year it counts from resolved over.
+    """The retrievals over which the newest year each node of `reads` counts from is resolved.
 
-    A node counts from the newest year of the one group of `rolling` it
-    reaches (`rolling_groups`), and the run resolves that year over the
-    retrievals the group's members reach, whatever reads them beside or
-    above (`harness.pipeline.compilation.rolling.anchor_groups`). A node reaching no rolling
-    node maps to an empty set.
+    It is over those the node's whole rolling group reaches, whatever reads them. A node reaching no
+    rolling node maps to an empty set.
     """
     found = dict.fromkeys(reads, frozenset[str]())
     for members in rolling_groups(reads, rolling=rolling):
@@ -152,24 +117,12 @@ def anchored_over(
 def authored_text(
     text: str, origins: Mapping[str, str], *, sums: Collection[str] = frozenset()
 ) -> str:
-    """`text` naming, in place of each copy `origins` maps, the requirement it copies.
+    """`text` naming, in place of each id `origins` maps, the requirement it stands for.
 
-    `origins` maps each copy's id to its origin's (`copy_origins`,
-    `HistorySplit.names`), and each aggregate `propose_plan` added to sum a
-    whole to the whole (`sum_origins`). Each copy id is matched as a whole identifier in
-    prose, so an id the model wrote that only starts with one
-    (`aid_history_2` beside `aid_history`) keeps its name, and so does a ref
-    holding one: a path or dcid segment (`dc/topic/aid_history`,
-    `/aid_history.csv`) or a prefixed name (`dc:aid_history`), where a `/`,
-    `.` or `:` joins it to another identifier character or a `/` follows.
-    `sums` are the ids of `origins` that sum their whole (`HistorySplit.summing`).
-    Where `text` names one of them beside its whole, it reads "the sum of" the
-    whole, inside the quotes around the id, so the sentence still tells the
-    two apart.
-    Outward text built on the split plan reads through it: the refusals its
-    rules raise (`Plan`'s validation), the referrals the translator hands
-    back (`harness.agents.planner.authored.authored_answer`), and the prose of what a run
-    reports (`harness.graph.nodes.plan_done.authored_report`).
+    An id is matched only as a whole identifier in prose, so a longer id (`aid_history_2` beside
+    `aid_history`) and a path segment or prefixed name (`dc:aid_history`) keep theirs. Where `text`
+    names one of `sums` beside its whole, it reads "the sum of" the whole, so the sentence still
+    tells the two apart.
     """
     if not origins:
         return text
@@ -192,8 +145,6 @@ def authored_text(
 
 
 def authored_words[T](value: T, origins: Mapping[str, str]) -> T:
-    """`value`, JSON data, with each string in it naming a copy by its origin
-    (`authored_text`)."""
     named: Any = value
     if isinstance(value, str):
         named = authored_text(value, origins)
@@ -205,8 +156,6 @@ def authored_words[T](value: T, origins: Mapping[str, str]) -> T:
 
 
 def _identifier_in_prose(alternatives: str) -> str:
-    """A pattern matching one of `alternatives` as a whole identifier in prose, in a
-    group of its own, as `authored_text` reads ids."""
     return rf"(?<![A-Za-z0-9_/.:])({alternatives})(?![A-Za-z0-9_/]|[.:][A-Za-z0-9_])"
 
 
@@ -249,8 +198,6 @@ def aggregate_shape(
 
 
 def _cannot_leave_out(requirement: AggregateRequirement, input_shape: FrameShape) -> str | None:
-    """Why the sum `requirement` cannot leave a member of `without` out, or `None`: its input
-    `input_shape` holds that side as one total or one party."""
     for left_out in requirement.without:
         role = role_named(input_shape.roles, left_out.role)
         if role is None or role.single:
@@ -273,29 +220,21 @@ def join_shape(requirement: JoinRequirement, shapes_by_id: dict[str, FrameShape]
     return joined(left_shape, right_shape)
 
 
-# The `Plan` fields a model writes, which the size limit counts. `declined` is
-# left out: one decline per `UnsupportedOperation`, each ask capped at
-# `MAX_DECLINE_ASK_CHARS`, bounds it on its own.
+# `declined` is left out, since its count and the cap on each ask bound it.
 MODEL_AUTHORED = {"question", "answer_mode", "decisions", "evidence_requirements"}
 
 
 def serialised_chars(value: Any) -> int:
-    """Characters of `value` as compact JSON with non-ASCII left as written, as
-    the adapter renders it."""
     return len(json.dumps(value, separators=(",", ":"), ensure_ascii=False))
 
 
-# The most calendar years a plan holds as the user's words name them
-# (`Plan.named_years`). Search lists a range's ends only, so a question names a
-# handful. Past this, the newest are kept (`harness.pipeline.stated_scope.turn_licence`).
+# Search lists a range's ends only, so a question names a handful. Past this, the newest are kept.
 MAX_NAMED_YEARS = 64
 
-# The most asks a plan keeps the first years of (`Plan.first_served`): ten times the asks one
-# version may list.
+# Ten times the asks one version may list.
 MAX_FIRST_SERVED = 60
 
-# The most provider options one turn's words are read to name. Search names at most
-# one per provider scope, four today; the limit sits several times above that.
+# Several times above what Search names, at most one per provider scope.
 MAX_SCOPE_MENTIONS = 16
 
 
@@ -315,11 +254,7 @@ class Restatement(StrictModel):
 
 
 def moved[T: StrictModel](carried: T, *, by: int) -> T:
-    """`carried`, a rolling requirement or the operation carrying one out, with each year that follows the newest data moved `by` years, validated again.
-
-    A growth or a rank states `rolling` beside its window, and a filter on
-    each period predicate.
-    """
+    """`carried` with each year that follows the newest data moved `by` years, validated again."""
     fields = carried.model_dump()
     if (rolling := fields.get("rolling")) is not None:
         for bound in ("window_start", "window_end"):
@@ -336,12 +271,7 @@ def moved[T: StrictModel](carried: T, *, by: int) -> T:
 
 
 def naming_origins(error: ValueError, split: HistorySplit) -> ValueError:
-    """`error` naming, in its text and its requirements, the requirement each copy among them copies.
-
-    The rules over the requirements as they run raise a `RollingPlanError`,
-    an `UnsupportedPlanError`, a `RequirementRefusedError` or a plain `ValueError`
-    (`_check_requirement_graph`). Each comes back as its own kind.
-    """
+    """`error`, of the same kind, naming the requirement each copy in it copies."""
     message = authored_text(str(error), split.names(), sums=split.summing())
     if not isinstance(error, RollingPlanError | UnsupportedPlanError | RequirementRefusedError):
         return ValueError(message) if type(error) is ValueError else error
@@ -373,15 +303,10 @@ def patched[T](
     *,
     key: str,
 ) -> tuple[T, ...]:
-    """Apply `amended` and `removed` to `current`, keyed on `key` in that order.
+    """Apply `amended`, then `removed`, to `current`, keyed on `key`.
 
-    An item in `amended` whose key `current` already holds replaces the item in
-    place, so a patch that changes one field of one decision does not reorder
-    the plan. One whose key is new is appended. Removal is applied after the
-    replaces and additions, and a removal naming a key the patch has just
-    added removes that item too. A removal naming no key at all is refused. A
-    slot or id that names nothing is a mistake to report back, not a silently
-    ignored line in the patch.
+    An amended item keeps its place, so a patch does not reorder the plan. Removing a key that names
+    nothing is refused as a mistake to report back.
     """
     order = [getattr(item, key) for item in current]
     by_key: dict[str, T] = {getattr(item, key): item for item in current}

@@ -1,6 +1,3 @@
-"""How `LiveApisClient` sends any call and reads any failure: its credentials, its attempts
-and what it raises. `test_live_apis.py` covers each route's own body."""
-
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable, Mapping
@@ -42,7 +39,6 @@ _FACTS = version_facts(_VERSION.spec_id, _VERSION.content_version)
 
 
 def _bare(status: int, **headers: str) -> httpx2.Response:
-    """A reply with no problem document, as a gateway in front of dfo-apis sends."""
     return off_contract(
         httpx2.Response(status, headers=headers, text="no problem document"),
         reason="a gateway's own answer",
@@ -64,17 +60,12 @@ async def _read_saved(client: LiveApisClient) -> FrameRef:
 
 
 class CountingAuth:
-    """An auth hook that counts its calls."""
-
     def __init__(self) -> None:
         self.calls = 0
 
     async def __call__(self) -> Mapping[str, str]:
         self.calls += 1
         return {TOKEN_HEADER: f"Bearer header.payload.{self.calls}"}
-
-
-# credentials
 
 
 @pytest.mark.parametrize("principal", [None, "", "  "])
@@ -178,9 +169,6 @@ async def test_a_token_that_cannot_be_minted_is_unreachable_and_sends_nothing() 
     assert calls.requests == []
 
 
-# the request
-
-
 async def test_an_id_cannot_alter_the_route() -> None:
     calls = Calls(problem_response("dataset_unknown"))
 
@@ -189,9 +177,6 @@ async def test_an_id_cannot_alter_the_route() -> None:
             await client.read_dataset_definition(dataset_id="spec_x/../ops_y")
 
     assert calls.requests[0].url.raw_path == b"/v2/datasets/spec_x%2F..%2Fops_y"
-
-
-# failures and attempts
 
 
 async def test_a_transport_failure_raises_unreachable_after_the_attempts() -> None:
@@ -286,8 +271,6 @@ async def test_a_refusal_with_no_problem_document_is_retryable_where_it_can_pass
         retryable,
     )
 
-
-# read_stated_scopes
 
 _NET_BILATERAL = {
     "entries": [

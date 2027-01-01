@@ -1,4 +1,4 @@
-"""Presentation requests for v2 components and dataset versions."""
+"""Requests for v2 components and dataset versions."""
 
 from __future__ import annotations
 
@@ -69,8 +69,6 @@ if TYPE_CHECKING:
 logger = logging.getLogger("presentation_mcp.assembler.client")
 
 _NATIVE_COMPONENT_ROUTE = COMPONENT_PATH + "/{component_id}"
-# The route and media type of each write an owner makes to a stored component, by its
-# method: the PATCH that changes it and the POST that fixes it.
 _OWNER_WRITES = {
     "PATCH": (_NATIVE_COMPONENT_ROUTE, "application/merge-patch+json"),
     "POST": (_NATIVE_COMPONENT_ROUTE + "/fix", "application/json"),
@@ -83,13 +81,10 @@ _COMPONENT_DRAWING_ROUTE = "/internal/presentation/components/{component_id}/dra
 _VERSION_DRAWING_ROUTE = (
     "/internal/presentation/datasets/{dataset_id}/versions/{version_id}/drawing"
 )
-# The header dfo-apis keys a component create on, for the caller that sends it: the same key
-# and body answer the component the first create stored, for 24 hours.
+# The same key and body answer the component the first create stored, for 24 hours.
 _IDEMPOTENCY_HEADER = "Idempotency-Key"
-# The longest `Prefer: wait` the contract takes, in seconds.
 _MAX_WAIT_S = 60.0
-# What a rebuild's `Prefer: wait` keeps back of the time it has, so an answer dfo-apis
-# holds to the end of the wait still reaches the caller inside it.
+# Kept back from a rebuild's wait, so that an answer at its end still reaches the caller in time.
 _WAIT_MARGIN_S = 5.0
 
 
@@ -102,20 +97,15 @@ def _changed_intent(before: Mapping[str, Any], after: Mapping[str, Any]) -> list
 
 
 def _redirect_refused(detail: str) -> PlatformError:
-    """The refusal of a version drawing's 308 this client does not follow (`_version_drawing`)."""
     return PlatformError(status=308, code="response_invalid", retryable=False, detail=detail)
 
 
 def _draws_chart(component: Mapping[str, Any]) -> bool:
-    """Whether the component body `component` draws a catalogue chart: its `select` holds an
-    `intent`, the one selection whose drawing serves `payload.chart`."""
     select = component.get("select")
     return isinstance(select, Mapping) and "intent" in select
 
 
 def _authored(component: Mapping[str, Any]) -> dict[str, Any]:
-    """What an author set on the public component body `component` that draws a chart: its
-    title and its chart's own fields, as its `select.intent` states them."""
     select = component.get("select")
     intent = select.get("intent") if isinstance(select, Mapping) else None
     title = component.get("title")
@@ -126,11 +116,8 @@ def _authored(component: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def _strong_tag(response: httpx2.Response) -> str:
-    """The one strong entity tag `response` states for its unencoded body, which the next
-    write of the component sends as `If-Match`.
-
-    Raises:
-        PlatformError: `response` states none, several or a weak one, or is encoded.
+    """The strong entity tag the component's next write sends as `If-Match`. Raises `PlatformError`
+    when there is none, several or a weak one, or the response is encoded.
     """
     tags = response.headers.get_list("etag")
     encoding = response.headers.get("content-encoding", "identity").lower()
@@ -140,9 +127,9 @@ def _strong_tag(response: httpx2.Response) -> str:
 
 
 def _rebuild_wait_s(read_timeout_s: float, *, reserve_s: float) -> int:
-    """The whole seconds a rebuild asks dfo-apis to hold its answer: the smallest of
-    `_MAX_WAIT_S`, the read timeout and what the call's deadline leaves once `reserve_s` is
-    kept for the work after the rebuild, less `_WAIT_MARGIN_S`."""
+    """How long a rebuild asks dfo-apis to keep its answer open, within the read timeout and what
+    the call's deadline leaves after `reserve_s`.
+    """
     deadline = current_call_deadline()
     left_s = math.inf if deadline is None else deadline.reserving(reserve_s).remaining()
     return max(0, math.floor(min(_MAX_WAIT_S, read_timeout_s, left_s) - _WAIT_MARGIN_S))
@@ -158,9 +145,6 @@ def _incompatible_frame() -> Refusal:
 
 
 def _validator(response: httpx2.Response, document: Mapping[str, Any]) -> str | None:
-    """The strong entity tag the `/v2` problem `document` that `response` carries states for
-    a stored component, in its one `ETag` or its `current` member, `None` when it states
-    none."""
     tags = response.headers.get_list("etag")
     for tag in (*(tags if len(tags) == 1 else ()), document.get("current")):
         if isinstance(tag, str) and STRONG_ETAG.fullmatch(tag):
@@ -169,18 +153,15 @@ def _validator(response: httpx2.Response, document: Mapping[str, Any]) -> str | 
 
 
 class V2PresentationClient:
-    """V2 components and version drawings over the assembler's transport."""
-
     def __init__(self, platform: PlatformAssembler) -> None:
         self._platform = platform
 
     async def create_chart(
         self, native: dict[str, Any], *, caller: Caller, rebuild: bool
     ) -> WriteReply | Refusal:
-        """Create the component `native` states (`chart_create`), its source fixed at the
-        dataset's latest version when it names none. With `rebuild`, a version whose files
-        aged out is built again (`_rebuilt_version`) and drawn, the reply's `frame_note`
-        naming both versions when they differ."""
+        """Create a chart, at the dataset's latest version when its source names none. With
+        `rebuild`, a version whose files aged out is built again.
+        """
         source = native.get("source")
         try:
             return await self._create_native(native, caller=caller)
@@ -192,8 +173,8 @@ class V2PresentationClient:
         if isinstance(rebuilt, Refusal):
             return rebuilt
         dataset, version = rebuilt
-        # The rebuilt body names the version it draws, so it is keyed on its own: a rebuild
-        # that gives the same version repeats the first create under the first create's key.
+        # Keyed on the version it draws, so a rebuild that gives the same version repeats the first
+        # create.
         drawn = await self.create_component(
             {**native, "source": {"dataset": dataset, "version": version}}, caller=caller
         )
@@ -205,11 +186,9 @@ class V2PresentationClient:
         return replace(drawn, frame_note=note)
 
     def _idempotency_key(self, posted: Mapping[str, Any], *, caller: Caller) -> str:
-        """The `Idempotency-Key` of a `/v2` create of `posted`, derived from it
-        (`content_key`), so it differs whenever the body or the admitted release does. A Studio create's differs by conversation and turn too: a
-        chart asked for again in a later turn is a component of its own, and a repeat
-        inside one turn answers the component the first stored. A process that holds no `DFO_CALLER_PRINCIPAL` or has
-        admitted no release derives it over an empty one."""
+        """A Studio create's key differs by conversation and turn too, so that a chart asked for
+        again in a later turn is another component.
+        """
         held = held_release()
         return content_keyed_token(
             self._platform._chart_key or b"",
@@ -232,7 +211,6 @@ class V2PresentationClient:
     async def create_component(
         self, body: Mapping[str, Any], *, caller: Caller
     ) -> WriteReply | Refusal:
-        """`_create_native`, with a create the platform refused as its refusal."""
         try:
             return await self._create_native(body, caller=caller)
         except PlatformError as exc:
@@ -241,23 +219,13 @@ class V2PresentationClient:
     async def _create_native(
         self, body: Mapping[str, Any], *, caller: Caller
     ) -> WriteReply | Refusal:
-        """Create the component `body` states through `POST /v2/components`.
+        """Create a component through `POST /v2/components`.
 
-        The create carries an `Idempotency-Key` derived from `body` as it is posted, its
-        source version included, the admitted release and, for Studio, the conversation and
-        turn (`_idempotency_key`). An attempt whose reply was lost, and the same call made
-        again under the same key, answer the component the first
-        stored, in its current state; two bodies that differ never share a key. The body is
-        posted in the key order the key is derived over, so one key always goes with the
-        same bytes.
+        The body is posted in the key order its `Idempotency-Key` is derived over, so that one key
+        always goes with the same bytes.
 
-        A create whose visitor carries a sign-in that cannot be sent, one run out, out of
-        form or of a tier Studio does not take, refuses before any call
-        (`refusals.sign_in_unusable`), as a revise does, since sent without it the component
-        would have no owner. A visitor who carried no sign-in creates one with no owner.
-
-        Raises:
-            PlatformError: The platform refused the create or answered outside the contract.
+        A visitor's sign-in that cannot be sent refuses the create, since the component would have
+        no owner. A visitor with no sign-in creates one with no owner.
         """
         headers = self._native_headers(COMPONENT_PATH, component_create=True)
         if "Authorization" not in headers and current_visitor_token.get() is not None:
@@ -278,18 +246,11 @@ class V2PresentationClient:
     async def _read_back(
         self, answer: httpx2.Response, *, revised: str | None = None
     ) -> dict[str, Any] | Refusal:
-        """The component a write left, from the write's `answer`: the one read after a write.
+        """The component a write left. A write answers without the chart, rows or warnings, so they
+        are read once, at the revision stored.
 
-        A write answers the component as stored, without its chart, rows or warnings. They
-        are read once, at the revision the write stored (`_drawn_component`). A note has
-        none of them, so its stored state is returned and nothing is read.
-
-        The write stands whatever the read meets, so a failed read answers `stored_unread`,
-        which names the component and asks for no second write. `revised` is the id of the
-        component a revise changed, and `None` for a create, whose answer gives the id.
-
-        Raises:
-            PlatformError: A create's answer names no component.
+        The write stands whatever the read meets, so a failed read answers `stored_unread`, which
+        asks for no second write. `revised` is `None` for a create.
         """
         component_id = revised
         try:
@@ -317,17 +278,11 @@ class V2PresentationClient:
     async def _rebuilt_version(
         self, dataset: str, version: str, lost: PlatformError, *, reserve_s: float = 0.0
     ) -> tuple[str, str] | Refusal:
-        """The dataset and version dfo-apis built again for `version`, whose files aged out
-        (`lost`), or the refusal of a rebuild that gave none. Unchanged source data gives
-        the same version.
+        """The dataset and version dfo-apis built again for `version`, or the refusal. Unchanged
+        source data gives the same version.
 
-        The rebuild is the request a `version_expired` problem offers in `next`
-        (`POST /v2/datasets/{id}/versions` with body `{"rebuild": cv}`), held for
-        `_rebuild_wait_s`, which keeps
-        `reserve_s` of the call for the work after it.
-        A build still running and a retryable failure refuse retryably, and the same call
-        joins that build. A version taken down meanwhile and a spent limit refuse as
-        themselves, and any other failure as `lost`, whose way on is another fetch.
+        A build still running refuses retryably, and the same call joins that build. `reserve_s` of
+        the call is kept for the work after it.
         """
         path = _VERSIONS_ROUTE.format(dataset_id=dataset)
         wait_s = _rebuild_wait_s(self._platform._read_timeout_s, reserve_s=reserve_s)
@@ -353,7 +308,6 @@ class V2PresentationClient:
                     return built_dataset, built_version
             raise invalid_response()
         except PlatformError as exc:
-            # A version taken down, and a limit of the caller's with its own wait.
             if exc.status in (httpx2.codes.GONE, httpx2.codes.TOO_MANY_REQUESTS):
                 return self._platform._refusal(exc)
             if exc.retryable:
@@ -372,16 +326,12 @@ class V2PresentationClient:
     async def revise_component(
         self, component_id: str, patch: Mapping[str, Any]
     ) -> WriteReply | Refusal:
-        """Change the component `component_id` by `patch`, and fix it on the version it
-        draws where `patch` sets `fix` (`_change_and_fix`).
+        """Change a component under the validator of a read made first.
 
-        The write goes under the validator of a read made first. The drawing is read before
-        it only for a patch that changes an intent field (`changes_intent`), which merges
-        into the stored intent the drawing alone serves. An owner's read that fails with a
-        validator still lets any other patch go under it, so an owner can take down or
-        retitle a component whose data can no longer be read. A patch that changes a page's
-        items and states no layout refuses on a failed read, since the platform would
-        remove the stored layout.
+        Only a patch that changes an intent field reads the drawing, which alone serves the stored
+        intent. An owner's read that fails with a validator lets any other patch go, so that they
+        can take down or retitle a component whose data can no longer be read. A patch to a page's
+        items with no layout is refused then, since the platform would remove the stored layout.
         """
         patch = dict(patch)
         fix = bool(patch.pop("fix", None))
@@ -392,8 +342,8 @@ class V2PresentationClient:
             try:
                 component, tag = await self._owned_component(component_id)
             except PlatformError as exc:
-                # A page's stored layout goes with a patch that changes its items, so the
-                # patch waits for the read.
+                # The platform removes a page's stored layout when its items change, so the patch
+                # waits for the read.
                 needs_layout = patch.get("items") is not None and "layout" not in patch
                 if needs_layout and exc.retryable:
                     raise page_unread(exc) from exc
@@ -442,13 +392,8 @@ class V2PresentationClient:
     async def _change_and_fix(
         self, component_id: str, body: Mapping[str, Any], *, tag: str, fix: bool
     ) -> httpx2.Response | Refusal:
-        """The answer to the last write of `component_id`: the PATCH of `body` under `tag`,
-        then, with `fix`, the fix under the validator the PATCH answered. A fix with nothing
-        to change is sent alone. A fix that fails after the PATCH leaves the change stored,
-        and its refusal says so (`stored_unfixed`).
-
-        Raises:
-            PlatformError: The first write failed.
+        """The PATCH of `body`, then with `fix` the fix, under the validator the PATCH answered. A
+        fix that fails after the PATCH leaves the change stored, and its refusal says so.
         """
         if fix and not body:
             return await self._owner_write("POST", component_id, {}, tag=tag)
@@ -463,12 +408,6 @@ class V2PresentationClient:
     async def _owner_write(
         self, method: str, component_id: str, body: Mapping[str, Any], *, tag: str
     ) -> httpx2.Response:
-        """The answer to an owner's write of `component_id` as `tag` states it, sent once: a
-        `PATCH` of the component, or the `POST` that fixes it.
-
-        Raises:
-            PlatformError: The caller holds no sign-in, or the platform refused the write.
-        """
         route, media = _OWNER_WRITES[method]
         path = route.format(component_id=component_id)
         return await self._platform.request(
@@ -481,11 +420,7 @@ class V2PresentationClient:
         )
 
     def _owner_headers(self, path: str) -> dict[str, str]:
-        """The headers of an owner's call to `path`, whose answer states a validator.
-
-        Raises:
-            PlatformError: The caller holds no sign-in.
-        """
+        """Raises `PlatformError` when the caller has no sign-in."""
         headers = self._native_headers(path)
         if "Authorization" not in headers:
             raise PlatformError(
@@ -497,12 +432,6 @@ class V2PresentationClient:
         return {**headers, "Accept-Encoding": "identity"}
 
     async def _owned_component(self, component_id: str) -> tuple[dict[str, Any], str]:
-        """The public body of `component_id`, read as its owner, and its strong validator.
-
-        Raises:
-            PlatformError: The caller holds no sign-in, or the platform refused the read or
-                answered outside the contract.
-        """
         path = _NATIVE_COMPONENT_ROUTE.format(component_id=component_id)
         response = await self._platform.request(
             "GET", path, route=_NATIVE_COMPONENT_ROUTE, headers=self._owner_headers(path)
@@ -513,9 +442,7 @@ class V2PresentationClient:
         return component, tag
 
     def _component_url(self, component_id: str) -> str | None:
-        """The public `/v2` URL of native component `component_id`, on the website's origin
-        (`DFO_SITE_ORIGIN`), `None` when none is set: the address this client calls is
-        internal."""
+        """The public URL on the website's origin, since the address this client calls is internal."""
         if self._platform._site_origin is None:
             return None
         return self._platform._site_origin + _NATIVE_COMPONENT_ROUTE.format(
@@ -523,7 +450,6 @@ class V2PresentationClient:
         )
 
     async def resolve_bare_frame(self, dataset: str) -> tuple[str, str] | Refusal:
-        """Resolve a bare Spec to a version served through the v2 route."""
         try:
             return await self._latest_frame(dataset)
         except PlatformError as exc:
@@ -610,12 +536,10 @@ class V2PresentationClient:
     async def _version_view(
         self, dataset: str, version: str, *, params: Mapping[str, str], exact: bool = False
     ) -> dict[str, Any]:
-        """The frame view of `version`, its version drawing's `presentation`, with
-        `params` (`dimension`, `q`) as the drawing takes them."""
         path = _VERSION_DRAWING_ROUTE.format(dataset_id=dataset, version_id=version)
         response, moved = await self._version_drawing(path, params=params or None, exact=exact)
         if moved is not None:
-            # An old version's drawing is the kept version's, under its own dataset.
+            # An old version's drawing is the kept version's, under that version's dataset.
             found = VERSION_DRAWING.fullmatch(moved.url.path)
             if found is None:
                 raise invalid_response()
@@ -631,10 +555,9 @@ class V2PresentationClient:
     async def _rebuilt_version_view(
         self, dataset: str, version: str, lost: PlatformError, *, params: Mapping[str, str]
     ) -> Mapping[str, Any] | Refusal:
-        """The view of `version`, refused as `lost`, at the version built again in its place
-        (`_rebuilt_version`), with both named under `FRAME_NOTE_KEY` when they differ. A
-        public chart reads a view before its write and waits on it no later than
-        `WRITE_RESERVE_S` before its deadline, so the rebuild answers within that."""
+        """The view at the version built again. A public chart reads a view before its write, so the
+        rebuild leaves `WRITE_RESERVE_S` of the call.
+        """
         rebuilt = await self._rebuilt_version(dataset, version, lost, reserve_s=WRITE_RESERVE_S)
         if isinstance(rebuilt, Refusal):
             return rebuilt
@@ -648,7 +571,6 @@ class V2PresentationClient:
         return {**view, FRAME_NOTE_KEY: note}
 
     async def _read_version(self, dataset: str, version: str) -> dict[str, Any]:
-        """The facts of `version`, which the answer must name with `dataset`."""
         path = _VERSION_ROUTE.format(dataset_id=dataset, version_id=version)
         facts = response_object(await self._platform.request("GET", path, route=_VERSION_ROUTE))
         if facts.get("id") != version or dataset_ref_id(facts.get("dataset")) != dataset:
@@ -691,16 +613,10 @@ class V2PresentationClient:
     async def draw_component(
         self, component_id: str, *, revision: int | None, required: bool = False
     ) -> dict[str, Any]:
-        """The native component `component_id` at `revision` (the head when `None`) with its
-        chart, read from the component drawing, the one read that serves `payload.chart`.
-
-        The drawing honours the visitor token beside the principal, so an owner reads an
-        unpublished component: the call carries the headers a public read of the component
-        would (`_native_headers`), and `request` adds the principal. With `required`, a
-        component the drawing gives no chart for is an invalid answer.
-
-        Raises:
-            PlatformError: The platform refused the read or answered outside the contract.
+        """The component with its chart, from the component drawing, the one read that serves
+        `payload.chart`. It honours the visitor token beside the principal, so an owner can read
+        an unpublished component. With `required`, a component with no chart is an invalid
+        answer.
         """
         if not COMPONENT_ID.fullmatch(component_id):
             component_id, revision = await self.component_alias(component_id, revision=revision)
@@ -723,7 +639,6 @@ class V2PresentationClient:
     async def component_alias(
         self, component_id: str, *, revision: int | None
     ) -> tuple[str, int | None]:
-        """Resolve one old card and any requested revision through the private drawing route."""
         path = _COMPONENT_DRAWING_ROUTE.format(component_id=component_id)
         public = _NATIVE_COMPONENT_ROUTE.format(component_id=component_id)
         answer = await self._platform.request(
@@ -770,14 +685,8 @@ class V2PresentationClient:
     ) -> tuple[httpx2.Response, httpx2.Response | None]:
         """The version drawing `path`, with the 308 it answered first when it moved.
 
-        A drawing answers 308 for an old version, naming the kept one in `Location`. One 308
-        is followed, to the same origin and to a version drawing
-        (`common.apis.components.drawing_redirect`), with the principal and its proof
-        `request` adds.
-
-        Raises:
-            PlatformError: `response_invalid` for a 308 to another origin, to a path that is
-                no version drawing, or answered by a second 308; else the read's own refusal.
+        One 308 is followed, only to the same origin and to a version drawing, since `request` adds
+        the principal and its proof. Any other is `response_invalid`.
         """
         route = _VERSION_DRAWING_ROUTE
         first = await self._platform.request("GET", path, route=route, params=params, redirect=True)

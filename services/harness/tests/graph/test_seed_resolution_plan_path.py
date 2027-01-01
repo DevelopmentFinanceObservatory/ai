@@ -1,9 +1,3 @@
-"""A seed a later turn's planner reads, over the Studio routes.
-
-It runs two turns through the Studio routes. The other seeded turns are in
-`test_seed_resolution.py`.
-"""
-
 from __future__ import annotations
 
 from google.genai import types
@@ -22,9 +16,6 @@ from ..support.graph.seed_resolution import (
 async def test_a_seed_is_fetched_without_a_search_and_a_later_turns_planner_reads_it(
     pg_engine: AsyncEngine,
 ) -> None:
-    """Over the studio routes: the agent fetches the seed's spec_id with no search,
-    and the next turn's planner reads the seed among the earlier readings, with the
-    fetch it served."""
     search = CannedSearch()
     planner = RefusingPlanner()
     app, model = orchestrator_app(

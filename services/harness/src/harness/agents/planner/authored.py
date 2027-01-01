@@ -10,26 +10,10 @@ from harness.plan.terms.records import AmbiguousEntityReading
 def authored_answer(answer: dict[str, object], split: HistorySplit) -> dict[str, object]:
     """`answer` naming each requirement by the id the model wrote, under the plan's `split`.
 
-    `answer` is a referral as the planner reads it, or a translation verdict
-    carrying `named_in_place_of_across`. The draft translation runs on holds
-    the copies the split of whole-history reads added
-    (`Plan.rolling_copies`). Discovery, the compiler and the referral saved
-    in session state name a copy by its own id, which the model did not write
-    and cannot patch or pin, so the answer it reads names the copy's origin
-    (`harness.plan.model.requirements.origin_of`) in `requirement_id`, each stale pin's and each
-    named group's, each entity candidate's `pick`, and in the
-    prose of `reason` and each `repair`. Discovery and the compiler build
-    that prose with ids interpolated at dozens of sites, so it is rewritten
-    here (`harness.plan.model.text.authored_text`).
-
-    The model pins one source on the origin, and the split gives the copy
-    its own window of it, so what the referral offers or withholds for the
-    copy it offers or withholds for the origin
-    (`harness.pipeline.translation.referral.Referral.offered`). The referral and its stale
-    pins name each origin once: entries naming the same origin once mapped
-    join, the origin's own entry first, each candidate and withheld source
-    listed once, and the first `repair` stated kept. A named group
-    repeating one before it is dropped.
+    The split of whole-history reads adds copies the model did not write and cannot patch or pin, so
+    every field and the prose of `reason` and `repair` name the copy's origin. What is offered or
+    withheld for a copy is offered or withheld for its origin, whose pin the copy takes. Entries
+    that name the same origin once mapped are joined, the origin's first.
     """
     if not split.names():
         return answer
@@ -48,12 +32,10 @@ def authored_answer(answer: dict[str, object], split: HistorySplit) -> dict[str,
         ]
 
     def own_first(entries: list[tuple[str, dict[str, object]]]) -> list[dict[str, object]]:
-        """`entries`, each keyed by the id it named, the origin's own before its copies'."""
         copies = split.origins()
         return [entry for _, entry in sorted(entries, key=lambda pair: pair[0] in copies)]
 
     def joined(entries: list[dict[str, object]]) -> dict[str, object]:
-        """The candidates and withheld sources of `entries`, each listed once, and the first repair."""
         fields: dict[str, object] = {}
         for field in ("candidates", "withheld"):
             listed: list[object] = []

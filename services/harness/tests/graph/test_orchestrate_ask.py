@@ -1,10 +1,5 @@
-"""The agent's turn and its question to the user, on the turn loop over
-Postgres: an answered turn, the `ask` node's pause, and what the agent reads
-once the user answers.
-
-The real `seed`, `orchestrate` and `ask` nodes run in a test-only graph that
-ends where they end (`tests.support.graph.graph_turns.opening_graph`), the orchestrator on
-its real tools over a scripted Gemini client.
+"""The agent's turn and its question to the user, on the turn loop over Postgres, with real tools
+and a scripted Gemini client.
 """
 
 from __future__ import annotations
@@ -89,10 +84,6 @@ async def _turn(
     state: Mapping[str, Any] | None = None,
     definition_surface: Any = None,
 ) -> tuple[TurnDriver, SegmentRun, ScriptedModels]:
-    """Run turn `message` to its first pause or its end, the agent answering
-    each call with the next part of `script`, after a `given` node hands the
-    turn `specs` and `state`. A unit answer re-reads its parts through
-    `definition_surface`."""
     models = scripted_models(orchestrator=[reply(part) for part in script])
     nodes = opening_nodes(scripted_orchestrator(), models, definition_surface=definition_surface)
     before = given(specs=specs, state=state) if specs or state else None
@@ -125,7 +116,6 @@ _SETTLED = "Each answered choice is settled. Do not ask it again."
 
 
 def _answers(**answers: dict[str, Any]) -> dict[str, Any]:
-    """The `ask` pause's answer: one answer per question id."""
     return {"answers": answers}
 
 
@@ -164,8 +154,6 @@ async def test_ask_pauses_with_generated_option_ids_and_hands_the_choice_back_in
     assert resumed_run.outcome is Outcome.DONE
 
 
-# The gross count of aid from France to Kenya, and the net count its part offers as
-# another measure.
 _GROSS, _NET = FK_GROSS, FK_NET
 
 
@@ -271,13 +259,10 @@ async def test_several_questions_pause_together_and_each_answer_is_handed_back(
     assert resumed.outcome is Outcome.DONE
 
 
-# The net count `FK_GROSS`'s part offers as another measure.
 _FK_NET = FK_NET
 
 
-# The offer of a part dfo-apis converts into US dollars, current or constant at a base
-# year from 1960 to 2025, an unnamed one completing to 2024 (route 7's currencies,
-# `UnitSearch`).
+# The offer of a part dfo-apis converts into US dollars.
 _USD_OFFER = {
     "currencies": [
         {
@@ -293,7 +278,6 @@ _USD_OFFER = {
 
 
 def _node_ctx(state: dict[str, Any], message: str = "Aid to Kenya since 2018?") -> NodeCtx:
-    """The `ask` node's context on a turn asking `message`, holding `state`."""
     return NodeCtx(
         key=TurnKey("user-1", "conv", 1),
         inputs={"message": message},
@@ -307,9 +291,7 @@ def _node_ctx(state: dict[str, Any], message: str = "Aid to Kenya since 2018?") 
 async def test_a_part_converted_takes_a_unit_question_beside_a_question_keeping_its_options(
     pg_engine: AsyncEngine,
 ) -> None:
-    """A part whose prices are open, which Search converts, takes a unit question:
-    code fills in its units, and a unit the part is served in needs no new search. A
-    question beside it keeps the options the agent wrote."""
+    """A unit the part is served in needs no new search."""
     gdp = UnitSearch().searched(OTHER, text="GDP")
     driver, paused, models = await _turn(
         pg_engine,
@@ -381,10 +363,6 @@ async def test_a_part_converted_takes_a_unit_question_beside_a_question_keeping_
 async def test_a_unit_answer_reads_each_part_it_covers_again_in_that_unit(
     pg_engine: AsyncEngine, answer: dict[str, Any], lead: str, words: str, base_year: int
 ) -> None:
-    """A unit question covers its part and the part measuring the same thing
-    over other years. Its answer, or a skip, which goes on with the unit the
-    chips started on, re-reads both through Search in that unit, and the agent
-    is told which spec_ids to fetch."""
     search = UnitSearch()
     searched = search.searched(FK_GROSS, OTHER)
     driver, paused, models = await _turn(
@@ -437,9 +415,7 @@ async def test_a_unit_answer_reads_each_part_it_covers_again_in_that_unit(
 async def test_a_part_the_user_settled_the_unit_of_lists_no_open_prices_and_is_not_asked_again(
     pg_engine: AsyncEngine, unit: dict[str, Any], refusal: dict[str, object] | None
 ) -> None:
-    """A unit answer settles the part it covers, whether the part is served
-    in that unit, Search re-reads it in that unit or Search refuses the unit.
-    The part's prices close, and a second unit question on it is refused."""
+    """Whether the part is served in the unit, read again in it, or refused it."""
     search = UnitSearch(refusal=refusal)
     state = search.searched(FK_GROSS)
     driver, paused, models = await _turn(
@@ -468,7 +444,6 @@ async def test_a_part_the_user_settled_the_unit_of_lists_no_open_prices_and_is_n
 
 
 def test_a_settled_part_is_closed_to_the_prices_gate() -> None:
-    """Control for the row above: the same part is open until it is settled."""
     state = UnitSearch().searched(FK_GROSS)
     assert list(open_parts(state)) == [FK_GROSS]
 
@@ -480,8 +455,6 @@ def test_a_settled_part_is_closed_to_the_prices_gate() -> None:
 async def test_a_unit_search_does_not_serve_is_handed_back_to_fetch_as_served(
     pg_engine: AsyncEngine,
 ) -> None:
-    """A unit Search refuses ends no turn: the agent is told to fetch the part
-    in the unit it is served in and to say so."""
     search = UnitSearch(refusal={"code": "requested_option_unavailable"})
     searched = search.searched(FK_GROSS)
     driver, paused, models = await _turn(
@@ -511,8 +484,6 @@ async def test_a_unit_search_does_not_serve_is_handed_back_to_fetch_as_served(
 async def test_a_count_picked_beside_a_unit_answer_is_read_again_in_that_unit(
     pg_engine: AsyncEngine,
 ) -> None:
-    """The user picks the net count and constant prices in one pause: Search
-    re-reads the net count, not the gross count the unit question named."""
     search = UnitSearch()
     searched = search.searched(FK_GROSS)
     driver, paused, models = await _turn(
@@ -558,11 +529,7 @@ async def test_a_count_picked_beside_a_unit_answer_is_read_again_in_that_unit(
 async def test_a_count_read_again_in_a_unit_keeps_the_part_s_roles_and_no_pair_note(
     pg_engine: AsyncEngine,
 ) -> None:
-    """The net count re-read beside a unit answer is stored with the roles the
-    gross part's reading asked for. The block lists the net count only in
-    constant prices, and the hand-back carries no note telling the agent to
-    search for the count's prices: code has read them. Both counts are
-    settled."""
+    """Code has read the count's prices, so the agent is not told to search for them."""
     del pg_engine
     search = UnitSearch()
     state = search.searched(FK_GROSS)
@@ -603,9 +570,9 @@ async def test_a_count_read_again_in_a_unit_keeps_the_part_s_roles_and_no_pair_n
 async def test_a_candidate_picked_is_a_reading_the_planner_reads(
     read: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The planner reads the candidate the user picked, by its id, and still refuses the
-    others. The dataset is described in full once, as one fetch, and a pick whose read fails
-    is a reading without its years."""
+    """The planner still refuses the other candidates. A pick whose read fails is a reading without
+    its years.
+    """
     search = UnitSearch()
     state = search.searched()
     state[ORCHESTRATOR_SPECS_KEY] = {
@@ -652,10 +619,9 @@ async def test_a_candidate_picked_is_a_reading_the_planner_reads(
 
 
 async def test_a_count_refused_a_unit_is_fetched_in_the_unit_the_count_is_served_in() -> None:
-    """The net count picked beside a unit answer is served in current euros,
-    the gross part in current US dollars, and Search refuses the chosen unit
-    for the net count. The agent is told to fetch the net count as served in
-    euros, the unit plan admission holds the part to."""
+    """Search refuses the chosen unit for the net count, which is served in euros where the gross
+    part is in US dollars.
+    """
     search = UnitSearch(refusal={"code": "requested_option_unavailable"})
     search.hold(fk_dataset(FK_NET_DEFINITION, served="CurrencyEUR"))
     state = search.searched(FK_GROSS)
@@ -708,11 +674,7 @@ async def test_a_count_refused_a_unit_is_fetched_in_the_unit_the_count_is_served
 async def test_a_unit_answer_records_the_series_fetched_and_the_unit_it_is_served_in(
     unit: dict[str, Any], refusal: dict[str, object] | None, served: dict[str, Any]
 ) -> None:
-    """The part is served in the chosen unit, re-read in it, or refused it by
-    Search. The `ask` node records the series the agent fetches for the part
-    and the unit that series is served in: the chosen unit, or, when Search
-    refused it, the unit the part is served in, so plan admission holds the
-    plan to what the agent fetches (`harness.agents.planner.call.prices_chosen`)."""
+    """Plan admission then holds the plan to what the agent fetches (`prices_chosen`)."""
     search = UnitSearch(refusal=refusal)
     state = search.searched(FK_GROSS)
     ctx = _node_ctx(state)
@@ -735,14 +697,10 @@ async def test_a_unit_answer_records_the_series_fetched_and_the_unit_it_is_serve
             chosen=Unit.model_validate(unit),
         )
     }
-    # The series fetched is a reading on record with its block, which the
-    # planner's entry shows it (`harness.agents.host.adapter`'s pin sources).
     assert fetched in state[ORCHESTRATOR_SPECS_KEY]
     assert fetched in [reading["spec_id"] for reading in state[ORCHESTRATOR_SEARCHES_KEY]]
-    # The unit the part is served in after the pick is the user's decision
-    # on the part and the series fetched, which no fetch's default replaces, held at
-    # its place among the user's words, so that later words naming prices replace it.
-    # A unit Search refused decides nothing.
+    # The unit is the user's decision, which no fetch's default replaces but later words naming
+    # prices do. A unit Search refused decides nothing.
     kept = UnitChoice.model_validate(served).model_dump(mode="json", exclude_none=True)
     assert {spec: spec_price_decision(state, spec) for spec in {FK_GROSS, fetched}} == {
         spec: None
@@ -772,10 +730,7 @@ _STARTED = {
 async def test_a_unit_question_left_to_the_agent_decides_its_start_unit(
     answers: dict[str, Any], others: bool, decision: dict[str, Any] | None
 ) -> None:
-    """A unit question skipped, alone or with the whole pause holding it and
-    another question, or answered in words, leaves the unit to the agent,
-    which goes on in the question's start unit: the part is re-read in it,
-    and that is the harness's decision on its prices (`default`)."""
+    """Read again in the start unit, the part's prices are the harness's decision (`default`)."""
     search = UnitSearch()
     state = search.searched(FK_GROSS)
     ctx = _node_ctx(state)
@@ -799,12 +754,9 @@ async def test_a_unit_question_left_to_the_agent_decides_its_start_unit(
 
 
 async def test_a_unit_answer_records_each_part_under_the_question_s_lead_part() -> None:
-    """A unit question covers its part and the part measuring the same thing
-    over other years. Each part's record names the question's lead part as
-    its group, so the parts' prices are one decision on the plan, and the
-    plan card's row for it offers what both series the plan pins for them
-    convert into, starting on the unit the plan states. A part's own prices
-    row offers no unit."""
+    """One group makes the parts' prices one decision on the plan, and the card's row for it offers
+    what both pinned series convert into.
+    """
     search = UnitSearch()
     state = search.searched(FK_GROSS, OTHER)
     ctx = _node_ctx(state, "Aid to Kenya to 2014 and since 2018?")
@@ -864,7 +816,6 @@ async def test_a_unit_answer_records_each_part_under_the_question_s_lead_part() 
 
 
 def _ask_user_answer(run: SegmentRun) -> dict[str, Any]:
-    """The one `ask_user` answer among the turn's events."""
     (answer,) = [
         response.response
         for event in run.events
@@ -877,7 +828,6 @@ def _ask_user_answer(run: SegmentRun) -> dict[str, Any]:
 
 
 def _in_euros(dataset: StubDataset) -> StubDataset:
-    """`dataset` converting to euros alone, where route 7 lists US dollars for it."""
     currencies = json.loads(
         json.dumps(dataset.currencies).replace('"USD"', '"EUR"').replace("US dollars", "euros")
     )
@@ -887,8 +837,7 @@ def _in_euros(dataset: StubDataset) -> StubDataset:
 async def test_a_unit_question_whose_parts_share_no_currency_is_refused(
     pg_engine: AsyncEngine,
 ) -> None:
-    """Two windows of one measure, one converted into US dollars and one into
-    euros: no unit serves both, so `ask_user` refuses and nothing pauses."""
+    """One window converts into US dollars and the other into euros."""
     search = UnitSearch()
     search.hold(_in_euros(fk_dataset(OTHER_DEFINITION)))
     searched = search.searched(FK_GROSS, OTHER, text=None)
@@ -908,8 +857,7 @@ async def test_a_unit_question_whose_parts_share_no_currency_is_refused(
 
 
 async def test_two_prices_questions_on_one_part_are_refused(pg_engine: AsyncEngine) -> None:
-    """Two questions pricing one part would let the later answer override the
-    earlier one in silence, so `ask_user` refuses the call and nothing pauses."""
+    """The later answer would override the earlier one in silence."""
     searched = UnitSearch().searched(FK_GROSS, text=None)
     _, run, _ = await _turn(
         pg_engine,
@@ -935,9 +883,9 @@ async def test_two_prices_questions_on_one_part_are_refused(pg_engine: AsyncEngi
 async def test_two_windows_of_one_measure_take_one_prices_question(
     pg_engine: AsyncEngine, same_measure: bool
 ) -> None:
-    """Two readings of one measure over different years are one part, so two
-    prices questions on them are refused, and nothing pauses. Two readings of
-    different counts each take their own question."""
+    """Two readings of one measure over different years are one part. Readings of different counts
+    each take a question.
+    """
     other = OTHER if same_measure else FK_NET
     searched = UnitSearch().searched(FK_GROSS, other, text=None)
     _, run, _ = await _turn(
@@ -1007,9 +955,7 @@ async def test_a_free_text_answer_and_a_skip_are_handed_back_as_such(
 async def test_an_ask_whose_options_the_model_sent_as_bare_labels_resumes(
     pg_engine: AsyncEngine, options: list[Any], answer: dict[str, Any], expected: str
 ) -> None:
-    """Gemini does not hold a call to its declaration, so an `ask_user`
-    option can arrive as its bare label; the question pauses and resumes as
-    one whose options are objects."""
+    """Gemini does not hold a call to its declaration, so an option can arrive as its bare label."""
     driver, paused, models = await _turn(
         pg_engine,
         "GDP of Congo?",
@@ -1027,8 +973,6 @@ async def test_an_ask_whose_options_the_model_sent_as_bare_labels_resumes(
 
 @pytest.mark.parametrize("answers", ["plan", "ask_user"])
 async def test_an_answer_no_call_waits_on_is_refused_and_not_read_as_a_seed(answers: str) -> None:
-    """A hand-back that answers a call finds no conversation of the agent's
-    waiting on it: `orchestrate` raises, and records no seed hand-back."""
     models = scripted_models()
     node = orchestrate_node(
         orchestrator=scripted_orchestrator(), model=models.orchestrator_model, carried=no_carried
@@ -1051,10 +995,9 @@ async def test_an_answer_no_call_waits_on_is_refused_and_not_read_as_a_seed(answ
 
 
 def test_a_multi_select_question_is_asked_and_answered_by_its_labels() -> None:
-    """A `multi_select` question's pause entry says so, its candidates are the
-    labels under `o{n}` ids, and several ticks read back as the labels joined
-    by "; ". The planner's readers of picks match `kind == "option"` only, so a
-    label-only multi pick elects nothing."""
+    """The planner's readers of picks match `kind == "option"` only, so a label-only multi pick
+    elects nothing.
+    """
     question = AskQuestion.model_validate(
         {
             "question": "Which sectors?",

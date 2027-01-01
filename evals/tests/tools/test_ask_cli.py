@@ -1,7 +1,3 @@
-"""Regression coverage for `evals.tools.ask`'s env-var defaults, its
-segment reader and its answers to a paused question.
-"""
-
 from __future__ import annotations
 
 import json
@@ -27,11 +23,8 @@ def test_a_session_title_is_rendered(capsys: pytest.CaptureFixture[str]) -> None
 
 
 def test_blank_studio_api_token_falls_back_to_default(monkeypatch: pytest.MonkeyPatch) -> None:
-    """`just env` carries `STUDIO_API_TOKEN=` from `.env.example` into `.env`
-    verbatim, even blank, so the key is always present -- never absent. A
-    present-but-empty value must fall back to `_DEFAULT_TOKEN` the same way
-    an absent one does; otherwise `--token` becomes `""` and the CLI builds
-    the literal header `Bearer `, which httpx2 refuses to send.
+    """`just env` copies a blank `STUDIO_API_TOKEN=`, which would build the header `Bearer ` that
+    httpx2 refuses to send.
     """
     monkeypatch.setenv("STUDIO_API_TOKEN", "")
     args = ask.parse_args(["question"])
@@ -75,9 +68,9 @@ def test_unset_studio_url_falls_back_to_default(monkeypatch: pytest.MonkeyPatch)
 async def test_stream_segment_reads_to_the_end_before_returning_its_ending_frame(
     fixture: str, event: str
 ) -> None:
-    """The server releases the conversation after the pausing frame, and its
-    stream ends once it has; `ask` posts `/interrupt` as soon as
-    `stream_segment` returns, so the stream must already be at its end."""
+    """`ask` posts `/interrupt` as soon as `stream_segment` returns, and the server ends the stream
+    only once it has released the conversation.
+    """
     frame = json.loads((WIRE_FIXTURES / fixture).read_text())
     drained = False
 
@@ -115,8 +108,6 @@ def _pause(fixture: str) -> ElicitationRequest:
 async def _answer(
     monkeypatch: pytest.MonkeyPatch, fixture: str, typed: list[str]
 ) -> tuple[InterruptDecision, dict[str, dict] | None]:
-    """The decision and answers `prompt_elicitation_decision` sends for
-    `fixture` when the user types `typed`, one line per prompt."""
     lines = iter(typed)
 
     async def fake_input(prompt: str = "") -> str:
@@ -188,8 +179,6 @@ async def test_yes_answers_every_question_with_its_recommended_or_first_option()
 def test_a_complete_frame_on_a_failed_step_prints_its_detail_under_the_failure(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """The CLI cannot redraw the failed line it printed, so a later try's
-    `complete` frame on the same step prints its own line and detail after it."""
     console = ask.Console(color=False)
     state = ask.RenderState()
     for seq, status, detail in [

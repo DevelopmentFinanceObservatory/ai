@@ -1,12 +1,7 @@
 """The problem document of a dfo-apis `/v2` route, read once for every client.
 
-A `/v2` problem states its `type`, `status`, `code` and `action` (`retry`, `fix` or
-`stop`), where an earlier apis problem states a boolean `retryable`, which is what tells the
-two apart. Its `code` is a row of the contract's problem registry, `cause` a sub-code
-string, `pointer` the body member and `parameter` the query parameter or header it is
-about, and `next` the requests it offers as the way on. Every client that calls `/v2` reads
-a refused call through `read_v2_problem`, or `v2_problem` for a problem another document
-states, such as a failed job's.
+A `/v2` problem has an `action` (`retry`, `fix` or `stop`) where an earlier apis problem has a
+boolean `retryable`, which tells the two apart.
 """
 
 from __future__ import annotations
@@ -23,34 +18,28 @@ _ACTIONS = frozenset({"retry", "fix", "stop"})
 
 @dataclass(frozen=True, kw_only=True)
 class V2Problem:
-    """One `/v2` problem. A member the document leaves out, or states in another form than
-    the contract's, is `None` or empty. `document` is the whole object as answered."""
+    """A member left out, or outside the contract's form, is `None` or empty."""
 
     code: str
     action: Action
     status: int | None = None
     title: str | None = None
     detail: str | None = None
-    # The JSON pointer of the body member the problem is about.
     pointer: str | None = None
-    # The query parameter or header the problem is about, such as `view` or `rebuild`.
     parameter: str | None = None
     cause: str | None = None
     # The values the problem names, such as the `amounts` its `detail` tells of.
     params: Mapping[str, Any] = field(default_factory=dict)
     retry_after_s: float | None = None
     trace_id: str | None = None
-    # On a 422 only: the other things dfo-apis could serve, each with its `relation` and
-    # `label`, and its ready `edit`, `ask` or `dataset`.
+    # On a 422 only, each with its `relation`, `label` and ready `edit`, `ask` or `dataset`.
     alternatives: tuple[dict[str, Any], ...] = ()
-    # The requests that go on from here, each a `method`, an `href` and, where the request
-    # has one ready, a `body`.
+    # The requests that go on from here: `method`, `href` and sometimes a ready `body`.
     next: tuple[dict[str, Any], ...] = ()
     document: Mapping[str, Any] = field(default_factory=dict, repr=False)
 
     @property
     def retryable(self) -> bool:
-        """Whether the same request may pass later."""
         return self.action == "retry"
 
 
@@ -64,7 +53,6 @@ def _objects(value: object) -> tuple[dict[str, Any], ...]:
 
 
 def _seconds(value: object) -> float | None:
-    """A `retry_after` member or a `Retry-After` header in delay-seconds."""
     if isinstance(value, str):
         return float(value) if value.strip().isdigit() else None
     if isinstance(value, int | float) and not isinstance(value, bool) and value >= 0:
@@ -75,14 +63,8 @@ def _seconds(value: object) -> float | None:
 def v2_problem(
     document: object, *, status: int | None = None, retry_after: str | None = None
 ) -> V2Problem | None:
-    """`document` as a `/v2` problem, `None` for anything else, a document missing one of
-    `type`, `status`, `code` and `action` included.
-
-    Args:
-        document: The decoded JSON value.
-        status: The response's status, the document's own `status` when omitted.
-        retry_after: The response's `Retry-After`, read when the document states no
-            `retry_after`.
+    """`None` for anything else, a document missing `type`, `status`, `code` or `action` included.
+    Its `retry_after` wins over the header.
     """
     if not isinstance(document, Mapping) or "retryable" in document:
         return None
@@ -114,8 +96,7 @@ def v2_problem(
 def read_v2_problem(
     body: bytes, *, status: int | None = None, retry_after: str | None = None
 ) -> V2Problem | None:
-    """The `/v2` problem a response `body` holds (`v2_problem`), whatever its media type;
-    `None` for an earlier apis problem, a proxy's answer and a body that is not JSON."""
+    """`None` for an earlier apis problem, a proxy's answer and a body that is not JSON."""
     try:
         document = json.loads(body)
     except ValueError:

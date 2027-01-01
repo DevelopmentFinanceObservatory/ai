@@ -1,6 +1,4 @@
-"""The searched and aligned pins a session records, and the unpinned parts, scope reads and
-realignments a referral asks for.
-"""
+"""The pins a session records, and the reads and compiles a referral asks for."""
 
 from __future__ import annotations
 
@@ -32,23 +30,16 @@ from harness.plan.state.slot import SessionState, Slot, tuple_of_list
 from harness.plan.state.standing import compile_warnings
 from harness.plan.terms.records import StrictModel
 
-# The identity slots whose bound code makes a part a sector or restricted
-# one: the CRS purpose code, type of finance and cooperation modality. They
-# mirror the slots dfo-apis reads a part's shape from for its basis
-# convention (`search.scope.basis.identity_part_shape` there).
+# Mirrors the slots dfo-apis reads a part's shape from (`search.scope.basis.identity_part_shape`).
 NARROWING_SLOTS = frozenset({"crsPurpose", "crsTypeOfFinance", "crsCooperationModality"})
 
 BASIS_AXIS = "measure_basis"
-# What a sum's double-count refusal calls each money two inputs can both count
-# (`_shared_money`).
 MONEY_WORDS: Mapping[ProviderMoney, str] = {
     "bilateral": "the donor's bilateral flows",
     "multilateral": "the donor's aid through multilaterals",
 }
 
-# The axes a calculation's inputs are counted on one option of (`aligned_bases`),
-# and what figures counted on different options of each mix, or of either for an
-# input with no pin to name an option on.
+# The axes inputs are counted on one option of, and what figures on different options of each mix.
 ALIGNED_AXES = (BASIS_AXIS, PROVIDER_AXIS)
 MIXED: dict[str | None, str] = {
     BASIS_AXIS: "counted on different measure bases",
@@ -56,9 +47,6 @@ MIXED: dict[str | None, str] = {
     None: "counted on different measure bases or provider scopes",
 }
 
-# The calculations whose inputs are counted on one provider scope: those that
-# subtract, divide or add their inputs. A join sets its inputs side by side for
-# display (`_aligns`).
 PROVIDER_ALIGNED = (
     ComparisonRequirement,
     ShareOfRequirement,
@@ -66,15 +54,10 @@ PROVIDER_ALIGNED = (
     SumOfRequirement,
 )
 
-# The axis a part's sector is chosen on, which names a share's side for the
-# reader (`_side_name`).
 SECTOR_AXIS = "sector"
 
 
 def save_aligned_pin(state: SessionState, pin: AlignedPin, *, warnings: tuple[str, ...]) -> None:
-    """Hold `pin`, in place of any pin compiled for the same thing (`AlignedPin.key`),
-    with `warnings`, its origin's codes when it was compiled
-    (`compile_warnings`), empty included."""
     kept = [held for held in aligned_pins(state) if held.key != pin.key]
     ALIGNED_PINS_SLOT.write(state, (*kept, pin))
     recorded = {**compile_warnings(state), pin.key: warnings}
@@ -89,9 +72,6 @@ def save_aligned_pin(state: SessionState, pin: AlignedPin, *, warnings: tuple[st
     )
 
 
-# The session slot holding each search code made for a calculation's input
-# the planner pinned no dataset for (`SearchedPin`), which `aligned_bases`
-# reads and `harness.agents.planner.reads.source_reads.with_source_reads` writes.
 SEARCHED_PINS_STATE_KEY = "planner:searched_pins"
 SEARCHED_PINS_SLOT: Final[Slot[tuple[Any, ...], Sequence[Any]]] = Slot(
     SEARCHED_PINS_STATE_KEY, load=tuple_of_list
@@ -130,12 +110,11 @@ class SearchedPin(StrictModel):
 
 
 def searched_pins(state: SessionState) -> tuple[SearchedPin, ...]:
-    """The searches `SEARCHED_PINS_STATE_KEY` holds, oldest first; empty when unset."""
     return tuple(SearchedPin.model_validate(raw) for raw in SEARCHED_PINS_SLOT.read(state))
 
 
 def save_searched_pin(state: SessionState, pin: SearchedPin) -> None:
-    """Hold `pin`, in place of any search of the same requirement content."""
+    """Store `pin`, in place of any search of the same requirement content."""
     kept = [held for held in searched_pins(state) if held.requirement_key != pin.requirement_key]
     SEARCHED_PINS_SLOT.write(state, [held.model_dump(mode="json") for held in (*kept, pin)])
 
@@ -160,7 +139,6 @@ class Unpinned(StrictModel):
 
 
 def unpinned(requirement: DatasetRequirement, step_id: str) -> Unpinned:
-    """The search for `requirement`, an unpinned input of `step_id`."""
     asked_roles, open_roles = requirement_parties(requirement)
     return Unpinned(
         requirement_id=requirement.id,
@@ -173,7 +151,6 @@ def unpinned(requirement: DatasetRequirement, step_id: str) -> Unpinned:
 
 
 def unpinned_wanted(result: Mapping[str, object]) -> list[Unpinned]:
-    """The inputs a `BASIS_UNKNOWN` refusal asks to search for; empty for any other answer."""
     if result.get("code") != ProblemCode.BASIS_UNKNOWN.value:
         return []
     detail = cast("Mapping[str, Any]", result.get("detail") or {})
@@ -181,14 +158,9 @@ def unpinned_wanted(result: Mapping[str, object]) -> list[Unpinned]:
 
 
 class ScopeRead(NamedTuple):
-    """One input of an aligning calculation pinned to a candidate whose scope
-    choices Search has not stated (`SCOPE_UNREAD_BLOCK_KEY` in `harness.plan.state.plan_slots`),
-    or a pin whose dataset has no definition on record while the user's prices are in
-    force (`harness.pipeline.prices.unread_measures`).
-
-    `spec_id` is the pin, `requirement_id` the dataset requirement pinning
-    it and `step_id` the calculation that aligns it, or the slot of the prices
-    decision it may read.
+    """One input pinned to a candidate whose scope choices Search has not stated, or to a dataset
+    with no definition on record while the user's prices are in force. `step_id` is the
+    calculation that aligns it, or the slot of the prices decision it may read.
     """
 
     spec_id: str
@@ -197,7 +169,6 @@ class ScopeRead(NamedTuple):
 
 
 def scopes_wanted(result: Mapping[str, object]) -> list[ScopeRead]:
-    """The pins a `SCOPE_UNREAD` refusal asks to read; empty for any other answer."""
     if result.get("code") != ProblemCode.SCOPE_UNREAD.value:
         return []
     detail = cast("Mapping[str, Any]", result.get("detail") or {})
@@ -212,14 +183,12 @@ def scopes_wanted(result: Mapping[str, object]) -> list[ScopeRead]:
 
 
 class WindowWanted(NamedTuple):
-    """A copy of the dataset `spec_id` over `window`, a `/v2` definition's window, that the dataset requirement `requirement_id` reads over its period
-    (`harness.agents.planner.submit.chain._window_pins`). dfo-apis' route 5 stores it
-    (`harness.agents.planner.reads.source_reads.mint_window`). `party_totals` is the
-    definition's `party_totals` the copy sets, `left_out` where a step ranks or
-    aggregates a dataset that keeps them, and `None` where the copy keeps the
-    dataset's own. `open_roles` lists every role the copy's definition opens, where a
-    step names members of a side the dataset's definition does not open, and is empty
-    where the copy keeps the dataset's own."""
+    """A copy of the dataset `spec_id` over `window` that a requirement reads over its period.
+
+    `party_totals` is `left_out` where a step ranks or aggregates a dataset that keeps group totals.
+    `open_roles` has every role the copy opens, where a step names members of a side the dataset
+    does not open. `None` and empty keep the dataset's.
+    """
 
     spec_id: str
     requirement_id: str
@@ -229,7 +198,6 @@ class WindowWanted(NamedTuple):
 
     @property
     def key(self) -> str:
-        """The key `MINTED_WINDOWS_SLOT` holds route 5's answer under (`minted_window_key`)."""
         return minted_window_key(
             self.spec_id,
             self.window,
@@ -238,7 +206,6 @@ class WindowWanted(NamedTuple):
         )
 
     def detail(self) -> dict[str, Any]:
-        """This copy as a refusal's detail states it, `open_roles` only when set."""
         stated: dict[str, Any] = {**self._asdict(), "open_roles": list(self.open_roles)}
         if not self.open_roles:
             del stated["open_roles"]
@@ -246,8 +213,9 @@ class WindowWanted(NamedTuple):
 
 
 class WindowsUnminted(Exception):  # noqa: N818 -- a request for reads, not a fault
-    """Admission needs dfo-apis' copy of a pinned dataset over a window for each of
-    `wanted` before it can pin the plan's requirements to their periods."""
+    """Admission needs dfo-apis' copy for each of `wanted` before it can pin the plan's requirements
+    to their periods.
+    """
 
     def __init__(self, wanted: Sequence[WindowWanted]) -> None:
         super().__init__(f"{len(wanted)} window copies wanted")
@@ -255,7 +223,6 @@ class WindowsUnminted(Exception):  # noqa: N818 -- a request for reads, not a fa
 
 
 def windows_wanted(result: Mapping[str, object]) -> list[WindowWanted]:
-    """The copies a `WINDOW_UNMINTED` refusal asks dfo-apis for; empty for any other answer."""
     if result.get("code") != ProblemCode.WINDOW_UNMINTED.value:
         return []
     detail = cast("Mapping[str, Any]", result.get("detail") or {})
@@ -274,18 +241,10 @@ def windows_wanted(result: Mapping[str, object]) -> list[WindowWanted]:
 class Realignment(NamedTuple):
     """One input a calculation needs compiled on another measure basis, provider scope, or both.
 
-    `spec_id` is the pin as Search first answered it, `option_ids` the
-    options to compile it on, one per axis it moves on, sorted so one set
-    of options has one form. `requirement_id` is the dataset requirement
-    pinning it and `step_id` the calculation that wants its first option, or the
-    requirement itself where it declares that provider option and nothing else moves
-    it (`stated`). `stated_option` is the provider option it declares, where
-    alignment moves it there, beside any calculation's move.
-
-    With `whole_axis` set, the input is a declared whole
-    (`DatasetRequirement.whole_of`): `spec_id` is its part's pin, whose whole
-    Search derives on `whole_axis`, `option_ids` is empty, and
-    `requirement_id` and `step_id` both name the whole (`declared_wholes`).
+    `option_ids` are sorted, so one set of options has one form. `step_id` is the calculation that
+    wants the first option, or the requirement itself where its declared provider option is the one
+    move. With `whole_axis` set the input is a declared whole: `spec_id` is its part's pin, and both
+    ids name the whole.
     """
 
     spec_id: str
@@ -297,15 +256,10 @@ class Realignment(NamedTuple):
 
     @property
     def stated(self) -> bool:
-        """Whether this compile moves a pin to the provider option its requirement
-        declares (`stated_option`, `declared_claims`) and on nothing else, which names
-        the requirement as its own step (`realigned_pins`). A compile a calculation
-        also moves names the calculation."""
+        """Whether this compile only moves a pin to the provider option its requirement declares."""
         return self.whole_axis is None and self.option_ids == (self.stated_option,)
 
     def detail(self) -> dict[str, object]:
-        """This realignment as a refusal's detail states it, `whole_axis` and
-        `stated_option` only when set."""
         detail: dict[str, object] = {**self._asdict(), "option_ids": list(self.option_ids)}
         for field in ("whole_axis", "stated_option"):
             if detail[field] is None:
@@ -314,8 +268,6 @@ class Realignment(NamedTuple):
 
 
 def realignments_wanted(result: Mapping[str, object]) -> list[Realignment]:
-    """The inputs a `BASES_UNALIGNED` refusal asks to compile on other options; empty for any other
-    answer."""
     if result.get("code") != ProblemCode.BASES_UNALIGNED.value:
         return []
     detail = cast("Mapping[str, Any]", result.get("detail") or {})

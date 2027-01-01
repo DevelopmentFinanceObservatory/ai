@@ -27,10 +27,7 @@ def nothing_removed_note(
     missing: Collection[str],
     all_cards: bool,
 ) -> str:
-    """What a `remove_cards` call that took nothing off met, a sentence per
-    outcome: cards the user pinned, named cards already off the canvas, ids
-    this conversation never held, and, for `all_cards`, a canvas with no
-    card left to take off."""
+    """Why a `remove_cards` call took nothing off, a sentence per outcome."""
     sentences: list[str] = []
     if kept_pinned:
         sentences.append(
@@ -54,12 +51,10 @@ REMOVAL_KEYS = frozenset({"removed", "kept_pinned", "titles", "note"})
 
 
 def quoted_list(titles: Sequence[str]) -> str:
-    """`titles` quoted and joined: "A", "A" and "B", or "A", "B", and "C"."""
     return joined([quoted_value(title, cap=False) for title in titles])
 
 
 def build_recall(ctx: ToolContext) -> FunctionType:
-    """The orchestrator's `recall` tool over `ctx`."""
     recall_part = ctx.recall_part
 
     async def recall(

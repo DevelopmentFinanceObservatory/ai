@@ -1,21 +1,8 @@
-"""Hold every reply dfo-ai's dfo-apis clients receive to the pinned contract.
+"""Hold every reply dfo-ai's dfo-apis clients receive to the pinned contract, however the test
+serves it. The root `conftest.py` installs it for the whole test run.
 
-Four classes send every request dfo-ai makes to dfo-apis (`LiveApisClient`,
-`UpstreamClient`, `PlatformAssembler` and `RunnerClient`), each through the
-`httpx2.AsyncClient` it keeps as `_client`. `replies_held` makes that attribute answer
-through a check, so a reply is held to the contract as the client receives it
-(`testkit.stub_transport.checked_reply`), however the test serves it: a transport of any
-class, built anywhere, or a send method of httpx2 patched on an instance or on its class.
-The root `conftest.py` installs it for the whole test run. A reply the test marks with
-`off_contract` is received unchecked.
-
-What a replaced method of one of the four answers reaches no check. A replacement set on
-an instance may therefore raise or answer nothing alone, and one that answers fails here.
-One set on the class, and a class that stands in for a client or subclasses one, is found in
-the suites' source by `tests/test_apis_clients.py`, which names each it allows. A replaced
-function that calls a client, and a client in a subprocess, are seen by neither. A body that
-is not JSON, such as an event stream, is held to its status, media type and headers alone
-(`testkit.v2_contract`).
+A client in a subprocess is not seen here, nor is a replacement set on a client's class.
+`tests/test_apis_clients.py` finds the replacements in the suites' source and names each it allows.
 """
 
 from __future__ import annotations
@@ -39,7 +26,6 @@ _v2_requests: ContextVar[list[str] | None] = ContextVar("v2_requests", default=N
 
 @contextmanager
 def only_v2_apis_requests() -> Generator[list[str]]:
-    """Record dfo-apis requests and refuse any public v1 path in this test."""
     paths: list[str] = []
     token = _v2_requests.set(paths)
     try:
@@ -60,7 +46,6 @@ def _hold_request(client: httpx2.AsyncClient, request: httpx2.Request, *, record
 
 
 def _stated(name: str, args: tuple[Any, ...], kwargs: dict[str, Any]) -> tuple[str, Any]:
-    """The method and URL a call of httpx2's method `name` states."""
     if name == "send":
         request = args[0] if args else kwargs["request"]
         return request.method, request.url
@@ -121,8 +106,6 @@ class _Checked:
 
 
 async def _check(client: httpx2.AsyncClient, response: object, stated: tuple[str, Any]) -> None:
-    """Hold `response`, and each redirect followed to reach it, to the contract where it
-    came from `client`'s own origin. A reply holding no request answers `stated`."""
     if not isinstance(response, httpx2.Response):
         refuse(f"{stated}: {type(response)} is no reply")
     for reply in (*response.history, response):
@@ -136,9 +119,6 @@ async def _check(client: httpx2.AsyncClient, response: object, stated: tuple[str
 
 
 class _CheckedClient:
-    """The `_client` attribute of a dfo-apis client: read as its `httpx2.AsyncClient`,
-    checking each reply (`_Checked`)."""
-
     def __get__(self, holder: object | None, owner: type) -> Any:
         if holder is None:
             return self
@@ -152,8 +132,9 @@ class _CheckedClient:
 
 
 def _set_checked(holder: object, name: str, value: Any) -> None:
-    """Set `name` on `holder`, a replacement of one of its class's methods as one that may
-    raise or answer nothing alone: a reply it answered with would be held to no contract."""
+    """Set `name` on `holder`, as a replacement that may raise or answer nothing but not reply: a
+    reply it answered with would be checked against no contract.
+    """
     replaces = callable(getattr(type(holder), name, None))
     if replaces and getattr(value, "__self__", None) is not holder:
         value = _answering_nothing(f"{type(holder).__name__}.{name}", value)
@@ -179,7 +160,6 @@ def _answering_nothing(method: str, replacement: Callable[..., Any]) -> Callable
 
 @contextmanager
 def replies_held(*clients: type) -> Generator[None]:
-    """Each reply an instance of `clients` receives from dfo-apis is held to the contract."""
     with pytest.MonkeyPatch.context() as patch:
         for client in clients:
             patch.setattr(client, "_client", _CheckedClient(), raising=False)

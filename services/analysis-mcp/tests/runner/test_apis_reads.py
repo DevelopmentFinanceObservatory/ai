@@ -1,6 +1,3 @@
-"""The reads analysis-mcp's own client makes at dfo-apis: how each names its caller, and how
-a call that gets no answer refuses."""
-
 from __future__ import annotations
 
 from collections.abc import Callable
@@ -35,7 +32,6 @@ def _install_answering(
     auth: AuthProvider = _no_token,
     caller_principal: str | None = None,
 ) -> None:
-    """Install a client of the dfo-apis `handle` answers."""
     runner_holder.set(
         RunnerClient(
             base_url="http://runner.test",

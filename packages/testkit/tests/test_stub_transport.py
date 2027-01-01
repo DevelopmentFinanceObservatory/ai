@@ -1,5 +1,3 @@
-"""`StubTransport` holds each reply to a contract path to the pinned contract."""
-
 from __future__ import annotations
 
 import json
@@ -30,8 +28,6 @@ _PROBLEM = {"content-type": "application/problem+json"}
 
 @pytest.fixture(autouse=True)
 def _enforcing(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
-    """The check refuses here, whatever mode the run lists replies in, and each refusal is
-    the test's own."""
     monkeypatch.delenv(REPORT_ENV, raising=False)
     monkeypatch.delenv(AUDIT_ENV, raising=False)
     yield
@@ -39,12 +35,10 @@ def _enforcing(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
 
 
 def _component(**members: object) -> dict[str, object]:
-    """A note, with `members` over the ones the contract admits."""
     return {**component("comp_" + "0" * 26, kind="note"), **members}
 
 
 def _versions(**members: object) -> dict[str, object]:
-    """A page of one version, with `members` over the ones a version states."""
     listed = {
         "id": _VERSION,
         "retention": "temporary",

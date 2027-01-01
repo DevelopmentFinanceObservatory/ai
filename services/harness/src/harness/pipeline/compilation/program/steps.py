@@ -48,29 +48,16 @@ if TYPE_CHECKING:
 
 
 class StepBuilder(BuildBase):
-    # -- building --------------------------------------------------------------------
-
     def _build_steps(self: Build) -> None:
         """Build a step for each operation whose arguments can be written.
 
-        A rolling step's arguments name the population the newest period is
-        taken over, which rests on what the steps above and below it keep, so
-        the rolling steps are completed once every step's arguments are
-        written. Every other step's arguments are checked first. A rolling step's
-        are checked before the walk with a placeholder population
-        (`harness.pipeline.surface.arguments.with_bound_population`), which tells the walk the steps
-        it is to pass over (`_populations`). When the walk states the step's
-        population, the step is checked with it instead, as the tool reads it, and a
-        population that breaks a rule of the tool's, such as the length of an
-        entity ref, is refused with the rest. Otherwise the placeholder check's
-        refusals are reported and the step is left unbuilt. Either way a rolling
-        step is checked, and reports `BAD_ARGS`, once.
+        A rolling step's population rests on what the steps above and below it keep, so it is
+        completed last. It is checked first with a placeholder population, which tells the walk the
+        steps to pass over, then with the real one, and reports `BAD_ARGS` once.
 
-        A walk that passed over a refused step's chains states a part of the
-        group's population, and a rule it breaks the whole population breaks too.
-        So each rolling step of the group the placeholder check passed is checked
-        with that part and left unbuilt, and a refusal only the chains passed over
-        would show waits until the refused step is repaired.
+        A walk that passed over a refused step states a part of the population, and a rule that part
+        breaks the whole breaks too. So each other rolling step of the group is checked with the
+        part and left unbuilt.
         """
         written: dict[str, Arguments] = {}
         unchecked: dict[str, list[str]] = {}
@@ -130,29 +117,14 @@ class StepBuilder(BuildBase):
     def _populations(
         self: Build, written: Mapping[str, Arguments], *, refused: Collection[str]
     ) -> dict[str, GroupPopulation]:
-        """The population each rolling step carries, by step id, for the groups whose
-        population can be built, in whole or in part.
+        """The population each rolling step takes, by step id, for the groups whose population can
+        be built, in whole or in part. No group is walked when a step has no arguments, which an
+        issue already explains.
 
-        The steps that stand on one newest period form a group and carry one
-        population: one entry for each chain from a terminal step, through one of
-        them, down to a retrieval (`harness.pipeline.compilation.rolling.group_populations`). Each
-        group is walked alone, over the chains through it, so a step on none of them is
-        never read. No group is walked when a step has no arguments, which an issue
-        already explains.
-
-        A step refused as `BAD_ARGS`, or a rolling step of `refused`, whose
-        arguments form no op-spec ends the walk of its terminal's tree; the
-        group's other trees are still walked, so their faults are reported, and
-        the group's population is the part they state, naming that step as
-        `skipped`. Any other step whose arguments form no op-spec
-        (`OpSpecUnbuiltError`) passed the argument check, which builds it as the
-        walk does, so the two builds disagree. That, an engine refusal to walk the steps
-        (`AnalysisRefused`), or a pairing that states no keys is the compiler's own
-        fault, which no revision of the plan repairs: it is logged and reported as
-        `ROLLING_STEPS_REFUSED` on the group's first rolling step. A group whose
-        chains keep no series of a retrieval is reported as
-        `ROLLING_POPULATION_UNUSABLE` on that retrieval. A retrieval or step that
-        two groups share reports each fault once.
+        A refused step whose arguments form no op-spec ends the walk of its terminal's tree, and the
+        group's other trees are still walked, so their faults are reported. Any other failure of the
+        walk is the compiler's fault, which no revision of the plan repairs, and is reported as
+        `ROLLING_STEPS_REFUSED`.
         """
         if set(written) != set(self.order):
             return {}
@@ -202,10 +174,8 @@ class StepBuilder(BuildBase):
                 code = CompileIssueCode.ROLLING_POPULATION_UNUSABLE
                 reason = f"a period of this plan follows the newest data, and {exc}"
             except (OpSpecUnbuiltError, AnalysisRefused, PairingKeysUnstatedError):
-                # The compiler writes every argument the walk reads, the verb of every
-                # step included, and checked each step the walk builds, so a step it
-                # cannot build or a refusal is its own fault. It names no retrieval,
-                # so the issue names the group's first rolling step.
+                # The compiler wrote and checked every argument the walk reads, so a refusal is its
+                # fault. It names no retrieval, so the issue names the group's first rolling step.
                 logger.exception("the populations walk refused the compiled rolling steps")
                 named = self.operations[members[0]]
                 code = CompileIssueCode.ROLLING_STEPS_REFUSED
@@ -227,13 +197,9 @@ class StepBuilder(BuildBase):
         return populations
 
     def _root(self: Build, operation: RetrieveOperation, args: Mapping[str, JsonValue]) -> Root:
-        """`operation`'s retrieval as a population reads it.
-
-        Its columns are the ones a binding the compiler writes may name, which
-        are every role the source resolves an entity under, the columns of the
-        retrieval's own shape, and the place-type column when the retrieval
-        asks for one. The frame's own spelling of them is known once it is
-        retrieved (`harness.pipeline.surface.frame_columns`).
+        """`operation`'s retrieval as a population reads it, with every column a binding the
+        compiler writes may name. The frame's spelling of them is known only once it is
+        retrieved.
         """
         source = self.sources[operation.id]
         requirement = self.requirements.get(operation.requirement_id)
@@ -250,14 +216,9 @@ class StepBuilder(BuildBase):
         return Root(spec_id=source.spec_id, columns=frozenset(columns), named=named)
 
     def _expected_role_keys(self, op_id: str) -> tuple[str, ...]:
-        """The prediction frozen onto `op_id`'s step: its own resolved shape's role columns.
-
-        Sorted the way `Frame.build` sorts them, through
-        `grammar.normalize_role_keys` -- an unsorted prediction would fail
-        against a correct frame, which is exactly the drift the executor's
-        `SHAPE_MISMATCH` check exists to catch. The default (`()`) applies
-        to an operation with no resolved shape, which `_arguments` has
-        already refused to build a step for unless an issue explains why.
+        """The role columns predicted for `op_id`'s frame, sorted as `Frame.build` sorts them: the
+        executor's `SHAPE_MISMATCH` check would fail an unsorted prediction against a correct
+        frame.
         """
         resolved = self.shapes.get(op_id)
         if resolved is None:
@@ -290,7 +251,6 @@ class StepBuilder(BuildBase):
         args: Mapping[str, JsonValue],
         bindings: Mapping[str, Binding],
     ) -> None:
-        """Report `BAD_ARGS` for each refusal `_argument_errors` finds."""
         self._report_bad_args(
             operation,
             capability,
@@ -307,12 +267,9 @@ class StepBuilder(BuildBase):
     ) -> list[str]:
         """Why the tool refuses the arguments, one message per refusal.
 
-        A binding the tool does not declare is refused first. The arguments are
-        checked against the tool's JSON Schema and, once they fit it, for an
-        analysis-mcp verb, against the verb's own op-spec checks
-        (`harness.pipeline.surface.arguments.op_spec_errors`). Two entity filters naming one
-        entity, one under its role and one under none, both write the same
-        `category_match`, which analysis-mcp refuses as a predicate stated twice.
+        An analysis-mcp verb is also held to its op-spec checks. Two entity filters naming one
+        entity, one with a role and one without, write the same `category_match`, which analysis-mcp
+        refuses as a predicate stated twice.
         """
         undeclared = [
             f"{capability.tool.name!r} takes no argument named {name!r}"

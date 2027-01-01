@@ -1,5 +1,3 @@
-"""Parquet unit decoding and analysis unit pins on recorded dataset versions."""
-
 from __future__ import annotations
 
 import io
@@ -24,7 +22,6 @@ USD_CONSTANT_2024 = {
     "deflation_basis": "donor",
 }
 
-# The text apis writes for each converted unit: JCS, keys in code-point order.
 _UNIT_TEXT = {
     "EUR_CURRENT": '{"currency":"EUR","prices":"current"}',
     "USD_CONSTANT_2024": (
@@ -46,10 +43,10 @@ _VALUES = {
 
 
 def _artifact(unit_text: str) -> bytes:
-    """A `get_data(place_types=true)` Parquet artifact in the apis service's layout: canonical
-    column order, every grain column a string, `unit` the text `unit_text` on every
-    row, an all-null `status` column, and each party's kind, which a sum across the
-    recipients reads."""
+    """A `get_data(place_types=true)` Parquet artifact in the apis service's layout: every grain
+    column a string, an all-null `status` column, and each party's kind, which a sum across the
+    recipients reads.
+    """
     keys = sorted(_VALUES)
     rows = len(keys)
     table = pa.table(
@@ -91,7 +88,6 @@ def test_a_ref_unit_text_cell_decodes_to_the_ref() -> None:
 async def test_a_pin_must_match_the_unit_of_the_recorded_version(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The version already binds its unit, so a matching pin needs no filter."""
     principal = "test-refresh"
     monkeypatch.setenv("LIVE_REFRESH_PRINCIPAL", principal)
     arguments = {

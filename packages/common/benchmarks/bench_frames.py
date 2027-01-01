@@ -85,18 +85,16 @@ N_RECIPIENTS = 169
 YEARS = tuple(str(year) for year in range(2015, 2025))
 SAMPLE_INTERVAL_S = 0.01
 SEED = 20260930
-# The instance memory the budget figures assume unless `--memory-mib` says otherwise, the
-# deployed harness's estimated memory at rest (the harness and three servers), and
-# the headroom kept for the freed Arrow pages a long-lived allocator holds on to.
+# The instance memory, the deployed harness's estimated memory at rest, and the headroom kept for
+# the freed Arrow pages a long-lived allocator holds on to.
 DEFAULT_MEMORY_MIB = 2048
 DEFAULT_IDLE_MIB = 400
 DEFAULT_HEADROOM_MIB = 300
-# Every ceiling a step could meet is lifted, so a step measures its row count, never a refusal.
+# Every ceiling is lifted, so a step measures its row count, never a refusal.
 UNBOUNDED_ROWS = 10_000_000
 UNBOUNDED_BYTES = 2**33
 
 CRS_ROLES = ("financingProvider", "financingRecipient")
-# Each party's kind, as `get_data(place_types=True)` serves it. Role keys of the frame.
 KIND_COLUMNS = tuple(kind_column(role) for role in CRS_ROLES)
 
 STEPS = (
@@ -106,7 +104,7 @@ STEPS = (
     "frame_sha256",
     "get_data",
 )
-# The steps that run a whole call; the budget check needs every one of them.
+# The budget check needs every one of them.
 WHOLE_CALL_STEPS = ("get_data",)
 
 
@@ -123,8 +121,7 @@ def _values(rng: random.Random, n: int) -> pa.Array:
 
 
 def _crs_table(n: int) -> pa.Table:
-    """`n` distinct (StatVar, provider, recipient, year) rows with non-round float values,
-    built as Arrow columns from small integer codes, every party of kind `party`."""
+    """Values are non-round floats, and every party is of kind `party`."""
     space = N_STAT_VARS * N_PROVIDERS * N_RECIPIENTS * len(YEARS)
     if n > space:
         raise SystemExit(f"{n} rows exceed the {space}-cell CRS grain")
@@ -160,8 +157,7 @@ def _crs_frame(n: int) -> Frame:
 
 
 def _artifact_bytes(n: int) -> bytes:
-    """A Parquet file laid out like the apis service's artifact: string columns, a float64 `value`,
-    a string `unit`, and an all-null `status`."""
+    """Laid out like the apis service's artifact, with an all-null `status`."""
     table = _crs_table(n)
     table = table.append_column("status", pa.nulls(n, type=pa.string()))
     sink = io.BytesIO()
@@ -245,7 +241,6 @@ def _handle(ref: FrameRef) -> dict[str, str]:
 
 
 def _materialisation_trace(ref: FrameRef, frame: Frame) -> MaterialisationTrace:
-    """What a `get_data` registration stores beside its frame."""
     return MaterialisationTrace(
         upstream_trace={
             "applied_window": None,
@@ -265,9 +260,6 @@ def _materialisation_trace(ref: FrameRef, frame: Frame) -> MaterialisationTrace:
 
 @dataclass(frozen=True)
 class _Inputs:
-    """A step's inputs as a deployed instance holds them: objects in the bucket, and for
-    a `get_data` step the artifact bytes it fetches."""
-
     objects: dict[str, bytes]
     metadata: dict[str, dict[str, str]]
     refs: tuple[FrameRef, ...] = ()
@@ -422,16 +414,13 @@ def _current_rss_mb() -> float:
 
 
 def _child(step: str, rows: int, inputs_path: Path) -> dict[str, Any]:
-    # Every ceiling a step reads from the environment is lifted. The settings refuse a
-    # budget below that ceiling, and the step itself runs against the unbounded budget
-    # installed below.
+    # The settings refuse a budget below this ceiling, so the unbounded budget is installed below.
     os.environ["MAX_FRAME_ROWS"] = str(UNBOUNDED_ROWS)
     os.environ["FRAME_ROWS_IN_FLIGHT_MAX"] = str(2 * UNBOUNDED_ROWS)
     # This script's parent wrote the file a moment ago.
     inputs: _Inputs = pickle.loads(inputs_path.read_bytes())
     run = SETUPS[step][1](_store(_FakeClient(inputs.objects, inputs.metadata)), inputs)
-    # Unbounded, so the step measures its work and never a refusal; its high-water mark
-    # is the rows the step claimed.
+    # The high-water mark is the rows the step claimed.
     set_row_budget(RowBudget(max_rows=UNBOUNDED_ROWS))
     gc.collect()
     base_mb = _current_rss_mb()
@@ -465,8 +454,9 @@ def _child(step: str, rows: int, inputs_path: Path) -> dict[str, Any]:
 
 
 def _run_in_subprocess(step: str, rows: int) -> dict[str, Any]:
-    """Build the step's inputs here, then measure the step in a process that holds only
-    the inputs' stored bytes, so the input build's own peak never reaches the step's."""
+    """The step runs in a process that holds only the inputs' stored bytes, so the peak of building
+    them never reaches the step's.
+    """
     with tempfile.TemporaryDirectory() as scratch:
         inputs_path = Path(scratch) / "inputs.pickle"
         inputs_path.write_bytes(pickle.dumps(SETUPS[step][0](rows)))
@@ -508,10 +498,11 @@ def _print_table(results: list[dict[str, Any]]) -> None:
 def _print_budget(
     results: list[dict[str, Any]], *, memory_mib: int, idle_mib: int, headroom_mib: int
 ) -> bool:
-    """Print the worst bytes a claimed row among the whole calls at the largest row
-    count run and what it implies at `memory_mib`. Returns whether the configured
-    `frame_rows_in_flight_max` fits under the implied value, and False when any
-    whole-call step did not run at that row count or claimed no rows."""
+    """Whether `frame_rows_in_flight_max` fits under the value the worst bytes a claimed row
+    implies.
+
+    False too when a whole-call step did not run at the largest row count or claimed no rows.
+    """
     largest = max(r["rows"] for r in results)
     at_largest = {r["step"]: r for r in results if r["rows"] == largest and "error" not in r}
     unclaimed = [s for s in WHOLE_CALL_STEPS if not at_largest.get(s, {}).get("claimed_rows")]

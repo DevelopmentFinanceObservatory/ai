@@ -1,18 +1,9 @@
-"""The edit of a stored `/v2` dataset, the body `LiveApisClient.post_dataset_edit` posts
-to route 5 (`POST /v2/datasets`).
+"""The edit of a stored `/v2` dataset, the body posted to route 5 (`POST /v2/datasets`).
 
-`DatasetEdit` holds route 5's own keys and nothing else: `base`, `options`, `set` and
-`clear`, each member closed to keys the contract does not name (the `Edit` and
-`DefinitionSet` schemas of dfo-apis' `/v2` openapi). A wrong key, such as a frame
-column's `measurementMethod` where the contract's facet key is `measurement_method`,
-fails where the edit is built, before route 5 sees it. A whole goes through
-`post_dataset_whole`.
-
-Route 5 merges `set.roles`, `set.slots`, and `set.facets` by key. Each named binding is
-replaced and every other one kept. Route 5 replaces `window`, `unit`, and `open_roles`
-whole. `clear` returns the roles, open roles, or facet axes it names to unstated. A
-role the base leaves open is closed by `clear: ["open_roles.<role>"]` beside its
-`set.roles`, or route 5 answers 400 `request_invalid`.
+Each member is closed to keys the contract does not name, so a wrong key fails where the edit is
+built. Route 5 merges `set.roles`, `set.slots`, and `set.facets` by key and replaces `window`,
+`unit`, and `open_roles` whole. A role the base leaves open is closed by `clear:
+["open_roles.<role>"]` beside its `set.roles`, or route 5 answers 400.
 """
 
 from __future__ import annotations
@@ -30,20 +21,17 @@ from pydantic import (
 )
 from pydantic.json_schema import SkipJsonSchema
 
-# A node id, as a definition binds one.
 type Node = Annotated[str, StringConstraints(min_length=1)]
 
-# A role noun a definition keys its places under. The axis names a frame or an
-# identity keys them under are not role nouns.
+# The axis names a frame or an identity keys places under are not role nouns.
 type RoleName = Annotated[
     str, StringConstraints(min_length=1, max_length=1024, pattern=r"^[^:\s]+$")
 ]
 
 _AXIS_NAMES = frozenset({"origin", "destination", "observationAbout"})
 
-# EditClear excludes control, format and surrogate characters from role names.
-# A compiled Python pattern supports the contract's strict end assertion and
-# surrogate range. A facet axis keeps its narrower ASCII grammar.
+# EditClear excludes control, format and surrogate characters. A compiled Python pattern supports
+# the contract's strict end assertion and surrogate range.
 _ROLE_CLEAR = re.compile(
     r"^(roles|open_roles)\.[^:\s\u0000-\u001f\u007f-\u009f\u00ad\u0600-\u0605\u061c"
     r"\u06dd\u070f\u0890-\u0891\u08e2\u180e\u200b-\u200f\u202a-\u202e\u2060-\u2064"
@@ -57,7 +45,6 @@ type ClearPath = (
     | Annotated[str, StringConstraints(pattern=_ROLE_CLEAR)]
 )
 
-# A scope option id route 4 offers, such as `flow_scope:inclusive`.
 type ScopeOption = Annotated[
     str,
     StringConstraints(
@@ -89,7 +76,7 @@ class NationalCurrency(_Closed):
     national_currency: CurrencyRole
 
 
-# A facet binding: a node, any of several, or `None`, which binds the axis to no value.
+# `None` binds the axis to no value.
 type Binding = Node | NodeSet | None
 
 
@@ -213,6 +200,5 @@ class DatasetEdit(_Closed):
         return self
 
     def body(self) -> dict[str, Any]:
-        """The edit as route 5's request body: every member stated, by its contract
-        name, a facet bound to no value kept as `null`."""
+        """A facet bound to no value is kept as `null`."""
         return self.model_dump(mode="json", by_alias=True, exclude_unset=True)

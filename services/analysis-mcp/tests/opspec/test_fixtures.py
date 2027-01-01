@@ -1,6 +1,5 @@
-"""The worked fixtures: a fully expanded op-spec and the trace it produces,
-cross-checked against the identity functions rather than trusted verbatim, and the
-single dfo-apis commit every package pins.
+"""The worked fixtures, recomputed by the identity functions, and the single dfo-apis commit every
+package pins.
 """
 
 from __future__ import annotations
@@ -45,11 +44,6 @@ def test_trace_fixture_execution_record_recomputes_the_op_spec_hash() -> None:
 
 
 def test_trace_fixture_recomputes_the_content_version() -> None:
-    """The other identity half this module's own docstring promises: not
-    just `op_spec_hash` (above), `content_version` too, from the trace's own
-    stored `op_spec_hash`, `execution_identity`, and the op-spec fixture's
-    own `frame_ref.content_version` as the sole input content_version --
-    this is a single-input `aggregate` call, so there is exactly one."""
     op_spec = OpSpecAdapter.validate_python(_load("op_spec.json"))
     trace = Trace.model_validate(_load("trace.json"))
     recomputed = mint_toolkit_content_version(

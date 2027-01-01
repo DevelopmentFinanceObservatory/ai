@@ -1,16 +1,8 @@
-"""A version 1 part keys through its import, as the conversion of stored records reads it.
+"""A version 1 part keys through the definition dfo-apis' route 5 imports its identity to, as the
+conversion of stored records reads it.
 
-`harness.cards.units.price_decisions.part_key` keys a decision on prices by what a part's
-identity version 2 definition measures. A version 1 block keys only through the definition
-dfo-apis' route 5 imports its identity to, here dfo-apis' recorded answer
-(`testkit.harness.data_mcp_definitions.recorded_import_definition`), with its source read
-as the conversion reads a version 1 block (`harness.db.version_1.source`): the key
-`harness.db.price_key_rewrite.imported_part_key` gives, which stored decisions on it hold.
-Over every spec block the recorded fixtures hold that dfo-apis imports, that key, the
-imported definition read with the block's source over other years and in constant prices
-of its own currency, and each reading Search offers of it in another unit, read through
-its own import, all key the same. A block dfo-apis refuses to import, or one read with no
-import, keys as its spec_id.
+The key is the same over other years, in constant prices and in each other unit Search offers. A
+block with no import keys as its spec_id.
 """
 
 from __future__ import annotations
@@ -32,8 +24,6 @@ from harness.plan.search.answer import entry_block
 from testkit.harness.data_mcp_definitions import described_part, recorded_import_definition
 
 _ROOT = Path(__file__).parents[4]
-# Where the recorded spec blocks are: the v1 envelopes data-mcp's `/v2` answers were
-# projected from, the evals fixtures, and the harness fixtures.
 _RECORDED = (
     "services/data-mcp/tests/fixtures-v2/v1/*.json",
     "evals/src/**/*.json",
@@ -43,7 +33,6 @@ _WINDOW = {"kind": "range", "from": 2001, "to": 2003}
 
 
 def _blocks(value: Any) -> Iterator[Mapping[str, Any]]:
-    """Every version 1 spec block in `value`, a parsed JSON document."""
     if isinstance(value, Mapping):
         if version_1.is_block(value) and isinstance(value.get("spec_id"), str):
             yield value
@@ -68,9 +57,6 @@ def _recorded_blocks() -> dict[str, Mapping[str, Any]]:
 
 
 def _priced_siblings(block: Mapping[str, Any]) -> dict[str, Mapping[str, Any]]:
-    """The definitions of the readings the recorded version 1 `block` offers of its part
-    in another unit, by spec_id: each of its `resolved.alternative_measures` whose
-    identity's unit facet names a unit (`ref_unit`)."""
     siblings: dict[str, Mapping[str, Any]] = {}
     for alternative in (block.get("resolved") or {}).get("alternative_measures") or ():
         definition = alternative.get("definition") or {}
@@ -82,20 +68,16 @@ def _priced_siblings(block: Mapping[str, Any]) -> dict[str, Mapping[str, Any]]:
 
 
 def _imported(block: Mapping[str, Any]) -> dict[str, Any] | None:
-    """The definition dfo-apis imports `block`'s version 1 identity to."""
     return recorded_import_definition(block["definition"]["identity"])
 
 
 def _as(block: Mapping[str, Any], identity: Mapping[str, Any]) -> dict[str, Any]:
-    """`block` stating `identity`, as Search answers a resolve of it."""
     restated = copy.deepcopy(dict(block))
     restated["definition"]["identity"] = dict(identity)
     return restated
 
 
 def _readings(block: Mapping[str, Any], imported: Mapping[str, Any]) -> Iterator[tuple[str, str]]:
-    """Each reading of the part `block` states, named, with its key: `imported` is the
-    definition dfo-apis imports the block to."""
     spec_id = block["spec_id"]
     source = version_1.source(block)
     yield "source", part_key(spec_id, source=source, definition_of={spec_id: imported}.get)
@@ -140,7 +122,6 @@ def test_every_reading_of_a_part_keys_as_the_part(spec_id: str) -> None:
     assert key is not None and key.startswith("part_")
 
     assert {name: reading for name, reading in _readings(block, imported) if reading != key} == {}
-    # Unimported, the version 1 block states no measure.
     assert part_key(spec_id, block=block) == spec_id
 
 
@@ -157,8 +138,6 @@ def test_a_block_dfo_apis_refuses_to_import_keys_as_its_spec_id() -> None:
 
 
 def _v2_view(dataset: str) -> dict[str, Any]:
-    """A route 4 part describing `dataset`, US total ODA served in current US dollars, as
-    the readers that read blocks hold it."""
     part = described_part(dataset, "US total ODA")
     part["names"] = [
         {
@@ -178,9 +157,6 @@ def _v1_dac2a_block() -> dict[str, Any]:
 
 
 def test_a_v1_identity_and_a_v2_copy_of_its_import_key_as_one_part() -> None:
-    """A version 1 dataset read through its import, and a `/v2` window copy of the
-    imported dataset read with the definition dfo-apis states for the copy, key as one
-    part; a copy measuring another netting basis keys as another."""
     block = _v1_dac2a_block()
     imported = _imported(block)
     assert imported is not None

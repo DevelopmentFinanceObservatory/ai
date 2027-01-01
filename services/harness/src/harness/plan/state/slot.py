@@ -1,11 +1,7 @@
-"""The turn's state slots: each key a turn's nodes share, declared once with
-the load that reads its stored JSON and the dump that writes it.
+"""The turn's state slots: each shared key, declared once with its load and dump.
 
-A turn's state is one JSON object, stored whole in `turn_cursors.state`
-(`harness.turn.store`). A slot sits beside its key's constant and is named
-for it, `_SLOT` in place of `_KEY` or `_STATE_KEY`. The constant stays the
-stored schema: tests build stored states with it, and the operations that
-move a key's stored JSON by name use it.
+The key constant beside a slot stays the stored schema, for operations that move stored JSON by
+name.
 """
 
 from __future__ import annotations
@@ -22,9 +18,6 @@ from harness.plan.terms.records import warn_left_out
 
 
 class SessionState(Protocol):
-    """What the agents need of session state: read a key, write a key, and copy
-    the whole, into a dict whose later writes are its own."""
-
     def get(self, key: str, default: Any = None, /) -> Any: ...
 
     def __setitem__(self, key: str, value: Any, /) -> None: ...
@@ -37,9 +30,7 @@ def _same(value: Any) -> Any:
 
 
 def _stored(value: Any) -> Any:
-    """`value` as a slot stores it by default: a mapping that is not a dict,
-    such as the read-only view a `view_of` slot reads, as a dict of its
-    items, which JSON and `copy.deepcopy` take; any other value as it is."""
+    """`value`, with a read-only view as a dict, which JSON and `copy.deepcopy` take."""
     if isinstance(value, Mapping) and not isinstance(value, dict):
         return dict(value)
     return value
@@ -47,14 +38,11 @@ def _stored(value: Any) -> Any:
 
 @dataclass(frozen=True, slots=True)
 class Slot[R, W = R]:
-    """One key of a turn's state: the JSON stored under `key`, the value a
-    read gives (`R`) and the value a write takes (`W`). `load` turns the
-    stored JSON, `None` when the key is unset, into the value read, and
-    `dump` turns the value written into the JSON stored. `load` defaults to
-    the value as it is, and `dump` to the value as it is but a read-only
-    mapping, which it stores as a dict (`_stored`). A reader that tests the
-    stored value's type, or tells an unset key from an empty value, reads a
-    slot that loads the stored JSON as it is, or the key itself."""
+    """One key of a turn's state: how its stored JSON is read (`R`) and written (`W`).
+
+    `load` gets `None` when the key is unset. A reader that has to tell an unset key from an empty
+    value reads the key itself.
+    """
 
     key: str
     load: Callable[[Any], R] = _same
@@ -68,51 +56,38 @@ class Slot[R, W = R]:
 
 
 def view_of(raw: Any) -> Mapping[str, Any]:
-    """The dict stored as `raw` as a read-only view, empty when the key is
-    unset.
+    """The dict stored as `raw` as a read-only view, empty when the key is unset.
 
-    For the large containers a turn reads many times (frames, spec blocks,
-    readings, the prior ledger). An assignment through the view raises
-    `TypeError`, so every change is a write of the key, which the
-    orchestrator's `harness.agents.models.gemini_agent.RecordingState`
-    records. Its entries are the stored objects, so a change is built on a
-    copy (`dict(view)`, `{**entry, ...}`) and written whole. `json.dumps`,
-    `copy.deepcopy` and a pydantic `dict` field refuse the view, so a value
-    bound for one of them, or held inside a value written, is copied first
-    (`dict(view)`); a slot's write of the view itself stores a dict."""
+    An assignment through it raises `TypeError`, so every change is a write of the key, which
+    `RecordingState` records. Its entries are the stored objects, so change a copy. `json.dumps`,
+    `copy.deepcopy` and a pydantic `dict` field refuse the view: pass them `dict(view)`.
+    """
     return MappingProxyType(raw or {})
 
 
 def tuple_of(raw: Any) -> tuple[Any, ...]:
-    """The list stored as `raw` as a tuple, empty when the key is unset. A
-    tuple has no method that changes it in place, as `view_of`'s view has
-    none."""
+    """The list stored as `raw` as a tuple, so it cannot be changed in place."""
     return tuple(raw or ())
 
 
-# An empty view, shared, since a view cannot be changed.
 _EMPTY_VIEW: Mapping[str, Any] = MappingProxyType({})
 
 
 def view_of_dict(raw: Any) -> Mapping[str, Any]:
-    """The dict stored as `raw` as a read-only view (`view_of`), empty when
-    the key is unset or holds a falsy value. Any other value is returned as
-    stored, as `raw or {}` returns it, where `view_of` raises or wraps it.
+    """`view_of` for keys whose readers take a stored value of another type as it is.
 
-    For the keys whose readers take a stored value of another type as
-    `raw or {}` gives it."""
+    It reads as `raw or {}` does, where `view_of` raises or wraps such a value.
+    """
     if isinstance(raw, dict):
         return MappingProxyType(raw)
     return raw or _EMPTY_VIEW
 
 
 def tuple_of_list(raw: Any) -> tuple[Any, ...]:
-    """The list stored as `raw` as a tuple (`tuple_of`), empty when the key
-    is unset or holds a falsy value. Any other value is returned as stored,
-    as `raw or ()` returns it, where `tuple_of` raises or splits it.
+    """`tuple_of` for keys whose readers take a stored value of another type as it is.
 
-    For the keys whose readers take a stored value of another type as
-    `raw or ()` gives it."""
+    It reads as `raw or ()` does, where `tuple_of` raises or splits such a value.
+    """
     if isinstance(raw, list):
         return tuple(raw)
     return raw or ()
@@ -121,13 +96,10 @@ def tuple_of_list(raw: Any) -> tuple[Any, ...]:
 def valid_entries[M: BaseModel](
     raw: Any, model: type[M], *, logger: logging.Logger, state_key: str
 ) -> list[M]:
-    """The entries of the list stored as `raw` that `model` validates, in
-    order; empty when the key is unset.
+    """The entries of the list stored as `raw` that `model` validates, in order.
 
-    An entry stored in a shape `model` rejects, one a release with other
-    fields wrote, is left out, and the omission is logged on `logger`, the
-    reading module's own, under `state_key`
-    (`harness.plan.terms.records.warn_left_out`)."""
+    One a release with other fields wrote is left out and logged on `logger`.
+    """
     held: list[M] = []
     errors: list[ValidationError] = []
     for entry in raw or ():

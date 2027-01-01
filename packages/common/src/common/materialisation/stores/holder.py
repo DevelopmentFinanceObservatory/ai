@@ -1,12 +1,7 @@
-"""The process-wide materialisation store shared by every analysis-mcp and data-mcp
-tool, built on `common.service.holder.Holder`. `frame_mint_record` reads a frame's mint
-record from it, or from dfo-apis when the store holds none and its pair is no `/v2`
-dataset version; `stored_mint_record` reads the store alone; `stored_version`
-reads the `/v2` dataset version a frame was read from off the trace the store keeps with
-it, `stored_dataset` the dataset pair any frame was read from, and `stored_derivation` what
-a derived dataset's version states of how it was made. Closing the store
-(`aclose_store`, logged at INFO) clears the holder, so the next `get_store()` builds an
-empty in-memory store."""
+"""The process-wide materialisation store, and the reads of what it knows about a frame.
+
+Closing the store clears the holder, so the next `get_store()` builds an empty in-memory one.
+"""
 
 from __future__ import annotations
 
@@ -46,24 +41,19 @@ _holder: Holder[MaterialisationStore] = Holder(default_factory=InMemoryMateriali
 
 
 def get_store() -> MaterialisationStore:
-    """The process-wide store, built lazily as an unseeded default."""
     return _holder.get()
 
 
 def set_store(store: MaterialisationStore | None) -> None:
-    """Set or clear the store every caller resolves through."""
     _holder.set(store)
 
 
 def store_is_set() -> bool:
-    """Whether a store is installed, without building the default `get_store()` would;
-    `factory.install_store_if_unset` needs to tell nothing-installed from a lazy default."""
+    """Does not build the default that `get_store()` would."""
     return _holder.is_set()
 
 
 async def aclose_store() -> None:
-    """Close the store if one was set or built, logging its type at INFO. The next
-    `get_store()` builds an empty one."""
     if not _holder.is_set():
         return
     logger.info(
@@ -75,13 +65,12 @@ async def aclose_store() -> None:
 
 @dataclass(frozen=True, kw_only=True)
 class StoreUnread:
-    """The store failed a read of the frame's mint record, which a retry may mend."""
+    """A retry may mend it."""
 
 
 @dataclass(frozen=True, kw_only=True)
 class RecordUndecodable:
-    """The store holds a mint record of the frame that does not decode, which reads the
-    same on every retry. `reason` is the store's (`FrameIntegrityError.reason`)."""
+    """Reads the same on every retry. `reason` is the store's."""
 
     reason: str
     exact_reference_needed: bool = False
@@ -90,29 +79,13 @@ class RecordUndecodable:
 async def frame_mint_record(
     spec_id: str, content_version: str, *, logger: logging.Logger
 ) -> NamedRecord | StoreUnread | RecordUndecodable:
-    """The mint record of the frame `{spec_id, content_version}`, or what says it has
-    none.
+    """The mint record of the frame, or what says it has none.
 
-    Every stored mint record names a v1 dataset pair: no shipped code wrote one for a
-    `/v2` frame, and every record is written through `rendering.write_mint_record`,
-    which asks `version_of` of the record's dataset pair and writes none for a `/v2`
-    version or a pair it cannot read, so a stored record decides first, whether or not the store holds the frame, with no dfo-apis call.
-    Without one, the version lookup identifies any `/v2` version the pair names.
-    An old frame can be certified by the exact reference route:
-
-    - the `MintRecord` the store keeps;
-    - `FrameNotNamed` with its `version` for a pair with no record that stands for a
-      `/v2` version (`version_of`);
-    - `FrameNotNamed` for an `ops_` pair, a value that is no storable pair, and a pair
-      neither names;
-    - `NameOutsideContract` for a dfo-apis answer outside the route's contract or a
-      fault in the lookup's code;
-    - `NameUnread` for a read a retry may mend, the version read's included;
-    - `StoreUnread` for a failed store read, logged on the caller's `logger`;
-    - `RecordUndecodable` for a stored record that does not decode (dfo-apis is not asked).
-
-    `record_verdict.verdict_of` says what each reader does with each outcome. Only a
-    `spec_` pair reads the store, so any other pair builds no default store.
+    A stored record decides first, with no dfo-apis call: every writer goes through
+    `rendering.write_mint_record`, so none names a `/v2` version. Without one, dfo-apis says whether
+    the pair is a `/v2` version or a frame it names. A fault in the lookup's code is
+    `NameOutsideContract`. `NameUnread` and `StoreUnread` may be mended by a retry. Only a `spec_`
+    pair reads the store, so any other pair builds no default store.
     """
     stored = await stored_mint_record(spec_id, content_version, logger=logger)
     if stored is not None:
@@ -133,16 +106,13 @@ async def frame_mint_record(
 async def version_of(
     ref: FrameRef, *, logger: logging.Logger
 ) -> FrameRef | StoreUnread | NameUnread | VersionUnverified | None:
-    """The `/v2` dataset version the `spec_` pair `ref` stands for, or `None` for a pair
-    that is none, one dfo-apis holds no version under included.
+    """The `/v2` dataset version the `spec_` pair `ref` stands for, or `None` for a pair that is
+    none.
 
-    A frame the store holds under a current-format trace
-    (`MaterialisationTrace.format_version`) is answered by its `v2_version` mark alone,
-    with no dfo-apis call. A legacy-format trace cannot say, and a pair the store holds
-    no frame of has none, so those ask dfo-apis' version route
-    (`record_lookup.served_version`). `StoreUnread` or `NameUnread` for a read a retry
-    may mend, and `VersionUnverified` for an answer or a trace that names no version of
-    `ref` and does not say it is none, each logged on `logger`."""
+    A current-format trace answers by its `v2_version` mark alone. A legacy trace cannot say, and a
+    pair the store has no frame of has none, so those ask dfo-apis. `VersionUnverified` names no
+    version and does not say there is none.
+    """
     version = await _frame_version(ref, logger=logger)
     if isinstance(version, VersionUnverified):
         # The exact reference may still name the pair, but no `/v2` version is under it.
@@ -182,9 +152,7 @@ async def _frame_version(
 async def stored_mint_record(
     spec_id: str, content_version: str, *, logger: logging.Logger
 ) -> MintRecord | FrameNotNamed | StoreUnread | RecordUndecodable | None:
-    """`frame_mint_record`'s outcome for the frame `{spec_id, content_version}` from the
-    process's store alone: `None` where the store holds no record of a storable `spec_`
-    pair, which `frame_mint_record` then asks dfo-apis to name."""
+    """From the store alone. `None` where it has no record of a storable `spec_` pair."""
     if not spec_id.startswith("spec_"):
         return FrameNotNamed()
     try:
@@ -205,19 +173,10 @@ async def stored_mint_record(
 async def stored_version(
     spec_id: str, content_version: str, *, logger: logging.Logger
 ) -> FrameRef | StoreUnread | None:
-    """The `/v2` dataset version pair the store's frame `{spec_id, content_version}` was
-    read from, for a frame whose trace marks it read from one
-    (`MaterialisationTrace.v2_version`): the frame's own pair for a version's canonical
-    frame, the version's for a rendering of it, such as one read with `place_types`.
+    """The `/v2` version the stored frame was read from: its pair, or the version's for a rendering.
 
-    `get_data` registers a frame read from a `/v2` version with no mint record
-    (`data_mcp.get_data.version_path`), so a reader that finds no record of a `spec_`
-    pair asks this to tell a `/v2` frame from a pair the store does not hold. A v1
-    mint's frame names its dataset pair too, without the mark, and reads `None`.
-    `None` also for a pair that is no storable `spec_` pair, a frame the store does not
-    hold, and one whose stored object fails the store's integrity, size or age checks;
-    `StoreUnread`, logged on the caller's `logger`, for a failed read, which a retry may
-    mend.
+    Such a frame has no mint record, so a reader that finds none asks this. `None` for a v1 mint's
+    frame, a pair that is not stored, and an object that fails the store's checks.
     """
     trace = await _stored_trace(spec_id, content_version, logger=logger)
     if not isinstance(trace, MaterialisationTrace) or not trace.v2_version:
@@ -228,11 +187,9 @@ async def stored_version(
 async def stored_dataset(
     spec_id: str, content_version: str, *, logger: logging.Logger
 ) -> FrameRef | StoreUnread | None:
-    """The dataset pair the store's frame `{spec_id, content_version}` was read from, as
-    its trace names it (`MaterialisationTrace.dataset_content_version`), whether a `/v2`
-    version or a v1 mint's dataset: the frame's own pair for a canonical frame, the
-    dataset's for a rendering of it. `None` and `StoreUnread` as `stored_version`
-    answers them, and `None` for a trace naming no dataset pair."""
+    """The dataset pair the stored frame was read from, `/v2` version or v1 mint. `None` also for a
+    trace naming no dataset pair.
+    """
     trace = await _stored_trace(spec_id, content_version, logger=logger)
     if not isinstance(trace, MaterialisationTrace):
         return trace if isinstance(trace, StoreUnread) else None
@@ -242,9 +199,7 @@ async def stored_dataset(
 async def stored_derivation(
     spec_id: str, content_version: str, *, logger: logging.Logger
 ) -> Mapping[str, Any]:
-    """What the version of a derived `/v2` dataset states of how it was made, from the trace
-    the store keeps with its frame (`MaterialisationTrace.derivation`). Empty for any other
-    frame, and for one whose trace the store does not hold or could not be read."""
+    """Empty for a frame of no derived `/v2` dataset, and where the trace could not be read."""
     trace = await _stored_trace(spec_id, content_version, logger=logger)
     return (trace.derivation if isinstance(trace, MaterialisationTrace) else None) or {}
 
@@ -258,8 +213,6 @@ def _dataset_pair(trace: MaterialisationTrace, *, spec_id: str) -> FrameRef | No
 async def _stored_trace(
     spec_id: str, content_version: str, *, logger: logging.Logger
 ) -> StoredFrameTrace | StoreUnread | None:
-    """The trace the store keeps with the frame `{spec_id, content_version}`, as
-    `stored_version` reads it."""
     if not spec_id.startswith("spec_"):
         return None
     try:

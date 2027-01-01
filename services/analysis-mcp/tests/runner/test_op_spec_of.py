@@ -1,12 +1,6 @@
-"""Each verb tool sends the op-spec `verbs.op_spec_of` builds, so the harness's
-compiler, which reads a step's verb from `op_spec_of`, computes what the tool does.
-
-`fixtures/verb_call_arguments.json` holds the argument sets this package's tests
-pass to the verb tools, with each argument left at its default dropped, plus the
-two-sided calls the compiler's tests write: an `on` pairing two columns with one, a
-null `on`, and a `share_of` under each `operation`, and rolling calls with and
-without an `anchor_key`. Beside each set it holds what the tool sends the runner:
-the op-spec, or the refusal's code.
+"""`fixtures/verb_call_arguments.json` has argument sets for the verb tools, and beside each the
+op-spec the tool sends or the refusal's code. The harness's compiler reads a step's verb from
+`op_spec_of`, so it has to compute what the tool does.
 """
 
 from __future__ import annotations
@@ -26,7 +20,6 @@ _CALLS: list[dict[str, Any]] = json.loads(
     (Path(__file__).parent.parent / "fixtures" / "verb_call_arguments.json").read_text()
 )
 
-# The module attribute each verb tool is registered from.
 _HANDLERS = {"filter": "filter_verb"}
 
 
@@ -62,7 +55,6 @@ async def test_a_verb_tool_sends_the_recorded_op_spec_and_op_spec_of_builds_it(
 
     result = await getattr(verbs, _HANDLERS.get(op, op))(**arguments)
 
-    # The tool builds its op-spec from the arguments it bound once.
     assert binds == [op]
 
     if "refused" in recorded:
