@@ -31,12 +31,15 @@ ${REGION}-docker.pkg.dev/${PROJECT_ID}/${AR_REPO}/dfo-ai:<tag>
 `<tag>` is the git SHA the image was built from. Deploys run one at a
 time in push order. The step "Decide whether the serving image needs this
 commit" in `build-deploy.yml` (`.github/scripts/deploy_needed.sh`) reads the
-commit from the image of the service's latest ready revision and builds and
-deploys only when that commit lacks a change this commit carries to a file
+commit from the `org.opencontainers.image.revision` label of the image the
+service's latest ready revision runs (Cloud Run reports that image by digest,
+without its tag) and builds and deploys only when that commit lacks a change this commit carries to a file
 the image or the deploy steps use. It compares the two commits' trees, so a
 push that replaced a waiting run deploys that run's changes too, and it
 skips a commit the serving commit contains, so a re-run of an older run
-cannot roll the service back. It ignores the service template, which names
+cannot roll the service back. When a newer revision failed to start, a push
+after it deploys even with no such change, so that the jobs and the template
+leave the failed image. It ignores the service template, which names
 the image of a newer revision that failed to start. A serving commit the
 repository lacks fails the step. A manual dispatch always deploys.
 
