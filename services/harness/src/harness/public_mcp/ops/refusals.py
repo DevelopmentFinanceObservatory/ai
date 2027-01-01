@@ -444,7 +444,8 @@ _ANALYSIS_MESSAGES: dict[str, str | Row] = {
         "operation can read its periods."
     ),
     "comparison_periods_disjoint": (
-        "The two frames passed to {name} cover different periods. Read the same years on both sides."
+        "The two frames passed to {name} have no matching period. A figure over several years "
+        "matches only a figure over the same years."
     ),
     "growth_gap_year": Row(
         template=(
@@ -473,7 +474,8 @@ _ANALYSIS_MESSAGES: dict[str, str | Row] = {
         "The two frames passed to {name} read one StatVar under different facet values."
     ),
     "share_of_grain_mismatch": (
-        "The part and the whole of {name} cover different periods. Read the same years on both sides."
+        "The part and the whole of {name} have no matching period. A figure over several years "
+        "matches only a figure over the same years."
     ),
     "filter_predicate_type_mismatch": (
         "A predicate of {name} does not fit the column it applies to."

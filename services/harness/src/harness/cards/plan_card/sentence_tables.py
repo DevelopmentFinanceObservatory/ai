@@ -1406,7 +1406,7 @@ CODE_SENTENCES: Mapping[str, FailureText] = {
         "so ask to leave out that whole group",
     ),
     "comparison_periods_disjoint": FailureText(
-        "The figures being compared cover different periods", "so name a period both cover"
+        "The figures being compared have no matching period", "so name the same years for both"
     ),
     "binding_invalid": FailureText(
         "The data behind this card cannot be shown the way it was asked",
