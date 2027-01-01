@@ -6367,16 +6367,66 @@ def test_a_division_that_would_mix_totals_is_refused_on_its_own_step(
     assert ("share", "shares_not_summed") in [(p.step, p.code) for p in raised.value.problems]
 
 
-_HEALTH_LABEL, _AID_LABEL, _GDP_LABEL, _OTHER_GDP_LABEL, _DEBT_LABEL = (
+_HEALTH_LABEL, _AID_LABEL, _GDP_LABEL, _DEBT_LABEL = (
     "gross disbursements (health, official development assistance)",
     "gross disbursements (official development assistance)",
     "Nominal gross domestic product",
-    "Gross domestic product (GDP)",
     "External debt stocks, total",
 )
+_FLOW = {"measure": "amount", "population_type": "FinancialFlow", "stat_type": "measuredValue"}
+# The shape of the definition each label's reads are served by, as `/v2` states it.
+_SHAPES: dict[str, dict[str, Any]] = {
+    _HEALTH_LABEL: _FLOW
+    | {"slots": {"crsPurpose": "CRSPurposeCode120", "financialFlowType": "Disbursement"}},
+    _AID_LABEL: _FLOW
+    | {"slots": {"dac2aAidType": "DAC2aAidType206", "financialFlowType": "Disbursement"}},
+    _GDP_LABEL: _FLOW
+    | {"measurement_qualifier": "Nominal", "population_type": "EconomicActivity"}
+    | {"slots": {"activitySource": "GrossDomesticProduction"}},
+    _DEBT_LABEL: _FLOW | {"population_type": "Debt"},
+}
+# The nodes each party is read at, a group read by member at its members'.
+_NODES = {
+    "United States": ("country/USA",),
+    "United Kingdom": ("country/GBR",),
+    "France": ("country/FRA",),
+    "Kenya": ("country/KEN",),
+    "Ethiopia": ("country/ETH",),
+    "Uganda": ("country/UGA",),
+    "Ghana": ("country/GHA",),
+    "World": ("Earth",),
+    "Africa": ("country/ETH", "country/KEN", "country/UGA"),
+    "DAC": ("country/FRA", "country/GBR", "country/USA"),
+}
+# A side as a definition names it, and as a source's entities do, by a draft's word for it.
+_ROLES = {"donor": "provider", "recipient": "recipient", "country": "place"}
+_COLUMNS = {"donor": "origin", "recipient": "destination", "country": "observationAbout"}
 _FRENCH = Party(name="France", role="donor")
 _PLACES = tuple(Party(name=name) for name in ("Kenya", "Ethiopia", "Uganda"))
 _PER_RECIPIENT = (("recipient", "country"),)
+
+
+def _source(label: str, parties: tuple[Party, ...], opened: tuple[str, ...]) -> SelectedSource:
+    """The source of a read of `label` for `parties`, with the sides `opened` left open."""
+    nodes = [(party.role or "country", node) for party in parties for node in _NODES[party.name]]
+    roles: dict[str, list[str]] = {}
+    for side, node in nodes:
+        roles.setdefault(_ROLES[side], []).append(node)
+    labels = {nodes[0]: name for name, nodes in _NODES.items() if len(nodes) == 1}
+    open_roles = {"open_roles": [_ROLES[side] for side in opened], "party_totals": "left_out"}
+    return SelectedSource.model_construct(
+        measure_label=label,
+        entities=tuple(
+            ResolvedEntity(role=_COLUMNS[side], ref=node, label=labels[node])
+            for side, node in nodes
+        ),
+        identity=identity_v2.made(
+            shape=_SHAPES[label],
+            window={"kind": "range", "from": 2018, "to": 2022},
+            **({"roles": roles} if roles else {}),
+            **(open_roles if opened else {}),
+        ),
+    )
 
 
 def _measured(
@@ -6384,38 +6434,16 @@ def _measured(
     whole: tuple[str, tuple[Party, ...], tuple[str, ...]],
     by: tuple[BreakdownWord, ...] = (),
 ) -> Readings:
-    """`_named_sides` with each side's measure label, the definition of that measure for its
-    parties, and its open sides."""
+    """`_named_sides` with the source and the open sides of each side's measure."""
     named = _named_sides(part[1], whole[1])
-    sides = {_PART["spec"]: part, _ALL["spec"]: whole}
     return dataclasses.replace(
         named,
         asks=(Ask(text="share", by=by),),
         readings={
-            spec: dataclasses.replace(
-                reading,
-                across=sides[spec][2],
-                source=SelectedSource.model_construct(
-                    measure_label=sides[spec][0],
-                    entities=tuple(
-                        ResolvedEntity(
-                            role=party.role or "observationAbout",
-                            ref="Earth" if party.name == "World" else f"country/{party.name}",
-                            label=party.name,
-                        )
-                        for party in sides[spec][1]
-                        if not party.members
-                    ),
-                    identity={
-                        "identity_version": 2,
-                        "shape": {"measure": sides[spec][0]},
-                        "roles": {"place": [party.name for party in sides[spec][1]]},
-                        "open_roles": list(sides[spec][2]),
-                        **({"party_totals": "left_out"} if sides[spec][2] else {}),
-                    },
-                ),
+            read["spec"]: dataclasses.replace(
+                named.readings[read["spec"]], across=side[2], source=_source(*side)
             )
-            for spec, reading in named.readings.items()
+            for read, side in ((_PART, part), (_ALL, whole))
         },
     )
 
@@ -6493,7 +6521,8 @@ _DONORS = (_US, _UK, _FRENCH)
 
 # What divides each party of the part: `own`, its own figure of the whole; `one`, the whole's one
 # party; `total`, the whole added up; or `None`, which is refused. The first is for a whole that
-# counts what the part does, as GDP over GDP, and the second for another measure, as debt over GDP.
+# counts what the part does, as GDP over GDP, and the second for another measure, as debt over GDP
+# or a donor's health aid over its aid.
 _DIVIDES: dict[str, tuple[tuple[Party, ...], tuple[Party, ...], str | None, str | None]] = {
     "one/itself": (_KENYAN, _KENYAN, "own", "own"),
     "several/one-of-them": (_THREE, _KENYAN, "one", None),
@@ -6537,9 +6566,10 @@ def test_what_divides_each_party_of_a_part(
     side = (*part, *whole, Party(name="any"))[0].role or "country"
     # An ask lists no one country by itself.
     by = tuple(word for word in by if word == side and part != _KENYAN)
+    counted, other = (_AID_LABEL, _HEALTH_LABEL) if side == "donor" else (_GDP_LABEL, _DEBT_LABEL)
     readings = _measured(
-        (_AID_LABEL if same else _DEBT_LABEL, part, () if part else _EVERY),
-        (_AID_LABEL, whole, () if whole else _EVERY),
+        (counted if same else other, part, () if part else _EVERY),
+        (counted, whole, () if whole else _EVERY),
         by,
     )
     steps = [_PART, _ALL, _DIVIDED | {"how": how, "ask": [0]}]
