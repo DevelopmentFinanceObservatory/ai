@@ -126,8 +126,11 @@ _PROBLEMS: Mapping[str, _Problem] = {
 # The codes a caller mends by changing the argument the problem points at.
 _ARGUMENT_CODES = frozenset({"request_invalid", "invalid_role_ref", "role_incompatible"})
 
-# `get_data` names no argument at fault for these.
-REFUSED_BY_CODE = frozenset(_PROBLEMS) | _ARGUMENT_CODES
+# The codes of a version whose data were withdrawn.
+_WITHDRAWN_CODES = frozenset({"version_withdrawn", "version_replaced"})
+
+# The `/v2` codes with a refusal of their own: `get_data` names no argument for them.
+REFUSED_BY_CODE = frozenset(_PROBLEMS) | _ARGUMENT_CODES | _WITHDRAWN_CODES
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -943,11 +946,11 @@ def _refusal_by_code(exc: UpstreamError, *, tool: str) -> ToolRefusal | None:
         )
     if exc.code is not None and (told := _PROBLEMS.get(exc.code)) is not None:
         return _problem_refusal(exc, told, tool=tool)
+    if exc.code in _WITHDRAWN_CODES:
+        return ToolRefusal.version_withdrawn(
+            replaced=exc.code == "version_replaced", trace_id=exc.trace_id
+        )
     match exc.code:
-        case "version_withdrawn" | "version_replaced":
-            refusal = ToolRefusal.version_withdrawn(
-                replaced=exc.code == "version_replaced", trace_id=exc.trace_id
-            )
         case "upstream_version_changed":
             refusal = ToolRefusal.upstream_version_changed(
                 trace_id=exc.trace_id, retry_after_s=_derive_retry_after_s(exc)

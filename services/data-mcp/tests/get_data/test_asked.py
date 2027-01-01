@@ -1181,3 +1181,13 @@ async def test_a_problem_with_a_refusal_of_its_own_keeps_it(ask: Any) -> None:
     assert content["code"] == "facet_not_available"
     assert content["fix"]["pointer"] == "/scope/facets/measurementMethod"
     assert "measurementMethod" in content["message"]
+
+
+async def test_a_scope_over_replaced_data_is_sent_back_to_search(ask: Any) -> None:
+    apis = _Apis()
+    apis.replies["edit"] = problem_response("version_replaced")
+
+    content = _content(await ask(apis, scope={"facets": {"measurementMethod": {"ref": "OECD"}}}))
+
+    assert content["code"] == "snapshot_revoked"
+    assert content["fix"] == {"next_step": "search"}

@@ -2562,12 +2562,16 @@
       "when": "a file (the 302)"
      },
      {
+      "class": "no-store",
+      "when": "columns= (the 200 of text/csv)"
+     },
+     {
       "class": "short",
       "when": "format=json"
      }
     ],
     "x-caller": "any",
-    "x-metered": "file_redirects by UTC day, one for each 302 an anonymous caller is answered, a repeated request included. A page of rows, a 304, a 308 and a problem count nothing.",
+    "x-metered": "file_redirects by UTC day, one for each 302, and each 200 with columns=, that an anonymous caller is answered, a repeated request included. A page of rows, a 304, a 308 and a problem count nothing.",
     "x-reads-headers": [
      "Authorization",
      "If-None-Match"
@@ -2593,6 +2597,15 @@
         "frame"
        ],
        "default": "csv"
+      }
+     },
+     {
+      "name": "columns",
+      "in": "query",
+      "description": "With format=csv, the columns to keep, a comma-separated list of names as the file's header states them. A column can be left out if it repeats another as a label, code, code system or party class (its name and _label, _code, _code_system or _party_class), or is part_value or whole_value. A column with a label of its own stays. Every other column is always in the answer, asked for or not, since a value cannot be read right without its unit, currency, prices, period and source, or without what tells a group's total from its members. A name the version does not have answers 400 request_invalid listing its columns.",
+      "schema": {
+       "type": "string",
+       "minLength": 1
       }
      },
      {
@@ -2625,10 +2638,18 @@
     ],
     "responses": {
      "200": {
-      "description": "format=json, a page of rows, read from the version's Parquet file with its columns, values and names, so a page never changes.",
+      "description": "format=json, a page of rows, read from the version's Parquet file with its columns, values and names, so a page never changes. With columns=, the version's CSV without the columns left out, streamed in the file's order with its cells as they are. It is a view of the version, with no id, ETag or stored file. A connection that ends before the body does has sent part of the file.",
       "headers": {
        "Cache-Control": {
-        "$ref": "#/components/headers/CacheShort"
+        "required": true,
+        "description": "The short class for format=json, and no-store with columns=.",
+        "schema": {
+         "type": "string",
+         "enum": [
+          "public, max-age=0, must-revalidate, s-maxage=60",
+          "no-store"
+         ]
+        }
        },
        "x-dfo-commit": {
         "$ref": "#/components/headers/DfoCommit"
@@ -2641,12 +2662,24 @@
        },
        "ETag": {
         "$ref": "#/components/headers/ETag"
+       },
+       "Content-Disposition": {
+        "schema": {
+         "type": "string"
+        },
+        "description": "The file name of the CSV, which has the version's id."
        }
       },
       "content": {
        "application/json": {
         "schema": {
          "$ref": "#/components/schemas/RowPage"
+        }
+       },
+       "text/csv": {
+        "description": "The CSV with the chosen columns (columns=).",
+        "schema": {
+         "type": "string"
         }
        }
       }
@@ -11176,7 +11209,7 @@
        "call",
        "model_spend"
       ],
-      "description": "On allowance_exhausted, the daily allowance that is spent, by its name in the limits of GET /v2, or model_spend for the model spend of the caller's tier or the caller's own part of it, whose cause says which and which GET /v2 does not state in numbers. answer counts the parts of answers. build counts the builds that version requests start. write counts the datasets sent to POST /v2/datasets. read-heavy counts the reads that search or draw, such as the options of a dataset and the reads of components. file_redirects counts the links to files. component_writes counts the components made, changed and fixed. cite counts the citations made. call counts the metered requests made with an account's API keys, or with one key that has a daily cap."
+      "description": "On allowance_exhausted, the daily allowance that is spent, by its name in the limits of GET /v2, or model_spend for the model spend of the caller's tier or the caller's own part of it, whose cause says which and which GET /v2 does not state in numbers. answer counts the parts of answers. build counts the builds that version requests start. write counts the datasets sent to POST /v2/datasets. read-heavy counts the reads that search or draw, such as the options of a dataset and the reads of components. file_redirects counts the links to files and the downloads of chosen columns. component_writes counts the components made, changed and fixed. cite counts the citations made. call counts the metered requests made with an account's API keys, or with one key that has a daily cap."
      },
      "rows_estimated": {
       "type": "integer",
@@ -24518,7 +24551,7 @@
        "call",
        "model_spend"
       ],
-      "description": "On allowance_exhausted, the daily allowance that is spent, by its name in the limits of GET /v2, or model_spend for the model spend of the caller's tier or the caller's own part of it, whose cause says which and which GET /v2 does not state in numbers. answer counts the parts of answers. build counts the builds that version requests start. write counts the datasets sent to POST /v2/datasets. read-heavy counts the reads that search or draw, such as the options of a dataset and the reads of components. file_redirects counts the links to files. component_writes counts the components made, changed and fixed. cite counts the citations made. call counts the metered requests made with an account's API keys, or with one key that has a daily cap."
+      "description": "On allowance_exhausted, the daily allowance that is spent, by its name in the limits of GET /v2, or model_spend for the model spend of the caller's tier or the caller's own part of it, whose cause says which and which GET /v2 does not state in numbers. answer counts the parts of answers. build counts the builds that version requests start. write counts the datasets sent to POST /v2/datasets. read-heavy counts the reads that search or draw, such as the options of a dataset and the reads of components. file_redirects counts the links to files and the downloads of chosen columns. component_writes counts the components made, changed and fixed. cite counts the citations made. call counts the metered requests made with an account's API keys, or with one key that has a daily cap."
      },
      "rows_estimated": {
       "type": "integer",
