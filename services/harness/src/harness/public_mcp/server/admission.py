@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import time
 from collections.abc import Awaitable, Callable, Generator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -19,6 +20,7 @@ from common.mcp.refusal import (
 from common.mcp.refusal_result import refusal_result
 from common.reading.waits import wait_words
 from common.service.call_limit import EXTERNAL_CALL_MARGIN_S
+from common.service.caller import current_caller
 from common.telemetry.tracing import use_request_span
 from data_mcp.upstream.deadline import (
     DEADLINE_RETRY_AFTER_S,
@@ -50,6 +52,10 @@ _IN_FLIGHT_RETRY_AFTER_S = 5.0
 # For one Skills API GET, which data-mcp does not cache. This limit and the in-flight count bound
 # the open reads, so they draw no token.
 _SKILLS_READ_LIMIT_S = 10.0
+
+# The part of the token bucket one named caller may draw. A connector's users share a few
+# provider addresses, so one caller can be many people.
+_CALLER_SHARE = 0.5
 
 
 @dataclass(frozen=True, slots=True)
@@ -335,15 +341,60 @@ def _extension_method_stopped(method: str) -> MCPError:
     )
 
 
+class CallerShares:
+    """A token bucket for each caller, holding at most `capacity` and refilled at
+    `refill_rate`. A bucket that has refilled is the same as none, so it is dropped.
+    Nothing here awaits, so concurrent calls need no lock."""
+
+    def __init__(self, *, capacity: float, refill_rate: float) -> None:
+        self._capacity = capacity
+        self._refill_rate = refill_rate
+        self._held: dict[str, float] = {}
+        self._refilled_at = time.monotonic()
+
+    def draw(self, caller: str, tokens: int) -> float:
+        """Take `tokens` from `caller`'s bucket and return 0, or take none and return the
+        seconds until it holds them."""
+        self._refill()
+        held = self._held.get(caller, self._capacity)
+        if held < tokens:
+            return (tokens - held) / self._refill_rate
+        self._held[caller] = held - tokens
+        return 0.0
+
+    def give_back(self, caller: str, tokens: int) -> None:
+        """Return the tokens of a call that did not run."""
+        if caller in self._held:
+            self._held[caller] = min(self._capacity, self._held[caller] + tokens)
+
+    def _refill(self) -> None:
+        now = time.monotonic()
+        gained = (now - self._refilled_at) * self._refill_rate
+        self._refilled_at = now
+        self._held = {
+            caller: held + gained
+            for caller, held in self._held.items()
+            if held + gained < self._capacity
+        }
+
+
 class ToolCallRateLimit(Middleware):
     """Draws each tool call's tokens from the bucket every caller shares, all of them or none.
 
     Only `tools/call` draws, since a host sends several other requests around each tool call.
+    Every caller shares the bucket. A caller the website named draws at most `_CALLER_SHARE` of it,
+    or its dearest tool's cost where that is more, so no one caller empties it for the others.
     """
 
     def __init__(self, *, bucket: TokenBucketRateLimiter, costs: Mapping[str, ToolCost]) -> None:
         self._bucket = bucket
         self._costs = costs
+        self._shares = CallerShares(
+            capacity=max(
+                bucket.capacity * _CALLER_SHARE, *(c.most.tokens for c in costs.values()), 1
+            ),
+            refill_rate=bucket.refill_rate * _CALLER_SHARE,
+        )
 
     @override
     async def on_call_tool(
@@ -351,19 +402,31 @@ class ToolCallRateLimit(Middleware):
         context: MiddlewareContext[mt.CallToolRequestParams],
         call_next: CallNext[mt.CallToolRequestParams, ToolResult],
     ) -> ToolResult:
-        if not await self._bucket.consume(_cost_of(self._costs, context).tokens):
-            retry_after_s = max(1.0, 1 / self._bucket.refill_rate)
-            return refusal(
-                code="rate_limited",
-                retry_mode=RetryMode.RETRY_AFTER_DELAY,
-                message=(
-                    "This server is receiving more calls than it accepts across all of "
-                    f"its callers. Repeat the call unchanged after {wait_words(retry_after_s)}."
-                ),
-                fix={},
-                retry_after_s=retry_after_s,
+        tokens = _cost_of(self._costs, context).tokens
+        caller = current_caller()
+        if caller is not None and (wait_s := self._shares.draw(caller, tokens)):
+            return self._refused(
+                "This server is receiving more calls from you than it accepts from one caller.",
+                retry_after_s=max(1.0, wait_s),
+            )
+        if not await self._bucket.consume(tokens):
+            if caller is not None:
+                self._shares.give_back(caller, tokens)
+            return self._refused(
+                "This server is receiving more calls than it accepts across all of its callers.",
+                retry_after_s=max(1.0, 1 / self._bucket.refill_rate),
             )
         return await call_next(context)
+
+    @staticmethod
+    def _refused(reason: str, *, retry_after_s: float) -> ToolResult:
+        return refusal(
+            code="rate_limited",
+            retry_mode=RetryMode.RETRY_AFTER_DELAY,
+            message=f"{reason} Repeat the call unchanged after {wait_words(retry_after_s)}.",
+            fix={},
+            retry_after_s=retry_after_s,
+        )
 
 
 class CallLimit(Middleware):

@@ -206,7 +206,11 @@ def _without_licensed(entries: DigestEntries, licences: list[set[str]]) -> Diges
     parts = tuple(
         dataclasses.replace(
             part,
-            warnings=tuple(w for w in part.warnings if f"warning:{w.code}" not in licensed),
+            warnings=tuple(
+                w
+                for w in part.warnings
+                if f"warning:{w.code}" not in licensed | eq.GROUP_MEMBER_WARNINGS
+            ),
             departures=tuple(d for d in part.departures if f"departure:{d.code}" not in licensed),
         )
         for index, part in enumerate(entries.parts)
@@ -502,6 +506,21 @@ def test_series_with_their_own_facets_are_said_to_vary_by_unit_source_or_method(
     text = render(collect_v2({"status": "definite", "parts": [part]}))
 
     assert "Unit, source or method varies by series." in text
+
+
+@pytest.mark.parametrize("code", ["members_left_out", "group_total_differs"])
+def test_a_warning_about_the_members_of_a_group_is_said(code: str) -> None:
+    part = {
+        "status": "definite",
+        "question": "aid",
+        "dataset": {"id": "spec_" + "1" * 32},
+        "sentence": "Aid.",
+        "warnings": [{"code": code, "severity": "warn", "detail": "Two members are missing."}],
+    }
+
+    text = render(collect_v2({"status": "definite", "parts": [part]}))
+
+    assert "Two members are missing." in text
 
 
 @pytest.mark.parametrize(

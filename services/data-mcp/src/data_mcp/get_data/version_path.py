@@ -573,9 +573,15 @@ def _warnings(facts: Mapping[str, Any]) -> list[WarningModel]:
 
 
 def _series_lines(facts: Mapping[str, Any]) -> list[str]:
-    """A lone series has no label, which the sentence states, and starts "First"."""
+    """A lone series has no label, which the sentence states, and starts "First". A change has no
+    percentage, since the facts do not say whether the values are differences.
+    """
     lines = series_lines(
-        facts, cap=STATISTICS_SERIES_CAP, names_one=False, amounts=stated_amounts(facts)
+        facts,
+        cap=STATISTICS_SERIES_CAP,
+        names_one=False,
+        relative=False,
+        amounts=stated_amounts(facts),
     )
     return lines if len(lines) > 1 else [line[:1].upper() + line[1:] for line in lines]
 

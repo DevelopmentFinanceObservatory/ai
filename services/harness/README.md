@@ -74,7 +74,7 @@ Before you raise the `pydantic-ai-slim` pin, run `tests/agents/planner/test_pyda
 | `EARLY_LOAD`                                                                      | `false` stops early fetches. Startup logs `early loads: on` or `early loads: off`.                                                                                           |
 | `TURN_MODEL_TIME_S`, `TURN_MODEL_CALLS_MAX`, `TURN_WALL_S`                        | Limits for one request: 90 s of model time, 30 model calls and 600 s in all. Keep the last below Cloud Run's 900 s. A spent limit ends the turn with a sentence to the user. |
 | `MODEL_FIRST_CHUNK_S`, `STUDIO_FALLBACK_MODEL`                                    | How long a call may take to start (10 s), and the model that takes over. A blank model sends the call to the same model again.                                               |
-| `COMBINED_MCP_REQUESTS_PER_S`, `COMBINED_MCP_BURST`, `COMBINED_MCP_MAX_IN_FLIGHT` | Limits at `/mcp/` for each instance: 20, 60 and 16.                                                                                                                          |
+| `COMBINED_MCP_REQUESTS_PER_S`, `COMBINED_MCP_BURST`, `COMBINED_MCP_MAX_IN_FLIGHT` | Limits at `/mcp/` for each instance: 20, 60 and 16. One caller draws at most half of the first two.                                                                                                                          |
 | `STUDIO_CORS_ORIGINS`                                                             | Browser origins, separated by commas, for a local page on another port. Leave it empty when deployed, since the website's proxy makes requests same-origin.                  |
 
 ### History arms

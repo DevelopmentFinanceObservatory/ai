@@ -25,6 +25,10 @@ Outcome = Literal["equal", "different", "not_evidenced"]
 
 CAPS = {"measure": 3, "related": 5, "nearest": 3, "alternate": 1, "scope": 6, "candidates": 10}
 _ID_KEYS = ("ref", "node", "id", "spec_id", "dcid", "key", "measured_property")
+
+GROUP_MEMBER_WARNINGS = frozenset({"warning:members_left_out", "warning:group_total_differs"})
+"""Digest keys v2 alone has: v1's digest said nothing of the members a group's figures lack."""
+
 _SEGMENT = re.compile(r"^(?P<name>[A-Za-z_]*)(?:(?P<all>\[\]|\{\})|\[(?P<where>[^\]]+)\])?$")
 
 

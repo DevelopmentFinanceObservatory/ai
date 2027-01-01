@@ -87,10 +87,8 @@ _ENTITY_KINDS = frozenset({"provider", "recipient", "place"})
 _SIDES = {"provider": "origin", "recipient": "destination"}
 # The preposition the ask puts before the end.
 _ROLE_WORDS = {"provider": "from", "recipient": "to"}
-# Warnings for what the digest prints elsewhere.
-_NOT_LISTED = frozenset(
-    {_LOOSE_MATCH, "unit_per_series", "members_left_out", "group_total_differs"}
-)
+# Warnings the digest prints in words of its own.
+_NOT_LISTED = frozenset({_LOOSE_MATCH, "unit_per_series"})
 
 
 def collect_v2(
