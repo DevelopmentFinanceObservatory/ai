@@ -1015,12 +1015,19 @@ _STARTS_AGAIN = "starts again at 00:00 UTC, in about 22 hours."
         ),
         (
             "ip:" + "1" * 32,
+            "model_spend",
+            "The amount set for new questions in words is used up, and they can be asked again "
+            "later, in about 22 hours.",
+            True,
+        ),
+        (
+            "ip:" + "1" * 32,
             "read-heavy",
             f"Today's allowance for such requests is used up, and {_STARTS_AGAIN}",
             True,
         ),
     ],
-    ids=["guest", "signed-in", "unnamed", "reads"],
+    ids=["guest", "signed-in", "unnamed", "model-spend", "reads"],
 )
 async def test_a_spent_daily_allowance_stops_the_run_and_tells_the_reader_when_it_returns(
     approved_plan: PlanFactory,

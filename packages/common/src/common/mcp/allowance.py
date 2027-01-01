@@ -1,4 +1,4 @@
-"""The refusal of a caller whose allowance for the day is used up, in the words every
+"""The refusal of a caller whose allowance is used up, in the words every
 server and the reader's own sentence share.
 
 dfo-apis counts what each caller asks of it by the UTC day, a guest by network address
@@ -20,6 +20,10 @@ ALLOWANCE_EXHAUSTED = "allowance_exhausted"
 # The allowance of builds by its name in dfo-apis' limits (`params.allowance`).
 _BUILD = "build"
 
+# The `fix.kind`, and the name in `params.allowance`, of the amount that questions in words may
+# spend on models in an hour or a day.
+MODEL_SPEND = "model_spend"
+
 # The `fix.kind` of a spent allowance of builds, by whose it is.
 NETWORK_BUILDS = "network_builds"
 ACCOUNT_BUILDS = "account_builds"
@@ -27,6 +31,9 @@ ACCOUNT_BUILDS = "account_builds"
 # What is used up and when it starts again, without a closing stop, so that the time left
 # can follow it.
 ALLOWANCE_SPENT = "Today's allowance for such requests is used up, and starts again at 00:00 UTC"
+MODEL_SPEND_SPENT = (
+    "The amount set for new questions in words is used up, and they can be asked again later"
+)
 BUILDS_SPENT: Mapping[str, str] = {
     kind: (
         f"Your {holder} has used today's allowance of new calculations and data builds, "
@@ -46,10 +53,10 @@ def allowance_named(params: object) -> str | None:
 
 
 def allowance_spent(*, allowance: str | None, wait_s: float | None) -> tuple[str, dict[str, str]]:
-    """The message and `fix` of the refusal of a call whose day's allowance is used up.
+    """The message and `fix` of the refusal of a call whose allowance is used up.
 
-    `fix` holds `resets_in`, the time left in words, `kind`, whose allowance of builds it
-    is, and for a guest `remedy`, that signing in gives a larger one. Each is left out where
+    `fix` holds `resets_in`, the time left in words, `kind`, `MODEL_SPEND` or whose allowance
+    of builds it is, and for a guest `remedy`, that signing in gives a larger one. Each is left out where
     it is not known.
 
     Args:
@@ -60,14 +67,18 @@ def allowance_spent(*, allowance: str | None, wait_s: float | None) -> tuple[str
     caller = current_end_caller() or current_caller() or ""
     guest = ADDRESS_CALLER.fullmatch(caller) is not None
     fix: dict[str, str] = {}
-    if allowance == _BUILD and WEBSITE_CALLER.fullmatch(caller):
+    if allowance == MODEL_SPEND:
+        fix["kind"] = MODEL_SPEND
+    elif allowance == _BUILD and WEBSITE_CALLER.fullmatch(caller):
         fix["kind"] = NETWORK_BUILDS if guest else ACCOUNT_BUILDS
     if wait_s is not None:
         fix["resets_in"] = wait_words(wait_s)
     if guest:
         fix["remedy"] = _SIGN_IN
 
-    spent = BUILDS_SPENT[fix["kind"]] if "kind" in fix else ALLOWANCE_SPENT
+    spent = {MODEL_SPEND: MODEL_SPEND_SPENT, **BUILDS_SPENT}.get(
+        fix.get("kind", ""), ALLOWANCE_SPENT
+    )
     left = f", in {fix['resets_in']}" if "resets_in" in fix else ""
     remedy = f" {_SIGN_IN}" if guest else ""
     message = (
