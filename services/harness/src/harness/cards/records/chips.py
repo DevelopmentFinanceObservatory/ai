@@ -87,9 +87,7 @@ def basis_line(
         clauses = _alternative_clauses(
             _read_axes(reading, plans),
             served,
-            sectors_left_out=_sectors_left_out(
-                reading.spec_id, plans, cards=cards, fetched=_fetched(reading)
-            ),
+            sectors_left_out=_sectors_left_out(reading.spec_id, plans, cards=cards),
         )
         if reading.counted_as and not any(
             choice.axis == "measure_basis" for choice in reading.held_choices
@@ -105,7 +103,7 @@ def basis_line(
         clauses = _alternative_clauses(
             axes,
             basis.served,
-            sectors_left_out=_sectors_left_out(spec_id, plans, cards=cards, fetched=False),
+            sectors_left_out=_sectors_left_out(spec_id, plans, cards=cards),
         )
         if clauses:
             parts.setdefault(clauses, []).append(basis.name)
@@ -386,25 +384,18 @@ def _read_axes(
     return _served_axes(reading)
 
 
-def _fetched(reading: SearchReading) -> bool:
-    """Whether the turn fetched `reading`'s part itself, whose figures leave nothing out."""
-    fetch = reading.fetch
-    return fetch is not None and fetch.refusal_code is None and not fetch.plan_step
-
-
 def _sectors_left_out(
     spec_id: str | None,
     plans: Sequence[Mapping[str, Any]],
     *,
     cards: Sequence[Mapping[str, Any]],
-    fetched: bool,
 ) -> tuple[str, ...]:
     """The names of the sectors each figure of the part `spec_id` leaves out.
 
     The figures are those `cards` draw: on a plan step's frame, what the step leaves out
     (`PlanRecord.sectors_left_out`), and on any other frame, or one that
-    names no dataset, nothing. With no card they are
-    the part's fetch (`fetched`) and the outputs of `plans`."""
+    names no dataset, nothing. With no card they are the outputs of `plans` that ran: a
+    fetch alone gives the reply no figure."""
     steps = {
         (plan.get("revision"), step): left_out
         for plan in plans
@@ -424,11 +415,13 @@ def _sectors_left_out(
         ]
     else:
         drawn = [
-            steps.get((plan.get("revision"), output)) or {}
+            steps.get((plan.get("revision"), step["id"]), {})
+            if plan.get("sectors_left_out")
+            else {source["spec_id"]: () for source in plan.get("sources") or ()}
             for plan in plans
-            for output in plan.get("outputs") or ()
+            for step in plan.get("steps") or ()
+            if step["id"] in (plan.get("outputs") or ()) and not step.get("failed")
         ]
-        drawn += [{spec_id: ()}] if fetched else []
     figures = [
         [LeftOut.model_validate(one) for one in left_out]
         for figure in drawn

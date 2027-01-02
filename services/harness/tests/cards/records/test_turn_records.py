@@ -1187,6 +1187,8 @@ def _card(step: str | None, *, plan: PlanRecord, reads: str) -> dict[str, Any]:
         (False, ("earlier", "sum"), False),
         (False, (), True),
         (True, (), False),
+        (True, ("whole-failed",), True),
+        (False, ("whole-in-another-plan",), False),
     ],
 )
 def test_the_basis_line_names_the_sector_every_drawn_figure_leaves_out(
@@ -1194,22 +1196,28 @@ def test_the_basis_line_names_the_sector_every_drawn_figure_leaves_out(
 ) -> None:
     """A plan sums health without population, and may draw the whole beside it. The line
     says population is left out when each card the turn draws leaves it out, or each
-    output where it draws none."""
+    output that ran where it draws none."""
     plan = _sums_without_population(counted_too=counted_too)
     assert plan.workflow is not None
     (copy_id, *_) = (source.spec_id for source in plan.workflow.sources)
     origin = example_part()["spec_id"]
-    record = PlanRecord.from_plan(plan, windowed_from={copy_id: origin})
+    failed = ("whole",) if drawn == ("whole-failed",) else ()
+    record = PlanRecord.from_plan(plan, failed_steps=failed, windowed_from={copy_id: origin})
+    plans = [record.model_dump(mode="json")]
+    if drawn == ("whole-in-another-plan",):
+        whole = PlanRecord.from_plan(named_plan("guatemala_top_donors"))
+        plans.append(whole.model_dump(mode="json"))
     outputs = {"sum": record.outputs[0], "whole": "whole"}
     cards = [
         _card(outputs.get(name), plan=record, reads=origin if name == "fetch" else copy_id)
         for name in drawn
+        if not name.startswith("whole-")
     ]
 
     line = basis_line(
         [SearchReading.from_part(example_part()).model_dump(mode="json")],
         specs={},
-        plans=[record.model_dump(mode="json")],
+        plans=plans,
         cards=cards,
     )
 

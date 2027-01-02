@@ -55,7 +55,7 @@ from harness.cards.records.text import (
 from harness.pipeline.contracts import requested_range
 from harness.pipeline.execution.ledger import RunStatus
 from harness.plan.model.decisions import PlanStatus, ResolvedBy
-from harness.plan.model.plan import Plan, plan_revision
+from harness.plan.model.plan import Plan, plan_origins, plan_revision
 from harness.plan.model.requirements import (
     AggregateRequirement,
     DatasetRequirement,
@@ -630,10 +630,16 @@ def _sectors_left_out(plan: Plan) -> dict[str, dict[str, tuple[LeftOut, ...]]]:
     """`PlanRecord.sectors_left_out` of `plan`. A sector a step counts anywhere, as in the
     whole of a share whose part leaves it out, is not among those it leaves out."""
     assert plan.workflow is not None and plan.translation is not None
-    spec_ids = {
+    origins = plan_origins(plan)
+    read_from = {
         binding.requirement_id: source.spec_id
         for binding in plan.workflow.evidence_bindings
         if (source := plan.workflow.source_of(binding.step_id)) is not None
+    }
+
+    # A copy the split added reads for the dataset the model wrote, the one `sources` names.
+    spec_ids = {
+        read: read_from.get(origins.get(read, read), spec_id) for read, spec_id in read_from.items()
     }
 
     def beneath(requirement: EvidenceRequirement) -> dict[str, tuple[LeftOut, ...]]:
