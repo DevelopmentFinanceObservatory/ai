@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from datetime import datetime
 from typing import Any, Literal, NamedTuple, cast
 
@@ -38,6 +38,7 @@ from harness.plan.search.scope_choices import ServedScope, block_dataset
 from harness.plan.terms.parties import PARTY_ROLES, column_party_roles
 from harness.plan.terms.records import (
     AmbiguousSourceReading,
+    LeftOut,
     StatVarReading,
     StrictModel,
 )
@@ -730,14 +731,19 @@ def aligned_basis(block: Mapping[str, Any], *, words: str | None) -> AlignedBasi
     return AlignedBasis(name=part_name(reading, block), scope_options=reading.scope_options)
 
 
-def shared_names(
-    stated: Iterable[tuple[str, tuple[str, ...]]],
-) -> dict[str, tuple[str, ...]]:
-    """The names every entry `stated` under a key holds, by key, in the first entry's order."""
-    found: dict[str, tuple[str, ...]] = {}
-    for key, names in stated:
-        found[key] = tuple(name for name in found.get(key, names) if name in names)
-    return found
+def left_out_of_all(reads: Sequence[Sequence[LeftOut]]) -> tuple[LeftOut, ...]:
+    """What every one of `reads` leaves out, as the first names it. Two name one thing when
+    they hold the same graph node or the same words."""
+    first, *others = reads or ((),)
+
+    def among(one: LeftOut, read: Sequence[LeftOut]) -> bool:
+        return any(
+            one.name.casefold() == other.name.casefold()
+            or (one.dcid is not None and one.dcid == other.dcid)
+            for other in read
+        )
+
+    return tuple(dict.fromkeys(one for one in first if all(among(one, read) for read in others)))
 
 
 def aligned_bases(
@@ -782,6 +788,9 @@ TURN_CARD_SPECS = "specs"
 # The key of a `turn.components` entry listing the datasets the card draws, each by the
 # spec_id a fetch or a plan's record names it by (`harness.turn.conversation.digest.card_reads`).
 TURN_CARD_READS = "reads"
+# The key of a `turn.components` entry naming the plan step whose frame the card draws: the
+# plan's revision and the step's id (`harness.turn.slots.frames.PlanStepRef`).
+TURN_CARD_STEP = "plan_step"
 
 
 def drawn_datasets(

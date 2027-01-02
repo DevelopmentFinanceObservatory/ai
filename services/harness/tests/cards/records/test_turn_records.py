@@ -22,12 +22,15 @@ from harness.cards.records.chips import ScopeChip, basis_line, chip_kept, scope_
 from harness.cards.records.plan import PlanAsk, PlanRecord
 from harness.cards.records.search import refusals_in_force
 from harness.cards.records.text import (
+    TURN_CARD_READS,
+    TURN_CARD_STEP,
     AlignedBasis,
     CandidateReading,
     FetchReading,
     SearchReading,
     SiblingReading,
     WindowReading,
+    left_out_of_all,
     loose_match_notes,
     measure_choice_text,
     part_name,
@@ -1167,58 +1170,60 @@ def _sums_without_population(*, counted_too: bool = False) -> Plan:
     )
 
 
+def _card(step: str | None, *, plan: PlanRecord, reads: str) -> dict[str, Any]:
+    """A turn's card entry, drawn on the frame of `plan`'s `step` or of a fetch."""
+    drawn = {} if step is None else {TURN_CARD_STEP: [plan.revision, step]}
+    return {TURN_CARD_READS: [reads], **drawn}
+
+
 @pytest.mark.parametrize(
-    ("counted_too", "failed", "fetched", "without"),
+    ("counted_too", "drawn", "left_out"),
     [
-        (False, (), False, ", without population"),
-        (True, (), False, ""),
-        (True, ("whole",), False, ", without population"),
-        (False, (), True, ""),
+        (False, ("sum",), True),
+        (True, ("sum",), True),
+        (True, ("sum", "whole"), False),
+        (True, ("whole",), False),
+        (False, ("sum", "fetch"), False),
+        (False, ("earlier", "sum"), False),
+        (False, (), True),
+        (True, (), False),
     ],
-    ids=["left-out", "counted-by-another-output", "other-output-failed", "fetched-whole"],
 )
-def test_the_basis_line_names_the_sector_a_plans_sums_leave_out(
-    counted_too: bool, failed: tuple[str, ...], fetched: bool, without: str
+def test_the_basis_line_names_the_sector_every_drawn_figure_leaves_out(
+    counted_too: bool, drawn: tuple[str, ...], left_out: bool
 ) -> None:
-    """The line says a plan's sums leave population out, unless some figure the turn drew
-    counts it."""
+    """A plan sums health without population, and may draw the whole beside it. The line
+    says population is left out when each card the turn draws leaves it out, or each
+    output where it draws none."""
     plan = _sums_without_population(counted_too=counted_too)
     assert plan.workflow is not None
+    (copy_id, *_) = (source.spec_id for source in plan.workflow.sources)
     origin = example_part()["spec_id"]
-    record = PlanRecord.from_plan(
-        plan, failed_steps=failed, windowed_from={plan.workflow.sources[0].spec_id: origin}
-    )
-    reading = SearchReading.from_part(example_part())
-    if fetched:
-        reading = reading.model_copy(update={"fetch": FetchReading(summary="9 rows")})
+    record = PlanRecord.from_plan(plan, windowed_from={copy_id: origin})
+    outputs = {"sum": record.outputs[0], "whole": "whole"}
+    cards = [
+        _card(outputs.get(name), plan=record, reads=origin if name == "fetch" else copy_id)
+        for name in drawn
+    ]
 
     line = basis_line(
-        [reading.model_dump(mode="json")], specs={}, plans=[record.model_dump(mode="json")]
+        [SearchReading.from_part(example_part()).model_dump(mode="json")],
+        specs={},
+        plans=[record.model_dump(mode="json")],
+        cards=cards,
     )
 
+    without = ", without population" if left_out else ""
     assert line == EXAMPLE_LINE.replace(_HEALTH_ALL, f"{_HEALTH_ALL}{without}")
 
 
-def test_a_card_counting_the_sector_keeps_it_in_the_basis_line() -> None:
-    """Two plans read one part and the older one counts population: the line leaves it out
-    only where the turn's cards draw the newer plan's read alone."""
-    origin = example_part()["spec_id"]
-    (copy_id,) = (
-        source.spec_id for source in PlanRecord.from_plan(_sums_without_population()).sources
-    )
-    newer = PlanRecord.from_plan(
-        _sums_without_population(), windowed_from={copy_id: origin}
-    ).model_dump(mode="json")
-    (source,) = newer["sources"]
-    whole = {k: v for k, v in source.items() if k != "sectors_left_out"}
-    older = {**newer, "sources": [{**whole, "spec_id": "spec_older"}]}
-    reading = SearchReading.from_part(example_part()).model_dump(mode="json")
+def test_two_names_of_one_sector_are_one_sector_left_out() -> None:
+    """Two sums name the sector they leave out differently and hold the same node."""
+    left = [LeftOut(name="population", role="sector", dcid="crs/130")]
+    other = [LeftOut(name="reproductive health", role="sector", dcid="crs/130")]
 
-    def line(*drawn: str) -> str | None:
-        return basis_line([reading], specs={}, plans=[older, newer], drawn={origin, *drawn})
-
-    assert line("spec_older", copy_id) == EXAMPLE_LINE
-    assert line(copy_id) == EXAMPLE_LINE.replace(_HEALTH_ALL, f"{_HEALTH_ALL}, without population")
+    assert left_out_of_all([left, other]) == tuple(left)
+    assert left_out_of_all([left, [LeftOut(name="water", role="sector")]]) == ()
 
 
 def test_an_aligned_basis_names_the_sector_left_out_without_a_sector_choice() -> None:
@@ -1228,14 +1233,14 @@ def test_an_aligned_basis_names_the_sector_left_out_without_a_sector_choice() ->
     assert options is not None
     axes = tuple(axis for axis in options.axes if axis.axis != "sector")
     basis = AlignedBasis(name="health", scope_options=options.model_copy(update={"axes": axes}))
-    (copy_id,) = (
-        source.spec_id for source in PlanRecord.from_plan(_sums_without_population()).sources
-    )
+    plan = _sums_without_population()
+    assert plan.workflow is not None
+    (source,) = plan.workflow.sources
 
     record = PlanRecord.from_plan(
-        _sums_without_population(),
-        aligned_from={copy_id: ["spec_stated"]},
-        aligned_bases={copy_id: basis},
+        plan,
+        aligned_from={source.spec_id: ["spec_stated"]},
+        aligned_bases={source.spec_id: basis},
     )
 
     line = basis_line([], specs={}, plans=[record.model_dump(mode="json")])

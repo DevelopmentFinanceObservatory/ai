@@ -23,7 +23,7 @@ still over budget after the last level is cut with
 
 from __future__ import annotations
 
-from collections.abc import Collection, Iterable, Iterator, Mapping
+from collections.abc import Collection, Iterator, Mapping
 from datetime import datetime
 from typing import Any, Literal, NamedTuple, cast
 
@@ -45,10 +45,10 @@ from harness.cards.records.text import (
     args,
     cut,
     first_line,
+    left_out_of_all,
     period_basis,
     periods,
     reading,
-    shared_names,
     step_text,
     str_or_none,
 )
@@ -67,15 +67,17 @@ from harness.plan.model.requirements import (
 from harness.plan.model.text import cut_user_text
 from harness.plan.search.alternatives import PartAlternatives
 from harness.plan.search.families import stat_var_count
-from harness.plan.terms.records import ResolvedSourceMention, StrictModel
+from harness.plan.terms.records import (
+    BreakdownDimension,
+    LeftOut,
+    ResolvedSourceMention,
+    StrictModel,
+)
 from harness.plan.terms.workflow import ElectedMeasure, ResolvedGroup
 
 # How many characters of a decision rationale or warning detail, a reading's
 # sentence, or a candidate's label the first shortening level keeps.
 _RATIONALE_CUT = 80
-
-# The side a sum names a sector it leaves out on (`harness.plan.terms.records.LeftOut.role`).
-_SECTOR = "sector"
 
 # A revision is a SHA-256 hex digest; this many characters name it in text.
 _REVISION_CHARS = 12
@@ -120,8 +122,7 @@ class PlanSource(StrictModel):
     block carries no scope choices. `series_of` is the spec_id of the part the source
     serves in the unit the conversation reads it in (`PlanSeries`), and `series_options`
     the scope alternatives the source's own block states, whose labels name that unit;
-    left out for a source read as search found it. `sectors_left_out` names the sectors
-    every output of the plan leaves out of the source's figures (`_sectors_left_out`).
+    left out for a source read as search found it.
 
     A record ignores keys it does not declare, so ledger records that carry a
     `stat_vars` list still load.
@@ -155,7 +156,6 @@ class PlanSource(StrictModel):
     series_options: PartAlternatives | None = Field(
         default=None, exclude_if=lambda options: options is None
     )
-    sectors_left_out: tuple[str, ...] = Field(default=(), exclude_if=lambda names: not names)
 
 
 class PlanSeries(NamedTuple):
@@ -241,7 +241,10 @@ class PlanRecord(StrictModel):
     question the plan does not compute. `run_id` is the run of the run
     ledger the plan executed as, left out when the plan admitted none, so a
     later turn reads an `EXECUTING` record's status from that run
-    (`with_run_status`).
+    (`with_run_status`). `sectors_left_out` holds, by step id and then by the spec_id of each
+    dataset the step reads, the sectors its figures leave out of that dataset; it is empty
+    for a plan that leaves none out, and the basis line reads it
+    (`harness.cards.records.chips.basis_line`).
 
     A record ignores keys it does not declare, so a ledger record written by
     a release that adds a field still loads in one that does not.
@@ -261,6 +264,9 @@ class PlanRecord(StrictModel):
     warnings: tuple[PlanWarning, ...]
     outputs: tuple[str, ...]
     steps: tuple[PlanStep, ...]
+    sectors_left_out: dict[str, dict[str, tuple[LeftOut, ...]]] = Field(
+        default_factory=dict, exclude_if=lambda left_out: not left_out
+    )
     run_id: str | None = Field(default=None, exclude_if=lambda run_id: run_id is None)
 
     @classmethod
@@ -321,8 +327,8 @@ class PlanRecord(StrictModel):
                 aligned_from=aligned_from or {},
                 aligned_bases=aligned_bases or {},
                 series=series or {},
-                left_out=_sectors_left_out(plan, failed_steps=failed_steps),
             ),
+            sectors_left_out=_sectors_left_out(plan),
             decisions=tuple(
                 PlanDecision(
                     slot=decision.slot,
@@ -561,13 +567,11 @@ def _sources(
     aligned_from: Mapping[str, Collection[str]],
     aligned_bases: Mapping[str, AlignedBasis],
     series: Mapping[str, PlanSeries],
-    left_out: Mapping[str, tuple[str, ...]],
 ) -> tuple[PlanSource, ...]:
     """One entry per distinct spec_id the workflow retrieves, in binding order.
 
     A windowed copy of a compile, and a series serving one in another unit, takes the
     stated pins and the basis of that compile, the series' own scope alternatives in it.
-    `left_out` names the sectors the outputs leave out, by spec_id (`_sectors_left_out`).
     """
     assert plan.workflow is not None
     measures = {
@@ -618,51 +622,40 @@ def _sources(
             aligned_basis=basis,
             series_of=served.part if served is not None else None,
             series_options=served.options if served is not None else None,
-            sectors_left_out=left_out.get(source.spec_id, ()),
         )
     return tuple(seen.values())
 
 
-def _sectors_left_out(plan: Plan, *, failed_steps: Collection[str]) -> dict[str, tuple[str, ...]]:
-    """The sectors every output `plan` drew leaves out of a dataset it reads, by the
-    dataset's spec_id. One that an output counts anywhere, as in the whole of a share whose
-    part leaves it out, is not among them. An output that failed, or rests on a step that
-    did, was not drawn."""
+def _sectors_left_out(plan: Plan) -> dict[str, dict[str, tuple[LeftOut, ...]]]:
+    """`PlanRecord.sectors_left_out` of `plan`. A sector a step counts anywhere, as in the
+    whole of a share whose part leaves it out, is not among those it leaves out."""
     assert plan.workflow is not None and plan.translation is not None
-    steps = {step.id: step for step in plan.workflow.steps}
     spec_ids = {
         binding.requirement_id: source.spec_id
         for binding in plan.workflow.evidence_bindings
         if (source := plan.workflow.source_of(binding.step_id)) is not None
     }
 
-    def drew(step_id: str) -> bool:
-        return step_id not in failed_steps and all(
-            drew(binding.from_step) for binding in steps[step_id].bindings.values()
-        )
-
-    def beneath(requirement: EvidenceRequirement) -> dict[str, tuple[str, ...]]:
+    def beneath(requirement: EvidenceRequirement) -> dict[str, tuple[LeftOut, ...]]:
         if isinstance(requirement, DatasetRequirement):
             return {spec_ids[requirement.id]: ()} if requirement.id in spec_ids else {}
         own = (
-            tuple(one.name for one in requirement.without if one.role == _SECTOR)
+            tuple(one for one in requirement.without if one.role == BreakdownDimension.SECTOR)
             if isinstance(requirement, AggregateRequirement)
             else ()
         )
-        return {
-            read: tuple(dict.fromkeys((*names, *own)))
-            for read, names in shared(inputs_of(requirement)).items()
-        }
-
-    def shared(ids: Iterable[str]) -> dict[str, tuple[str, ...]]:
-        return shared_names(pair for one in ids for pair in beneath(plan.requirement(one)).items())
+        reads: dict[str, list[tuple[LeftOut, ...]]] = {}
+        for one in inputs_of(requirement):
+            for spec_id, names in beneath(plan.requirement(one)).items():
+                reads.setdefault(spec_id, []).append((*names, *own))
+        return {spec_id: left_out_of_all(names) for spec_id, names in reads.items()}
 
     operations = {operation.id: operation for operation in plan.translation.operations}
-    return shared(
-        operations[steps[step_id].operation_id].requirement_id
-        for step_id in plan.workflow.terminal_steps
-        if drew(step_id)
-    )
+    found = {
+        step.id: beneath(plan.requirement(operations[step.operation_id].requirement_id))
+        for step in plan.workflow.steps
+    }
+    return found if any(names for reads in found.values() for names in reads.values()) else {}
 
 
 def _source_text(source: PlanSource, *, measure: bool) -> str:

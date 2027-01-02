@@ -99,6 +99,7 @@ from harness.turn.conversation.withdrawals import (
     CitedVersion,
 )
 from harness.turn.segment import Segment, wire_id
+from harness.turn.slots.frames import PlanStepRef
 from harness.wire.base import ErrorCode, ToolError
 from harness.wire.cards import (
     ComponentType,
@@ -1734,6 +1735,7 @@ def land_component(
     lineage: CardLineage | None = None,
     plan: PlanLink | None = None,
     part: str | None = None,
+    plan_step: PlanStepRef | None = None,
     record: CardRecord | None = None,
 ) -> Literal["created", "held"]:
     """Land `component` on `conversation`'s canvas. `harness.studio.translate`
@@ -1760,7 +1762,8 @@ def land_component(
     `lineage` (`card_runs`), which the reply's closing line and projection
     chip read (`harness.cards.records.text.held_back_line`), and the datasets the card
     draws (`card_reads`), by `part`, the spec_id its frame was fetched by, or its
-    `lineage`, which the basis line reads (`harness.cards.records.chips.basis_line`).
+    `lineage`, and the plan step its frame came from (`plan_step`), which the basis line
+    reads (`harness.cards.records.chips.basis_line`).
     `close_turn` folds it into `conversation.turns`, in landing order, where
     the conversation digest reads it without the runs.
 
@@ -1787,6 +1790,7 @@ def land_component(
             window=entry.get("time"),
             runs=card_runs(component, lineage),
             reads=card_reads(part, lineage),
+            plan_step=plan_step,
         )
     )
     if not conversation.auto_add:

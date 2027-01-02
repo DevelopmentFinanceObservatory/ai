@@ -36,11 +36,13 @@ from harness.cards.records.text import (
     TURN_CARD_READS,
     TURN_CARD_RUNS,
     TURN_CARD_SPECS,
+    TURN_CARD_STEP,
 )
 from harness.cards.units.card import CARD_UNIT_KEY
 from harness.pipeline.surface.retrieved import held_coverage, is_version_result
 from harness.plan.model.text import cut_user_text
 from harness.turn.conversation.usage import NEW_QUESTION, SET_ASIDE
+from harness.turn.slots.frames import PlanStepRef
 
 if TYPE_CHECKING:
     from harness.cards.frames.provenance import CardLineage
@@ -264,7 +266,13 @@ def history_turn(
                 key: value
                 for key, value in card.items()
                 if key
-                not in (TURN_CARD_RUNS, TURN_CARD_PROJECTED, TURN_CARD_SPECS, TURN_CARD_READS)
+                not in (
+                    TURN_CARD_RUNS,
+                    TURN_CARD_PROJECTED,
+                    TURN_CARD_SPECS,
+                    TURN_CARD_READS,
+                    TURN_CARD_STEP,
+                )
             },
             **(
                 {"title": cut_text(card["title"], HISTORY_CARD_TITLE_BYTE_CAP >> shrink)}
@@ -504,11 +512,12 @@ def turn_component_entry(
     window: Any,
     runs: Mapping[str, Any] | None = None,
     reads: Sequence[str] = (),
+    plan_step: PlanStepRef | None = None,
 ) -> dict[str, Any]:
     """One `conversation.turn.components` entry, `window` included only when
     the digest entry resolved one (the `time` of `_digest_shows`), and the
     card's partial and projected runs (`runs`, `card_runs`) and the datasets it draws
-    (`reads`, `card_reads`) where it states any.
+    (`reads`, `card_reads`) where it states any, and the plan step its frame came from.
     `land_component`'s docstring says what reads it back."""
     entry: dict[str, Any] = {
         "component_id": component_id,
@@ -521,6 +530,8 @@ def turn_component_entry(
     entry.update(runs or {})
     if reads:
         entry[TURN_CARD_READS] = list(reads)
+    if plan_step is not None:
+        entry[TURN_CARD_STEP] = list(plan_step)
     return entry
 
 

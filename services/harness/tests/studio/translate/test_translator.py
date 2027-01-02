@@ -2655,7 +2655,8 @@ async def _component_frames_of(
 
 
 async def test_component_frames_lands_and_appends(pg_engine: AsyncEngine) -> None:
-    """`land=True`: an append, which also streams both frames."""
+    """`land=True`: an append, which also streams both frames, and a turn line naming the
+    plan step the card draws."""
     current_conversation_id.set("c1")
     store, conversation = await _stored_conversation(pg_engine)
     translator = Translator(
@@ -2667,11 +2668,21 @@ async def test_component_frames_lands_and_appends(pg_engine: AsyncEngine) -> Non
         lambda manifest, _components: next_manifest(None, [], actor=CompositionActor.MODEL),
     )
 
-    frames = await _component_frames_of(translator, _written_component("cmp_two"), land=True)
+    landing = ExecutorRecord(
+        tool="write_component",
+        args={"intent": {}},
+        result={"outcome": "ok", "component": _written_component("cmp_two")},
+        duration_ms=1,
+        conversation="c1",
+        land=True,
+        plan_step=PlanStepRef("rev_a", "sum"),
+    )
+    frames = await translator._record_frames([landing])
 
-    events = [getattr(f, "event", None) for f in frames]
+    events = [f.event for f in frames if f.event != "activity.step"]
     assert events == ["component.created", "composition.updated"]
-    assert translator._conversation.turn.components[-1]["action"] == "created"
+    (card,) = translator._conversation.turn.components
+    assert (card["action"], card["plan_step"]) == ("created", ["rev_a", "sum"])
 
 
 async def test_a_step_that_removes_a_card_and_draws_one_streams_each_write_s_own_manifest(
@@ -4837,7 +4848,8 @@ async def test_the_basis_line_speaks_for_the_datasets_the_turns_cards_draw(
     """Aid to Kenya and to Ghana were both read, on different counts, and one card is drawn:
     on the fetch of Kenya's, or on a plan's copy of Ghana's (`PlanSource.windowed_from`), which `get_data` may serve
     under a spec_id of its own.
-    With no card, or one whose data no part names, the line speaks for both."""
+    With no card, or one whose data no part names, the line speaks for both. It names the
+    sector the drawn plan step leaves out."""
     bases = {"Kenya": "measure_basis:gross", "Ghana": "measure_basis:net"}
     parts = {
         place: {**example_part(place, measure_basis=basis), "spec_id": f"spec_{place}"}
@@ -4849,7 +4861,14 @@ async def test_the_basis_line_speaks_for_the_datasets_the_turns_cards_draw(
     conversation.turn.user_message = "aid to Kenya and Ghana"
     conversation.turn.readings = [fetched_part(part) for part in parts.values()]
     conversation.turn.plans = [
-        {"sources": [{"spec_id": f"spec_{7:032x}", "windowed_from": "spec_Ghana"}], "steps": []}
+        {
+            "revision": "rev_a",
+            "sources": [{"spec_id": f"spec_{7:032x}", "windowed_from": "spec_Ghana"}],
+            "steps": [],
+            "sectors_left_out": {
+                "sum": {f"spec_{7:032x}": [{"name": "population", "role": "sector"}]}
+            },
+        }
     ]
     if drawn is not None:
         number = 7 if drawn == "planned" else 8
@@ -4863,6 +4882,7 @@ async def test_the_basis_line_speaks_for_the_datasets_the_turns_cards_draw(
             _held_card(number, []),
             lineage=lineage,
             part="spec_Kenya" if drawn in ("fetched", "removed") else None,
+            plan_step=PlanStepRef("rev_a", "sum") if drawn == "planned" else None,
         )
     if drawn == "removed":
         conversation.composition = None
@@ -4873,8 +4893,9 @@ async def test_the_basis_line_speaks_for_the_datasets_the_turns_cards_draw(
     text = next(f for f in frames if isinstance(f, MessageComplete)).text
     label = {"Kenya": "gross disbursements", "Ghana": "net disbursements"}
     assert [place for place in bases if label[place] in text] == stated
-    digest = conversation.conversation_digest_state()
-    assert "spec_" not in json.dumps(digest)
+    assert ("without population" in text) is (drawn == "planned")
+    digest = json.dumps(conversation.conversation_digest_state())
+    assert "spec_" not in digest and "rev_a" not in digest
 
 
 @pytest.mark.parametrize(

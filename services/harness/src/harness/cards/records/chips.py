@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Collection, Iterator, Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from typing import Any, NamedTuple, cast
 
 from common.reading.lists import joined
@@ -14,15 +14,18 @@ from harness.cards.records.search import newest_per_spec_id
 from harness.cards.records.text import (
     BASIS_LEAD,
     CLAUSE_JOIN,
+    TURN_CARD_READS,
+    TURN_CARD_STEP,
     HeldChoice,
     SearchReading,
     aligned_bases,
+    left_out_of_all,
     part_name,
-    shared_names,
     used_readings,
 )
 from harness.plan.search.alternatives import AxisAlternatives, PartAlternatives
 from harness.plan.search.scope_choices import ServedScope
+from harness.plan.terms.records import LeftOut
 
 
 def basis_line(
@@ -31,6 +34,7 @@ def basis_line(
     specs: Mapping[str, Mapping[str, Any]],
     plans: Sequence[Mapping[str, Any]],
     drawn: Collection[str] | None = None,
+    cards: Sequence[Mapping[str, Any]] = (),
 ) -> str | None:
     """One line on how the turn's figures were counted, from its stored readings.
 
@@ -50,8 +54,8 @@ def basis_line(
     Parts whose clauses are the same share them. Otherwise the clauses every
     part holds come first, in the first part's order, and each part's other
     clauses follow its name (`part_name`). Parts left with the same other
-    clauses share one name list; a part left with none goes unnamed.
-
+    clauses share one name list; a part left with none goes unnamed. A part's sector clause
+    names the sectors every figure of it leaves out (`_sectors_left_out`).
 
         Counted as: health incl. population and reproductive health
         (CRS 120 + 130) · Africa incl. regional buckets · gross disbursements.
@@ -67,6 +71,7 @@ def basis_line(
         specs: The spec blocks the turn's searches returned, by spec_id.
         plans: The turn's plan records, as `PlanRecord` JSON.
         drawn: The datasets the turn's cards draw (`harness.cards.records.text.drawn_datasets`).
+        cards: The turn's cards, as `turn.components` entries.
     """
     used = newest_per_spec_id(
         [
@@ -82,9 +87,9 @@ def basis_line(
         clauses = _alternative_clauses(
             _read_axes(reading, plans),
             served,
-            sectors_left_out=()
-            if _fetched(reading)
-            else _sectors_left_out(reading.spec_id, plans, drawn=drawn),
+            sectors_left_out=_sectors_left_out(
+                reading.spec_id, plans, cards=cards, fetched=_fetched(reading)
+            ),
         )
         if reading.counted_as and not any(
             choice.axis == "measure_basis" for choice in reading.held_choices
@@ -98,7 +103,9 @@ def basis_line(
     for spec_id, basis in aligned_bases(plans, read=scoped, drawn=drawn).items():
         axes = basis.scope_options.axes if basis.scope_options is not None else ()
         clauses = _alternative_clauses(
-            axes, basis.served, sectors_left_out=_sectors_left_out(spec_id, plans, drawn=drawn)
+            axes,
+            basis.served,
+            sectors_left_out=_sectors_left_out(spec_id, plans, cards=cards, fetched=False),
         )
         if clauses:
             parts.setdefault(clauses, []).append(basis.name)
@@ -364,28 +371,19 @@ def _read_axes(
     as search found it; else, for a part no plan retrieved, as its fetch was served
     (`_served_axes`)."""
     for plan in reversed(plans):
-        for source in _reads_of(reading.spec_id, plan):
+        failed = {step.get("spec_id") for step in plan.get("steps") or () if step.get("failed")}
+        for source in plan.get("sources") or ():
+            if source["spec_id"] in failed or reading.spec_id not in (
+                source["spec_id"],
+                source.get("windowed_from"),
+                source.get("series_of"),
+            ):
+                continue
             if not source.get("series_of"):
                 return [choice.alternatives for choice in reading.held_choices]
             if source.get("series_options"):
                 return _axes_in(reading, PartAlternatives.model_validate(source["series_options"]))
     return _served_axes(reading)
-
-
-def _reads_of(spec_id: str | None, plan: Mapping[str, Any]) -> Iterator[Mapping[str, Any]]:
-    """The sources of `plan` that read the part `spec_id`, itself or as a windowed copy or
-    a series of it, save one whose every retrieval failed."""
-    steps = plan.get("steps") or ()
-    failed = {step.get("spec_id") for step in steps if step.get("failed")} - {
-        step.get("spec_id") for step in steps if not step.get("failed")
-    }
-    for source in plan.get("sources") or ():
-        if source["spec_id"] not in failed and spec_id in (
-            source["spec_id"],
-            source.get("windowed_from"),
-            source.get("series_of"),
-        ):
-            yield source
 
 
 def _fetched(reading: SearchReading) -> bool:
@@ -398,16 +396,46 @@ def _sectors_left_out(
     spec_id: str | None,
     plans: Sequence[Mapping[str, Any]],
     *,
-    drawn: Collection[str] | None,
+    cards: Sequence[Mapping[str, Any]],
+    fetched: bool,
 ) -> tuple[str, ...]:
-    """The sectors every read `plans` made of the part `spec_id` leaves out of its figures
-    (`PlanSource.sectors_left_out`), among the reads `drawn` names where it is given."""
-    return shared_names(
-        ("", tuple(source.get("sectors_left_out") or ()))
+    """The names of the sectors each figure of the part `spec_id` leaves out.
+
+    The figures are those `cards` draw: on a plan step's frame, what the step leaves out
+    (`PlanRecord.sectors_left_out`), and on any other frame, or one that
+    names no dataset, nothing. With no card they are
+    the part's fetch (`fetched`) and the outputs of `plans`."""
+    steps = {
+        (plan.get("revision"), step): left_out
         for plan in plans
-        for source in _reads_of(spec_id, plan)
-        if drawn is None or source["spec_id"] in drawn
-    ).get("", ())
+        for step, left_out in (plan.get("sectors_left_out") or {}).items()
+    }
+    reads = {spec_id} | {
+        source["spec_id"]
+        for plan in plans
+        for source in plan.get("sources") or ()
+        if spec_id in (source.get("windowed_from"), source.get("series_of"))
+    }
+    if cards:
+        drawn = [
+            steps.get(tuple(card.get(TURN_CARD_STEP) or ()))
+            or dict.fromkeys(card.get(TURN_CARD_READS) or (spec_id,), ())
+            for card in cards
+        ]
+    else:
+        drawn = [
+            steps.get((plan.get("revision"), output)) or {}
+            for plan in plans
+            for output in plan.get("outputs") or ()
+        ]
+        drawn += [{spec_id: ()}] if fetched else []
+    figures = [
+        [LeftOut.model_validate(one) for one in left_out]
+        for figure in drawn
+        for read, left_out in figure.items()
+        if read in reads
+    ]
+    return tuple(dict.fromkeys(one.name for one in left_out_of_all(figures)))
 
 
 def _axes_in(reading: SearchReading, served: PartAlternatives | None) -> list[AxisAlternatives]:
@@ -436,8 +464,8 @@ def _alternative_clauses(
     names its active option (`_alternative_clause`). A composite frame's `served`
     components state what its figures count (`ServedScope.composite_clause`) in place
     of the axis that clause speaks for, or after the axes when the part lists none on
-    it. The sector clause names the sectors a plan's sums leave out
-    (`sectors_left_out`), in a clause of its own when the part has none."""
+    it. The sector clause names `sectors_left_out`, in a clause of their own when the part
+    has none."""
     composite = served.composite_clause() if served is not None else None
     clauses = [
         composite[1]
