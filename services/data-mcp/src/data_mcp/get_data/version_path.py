@@ -38,7 +38,7 @@ from common.mcp.warning_text import model_detail
 from common.moves.rules import FrameFacts, moves_meta
 from common.reading.held_note import held_fact_line
 from common.reading.lists import joined
-from common.reading.share_amounts import stated_amounts
+from common.reading.share_amounts import stated_amounts, stated_unit
 from common.reading.version_notes import listed_series, series_lines, version_heading
 from common.service.call_limit import CallDeadline
 from common.service.caller import current_writer
@@ -507,8 +507,8 @@ def _digest(
     )
     lines.extend(budgeted.coverage)
     series = _series_lines(facts)
-    if series and (unit := _shared_unit(facts)) is not None:
-        lines.append(f"Values in {unit}.")
+    if series and (unit := _unit_line(facts)) is not None:
+        lines.append(unit)
     if series and (amounts := stated_amounts(facts)) is not None and amounts.whole:
         lines.extend(note for note in [amounts.unit_note] if note)
     series_at = len(lines)
@@ -586,10 +586,18 @@ def _series_lines(facts: Mapping[str, Any]) -> list[str]:
     return lines if len(lines) > 1 else [line[:1].upper() + line[1:] for line in lines]
 
 
-def _shared_unit(facts: Mapping[str, Any]) -> str | None:
+def _unit_line(facts: Mapping[str, Any]) -> str | None:
+    """`None` when the listed series state several units or none. The lines print a value stored in
+    millions as "US$845.5 million", so a reader of a unit that names its scale would apply it again.
+    """
     units = {entry.get("unit") for entry, _ in listed_series(facts, cap=STATISTICS_SERIES_CAP)}
     unit = units.pop() if len(units) == 1 else None
-    return unit if isinstance(unit, str) else None
+    if not isinstance(unit, str):
+        return None
+    reading = stated_unit(facts.get("unit"))
+    if reading is None or reading.scale == 1:
+        return f"Values in {unit}."
+    return f"The source's unit is {unit}. The values below have that scale applied."
 
 
 def _split_line(facts: Mapping[str, Any], *, stat_var_count: int) -> str | None:
