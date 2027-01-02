@@ -89,11 +89,14 @@ import logging
 import math
 import time
 import uuid
+from collections import OrderedDict
 from collections.abc import AsyncGenerator, Awaitable, Callable, Collection, Iterable, Mapping
 from contextlib import AbstractAsyncContextManager, asynccontextmanager, nullcontext
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from itertools import islice
 from typing import Any
+from weakref import WeakValueDictionary
 
 from common.service.caller import set_supplied_caller, set_supplied_end_caller
 from fastapi.responses import JSONResponse
@@ -271,7 +274,20 @@ async def _named[T](
     return await work
 
 
-@dataclass
+# How many conversations an instance keeps live once no request or stream uses them.
+IDLE_CONVERSATIONS_KEPT = 64
+
+
+class _EntryLock(asyncio.Lock):
+    """A lock of `entry`, which it keeps alive: whoever holds or awaits it and whoever
+    asks for the conversation's lock meanwhile find the same entry."""
+
+    def __init__(self, entry: _RuntimeEntry) -> None:
+        super().__init__()
+        self._entry = entry
+
+
+@dataclass(eq=False)
 class _RuntimeEntry:
     """The process-local anchor for one (principal, conversation_id).
 
@@ -305,9 +321,9 @@ class _RuntimeEntry:
     (`close_segment`) resolves them.
     """
 
-    lock: asyncio.Lock = field(default_factory=asyncio.Lock)
-    composition_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
-    write_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
+    lock: asyncio.Lock = field(init=False)
+    composition_lock: asyncio.Lock = field(init=False)
+    write_lock: asyncio.Lock = field(init=False)
     pk: int | None = None
     version: int = 0
     read_at: float = 0.0
@@ -321,6 +337,26 @@ class _RuntimeEntry:
     draft: tuple[ConversationState, ConversationState] | None = None
     claimed: asyncio.Event = field(default_factory=asyncio.Event)
     canvas_pending: list[CanvasWrite] = field(default_factory=list)
+
+    def __post_init__(self) -> None:
+        self.lock = _EntryLock(self)
+        self.composition_lock = _EntryLock(self)
+        self.write_lock = _EntryLock(self)
+
+    def idle(self) -> bool:
+        """Whether no request or stream of this instance is using the live state. Each holds
+        a lock while it does, and a segment in `held` past them is one whose lease could not
+        be dropped, which lapses by itself."""
+        return not any(
+            lock.locked() for lock in (self.lock, self.composition_lock, self.write_lock)
+        )
+
+    def forget(self) -> None:
+        """Drop the live state, which the next `load` reads from the row again."""
+        self.state = None
+        self.draft = None
+        self.baseline = {}
+        self.held = None
 
 
 class StudioStore:
@@ -353,7 +389,11 @@ class StudioStore:
         # (`harness.db.engine.DatabaseHandle.lineage_engine`); a test store
         # passes none and reads over `engine`.
         self._lineage_engine = lineage_engine or engine
-        self._runtime: dict[tuple[str, str], _RuntimeEntry] = {}
+        # Every entry in use, and the ones `_recent` keeps. A conversation's live state can
+        # be hundreds of kilobytes, so past `IDLE_CONVERSATIONS_KEPT` the ones used longest
+        # ago are forgotten as soon as they are idle (`_entry`).
+        self._runtime: WeakValueDictionary[tuple[str, str], _RuntimeEntry] = WeakValueDictionary()
+        self._recent: OrderedDict[tuple[str, str], _RuntimeEntry] = OrderedDict()
         self._clock = clock
         self._time_sql = time_sql
         # Each read of the row carries the database clock's reading with it.
@@ -438,7 +478,18 @@ class StudioStore:
         return self._entry(principal, conversation_id).composition_lock
 
     def _entry(self, principal: str, conversation_id: str) -> _RuntimeEntry:
-        return self._runtime.setdefault((principal, conversation_id), _RuntimeEntry())
+        key = (principal, conversation_id)
+        entry = self._runtime.get(key)
+        if entry is None:
+            entry = self._runtime[key] = _RuntimeEntry()
+        self._recent[key] = entry
+        self._recent.move_to_end(key)
+        if (over := len(self._recent) - IDLE_CONVERSATIONS_KEPT) > 0:
+            for old_key, old in list(islice(self._recent.items(), over)):
+                if old.idle():
+                    old.forget()
+                    del self._recent[old_key]
+        return entry
 
     def _transaction(self) -> AbstractAsyncContextManager[AsyncConnection]:
         """One read-committed transaction. Every write goes through here."""
@@ -1944,12 +1995,8 @@ class StudioStore:
         stream evicted without a closing write left a lease it no longer
         writes under. The runtime entry, with its locks, stays."""
         entry = self._runtime.get((principal, conversation_id))
-        if entry is None:
-            return
-        entry.state = None
-        entry.draft = None
-        entry.baseline = {}
-        entry.held = None
+        if entry is not None:
+            entry.forget()
 
     async def erase(self, principal: str, conversation_id: str, *, dry_run: bool) -> Erasure:
         """Erase every stored copy of the conversation (`erase_rows`) and what this

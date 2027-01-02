@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import asyncio
 import dataclasses
+import weakref
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
 
@@ -24,6 +25,7 @@ from harness.pipeline.execution.ledger import (
 )
 from harness.pipeline.surface.context import current_conversation_key
 from harness.turn.conversation.state import ConversationState, next_manifest
+from harness.turn.conversation.store import store as conversation_store
 from harness.turn.conversation.store.serialize import assign_changed, shallow_copy
 from harness.turn.conversation.store.standing import ConversationStale, Renewal
 from harness.turn.conversation.store.store import StudioStore
@@ -261,3 +263,32 @@ def test_a_canvas_write_keeps_the_chain_reset_its_turn_noted_meanwhile() -> None
         "reset:model_changed",
         None,
     )
+
+
+async def test_an_instance_keeps_few_idle_conversations_and_each_one_in_use(
+    pg_engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A conversation a request holds or awaits keeps its lock and live state however many
+    others are opened meanwhile. Each idle one past the limit is freed and loads again."""
+    monkeypatch.setattr(conversation_store, "IDLE_CONVERSATIONS_KEPT", 2)
+    store = _store(pg_engine)
+
+    held = store.lock_for(PRINCIPAL, "conv_held")
+    await held.acquire()
+    live = await store.create(PRINCIPAL, "conv_held")
+    waiting = asyncio.create_task(store.lock_for(PRINCIPAL, "conv_held").acquire())
+    await asyncio.sleep(0)
+
+    idle = []
+    for number in range(5):
+        async with store.lock_for(PRINCIPAL, f"conv_idle{number}"):
+            idle.append(weakref.ref(await store.create(PRINCIPAL, f"conv_idle{number}")))
+
+    assert sum(state() is not None for state in idle) <= 2
+    assert store.current(PRINCIPAL, "conv_held") is live
+    held.release()
+    await waiting
+    assert store.lock_for(PRINCIPAL, "conv_held") is held
+    held.release()
+    assert store.current(PRINCIPAL, "conv_idle0") is None
+    assert await store.load(PRINCIPAL, "conv_idle0") is not None
